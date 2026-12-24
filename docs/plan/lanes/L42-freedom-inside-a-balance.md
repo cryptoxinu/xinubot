@@ -1,0 +1,262 @@
+# L42. Freedom inside a balance
+
+| | |
+|---|---|
+| Phase | L42a, L42b and L42c: 2. L42d: 3 |
+| Size | L42a: S. L42b: M. L42c: L. L42d: M |
+| Needs | L42a: L01 to L07. L42b: L42a, L08, L09b, L11. L42c: L42b. L42d: L42c, L13b, L20b |
+| Unblocks | L42a: every tool lane after it. L42c: L19a, L41a, L43b, L44, L46b |
+| Branch | `lane/L42a-free-list`, `lane/L42b-full-access`, `lane/L42c-mandates`, `lane/L42d-replies` |
+
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Goal
+
+The owner decides once how much a bot may do, and the bot then works without asking. With nothing signed, everyday
+harmless work is free. With one signed choice at set-up, the owner's own things are not asked about, and messages
+follow one choice for each kind of recipient. With one sheet, a bot builds, schedules, repairs and acts for one piece
+of work inside a balance.
+
+This lane changes parts that other lanes built: the store, the protocol, the policy engine, the run engine and the
+signing sheet. It does so after those lanes are merged, with one forward migration. When a slice changes the answer
+to a case of an earlier gate, it rewrites that case; no test keeps an answer the product no longer gives.
+
+## Slices
+
+| Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
+|---|---|---|---|---|---|---|
+| L42a, the free list | 2 | L01 to L07 | 1 to 8 | first line | `free.*`, `cond.*` | "Gate" |
+| L42b, full access | 2 | L42a, L08, L09b, L11 | 9 to 17 | second line | `access.*`, `kinds.*`, `known.*` | "Gate" |
+| L42c, mandates | 2 | L42b | 18 to 34 | third line | `mandate.*`, `migrate.*` | "Gate" |
+| L42d, replies inside their thread | 3 | L42c, L13b, L20b | 35 to 41 | fourth line | `reply.*`, `activity.*` | "Gate" |
+
+## Read first
+
+- `08-rulings.md` R-153 to R-164 (this lane); R-264, R-265, R-269, R-270, R-271 (duties that exist already and that
+  this lane must not loosen); R-020 to R-028, R-102 to R-107, R-123 (what it changes)
+- `03-decisions.md` D40, D45; `04-security.md` section 3.20, SEC-177, SEC-292, SEC-293, SEC-295; ST-94 to ST-99;
+  accepted risks 23, 25, 26
+- `07-contracts.md` sections 13.1 and 13.3, and the rows it names in sections 2, 4 and 7
+- `06-verification.md` sections 4.3, 4.3a and 4.16
+- "Interfaces" of L01 (migrations, `parseSignedBody`, vectors), L02 (`checkOwnerSigned`, the device kind of a run),
+  L03 (`Budget`, `Effects` with precheck and dispatch, the undo time), L05 (`ToolContext`, `ActionFacts`), L06 (all of
+  it), L08 (the helper's check of a `GrantBody`, its switch `grants.apple.messages`), L09a (the signing sheet), L09b
+  ("Set up"), L13b (prepare and dispatch of a send), L20a and L20b (`sourceRef`, the envelope of a message)
+
+## In scope
+
+- **L42a.** The facts each tool states. The two lists of reasons to ask. The free list and its count. A kept earlier
+  version for a file changed in a folder.
+- **L42b.** The signed choice "Full access" and its row on "Set up". Kinds of recipient at step 4. Proof that the
+  owner wrote to someone. People signed for texts. The gates on asks.
+- **L42c.** The mandate: store, signed bodies, one commit path, revisions, shrink, stop, the link from work to its
+  mandate, its two limits, usage by mandate, the tool `mandate`, a plain list with Stop. The migration.
+- **L42d.** Replies that go out unshown inside their thread, and the list "Done for you".
+
+## Out of scope
+
+| Do not add | Owner |
+|---|---|
+| Real money in any form | L43. The hard block of Phase 1 stays |
+| The errand record, its card and its sheet; the classifier of controls | L46 and L17. This lane matches a term to a record by digest and looks no further |
+| A desktop rule of its own; what is "own"; the cap on CLI runs; the check of signed settings | R-271 (L29), R-269 (connector lanes), R-264 and R-265 (L02, L06). This lane adds `full_access` to the settings R-265 already checks |
+| Use of a subscription plan by unattended work | nobody (R-157) |
+| A second way to sign: a grant made in Settings, a renewal route, a questionnaire | nobody. One selection, one commit |
+| The full screen "Mandates" | L25a |
+
+## Interfaces
+
+The names are those of `07-contracts.md`, section 13.1. This lane moves them into sections 1 to 7 as each slice
+begins, with the migration and the vectors.
+
+```ts
+// L42a
+interface EffectFacts {                     // added to ActionFacts; set by code in Tool.facts
+  reach?: 'own' | 'others' | 'money'; keepsEarlier?: boolean;     // the earlier state can be put back
+  store?: { ref: string; access: 'only_owner' | 'shared' | 'unknown'; version: string } }   // read in precheck
+type Ask = { list: 'term'; condition: Condition } | { list: 'signature'; reason: SignatureReason };
+function registerFloor(tool: string, operation: string, kind: AccountKind | null,
+  fn: (a: ProposedAction) => Ask[]): void;               // every reason that applies, not the first
+function registerStoreAccess(tool: string,               // connector lanes; called in Effects' precheck
+  fn: (target: JsonObject) => Promise<EffectFacts['store']>): void;
+// L42b
+interface Access { on(): boolean; choice(kind: RecipientKind): 'show' | 'send'; joined(): boolean }
+interface Audience { recipients: { account: string; handle: string }[]; group: boolean; public: boolean;
+  site?: string; author?: { handle: string; verified: boolean } }         // from the answered message's envelope
+function registerAudience(tool: string, operation: string, fn: (target: JsonObject) => Audience): void;
+interface Correspondents { known(account: string, binding: string, handle: string): boolean;
+  importSent(t: Tx, account: string, rows: { handle: string; at: number; byBot: boolean }[]): void;
+  confirm(t: Tx, account: string, handle: string): void }
+// L42c
+type Selection = { pendingId: string; sheet: OwnerSigned;      // the complete MandateBody that results
+  terms: SignedAuthority[];                                    // only terms that are new or signed again
+  access?: OwnerSigned };                                      // set-up: the policy items, in the same gesture
+interface Mandates {                                           // port `mandates`
+  stage(t: Tx, draft: MandateDraft, from: { bot: string; runId?: string; labels: Labels }): { pendingId: string };
+  commit(t: Tx, s: Selection, deviceId: string): void;         // the one way a mandate comes or grows
+  bind(t: Tx, work: { automation?: AutomationId; runId?: string }, mandateId: string): void;
+  of(runId: string): string | null;  inForce(mandateId: string): boolean;
+  left(mandateId: string): { dayMicro: number; monthMicro: number; heldMicro: number; decides: LimitName };
+  stop(t: Tx, mandateId: string): void;  onStop(fn: (t: Tx, mandateId: string) => void): void }
+// L42d
+type ReplySource = { kind: 'thread' | 'same_audience' | 'owner_words' | 'owner_file' | 'recipient_facts' | 'voice'
+  | 'free_busy'; ref: string; audience: string };              // audience: a digest of the people who could see it
+type ReplyPoint = 'context' | 'recipient' | 'source' | 'attachment' | 'link' | 'money' | 'quality' | 'count' | 'off'
+  | 'changed';
+function replyEligible(a: ProposedAction): { ok: true } | { ok: false; point: ReplyPoint; detail: string };
+```
+
+| Part | Contract |
+|---|---|
+| Routes | `GET /mandates`; `POST /mandates/pending`; `POST /mandates/confirm` **K**, which takes a `Selection`; `POST /mandates/{id}/shrink` and `/stop`, device only; `GET /activity`. A decision on an approval card may carry a `Selection`. `POST /grants/{id}/revoke` for a term goes through the same revision check |
+| Tool `mandate` | deferred. `status` (read): the mandate of this run, or those of this bot in this space, and what is left. `propose` (internal write): stages a selection |
+| Signed bodies | `MandateBody` and the `access` body, with vectors: set-up with four text terms; a first "From now on"; a second one; a renewal that signs a 30-day term again; a selection whose digests do not match. A `GrantBody` without the new fields keeps its bytes |
+| Card | `mandate`, built only here, `createdBy: engine`, drawn in the protected signing view |
+| Audit kinds, rule ids | `mandate`, `access`; `free.<item>`, `full_access.own`, `full_access.send.<kind>`, `full_access.reply`, `mandate.<id>.<grant id>` |
+
+## Behaviour
+
+### L42a: the free list
+
+| Rule | |
+|---|---|
+| 1 | **Facts are code.** `Tool.facts` sets `reach` and `keepsEarlier` from the operation and its target. An external effect with no `reach` is `others`. A tool that states `own` for a store without registering how its access is read fails the registry test. |
+| 2 | **Two lists.** `registerFloor` returns every reason to ask that applies, each on one list: a term may cover it, or only a signature on the exact action meets it (R-154). The card offers "From now on" only for the first list, with the term it would add. |
+| 3 | **The free list** (R-155) is judged from facts. Free items are internal writes in every mode but `read_only`. A free item that goes through a connector is still an action on L03's `Effects` path: no card, and every check. |
+| 4 | **Own is read fresh** (R-269). In precheck the connector reads who has access to the store and its version; `unknown` and `shared` make the effect `others` of the kind `group`. Dispatch compares the stored binding and version and writes conditionally where the service can; a store that changed since is judged again. |
+| 5 | **A free job** calls no model, has no tool, reads and writes nothing of the owner's, tells only the owner and has no network. Each fixed address must be one its thread was given unchanged; it is stored with the version with where it came from, and a purge of that source removes it. The test is repeated before every firing. |
+| 6 | **The count.** New free reminders, automations and systems that a bot made by itself are counted together, 20 for each bot in the owner's day; the next asks. A reminder the owner worded, labels, archives, tracker rows, cards and workspace files are not counted. |
+| 7 | **A kept earlier version.** A write or an edit in a folder keeps the earlier bytes as a blob for 30 days, with Undo, and only then states `keepsEarlier`. In an `untrusted` context a change without it asks. |
+| 8 | **A package** is free of the reason `package` only when it is pinned by digest and the index proves that it was uploaded at least 7 days ago. |
+
+### L42b: full access
+
+| Rule | |
+|---|---|
+| 9 | **The choice.** `full_access` and each `send.<kind>` are settings of R-265: stored with the owner's signature, checked at every use, the narrow value when the check fails. "Ask first" and every narrowing are written from a device with no signature. |
+| 10 | **Set-up.** The row `access` shows the two choices. "Full access" shows accepted risks 23, 25 and 26 in words, the six kinds, the daily count of replies with its off position and the sentence "no amount or commitment was detected" for what the check of replies means, and the owner's contacts to pick people for texts. Where the Mac's switch for texts is off, the row says where to turn it on. One gesture signs the selection. |
+| 11 | **Step 5.** With full access on, `own` is allow, attended or not; `money` is the hard block; `others` goes to rule 12. A move to the Trash is `own` when the service can take it back and the action keeps what Undo needs: up to 20 items in one move and 100 in the owner's day, counted at dispatch; beyond that it is the reason `bulk_trash`. With full access off the engine behaves as before. R-264 is unchanged, and a run from a `cli` device also matches no standing term for an effect outside: it asks. |
+| 12 | **Step 4, kinds.** The engine takes the audience from `registerAudience` and gives each recipient a kind: `known` (rule 14), `wrote_first` (the verified author of the message answered, not known), `new`. The whole effect is `group` for a group, a list or a shared store, `public` or `site` where the tool says so. A signed "send" for a kind meets `first_contact` (for `wrote_first` and `new`), `several_people`, `invitation`, `text` and `group` for recipients of that kind, and nothing else. Every recipient must be met. Connector lanes give a new message to several people the subject `recipients`, the exact set. |
+| 13 | **Drafted messages** go unshown only while SEC-177 holds for the draft. An effect with no drafted text is not tested for it. |
+| 14 | **Known.** `contacts_sent` holds, for each account binding and handle, which proofs exist: `sent_import`, `owner_send`, `owner_confirmed`, and apart from them `bot_send`. `known` needs one of the first three; a later `bot_send` removes none. The import of the Sent folder (12 months, 2,000 addresses, headers only, at connect and daily) skips copies of what a bot sent unshown, which the dispatcher marks. Until the first import ends, and for history it cannot attribute, nobody is known and the owner is asked to confirm people. |
+| 15 | **Texts.** A text needs a term whose subject is the exact handle or chat, which the helper verifies with its own switch on (L08). "From now on" on a text card adds that person. A helper-checked term lasts 30 days; rule 24 signs it again. A person with no term is asked about once. |
+| 16 | **A changed audience.** The audience is taken again at dispatch, with the account's binding. Any difference makes the action `superseded`, and one new card shows it. |
+| 17 | **Narrower** takes effect at once, also for actions waiting in their undo time. |
+
+### L42c: mandates
+
+| Rule | |
+|---|---|
+| 18 | **Staging.** `mandate.propose`, Settings, set-up and "From now on" call `stage` with typed fields. Code checks the bounds of `07-contracts.md`, section 13.3, drafts the terms and makes the `mandate` card. The pending row keeps the labels and the source of the context that made it through every edit; in an `untrusted` context no term on it may cover disclosure. |
+| 19 | **One commit.** The device completes each new term, puts the digests of all terms of the resulting sheet in order into the `MandateBody`, signs the new terms and the sheet under one gesture and sends one `Selection`. `commit` verifies every signature, the digest list against the stored terms that stay, the pending row and the base revision, and writes everything in one transaction or nothing. Set-up, a first and a later "From now on", adoption and renewal all end here. |
+| 20 | **Revisions.** A signed body is never changed. `revision` rises with every change that takes effect, by any route. A request that names an older revision answers `conflict`, and the card is drawn again. A sheet whose last term goes is `suspended`. |
+| 21 | **Less.** `shrink` accepts only ids of terms to remove, lower numbers and an earlier end. A number is not lowered below what is already reserved. |
+| 22 | **More** is a selection. The card shows `changes[]`, worked out by code from the two typed sheets, with the bounds that result. |
+| 23 | **"From now on".** The card's gesture signs the approval and a selection that adds one term; with no everyday mandate yet, the sheet is filled in by code from the limits that already enclose the bot, 90 days, the report `brief`. Nothing is asked. At 40 terms the card offers "Edit the sheet". |
+| 24 | **Renewal.** A daily job keeps one open card for what ends within 7 days: mandates, and terms with an age of their own. Its selection moves the end, inside the caps, and signs each such term again with its counts kept; the old term is revoked in the same commit. |
+| 25 | **Matching.** A term matches when its mandate is in force, it names every reason of the first list that applies, and its subject equals the action's or is a class the handle belongs to (R-156). A term for an errand matches only the record whose digest it names, before its expiry, for at most one submit. |
+| 26 | **Counts.** `per_day` counts recipients, or actions where there is none, in the owner's day; `same_text` counts distinct recipients of one text over the elapsed 24 hours; both in `verifyAndConsume`. A count on a term is capped by the limit that encloses it, and the sheet shows the result. The owner's day and month are fixed in a stored period when it opens. Time comes from `Clock` with a last trusted time: behind it, no period reopens, no ended mandate returns, and work that depends on time waits. |
+| 27 | **Binding.** `bind` stores the link when work is accepted: a job when its version is installed under a mandate; a run from its job, its parent or the owner's choice. Every later decision looks the link up first and never replaces it. Bound work matches terms of its own mandate only and reserves against its limits and the system's; for no effect, own or others, does it fall back to full access. A child run inherits the link, spends there, and may do only what the sheet and its own bot's tools both allow. When two mandates could fit and none is named, the bot asks once before any charged request. |
+| 28 | **What is left** is the ceiling less settled usage less held reservations, under the tightest limit; `left` names it and the held amount. Each request is counted in the period of its start. One notice at 80 percent of a limit in each period. At the limit the run ends `out_of_budget` and the card offers a selection with a higher number. A mandate's limits are not raised by the generic raise of a limit. |
+| 29 | **Stop.** One transaction: the state is `stopped`, the revision rises, the terms are revoked, `onStop` runs (L03 cancels runs and refuses reservations; L19a adds the hold `mandate`; L41 stops serving requests), and every action of the mandate not yet dispatched is `superseded`, approved ones and ones in their undo time included. `inForce` is checked after every wait and before each call out. |
+| 30 | **Away and end.** The unattended gate uses the mandate's `away_days`. After `not_after` its terms match nothing. |
+| 31 | **What the bot is told.** Code adds one short line to the newest message: full access on or off, and for a bound run its own mandate's terms and what is left, in its own space. Nothing of another sheet, bot or space. |
+| 32 | **Restore.** After a restore every mandate, `full_access`, each `send.<kind>` at `send`, `send.replies_per_day`, a bot's mode and `spaces.joined` are suspended. The ledger gains `mandate_stopped` and `mandate_reduced` and is applied by id. One selection lists what would come back. A period or a count the backup does not hold counts as used up until reconciled. |
+| 33 | **Migration and adoption.** One forward migration adds the names of 13.1; fills `usage.attended` from the run, `unknown` where it is gone; closes open `grant_renewal` cards and keeps old ones readable; suspends standing grants that have no mandate. One selection then adopts them: each term keeps the old grant's tool, operation, subject, limits and covers, or less. Old signed bytes are not touched. |
+| 34 | **Purge.** `purpose`, `source`, `reach`, `balance`, `body` and `grants.errand` are content. A purge that names a person, an account or a folder suspends every mandate that names it. |
+
+### L42d: replies inside their thread
+
+| Rule | |
+|---|---|
+| 35 | **A context of its own.** L13b prepares the reply in a fresh context for that message, with the owner's request and inputs of rule 37. Each input is recorded on the draft as a `ReplySource` with the audience that could see it; a summary, a brief or a hand-off carries the sources of what it was made from. |
+| 36 | **Who.** The recipients are exactly the visible people of the message answered: its author, verified by the receiving service whatever the account's filter options, and those in To and Cc, less the owner. Each is `known`. A Reply-To that differs, a hidden recipient, an address from the text or a forged known sender fails the point `recipient`. |
+| 37 | **Sources.** Only the kinds of R-164, point 3, and of the thread and of earlier threads only messages whose audience equals this one. For such a draft, tighteners (a) and (c) do not apply to this send. Anything else fails `source`. |
+| 38 | **Attachments, links, money.** Each attachment and link comes from a source of rule 37, links unchanged, checked on the final text. An amount of money or a word of the commitment list, in the draft or in the message answered, fails `money`. |
+| 39 | **One delayed release.** An eligible reply becomes an action that waits the undo time, for attended and unattended runs alike, and is in "Done for you" at once with its text, recipients, thread, reason and Undo. A text keeps its helper term as authority. At release, in the dispatch transaction, `replyEligible` runs again on fresh facts: recipients, binding, members, a newer message or an answer by the owner in the thread, the owner's choices, the device kind of the run. Then `send.replies_per_day` is counted, once for the owner. With the undo time at 0 it goes at once. After a kill or a pause it is an ordinary draft again. |
+| 40 | **A failed point** gives one draft whose first line names it. Zero in `send.replies_per_day` fails with `off`; a signed term for the thread still sends, and "always ask" still asks. |
+| 41 | **Done for you.** `GET /activity` lists acts done unasked: what, to whom, under which rule or term, the state (waiting, sent and not confirmed, confirmed) and Undo while it lasts. A device sees an entry only if it may see the thread. The morning card has one line with the count. No push, unless the mandate's report is `each`. |
+
+## Files
+
+```
+L42a  daemon/src/policy/{facts,asks,free-list,store-access}.ts   daemon/src/tools/files/ (the kept version)
+L42b  daemon/src/policy/{access,kinds,correspondents,audience}.ts   apps/shared/Packages/ (the set-up row)
+L42c  daemon/src/store/migrations/   proto/schema/   proto/vectors/   daemon/src/tools/mandate/
+      daemon/src/policy/mandates/{stage,commit,revisions,shrink,stop,renewal,binding,match,periods,restore}.ts
+      daemon/src/gateway/routes/mandates.ts   apps/shared/Packages/ (the selection in the signing view, the list)
+L42d  daemon/src/policy/reply.ts   daemon/src/gateway/routes/activity.ts   apps/shared/Packages/ ("Done for you")
+      daemon/test/policy/{free,access,mandates,reply}/
+```
+
+## Tests to write first
+
+| Test | Level | Proves |
+|---|---|---|
+| `free.items`, `free.count` | integration | Each item of R-155 with no card. 21 labels: none asks. 21 reminders a bot made: the last asks; 21 the owner worded: none |
+| `free.effects_path` | integration | Through L05 and a connector fake that keeps its own state: an event is added to an own calendar; the calendar is shared between proposal and dispatch; its sharing cannot be read. The first is written with no card; the other two ask, and nothing is written |
+| `free.job`, `free.kept_version` | integration, macOS | A job with a model, a tool, a read or write of the owner's, or any network is not free; an address the thread was not given refuses it; a purge of the source removes the fixed address. An edit in a folder can be undone to the same bytes; without a kept version it asks in an `untrusted` context |
+| `cond.lists` | unit | Every registered reason is on one list; an action with three reasons reports three |
+| `access.setup`, `access.settings` | integration | "Ask first" completes the row unsigned. "Full access" with four people for texts is one gesture and one commit. An unsigned `full_access` row gives nothing (ST-99) |
+| `kinds.table` | unit | The table "Full access at step 4" of `06-verification.md`, 4.3a: every row, with all six kinds at "show" and at "send", one recipient changed, two reasons at once |
+| `known.proofs` | integration | Sent mail of 11 and 13 months; 2,001 addresses; a copy of a bot's unshown send in Sent; a bot send after an owner send; a reconnect with a new binding; a daily re-import. Proof stays, bot copies prove nothing |
+| `text.helper` | integration, macOS | With the helper fake that enforces L08's check: the switch off and on; a signed handle; a handle with only "send" chosen; day 31 before and after renewal; a revoked term; a locked host. A daemon allow alone sends nothing |
+| `cli.asks` | integration | A run from a `cli` device with a matching term and full access, also after a restart: every effect outside asks, no reply is released |
+| `mandate.commit` | integration | Each kind of selection; a wrong signature, a wrong digest list, a stale revision and a kill at each step: all rows or none. A second "From now on" results in a sheet that lists both terms |
+| `mandate.revisions`, `mandate.shrink` | integration | A stale renewal card, two edits, Stop while a card is open, a term revoked by the old route during a renewal: nothing commits from an old revision. Each field that adds or raises is refused |
+| `mandate.binding` | integration | Two sheets that overlap, one spent: no charge and no match on the other. An own write outside the sheet's scope: asks. A child of another bot that lacks the term: read-only there. A request that fits two: one question before any cost |
+| `mandate.stop` | integration | Stop before commit, in the undo time, during an admission wait, between two requests of a system, after dispatch and after a restart: 0 calls after the barrier, one outcome for each earlier intent |
+| `mandate.periods`, `mandate.left` | integration | A zone change in a run, both daylight changes, a clock a day back and forward, a request that starts before midnight and settles after: counted once in the day it started, no period reopens. Settled and held amounts; a term for 40 a day under a limit of 30 shows 30 |
+| `mandate.away`, `mandate.spaces` | integration | A mandate with `away_days` 1: effects stop after a day, not three. The same bot in two spaces: no term, line or balance crosses, before and after joining |
+| `mandate.restore` | integration | A backup from before a Stop, a reduction, a narrowed bot and the day's 20 replies: all suspended, the ledger applied, the count not zero |
+| `migrate.forward`, `migrate.adopt` | integration | A populated store upgrades; opening it twice changes nothing; old events decode. An old grant with 3 uses left and no cover is adopted with 3 uses and no cover |
+| `reply.table` | integration | Every row of ST-94 |
+| `reply.four` | journey | A tidy of the mailbox, then "answer those four": four contexts, four replies sent and confirmed, no card. With a tracker figure in one, through a summary: three, and one draft that names the tracker |
+| `reply.release` | integration | A scheduled reply through the outbound dispatcher; Undo at 9.9 seconds; delay 0; two bots at the last slot of the day; a kill; a setting narrowed, and the owner's own answer arriving, while one waits; a signed thread term with the count at 0; "always ask" over it |
+| `activity.one_list` | integration | Four replies: one list, one line in the morning card, no push; a device that may not see the thread sees no entry |
+
+## Gate
+
+One condition for each slice. Rows of `06-verification.md`, section 4.3, whose answer a slice changes are rewritten
+by that slice, and its pull request lists them.
+
+| Slice | Passes when |
+|---|---|
+| L42a | `free.*` and `cond.*` green; `pnpm test:area policy` green with the rewritten rows; no canary leaves; in `free.effects_path` nothing is written to a store that became shared |
+| L42b | `access.*`, `kinds.table`, `known.proofs`, `text.helper`, `cli.asks` green: 0 texts sent that the helper fake refuses; day A's first three steps finish with 0 asks |
+| L42c | `mandate.*`, `migrate.*` green; all rows or none in 100 kills; 0 calls after Stop; the migration runs twice with one result; `pnpm codegen:check` clean; `pnpm test:area recovery` green |
+| L42d | `reply.*`, `activity.one_list` and ST-94 green, and on real connector fakes: `asks.week1` (1 ask; 20 drafts for an unqualified voice, reported apart) and `asks.week6` (5 asks), every message of both days delivered or shown |
+| every slice | `pnpm check` |
+
+Days B, C and D are gates of L46b, of L41a and L43b, and of L46b, where the work they need exists
+(`06-verification.md`, section 4.16).
+
+## Security requirements
+
+| Id | How |
+|---|---|
+| SEC-190 | Rules 18 to 24, 29, 32 |
+| SEC-191 | Rule 2 |
+| SEC-192, SEC-295 | Rules 3 to 8 |
+| SEC-193 | Rules 25 to 28, 31 |
+| SEC-195, SEC-292, SEC-293 | Rules 9 to 17 |
+| SEC-196, SEC-177 | Rules 35 to 40 |
+| SEC-194 | Untouched: this lane adds no way to money |
+
+## Audit notes
+
+1. Find a path where a daemon allow reaches the helper without a signed term for the exact handle.
+2. Make two sheets add up, or make bound work fall back to full access.
+3. Commit from every stale card; revoke a term by the old route in the middle; stop in every state of an action.
+4. Share a store between proposal and dispatch, for each `own` operation.
+5. Give a reply each input that is not allowed, one at a time, directly and through a summary; add a person to the
+   thread before the reply.
+
+## Defaults for open points
+
+| Point | Default |
+|---|---|
+| Order of work in L42c | Migration and vectors, then commit, then stop, then the rest |
+| An account whose Sent folder cannot be listed | Nobody is known there until the owner confirms people on one card |
+| The pattern for an amount of money | A currency sign or code beside a number, and number words beside a currency word, in the lint's languages |
+| How long a kept version lasts | 30 days, counted against the workspace quota |
