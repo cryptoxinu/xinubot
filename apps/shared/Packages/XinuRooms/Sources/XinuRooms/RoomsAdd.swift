@@ -223,7 +223,9 @@ private struct HeardList: View {
             ?? "Something new is here. Add it?"),
         line: Text(verbatim: HouseWords.ownWords(thing)))
       Acts {
+        // A plain word and what acts beside or below it stand 20 apart.
         WordButton("Not mine", id: "add.not_mine") { model.putAway(thing) }
+          .padding(.trailing, Space.xs).padding(.vertical, Space.s)
       } main: {
         Pill("Add", id: "add.yes") { model.choose(thing) }
       }

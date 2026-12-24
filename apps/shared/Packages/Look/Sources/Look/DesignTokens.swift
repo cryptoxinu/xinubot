@@ -56,6 +56,8 @@ public enum Size {
   public static let touch: CGFloat = 44
   public static let pointer: CGFloat = 24
   public static let target: CGFloat = Compat.isPhone ? touch : pointer
+  /// The lowest line that a word to tap has.
+  static let wordLine: CGFloat = 15
 
   public enum Avatar {
     public static let inline: CGFloat = 20

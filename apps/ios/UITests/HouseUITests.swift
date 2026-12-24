@@ -136,24 +136,24 @@ final class HouseUITests: DemoCase {
   }
 
   /// Rule 99: what acts is 44 on both sides, and stands 12 from the next that acts, or 20 when one is a plain word.
-  func testWhatActsIsLargeEnoughAndStandsApart() {
-    for size in [[], Self.largestText] {
-      app.launchArguments = size
-      rooms()
-      large(["rooms.add", "rooms.more", "tile.Hall light", "tile.Front door", "rooms.talk"])
-      see("tile.Hall light").press(forDuration: 0.8)
-      comesToRest("part.level")
-      large(["part.level", "light.Candle white", "light.Warm white"])
-      app.terminate()
-      rooms("house.lost")
-      large(["rooms.check"])
-      app.terminate()
-      rooms()
-      tap("rooms.add")
-      comesToRest("add.sentence")
-      apart(["add.not_mine", "add.yes"], by: 20)
-      app.terminate()
-    }
+  func testWhatActsIsLargeEnoughAndStandsApart() { actsAreLargeAndApart([]) }
+  func testWhatActsStandsApartAtTheLargestLetters() { actsAreLargeAndApart(Self.largestText) }
+
+  private func actsAreLargeAndApart(_ size: [String]) {
+    // All that is too small or too near is told at once.
+    continueAfterFailure = true
+    app.launchArguments = size
+    rooms()
+    large(["rooms.add", "rooms.more", "tile.Hall light", "tile.Front door", "rooms.talk"])
+    see("tile.Hall light").press(forDuration: 0.8)
+    comesToRest("part.level")
+    large(["part.level", "light.Candle white", "light.Warm white"])
+    rooms("house.lost")
+    large(["rooms.check"])
+    rooms()
+    tap("rooms.add")
+    comesToRest("add.sentence")
+    apart(["add.not_mine", "add.yes"], by: 20)
   }
 
   private func large(_ ids: [String], _ line: UInt = #line) {
