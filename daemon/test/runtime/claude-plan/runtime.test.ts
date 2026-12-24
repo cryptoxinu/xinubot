@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import type { ErrorBody, JsonObject } from '@xinu/proto';
+import type { ErrorBody, JsonObject, Labels } from '@xinu/proto';
 import type { Logger } from '../../../src/log.ts';
 import type { ModelRef } from '../../../src/models/types.ts';
 import type { RedactPlace, Redactor } from '../../../src/ports.ts';
@@ -17,6 +17,7 @@ import type { AdmitDeps } from '../../../src/runtime/claude-plan/admission.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from '../../../src/runtime/claude-plan/runtime.ts';
 import { type SessionState, sameSession } from '../../../src/runtime/claude-plan/plan.ts';
 import { mcpName } from '../../../src/runtime/claude-plan/tool-server.ts';
+import type { Resumed } from '../../../src/tools/types.ts';
 import type {
   SdkInitMessage,
   SdkMessage,
@@ -335,6 +336,47 @@ test('a reached plan limit is reported to the breaker, keyed by this sign-in wit
   assert.deepEqual(limits, [{ p: { provider: 'anthropic', profile: 'anthropic' }, resetsAt }]);
 });
 
+// LN-21: a `credits_required` frame carries status `allowed`, not `rejected`, so only the dedicated branch ends the
+// turn. Without it the frame is ignored and the turn ends as a plain answer (RED). It must end as a plan limit, held
+// at the breaker, and told honestly as needing bought credits (LN-20), not the native "credit used up".
+test('a credits_required frame ends the turn as a plan limit, told as bought credits (LN-20)', async () => {
+  const resetsAt = 1_800_000_100_000;
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    onTurn: () => [
+      { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', errorCode: 'credits_required', resetsAt } },
+      resultOk(),
+    ],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.reason, 'error');
+  assert.equal(d.error?.code, 'provider_quota');
+  assert.equal(d.error?.details?.['ownText'], true, 'the plan sentence is the runtime’s own, not the generic one');
+  assert.match(String(d.error?.message), /bought credits/);
+  assert.equal(limits.length, 1, 'the sign-in is held at the breaker, not sent to a fresh child');
+});
+
+// LN-21: a call the owner approved that has now run must be MARKED told in the same transaction that keeps the step,
+// so a later turn does not find it still pending and dispatch it again. Drop the `told` mark in #begin and the
+// resumed call is never told (RED).
+test('an approved call that has run is marked told in the step-keeping transaction (N2)', async () => {
+  let told = 0;
+  let asked = 0;
+  const executor = new FakeExecutor();
+  // The runtime asks `resume` at the turn's start (the approved call that has run) and again before it ends (calls
+  // still waiting — none here). Return the ran call only to the first ask, as the real executor does.
+  executor.resume = (): Promise<Resumed[]> =>
+    Promise.resolve(
+      (asked += 1) === 1
+        ? [{ callId: 'c1', result: okCalled('s1', 'approved and done'), late: false, told: () => void (told += 1) }]
+        : [],
+    );
+  const m = makeRuntime({ executor, onTurn: () => [say('ok'), resultOk()] });
+  await turn(m);
+  assert.equal(told, 1, 'the resumed call was marked told once, so it will not be dispatched again');
+});
+
 // -- An owner stop aborts a turn in flight, and a stalled child is force-closed (N8, ruling 7)
 
 /** Drives one send() in the background so the clock can be advanced while the turn is still in flight. */
@@ -503,6 +545,45 @@ test('a private result is withheld from a provider that may train (R-114)', asyn
   const { events } = await turn(m);
   // The turn itself ends; the withhold shows in the terminal as provider_not_allowed.
   assert.equal(done(events).error?.code, 'provider_not_allowed');
+});
+
+// LN-21: the real `maySee` — not the one a tool-server test injects — decides a result by its own labels. A result
+// that a contributing space forbids this provider must be withheld. Break maySee to always allow and the secret
+// reaches the provider and the turn ends normally (RED).
+test('a result a contributing space forbids this provider is withheld by the real maySee (N6)', async () => {
+  const VAULT: Labels = { spaces: ['vault'], private: false, untrusted: false, privateSources: [] };
+  const executor = new FakeExecutor((_, stepId) => okCalled(stepId, 'top secret', VAULT));
+  const m = makeRuntime({
+    executor,
+    // The turn admits (the thread's own space is `home`); the result's own labels put it in `vault`, which the
+    // policy forbids this provider — so the real maySee, built on this same filter, must withhold it.
+    admit: fakeAdmit({ allowed: (chain, policy) => (policy.spaces.includes('vault') ? [] : chain) }),
+    onTurn: async () => {
+      const r = await toolHandler(m, 'files')({ operation: 'read', args: {} });
+      assert.equal(r.isError, true);
+      assert.ok(!r.content[0]?.text.includes('top secret'), 'the forbidden-space result never reached the provider');
+      return [resultOk()];
+    },
+  });
+  const { events } = await turn(m);
+  const d = done(events);
+  assert.equal(d.error?.code, 'provider_not_allowed');
+  assert.match(String(d.error?.message), /space/, 'the withhold is named as a space forbid, not a training one');
+});
+
+// LN-21: the new words of a turn carry their own labels; a message that widens the context to a space this provider
+// may not see must be refused by the second admission check, after the input is folded in, before any prompt leaves.
+// Drop that re-check and the prompt reaches the child (RED).
+test('a new message whose space forbids this provider is refused before any prompt leaves (N6)', async () => {
+  const VAULT: Labels = { spaces: ['vault'], private: false, untrusted: false, privateSources: [] };
+  const m = makeRuntime({
+    admit: fakeAdmit({ allowed: (chain, policy) => (policy.spaces.includes('vault') ? [] : chain) }),
+    onTurn: () => [say('leaked'), resultOk()],
+  });
+  const input = [userEntry(part('owner', { type: 'text', text: 'from the vault' }, VAULT))];
+  const { events } = await turn(m, { input });
+  assert.equal(done(events).error?.code, 'provider_not_allowed');
+  assert.equal(m.transport.sessions[0]?.pushed.length ?? 0, 0, 'no prompt reached the child');
 });
 
 // -- A tool wait ends the turn and the run waits for the owner (rule 9)

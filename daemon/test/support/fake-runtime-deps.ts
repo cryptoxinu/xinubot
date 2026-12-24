@@ -30,7 +30,7 @@ import type { LabelStore } from '../../src/policy/types.ts';
 import { type Entry, type Part, part, userEntry } from '../../src/runtime/history.ts';
 import type { SessionSpec, TurnInput } from '../../src/runtime/types.ts';
 import type { JsonBlob } from '../../src/tools/stored.ts';
-import type { Called, ToolCall, ToolExecutor } from '../../src/tools/types.ts';
+import type { Called, Resumed, ToolCall, ToolExecutor } from '../../src/tools/types.ts';
 
 export const HOME: Labels = { spaces: ['home'], private: false, untrusted: false, privateSources: [] };
 export const PRIVATE: Labels = { spaces: ['home'], private: true, untrusted: false, privateSources: [] };
@@ -57,7 +57,7 @@ export class FakeExecutor implements ToolExecutor {
     const stepId = `tool-${(this.#n += 1)}`;
     return Promise.resolve(this.#onCall(c, stepId));
   }
-  resume(): Promise<[]> {
+  resume(): Promise<Resumed[]> {
     return Promise.resolve([]);
   }
   describe(c: Pick<ToolCall, 'name' | 'args'>): string {
