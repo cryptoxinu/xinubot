@@ -145,7 +145,8 @@
             "proposal",
             "grant_renewal",
             "notice",
-            "model_picker"
+            "model_picker",
+            "view"
           ],
           "mark": "metadata"
         },
@@ -158,6 +159,7 @@
         "created_by": { "type": "text", "values": ["bot", "engine"], "mark": "metadata" },
         "action_id": { "type": "text", "optional": true, "mark": "metadata" },
         "labels": { "type": "json", "mark": "metadata" },
+        "fallback": { "type": "text", "optional": true, "mark": "content" },
         "resolved_by": { "type": "text", "optional": true, "mark": "metadata" },
         "resolved_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
@@ -418,7 +420,12 @@
         "undo_until": { "type": "integer", "optional": true, "mark": "metadata" },
         "idempotency_key": { "type": "text", "optional": true, "mark": "metadata" },
         "receipt": { "type": "json", "optional": true, "mark": "content" },
-        "receipt_level": { "type": "text", "optional": true, "values": ["submitted", "read_back"], "mark": "metadata" },
+        "receipt_level": {
+          "type": "text",
+          "optional": true,
+          "values": ["submitted", "read_back"],
+          "mark": "metadata"
+        },
         "expires_at": { "type": "integer", "mark": "metadata" },
         "state_reason": { "type": "text", "optional": true, "mark": "metadata" },
         "dispatched_at": { "type": "integer", "optional": true, "mark": "metadata" },
@@ -432,7 +439,11 @@
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
         "action_id": { "type": "text", "mark": "metadata" },
-        "decision": { "type": "text", "values": ["once", "task", "always", "never", "deny"], "mark": "metadata" },
+        "decision": {
+          "type": "text",
+          "values": ["once", "task", "always", "never", "deny"],
+          "mark": "metadata"
+        },
         "device_id": { "type": "text", "mark": "metadata" },
         "body": { "type": "json", "optional": true, "mark": "metadata" },
         "key_id": { "type": "text", "optional": true, "mark": "metadata" },
@@ -616,7 +627,11 @@
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
-        "kind": { "type": "text", "values": ["person", "org", "place", "channel", "other"], "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["person", "org", "place", "channel", "other"],
+          "mark": "metadata"
+        },
         "name": { "type": "text", "mark": "content" },
         "handles": { "type": "json", "mark": "content" },
         "audience": { "type": "text", "optional": true, "mark": "metadata" },
@@ -1004,7 +1019,11 @@
         "approved_digest": { "type": "text", "optional": true, "mark": "metadata" },
         "enabled": { "type": "flag", "mark": "metadata" },
         "priority": { "type": "text", "values": ["low", "normal", "high"], "mark": "metadata" },
-        "provenance": { "type": "text", "values": ["user", "bot", "template", "imported"], "mark": "metadata" },
+        "provenance": {
+          "type": "text",
+          "values": ["user", "bot", "template", "imported"],
+          "mark": "metadata"
+        },
         "unread_count": { "type": "integer", "mark": "metadata" },
         "failure_count": { "type": "integer", "mark": "metadata" },
         "budget_hits": { "type": "integer", "mark": "metadata" },
@@ -1022,7 +1041,16 @@
         "due_at": { "type": "integer", "mark": "metadata" },
         "state": {
           "type": "text",
-          "values": ["due", "gated_out", "running", "done", "nothing_to_do", "failed", "skipped", "coalesced"],
+          "values": [
+            "due",
+            "gated_out",
+            "running",
+            "done",
+            "nothing_to_do",
+            "failed",
+            "skipped",
+            "coalesced"
+          ],
           "mark": "metadata"
         },
         "folded_into": { "type": "text", "optional": true, "mark": "metadata" },
@@ -1082,6 +1110,47 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
+    },
+    "views": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "card_id": { "type": "text", "mark": "metadata" },
+        "rev": { "type": "integer", "mark": "metadata" },
+        "title": { "type": "text", "mark": "content" },
+        "body": { "type": "json", "mark": "content" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "origin": { "type": "text", "values": ["trusted", "untrusted"], "mark": "metadata" },
+        "kept_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "name": { "type": "text", "optional": true, "mark": "content" },
+        "places": { "type": "json", "mark": "metadata" },
+        "shared_with": { "type": "json", "mark": "metadata" },
+        "removed_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "view_revs": {
+      "columns": {
+        "view_id": { "type": "text", "mark": "metadata" },
+        "rev": { "type": "integer", "mark": "metadata" },
+        "body": { "type": "json", "mark": "content" },
+        "by": { "type": "text", "values": ["bot", "owner", "code"], "mark": "metadata" },
+        "change": { "type": "text", "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["view_id", "rev"]
+    },
+    "view_state": {
+      "columns": {
+        "view_id": { "type": "text", "mark": "metadata" },
+        "state": { "type": "json", "mark": "content" },
+        "rev": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["view_id"]
     },
     "record_history": {
       "columns": {

@@ -29,6 +29,8 @@ public typealias ChunkId = String
 
 public typealias EntityId = String
 
+public typealias ViewId = String
+
 public typealias ProposalId = String
 
 public typealias TombstoneId = String
