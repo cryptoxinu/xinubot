@@ -119,3 +119,26 @@ test('runner: the parts together are all files, each of them once', () => {
     assert.throws(() => partOf(files, wrong), /not a valid part/, wrong);
   assert.throws(() => partOf(['a'], '2/2'), /has no test/);
 });
+
+test('runner: a file that never ends is a failure, and nothing of it is left', async (t) => {
+  const root = scratchDir(t);
+  const area = join(root, 'proto/test/area');
+  mkdirSync(area, { recursive: true });
+  const pid = join(root, 'pid');
+  writeFileSync(
+    join(area, 'a.test.ts'),
+    `import { writeFileSync } from 'node:fs'; import { createServer } from 'node:net'; import { test } from 'node:test';
+     test('a', () => { writeFileSync(${JSON.stringify(pid)}, String(process.pid)); createServer().listen(0, '127.0.0.1'); });`,
+  );
+  const files = selectTests(root, { area: 'area', package: 'proto' });
+  assert.equal(runTests(root, files, { stdio: 'ignore', limitMs: 5000 }), 1);
+  const alive = (): boolean => {
+    try {
+      return process.kill(Number(readFileSync(pid, 'utf8')), 0);
+    } catch {
+      return false;
+    }
+  };
+  for (let i = 0; alive() && i < 100; i += 1) await new Promise((done) => setTimeout(done, 50));
+  assert.equal(alive(), false);
+});
