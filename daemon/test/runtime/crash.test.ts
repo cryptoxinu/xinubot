@@ -221,7 +221,9 @@ test(`crash.random_point: the loop is killed at ${KILLS} random writes and point
   }));
   let kills = 0;
   await inLanes(LANES, cases, async (c) => {
-    kills += (await killed(parent, port, c)).filter((s) => s.killed).length;
+    // First the wait and then the sum, as the lanes count side by side.
+    const starts = await killed(parent, port, c);
+    kills += starts.filter((s) => s.killed).length;
   });
   console.log(`crash.random_point: ${kills} kills over ${writes} writes and ${points} points`);
   assert.ok(kills >= KILLS * 0.7, `only ${kills} kills`);
