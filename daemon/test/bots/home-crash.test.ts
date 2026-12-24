@@ -95,6 +95,15 @@ test('home.crash_matrix', async (t) => {
   assert.ok(forward > 0);
 });
 
+/** Whether some name leads to a commit with the second subject whose parent has the first one. Git lists by date. */
+function hasInTurn(home: string, first: string, second: string): boolean {
+  const all = gitIn(home, 'log', '--all', '--format=%H|%P|%s')
+    .split('\n')
+    .map((l) => l.split('|'));
+  const subjects = new Map(all.map(([oid = '', , subject = '']) => [oid, subject]));
+  return all.some(([, parent = '', subject]) => subject === second && subjects.get(parent) === first);
+}
+
 test('home.rewrite_cut_off: wherever it stops, the work of the owner is there afterwards', async (t) => {
   const first = tempRoot(t);
   assert.equal(await run(first, 'first'), false);
@@ -131,7 +140,7 @@ test('home.rewrite_cut_off: wherever it stops, the work of the owner is there af
     again.takeBranch();
     assert.equal(gitIn(home, 'rev-parse', 'main'), s.store.readTx(headOf), point);
     assert.equal(gitIn(home, 'config', 'alias.last'), 'log -1', point);
-    assert.match(gitIn(home, 'log', '--format=%s', '--all'), /mine again\nmine\n/, point);
+    assert.ok(hasInTurn(home, 'mine', 'mine again'), point);
     if (isThere) assert.equal(gitIn(home, 'rev-parse', 'idea'), idea, point);
     assert.equal(gitIn(home, 'fsck', '--strict'), '', point);
     assert.ok(!readdirSync(home).some((n) => n.startsWith('.git.')), point);
