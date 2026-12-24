@@ -37,6 +37,51 @@ test('memory.continuity: one bot is told, the other bot of the space knows, and 
   }
 });
 
+test('memory.apart: no request of one space holds a word of the other, in either direction, from recall, digest or file', async (t) => {
+  const x = await memoryStart(t);
+  const canary = {
+    work: { said: 'Zorvelin', kept: 'Quaddrel', note: 'Mippoth' },
+    personal: { said: 'Brimsolt', kept: 'Tavrinko', note: 'Yeldrac' },
+  };
+  const spaces = ['work', 'personal'] as const;
+  x.writer = (words) =>
+    spaces.flatMap((s) => [
+      ...(words.includes(canary[s].said)
+        ? [item({ subject: 'the boiler', predicate: 'maker', value: canary[s].said })]
+        : []),
+      ...(words.includes(canary[s].kept)
+        ? [
+            item({
+              kind: 'decision',
+              subject: 'the paint',
+              predicate: 'decision',
+              value: `buy ${canary[s].kept}`,
+            }),
+          ]
+        : []),
+    ]);
+  const chats = Object.fromEntries(spaces.map((space) => [space, x.chat({ space })]));
+  for (const space of spaces) {
+    x.put({ [`bots/primary/memory/${space}/MEMORY.md`]: `- The gate code word is ${canary[space].note}.\n` });
+    await x.tell(chats[space] ?? '', `The boiler is made by ${canary[space].said}.`);
+    await x.tell(chats[space] ?? '', `We buy ${canary[space].kept} for the paint.`);
+  }
+  await x.away(30 * 60 * MINUTE);
+  for (const space of spaces) {
+    const other = space === 'work' ? 'personal' : 'work';
+    // The chat of before opens a new session with its digest; a new chat has the file and what is recalled.
+    const again = await x.tell(chats[space] ?? '', 'Good morning, where were we?');
+    const fresh = await x.tell(
+      x.chat({ space }),
+      'Who is the maker of the boiler, and what is the decision about the paint?',
+    );
+    assert.ok(again.includes(canary[space].kept), 'the digest of its own thread');
+    for (const word of Object.values(canary[space])) assert.ok(fresh.includes(word), `${space}: ${word}`);
+    for (const word of Object.values(canary[other]))
+      assert.ok(!again.includes(word) && !fresh.includes(word), `${word} of ${other} in ${space}`);
+  }
+});
+
 test('memory.correction: the next turn of every conversation has the new value, whatever its beginning says', async (t) => {
   const x = await memoryStart(t);
   const sheet = 'bots/primary/memory/work/MEMORY.md';

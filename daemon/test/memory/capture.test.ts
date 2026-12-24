@@ -348,3 +348,31 @@ test('capture.weekday: a day of every week is kept as the word that it is', asyn
     ['Friday', 'last Friday of the month'],
   );
 });
+
+test('digest.idempotent: asked twice, or cut off before its end, a turn is read into one set of rows', async (t) => {
+  const s = captureLab(t);
+  s.writer = finds(item({ predicate: 'vet', value: 'Dr Moss' }));
+  const first = s.sent(s.chat(), 'My vet is Dr Moss');
+  await Promise.all([s.capture.run(first.runId), s.capture.message(first.messageId), s.capture.redo()]);
+  assert.equal(s.requests.length, 1);
+  assert.deepEqual(inForce(s), ['owner | vet | Dr Moss']);
+
+  // The daemon stops while the model answers: nothing is written, and the next start reads it.
+  const next = s.sent(s.chat(), 'My boat is called Pipit');
+  const { capture } = s;
+  s.writer = () => {
+    capture.stop();
+    return new Error('it was cut off');
+  };
+  await assert.rejects(capture.run(next.runId));
+  assert.deepEqual(inForce(s), ['owner | vet | Dr Moss']);
+  s.writer = finds(item({ predicate: 'boat', value: 'Pipit' }));
+  const [one, two] = [s.again(), s.again()];
+  await Promise.all([one.redo(), two.redo()]);
+  await one.redo();
+  assert.deepEqual(inForce(s), ['owner | vet | Dr Moss', 'owner | boat | Pipit']);
+  const { n } = s.store.readTx((r) =>
+    r.prepare("SELECT count(*) AS n FROM memory_audit WHERE op = 'capture'").get(),
+  ) as { n: number };
+  assert.equal(n, 2);
+});

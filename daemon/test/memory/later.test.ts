@@ -133,6 +133,39 @@ test('digest.by_code: a new session opens with what was decided, promised and ex
   assert.equal((await x.port('memoryService').kept(x.chat())).text, '');
 });
 
+test('digest.opening: with the labels of what is in it, within its size, and nothing in it that was forgotten', async (t) => {
+  const x = await memoryStart(t);
+  const thread = x.chat();
+  x.writer = (said) =>
+    [...said.matchAll(/flag (\d+) gets shade (\d+)/g)].map(([, n, shade]) =>
+      item({ kind: 'decision', subject: `flag ${n}`, predicate: 'decision', value: `gets shade ${shade}` }),
+    );
+  for (let i = 0; i < 45; i += 5)
+    await x.tell(thread, [0, 1, 2, 3, 4].map((k) => `The flag ${i + k} gets shade ${i + k}.`).join(' '));
+  const service = x.port('memoryService');
+  const before = await service.kept(thread);
+  assert.equal(before.text.split('\n').length, 40, 'the newest forty');
+  assert.ok(before.text.includes('shade 44') && !before.text.includes('shade 4"'));
+  assert.deepEqual([before.labels.untrusted, before.labels.privateSources], [false, ['memory:work']]);
+
+  // What the owner accepted from a page is in it, with the label of the page.
+  const { id } = await service.write({
+    ...{ ...FACT, scope: `thread:${thread}`, kind: 'decision', validFrom: x.clock.now() },
+    ...{ subject: 'the mast', predicate: 'decision', value: 'order it from Brack' },
+  });
+  assert.ok(!(await service.kept(thread)).text.includes('Brack'));
+  await x.route('POST /proposals/{id}/resolve', { id }, { decision: 'accept', clientOpId: 'op' });
+  await service.forget([x.rows("value = 'gets shade 44'")[0]?.id ?? ''], 'off');
+  const after = await service.kept(thread);
+  assert.ok(after.text.includes('Brack') && !after.text.includes('shade 44'));
+  assert.equal(after.labels.untrusted, true);
+
+  // Thirty-one minutes later, and with no model that answers a pass, the turn has it at once.
+  x.writer = () => new Error('there is no provider');
+  await x.wait(31 * 60_000);
+  assert.match(await x.tell(thread, 'Where were we?'), /shade 43/);
+});
+
 test('memory.private_gate: no provider that may learn from it reads what is private, and code keeps what it can', async (t) => {
   const x = await memoryStart(t);
   for (const trains of ['yes', 'unknown'] as const) {

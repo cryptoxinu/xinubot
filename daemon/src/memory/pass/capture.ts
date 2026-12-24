@@ -245,10 +245,11 @@ export class Capture {
       },
       this.#stop.signal,
     ).catch((e: unknown): { items: null; why: string } => {
-      this.#stop.signal.throwIfAborted();
       this.#p.log().error('memory.pass', e, { thread: g.threadId });
       return { items: null, why: 'failed' };
     });
+    // The daemon stops: the next start reads it, and with a model.
+    this.#stop.signal.throwIfAborted();
     this.#p.unread(read.items === null ? read.why : null);
     return read;
   }
