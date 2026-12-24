@@ -9,6 +9,7 @@ import type { HomeView } from './home-repo.ts';
 import { lookOf } from './look.ts';
 import { jobText, plainJob } from './recipe.ts';
 import type { Bot } from './roster.ts';
+import { mainFileOf, shownIn, spacesOfSkillText } from './skill-front.ts';
 
 export interface Removed {
   kind: string;
@@ -33,16 +34,26 @@ export function recipeOf(
   const removed = new Map<string, number>();
   const leave = (kind: string, count = 1): void => void removed.set(kind, (removed.get(kind) ?? 0) + count);
 
+  /** The skills that another space has, each counted once, with every file of it. */
+  const elsewhere = new Set<string>();
   const texts = new Map<string, string>();
   for (const path of view.list(root)) {
     const kind = kindOf(path);
     const text = view.read(path);
     if (kind === null || text === null || kind === 'bot') continue;
+    if (kind === 'skill') {
+      const main = mainFileOf(path);
+      if (shownIn(spacesOfSkillText(view.read(main)), rights.spaces)?.includes(space) === false) {
+        elsewhere.add(main);
+        continue;
+      }
+    }
     const never = NEVER[kind];
     if (never !== undefined) leave(never);
     else if (originsOf(r, path).includes('untrusted')) leave('untrusted');
     else texts.set(path.slice(root.length + 1), text);
   }
+  if (elsewhere.size > 0) leave('other_space', elsewhere.size);
   /** Each entry of a folder of folders, with its files. */
   const folders = (of: string): [string, RecipeFile[]][] => {
     const found = new Map<string, RecipeFile[]>();
