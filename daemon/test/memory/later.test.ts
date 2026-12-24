@@ -53,6 +53,30 @@ test('proposal.wanted: it shows under the answer when the question is about it, 
   );
 });
 
+test('retention.clock: the detail of a recall is gone after 30 days, and what the owner said is not', async (t) => {
+  const x = await memoryStart(t);
+  x.writer = (said) => (said.includes('landlord') ? [item({ predicate: 'landlord', value: 'Mr Vane' })] : []);
+  await x.tell(x.chat(), 'My landlord is Mr Vane.');
+  await x.tell(x.chat(), 'Who is my landlord?');
+  const count = (sql: string): number => x.count(`SELECT count(*) FROM ${sql}`);
+  const left = () => ({
+    recalls: count('recall_log'),
+    ...{ facts: count('facts'), rounds: count("chunks WHERE kind = 'round'"), said: count('messages') },
+  });
+  const before = left();
+  assert.equal(before.recalls, 2);
+  for (const [days, recalls] of [
+    [8, 2],
+    [23, 0],
+    [369, 0],
+  ] as const) {
+    await x.away(days * DAY);
+    assert.deepEqual(left(), { ...before, recalls }, `${days} more days`);
+    assert.ok(x.port('auditLog').verify().ok);
+  }
+  await x.tell(x.chat(), 'Who is my landlord?');
+  assert.match(x.recalled(), /"Mr Vane"/);
+});
 test('proposal.replace: what stands against a fact changes nothing until the owner says "replace"', async (t) => {
   const x = await memoryStart(t);
   x.writer = (said) =>
