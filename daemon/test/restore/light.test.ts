@@ -74,8 +74,18 @@ test('restore_test.isolated: the test runs the whole restore on a copy, which is
     checks: r.checks.map((c) => [c.name, c.ok]),
   });
   assert.deepEqual(same(light), same(drill));
-  const s = d.host.port('backupService').status();
+  const backups = d.host.port('backupService');
+  const s = backups.status();
   assert.ok(s.lastDrillAt !== undefined && s.drillDueAt === s.lastDrillAt + 90 * 24 * 60 * 60 * 1000);
+
+  // The owner begins it at Xinu Host. While it goes on that is said, and a second one is not begun.
+  assert.deepEqual(await d.mac.call('daemon.restore_drill', {}), { ok: true });
+  assert.equal(backups.status().state, 'running');
+  await assert.rejects(d.mac.call('daemon.restore_drill', {}), /under way/);
+  await backups.idle();
+  const after = backups.status();
+  assert.ok((after.lastDrillAt ?? 0) > s.lastDrillAt && after.state === 'ok');
+  await assert.rejects(d.mac.call('daemon.restore_drill', { set: 'none' }), { code: 'not_found' });
 });
 
 test('restore_test: a set that does not open again is told, and a purge ends a test at once', async (t) => {

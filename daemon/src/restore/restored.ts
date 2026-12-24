@@ -35,6 +35,12 @@ export function restoresIn(r: Reader): Restored[] {
   const text = metaOf(r, RESTORED_FROM);
   return text === null ? [] : (JSON.parse(text) as Restored[]);
 }
+/** So long the set of a restore stays, should the first new sets turn out to lack something. */
+const HELD_MS = 14 * 24 * 60 * 60 * 1000;
+export const heldSets = (r: Reader, now: number): string[] =>
+  restoresIn(r)
+    .filter((one) => one.kind === 'restore' && now - one.at < HELD_MS)
+    .map((one) => one.set);
 export function noteRestored(t: Tx, one: Restored, did: Did): void {
   putMeta(t, RESTORED_FROM, JSON.stringify([...restoresIn(t), one]), one.at);
   putMeta(t, DID, JSON.stringify(did), one.at);

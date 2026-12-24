@@ -60,6 +60,7 @@ export function backupModule(o: { dir: DataDir }): DaemonModule {
         ...{ identity: () => h.port('identity'), audit: () => h.port('audit') },
         ledger: () => h.optional('ledgerCopy'),
         destination: () => (configured() ? destination : null),
+        held: () => h.optional('restoreSteps')?.heldSets() ?? [],
         async superseded() {
           await h.port('engine').pause('backup');
           backups.replaced();
@@ -122,6 +123,14 @@ function answerHost(client: HostAnswers, b: Backups, losses: LossList): void {
   client.handle('daemon.backup_status', () => b.status());
   client.handle('daemon.backup_keep', async ({ set, keep }) => {
     await b.keep(requireSet(set), keep);
+    return { ok: true };
+  });
+  // Xinu Host has compared the key from the owner's paper with the one in the Keychain (rule 29).
+  client.handle('daemon.restore_drill', ({ set }) => {
+    startable(b);
+    if (b.newestGood() === null)
+      throw new XinuError('not_found', 'there is no backup yet', { reason: 'no_backup' });
+    b.beginTest(set === undefined ? undefined : requireSet(set), 'drill');
     return { ok: true };
   });
   client.handle('daemon.loss_list', () => ({ items: losses.list() }));

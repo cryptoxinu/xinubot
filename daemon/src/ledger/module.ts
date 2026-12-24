@@ -21,7 +21,10 @@ export function ledgerModule(o: { dir: DataDir }): DaemonModule {
         purger: () => h.optional('purger'),
         backups: () => h.optional('backupService'),
         pause: () => h.port('engine').pause('ledger'),
-        end: (t, e) => endTrust(t, e, { devices: h.port('devices'), policy: h.port('policyChanges') }),
+        end: (t, e) =>
+          endTrust(t, e, {
+            ...{ devices: h.port('devices'), policy: h.port('policyChanges'), stops: made.stops },
+          }),
       });
       ledger = made;
       h.provide('revocationLedger', made);

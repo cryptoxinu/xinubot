@@ -57,24 +57,29 @@ export const isStale = (s: KnownSet, purges: readonly PurgeLine[]): boolean => m
 
 /**
  * What may be removed now. `verified`: the newest set that was read back whole; it never goes, and a stale one goes only
- * when that one is newer and knows the purge.
+ * when that one is newer and knows the purge. `held`: a restore began from it, so it is not counted for a while, and only
+ * a purge takes it away.
  */
 export function toRemove(o: {
   sets: readonly KnownSet[];
   purges: readonly PurgeLine[];
   verified: string;
+  held?: readonly string[];
   now: number;
   zone: string;
 }): string[] {
   const best = o.sets.find((s) => s.name === o.verified);
   if (best === undefined) return [];
-  const counted = o.sets.filter((s) => s.kept === null);
-  const kept = keptByAge(counted, o.zone);
+  const stays = (s: KnownSet): boolean => s.kept !== null || o.held?.includes(s.name) === true;
+  const kept = keptByAge(
+    o.sets.filter((s) => !stays(s)),
+    o.zone,
+  );
   return o.sets
     .filter((s) => {
       if (s.name === best.name || inOrder(s, best) > 0) return false;
       const due = missedBy(s, o.purges).some((p) => p.n <= best.ledgerN && p.at + STALE_MS <= o.now);
-      return due || (s.kept === null && !kept.has(s.name));
+      return due || (!stays(s) && !kept.has(s.name));
     })
     .map((s) => s.name);
 }

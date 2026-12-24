@@ -1,6 +1,8 @@
 import type { Proof } from '@xinu/proto';
 import type { LedgerSide } from '../backup/service.ts';
+import type { Tx } from '../store/index.ts';
 import type { MemoryLedgerEntry } from './entries.ts';
+import type { StopAgain } from './trust.ts';
 
 /** What was forgotten, purged and revoked, in a file of its own that no older copy of the database can undo. */
 export interface RevocationLedger {
@@ -9,6 +11,13 @@ export interface RevocationLedger {
    * still holds a plain copy. A repeat adds no line.
    */
   append(e: MemoryLedgerEntry): Promise<number>;
+  /**
+   * In the transaction of the stop: the owner stopped this, or made it smaller, and no older copy brings it back. What
+   * the owner signs again later stands.
+   */
+  stopped(t: Tx, thing: string, id: string): void;
+  /** In `wire`, by the part whose thing it is. A line of a thing that nobody can stop again holds up the start. */
+  onStopped(thing: string, again: StopAgain): void;
   /** By the id of the tombstone, the device or the key. */
   proof(id: string): Proof;
 }

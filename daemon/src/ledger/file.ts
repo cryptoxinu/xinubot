@@ -133,7 +133,7 @@ export class LedgerFile {
   find(e: LedgerEntry): number | null {
     return this.#names.get(nameOf(e)) ?? null;
   }
-  numberOf(kind: Exclude<LedgerKind, 'host_approval'>, id: string): number | null {
+  numberOf(kind: Exclude<LedgerKind, 'host_approval' | 'stopped'>, id: string): number | null {
     return this.#names.get(`${kind} ${id}`) ?? null;
   }
   /** Whether a line names this device, or this key as one that ended. */

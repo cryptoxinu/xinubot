@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { newKey } from '@xinu/proto/keys';
+import { putMeta } from '../../src/backup/claim.ts';
 import { proofHolds } from '../../src/gateway/identity.ts';
 import type { IdentityKey } from '../../src/gateway/ports.ts';
 import { proofBodyOf } from '../../src/ledger/entries.ts';
@@ -273,6 +274,36 @@ test('ledger.trust_lines: what ended stays ended in a copy from before, and a sw
   assert.equal(x.lines().filter((l) => l.kind === 'host_approval').length, 1);
   hostOff(x);
   assert.equal(x.lines().filter((l) => l.kind === 'host_approval').length, 2, 'each time has its own line');
+});
+
+test('ledger.stopped: what the owner stopped stays stopped with an old copy, and what is signed again later stands', async (t) => {
+  const x = await ledgerLab(t);
+  const mandate = (state: string): void =>
+    x.p.tx((tx) => {
+      putMeta(tx, 'fake_mandate:man_1', state, 1);
+      if (state === 'stopped') x.ledger.stopped(tx, 'mandate', 'man_1');
+    });
+  mandate('runs');
+  const back = await x.snapshot();
+  mandate('stopped');
+  await back();
+  assert.equal(x.meta('fake_mandate:man_1'), 'stopped');
+  mandate('runs');
+  await x.p.crash();
+  assert.equal(x.meta('fake_mandate:man_1'), 'runs');
+  mandate('stopped');
+  assert.deepEqual(
+    x.lines().map((l) => [l.kind, l.proof]),
+    [
+      ['stopped', undefined],
+      ['stopped', undefined],
+    ],
+  );
+
+  // Rather no start than one in which something runs that was stopped.
+  const again = await x.snapshot();
+  x.p.tx((tx) => x.ledger.stopped(tx, 'unheard_of', 'a'));
+  await assert.rejects(again(), /unheard_of/);
 });
 
 test('ledger.since: every purge, revoked device and ended key with the word of the present key', async (t) => {

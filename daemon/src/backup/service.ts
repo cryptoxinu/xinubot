@@ -86,6 +86,8 @@ export interface ServiceParts {
   key: () => Promise<KeyBundle>;
   /** Free on the volume of the data. */
   free?: () => Promise<number>;
+  /** The sets that a restore began from a short while ago (rule 16). */
+  held?: () => readonly string[];
   /** Another Mac has taken over: nothing more is written there. */
   superseded: () => Promise<void>;
 }
@@ -511,7 +513,7 @@ export class BackupRunner {
     const { clock, store } = this.#p;
     const now = clock.now();
     const gone = toRemove({
-      ...{ sets: knownSets(index), purges: this.#purges(), verified, now },
+      ...{ sets: knownSets(index), purges: this.#purges(), verified, now, held: this.#p.held?.() ?? [] },
       zone: store().readTx((t) => ownerZone(t)),
     });
     for (const set of gone) await this.#drop(r.place.to, index, set);

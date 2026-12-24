@@ -16,8 +16,9 @@ const HOUR = 60 * 60 * 1000;
 /** From two days before a purged set must be gone, a new one is tried for. */
 const AHEAD_MS = STALE_MS - RENEW_MS;
 
-/** What the light test of part `restore` does with the newest good set. It resolves with whether all of it held. */
-export type LightTest = (set?: string) => Promise<{ set: string; ok: boolean }>;
+export type TestMode = 'light' | 'drill';
+/** What part `restore` does to try a set, the newest good one when none is named. It resolves with whether all of it held. */
+export type LightTest = (set?: string, mode?: TestMode) => Promise<{ set: string; ok: boolean }>;
 
 export interface BackupsParts {
   clock: Clock;
@@ -130,12 +131,12 @@ export class Backups {
     await this.test();
   }
 
-  /** The light test, of the newest good set when none is named. */
-  async test(set?: string): Promise<boolean> {
+  /** Of the newest good set when none is named. The drill, which the owner begins at Xinu Host, opens every file. */
+  async test(set?: string, mode: TestMode = 'light'): Promise<boolean> {
     const test = this.#p.test();
     if (test === null) return false;
     try {
-      const { ok } = await test(set);
+      const { ok } = await test(set, mode);
       this.#tested(ok, 'it did not open as it was written');
       return ok;
     } catch (e) {
@@ -146,8 +147,8 @@ export class Backups {
       return false;
     }
   }
-  beginTest(set?: string): void {
-    this.#later(this.test(set));
+  beginTest(set?: string, mode: TestMode = 'light'): void {
+    this.#later(this.test(set, mode));
   }
   testState(): 'ok' | 'never' | 'failed' | 'drill_due' {
     if (this.#testFailed) return 'failed';

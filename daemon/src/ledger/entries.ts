@@ -36,6 +36,7 @@ export type TrustEntry = { v: 1; at: number } & (
   | { kind: 'device'; deviceId: string; keyIds: string[] }
   | { kind: 'key'; keyId: string; deviceId: string; why: 'dropped' | 'replaced' }
   | { kind: 'host_approval'; id: string }
+  | { kind: 'stopped'; thing: string; id: string }
 );
 export type LedgerEntry = MemoryLedgerEntry | TrustEntry;
 export type LedgerKind = LedgerEntry['kind'];
@@ -49,6 +50,7 @@ export const idOf = (e: LedgerEntry): string => {
     case 'key':
       return e.keyId;
     case 'host_approval':
+    case 'stopped':
     case 'service_delete':
       return e.id;
     case 'purge':
@@ -57,9 +59,13 @@ export const idOf = (e: LedgerEntry): string => {
       return e.tombstoneId;
   }
 };
-/** Two lines with the same name say the same. The switch for approval at the host can be thrown more than once. */
+/** What the owner can switch on again, so that it can end more than once. */
+export type SwitchEntry = Extract<TrustEntry, { kind: 'host_approval' | 'stopped' }>;
+export const isSwitch = (e: LedgerEntry): e is SwitchEntry =>
+  e.kind === 'host_approval' || e.kind === 'stopped';
+/** Two lines with the same name say the same. Each end of a switch is a line of its own. */
 export const nameOf = (e: LedgerEntry): string =>
-  `${e.kind} ${idOf(e)}${e.kind === 'host_approval' ? ` ${e.at}` : ''}`;
+  [e.kind, ...(e.kind === 'stopped' ? [e.thing] : []), idOf(e), ...(isSwitch(e) ? [e.at] : [])].join(' ');
 
 /** What the daemon signs of a line, for the clients. Null: this kind is for the daemon alone. */
 export function proofBodyOf(e: LedgerEntry): ProofBody | null {
@@ -83,6 +89,7 @@ const FORMS: Readonly<Record<LedgerKind, Form>> = {
   device: { deviceId: text, keyIds: texts },
   key: { keyId: text, deviceId: text, why: (v) => v === 'dropped' || v === 'replaced' },
   host_approval: { id: text },
+  stopped: { thing: text, id: text },
 };
 
 const FORM_OF = new Map<unknown, Form>(Object.entries(FORMS));

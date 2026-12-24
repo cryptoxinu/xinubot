@@ -66,8 +66,8 @@ export class RestoreTests implements RestoreService {
     return report;
   }
 
-  readonly light: LightTest = async (set) => {
-    const report = await this.test('light', set);
+  readonly light: LightTest = async (set, mode = 'light') => {
+    const report = await this.test(mode, set);
     return { set: report.set, ok: held(report) };
   };
 }

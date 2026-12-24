@@ -61,6 +61,7 @@ test('restore.rehearsal: a used daemon is backed up, lost, restored in an empty 
     setsIn(disk).some((x) => x.includes(`-e${told.report.epoch}-`)),
     JSON.stringify(now),
   );
+  assert.ok(setsIn(disk).includes(set), 'the one that was restored from stays, though it is of the same day');
   assert.equal((await status()).state, 'awaiting_owner');
   assert.equal(d.script.seen.length, 0);
   const authority = d.phone.own({ kind: 'resume' }) as unknown as JsonObject;

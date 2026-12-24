@@ -87,6 +87,17 @@ test('retention.table: a set that the owner keeps is not counted, and a later pu
   assert.deepEqual(at(NOON + 40 * DAY, [second], newer), [kept.name, old.name, best.name]);
 });
 
+test('retention.table: the set of a restore outlives its day, and a purge still takes it away', () => {
+  const from = set(NOON, 5);
+  const best = set(NOON + 3600_000, 6, { epoch: 9, ledgerN: 1 });
+  const o = { sets: [from, best], verified: best.name, now: best.at, zone: ZONE };
+  assert.deepEqual(toRemove({ ...o, purges: [] }), [from.name]);
+  assert.deepEqual(toRemove({ ...o, purges: [], held: [from.name] }), []);
+  const purges = [{ n: 1, id: 'tmb_1', at: NOON }];
+  assert.deepEqual(toRemove({ ...o, purges, held: [from.name] }), []);
+  assert.deepEqual(toRemove({ ...o, purges, held: [from.name], now: NOON + STALE_MS }), [from.name]);
+});
+
 test('destination.missing and prune.new_set_first: away for 40 days, and no old set goes before a new one is good', async (t) => {
   const lab = await backupLab(t);
   await lab.say('the words that go');

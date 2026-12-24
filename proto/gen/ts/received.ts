@@ -2384,6 +2384,10 @@ export interface BackupConfigureParams {
   fingerprint: string;
 }
 
+export interface RestoreDrillParams {
+  set?: string;
+}
+
 export interface BackupKeepParams {
   set: string;
   keep: boolean;
@@ -2967,6 +2971,7 @@ export interface ReceivedTypes {
   "LossItem": LossItem;
   "LossList": LossList;
   "BackupConfigureParams": BackupConfigureParams;
+  "RestoreDrillParams": RestoreDrillParams;
   "BackupKeepParams": BackupKeepParams;
   "RecipeVoice": RecipeVoice;
   "RecipeLook": RecipeLook;

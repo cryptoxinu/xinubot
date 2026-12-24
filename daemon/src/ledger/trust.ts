@@ -1,3 +1,4 @@
+import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { DeviceService } from '../gateway/ports.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
@@ -5,12 +6,25 @@ import { restoresIn } from '../restore/restored.ts';
 import type { Tx } from '../store/index.ts';
 import type { LedgerEntry, TrustEntry } from './entries.ts';
 
+/** Stops it in a database that may not know of it. A repeat changes nothing. */
+export type StopAgain = (t: Tx, id: string) => void;
+
 /** Does what a line says where the database lacks it (rule 39). A repeat changes nothing. */
 export function endTrust(
   t: Tx,
   e: TrustEntry,
-  by: { devices: Pick<DeviceService, 'endAgain'>; policy: Pick<PolicyChanges, 'endHostApproval'> },
+  by: {
+    devices: Pick<DeviceService, 'endAgain'>;
+    policy: Pick<PolicyChanges, 'endHostApproval'>;
+    /** Of each thing that can be stopped, what stops it again. */
+    stops: ReadonlyMap<string, StopAgain>;
+  },
 ): void {
+  if (e.kind === 'stopped') {
+    const again = by.stops.get(e.thing);
+    if (again === undefined) throw new XinuError('unsupported', `nobody here can stop a ${e.thing}`);
+    return again(t, e.id);
+  }
   if (e.kind === 'host_approval') by.policy.endHostApproval(t);
   else if (e.kind === 'device') by.devices.endAgain(t, { deviceId: e.deviceId });
   else by.devices.endAgain(t, { deviceId: e.deviceId, key: { id: e.keyId, why: e.why } });

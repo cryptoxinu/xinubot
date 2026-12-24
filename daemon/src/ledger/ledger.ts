@@ -22,15 +22,17 @@ import {
   type LedgerEntry,
   type LedgerLine,
   type MemoryLedgerEntry,
+  type SwitchEntry,
   type TrustEntry,
   entryOf,
   idOf,
+  isSwitch,
   nameOf,
   proofBodyOf,
 } from './entries.ts';
 import { LedgerFile, type NewLine } from './file.ts';
 import type { LedgerState, Purger, Replayed, RevocationLedger } from './port.ts';
-import { trustIn } from './trust.ts';
+import { type StopAgain, trustIn } from './trust.ts';
 
 FAULT: defineFaultPoints('ledger', [
   ...['before_ledger_append', 'after_ledger_append', 'before_ledger_copy', 'after_ledger_copy'],
@@ -70,6 +72,7 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
   readonly #owed = new Set<number>();
   /** What is being done again now, by name: whoever does it may ask for its line once more. */
   readonly #doing = new Set<string>();
+  readonly stops = new Map<string, StopAgain>();
   #settling: Promise<unknown> = Promise.resolve();
   #copying: Promise<unknown> = Promise.resolve();
   #copyWaits: Promise<'copied' | 'pending'> | null = null;
@@ -131,8 +134,16 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
     this.#trust(t, { v: 1, kind: 'key', at: this.#p.clock.now(), keyId, deviceId, why });
   }
   hostApprovalOff(t: Tx, itemId: string): void {
-    // Each time is a line of its own, as the owner can switch it on again in between.
-    const entry: TrustEntry = { v: 1, kind: 'host_approval', at: this.#p.clock.now(), id: itemId };
+    this.#off(t, { v: 1, kind: 'host_approval', at: this.#p.clock.now(), id: itemId });
+  }
+  stopped(t: Tx, thing: string, id: string): void {
+    this.#off(t, { v: 1, kind: 'stopped', at: this.#p.clock.now(), thing, id });
+  }
+  onStopped(thing: string, again: StopAgain): void {
+    this.stops.set(thing, again);
+  }
+  /** Each time is a line of its own, as the owner can switch it on again in between. */
+  #off(t: Tx, entry: SwitchEntry): void {
     while (this.#file.find(entry) !== null) entry.at += 1;
     this.#trust(t, entry);
   }
@@ -215,7 +226,7 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
     const done: Replayed = { applied: 0, remaining: [], unresolved: [] };
     for (const line of this.#file.lines(from)) {
       // A switch that the owner signed on again after its line stands.
-      if (line.kind === 'host_approval' && line.n <= noted) continue;
+      if (isSwitch(line) && line.n <= noted) continue;
       const { remaining, unresolved } = await this.#do(line);
       done.applied += 1;
       done.remaining.push(...remaining);
@@ -254,7 +265,7 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
     const name = nameOf(entry);
     this.#doing.add(name);
     try {
-      if (entry.kind === 'device' || entry.kind === 'key' || entry.kind === 'host_approval') {
+      if (entry.kind === 'device' || entry.kind === 'key' || isSwitch(entry)) {
         this.#p.store().tx((t) => this.#p.end(t, entry));
         return { remaining: [], unresolved: [] };
       }

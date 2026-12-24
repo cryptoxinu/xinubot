@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { newKey } from '@xinu/proto/keys';
+import { putMeta } from '../../src/backup/claim.ts';
 import type { SealedPlace } from '../../src/backup/place.ts';
 import { loopback } from '../../src/gateway/loopback.ts';
 import { gatewayModule } from '../../src/gateway/module.ts';
@@ -93,6 +94,10 @@ export async function ledgerLab(
       h.provide('purger', now.purger);
       h.provide('backupService', now.backups as unknown as PortMap['backupService']);
       h.provide('identity', identity.now);
+      // A thing of its own that the owner can stop, kept in `meta`.
+      h.extend('revocationLedger', (l) =>
+        l.onStopped('mandate', (t, id) => putMeta(t, `fake_mandate:${id}`, 'stopped', h.clock.now())),
+      );
       h.provide('pairingHost', new FakePairingHost(() => h));
     },
   });

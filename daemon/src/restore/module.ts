@@ -9,6 +9,7 @@ import type { Replayed } from '../ledger/port.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { type Journal, RestoreFiles, isPast } from './journal.ts';
 import { type RestoreReport, reportOf } from './report.ts';
+import { heldSets } from './restored.ts';
 import { type RestoreService, RestoreTests } from './test.ts';
 import { commitRestore } from './transaction.ts';
 
@@ -22,6 +23,8 @@ export interface RestoreSteps {
   ran(done: RunResult | null, why?: string): Promise<void>;
   /** A first set under the new epoch is still to be made. */
   owesSet(): boolean;
+  /** The sets that a restore of the last 14 days began from. */
+  heldSets(): string[];
 }
 
 declare module '../host.ts' {
@@ -72,6 +75,7 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
       const j = files.journal();
       return j !== null && isPast(j, 'replayed');
     },
+    heldSets: () => host.store.readTx((r) => heldSets(r, host.clock.now())),
   };
 
   /** Until the owner lets the system go on, there is a report to read. */
