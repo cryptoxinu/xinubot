@@ -56,7 +56,10 @@ const CREATE = {
     slug: { ...text(64), description: 'Short name of the new bot: small letters, digits and -' },
     spaces: { ...names64, minItems: 1, maxItems: 2, description: 'work, personal or both' },
     starter: { type: 'string', enum: starters(), description: 'A bot that ships with this program' },
-    recipeBlob: { ...text(64), description: 'SHA-256 of a recipe file attached in this chat' },
+    recipeBlob: {
+      ...text(64),
+      description: 'SHA-256 of a recipe file that is in this chat, attached or on a file card',
+    },
     name: text(40),
     role: { ...text(100), description: 'One line on what it is for' },
     soul: text(2000),
@@ -354,7 +357,9 @@ const isAttached = (r: Reader, threadId: string, sha: string): boolean =>
   r
     .prepare(
       `SELECT 1 FROM messages m, json_each(m.blocks) b
-       WHERE m.thread_id = ? AND json_extract(b.value, '$.blob') = ? LIMIT 1`,
+       WHERE m.thread_id = ?1 AND json_extract(b.value, '$.blob') = ?2
+       UNION ALL
+       SELECT 1 FROM cards WHERE thread_id = ?1 AND kind = 'file' AND json_extract(body, '$.blob') = ?2 LIMIT 1`,
     )
     .get([threadId, sha]) !== undefined;
 

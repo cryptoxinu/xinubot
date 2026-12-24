@@ -183,3 +183,20 @@ test('recipe.export_filter', async (t) => {
   assert.equal(plain.text.match(/CANARY/g), null);
   await assert.rejects(b.admin(w, 'export', { bot: 'primary' }), codeIs('policy_blocked'));
 });
+
+test('bot.create_from_card: a recipe that a bot put on a card is taken in that chat, and in no other', async (t) => {
+  const b = await botsStart(t);
+  await b.made('ada', { spaces: ['work'] });
+  const thread = b.thread('work', 'primary');
+  const w = await b.atWork({ thread });
+  await b.admin(w, 'export', { bot: 'ada' });
+  const [{ body } = { body: {} as JsonObject }] = b.cards('file');
+  const recipeBlob = body['blob'] ?? null;
+  const given: JsonObject = { slug: 'eve', spaces: ['work'], recipeBlob, reason: 'The owner asked' };
+  const done = await b.create(w, given, 'once');
+  assert.equal(done.said?.status, 'created');
+  assert.ok(has(b, 'eve'));
+  await w.end();
+  const elsewhere = await b.atWork({ thread: b.thread('work', 'primary') });
+  await assert.rejects(b.create(elsewhere, { ...given, slug: 'finn' }, null), codeIs('not_found'));
+});
