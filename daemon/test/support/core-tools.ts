@@ -98,8 +98,13 @@ export async function coreTools(
   {
     wire,
     isLocal = () => Promise.resolve(true),
+    more,
     ...shell
-  }: ShellTestParts & { wire?: (h: Host) => void; isLocal?: IsLocal } = {},
+  }: ShellTestParts & {
+    wire?: (h: Host) => void;
+    isLocal?: IsLocal;
+    more?: (root: string) => DaemonModule[];
+  } = {},
 ): Promise<CoreTools> {
   const got: Partial<ReturnType<typeof wireTools>> = {};
   const owner = ownerRoot(t);
@@ -120,6 +125,7 @@ export async function coreTools(
       tools: ({ root }) => [
         coreToolsModule({ folder: root, toTrash, isLocal }),
         onRealTime(coreShellModule({ folder: root, ...shell })),
+        ...(more?.(root) ?? []),
       ],
     },
   );
