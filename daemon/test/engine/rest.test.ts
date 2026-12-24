@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { type FileHandle, open, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { promisify } from 'node:util';
+import { brotliCompress } from 'node:zlib';
 import { rest } from '../support/engine-start.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 
@@ -48,6 +51,32 @@ test('clock.slow_read: no time passes while a file is read, and what waits after
   await Promise.all([passed, work]);
   assert.equal(meanwhile, 0);
   assert.deepEqual(told, ['late, at 0', 'the end, at 100', 'the limit, at 500']);
+});
+
+test('clock.slow_steps: each step of a read holds the time, also the closing of its file', async (t) => {
+  const path = join(slowFile(t), '../file');
+  await writeFile(path, 'a page');
+  /** Work for every thread that files are read with, so that the next step has to wait for one. It is not a file itself. */
+  const busy = (): Promise<unknown> =>
+    Promise.all(Array.from({ length: 8 }, () => promisify(brotliCompress)(randomBytes(300_000))));
+  let file: FileHandle | null = null;
+  const steps: [string, () => Promise<unknown>][] = [
+    ['open', async () => (file = await open(path))],
+    ['stat', async () => file?.stat()],
+    ['read', async () => file?.read(Buffer.alloc(6), 0, 6, 0)],
+    ['close', async () => file?.close()],
+    ['readFile', () => readFile(path)],
+    ['writeFile', () => writeFile(path, 'another')],
+  ];
+  for (const [name, step] of steps) {
+    const clock = new FakeClock(0);
+    const threads = busy();
+    let ended = -1;
+    const work = step().then(() => (ended = clock.now()));
+    await clock.advance(1_000);
+    assert.equal(ended, 0, name);
+    await Promise.all([work, threads]);
+  }
 });
 
 // `race.expiry_dispatch` failed by this: `race` let the send go on while the clock was still 20 s before the end of the
