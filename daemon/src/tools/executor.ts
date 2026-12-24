@@ -1,6 +1,5 @@
 import type { Effect, Json } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { withDeadline } from '../clock.ts';
 import { actionsWhere, epochOf, readAction } from '../engine/rows.ts';
 import {
   type Action,
@@ -19,16 +18,20 @@ import { botCards } from './bot-cards.ts';
 import { TOOL_CALL } from './call.ts';
 import { NONE } from './labels.ts';
 import { Lane } from './lane.ts';
+import { CallLimits, NeverBegun, Stopped } from './limits.ts';
 import {
   type Outcome,
+  brokenOff,
   called,
   failure,
   fieldsOf,
   outcomeOf,
+  refOf,
   refused,
   said,
   stopped,
   targetOf,
+  told,
   waiting,
 } from './outcome.ts';
 import type { Judge } from './policy-port.ts';
@@ -114,40 +117,54 @@ export class Executor implements ToolExecutor {
   }
 
   async call(c: ToolCall, ctx: RunContext): Promise<Called> {
-    let lane = this.#lanes.get(ctx);
-    if (lane === undefined) this.#lanes.set(ctx, (lane = new Lane()));
+    const lane = this.#lane(ctx);
     const next = await lane.enter();
     try {
-      const idle = lane.waiting
-        ? said('not started: an earlier call waits for the owner')
-        : ctx.signal.aborted
-          ? stopped()
-          : null;
+      const halted = (): Outcome | null =>
+        lane.waiting
+          ? said('not started: an earlier call waits for the owner')
+          : ctx.signal.aborted
+            ? stopped()
+            : null;
+      const idle = halted();
       const at = this.#begin(c, ctx, idle === null);
-      if (idle !== null) return this.#steps.close(at, null, idle);
+      if (idle !== null) return this.#settle(at, null, idle);
       const ready = await this.#prepare(at, c);
-      if (!('tool' in ready)) return this.#steps.close(at, null, ready);
-      // What is no read is judged by the labels of everything before it.
+      if (!('tool' in ready)) return this.#settle(at, null, ready);
+      // What is no read is judged by the labels of everything before it, and a read before it may have begun to wait.
       if (ready.effect !== 'read') await lane.quiet();
+      const before = halted();
+      if (before !== null) return this.#settle(at, null, before);
       const judged = await this.#judge(at, ready);
-      if (!('decision' in judged)) return this.#steps.close(at, ready.op, judged);
+      if (!('decision' in judged)) return this.#settle(at, ready.op, judged);
 
-      if (judged.decision.answer === 'allow' && ready.effect === 'read') {
-        await lane.room();
-        const reading = lane.read(
-          this.#attempt(at, ready).then((out) => this.#steps.close(at, ready.op, out)),
-        );
-        next();
-        return await reading;
-      }
-      await lane.quiet();
-      const out = await this.#act(at, ready, judged);
-      if (out.wait === undefined) return this.#steps.close(at, ready.op, out);
-      lane.waiting = true;
-      return this.#steps.park(at, out, out.wait);
+      const reads = judged.decision.answer === 'allow' && ready.effect === 'read';
+      await (reads ? lane.room() : lane.quiet());
+      const now = halted();
+      if (now !== null) return this.#settle(at, null, now);
+      if (!reads) return this.#settle(at, ready.op, await this.#act(at, ready, judged));
+      const reading = lane.read(this.#attempt(at, ready).then((out) => this.#settle(at, ready.op, out)));
+      next();
+      return await reading;
     } finally {
       next();
     }
+  }
+
+  #lane(ctx: RunContext): Lane {
+    const there = this.#lanes.get(ctx);
+    if (there !== undefined) return there;
+    const lane = new Lane();
+    this.#lanes.set(ctx, lane);
+    return lane;
+  }
+
+  /** The end of every call, new or resumed: what waits is parked and holds back the ones after it, the rest is closed. */
+  #settle(at: At, op: Operation | null, out: Outcome): Called {
+    if (out.wait === undefined) return this.#steps.close(at, op, out);
+    // The model has gone on without a late one already.
+    if (at.late === undefined) this.#lane(at.ctx).waiting = true;
+    return this.#steps.park(at, out, out.wait);
   }
 
   // -- A call, step by step
@@ -166,7 +183,7 @@ export class Executor implements ToolExecutor {
     });
     return {
       ...{ ctx, callId: c.id, stepId: step.id, name, operation, args: kept },
-      ...{ blob: null, old: false },
+      ...{ blob: null, old: false, limits: new CallLimits(this.#p.clock, ctx.signal, TOOL_MS) },
     };
   }
 
@@ -194,24 +211,31 @@ export class Executor implements ToolExecutor {
   }
 
   async #find(at: At): Promise<{ tool: Tool; op: Operation } | Outcome> {
-    const { tools, need, whyOff, log } = this.#p;
+    const { tools, need, whyOff } = this.#p;
     const unknown = refused('not_found', 'there is no such tool; look for one with tool_search');
     const module = tools.moduleOf(at.name);
     if (module === null) return unknown;
     try {
-      if ((await need(module)) === 'off')
+      if ((await at.limits.run(() => need(module))) === 'off')
         return refused('tool_failed', whyOff(module) ?? `${module} is switched off.`);
-      const tool = await tools.find(at.name, this.#context(at));
+      const tool = await at.limits.run((signal) => tools.find(at.name, this.#context(at, signal)));
       if (tool === null) return unknown;
       const op = Object.hasOwn(tool.operations, at.operation) ? tool.operations[at.operation] : undefined;
       if (op === undefined || op.engineOnly === true)
         return refused('invalid_argument', `${tool.name} has no such operation`);
+      at.limits.allow(op.timeoutMs ?? TOOL_MS);
       return { tool, op };
     } catch (e) {
-      if (e instanceof LeaseLost) throw e;
-      log().error('tools.find', e, { step: at.stepId });
-      return failure(e);
+      return this.#unprepared(at, e, 'tools.find');
     }
+  }
+
+  /** Nothing was done for a call that broke off before the tool was called. */
+  #unprepared(at: At, e: unknown, what: string): Outcome {
+    if (e instanceof LeaseLost) throw e;
+    const over = e instanceof NeverBegun || e instanceof Stopped;
+    if (!over) this.#p.log().error(what, e, { step: at.stepId });
+    return brokenOff(e, true);
   }
 
   #effectOf(at: At, op: Operation): Effect {
@@ -248,7 +272,11 @@ export class Executor implements ToolExecutor {
           'policy_blocked',
           'this tool cannot say what it would do outside (rule tool.no_facts)',
         );
-      const facts = (await tool.facts?.(at.operation, structuredClone(at.args), this.#context(at))) ?? {
+      const stated = await at.limits.run(
+        async (signal) =>
+          await tool.facts?.(at.operation, structuredClone(at.args), this.#context(at, signal)),
+      );
+      const facts = stated ?? {
         ...{ subject: null, risks: [], target: {}, account: null, machine: 'host' },
         payload: new TextEncoder().encode(argsText(at.args)),
       };
@@ -260,18 +288,17 @@ export class Executor implements ToolExecutor {
       const intentId = p.intentId ?? this.#intent(run.id);
       if (intentId !== undefined) p = { ...p, intentId };
     } catch (e) {
-      if (e instanceof LeaseLost) throw e;
-      log().error('tools.facts', e, { step: at.stepId });
-      return failure(e);
+      return this.#unprepared(at, e, 'tools.facts');
     }
     let decision: Decision;
     try {
-      decision = await policy().evaluate(p);
+      decision = await at.limits.run(() => policy().evaluate(p));
       if (decision.answer !== 'allow' && decision.answer !== 'ask') {
         const rule = decision.rules.at(-1)?.ruleId ?? 'unknown';
         return refused(policy().refusalCode(decision), `this is not allowed (rule ${rule})`);
       }
     } catch (e) {
+      if (e instanceof Stopped || e instanceof NeverBegun) return this.#unprepared(at, e, 'tools.policy');
       log().error('tools.policy', e, { step: at.stepId });
       return refused('policy_blocked', 'this could not be judged, so it is not allowed (rule hard.error)');
     }
@@ -339,67 +366,58 @@ export class Executor implements ToolExecutor {
     return waiting(action.expiresAt);
   }
 
-  /** An approved action. The tool runs inside the dispatch and never beside it. */
+  /** An approved action. The tool runs inside the dispatch and never beside it, and its row says what came of it. */
   async #dispatch(at: At, ready: Ready, actionId: string): Promise<Outcome> {
     const { clock, store } = this.#p;
-    let out: Outcome | null = null;
+    const row = (id: string): Action => store().readTx((r) => readAction(r, id));
+    const outside = ready.effect === 'external_effect';
+    let ran: Outcome | null = null;
     try {
       const a = await at.ctx.effects.dispatch(actionId, async (key, signal, { target }, payload) => {
-        const outside = ready.effect === 'external_effect';
-        out = outside
-          ? await this.#invoke(at, ready, signal, { key, approved: { target, payload } })
-          : await this.#attempt(at, ready, signal);
-        if (out.receipt !== undefined) return out.receipt;
-        if (outside && out.isError === true) throw new XinuError('tool_failed', 'it ended in an error');
-        return {
-          level: outside ? ('submitted' as const) : ('read_back' as const),
-          ref: { stepId: at.stepId },
-          at: clock.now(),
-        };
+        const effect = outside ? { key, approved: { target, payload } } : {};
+        ran = await this.#attempt(at, ready, { signal, effect });
+        if (ran.receipt !== undefined) return ran.receipt;
+        if (ran.isError !== true)
+          return {
+            level: outside ? ('submitted' as const) : ('read_back' as const),
+            ...{ ref: { stepId: at.stepId }, at: clock.now() },
+          };
+        // A read that fails has changed nothing. Of anything else only a proof says that.
+        if (ready.effect === 'read') ran = { ...ran, applied: false };
+        if (ran.applied === false) throw new EffectNotApplied();
+        throw new XinuError(ran.code ?? 'tool_failed', 'it ended in an error');
       });
-      return a.state === 'confirmed' && out !== null ? out : outcomeOf(a);
+      return told(a, ran);
     } catch (e) {
       if (e instanceof LeaseLost) throw e;
       const next = e instanceof XinuError ? e.details?.['actionId'] : undefined;
-      if (typeof next !== 'string') return failure(e);
       // The same content was asked for again, so the call waits for that action (rule 17).
-      return waiting(store().readTx((r) => readAction(r, next)).expiresAt);
+      if (typeof next === 'string') return waiting(row(next).expiresAt);
+      const a = row(actionId);
+      return SENT.has(a.state) ? told(a, ran) : failure(e);
     }
   }
 
-  /** The one place that calls a tool. */
-  async #invoke(
+  /** The one place that calls a tool. How it ended is a result, whatever it was. */
+  async #attempt(
     at: At,
-    { tool }: Ready,
-    signal: AbortSignal,
-    effect: Pick<ToolContext, 'key' | 'approved'> = {},
+    { tool, effect }: Ready,
+    o: { signal?: AbortSignal; effect?: Pick<ToolContext, 'key' | 'approved'> } = {},
   ): Promise<Outcome> {
-    const context = { ...this.#context(at, signal), ...effect };
-    return tool.run(at.operation, structuredClone(at.args), context);
-  }
-
-  /** Something without an effect outside: its failure is a result like any other. */
-  async #attempt(at: At, ready: Ready, given: AbortSignal = at.ctx.signal): Promise<Outcome> {
-    const { clock, log } = this.#p;
-    const over = new AbortController();
-    const signal = AbortSignal.any([given, over.signal]);
-    const ms = ready.op.timeoutMs ?? TOOL_MS;
-    const cut = new Promise<never>((_, reject) => {
-      const stop = (): void => reject(new Stopped());
-      if (given.aborted) stop();
-      else given.addEventListener('abort', stop, { once: true, signal: over.signal });
-    });
     try {
-      const late = (): Error => new XinuError('timeout', `it took longer than ${ms / 1000} seconds`);
-      return await withDeadline(clock, ms, Promise.race([this.#invoke(at, ready, signal), cut]), late);
+      return await at.limits.run(
+        async (signal) =>
+          await tool.run(at.operation, structuredClone(at.args), {
+            ...this.#context(at, signal),
+            ...o.effect,
+          }),
+        o.signal,
+      );
     } catch (e) {
       if (e instanceof LeaseLost) throw e;
-      if (e instanceof Stopped || at.ctx.signal.aborted) return stopped();
-      if (e instanceof EffectNotApplied) return refused('tool_failed', 'nothing was done');
-      log().error('tools.run', e, { step: at.stepId });
-      return failure(e);
-    } finally {
-      over.abort();
+      const quiet = e instanceof EffectNotApplied || e instanceof Stopped;
+      if (!quiet) this.#p.log().error('tools.run', e, { step: at.stepId });
+      return brokenOff(e, effect === 'read');
     }
   }
 
@@ -438,7 +456,7 @@ export class Executor implements ToolExecutor {
       const { name, operation, args } = stored.call;
       const at: At = {
         ...{ ctx, callId: stored.callId, stepId: String(row['id']), name, operation, args },
-        ...{ blob, old: true },
+        ...{ blob, old: true, limits: new CallLimits(this.#p.clock, ctx.signal, TOOL_MS) },
       };
       const result = await this.#ended(at, stored, o.ending === true);
       if (result !== null) all.push(this.#resumed(at, stored, result));
@@ -462,14 +480,16 @@ export class Executor implements ToolExecutor {
   /** How a call that waited stands now. Null: it still waits, and nobody has to know yet. */
   async #ended(at: At, stored: StoredCall, ending: boolean): Promise<Called | null> {
     const late = stored.late !== undefined;
+    if (stored.wait !== undefined) {
+      if (late) at.late = 'over';
+      return this.#waited(at, stored.wait);
+    }
     const by = late ? undefined : at.ctx.resumed?.by;
-    if (stored.wait !== undefined) return this.#waited(at, stored.wait, by);
     const action = this.#p
       .store()
       .readTx((r) => actionsWhere(r, 'step_id = ?', [at.stepId]))
       .at(-1);
-    if (action === undefined)
-      return this.#steps.close(at, null, said('interrupted before anything was done'));
+    if (action === undefined) return this.#settle(at, null, said('interrupted before anything was done'));
     if (action.state === 'proposed') {
       if (late && !ending) return null;
       if (by === 'owner_message') return this.#stillWaiting(at);
@@ -477,23 +497,22 @@ export class Executor implements ToolExecutor {
     }
     if (stored.late === 'over' && stored.result !== undefined) return called(at.stepId, stored.result);
     if (late) at.late = 'over';
-    if (action.state !== 'approved') return this.#steps.close(at, null, outcomeOf(action));
+    if (action.state !== 'approved') return this.#settle(at, null, outcomeOf(action));
 
     const found = await this.#find(at);
     if (!('tool' in found)) {
       at.ctx.commit((t) => at.ctx.states.supersede(t, action.id, 'tool_gone'));
-      return this.#steps.close(at, null, found);
+      return this.#settle(at, null, found);
     }
     const ready = { ...found, effect: this.#effectOf(at, found.op) };
-    const out = await this.#dispatch(at, ready, action.id);
-    return out.wait === undefined ? this.#steps.close(at, ready.op, out) : { ...out, stepId: at.stepId };
+    return this.#settle(at, ready.op, await this.#dispatch(at, ready, action.id));
   }
 
   /** The model goes on with the owner's message; the action stays open. */
   #stillWaiting(at: At): Called {
     at.late = 'waiting';
     const out = said('still waiting for the answer of the owner, who has written a message meanwhile');
-    return this.#steps.close(at, null, { ...out, isError: false });
+    return this.#settle(at, null, { ...out, isError: false });
   }
 
   /** An action that nobody has answered yet; one whose card was held back is asked for again. */
@@ -510,34 +529,27 @@ export class Executor implements ToolExecutor {
       const { id, runId, stepId, tool, operation, target, machine, labels, account = null } = action;
       const facts = { ...action.facts, target, machine, labels, account, payload };
       const given = { ...facts, runId, stepId, actionId: id, tool, operation };
-      const out = await this.#ask(at, { ...given, effect: 'external_effect' }, action);
-      if (out.wait === undefined) return this.#steps.close(at, null, out);
+      return this.#settle(at, null, await this.#ask(at, { ...given, effect: 'external_effect' }, action));
     }
-    return { ...waiting(action.expiresAt), stepId: at.stepId };
+    return this.#settle(at, null, waiting(action.expiresAt));
   }
 
   /** The end of a wait that the tool itself asked for. */
-  async #waited(
-    at: At,
-    wait: ToolWait,
-    by: NonNullable<RunContext['resumed']>['by'] | undefined,
-  ): Promise<Called> {
-    if (by === undefined || by === 'crash' || by === 'limit' || by === 'decision')
+  async #waited(at: At, wait: ToolWait): Promise<Called> {
+    const { ref, by } = at.ctx.resumed ?? {};
+    const mine = ref === refOf(at.stepId, wait) || by === 'owner_message';
+    if (!mine || by === undefined || by === 'crash' || by === 'limit' || by === 'decision')
       // The engine ends the wait at once when it is over.
-      return { ...said(''), wait, stepId: at.stepId };
+      return this.#settle(at, null, { ...said(''), wait });
     const found = await this.#find(at);
-    if (!('tool' in found)) return this.#steps.close(at, null, found);
-    const ready = { ...found, effect: this.#effectOf(at, found.op) };
+    if (!('tool' in found)) return this.#settle(at, null, found);
     const waiter = found.tool;
-    if (waiter.resume === undefined) return this.#steps.close(at, null, this.#howItEnded(at, wait, by));
+    if (waiter.resume === undefined) return this.#settle(at, null, this.#howItEnded(at, wait, by));
     const end = { stepId: at.stepId, by };
     const goOn: Tool['run'] = (op, args, ctx) =>
       waiter.resume?.(op, args, ctx, end) ?? Promise.reject(new XinuError('unsupported', 'it cannot go on'));
-    const tool: Tool = { ...waiter, run: goOn };
-    const out = await this.#attempt(at, { ...ready, tool });
-    return out.wait === undefined
-      ? this.#steps.close(at, ready.op, out)
-      : this.#steps.park(at, out, out.wait);
+    const ready = { ...found, tool: { ...waiter, run: goOn }, effect: this.#effectOf(at, found.op) };
+    return this.#settle(at, ready.op, await this.#attempt(at, ready));
   }
 
   #howItEnded(
@@ -564,7 +576,8 @@ export class Executor implements ToolExecutor {
   }
 }
 
-class Stopped extends Error {}
+/** Once an action has left, its row alone says what became of it. */
+const SENT: ReadonlySet<Action['state']> = new Set(['dispatched', 'unconfirmed', 'confirmed', 'failed']);
 
 /** What `actions.facts` keeps. The effect is among it, because the second judgement at dispatch asks for it (L06). */
 function storedFacts(p: ProposedAction): StoredFacts {

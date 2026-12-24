@@ -13,6 +13,7 @@ import { messageTokens, textTokens } from '../prompt/estimate.ts';
 import type { Prefix } from '../prompt/types.ts';
 import { hasVolatile, volatileTokens, withVolatile } from '../prompt/volatile.ts';
 import type { Tx } from '../store/index.ts';
+import { refOf } from '../tools/outcome.ts';
 import type { Called, Resumed, ToolCall } from '../tools/types.ts';
 import { type Answer, ask } from './answer.ts';
 import { type CompactionParts, Compactor, afterNotes, beginsRun, cutPoint, keepWhole } from './compaction.ts';
@@ -107,8 +108,7 @@ function waitOf(results: readonly Called[]): Done | null {
   const r = results.find((x) => x.wait !== undefined);
   if (r?.wait === undefined) return null;
   const { needs, expiresAt } = r.wait;
-  const ref = r.wait.needs === 'draft_review' ? r.wait.draftId : r.stepId;
-  return { type: 'waiting', needs, stepId: r.stepId, ref, expiresAt };
+  return { type: 'waiting', needs, stepId: r.stepId, ref: refOf(r.stepId, r.wait), expiresAt };
 }
 
 /** Xinu Bot's own agent loop: a model, its tools, and the conversation as the rows of the store keep it. */

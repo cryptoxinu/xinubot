@@ -1,9 +1,10 @@
 import type { ErrorCode, Json } from '@xinu/proto';
-import type { Action } from '../engine/types.ts';
+import { type Action, EffectNotApplied } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { TOOL_CALL } from './call.ts';
+import { NeverBegun, Stopped } from './limits.ts';
 import type { StoredResult } from './stored.ts';
-import type { Called, ToolResult } from './types.ts';
+import type { Called, ToolResult, ToolWait } from './types.ts';
 
 /** `ours`: the text was written here, so it has no labels to declare. */
 export type Outcome = ToolResult & { code?: ErrorCode; ours?: true };
@@ -22,6 +23,41 @@ export const stopped = (): Outcome => said('stopped by the owner');
 export const failure = (e: unknown): Outcome =>
   e instanceof XinuError ? refused(e.code, e.message) : refused('tool_failed', 'the tool failed');
 
+const unknown = (what: string): Outcome =>
+  refused('outcome_unknown', `${what}, and nobody knows whether it was done; it is not tried again`);
+/** Codes that say only that something broke, not what the tool found. */
+const BROKE: ReadonlySet<ErrorCode> = new Set(['tool_failed', 'timeout']);
+
+/**
+ * What a call that threw comes to. A read changes nothing, so its failure is all there is to tell. Of anything else a
+ * failure is unknown, unless it is proved that nothing was done.
+ */
+export function brokenOff(e: unknown, reads: boolean): Outcome {
+  if (e instanceof NeverBegun) return { ...(e.why === null ? stopped() : failure(e.why)), applied: false };
+  if (e instanceof EffectNotApplied) return { ...refused('tool_failed', 'nothing was done'), applied: false };
+  if (e instanceof Stopped) return reads ? stopped() : unknown('the owner stopped it while it ran');
+  const known = e instanceof XinuError;
+  if (reads || (known && !BROKE.has(e.code))) return failure(e);
+  return unknown(known ? e.message : 'the tool failed');
+}
+
+/**
+ * The one way from a stored action to what the model reads. The row decides; what the tool said counts only where it
+ * agrees with the row, so a call reads the same at once, after a crash and in the next run.
+ */
+export function told(a: Action, ran: Outcome | null): Outcome {
+  const row = outcomeOf(a);
+  if (ran === null) return row;
+  if (a.state === 'failed') return ran.applied === false ? ran : row;
+  if (a.state !== 'confirmed') return row;
+  if (ran.isError !== true) return ran;
+  // It was done, and the tool had something to say against it.
+  if (ran.receipt === undefined) return row;
+  const { origin, labels, receipt } = ran;
+  const content = [...row.content, ...ran.content];
+  return { content, origin, receipt, isError: false, ...(labels === undefined ? {} : { labels }) };
+}
+
 export function fieldsOf(args: unknown): { op: string; rest: Json } {
   if (typeof args !== 'object' || args === null || Array.isArray(args)) return { op: '', rest: args as Json };
   const { op, ...rest } = args as Record<string, Json>;
@@ -33,12 +69,16 @@ export const waiting = (expiresAt: number): Outcome => ({
   ...{ isError: false, wait: { needs: 'approval', expiresAt } },
 });
 
+/** What the engine knows a wait by. */
+export const refOf = (stepId: string, w: ToolWait): string =>
+  w.needs === 'draft_review' ? w.draftId : stepId;
+
 export const called = (stepId: string, r: StoredResult): Called => ({
   ...{ stepId, content: r.content, isError: r.isError, origin: r.origin, labels: r.labels },
   ...(r.code === undefined ? {} : { code: r.code }),
 });
 
-/** An action that is over, as the model is told when no result of the tool is at hand. */
+/** An action as its row alone tells of it, when no result of the tool is at hand. */
 export function outcomeOf(a: Action): Outcome {
   const reason = a.stateReason === undefined ? '' : ` (${a.stateReason})`;
   switch (a.state) {

@@ -6,6 +6,7 @@ import type { Clock, Redactor } from '../ports.ts';
 import type { BlobStore, Tx } from '../store/index.ts';
 import { MAX_RESULT_CHARS, cutResult, textLength, wholeText } from './cut.ts';
 import { NONE, resultLabels } from './labels.ts';
+import type { CallLimits } from './limits.ts';
 import { type Outcome, called, refused } from './outcome.ts';
 import { type StoredCall, type StoredResult, jsonBlob } from './stored.ts';
 import type { Called, LabelStore, Operation, ToolWait } from './types.ts';
@@ -22,6 +23,7 @@ export interface At {
   blob: string | null;
   /** The step is of an earlier turn, or the engine has closed it already. */
   old: boolean;
+  limits: CallLimits;
   /** Goes into what is stored next. */
   late?: StoredCall['late'];
 }
@@ -49,7 +51,11 @@ export class StepRecords {
 
   /** Notes the call before anything can come of it, so that a crash leaves enough to go on. */
   pend(at: At, wait?: ToolWait): void {
-    const value = { ...this.of(at), ...(wait === undefined ? {} : { wait }) };
+    const value = {
+      ...this.of(at),
+      ...(wait === undefined ? {} : { wait }),
+      ...(at.late === undefined ? {} : { late: at.late }),
+    };
     const { labels } = this.#p.labels.read(at.ctx.run.threadId);
     at.ctx.commit((t) => this.replace(t, at, value, labels));
   }
@@ -62,9 +68,9 @@ export class StepRecords {
     at.blob = blob.sha256;
   }
 
+  /** An action that waits is known by its step, which was noted before it was proposed. */
   park(at: At, out: Outcome, wait: ToolWait): Called {
-    // An action that waits is known by its step.
-    this.pend(at, out.ours === true ? undefined : wait);
+    if (out.ours !== true) this.pend(at, wait);
     return { ...out, wait, stepId: at.stepId };
   }
 

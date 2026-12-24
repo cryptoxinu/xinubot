@@ -85,10 +85,12 @@ export interface ToolResult {
   labels?: Labels;
   isError?: boolean;
   /**
-   * Of an external effect. One that ends in an error without a receipt counts as unknown and ends the run, so a tool
-   * throws `EffectNotApplied` when it is proved that nothing happened.
+   * Of an external effect. An error without a receipt counts as unknown and ends the run, so a tool that has proof that
+   * nothing happened says so: with `applied: false`, or by throwing `EffectNotApplied` when it has no words for it.
    */
   receipt?: Receipt;
+  /** Of an error: it is proved that nothing was done. */
+  applied?: false;
   wait?: ToolWait;
 }
 

@@ -7,7 +7,7 @@ export const PARALLEL_READS = 4;
 export class Lane {
   #last: Promise<void> = Promise.resolve();
   readonly #reads = new Set<Promise<unknown>>();
-  /** A call waits for the owner: the ones after it do not start. */
+  /** A call waits, for the owner or for a child: the ones after it do not start. */
   waiting = false;
 
   /** Resolves when it is this call's turn. The answer lets the next one in. */
