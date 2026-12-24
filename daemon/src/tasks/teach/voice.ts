@@ -53,7 +53,7 @@ const without = (s: string): string => {
 export function confirmed(words: string): string {
   const core = without(words);
   const left =
-    /^(?:always )?(?:skip|leave out|exclude|drop|remove|avoid|ignore|no more|not|no|without|stop (?:using|checking|showing(?: me)?|looking at|including)|(?:never|don't|do not) (?:ever )?(?:show(?: me)?|include|take|use|look at|check|suggest|give me|pick|offer(?: me)?)(?: any(?:thing)?(?: with)?)?) (.+)$/iu.exec(
+    /^(?:always )?(?:skip|leave out|exclude|drop|remove|forget(?: about)?|delete|take out|get rid of|avoid|ignore|no more|not|no|without|stop (?:using|checking|showing(?: me)?|looking at|including)|(?:never|don't|do not) (?:ever )?(?:show(?: me)?|include|take|use|look at|check|suggest|give me|pick|offer(?: me)?)(?: any(?:thing)?(?: with)?)?) (.+)$/iu.exec(
       core.replace(/[’‘]/g, "'"),
     )?.[1];
   if (left !== undefined) {
@@ -66,11 +66,26 @@ export function confirmed(words: string): string {
     core,
   )?.[1];
   if (added !== undefined && /(?<!\p{L})(?:also|too|as well|add|include)(?!\p{L})/iu.test(words))
-    return `${upper(turnedInside(without(added).replace(/ (?:to|in|on) (?:the|this|that|your) (?:list|search|task)$/iu, '')))} too from now on.`;
+    return `${upper(turnedInside(without(added).replace(/ (?:to|in|on|for) (?:the|this|that|your|my) (?:\p{L}+ ){0,3}(?:list|search|task)$/iu, '')))} too from now on.`;
   if (/(?<!\p{L})(?:also|too|as well|plus)(?!\p{L})/iu.test(words) && core.split(' ').length <= 4)
     return `${upper(turnedInside(core))} too from now on.`;
   return `From now on: ${lowerFirst(voiced(core))}.`;
 }
+const TO_ALL =
+  /^(?:(?:hey|hi|ok|okay|listen|attention|note)[ ,]+)*(?:all of you(?: bots)?|all (?:my |the )?bots|every (?:one of you|bot|one)|everyone|everybody|you all|y'all|you guys|team|guys|ihr alle|alle bots)(?: here)?(?:\s*[,:–—-]\s*|\s+(?=(?:always|never|please|should|must|has to|have to)\b))|[ ,]+(?:all of you|every one of you|you all|everyone)$/giu;
+/** A rule of every bot without the words that call them. */
+export function forAll(words: string): string {
+  const rest = without(
+    words
+      .trim()
+      .replace(/[.!]+$/u, '')
+      .replace(TO_ALL, ''),
+  );
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+/** The same for a rule of every bot, which is not said by one of them for itself. */
+export const confirmedForAll = (words: string): string =>
+  `For every bot from now on: ${lowerFirst(voiced(forAll(words)))}.`;
 /** Turned as inside a sentence: the first letter stays as the owner wrote it. */
 const turnedInside = (s: string): string => voiced(`, ${s}`).slice(2);
 /** The first word of a sentence, small in the middle of one, unless it may be a name. */

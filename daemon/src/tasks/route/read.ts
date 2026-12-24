@@ -1,7 +1,7 @@
 import { sentencesOf } from '../../memory/pass/own-words.ts';
 import { recognise } from '../../vault/recognise.ts';
 import type { Home } from '../schema/types.ts';
-import { type Act, readAct } from './acts.ts';
+import { type Act, readAct, spelled } from './acts.ts';
 import * as cue from './cues.ts';
 import { spokenPlainly } from './spoken.ts';
 
@@ -9,6 +9,8 @@ import { spokenPlainly } from './spoken.ts';
 export interface KnownTask {
   name: string;
   title: string;
+  /** The names of the places where it looks. */
+  places?: readonly string[];
 }
 /** What is known beside the sentence itself. */
 export interface Around {
@@ -96,7 +98,9 @@ function readingOf(sentence: string, around: Around): Reading {
   const job = named ?? around.recent ?? null;
   const recent = around.recent ?? null;
   const last = around.last === undefined ? (recent === null ? null : ('task' as const)) : around.last;
-  const act = readAct(said, { named, recent, last });
+  const title = tasks.find((t) => t.name === named)?.title.toLowerCase();
+  const names = title === undefined || named === null ? {} : { names: [title, ...spelled(named)] };
+  const act = readAct(said, { named, recent, last, ...names });
   if (act !== null) return act;
   const all = cue.ALL_BOTS.test(said);
   const asks = QUESTION.test(said) || (said.length === plain.length - 1 && plain.endsWith('?'));
@@ -117,8 +121,20 @@ function readingOf(sentence: string, around: Around): Reading {
     if (standing || told || cue.MANNER.test(said) || cue.HAS_TO.test(said) || cue.NEGATED.test(said))
       return at('all_bots_rule', standing || told);
   }
-  if (named !== null && (standing || told || cue.CHANGES.test(said) || cue.HAS_TO.test(said)))
-    return at('task_rule', true, named);
+  if (named !== null && !(standing && forOnce(said))) {
+    // "In the trip search use Kestrel" changes it. "Find me a restaurant" asks for it, whatever it is called.
+    const inIt = isSaidOf(said, tasks.find((t) => t.name === named) ?? { name: named, title: named });
+    const changes = cue.CHANGES.test(said) || cue.HAS_TO.test(said);
+    if (standing || (inIt && (told || changes)) || (changes && !cue.ASKS_FOR.test(said)))
+      return at('task_rule', true, named);
+    if (told && cue.ASKS_FOR.test(said)) return NONE;
+  }
+  if (named === null && !all && (standing || cue.LESS_OR_MORE.test(said)) && !forOnce(said)) {
+    const [only, ...more] = tasksAt(said, tasks);
+    const now = [only, ...more].find((t) => t?.name === recent);
+    // Where several tasks look at that place, the bot asks which of them is meant.
+    if (only !== undefined) return at('task_rule', true, more.length === 0 ? only.name : (now?.name ?? null));
+  }
   if (cue.THIS_JOB.test(said) && (standing || told) && !forOnce(said))
     return at('task_rule', job !== null, job);
   if (isOwnLife(said) && !(around.recent != null && /any ?more|in there|in it$/u.test(said)))
@@ -142,6 +158,25 @@ function readingOf(sentence: string, around: Around): Reading {
   return NONE;
 }
 
+/** "In the trip search", "for my trip search". */
+const isSaidOf = (said: string, t: KnownTask): boolean =>
+  [t.title.toLowerCase(), t.name.replaceAll('-', ' ')].some((x) =>
+    new RegExp(
+      `(?<![\\p{L}])(?:in|for|with|to|from|on|during) (?:the |my |your |this |that )?${escaped(x)}(?![\\p{L}])`,
+      'u',
+    ).test(said),
+  );
+/** The tasks that look at a place which the words name. */
+export const tasksAt = (said: string, tasks: readonly KnownTask[]): KnownTask[] =>
+  tasks.filter((t) =>
+    (t.places ?? []).some(
+      (p) =>
+        p.length > 2 &&
+        new RegExp(`(?<![\\p{L}\\p{N}])${escaped(p.toLowerCase())}(?![\\p{L}\\p{N}])`, 'u').test(
+          said.toLowerCase(),
+        ),
+    ),
+  );
 const ALWAYS = cue.any('always|never|from now on|every time|each time|whenever|immer|nie|siempre|toujours');
 /** "From now on" and "every morning" speak of no moment, though "now" and "morning" do. */
 const forOnce = (said: string): boolean =>

@@ -56,7 +56,8 @@ const plainName = (s: string | undefined): string | null => {
   const kept = (s ?? '')
     .split(' ')
     .filter((w, i, all) => !(NO_PLACE.test(w) && (i === 0 || i === all.length - 1)));
-  return kept.length === 0 ? null : kept.join(' ').replace(/[.'’]+$/u, '');
+  const name = kept.join(' ').replace(/[.'’]+$/u, '');
+  return name === '' ? null : name;
 };
 /** The place in some words. `side`: where one goes or where one comes from, when a task asks for both. */
 function placeIn(words: string, side: 'from' | 'to' | null): string | null {
@@ -74,7 +75,10 @@ function placeIn(words: string, side: 'from' | 'to' | null): string | null {
     )?.[1];
   if (small !== undefined && !NO_PLACE.test(small)) return small;
   // "Lisbon, 12 to 19 March."
-  const first = new RegExp(`^\\s*(${NAME})(?=\\s*(?:[,.;:]|$| from | \\d))`, 'u').exec(words)?.[1];
+  const first = new RegExp(
+    `^\\s*(${NAME})(?=\\s*(?:[,.;:]|$| from | \\d))`,
+    'u',
+  ).exec(words)?.[1];
   return plainName(first);
 }
 

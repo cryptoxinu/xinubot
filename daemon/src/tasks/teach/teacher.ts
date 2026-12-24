@@ -9,7 +9,7 @@ import { TALK } from '../route/cues.ts';
 import { readWords } from '../route/read.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import type { Home, Statement } from '../schema/types.ts';
-import { type Keep, type KeepParts, type Placed, type Reply, type Where } from './keep.ts';
+import { type Keep, type KeepParts, type Placed, type Reply, type Where, known } from './keep.ts';
 import type { Proposal } from './proposal.ts';
 import { type Said, saidBy } from './said.ts';
 import { askedBy, markTaught, openCards, openRows, taughtOf } from './taught.ts';
@@ -63,14 +63,23 @@ export class Teacher {
     const said = saidBy(r, w.threadId, messageIds);
     const { tasks, last } = this.#p.keep.around(r, w);
     const around = {
-      tasks,
+      tasks: tasks.map(known),
       recent: last.task,
       last: last.receipt === null ? (last.task === null ? null : ('task' as const)) : last.home,
     };
     return {
       said,
       statements: said.flatMap((s) =>
-        readWords(s.words, around).map((x) => ({ ...x, messageId: s.messageId })),
+        readWords(s.words, around).flatMap((x): Placed[] => {
+          const placed = { ...x, messageId: s.messageId };
+          const items = s.items.filter((i) => i.start >= x.start && i.end <= x.end);
+          if (x.home !== 'vault' || items.length === 0) return [placed];
+          const to = this.#p.keep.takers(r, w, s.words.slice(x.start, x.end), x);
+          // Two results of one sentence: the vault has the value, and the task gets a reference to it.
+          return to.length === 0
+            ? [placed]
+            : [placed, { ...placed, home: 'task_rule', sure: true, gives: { items, tasks: to } }];
+        }),
       ),
     };
   }
@@ -118,6 +127,7 @@ export class Teacher {
     said: readonly Said[],
     all: readonly Placed[],
     written: ReadonlyMap<Placed, Proposal | null>,
+    isMeant = false,
   ): Reply[] {
     const known = taughtOf(
       t,
@@ -126,7 +136,7 @@ export class Teacher {
     const replies: Reply[] = [];
     for (const s of all) {
       if (known.some((x) => x.messageId === s.messageId && x.start < s.end && s.start < x.end)) continue;
-      const reply = this.#p.keep.plan(t, w, said, s, written.get(s) ?? null)?.(t);
+      const reply = this.#p.keep.plan(t, w, said, s, written.get(s) ?? null, isMeant)?.(t);
       if (reply === undefined) continue;
       replies.push(reply);
       const card = reply.ask === undefined ? undefined : this.#ask(t, w, reply.ask);
@@ -235,7 +245,7 @@ export class Teacher {
       const at = { ...w, deviceId: seen.device ?? w.deviceId };
       const written = await this.#written(at, seen.said, seen.todo, signal);
       signal.throwIfAborted();
-      const replies = this.#p.store().tx((t) => this.#settle(t, at, seen.said, seen.todo, written));
+      const replies = this.#p.store().tx((t) => this.#settle(t, at, seen.said, seen.todo, written, true));
       return { replies, messageId: seen.said.at(-1)?.messageId ?? '' };
     });
   }

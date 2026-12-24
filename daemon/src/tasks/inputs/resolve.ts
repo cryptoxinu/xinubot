@@ -1,7 +1,7 @@
 import type { Reader } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { type Day, dayIn } from '../../memory/dates.ts';
-import type { MessageBlock } from '@xinu/proto';
+import type { Labels, MessageBlock } from '@xinu/proto';
 import type { TaskInput, TaskJson } from '../schema/types.ts';
 import { inputWords, listed } from '../teach/receipt.ts';
 import { saidIn } from '../teach/said.ts';
@@ -47,7 +47,7 @@ const GENERAL = new Set(
     ' ',
   ),
 );
-/** A row that the owner said, whose predicate is what the input is called: "home airport". */
+/** A row that the owner said and this bot may know, whose predicate is what the input is called: "home airport". */
 function remembered(r: Reader, i: TaskInput, w: { bot: string; space: string }): string | null {
   const name = i.name
     .toLowerCase()
@@ -57,10 +57,12 @@ function remembered(r: Reader, i: TaskInput, w: { bot: string; space: string }):
   const rows = r
     .prepare(
       `SELECT value FROM facts WHERE origin = 'owner' AND valid_to IS NULL AND unsure = 0 AND subject = 'owner' COLLATE NOCASE
+         AND sensitivity = 'normal' AND vault_ref IS NULL
          AND replace(replace(lower(predicate), '_', ' '), '/', ' ') = ? AND scope IN ('owner', ?, ?)
+         AND (known_to IS NULL OR EXISTS (SELECT 1 FROM json_each(known_to) WHERE value = ?))
          AND id NOT IN (SELECT x.value FROM tombstones t, json_each(t.match, '$.refs') x)`,
     )
-    .all([name, `space:${w.space}`, `bot:${w.bot}@${w.space}`]);
+    .all([name, `space:${w.space}`, `bot:${w.bot}@${w.space}`, w.bot]);
   return rows.length === 1 ? String(rows[0]?.['value']) : null;
 }
 
@@ -70,16 +72,21 @@ function remembered(r: Reader, i: TaskInput, w: { bot: string; space: string }):
  */
 export function resolveInputs(
   r: Reader,
-  task: Pick<TaskJson, 'inputs'>,
+  task: Pick<TaskJson, 'title' | 'inputs'>,
   w: { bot: string; space: string; threadId: string; runId: string },
   known: readonly InputValue[] = [],
 ): Resolved {
   const { now, before } = wordsOf(r, w.threadId, w.runId);
   const inputs: InputValue[] = [];
   const missing: string[] = [];
+  // "Restaurant, please": what the task is called is no value for it.
+  const title = new RegExp(
+    `(?<![\\p{L}\\p{N}])${RegExp.escape(task.title)}(?![\\p{L}\\p{N}])[\\s,:;-]*`,
+    'giu',
+  );
   const find = (i: TaskInput, from: readonly Words[]): string | null => {
     for (const { words, day } of from) {
-      const value = valueIn(i, words, day);
+      const value = valueIn(i, words.replace(title, ' ').trim(), day);
       if (value !== null) return value;
     }
     return null;
@@ -99,6 +106,15 @@ export function resolveInputs(
   }
   return { inputs, missing };
 }
+
+/** Where the values come from: of the owner's own words here, or also from what a bot remembers, which is private. */
+export const labelsOfInputs = (inputs: readonly InputValue[], space: string): Labels => {
+  const isPrivate = inputs.some((i) => i.from === 'memory');
+  return {
+    ...{ spaces: [], private: isPrivate, untrusted: false },
+    privateSources: isPrivate ? [`memory:${space}`] : [],
+  };
+};
 
 /** The one question of a run, with everything that is missing in it. */
 export function questionFor(task: TaskJson, missing: readonly string[]): string {

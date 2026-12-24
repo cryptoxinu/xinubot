@@ -5,20 +5,21 @@ import type { idMaker } from '../../ids.ts';
 import type { Clock } from '../../ports.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
-import type { ReadStatement } from '../route/read.ts';
+import { type ReadStatement, tasksAt } from '../route/read.ts';
 import type { Home, Span, TaskJson } from '../schema/types.ts';
-import { changeOf, renamed, rulesMeant, takesBack, withoutRules } from './change.ts';
+import { changeOf, renamed, ruled, rulesMeant, takesBack, withoutRules } from './change.ts';
 import { draftOf } from './draft.ts';
 import { wordsAt } from './evidence.ts';
 import { filesOf, folderOf, spaceOf, taskAt, takenNames, tasksOf } from './files.ts';
 import { filesBack, takeBack } from './history.ts';
+import { giveItem, placesOf, saysMore, takersOf } from './items.ts';
 import { joined } from './join.ts';
 import { type Receipt, lastOf } from './last.ts';
 import { type Places, type Proposal, madeOf } from './proposal.ts';
-import { learntLine } from './receipt.ts';
+import { learntLine, listed } from './receipt.ts';
 import { type RuleLine, STANDING, rulesOf, withRuleLine, withoutRuleLine } from './rules.ts';
-import type { Said } from './said.ts';
-import { confirmed, voiced } from './voice.ts';
+import type { KeptItem, Said } from './said.ts';
+import { confirmed, confirmedForAll, forAll, voiced } from './voice.ts';
 import { isSameTask, shared } from './words.ts';
 import { notAgain } from './again.ts';
 import {
@@ -44,11 +45,14 @@ export interface Where {
 }
 export interface Placed extends ReadStatement {
   messageId: string;
+  /** Items of the vault that a task gets a reference to, and the tasks that can be meant. */
+  gives?: { items: KeptItem[]; tasks: string[] };
 }
 /** What a button of a question does. It holds ids and places, and of a name the new one. */
 export type Wish =
   | { do: 'nothing' }
   | { do: 'say'; messageId: string; start: number; end: number; task: string }
+  | { do: 'give'; messageId: string; start: number; end: number; task: string; source?: string }
   | { do: 'drop_task'; task: string }
   | { do: 'drop_rule'; task?: string; rule: string }
   | { do: 'rename'; task: string; to: string };
@@ -105,14 +109,29 @@ export class Keep {
 
   /**
    * What one statement does, for the transaction that answers it. Null: code cannot tell what it means, and the model
-   * that answers is asked. `proposal`: what the writer made of it, for a task.
+   * that answers is asked. `proposal`: what the writer made of it, for a task. `isMeant`: that model has said that it is
+   * about what was taught.
    */
-  plan(r: Reader, w: Where, said: readonly Said[], s: Placed, proposal: Proposal | null): Plan | null {
+  plan(
+    r: Reader,
+    w: Where,
+    said: readonly Said[],
+    s: Placed,
+    proposal: Proposal | null,
+    isMeant = false,
+  ): Plan | null {
     const at: Span = { messageId: s.messageId, start: s.start, end: s.end };
-    if (s.act !== undefined) return this.#act(r, w, said, s, at);
+    if (s.act !== undefined) return this.#act(r, w, said, s, at, isMeant);
     const { home, task } = s;
+    if (s.gives !== undefined) return this.#give(r, w, said, at, s.gives);
     if (home === 'task') return (t) => this.#learn(t, w, said, at, proposal, task);
-    if (home === 'task_rule') return task === undefined ? null : this.#change(r, w, said, at, task, false);
+    if (home === 'task_rule' && task === undefined) {
+      const { tasks } = this.around(r, w);
+      const like = tasks.filter((x) => tasksAt(wordsAt(said, at), [known(x)]).length > 0);
+      const wish = (x: TaskJson): Wish => ({ do: 'say', ...at, task: x.name });
+      return whichTask(like.length > 0 || !isMeant ? like : tasks, 'Which one is that for?', wish);
+    }
+    if (home === 'task_rule' && task !== undefined) return this.#change(r, w, said, at, task, false);
     if (home === 'bot_rule' || home === 'all_bots_rule') return (t) => this.#rule(t, w, said, at, home);
     return null;
   }
@@ -124,7 +143,7 @@ export class Keep {
     const own = said.filter((s) => s.messageId === at.messageId);
     const places = this.#p.places(t, w.bot, w.space);
     const now = this.#p.clock.now();
-    const o = { places, at: now, taken: takenNames(view, w.bot), madeBy: 'owner' as const };
+    const o = { places, at: now, taken: takenNames(view, w.bot), madeBy: 'owner' as const, whole: [at] };
     const { task, notSure } = madeOf(proposal ?? draftOf(own, [at]), own, o);
     const old =
       (known === undefined ? undefined : tasks.find((x) => x.name === known)) ?? this.sameAs(tasks, task);
@@ -172,6 +191,51 @@ export class Keep {
     });
   }
 
+  /** The tasks that a statement gives what it put into the vault. */
+  takers(r: Reader, w: Pick<Where, 'bot' | 'space' | 'threadId'>, words: string, s: ReadStatement): string[] {
+    const { tasks, last } = this.around(r, w);
+    return takersOf(words, s, tasks, last.task).map((x) => x.name);
+  }
+  #give(
+    r: Reader,
+    w: Where,
+    said: readonly Said[],
+    at: Span,
+    gives: { items: KeptItem[]; tasks: string[] },
+    source?: string,
+  ): Plan | null {
+    const tasks = this.around(r, w).tasks.filter((x) => gives.tasks.includes(x.name));
+    const [task, ...more] = tasks;
+    if (task === undefined) return null;
+    if (more.length > 0)
+      return whichTask(tasks, 'Which one is that for?', (x) => ({ do: 'give', ...at, task: x.name }));
+    const words = wordsAt(said, at);
+    const sources = task.sources.map((x) => ({ ...x }));
+    const placed = gives.items.filter((i) => {
+      const chosen = sources.filter((x) => x.id === source);
+      return giveItem(said, at.messageId, i, chosen.length > 0 ? chosen : sources);
+    });
+    if (placed.length < gives.items.length && sources.length > 0) {
+      const options = sources.map((x): [string, Wish] => [
+        short(voiced(x.label)),
+        { do: 'give', ...at, task: task.name, source: x.id },
+      ]);
+      return asks('task_rule', `Where in ${task.title} do I use it?`, options);
+    }
+    const hasMore = saysMore(words, task, gives.items) || placed.length < gives.items.length;
+    const next = { ...task, sources };
+    const now = hasMore ? ruled(next, said, at) : next;
+    const about = { home: 'task_rule' as const, task: task.name };
+    if (same(task, now)) return () => ({ ...about, text: `That is so already in **${task.title}**.` });
+    const places = sources.filter((x) => gives.items.some((i) => x.items?.includes(i.item)));
+    const what = listed(gives.items.map((i) => `your ${lowerOf(i.title)}`));
+    const where = places.length === 0 ? '' : ` at ${listed(places.map((x) => nameOf(x)))}`;
+    return (t) => ({
+      ...{ ...about, text: `Done. I use ${what}${where} from now on.` },
+      receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now),
+    });
+  }
+
   #rule(t: Tx, w: Where, said: readonly Said[], at: Span, home: 'bot_rule' | 'all_bots_rule'): Reply {
     const words = wordsAt(said, at);
     if (takesBack(words)) {
@@ -192,7 +256,7 @@ export class Keep {
     try {
       const info = this.#commit(t, w, 'edit', [file]);
       return {
-        text: `Done. ${confirmed(words)}`,
+        text: `Done. ${home === 'all_bots_rule' ? confirmedForAll(words) : confirmed(words)}`,
         home,
         receipt: { type: 'receipt', change: 'rule', version: info.changeId, lines: [] },
       };
@@ -212,7 +276,7 @@ export class Keep {
 
   // What takes away, renames and takes back: it goes to the home of what it touches.
 
-  #act(r: Reader, w: Where, said: readonly Said[], s: Placed, at: Span): Plan | null {
+  #act(r: Reader, w: Where, said: readonly Said[], s: Placed, at: Span, isMeant: boolean): Plan | null {
     const { tasks, last } = this.around(r, w);
     const { receipt } = last;
     const words = wordsAt(said, at);
@@ -220,7 +284,9 @@ export class Keep {
     if (s.act === 'undo') {
       if (task !== undefined && task.name !== receipt?.task)
         return (t) => this.#said(t, () => this.undo(t, w, task.name), task.title);
-      if (receipt === null) return null;
+      // "Undo that" after another answer is of that answer, unless the words say what else.
+      const isSaid = task !== undefined && namesIt([task], words, task.name);
+      if (receipt === null || !(last.isFresh || isMeant || isSaid || nothingSaidOf(words))) return null;
       const { task: of, version, title = 'That' } = receipt;
       return of === undefined
         ? (t) => this.#said(t, () => this.undoRule(t, w, version), 'That rule')
@@ -281,7 +347,7 @@ export class Keep {
   #dropLine(t: Tx, w: Where, line: RuleLine): Reply {
     const info = this.#commit(t, w, 'edit', [withoutRuleLine(this.#p.home().view(t), w.bot, line)]);
     return {
-      text: `Done. This holds no more: "${bare(voiced(line.words))}".`,
+      text: `Done. This holds no more: "${bare(voiced(line.home === 'all_bots_rule' ? forAll(line.words) : line.words))}".`,
       home: line.home,
       receipt: { type: 'receipt', change: 'rule', version: info.changeId, lines: [] },
     };
@@ -297,6 +363,13 @@ export class Keep {
       case 'say': {
         const { messageId, start, end } = wish;
         return this.#change(t, w, said(messageId), { messageId, start, end }, wish.task, true)?.(t) ?? null;
+      }
+      case 'give': {
+        const { messageId, start, end, source } = wish;
+        const own = said(messageId);
+        const items = own.flatMap((s) => s.items.filter((i) => i.start >= start && i.end <= end));
+        const at = { messageId, start, end };
+        return this.#give(t, w, own, at, { items, tasks: [wish.task] }, source)?.(t) ?? null;
       }
       case 'drop_task':
         return task === undefined ? null : this.remove(t, w, task.name);
@@ -437,6 +510,13 @@ export class Keep {
   }
 }
 
+/** A task as the reader of sentences knows it. */
+export const known = (t: TaskJson) => ({ name: t.name, title: t.title, places: placesOf(t) });
+const lowerOf = (title: string): string =>
+  /^\p{Lu}\p{Ll}+(?: \p{Ll}+)*$/u.test(title) ? title.charAt(0).toLowerCase() + title.slice(1) : title;
+const nameOf = (s: TaskJson['sources'][number]): string =>
+  /\p{Lu}[\p{L}\p{N}&]*(?: \p{Lu}[\p{L}\p{N}&]*)*/u.exec(s.label)?.[0] ?? voiced(s.label);
+
 /** One wish for each thing that could be meant, and one button that does nothing. */
 const asks = (home: Home, prompt: string, options: [string, Wish][]): Plan | null =>
   options.length === 0
@@ -454,7 +534,7 @@ const whichRule = (like: readonly Found[], home: Home): Plan | null =>
     like
       .slice(0, MOST)
       .map((f) => [
-        `${bare(short(voiced(f.words)))} (${f.task?.title ?? (f.line?.home === 'all_bots_rule' ? 'all bots' : 'this bot')})`,
+        `${bare(short(voiced(f.line?.home === 'all_bots_rule' ? forAll(f.words) : f.words)))} (${f.task?.title ?? (f.line?.home === 'all_bots_rule' ? 'all bots' : 'this bot')})`,
         { do: 'drop_rule', rule: f.rule, ...(f.task === undefined ? {} : { task: f.task.name }) },
       ]),
   );

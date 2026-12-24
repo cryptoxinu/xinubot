@@ -98,6 +98,13 @@ export function taskNote(
       ['task', 'task_rule', 'bot_rule', 'all_bots_rule'].includes(s.home) &&
       !kept.some((k) => k.messageId === s.messageId && k.start < s.end && s.start < k.end),
   );
+  const act = of.statements.find(
+    (s) => s.act !== undefined && !kept.some((k) => k.messageId === s.messageId && k.start === s.start),
+  );
+  if (act !== undefined)
+    lines.push(
+      `The owner may want something that they taught you gone, renamed or as it was before. If they mean that, call skill.teach with messageIds ["${act.messageId}"]. If they mean something else, do that.`,
+    );
   const [first] = doubtful;
   if (first !== undefined)
     lines.push(

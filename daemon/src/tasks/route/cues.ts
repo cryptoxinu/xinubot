@@ -232,6 +232,14 @@ export const CHANGES = any(
 export const STARTS_CHANGE =
   /^(?:no|not|nope|nah|also|plus|instead|rather|without|skip|drop|leave|add|remove|include|exclude|only|forget|forget about|take|sort|order|rank|then|and|after that|afterwards|finally|at the end|first|before that|same for|put|show|use|try|switch|replace|swap|make|change|auch|nicht|ohne|lass|dann)(?![\p{L}\p{N}])/u;
 
+/** "Find me a restaurant", "book a rental car": what is wanted now, also where a task has that name. */
+export const ASKS_FOR =
+  /^(?:(?:now|ok|okay|please|just|then|and|so|hey|hi)[ ,]+)*(?:find|get|book|search|look|show|give|do|run|start|make|check|compare|order|plan|reserve|rent|buy|fetch|suggest|recommend|open|prepare|write|i need|i want|i'd like|i would like|let's)(?![\p{L}])/u;
+
+/** "Forget Hertz", "add Kestrel": said of a place of a task it is of every time. "Skip Hertz" may be for once. */
+export const LESS_OR_MORE =
+  /^(?:(?:please|and|ok|okay|no|now)[ ,]+)*(?:forget(?: about)?|drop|remove|delete|exclude|take out|get rid of|add|include)(?![\p{L}])/u;
+
 /** "Trip search shouldn't": what a thing that is named has to do. */
 export const HAS_TO = any(
   "(?:should|must|shall|ought to|has to|needs to|may|can|will|does|do|is)(?:n't| not)?|cannot|can't|won't|soll|darf|muss",

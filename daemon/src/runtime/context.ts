@@ -86,6 +86,15 @@ export function marked(entries: readonly Entry[], ...at: number[]): Entry[] {
   });
 }
 
+/** Whether code has answered the owner's last message in this run, as it does for what they teach: the model may be silent. */
+export const isAnsweredByCode = (r: Reader, runId: string): boolean =>
+  r
+    .prepare(
+      `SELECT 1 FROM messages WHERE run_id = ?1 AND role = 'bot' AND origin = 'system'
+         AND n > (SELECT max(n) FROM messages WHERE run_id = ?1 AND role = 'owner') LIMIT 1`,
+    )
+    .get([runId]) !== undefined;
+
 /**
  * What follows from an answer that made no call: a question that is asked once in a row, or nothing. It is read from
  * what is stored, so it is the same after a crash.

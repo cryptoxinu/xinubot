@@ -12,7 +12,14 @@ import type { QuestionPort } from '../tools/cards/ask-owner.ts';
 import type { TaskPort } from '../tools/skill/skill.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { valuesFrom } from './inputs/ask.ts';
-import { type InputValue, headOf, questionFor, resolveInputs, shownValue } from './inputs/resolve.ts';
+import {
+  type InputValue,
+  headOf,
+  labelsOfInputs,
+  questionFor,
+  resolveInputs,
+  shownValue,
+} from './inputs/resolve.ts';
 import { valueIn } from './inputs/values.ts';
 import { taskNote } from './note.ts';
 import { keepNotFor, lastTaskRun, saysNotThis } from './pick/not-this.ts';
@@ -130,15 +137,23 @@ export function tasksModule(): DaemonModule {
       promptPart(
         'volatile',
         async ({ runId }) => {
-          if ((await ready()) === 'off') return { task: '' };
+          if ((await ready()) === 'off') return { task: '', labels: labelsOfInputs([], '') };
           return h.store.readTx((r) => {
             const run = readRun(r, runId);
+            // What waits for this run is not marked with it before the first answer.
             const messageIds = r
-              .prepare("SELECT id FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY n")
-              .all([runId])
+              .prepare(
+                `SELECT id FROM messages WHERE role = 'owner'
+                   AND (run_id = ?1 OR (run_id IS NULL AND thread_id = ?2)) ORDER BY n`,
+              )
+              .all([runId, run.threadId])
               .map((x) => String(x['id']));
             const statements = taught(r, run, messageIds);
-            return { task: taskNote(r, home(), { ...run, runId }, { messageIds, statements }) };
+            const inputs = taskRunsOf(r, runId).flatMap((x) => x.inputs);
+            return {
+              task: taskNote(r, home(), { ...run, runId }, { messageIds, statements }),
+              labels: labelsOfInputs(inputs, run.space),
+            };
           });
         },
         ['task'],
@@ -222,7 +237,8 @@ export function tasksModule(): DaemonModule {
           const inputs: JsonObject = Object.fromEntries(
             row.inputs.map((i) => [i.name, { value: i.value, from: i.from }]),
           );
-          return { head: headOf(row.json.title, row.inputs), inputs, missing: row.missing };
+          const labels = labelsOfInputs(row.inputs, ctx.space);
+          return { head: headOf(row.json.title, row.inputs), inputs, missing: row.missing, labels };
         },
         question(runId, prompt) {
           return h.store.tx((t) => {

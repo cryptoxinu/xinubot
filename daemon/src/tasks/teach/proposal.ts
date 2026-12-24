@@ -12,8 +12,9 @@ import {
   type TaskStep,
 } from '../schema/types.ts';
 import { checkFor } from './checks.ts';
-import { isNamed, placeOf, sitesSaid, wordsAt } from './evidence.ts';
-import type { KeptItem, Said } from './said.ts';
+import { isNamed, isRule, leftOut, placeOf, sitesSaid, wordsAt } from './evidence.ts';
+import { giveItem } from './items.ts';
+import type { Said } from './said.ts';
 
 /** What the writer answers, or code by itself. Nothing in it counts before it was held against the owner's words. */
 export interface Proposal {
@@ -100,20 +101,32 @@ export function titleFrom(when: string): string {
 export function madeOf(
   p: Proposal,
   said: readonly Said[],
-  o: { places: Places; at: number; taken: ReadonlySet<string>; madeBy: TaskJson['madeBy']; name?: string },
+  o: {
+    places: Places;
+    at: number;
+    taken: ReadonlySet<string>;
+    madeBy: TaskJson['madeBy'];
+    name?: string;
+    /** Where the statement stands. What nothing was made of there is kept as it was said. */
+    whole?: readonly Span[];
+  },
 ): Made {
   const notSure: string[] = [];
   const doubt = (what: string): void => {
     if (!notSure.includes(what)) notSure.push(what);
   };
+  /** The places that something was made of. */
+  const used: Span[] = [];
   const quoted = (words: string, what: string): Span | null => {
     const at = placeOf(said, words);
+    if (at !== null) used.push(at);
     if (at === null && clean(words) !== '') doubt(`${what} "${short(words, 60)}"`);
     return at;
   };
   const whenAt = placeOf(said, p.when);
   const when = short(whenAt === null ? firstWords(said) : wordsAt(said, whenAt), LIMITS.text);
   const title = titleOf(said, p.title, when);
+  used.push(whenAt ?? placeOf(said, when) ?? { messageId: '', start: 0, end: 0 });
 
   const sites = sitesSaid(said);
   const sources: TaskSource[] = [];
@@ -123,9 +136,11 @@ export function madeOf(
     if (at === null) continue;
     const label = short(wordsAt(said, at), LIMITS.text);
     const name = s.name !== undefined && placeOf(said, s.name) !== null ? clean(s.name) : label;
-    const spoken = sites.find(
-      (x) => x.at.messageId === at.messageId && x.at.start >= at.start && x.at.end <= at.end,
-    );
+    const spoken =
+      sites.find((x) => x.at.messageId === at.messageId && x.at.start >= at.start && x.at.end <= at.end) ??
+      sites.find((x) => [s.site, s.name].some((w) => w !== undefined && hostOf(w) === x.host));
+    const nameAt = placeOf(said, name);
+    used.push(...(spoken === undefined ? [] : [spoken.at]), ...(nameAt === null ? [] : [nameAt]));
     const known = o.places.siteOf(name);
     if (s.site !== undefined && spoken === undefined && known === null && !isNamed(said, s.site))
       doubt(`the address of ${short(name, 40)}`);
@@ -161,6 +176,20 @@ export function madeOf(
       continue;
     rules.push(ruleAt(said, at, { fields, sources, proposed: r.check, id: `r${rules.length + 1}` }));
   }
+  const named = [...p.inputs.flatMap((i) => [i.assume ?? '', ...(i.choices ?? [])]), ...p.result.fields];
+  used.push(...named.flatMap((w) => placeOf(said, w) ?? []));
+  for (const { messageId, items, masked } of said)
+    used.push(...[...items, ...masked].map(({ start, end }) => ({ messageId, start, end })));
+  for (const at of leftOut(said, o.whole ?? [], used)) {
+    if (isRule(wordsAt(said, at)) && rules.length < LIMITS.rules)
+      rules.push(ruleAt(said, at, { fields, sources, id: `r${rules.length + 1}` }));
+    else if (steps.length < LIMITS.steps) {
+      const step = { n: 0, text: short(wordsAt(said, at), LIMITS.text), from: [at] };
+      const next = steps.findIndex((s) => (s.from[0]?.start ?? 0) > at.start);
+      steps.splice(next < 0 ? steps.length : next, 0, step);
+    }
+  }
+  steps.forEach((s, i) => (s.n = i + 1));
   const inputs: TaskInput[] = p.inputs.slice(0, LIMITS.inputs).flatMap((i): TaskInput[] => {
     const name = short(i.name.replace(/[^\p{L}\p{N} _-]+/gu, ''), 40);
     if (name === '' || !INPUT_TYPES.includes(i.type as InputType)) return [];
@@ -197,6 +226,12 @@ export function madeOf(
   };
   return { task, notSure };
 }
+const hostOf = (s: string): string =>
+  s
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/.*$/, '');
 const EXACT =
   /(?<!\p{L})(?:exactly|in (?:this|that) (?:exact )?order|step by step|strictly|genau|in dieser reihenfolge|precisely)(?!\p{L})/iu;
 const firstWords = (said: readonly Said[]): string =>
@@ -268,31 +303,4 @@ function provenCheck(
     case 'must_show':
       return known(c.field) ? c : undefined;
   }
-}
-
-/** An item of the vault goes to the place that it is said of: by its name, or beside it in the same sentence. */
-function giveItem(said: readonly Said[], messageId: string, item: KeptItem, sources: TaskSource[]): boolean {
-  const give = (s: TaskSource): void => {
-    s.items = [...new Set([...(s.items ?? []), item.item])];
-  };
-  const title = item.title.toLowerCase();
-  const named = sources.filter((s) => {
-    const words = s.label
-      .toLowerCase()
-      .split(/[^\p{L}\p{N}.]+/u)
-      .filter((w) => w.length > 3);
-    return words.some((w) => title.includes(w));
-  });
-  if (named.length > 0) {
-    named.forEach(give);
-    return true;
-  }
-  const words = said.find((s) => s.messageId === messageId)?.words ?? '';
-  const start = Math.max(words.lastIndexOf('. ', item.start), words.lastIndexOf('\n', item.start)) + 1;
-  const ends = [words.indexOf('. ', item.end), words.indexOf('\n', item.end)].filter((n) => n >= 0);
-  const sentence = words.slice(start, Math.min(words.length, ...ends)).toLowerCase();
-  const beside = sources.filter((s) => sentence.includes(s.label.toLowerCase()));
-  const only = beside.length > 0 ? beside : sources.length === 1 ? sources : [];
-  only.forEach(give);
-  return only.length > 0;
 }

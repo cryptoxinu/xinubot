@@ -1,4 +1,4 @@
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject, Labels } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { hidesNothing } from '../../skills/hidden.ts';
 import { type Library, SkillChanged, isCalled } from '../../skills/library.ts';
@@ -6,6 +6,7 @@ import type { Lacking } from '../../skills/tools-here.ts';
 import { type ListedSkill, NONE } from '../../skills/types.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Store } from '../../store/index.ts';
+import { unionLabels } from '../../store/tx.ts';
 import { facts } from '../files/parts.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
 
@@ -26,7 +27,10 @@ export interface TaskPort {
     task?: string,
   ): Promise<{ task?: string; messageId: string; said: string[] }>;
   /** A task was loaded: its inputs as code found them, and the line that names it. Null for any other skill. */
-  loaded(ctx: ToolContext, name: string): { head: string; inputs: JsonObject; missing: string[] } | null;
+  loaded(
+    ctx: ToolContext,
+    name: string,
+  ): { head: string; inputs: JsonObject; missing: string[]; labels: Labels } | null;
 }
 /** More names than these say nothing to a model; the folder can be listed. */
 const MOST_FILES = 50;
@@ -46,7 +50,8 @@ export function skillTool(o: SkillToolParts): Tool {
       const { missing, notAllowed } = await o.lacking(ref.declaredTools, ctx);
       const task = ref.origin === 'bot' ? (o.tasks()?.loaded(ctx, ref.name) ?? null) : null;
       if (task !== null) ctx.progress(task.head);
-      const { trusted, labels } = ref;
+      const { trusted } = ref;
+      const labels = task === null ? ref.labels : unionLabels(ref.labels, task.labels);
       return {
         ...{ origin: trusted ? 'system' : 'untrusted', labels },
         content: facts(
@@ -77,7 +82,7 @@ export function skillTool(o: SkillToolParts): Tool {
     const { said, ...done } = await tasks.teach(ctx, a.messageIds, a.task);
     const note =
       said.length === 0
-        ? 'Nothing was kept: code found no task and no rule in it.'
+        ? 'Nothing new was kept: it is kept already, or code found no task and no rule in it.'
         : 'It is kept, and the owner has read this answer already. Do not say it again.';
     return { origin: 'system', labels: NONE, content: facts({ ...done, answered: said, note }) };
   }

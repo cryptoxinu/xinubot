@@ -1,5 +1,8 @@
 import type { Span } from '../schema/types.ts';
 import type { Said } from './said.ts';
+import { TALK } from '../route/cues.ts';
+import { spokenPlainly } from '../route/spoken.ts';
+import { meant } from './words.ts';
 
 /** Small letters, plain quotes, one space: how a thing was spelt makes no difference, what was said does. */
 const flat = (s: string): string =>
@@ -48,4 +51,54 @@ export function sitesSaid(said: readonly Said[]): { host: string; origin: string
       return [{ host, origin: `https://${host}`, at: { messageId, start, end: start + host.length } }];
     }),
   );
+}
+
+/** The parts of a sentence between commas, points and "and then". No point inside a name ends one. */
+const CUT =
+  /[.!?;:](?=\s|$)|,|\n|(?<!\p{L})(?:and then|and also|and finally|then|also|und dann|y luego|et puis)(?!\p{L})|\s(?=and (?:[a-z]+ ){0,1}(?:check|look|compare|gather|tell|give|show|never|always|leave|skip|list|sort|book|ask|find|send|write|use|put|read|open)\b)/giu;
+const LEAD =
+  /^(?:\s|and\b|then\b|also\b|first\b|finally\b|please\b|after that\b|next\b|you\b|und\b|[-–—•*]|\d+[.)])+/iu;
+export function clauses(words: string, at: Span): Span[] {
+  const out: Span[] = [];
+  const part = words.slice(at.start, at.end);
+  let from = 0;
+  const add = (to: number): void => {
+    const lead = LEAD.exec(part.slice(from, to))?.[0].length ?? 0;
+    const start = from + lead;
+    const text = part.slice(start, to).replace(/[\s,;:.]+$/u, '');
+    if (/\p{L}{2}/u.test(text))
+      out.push({ messageId: at.messageId, start: at.start + start, end: at.start + start + text.length });
+    from = to;
+  };
+  for (const m of part.matchAll(CUT)) {
+    if (m.index < from) continue;
+    add(m.index);
+    from = m.index + (m[0].trim() === '' || /^\s/u.test(m[0]) ? 0 : m[0].length);
+  }
+  add(part.length);
+  return out;
+}
+
+const RULE =
+  /(?<!\p{L})(?:always|never|only|do not|don't|don’t|nothing|no more than|at most|at least|under|below|above|over|must|must not|without|leave out|skip|exclude|sort|rank|immer|nie|niemals|nur|höchstens|siempre|nunca|solo|toujours|jamais)(?!\p{L})/iu;
+export const isRule = (words: string): boolean => RULE.test(words);
+
+/**
+ * The parts of what was said of which more than a word stands nowhere in what was made of it. A model that sums up leaves
+ * something out now and then, and what the owner said is theirs to take back, not its.
+ */
+export function leftOut(said: readonly Said[], whole: readonly Span[], used: readonly Span[]): Span[] {
+  return whole.flatMap((span) => {
+    const words = said.find((s) => s.messageId === span.messageId)?.words ?? '';
+    return clauses(words, span).filter((at) => {
+      const part = words.slice(at.start, at.end);
+      if (TALK.test(spokenPlainly(part))) return false;
+      const all = [...part.matchAll(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu)].filter((m) => meant(m[0]).size > 0);
+      const missing = all.filter((m) => {
+        const start = at.start + m.index;
+        return !used.some((u) => u.messageId === at.messageId && u.start <= start && start < u.end);
+      });
+      return missing.length >= 2;
+    });
+  });
 }

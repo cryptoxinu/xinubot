@@ -14,6 +14,8 @@ export interface ActReading {
 export interface ActAround {
   /** The task that the words name. */
   named: string | null;
+  /** What it goes by, in small letters: its title and its name. */
+  names?: readonly string[];
   recent: string | null;
   /** The home of what was taught or changed last in this thread. */
   last: Home | null;
@@ -48,10 +50,12 @@ const IT = /^(?:it|this|that|this one|that one|this task|that task|the task|das|
 const LITTLE =
   /(?<![\p{L}])(?:about|how|to|do|my|the|a|an|that|this|task|tasks|thing|of|for|again|now|all|whole|entire|completely|please|you|i|we|can|don't|need|it|any ?more|altogether|entirely)(?![\p{L}])/gu;
 
-const nothingLeft = (rest: string, named: string | null): boolean => {
-  const words =
-    named === null ? rest : rest.replaceAll(named.replaceAll('-', ' '), ' ').replaceAll(named, ' ');
-  return (words.replace(LITTLE, ' ').match(/[\p{L}\p{N}]+/gu) ?? []).length <= (named === null ? 0 : 1);
+/** The name of a task as somebody says it, and as it is written. */
+export const spelled = (name: string): string[] => [name.replaceAll('-', ' '), name];
+/** Whether the words hold no more than one of these names; beside a name, one word too many is a slip. */
+const nothingLeft = (rest: string, names: readonly string[]): boolean => {
+  const words = names.reduce((w, name) => w.replaceAll(name, ' '), rest);
+  return (words.replace(LITTLE, ' ').match(/[\p{L}\p{N}]+/gu) ?? []).length <= (names.length === 0 ? 0 : 1);
 };
 
 /** Whether a sentence in plain small letters takes away, renames or takes back, and of what. Null: none of these. */
@@ -86,8 +90,8 @@ export function readAct(said: string, a: ActAround): ActReading | null {
   if (calling !== null) {
     const rest = calling[1] ?? '';
     const it = IT.exec(rest);
-    const title = a.named === null ? null : a.named.replaceAll('-', ' ');
-    const at = title === null ? -1 : rest.indexOf(title);
+    const title = a.named === null ? '' : (a.names ?? spelled(a.named)).find((x) => rest.includes(x));
+    const at = a.named === null || title === undefined ? -1 : rest.indexOf(title);
     const task = it !== null ? a.recent : at >= 0 && at <= 4 ? a.named : null;
     const to = (it === null ? rest.slice(at + (title?.length ?? 0)) : rest.slice(it[0].length))
       .replace(/ (?:from now on|instead|now)$/u, '')
@@ -107,11 +111,12 @@ export function readAct(said: string, a: ActAround): ActReading | null {
   if (RULE.test(rest))
     return of(ruleHome(said, a), 'remove', a.named !== null || a.last !== null, a.named ?? taskOf(a));
   if (OTHER.test(rest) && a.named === null) return null;
-  if (a.named !== null && nothingLeft(rest, a.named)) return of('task', 'remove', true, a.named);
+  if (a.named !== null && nothingLeft(rest, a.names ?? spelled(a.named)))
+    return of('task', 'remove', true, a.named);
   if (TASK.test(rest))
     return of('task', 'remove', IT.test(rest) && a.recent !== null, IT.test(rest) ? a.recent : null);
   // Just after a receipt "forget it" can mean that; it can mean what was talked of too.
-  if (IT.test(rest) && nothingLeft(rest.replace(IT, ''), null) && a.last !== null)
+  if (IT.test(rest) && nothingLeft(rest.replace(IT, ''), []) && a.last !== null)
     return of(a.last === 'task_rule' ? 'task' : a.last, 'undo', false, a.recent);
   return null;
 }

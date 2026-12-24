@@ -1,40 +1,10 @@
 import { ASKING, DO, METHOD, STARTS_DO, WANTING } from '../route/cues.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import type { InputType, Span } from '../schema/types.ts';
-import { sitesSaid } from './evidence.ts';
+import { clauses, isRule, sitesSaid } from './evidence.ts';
 import type { Proposal } from './proposal.ts';
 import { titleFrom } from './proposal.ts';
 import type { Said } from './said.ts';
-
-/** The parts of a sentence between commas, points and "and then". No point inside a name ends one. */
-const CUT =
-  /[.!?;:](?=\s|$)|,|\n|(?<!\p{L})(?:and then|and also|and finally|then|also|und dann|y luego|et puis)(?!\p{L})|\s(?=and (?:[a-z]+ ){0,1}(?:check|look|compare|gather|tell|give|show|never|always|leave|skip|list|sort|book|ask|find|send|write|use|put|read|open)\b)/giu;
-const LEAD =
-  /^(?:\s|and\b|then\b|also\b|first\b|finally\b|please\b|after that\b|next\b|you\b|und\b|[-–—•*]|\d+[.)])+/iu;
-export function clauses(words: string, at: Span): Span[] {
-  const out: Span[] = [];
-  const part = words.slice(at.start, at.end);
-  let from = 0;
-  const add = (to: number): void => {
-    const lead = LEAD.exec(part.slice(from, to))?.[0].length ?? 0;
-    const start = from + lead;
-    const text = part.slice(start, to).replace(/[\s,;:.]+$/u, '');
-    if (/\p{L}{2}/u.test(text))
-      out.push({ messageId: at.messageId, start: at.start + start, end: at.start + start + text.length });
-    from = to;
-  };
-  for (const m of part.matchAll(CUT)) {
-    if (m.index < from) continue;
-    add(m.index);
-    from = m.index + (m[0].trim() === '' || /^\s/u.test(m[0]) ? 0 : m[0].length);
-  }
-  add(part.length);
-  return out;
-}
-
-const RULE =
-  /(?<!\p{L})(?:always|never|only|do not|don't|don’t|nothing|no more than|at most|at least|under|below|above|over|must|must not|without|leave out|skip|exclude|sort|rank|immer|nie|niemals|nur|höchstens|siempre|nunca|solo|toujours|jamais)(?!\p{L})/iu;
-const isRule = (words: string): boolean => RULE.test(words);
 
 /** Words with a capital that are no names of places to look. */
 const NO_PLACE = new Set(

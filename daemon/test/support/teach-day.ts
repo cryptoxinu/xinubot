@@ -1,0 +1,97 @@
+import type { TestContext } from 'node:test';
+import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
+import type { TaskJson } from '../../src/tasks/schema/types.ts';
+import { type Seen, type Turn, nothingToKeep } from './scripted-provider/script.ts';
+import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
+
+type Block<K extends MessageBlock['type']> = Extract<MessageBlock, { type: K }>;
+type Options = NonNullable<Parameters<typeof wholeDaemon>[2]>;
+
+/** What the owner said, as the writer of a task was shown it; null for any other request. */
+export const toWriter = (seen: Seen): string | null =>
+  seen.head.some((h) => h.body.includes('You write down how the owner wants a job'))
+    ? (/<owner_said>\n([^]*?)\n<\/owner_said>/.exec(seen.blocks.map((b) => b.text ?? '').join('\n'))?.[1] ??
+      '')
+    : null;
+
+export interface TeachDay extends WholeDaemon {
+  /** What the bot said last in this thread: its words and the quiet lines under them. */
+  said(thread: string): { text: string; receipts: Block<'receipt'>[] };
+  /** The requests of the chat, and those of the writer. */
+  chats(): Seen[];
+  writers(): Seen[];
+  task(name: string, bot?: string): TaskJson | null;
+  file(path: string): string | null;
+  /** The open question of code or of a bot. */
+  question(thread: string): { id: string; prompt: string; options: string[] } | null;
+}
+
+export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
+export const calls = (name: string, args: JsonObject): Turn => ({
+  events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
+});
+/** Nothing in particular, so that a test has to say what it wants of a task. */
+export const proposal = (p: JsonObject): JsonObject => ({
+  ...{ title: '', when: '', exact: false, inputs: [], sources: [], steps: [], rules: [] },
+  ...{ result: { form: 'text', fields: [] }, ...p },
+});
+
+/** The whole daemon and a phone, with a writer and a bot that answer as the test says. */
+export async function teachDay(
+  t: TestContext,
+  o: Omit<Options, 'background'> & {
+    /** What the writer makes of these words. Without an answer it fails, and code makes the task by itself. */
+    writes?: (said: string) => Json | Turn | undefined;
+    chat?: (seen: Seen) => Turn | undefined;
+  } = {},
+): Promise<TeachDay> {
+  const { writes, chat, ...rest } = o;
+  const turns = (seen: Seen): Turn | undefined => {
+    const said = toWriter(seen);
+    if (said === null) return nothingToKeep(seen) ?? chat?.(seen) ?? says('All right.');
+    const made = writes?.(said);
+    if (made === undefined) return { events: [{ error: { code: 'provider_error', status: 400 } }] };
+    return typeof made === 'object' && made !== null && 'events' in made
+      ? (made as unknown as Turn)
+      : says(JSON.stringify(made));
+  };
+  const d = await wholeDaemon(t, turns, { ...rest, background: true });
+  const blocks = (thread: string): MessageBlock[] => {
+    const [row] = d.rows(
+      "SELECT blocks FROM messages WHERE thread_id = ? AND role = 'bot' ORDER BY n DESC LIMIT 1",
+      thread,
+    );
+    return JSON.parse((row?.['blocks'] ?? '[]') as string) as MessageBlock[];
+  };
+  const file = (path: string): string | null =>
+    d.store.readTx((r) => d.host.port('homeRepo').view(r)?.read(path) ?? null);
+  return {
+    ...d,
+    said(thread) {
+      const all = blocks(thread);
+      return {
+        text: all.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n'),
+        receipts: all.filter((b) => b.type === 'receipt'),
+      };
+    },
+    writers: () => d.script.seen.filter((s) => toWriter(s) !== null),
+    chats: () => d.script.seen.filter((s) => s.model === 'main' && toWriter(s) === null),
+    file,
+    task(name, bot = 'primary') {
+      const text = file(`bots/${bot}/skills/${name}/task.json`);
+      return text === null ? null : (JSON.parse(text) as TaskJson);
+    },
+    question(thread) {
+      const [card] = d.rows(
+        "SELECT id, body FROM cards WHERE kind = 'question' AND state = 'open' AND thread_id = ? ORDER BY id DESC",
+        thread,
+      );
+      if (card === undefined) return null;
+      const { prompt, options = [] } = JSON.parse(card['body'] as string) as {
+        prompt: string;
+        options?: string[];
+      };
+      return { id: card['id'] as string, prompt, options };
+    },
+  };
+}

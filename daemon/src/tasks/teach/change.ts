@@ -126,6 +126,9 @@ function withSources(
   return { task: { ...task, sources }, line: confirmed(words), loosens: [] };
 }
 
+/** The words at a place as one more rule. */
+export const ruled = (task: TaskJson, said: readonly Said[], at: Span): TaskJson =>
+  withRule(task, said, at).task;
 function withRule(task: TaskJson, said: readonly Said[], at: Span): Changed {
   const words = wordsAt(said, at);
   const fields = [...(task.result.fields ?? [])];
