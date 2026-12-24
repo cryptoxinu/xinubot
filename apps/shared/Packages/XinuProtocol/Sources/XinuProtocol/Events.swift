@@ -386,9 +386,11 @@ public struct RecordChanged: Codable, Sendable, Equatable {
 
 public struct PausedOrResumed: Codable, Sendable, Equatable {
   public var by: String
+  public var nextExpectedAt: Millis?
 
-  public init(by: String) {
+  public init(by: String, nextExpectedAt: Millis? = nil) {
     self.by = by
+    self.nextExpectedAt = nextExpectedAt
   }
 }
 
