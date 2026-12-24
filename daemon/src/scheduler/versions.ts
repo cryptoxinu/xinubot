@@ -25,6 +25,7 @@ import {
 import { type CostLine, costLine } from './cost-line.ts';
 import { refOf } from './digest.ts';
 import { formOf, requireForm } from './forms.ts';
+import { FREE_A_DAY, countFree, freeMade } from './free-count.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { lostModels } from './models.ts';
 import { nextFiring, nextTimes } from './missed.ts';
@@ -168,11 +169,13 @@ export class Versions implements Automations, AutomationDigests {
 
   /** Whether it needs nobody's yes. One that is bound to a mandate is never judged so again (rule 2). */
   free(r: Reader, a: Automation, from: Asked): boolean {
-    return (
-      isFree(a, from.bot, from.given) &&
-      (findAutomation(r, { bot: from.bot, slug: a.slug })?.mandateId ?? null) === null
-    );
+    const s = findAutomation(r, { bot: from.bot, slug: a.slug });
+    if (!isFree(a, from.bot, from.given) || (s?.mandateId ?? null) !== null) return false;
+    return !this.#counts(s, from) || freeMade(r, from.bot, this.#p.clock.now()) < FREE_A_DAY;
   }
+  /** A new one that a bot thought of itself (rule 61). */
+  readonly #counts = (s: Stored | null, from: Asked): boolean =>
+    from.by === 'bot' && (from.provenance ?? 'bot') === 'bot' && (s?.approvedVersion ?? null) === null;
 
   propose(t: Tx, given: Automation, from: Asked): Proposed {
     const a = this.#own(given, from);
@@ -264,6 +267,7 @@ export class Versions implements Automations, AutomationDigests {
     const a: Automation = isCapped ? { ...wanted, priority: 'normal' } : wanted;
     const id = { bot: from.bot, slug: a.slug };
     const s = findAutomation(t, id) ?? this.#newRow(t, a, from);
+    if (why.by === 'free' && this.#counts(s, from)) countFree(t, from.bot, this.#p.clock.now());
     const version = o.version ?? s.version + 1;
     const before = inForce(this.#p, t, id);
     const info = this.#write(t, {
@@ -347,6 +351,10 @@ export class Versions implements Automations, AutomationDigests {
     const a = textIn(p);
     return { sheet: this.#withText(r, this.sheetOf(r, a, id.bot, w.version), a), proposalId: p.id };
   }
+  /** All of a version in words, as the owner reads it before it is signed. */
+  sheetText(r: Reader, a: Automation, bot: string, version: number): string {
+    return this.#withText(r, this.sheetOf(r, a, bot, version), a).text;
+  }
   /** What starting the version in force again takes. */
   againSheet(r: Reader, s: Stored): AutomationSheet | null {
     const a = inForce(this.#p, r, s);
@@ -416,6 +424,17 @@ export class Versions implements Automations, AutomationDigests {
     };
     this.put(t, a, from, why, { version, proposalId: p.id });
     this.#proposals().lapse(t, p.id);
+  }
+
+  /** Starts the version in force again, with a new answer to why it may run. */
+  restart(t: Tx, s: Stored, why: Authority): void {
+    const a = inForce(this.#p, t, s);
+    if (a === null) throw new XinuError('not_found', 'no version of it is in force');
+    const from: Asked = {
+      ...{ bot: s.bot, by: 'bot', labels: s.labels, given: s.addresses, provenance: a.provenance },
+    };
+    this.check(t, a, from);
+    this.put(t, a, from, why, { version: s.approvedVersion ?? s.version });
   }
 
   /** The owner took one on its card. The signature is on the text that the card shows, and that is all of the sheet. */

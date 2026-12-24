@@ -1,4 +1,4 @@
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, meta } from '../engine/rows.ts';
 import { threadRecord } from '../gateway/records.ts';
 import type { CardContent, EventRow, OwnerStateRow, Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
@@ -8,6 +8,7 @@ import type { StoredHolds } from './holds.ts';
 import { labelsOfAll } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { isOnTime } from './registries.ts';
+import { REMINDER } from './reminder-job.ts';
 import { type Occurrence, type Stored, findAutomation, patchStored, readStored } from './rows.ts';
 
 /** So many deliveries in a row that nobody opened, and it stops (rule 27). */
@@ -16,13 +17,20 @@ const LONGEST_TITLE = 60;
 /** The cards of a run that are a result. Any other asks something, or says how the work went. */
 const RESULTS = ['text', 'file', 'table', 'trip', 'digest', 'view'];
 
-/** The thread of an automation: the one it has, unless the owner has put that away, else a new one. */
-export function threadFor(p: Parts, t: Tx, s: Stored, a: Pick<Automation, 'name'>): string {
+/**
+ * The thread of an automation: the one it has, unless the owner has put that away, else a new one. Reminders that were
+ * made in no chat share one.
+ */
+export function threadFor(p: Parts, t: Tx, s: Stored, a: Pick<Automation, 'name' | 'job'>): string {
   const own = readStored(t, s).threadId;
-  const isThere =
-    own !== null &&
-    t.prepare('SELECT 1 AS n FROM threads WHERE id = ? AND archived_at IS NULL').get([own]) !== undefined;
+  const isThere = own !== null && isOpenThread(t, own);
   if (isThere) return own;
+  const shared = a.job?.runner === REMINDER ? `reminders_thread:${s.bot}/${s.space}` : null;
+  const known = shared === null ? null : meta(t, shared);
+  if (known !== null && isOpenThread(t, known)) {
+    patchStored(t, s, { threadId: known });
+    return known;
+  }
   const id = p.newId('thr');
   t.prepare(
     `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
@@ -31,15 +39,21 @@ export function threadFor(p: Parts, t: Tx, s: Stored, a: Pick<Automation, 'name'
     id,
     s.bot,
     s.space,
-    t.clean(titleInShort(a.name, LONGEST_TITLE)),
+    shared === null ? t.clean(titleInShort(a.name, LONGEST_TITLE)) : 'Reminders',
     JSON.stringify(NONE),
     p.clock.now(),
   ]);
   const thread = threadRecord(t.prepare('SELECT * FROM threads WHERE id = ?').get([id]) ?? {});
   t.append({ type: 'thread.created', threadId: id, payload: { thread } });
   patchStored(t, s, { threadId: id });
+  if (shared !== null)
+    t.prepare('INSERT OR REPLACE INTO meta (key, value, created_at) VALUES (?, ?, ?)').run([
+      ...[shared, id, p.clock.now()],
+    ]);
   return id;
 }
+const isOpenThread = (t: Tx, id: string): boolean =>
+  t.prepare('SELECT 1 AS n FROM threads WHERE id = ? AND archived_at IS NULL').get([id]) !== undefined;
 
 function insertDelivery(p: Parts, t: Tx, key: string, occurrence: string, card: string): boolean {
   const now = p.clock.now();

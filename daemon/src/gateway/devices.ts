@@ -4,6 +4,7 @@ import type { Host } from '../host.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
 import { signProof } from './identity.ts';
 import type { DeviceService, OnRevoked } from './ports.ts';
+import { ownerActed } from './owner-act.ts';
 import type { HostCalls } from './host-calls.ts';
 import type { PresenceBook } from './presence.ts';
 
@@ -401,7 +402,7 @@ export class Devices implements DeviceService {
   }
 
   ownerActed(t: Tx, deviceId: string): void {
-    t.prepare('UPDATE devices SET last_owner_act_at = ? WHERE id = ?').run([this.#h().clock.now(), deviceId]);
+    ownerActed(t, deviceId, this.#h().clock.now());
   }
 
   setTimeZone(deviceId: string, zone: string): void {

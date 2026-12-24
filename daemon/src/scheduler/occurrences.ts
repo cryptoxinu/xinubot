@@ -176,6 +176,20 @@ export function move(
     `UPDATE occurrences SET state = ?, reason = ?, run_id = ifnull(?, run_id), ended_at = ? WHERE id = ?`,
   ).run([state, more.reason ?? null, more.runId ?? null, OVER.includes(state) ? p.clock.now() : null, id]);
 }
+/** It waits again, for a later time. */
+export function putOff(t: Tx, id: string, dueAt: number): void {
+  t.prepare("UPDATE occurrences SET due_at = ?, started_at = NULL WHERE id = ? AND state = 'due'").run([
+    ...[dueAt, id],
+  ]);
+}
+/** A firing that is over before it came, so that the clock does not bring it any more. */
+export const settleAhead = (
+  p: Parts,
+  t: Tx,
+  id: AutomationId,
+  f: Pick<DueTime, 'at' | 'key'>,
+  reason: string,
+): string => insert(p, t, id, { key: f.key, dueAt: f.at, state: 'skipped', reason });
 /** Those that waited and will not run any more. */
 export function skipWaiting(p: Parts, t: Tx, id: AutomationId, reason: string): void {
   for (const o of occurrencesWhere(t, "bot = ? AND automation = ? AND state = 'due' AND started_at IS NULL", [

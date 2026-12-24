@@ -8,6 +8,7 @@ import { Contexts } from './context.ts';
 import { NativeRuntime } from './native.ts';
 import { noteReader } from './pictures.ts';
 import { Planner } from './planner.ts';
+import { firstCostOf } from './first-cost.ts';
 import { mountRoutes } from './routes.ts';
 import { modelPicker, modelResolver } from './resolve-models.ts';
 import { registerRuntime } from './runtimes.ts';
@@ -84,6 +85,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           newId: idMaker(clock),
         }),
       );
+      h.provide('firstCost', firstCostOf({ store, pickModels, prices: () => h.port('prices') }));
       mountRoutes({ clock, store, pickModels, labels, sessions, prices: () => h.port('prices') });
     },
   };

@@ -83,6 +83,15 @@ CREATE TABLE attention_log (
 CREATE INDEX attention_by_item ON attention_log (item_id);
 CREATE INDEX attention_by_time ON attention_log (created_at);
 
+-- The firings of reminders that a device says itself while the host cannot be reached.
+CREATE TABLE held_firings (
+  device_id TEXT NOT NULL REFERENCES devices ON DELETE CASCADE,
+  firing_id TEXT NOT NULL,
+  rev TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (device_id, firing_id)
+) STRICT;
+
 -- The card `reminder`. See 0010 for how the table is made anew, and 0011 for what else it has.
 CREATE TABLE cards_next (
   id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'crd_*' AND length(id) = 30),

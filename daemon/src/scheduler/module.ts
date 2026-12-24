@@ -1,11 +1,12 @@
 import { join } from 'node:path';
 import { idMaker } from '../ids.ts';
 import type { DaemonModule, Host } from '../host.ts';
-import { setAutomationGate } from '../engine/module.ts';
+import { registerSystemJob, setAutomationGate } from '../engine/module.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { AutomationWork, Run } from '../engine/types.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { Tx } from '../store/index.ts';
+import { wireSchedule } from '../tools/schedule/wire.ts';
 import { developerTools } from '../tools/shell/developer.ts';
 import { type AutomationId, accountsOf } from './automation.ts';
 import { AutomationFiles } from './digest.ts';
@@ -13,10 +14,14 @@ import type { TaskForm } from './forms.ts';
 import { type Holds, StoredHolds, inForce } from './holds.ts';
 import { type Fired, type Firing, fire, foldedIn, labelsOfAll } from './occurrences.ts';
 import { Outcomes } from './outcomes.ts';
+import { registerReminderJob } from './reminder-job.ts';
+import { Reminders } from './reminders.ts';
 import { judge } from './right.ts';
+import { mountScheduler } from './routes.ts';
 import { findAutomation, readOccurrence } from './rows.ts';
 import { Scheduler, type SchedulerParts } from './scheduler.ts';
 import { SandboxedScripts, type Scripts } from './scripts.ts';
+import { heldFirings } from './upcoming.ts';
 import { Versions } from './versions.ts';
 
 /** Starts an automation once for this key, in the transaction of whoever saw why. */
@@ -25,6 +30,7 @@ declare module '../host.ts' {
   interface PortMap {
     fire: Fire;
     holds: Holds;
+    reminders: Reminders;
     /** L89c: which form a taught task has. */
     taskForm: TaskForm;
   }
@@ -44,7 +50,19 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
   return {
     name: 'scheduler',
     core: false,
-    requires: ['engine', 'homeRepo', 'roster', 'proposals', 'mandates', 'blobs', 'hostSample'],
+    requires: [
+      'engine',
+      'homeRepo',
+      'roster',
+      'proposals',
+      'mandates',
+      'blobs',
+      'hostSample',
+      'toolRegistry',
+      'labels',
+      'policy',
+      'ownerAuthority',
+    ],
     wire(h) {
       bots = () => h.need('bots');
       const p = partsOf(h, o);
@@ -52,16 +70,39 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       const versions = new Versions(p, { proposals: () => h.port('proposals'), holds });
       const outcomes = new Outcomes(p, { holds, versions });
       scheduler = new Scheduler(p, { holds, versions, outcomes });
+      const reminders = new Reminders(p, { versions, pulse });
+      registerReminderJob(() => h.optional('reminderChecks'));
+      registerSystemJob('reminders.sweep', 'daily@04:35', () => Promise.try(() => reminders.sweep()));
 
       h.provide('automations', versions);
       h.provide('automationApplier', versions);
       h.provide('automationDigests', versions);
       h.provide('holds', holds);
+      h.provide('reminders', reminders);
       h.provide('fire', (t, id, f) => {
         const how = fire(p, t, id, f);
         // It looks after this transaction, and finds nothing when that is rolled back.
         pulse();
         return how;
+      });
+      h.provide(
+        'heldFirings',
+        heldFirings((fn) => h.store.readTx(fn)),
+      );
+      mountScheduler({
+        ...{ p, versions, reminders, holds, pulse },
+        authority: () => h.port('ownerAuthority'),
+      });
+      wireSchedule(h, {
+        ...{
+          ...p,
+          versions,
+          reminders,
+          pulse,
+          labels: () => h.port('labels'),
+          policy: () => h.port('policy'),
+        },
+        ...{ addresses: () => h.optional('addressRecord'), firstCost: () => h.optional('firstCost') },
       });
       h.extend('homeRepo', (home) => home.onChange((t, c, info) => versions.fileChanged(t, c, info)));
       h.extend('mandates', (m) => {

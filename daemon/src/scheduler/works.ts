@@ -61,7 +61,7 @@ export async function doWork(
     ...{ v: 1, bot: s.bot, automation: s.slug, occurrenceId: o.id, dueAt: o.dueAt, now: p.clock.now() },
     ...{ state, events },
   };
-  const forJob: JobInput = { ...input, missed: all.length - 1 };
+  const forJob: JobInput = { ...input, missed: all.length - 1, key: o.key };
   const told = events.length === 0 ? {} : { context: shortened(events) };
   if (a.prompt !== undefined) {
     if (a.gate === undefined) return { is: 'gate', wake: true, ...told };

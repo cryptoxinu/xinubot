@@ -198,7 +198,7 @@ function build(h: Host, dir: DataDir) {
     },
     ['mandate'],
   );
-  mountMandates({ mandates, confirmed: () => files.sync() });
+  mountMandates({ mandates, now: () => h.clock.now(), confirmed: () => files.sync() });
   registerSystemJob('policy.renewal', 'daily@09:00', () =>
     Promise.try(() =>
       store().tx((t) => {

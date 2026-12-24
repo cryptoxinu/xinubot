@@ -29,6 +29,8 @@ export interface GateOutput {
 export interface JobInput extends GateInput {
   /** The firings that it stands for beside its own. */
   missed: number;
+  /** What fired it. */
+  key: string;
 }
 export interface JobOutput {
   result: 'nothing' | 'report';
@@ -56,6 +58,8 @@ export interface JobParts {
   describe?(params: JsonObject): Span[];
   /** Throws when work with these labels may not propose it, before any card is made. */
   mayPropose?(params: JsonObject, labels: Labels): void;
+  /** In the transaction that would tell the owner. One that is moved comes again then, with the same key. */
+  before?(t: Tx, o: Occurrence, params: JsonObject): 'fire' | 'skip' | { moveTo: number };
   /** In the transaction that ends the firing, with its card if it has one. */
   ended?(t: Tx, o: Occurrence, params: JsonObject, cardId: string | null): void;
   /** The owner asked for this time and no other, so nothing makes it wait: no start-up pause and no busy host. */

@@ -11,6 +11,7 @@ import type {
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { Visibility, hidden } from '../../gateway/private.ts';
+import { ownerActed } from '../../gateway/owner-act.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import { omit } from '../case.ts';
 import type { StoredMandates } from './index.ts';
@@ -21,7 +22,11 @@ const OWN_WISH: Labels = { spaces: [], private: false, untrusted: false, private
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
 
 /** The routes of the mandates (rules 18 to 21 and 29). The gateway has checked who asks, and each signature's form. */
-export function mountMandates(o: { mandates: StoredMandates; confirmed: () => void }): void {
+export function mountMandates(o: {
+  mandates: StoredMandates;
+  now: () => number;
+  confirmed: () => void;
+}): void {
   const { mandates } = o;
 
   mount<RouteInput, MandatesAnswer>('GET /mandates', {
@@ -48,6 +53,7 @@ export function mountMandates(o: { mandates: StoredMandates; confirmed: () => vo
       if (selections.length === 0) throw new XinuError('needs_approval', 'this needs a signed sheet');
       // One transaction: the sheets of a card are signed under one gesture, all of them or none.
       const changed = selections.map((s) => mandates.commit(t, s, c.deviceId));
+      ownerActed(t, c.deviceId, o.now());
       return ok({ mandates: changed.map((m) => ({ ...m })) });
     },
     after: () => o.confirmed(),
@@ -55,13 +61,17 @@ export function mountMandates(o: { mandates: StoredMandates; confirmed: () => vo
 
   mount<RouteInput<MandateShrinkRequest>, MandateChangeAnswer>('POST /mandates/{id}/shrink', {
     handle(t, { params, body }, c) {
+      ownerActed(t, c.deviceId, o.now());
       return ok(mandates.shrink(t, params['id'] ?? '', omit(body, 'clientOpId'), c.deviceId));
     },
     after: () => o.confirmed(),
   });
 
   mount<RouteInput<Operation>, MandateChangeAnswer>('POST /mandates/{id}/stop', {
-    handle: (t, { params }, c) => ok(mandates.stop(t, params['id'] ?? '', c.deviceId)),
+    handle(t, { params }, c) {
+      ownerActed(t, c.deviceId, o.now());
+      return ok(mandates.stop(t, params['id'] ?? '', c.deviceId));
+    },
     after: () => o.confirmed(),
   });
 }
