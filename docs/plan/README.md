@@ -63,7 +63,7 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 | 3 | Channels and schedule | Mail, calendar, Slack, Telegram, texts, a directory of outside services, trackers, search, scheduled jobs and a wiki the bots keep. Milestone "Daily": it can stand in for the reference product for accounts reachable by API |
 | 4 | Browser, the view, sign-in and documents | Watching a bot work in its browser and taking over from either app; challenge hand-off; sign-in by hand, with a login picked from Apple Passwords, or with a kept login; documents from templates |
 | 5 | Phone polish and extension | The full apps, voice, skills and plug-ins. Milestone "Extended" |
-| 6 | Reach | Desktop control on a second Mac paired as a node, hardening, the soak. Containers, a macOS guest and vendor runtimes only when a real task has failed without them |
+| 6 | Reach | Desktop control on a second Mac paired as a node, hardening, the soak. Containers and vendor runtimes only when a real task has failed without them. The bot's Mac gets its screen and hands here; its machine is built in Phase 5, and the browser is the bot's computer from Phase 4 (D70) |
 
 ## Rules that never bend
 
