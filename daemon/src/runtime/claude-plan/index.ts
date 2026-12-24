@@ -5,7 +5,7 @@
  * same executor the native lane uses, and the daemon's history — not the SDK's disk resume — as the one truth.
  */
 export { claudePlanModule, type ClaudePlanOptions, type ClaudePlanStatus } from './module.ts';
-export { ClaudePlanRuntime, type RuntimeDeps } from './runtime.ts';
+export { ClaudePlanRuntime, type RuntimeDeps, type StepStore } from './runtime.ts';
 export { lockdown, BUILTIN_TOOLS, FORBIDDEN_ENV, type LockdownInput } from './lockdown.ts';
 export { buildToolServer, mcpName, type ToolHost, type ToolReport, type ToolDescriptor } from './tool-server.ts';
 export { toolGate, type GateHost } from './gate.ts';

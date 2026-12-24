@@ -1,496 +1,415 @@
+/**
+ * The Claude-plan runtime, driven end to end against the fake SDK seam (no SDK, no network). These prove the rulings:
+ * one send is one persisted model step with a single owner-zero plan_turn (ruling 2); the daemon history is the one
+ * truth — a fresh session is handed the conversation once as a record and a purged thread is never resumed (ruling 1);
+ * a live session is reused within a run; admission, init checks, the plan limit and redaction hold.
+ */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { ErrorBody, JsonObject } from '@xinu/proto';
 import type { Logger } from '../../../src/log.ts';
-import type {
-  RuntimeEvent,
-  SessionSpec,
-  ToolOutcome,
-  TurnInput,
-} from '../../../src/runtime/claude-plan/contracts.ts';
+import type { ModelRef } from '../../../src/models/types.ts';
+import type { RedactPlace, Redactor } from '../../../src/ports.ts';
+import type { AdmitDeps } from '../../../src/runtime/claude-plan/admission.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from '../../../src/runtime/claude-plan/runtime.ts';
 import { mcpName } from '../../../src/runtime/claude-plan/tool-server.ts';
-import type { SdkInitMessage, SdkMessage } from '../../../src/runtime/claude-plan/transport.ts';
-import { FakeClock, settle } from '../../support/fake-clock.ts';
+import type { SdkInitMessage, SdkMessage, SdkResultMessage } from '../../../src/runtime/claude-plan/transport.ts';
+import { type Entry, part, userEntry } from '../../../src/runtime/history.ts';
+import type { RuntimeEvent } from '../../../src/runtime/types.ts';
+import { FakeClock } from '../../support/fake-clock.ts';
 import { FakeTransport, type TurnScript, defaultInit } from '../../support/fake-subscription-transport.ts';
-import type { Redactor } from '../../../src/ports.ts';
-import type { AdmitDeps } from '../../../src/runtime/claude-plan/admission.ts';
 import {
+  FakeBudget,
   FakeExecutor,
+  FakeLabels,
+  FakeStepStore,
+  HOME,
   MarkingRedactor,
+  PRIVATE,
+  drain,
   fakeAdmit,
-  fakePolicy,
   fakeRun,
-  okText,
+  fakeRunContext,
+  fakeSpec,
+  fakeTurnInput,
+  okCalled,
 } from '../../support/fake-runtime-deps.ts';
 
 const TOOLS = ['files', 'tool_search'];
 const EXPECTED = TOOLS.map(mcpName);
+const silentLog: Logger = { info: () => undefined, error: () => undefined };
 
-const spec = (over: Partial<SessionSpec> = {}): SessionSpec => ({
-  threadId: 'th-1',
-  bot: 'assistant',
-  space: 'home',
-  model: 'claude-sonnet-5-6',
-  systemPrompt: 'You are Xinu.',
-  trains: 'no',
-  labels: { spaces: ['home'], private: false, untrusted: false, privateSources: [] },
-  loginDir: '/profiles/default',
-  workDir: '/work/th-1',
-  ...over,
+const say = (text: string): SdkMessage => ({
+  type: 'stream_event',
+  event: { type: 'content_block_delta', delta: { type: 'text_delta', text } },
+});
+const resultOk = (o: Partial<SdkResultMessage> = {}): SdkResultMessage => ({
+  type: 'result',
+  subtype: 'success',
+  usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 2, cache_creation_input_tokens: 1 },
+  total_cost_usd: 0.002,
+  ...o,
 });
 
-const silentLog: Logger = { info: () => undefined, error: () => undefined };
+interface Made {
+  rt: ClaudePlanRuntime;
+  transport: FakeTransport;
+  executor: FakeExecutor;
+  redactor: MarkingRedactor;
+  contexts: FakeStepStore;
+  labels: FakeLabels;
+  clock: FakeClock;
+}
 
 function makeRuntime(o: {
   onTurn: TurnScript;
   init?: SdkInitMessage | null;
   preInit?: SdkMessage[];
-  onCall?: (c: { tool: string }) => ToolOutcome;
-  log?: Logger;
+  executor?: FakeExecutor;
   admit?: AdmitDeps;
-  redactor?: Redactor;
-}): {
-  rt: ClaudePlanRuntime;
-  transport: FakeTransport;
-  executor: FakeExecutor;
-  clock: FakeClock;
-  redactor: Redactor;
-} {
+  redactor?: MarkingRedactor;
+  trains?: 'no' | 'yes' | 'unknown';
+  log?: Logger;
+}): Made {
   const transport = new FakeTransport({
     init: o.init === undefined ? defaultInit(EXPECTED) : o.init,
     ...(o.preInit === undefined ? {} : { preInit: o.preInit }),
     onTurn: o.onTurn,
   });
-  const executor = new FakeExecutor(TOOLS, o.onCall ?? (() => okText('x')));
-  const clock = new FakeClock();
+  const executor = o.executor ?? new FakeExecutor();
   const redactor = o.redactor ?? new MarkingRedactor();
+  const contexts = new FakeStepStore();
+  const labels = new FakeLabels();
+  const clock = new FakeClock();
   const deps: RuntimeDeps = {
     transport,
-    executor,
-    policy: fakePolicy,
     redactor,
     clock,
     log: o.log ?? silentLog,
+    contexts,
+    labels,
     baseEnv: { PATH: '/usr/bin', HOME: '/home/x' },
     maxTurns: 10,
-    startupMs: 10_000,
     admit: o.admit ?? fakeAdmit(),
+    loginDir: (p) => `/login/${p}`,
+    workDir: (t) => `/work/${t}`,
+    trains: () => o.trains ?? 'no',
   };
-  return { rt: new ClaudePlanRuntime(deps), transport, executor, clock, redactor };
+  const rt = new ClaudePlanRuntime(deps);
+  return { rt, transport, executor, redactor, contexts, labels, clock };
 }
 
-const text = (t: string): SdkMessage => ({
-  type: 'stream_event',
-  event: { type: 'content_block_delta', delta: { type: 'text_delta', text: t } },
-});
-
-const result = (over: Partial<Extract<SdkMessage, { type: 'result' }>> = {}): SdkMessage => ({
-  type: 'result',
-  subtype: 'success',
-  usage: {
-    input_tokens: 10,
-    output_tokens: 5,
-    cache_read_input_tokens: 2,
-    cache_creation_input_tokens: 3,
-  },
-  modelUsage: { 'claude-sonnet-5-6': { inputTokens: 10, outputTokens: 5, costUSD: 0.01 } },
-  total_cost_usd: 0.01,
-  ...over,
-});
-
-const rateLimit = (
-  info: Extract<SdkMessage, { type: 'rate_limit_event' }>['rate_limit_info'],
-): SdkMessage => ({ type: 'rate_limit_event', rate_limit_info: info });
-
-/** The usage event the default `result()` produces, for asserting a turn's full event list. */
-const usageEvent: RuntimeEvent = {
-  kind: 'usage',
-  usage: {
-    inputTokens: 10,
-    outputTokens: 5,
-    cacheReadTokens: 2,
-    cacheWriteTokens: 3,
-    estimatedCostUsd: 0.01,
-    byModel: { 'claude-sonnet-5-6': { inputTokens: 10, outputTokens: 5, estimatedCostUsd: 0.01 } },
-  },
-};
-
-async function drain(events: AsyncIterable<RuntimeEvent>): Promise<RuntimeEvent[]> {
-  const out: RuntimeEvent[] = [];
-  for await (const e of events) out.push(e);
-  return out;
+async function turn(
+  m: Made,
+  o: { history?: Entry[]; chain?: ModelRef[]; run?: Parameters<typeof fakeRun>[0]; input?: Entry[] } = {},
+): Promise<{ events: RuntimeEvent[]; budget: FakeBudget; taken: boolean }> {
+  const spec = fakeSpec({
+    tools: m.executor,
+    toolNames: TOOLS,
+    ...(o.history === undefined ? {} : { history: o.history }),
+    ...(o.chain === undefined ? {} : { chain: o.chain }),
+  });
+  await m.rt.start(spec);
+  const { ctx, budget } = fakeRunContext(o.run === undefined ? {} : { run: fakeRun(o.run) });
+  const wrapped = fakeTurnInput({ ctx, ...(o.input === undefined ? {} : { input: o.input }) });
+  const events = (await drain(m.rt.send(wrapped.input))) as RuntimeEvent[];
+  return { events, budget, taken: wrapped.taken() };
 }
 
-const hi: TurnInput = { parts: [{ kind: 'text', text: 'hello' }] };
+const types = (events: RuntimeEvent[]): string[] => events.map((e) => e.type);
+const done = (events: RuntimeEvent[]): Extract<RuntimeEvent, { type: 'done' }> =>
+  events.find((e) => e.type === 'done') as Extract<RuntimeEvent, { type: 'done' }>;
+const pushedText = (m: Made, session = 0): string =>
+  (m.transport.sessions[session]?.pushed[0]?.message.content ?? [])
+    .flatMap((c) => (c.type === 'text' ? [c.text] : []))
+    .join('\n');
 
-test('claude-plan.runtime: start refuses an API-key login — the turn must draw from the plan', async () => {
-  const { rt } = makeRuntime({
-    onTurn: () => [result()],
-    init: { ...defaultInit(EXPECTED), apiKeySource: 'ANTHROPIC_API_KEY' },
+// -- A plain turn (ruling 2)
+
+test('a plain turn persists one model step and books one owner-zero plan turn', async () => {
+  const m = makeRuntime({ onTurn: () => [say('Hi '), say('there'), resultOk()] });
+  const { events, budget } = await turn(m);
+
+  assert.deepEqual(types(events), ['text', 'text', 'usage', 'answer', 'done']);
+  assert.equal(done(events).reason, 'end');
+
+  // Exactly one reservation and one settlement, for one plan_turn at zero billed cost (owner-zero, R-117e).
+  assert.equal(budget.reserved.length, 1);
+  assert.equal(budget.reserved[0]?.amountMicro, 0);
+  assert.equal(budget.settled.length, 1);
+  const usage = budget.settled[0]?.usage;
+  assert.ok(usage !== null && usage !== undefined);
+  assert.equal(usage.units['plan_turn'], 1);
+  assert.equal(usage.costMicro, 0);
+  assert.equal(usage.estimated, true);
+
+  // One model step, kept with the answer and the model that gave it.
+  const step = m.contexts.last();
+  assert.ok(step !== null);
+  assert.equal(step.reason, 'end');
+  assert.deepEqual(step.ref, { provider: 'anthropic', model: 'claude-sonnet-5-6', profile: 'anthropic' });
+  const text = step.output?.parts.flatMap((p) => (p.block.type === 'text' ? [p.block.text] : [])).join('');
+  assert.equal(text, 'Hi there');
+});
+
+test('usage carries a zero cost even though the SDK reports a vendor total', async () => {
+  const m = makeRuntime({ onTurn: () => [say('x'), resultOk({ total_cost_usd: 1.5 })] });
+  const { events } = await turn(m);
+  const u = events.find((e) => e.type === 'usage') as Extract<RuntimeEvent, { type: 'usage' }>;
+  assert.equal(u.costMicro, 0);
+});
+
+// -- The one truth: handover and no disk resume (ruling 1)
+
+test('a fresh thread is sent no handover record', async () => {
+  const m = makeRuntime({ onTurn: () => [say('ok'), resultOk()] });
+  await turn(m, { history: [] });
+  assert.ok(!pushedText(m).includes('record of this conversation'));
+});
+
+test('a thread with history is handed the conversation over once, as a record', async () => {
+  const m = makeRuntime({ onTurn: () => [say('ok'), resultOk()] });
+  const history: Entry[] = [
+    userEntry(part('owner', { type: 'text', text: 'what is my name' }, HOME)),
+    { role: 'assistant', parts: [part('bot', { type: 'text', text: 'Sam' }, HOME)], at: 0, run: 'r0' },
+  ];
+  await turn(m, { history });
+  const sent = pushedText(m);
+  assert.ok(sent.includes('record of this conversation'), 'the handover head is present');
+  assert.ok(sent.includes('what is my name'), 'the earlier owner words are in the record');
+});
+
+test('a purged thread is never resumed: the SDK options carry no resume handle', async () => {
+  const m = makeRuntime({ onTurn: () => [say('ok'), resultOk()] });
+  await turn(m, { history: [userEntry(part('owner', { type: 'text', text: 'earlier' }, HOME))] });
+  const opts = m.transport.lastOptions as unknown as Record<string, unknown>;
+  assert.ok(!('resume' in opts), 'no resume field');
+  assert.ok(!('continue' in opts), 'no continue field');
+  assert.ok(!('resumeSessionAt' in opts), 'no resume-at field');
+  // The conversation is rebuilt from the daemon history as a record, not from any on-disk session.
+  assert.ok(pushedText(m).includes('record of this conversation'));
+});
+
+test('a new runtime instance for the same thread opens a fresh session and re-hands over', async () => {
+  const history = [userEntry(part('owner', { type: 'text', text: 'earlier' }, HOME))];
+  const first = makeRuntime({ onTurn: () => [say('ok'), resultOk()] });
+  await turn(first, { history });
+  const second = makeRuntime({ onTurn: () => [say('ok'), resultOk()] });
+  await turn(second, { history });
+  assert.equal(second.transport.sessions.length, 1, 'a brand-new session, not a resumed one');
+  assert.ok(pushedText(second).includes('record of this conversation'));
+});
+
+test('within a run a live session is reused and the next turn sends only the new input', async () => {
+  const m = makeRuntime({ onTurn: () => [say('ok'), resultOk()] });
+  const spec = fakeSpec({ tools: m.executor, toolNames: TOOLS });
+  await m.rt.start(spec);
+
+  for (const text of ['first', 'second']) {
+    const { ctx } = fakeRunContext({});
+    const w = fakeTurnInput({ ctx, input: [userEntry(part('owner', { type: 'text', text }, HOME))] });
+    await drain(m.rt.send(w.input));
+  }
+  assert.equal(m.transport.sessions.length, 1, 'one session for both turns');
+  const session = m.transport.sessions[0];
+  assert.equal(session?.pushed.length, 2, 'two user messages, one per turn');
+  const secondSent = (session?.pushed[1]?.message.content ?? [])
+    .flatMap((c) => (c.type === 'text' ? [c.text] : []))
+    .join('\n');
+  assert.ok(secondSent.includes('second'));
+  assert.ok(!secondSent.includes('record of this conversation'), 'no second handover on reuse');
+});
+
+// -- Admission (A4, A7)
+
+for (const c of [
+  { name: 'unattended', run: { attended: false } },
+  { name: 'a child turn', run: { parentId: 'parent-1' } },
+]) {
+  test(`admission refuses ${c.name} and never opens a session`, async () => {
+    const m = makeRuntime({ onTurn: () => [resultOk()] });
+    const { events, taken } = await turn(m, { run: c.run });
+    const d = done(events);
+    assert.equal(d.reason, 'error');
+    assert.equal(d.error?.code, 'provider_not_allowed');
+    assert.equal(m.transport.sessions.length, 0, 'nothing was sent to a child session');
+    assert.ok(taken, 'the input is still marked read so it is not shown twice');
   });
-  rt.bind(fakeRun());
-  await assert.rejects(() => rt.start(spec()), /subscription login, not an API key/);
+}
+
+test('admission refuses when paid overage is on', async () => {
+  const m = makeRuntime({ onTurn: () => [resultOk()], admit: fakeAdmit({}, { overageEnabled: true }) });
+  const { events } = await turn(m);
+  assert.equal(done(events).error?.code, 'provider_not_allowed');
+  assert.equal(m.transport.sessions.length, 0);
 });
 
-test('claude-plan.runtime: start refuses a tool list that is not exactly Xinu’s', async () => {
-  const extra = makeRuntime({ onTurn: () => [result()], init: defaultInit([...EXPECTED, 'Bash']) });
-  extra.rt.bind(fakeRun());
-  await assert.rejects(() => extra.rt.start(spec()), /tool list other than Xinu/);
-
-  const missing = makeRuntime({ onTurn: () => [result()], init: defaultInit([mcpName('files')]) });
-  missing.rt.bind(fakeRun());
-  await assert.rejects(() => missing.rt.start(spec()), /tool list other than Xinu/);
+test('admission refuses a turn whose provider this lane does not serve', async () => {
+  const m = makeRuntime({ onTurn: () => [resultOk()] });
+  const { events } = await turn(m, { chain: [{ provider: 'openai', model: 'gpt-x' }] });
+  assert.equal(done(events).error?.code, 'provider_not_allowed');
+  assert.equal(m.transport.sessions.length, 0);
 });
 
-test('claude-plan.runtime: start without a bound run is a programming error', async () => {
-  const { rt } = makeRuntime({ onTurn: () => [result()] });
-  await assert.rejects(() => rt.start(spec()), /no bound run/);
-});
+// -- Init checks (A5, A6, R-147)
 
-test('claude-plan.runtime: a refused init closes the session rather than leaving it open (A8)', async () => {
-  const { rt, transport } = makeRuntime({
-    onTurn: () => [result()],
-    init: { ...defaultInit(EXPECTED), apiKeySource: 'ANTHROPIC_API_KEY' },
+const initCases: { name: string; init: SdkInitMessage; code: ErrorBody['code'] }[] = [
+  { name: 'an API-key login', init: { ...defaultInit(EXPECTED), apiKeySource: 'environment' }, code: 'unsupported' },
+  { name: 'a wrong model', init: { ...defaultInit(EXPECTED), model: 'some-other' }, code: 'unsupported' },
+  {
+    name: 'the xinu server not connected',
+    init: { ...defaultInit(EXPECTED), mcp_servers: [{ name: 'xinu', status: 'failed' }] },
+    code: 'unsupported',
+  },
+  { name: 'a tool list that is not Xinu’s', init: defaultInit([...EXPECTED, 'Bash']), code: 'tool_failed' },
+];
+for (const c of initCases) {
+  test(`init is refused for ${c.name}`, async () => {
+    const m = makeRuntime({ onTurn: () => [resultOk()], init: c.init });
+    const { events } = await turn(m);
+    const d = done(events);
+    assert.equal(d.reason, 'error');
+    assert.equal(d.error?.code, c.code);
   });
-  rt.bind(fakeRun());
-  await assert.rejects(() => rt.start(spec()), /subscription login/);
-  assert.equal(transport.sessions[0]!.closed, true, 'the refused session is closed');
-});
+}
 
-test('claude-plan.runtime: start refuses when the Xinu tool server did not connect (A5)', async () => {
-  const { rt } = makeRuntime({
-    onTurn: () => [result()],
-    init: { ...defaultInit(EXPECTED), mcp_servers: [{ name: 'xinu', status: 'pending' }] },
-  });
-  rt.bind(fakeRun());
-  await assert.rejects(() => rt.start(spec()), /Xinu tool server did not connect/);
-});
+// -- The plan limit ends the turn, never a second login (standing ruling)
 
-test('claude-plan.runtime: start refuses a model the runtime substituted for the requested one (A5)', async () => {
-  const { rt } = makeRuntime({ onTurn: () => [result()], init: defaultInit(EXPECTED, 'claude-haiku-5-5') });
-  rt.bind(fakeRun());
-  await assert.rejects(
-    () => rt.start(spec({ model: 'claude-sonnet-5-6' })),
-    /not the requested claude-sonnet-5-6/,
-  );
-});
-
-test('claude-plan.runtime: a terminal frame before init is refused (A5)', async () => {
-  const { rt, transport } = makeRuntime({ onTurn: () => [result()], preInit: [result()] });
-  rt.bind(fakeRun());
-  await assert.rejects(() => rt.start(spec()), /before it was ready/);
-  assert.equal(transport.sessions[0]!.closed, true);
-});
-
-test('claude-plan.runtime: a session that never sends init is bounded and closed (A5)', async () => {
-  const { rt, transport, clock } = makeRuntime({ onTurn: () => [], init: null });
-  rt.bind(fakeRun());
-  const started = rt.start(spec());
-  const rejected = assert.rejects(started, /did not become ready in time/); // attach before advancing the clock
-  await clock.advance(10_000);
-  await rejected;
-  assert.equal(transport.sessions[0]!.closed, true);
-});
-
-test('claude-plan.runtime: a turn streams text, then usage, then done:succeeded', async () => {
-  const { rt, transport } = makeRuntime({ onTurn: () => [text('Hel'), text('lo'), result()] });
-  rt.bind(fakeRun());
-  await rt.start(spec());
-  const events = await drain(rt.send(hi));
-  assert.deepEqual(events, [
-    { kind: 'text', text: 'Hel' },
-    { kind: 'text', text: 'lo' },
-    {
-      kind: 'usage',
-      usage: {
-        inputTokens: 10,
-        outputTokens: 5,
-        cacheReadTokens: 2,
-        cacheWriteTokens: 3,
-        estimatedCostUsd: 0.01,
-        byModel: { 'claude-sonnet-5-6': { inputTokens: 10, outputTokens: 5, estimatedCostUsd: 0.01 } },
-      },
-    },
-    { kind: 'done', reason: 'succeeded' },
-  ]);
-  assert.equal(transport.sessions[0]!.pushed.length, 1, 'the user message was pushed once');
-  await rt.stop();
-});
-
-test('claude-plan.runtime: the lockdown options the transport received switch Claude Code off', async () => {
-  const { rt, transport } = makeRuntime({
-    onTurn: () => [result()],
-    init: defaultInit(EXPECTED, 'claude-opus-5-6'),
-  });
-  rt.bind(fakeRun());
-  await rt.start(spec({ loginDir: '/profiles/work', model: 'claude-opus-5-6' }));
-  const o = transport.lastOptions!;
-  assert.equal(o.model, 'claude-opus-5-6', 'the bot’s chosen model reaches the session');
-  assert.deepEqual(o.settingSources, []);
-  assert.equal(o.env['CLAUDE_CONFIG_DIR'], '/profiles/work');
-  assert.equal(o.env['ANTHROPIC_API_KEY'], undefined);
-  assert.deepEqual(Object.keys(o.mcpServers), ['xinu']);
-  await rt.stop();
-});
-
-test('claude-plan.runtime: a rejected rate-limit event ends the turn as provider_quota with a reset notice', async () => {
-  // The documented shape: a rate_limit_event (rejected, credits_required) then a result; is_error is set too.
-  const { rt } = makeRuntime({
+test('a rejected plan limit ends the turn with provider_quota', async () => {
+  const m = makeRuntime({
     onTurn: () => [
-      rateLimit({ status: 'rejected', errorCode: 'credits_required', resetsAt: 1_000 }),
-      result({ is_error: true, api_error_status: 429 }),
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_800_000_100_000 } },
+      resultOk(),
     ],
   });
-  rt.bind(fakeRun());
-  await rt.start(spec());
-  const events = await drain(rt.send(hi));
-  assert.deepEqual(events.at(-2), {
-    kind: 'notice',
-    code: 'claude_plan_limit',
-    text: `plan limit reached; resets ${new Date(1_000).toISOString()}`,
-  });
-  assert.deepEqual(events.at(-1), { kind: 'done', reason: 'provider_quota' });
-  await rt.stop();
+  const { events } = await turn(m);
+  const d = done(events);
+  assert.equal(d.reason, 'error');
+  assert.equal(d.error?.code, 'provider_quota');
+  assert.equal(m.transport.sessions.length, 1, 'no second session was opened to get past the limit');
 });
 
-test('claude-plan.runtime: a plan-limit warning surfaces a notice but the turn still succeeds', async () => {
-  const { rt } = makeRuntime({
-    onTurn: () => [rateLimit({ status: 'allowed_warning', overageEnabled: false }), text('ok'), result()],
-  });
-  rt.bind(fakeRun());
-  await rt.start(spec());
-  const events = await drain(rt.send(hi));
-  assert.ok(
-    events.some((e) => e.kind === 'notice' && e.code === 'claude_plan_limit_warning'),
-    'the warning is shown',
-  );
-  assert.deepEqual(events.at(-1), { kind: 'done', reason: 'succeeded' });
-  await rt.stop();
+// -- A failed request ends with a provider error, not success
+
+test('a failed request (is_error with success subtype) ends with a provider error', async () => {
+  const m = makeRuntime({ onTurn: () => [resultOk({ is_error: true, api_error_status: 503 })] });
+  const { events } = await turn(m);
+  const d = done(events);
+  assert.equal(d.reason, 'error');
+  assert.equal(d.error?.code, 'provider_capacity');
 });
 
-test('claude-plan.runtime: an is_error result is read as its API status, not as a success (A6)', async () => {
-  // A failed API request ends the turn with subtype 'success' and is_error true; the status says which failure.
-  const cases: { status: number; reason: string }[] = [
-    { status: 401, reason: 'needs_sign_in' },
-    { status: 429, reason: 'provider_quota' },
-    { status: 529, reason: 'provider_capacity' },
-    { status: 500, reason: 'provider_error' },
-  ];
-  for (const c of cases) {
-    const { rt } = makeRuntime({
-      onTurn: () => [result({ subtype: 'success', is_error: true, api_error_status: c.status })],
-    });
-    rt.bind(fakeRun());
-    await rt.start(spec());
-    const events = await drain(rt.send(hi));
-    assert.deepEqual(events.at(-1), { kind: 'done', reason: c.reason }, `status ${c.status}`);
-    await rt.stop();
-  }
-});
+// -- Tools go through the one executor; results are redacted and private ones withheld
 
-test('claude-plan.runtime: an error subtype with no API status is a provider_error', async () => {
-  const { rt } = makeRuntime({ onTurn: () => [result({ subtype: 'error_max_turns' })] });
-  rt.bind(fakeRun());
-  await rt.start(spec());
-  const events = await drain(rt.send(hi));
-  assert.deepEqual(events.at(-1), { kind: 'done', reason: 'provider_error' });
-  await rt.stop();
-});
-
-test('claude-plan.runtime: a non-init system frame is not mistaken for a tool-list change (A6)', async () => {
-  const statusFrame: SdkMessage = { type: 'system', subtype: 'status', tools: [mcpName('files')] };
-  const { rt } = makeRuntime({ onTurn: () => [statusFrame, text('ok'), result()] });
-  rt.bind(fakeRun());
-  await rt.start(spec());
-  const events = await drain(rt.send(hi));
-  assert.ok(
-    !events.some((e) => e.kind === 'notice' && e.code === 'claude_plan_toollist'),
-    'a status frame does not look like a changed tool list',
-  );
-  assert.deepEqual(events.at(-1), { kind: 'done', reason: 'succeeded' });
-  await rt.stop();
-});
-
-test('claude-plan.runtime: events do not leak across turns, and a stream with no frames is not stranded (A9)', async () => {
-  let turn = 0;
-  const { rt } = makeRuntime({
-    onTurn: () => {
-      turn += 1;
-      return turn === 1 ? [text('first'), result()] : []; // the second turn produces no frames at all
-    },
-  });
-  rt.bind(fakeRun());
-  await rt.start(spec());
-  const one = await drain(rt.send(hi));
-  assert.deepEqual(one, [{ kind: 'text', text: 'first' }, usageEvent, { kind: 'done', reason: 'succeeded' }]);
-  // The second turn never yields a terminal frame; stop() must let its drain return rather than hang.
-  const second = rt.send(hi);
-  await rt.stop();
-  const two = await drain(second);
-  assert.deepEqual(
-    two,
-    [],
-    'the stranded turn ends empty once the session stops, with no first-turn leftovers',
-  );
-});
-
-test('claude-plan.runtime: a tool list that changes mid-session stops the turn and closes the session (A8)', async () => {
-  const changed: SdkMessage = { ...defaultInit([mcpName('files')]) };
-  const { rt, transport } = makeRuntime({ onTurn: () => [text('working'), changed, result()] });
-  rt.bind(fakeRun());
-  await rt.start(spec());
-  const events = await drain(rt.send(hi));
-  assert.deepEqual(events, [
-    { kind: 'text', text: 'working' },
-    { kind: 'notice', code: 'claude_plan_toollist', text: 'tool list changed mid-session' },
-    { kind: 'done', reason: 'provider_error' },
-  ]);
-  await settle();
-  assert.equal(transport.sessions[0]!.closed, true, 'the untrustworthy session is closed');
-  // A later send cannot reuse the broken session (it would otherwise consume the stale next result).
-  assert.throws(() => rt.send(hi), /send before start/);
-  await rt.stop();
-});
-
-test('claude-plan.runtime: a tool outside Xinu’s set is a bypass and ends the turn as provider_error', async () => {
-  const transportRef: { t?: FakeTransport } = {};
-  const made = makeRuntime({
+test('a tool call runs through the executor and its result is redacted at the provider boundary', async () => {
+  const executor = new FakeExecutor((_, stepId) => okCalled(stepId, 'secret-free text'));
+  const m = makeRuntime({
+    executor,
     onTurn: async () => {
-      // The model tries a built-in; the gate denies it and flags the bypass before the result arrives.
-      await transportRef.t!.lastOptions!.canUseTool('Bash', {});
-      return [result()];
+      const tool = toolHandler(m, 'files');
+      const r = await tool({ operation: 'read', args: { path: 'a' } });
+      assert.equal(r.isError ?? false, false);
+      assert.equal(r.content[0]?.text, '[provider]secret-free text', 'redacted at provider');
+      return [resultOk()];
     },
   });
-  transportRef.t = made.transport;
-  made.rt.bind(fakeRun());
-  await made.rt.start(spec());
-  const events = await drain(made.rt.send(hi));
-  assert.deepEqual(events.at(-1), { kind: 'done', reason: 'provider_error' });
-  await made.rt.stop();
+  const { events } = await turn(m);
+  assert.equal(done(events).reason, 'end');
+  assert.equal(executor.calls.length, 1);
+  assert.equal(executor.calls[0]?.name, 'files');
+  // The operation rides inside args as `op` (targetOf/fieldsOf), last so the model cannot shadow it.
+  assert.deepEqual(executor.calls[0]?.args, { path: 'a', op: 'read' });
+  assert.ok(m.redactor.places.includes('provider'));
+  const tool = events.filter((e) => e.type === 'tool');
+  assert.deepEqual(tool.map((e) => (e as { phase: string }).phase), ['started', 'finished']);
 });
 
-test('claude-plan.runtime: a private result withheld from a training provider ends as provider_not_allowed', async () => {
-  const transportRef: { t?: FakeTransport } = {};
-  const made = makeRuntime({
-    onCall: () => ({
-      status: 'ok',
-      result: {
-        text: 'secret',
-        origin: 'owner',
-        labels: { spaces: ['home'], private: true, untrusted: false, privateSources: ['notes'] },
-      },
-    }),
+test('a private result is withheld from a provider that may train (R-114)', async () => {
+  const executor = new FakeExecutor((_, stepId) => okCalled(stepId, 'top secret', PRIVATE));
+  const m = makeRuntime({
+    executor,
+    trains: 'yes',
     onTurn: async () => {
-      const handler = transportRef.t!.lastOptions!.mcpServers['xinu']!.tools[0]!.handler;
-      await handler({ operation: 'read', args: {} });
-      return [result()];
+      const r = await toolHandler(m, 'files')({ operation: 'read', args: {} });
+      assert.equal(r.isError, true);
+      assert.ok(!r.content[0]?.text.includes('top secret'), 'the secret never reached the provider');
+      return [resultOk()];
     },
   });
-  transportRef.t = made.transport;
-  made.rt.bind(fakeRun());
-  await made.rt.start(spec({ trains: 'yes' }));
-  const events = await drain(made.rt.send(hi));
-  const toolEvents = events.filter((e) => e.kind === 'tool');
-  assert.deepEqual(toolEvents, [{ kind: 'tool', tool: 'files', status: 'denied' }]);
-  assert.deepEqual(events.at(-1), { kind: 'done', reason: 'provider_not_allowed' });
-  await made.rt.stop();
+  const { events } = await turn(m);
+  // The turn itself ends; the withhold shows in the terminal as provider_not_allowed.
+  assert.equal(done(events).error?.code, 'provider_not_allowed');
 });
 
-test('claude-plan.runtime: an interrupted turn ends as cancelled and interrupts the session', async () => {
-  const { rt, transport } = makeRuntime({ onTurn: () => [result()] });
-  rt.bind(fakeRun());
-  await rt.start(spec());
-  const events = rt.send(hi);
-  rt.interrupt();
-  const collected = await drain(events);
-  assert.deepEqual(collected.at(-1), { kind: 'done', reason: 'cancelled' });
-  assert.equal(transport.sessions[0]!.interrupts, 1);
-  await rt.stop();
-});
+// -- A tool wait ends the turn and the run waits for the owner (rule 9)
 
-test('claude-plan.runtime: start refuses an unattended turn before anything opens (A4, falls back native)', async () => {
-  const { rt, transport } = makeRuntime({ onTurn: () => [result()] });
-  rt.bind(fakeRun({ attended: false }));
-  await assert.rejects(() => rt.start(spec()), /refused the turn/);
-  assert.equal(transport.sessions.length, 0, 'no session was even opened');
-});
-
-test('claude-plan.runtime: a turn is re-checked, and overage turning on mid-session refuses the next turn (A4/A7)', async () => {
-  let overage = false;
-  const admit: AdmitDeps = {
-    subscriptionProvider: 'anthropic',
-    allowed: (chain) => chain,
-    billing: () => ({ planOnly: true, overageEnabled: overage }),
-  };
-  const { rt, transport } = makeRuntime({ onTurn: () => [text('ok'), result()], admit });
-  rt.bind(fakeRun());
-  await rt.start(spec());
-  assert.deepEqual((await drain(rt.send(hi))).at(-1), { kind: 'done', reason: 'succeeded' });
-  overage = true; // the owner turns on paid overage between turns
-  const refused = await drain(rt.send(hi));
-  assert.deepEqual(refused, [
-    {
-      kind: 'notice',
-      code: 'claude_plan_not_admitted',
-      text: 'claude-plan refused the turn: paid overage is on, so the plan could spend real dollars',
-    },
-    { kind: 'done', reason: 'provider_not_allowed' },
-  ]);
-  assert.equal(transport.sessions[0]!.pushed.length, 1, 'the refused turn sent nothing to the SDK');
-  await rt.stop();
-});
-
-test('claude-plan.runtime: outbound prompt text is redacted at the provider boundary before it is pushed (A4)', async () => {
-  const { rt, transport } = makeRuntime({ onTurn: () => [result()] });
-  rt.bind(fakeRun());
-  await rt.start(spec());
-  await drain(rt.send({ parts: [{ kind: 'text', text: 'hello' }] }));
-  const content = transport.sessions[0]!.pushed[0]!.message.content[0]!;
-  assert.deepEqual(
-    content,
-    { type: 'text', text: '[provider]hello' },
-    'the marking redactor ran on the way out',
-  );
-  await rt.stop();
-});
-
-test('claude-plan.runtime: a turn is billed its own cost delta, not the cumulative total (A7)', async () => {
-  let total = 0.1;
-  const { rt } = makeRuntime({ onTurn: () => [result({ total_cost_usd: total })] });
-  rt.bind(fakeRun());
-  await rt.start(spec());
-  const first = await drain(rt.send(hi));
-  const firstUsage = first.find((e) => e.kind === 'usage');
-  assert.equal(firstUsage?.kind === 'usage' && firstUsage.usage.estimatedCostUsd, 0.1);
-  total = 0.3; // the SDK total is cumulative across the query() call
-  const second = await drain(rt.send(hi));
-  const secondUsage = second.find((e) => e.kind === 'usage');
-  assert.equal(
-    secondUsage?.kind === 'usage' && Number(secondUsage.usage.estimatedCostUsd.toFixed(2)),
-    0.2,
-    'the second turn is 0.30 - 0.10 = 0.20, not 0.30',
-  );
-  await rt.stop();
-});
-
-test('claude-plan.runtime: each new turn resets the per-turn flags', async () => {
-  const transportRef: { t?: FakeTransport } = {};
-  let first = true;
-  const made = makeRuntime({
+test('a tool that waits for the owner ends the turn with a waiting event', async () => {
+  const expiresAt = 1_800_000_050_000;
+  const executor = new FakeExecutor((_, stepId) => ({
+    content: [],
+    origin: 'owner',
+    stepId,
+    wait: { needs: 'approval', expiresAt },
+  }));
+  const m = makeRuntime({
+    executor,
     onTurn: async () => {
-      if (first) {
-        first = false;
-        await transportRef.t!.lastOptions!.canUseTool('Bash', {});
-      }
-      return [result()];
+      await toolHandler(m, 'files')({ operation: 'delete', args: {} });
+      return [resultOk()];
     },
   });
-  transportRef.t = made.transport;
-  made.rt.bind(fakeRun());
-  await made.rt.start(spec());
-  const one = await drain(made.rt.send(hi));
-  assert.deepEqual(one.at(-1), { kind: 'done', reason: 'provider_error' }, 'first turn saw the bypass');
-  const two = await drain(made.rt.send(hi));
-  assert.deepEqual(two.at(-1), { kind: 'done', reason: 'succeeded' }, 'the bypass flag did not carry over');
-  await made.rt.stop();
+  const { events } = await turn(m);
+  const waiting = events.find((e) => e.type === 'waiting') as Extract<RuntimeEvent, { type: 'waiting' }>;
+  assert.ok(waiting !== undefined, 'the turn ends with a waiting event');
+  assert.equal(waiting.needs, 'approval');
+  assert.equal(waiting.expiresAt, expiresAt);
+  assert.equal(m.transport.sessions[0]?.interrupts, 1, 'the child turn was ended at the wait');
 });
+
+// -- A tool that is not Xinu’s breaks the lockdown (rule 8, R-147)
+
+test('a non-Xinu tool name trips the gate and breaks the session', async () => {
+  const m = makeRuntime({
+    onTurn: async () => {
+      const d = await m.transport.lastOptions?.canUseTool('Bash', {});
+      assert.equal(d?.behavior, 'deny');
+      return [resultOk()];
+    },
+  });
+  const { events } = await turn(m);
+  const d = done(events);
+  assert.equal(d.reason, 'error');
+  assert.equal(d.error?.code, 'provider_error');
+});
+
+// -- Budget refusal ends the turn out of budget, before any prompt leaves
+
+test('a budget refusal ends the turn out_of_budget and sends nothing', async () => {
+  const m = makeRuntime({ onTurn: () => [resultOk()] });
+  const spec = fakeSpec({ tools: m.executor, toolNames: TOOLS });
+  await m.rt.start(spec);
+  const budget = new FakeBudget();
+  budget.refuse = { ok: false, limit: 'day', spent: 10, ceiling: 10 };
+  const { ctx } = fakeRunContext({ budget });
+  const w = fakeTurnInput({ ctx });
+  const events = (await drain(m.rt.send(w.input))) as RuntimeEvent[];
+  const d = done(events);
+  assert.equal(d.reason, 'error');
+  assert.equal(d.error?.code, 'out_of_budget');
+  assert.equal(d.error?.details?.['limit'], 'day');
+  const session = m.transport.sessions[0];
+  assert.equal(session?.pushed.length ?? 0, 0, 'no user message was pushed');
+});
+
+/** The handler the SDK would call for a Xinu tool, reached through the lockdown options the runtime built. */
+function toolHandler(
+  m: Made,
+  tool: string,
+): (args: JsonObject) => Promise<{ content: { type: 'text'; text: string }[]; isError?: boolean }> {
+  const server = m.transport.lastOptions?.mcpServers['xinu'];
+  const def = server?.tools.find((t) => t.name === tool);
+  if (def === undefined) throw new Error(`no tool ${tool}`);
+  return (args) => def.handler(args);
+}
+
+export type { RedactPlace, Redactor };

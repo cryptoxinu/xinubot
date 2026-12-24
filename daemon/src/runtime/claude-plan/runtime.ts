@@ -21,7 +21,9 @@ import type { Logger } from '../../log.ts';
 import type { ContextPolicy, ModelRef, TokenUsage } from '../../models/types.ts';
 import type { LabelStore } from '../../policy/types.ts';
 import type { Clock, Redactor } from '../../ports.ts';
-import type { Contexts, EndReason, StoredStep } from '../context.ts';
+import type { Tx } from '../../store/index.ts';
+import type { JsonBlob } from '../../tools/stored.ts';
+import type { EndReason, StoredStep } from '../context.ts';
 import {
   type Entry,
   type Part,
@@ -55,13 +57,22 @@ import type {
 type LimitInfo = SdkRateLimitEvent['rate_limit_info'];
 type Terminal = Extract<RuntimeEvent, { type: 'done' | 'waiting' }>;
 
+/**
+ * The slice of `Contexts` (context.ts) the runtime writes a model step through: the one blob store the native lane uses,
+ * so a subscription step reads back like any other. An interface, not the class, so a hermetic test can record it.
+ */
+export interface StepStore {
+  blob(step: StoredStep, labels: Labels): JsonBlob;
+  swap(t: Tx, stepId: string, from: string | null, to: JsonBlob): void;
+}
+
 export interface RuntimeDeps {
   transport: SubscriptionTransport;
   redactor: Redactor;
   clock: Clock;
   log: Logger;
   /** The model-step store the native lane uses, so a subscription step reads back like any other (ruling 2). */
-  contexts: Contexts;
+  contexts: StepStore;
   labels: LabelStore;
   baseEnv: Readonly<Record<string, string | undefined>>;
   maxTurns: number;
@@ -237,7 +248,13 @@ export class ClaudePlanRuntime implements AgentRuntime {
         return;
       }
       this.#deps.log.error('claude_plan.turn', e, { run: input.runId });
-      yield { type: 'done', reason: 'error', error: bodyOf('provider_error', errorFields(e).error) };
+      // Keep a known code (unsupported for a lockdown/init failure, tool_failed for a bad tool list) so the worker can
+      // tell the owner why; an unknown throw becomes provider_error.
+      const body =
+        e instanceof XinuError
+          ? bodyOf(e.code, e.message, e.details)
+          : bodyOf('provider_error', errorFields(e).error);
+      yield { type: 'done', reason: 'error', error: body };
     } finally {
       this.#steered.length = 0;
     }

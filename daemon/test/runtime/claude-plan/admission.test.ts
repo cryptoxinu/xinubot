@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { ContextPolicy, ModelRef } from '../../../src/models/types.ts';
 import {
   admit,
   type AdmitDeps,
   type BillingStatus,
-  type ContextPolicy,
-  type ModelRef,
   type TurnFacts,
 } from '../../../src/runtime/claude-plan/admission.ts';
 

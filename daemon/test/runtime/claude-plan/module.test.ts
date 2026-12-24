@@ -1,30 +1,49 @@
+/**
+ * The claude-plan module: non-core, registers the `runtime` lane, is off (the lane maker refuses) with no transport,
+ * ready with one, and strips any key that would bill a key from the child's environment (R-147).
+ */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Host } from '../../../src/host.ts';
 import type { Logger } from '../../../src/log.ts';
-import type { Redactor } from '../../../src/ports.ts';
+import { emptyRegistries, registeringAs } from '../../../src/registry.ts';
 import { claudePlanModule } from '../../../src/runtime/claude-plan/module.ts';
 import { ClaudePlanRuntime } from '../../../src/runtime/claude-plan/runtime.ts';
 import { mcpName } from '../../../src/runtime/claude-plan/tool-server.ts';
+import { runtimes } from '../../../src/runtime/runtimes.ts';
+import type { AgentRuntime } from '../../../src/runtime/types.ts';
 import { FakeClock } from '../../support/fake-clock.ts';
 import { FakeTransport, defaultInit } from '../../support/fake-subscription-transport.ts';
 import {
   FakeExecutor,
+  FakeLabels,
   MarkingRedactor,
-  fakePolicy,
-  fakeRun,
-  okText,
+  drain,
+  fakeRunContext,
+  fakeSpec,
+  fakeTurnInput,
 } from '../../support/fake-runtime-deps.ts';
 
 const EXPECTED = ['files', 'tool_search'].map(mcpName);
 const silentLog: Logger = { info: () => undefined, error: () => undefined };
 
-/** A fake Host with just the surface `claudePlanModule` uses: provide, port, clock, log. */
-function fakeHost(redactor: Redactor): Host {
-  const ports = new Map<string, unknown>([['redactor', redactor]]);
+/** A no-op blob store: `jsonBlob().put` is the only surface the runtime reaches, and it writes nothing here. */
+function fakeBlobs(): unknown {
+  return { putIn: () => undefined, addRef: () => undefined, dropRef: () => undefined };
+}
+
+function fakeHost(): Host {
+  const ports = new Map<string, unknown>([
+    ['redactor', new MarkingRedactor()],
+    ['blobs', fakeBlobs()],
+    ['labels', new FakeLabels()],
+    ['allowedChain', (c: unknown) => c],
+  ]);
+  const fakeTx = { prepare: () => ({ run: () => ({}), get: () => undefined, all: () => [] }) };
   return {
     clock: new FakeClock(),
     log: silentLog,
+    store: { tx: (fn: (t: unknown) => unknown) => fn(fakeTx), readTx: (fn: (t: unknown) => unknown) => fn(fakeTx) },
     provide: (k: string, v: unknown) => void ports.set(k, v),
     port: (k: string) => {
       const v = ports.get(k);
@@ -35,69 +54,57 @@ function fakeHost(redactor: Redactor): Host {
   } as unknown as Host;
 }
 
-test('claude-plan.module: its metadata is a non-core module that needs only the redactor', () => {
+/** Wires the module in a clean, scoped registry, so each test registers the `runtime` lane afresh. */
+function wire(m: ReturnType<typeof claudePlanModule>, host: Host): () => AgentRuntime {
+  emptyRegistries();
+  registeringAs('claude-plan', () => m.wire(host));
+  const make = runtimes.get('runtime');
+  if (make === undefined) throw new Error('the runtime lane was not registered');
+  return make;
+}
+
+test('the module is non-core and needs the shared ports it reads', () => {
   const m = claudePlanModule();
   assert.equal(m.name, 'claude-plan');
   assert.equal(m.core, false);
-  assert.deepEqual(m.requires, ['redactor']);
+  assert.deepEqual(m.requires, ['blobs', 'redactor', 'labels', 'allowedChain']);
 });
 
-test('claude-plan.module: with no transport it is not ready and refuses to make a runtime', () => {
-  const m = claudePlanModule();
-  const host = fakeHost(new MarkingRedactor());
-  m.wire(host);
-  const provider = host.port('claudePlan');
-  assert.equal(provider.ready(), false);
-  assert.throws(
-    () => provider.runtime(fakeRun(), new FakeExecutor([], () => okText('x')), fakePolicy),
-    /not available/,
-  );
+test('with no transport the lane maker refuses and the module is not ready', () => {
+  const host = fakeHost();
+  const make = wire(claudePlanModule(), host);
+  assert.equal(host.port('claudePlan').ready(), false);
+  assert.throws(() => make(), /not available/);
 });
 
-test('claude-plan.module: an injected transport makes it ready and builds a bound runtime', () => {
+test('an injected transport makes it ready and the lane maker builds a runtime', () => {
   const transport = new FakeTransport({ init: defaultInit(EXPECTED), onTurn: () => [] });
-  const m = claudePlanModule({ transport, baseEnv: { PATH: '/usr/bin', HOME: '/home/x' } });
-  const host = fakeHost(new MarkingRedactor());
-  m.wire(host);
-  const provider = host.port('claudePlan');
-  assert.equal(provider.ready(), true);
-  const rt = provider.runtime(
-    fakeRun(),
-    new FakeExecutor(['files', 'tool_search'], () => okText('x')),
-    fakePolicy,
-  );
-  assert.ok(rt instanceof ClaudePlanRuntime);
+  const host = fakeHost();
+  const make = wire(claudePlanModule({ transport, baseEnv: { PATH: '/usr/bin', HOME: '/home/x' } }), host);
+  assert.equal(host.port('claudePlan').ready(), true);
+  assert.ok(make() instanceof ClaudePlanRuntime);
 });
 
-test('claude-plan.module: a key in the base env is stripped before any child could draw from it (R-147)', async () => {
+test('a key that would bill a key is stripped from the child environment (R-147)', async () => {
   const transport = new FakeTransport({
     init: defaultInit(EXPECTED),
-    onTurn: () => [{ type: 'result', subtype: 'success' }],
+    onTurn: () => [{ type: 'result', subtype: 'success', total_cost_usd: 0 }],
   });
-  const m = claudePlanModule({
-    transport,
-    baseEnv: { PATH: '/usr/bin', HOME: '/home/x', ANTHROPIC_API_KEY: 'sk-should-be-dropped' },
-  });
-  const host = fakeHost(new MarkingRedactor());
-  m.wire(host);
-  const provider = host.port('claudePlan');
-  const rt = provider.runtime(
-    fakeRun(),
-    new FakeExecutor(['files', 'tool_search'], () => okText('x')),
-    fakePolicy,
+  const host = fakeHost();
+  const make = wire(
+    claudePlanModule({
+      transport,
+      baseEnv: { PATH: '/usr/bin', HOME: '/home/x', ANTHROPIC_API_KEY: 'sk-should-be-dropped' },
+    }),
+    host,
   );
-  // start() runs lockdown, which throws if a forbidden key reached it; a clean start proves cleanEnv stripped it.
-  await rt.start({
-    threadId: 'th-1',
-    bot: 'assistant',
-    space: 'home',
-    model: 'claude-sonnet-5-6',
-    systemPrompt: 'You are Xinu.',
-    trains: 'no',
-    labels: { spaces: ['home'], private: false, untrusted: false, privateSources: [] },
-    loginDir: '/profiles/default',
-    workDir: '/work/th-1',
-  });
-  assert.equal(transport.lastOptions!.env['ANTHROPIC_API_KEY'], undefined);
+  const executor = new FakeExecutor();
+  const rt = make();
+  await rt.start(fakeSpec({ tools: executor, toolNames: ['files', 'tool_search'] }));
+  const { ctx } = fakeRunContext({});
+  const w = fakeTurnInput({ ctx });
+  await drain(rt.send(w.input));
+  assert.equal(transport.lastOptions?.env['ANTHROPIC_API_KEY'], undefined, 'the key never reached the child');
+  assert.equal(transport.lastOptions?.env['PATH'], '/usr/bin');
   await rt.stop();
 });

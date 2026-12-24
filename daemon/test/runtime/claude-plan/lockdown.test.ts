@@ -1,17 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { SessionSpec } from '../../../src/runtime/claude-plan/contracts.ts';
 import { BUILTIN_TOOLS, FORBIDDEN_ENV, lockdown } from '../../../src/runtime/claude-plan/lockdown.ts';
+import type { PlanSpec } from '../../../src/runtime/claude-plan/plan.ts';
 import type { CanUseTool, SdkMcpServerConfig } from '../../../src/runtime/claude-plan/transport.ts';
 
-const spec = (over: Partial<SessionSpec> = {}): SessionSpec => ({
-  threadId: 'th-1',
-  bot: 'assistant',
-  space: 'home',
+const spec = (over: Partial<PlanSpec> = {}): PlanSpec => ({
   model: 'claude-sonnet-5-6',
+  profile: 'default',
   systemPrompt: 'You are Xinu.',
-  trains: 'no',
-  labels: { spaces: ['home'], private: false, untrusted: false, privateSources: [] },
   loginDir: '/profiles/default',
   workDir: '/work/th-1',
   ...over,
