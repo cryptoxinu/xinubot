@@ -94,7 +94,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `contacts_sent` | `account_id`, `handle`, `first_confirmed_at`, `last_confirmed_at`, `count`; primary key (`account_id`, `handle`). Counts actions in `confirmed`, or resolved by the owner as sent. For Slack the handle is the conversation id. No row means a first contact, unless the message replies in a thread where that address wrote to the owner (R-024) |
 | `facts` | `id`, `scope`, `space?` (empty only for scope `owner`), `subject`, `predicate`, `value`, `valid_from`, `valid_to?`, `superseded_by?`, `origin`, `labels` (json), `sensitivity` (normal, sensitive), `source_msg?`, `confidence`, `search_terms` (synonyms for the index). With L12's migration (R-291, R-295, R-304): `kind` (fact, decision, promise, preference), `known_to?` (json, bot slugs; null: every bot of the space; read only for a space scope), `known_by` (rule, owner, told_again, asked, removed), `reason?`, `due?`, `open`, `unsure`, `vault_ref?` (a reference to a vault item, never a value). One row in force for a scope, subject and predicate |
 | `chunks` | `id`, `scope`, `space?`, `path`, `heading`, `text`, `origin`, `labels` (json), `file_sha` |
-| `wiki_pages` | `id`, `space`, `kind` (person, company, project, trip), `anchor?` (an `entities` id, for a person), `title_key` (HMAC of the title in lower case under `meta.digest_key`), `title`, `aliases` (json; for a company its mail domains), `rev`, `state` (candidate, live, closed), `closed_by?` (tombstone id), `labels` (json: those of every source worked into it), `written_at?`; unique (`space`, `anchor`), and (`space`, `title_key`) among rows without an anchor. A page is rows, not a file (R-145) |
+| `wiki_pages` | `id`, `space`, `kind` (person, company, project), `anchor?` (an `entities` id, for a person), `title_key` (HMAC of the title in lower case under `meta.digest_key`), `title`, `aliases` (json; for a company its mail domains), `rev`, `state` (candidate, live, closed), `closed_by?` (tombstone id), `labels` (json: those of every source worked into it), `written_at?`; unique (`space`, `anchor`), and (`space`, `title_key`) among rows without an anchor. A page is rows, not a file (R-145) |
 | `wiki_sources` | `id`, `space`, `kind` (mail; from L38b also added, said), `account_id?`, `binding?`, `item_digest` (HMAC under `meta.digest_key` of `mail:<account id>:<message id>`, `added:<sha256 of the stored text>`, `msg:<message id>`, or of the row's own id while it is `fetching`), `ref?` (json: the whole `MailRef`; every address and chat message it came from), `title?` and `blob?` (an added file or page: its name and its one stored copy), `text?` (the owner's words of a said one), `at`, `by_owner`, `text_digest?` (of the masked text at its first read), `labels` (json), `state` (present, gone, refused, blocked, fetching), `blocked_by?` (the tombstone of a purge, or the origins in `ref` that are forgotten); unique (`space`, `item_digest`). Mail is never copied. A purged row keeps `id`, `space`, `item_digest`, `blocked_by`, `state` and `created_at`; its `kind` reads `mail`, `at` equals `created_at`, `by_owner` is 0, `labels` are empty lists and false, and the rest is null (L38 rule 22). Code, not the table, keeps a link and a line's sources inside one space |
 | `wiki_links` | `page_id`, `source_id`, `state` (waiting, claimed, done, failed), `queued_at`, `failures`, `read_to` (how far an added source is worked in); primary key (`page_id`, `source_id`) |
 | `wiki_lines` | `id`, `page_id`, `section`, `n`, `text`, `sources` (json: 1 to 3 `wks_` ids), `written_rev`, `hidden_by?` (tombstone id), `by_owner` (the owner corrected it; the job keeps it), `against?` (the owner line it disagrees with) |
@@ -323,7 +323,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /entities/{id}/merge`, `/split`, `/voice` | Join or separate people records; pin a voice to a person |
 | `GET /trackers/{space}/{slug}`, `POST /trackers/{space}/{slug}/records` | Tracker views and owner edits; an edit carries `rev` and answers `conflict` when it is old |
 | `GET /wiki/{space}`, `GET /wiki/{space}/pages/{id}`, `GET /wiki/{space}/sources/{id}` | Whether the wiki of a space is on, its index and last night's counts; a page with the owner's current facts and the sources of each line; the mail behind a source, or `gone` (R-145) |
-| `POST /wiki/{space}/pages` | Start a page: a person by `entityId`, a company by title and mail domains, a project or trip by title and aliases. A title or alias in use answers `conflict`. The switch is the policy item `wiki.<space>`, a line or a page is forgotten with `/memory/forget`, and those or a source purged with `/memory/purge` |
+| `POST /wiki/{space}/pages` | Start a page by its `name` alone; code decides the kind (R-512, section 13.23). A title or alias in use answers `conflict`. The switch is the policy item `wiki.<space>`, a line or a page is forgotten with `/memory/forget`, and those or a source purged with `/memory/purge` |
 | `POST /wiki/{space}/sources`, `PUT /wiki/{space}/pages/{id}/lines/{line}` | From L38b. The owner adds a text file (by blob) or an address, which L16 fetches once, and names its pages, or puts an added source on more pages by its id; the first route also lists the added sources that are on no page, and the source route gives the whole stored text; the owner corrects a line, with the page's `rev`, and an old one answers `conflict` |
 | `POST /records/{id}/undo`, `GET /records/{id}/history` | Restore the previous revision; the list of a record's changes (R-125) |
 | `GET /automations` | List automations with their last results |
@@ -462,7 +462,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `skill` | deferred | read: `load`. internal_write: `teach` (13.19). The index of skills and the line beside a message say how to call it, so no search comes first | per_result: untrusted when the skill is third-party | L27, L89a |
 | `tool_search` | A | read: `search` | per_result: untrusted when a hit holds the vendor's own text of a server added by address; none for a shipped entry, which carries the project's descriptions (R-115) | L05 |
 | `tool_call` | A | as the target operation: `call` | as the target tool | L05 |
-| `tracker` | deferred | read: `query`. internal_write: `upsert`, `remove`, `define` | per_result; private | L24 |
+| `tracker` | deferred | read: `query`. internal_write: `upsert`, `remove`, `define`, `fill` | per_result; private | L24 |
 | `schedule` | deferred | read: `list`, `test_gate`. internal_write: `disable` (always allowed), `run_now` (the approved version). `test_gate` runs a script that is not yet approved without network, on recorded input, in every mode (R-120). external_effect, floor: `create`, `update`, `enable` | `test_gate`: untrusted; others none | L19 |
 | `mail` | deferred | read: `search`, `read`, `thread`. external_effect: `label`, `archive` | private, untrusted | L20 |
 | `calendar` | deferred | read: `list`, `free_busy`. external_effect: `create`, `update`, `delete`, `respond` | private, untrusted | L21 |
@@ -1721,6 +1721,24 @@ before its slice is merged.
    cannot be reached (the last values with their age).
 10. Every word or pill that acts has a touch area of at least 44 by 44, and neighbours that act are 12 apart.
 11. Each tile is one element for VoiceOver ("Big lamp, on, 62 percent") with "Turn off" and "Adjust" as actions.
+
+### 13.23 The next lanes, part 4 (R-508 to R-514)
+
+| Name | Lane | What |
+|---|---|---|
+| L24, L93 | L24 | The two lanes of R-508. Where a table of this file gives a tracker name to L24, it is built by the lane that R-508 gives it to: tables, tool, routes, `writeRecord`, `Answers` are L24's; the templates' extractors, `MetricClaims`, the gates and `car-reminders` are L93's |
+| `tracker.fill` | L24 | internal_write. `collection`, `source`, `columns`; answers `{written, changed, leftOut, emptied, proposals[], undo}` (R-511) |
+| `writeRecord(..., said?)` | L24 | The id of the owner's own message. Checked in the same transaction; any other caller gets `policy_blocked` (R-510) |
+| `private`, `when`, `also` | L24 | Keys of a tracker's schema file: private to its writers and the primary bot; the words a template is for; other names of a field's column |
+| `Evidence.kind` | L24 | Gains `picture` beside `file` and `connection` |
+| Orders of `registerTurnHandler` | L05, L89a, L91a, L91c | 5 tasks, 10 the model's switch, 20 reminders, 30 capture (R-509) |
+| Classes `wiki_add`, `wiki_page` | L12, L38b | Phrases in `recipes/wiki/triggers.yaml`, handed to the wiki through `onOwnerWords`; a handler of R-509 passes on them |
+| `wiki_pages.kind` | L38 | `person`, `company`, `project`. `trip` is not built (R-512); section 2 reads so |
+| `POST /wiki/{space}/pages` | L38a | Body `clientOpId`, `name`; or `pageId` with `kind`, with `alias` or with `domain`. Answers `{pageId, kind}`. Replaces the body of section 4 |
+| `wiki.offer` | L38a | One row of Today for a space, once; its state is a row of `owner_state` |
+| `learn.offer` | L27b | One row of the week look for a bot, at three findings; its "No" is a `tombstones` row of 90 days |
+| `ImportRequest.defaultZone?` | L15 | Optional. Left out, the daemon fills the owner's zone (R-514) |
+| `GET /imports/{id}/list`, `POST /imports/{id}/keep` | L15 | The list to tick, and the one tap: `{clientOpId, proposalIds[]}`, each accepted as L12 accepts a memory proposal; a sensitive or contradicting id in it answers `conflict` and keeps none of the call |
 
 ## 14. Installations on one host
 

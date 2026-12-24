@@ -6370,3 +6370,80 @@ lane could read, waited as a whole for a provider spike, and L41 had no way to n
 5. **He sees them** as a view of the kit, "Money", kept like any other and fresh with no model call. There is no
    screen of its own.
 6. A view is never the source of an order's state, and a bank is only read, as before.
+
+**R-508. Trackers are built by two lanes.** L24 needed the outbound path, triggers, sending mail and the calendar
+before its first row, and seven lanes that only need rows waited behind all four.
+
+1. **L24, rows:** the tables, the tool, the routes, Undo, rights, evidence, proposals, the owner's answers, and
+   rules 38 to 44 of the brief. It needs L07, L11, L12 and L45a.
+2. **L93, the three that fill themselves:** the pipeline, trips and company figures, their extractors and
+   automations, the car reminders, figures in drafts. It needs L24, L13b, L19b, L20b and L21. The design stays
+   one text, the brief of L24; the brief of L93 names its share of it.
+3. L91c, L43a, L41a, L46a, L51a, L90b and L25c need L24. L91b and L25b need L93.
+
+**R-509. One order for what code answers before a model, and one home for a sentence.** R-374 gave his words one
+home when only tasks, rules and memory existed. Reminders, tracking by talking, the wiki and money rows came after
+it, each with a reader of its own.
+
+1. **The order** of `registerTurnHandler` is fixed here and nowhere else: tasks 5 and the model's switch 10, which
+   are built; reminders 20 (L91a); capture 30 (L91c). A later lane takes a number above 30 by a ruling.
+2. A handler answers only when it accounts for the whole message, and passes when the message begins with a
+   phrase of a class of L12 that another home owns (`task`, `standing`, `forget`, `wiki_add`, `wiki_page`).
+3. **R-374's table gains three rows.** Something that happened, with a number, a unit or a state: a row of a
+   tracker (R-454). What he holds or paid: a row of the money trackers, by the same path (R-507). "Add this to the
+   wiki", "start a page on ...", "... is also called ...": the wiki, from his own words alone (R-145, R-512).
+4. The auditor adds 40 sentences of these rows to the set of R-374 at L91c's gate, and 20 at L38b's. The limit
+   stays: 0 in two homes.
+
+**R-510. A row he says is his, a private tracker is private, and a template is taken when it fits.**
+
+1. A row that capture or a correction writes from the owner's own message has origin `owner`, in whichever bot's
+   thread he said it. `writers` names bots. L24's rule 7 would have refused his own sentence in the thread of a
+   bot that is no writer.
+2. `private: true` on a tracker: only its writers and the primary bot see it; for any other bot it is not there.
+   R-454, point 7, said so, and L24 let every bot of the space read every tracker.
+3. Before a bot's new tracker takes effect, code looks for a shipped template that fits the sentence, and for a
+   tracker already made from one. So "paid the plumber 240" lands in `money-transactions` and never in a log of
+   the model's own beside it, and trips and the pipeline are never doubled. The money templates of L43a ship in
+   L24's folder.
+4. A template makes no tracker before its first row.
+
+**R-511. A list he already keeps is taken from its file by code.** `tracker.fill` reads a sheet, a CSV or pasted
+lines through L45a's reader and writes all rows as one change with one Undo. Code copies every value; the model
+sees the header and three rows and maps only the columns code cannot match by name. A value he wrote before is
+never replaced: those stand on one card. The file import of L43a (R-507) is this operation with its own list of
+headers and its check of totals, and no second importer.
+
+**R-512. The wiki without a form.**
+
+1. **Offered once.** Three days after a space has its first mail account, one row in Today offers its wiki, with
+   what is read, by which model, and the most a night costs. "Yes" is the one signature of L38's rule 1; "No" ends
+   the offer. He can also say it. It was a switch in a sheet that he had to find.
+2. **A page is started by its name alone,** said or typed into one field. Code decides whether it is a person, a
+   company or a project, says so in one line with Undo, and he can say otherwise while the page is empty. A further
+   name is added by saying it. No kind is picked and no domain typed.
+3. **A company page begins by itself** from two people at one domain that is not a mailbox provider, on two dates.
+4. **No page for a trip.** A trip has its tracker and its card. The kind is cut.
+5. The night's writing is a daily piece of writing he asked for, shown apart in the meter and outside the two
+   numbers of R-167. A night with nothing waiting stays free.
+
+**R-513. What a bot proposes is shown as a task, kept with one tap, and the weekly loop is offered.**
+
+1. No string of the apps says "skill" (R-386). A proposal's card is the task's note with the changed lines
+   marked, its reason in one line, "Keep", "No" and "Show all".
+2. "Keep" is one tap from a paired phone or Mac (R-372). Only a script or an added tool asks for the approval key.
+3. The collector of L27's learn loop is code and runs free every week, also while the loop is off. At three
+   findings for a bot the week look offers the loop once, with its price. "Yes" turns it on as any automation in
+   the bot's mode: with no signature under full access. "No" holds for 90 days. Off and unoffered, nobody found it.
+4. The designer is reached by saying so in any chat and asks only what his sentence and the defaults leave open.
+   Six questions stay the most.
+
+**R-514. An import starts without a form and ends in one list.**
+
+1. "Import my old assistant", or a dropped folder or zip, opens the system's picker. The space is the thread's and
+   the zone the owner's; neither is asked. On a device that is not the host the app uploads the folder as a zip.
+2. The dry run is the first step by itself: one card with what was found, in the four words of R-386.
+3. Facts and notes are one list. Lines that contradict nothing and are not sensitive are ticked, and one tap
+   keeps them, each as an imported fact below his own. A sensitive line and a contradiction are ticked one by one.
+   The rest waits as L15's rule 27 says.
+4. A bot keeps its signature; a task and a routine stay off until he turns each on. One tap never does these.

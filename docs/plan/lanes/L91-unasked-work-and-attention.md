@@ -4,7 +4,7 @@
 |---|---|
 | Phase | L91a: 2. L91b and L91c: 3 |
 | Size | L91a: M. L91b: L. L91c: M |
-| Needs | L91a: L09b, L12, L19a, L35a. L91b: L91a, L13b, L19b, L20b, L21, L23, L24. L91c: L24, L48b, L91a |
+| Needs | L91a: L09b, L12, L19a, L35a. L91b: L91a, L13b, L19b, L20b, L21, L23, L93. L91c: L24, L48b, L91a |
 | Unblocks | L91a: L91b, L91c, L25a (Today's screen). L91b and L91c: the gate "Daily" |
 | Branch | `lane/L91a-reminders-and-attention`, `lane/L91b-finds`, `lane/L91c-capture` |
 
@@ -26,15 +26,29 @@ Each slice is built, gated, audited and merged alone.
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
 | L91a, reminders and attention | 2 | L09b, L12, L19a, L35a | 1 to 24, 61 to 68 | "Files", first list | First test table | "Gate, L91a" |
-| L91b, finds | 3 | L91a, L13b, L19b, L20b, L21, L23, L24 | 25 to 52 | "Files", second list | Second test table | "Gate, L91b" |
-| L91c, capture | 3 | L24, L48b, L91a | 53 to 60 | "Files", third list | Third test table | "Gate, L91c" |
+| L91b, finds | 3 | L91a, L13b, L19b, L20b, L21, L23, L93 | 25 to 52 | "Files", second list | Second test table | "Gate, L91b" |
+| L91c, capture | 3 | L24, L48b, L91a | 53 to 60, 69, 70 | "Files", third list | Third test table | "Gate, L91c" |
 
 Until L91b is merged a reminder that waits for a person, an event, the weather or a condition answers
 `unsupported` with the kind `not_built`, and `GET /finds` is empty.
 
+## What is there already, for L91b and L91c
+
+Read on `build/next` at `8cb0fa9e`. Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| What code answers before a model is one registry with an order; each answer has 200 ms, and what a handler throws counts as `pass` | `daemon/src/runtime/turn-handlers.ts` (`registerTurnHandler(name, order, handler)`, `FirstMessage`, `HandlerAnswer`) | The orders are R-509's: tasks 5 and the model's switch 10 are built; reminders take 20 (rule 21) and capture 30 (rule 55). A handler reads through `ctx.read` and writes only in `handled` |
+| A handler sees only the words the owner typed or spoke himself | the same file (`FirstMessage.words`) | SEC-412's test for the whole message is made on these words; pasted and quoted ranges never reach a pattern |
+| No finder, find, `Attention` or tracker is built | `daemon/src/` | L91b and L91c start from the contracts; L91c writes rows only through L24's `writeRecord` with `said` (its rule 38) |
+| L12 is in work: the pass after a turn, its sinks for the owner's words and the lines of what the bots know | its branch (`onOwnerWords`, `onTeaching`, `registerKnownLines`) | Rule 27's `Finders.offer` from the pass and rule 11's lines register there once it is merged |
+| The reviewed file of fixed addresses is built | L16 (`CHANGES.md`, entry 318) | The forecast row of rule 44 is a row of that file, added by this lane with a review |
+
 ## Read first
 
 Only these. Do not load the rest of the plan.
+
+- For L91b and L91c: `08-rulings.md` R-509 and R-510 (section 30), and rules 38 to 40 and 44 of L24
 
 - `08-rulings.md` section 28 (R-430 to R-459), all of it; R-120, R-122, R-155, R-156 (points 6 and 8), R-164,
   R-165 to R-168, R-178, R-275; for L91b also R-158, R-180, R-183 and R-316
@@ -253,14 +267,16 @@ function registerCloseTest(kind: FindKind, fn: (find: Find, change: SourceChange
 
 | Rule | |
 |---|---|
-| 53 | When a turn of the owner states something that happened with a number, a unit or a state, and no tracker of the space fits, the bot calls `tracker.define` and `upsert` in that turn. The answer is one line with Undo. No question is asked for a field code or the sentence can fill. |
+| 53 | When a turn of the owner states something that happened with a number, a unit or a state, and no tracker of the space fits, the bot calls `tracker.define` and `upsert` in that turn. A template that fits is taken in place of a schema of the model's own (L24, rule 40), so what he paid, a trip and an investor each have one tracker. The answer is one line with Undo. No question is asked for a field code or the sentence can fill. |
 | 54 | With `define` the model gives at most 5 patterns. Code keeps a pattern only when it reads the owner's own sentence into the same row. A pattern that would match a sentence of the look-alike list is dropped. |
-| 55 | The capture handler, registered with `TurnHandlers` after the reminder handler, makes a row with no model request when exactly one pattern of exactly one tracker of the thread's space accounts for the whole message. Two matches, or any word left over, are `pass`. |
+| 55 | The capture handler, registered with `registerTurnHandler` at order 30, after tasks, the model's switch and reminders (R-509), makes a row with no model request when exactly one pattern of exactly one tracker of the thread's space accounts for the whole message. Two matches, or any word left over, are `pass`. The row is the owner's: it is written with `said` (L24, rule 38), whichever bot's thread he is in. |
 | 56 | **A picture.** `PictureText` reads the text on the device. Code reads a receipt or a meter by the patterns of R-454, point 3; anything else is the model's, once (R-183). The row's evidence is the picture. Intake (R-312) sees the text before it is stored. |
 | 57 | **Correction.** "No, 6" and the like, in the same thread within 10 minutes of a row the owner made, change that row as a new revision; the grammar reads the common forms and the model the rest. For a reminder the forms and what they point at are rules 64 to 67 of L91a, which this rule uses as they are. |
 | 58 | **The weekly lines** are worked out by a system job on Sunday for trackers with 8 rows or more and given to the week look. Nothing is offered to `Attention` above `row`. |
 | 59 | **The end.** `ends` is set at `define` from the owner's words when they name one, else `silence`. The question of R-454, point 6, is one row; with no answer the tracker is put away and its patterns stop matching. |
-| 60 | A tracker whose words are on the private list (health, money, a child) is made with `private: true`: L12's rule for what is sensitive applies, and its rows on Today are private. |
+| 60 | A tracker whose words are on the private list (health, money, a child) is made with `private: true`: L12's rule for what is sensitive applies, and its rows on Today are private. Who reads it is L24's rule 39: the bot that was told and the primary bot. |
+| 69 | **One home for a sentence (R-509).** The handler passes, with no row, when the message begins with a phrase of L12's classes `task`, `standing`, `forget` or `wiki_add`, when it is an answer in the thread of a reminder card, and when it holds a word of asking ("how many", "show", "what was"). "Remind me that I ran 5k" is a reminder; "ran 5k, and always log my runs like this" goes to the model, which teaches and logs in one turn. |
+| 70 | **Nothing to set up and nothing to learn.** No sentence needs a name of a tracker, a slash or a field. "Show me my runs" is a view of L90b over the tracker's rows; "stop tracking runs" and "start it again" are read by the grammar and end or bring back the tracker with one line and Undo. |
 
 ### Failures, all slices
 
@@ -318,7 +334,15 @@ L91c  daemon/src/capture/{patterns,handler,picture,trends,end}.ts apps/shared/Pa
 | `reminders.wait` | integration | Person, event, weather and `unless`, each on the fakes; the text of a held firing when the host is silent |
 | `calendar.checks`, `calendar.sheet`, `calendar.change` | integration | The six checks; a sheet of 12 lines with sources; one card for a moved flight |
 | `days.d1` to `days.d7`, `month.sim` | journey | Section 4.30 |
-| `capture.patterns`, `capture.picture`, `capture.end` | unit, integration | Rules 54 to 59; ST-291 |
+| `capture.patterns`, `capture.picture`, `capture.end` | unit, integration | Rules 54, 56 and 59; ST-291 |
+| `capture.first_sentence` | integration, scripted model | Rule 53: "Ran 5k" with no tracker makes one and its first row in one turn, with one line, Undo and 0 questions; "paid the plumber 240" takes the money template and makes no second tracker |
+| `capture.handler`, `capture.one_home` | integration | Rules 55 and 69: the second and third entry cost 0 model requests and are rows of origin `owner`, also in the thread of a bot that is no writer; two patterns that fit, a word left over, a phrase of each class of L12 at the start, a question and an answer to a reminder card are each `pass` and write no row. On the 40 sentences the auditor adds to the set of R-374: 0 in two homes |
+| `capture.correct`, `capture.trends`, `capture.private` | integration | Rule 57: "no, 6" within 10 minutes changes that row as a new revision and after 11 minutes goes to the model. Rule 58: 8 rows give the weekly lines and never a notice. Rule 60: a tracker of a headache is private, and a third bot gets `not_found` |
+| `capture.words` | integration | Rule 70: "stop tracking runs" and "start it again" with no model request; no reply of the lane names a field, a slash or a setting |
+| `finds.ends`, `finds.stranger_rows` | integration | Rule 33: a find past `ends_at` ends with no message. Rule 34: a sender never written to makes rows only, until the owner acts on one |
+| `prepare.ahead`, `find.card` | integration | Rule 36: each of the five conditions of R-434, missing in turn, starts no run ahead and none before a reservation. Rule 38: the card shows why, the sources, at most two choices and the three behind one control, and is offered at each stage |
+| `calendar.eta`, `calendar.holds`, `apple_lists.mirror` | integration | Rule 49: no request with `travel.eta` off, one for a pair and hour, "travel time not known" without a helper or device. Rule 51: never a seventh hold, one let go when the event appears or after 5 days. Rule 47: a mirror row with its age for each item a device reports, and no notice of ours for it |
+| `daemon.finds`, `daemon.capture` | integration, the whole daemon | Through a running daemon with a paired device on the fakes: a planted bill becomes a find, its card and one tap; "Ran 5k" three times becomes a tracker and three rows with 1 model request in all |
 
 ## Gate
 
@@ -338,6 +362,16 @@ the locked host, or the route through a device is the only one.
 
 **Gate, L91c.** `capture.*`; OJ60 on the fakes; the second and third entry of a tracker at 0 model requests;
 ST-291.
+
+## What only the owner can give, for L91b and L91c
+
+| What | When | Without it |
+|---|---|---|
+| Nothing to start either slice, and nothing to set up when it runs | | |
+| The languages his mail and messages are written in | Before the fourteen days on his own accounts (OJ61) | The word lists are English. Mail in another language is noticed only through its structured data, and the tracker row of L91b says so |
+| "My Reminders too", said once | Whenever he wants Apple's lists in Today | They are not shown |
+| One tap each for travel times and for the forecast, when a find or a reminder first needs them | At that moment | "Travel time not known"; a reminder on the weather becomes a time and says so |
+| Fourteen days with his real accounts | After the gate "Daily" | The release rests on the simulated month |
 
 ## Security requirements
 

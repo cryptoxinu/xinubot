@@ -690,10 +690,17 @@ and the fixture effect (R-004). One scripted story, then the same story with a f
 6. One module hangs at its start and one run is in the undo time when the daemon is killed. After restart the owner's
    question is answered, and the action waits for the owner.
 
-### 4.12 Tracker suite (L24)
+### 4.12 Tracker suite (L24, L93)
+
+The first four rows are L24's (R-508), and so are the rows on a protected field and on a missed trigger; the rest
+are L93's.
 
 | Case (R-053, R-054) | Expected |
 |---|---|
+| His own sentence, in the thread of a bot that is no writer (R-510) | One row of origin `owner`. The same words pasted, forwarded or passed by a tool write nothing |
+| A private tracker, asked for by a third bot through the tool, a view, a trigger and a find | Not there, each time |
+| "Paid the plumber 240" with the money template shipped, twice | One tracker, two rows; no tracker of the model's own |
+| A sheet of 200 rows with an obedient model that returns a changed number (R-511) | 200 rows as the file holds them, one change, one Undo, one request that saw 3 rows; the values he wrote before stand on one card |
 | A company figure from an approved row | Quoted with its date. The draft carries the metric's id, value, unit and date (R-125) |
 | A draft says 4.1 where the approved row says 3.9; or states a figure with no row | It is flagged on the card, and no grant sends it |
 | The only row is `draft`, is missing, or is for another period | Not quoted. The bot asks. A query leaves draft rows out unless told to include them, and then says so |
