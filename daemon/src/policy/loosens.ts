@@ -1,6 +1,6 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { isLocalOnlyKey, isSetting } from './settings.ts';
+import { FIRST_BOT, isLocalOnlyKey, isSetting, MODES } from './settings.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL, countingItems, countingValue } from './signed-items.ts';
 
 /** `<bot>/<space>/<tool>.<operation>`, where bot and space may be `*`. */
@@ -65,14 +65,24 @@ function loosenedSettings(r: Reader, changes: readonly Change[]): string[] {
 }
 
 function isLooser({ kind, key, value: after }: Change, before: unknown): boolean {
-  if (kind === 'bot_permission' && TOOLS_KEY.test(key)) {
-    if (!Array.isArray(before)) return false;
-    return !Array.isArray(after) || after.some((x) => !before.includes(x));
-  }
+  if (kind === 'bot_permission') return isLooserBot(key, before, after);
   if (kind !== 'thing_setting') return true;
   if (key === HOST_APPROVAL) return after !== null;
   if (key === 'undo_seconds')
     return Number(after ?? DEFAULT_UNDO_SECONDS) < Number(before ?? DEFAULT_UNDO_SECONDS);
   if (isLocalOnlyKey(key)) return after !== true && before === true;
   return true;
+}
+
+const modeRank = (mode: unknown): number => (MODES as readonly unknown[]).indexOf(mode ?? 'ask');
+/** Unset, a mode is `ask` and a list is empty, but for the first bot, which may ask for the use of any tool. */
+function isLooserBot(key: string, before: unknown, after: Json): boolean {
+  if (key.endsWith('.mode')) return modeRank(after) > modeRank(before);
+  if (key === `${FIRST_BOT}.tools.allow`) {
+    if (!Array.isArray(before)) return false;
+    if (!Array.isArray(after)) return true;
+  }
+  if (after === null) return false;
+  const had: unknown[] = Array.isArray(before) ? before : [];
+  return !Array.isArray(after) || after.some((x) => !had.includes(x));
 }

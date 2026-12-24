@@ -130,7 +130,7 @@ places it in system block 4 through `PromptSources.memory`.
 
 ```ts
 interface ProposalApplier { kind: ProposalKind; apply(p: Proposal, o: { editedText?: string; scope?: string;
-  confirmReplace?: boolean; deviceId: string }): Promise<{ commit?: string }> }
+  confirmReplace?: boolean; deviceId: string }): { commit?: string } }          // in the transaction of the answer (CHANGES 272)
 interface Importer<B> { kind: string; start(body: B, job: ImportJob): Promise<void> }   // L13a: samples, people; L15
 interface ImportJob { importId: string; deviceId: string;                // the registry made the row, state 'reading'
   report(r: JsonObject, state: 'reading' | 'ready' | 'failed'): void }   // writes imports.report and imports.state
@@ -291,6 +291,6 @@ daemon/test/bots/**                     fixtures: a valid bot, one broken bot pe
 ## Defaults for open points
 | Point | Default |
 |---|---|
-| Git; YAML | `isomorphic-git` (MIT) in process, so no child process and no developer tools; `yaml` (ISC), core schema, duplicate keys refused, aliases off |
+| Git; YAML | our own small writer of Git objects over Node's `zlib` and `crypto` (CHANGES 270), so no child process and no developer tools; `yaml` (ISC), core schema, duplicate keys refused, aliases off |
 | Label of imported text after the owner accepted it | it keeps `untrusted`; accepting with `editedText` makes it owner text |
 | Recipe for a bot in two spaces | its memory goes to the first space chosen; the other starts empty |

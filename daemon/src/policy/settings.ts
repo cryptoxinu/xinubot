@@ -1,3 +1,4 @@
+import type { Mode } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { findItem } from './signed-items.ts';
 import type { Setting } from './types.ts';
@@ -21,15 +22,27 @@ export function settingOf(
   return 'allow';
 }
 
+/** The bot that every installation begins with. It has what follows here before the owner has signed anything. */
+export const FIRST_BOT = 'primary';
 /**
- * The tools whose effects outside this bot may propose; null for a bot without such an item. A list that the owner did
+ * The tools whose effects outside this bot may propose. Null: any, which only the first bot has until the owner gives it a
+ * list. Of each, the owner is asked. Any other bot without a list may propose none. A list that the owner did
  * not sign names nothing. One that they did goes on when the key has changed since: it is never wider than no list.
  */
 export function toolsOf(r: Reader, bot: string): string[] | null {
   const item = findItem(r, 'bot_permission', `${bot}.tools.allow`);
-  if (item === null) return null;
+  if (item === null) return bot === FIRST_BOT ? null : [];
   const { value, trust } = item;
   return trust !== false && Array.isArray(value) ? value.filter((x) => typeof x === 'string') : [];
+}
+
+/** From the least to the most. */
+export const MODES = ['read_only', 'ask', 'run_everything'] as const;
+/** `ask` until the owner signs another. A mode that only takes away needs no signature to hold. */
+export function modeOf(r: Reader, bot: string): Mode {
+  const item = findItem(r, 'bot_permission', `${bot}.mode`);
+  const mode = MODES.find((m) => m === item?.value) ?? 'ask';
+  return mode === 'run_everything' && item?.trust !== 'in_force' ? 'ask' : mode;
 }
 
 /** `<tool>`, `<tool>.<operation>`, or `mcp:<server>` for every tool of that server. */

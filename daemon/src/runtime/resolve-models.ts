@@ -39,7 +39,7 @@ export function modelResolver(p: {
       'model_choice'
     ];
   return async (role, { bot, threadId, space }) => {
-    const { primary, fallback, writing, background } = (await p.sources().bot(bot)).model;
+    const { primary, fallback, writing, background } = (await p.sources().bot(bot, space)).model;
     const wanted = role === 'talk' && choice(threadId) === 'writing' ? 'write_out' : role;
     const first = { talk: undefined, write_out: writing, background }[wanted];
     return unique(named([...(first === undefined ? [] : [first]), primary, ...fallback], space));

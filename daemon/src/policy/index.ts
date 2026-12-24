@@ -1,3 +1,4 @@
+import type { PolicyChanges } from './changes.ts';
 import type {
   AuditLog,
   AutomationDigests,
@@ -13,6 +14,7 @@ import type {
 /** What the policy engine gives to other parts of the daemon. */
 export * from './types.ts';
 export {
+  onPolicyChange,
   onPolicyConfirm,
   registerFacts,
   registerFloor,
@@ -30,6 +32,8 @@ declare module '../host.ts' {
     auditLog: AuditLog;
     contactsSent: ContactsSent;
     grants: Grants;
+    /** Changes of the policy that wait for the owner, for the lane whose files hold some of it (L11). */
+    policyChanges: Pick<PolicyChanges, 'stage' | 'decline'>;
     ownerAuthority: OwnerAuthority;
     trust: TrustFeed;
     /** L05. */

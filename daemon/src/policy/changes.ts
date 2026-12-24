@@ -1,11 +1,5 @@
-import type {
-  AutomationRef,
-  Json,
-  OwnerSigned,
-  PolicyPendingAnswer,
-  ProposalRecord,
-  SignedAuthority,
-} from '@xinu/proto';
+import type { AutomationRef, Json, OwnerSigned, PolicyPendingAnswer, SignedAuthority } from '@xinu/proto';
+import { isLocalOnlyKey } from './settings.ts';
 import { canonicalJson, parseSignedBody, sha256Hex } from '@xinu/proto/signing';
 import { type Reader, meta } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -16,9 +10,10 @@ import type { Bots } from './bots.ts';
 import { sameJson } from './case.ts';
 import { type RulesFile, settleEntries } from './file-state.ts';
 import type { LedgerPort } from '../gateway/ports.ts';
+import { proposalRecord } from '../gateway/records.ts';
 import { checkSigned } from './keys.ts';
 import { checkMinted, putGrant } from './minting.ts';
-import { applierOf } from './registries.ts';
+import { applierOf, changeRuleOf } from './registries.ts';
 import { HOST_APPROVAL, type KeptSignature, hostMayApprove } from './signed-items.ts';
 import {
   type SettingItem,
@@ -66,7 +61,7 @@ export class PolicyChanges {
   }
 
   /** What a device asks for. */
-  stage(t: Tx, given: readonly Json[]): PolicyPendingAnswer {
+  stage(t: Tx, given: readonly Json[], deviceId: string): PolicyPendingAnswer {
     const [first] = given;
     const kind = typeof first === 'object' && first !== null && !Array.isArray(first) ? first['kind'] : null;
     if (kind === 'grant') {
@@ -80,12 +75,35 @@ export class PolicyChanges {
       return this.#keep(t, { of: 'folder', item }, folderDiff(item));
     }
     const items = settingItems(given).map((i) => wholeEntry(t, i));
+    checkItems(t, items);
     const waiting: Waiting = { of: 'items', items, policyVersion: policyVersion(t) };
-    const automations = this.#affected(items);
+    if (items.every(keepsHere)) return this.#keepHere(t, waiting, items, deviceId);
+    const automations = this.#affected(t, items);
     return {
       ...this.#keep(t, waiting, diffOf(t, items)),
       ...(automations.length === 0 ? {} : { automations }),
     };
+  }
+
+  /** A space that is kept on this Mac gives nobody more, so it holds at once (R-266). Off again is signed. */
+  #keepHere(t: Tx, waiting: Waiting, items: readonly SettingItem[], deviceId: string): PolicyPendingAnswer {
+    const { pendingId, diff, diffDigest } = this.#keep(t, waiting, diffOf(t, items));
+    for (const item of items) this.#apply(t, item, deviceId, null);
+    const version = policyVersion(t) + 1;
+    this.#bump(t, version);
+    this.#settle(t, pendingId, 'accepted', deviceId);
+    this.#lapseShown(t);
+    this.#o.audit.append(t, {
+      kind: 'policy',
+      body: { pendingId, diffDigest, policyVersion: version, deviceId, unsigned: items.map((i) => i.key) },
+    });
+    return { pendingId, diff, diffDigest, policyVersion: version, inForce: true };
+  }
+
+  /** What else waits was shown over the rules of before. */
+  #lapseShown(t: Tx): void {
+    for (const { id, w } of this.#waitingRows(t))
+      if ('policyVersion' in w) this.#settle(t, id, 'lapsed', null);
   }
 
   /** What a file on the disk asks for now, in the place of what it asked for before. */
@@ -162,20 +180,21 @@ export class PolicyChanges {
     if (body.diffDigest !== sha256Hex(diff) || diff !== text)
       throw new XinuError('approval_mismatch', 'the change is not the one that was shown');
     const items = itemsOf(waiting);
-    const automations = this.#named(items, body.automations ?? []);
+    checkItems(t, items);
+    const automations = this.#named(t, items, body.automations ?? []);
     const lines = waiting.of === 'file' ? waiting.lines : [];
     this.#exchange(t, lines, grants, body.deviceId);
     if (waiting.of === 'file') settleEntries(t, waiting.file, lines, this.#o.clock.now());
 
     const hostCounted = hostMayApprove(t);
     for (const item of items) this.#apply(t, item, body.deviceId, { ...signed, diff });
+    for (const kind of new Set(items.map((i) => i.kind)))
+      changeRuleOf(kind)?.after?.(...([t, items.filter((i) => i.kind === kind), body.deviceId] as const));
     if (automations.length > 0) this.#o.digests()?.approve(t, automations);
     if (hostCounted && !hostMayApprove(t)) this.#o.ledger()?.hostApprovalOff(t, HOST_APPROVAL);
     this.#bump(t, version + 1);
     this.#settle(t, body.pendingId, 'accepted', body.deviceId);
-    // What else waits was shown over the rules of before.
-    for (const { id, w } of this.#waitingRows(t))
-      if ('policyVersion' in w) this.#settle(t, id, 'lapsed', null);
+    this.#lapseShown(t);
     this.#o.audit.append(t, {
       kind: 'policy',
       body: {
@@ -276,7 +295,7 @@ export class PolicyChanges {
   /** Those that wait, for `GET /policy`. */
   waiting(r: Reader): Json[] {
     return this.#waitingRows(r).map(({ id, w, diff, createdAt }) => {
-      const automations = this.#affected(itemsOf(w));
+      const automations = this.#affected(r, itemsOf(w));
       return {
         ...{ pendingId: id, diff, diffDigest: sha256Hex(diff), createdAt, fromDisk: w.of === 'file' },
         ...(w.of === 'items' ? { items: w.items, policyVersion: w.policyVersion } : {}),
@@ -315,7 +334,7 @@ export class PolicyChanges {
     return { row, waiting: JSON.parse(String(row['source'])) as Waiting };
   }
 
-  #apply(t: Tx, item: SettingItem, deviceId: string, signed: KeptSignature): void {
+  #apply(t: Tx, item: SettingItem, deviceId: string, signed: KeptSignature | null): void {
     const { kind, key, value } = item;
     if (kind === 'denial') {
       t.prepare('DELETE FROM denials WHERE id = ?').run([key]);
@@ -327,7 +346,8 @@ export class PolicyChanges {
         `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
          VALUES (?, ?, ?, ?, 'in_force', ?, ?, ?)`,
       ).run([
-        ...[`${this.#o.newId('prp')}`, kind, key, JSON.stringify(value), deviceId, JSON.stringify(signed)],
+        ...[`${this.#o.newId('prp')}`, kind, key, JSON.stringify(value), deviceId],
+        signed === null ? null : JSON.stringify(signed),
         this.#o.clock.now(),
       ]);
     applierOf(kind, key)?.fn(t, { ...item });
@@ -341,12 +361,12 @@ export class PolicyChanges {
   }
 
   /** The automations whose digest these items alter, as the lane of bots and that of automations see it. */
-  #affected(items: readonly SettingItem[]): AutomationRef[] {
+  #affected(r: Reader, items: readonly SettingItem[]): AutomationRef[] {
     const digests = this.#o.digests();
     if (digests === null) return [];
     const found = new Map<string, AutomationRef>();
     for (const item of items) {
-      const after = applierOf(item.kind, item.key)?.bot?.({ ...item });
+      const after = applierOf(item.kind, item.key)?.bot?.({ ...item }, items, r);
       if (after === undefined || after === null) continue;
       for (const ref of digests.affected(after.bot, { tools: after.tools, mode: after.mode }))
         found.set(`${ref.bot}/${ref.slug}`, ref);
@@ -355,8 +375,8 @@ export class PolicyChanges {
   }
 
   /** Rule 34: each automation that was signed is still touched by this change, and is the one that was shown. */
-  #named(items: readonly SettingItem[], named: readonly AutomationRef[]): AutomationRef[] {
-    const affected = named.length === 0 ? [] : this.#affected(items);
+  #named(r: Reader, items: readonly SettingItem[], named: readonly AutomationRef[]): AutomationRef[] {
+    const affected = named.length === 0 ? [] : this.#affected(r, items);
     if (named.some((n) => !affected.some((a) => sameJson(a, n))))
       throw new XinuError('conflict', 'an automation has changed since, or is not touched by this');
     return [...named];
@@ -370,18 +390,15 @@ export class PolicyChanges {
   #tell(t: Tx, type: 'proposal.created' | 'proposal.resolved', id: string): void {
     const row = t.prepare('SELECT * FROM proposals WHERE id = ?').get([id]);
     if (row === undefined) return;
-    const proposal: ProposalRecord = {
-      ...{ id, kind: 'rule', target: String(row['target']), diff: String(row['diff']) },
-      ...{
-        origin: row['origin'] as ProposalRecord['origin'],
-        source: JSON.parse(String(row['source'])) as Json,
-      },
-      ...{ tainted: row['tainted'] === 1, state: row['state'] as ProposalRecord['state'] },
-      ...(row['decided_by'] === null ? {} : { decidedBy: String(row['decided_by']) }),
-      createdAt: Number(row['created_at']),
-    };
-    t.append({ type, payload: { proposal } });
+    t.append({ type, payload: { proposal: proposalRecord(row) } });
   }
+}
+
+const keepsHere = ({ kind, key, value }: SettingItem): boolean =>
+  kind === 'thing_setting' && isLocalOnlyKey(key) && value === true;
+
+function checkItems(t: Tx, items: readonly SettingItem[]): void {
+  for (const i of items) changeRuleOf(i.kind)?.check?.(t, i);
 }
 
 function grantIdOf(s: SignedAuthority): string {

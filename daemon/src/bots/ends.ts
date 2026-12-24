@@ -1,0 +1,150 @@
+import type { FileEditAnswer } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import { dropBotItems, putBotItems } from '../policy/bot-items.ts';
+import type { PolicyChanges } from '../policy/changes.ts';
+import { FIRST_BOT } from '../policy/settings.ts';
+import type { Grants } from '../policy/types.ts';
+import type { Clock } from '../ports.ts';
+import type { Tx } from '../store/index.ts';
+import type { idMaker } from '../ids.ts';
+import { readBot, withRights } from './bot-file.ts';
+import type { Edits } from './edits.ts';
+import type { Actor, CommitInfo, HomeFile, HomeRepo, HomeView } from './home-repo.ts';
+import { itemsBetween, rightKey, rightsOf } from './rights.ts';
+import type { Bot, Roster } from './roster.ts';
+
+/** What another bot of the space gets to know when one leaves. The memory lane (L12) provides it. */
+export interface Knowledge {
+  share(bot: string, space: string): Promise<{ shared: number; proposed: number }>;
+}
+declare module '../host.ts' {
+  interface PortMap {
+    knowledge: Knowledge;
+  }
+}
+
+export interface EndParts {
+  home: () => HomeRepo;
+  roster: Roster;
+  edits: Edits;
+  grants: () => Grants;
+  policy: () => Pick<PolicyChanges, 'stage'>;
+  /** Puts away what was proposed to a bot that is gone. */
+  lapse: (t: Tx, bot: string) => void;
+  clock: Clock;
+  newId: ReturnType<typeof idMaker>;
+}
+type Owner = Extract<Actor, { kind: 'owner' }>;
+const fileOf = (slug: string): string => `bots/${slug}/BOT.yaml`;
+
+/** How a bot is put away, removed and brought back, and how a change of files is taken back (rules 10, 22, 31, 32). */
+export class Ends {
+  readonly #o: EndParts;
+
+  constructor(o: EndParts) {
+    this.#o = o;
+  }
+
+  /** The bot, when it may leave the roster at all: the one that is there for everything stays. */
+  mayLeave(r: Reader, slug: string): Bot {
+    const bot = this.#o.roster.find(r, slug);
+    if (bot === null) throw new XinuError('not_found', 'there is no such bot', { bot: slug });
+    if (bot.rights.primary)
+      throw new XinuError('conflict', 'make another bot the primary one first', { reason: 'primary' });
+    return bot;
+  }
+
+  archive(t: Tx, slug: string, archived: boolean, actor: Owner, reverts?: string): CommitInfo {
+    const { rights, file } = archived ? this.mayLeave(t, slug) : this.#there(t, slug);
+    const text = this.#o.home().view(t)?.read(fileOf(slug)) ?? '';
+    if (file === null)
+      throw new XinuError('conflict', 'the file of this bot cannot be read', { reason: 'invalid' });
+    return this.#o.home().commitIn(t, {
+      ...{ verb: reverts === undefined ? 'edit' : 'revert', actor, origin: 'owner' },
+      files: [{ path: fileOf(slug), text: withRights(text, { rights, archived }) }],
+      ...(reverts === undefined ? {} : { reverts }),
+    });
+  }
+  #there(r: Reader, slug: string): Bot {
+    const bot = this.#o.roster.find(r, slug);
+    if (bot === null) throw new XinuError('not_found', 'there is no such bot', { bot: slug });
+    return bot;
+  }
+
+  /** The folder, what the owner signed for the bot, its grants and its automations end together. Its threads stay. */
+  remove(t: Tx, slug: string, actor: Owner, reverts?: string): CommitInfo {
+    this.mayLeave(t, slug);
+    const files = (this.#o.home().view(t)?.list(`bots/${slug}`) ?? []).map((path) => ({ path, text: null }));
+    const info = this.#o.home().commitIn(t, {
+      ...{ verb: 'remove', files, actor, origin: 'owner' },
+      ...(reverts === undefined ? {} : { reverts }),
+    });
+    this.#o.grants().endBot(t, slug);
+    this.#o.lapse(t, slug);
+    dropBotItems(t, slug);
+    // Nothing signed means a great deal for the first bot, so of that one it is written that it has nothing.
+    if (slug === FIRST_BOT)
+      putBotItems(
+        t,
+        (['spaces', 'allow'] as const).map((right) => ({ key: rightKey(slug, right), value: [] })),
+        {
+          newId: () => this.#o.newId('prp'),
+          ...{ at: this.#o.clock.now(), deviceId: actor.deviceId, signed: null },
+        },
+      );
+    t.prepare('DELETE FROM automations WHERE bot = ?').run([slug]);
+    return info;
+  }
+
+  /** Takes a change back, as the owner. What of it gives a bot more waits for a signature like any such change. */
+  revert(t: Tx, commitOrChangeId: string, actor: Owner): FileEditAnswer {
+    const home = this.#o.home();
+    const { change, before, after } = home.sides(t, commitOrChangeId);
+    const { changeId } = change;
+    const slugs = change.paths.flatMap((p) => /^bots\/([^/]+)\/BOT\.yaml$/.exec(p)?.[1] ?? []);
+    for (const slug of slugs) {
+      const [had, has] = [before, after].map((v) => (v?.read(fileOf(slug)) ?? null) !== null);
+      if (had === has) continue;
+      // The first commit holds more than a bot, and the primary bot is refused.
+      if (before === null) throw new XinuError('conflict', 'the first commit is not taken back');
+      if (has === true) return idsOf(this.remove(t, slug, actor, changeId));
+      return this.#bringBack(t, slug, before, actor, changeId);
+    }
+    const { files } = home.inverse(t, commitOrChangeId);
+    const [only, ...others] = files;
+    const [slug] = slugs;
+    if (only?.text != null && others.length === 0 && slug !== undefined && only.path === fileOf(slug)) {
+      const { archived } = readBot(only.text).file;
+      if (archived !== this.#there(t, slug).file?.archived)
+        return idsOf(this.archive(t, slug, archived, actor, changeId));
+    }
+    return this.#o.edits.apply(t, { verb: 'revert', files, actor, origin: 'owner', reverts: changeId });
+  }
+
+  /** The folder as it was. The bot has no space and may do nothing until the owner signs what its file said. */
+  #bringBack(t: Tx, slug: string, was: HomeView, actor: Owner, reverts: string): FileEditAnswer {
+    const home = this.#o.home();
+    if (home.view(t)?.read(fileOf(slug)) != null)
+      throw new XinuError('conflict', 'this change is taken back already');
+    const text = was.read(fileOf(slug)) ?? '';
+    const { says, file } = readBot(text);
+    const now = rightsOf(t, slug);
+    const files: HomeFile[] = was.list(`bots/${slug}`).map((path) => ({
+      path,
+      text:
+        path === fileOf(slug)
+          ? withRights(text, { rights: now, archived: file.archived })
+          : (was.read(path) ?? ''),
+    }));
+    const info = home.commitIn(t, { verb: 'revert', files, actor, origin: 'owner', reverts });
+    const items = itemsBetween(slug, now, { ...says, primary: now.primary });
+    return items.length === 0
+      ? idsOf(info)
+      : { ...idsOf(info), pendingId: this.#o.policy().stage(t, items, actor.deviceId).pendingId };
+  }
+}
+const idsOf = ({ commit, changeId }: CommitInfo): { commit: string; changeId: string } => ({
+  commit,
+  changeId,
+});

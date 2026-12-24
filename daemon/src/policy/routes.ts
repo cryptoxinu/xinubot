@@ -52,7 +52,8 @@ export function mountPolicy(o: RouteParts): void {
   });
 
   mount<RouteInput<PolicyPendingRequest>, PolicyPendingAnswer>('POST /policy/pending', {
-    handle: (t, { body }) => ok(o.changes.stage(t, body.items)),
+    handle: (t, { body }, c) => ok(o.changes.stage(t, body.items, c.deviceId)),
+    after: ({ inForce }) => (inForce === true ? o.confirmed() : undefined),
   });
 
   mount<RouteInput<PolicyDeclineRequest>, Answer>('POST /policy/pending/{id}/decline', {

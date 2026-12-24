@@ -65,7 +65,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
             resolveModels,
           }),
       );
-      h.provide('planner', new Planner({ store, clock }));
+      h.provide('planner', new Planner({ store, clock, models: () => h.optional('botModels') }));
       h.provide(
         'worker',
         new Worker({

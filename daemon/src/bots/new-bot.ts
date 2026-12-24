@@ -1,0 +1,123 @@
+import { canonicalJson } from '@xinu/proto/signing';
+import type { idMaker } from '../ids.ts';
+import { XinuError } from '../errors.ts';
+import type { Clock } from '../ports.ts';
+import { Registry } from '../registry.ts';
+import { dropBotItems, putBotItems } from '../policy/bot-items.ts';
+import { type KeptSignature, itemLine, newBotLine } from '../policy/signed-items.ts';
+import type { Tx } from '../store/index.ts';
+import { readBot } from './bot-file.ts';
+import { requireSeeded } from './edits.ts';
+import { diffOf } from './git/lines.ts';
+import { filesOf } from './folder-text.ts';
+import type { Actor, CommitInfo, HomeFile, HomeRepo } from './home-repo.ts';
+import { type Rights, rightKey } from './rights.ts';
+import { type Roster, recordOf } from './roster.ts';
+
+/** A bot that is not there yet: its folder, whose `BOT.yaml` says what it may do. */
+export interface NewBot {
+  slug: string;
+  files: HomeFile[];
+}
+/** What the owner gives a new bot. All else stands at its default, so that it asks (R-030). */
+const GIVEN = ['spaces', 'allow'] as const satisfies (keyof Rights)[];
+const itemsOf = (slug: string, rights: Rights) =>
+  GIVEN.map((right) => ({ key: rightKey(slug, right), value: rights[right] ?? [] }));
+
+/**
+ * The whole bot as the owner reads and signs it. Its first lines are the rights, in the words of a change of the policy,
+ * and every line that a file holds begins with a sign, so no file can write a line of ours.
+ */
+export function textOfNew({ slug, files }: NewBot): string {
+  const { says } = readBot(files.find((f) => f.path === `bots/${slug}/BOT.yaml`)?.text ?? '');
+  return [
+    newBotLine(slug),
+    ...itemsOf(slug, says).map(
+      ({ key, value }) => `${itemLine('bot_permission', key, undefined, value, value.length > 0)}\n`,
+    ),
+    '\n',
+    ...[...files].sort((a, b) => (a.path < b.path ? -1 : 1)).map((f) => diffOf(f.path, null, f.text)),
+  ].join('');
+}
+/** What `textOfNew` made. */
+export function newFrom(text: string): NewBot {
+  const [, slug] = /^A new bot: ([a-z0-9-]+)\n/.exec(text) ?? [];
+  const files = filesOf(text);
+  if (slug === undefined || textOfNew({ slug, files }) !== text)
+    throw new XinuError('approval_mismatch', 'this is not a new bot as it was shown');
+  return { slug, files };
+}
+
+/** Told in the transaction that makes a bot. */
+export interface BotCreated {
+  slug: string;
+  spaces: string[];
+  /** Of a bot that a run asked for. */
+  actionId?: string;
+  /** Of a bot from a recipe. */
+  recipeBlob?: string;
+}
+const listeners = new Registry<string, (t: Tx, e: BotCreated) => void>('listener for new bots');
+/** In `wire` (L27). A listener that throws takes the bot back. */
+export function onBotCreated(fn: (t: Tx, e: BotCreated) => void): void {
+  listeners.add(`${listeners.keys().length}`, fn);
+}
+
+export interface Makers {
+  home: () => HomeRepo;
+  roster: Roster;
+  clock: Clock;
+  newId: ReturnType<typeof idMaker>;
+}
+
+/** Refuses a bot that cannot be made, before the owner is asked and again when it is. */
+export function requireNew(t: Pick<Tx, 'prepare'>, o: Makers, { slug, files }: NewBot): void {
+  requireSeeded(o.home(), t);
+  // Also of one that was removed: its threads, and what it knew, are still kept under that name.
+  if (o.home().lastChange(t, `bots/${slug}/BOT.yaml`) !== null)
+    throw new XinuError('conflict', 'a bot has or had this short name', {
+      reason: 'slug_in_use',
+      bot: slug,
+    });
+  const { file, says } = readBot(files.find((f) => f.path === `bots/${slug}/BOT.yaml`)?.text ?? '');
+  if (says.spaces.length === 0)
+    throw new XinuError('invalid_argument', 'a bot works in at least one space', { field: 'spaces' });
+  const rights = { ...says, primary: false, mode: 'ask' as const, pinned: [], peers: [] };
+  if (canonicalJson({ ...rights }) !== canonicalJson({ ...says }) || file.archived)
+    throw new XinuError('invalid_argument', 'a new bot begins in the mode ask and with nothing else', {
+      field: 'mode',
+    });
+  o.roster.requireRoom(t, recordOf({ slug, file, rights, state: 'active' }));
+}
+
+/** Makes the bot in one commit, with the rights that this signature gives. Nothing of it was there before. */
+export function makeBot(
+  t: Tx,
+  o: Makers,
+  m: {
+    text: string;
+    signed: Omit<KeptSignature, 'diff'>;
+    deviceId: string;
+    actor: Actor;
+    origin: 'agent' | 'imported' | 'untrusted';
+    proposalId?: string;
+    told?: Pick<BotCreated, 'actionId' | 'recipeBlob'>;
+  },
+): CommitInfo & { slug: string } {
+  const bot = newFrom(m.text);
+  requireNew(t, o, bot);
+  const { slug, files } = bot;
+  const { says } = readBot(files.find((f) => f.path === `bots/${slug}/BOT.yaml`)?.text ?? '');
+  // Of a bot that had this name before nothing is left to this one.
+  dropBotItems(t, slug);
+  putBotItems(t, itemsOf(slug, says), {
+    ...{ newId: () => o.newId('prp'), at: o.clock.now(), deviceId: m.deviceId },
+    signed: { ...m.signed, diff: m.text },
+  });
+  const info = o.home().commitIn(t, {
+    ...{ verb: 'create', files, actor: m.actor, origin: m.origin },
+    ...(m.proposalId === undefined ? {} : { proposalId: m.proposalId }),
+  });
+  for (const k of listeners.keys()) listeners.get(k)?.(t, { ...m.told, slug, spaces: says.spaces });
+  return { ...info, slug };
+}

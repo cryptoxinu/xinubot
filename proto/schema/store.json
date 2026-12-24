@@ -837,9 +837,42 @@
         "last_wanted_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "state": { "type": "text", "values": ["open", "accepted", "rejected", "lapsed"], "mark": "metadata" },
         "decided_by": { "type": "text", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "change": { "type": "json", "optional": true, "mark": "content" },
+        "digest": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
+    },
+    "home_changes": {
+      "columns": {
+        "n": { "type": "integer", "mark": "metadata" },
+        "change_id": { "type": "text", "mark": "metadata" },
+        "commit_id": { "type": "text", "mark": "metadata" },
+        "verb": {
+          "type": "text",
+          "values": ["create", "edit", "remove", "accept", "revert", "import", "forget"],
+          "mark": "metadata"
+        },
+        "actor": { "type": "text", "mark": "metadata" },
+        "origin": {
+          "type": "text",
+          "values": ["owner", "agent", "untrusted", "imported", "system"],
+          "mark": "metadata"
+        },
+        "proposal_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "run_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "reverts": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["n"]
+    },
+    "home_paths": {
+      "columns": {
+        "path": { "type": "text", "mark": "content" },
+        "n": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["path", "n"]
     },
     "imports": {
       "columns": {

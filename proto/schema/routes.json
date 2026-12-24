@@ -698,6 +698,10 @@
         "diff": { "type": "string" },
         "diffDigest": { "type": "string" },
         "policyVersion": { "type": "integer", "minimum": 0 },
+        "inForce": {
+          "type": "boolean",
+          "description": "True for the one change that takes no signature: a space that is kept on this Mac from now on (R-266)."
+        },
         "automations": { "type": "array", "items": { "$ref": "signing.json#/$defs/AutomationRef" } }
       }
     },

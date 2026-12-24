@@ -18,7 +18,9 @@ import { ScriptedClients, until } from '../support/scripted-client.ts';
 test('joined.order: who uses a part comes after it', async (t) => {
   const { g } = await paired(t);
   const names = shipped({ dir: g.dir, redactor: g.f.redactor }).map((m) => m.module.name);
-  assert.deepEqual(names, [...['store', 'helper', 'models', 'agent-loop', 'policy', 'engine', 'gateway']]);
+  assert.deepEqual(names, [
+    ...['store', 'helper', 'models', 'agent-loop', 'bots', 'policy', 'engine', 'gateway'],
+  ]);
 });
 
 test('joined.flood: a tap on the summary shows what waited behind it', async (t) => {
