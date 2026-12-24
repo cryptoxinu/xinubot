@@ -1,0 +1,1355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xinu Bot: screens</title>
+<style>
+/* ───────── Tokens. The same names as docs/design/DESIGN.md. ───────── */
+.t-light{
+  --canvas:#ffffff; --side:#f5f5f5; --raised:#ffffff; --glass:rgba(255,255,255,.92);
+  --ink:#1c1c1c; --on-ink:#ffffff; --text2:rgba(28,28,28,.66); --faint:rgba(28,28,28,.36);
+  --bub:rgba(28,28,28,.06); --fill:rgba(28,28,28,.08); --fill-soft:rgba(28,28,28,.045); --hair:rgba(28,28,28,.12);
+  --danger:#c8242f; --danger-soft:rgba(200,36,47,.09); --good:#00854a;
+  --seal:#5b3df5; --on-seal:#ffffff; --seal-soft:rgba(91,61,245,.10);
+  --scrim:rgba(0,0,0,.38); --asleep:rgba(28,28,28,.2); --paper:#ffffff;
+  --sh-float:0 0 0 .5px rgba(28,28,28,.10),0 2px 6px rgba(28,28,28,.05),0 10px 24px -6px rgba(28,28,28,.13);
+  --sh-card:0 0 0 .5px rgba(28,28,28,.13),0 2px 8px rgba(28,28,28,.035);
+  --sh-pop:0 0 0 .5px rgba(28,28,28,.10),0 0 4px rgba(20,20,20,.07),0 12px 32px -4px rgba(20,20,20,.16);
+  --sh-sheet:0 0 0 .5px rgba(28,28,28,.10),0 -8px 40px -8px rgba(28,28,28,.22);
+  color:var(--ink);
+}
+.t-dark{
+  --canvas:#101010; --side:#181818; --raised:#1f1f1f; --glass:rgba(44,44,44,.92);
+  --ink:#f5f5f5; --on-ink:#1c1c1c; --text2:rgba(245,245,245,.64); --faint:rgba(245,245,245,.34);
+  --bub:rgba(245,245,245,.10); --fill:rgba(245,245,245,.12); --fill-soft:rgba(245,245,245,.07); --hair:rgba(245,245,245,.15);
+  --danger:#ff6b6b; --danger-soft:rgba(255,107,107,.13); --good:#3ddc97;
+  --seal:#a99bff; --on-seal:#14102b; --seal-soft:rgba(169,155,255,.15);
+  --scrim:rgba(0,0,0,.6); --asleep:rgba(245,245,245,.22); --paper:#f4f4f2;
+  --sh-float:0 0 0 .5px rgba(255,255,255,.14),0 2px 6px rgba(0,0,0,.3),0 10px 24px -6px rgba(0,0,0,.5);
+  --sh-card:0 0 0 .5px rgba(255,255,255,.14);
+  --sh-pop:0 0 0 .5px rgba(255,255,255,.16),0 12px 32px -4px rgba(0,0,0,.6);
+  --sh-sheet:0 0 0 .5px rgba(255,255,255,.14),0 -8px 40px -8px rgba(0,0,0,.6);
+  color:var(--ink);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:#ecebe8}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;font-size:16px;line-height:21px;color:#1c1c1c;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+b,strong{font-weight:600}
+svg{display:block}
+
+/* ───────── The page around the screens ───────── */
+.top{padding:44px 48px 8px;max-width:980px}
+.top h1{font-size:34px;line-height:40px;font-weight:600;letter-spacing:-.4px}
+.top p{margin-top:10px;font-size:16px;line-height:23px;color:rgba(28,28,28,.72)}
+.toc{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;gap:6px;padding:12px 48px;background:rgba(236,235,232,.9);backdrop-filter:blur(14px)}
+.toc a,.toc button{font:500 13px/18px inherit;font-family:inherit;color:#1c1c1c;text-decoration:none;padding:5px 11px;border-radius:99px;background:rgba(28,28,28,.07);border:0;cursor:pointer}
+.toc button{background:#1c1c1c;color:#fff;margin-left:auto}
+section{padding:40px 48px 0}
+section>h2{font-size:24px;line-height:30px;font-weight:600;letter-spacing:-.2px}
+section>p{margin-top:6px;max-width:860px;font-size:15px;line-height:22px;color:rgba(28,28,28,.72)}
+.set{display:flex;flex-wrap:wrap;gap:34px 30px;margin-top:22px;padding:34px 32px 26px;border-radius:30px;align-items:flex-start}
+.set.t-light{background:#f6f5f2}
+.set.t-dark{background:#060606}
+body.only-light .set.t-dark,body.only-dark .set.t-light{display:none}
+figure{display:block}
+figcaption{margin-top:14px;font-size:13px;line-height:18px;color:var(--text2);max-width:400px;padding-left:12px}
+figcaption b{color:var(--ink)}
+.phone{padding:11px;border-radius:66px;background:#18181a;box-shadow:inset 0 0 0 1.5px #3c3c40,0 34px 60px -34px rgba(0,0,0,.45)}
+.scr{position:relative;width:393px;height:852px;border-radius:55px;overflow:hidden;background:var(--canvas);color:var(--ink)}
+.island{position:absolute;top:11px;left:50%;width:126px;height:37px;margin-left:-63px;border-radius:20px;background:#000;z-index:30}
+.sb{position:absolute;top:0;left:0;right:0;height:54px;z-index:29;display:flex;justify-content:space-between;align-items:center;padding:6px 34px 0 52px;font-size:17px;font-weight:600;letter-spacing:-.2px;color:var(--ink)}
+.sb.inv{color:#fff}
+.sb svg{width:78px;height:14px}
+.home{position:absolute;bottom:8px;left:50%;width:140px;height:5px;margin-left:-70px;border-radius:3px;background:var(--ink);opacity:.9;z-index:40}
+.home.inv{background:#fff}
+
+/* ───────── Avatars ───────── */
+.av{display:inline-block;flex:none;line-height:0;vertical-align:middle}
+.av svg{width:100%;height:100%;overflow:visible}
+.av .all,.av .bd{transform-box:view-box;transform-origin:50px 50px}
+.av .bd{fill:var(--c)}
+.av .e{fill:#fff}
+@keyframes breathe{0%,100%{transform:rotate(-2deg) scale(1)}50%{transform:rotate(2deg) scale(1.035)}}
+@keyframes glance{0%,36%{transform:translate(0,0)}41%,56%{transform:translate(3.5px,-1px)}61%,80%{transform:translate(-3px,0)}85%,100%{transform:translate(0,0)}}
+@keyframes blink{0%,93%,100%{transform:scaleY(1)}96.5%{transform:scaleY(.12)}}
+@keyframes rock{from{transform:rotate(-9deg)}to{transform:rotate(9deg)}}
+@keyframes gear{0%,22%{transform:rotate(0)}100%{transform:rotate(var(--step))}}
+@keyframes scan{from{transform:translate(-4px,5px) scaleY(.8)}to{transform:translate(4px,5px) scaleY(.8)}}
+@keyframes sway{from{transform:rotate(-3deg)}to{transform:rotate(3deg)}}
+@keyframes nudge{0%,52%,100%{transform:translateY(0)}64%{transform:translateY(-10px)}74%{transform:translateY(0)}83%{transform:translateY(-4px)}92%{transform:translateY(0)}}
+@keyframes settle{0%{transform:scale(1.14)}9%{transform:scale(.96)}17%,100%{transform:scale(1)}}
+@keyframes nod{0%,64%,100%{transform:translateY(0) scale(1,1)}74%{transform:translateY(5px) scale(1.05,.95)}86%{transform:translateY(-3px) scale(.98,1.02)}}
+.s-idle .bd{animation:breathe 4.2s ease-in-out infinite}
+.s-idle .ey{animation:glance 7s cubic-bezier(.2,0,0,1) infinite}
+.s-idle .e{animation:blink 5.2s linear infinite}
+.s-heard .all{animation:nod 2.4s cubic-bezier(.2,0,0,1) infinite}
+.s-heard .ey{transform:translate(0,-2px) scaleY(1.12)}
+.s-working .bd{animation:rock .85s cubic-bezier(.45,0,.55,1) infinite alternate}
+.s-working.spin .bd{animation:gear 1.15s cubic-bezier(.7,0,.3,1) infinite}
+.s-working .ey{animation:scan 1.7s ease-in-out infinite alternate}
+.s-waiting .bd{animation:sway 3.2s ease-in-out infinite alternate}
+.s-waiting .ey{transform:translate(5px,-4px)}
+.s-waiting .e{animation:blink 3.4s linear infinite}
+.s-needs .all{animation:nudge 2.4s cubic-bezier(.2,0,0,1) infinite}
+.s-needs .bd{transform:rotate(-8deg)}
+.s-needs .ey{transform:translate(1px,-5px) scaleY(1.15)}
+.s-done .all{animation:settle 3.4s cubic-bezier(.2,0,0,1) infinite}
+.s-done .ey{transform:translate(0,-2px)}
+.s-done .e{transform:scaleY(.4)}
+.s-asleep .bd{fill:var(--asleep)}
+.s-asleep .ey{transform:translate(0,3px)}
+.s-asleep .e{transform:scaleY(.14)}
+@media (prefers-reduced-motion:reduce){.av *{animation:none!important}}
+.ic{flex:none}
+
+/* ───────── iPhone: floating navigation and composer ───────── */
+.nav{position:absolute;top:61px;left:16px;right:16px;display:flex;align-items:center;gap:8px;z-index:20}
+.nav .sp{flex:1}
+.rb{width:44px;height:44px;border-radius:50%;background:var(--glass);box-shadow:var(--sh-float);display:grid;place-items:center;flex:none;color:var(--ink)}
+.np{height:44px;min-width:0;border-radius:22px;padding:0 16px 0 8px;display:flex;align-items:center;gap:8px;background:var(--glass);box-shadow:var(--sh-float);font-size:16px;font-weight:500}
+.np span.n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.np.live{height:52px;border-radius:26px;padding:0 18px 0 8px}
+.np.live .n{display:block;font-size:15px;line-height:19px}
+.np.live .l{display:block;font-size:13px;line-height:17px;font-weight:400;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np .col{min-width:0}
+.np.ttl{padding:0 18px}
+.fade-top{position:absolute;top:0;left:0;right:0;height:136px;z-index:10;pointer-events:none;background:linear-gradient(var(--canvas) 114px,transparent)}
+.fade-bot{position:absolute;bottom:0;left:0;right:0;height:86px;z-index:10;pointer-events:none;background:linear-gradient(transparent,var(--canvas) 22px)}
+.fade-end{position:absolute;bottom:0;left:0;right:0;height:40px;z-index:10;pointer-events:none;background:linear-gradient(transparent,var(--canvas))}
+.comp{position:absolute;left:26px;right:26px;bottom:26px;display:flex;gap:8px;align-items:flex-end;z-index:20}
+.comp .field{flex:1;min-width:0;min-height:44px;border-radius:22px;background:var(--glass);box-shadow:var(--sh-float);display:flex;align-items:center;padding:5px 5px 5px 18px;color:var(--text2);font-size:16px;gap:8px}
+.comp .field span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.comp .field.has{color:var(--ink)}
+.mic{width:34px;height:34px;border-radius:50%;background:var(--fill);display:grid;place-items:center;color:var(--ink);flex:none}
+.mic.go{background:var(--ink);color:var(--on-ink)}
+.sq{display:block;width:13px;height:13px;border-radius:3.5px;background:currentColor}
+.mcomp .sq{width:11px;height:11px;border-radius:3px}
+.t-dark .av.c-ink{--c:#ececec!important}
+.t-dark .av.c-ink .e{fill:#1c1c1c}
+.t-dark .swatch.c-ink{background:#ececec!important}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 16px}
+.tc{border-radius:22px;background:var(--raised);box-shadow:var(--sh-card);padding:14px 16px;min-height:108px;display:flex;flex-direction:column;min-width:0}
+.tc .tt{display:flex;justify-content:space-between;align-items:center;height:26px}
+.tc .h{font-size:16px;line-height:21px;font-weight:600;margin-top:14px}
+.tc .d{font-size:14px;line-height:18px;color:var(--text2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.say{padding:20px 20px 0;font-size:19px;line-height:46px;font-weight:500;letter-spacing:-.2px;white-space:nowrap}
+.inl{display:inline-flex;align-items:center;gap:3px;height:34px;padding:0 9px 0 13px;border-radius:17px;background:var(--fill);font-size:17px;font-weight:500;vertical-align:2px;white-space:nowrap;letter-spacing:0}
+.vopt{display:flex;gap:12px;padding:12px 0;align-items:flex-start}
+.vopt .pl{width:32px;height:32px;border-radius:50%;background:var(--fill);display:grid;place-items:center;flex:none}
+.vopt.on .pl{background:var(--ink);color:var(--on-ink)}
+.vopt .h{font-size:15px;line-height:20px;font-weight:600}
+.vopt .d{font-size:15px;line-height:20px;color:var(--text2)}
+
+/* ───────── Timeline ───────── */
+.chat{position:absolute;inset:0;padding:136px 12px 98px;display:flex;flex-direction:column;justify-content:flex-start;overflow:hidden}
+.chat>.stamp:first-child,.chat>.ev:first-child{margin-top:0}
+.chat>*{flex-shrink:0}
+.chat>:first-child{margin-top:0}
+.opt.on{font-weight:500}
+.opt.on .key{background:var(--ink);color:var(--canvas);box-shadow:none}
+.opt.off{color:var(--text2)}
+.tabs{display:flex;gap:22px;padding:14px 20px 0;font-size:17px;line-height:22px;font-weight:600;color:var(--text2)}
+.tabs .on{color:var(--ink)}
+.t-light{--kb:#e4e6eb;--kbkey:#fff;--kbmod:#c5c9d1}
+.t-dark{--kb:#1b1b1d;--kbkey:#5b5b60;--kbmod:#39393d}
+.kb{position:absolute;left:0;right:0;bottom:0;height:291px;background:var(--kb);z-index:22;padding:9px 3px 0}
+.kb .r{display:flex;justify-content:center;gap:6px;margin-bottom:11px}
+.kb .k{width:33px;height:42px;border-radius:8px;background:var(--kbkey);box-shadow:0 1px 0 rgba(0,0,0,.22);display:grid;place-items:center;font-size:22px;font-weight:300;flex:none}
+.kb .k.w{width:44px;background:var(--kbmod);font-size:16px;font-weight:400}
+.kb .k.sp{width:190px;font-size:16px;font-weight:400}
+.kb .k.ret{width:92px;background:var(--kbmod);font-size:16px;font-weight:400}
+.mchat>*{flex-shrink:0}
+.mchat .lk .im{height:88px}
+.mchat .lk .d{display:none}
+.stamp{text-align:center;font-size:13px;line-height:18px;color:var(--text2);margin:14px 0 12px}
+.b{align-self:flex-start;max-width:334px;padding:9px 16px;border-radius:19px;background:var(--bub);font-size:16px;line-height:21px;margin-top:8px;position:relative;overflow-wrap:anywhere}
+.b.me{align-self:flex-end;max-width:278px;background:var(--ink);color:var(--on-ink)}
+.gap{margin-top:16px}
+.b p+p,.b ol+p,.b p+ol{margin-top:7px}
+.b ol{list-style:none;counter-reset:n}
+.b ol li{counter-increment:n;position:relative;padding-left:24px;margin-top:7px}
+.b ol li:first-child{margin-top:0}
+.b ol li::before{content:counter(n) ".";position:absolute;left:0;color:var(--text2)}
+.react{position:absolute;bottom:-18px;left:14px;height:26px;min-width:34px;padding:0 7px;border-radius:13px;background:var(--raised);box-shadow:var(--sh-card);display:grid;place-items:center;font-size:14px;line-height:1}
+.b.me .react{left:auto;right:14px}
+.has-react{margin-bottom:18px}
+.ev{text-align:center;font-size:13px;line-height:18px;color:var(--text2);margin:14px 0 6px;display:flex;justify-content:center;align-items:center;gap:6px}
+.livel{display:flex;align-items:center;gap:10px;margin-top:16px;padding-left:4px;font-size:15px;line-height:20px;color:var(--text2)}
+.livel b{font-weight:500;color:var(--ink)}
+.card{align-self:flex-start;width:334px;max-width:100%;border-radius:22px;background:var(--raised);box-shadow:var(--sh-card);margin-top:8px;overflow:hidden;font-size:16px;line-height:21px}
+.card .pad{padding:16px}
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 16px;border-radius:18px;background:var(--ink);color:var(--on-ink);font-size:15px;font-weight:500;white-space:nowrap;flex:none}
+.pill.soft{background:var(--fill);color:var(--ink)}
+.pill.big{height:52px;border-radius:26px;font-size:17px;width:100%;padding:0 20px}
+.pill.sm{height:32px;border-radius:16px;font-size:14px;padding:0 13px}
+.word{font-size:15px;font-weight:500;color:var(--text2);white-space:nowrap}
+.word.d{color:var(--danger)}
+.acts{display:flex;align-items:center;gap:16px;justify-content:flex-end}
+.acts .l{margin-right:auto}
+.key{width:26px;height:26px;border-radius:7px;background:var(--fill-soft);box-shadow:inset 0 0 0 .5px var(--hair);display:grid;place-items:center;font-size:12px;font-weight:500;color:var(--text2);flex:none}
+.opt{display:flex;align-items:center;gap:12px;min-height:44px}
+.tile{width:40px;height:40px;border-radius:11px;background:var(--fill-soft);display:grid;place-items:center;flex:none;color:var(--ink);font-size:22px}
+.tile.sm{width:32px;height:32px;border-radius:9px;font-size:17px}
+.tile.em{background:none;font-size:30px;line-height:1}
+.hr{height:.5px;background:var(--hair)}
+.t2{color:var(--text2)}
+.s15{font-size:15px;line-height:20px}
+.s13{font-size:13px;line-height:18px}
+.med{font-weight:500}
+.semi{font-weight:600}
+.cut{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.row{display:flex;align-items:center;gap:12px}
+.grow{flex:1;min-width:0}
+.mono{font-variant-numeric:tabular-nums}
+
+/* link previews */
+.links{display:flex;gap:10px;margin:8px -12px 0 -12px;padding:1px 12px 8px;align-self:stretch;overflow:hidden}
+.links.gap{margin-top:16px}
+.lk{width:222px;flex:none;border-radius:22px;background:var(--raised);box-shadow:var(--sh-card);overflow:hidden}
+.lk .im{height:118px}
+.lk .tx{padding:12px 14px 14px}
+.lk .h{font-size:15px;line-height:20px;font-weight:500}
+.lk .d{font-size:14px;line-height:19px;color:var(--text2);margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.lk .o{display:flex;align-items:center;gap:7px;margin-top:9px;font-size:13px;color:var(--text2)}
+.fav{width:18px;height:18px;border-radius:5px;display:grid;place-items:center;color:#fff;font-size:10px;font-weight:700}
+.pic{width:100%;height:100%;overflow:hidden}
+.pic svg{width:100%;height:100%}
+/* document, sheet, picture */
+.docb{align-self:flex-start;width:300px;border-radius:22px;background:var(--bub);margin-top:8px;padding:6px 6px 0}
+.paper{height:196px;border-radius:17px 17px 6px 6px;background:var(--paper);color:#1c1c1c;padding:18px 20px 0;overflow:hidden;box-shadow:0 0 0 .5px rgba(28,28,28,.12)}
+.paper h5{font-size:12.5px;line-height:16px;font-weight:700;letter-spacing:-.1px}
+.paper .k{font-size:6.5px;letter-spacing:.8px;font-weight:600;color:#777;text-transform:uppercase;margin-bottom:5px}
+.paper p{font-size:7.4px;line-height:11px;color:#333;margin-top:7px}
+.paper table{width:100%;border-collapse:collapse;margin-top:9px;font-size:7.2px;line-height:10px}
+.paper td{padding:4px 0;border-top:.5px solid #ddd;color:#333}
+.paper td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.frow{display:flex;align-items:center;gap:12px;padding:11px 10px 12px}
+.fic{width:34px;height:40px;border-radius:8px;display:grid;place-items:end center;padding-bottom:6px;color:#fff;font-size:8.5px;font-weight:700;letter-spacing:.3px;flex:none}
+.grid{width:100%;border-collapse:collapse;font-size:14px;line-height:19px}
+.grid th{font-weight:400;color:var(--text2);text-align:right;padding:0 0 8px;font-size:13px}
+.grid th:first-child,.grid td:first-child{text-align:left}
+.grid td{padding:8px 0;border-top:.5px solid var(--hair);text-align:right;font-variant-numeric:tabular-nums}
+.grid tr.sum td{font-weight:600}
+.photo{align-self:flex-end;width:232px;height:174px;border-radius:19px;overflow:hidden;margin-top:8px}
+.voice{display:flex;align-items:center;gap:10px}
+.voice .pl{width:30px;height:30px;border-radius:50%;background:var(--on-ink);color:var(--ink);display:grid;place-items:center;flex:none}
+.bars{display:flex;align-items:center;gap:2.5px;height:26px}
+.bars i{width:2.5px;border-radius:2px;background:currentColor;opacity:.75}
+/* steps */
+.steps{display:flex;flex-direction:column;gap:12px}
+.st{display:flex;gap:12px;align-items:flex-start;font-size:16px;line-height:21px}
+.st .m{width:22px;height:22px;display:grid;place-items:center;flex:none;color:var(--text2)}
+.st.dn{color:var(--text2)}
+.st.todo{color:var(--text2)}
+.st .o{width:9px;height:9px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint)}
+.bar{height:4px;border-radius:2px;background:var(--fill);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:2px;background:var(--ink)}
+/* the bot's screen */
+.screen{position:relative;overflow:hidden;border-radius:14px;aspect-ratio:16/10;width:100%}
+.screen>svg{width:100%;height:100%}
+/* chip of the vault */
+.chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px 0 7px;border-radius:8px;background:rgba(255,255,255,.17);font-size:14.5px;vertical-align:1px;white-space:nowrap}
+.t-dark .chip{background:rgba(28,28,28,.12)}
+.menu{align-self:flex-end;width:268px;border-radius:18px;background:var(--raised);box-shadow:var(--sh-pop);margin-top:6px;padding:6px;font-size:16px}
+.menu .mi{padding:9px 12px;border-radius:12px}
+.menu .mi small{display:block;font-size:13px;line-height:18px;color:var(--text2);margin-top:1px}
+
+/* ───────── Sheets ───────── */
+.dim{position:absolute;inset:0;background:var(--scrim);z-index:25}
+.sheet{position:absolute;left:0;right:0;bottom:0;border-radius:38px 38px 55px 55px;background:var(--raised);box-shadow:var(--sh-sheet);z-index:26;padding:10px 20px 34px}
+.sheet.full{top:62px;left:0;right:0;bottom:0;border-radius:38px 38px 55px 55px}
+.grab{width:36px;height:5px;border-radius:3px;background:var(--faint);margin:0 auto 14px}
+.sealrow{display:flex;align-items:center;gap:7px;color:var(--seal);font-size:13px;font-weight:600;line-height:18px}
+.sealrow .left{margin-left:auto;color:var(--text2);font-weight:400}
+.sheet h3{font-size:28px;line-height:33px;font-weight:600;letter-spacing:-.4px;margin-top:14px}
+.place{font-size:19px;line-height:25px;font-weight:600;margin-top:4px;white-space:nowrap;overflow:hidden}
+.facts{margin-top:16px}
+.fact{display:flex;gap:14px;padding:11px 0;border-top:.5px solid var(--hair);font-size:15px;line-height:20px}
+.fact:first-child{border-top:0}
+.fact>span:first-child{width:74px;flex:none;color:var(--text2)}
+.fact>span:last-child{flex:1;min-width:0}
+.covers{font-size:13px;line-height:18px;color:var(--text2);text-align:center;margin-top:8px}
+.covers u{color:var(--ink);text-decoration:none;font-weight:500}
+.center{text-align:center}
+.warnbox{margin-top:16px;border-radius:18px;background:var(--danger-soft);padding:14px 16px}
+.dom{font:600 19px/26px ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.2px;white-space:nowrap}
+.dom mark{background:var(--danger);color:#fff;border-radius:4px;padding:0 2px}
+.t-dark .dom mark{color:#1c1c1c}
+
+/* ───────── Lists (roster, inbox, vault, settings) ───────── */
+.page{position:absolute;inset:0;padding:120px 0 40px;overflow:hidden}
+.page.flow{display:flex;flex-direction:column}
+.title{font-size:28px;line-height:34px;font-weight:600;letter-spacing:-.4px;padding:0 20px}
+.sub{font-size:15px;line-height:20px;color:var(--text2);padding:2px 20px 0}
+.pins{display:grid;grid-template-columns:repeat(3,1fr);padding:0 14px;gap:4px}
+.pinb{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 4px 10px;border-radius:22px;min-width:0}
+.pinb .n{font-size:13px;line-height:17px;font-weight:500;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pinb .l{font-size:12px;line-height:15px;color:var(--text2);margin-top:-6px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pinb .l.need{color:var(--ink);font-weight:600}
+.rrow{display:flex;align-items:center;gap:12px;padding:10px 20px;min-height:68px}
+.rrow .n{font-size:16px;line-height:21px;font-weight:500}
+.rrow .tm{font-size:13px;line-height:18px;color:var(--text2);flex:none;margin-left:8px}
+.rrow .l{font-size:15px;line-height:20px;color:var(--text2)}
+.rrow .l.unread{color:var(--ink)}
+.rrow .l.need{color:var(--ink);font-weight:600}
+.needbar{margin:6px 16px 8px;height:52px;border-radius:26px;background:var(--ink);color:var(--on-ink);display:flex;align-items:center;gap:10px;padding:0 18px 0 10px;font-size:16px;font-weight:500}
+.needbar .stack{display:flex}
+.needbar .stack .av{margin-left:-10px;border-radius:50%}
+.needbar .stack .av:first-child{margin-left:0}
+.lrow{display:flex;align-items:center;gap:14px;padding:10px 20px;min-height:60px}
+.lrow .h{font-size:16px;line-height:21px;font-weight:500}
+.lrow .d{font-size:15px;line-height:20px;color:var(--text2)}
+.lrow .end{font-size:15px;color:var(--text2);flex:none;display:flex;align-items:center;gap:4px}
+.group{font-size:15px;line-height:20px;font-weight:600;padding:18px 20px 4px;display:flex;justify-content:space-between;align-items:baseline}
+.group span{font-weight:400;color:var(--text2);font-size:13px}
+.seg{display:flex;margin:14px 20px 0;height:36px;border-radius:18px;background:var(--fill);padding:3px;font-size:15px;font-weight:500}
+.seg span{flex:1;display:grid;place-items:center;border-radius:15px;color:var(--text2)}
+.seg span.on{background:var(--raised);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.srch{margin:14px 20px 0;height:44px;border-radius:22px;background:var(--fill-soft);display:flex;align-items:center;gap:8px;padding:0 14px;color:var(--text2);font-size:16px}
+.choice{display:flex;gap:14px;padding:12px 20px;align-items:flex-start}
+.choice .h{font-size:16px;line-height:21px;font-weight:500}
+.choice .d{font-size:15px;line-height:20px;color:var(--text2)}
+.radio{width:24px;height:24px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint);flex:none;margin-top:1px;display:grid;place-items:center}
+.radio.on{background:var(--ink);box-shadow:none;color:var(--on-ink)}
+.icard{margin:8px 16px 0;border-radius:22px;background:var(--raised);box-shadow:var(--sh-card);padding:14px 16px 14px}
+.hero{display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 24px}
+.hero h3{font-size:28px;line-height:34px;font-weight:600;letter-spacing:-.4px;margin-top:14px}
+.hero p{font-size:16px;line-height:21px;color:var(--text2);margin-top:4px}
+.bottom{position:absolute;left:26px;right:26px;bottom:34px;z-index:20;display:flex;flex-direction:column;gap:10px;align-items:center}
+.banner{position:absolute;top:113px;left:50%;transform:translateX(-50%);z-index:19;height:36px;border-radius:18px;background:var(--glass);box-shadow:var(--sh-float);display:flex;align-items:center;gap:8px;padding:0 14px 0 11px;font-size:14px;font-weight:500;white-space:nowrap}
+.swatch{width:36px;height:36px;border-radius:50%;flex:none}
+.swatch.on{box-shadow:0 0 0 3px var(--canvas),0 0 0 5px var(--ink)}
+.shape{width:64px;height:64px;border-radius:20px;display:grid;place-items:center;flex:none}
+.shape.on{background:var(--fill)}
+.sug{display:inline-flex;height:38px;align-items:center;padding:0 15px;border-radius:19px;background:var(--fill);font-size:15px;white-space:nowrap}
+.digits{font-size:54px;line-height:60px;font-weight:600;letter-spacing:3px;font-variant-numeric:tabular-nums}
+.big{font-size:34px;line-height:40px;font-weight:600;letter-spacing:-.4px}
+
+/* ───────── Lock screen, widgets ───────── */
+.wall{position:absolute;inset:0}
+.glassd{background:rgba(40,40,44,.46);backdrop-filter:blur(30px) saturate(1.6);color:#fff;border-radius:26px;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.18)}
+.noti{margin:8px 12px 0;padding:12px 14px;display:flex;gap:11px;align-items:center}
+.widget{border-radius:26px;background:var(--raised);color:var(--ink);box-shadow:0 10px 30px -12px rgba(0,0,0,.35)}
+.appico{width:60px;height:60px;border-radius:16px;background:rgba(255,255,255,.28)}
+
+/* ───────── Largest text ───────── */
+.ax .rrow{align-items:flex-start;padding:14px 20px;gap:14px}
+.ax .rrow .n{font-size:40px;line-height:46px;font-weight:600}
+.ax .rrow .l{font-size:34px;line-height:40px}
+.ax .rrow .tm{font-size:26px;line-height:32px;margin:0}
+.ax .b{font-size:38px;line-height:45px;max-width:none;padding:14px 18px;border-radius:26px}
+.ax .comp .field{font-size:34px;line-height:40px;min-height:64px;border-radius:32px;padding-left:20px}
+.ax .rb{width:56px;height:56px}
+.ax .np{height:56px;border-radius:28px;font-size:30px;padding:0 18px 0 10px}
+.ax .mic{width:52px;height:52px}
+
+/* ───────── Mac ───────── */
+.win{position:relative;width:1280px;height:800px;border-radius:20px;overflow:hidden;background:var(--canvas);color:var(--ink);box-shadow:0 0 0 .5px rgba(0,0,0,.3),0 44px 80px -36px rgba(0,0,0,.5);font-size:14px;line-height:20px;display:flex}
+.win figcaption{max-width:none}
+.mside{width:280px;flex:none;background:var(--side);display:flex;flex-direction:column;position:relative}
+.lights{position:absolute;top:19px;left:19px;display:flex;gap:8px;z-index:5}
+.lights i{width:12px;height:12px;border-radius:50%;background:#fe5f57;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.12)}
+.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.mtop{height:52px;display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:0 12px;flex:none}
+.mb{width:30px;height:30px;border-radius:50%;background:var(--glass);box-shadow:var(--sh-float);display:grid;place-items:center;flex:none;color:var(--ink)}
+.mb.flat{background:none;box-shadow:none}
+.mpins{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;padding:4px 10px 8px}
+.mpin{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 2px 8px;border-radius:14px;min-width:0}
+.mpin.on{background:var(--fill)}
+.mpin span{font-size:11.5px;line-height:15px;color:var(--text2);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
+.mpin.on span{color:var(--ink)}
+.mrow{display:flex;align-items:center;gap:10px;padding:7px 10px;margin:0 8px;border-radius:12px;min-height:52px}
+.mrow.on{background:var(--fill)}
+.mrow .n{font-size:14px;line-height:19px;font-weight:500}
+.mrow .tm{font-size:11px;color:var(--text2);flex:none;margin-left:6px}
+.mrow .l{font-size:13px;line-height:17px;color:var(--text2)}
+.mrow .l.need{color:var(--ink);font-weight:600}
+.mrow .l.unread{color:var(--ink)}
+.mfoot{margin-top:auto;display:flex;align-items:center;gap:4px;padding:10px 12px 12px}
+.mfoot .needs{display:flex;align-items:center;gap:8px;height:32px;padding:0 13px 0 9px;border-radius:16px;background:var(--ink);color:var(--on-ink);font-size:13px;font-weight:500;margin-right:auto}
+.mmain{flex:1;min-width:0;position:relative;display:flex;flex-direction:column}
+.mhead{position:absolute;top:11px;left:12px;right:12px;display:flex;align-items:center;gap:6px;z-index:6}
+.mpill{height:30px;border-radius:15px;background:var(--glass);box-shadow:var(--sh-float);display:flex;align-items:center;gap:7px;padding:0 13px 0 6px;font-size:14px;font-weight:500;min-width:0}
+.mpill .l{font-weight:400;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mchat{flex:1;padding:64px max(24px,calc(50% - 380px)) 78px;display:flex;flex-direction:column;justify-content:flex-start;overflow:hidden}
+.mchat>:first-child{margin-top:0}
+.mmain::before{content:"";position:absolute;top:0;left:0;right:0;height:68px;z-index:5;pointer-events:none;background:linear-gradient(var(--canvas) 52px,transparent)}
+.mmain::after{content:"";position:absolute;bottom:0;left:0;right:0;height:68px;z-index:5;pointer-events:none;background:linear-gradient(transparent,var(--canvas) 16px)}
+.win .opt{min-height:38px}
+.win .b{font-size:15px;line-height:22px;padding:8px 14px;max-width:min(85%,760px);margin-top:3px}
+.win .b.me{max-width:min(70%,620px)}
+.win .gap{margin-top:14px}
+.win .stamp,.win .ev{font-size:12px;margin:12px 0 8px}
+.win .card{width:460px;font-size:15px;line-height:22px}
+.win .lk{width:232px}
+.win .docb{width:330px}
+.win .pill{height:32px;border-radius:16px;font-size:14px;padding:0 14px}
+.win .pill.big{height:44px;border-radius:22px;font-size:15px}
+.win .word{font-size:14px}
+.win .livel{font-size:14px}
+.mcomp{position:absolute;left:max(24px,calc(50% - 380px));right:max(24px,calc(50% - 380px));bottom:16px;display:flex;gap:8px;align-items:center;z-index:6}
+.mcomp .field{flex:1;height:36px;border-radius:18px;background:var(--glass);box-shadow:var(--sh-float);display:flex;align-items:center;padding:0 4px 0 15px;color:var(--text2);font-size:14px}
+.mcomp .field span{flex:1}
+.mcomp .mic{width:28px;height:28px}
+.mcomp .mb{width:36px;height:36px}
+.stage{width:452px;flex:none;margin:8px 8px 8px 0;border-radius:16px;background:var(--side);display:flex;flex-direction:column;padding:12px 14px 14px}
+.mscrim{position:absolute;inset:0;background:var(--scrim);z-index:8}
+.msheet{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);width:560px;border-radius:28px;background:var(--raised);box-shadow:var(--sh-pop);z-index:9;padding:20px 24px 20px}
+.msheet h3{font-size:24px;line-height:29px;font-weight:600;letter-spacing:-.3px;margin-top:10px}
+.msheet .fact{font-size:14px;padding:9px 0}
+.mlist{width:372px;flex:none;display:flex;flex-direction:column;position:relative}
+.mlist .lrow{padding:8px 20px;min-height:52px}
+.mlist .lrow.on{background:var(--fill);margin:0 8px;padding:8px 12px;border-radius:12px}
+.mlist .lrow .h{font-size:14px;line-height:19px}
+.mlist .lrow .d,.mlist .lrow .end{font-size:13px;line-height:17px}
+.mlist .group{font-size:13px;padding:14px 20px 4px}
+.mdetail{flex:1;min-width:0;margin:8px 8px 8px 0;border-radius:16px;background:var(--side);padding:34px 40px;overflow:hidden}
+.mdetail .choice{padding:10px 0}
+.mdetail .choice .h{font-size:14px;line-height:19px}
+.mdetail .choice .d{font-size:13px;line-height:18px}
+.mdetail .radio{width:20px;height:20px}
+/* ───────── A taught task: places being checked, rows of a comparison, the line under a message, the note ───────── */
+.prow{display:flex;align-items:center;gap:12px;min-height:52px;padding:5px 0}
+.prow .m{width:22px;height:22px;display:grid;place-items:center;flex:none;color:var(--text2)}
+.prow .o{width:9px;height:9px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint)}
+.prow .h{font-size:16px;line-height:21px;font-weight:500}
+.prow .d{font-size:13px;line-height:17px;color:var(--text2)}
+.prow .d.need{color:var(--ink);font-weight:600}
+.prow.todo .h{color:var(--text2);font-weight:400}
+.crow{display:flex;align-items:flex-start;gap:12px;padding:9px 0}
+.crow .h{font-size:15px;line-height:20px;font-weight:500}
+.crow .d{font-size:13px;line-height:17px;color:var(--text2)}
+.crow .v{text-align:right;flex:none;font-variant-numeric:tabular-nums}
+.crow .v b{display:block;font-size:15px;line-height:20px;font-weight:600}
+.crow .v span{display:block;font-size:13px;line-height:17px;color:var(--text2)}
+.tag{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:10px;background:var(--ink);color:var(--on-ink);font-size:12px;line-height:1;font-weight:600;margin-left:7px;vertical-align:1px}
+.foot{align-self:flex-start;font-size:13px;line-height:18px;color:var(--text2);margin-top:6px;padding-left:16px}
+.foot b{font-weight:500;color:var(--ink)}
+.note{padding:16px 20px 0;font-size:17px;line-height:25px}
+.note ol{list-style:none;counter-reset:n;margin-top:4px}
+.note li{counter-increment:n;position:relative;padding-left:26px;margin-top:7px}
+.note li::before{content:counter(n) ".";position:absolute;left:0;color:var(--text2)}
+.note .new{margin:12px -14px 0;padding:10px 14px;border-radius:14px;background:var(--bub);display:flex;gap:10px;align-items:baseline}
+.note .new span{margin-left:auto;font-size:13px;line-height:18px;color:var(--text2);white-space:nowrap}
+.cmp{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;line-height:18px;font-variant-numeric:tabular-nums}
+.cmp th{font-weight:400;color:var(--text2);text-align:right;padding:0 0 6px 12px;font-size:12px;white-space:nowrap}
+.cmp td{padding:8px 0 8px 12px;border-top:.5px solid var(--hair);text-align:right;vertical-align:top;white-space:nowrap}
+.cmp th:first-child,.cmp td:first-child{text-align:left;padding-left:0;white-space:normal}
+.cmp td b{font-weight:500;font-size:14px;line-height:19px}
+.cmp td small{display:block;font-size:12px;line-height:16px;color:var(--text2)}
+.cmp td.tot{font-weight:600;font-size:14px;color:var(--ink)}
+.cmp td.no{text-align:left;color:var(--text2);white-space:normal}
+.win .prow{min-height:44px}
+.win .prow .h,.win .crow .h{font-size:14px;line-height:19px}
+.win .foot{font-size:12px;padding-left:14px}
+.mdetail .note{padding:0;font-size:15px;line-height:23px}
+/* ───────── Vault faces, the sentence of a choice, and the line that opens "Always" ───────── */
+.vf{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;color:#fff;font-size:20px;font-weight:600;flex:none}
+.vf.vp{background:none;border-radius:0}
+.vf svg{width:100%;height:100%}
+.vf.sm{width:32px;height:32px;border-radius:9px;font-size:15px}
+.vcard{position:relative;margin:0 auto;border-radius:16px;background:linear-gradient(135deg,#22355f,#4a6fc0);color:#fff;box-shadow:0 14px 28px -14px rgba(0,0,0,.5);flex:none}
+.vcard .nm{position:absolute;left:18px;top:14px;font-size:16px;line-height:21px;font-weight:600}
+.vcard .chip2{position:absolute;left:18px;top:50%;margin-top:-13px;width:36px;height:26px;border-radius:6px;background:#ecc96e}
+.vcard .no{position:absolute;left:18px;bottom:14px;font:500 17px/22px ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.5px}
+.vcard .dt{position:absolute;right:18px;bottom:15px;font-size:13px;line-height:18px;opacity:.85}
+.three{display:flex;gap:8px;padding:14px 20px 0}
+.three span{flex:1;height:44px;border-radius:22px;background:var(--fill);display:grid;place-items:center;font-size:16px;font-weight:500}
+.three .on{background:var(--ink);color:var(--on-ink)}
+.alw{display:flex;align-items:center;justify-content:center;gap:2px;min-height:44px;font-size:15px;font-weight:500;color:var(--ink);white-space:nowrap}
+.mpin.need>span:last-child{color:var(--ink);font-weight:600}
+.mpin.need>span:last-child::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--ink);margin-right:5px;vertical-align:2px}
+.mfoot{position:relative}
+.tip{position:absolute;bottom:48px;right:95px;transform:translateX(50%);height:24px;padding:0 9px;border-radius:7px;background:var(--raised);box-shadow:var(--sh-pop);font-size:12px;line-height:1;display:grid;place-items:center;white-space:nowrap;z-index:7}
+.mdetail .say{padding:0;font-size:17px;line-height:42px;margin-top:22px;white-space:normal}
+.mdetail .inl{height:30px;border-radius:15px;font-size:15px}
+.mdetail .three{padding:12px 0 0;max-width:400px}
+.mdetail .three span{height:34px;border-radius:17px;font-size:14px}
+.dark-stage{background:#000;color:#f5f5f5;flex-direction:column;align-items:center}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Xinu Bot: every screen</h1>
+  <p>iPhone at 393 points and Mac at 1280, light and dark, drawn with the tokens of <b>DESIGN.md</b>. Everything here is invented: the bots, the people, the sites and the sums. Avatars move as they do in the app; switch on Reduce Motion to see their still poses.</p>
+</header>
+<nav class="toc" id="toc"></nav>
+<main id="main"></main>
+
+<script>
+/* ═════════ Avatars: 16 shapes, 12 colours, 7 states ═════════ */
+const COL={tomato:'#F23A3A',tangerine:'#FF6A13',honey:'#F5A30A',lime:'#8CC21F',leaf:'#17B95B',teal:'#0FB5A6',
+  sky:'#1A8CFF',pink:'#F0379A',berry:'#C2255C',cocoa:'#9A6A3C',slate:'#6E7480',ink:'#1C1C1C'};
+const rr=(x,y,w,h,r)=>`M${x+r} ${y}H${x+w-r}A${r} ${r} 0 0 1 ${x+w} ${y+r}V${y+h-r}A${r} ${r} 0 0 1 ${x+w-r} ${y+h}H${x+r}A${r} ${r} 0 0 1 ${x} ${y+h-r}V${y+r}A${r} ${r} 0 0 1 ${x+r} ${y}Z`;
+const circ=(cx,cy,r)=>`M${(cx-r).toFixed(2)} ${cy.toFixed(2)}a${r} ${r} 0 1 1 ${2*r} 0a${r} ${r} 0 1 1 ${-2*r} 0Z`;
+/* A polygon whose corners are arcs of radius r: in SwiftUI, addArc(tangent1End:tangent2End:radius:). */
+function poly(pts,r){
+  const n=pts.length,seg=[];
+  for(let i=0;i<n;i++){
+    const p0=pts[(i+n-1)%n],p1=pts[i],p2=pts[(i+1)%n];
+    const a=[p0[0]-p1[0],p0[1]-p1[1]],b=[p2[0]-p1[0],p2[1]-p1[1]];
+    const la=Math.hypot(...a),lb=Math.hypot(...b);
+    const ua=[a[0]/la,a[1]/la],ub=[b[0]/lb,b[1]/lb];
+    const th=Math.acos(Math.max(-1,Math.min(1,ua[0]*ub[0]+ua[1]*ub[1])));
+    const d=Math.min(r/Math.tan(th/2),la/2,lb/2),rad=d*Math.tan(th/2);
+    const s=[p1[0]+ua[0]*d,p1[1]+ua[1]*d],e=[p1[0]+ub[0]*d,p1[1]+ub[1]*d];
+    const cross=(-a[0])*b[1]-(-a[1])*b[0];
+    seg.push(`${i?'L':'M'}${s[0].toFixed(2)} ${s[1].toFixed(2)}A${rad.toFixed(2)} ${rad.toFixed(2)} 0 0 ${cross>0?1:0} ${e[0].toFixed(2)} ${e[1].toFixed(2)}`);
+  }
+  return seg.join('')+'Z';
+}
+const ring=(n,R,r,c,rot=0)=>circ(50,50,c)+Array.from({length:n},(_,i)=>{const a=rot+i*2*Math.PI/n;return circ(50+R*Math.cos(a),50+R*Math.sin(a),r)}).join('');
+/* d: outline in a 100 box. fx, fy: where the eyes sit. k: eye scale. step: the angle after which the outline repeats. */
+const SH={
+  egg:{d:'M50 5C73 5 89 33 89 58C89 80 72 95 50 95C28 95 11 80 11 58C11 33 27 5 50 5Z',fx:50,fy:54},
+  pebble:{d:circ(50,50,45),fx:50,fy:48},
+  block:{d:rr(8,8,84,84,27),fx:50,fy:48,step:90},
+  hex:{d:poly([[50,3],[91,26.5],[91,73.5],[50,97],[9,73.5],[9,26.5]],14),fx:50,fy:49,step:60},
+  spark:{d:poly([[50,0],[69,31],[100,50],[69,69],[50,100],[31,69],[0,50],[31,31]],13),fx:50,fy:50,step:90,k:.92},
+  puff:{d:circ(30,61,23)+circ(70,61,23)+circ(50,38,25)+rr(30,58,40,26,8),fx:50,fy:54},
+  drop:{d:'M50 4C58 17 86 46 86 64C86 83 70 96 50 96C30 96 14 83 14 64C14 46 42 17 50 4Z',fx:50,fy:63},
+  tent:{d:poly([[50,-6],[106,92],[-6,92]],16),fx:50,fy:60,k:.95},
+  bean:{d:'M34 9C54 1 84 14 89 42C94 70 77 95 51 95C29 95 9 82 11 60C12 48 23 45 24 35C25 26 23 14 34 9Z',fx:55,fy:52},
+  bloom:{d:ring(6,27,19,27),fx:50,fy:50,step:60},
+  dome:{d:'M8 60C8 33 27 11 50 11C73 11 92 33 92 60V74C92 82 86 89 78 89H22C14 89 8 82 8 74Z',fx:50,fy:51},
+  gem:{d:poly([[50,2],[96,50],[50,98],[4,50]],18),fx:50,fy:50,step:90,k:.88},
+  clover:{d:circ(33,33,25)+circ(67,33,25)+circ(33,67,25)+circ(67,67,25)+circ(50,50,24),fx:50,fy:50,step:90},
+  capsule:{d:rr(21,5,58,90,29),fx:50,fy:40},
+  petal:{d:'M50 6H78C87 6 94 13 94 22V50C94 74 74 94 50 94H22C13 94 6 87 6 78V50C6 26 26 6 50 6Z',fx:50,fy:50},
+  burst:{d:ring(8,33,15,35,Math.PI/8),fx:50,fy:50,step:45},
+};
+const BOT={
+  egg:{n:'Poppy',s:'egg',c:'tomato'}, mara:{n:'Mara',s:'spark',c:'tangerine'}, ledger:{n:'Ledger',s:'hex',c:'leaf'},
+  post:{n:'Post',s:'block',c:'sky'}, atlas:{n:'Atlas',s:'drop',c:'teal'}, scout:{n:'Scout',s:'bean',c:'cocoa'},
+  pantry:{n:'Pantry',s:'bloom',c:'honey'}, fixit:{n:'Fixit',s:'gem',c:'slate'}, coach:{n:'Coach',s:'dome',c:'pink'},
+  juno:{n:'Juno',s:'clover',c:'berry'}, press:{n:'Press',s:'pebble',c:'ink'}, sprout:{n:'Sprout',s:'tent',c:'lime'},
+  long:{n:'Grandmother’s recipe archive and kitchen helper',s:'petal',c:'berry'},
+};
+function av(k,size=48,state='idle'){
+  const b=typeof k==='string'?BOT[k]:k, s=SH[b.s], spin=s.step&&state==='working';
+  const eye=x=>`<g transform="translate(${x} 0) rotate(10)"><rect class="e" x="-4.5" y="-10.5" width="9" height="21" rx="4.5"/></g>`;
+  return `<span class="av c-${b.c} s-${state}${spin?' spin':''}" style="width:${size}px;height:${size}px;--c:${COL[b.c]};--step:${s.step||0}deg"><svg viewBox="0 0 100 100" aria-hidden="true"><g class="all"><path class="bd" d="${s.d}"/><g transform="translate(${s.fx} ${s.fy}) scale(${s.k||1})"><g class="ey">${eye(-9.5)}${eye(9.5)}</g></g></g></svg></span>`;
+}
+
+/* ═════════ Icons. Our own strokes on a 24 grid; DESIGN.md names the SF Symbol each one stands for. ═════════ */
+const dot=(x,y,r=1.7)=>`M${x-r} ${y}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 ${-2*r} 0Z`;
+const I={
+  back:'M14.5 5l-7 7 7 7', fwd:'M9.5 5.5l6.5 6.5-6.5 6.5', plus:'M12 5v14M5 12h14', x:'M6.5 6.5l11 11M17.5 6.5l-11 11',
+  dots:'F'+dot(5.5,12)+dot(12,12)+dot(18.5,12),
+  mic:'M12 3.5a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3ZM6 11.5a6 6 0 0 0 12 0M12 17.5v3',
+  up:'M12 19.5V5M6 11l6-6 6 6', search:'M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM16 16l4 4',
+  display:'M4.5 5h15A1.5 1.5 0 0 1 21 6.5v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 15V6.5A1.5 1.5 0 0 1 4.5 5ZM9 20h6M12 16.5V20',
+  sidebar:'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM9 5v14',
+  doc:'M7 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5ZM14 3.5V8h4.5M9 12.5h6M9 16h6',
+  globe:'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM3.5 12h17M12 3.5c2.4 2.3 3.6 5.2 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.2-3.6-8.5s1.2-6.2 3.6-8.5Z',
+  lock:'M7 10.5h10a1.5 1.5 0 0 1 1.5 1.5v6.5A1.5 1.5 0 0 1 17 20H7a1.5 1.5 0 0 1-1.5-1.500V12A1.5 1.5 0 0 1 7 10.5ZM8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5',
+  faceid:'M4 8.5v-2A2.5 2.5 0 0 1 6.5 4h2M15.5 4h2A2.5 2.5 0 0 1 20 6.5v2M20 15.5v2a2.5 2.5 0 0 1-2.5 2.5h-2M8.5 20h-2A2.5 2.5 0 0 1 4 17.5v-2M9 9.5V11M15 9.5V11M12 9.5v3.3h-1M9 15.3c1.8 1.4 4.2 1.4 6 0',
+  touchid:'M7 6.3a7.2 7.2 0 0 1 10 0M5 11.5a7 7 0 0 1 14 0v2M8.2 19.5c.6-1.800.8-3.600.8-6v-2a3 3 0 0 1 6 0v2.500c0 2-.2 3.800-.8 5.500M12 11.500V14c0 2.300-.3 4.300-1 6.300',
+  check:'M5 12.5l4.5 4.5L19 7.5', stop:'F'+rr(6.5,6.5,11,11,3),
+  pin:'M12 16.5V21M8.500 3.500h7l-.8 5.800 3.300 4.700H6l3.300-4.700Z',
+  hide:'M3 12s3.500-6.500 9-6.500 9 6.500 9 6.500-3.500 6.500-9 6.500S3 12 3 12ZM4.500 4.500l15 15',
+  card:'M4.500 6h15A1.500 1.500 0 0 1 21 7.500v9a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 16.500v-9A1.500 1.500 0 0 1 4.500 6ZM3 10h18M6.500 14.500h4',
+  person:'M12 4a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7ZM5 20c.500-3.500 3.300-5.500 7-5.500s6.500 2 7 5.500',
+  key:'M8 10.500a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM11 11.700 19.500 3.500M16.500 6.500 19 9M13.800 9.200l2 2',
+  note:'M5 4.500h14V14l-5.500 5.500H5ZM13.500 19.500V14H19M8.500 9h7M8.500 12.500h3.500',
+  tray:'M4 13.500 6.500 5h11L20 13.500V18a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 18ZM4 13.500h4.500a3.500 3.500 0 0 0 7 0H20',
+  sliders:'M4 7h7M15.500 7H20M4 17h3.500M12 17h8M13.250 4.750a2.250 2.250 0 1 0 0 4.500 2.250 2.250 0 0 0 0-4.500ZM9.750 14.750a2.250 2.250 0 1 0 0 4.500 2.250 2.250 0 0 0 0-4.500Z',
+  clock:'M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17ZM12 7.500V12l3 2',
+  open:'M8 16l8-8M9.500 8H16v6.500', expand:'M14 4.500h5.500V10M19.500 4.500 13.500 10.500M10 19.500H4.500V14M4.500 19.500l6-6',
+  wifioff:'M4.500 4.500l15 15M5 10.500a10 10 0 0 1 3.600-2.200M12.500 7.500a10 10 0 0 1 6.500 3M8.300 14a5.500 5.500 0 0 1 2.900-1.400M12 18.300h.01',
+  warn:'M12 4.500 20.500 19h-17ZM12 10v4.500M12 16.900h.01',
+  clip:'M19 11.500l-7 7a4.500 4.500 0 0 1-6.400-6.400l7.500-7.500a3 3 0 0 1 4.300 4.300l-7.500 7.400a1.500 1.500 0 0 1-2.100-2.100l6.700-6.700',
+  camera:'M4.500 8h3L9 5.500h6L16.500 8h3A1.500 1.500 0 0 1 21 9.500v8a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17.500v-8A1.500 1.500 0 0 1 4.500 8ZM12 10.500a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
+  photo:'M5 5h14a1.500 1.500 0 0 1 1.500 1.500v11A1.500 1.500 0 0 1 19 19H5a1.500 1.500 0 0 1-1.500-1.500v-11A1.500 1.500 0 0 1 5 5ZM4 16l4.500-4.500 4 4 2.500-2.500 5 5',
+  play:'FM8.500 5.800v12.400a.8.8 0 0 0 1.200.7l10-6.200a.8.8 0 0 0 0-1.400l-10-6.200a.8.8 0 0 0-1.200.7Z',
+  cursor:'FM6.500 3.500l11.500 9.300-5 .7 2.900 5.500-2.300 1.200-2.900-5.600-4.200 3.400Z',
+  keyboard:'M4.500 7h15A1.500 1.500 0 0 1 21 8.500v7a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 15.500v-7A1.500 1.500 0 0 1 4.500 7ZM7 10.500h.01M10.300 10.500h.01M13.700 10.500h.01M17 10.500h.01M8 13.700h8',
+  cal:'M5 6h14a1.500 1.500 0 0 1 1.500 1.500v11A1.500 1.500 0 0 1 19 20H5a1.500 1.500 0 0 1-1.500-1.500v-11A1.500 1.500 0 0 1 5 6ZM3.500 10.500h17M8 4v3.500M16 4v3.500',
+  mail:'M4.500 6h15A1.500 1.500 0 0 1 21 7.500v9a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 16.500v-9A1.500 1.500 0 0 1 4.500 6ZM3.500 7.500l8.500 6 8.500-6',
+  trash:'M5 7h14M9.500 7V4.500h5V7M7 7l.8 12a1.500 1.500 0 0 0 1.500 1.500h5.400a1.500 1.500 0 0 0 1.500-1.500L17 7',
+  pencil:'M4 20l1-4L16 5a2.100 2.100 0 0 1 3 3L8 19ZM14 7l3 3',
+  copy:'M10.500 9H19a1.500 1.500 0 0 1 1.500 1.500V19a1.500 1.500 0 0 1-1.500 1.500h-8.500A1.500 1.500 0 0 1 9 19v-8.500A1.500 1.500 0 0 1 10.500 9ZM15 9V5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15H9',
+  repeat:'M4 11V9.500A3.500 3.500 0 0 1 7.500 6H19M16 3l3 3-3 3M20 13v1.500a3.500 3.500 0 0 1-3.500 3.500H5M8 21l-3-3 3-3',
+  bulb:'M9 17.500h6M10 20.500h4M12 3.500a6 6 0 0 0-3.500 10.900V17h7v-2.600A6 6 0 0 0 12 3.500Z',
+  book:'M8 4.500h11V20H8a3 3 0 0 1-3-3V7.500a3 3 0 0 1 3-3ZM5 17a3 3 0 0 1 3-3h11',
+  chip:'M8 5h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3ZM9.500 9.500h5v5h-5ZM9 2.500V5M15 2.500V5M9 19v2.500M15 19v2.500M2.500 9H5M2.500 15H5M19 9h2.500M19 15h2.500',
+  link:'M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.300l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1',
+  heart:'M12 20s-7.500-4.500-7.500-10A4.300 4.300 0 0 1 12 7.500 4.300 4.300 0 0 1 19.500 10c0 5.500-7.500 10-7.500 10Z',
+  wave:'M5 10v4M8.500 7v10M12 4.500v15M15.500 8v8M19 10.500v3',
+  mac:'M4 5h16a1 1 0 0 1 1 1v9.500a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM8.500 20h7M10 16.500 9.500 20M14 16.500l.500 3.500',
+  wand:'M5 19 15.500 8.500M14 7l3 3M18 3v3M16.500 4.500h3M7 4v2M6 5h2M19 13v2M18 14h2',
+  home:'M4.500 11 12 4.500 19.500 11v8a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1ZM10 20v-5.500h4V20',
+  qr:'M4.500 4.500h5v5h-5ZM14.500 4.500h5v5h-5ZM4.500 14.500h5v5h-5ZM14.500 14.500v5M19.500 14.500v2M17 17h2.500v2.500',
+  pause:'F'+rr(7,6,3.500,12,1.200)+rr(13.500,6,3.500,12,1.200),
+};
+function ic(n,size=22,sw=1.8){
+  const d=I[n]||'';
+  return d[0]==='F'
+    ? `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor"><path d="${d.slice(1)}"/></svg>`
+    : `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+}
+/* The app's own mark beside anything that is signed. No bot can show it. */
+const seal=(s=18)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24"><path fill="currentColor" d="${ring(8,8.2,3.4,8.6,Math.PI/8).replace(/50/g,'12')}"/></svg>`;
+function sealMark(s=18){
+  const pts=Array.from({length:8},(_,i)=>{const a=Math.PI/8+i*Math.PI/4;return circ(12+8.1*Math.cos(a),12+8.1*Math.sin(a),3.5)}).join('');
+  return `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24"><path fill="currentColor" d="${circ(12,12,8.7)+pts}"/><path d="M7.800 12.300l2.900 2.900 5.500-6" fill="none" stroke="var(--on-seal,#fff)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+
+/* ═════════ Pictures. Flat drawings of our own, standing in for photos and pages. ═════════ */
+const SC={
+  coast:`<defs><linearGradient id="g1" x2="0" y2="1"><stop stop-color="#8fd0ff"/><stop offset="1" stop-color="#e9f6ff"/></linearGradient></defs><rect width="240" height="150" fill="url(#g1)"/><circle cx="182" cy="40" r="17" fill="#fff3b8"/><path d="M0 84h240v66H0z" fill="#2f8fdb"/><path d="M0 96c40-10 70 8 110 0s80-8 130 2v52H0z" fill="#1f74bf"/><path d="M0 118c50-16 96 6 150-4s60-4 90 0v36H0z" fill="#f1dcae"/><path d="M40 84l24-34 24 34z" fill="#5d7f4d"/><path d="M74 84l36-48 40 48z" fill="#6f9459"/>`,
+  city:`<defs><linearGradient id="g2" x2="0" y2="1"><stop stop-color="#ffb37a"/><stop offset="1" stop-color="#ffe9c9"/></linearGradient></defs><rect width="240" height="150" fill="url(#g2)"/><circle cx="60" cy="52" r="20" fill="#fff6dc"/><g fill="#3b4a66"><rect x="8" y="62" width="30" height="88"/><rect x="44" y="40" width="26" height="110"/><rect x="76" y="74" width="34" height="76"/><rect x="116" y="28" width="22" height="122"/><rect x="144" y="58" width="38" height="92"/><rect x="188" y="46" width="24" height="104"/><rect x="216" y="80" width="24" height="70"/></g><g fill="#ffd98a"><rect x="50" y="50" width="5" height="7"/><rect x="60" y="64" width="5" height="7"/><rect x="121" y="40" width="4" height="7"/><rect x="129" y="58" width="4" height="7"/><rect x="152" y="70" width="6" height="7"/><rect x="166" y="88" width="6" height="7"/><rect x="194" y="58" width="5" height="7"/><rect x="84" y="86" width="6" height="7"/></g>`,
+  table:`<rect width="240" height="150" fill="#e9d7c1"/><rect y="96" width="240" height="54" fill="#b5835a"/><circle cx="120" cy="100" r="44" fill="#fbf7f0"/><circle cx="120" cy="100" r="30" fill="#f0e7d8"/><path d="M104 96c6-12 26-12 32 0s-4 18-16 18-22-6-16-18z" fill="#e2563b"/><circle cx="112" cy="98" r="4" fill="#6fae4a"/><circle cx="128" cy="104" r="4" fill="#6fae4a"/><rect x="58" y="62" width="4" height="70" rx="2" fill="#d9d2c6"/><rect x="178" y="62" width="4" height="70" rx="2" fill="#d9d2c6"/><rect x="20" y="20" width="46" height="60" rx="4" fill="#cdb79d"/>`,
+  mug:`<rect width="240" height="150" fill="#f3efe9"/><rect y="104" width="240" height="46" fill="#dfd6c9"/><path d="M92 50h56v46a18 18 0 0 1-18 18h-20a18 18 0 0 1-18-18z" fill="#2f6f73"/><path d="M148 60h10a12 12 0 0 1 0 24h-10" fill="none" stroke="#2f6f73" stroke-width="7"/><path d="M104 40c-4-8 6-10 2-18M122 40c-4-8 6-10 2-18" stroke="#c9c1b4" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="40" y="78" width="30" height="30" rx="5" fill="#c98f5a"/><rect x="172" y="84" width="34" height="24" rx="5" fill="#f0c36b"/>`,
+  map:`<rect width="240" height="150" fill="#eef2e6"/><path d="M0 110c40-30 60 10 100-20s60-50 140-40v100H0z" fill="#d7e3c4"/><path d="M0 40c50 10 70-20 120-10s70 30 120 10" fill="none" stroke="#a9c6dd" stroke-width="10"/><path d="M30 130c20-40 50-30 70-60s50-30 110-50" fill="none" stroke="#e2563b" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round"/><circle cx="30" cy="130" r="6" fill="#1c1c1c"/><circle cx="210" cy="20" r="6" fill="#e2563b"/>`,
+  garden:`<defs><linearGradient id="g3" x2="0" y2="1"><stop stop-color="#bfe6ff"/><stop offset="1" stop-color="#f2fbff"/></linearGradient></defs><rect width="240" height="180" fill="url(#g3)"/><path d="M0 100c50-24 110-20 240 0v80H0z" fill="#86c26a"/><rect x="24" y="96" width="192" height="50" rx="8" fill="#8a5a3a"/><rect x="24" y="96" width="192" height="12" rx="6" fill="#a8744d"/><g stroke="#3f8a3c" stroke-width="4" stroke-linecap="round"><path d="M60 100V64M110 100V56M160 100V68M196 100V76"/></g><g fill="#58a84c"><circle cx="60" cy="60" r="13"/><circle cx="110" cy="50" r="16"/><circle cx="160" cy="62" r="13"/><circle cx="196" cy="72" r="10"/></g><circle cx="104" cy="54" r="4.500" fill="#e2563b"/><circle cx="118" cy="46" r="4.500" fill="#e2563b"/><circle cx="162" cy="66" r="4" fill="#f0a52e"/><path d="M0 0h240v60c-40-30-90 10-240-20z" fill="#fff" opacity=".35"/>`,
+};
+const pic=k=>{const u='p'+(uid++);return `<div class="pic"><svg viewBox="0 0 240 ${k==='garden'?180:150}" preserveAspectRatio="xMidYMid slice">${SC[k].replace(/id="(g\d)"/,`id="$1${u}"`).replace(/url\(#(g\d)\)/g,`url(#$1${u})`)}</svg></div>`};
+/* The bot's own computer: a wallpaper that follows the time of day, and one window. */
+const WALL={dawn:['#f7b79a','#9fb9ea'],day:['#8cc6ff','#e8f4ff'],dusk:['#2c4a8f','#f2a468'],night:['#0b1230','#253a73']};
+let uid=0;
+function screen(kind='book',time='day',o={}){
+  const id='w'+(uid++),[a,b]=WALL[time];
+  const win=(w,h,body,url)=>`<g transform="translate(${(320-w)/2} ${(200-h)/2+2})"><rect width="${w}" height="${h}" rx="7" fill="#fff"/><rect width="${w}" height="${h}" rx="7" fill="none" stroke="rgba(0,0,0,.12)" stroke-width=".5"/><circle cx="9" cy="8" r="2.200" fill="#fe5f57"/><circle cx="16" cy="8" r="2.200" fill="#febc2e"/><circle cx="23" cy="8" r="2.200" fill="#28c840"/><rect x="${w/2-46}" y="4" width="92" height="8" rx="4" fill="#eee"/><text x="${w/2}" y="10.200" font-size="5" text-anchor="middle" fill="#666" font-family="-apple-system,Helvetica">${url}</text><line x1="0" y1="16" x2="${w}" y2="16" stroke="#eee" stroke-width=".5"/>${body}</g>`;
+  const T=(x,y,s,t,w=400,f='#1c1c1c',anc='start')=>`<text x="${x}" y="${y}" font-size="${s}" font-weight="${w}" fill="${f}" text-anchor="${anc}" font-family="-apple-system,Helvetica">${t}</text>`;
+  let body='';
+  if(kind==='book'){
+    const slots=['18:30','19:00','19:30','20:00','20:30','21:00'];
+    body=win(214,138,T(14,34,9,'Trattoria Example',700)+T(14,45,5.500,'Friday 9 January · 4 people',400,'#777')
+      +slots.map((s,i)=>{const x=14+(i%3)*64,y=56+Math.floor(i/3)*24,on=i===1;return `<rect x="${x}" y="${y}" width="58" height="18" rx="9" fill="${on?'#1c1c1c':'#f1f1f1'}"/>${T(x+29,y+12,6.500,s,500,on?'#fff':(i===3?'#bbb':'#1c1c1c'),'middle')}`}).join('')
+      +`<rect x="14" y="110" width="186" height="18" rx="9" fill="#e2563b"/>`+T(107,122,6.500,'Reserve',600,'#fff','middle'),'trattoria.example');
+  } else if(kind==='checkout'){
+    body=win(214,138,T(14,34,9,'Your basket',700)
+      +[['Oat milk, 1 l × 2','5.80'],['Coffee filters','3.10'],['Dish soap refill','6.500'],['Delivery','3.00']].map((r,i)=>T(14,50+i*13,6,r[0],400,'#333')+T(200,50+i*13,6,r[1].replace('6.500','6.50'),400,'#333','end')).join('')
+      +`<line x1="14" y1="96" x2="200" y2="96" stroke="#e5e5e5" stroke-width=".7"/>`+T(14,107,7,'Total',700)+T(200,107,7,'18.40 EUR',700,'#1c1c1c','end')
+      +`<rect x="14" y="114" width="186" height="16" rx="8" fill="#1f74bf"/>`+T(107,125,6.200,'Pay now',600,'#fff','middle'),'shop.example/checkout');
+  } else if(kind==='signin'){
+    body=win(170,118,T(85,38,8.500,o.title||'Sign in to Northbank',700,'#1c1c1c','middle')
+      +`<rect x="18" y="48" width="134" height="16" rx="5" fill="#f1f1f1"/>`+T(24,58.500,5.500,'customer 7700…',400,'#666')
+      +`<rect x="18" y="68" width="134" height="16" rx="5" fill="#f1f1f1"/>`+T(24,79,6,'••••••••••',400,'#666')
+      +`<rect x="18" y="92" width="134" height="16" rx="8" fill="#1c1c1c"/>`+T(85,102.500,6,'Sign in',600,'#fff','middle'),o.url||'northbank.example');
+  }
+  const cur=o.cursor?`<path transform="translate(${o.cursor[0]} ${o.cursor[1]}) scale(.5)" d="M6.500 3.500l11.500 9.300-5 .7 2.900 5.500-2.300 1.200-2.900-5.600-4.200 3.400Z" fill="#111" stroke="#fff" stroke-width="1.400"/>`:'';
+  return `<div class="screen"><svg viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="${id}" x1="0" y1="0" x2=".3" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="320" height="200" fill="url(#${id})"/><circle cx="262" cy="46" r="60" fill="#fff" opacity=".1"/><circle cx="40" cy="190" r="90" fill="#fff" opacity=".07"/>${body}${cur}</svg></div>`;
+}
+
+/* ═════════ Parts every screen uses ═════════ */
+const sbIcons=`<svg viewBox="0 0 78 14" fill="currentColor"><rect x="0" y="9" width="3.200" height="5" rx="1"/><rect x="5" y="6.500" width="3.200" height="7.500" rx="1"/><rect x="10" y="3.500" width="3.200" height="10.500" rx="1"/><rect x="15" y="0.500" width="3.200" height="13.500" rx="1"/><path d="M33.500 3.400c3.100 0 5.900 1.200 8 3.200l-1.500 1.600a9.300 9.300 0 0 0-13 0L25.500 6.600c2.100-2 4.900-3.200 8-3.200Zm0 4.300c1.900 0 3.700.7 5 2l-1.600 1.600a4.900 4.900 0 0 0-6.800 0L28.500 9.700c1.300-1.300 3.100-2 5-2Zm0 4.200 2 2.100-2 2-2-2Z" transform="translate(0 -2)"/><rect x="50.500" y="1" width="23" height="12" rx="3.800" fill="none" stroke="currentColor" opacity=".4"/><rect x="52.500" y="3" width="19" height="8" rx="2.200"/><rect x="75" y="5" width="1.800" height="4" rx=".9" opacity=".45"/></svg>`;
+function phone(id,cap,inner,o={}){
+  return `<figure><div class="phone"><div class="scr ${o.cls||''}"><div class="sb${o.inv?' inv':''}"><span>9:41</span>${sbIcons}</div><div class="island"></div>${inner}<div class="home${o.inv?' inv':''}"></div></div></div><figcaption><b>${id}</b> · ${cap}</figcaption></figure>`;
+}
+const rb=(i,extra='')=>`<div class="rb"${extra}>${ic(i,22)}</div>`;
+function nav(o={}){
+  const b=o.bot?BOT[o.bot]:null;
+  const pill=o.title?`<div class="np ttl"><span class="n">${o.title}</span></div>`
+    :b?(o.live?`<div class="np live">${av(o.bot,36,o.state||'working')}<span class="col"><span class="n cut">${b.n}</span><span class="l">${o.live}</span></span></div>`
+             :`<div class="np">${av(o.bot,28,o.state||'idle')}<span class="n">${o.name||b.n}</span></div>`):'';
+  const left=o.left===undefined?rb('back'):o.left;
+  const right=(o.right===undefined?['dots']:o.right).map(i=>typeof i==='string'&&I[i]?rb(i):i).join('');
+  return `<div class="fade-top"></div><div class="nav">${left}${pill}<span class="sp"></span>${right}</div>`;
+}
+function comp(name,o={}){
+  const mic=o.text?`<div class="mic go">${ic('up',18,2.200)}</div>`:`<div class="mic">${ic('mic',19)}</div>`;
+  return `<div class="fade-bot"></div><div class="comp"><div class="rb">${ic('plus',22)}</div><div class="field${o.text?' has':''}"><span>${o.text||'Ask '+name}</span>${mic}</div></div>`;
+}
+I.down='m7 9.500 5 5 5-5';
+I.shift='M12 4.500 4.500 12.500H9V19h6v-6.500h4.500Z';
+I.del='M9 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-6-6ZM12.500 10l4 4M16.500 10l-4 4';
+/* The system keyboard, drawn only so that typing screens show their real height. */
+function kb(ret='return'){
+  const row=t=>t.split('').map(c=>`<span class="k">${c}</span>`).join('');
+  return `<div class="kb"><div class="r">${row('qwertyuiop')}</div><div class="r">${row('asdfghjkl')}</div><div class="r"><span class="k w">${ic('shift',19)}</span><span style="width:3px"></span>${row('zxcvbnm')}<span style="width:3px"></span><span class="k w">${ic('del',19)}</span></div><div class="r"><span class="k w">123</span><span class="k sp">space</span><span class="k ret">${ret}</span></div></div>`;
+}
+const B=(t,c='')=>`<div class="b ${c}">${t}</div>`;
+const me=(t,c='')=>`<div class="b me gap ${c}">${t}</div>`;
+const bot=(t,c='')=>`<div class="b gap ${c}">${t}</div>`;
+const stamp=t=>`<div class="stamp">${t}</div>`;
+const ev=(i,t)=>`<div class="ev">${ic(i,15,1.700)}${t}</div>`;
+const live=(k,t,st='working')=>`<div class="livel">${av(k,28,st)}<span>${t}</span></div>`;
+const react=e=>`<span class="react">${e}</span>`;
+const fic=(t,c)=>`<div class="fic" style="background:${c}">${t}</div>`;
+const fav=(t,c)=>`<span class="fav" style="background:${c}">${t}</span>`;
+const bars=(n=26,seed=3)=>`<div class="bars">${Array.from({length:n},(_,i)=>`<i style="height:${5+Math.round(Math.abs(Math.sin(i*1.7+seed)*Math.cos(i*.45+seed))*20)}px"></i>`).join('')}</div>`;
+const tile=(i,c='')=>`<div class="tile ${c}">${I[i]?ic(i,c.includes('sm')?18:21,1.700):i}</div>`;
+const lrow=(t,h,d,end='',c='')=>`<div class="lrow ${c}">${t}<div class="grow"><div class="h cut">${h}</div>${d?`<div class="d cut">${d}</div>`:''}</div>${end?`<div class="end">${end}</div>`:''}</div>`;
+const chev=`<span style="color:var(--faint)">${ic('fwd',16,2)}</span>`;
+const choice=(on,h,d)=>`<div class="choice"><div class="radio${on?' on':''}">${on?ic('check',15,2.400):''}</div><div class="grow"><div class="h">${h}</div><div class="d">${d}</div></div></div>`;
+const step=(k,t,botKey)=>k==='done'?`<div class="st dn"><span class="m">${ic('check',17,2)}</span><span>${t}</span></div>`
+  :k==='now'?`<div class="st"><span class="m">${av(botKey,22,'working')}</span><span class="med">${t}</span></div>`
+  :`<div class="st todo"><span class="m"><i class="o"></i></span><span>${t}</span></div>`;
+function rrow(k,tm,line,o={}){
+  const b=BOT[k];
+  return `<div class="rrow">${av(k,48,o.state||'idle')}<div class="grow"><div class="row" style="gap:0"><span class="n cut grow">${b.n}</span><span class="tm">${tm}</span></div><div class="l cut ${o.cls||''}">${line}</div></div></div>`;
+}
+const pinb=(k,line='',st='idle',cls='')=>`<div class="pinb">${av(k,72,st)}<span class="n">${BOT[k].n}</span>${line?`<span class="l ${cls}">${line}</span>`:''}</div>`;
+
+const SECTIONS=[];
+function section(id,title,note,phones,o={}){SECTIONS.push({id,title,note,phones,mac:o.mac||null,one:o.one||false});}
+</script>
+<script>
+/* ═════════ 0 · Avatars ═════════ */
+section('s0','Avatars','A bot is one solid shape in one colour with two leaning white eyes. It is the only strong colour on a screen, and its pose says what the bot is doing, so there are no typing dots and no status badges. Sixteen shapes, twelve colours, seven states.',()=>{
+  const shapes=Object.keys(SH),cols=Object.keys(COL);
+  const cell=(h,l)=>`<div style="display:flex;flex-direction:column;align-items:center;gap:8px;width:88px">${h}<span class="s13 t2">${l}</span></div>`;
+  const states=[['idle','Idle'],['heard','Heard you'],['working','Working'],['waiting','Waiting'],['needs','Needs you'],['done','Done'],['asleep','Asleep']];
+  return [`<div style="width:100%;display:flex;flex-direction:column;gap:30px">
+    <div style="display:flex;flex-wrap:wrap;gap:18px 10px">${shapes.map((s,i)=>cell(av({s,c:cols[i%cols.length]},64),s)).join('')}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:18px 10px">${cols.map(c=>cell(av({s:'pebble',c},44),c)).join('')}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:18px 26px">${states.map(([s,l])=>cell(av('egg',76,s),l)).join('')}${states.map(([s,l])=>cell(av('ledger',76,s),l)).join('')}</div>
+  </div>`];
+},{one:true});
+
+/* ═════════ 1 · Welcome and pairing ═════════ */
+section('s1','1 · Welcome and pairing','Three screens and two taps. No account, no form.',()=>[
+  phone('1a','Welcome',`
+    <div style="position:absolute;left:38px;top:146px">${av({s:'hex',c:'leaf'},92)}</div>
+    <div style="position:absolute;right:30px;top:206px">${av({s:'spark',c:'tangerine'},104,'heard')}</div>
+    <div style="position:absolute;left:-22px;top:602px">${av('egg',112)}</div>
+    <div style="position:absolute;right:-30px;top:660px">${av({s:'puff',c:'sky'},118,'waiting')}</div>
+    <div style="position:absolute;left:150px;top:790px">${av({s:'dome',c:'pink'},104)}</div>
+    <div class="hero" style="position:absolute;left:0;right:0;top:372px"><div class="big">Xinu Bot</div><p>Your own bots, on your own Mac.</p></div>
+    <div class="bottom" style="top:490px;bottom:auto;left:34px;right:34px"><div class="pill big">Pair with your Mac</div><div class="pill big soft">See how it works</div></div>`),
+  phone('1b','Scan the code the Mac shows',`
+    <div style="position:absolute;inset:0;background:radial-gradient(120% 80% at 50% 40%,#3a3d42,#0c0c0d)"></div>
+    <div class="nav"><div class="rb" style="background:rgba(60,60,64,.8);color:#fff;box-shadow:none">${ic('x',22)}</div></div>
+    <div style="position:absolute;left:66px;top:250px;width:261px;height:261px;border-radius:36px;box-shadow:0 0 0 2000px rgba(0,0,0,.45)"></div>
+    <svg style="position:absolute;left:66px;top:250px" width="261" height="261" viewBox="0 0 261 261" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"><path d="M2 56V38A36 36 0 0 1 38 2h18M205 2h18a36 36 0 0 1 36 36v18M259 205v18a36 36 0 0 1-36 36h-18M56 259H38A36 36 0 0 1 2 223v-18"/></svg>
+    <div class="hero" style="position:absolute;left:0;right:0;top:560px;color:#fff"><h3 style="margin:0;font-size:22px;line-height:28px">Point at the code on your Mac</h3><p style="color:rgba(255,255,255,.7)">Xinu Bot › Pair a phone</p></div>`,{inv:true}),
+  phone('1c','Both screens show one number',`
+    ${nav({right:[]})}
+    <div class="hero" style="position:absolute;left:0;right:0;top:236px"><p>Same number on your Mac?</p><div class="digits" style="margin-top:18px">428 917</div></div>
+    <div class="bottom"><div class="pill big">They match</div><div class="word" style="height:44px;display:grid;place-items:center">No, cancel</div></div>`),
+]);
+
+/* ═════════ 2 · Roster ═════════ */
+const rosterRows=(short)=>
+  rrow('ledger','9:12','Sign in to Northbank?',{state:'needs',cls:'need'})+
+  rrow('atlas','8:40','Three trains fit. Which one?',{state:'needs',cls:'need'})+
+  rrow('scout','8:05','Comparing four heat pumps',{state:'working'})+
+  rrow('pantry','Yesterday','This week’s plan and the shopping list are ready.',{cls:'unread'})+
+  rrow('coach','Yesterday','Nice run. 5.2 km, your fastest this month.')+
+  (short?'':rrow('juno','Monday','Permission slip sent. The bake sale is on Friday.')+
+  rrow('fixit','Sunday','Plumber confirmed for Thursday at 9:00.')+
+  rrow('press','Sunday','Seven stories this morning, two about rent law.'))+
+  rrow('sprout','12 Dec','Too cold to plant. I’ll look again in March.',{state:'asleep'});
+const rosterNav=()=>nav({left:rb('person'),right:['search','plus']});
+const needPill=n=>`<div class="fade-end" style="height:132px;background:linear-gradient(transparent,var(--canvas) 52%)"></div><div class="comp" style="justify-content:center"><div class="needbar" style="margin:0"><span class="stack">${av('mara',32,'needs')}${av('ledger',32,'needs')}${av('atlas',32,'needs')}</span>${n} need you${ic('fwd',16,2.200)}</div></div>`;
+section('s2','2 · Roster','Bots, not conversations. Pinned bots stand large on top; a row is avatar, name, time and one line. A bot that needs the owner leans in and its line turns black and bold. One pill at the bottom opens everything that waits.',()=>[
+  phone('2a','A normal morning',`${rosterNav()}
+    <div class="page"><div class="pins">${pinb('egg','Booking the table','working')}${pinb('mara','Pay 18.40 EUR?','needs','need')}${pinb('post','4 drafts ready')}</div>
+    <div style="height:8px"></div>${rosterRows(true)}</div>${needPill(3)}`),
+  phone('2b','Swipe a row to pin or hide. Nothing waits, so no pill',`${rosterNav()}
+    <div class="page"><div class="pins">${pinb('egg','Booked for Friday','done')}${pinb('mara','Order arrives tomorrow')}${pinb('post','Inbox is quiet')}</div>
+    <div style="height:8px"></div>
+    ${rrow('ledger','9:31','November matches. Nothing odd.')}
+    <div style="position:relative"><div style="position:absolute;right:16px;top:12px;display:flex;gap:8px"><div class="rb" style="box-shadow:none;background:var(--fill)">${ic('pin',21)}</div><div class="rb" style="box-shadow:none;background:var(--fill)">${ic('hide',21)}</div></div><div style="transform:translateX(-116px);background:var(--canvas)">${rrow('atlas','9:20','Booked the 11:42. Seats 14 and 15.')}</div></div>
+    ${rrow('scout','8:05','Comparing four heat pumps',{state:'working'})}
+    ${rrow('pantry','Yesterday','This week’s plan and the shopping list are ready.')}
+    ${rrow('coach','Yesterday','Nice run. 5.2 km, your fastest this month.')}
+    ${rrow('juno','Monday','Permission slip sent. The bake sale is on Friday.')}
+    ${rrow('fixit','Sunday','Plumber confirmed for Thursday at 9:00.')}
+    ${rrow('press','Sunday','Seven stories this morning, two about rent law.')}
+    </div><div class="fade-end"></div>`),
+]);
+
+/* ═════════ 3 · Chat ═════════ */
+const gifts=`<div class="links">
+  <div class="lk"><div class="im">${pic('map')}</div><div class="tx"><div class="h cut">Trail map print</div><div class="d">The coast path Kim walked in May, printed on cotton paper, 40 × 50 cm.</div><div class="o">${fav('P','#3f7d5a')}papermill.example</div></div></div>
+  <div class="lk"><div class="im">${pic('mug')}</div><div class="tx"><div class="h cut">Pour-over set</div><div class="d">Ceramic dripper, two cups and a tin of beans.</div><div class="o">${fav('B','#7a4b2a')}brewshop.example</div></div></div>
+  <div class="lk"><div class="im">${pic('coast')}</div><div class="tx"><div class="h cut">A night at the coast</div><div class="d">Harbour Inn, Saturday, a sea-view room with breakfast for two.</div><div class="o">${fav('H','#1f74bf')}harbourinn.example</div></div></div></div>`;
+const picked=()=>question.replace('<div class="opt">','<div class="opt on">').replaceAll('<div class="opt">','<div class="opt off">');
+const question=`<div class="card gap"><div class="pad" style="padding-bottom:8px"><div>Trattoria Example has three tables for four. Pick one and I’ll book it.</div>
+  <div style="margin-top:8px"><div class="opt"><span class="key">A</span>Friday at 19:00</div><div class="opt"><span class="key">B</span>Friday at 20:30</div><div class="opt"><span class="key">C</span>Saturday at 19:30</div></div></div></div>`;
+const paperDoc=`<div class="docb"><div class="paper"><div class="k">Harbour Mutual · Motor</div><h5>Your renewal for 2027</h5><p>Your cover renews on 1 February 2027. Nothing changes unless you tell us. The yearly price is lower than last year because you made no claim.</p><table><tr><td>Cover</td><td>Comprehensive</td></tr><tr><td>Yearly price</td><td>412.00 EUR</td></tr><tr><td>Last year</td><td>450.00 EUR</td></tr><tr><td>Excess</td><td>300.00 EUR</td></tr><tr><td>Renews on</td><td>1 February 2027</td></tr></table></div>
+  <div class="frow">${fic('PDF','#e5484d')}<div class="grow"><div class="med cut">Renewal 2027</div><div class="s13 t2">PDF · 3 pages</div></div><span class="t2">${ic('dots',20)}</span></div></div>`;
+const sheetCard=`<div class="card"><div class="pad" style="padding-bottom:6px"><table class="grid"><tr><th></th><th>Power</th><th>Water</th><th>Net</th></tr><tr><td>October</td><td>84.10</td><td>31.40</td><td>29.99</td></tr><tr><td>November</td><td>96.70</td><td>30.20</td><td>29.99</td></tr><tr><td>December</td><td>112.30</td><td>33.80</td><td>29.99</td></tr><tr class="sum"><td>Quarter</td><td>293.10</td><td>95.40</td><td>89.97</td></tr></table></div>
+  <div class="hr"></div><div class="frow" style="padding:10px 16px 12px">${fic('XLS','#1f9d55')}<div class="grow"><div class="med cut">Household 2026</div><div class="s13 t2">Spreadsheet · 3 sheets</div></div><span class="word">Open</span></div></div>`;
+const draftCard=`<div class="card"><div class="pad"><div class="row" style="gap:8px">${tile('mail','sm')}<span class="s15 med">Mail</span></div>
+  <div class="semi" style="margin-top:12px">Re: Radiator in the hall</div>
+  <div class="s15" style="margin-top:10px;padding-bottom:9px;border-bottom:.5px solid var(--hair)"><span class="t2">From&nbsp;&nbsp;</span>me@home.example</div>
+  <div class="s15 cut" style="padding:9px 0;border-bottom:.5px solid var(--hair)"><span class="t2">To&nbsp;&nbsp;</span>h.varga@lakeside-homes.example</div>
+  <div style="margin-top:12px">Dear Ms Varga,</div><div style="margin-top:7px">Thursday between 9 and 11 works. The plumber can use the side door; I’ll leave it unlocked.</div><div style="margin-top:7px">Kind regards</div>
+  <div class="acts" style="margin-top:16px"><span class="word l">Edit</span><span class="word">Later</span><span class="pill">Send</span></div></div></div>`;
+const progressCard=(n='egg')=>`<div class="card gap"><div class="pad"><div class="row"><div class="grow"><div class="semi">Tax papers 2026</div><div class="s13 t2">Step 3 of 5 · 12 min so far</div></div><span class="word d">Stop</span></div>
+  <div class="bar" style="margin:12px 0 14px"><i style="width:52%"></i></div>
+  <div class="steps">${step('done','Collected 14 receipts from mail')}${step('done','Matched them to the bank statement')}${step('now','Reading the two that don’t match',n)}${step('todo','Fill in the form')}${step('todo','Show you before anything is sent')}</div></div></div>`;
+section('s3','3 · Chat','White canvas, the owner in black, the bot in pale grey, nothing else. Text, cards, events and results share one timeline. The header and the composer float; the talk begins under the date and ends above the composer.',()=>[
+  phone('3a','Text and a list',`${nav({bot:'egg'})}
+    <div class="chat">${stamp('Today 8:00')}
+    ${B('<p>Morning. Three things need you today:</p><ol><li><b>Confirm the dentist.</b> Thursday at 15:30, they sent a reminder.</li><li><b>Renew the car insurance.</b> The new price is 38 EUR lower.</li><li><b>Kim’s birthday</b> is on Saturday. I have three ideas.</li></ol>')}
+    ${me('Do 1 and 2. Show me the ideas.')}
+    <div class="b gap has-react">Both done. The dentist has you down, and the insurance renews at 412 EUR.${react('👍')}</div></div>${comp('Poppy')}`),
+  phone('3b','Link previews, and a choice with one tap',`${nav({bot:'egg'})}
+    <div class="chat">${stamp('Today 8:04')}${B('For Kim:')}${gifts}
+    ${me('The map. And dinner for four on Friday.')}
+    ${question}</div>${comp('Poppy')}`),
+  phone('3c','A document shows its first page',`${nav({bot:'egg'})}
+    <div class="chat">${stamp('Today 11:20')}
+    ${me('What does the insurance letter say?').replace(' gap','')}
+    ${bot('It renews on 1 February at 412 EUR a year, 38 less than now. Nothing to do unless you want to switch.')}${paperDoc}
+    </div>${comp('Poppy')}`),
+  phone('3d','A spreadsheet shows as a table',`${nav({bot:'ledger'})}
+    <div class="chat">${stamp('Today 12:02')}
+    ${me('What did the house cost this quarter?').replace(' gap','')}
+    ${bot('478.47 EUR. Power went up as it got colder.')}${sheetCard}
+    ${me('Is that normal?')}
+    ${bot('Yes. Last winter it was 301 EUR for power in the same months.')}</div>${comp('Ledger')}`),
+  phone('3e','A voice note, a picture, reactions',`${nav({bot:'egg'})}
+    <div class="chat">${stamp('Today 13:15')}
+    <div class="b me"><div class="voice"><span class="pl">${ic('play',15)}</span>${bars(24,2)}<span class="s13 mono" style="opacity:.8">0:14</span></div><div class="s15" style="margin-top:6px;opacity:.82">Remind Noor about the keys tonight, and ask Sprout about the tomatoes.</div></div>
+    ${bot('Noor gets a reminder at 18:00.')}
+    <div class="photo gap">${pic('garden')}</div>${me('Sunny enough here?').replace(' gap','')}
+    <div class="b gap has-react">Yes. That bed gets about seven hours of sun. I’ve told Sprout.${react('🌱')}</div>
+    </div>${comp('Poppy')}`),
+  phone('3f','Long work: one card that fills in, with Stop',`${nav({bot:'egg',live:'Sorting the tax papers'})}
+    <div class="chat">${stamp('Today 14:10')}
+    ${me('Start on the tax papers.').replace(' gap','')}
+    ${bot('On it. I’ll show you the form before anything is sent.')}
+    ${progressCard().replace('card gap','card')}
+    </div><div class="fade-bot"></div><div class="comp"><div class="rb">${ic('plus',22)}</div><div class="field"><span>Ask Poppy</span><div class="mic go"><i class="sq"></i></div></div></div>`),
+  phone('3g','What a routine brought back, and a draft to send',`${nav({bot:'post'})}
+    <div class="chat">${ev('repeat','Morning mail · weekdays at 8:00')}
+    ${B('Morning mail is done. 41 new, 4 drafts ready, and one needs you: your landlord wants to send a plumber.')}
+    <div class="card"><div class="frow" style="padding:12px 14px">${fic('DOC','#2f6fde')}<div class="grow"><div class="med cut">Morning mail, 23 December</div><div class="s13 t2">Summary · 1 page</div></div></div></div>
+    ${me('Thursday morning works. Tell her about the side door.')}
+    ${draftCard.replace('class="card"','class="card gap"')}</div>${comp('Post')}`),
+]);
+
+/* ═════════ 4 · The bot at work ═════════ */
+const stepsSheet=`<div class="dim"></div><div class="sheet"><div class="grab"></div>
+  <div class="row" style="gap:14px">${av('egg',52,'working')}<div class="grow"><div style="font-size:20px;line-height:25px;font-weight:600">Booking a table</div><div class="s15 t2">Started 2 minutes ago</div></div></div>
+  <div class="steps" style="margin-top:20px">${step('done','Found Trattoria Example')}${step('done','Friday evening is free in your calendar')}${step('now','Choosing 19:00 for four','egg')}${step('todo','Add it to your calendar')}</div>
+  <div class="row" style="margin-top:20px;gap:8px"><span class="sug">${ic('display',17,1.700)}&nbsp;&nbsp;Its computer</span><span class="sug">${ic('cal',17,1.700)}&nbsp;&nbsp;Your calendar</span></div>
+  <div class="pill big soft" style="margin-top:20px;color:var(--danger)">Stop</div></div>`;
+const dinner=()=>`${stamp('Today 9:36')}${me('Dinner for four on Friday. Somewhere Kim likes.').replace(' gap','')}${picked()}${me('A. Friday at 19:00.')}`;
+const workChat=(extra='',c='Poppy',stop=true,ctx=dinner())=>`<div class="chat">${ctx}${extra}</div>
+  <div class="fade-bot"></div><div class="comp"><div class="rb">${ic('plus',22)}</div><div class="field"><span>Ask ${c}</span>${stop?`<div class="mic go"><i class="sq"></i></div>`:`<div class="mic">${ic('mic',19)}</div>`}</div></div>`;
+section('s4','4 · The bot at work','No spinner and no dots. The avatar starts to turn, the pill in the header grows a line that says what it is doing, and the same avatar waits where the answer will appear. A tap on either shows the steps. The composer stays open, and its button stops the work.',()=>[
+  phone('4a','It heard you: one nod',`${nav({bot:'egg',state:'heard'})}${workChat('',undefined,false)}`),
+  phone('4b','Working: the header lives, the avatar holds the place of the answer',`${nav({bot:'egg',live:'Booking the table'})}${workChat(live('egg','Choosing 19:00 for four'))}`),
+  phone('4c','A tap shows the steps, what it uses, and Stop',`${nav({bot:'egg',live:'Booking the table'})}${workChat(live('egg','Choosing 19:00 for four'))}${stepsSheet}`),
+  phone('4d','Done: it settles, and the result is a message',`${nav({bot:'egg',state:'done'})}<div class="chat">${dinner()}
+    <div class="b gap has-react">Booked. Friday at 19:00, four people. Kim has the invitation.${react('👍')}</div>
+    <div class="card"><div class="frow" style="padding:12px 14px">${tile('cal')}<div class="grow"><div class="med cut">Dinner at Trattoria Example</div><div class="s13 t2">Friday 19:00 · in your calendar</div></div></div></div></div>${comp('Poppy')}`),
+]);
+
+/* ═════════ 5 · The computer ═════════ */
+const compCard=(t,time='day')=>`<div class="card"><div class="pad" style="padding:14px 14px 12px"><div class="row">${tile('display')}<div class="grow"><div class="med">Poppy’s computer</div><div class="s15 t2 cut">${t}</div></div></div>
+  <div style="margin-top:12px">${screen('book',time)}</div><div class="pill big soft" style="margin-top:12px;height:44px;font-size:16px">Open</div></div></div>`;
+const glassDark='background:rgba(60,60,64,.85);color:#fff;box-shadow:none';
+const fullScreen=(taken)=>`<div style="position:absolute;inset:0;background:#000"></div>
+  <div class="nav"><div class="rb" style="${glassDark}">${ic('x',22)}</div>
+    <div class="np live" style="${glassDark}">${av('egg',36,taken?'waiting':'working')}<span class="col"><span class="n cut">Poppy</span><span class="l" style="color:rgba(255,255,255,.66)">${taken?'Waiting for you':'Choosing 19:00 for four'}</span></span></div></div>
+  ${taken?`<div style="position:absolute;left:8px;right:8px;top:170px;height:342px;border-radius:22px;overflow:hidden"><div style="transform:scale(1.45);transform-origin:50% 0">${screen('book','day',{cursor:[196,120]})}</div></div>
+  <div style="position:absolute;left:0;right:0;top:536px;text-align:center;color:rgba(255,255,255,.7);font-size:15px">You’re in control. Pinch to see the whole screen.</div>`
+  :`<div style="position:absolute;left:8px;right:8px;top:130px">${screen('book','day')}</div>
+  <div class="t-dark" style="position:absolute;left:24px;right:24px;top:396px;color:var(--ink)"><div class="s13" style="color:var(--text2);margin-bottom:14px">trattoria.example</div><div class="steps">${step('done','Found Trattoria Example')}${step('done','Friday evening is free in your calendar')}${step('now','Choosing 19:00 for four','egg')}${step('todo','Add it to your calendar')}</div></div>`}
+  <div class="comp" style="justify-content:center;gap:10px">${taken?`<div class="rb" style="${glassDark};width:52px;height:52px">${ic('keyboard',24)}</div><div class="pill big" style="background:#fff;color:#1c1c1c;width:auto;padding:0 28px">Hand back</div>`:`<div class="pill big" style="background:#fff;color:#1c1c1c;width:auto;padding:0 28px">${ic('cursor',18)}Take over</div><div class="pill big" style="${glassDark};width:auto;padding:0 24px">Stop</div>`}</div>`;
+section('s5','5 · The computer','Each bot has a computer of its own. In the chat it is a live picture with one button. Full screen, the owner can take over and hand back. The wallpaper follows the time of day.',()=>[
+  phone('5a','In the chat: a live picture and “Open”',`${nav({bot:'egg',live:'Booking the table'})}${workChat(bot('I’ll book it now.')+compCard('trattoria.example')+live('egg','Choosing 19:00 for four'),undefined,true,stamp('Today 9:38')+me('A. Friday at 19:00.').replace(' gap',''))}`),
+  phone('5b','Full screen: watching',fullScreen(false),{inv:true}),
+  phone('5c','Taken over: the bot waits until you hand back',fullScreen(true),{inv:true}),
+]);
+
+/* ═════════ 6 · Approval ═════════ */
+const sealrow=(left='')=>`<div class="sealrow">${sealMark(18)}<span>Xinu Bot</span>${left?`<span class="left">${left}</span>`:''}</div>`;
+const payCard=`<div class="card"><div class="pad" style="padding:14px 14px 14px">
+  <div class="sealrow">${sealMark(18)}<span>Needs you</span><span class="left">4:12 left</span></div>
+  <div style="font-size:20px;line-height:25px;font-weight:600;margin-top:8px">Pay 18.40 EUR?</div><div class="med">shop.example</div>
+  <div style="margin-top:12px">${screen('checkout','day')}</div>
+  <div class="row" style="margin-top:12px">${tile('card','sm')}<div class="grow s15">Visa ending 1111</div></div>
+  <div class="acts" style="margin-top:14px"><span class="word">Not now</span><span class="pill">Pay 18.40 EUR</span></div></div></div>`;
+const payChat=`<div class="chat">${stamp('Today 9:38')}${me('Order the usual.').replace(' gap','')}${bot('The basket is ready: 18.40 EUR, delivery tomorrow before noon.')}${payCard}</div>`;
+const signSheet=(o)=>`<div class="dim"></div><div class="sheet"><div class="grab"></div>${sealrow(o.left)}
+  <h3>${o.h}</h3>${o.place?`<div class="place">${o.place}</div>`:''}
+  <div class="facts">${o.facts.map(f=>`<div class="fact"><span>${f[0]}</span><span>${f[1]}</span></div>`).join('')}</div>
+  <div class="pill big" style="margin-top:18px">${ic('faceid',22,1.700)}${o.main}</div>
+  ${o.always?`<div class="alw" style="margin-top:6px">${o.always}${chev}</div>`:''}
+  <div class="word center" style="height:44px;display:grid;place-items:center;margin-top:${o.always?0:6}px">${o.no||'Not now'}</div></div>`;
+section('s6','6 · Approval','A bot can ask; only the app can let you sign. The request stands in the chat as a card with the app’s own mark. The decision is made on a sheet of the system that rises where the composer was, carries the app’s mark, names the act on its one black button and has Face ID behind it.',()=>[
+  phone('6a','In the chat: what, where, with which card',`${nav({bot:'mara',state:'needs'})}${payChat}${comp('Mara')}`),
+  phone('6b','The signed sheet: payment',`${nav({bot:'mara',state:'needs'})}${payChat}${signSheet({left:'4:12 left',h:'Pay 18.40 EUR?',place:'shop.example',
+    facts:[['What','Oat milk × 2, coffee filters, dish soap refill, delivery'],['Card','Visa ending 1111'],['Asked by',`${av('mara',20,'needs')}&nbsp; Mara, for “Order the usual.”`]],
+    main:'Pay 18.40 EUR',always:'Always at shop.example, up to 100 EUR'})}`),
+  phone('6c','“Always” is a step of its own. It repeats the act, says exactly what it covers, and one Face ID signs both',`${nav({bot:'mara',state:'needs'})}${payChat}${signSheet({left:'4:02 left',h:'Always pay at shop.example?',
+    facts:[['Now','18.40 EUR for oat milk × 2, coffee filters, dish soap refill, delivery'],['Who',`${av('mara',20)}&nbsp; Mara, and no other bot`],['What','Purchases you asked for or set up'],['Up to','100 EUR a purchase, 300 EUR a month'],['Card','Visa ending 1111']],
+    main:'Allow, and pay 18.40 EUR',always:'Change the limits',no:'Back'})}`),
+  phone('6d','The signed sheet: sign-in',`${nav({bot:'ledger',state:'needs'})}<div class="chat">${stamp('Today 9:12')}${me('What did the bank charge us in November?').replace(' gap','')}${bot('To see that I need to sign in to Northbank.')}</div>${signSheet({left:'22 min left',h:'Sign in to Northbank?',place:'northbank.example',
+    facts:[['Login','customer 7700…'],['Asked by',`${av('ledger',20,'needs')}&nbsp; Ledger, to check November’s charges`],['Good for','5 minutes, one sign-in']],
+    main:'Sign in once',always:'Always at northbank.example'})}`),
+  phone('6e','The signed sheet: mail. Every recipient, the whole text',`${nav({bot:'post',state:'needs'})}<div class="chat"></div><div class="dim"></div><div class="sheet full"><div class="grab"></div>${sealrow('58 min left')}
+    <h3>Send this mail?</h3><div class="place" style="font-size:17px">h.varga@lakeside-homes.example</div>
+    <div class="facts"><div class="fact"><span>From</span><span>me@home.example</span></div><div class="fact"><span>Subject</span><span>Re: Radiator in the hall</span></div><div class="fact"><span>Asked by</span><span>${av('post',20,'needs')}&nbsp; Post. You have not written to this address before.</span></div></div>
+    <div style="margin-top:6px;padding:14px 16px;border-radius:18px;background:var(--bub)"><p>Dear Ms Varga,</p><p style="margin-top:7px">Thursday between 9 and 11 works. The plumber can use the side door; I’ll leave it unlocked.</p><p style="margin-top:7px">Kind regards</p></div>
+    <div class="row" style="margin-top:12px">${fic('JPG','#8a8f98')}<div class="grow"><div class="med cut">Radiator.jpg</div><div class="s13 t2">Picture · 1.2 MB</div></div><span class="word">Open</span></div>
+    <div style="position:absolute;left:20px;right:20px;bottom:30px"><div class="pill big">${ic('faceid',22,1.700)}Send mail</div><div class="word center" style="height:44px;display:grid;place-items:center;margin-top:6px">Not now</div></div></div>`),
+  phone('6f','A look-alike site gets nothing',`${nav({bot:'ledger',state:'needs'})}<div class="chat">${stamp('Today 9:12')}${B('The bank’s mail says my session ended. I followed its link to sign in again.')}<div class="card"><div class="frow" style="padding:12px 14px">${tile('mail')}<div class="grow"><div class="med cut">Your session has ended</div><div class="s13 t2 cut">service@northbenk.example</div></div></div></div></div><div class="dim"></div><div class="sheet"><div class="grab"></div>
+    <div class="sealrow" style="color:var(--danger)">${ic('warn',18,2)}<span>Xinu Bot stopped this</span></div>
+    <h3>This is not Northbank</h3>
+    <div class="warnbox"><div class="s13 t2">The page that asks</div><div class="dom" style="overflow:hidden">northb<mark>e</mark>nk.example</div><div class="s13 t2" style="margin-top:10px">Where your login belongs</div><div class="dom">northb<span style="box-shadow:inset 0 -2px 0 var(--ink)">a</span>nk.example</div></div>
+    <div class="s15 t2" style="margin-top:12px">One letter differs. A mail sent Ledger there. Your login has not left the vault.</div>
+    <div class="pill big" style="margin-top:18px">Don’t sign in</div>
+    <div class="word center" style="height:44px;display:grid;place-items:center;margin-top:6px">More</div></div>`),
+]);
+
+/* ═════════ 7 · Inbox ═════════ */
+const inItem=(k,left,h,d,acts,st='needs')=>`<div style="padding:14px 20px 16px"><div class="row" style="gap:10px">${av(k,32,st)}<span class="med grow">${BOT[k].n}</span><span class="s13 t2">${left}</span></div>
+  <div style="font-size:19px;line-height:24px;font-weight:600;margin-top:10px">${h}</div><div class="s15 t2 cut">${d}</div><div class="acts" style="margin-top:12px">${acts}</div></div>`;
+section('s7','7 · Needs you','Everything that waits for the owner, across all bots, soonest first. One tap answers a question; a signed act opens its sheet; a swipe to the left says “Not now” and leaves a line with Undo. When it is empty it says so and gets out of the way.',()=>[
+  phone('7a','Three things wait; one was just swiped away',`${nav({title:'Needs you',right:[]})}<div class="page" style="padding-top:112px">
+    ${inItem('mara','4 min left','Pay 18.40 EUR?','shop.example · Visa ending 1111','<span class="word">Not now</span><span class="pill">Pay 18.40 EUR</span>')}<div class="hr" style="margin:0 20px"></div>
+    ${inItem('ledger','22 min left','Sign in to Northbank?','northbank.example · customer 7700…','<span class="word">Not now</span><span class="pill">Sign in</span>')}<div class="hr" style="margin:0 20px"></div>
+    <div class="row" style="padding:14px 20px;gap:10px;min-height:60px">${av('post',32,'waiting')}<span class="grow t2 cut">Reply to the landlord. Not now.</span><span class="word" style="color:var(--ink)">Undo</span></div><div class="hr" style="margin:0 20px"></div>
+    ${inItem('atlas','Today','Which train on Sunday?','All three arrive before dinner.','<span class="pill soft">9:12</span><span class="pill soft">11:42</span><span class="pill soft">14:05</span>')}
+    </div>`),
+  phone('7b','Nothing waits',`${nav({title:'Needs you',right:[]})}
+    <div class="hero" style="position:absolute;left:0;right:0;top:300px">${av('egg',96,'done')}<h3>Nothing needs you</h3><p>Your bots will ask here when something does.</p></div>
+    <div class="page" style="top:auto;padding:0 0 46px;bottom:0;position:absolute;left:0;right:0"><div class="group">Earlier<span></span></div>
+    ${lrow(av('scout',40,'idle'),'Send three forms to permits.city.example','Ran out of time at 9:12','<span class="word" style="color:var(--ink)">Ask again</span>')}</div>`),
+]);
+</script>
+<script>
+/* ═════════ 8 · A bot's page ═════════ */
+const tcard=(i,h,d,end='')=>`<div class="tc"><div class="tt">${ic(i,22,1.700)}${end}</div><div class="h cut">${h}</div><div class="d">${d}</div></div>`;
+const vopt=(on,h,d)=>`<div class="vopt${on?' on':''}"><span class="pl">${ic('play',14)}</span><div class="grow"><div class="h">${h}</div><div class="d">${d}</div></div>${on?ic('check',20,2.200):''}</div>`;
+section('s8','8 · A bot’s page','Opened by a tap on the name in the chat. Who it is, in a sentence; a tap on the avatar changes its look, a tap on the sentence its role. Then six cards that say their state in words. Changing how it talks is a talk with the bot, not a form.',()=>[
+  phone('8a','Poppy',`${nav({right:['dots']})}
+    <div class="page" style="padding-top:142px"><div class="hero">${av('egg',96)}<h3>Poppy</h3><p>Runs your day: mail, calendar, errands. Asks before it spends or sends.</p></div>
+    <div class="tiles" style="margin-top:20px">
+    ${tcard('book','Memory','214 things, 3 new this week')}
+    ${tcard('repeat','Routines','4. Next: morning brief, 8:00')}
+    ${tcard('bolt','Can do','12 things. Learnt “Book a table” yesterday')}
+    ${tcard('wave','Voice','Warm and brief. Calm.')}
+    ${tcard('display','Computer','In use for 2 minutes',av('egg',24,'working'))}
+    ${tcard('key','May use','Mail, calendar and 2 vault items')}
+    </div></div>`),
+  phone('8b','Voice: the bot says one thing three ways, and you pick',`${nav({bot:'egg'})}
+    <div class="chat">${stamp('Today 20:14')}
+    ${me('Be a bit drier with me.').replace(' gap','')}
+    ${bot('Like one of these? Tap to hear it.')}
+    <div class="card"><div class="pad" style="padding:4px 16px">
+    ${vopt(false,'Warm and brief','“Morning. Three things need you, and the first is quick.”')}<div class="hr"></div>
+    ${vopt(true,'Dry and exact','“Three items. Dentist Thursday 15:30. Insurance 38 EUR lower. Gift by Saturday.”')}<div class="hr"></div>
+    ${vopt(false,'Like you','“morning! 3 things, dentist first”')}
+    </div></div>
+    ${bot('Dry and exact it is. Same voice when I speak?')}
+    <div style="display:flex;gap:8px;margin-top:8px"><span class="sug" style="background:var(--ink);color:var(--on-ink)">Calm</span><span class="sug">Bright</span><span class="sug">Low</span><span class="sug">Quick</span></div>
+    </div>${comp('Poppy')}`),
+]);
+I.bolt='M13 3 5 13.500h6L10 21l8.500-11h-6Z';
+
+/* ═════════ 9 · Making a bot ═════════ */
+const shapeRow=(sel,c)=>`<div style="display:flex;gap:6px;padding:0 14px;overflow:hidden">${['bloom','egg','spark','hex','puff','gem'].map(s=>`<div class="shape${s===sel?' on':''}">${av({s,c},44)}</div>`).join('')}</div>`;
+const colRow=sel=>`<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:16px 0;padding:6px 26px 0;justify-items:center">${Object.keys(COL).map(c=>`<div class="swatch c-${c}${c===sel?' on':''}" style="background:${COL[c]}"></div>`).join('')}</div>`;
+section('s9','9 · Making a bot','Two screens. The bot is alive from the first moment: it changes as you choose and nods as you type. The job is one sentence in your own words.',()=>[
+  phone('9a','Shape and colour',`${nav({left:rb('x'),right:[]})}
+    <div class="hero" style="position:absolute;left:0;right:0;top:168px">${av({s:'bloom',c:'honey'},184,'heard')}</div>
+    <div style="position:absolute;left:0;right:0;bottom:118px">${shapeRow('bloom','honey')}<div style="height:22px"></div>${colRow('honey')}</div>
+    <div class="bottom"><div class="pill big">Next</div></div>`),
+  phone('9b','Name and job',`${nav({right:[]})}
+    <div class="page" style="padding-top:142px"><div class="hero">${av({s:'bloom',c:'honey'},72,'heard')}<div class="big" style="margin-top:10px">Pantry</div></div>
+    <div class="b" style="margin:18px 20px 0;max-width:none;padding:12px 16px">Plan dinners for the week, keep the shopping list, and order the usual on Fridays.<span style="display:inline-block;width:2px;height:20px;background:var(--ink);margin-left:2px;vertical-align:-4px"></span></div>
+    <div style="display:flex;gap:8px;padding:12px 20px 0;overflow:hidden;white-space:nowrap"><span class="sug">Use what’s in the fridge</span><span class="sug">No fish</span><span class="sug">Under 90 EUR a week</span></div></div>
+    <div class="bottom" style="bottom:305px"><div class="pill big">Make Pantry</div></div>${kb()}`),
+]);
+
+/* ═════════ 10 · Vault ═════════ */
+const vf=(k,o={})=>{
+  const c=`vf${o.sm?' sm':''}`;
+  if(k==='card'){const u='vc'+(uid++);return `<div class="${c} vp"><svg viewBox="0 0 44 44"><defs><linearGradient id="${u}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22355f"/><stop offset="1" stop-color="#4a6fc0"/></linearGradient></defs><rect x="1" y="7.500" width="42" height="29" rx="5.500" fill="url(#${u})"/><rect x="6" y="14" width="8.500" height="6.500" rx="1.600" fill="#ecc96e"/><rect x="6" y="28" width="17" height="2.600" rx="1.300" fill="#fff" opacity=".8"/><rect x="31" y="28" width="7" height="2.600" rx="1.300" fill="#fff" opacity=".55"/></svg></div>`;}
+  if(k==='pass')return `<div class="${c} vp"><svg viewBox="0 0 44 44"><rect x="7.500" y="1.500" width="29" height="41" rx="4.500" fill="#7b2233"/><circle cx="22" cy="18" r="6.500" fill="none" stroke="#e7c77a" stroke-width="1.500"/><path d="M15.500 18h13M22 11.500c-3 3.500-3 9.500 0 13M22 11.500c3 3.500 3 9.500 0 13" fill="none" stroke="#e7c77a" stroke-width="1.100"/><rect x="14" y="31" width="16" height="2.200" rx="1.100" fill="#e7c77a"/><rect x="17" y="35.500" width="10" height="2" rx="1" fill="#e7c77a" opacity=".7"/></svg></div>`;
+  if(k==='pad')return `<div class="${c}" style="background:#4b5563"><svg viewBox="0 0 44 44" fill="#fff">${[14,22,30].map(y=>[14,22,30].map(x=>`<circle cx="${x}" cy="${y}" r="2.300"/>`).join('')).join('')}</svg></div>`;
+  if(k==='form')return `<div class="${c} vp"><svg viewBox="0 0 44 44"><rect x="8" y="3" width="28" height="38" rx="4" fill="#f4f4f2" stroke="rgba(28,28,28,.25)"/><path d="M13 12h18M13 18h18M13 24h11" stroke="#9a9a9a" stroke-width="1.800" stroke-linecap="round"/><rect x="13" y="29.500" width="7" height="7" rx="2" fill="#1c1c1c"/><path d="M14.800 33l1.500 1.500 2.500-2.800" stroke="#fff" stroke-width="1.200" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>`;
+  return `<div class="${c}" style="background:${o.c}">${k}</div>`;
+};
+const SITE={north:'#1f4fa8',stream:'#b3264f',power:'#0b7a5c'};
+const vrow=(f,h,d,c)=>lrow(f,h,d,`<span${c==='Always'?' style="color:var(--ink);font-weight:500"':''}>${c}</span>`);
+const vaultList=`<div class="srch">${ic('search',19)}Search</div>
+    <div class="group">Logins<span>Bots may use</span></div>
+    ${vrow(vf('N',{c:SITE.north}),'Northbank','customer 7700…','Ask me')}${vrow(vf('S',{c:SITE.stream}),'Streamhouse','sam','Always')}${vrow(vf('P',{c:SITE.power}),'Northern Regional Power and Water','sam.rivera@…','Ask me')}
+    <div class="group">Cards</div>${vrow(vf('card'),'Visa','ending 1111','Always')}
+    <div class="group">Papers and codes</div>${vrow(vf('pass'),'Passport','ending 4567','Ask me')}
+    ${vrow(vf('pad'),'Alarm code','home','Never')}
+    <div class="group">Forms</div>${vrow(vf('form'),'Sending forms','Can bots submit forms for you?','Ask me')}`;
+const bigCard=(w=236,st='')=>`<div class="vcard" style="width:${w}px;height:${Math.round(w*.63)}px;${st}"><span class="nm">Visa</span><i class="chip2"></i><span class="no">•••• 1111</span><span class="dt">08/29</span></div>`;
+const useSay=one=>`<div class="say"><div><span class="inl" style="position:relative;padding-left:35px"><span style="position:absolute;left:5px;top:50%;margin-top:-12px;display:flex;height:24px">${av('mara',24)}</span>Mara${ic('down',16,2)}</span> can pay up to <span class="inl">100 EUR${ic('down',16,2)}</span>${one?` at <span class="inl">shop.example${ic('down',16,2)}</span> <span style="white-space:nowrap">without asking.</span>`:''}</div>${one?'':`<div>at <span class="inl">shop.example${ic('down',16,2)}</span> without asking.</div>`}</div>`;
+const three=on=>`<div class="three">${['Always','Ask me','Never'].map(t=>`<span${t===on?' class="on"':''}>${t}</span>`).join('')}</div>`;
+const itemBody=`<div style="padding:0 20px">${bigCard()}</div>
+    <div class="row" style="padding:18px 20px 0"><div class="grow"><div style="font-size:22px;line-height:28px;font-weight:600">Visa</div><div class="t2 s15">ending 1111 · valid to 08/29</div></div><span class="pill soft">${ic('faceid',17,1.700)}Show</span></div>
+    <div class="hr" style="margin:18px 20px 0"></div>
+    ${useSay(false).replace('class="say"','class="say" style="padding-top:8px"')}${three('Always')}
+    <div style="padding:22px 20px 0"><div class="row"><span class="grow med">This month</span><span class="t2 s15 mono">61.20 of 300 EUR</span></div><div class="bar" style="margin-top:10px"><i style="width:20%"></i></div></div>
+    <div class="row" style="padding:16px 20px 0"><span class="grow t2 s15">Used 3 times, last by Mara on 19 December</span>${chev}</div>`;
+section('s10','10 · Vault','Logins, cards, papers and codes the bots may use without ever seeing them. Every item has a face of its own. One choice for each: Always, Ask me, Never, said as a sentence about this item.',()=>[
+  phone('10a','The list: every item has a face, and its choice is one word',`${nav({title:'Vault',right:['plus']})}<div class="page" style="padding-top:112px">${vaultList}</div><div class="fade-end"></div>`),
+  phone('10b','An item: one sentence says what bots may do; three pills change it',`${nav({right:['dots']})}<div class="page" style="padding-top:140px">${itemBody}</div><div class="fade-end"></div>`),
+  phone('10c','Shown after Face ID, for 60 seconds',`${nav({left:rb('x'),right:[]})}
+    <div class="hero" style="position:absolute;left:0;right:0;top:230px"><p>Passport number</p><div class="digits" style="font-size:44px;line-height:54px;margin-top:10px;letter-spacing:2px">C4F 78 4567</div>
+    <div class="bar" style="width:200px;margin-top:28px"><i style="width:70%"></i></div><p class="s15" style="margin-top:10px">Hides in 42 seconds</p></div>
+    <div class="bottom"><div class="pill big">${ic('copy',20)}Copy</div><div class="s13 t2" style="height:30px;display:grid;place-items:center">Only you can see this.</div></div>`),
+  phone('10d','In the chat: saved in passing, and one tap to undo',`${nav({bot:'mara'})}
+    <div class="chat">${stamp('Today 16:40')}${me(`about the trip: the hotel needs my card <span class="chip">${ic('card',15,1.700)}Visa ending 1111 · Saved</span> and remind me to pack the charger`).replace(' gap','')}
+    <div class="menu"><div class="mi">Open item</div><div class="hr" style="margin:0 12px"></div><div class="mi">Undo save<small>Removes it from the vault and shows it in chat again.</small></div></div>
+    ${bot('Kept the card. I’ll check with you before paying. Charger is on your packing list.')}
+    ${me('what’s my passport number?')}
+    <div class="card gap"><div class="frow" style="padding:14px">${vf('pass')}<div class="grow"><div class="med">Passport</div><div class="s15 t2">ending 4567</div></div><span class="pill">${ic('faceid',18,1.700)}Show</span></div></div>
+    </div>${comp('Mara')}`),
+]);
+
+/* ═════════ 11 · Routines and ideas ═════════ */
+const rt=(e,h,d,k,end)=>lrow(`<div class="tile em">${e}</div>`,h,d,`${av(k,24)}`,'');
+const idea=(e,h,d)=>`<div style="display:flex;gap:14px;padding:16px 20px;align-items:flex-start"><div class="tile em" style="margin-top:2px">${e}</div><div class="grow"><div class="semi">${h}</div><div class="s15 t2" style="margin-top:2px">${d}</div></div></div>`;
+section('s11','11 · Routines and ideas','Two calm lists with one small picture a row. A routine says when it runs and what it last brought. An idea is something a bot noticed and offers to take on: a tap starts it, a swipe sends it away.',()=>[
+  phone('11a','Routines',`${nav({title:'Routines',right:['plus']})}<div class="page" style="padding-top:124px">
+    <div class="group" style="padding-top:0">Today</div>
+    ${rt('☀️','Morning brief','8:00 · 3 things needed you','egg')}
+    ${rt('📬','Morning mail','8:00 on weekdays · 4 drafts, 1 needs you','post')}
+    ${rt('🧾','Bank check','18:00 · Runs in 8 hours','ledger')}
+    <div class="group">This week</div>
+    ${rt('🛒','The usual order','Fridays at 10:00 · Last: 18.40 EUR','mara')}
+    ${rt('🥗','Dinner plan','Sundays at 17:00 · 7 dinners planned','pantry')}
+    ${rt('🏃','Run review','After each run · 5.2 km on Monday','coach')}
+    <div class="group">Paused</div>
+    <div style="opacity:.55">${rt('🌱','Watering reminder','Every other day · Until March','sprout')}</div>
+    </div><div class="fade-end"></div>`),
+  phone('11b','Ideas',`${nav({title:'Ideas',right:[]})}<div class="page" style="padding-top:112px">
+    ${idea('✈️','I can chase your flight refund','The airline confirmed the cancelled flight on 14 October, but no money has arrived. Shall I write to them and watch until it lands?')}<div class="hr" style="margin:0 20px"></div>
+    ${idea('🚗','I can switch the car insurance','Two insurers quote less than the renewal: 371 and 389 EUR for the same cover.')}<div class="hr" style="margin:0 20px"></div>
+    ${idea('🎂','I can plan Kim’s birthday','Saturday is free for both of you, and the trattoria still has a table at 19:30.')}<div class="hr" style="margin:0 20px"></div>
+    ${idea('📦','I can cancel three subscriptions','You have not opened them in 90 days. Together they cost 47 EUR a month.')}<div class="hr" style="margin:0 20px"></div>
+    ${idea('🛏️','I can move your Thursday','The plumber comes at 9:00 and your first call is at 9:15.')}
+    </div><div class="fade-end"></div>`),
+]);
+
+/* ═════════ 12 · Memory ═════════ */
+const mem=(t,src)=>`<div style="padding:12px 20px"><div>${t}</div><div class="s13 t2" style="margin-top:2px">${src}</div></div>`;
+section('s12','12 · Memory','What a bot knows, as sentences. Each one says where it came from. A tap opens the two things the owner can do with it: correct it or forget it.',()=>[
+  phone('12a','What Poppy knows',`${nav({title:'Memory',right:[]})}<div class="page" style="padding-top:112px"><div class="srch">${ic('search',19)}Search 214 things</div>
+    <div class="group">About you</div>
+    ${mem('Allergic to shellfish.','You said so on 3 November')}
+    <div style="margin:4px 12px;padding:12px 8px 12px;border-radius:20px;background:var(--bub)"><div style="padding:0 8px">Prefers trains to flights under five hours.</div><div class="s13 t2" style="margin-top:2px;padding:0 8px">Worked out from four trips</div>
+      <div class="row" style="gap:8px;margin-top:12px;padding:0 8px"><span class="pill sm">${ic('pencil',16,1.700)}Correct</span><span class="pill sm soft">Forget</span><span class="word" style="margin-left:auto;font-size:14px">Where from</span></div></div>
+    ${mem('Works from home on Mondays and Fridays.','From your calendar')}
+    <div class="group">People</div>
+    ${mem('Kim’s birthday is on 27 December.','You said so on 2 December')}
+    ${mem('Noor has the spare keys.','From a chat on 19 December')}
+    <div class="group">Home</div>
+    ${mem('The landlord is Ms Varga at Lakeside Homes.','From mail')}
+    ${mem('The side door sticks; push it at the top.','You said so on 9 December')}
+    </div><div class="fade-end"></div>`),
+  phone('12b','Correcting is just saying it',`${nav({title:'Memory',left:rb('x'),right:['<span class="word d" style="padding:0 8px">Forget</span>']})}
+    <div class="page" style="padding-top:132px"><div class="sub">It knows</div><div style="padding:6px 20px 0;font-size:22px;line-height:28px;font-weight:600">Prefers trains to flights under five hours.</div>
+    <div class="sub" style="margin-top:24px">What is right?</div>
+    <div class="b" style="margin:8px 20px 0;max-width:none;padding:12px 16px">Under six hours, and never the night train.<span style="display:inline-block;width:2px;height:20px;background:var(--ink);margin-left:2px;vertical-align:-4px"></span></div></div>
+    <div class="bottom" style="bottom:305px"><div class="pill big">Save</div></div>${kb()}`),
+]);
+
+/* ═════════ 13 · Models and accounts ═════════ */
+const use=(k,amt,w)=>`<div class="row" style="padding:8px 20px;gap:12px">${av(k,28)}<span class="grow">${BOT[k].n}</span><div class="bar" style="width:92px"><i style="width:${w}%"></i></div><span class="s15 t2 mono" style="width:50px;text-align:right">${amt}</span></div>`;
+section('s13','13 · Models and accounts','Three jobs a model can have, said as one sentence with the names as the parts you can tap, and what the month has cost.',()=>[
+  phone('13a','Which model does what, as a sentence; and what it costs',`${nav({title:'Models',right:[]})}<div class="page" style="padding-top:124px">
+    <div style="padding:0 20px"><div class="s15 t2">December so far</div><div class="big mono" style="margin-top:2px">31.20 EUR</div><div class="bar" style="margin-top:12px"><i style="width:52%"></i></div><div class="s13 t2" style="margin-top:8px">Limit 60 EUR. At this pace, 41 EUR by the 31st.</div></div>
+    <div class="say"><div>Everyday things go to <span class="inl">Claude Haiku${ic('down',16,2)}</span></div><div>Hard questions go to <span class="inl">Claude Opus${ic('down',16,2)}</span></div><div>Private things stay on <span class="inl">this Mac${ic('down',16,2)}</span></div></div>
+    <div class="group" style="padding-top:26px">Who used it</div>
+    ${use('egg','14.80',100)}${use('post','7.10',48)}${use('scout','5.90',40)}${use('mara','3.40',23)}
+    <div style="padding:20px 20px 0" class="s15 t2">Paid from your Anthropic account. 18.80 EUR credit left. <b class="med" style="color:var(--ink)">Change</b></div>
+    </div>`),
+  phone('13b','Switching: a short menu under the word, with what changes',`${nav({title:'Models',right:[]})}<div class="page" style="padding-top:124px;opacity:.3">
+    <div style="padding:0 20px"><div class="s15 t2">December so far</div><div class="big mono" style="margin-top:2px">31.20 EUR</div><div class="bar" style="margin-top:12px"><i style="width:52%"></i></div><div class="s13 t2" style="margin-top:8px">Limit 60 EUR. At this pace, 41 EUR by the 31st.</div></div>
+    <div class="say"><div>Everyday things go to <span class="inl">Claude Haiku${ic('down',16,2)}</span></div><div>Hard questions go to <span class="inl">Claude Opus${ic('down',16,2)}</span></div><div>Private things stay on <span class="inl">this Mac${ic('down',16,2)}</span></div></div></div>
+    <div class="menu" style="position:absolute;left:20px;right:20px;top:306px;width:auto;z-index:22"><div class="mi row"><div class="grow">Claude Haiku<small>Fast. About 0.40 EUR a day.</small></div>${ic('check',20,2.200)}</div><div class="hr" style="margin:0 12px"></div><div class="mi">Claude Sonnet<small>Better at long tasks. About 1.90 EUR a day.</small></div><div class="hr" style="margin:0 12px"></div><div class="mi">On this Mac<small>Free and private. Slower, and weaker at planning.</small></div></div>`),
+]);
+
+/* ═════════ 14 · Settings, connections, health ═════════ */
+section('s14','14 · You: settings, connections, health','One sheet behind the round button on the roster. Eight cards, each a place that says its state in a line. No switches in stacks and no grey capitals.',()=>[
+  phone('14a','You',`<div class="chat"></div><div class="dim"></div><div class="sheet full" style="padding:10px 0 0"><div class="grab"></div>
+    <div class="title" style="padding-top:8px">You</div>
+    <div class="tiles" style="margin-top:16px">
+    ${tcard('tray','Needs you','3 things wait',`<span class="row" style="gap:0">${av('mara',24,'needs')}<span style="margin-left:-7px">${av('ledger',24,'needs')}</span><span style="margin-left:-7px">${av('atlas',24,'needs')}</span></span>`)}
+    ${tcard('lock','Vault','9 items. Bots may use 4 without asking.')}
+    ${tcard('repeat','Routines','7. Next at 18:00')}
+    ${tcard('bulb','Ideas','5 new')}
+    ${tcard('chip','Models','31.20 EUR this month')}
+    ${tcard('link','Connections','Mail, calendar and 4 more')}
+    ${tcard('mac','This Mac','Everything works. Connected directly.')}
+    ${tcard('faceid','This phone','Face ID is on. Previews are off.')}
+    </div></div>`),
+  phone('14b','Connections',`${nav({title:'Connections',right:['plus']})}<div class="page" style="padding-top:112px"><div class="srch">${ic('search',19)}Search</div>
+    <div class="group">Connected</div>
+    ${lrow(tile('mail'),'Mail','me@home.example · Post, Poppy',chev)}
+    ${lrow(tile('cal'),'Calendar','Home and Work',chev)}
+    ${lrow(tile('person'),'Contacts','312 people',chev)}
+    ${lrow(tile('doc'),'Files','Documents and Desktop on the Mac',chev)}
+    ${lrow(tile('card'),'Northbank','Read only · Ledger',chev)}
+    ${lrow(tile('heart'),'Health','Runs and sleep · Coach',chev)}
+    <div class="group">Not yet</div>
+    ${lrow(tile('note'),'Notes','','<span class="word" style="color:var(--ink)">Connect</span>')}
+    ${lrow(tile('photo'),'Photos','','<span class="word" style="color:var(--ink)">Connect</span>')}
+    ${lrow(tile('home'),'Home','','<span class="word" style="color:var(--ink)">Connect</span>')}
+    </div><div class="fade-end"></div>`),
+  phone('14c','This Mac: health in one line, and how the phone reaches it',`${nav({title:'This Mac',right:[]})}<div class="page" style="padding-top:124px">
+    <div class="hero">${av('egg',88,'done')}<h3>Everything works</h3><p>Mac mini, seen just now. Connected directly, 38 ms.</p></div>
+    <div class="card" style="width:auto;margin:22px 16px 0"><div class="frow" style="padding:12px 14px">${tile('cal')}<div class="grow"><div class="med">Calendar needs you at the Mac</div><div class="s13 t2">It asks for permission again after the update.</div></div></div></div>
+    <div class="group" style="padding-top:24px">How this phone reaches the Mac</div>
+    ${choice(true,'Automatic','Direct at home, through a relay when away. Nothing to set up.')}
+    ${choice(false,'My relay','Through relay.home.example, which you run.')}
+    ${choice(false,'Free relay','Through a shared relay. It carries locked data it can’t read.')}
+    <div class="sub" style="padding-top:14px">Last backup: last night at 2:10. 212 GB free.</div>
+    </div><div class="fade-end"></div>`),
+]);
+
+/* ═════════ 15 · Widget, notification, Live Activity ═════════ */
+const wall=(a,b)=>`<div class="wall" style="background:linear-gradient(160deg,${a},${b})"></div>`;
+const la=`<div class="glassd" style="margin:8px 12px 0;padding:14px 16px"><div class="row" style="gap:12px">${av('egg',44,'working')}<div class="grow"><div class="semi" style="font-size:16px">Booking the table</div><div style="font-size:14px;color:rgba(255,255,255,.7)">Poppy · step 3 of 4</div></div><span class="mono" style="font-size:15px;color:rgba(255,255,255,.7)">2:14</span></div>
+  <div class="bar" style="margin-top:12px;background:rgba(255,255,255,.22)"><i style="width:70%;background:#fff"></i></div></div>`;
+const noti=(k,st,h,d,t)=>`<div class="glassd noti">${av(k,38,st)}<div class="grow"><div class="row" style="gap:6px"><span class="semi grow cut" style="font-size:15px">${h}</span><span style="font-size:13px;color:rgba(255,255,255,.6)">${t}</span></div><div class="cut" style="font-size:15px;line-height:20px;color:rgba(255,255,255,.86)">${d}</div></div></div>`;
+section('s15','15 · Widget, notification, Live Activity','Outside the app the avatar still carries the state. A notice says who needs you and nothing private; the content shows only if previews are switched on for this phone.',()=>[
+  phone('15a','Lock screen: a Live Activity, and notices that keep quiet',`${wall('#2c4a8f','#e79a6c')}
+    <div style="position:absolute;top:120px;left:0;right:0;text-align:center;color:#fff"><div style="font-size:20px;font-weight:500;opacity:.9">Tuesday 23 December</div><div style="font-size:96px;line-height:100px;font-weight:600;letter-spacing:-2px">9:41</div></div>
+    <div style="position:absolute;left:0;right:0;bottom:120px">${la}${noti('mara','needs','Mara needs you','Open to see what for.','now')}${noti('post','idle','Post','Has something for you.','8:01')}</div>`,{inv:true}),
+  phone('15b','With previews on, and the Dynamic Island',`${wall('#0b1230','#3a4f8f')}
+    <div style="position:absolute;top:11px;left:50%;transform:translateX(-50%);width:214px;height:37px;border-radius:20px;background:#000;z-index:31;display:flex;align-items:center;justify-content:space-between;padding:0 12px 0 8px;color:#fff;font-size:14px;font-weight:600">${av('egg',24,'working')}<span class="mono">3 of 4</span></div>
+    <div style="position:absolute;top:120px;left:0;right:0;text-align:center;color:#fff"><div style="font-size:20px;font-weight:500;opacity:.9">Tuesday 23 December</div><div style="font-size:96px;line-height:100px;font-weight:600;letter-spacing:-2px">9:41</div></div>
+    <div style="position:absolute;left:0;right:0;bottom:120px">${noti('mara','needs','Mara','Pay 18.40 EUR at shop.example?','now')}${noti('atlas','needs','Atlas','Three trains fit on Sunday. Which one?','8:40')}${noti('egg','done','Poppy','Booked: Friday at 19:00 for four.','9:40')}</div>`,{inv:true}),
+  phone('15c','Home screen: the bots as a widget, and what needs you',`${wall('#8cc6ff','#e8f4ff')}
+    <div style="position:absolute;left:24px;top:84px;display:flex;gap:18px">
+      <div class="widget" style="width:164px;height:164px;padding:16px;display:grid;grid-template-columns:1fr 1fr;gap:12px;place-items:center">${av('egg',56,'working')}${av('mara',56,'needs')}${av('post',56)}${av('ledger',56,'needs')}</div>
+      <div class="widget" style="width:164px;height:164px;padding:16px;display:flex;flex-direction:column"><div class="row" style="gap:8px">${av('egg',28,'working')}<span class="s13 semi">Poppy</span></div><div style="margin-top:auto;font-size:17px;line-height:22px;font-weight:600">Booking the table</div><div class="s13 t2">Step 3 of 4</div><div class="bar" style="margin-top:8px"><i style="width:70%"></i></div></div></div>
+    <div class="widget" style="position:absolute;left:24px;top:268px;width:346px;height:164px;padding:16px 16px"><div class="s13 semi t2">Needs you</div>
+      <div class="row" style="margin-top:10px">${av('mara',36,'needs')}<div class="grow"><div class="med cut">Pay 18.40 EUR?</div><div class="s13 t2">Mara · 4 min left</div></div></div>
+      <div class="row" style="margin-top:12px">${av('ledger',36,'needs')}<div class="grow"><div class="med cut">Sign in to Northbank?</div><div class="s13 t2">Ledger · 22 min left</div></div></div></div>
+    <div style="position:absolute;left:30px;right:30px;top:462px;display:grid;grid-template-columns:repeat(4,60px);justify-content:space-between;gap:26px 0">${'<div class="appico"></div>'.repeat(8)}</div>`,{inv:false}),
+]);
+
+/* ═════════ 16 · Empty, offline, error, long text, largest text ═════════ */
+const lorem='The lease says the landlord must give 24 hours’ notice before anyone enters, in writing, and that repairs to heating count as urgent between October and April. So she may send the plumber on Thursday, but the notice should have come by mail and not by phone. I would accept, and mention it once, politely. The clause is on page 4, under “Access”. If you want, I’ll add one sentence to the reply.';
+section('s16','16 · Empty, offline, error, long text, largest text','The edges. Nothing here adds a new part: the same avatar, bubble and pill carry every one of these states.',()=>[
+  phone('16a','No bots yet',`${nav({left:rb('person'),right:[]})}
+    <div class="hero" style="position:absolute;left:0;right:0;top:268px"><div class="row" style="gap:0">${av({s:'hex',c:'leaf'},64,'asleep')}<span style="margin:0 -6px;position:relative;z-index:2">${av({s:'egg',c:'tomato'},88)}</span>${av({s:'puff',c:'sky'},64,'asleep')}</div><h3 style="margin-top:20px">Make your first bot</h3><p>Give it a shape, a name and a job.</p></div>
+    <div class="bottom"><div class="pill big">Make a bot</div></div>`),
+  phone('16b','Offline: everyone is asleep, and the screen says since when',`${rosterNav()}<div class="banner">${ic('wifioff',18,1.800)}Not connected · last seen 14:02</div>
+    <div class="page" style="padding-top:158px"><div class="pins">${pinb('egg','Booked for Friday','asleep')}${pinb('mara','Order arrives tomorrow','asleep')}${pinb('post','Inbox is quiet','asleep')}</div><div style="height:8px"></div>
+    ${rrow('ledger','9:31','November matches. Nothing odd.',{state:'asleep'})}${rrow('atlas','9:20','Booked the 11:42. Seats 14 and 15.',{state:'asleep'})}${rrow('scout','8:05','Stopped at step 2 of 6. Goes on when the Mac is back.',{state:'asleep'})}${rrow('pantry','Yesterday','This week’s plan and the shopping list are ready.',{state:'asleep'})}${rrow('coach','Yesterday','Nice run. 5.2 km, your fastest this month.',{state:'asleep'})}${rrow('juno','Monday','Permission slip sent. The bake sale is on Friday.',{state:'asleep'})}</div><div class="fade-end"></div>`),
+  phone('16c','Errors, in words, where they happened',`${nav({bot:'mara'})}<div class="chat">${stamp('Today 14:02')}
+    ${me('Order the usual.').replace(' gap','')}
+    ${bot('I couldn’t reach shop.example. I’ll try again at 15:00 and tell you either way.')}
+    <div class="b me gap" style="opacity:.5">And add coffee filters.</div><div class="s13" style="align-self:flex-end;margin-top:6px;display:flex;gap:10px"><span style="color:var(--danger)">Not sent</span><span class="med">Send again</span></div>
+    <div class="card gap"><div class="frow" style="padding:14px">${tile('warn')}<div class="grow"><div class="med">This needs a newer app</div><div class="s15 t2">Update Xinu Bot to see it.</div></div></div></div>
+    </div>${comp('Mara')}`),
+  phone('16d','A very long name and a very long answer',`${nav({bot:'long'})}<div class="chat">${stamp('Today 10:05')}
+    ${me('Can she just send a plumber?').replace(' gap','')}
+    ${bot(lorem)}
+    ${bot('The lease, page 4:<div style="margin-top:6px;white-space:nowrap;overflow:hidden;color:var(--text2)">files.home.example/leases/2023/lakeside-homes-flat-4b-signed-final-v3.pdf</div>')}
+    </div>${comp('Grandmother’s recipe archive and kitchen helper')}`),
+  phone('16e','Largest text: the roster',`<div class="fade-top"></div><div class="nav"><div class="rb">${ic('person',28)}</div><span class="sp"></span><div class="rb">${ic('search',28)}</div><div class="rb">${ic('plus',28)}</div></div>
+    <div class="page" style="padding-top:136px">
+    ${[['mara','needs','Pay 18.40 EUR?','need','9:38'],['egg','working','Booking the table','','9:36'],['ledger','needs','Sign in to Northbank?','need','9:12']].map(r=>`<div class="rrow">${av(r[0],64,r[1])}<div class="grow"><div class="n">${BOT[r[0]].n}</div><div class="l ${r[3]}">${r[2]}</div><div class="tm">${r[4]}</div></div></div>`).join('')}
+    </div><div class="fade-end"></div>`,{cls:'ax'}),
+  phone('16f','Largest text: the chat and the signed sheet',`<div class="fade-top"></div><div class="nav"><div class="rb">${ic('back',28)}</div><div class="np">${av('mara',40,'needs')}<span class="n">Mara</span></div></div>
+    <div class="chat" style="padding-bottom:20px">${B('The basket is ready.')}</div><div class="dim"></div>
+    <div class="sheet" style="padding:10px 18px 26px"><div class="grab"></div>${sealrow().replace('font-size:13px','')}
+    <div style="font-size:44px;line-height:50px;font-weight:600;letter-spacing:-.5px;margin-top:10px">Pay 18.40 EUR?</div><div style="font-size:34px;line-height:40px;font-weight:600;white-space:nowrap;overflow:hidden">shop.example</div>
+    <div style="font-size:30px;line-height:36px;margin-top:12px;color:var(--text2)">Visa ending 1111</div>
+    <div class="pill big" style="height:auto;min-height:72px;border-radius:36px;font-size:32px;line-height:38px;margin-top:18px;white-space:normal;text-align:center;padding:14px 20px">Pay 18.40 EUR</div>
+    <div class="pill big soft" style="height:auto;min-height:72px;border-radius:36px;font-size:32px;line-height:38px;margin-top:10px;white-space:normal;text-align:center;padding:14px 20px">Not now</div></div>`,{cls:'ax'}),
+]);
+</script>
+<script>
+
+/* ═════════ 17 · A task you taught ═════════ */
+const foot=(t,a='Undo')=>`<div class="foot">${t?t+' · ':''}<b>${a}</b></div>`;
+const prow=(k,h,d,end='')=>`<div class="prow${k==='todo'?' todo':''}"><span class="m">${k==='done'?ic('check',17,2):k==='now'?av('atlas',22,'working'):k==='need'?`<span style="color:var(--ink)">${ic('lock',17,1.900)}</span>`:'<i class="o"></i>'}</span><div class="grow"><div class="h cut">${h}</div><div class="d cut${k==='need'?' need':''}">${d}</div></div>${end}</div>`;
+const crow=(h,d,v,sub='',pick=false)=>`<div class="crow"><div class="grow"><div class="h">${h}${pick?'<span class="tag">Pick</span>':''}</div><div class="d cut">${d}</div></div><div class="v"><b>${v}</b>${sub?`<span>${sub}</span>`:''}</div></div>`;
+const codes=n=>`<span class="chip" style="background:var(--fill)">${ic('lock',13,2)}${n}</span>`;
+const teachTalk=`${stamp('Monday 21:04')}
+  ${me('When I give you a place and dates, search the trip the way I do. Award seats at Larkwing with my points, I sign in there myself. Cars at Rondo, Kestrel and Wayline with my company codes.').replace(' gap','')}
+  ${B('Then the fares on Farefinch. Compare it all and tell me what’s best.','me')}
+  ${bot('Learnt as <b>Trip search</b>: award seats at Larkwing, fares on Farefinch, cars at Rondo, Kestrel and Wayline with your codes, then one pick. Give me a place and dates.')}
+  ${foot('')}`;
+const runCard=`<div class="card gap"><div class="pad" style="padding:14px 16px 6px">
+  <div class="row"><div class="grow"><div class="semi">Trip search</div><div class="s13 t2">Lisbon · 12 to 19 March</div></div><span class="pill sm soft">${ic('display',16,1.700)}Open</span></div>
+  <div class="hr" style="margin-top:12px"></div>
+  ${prow('need','Larkwing award seats','Needs you: sign in','<span class="pill sm">Sign in</span>')}
+  ${prow('done','Farefinch fares','Done · 14 fares')}
+  ${prow('done','Rondo cars','Done · 3 cars with your code')}
+  ${prow('now','Kestrel cars','Looking')}
+  ${prow('todo','Wayline cars','Next')}
+  </div></div>`;
+const pickMsg='<b>Fly Larkwing on points and take the Rondo car.</b> The points save 145 EUR against the cheapest fare, and Rondo is 40 EUR under Wayline with your code.';
+const cmpCard=`<div class="card"><div class="pad" style="padding:14px 16px 4px">
+  <div class="s13 t2">Flights, return</div>
+  ${crow('Larkwing award','larkwing.example · seen 9:52','42,000 pts','+ 96 EUR fees',true)}<div class="hr"></div>
+  ${crow('Via Madrid, basic economy','farefinch.example · seen 9:49','241 EUR')}
+  <div class="s13 t2" style="margin-top:8px">Cars, 7 days</div>
+  ${crow('Rondo, compact','rondo.example · ••42 · seen 9:50','212 EUR','',true)}<div class="hr"></div>
+  ${crow('Wayline, compact','wayline.example · ••17 · seen 9:51','252 EUR')}
+  </div><div class="hr"></div>
+  <div class="pad" style="padding:10px 16px 12px"><div class="s13 t2">Not checked: Kestrel refused your code today.</div>
+  <div class="row" style="margin-top:8px"><span class="med s15 grow">All 14 rows</span>${chev}</div></div></div>`;
+const can=(e,h,d,end)=>`<div style="display:flex;gap:14px;padding:12px 20px;align-items:flex-start"><div class="tile em" style="margin-top:2px">${e}</div><div class="grow"><div class="row" style="gap:8px"><span class="semi grow cut">${h}</span><span class="s13 t2" style="flex:none">${end}</span></div><div class="t2 s15" style="margin-top:1px">${d}</div></div></div>`;
+const tripNote=`<p>When you give me a place and dates:</p><ol>
+  <li>Award seats at Larkwing with your points. You sign in there yourself.</li>
+  <li>Fares on Farefinch.</li>
+  <li>Cars at Rondo, Kestrel and Wayline with your company codes ${codes('3 codes')}</li>
+  <li>I compare it all and name the best, with the reason.</li></ol>
+  <div class="new">I skip basic economy.<span>Added today</span></div>`;
+section('s17','17 · A task you taught','The owner tells a bot once how he does something, and from then on asks for it in a few words. Teaching is a talk: no form, no “save”, and the bot’s short answer is the receipt. A run is one card of the places being checked. The result is a message with a small comparison. What a bot has learnt reads like a note, and is changed by talking.',()=>[
+  phone('17a','Teaching: two dictated messages, one short answer, a quiet “Undo”',`${nav({bot:'atlas'})}<div class="chat">${teachTalk}</div>${comp('Atlas')}`),
+  phone('17b','Asked for in five words. One card: each place and its state. “Sign in” opens Atlas’s computer on that page',`${nav({bot:'atlas',live:'Trip search: Lisbon'})}${workChat(runCard,'Atlas',true,stamp('Tuesday 9:46')+me('Lisbon, 12 to 19 March.').replace(' gap',''))}`),
+  phone('17c','The pick in one sentence, a comparison that reads on a phone, and a correction',`${nav({bot:'atlas',state:'done'})}<div class="chat">${B(pickMsg)}${cmpCard}
+    ${me('Always skip basic economy.')}${bot('Done. No basic economy from now on.')}${foot('Trip search changed')}</div>${comp('Atlas')}`),
+  phone('17d','What Atlas can do: from the “Can do” card on its page, or “…” in the chat',`${nav({bot:'atlas',right:[]})}
+    <div class="page" style="padding-top:124px"><div class="title">What Atlas can do</div>
+    <div class="group">You taught it</div>
+    ${can('🧭','Trip search','Give a place and dates. Award seats, fares and cars, compared, and one pick.','used twice')}
+    ${can('🧾','Trip receipts','After a trip it sends the receipts to Ledger with the right project.','6 times')}
+    <div class="group">It picked up</div>
+    ${can('🚆','Train first','Under six hours it looks for a train before a flight.','from 4 trips')}
+    ${can('💺','Your seat','Aisle, near the front, never the last row.','from bookings')}
+    ${can('🛂','Papers check','Before it books, it checks passport dates and visa rules.','since October')}
+    </div><div class="fade-end" style="height:110px"></div><div class="comp" style="justify-content:center"><div class="pill big" style="width:auto;padding:0 26px">Teach Atlas something</div></div>`),
+  phone('17e','One of them, as a note. Changed by talking; earlier versions below',`${nav({bot:'atlas'})}
+    <div class="page" style="padding-top:124px"><div class="title">Trip search</div><div class="sub">You taught Atlas this on Monday. Used twice.</div>
+    <div class="note">${tripNote}</div>
+    <div class="group" style="padding-top:22px">Earlier</div>
+    ${lrow(tile('clock','sm'),'Monday, 21:10','Wayline added',chev)}
+    ${lrow(tile('clock','sm'),'Monday, 21:04','As you first said it',chev)}
+    </div><div class="fade-bot"></div><div class="comp"><div class="field" style="padding-left:18px"><span>Tell Atlas what to change</span><div class="mic">${ic('mic',19)}</div></div></div>`),
+]);
+
+/* ═════════ Mac ═════════ */
+const win=(id,cap,inner,cls='')=>`<figure><div class="win ${cls}">${inner}</div><figcaption><b>${id}</b> · ${cap}</figcaption></figure>`;
+const mb=(i,c='',st='')=>`<div class="mb ${c}"${st?` style="${st}"`:''}>${ic(i,17,1.700)}</div>`;
+const mrow=(k,tm,line,o={})=>`<div class="mrow${o.on?' on':''}">${av(k,36,o.state||'idle')}<div class="grow"><div class="row" style="gap:0"><span class="n cut grow">${BOT[k].n}</span><span class="tm">${tm}</span></div><div class="l cut ${o.cls||''}">${line}</div></div></div>`;
+const mpin=(k,st,on)=>`<div class="mpin${on?' on':''}${st==='needs'?' need':''}">${av(k,52,st)}<span>${BOT[k].n}</span></div>`;
+function mside(sel='egg',o={}){
+  const S=(k,d)=>o.calm?(d==='working'&&k==='scout'?'working':'idle'):d;
+  return `<div class="mside"><div class="lights"><i></i><i></i><i></i></div><div class="mtop">${mb('search')}${mb('plus')}</div>
+  <div class="mpins">${mpin('egg',o.egg||'working',sel==='egg')}${mpin('mara',S('mara','needs'),sel==='mara')}${mpin('post','idle',sel==='post')}</div>
+  ${mrow('ledger','9:12','Sign in to Northbank?',{state:'needs',cls:'need',on:sel==='ledger'})}
+  ${o.atlas?mrow('atlas','9:53',o.atlas,{on:sel==='atlas',state:o.atlasState||'idle'}):mrow('atlas','8:40','Three trains fit. Which one?',{state:'needs',cls:'need'})}
+  ${mrow('scout','8:05','Comparing four heat pumps',{state:'working'})}
+  ${mrow('pantry','Yesterday','This week’s plan and the shopping list are ready.',{cls:'unread'})}
+  ${mrow('coach','Yesterday','Nice run. 5.2 km, your fastest this month.')}
+  ${mrow('juno','Monday','Permission slip sent. The bake sale is on Friday.')}
+  ${mrow('fixit','Sunday','Plumber confirmed for Thursday at 9:00.')}
+  ${mrow('press','Sunday','Seven stories this morning, two about rent law.')}
+  ${mrow('sprout','12 Dec','Too cold to plant. I’ll look again in March.',{state:'asleep'})}
+  <div class="mfoot"><div class="needs">${av('mara',20,'needs')}${o.atlas?2:3} need you</div>${o.tip?'<span class="tip">Vault</span>':''}${mb('lock',o.vault||o.tip?'':'flat',o.vault||o.tip?'background:var(--fill);box-shadow:none':'')}${mb('repeat','flat')}${mb('sliders','flat')}</div></div>`;
+}
+function mhead(k,o={}){
+  const b=BOT[k],c=COL[b.c];
+  return `<div class="mhead">${o.noSide?'':mb('sidebar')}<div class="mpill">${av(k,20,o.state||'idle')}<span>${b.n}</span>${o.live?`<span class="l">${o.live}</span>`:''}</div><span class="grow"></span>${mb('display','',o.active?`background:${c};color:#fff;box-shadow:none`:'')}${mb('dots')}</div>`;
+}
+const mcomp=(n,stop)=>`<div class="mcomp">${mb('plus')}<div class="field"><span>Ask ${n}</span><div class="mic${stop?' go':''}">${stop?'<i class="sq"></i>':ic('mic',16)}</div></div></div>`;
+const mlinks=`<div class="links" style="margin-right:0">
+  <div class="lk"><div class="im">${pic('map')}</div><div class="tx"><div class="h cut">Trail map print</div><div class="d">The coast path Kim walked in May, printed on cotton paper, 40 × 50 cm.</div><div class="o">${fav('P','#3f7d5a')}papermill.example</div></div></div>
+  <div class="lk"><div class="im">${pic('mug')}</div><div class="tx"><div class="h cut">Pour-over set</div><div class="d">Ceramic dripper, two cups and a tin of beans.</div><div class="o">${fav('B','#7a4b2a')}brewshop.example</div></div></div>
+  <div class="lk"><div class="im">${pic('coast')}</div><div class="tx"><div class="h cut">A night at the coast</div><div class="d">Harbour Inn, Saturday, a sea-view room with breakfast for two.</div><div class="o">${fav('H','#1f74bf')}harbourinn.example</div></div></div></div>`;
+const mTalk=`${stamp('Today 8:00')}${B('<p>Morning. Three things need you today:</p><ol><li><b>Confirm the dentist.</b> Thursday at 15:30, they sent a reminder.</li><li><b>Renew the car insurance.</b> The new price is 38 EUR lower.</li><li><b>Kim’s birthday</b> is on Saturday. I have three ideas.</li></ol>')}
+  ${me('Do 1 and 2. Show me the ideas for Kim.')}${mlinks.replace('class="links"','class="links gap"')}
+  ${me('The map. And dinner for four on Friday.')}${question}`;
+const stageBody=(time='day')=>`<div class="row" style="gap:10px">${av('egg',30,'working')}<div class="grow"><div class="med" style="font-size:14px;line-height:18px">Poppy’s computer</div><div class="t2 cut" style="font-size:13px;line-height:17px">trattoria.example</div></div>${mb('expand','flat')}${mb('x','flat')}</div>
+  <div style="margin-top:12px;border-radius:12px;box-shadow:0 8px 24px -10px rgba(0,0,0,.35)">${screen('book',time)}</div>
+  <div class="steps" style="margin-top:18px;gap:9px;padding:0 4px">${step('done','Found Trattoria Example')}${step('done','Friday evening is free in your calendar')}${step('now','Choosing 19:00 for four','egg')}${step('todo','Add it to your calendar')}</div>
+  <div class="row" style="margin-top:auto;gap:14px"><span class="pill">${ic('cursor',15)}Take over</span><span class="word d" style="margin-left:auto">Stop</span></div>`;
+const mPay=`${stamp('Today 9:38')}${me('Order the usual.').replace(' gap','')}${bot('The basket is ready: 18.40 EUR, delivery tomorrow before noon.')}
+  <div class="card" style="width:540px"><div class="pad" style="padding:14px;display:flex;gap:16px"><div style="width:224px;flex:none">${screen('checkout','day')}</div>
+  <div class="grow" style="display:flex;flex-direction:column;min-width:0"><div class="sealrow">${sealMark(17)}<span>Needs you</span><span class="left">4:12 left</span></div>
+  <div style="font-size:18px;line-height:24px;font-weight:600;margin-top:6px">Pay 18.40 EUR?</div><div class="med">shop.example</div><div class="s13 t2" style="margin-top:2px">Visa ending 1111</div>
+  <div class="acts" style="margin-top:auto"><span class="word">Not now</span><span class="pill">Pay 18.40 EUR</span></div></div></div></div>`;
+const mSheetPay=`<div class="msheet">${sealrow('4:12 left')}<h3>Pay 18.40 EUR?</h3><div class="place" style="font-size:17px;margin-top:2px">shop.example</div>
+  <div class="facts" style="margin-top:10px"><div class="fact"><span>What</span><span>Oat milk × 2, coffee filters, dish soap refill, delivery</span></div><div class="fact"><span>Card</span><span>Visa ending 1111</span></div><div class="fact"><span>Asked by</span><span>${av('mara',18,'needs')}&nbsp; Mara, for “Order the usual.”</span></div></div>
+  <div class="row" style="margin-top:12px;gap:18px"><span class="alw" style="font-size:14px">Always at shop.example, up to 100 EUR${chev}</span><span class="grow"></span><span class="word">Not now</span><div class="pill big" style="width:auto;padding:0 20px;flex:none">${ic('touchid',19,1.700)}Pay 18.40 EUR</div></div></div>`;
+const mSheetFake=`<div class="msheet"><div class="sealrow" style="color:var(--danger)">${ic('warn',17,2)}<span>Xinu Bot stopped this</span></div><h3>This is not Northbank</h3>
+  <div class="warnbox" style="margin-top:12px;display:grid;grid-template-columns:auto 1fr;gap:6px 18px;align-items:baseline"><span class="s13 t2">The page that asks</span><span class="dom">northb<mark>e</mark>nk.example</span><span class="s13 t2">Where your login belongs</span><span class="dom">northb<span style="box-shadow:inset 0 -2px 0 var(--ink)">a</span>nk.example</span></div>
+  <div class="t2" style="margin-top:12px">One letter differs. A mail sent Ledger there. Your login has not left the vault.</div>
+  <div class="row" style="margin-top:16px;gap:14px"><span class="word grow">More</span><div class="pill big" style="width:auto;padding:0 26px">Don’t sign in</div></div></div>`;
+const mVaultRow=(f,h,d,c,on)=>lrow(f,h,d,`<span${c==='Always'?' style="color:var(--ink);font-weight:500"':''}>${c}</span>`,on?'on':'');
+const mVault=`<div class="mlist"><div class="mhead" style="position:static;padding:11px 12px 0">${mb('sidebar')}<div class="mpill" style="padding:0 14px">Vault</div><span class="grow"></span>${mb('plus')}</div>
+  <div class="srch" style="height:32px;border-radius:16px;font-size:14px;margin:14px 20px 0">${ic('search',16)}Search</div>
+  <div class="group">Logins<span>Bots may use</span></div>${mVaultRow(vf('N',{c:SITE.north,sm:1}),'Northbank','customer 7700…','Ask me')}${mVaultRow(vf('S',{c:SITE.stream,sm:1}),'Streamhouse','sam','Always')}${mVaultRow(vf('P',{c:SITE.power,sm:1}),'Northern Regional Power and Water','sam.rivera@…','Ask me')}
+  <div class="group">Cards</div>${mVaultRow(vf('card',{sm:1}),'Visa','ending 1111','Always',true)}
+  <div class="group">Papers and codes</div>${mVaultRow(vf('pass',{sm:1}),'Passport','ending 4567','Ask me')}
+  ${mVaultRow(vf('pad',{sm:1}),'Alarm code','home','Never')}
+  <div class="group">Forms</div>${mVaultRow(vf('form',{sm:1}),'Sending forms','Can bots submit forms for you?','Ask me')}</div>
+  <div class="mdetail"><div class="row" style="gap:28px;align-items:flex-start">${bigCard(210,'margin:0')}<div class="grow"><div class="row"><div class="grow"><div style="font-size:26px;line-height:32px;font-weight:600;letter-spacing:-.3px">Visa</div><div class="t2">ending 1111 · valid to 08/29</div></div>${mb('dots')}</div>
+  <div class="row" style="margin-top:22px;padding:11px 16px;border-radius:14px;background:var(--raised);box-shadow:var(--sh-card)"><span class="grow mono">•••• •••• •••• 1111</span><span class="word" style="color:var(--ink)">Show</span></div></div></div>
+  ${useSay(true)}${three('Always')}
+  <div class="hr" style="margin:26px 0 16px"></div>
+  <div class="row"><span class="semi grow">This month</span><span class="t2 mono">61.20 of 300 EUR</span></div>
+  <table class="grid" style="margin-top:10px"><tr><td>19 Dec · shop.example</td><td>Paid</td><td style="width:90px">18.40 EUR</td></tr><tr><td>12 Dec · shop.example</td><td>Paid</td><td>21.90 EUR</td></tr><tr><td>5 Dec · shop.example</td><td>Paid</td><td>20.90 EUR</td></tr><tr class="sum"><td>December</td><td></td><td>61.20 EUR</td></tr></table></div>`;
+const macFull=`<div style="position:absolute;inset:0;background:#000"></div>
+  <div class="mhead" style="left:20px;right:20px;top:16px"><div class="mb" style="background:rgba(60,60,64,.85);color:#fff;box-shadow:none;width:32px;height:32px">${ic('x',17,1.800)}</div><div class="mpill" style="background:rgba(60,60,64,.85);color:#fff;box-shadow:none;height:32px;border-radius:16px">${av('egg',22,'waiting')}<span>Poppy</span><span class="l" style="color:rgba(255,255,255,.64)">You’re in control</span></div><span class="grow"></span><div class="mb" style="background:rgba(60,60,64,.85);color:#fff;box-shadow:none;width:32px;height:32px">${ic('dots',17)}</div></div>
+  <div style="position:absolute;left:176px;right:176px;top:70px;border-radius:14px;overflow:hidden">${screen('book','dusk',{cursor:[190,118]})}</div>
+  <div style="position:absolute;left:0;right:0;bottom:22px;display:flex;justify-content:center;gap:10px"><div class="pill" style="background:#fff;color:#1c1c1c;height:40px;border-radius:20px;padding:0 22px;font-size:15px">Hand back to Poppy</div></div>`;
+section('m1','Mac · Roster and chat','The same parts at Mac sizes. The roster is the sidebar: pinned bots as a row of three, then one line per bot. The chat is one column with floating controls; the screen icon at the right opens the bot’s computer.',()=>[
+  win('M1','The window on a normal morning. The pointer rests on the lock, which says its name',`${mside('egg',{egg:'idle',tip:true})}<div class="mmain">${mhead('egg')}<div class="mchat">${mTalk}</div>${mcomp('Poppy')}</div>`),
+],{one:true});
+section('m2','Mac · The computer','Three levels. The screen icon in the header takes the bot’s colour while its computer is in use. A click pins the computer beside the chat as a live picture with the steps. Full screen is for taking over and handing back.',()=>[
+  win('M2','Pinned beside the chat while the bot works',`${mside('egg')}<div class="mmain">${mhead('egg',{state:'working',live:'Booking the table',active:true})}<div class="mchat">${stamp('Today 9:36')}${me('Dinner for four on Friday. Somewhere Kim likes.').replace(' gap','')}${picked()}${me('A. Friday at 19:00.')}${bot('I’ll book it now.')}${live('egg','Choosing 19:00 for four')}</div>${mcomp('Poppy',true)}</div><div class="stage">${stageBody()}</div>`),
+  win('M3','Full screen, taken over. Evening wallpaper',macFull),
+],{one:true});
+section('m3','Mac · Approval','The signed sheet rises from the composer here too, so it never covers the message it belongs to, and nothing a bot draws can sit in that place. Touch ID takes the place of Face ID.',()=>[
+  win('M4','Payment: the act on the one button; “Always” is a line that opens its own step',`${mside('mara',{egg:'idle'})}<div class="mmain">${mhead('mara',{state:'needs'})}<div class="mchat">${mPay}</div>${mSheetPay}</div><div class="mscrim"></div>`),
+  win('M5','A look-alike site: no sign-in button at all',`${mside('ledger',{egg:'idle'})}<div class="mmain">${mhead('ledger',{state:'needs'})}<div class="mchat">${stamp('Today 9:12')}${B('The bank’s mail says my session ended. I followed its link to sign in again.')}<div class="card"><div class="frow" style="padding:12px 14px">${tile('mail')}<div class="grow"><div class="med cut">Your session has ended</div><div class="s13 t2 cut">service@northbenk.example</div></div></div></div></div>${mSheetFake}</div><div class="mscrim"></div>`),
+],{one:true});
+section('m4','Mac · Vault','Opened from the lock at the foot of the sidebar. The list and the item side by side; one sentence says what bots may do with the item, and three pills change it.',()=>[
+  win('M6','List and item',`${mside('',{egg:'idle',vault:true})}${mVault}`),
+],{one:true});
+
+/* ═════════ Build the page ═════════ */
+const mCmp=`<div class="row" style="gap:10px">${av('atlas',30,'done')}<div class="grow"><div class="med" style="font-size:14px;line-height:18px">Trip search</div><div class="t2 cut" style="font-size:13px;line-height:17px">Lisbon · 12 to 19 March · 14 rows, seen 9:49 to 9:53</div></div>${mb('expand','flat')}${mb('x','flat')}</div>
+  <div style="font-size:19px;line-height:25px;font-weight:600;letter-spacing:-.2px;margin:18px 4px 0">Fly Larkwing on points and take the Rondo car.</div>
+  <div class="t2" style="margin:4px 4px 0">The points save 145 EUR against the cheapest fare. Rondo is 40 EUR under Wayline with your code.</div>
+  <div style="margin:18px 4px 0"><table class="cmp"><tr><th>Flights, return</th><th style="width:88px">Price</th><th style="width:70px">Fees</th><th style="width:150px">Total</th><th style="width:50px">Seen</th></tr>
+  <tr><td><b>Larkwing award</b><span class="tag">Pick</span><small>larkwing.example · direct, 2 h 50</small></td><td>42,000 pts</td><td>96 EUR</td><td class="tot">42,000 pts + 96 EUR</td><td>9:52</td></tr>
+  <tr><td><b>Via Madrid, basic economy</b><small>farefinch.example · 1 stop, 6 h 05</small></td><td>241 EUR</td><td>in price</td><td class="tot">241 EUR</td><td>9:49</td></tr>
+  <tr><td><b>Larkwing direct, economy</b><small>farefinch.example · direct, 2 h 50</small></td><td>318 EUR</td><td>in price</td><td class="tot">318 EUR</td><td>9:49</td></tr>
+  <tr><td><b>Larkwing direct, flexible</b><small>farefinch.example · direct, 2 h 50</small></td><td>402 EUR</td><td>in price</td><td class="tot">402 EUR</td><td>9:49</td></tr></table></div>
+  <div style="margin:20px 4px 0"><table class="cmp"><tr><th>Cars, 7 days</th><th style="width:88px">Price</th><th style="width:70px">Fees</th><th style="width:150px">Total</th><th style="width:50px">Seen</th></tr>
+  <tr><td><b>Rondo, compact</b><span class="tag">Pick</span><small>rondo.example · code ••42</small></td><td>198 EUR</td><td>14 EUR</td><td class="tot">212 EUR</td><td>9:50</td></tr>
+  <tr><td><b>Wayline, compact</b><small>wayline.example · code ••17</small></td><td>240 EUR</td><td>12 EUR</td><td class="tot">252 EUR</td><td>9:51</td></tr>
+  <tr><td><b>Rondo, estate</b><small>rondo.example · code ••42</small></td><td>251 EUR</td><td>14 EUR</td><td class="tot">265 EUR</td><td>9:50</td></tr>
+  <tr><td><b>Kestrel</b><small>kestrelrent.example · code ••08</small></td><td class="no" colspan="3">Not checked: it refused your code today.</td><td>9:51</td></tr></table></div>
+  <div class="row" style="margin-top:auto;gap:14px;padding:0 4px"><span class="pill soft">Search again</span><span class="word" style="margin-left:auto">Copy</span></div>`;
+const mCan=(e,h,d,end,on)=>lrow(`<div class="tile sm em" style="font-size:20px">${e}</div>`,h,d,end,on?'on':'');
+const mCanDo=`<div class="mlist"><div class="mhead" style="position:static;padding:11px 12px 0">${mb('sidebar')}<div class="mpill">${av('atlas',20)}<span>What Atlas can do</span></div><span class="grow"></span>${mb('x')}</div>
+  <div class="group">You taught it</div>${mCan('🧭','Trip search','Award seats, fares and cars, compared','twice',true)}${mCan('🧾','Trip receipts','Receipts to Ledger with the project','6 times')}
+  <div class="group">It picked up</div>${mCan('🚆','Train first','A train before a flight under six hours','4 trips')}${mCan('💺','Your seat','Aisle, near the front','bookings')}${mCan('🛂','Papers check','Passport dates and visa rules','October')}</div>
+  <div class="mdetail" style="position:relative"><div class="row" style="gap:14px"><div class="grow"><div style="font-size:26px;line-height:32px;font-weight:600;letter-spacing:-.3px">Trip search</div><div class="t2">You taught Atlas this on Monday. Used twice, last today at 9:53.</div></div>${mb('dots')}</div>
+  <div class="note" style="margin-top:20px;max-width:520px">${tripNote}</div>
+  <div class="semi" style="margin-top:26px">Earlier</div>
+  <div style="max-width:520px"><div class="row" style="padding:10px 0;gap:12px">${tile('clock','sm')}<span class="grow">Monday, 21:10 <span class="t2">· Wayline added</span></span><span class="word">Bring back</span></div><div class="hr"></div>
+  <div class="row" style="padding:10px 0;gap:12px">${tile('clock','sm')}<span class="grow">Monday, 21:04 <span class="t2">· As you first said it</span></span><span class="word">Bring back</span></div></div>
+  <div class="mcomp" style="left:40px;right:40px;bottom:22px"><div class="field"><span>Tell Atlas what to change</span><div class="mic">${ic('mic',16)}</div></div></div></div>`;
+section('m5','Mac · A taught task','The result opens beside the chat, in the place where the computer stands, wide enough for every row. What a bot can do is a list and a note, like the vault, reached from “…” in the chat or the bot’s page.',()=>[
+  win('M7','The whole comparison beside the chat',`${mside('atlas',{egg:'idle',atlas:'Fly Larkwing on points and take the Rondo car.',atlasState:'done'})}<div class="mmain">${mhead('atlas',{state:'done'})}<div class="mchat">${stamp('Today 9:46')}${me('Lisbon, 12 to 19 March.').replace(' gap','')}
+    ${B(pickMsg,'gap')}<div class="card"><div class="frow" style="padding:10px 12px;background:var(--fill-soft)">${tile('note','sm')}<div class="grow"><div class="med cut">Comparison, 14 rows</div><div class="s13 t2 cut">Open beside the chat</div></div></div></div>
+    ${me('Always skip basic economy.')}${bot('Done. No basic economy from now on.')}${foot('Trip search changed')}</div>${mcomp('Atlas')}</div><div class="stage" style="width:600px">${mCmp}</div>`),
+  win('M8','What Atlas can do: the list, and one of them as a note',`${mside('atlas',{egg:'idle',atlas:'Fly Larkwing on points and take the Rondo car.'})}${mCanDo}`),
+],{one:true});
+
+const q=new URLSearchParams(location.search),only=q.get('only'),theme=q.get('t');
+if(theme)document.body.classList.add('only-'+theme);
+const main=document.getElementById('main'),toc=document.getElementById('toc');
+/* The same drawing stands in both sets, so every gradient id gets the set's letter. */
+const uniq=(h,t)=>h.replace(/ id="([\w-]+)"/g,` id="$1-${t}"`).replace(/url\(#([\w-]+)\)/g,`url(#$1-${t})`);
+for(const s of SECTIONS){
+  if(only&&!only.split(',').includes(s.id))continue;
+  main.insertAdjacentHTML('beforeend',`<section id="${s.id}"><h2>${s.title}</h2><p>${s.note}</p><div class="set t-light">${uniq(s.phones().join(''),'l')}</div><div class="set t-dark">${uniq(s.phones().join(''),'d')}</div></section>`);
+  toc.insertAdjacentHTML('beforeend',`<a href="#${s.id}">${s.title.replace(/^(\d+) · /,'$1 ')}</a>`);
+}
+if(only){document.querySelector('.top').remove();toc.remove();}
+else{
+  const modes=['Light and dark','Light only','Dark only'],cls=['','only-light','only-dark'];let m=0;
+  const btn=document.createElement('button');btn.textContent=modes[0];
+  btn.onclick=()=>{document.body.classList.remove(cls[m]||'x');m=(m+1)%3;if(cls[m])document.body.classList.add(cls[m]);btn.textContent=modes[m];};
+  toc.appendChild(btn);
+}
+main.insertAdjacentHTML('beforeend','<div style="height:80px"></div>');
+document.body.dataset.h=document.documentElement.scrollHeight;
+</script>
+</body>
+</html>
