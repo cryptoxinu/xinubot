@@ -13,15 +13,18 @@ import type {
 
 /** What the policy engine gives to other parts of the daemon. */
 export * from './types.ts';
+export { type Ask, type Condition, type SignatureReason, signature, term } from './asks.ts';
 export {
   onPolicyChange,
   onPolicyConfirm,
   registerFacts,
   registerFloor,
+  registerFolderPlace,
   registerGrantLimit,
   registerHelperGated,
   registerRepliedTo,
   registerServerTools,
+  registerStoreAccess,
   registerSubjectRule,
   setUnattendedGate,
 } from './registries.ts';
