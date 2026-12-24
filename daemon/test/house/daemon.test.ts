@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HouseActAnswer, HouseCard, JsonObject } from '@xinu/proto';
+import { PLACE } from '../../src/house/simulated-host.ts';
 import { until } from '../support/model-lab.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { act, now, pair, view, withHouse } from './support/with-daemon.ts';
@@ -84,7 +85,10 @@ test('house.daemon: a new room is in home/, and "Remove the house" leaves no key
   assert.equal(secrets(), '{"house.fabric":""}');
   for (const table of ['house', 'house_links', 'house_devices', 'house_parts', 'house_rooms', 'house_log'])
     assert.equal(d.rows(`SELECT count(*) AS n FROM ${table}`)[0]?.['n'], 0, table);
-  const left = readdirSync(join(d.root, 'house')).filter((f) => !f.startsWith('simulated-'));
+  // What the simulated house itself wrote: the place it is at, and its store of keys, empty by now.
+  const left = readdirSync(join(d.root, 'house')).filter(
+    (f) => f !== PLACE && f !== 'simulated-secrets.json',
+  );
   assert.deepEqual(left, [], 'no file of the house');
   assert.throws(() => readFileSync(file), /ENOENT/);
   assert.throws(() => house.keeper.client, /home|running/);
