@@ -72,7 +72,14 @@
           outcomes: [HouseActOutcome(part: id, result: .refused, at: time)], code: .houseRefused)
       }
       let before = part
-      set(id, request, .assumed)
+      // Of a lock is never said that it is so before it says so itself. What is asked stands beside it.
+      if isLocking {
+        tell(id) { part, _ in
+          part.asked = HouseSetting(ability: request.ability, value: request.value)
+        }
+      } else {
+        set(id, request, .assumed)
+      }
       try? await Task.sleep(for: house?.delay ?? .zero)
       if house?.silent.contains(id) == true {
         tell(id) {
@@ -95,6 +102,7 @@
       tell(id) { part, _ in
         part.state.removeAll { $0.ability == state.ability }
         part.state.append(state)
+        part.asked = nil
       }
     }
 
@@ -117,7 +125,10 @@
       guard let index = house?.view.parts.firstIndex(where: { $0.id == id }) else { return }
       change(&house!.view.parts[index], time)
       let part = house!.view.parts[index]
-      sayNow([HousePartNow(id: id, reach: part.reach, since: part.since, state: part.state)])
+      sayNow([
+        HousePartNow(
+          id: id, reach: part.reach, since: part.since, state: part.state, asked: part.asked)
+      ])
     }
 
     private func sayNow(_ parts: [HousePartNow], again: Bool? = nil) {

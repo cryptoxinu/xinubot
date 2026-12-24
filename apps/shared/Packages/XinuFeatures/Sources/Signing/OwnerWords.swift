@@ -34,6 +34,7 @@ enum OwnerWords {
     case .purge: "Delete for good"
     case .resume: "Let it work"
     case .houseRemove: "Remove the house"
+    case .houseNoHeat: "It does not heat"
     case .folder: "Give access"
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
     case .device: "Add device"

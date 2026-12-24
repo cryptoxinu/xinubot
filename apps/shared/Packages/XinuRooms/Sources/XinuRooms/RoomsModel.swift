@@ -13,6 +13,8 @@ public final class RoomsModel {
   struct Asked: Equatable {
     let id: Int
     let setting: HouseSetting
+    /// The server has given it on and waits for the thing, as for a lock.
+    var isSent = false
   }
 
   /// What a tile says for a moment after an act that did not happen.
@@ -213,7 +215,7 @@ public final class RoomsModel {
       let id = new.parts[index].id
       let (told, setting) = split(new.parts[index].state, before: part(id)?.state ?? [])
       new.parts[index].state = told
-      assumed[id] = setting
+      assumed[id] = new.parts[index].asked ?? setting
     }
     view = new
     asOf = max(asOf, new.asOf)
@@ -234,8 +236,7 @@ public final class RoomsModel {
         var part = view?.parts[index]
       else { continue }
       let before = part
-      (part.state, assumed[new.id]) = split(new.state, before: part.state)
-      (part.reach, part.since) = (new.reach, new.since)
+      take(new, into: &part)
       if part != before { view?.parts[index] = part }
       if part.state.map(\.value) != before.state.map(\.value) || part.answers != before.answers {
         say(nil, of: new.id)
@@ -245,6 +246,15 @@ public final class RoomsModel {
     // A part that is not here yet came with this frame, or more than values is another.
     let isNew = now.parts.contains { part($0.id) == nil }
     if now.again == true || isNew { read() }
+  }
+
+  private func take(_ new: HousePartNow, into part: inout HousePart) {
+    let (told, setting) = split(new.state, before: part.state)
+    assumed[new.id] = new.asked ?? setting
+    // The server asks it nothing any more, so the ring ends: it is there, it is stuck or it said nothing.
+    if part.asked != nil, new.asked == nil, asked[new.id]?.isSent == true { end(new.id) }
+    (part.state, part.asked) = (told, new.asked)
+    (part.reach, part.since) = (new.reach, new.since)
   }
 
   /// Takes apart what a device told and what is only assumed. In the place of an assumed value stays the last one that
@@ -320,6 +330,7 @@ public final class RoomsModel {
 
   private func finish(_ id: PartId, _ ask: Asked, _ outcome: HouseActOutcome?) {
     guard asked[id] == ask else { return }
+    var ask = ask
     switch outcome?.result.rawValue {
     case "confirmed":
       // The device has said so. Its own word may come a moment later over the stream.
@@ -335,8 +346,11 @@ public final class RoomsModel {
       view?.parts[index].state = state
     case "sent":
       // It moves. The stream tells when it is there.
+      ask.isSent = true
+      asked[id] = ask
       end(id, ask, after: Self.moveEnd, note: .didNotAnswer)
-    case "replaced": stop(id, ask, nil)
+    // Of a thing that is stuck its own word says so.
+    case "replaced", "failed": stop(id, ask, nil)
     case "refused": stop(id, ask, .refused)
     default: stop(id, ask, .didNotAnswer)
     }
@@ -383,8 +397,10 @@ public final class RoomsModel {
         return
       }
       say(nil, of: id)
-      (part.state, assumed[id]) = split(new.state, before: part.state)
-      (part.reach, part.since) = (new.reach, new.since)
+      take(
+        HousePartNow(
+          id: id, reach: new.reach, since: new.since, state: new.state, asked: new.asked),
+        into: &part)
       view?.parts[index] = part
     } catch HouseError.notSent {
       say(.notSent, of: id)

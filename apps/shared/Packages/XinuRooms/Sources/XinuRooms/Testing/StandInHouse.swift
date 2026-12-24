@@ -42,7 +42,8 @@
         .now(
           HouseNow(
             parts: [
-              HousePartNow(id: part, reach: now.reach, since: now.since, state: now.state)
+              HousePartNow(
+                id: part, reach: now.reach, since: now.since, state: now.state, asked: now.asked)
             ], line: "", on: 0), at: at))
     }
 

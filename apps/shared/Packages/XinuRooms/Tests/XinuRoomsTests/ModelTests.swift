@@ -108,6 +108,44 @@ import XinuSync
     try await eventually("locked") { house.look("Front door").line == "Locked" }
   }
 
+  /// Another phone asked. Of a lock the server says so beside its state, which stays the lock's own last word.
+  @Test func whatIsAskedOfALockIsNoWordOfTheLock() async throws {
+    var sample = SampleHouse.design()
+    sample.change("Front door") { told(&$0, .lock, .string("unlocked")) }
+    let house = try await open(sample)
+    let door = house.id("Front door")
+    let locked = HouseSetting(ability: .lock, value: .string("locked"))
+    house.host.tell(door) { $0.asked = locked }
+    try await eventually("on its way") { house.look("Front door").line == "Locking" }
+    #expect(house.look("Front door").isWaiting)
+    #expect(house.model.sum?.sentence.contains("The front door is unlocked.") == true)
+    house.host.tell(door) { $0.asked = nil }
+    try await eventually("as it was") { house.look("Front door").line == "Unlocked" }
+    #expect(!house.look("Front door").isWaiting)
+  }
+
+  /// It tried and it is stuck. The ring ends with the lock's own word, whichever way that comes.
+  @Test(arguments: ["sent", "failed"])
+  func aLockThatJamsSaysSo(result: String) async throws {
+    var sample = SampleHouse.design()
+    sample.change("Front door") { told(&$0, .lock, .string("unlocked")) }
+    let house = try await open(sample)
+    let door = house.id("Front door")
+    let locked = HouseSetting(ability: .lock, value: .string("locked"))
+    house.model.act(door, locked)
+    house.host.tell(door) { $0.asked = locked }
+    house.host.ending = .success(.init(rawValue: result))
+    if result == "sent" {
+      try await eventually("a longer wait") { house.clock.waits.contains(RoomsModel.moveEnd) }
+    }
+    house.host.tell(door) {
+      told(&$0, .lock, .string("jammed"))
+      $0.asked = nil
+    }
+    try await eventually("stuck") { house.look("Front door").line == "Jammed" }
+    #expect(!house.look("Front door").isWaiting)
+  }
+
   @Test func aTapNeverMovesALock() async throws {
     let house = try await open()
     house.host.ending = .success(.confirmed)
