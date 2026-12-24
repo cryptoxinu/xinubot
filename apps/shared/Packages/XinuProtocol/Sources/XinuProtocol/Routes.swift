@@ -1299,13 +1299,15 @@ public struct MemorySearchQuery: Codable, Sendable, Equatable {
   public var q: String?
   public var space: Slug?
   public var bot: Slug?
+  public var before: String?
   public var places: Int?
   public var refs: String?
 
-  public init(q: String? = nil, space: Slug? = nil, bot: Slug? = nil, places: Int? = nil, refs: String? = nil) {
+  public init(q: String? = nil, space: Slug? = nil, bot: Slug? = nil, before: String? = nil, places: Int? = nil, refs: String? = nil) {
     self.q = q
     self.space = space
     self.bot = bot
+    self.before = before
     self.places = places
     self.refs = refs
   }
@@ -1323,6 +1325,133 @@ public struct ForgetRequest: Codable, Sendable, Equatable {
     self.refs = refs
     self.reason = reason
     self.undo = undo
+  }
+}
+
+/// Either refs with to, or undo with an audit id. For to = bot, that bot alone.
+public struct AudienceRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var refs: [FactId]?
+  public var to: To?
+  public var bot: Slug?
+  public var undo: String?
+
+  public init(clientOpId: ClientOpId, refs: [FactId]? = nil, to: To? = nil, bot: Slug? = nil, undo: String? = nil) {
+    self.clientOpId = clientOpId
+    self.refs = refs
+    self.to = to
+    self.bot = bot
+    self.undo = undo
+  }
+
+  public enum To: OpenEnum {
+    case bot
+    case all
+    case unknown(String)
+
+    public static let known: [Self] = [.bot, .all]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "bot": self = .bot
+      case "all": self = .all
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .bot: "bot"
+      case .all: "all"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct AudienceAnswer: Codable, Sendable, Equatable {
+  public var auditId: String
+
+  public init(auditId: String) {
+    self.auditId = auditId
+  }
+}
+
+/// What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it.
+public struct AddFactRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var space: Slug
+  public var bot: Slug
+  public var text: String
+  public var to: To?
+
+  public init(clientOpId: ClientOpId, space: Slug, bot: Slug, text: String, to: To? = nil) {
+    self.clientOpId = clientOpId
+    self.space = space
+    self.bot = bot
+    self.text = text
+    self.to = to
+  }
+
+  public enum To: OpenEnum {
+    case bot
+    case all
+    case unknown(String)
+
+    public static let known: [Self] = [.bot, .all]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "bot": self = .bot
+      case "all": self = .all
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .bot: "bot"
+      case .all: "all"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct AddFactAnswer: Codable, Sendable, Equatable {
+  public var status: Status
+  public var id: String
+
+  public init(status: Status, id: String) {
+    self.status = status
+    self.id = id
+  }
+
+  public enum Status: OpenEnum {
+    case applied
+    case queued
+    case duplicate
+    case unknown(String)
+
+    public static let known: [Self] = [.applied, .queued, .duplicate]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "applied": self = .applied
+      case "queued": self = .queued
+      case "duplicate": self = .duplicate
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .applied: "applied"
+      case .queued: "queued"
+      case .duplicate: "duplicate"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -3099,6 +3228,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/policy/confirm", auth: .device, approvalKey: ["policy", "grant", "folder"], mutation: true, transient: false),
     Route(method: "GET", path: "/memory/search", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/memory/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/memory/audience", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/memory/facts", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/memory/purge", auth: .device, approvalKey: ["purge"], mutation: true, transient: false),
     Route(method: "GET", path: "/entities", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/entities/{id}/merge", auth: .device, approvalKey: nil, mutation: true, transient: false),
