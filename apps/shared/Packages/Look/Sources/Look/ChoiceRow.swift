@@ -36,7 +36,7 @@ public struct ChoiceRow: View {
         KeyCap(key, isPicked: state == .picked).accessibilityHidden(true)
         text.font(state == .picked ? Letters.message.medium : Letters.message)
           .foregroundStyle(state == .passedOver ? Tint.text2 : Tint.ink)
-          .multilineTextAlignment(.leading)
+          .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
       .frame(minHeight: Size.touch)

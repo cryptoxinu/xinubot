@@ -23,6 +23,10 @@ struct InboxScreen: View {
     TimelineView(.periodic(from: .now, by: 20)) { _ in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
+          if cards.isEmpty, textSize.isAccessibilitySize {
+            nothing.padding(.top, Space.l)
+            if !model.earlier.isEmpty { earlier }
+          }
           ForEach(cards, id: \.id) { card in
             block(card)
             if card.id != cards.last?.id { Hairline().padding(.horizontal, Space.page) }
@@ -34,14 +38,10 @@ struct InboxScreen: View {
       .swipeActionsContainer()
     }
     .overlay {
-      if cards.isEmpty {
+      if cards.isEmpty, !textSize.isAccessibilitySize {
         VStack(spacing: 0) {
-          Hero(
-            model.pinned.first?.face ?? .app, state: .done, title: Text("Nothing needs you"),
-            line: Text("Your bots will ask here when something does.")
-          )
-          .padding(.bottom, model.earlier.isEmpty ? Size.emptyLift : Size.emptyLiftOverMore)
-          .frame(maxHeight: .infinity)
+          nothing.padding(.bottom, model.earlier.isEmpty ? Size.emptyLift : Size.emptyLiftOverMore)
+            .frame(maxHeight: .infinity)
           if !model.earlier.isEmpty { earlier }
         }
       }
@@ -68,6 +68,13 @@ struct InboxScreen: View {
   }
 
   private var cards: [CardRecord] { model.needs }
+
+  /// It stands in the middle of the page, and at large letters in the list, where it can be scrolled.
+  private var nothing: some View {
+    Hero(
+      model.pinned.first?.face ?? .app, state: .done, title: Text("Nothing needs you"),
+      line: Text("Your bots will ask here when something does."))
+  }
 
   private func status(_ card: CardRecord) -> CardStatus {
     let item = outbox[card.id]

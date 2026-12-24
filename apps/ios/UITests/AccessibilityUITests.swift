@@ -76,6 +76,44 @@ final class AccessibilityUITests: DemoCase {
     try audit("signing for longer", without: left)
   }
 
+  /// Pages with little on them show every word at the largest letters. The audit names whole words on these pages too, so
+  /// the height of a text is measured against what its words need.
+  func testEmptyPagesWithTheLargestLetters() {
+    app.launchArguments = Self.largestText
+    for (scene, place, words) in [
+      ("empty", "", "Bots that you make on your Mac show up here."),
+      ("scene.quiet", "inbox", "Your bots will ask here when something does."),
+    ] {
+      start(scene, ["XINU_FACTS": "0", "XINU_OPEN": place])
+      let text = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", words))
+        .firstMatch
+      XCTAssertTrue(text.waitForExistence(timeout: Self.patience), "no “\(words)”")
+      let needed = Self.height(of: words, width: text.frame.width)
+      XCTAssertGreaterThan(text.frame.height, needed * 0.9, "“\(words)” is cut")
+    }
+  }
+
+  func testThePickedAnswerWithTheLargestLetters() throws {
+    app.launchArguments = Self.largestText
+    start("scene.heard", ["XINU_FACTS": "0", "XINU_OPEN": "poppy"])
+    see("answered.0")
+    try app.performAccessibilityAudit(for: .textClipped) { issue in
+      if issue.element?.label == "Friday at 19:00" { XCTFail("the picked answer is cut") }
+      return true
+    }
+  }
+
+  private static func height(of words: String, width: CGFloat) -> CGFloat {
+    let font = UIFont.preferredFont(
+      forTextStyle: .body,
+      compatibleWith: UITraitCollection(
+        preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge))
+    let room = CGSize(width: width + 1, height: .greatestFiniteMagnitude)
+    return (words as NSString).boundingRect(
+      with: room, options: .usesLineFragmentOrigin, attributes: [.font: font], context: nil
+    ).height
+  }
+
   func testDraft() throws {
     start("card.draft", ["XINU_FACTS": "0"])
     open("poppy")

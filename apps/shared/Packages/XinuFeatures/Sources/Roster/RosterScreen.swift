@@ -30,6 +30,7 @@ public struct RosterScreen: View {
           rows(found)
           if found.isEmpty { nothingFound }
         } else {
+          if isEmpty, textSize.isAccessibilitySize { empty }
           if !model.pinned.isEmpty { pins }
           rows(model.others)
         }
@@ -38,7 +39,9 @@ public struct RosterScreen: View {
     }
     .swipeActionsContainer()
     .accessibilityIdentifier("roster")
-    .overlay { if isEmpty { empty } }
+    .overlay {
+      if isEmpty, !textSize.isAccessibilitySize { empty.padding(.bottom, Size.emptyLift) }
+    }
     .overlay(alignment: .bottom) { if model.needsCount > 0 { needs } }
     .safeAreaBar(edge: .top, spacing: 0) {
       VStack(spacing: Space.hair) {
@@ -167,6 +170,7 @@ public struct RosterScreen: View {
     model.isLoaded && model.pinned.isEmpty && model.others.isEmpty && model.hidden.isEmpty
   }
 
+  /// It stands above the middle of the page, and at large letters in the list, where it can be scrolled.
   private var empty: some View {
     VStack(spacing: Space.card) {
       FirstBots(state: model.workspace.link.isOutOfReach ? .asleep : .idle)
@@ -177,7 +181,7 @@ public struct RosterScreen: View {
             ? "Bots that you make on your Mac show up here."
             : "They show up when your Mac can be reached."))
     }
-    .padding(.horizontal, Space.xl).padding(.bottom, Size.emptyLift)
+    .padding(.horizontal, Space.xl)
   }
 
   // MARK: Going there
