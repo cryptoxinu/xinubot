@@ -37,24 +37,28 @@ const SIGNED: readonly ProposalKind[] = ['rule', 'automation', 'bot', 'recipe', 
 /** Files of a skill that are read and not run. */
 const READ_ONLY = /\.(?:md|txt|json|ya?ml|csv)$/i;
 
-/** Whether accepting takes a signature by the approval key: what runs later without another question does. */
+/**
+ * Whether accepting takes a signature by the approval key: what runs later without another question does, and so does
+ * taking away who a bot is, or how the owner writes.
+ */
 export function needsKey(kind: ProposalKind, change: Json): boolean {
   if (SIGNED.includes(kind)) return true;
   if (kind !== 'skill' && kind !== 'home_edit') return false;
-  return pathsIn(change).some((path) => {
+  return filesIn(change).some(({ path, isGone }) => {
     const of = kindOf(path);
-    return of === null || of === 'automation' || (of === 'skill' && isScript(path));
+    if (of === null || of === 'automation' || (of === 'skill' && isScript(path))) return true;
+    return isGone && (of === 'soul' || of === 'bot' || (of === 'voice' && path.endsWith('/CARD.md')));
   });
 }
 const isScript = (path: string): boolean => /\/scripts\//.test(path) || !READ_ONLY.test(path);
-function pathsIn(change: Json): string[] {
+function filesIn(change: Json): { path: string; isGone: boolean }[] {
   const files =
     typeof change === 'object' && change !== null && !Array.isArray(change) ? change['files'] : null;
   // A change that names no file is one of which we know nothing.
-  if (!Array.isArray(files)) return [''];
+  if (!Array.isArray(files)) return [{ path: '', isGone: false }];
   return files.map((f) =>
     typeof f === 'object' && f !== null && !Array.isArray(f) && typeof f['path'] === 'string'
-      ? f['path']
-      : '',
+      ? { path: f['path'], isGone: f['text'] === null }
+      : { path: '', isGone: false },
   );
 }

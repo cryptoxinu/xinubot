@@ -4,10 +4,11 @@ import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import type { Edits } from './edits.ts';
 import { spacesOfFiles } from './file-spaces.ts';
-import { diffOf, merged } from './git/lines.ts';
+import { diffOf, merged, wishOf } from './git/lines.ts';
 import { kindOf } from './home-paths.ts';
 import type { HomeFile, HomeRepo } from './home-repo.ts';
-import type { Accepted, Proposal, ProposalApplier, ProposalDraft } from './proposals.ts';
+import { needsKey } from './needs-proposal.ts';
+import type { Accepted, Proposal, ProposalApplier, ProposalDraft, ProposalQueue } from './proposals.ts';
 import { linesOfFiles } from './long-diff.ts';
 import { jobOff, skillOff } from './recipe.ts';
 import type { Roster } from './roster.ts';
@@ -53,28 +54,67 @@ export function draftOfFiles(
     short: linesOfFiles(diffs),
     change: change,
     spaces: spacesOfFiles(r, o, files),
-    same: { files: files.map(({ path, text }) => ({ path, text })), outside: from.outside === true },
+    // The same words on other lines are another wish, and a change elsewhere in the file makes no other one of it.
+    same: {
+      files: files.map(({ path, text }) => ({ path, ...wishOf(view?.read(path) ?? null, text) })),
+      outside: from.outside === true,
+    },
   };
 }
 
-/** The texts that accepting writes: the proposed ones with what changed in the file since. */
+/**
+ * A proposed text with what changed in the file since, null for a file that goes. Undefined when the lines that it
+ * touches have changed. What is signed is taken byte for byte, so nothing that came later is joined with it.
+ */
+function textNow(
+  r: Reader,
+  home: HomeRepo,
+  p: Proposal,
+  { path, text, base }: Wanted,
+): string | null | undefined {
+  if ((home.lastChange(r, path)?.changeId ?? null) === base) return text;
+  if (needsKey(p.kind, p.change)) return undefined;
+  const now = home.view(r)?.read(path) ?? null;
+  const was = base === null ? null : home.sides(r, base).after.read(path);
+  return was === null || now === null || text === null ? undefined : (merged(was, now, text) ?? undefined);
+}
+
+/**
+ * After a change of these files, in its transaction: a proposal that nobody can accept any more, or that is in force by
+ * now, waits for nobody. `again`: asks anew for a text that stood in the proposal alone. `but`: the one being accepted.
+ */
+export function lapseStale(
+  t: Tx,
+  o: { home: HomeRepo; proposals: ProposalQueue; again: (t: Tx, file: HomeFile) => void },
+  paths: readonly string[],
+  but: string | undefined,
+): void {
+  const view = o.home.view(t);
+  for (const p of o.proposals.openOn(t, paths)) {
+    if (p.id === but) continue;
+    const { files } = changeOf(p);
+    const texts = files.map((f) => ({ path: f.path, text: textNow(t, o.home, p, f) }));
+    const isStale = texts.some((x) => x.text === undefined);
+    if (!isStale && texts.some((x) => x.text !== (view?.read(x.path) ?? null))) continue;
+    o.proposals.lapse(t, p.id);
+    if (isStale && isKept(p)) for (const { path, text } of files) o.again(t, { path, text });
+  }
+}
+
+/** The texts that accepting writes. */
 function textsNow(t: Tx, home: HomeRepo, p: Proposal, editedText: string | undefined): HomeFile[] {
   const { files } = changeOf(p);
   if (editedText !== undefined && files.length > 1)
     throw new XinuError('invalid_argument', 'only one file is edited before it is taken', {
       field: 'editedText',
     });
-  return files.map(({ path, text: proposed, base }) => {
-    const text = editedText ?? proposed;
-    const now = home.view(t)?.read(path) ?? null;
-    if ((home.lastChange(t, path)?.changeId ?? null) === base) return { path, text };
-    const was = base === null ? null : home.sides(t, base).after.read(path);
-    const joined = was === null || now === null || text === null ? null : merged(was, now, text);
-    if (joined === null)
+  return files.map((f) => {
+    const text = textNow(t, home, p, editedText === undefined ? f : { ...f, text: editedText });
+    if (text === undefined)
       throw new XinuError('conflict', 'the file has changed since this was proposed', {
-        ...{ reason: 'changed_since', path },
+        ...{ reason: 'changed_since', path: f.path },
       });
-    return { path, text: joined };
+    return { path: f.path, text };
   });
 }
 

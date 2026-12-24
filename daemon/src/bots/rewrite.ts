@@ -12,6 +12,7 @@ import { changedTree, filesUnder, treeDiff } from './git/trees.ts';
 import { showOnDisk } from './home-disk.ts';
 import { appliedOf, headOf, setMeta, swapOf } from './home-log.ts';
 import type { EditVersion, Rewritten } from './home-repo.ts';
+import { carryKept } from './kept-commits.ts';
 import { reachable } from './transfer.ts';
 import type { WorkFiles } from './work-files.ts';
 
@@ -89,6 +90,11 @@ export async function rewrite(o: {
   // From here on without a pause. What was committed while the check ran is added first.
   for (const c of open()) step(c.oid, c);
   const head = [...commits.values()].at(-1) ?? last;
+  carryKept(old, fresh, {
+    isOurs: (oid) => commits.has(oid),
+    newOf: (oid) => commits.get(oid) ?? null,
+    blobFor,
+  });
   FAULT: fault('rewrite_objects');
   const result: Rewritten = {
     map: [...commits].filter(([a, b]) => a !== b).map(([oldCommit, newCommit]) => ({ oldCommit, newCommit })),
@@ -120,18 +126,26 @@ export function finishSwap(store: Store, root: string, work: WorkFiles, now: num
   if (existsSync(coming)) {
     const fresh = new Repository(coming);
     if (existsSync(place)) {
-      const old = filesAt(new Repository(place), applied);
+      const before = new Repository(place);
+      const old = filesAt(before, applied);
       const now = filesAt(fresh, swap);
       const changes = [...new Set([...old.keys(), ...now.keys()])].map(
         (path) => [path, { before: old.get(path) ?? null, after: now.get(path) ?? null }] as const,
       );
       showOnDisk(work, new Map(changes), (oid) => fresh.objects.body(oid, 'blob'));
       FAULT: fault('rewrite_files');
+      // What was committed by hand since the new history was written.
+      const same = applied === null ? new Map<string, string>() : pairs(before, applied, fresh, swap);
+      carryKept(before, fresh, {
+        isOurs: (oid) => same.has(oid),
+        newOf: (oid) => same.get(oid) ?? null,
+        blobFor: (_, oid) => fresh.objects.write('blob', before.objects.body(oid, 'blob')),
+      });
       renameSync(place, away);
       flushFolder(root);
       FAULT: fault('rewrite_old_away');
     }
-    fresh.moveTo(swap, readCommit(fresh.objects, swap).tree);
+    fresh.moveTo(swap, readCommit(fresh.objects, swap).tree, () => true);
     renameSync(coming, place);
     flushFolder(root);
     FAULT: fault('rewrite_new_in');
@@ -144,6 +158,14 @@ export function finishSwap(store: Store, root: string, work: WorkFiles, now: num
     setMeta(t, 'home_applied', swap, now);
     setMeta(t, 'home_swap', null, now);
   });
+}
+
+/** Each commit of the old history with the one that stands for it: both have the same number, counted from the first. */
+function pairs(old: Repository, applied: string, fresh: Repository, head: string): Map<string, string> {
+  const ids = (r: Repository, from: string): string[] =>
+    [...history(r.objects, from)].map((c) => c.oid).reverse();
+  const now = ids(fresh, head);
+  return new Map(ids(old, applied).flatMap((oid, i) => (now[i] === undefined ? [] : [[oid, now[i]]])));
 }
 
 const filesAt = (r: Repository, commit: string | null): Map<string, string> =>

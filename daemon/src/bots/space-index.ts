@@ -1,22 +1,25 @@
 import type { Reader } from '../engine/rows.ts';
 import { textTokens } from '../prompt/estimate.ts';
 import { type SPACES, SPACE_NAMES } from './names.ts';
+import type { HomeRepo } from './home-repo.ts';
 import type { Roster } from './roster.ts';
+import { isRoleFromOutside } from './text-origin.ts';
 
 /** The part of the prompt has 100, and its title takes the rest. */
 const MAX_TOKENS = 90;
 
 /**
  * The name of the space and the bots that work there, for the prompt of each of them: the primary one, then the others
- * by their last run. As many names as fit come first, then what each is for, in the same order.
+ * by their last run. As many names as fit come first, then what each is for, in the same order. A line of purpose that
+ * came from outside is no word of ours, and stands in no prompt of another bot.
  */
-export function spaceIndex(r: Reader, roster: Roster, space: string): string {
+export function spaceIndex(r: Reader, home: HomeRepo, roster: Roster, space: string): string {
   const bots = roster
     .all(r)
     .filter((b) => b.state === 'active' && b.rights.spaces.includes(space))
     .map((b) => ({
       slug: b.slug,
-      role: b.file?.role ?? '',
+      role: isRoleFromOutside(r, home, b.slug, b.file?.role ?? '') ? 'from a recipe' : (b.file?.role ?? ''),
       primary: b.rights.primary,
       at: lastRun(r, b.slug, space),
     }))

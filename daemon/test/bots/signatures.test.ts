@@ -5,6 +5,7 @@ import { noticeThread } from '../../src/engine/health.ts';
 import { loosenedBy } from '../../src/policy/loosens.ts';
 import { brokenItems } from '../../src/policy/signed-items.ts';
 import { type BotsTest, botsStart } from '../support/bots-start.ts';
+import { LeaseLost } from '../../src/engine/types.ts';
 import { rest } from '../support/engine-start.ts';
 import { newSigner } from '../support/signer.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -109,6 +110,48 @@ test('bot.restore: a phone that took the place of another signs once too', async
   const [offer] = b.proposals('rule');
   await b.sign(offer?.id ?? '');
   assert.equal(botOf(b, 'ada').state, 'active');
+});
+
+test('bot.restore: a list is offered without the bot that is gone', async (t) => {
+  const b = await botsStart(t);
+  for (const slug of ['ada', 'ben', 'cleo']) await b.made(slug);
+  await b.right('ada.peers_readable', ['ben', 'cleo']);
+  await b.route('DELETE /bots/{slug}', { params: { slug: 'ben' }, body: { keepKnowledge: false } });
+  await restore(b);
+  const [offer] = b.proposals('rule');
+  assert.match(offer?.diff ?? '', /ada\.peers_readable: .* -> \["cleo"\]/);
+  await b.sign(offer?.id ?? '');
+  assert.deepEqual(botOf(b, 'ada').peers, ['cleo']);
+});
+
+test('bot.key_ended: its runs end with the key, and until then no tool is called', async (t) => {
+  const b = await botsStart(t);
+  await b.made('ada');
+  const w = await b.atWork({ thread: b.thread('work', 'ada') });
+  const mine = await b.atWork();
+  const engine = b.port('engine');
+  const cancel = engine.cancel.bind(engine);
+  engine.cancel = () => undefined;
+  w.ctx.beginStep({ kind: 'tool', tool: 'fixture_read', operation: 'read' });
+  b.port('devices').dropApproval(b.phone.deviceId, b.phone.keyId, b.phone.deviceId);
+  assert.equal(botOf(b, 'ada').state, 'invalid');
+  assert.equal(b.run(w.run.id).state, 'running', 'nobody has ended it yet');
+  assert.throws(() => w.ctx.beginStep({ kind: 'tool', tool: 'fixture_read', operation: 'read' }), LeaseLost);
+  engine.cancel = cancel;
+  cancel(w.run.id, 'bot_invalid');
+  await w.end();
+  assert.deepEqual([b.run(w.run.id).state, b.run(w.run.id).stateReason], ['cancelled', 'bot_invalid']);
+  assert.equal(b.run(mine.run.id).state, 'running', 'the first bot needs no signature');
+});
+
+test('bot.key_ended: nobody has to ask for it', async (t) => {
+  const b = await botsStart(t);
+  await b.made('ada');
+  const w = await b.atWork({ thread: b.thread('work', 'ada') });
+  b.port('devices').dropApproval(b.phone.deviceId, b.phone.keyId, b.phone.deviceId);
+  assert.ok(w.ctx.signal.aborted);
+  await w.end();
+  assert.deepEqual([b.run(w.run.id).state, b.run(w.run.id).stateReason], ['cancelled', 'bot_invalid']);
 });
 
 test('bot.primary_undone: the mark goes back in one step', async (t) => {

@@ -25,9 +25,11 @@ const MAX_BYTES = 4 * MAX_TEXT;
 /**
  * Where a file lies once ours took its place, until a look finds that nobody wrote into it since: an editor may still
  * hold it open. Below it a folder for each, `<the blob it held>.<the blob that took its place>.<any>`, and then its path.
+ * The name ends with `.done` once the new file stands there: without it a crash came between the two.
  */
 const REPLACED = `${FRESH}replaced`;
 const NONE = '-';
+const DONE = '.done';
 
 /** A file that was moved out of the way. */
 export interface Replaced {
@@ -36,6 +38,7 @@ export interface Replaced {
   at: string;
   before: string;
   after: string;
+  isDone: boolean;
 }
 interface Seen {
   stamp: string;
@@ -112,9 +115,11 @@ export class WorkFiles {
     if (data !== null) mkdirSync(dirname(place), { recursive: true, mode: 0o700 });
     const fresh = data === null ? null : freshFile(place, data);
     try {
-      if (expected !== null && !this.#moveAside(path, expected, data)) return;
+      const aside = expected === null ? null : this.#moveAside(path, expected, data);
+      if (expected !== null && aside === null) return;
       FAULT: fault('home_aside');
       if (fresh !== null) this.#putIn(fresh, place);
+      if (aside !== null) this.#done(aside);
     } finally {
       if (fresh !== null) rmSync(fresh, { force: true });
     }
@@ -122,8 +127,8 @@ export class WorkFiles {
     else flushFolder(dirname(place));
   }
 
-  /** False when it is no longer the file that was to be replaced: then it stands in its place again. */
-  #moveAside(path: string, before: string, data: Buffer | null): boolean {
+  /** Null when it is no longer the file that was to be replaced: then it stands in its place again. */
+  #moveAside(path: string, before: string, data: Buffer | null): Replaced | null {
     const after = data === null ? NONE : oidOf('blob', data);
     const at = join(this.#root, REPLACED, `${before}.${after}.${randomUUID()}`, path);
     mkdirSync(dirname(at), { recursive: true, mode: 0o700 });
@@ -131,10 +136,33 @@ export class WorkFiles {
       renameSync(join(this.#root, path), at);
     } catch (e) {
       this.#drop(at, path);
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw e;
     }
-    return !this.#restore({ path, at, before, after });
+    const aside = { path, at, before, after, isDone: data === null };
+    return this.#restore(aside) ? null : aside;
+  }
+  #done(r: Replaced): void {
+    const folder = r.at.slice(0, -r.path.length - 1);
+    if (!r.isDone && !folder.endsWith(DONE)) renameSync(folder, `${folder}${DONE}`);
+  }
+
+  /** Ends what a crash cut off between the old file and the new one. `body`: what a blob holds, null when it is gone. */
+  finish(body: (oid: string) => Buffer | null): void {
+    for (const r of this.replaced()) {
+      if (r.isDone || this.#restore(r)) continue;
+      const place = join(this.#root, r.path);
+      if (lstatSync(place, { throwIfNoEntry: false }) === undefined) {
+        const fresh = freshFile(place, body(r.after) ?? bytesAt(r.at));
+        try {
+          this.#putIn(fresh, place);
+        } finally {
+          rmSync(fresh, { force: true });
+        }
+        flushFolder(dirname(place));
+      }
+      this.#done(r);
+    }
   }
 
   /** Puts a file back that somebody wrote to. When another stands there by now, both are kept. */
@@ -163,7 +191,7 @@ export class WorkFiles {
   /** Whether a crash cut this change off after the old file was moved. Afterwards the file may be written as a new one. */
   wasCutOff(path: string, before: string, after: string | null): boolean {
     const cut = this.replaced().find(
-      (r) => r.path === path && r.before === before && r.after === (after ?? NONE),
+      (r) => !r.isDone && r.path === path && r.before === before && r.after === (after ?? NONE),
     );
     return cut !== undefined && !this.#restore(cut);
   }
@@ -179,7 +207,8 @@ export class WorkFiles {
         .filter((e) => !e.isDirectory())
         .map((e) => {
           const at = join(e.parentPath, e.name);
-          return { path: relative(join(root, name), at), at, before, after };
+          const isDone = name.endsWith(DONE) || after === NONE;
+          return { path: relative(join(root, name), at), at, before, after, isDone };
         });
     });
   }

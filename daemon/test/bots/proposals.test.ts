@@ -187,3 +187,85 @@ test('proposal.large: a long text is a file of its own, and what is signed names
   await b.accept(edit.id, { plain: true });
   assert.ok(b.text('bots/ben/notes/n0.md')?.endsWith(long));
 });
+
+test('proposal.private_same: a wish in a private chat does not swallow that of another chat', async (t) => {
+  const b = await withClient(t);
+  await b.made('ada', { spaces: ['work', 'personal'] });
+  const ask = async (thread: string): Promise<string> => {
+    const w = await b.atWork({ thread });
+    const args = { bot: 'ada', path: 'SOUL.md', newText: 'Ada is brief.\n', reason: 'You said so' };
+    const said = await b.admin(w, 'propose_edit', { ...args, baseCommit: b.commitOf('bots/ada/SOUL.md') });
+    await w.end();
+    return said.proposalId;
+  };
+  const hidden = b.thread('work', 'ada');
+  b.tx((x) => x.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([b.phone.deviceId, hidden]));
+  const first = await ask(hidden);
+  const open = await ask(b.thread('work', 'ada'));
+  assert.notEqual(open, first);
+  assert.equal(await ask(hidden), first);
+  assert.equal(cardsOf(b, open).length, 1);
+  assert.equal(await ask(b.thread('work', 'ada')), open, 'what every chat of the space sees is asked once');
+  assert.notEqual(await ask(b.thread('personal', 'ada')), open);
+  // A no in the private chat says nothing in the open one.
+  await b.reject(first);
+  assert.equal(await ask(b.thread('work', 'ada')), open);
+});
+
+test('proposal.line_space: a line and a name of the other space stand in no chat of this one', async (t) => {
+  const b = await withClient(t);
+  await b.made('ada', { spaces: ['work', 'personal'] });
+  const work = b.thread('work');
+  const path = 'bots/ada/corrections.md';
+  b.write(path, '- [personal] The canary sings.\n');
+  await look(b);
+  const [first] = b.proposals('home_edit');
+  assert.deepEqual([first?.target, cardsOf(b, first?.id ?? '')], [path, []]);
+  const home = b.thread('personal');
+  await b.reject(first?.id ?? '');
+  b.write(path, '- [personal] The canary sleeps.\n');
+  await look(b);
+  const [second] = b.proposals('home_edit');
+  const [card, ...more] = cardsOf(b, second?.id ?? '');
+  assert.deepEqual([card?.thread, card?.labels.spaces, more], [home, ['personal'], []]);
+  b.write(path, '- [work] The report is due.\n');
+  await look(b);
+  const [third] = b.proposals('home_edit');
+  assert.deepEqual(
+    cardsOf(b, third?.id ?? '').map((c) => c.thread),
+    [work],
+  );
+});
+
+test('home.notice_space: a file that cannot be used is named in a chat of its space alone', async (t) => {
+  const b = await withClient(t);
+  await b.made('ada', { spaces: ['work', 'personal'] });
+  const work = b.thread('work');
+  const notices = () =>
+    b.read((r) =>
+      r
+        .prepare(
+          "SELECT thread_id, body, labels FROM cards WHERE kind = 'notice' AND state = 'open' ORDER BY id",
+        )
+        .all()
+        .filter((c) => String(c['body']).includes('home_unusable'))
+        .map((c) => ({
+          thread: String(c['thread_id']),
+          text: (JSON.parse(String(c['body'])) as { text: string }).text,
+          spaces: (JSON.parse(String(c['labels'])) as Card['labels']).spaces,
+        })),
+    );
+  b.write('bots/ada/memory/personal/MEMORY.md', 'x'.repeat(500_000));
+  await look(b);
+  const [only, ...others] = notices();
+  assert.deepEqual([only?.thread, only?.spaces, others], [work, [], []]);
+  assert.match(only?.text ?? '', /^Something of another space was changed on the disk/);
+  assert.ok(!only?.text.includes('personal'));
+
+  const home = b.thread('personal');
+  await look(b);
+  const there = notices().find((n) => n.thread === home);
+  assert.match(there?.text ?? '', /bots\/ada\/memory\/personal\/MEMORY\.md/);
+  assert.deepEqual(there?.spaces, ['personal']);
+  assert.ok(notices().every((n) => n.thread === home || !n.text.includes('MEMORY')));
+});

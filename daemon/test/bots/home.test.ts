@@ -238,6 +238,7 @@ test('home.outside_edits', async (t) => {
   assert.deepEqual(hand.edits, [{ path: NOTE, text: 'by hand\n', kept: true }]);
   assert.equal(await h.home.read(NOTE), 'note\n');
   h.home.takeBranch();
+  h.home.forget(hand.edits);
   assert.deepEqual(h.home.outside(), { edits: [], unusable: [], branch: null });
   assert.equal(gitIn(h.root, 'status', '--porcelain'), '');
   gitIn(h.root, 'remote', 'add', 'origin', 'https://git.example/x');

@@ -18,7 +18,7 @@ test('prefix.starters: each starter bot is under the cap of a prefix', async (t)
     await b.made(`the-${slug}`, {
       ...{ spaces: ['work', 'personal'], recipe: starter(slug), name: `The ${slug}` },
     });
-  const index = b.read((r) => spaceIndex(r, b.port('roster'), 'personal'));
+  const index = b.read((r) => spaceIndex(r, b.port('homeRepo'), b.port('roster'), 'personal'));
   const core = TOOL_ORDER.map((name) => fakeTool(name, { do: {} }));
   for (const slug of starters()) {
     const { prefix, over } = assemble({

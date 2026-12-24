@@ -4,14 +4,16 @@ import { MAX_NAME } from './bot-file.ts';
 import { foldedName } from './home-paths.ts';
 import type { Roster } from './roster.ts';
 
-/** Letters of other scripts, and signs, that are drawn as one of ours. After folding, so small ones alone. */
-const DRAWN_AS: Readonly<Record<string, string>> = {
-  ...{ а: 'a', в: 'b', е: 'e', з: '3', і: 'l', ј: 'j', к: 'k', м: 'm', н: 'h', о: 'o' },
-  ...{ р: 'p', с: 'c', т: 't', у: 'y', х: 'x', ѕ: 's', ԁ: 'd', ԛ: 'q', ԝ: 'w', һ: 'h', ь: 'b', ӏ: 'l' },
-  ...{ α: 'a', β: 'b', γ: 'y', ε: 'e', η: 'n', ι: 'l', κ: 'k', μ: 'u', ν: 'v', ο: 'o', ρ: 'p', τ: 't' },
-  ...{ υ: 'u', χ: 'x', ω: 'w', ϲ: 'c', ϳ: 'j', ı: 'l', ɑ: 'a', ɡ: 'g', ɩ: 'l', ʟ: 'l', ո: 'n', ѵ: 'v' },
-  ...{ '0': 'o', '1': 'l', i: 'l', '|': 'l' },
+/** Letters that are drawn as one of ours, or as one with a stroke, a hook or a tail. After folding, so small ones alone. */
+const LIKE: Readonly<Record<string, string>> = {
+  ...{ a: 'аαɑᴀɐ', b: 'вьβʙƀɓƃ', c: 'сϲᴄƈȼ', d: 'ԁᴅđðɖɗƌ', e: 'еεᴇɇɛǝə', f: 'ꜰƒ', g: 'ɡɢǥɠ' },
+  ...{ h: 'нһʜħɦⱨ', j: 'јϳᴊɉȷ', k: 'кκᴋƙⱪĸ', m: 'мᴍɱ', n: 'ηոɴɲƞŋɳ', o: 'оοᴏøɵ0', p: 'рρᴘƥᵽ' },
+  ...{ l: 'іӏιıɪɨɩʟłƚɫɬɭⱡ1i|', q: 'ԛꞯʠɋ', r: 'ʀɍɽɾ', s: 'ѕꜱʂȿ', t: 'тτᴛŧƭʈⱦ', u: 'υμᴜʉ', v: 'νѵᴠʋ' },
+  ...{ w: 'ԝωᴡⱳ', x: 'хχ', y: 'уγʏɏƴ', z: 'ᴢƶȥɀʐⱬ', '3': 'з', ae: 'æᴁ', oe: 'œɶ' },
 };
+const DRAWN_AS: ReadonlyMap<string, string> = new Map(
+  Object.entries(LIKE).flatMap(([ours, others]) => [...others].map((c) => [c, ours] as const)),
+);
 
 /** What is left of a name when all goes that the eye may miss. Two names with the same rest pass for each other. */
 export function likeness(name: string): string {
@@ -20,7 +22,7 @@ export function likeness(name: string): string {
       .normalize('NFD')
       .replaceAll(/[\p{M}\p{Default_Ignorable_Code_Point}]/gu, ''),
   ]
-    .map((c) => DRAWN_AS[c] ?? c)
+    .map((c) => DRAWN_AS.get(c) ?? c)
     .join('');
   const rest = drawn
     .replaceAll(/[^\p{L}\p{N}]/gu, '')
@@ -30,24 +32,41 @@ export function likeness(name: string): string {
   return rest === '' ? foldedName(name) : rest;
 }
 
+/** What the other bots are called, and whose name or short name each is, by its likeness. */
+function takenNames(r: Reader, roster: Roster, but: string): Map<string, string> {
+  const others = new Map<string, string>();
+  for (const b of roster.all(r)) {
+    if (b.slug === but) continue;
+    for (const taken of [b.slug, b.file?.name ?? b.slug]) others.set(likeness(taken), b.slug);
+  }
+  return others;
+}
+
 /**
  * Refuses a name that somebody could take for that of another bot, or for its short name, and says one that is free. A
  * bot from a file could otherwise call itself as the one the owner trusts.
  */
 export function requireOwnName(r: Reader, roster: Roster, slug: string, name: string): void {
-  const others = new Map<string, string>();
-  for (const b of roster.all(r)) {
-    if (b.slug === slug) continue;
-    for (const taken of [b.slug, b.file?.name ?? b.slug]) others.set(likeness(taken), b.slug);
-  }
-  const other = others.get(likeness(name));
+  requireFree(takenNames(r, roster, slug), { field: 'name', said: name, most: MAX_NAME, gap: ' ' });
+}
+/** The same for the short name of a new bot, which stands wherever another bot reads of it. */
+export function requireOwnSlug(r: Reader, roster: Roster, slug: string): void {
+  requireFree(takenNames(r, roster, slug), { field: 'slug', said: slug, most: MAX_SLUG, gap: '-' });
+}
+const MAX_SLUG = 64;
+
+function requireFree(
+  taken: ReadonlyMap<string, string>,
+  { field, said, most, gap }: { field: string; said: string; most: number; gap: string },
+): void {
+  const other = taken.get(likeness(said));
   if (other === undefined) return;
-  let proposed = name;
-  for (let n = 2; others.has(likeness(proposed)); n++) {
-    const end = ` ${n}`;
-    proposed = `${[...name].slice(0, MAX_NAME - end.length).join('')}${end}`;
+  let proposed = said;
+  for (let n = 2; taken.has(likeness(proposed)); n++) {
+    const end = `${gap}${n}`;
+    proposed = `${[...said].slice(0, most - end.length).join('')}${end}`;
   }
   throw new XinuError('conflict', `the bot ${other} has this name or one that looks like it`, {
-    ...{ reason: 'name_in_use', field: 'name', bot: other, proposed },
+    ...{ reason: 'name_in_use', field, bot: other, proposed },
   });
 }

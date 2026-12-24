@@ -63,6 +63,21 @@ test('bot.names: one that could be taken for another bot is refused, with one th
   for (const other of ['АDA', 'ADA', 'A d.a', 'Аdа', 'Ádà'])
     assert.equal(likeness(other), likeness('Ada'), other);
   assert.equal(likeness('Bernie'), likeness('BemIe'));
+  for (const [other, ours] of [
+    ...([
+      ['ᴀᴅᴀ', 'ada'],
+      ['Øtto', 'otto'],
+      ['Paweł', 'pawel'],
+      ['Ðan', 'dan'],
+    ] as const),
+    ...([
+      ['ꜱᴛᴇᴠᴇ', 'steve'],
+      ['Ħana', 'hana'],
+      ['Æsop', 'aesop'],
+      ['ɴıɴᴀ', 'nina'],
+    ] as const),
+  ])
+    assert.equal(likeness(other), likeness(ours), other);
   assert.notEqual(likeness('Ada'), likeness('Ida'));
   assert.notEqual(likeness('😀'), likeness('😎'));
   assert.notEqual(likeness('日本'), likeness('日木'));
@@ -95,6 +110,23 @@ test('bot.names: one that could be taken for another bot is refused, with one th
     });
   await assert.rejects(rename('АDA'), codeIs('conflict'));
   assert.equal((await rename('Evelyn')).status, 'queued');
+});
+
+test('bot.names: a short name that passes for another one is refused too', async (t) => {
+  const b = await botsStart(t);
+  await b.made('travel', { name: 'Trips' });
+  for (const [slug, proposed] of [
+    ['trave1', 'trave1-2'],
+    ['tr-avel', 'tr-avel-2'],
+    ['trips', 'trips-2'],
+  ] as const) {
+    const { state, report } = await b.bring(RECIPE, slug, ['work'], 'Someone else');
+    assert.deepEqual(
+      [state, report.details?.['reason'], report.details?.['field'], report.details?.['proposed']],
+      ['failed', 'name_in_use', 'slug', proposed],
+    );
+  }
+  await b.made('travel-notes');
 });
 
 test('recipe.twins: names that one disk takes for the same are left out and listed', async (t) => {

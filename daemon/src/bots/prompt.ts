@@ -65,8 +65,7 @@ export function promptParts(o: PromptParts): void {
     const { texts, labels } = read([`bots/${slug}/memory/${space}/MEMORY.md`], space);
     return {
       ...{ memory: texts[0] ?? '', labels },
-      // Its names and lines of purpose stand in files that the owner has signed, each of one short line.
-      spaceIndex: o.store().readTx((r) => spaceIndex(r, o.roster, space)),
+      spaceIndex: o.store().readTx((r) => spaceIndex(r, o.home(), o.roster, space)),
     };
   });
   promptPart(

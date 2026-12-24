@@ -19,8 +19,8 @@ import { readBot } from './bot-file.ts';
 import { applierOfBots } from './bot-proposals.ts';
 import { Edits } from './edits.ts';
 import { Ends } from './ends.ts';
-import { applierOfFiles } from './file-proposals.ts';
-import { type Check, Home } from './home-repo.ts';
+import { applierOfFiles, lapseStale } from './file-proposals.ts';
+import { type Check, Home, type HomeFile } from './home-repo.ts';
 import { recipeImporter } from './import/recipe.ts';
 import { Imports } from './import/registry.ts';
 import type { Makers } from './new-bot.ts';
@@ -39,6 +39,11 @@ const freeAt = (folder: string): number => {
   const disk = statfsSync(folder);
   return disk.bavail * disk.bsize;
 };
+
+/** `state_reason` of a run whose bot is this by now. Of one at work, the space of the run is not its own any more. */
+const ENDS_AS = {
+  ...{ active: 'left_space', archived: 'archived', invalid: 'bot_invalid', removed: 'bot_removed' },
+} as const;
 
 /** A file is good when its reader takes it. */
 const readBy =
@@ -128,7 +133,10 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
   home.addCheck('bots/*/BOT.yaml', readBy(readBot));
   home.addCheck('spaces/*/sharing.yaml', readBy(readSharing));
   home.addCheck('spaces/*/providers.yaml', readBy(readProviders));
-  home.onChange((t, _, { commit, paths }) => {
+  h.extend('devices', (d) => d.onRevoked((t) => stopRuns(t)));
+  home.onChange((t, { proposalId }, { commit, paths }) => {
+    const again = (x: Tx, file: HomeFile): void => outside.askAgain(x, file);
+    lapseStale(t, { home, proposals: queue, again }, paths, proposalId);
     for (const path of paths) {
       const bot = /^bots\/([^/]+)\/BOT\.yaml$/.exec(path)?.[1];
       if (bot === undefined) continue;
@@ -171,7 +179,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     });
   }
 
-  /** The runs that go on for a bot that was put away or removed, or in a space that it has left, and why they end. */
+  /** The runs that go on for a bot that is not at work any more, or in a space that it has left, and why they end. */
   function runsWithoutRight(r: Reader): { id: string; reason: string }[] {
     const bots = new Map(roster.all(r).map((b) => [b.slug, b]));
     return r
@@ -180,9 +188,8 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
       .flatMap((x) => {
         const bot = bots.get(String(x['bot']));
         if (bot?.state === 'active' && bot.rights.spaces.includes(String(x['space']))) return [];
-        const reason =
-          bot === undefined ? 'bot_removed' : bot.state === 'archived' ? 'archived' : 'left_space';
-        return [{ id: String(x['id']), reason }];
+        const state = bot?.state ?? 'removed';
+        return [{ id: String(x['id']), reason: ENDS_AS[state] }];
       });
   }
   /** Together with the change: none of them starts anything more, whatever happens before `endRuns` has ended them. */
@@ -205,7 +212,8 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     };
     health.saw(events);
     if (has('home.changed')) safely('bots.show', () => home.show());
-    if (has('bot.changed')) safely('bots.runs', endRuns);
+    // With a key ends what it signed, and a rule can say which keys count.
+    if (has('bot.changed') || has('device.changed') || has('proposal.resolved')) safely('bots.runs', endRuns);
     if (has('account.changed')) safely('bots.copy', () => store().tx((t) => rights.copy(t, system)));
     for (const e of events) {
       if (e.type !== 'proposal.resolved') continue;

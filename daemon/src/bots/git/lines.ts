@@ -1,3 +1,5 @@
+import type { JsonObject } from '@xinu/proto';
+
 /** What to put in the place of the lines `from` to `to` (not included) of the old text. */
 export interface Hunk {
   from: number;
@@ -95,6 +97,18 @@ const isSame = (a: Hunk, b: Hunk): boolean =>
   a.to === b.to &&
   a.lines.length === b.lines.length &&
   a.lines.every((l, i) => l === b.lines[i]);
+
+/** What a change does, wherever its lines stand by now: the lines it takes, those it puts there, and their neighbours. */
+export function wishOf(before: string | null, after: string | null): JsonObject {
+  const [a, b] = [linesOf(before ?? ''), linesOf(after ?? '')];
+  return {
+    ...{ isNew: before === null, isGone: after === null },
+    hunks: hunksOf(a, b).map((h) => ({
+      ...{ after: a[h.from - 1] ?? null, takes: a.slice(h.from, h.to) },
+      ...{ puts: [...h.lines], before: a[h.to] ?? null },
+    })),
+  };
+}
 
 const CONTEXT = 3;
 /** Follows a line that ends its file without a line break. */

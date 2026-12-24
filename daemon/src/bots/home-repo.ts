@@ -25,7 +25,16 @@ import {
   logChange,
   setMeta,
 } from './home-log.ts';
-import { TakenNames, botOf, commonPath, requireLength, requirePath, spaceOf } from './home-paths.ts';
+import {
+  HOME_FOLDERS,
+  TakenNames,
+  botOf,
+  commonPath,
+  requireLength,
+  requirePath,
+  spaceOf,
+} from './home-paths.ts';
+import { type MadeByHand, keepChanges, madeByHand } from './kept-commits.ts';
 import { finishSwap, rewrite } from './rewrite.ts';
 import { packOf } from './transfer.ts';
 import { type Replaced, WorkFiles } from './work-files.ts';
@@ -133,6 +142,12 @@ export interface HomeParts {
   room(): boolean;
 }
 
+/** `open`: the files that nobody has been asked about, with the edit that asks. Null: it cannot be asked for. */
+interface ByHand extends MadeByHand {
+  open: Map<string, OutsideEdit | null>;
+}
+const isInFolders = (path: string): boolean => HOME_FOLDERS.some((folder) => path.startsWith(`${folder}/`));
+
 /** What takes room away is always done. */
 const FREES: readonly Verb[] = ['remove', 'forget'];
 
@@ -149,6 +164,8 @@ export class Home implements HomeRepo {
   #repository: Repository | null = null;
   /** Where the edits lie that the last look found in files that ours had replaced. */
   readonly #held = new Map<OutsideEdit, Replaced>();
+  /** The commits made by hand that the last look found, by the name under which each is kept, and what it asks for. */
+  readonly #byHand = new Map<string, ByHand>();
   /** Rewriting and copying the history wait for each other. */
   #queue: Promise<unknown> = Promise.resolve();
 
@@ -162,10 +179,15 @@ export class Home implements HomeRepo {
     if (this.#repository === null) {
       mkdirSync(this.#o.root, { recursive: true, mode: 0o700 });
       finishSwap(this.#o.store(), this.#o.root, this.#work, this.#o.clock.now());
-      this.#repository = new Repository(join(this.#o.root, '.git')).make();
+      const git = new Repository(join(this.#o.root, '.git')).make();
+      this.#work.finish((oid) => (git.objects.has(oid) ? git.objects.body(oid, 'blob') : null));
+      this.#repository = git;
     }
     return this.#repository;
   }
+  /** Whether a commit is one of ours, also one from before the history was written anew. */
+  readonly #isOurs = (commit: string): boolean =>
+    this.#o.store().readTx((r) => findChange(r, commit) !== null);
 
   view(r: Reader): HomeView | null {
     const commit = headOf(r);
@@ -284,7 +306,7 @@ export class Home implements HomeRepo {
     const [before, after] = [applied === null ? null : treeAt(applied), treeAt(head)];
     showOnDisk(this.#work, treeDiff(git.objects, before, after), (oid) => git.objects.body(oid, 'blob'));
     FAULT: fault('home_files');
-    git.moveTo(head, after);
+    git.moveTo(head, after, this.#isOurs);
     FAULT: fault('home_branch');
     store.tx((t) => setMeta(t, 'home_applied', head, this.#o.clock.now()));
   }
@@ -356,27 +378,42 @@ export class Home implements HomeRepo {
     if (head === null) return { edits: [], unusable: [], branch: null };
     const { tree } = readCommit(objects, head);
     const files = filesUnder(objects, tree);
-    const edits = new Map<string, OutsideEdit>();
+    const found: OutsideEdit[] = [];
     const unusable = new Set<string>();
     const paths = new Set([...this.#work.all(), ...files.keys()]);
     for (const path of paths) {
       try {
         const oid = this.#work.oidAt(path);
         if (oid === (files.get(path) ?? null)) continue;
-        edits.set(path, { path, text: oid === null ? null : this.#work.text(path) });
+        found.push({ path, text: oid === null ? null : this.#work.text(path) });
       } catch {
         unusable.add(path);
       }
     }
     const branch = this.#git.branch();
-    if (branch !== null && branch !== head) {
-      for (const [path, text] of this.#madeByHand(branch, tree)) {
-        const seen = edits.get(path);
-        if (!unusable.has(path) && (seen === undefined || seen.text === text))
-          edits.set(path, { path, text, kept: true });
+    this.#git.keepHeads(this.#isOurs);
+    this.#byHand.clear();
+    for (const [name, commit] of this.#git.kept()) {
+      const made = madeByHand(objects, commit, this.#isOurs);
+      if (made === null) continue;
+      const open: ByHand['open'] = new Map();
+      for (const path of made.changes.keys()) {
+        const text = this.#wantedBy(made, path, files);
+        if (text === 'settled') continue;
+        if (text === 'unusable') {
+          open.set(path, null);
+          if (isInFolders(path)) unusable.add(path);
+          continue;
+        }
+        // Only the commit holds it for sure: the file may be put back.
+        const seen = found.findIndex((e) => e.path === path && e.text === text.text);
+        const edit: OutsideEdit = { path, ...text, kept: true };
+        found.splice(seen < 0 ? found.length : seen, 1, edit);
+        open.set(path, edit);
       }
+      this.#byHand.set(name, { ...made, open });
     }
-    const found: OutsideEdit[] = [...edits.values()];
+    this.forget([]);
     this.#held.clear();
     for (const r of this.#work.replaced()) {
       try {
@@ -393,34 +430,54 @@ export class Home implements HomeRepo {
     }
     return { edits: found, unusable: [...unusable], branch: branch === head ? null : branch };
   }
-  /** These are kept as proposals now, so the files that held them may go. */
+  /** What a commit made by hand asks for in one file: its text, with what came into the file since. */
+  #wantedBy(
+    { changes }: MadeByHand,
+    path: string,
+    files: ReadonlyMap<string, string>,
+  ): { text: string | null } | 'settled' | 'unusable' {
+    const { before = null, after = null } = changes.get(path) ?? {};
+    const now = files.get(path) ?? null;
+    if (after === now) return 'settled';
+    if (!isInFolders(path)) return 'unusable';
+    const { objects } = this.#git;
+    const textOf = (oid: string | null): string | null =>
+      oid === null ? null : objects.body(oid, 'blob').toString('utf8');
+    try {
+      const [was, mine, text] = [textOf(before), textOf(now), textOf(after)];
+      if (['\0', '\uFFFD'].some((c) => text?.includes(c))) return 'unusable';
+      if (before === now || was === null || mine === null || text === null) return { text };
+      const joined = merged(was, mine, text);
+      return joined === mine ? 'settled' : { text: joined ?? text };
+    } catch (e) {
+      if (e instanceof XinuError) return 'unusable';
+      throw e;
+    }
+  }
+  /** These are kept as proposals now, so what held them may go. What is left over of a commit stays kept. */
   forget(edits: readonly OutsideEdit[]): void {
+    for (const [name, { base, changes, open }] of this.#byHand) {
+      const isLeft = (path: string): boolean => {
+        const edit = open.get(path);
+        return edit !== undefined && (edit === null || !edits.includes(edit));
+      };
+      const left = new Map([...changes].filter(([path]) => isLeft(path)));
+      if (left.size === changes.size) continue;
+      this.#byHand.set(name, { base, changes: left, open });
+      if (left.size === 0) this.#git.forgetKept(name);
+      else keepChanges(this.#git, name, base, new Map([...left].map(([path, { after }]) => [path, after])));
+    }
     for (const edit of edits) {
       const held = this.#held.get(edit);
       if (held !== undefined) this.#work.forget(held);
       this.#held.delete(edit);
     }
   }
-  /** A commit that cannot be read changes nothing: what the owner sees are the files. */
-  #madeByHand(commit: string, tree: string): Map<string, string | null> {
-    const { objects } = this.#git;
-    try {
-      const changes = treeDiff(objects, tree, readCommit(objects, commit).tree);
-      return new Map(
-        [...changes].map(([path, { after }]) => [
-          path,
-          after === null ? null : objects.body(after, 'blob').toString('utf8'),
-        ]),
-      );
-    } catch {
-      return new Map();
-    }
-  }
-  /** Puts the branch back on the commit in force, once what a commit by hand changed is kept as a proposal. */
+  /** Puts the branch back on the commit in force. A commit made by hand stays kept until it is asked for. */
   takeBranch(): void {
     const head = this.#o.store().readTx(headOf);
     if (head !== null && this.#git.branch() !== head)
-      this.#git.moveTo(head, readCommit(this.#git.objects, head).tree);
+      this.#git.moveTo(head, readCommit(this.#git.objects, head).tree, this.#isOurs);
   }
   /** Puts one file back as it is in force, unless it changed again since the owner saw it. */
   putBack(path: string, seen: string | null): void {

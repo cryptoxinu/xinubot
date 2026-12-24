@@ -35,6 +35,7 @@ import { names } from '../../policy/settings.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
 import type { LabelStore, Tool, ToolContext, ToolResult } from '../types.ts';
+import { correctionsIn, hasForeignLine } from './corrections.ts';
 
 const NAME = 'bot_admin';
 /** An approval shows no more than this (`readPayload`), so a larger bot comes as an import. */
@@ -257,13 +258,20 @@ export function botAdmin(o: BotAdminParts): Tool {
   function read(args: { bot?: string; path?: string }, ctx: ToolContext): ToolResult {
     const slug = args.bot ?? ctx.bot;
     return o.store().readTx((r) => {
-      botHere(r, slug, ctx);
-      if (slug !== ctx.bot && !forOthers(r, ctx.bot, 'read')) blocked('a bot reads only its own files');
+      const { rights } = botHere(r, slug, ctx);
+      const isOwn = slug === ctx.bot;
+      if (!isOwn && !forOthers(r, ctx.bot, 'read')) blocked('a bot reads only its own files');
+      const isAll = isOwn || o.roster.find(r, ctx.bot)?.rights.primary === true;
       const view = o.repo.view(r);
       const root = `bots/${slug}/`;
-      const files = (view?.list(`bots/${slug}`) ?? []).filter((path) =>
-        isReadIn(r, o, path, view?.read(path) ?? '', ctx.space),
-      );
+      const textIn = (path: string): string | null => {
+        const kind = kindOf(path);
+        const now = view?.read(path) ?? '';
+        if (kind === null || (!isAll && !OF_ANOTHER.includes(kind))) return null;
+        if (kind === 'corrections') return correctionsIn(r, now, { space: ctx.space, works: rights.spaces });
+        return isReadIn(r, o, path, now, ctx.space) ? now : null;
+      };
+      const files = (view?.list(root) ?? []).filter((path) => textIn(path) !== null);
       const commitOf = (path: string): string => o.repo.lastChange(r, path)?.commit ?? '';
       if (args.path === undefined) {
         // The name of a file may be the words of whoever sent the bot.
@@ -277,10 +285,11 @@ export function botAdmin(o: BotAdminParts): Tool {
         );
       }
       const path = args.path.startsWith(root) ? args.path : root + args.path;
-      const found = files.includes(path) ? (view?.read(path) ?? null) : null;
+      const found = files.includes(path) ? textIn(path) : null;
       if (found === null)
         throw new XinuError('not_found', 'there is no such file for this chat', { field: 'path' });
-      const labels = labelsOfText({ outside: isFromOutside(r, o.repo, path, found), space: ctx.space });
+      const outside = isFromOutside(r, o.repo, path, found) || hasForeignLine(kindOf(path), found);
+      const labels = labelsOfText({ outside, space: ctx.space });
       return answer(
         { bot: slug, path: path.slice(root.length), commit: commitOf(path), text: found },
         { labels: isSensitive(found) ? { ...labels, private: true, privateSources: ['note'] } : labels },
@@ -381,7 +390,7 @@ export function botAdmin(o: BotAdminParts): Tool {
     name: NAME,
     load: 'deferred',
     description:
-      'Make a new bot, read the texts of a bot (its soul, memory, notes and settings) and propose a change of one, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; another mode in BOT.yaml waits for a signature.',
+      'Make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; another mode in BOT.yaml waits for a signature.',
     localSummary: 'Make a bot, read and propose changes of a bot’s texts, save a bot as a file.',
     operations: {
       create: { schema: CREATE, effect: 'external_effect', labels: NONE },
@@ -440,6 +449,9 @@ function isReadIn(r: Reader, o: BotAdminParts, path: string, now: string, space:
   const spaces = spacesOfFiles(r, { home: o.repo, roster: o.roster }, [{ path, text: now }]);
   return spaces?.length === 1 && spaces[0] === space;
 }
+/** What a bot that improves the others reads of them: who each is, what it is for, and what the owner corrected. */
+const OF_ANOTHER: readonly HomeKind[] = ['soul', 'bot', 'corrections'];
+
 const isSensitive = (note: string): boolean => {
   const said = fieldOf(note, 'sensitive');
   return said !== undefined && said !== false;

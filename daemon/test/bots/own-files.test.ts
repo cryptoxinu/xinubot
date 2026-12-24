@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { BotRecipe, JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
-import { botsStart } from '../support/bots-start.ts';
+import { readRecipe } from '../../src/bots/recipe.ts';
+import { RECIPE, botsStart } from '../support/bots-start.ts';
+import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { NO_LABELS, codeIs } from '../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -129,12 +132,12 @@ const admin = (operation: string, args: JsonObject): Turn['events'] => [
   { stop: 'tool_calls' },
 ];
 /** What a model does: it takes the commit from the result that it has just read. */
-const proposes = (d: () => WholeDaemon, path: string, newText: () => string): Turn => ({
+const proposes = (d: () => WholeDaemon, path: string, newText: () => string, bot = 'primary'): Turn => ({
   get events() {
     const seen = [...JSON.stringify(d().server.calls().at(-1)).matchAll(/commit\\+":\\+"([0-9a-f]{40})/g)];
     const baseCommit = seen.at(-1)?.[1] ?? 'none';
     return admin('propose_edit', {
-      bot: 'primary',
+      bot,
       path,
       newText: newText(),
       baseCommit,
@@ -212,3 +215,100 @@ test('talk.change_how_you_write: a talk changes how the bot writes, and which mo
   assert.deepEqual(card(), {});
   d.script.check();
 });
+
+test('bot.read_others: who may change the others reads how they are, in the space of its run', async (t) => {
+  const b = await botsStart(t);
+  const tools = ['bot_admin'];
+  await b.made('designer', { spaces: ['work', 'personal'], recipe: { tools } });
+  const memory = { core: 'The list is long.\n', notes: [{ name: 'plan', text: 'First this.\n' }] };
+  await b.made('ada', { spaces: ['work', 'personal'], recipe: { memory } });
+  await b.made('finch', { spaces: ['personal'] });
+  await b.edit('bots/ada/SOUL.md', 'Ada is brief.\n');
+  const hidden = b.thread('work', 'ada');
+  b.tx((x) => x.prepare("UPDATE threads SET private_to = 'another' WHERE id = ?").run([hidden]));
+  await (await b.atWork({ thread: hidden })).end();
+  const message = b.read((r) => r.prepare('SELECT id FROM messages WHERE thread_id = ?').get([hidden]))?.[
+    'id'
+  ];
+  assert.ok(typeof message === 'string');
+  await b.edit(
+    'bots/ada/corrections.md',
+    [
+      '- [work] Say the date. {src: x; origin: owner}',
+      '- [personal] The canary sings. {src: x; origin: owner}',
+      `- [work] Be kind. {src: ${message}; origin: owner}`,
+      '',
+    ].join('\n'),
+  );
+  const w = await b.atWork({ thread: b.thread('work', 'designer') });
+  const read = (args: JsonObject) => b.result(w, 'read', { bot: 'ada', ...args });
+
+  const { files } = (await read({})).said as unknown as Files;
+  assert.deepEqual(files.map((f) => f.path).sort(), ['BOT.yaml', 'SOUL.md', 'corrections.md']);
+  const corrections = await read({ path: 'corrections.md' });
+  assert.equal(
+    (corrections.said as unknown as AFile).text,
+    '- [work] Say the date. {src: x; origin: owner}\n',
+  );
+  assert.deepEqual(corrections.labels, { ...NO_LABELS, spaces: ['work'] });
+  const soul = (await read({ path: 'SOUL.md' })).said as unknown as AFile;
+  assert.deepEqual([soul.text, soul.commit], ['Ada is brief.\n', b.commitOf('bots/ada/SOUL.md')]);
+  assert.equal((await read({ path: 'BOT.yaml' })).labels?.untrusted, true, 'it came in a file');
+  for (const path of ['memory/work/MEMORY.md', 'notes/plan.md', 'memory/personal/MEMORY.md'])
+    await assert.rejects(read({ path }), codeIs('not_found'), path);
+  await assert.rejects(b.result(w, 'read', { bot: 'finch' }), codeIs('not_found'));
+});
+
+test('talk.designer: it reads a bot, proposes a change, and after the yes that bot speaks by it', async (t) => {
+  const NEW_SOUL = 'Ada answers in one sentence.\n';
+  const d: WholeDaemon = await wholeDaemon(t, [
+    { events: admin('read', { bot: 'ada', path: 'SOUL.md' }) },
+    proposes(
+      () => d,
+      'SOUL.md',
+      () => NEW_SOUL,
+      'ada',
+    ),
+    says('It waits for your yes.'),
+    says('Yes.'),
+  ]);
+  assert.equal(await d.host.need('bots'), 'ready', d.lines.slice(-8).join(''));
+  const designer = readRecipe(
+    JSON.parse(
+      readFileSync(new URL('../../../recipes/bots/bot-designer.xinu-recipe.json', import.meta.url), 'utf8'),
+    ),
+  ).recipe;
+  await bring(d, 'bot-designer', designer);
+  await bring(d, 'ada', RECIPE);
+  const threadOf = async (bot: string): Promise<string> => {
+    const { thread } = await d.phone.change('POST', '/threads', { bot, space: 'personal' });
+    return (thread as { id: string }).id;
+  };
+  const talk = await threadOf('bot-designer');
+  assert.equal(await d.ask(talk, 'Ada talks too much.'), 'succeeded', d.lines.slice(-8).join(''));
+  const [asked] = d.rows("SELECT id, target FROM proposals WHERE state = 'open'");
+  assert.equal(asked?.['target'], 'bots/ada/SOUL.md', JSON.stringify(d.server.calls().at(-1)).slice(-1500));
+  await d.phone.change('POST', `/proposals/${String(asked['id'])}/resolve`, { decision: 'accept' });
+  assert.equal(await d.ask(await threadOf('ada'), 'Are you brief now?'), 'succeeded');
+  assert.ok(JSON.stringify(d.server.calls().at(-1)).includes(NEW_SOUL.trim()));
+  d.script.check();
+});
+
+/** A bot from a recipe, that the owner signs on the phone. */
+async function bring(d: WholeDaemon, slug: string, recipe: BotRecipe): Promise<void> {
+  const input = { slug, spaces: ['personal'], recipe } as unknown as JsonObject;
+  await d.phone.change('POST', '/imports', { kind: 'recipe', input });
+  const waiting = () => d.rows("SELECT id, diff FROM proposals WHERE state = 'open'")[0];
+  await until('the bot is proposed', () => waiting() !== undefined);
+  const { id, diff } = waiting() ?? {};
+  const key = d.phone.approve;
+  assert.ok(key !== null);
+  const body = canonicalJson({
+    ...{ v: 1, kind: 'proposal', proposalId: String(id), diffDigest: sha256Hex(String(diff)) },
+    ...{ confirmReplace: false, expiresAt: d.host.clock.now() + 60_000 },
+    ...{ deviceId: d.phone.id, nonce: d.phone.nonce() },
+    epoch: Number(d.rows("SELECT value FROM meta WHERE key = 'epoch'")[0]?.['value'] ?? 0),
+  });
+  const authority = { body, keyId: key.keyId, signature: key.sign(body) };
+  await d.phone.change('POST', `/proposals/${String(id)}/resolve`, { decision: 'accept', authority });
+}

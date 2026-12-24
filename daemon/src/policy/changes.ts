@@ -155,7 +155,7 @@ export class PolicyChanges {
   offerAgain(t: Tx): void {
     const [epoch, version] = [epochOf(t), policyVersion(t)];
     const ended = endedRights(t);
-    const items = ended.filter((i) => isStillFit(t, i, ended));
+    const items = ended.flatMap((i) => stillFit(t, i, ended));
     let isAsked = false;
     for (const { id, w } of this.#waitingRows(t)) {
       if (w.of !== 'items' || w.again === undefined) continue;
@@ -477,6 +477,14 @@ const keepsHere = ({ kind, key, value }: SettingItem): boolean =>
 
 function checkItems(t: Tx, items: readonly SettingItem[]): void {
   for (const i of items) changeRuleOf(i.kind)?.check?.(t, i, items);
+}
+/** The item as it can be asked for now: a list without what is gone meanwhile, and nothing when nothing is left. */
+function stillFit(t: Tx, item: SettingItem, all: readonly SettingItem[]): SettingItem[] {
+  if (isStillFit(t, item, all)) return [item];
+  if (!Array.isArray(item.value)) return [];
+  const value = item.value.filter((x) => isStillFit(t, { ...item, value: [x] }, all));
+  const left = { ...item, value };
+  return value.length > 0 && isStillFit(t, left, all) ? [left] : [];
 }
 /** What it names may be gone since, and then nobody can sign it. */
 function isStillFit(t: Tx, item: SettingItem, all: readonly SettingItem[]): boolean {
