@@ -119,6 +119,18 @@ import Testing
     tool.waitUntilExit()
     #expect(tool.terminationStatus == 2)
   }
+
+  @Test func theMediaToolIsInsideAndRefusesWhatItDoesNotKnow() throws {
+    let tool = Process()
+    tool.executableURL = contents.appending(path: "MacOS/xinu-media")
+    tool.arguments = ["--help"]
+    tool.standardInput = FileHandle.nullDevice
+    tool.standardOutput = FileHandle.nullDevice
+    tool.standardError = FileHandle.nullDevice
+    try tool.run()
+    tool.waitUntilExit()
+    #expect(tool.terminationStatus != 0)
+  }
 }
 
 @Suite("app") @MainActor struct AppTests {

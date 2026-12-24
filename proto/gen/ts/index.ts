@@ -2156,6 +2156,39 @@ export interface FilePublishParams {
   replaces: boolean;
 }
 
+export interface MediaConvertParams {
+  blob: Sha256;
+}
+
+export interface MediaPageParams {
+  blob: Sha256;
+  page: number;
+}
+
+/** page: of a PDF. A picture has none. */
+export interface MediaTextParams {
+  blob: Sha256;
+  page?: number;
+}
+
+/** A JPEG for a model: at most 1,568 pixels long, upright, without the place it was taken and without the notes of the camera. It lies in the folder of the blobs as .up-media-<blob>, where the daemon takes it over. takenAt has no zone, as the camera noted none. pages: of a PDF. */
+export interface MediaCopy {
+  blob: Sha256;
+  size: number;
+  width: number;
+  height: number;
+  takenAt?: string;
+  pages?: number;
+}
+
+/** The words that the system reads in a picture, by lines. confidence: 0 to 100, how sure it is. coverage: 0 to 100, how much of the picture the lines take. */
+export interface MediaText {
+  text: string;
+  confidence: number;
+  coverage: number;
+  pages?: number;
+}
+
 export interface KeepAwakeParams {
   on: boolean;
   reason: "service" | "run";
@@ -3049,6 +3082,9 @@ export const ROUTES = {
 export type HelperMethod = keyof HelperParams;
 export interface HelperParams {
   "system.health": HealthParams;
+  "media.convert": MediaConvertParams;
+  "media.text": MediaTextParams;
+  "media.page": MediaPageParams;
   "system.session_state": Nothing;
   "system.file_place": FilePlaceParams;
   "system.file_publish": FilePublishParams;
@@ -3130,6 +3166,9 @@ export interface HelperParams {
 
 export interface HelperResults {
   "system.health": HealthResult;
+  "media.convert": MediaCopy;
+  "media.text": MediaText;
+  "media.page": MediaCopy;
   "system.session_state": SessionState;
   "system.file_place": FilePlace;
   "system.file_publish": Done;

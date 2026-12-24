@@ -1,0 +1,374 @@
+import AppKit
+import CryptoKit
+import Foundation
+import ImageIO
+import MediaWork
+import Synchronization
+import Testing
+import XinuProtocol
+
+@testable import HelperCore
+
+/// Invented pictures, drawn when a test asks for them.
+enum Fixture {
+  static func bitmap(_ width: Int, _ height: Int, _ draw: () -> Void) -> CGImage {
+    let context = CGContext(
+      data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+    draw()
+    return context.makeImage()!
+  }
+  static func write(_ text: String, _ x: Int, _ y: Int, _ size: CGFloat) {
+    (text as NSString).draw(
+      at: NSPoint(x: x, y: y),
+      withAttributes: [.font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.black])
+  }
+  static func white(_ width: Int, _ height: Int) {
+    NSColor.white.set()
+    NSRect(x: 0, y: 0, width: width, height: height).fill()
+  }
+
+  static func receipt() -> CGImage {
+    bitmap(900, 1200) {
+      white(900, 1200)
+      write("CORNER BAKERY", 250, 1050, 48)
+      for (n, line) in [("Sourdough loaf", "6.50"), ("Oat flat white", "4.20"), ("TOTAL", "10.70")]
+        .enumerated()
+      {
+        write(line.0, 80, 900 - n * 90, 38)
+        write(line.1, 700, 900 - n * 90, 38)
+      }
+    }
+  }
+
+  static func encoded(
+    _ images: [CGImage], as type: String, _ facts: [CFString: Any] = [:]
+  ) -> Data {
+    let out = NSMutableData()
+    let target = CGImageDestinationCreateWithData(out, type as CFString, images.count, nil)!
+    for image in images { CGImageDestinationAddImage(target, image, facts as CFDictionary) }
+    precondition(CGImageDestinationFinalize(target))
+    return out as Data
+  }
+
+  /// Taken with the phone on its side, with the place and the names that a camera writes.
+  static func photo() -> Data {
+    // Red on the left of the sensor, which is the top of the upright picture.
+    let image = bitmap(3000, 2000) {
+      NSColor.blue.set()
+      NSRect(x: 0, y: 0, width: 3000, height: 2000).fill()
+      NSColor.red.set()
+      NSRect(x: 0, y: 0, width: 600, height: 2000).fill()
+    }
+    return encoded(
+      [image], as: "public.heic",
+      [
+        kCGImagePropertyOrientation: 6,
+        kCGImagePropertyGPSDictionary: [
+          kCGImagePropertyGPSLatitude: 12.5, kCGImagePropertyGPSLatitudeRef: "N",
+          kCGImagePropertyGPSLongitude: 45.25, kCGImagePropertyGPSLongitudeRef: "E",
+        ],
+        kCGImagePropertyExifDictionary: [
+          kCGImagePropertyExifDateTimeOriginal: "2026:05:04 09:30:00",
+          kCGImagePropertyExifUserComment: "a note of the camera",
+        ],
+        kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Camera Nine"],
+      ])
+  }
+
+  /// One grey surface of so many pixels.
+  static func large(_ width: Int, _ height: Int) -> Data {
+    let context = CGContext(
+      data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+    return encoded([context.makeImage()!], as: "public.png")
+  }
+
+  /// A scan: pictures of pages, and one page with nothing on it.
+  static func scan() -> Data {
+    let out = NSMutableData()
+    var box = CGRect(x: 0, y: 0, width: 450, height: 600)
+    let file = CGContext(consumer: CGDataConsumer(data: out)!, mediaBox: &box, nil)!
+    for page in [receipt(), nil] {
+      file.beginPDFPage(nil)
+      if let page { file.draw(page, in: box) }
+      file.endPDFPage()
+    }
+    file.closePDF()
+    return out as Data
+  }
+}
+
+private final class Token {}
+private func hex(_ data: Data) -> String {
+  SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+}
+
+/// The folder of the daemon and the real tool beside the tests.
+private final class Lab: Sendable {
+  let folder: URL
+  let blobs: URL
+  let desk: MediaDesk
+  static let tool = Bundle(for: Token.self).bundleURL.deletingLastPathComponent()
+    .appending(path: "xinu-media").resolvingSymlinksInPath().path(percentEncoded: false)
+
+  init(_ steps: (any MediaSteps)? = nil) throws {
+    folder = URL.temporaryDirectory.appending(path: "media-\(UUID().uuidString)")
+    blobs = folder.appending(path: "blobs")
+    try FileManager.default.createDirectory(at: blobs, withIntermediateDirectories: true)
+    desk =
+      steps.map { [blobs] in MediaDesk(blobs: blobs, steps: $0) }
+      ?? MediaDesk(data: folder, tool: Self.tool)
+  }
+  deinit { try? FileManager.default.removeItem(at: folder) }
+
+  func put(_ data: Data) throws -> String {
+    try data.write(to: blobs.appending(path: hex(data)))
+    return hex(data)
+  }
+  func convert(_ blob: String) async throws -> (facts: MediaCopy, bytes: Data) {
+    let params = JSONValue.object(["blob": .string(blob)])
+    return try taken(try await desk.handle(.mediaConvert, params))
+  }
+  func page(_ blob: String, _ n: Int64) async throws -> (facts: MediaCopy, bytes: Data) {
+    let params = JSONValue.object(["blob": .string(blob), "page": .integer(n)])
+    return try taken(try await desk.handle(.mediaPage, params))
+  }
+  func text(_ blob: String, page: Int64? = nil) async throws -> MediaText {
+    var params: JSONObject = ["blob": .string(blob)]
+    if let page { params["page"] = .integer(page) }
+    let found = try await desk.handle(.mediaText, .object(params))
+    try HelperSchema.shared.check(.mediaText, result: found)
+    return try fromJSON(MediaText.self, found)
+  }
+  private func taken(_ value: JSONValue) throws -> (facts: MediaCopy, bytes: Data) {
+    try HelperSchema.shared.check(.mediaConvert, result: value)
+    let facts = try fromJSON(MediaCopy.self, value)
+    let bytes = try Data(contentsOf: blobs.appending(path: ".up-media-\(facts.blob)"))
+    #expect(hex(bytes) == facts.blob && bytes.count == Int(facts.size))
+    return (facts, bytes)
+  }
+  func code(_ work: () async throws -> Void) async -> ErrorCode? {
+    do { try await work() } catch { return (error as? HelperFailure)?.code }
+    return nil
+  }
+}
+
+private func facts(_ data: Data) -> [CFString: Any] {
+  let source = CGImageSourceCreateWithData(data as CFData, nil)!
+  return CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as! [CFString: Any]
+}
+private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CGFloat) {
+  let c = NSBitmapImageRep(data: data)!.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+  return (c.redComponent, c.blueComponent)
+}
+
+@Suite("helper-media") struct HelperMediaTests {
+  @Test("a photo becomes an upright JPEG of 1,568 pixels without its place or its camera")
+  func convert() async throws {
+    let lab = try Lab()
+    let photo = Fixture.photo()
+    #expect(facts(photo)[kCGImagePropertyGPSDictionary] != nil)
+    let (copy, bytes) = try await lab.convert(try lab.put(photo))
+    #expect(abs(copy.width - 1045) <= 1 && copy.height == 1568)
+    #expect(copy.takenAt == "2026-05-04T09:30:00")
+    #expect(bytes.starts(with: [0xff, 0xd8, 0xff]))
+    let now = facts(bytes)
+    #expect(now[kCGImagePropertyGPSDictionary] == nil)
+    #expect((now[kCGImagePropertyOrientation] as? Int ?? 1) == 1)
+    for word in ["Camera Nine", "a note of the camera", "2026:05:04"] {
+      #expect(bytes.range(of: Data(word.utf8)) == nil, "\(word)")
+    }
+    let (top, bottom) = (colour(bytes, 500, 40), colour(bytes, 500, 1500))
+    #expect(top.red > 0.8 && top.blue < 0.3, "upright: \(top)")
+    #expect(bottom.blue > 0.8 && bottom.red < 0.3, "upright: \(bottom)")
+  }
+
+  @Test("a small picture is not enlarged, see-through parts are white, and of a moving one it is the first frame")
+  func others() async throws {
+    let lab = try Lab()
+    let clear = Fixture.bitmap(300, 200) {}
+    let red = Fixture.bitmap(300, 200) {
+      NSColor.red.set()
+      NSRect(x: 0, y: 0, width: 300, height: 200).fill()
+    }
+    let png = try await lab.convert(try lab.put(Fixture.encoded([clear], as: "public.png")))
+    #expect(png.facts.width == 300 && png.facts.height == 200)
+    #expect(colour(png.bytes, 100, 100).red > 0.95)
+    let moving = Fixture.encoded([red, clear, clear], as: "com.compuserve.gif")
+    let gif = try await lab.convert(try lab.put(moving))
+    #expect(colour(gif.bytes, 100, 100).red > 0.8 && colour(gif.bytes, 100, 100).blue < 0.3)
+  }
+
+  @Test(
+    "every kind that is taken keeps its colours in the sandbox",
+    arguments: [
+      "public.png", "public.jpeg", "public.heic", "public.avif", "public.tiff",
+      "com.compuserve.gif", "com.microsoft.bmp",
+    ])
+  func kinds(_ type: String) async throws {
+    let lab = try Lab()
+    let blue = Fixture.bitmap(640, 480) {
+      NSColor.blue.set()
+      NSRect(x: 0, y: 0, width: 640, height: 480).fill()
+    }
+    let bytes = try await lab.convert(try lab.put(Fixture.encoded([blue], as: type))).bytes
+    let c = colour(bytes, 320, 240)
+    #expect(c.blue > 0.8 && c.red < 0.3, "\(c)")
+  }
+
+  @Test("when the careful reader gives nothing, the quick one reads, in a process of its own")
+  func quick() async throws {
+    let steps = Steps([
+      .draw: "{}\ncopy", .skim: "{\"text\":\"hi\",\"confidence\":50,\"coverage\":4}\n",
+    ])
+    let lab = try Lab(steps)
+    let read = try await lab.text(try lab.put(Data("x".utf8)))
+    #expect(read.text == "hi" && read.confidence == 50)
+    #expect(steps.ran.withLock { $0.map(\.0) } == [.draw, .read, .skim])
+    let picture = Fixture.encoded([Fixture.receipt()], as: "public.png")
+    let tool = MediaTool(path: Lab.tool)
+    let said = await tool.run(.skim, page: nil, input: .data(picture)) ?? Data()
+    #expect(String(decoding: said, as: UTF8.self).contains("10.70"))
+  }
+
+  @Test("words are read by lines, with the amount beside its name, of a picture and of a page")
+  func text() async throws {
+    let lab = try Lab()
+    let receipt = try lab.put(Fixture.encoded([Fixture.receipt()], as: "public.png"))
+    let read = try await lab.text(receipt)
+    #expect(read.text.contains("CORNER BAKERY") && read.text.contains("TOTAL  10.70"), "\(read.text)")
+    #expect(read.confidence >= 30 && read.coverage > 0 && read.pages == nil)
+  }
+
+  @Test("a page of a scan is drawn and read, and a bare one has no words")
+  func pages() async throws {
+    let lab = try Lab()
+    let scan = try lab.put(Fixture.scan())
+    async let first = lab.text(scan, page: 1)
+    async let second = lab.text(scan, page: 2)
+    async let copy = lab.page(scan, 1)
+    let words = try await first.text
+    #expect(words.contains("10.70"), "\(words)")
+    #expect(try await second.text == "")
+    #expect(try await first.pages == 2)
+    let drawn = try await copy.facts
+    #expect(drawn.width == 1176 && drawn.height == 1568 && drawn.pages == 2)
+    #expect(await lab.code { _ = try await lab.page(scan, 3) } == .invalidFile)
+  }
+
+  @Test("60 megapixels are refused by the head of the file")
+  func bounds() async throws {
+    let lab = try Lab()
+    let large = try lab.put(Fixture.large(10_000, 6_000))
+    #expect(await lab.code { _ = try await lab.convert(large) } == .tooLarge)
+    #expect(await lab.code { _ = try await lab.text(large) } == .tooLarge)
+  }
+
+  @Test("a drawing that is a program, a damaged file and a file that is none are refused")
+  func strange() async throws {
+    let lab = try Lab()
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'><script>1</script></svg>"
+    for data in [Data(svg.utf8), Data("no picture".utf8), Data(), Data("%PDF-1.7 broken".utf8)] {
+      let blob = try lab.put(data)
+      #expect(await lab.code { _ = try await lab.convert(blob) } == .invalidFile)
+    }
+  }
+
+  @Test("it takes blobs and nothing else: no path, no link, no file that is not there")
+  func blobsOnly() async throws {
+    let lab = try Lab()
+    for blob in ["../secret", "/etc/hosts", String(repeating: "A", count: 64)] {
+      #expect(throws: HelperFailure.self) {
+        try HelperSchema.shared.check(
+          .mediaConvert, from: "daemon", params: .object(["blob": .string(blob)]))
+      }
+    }
+    let gone = String(repeating: "a", count: 64)
+    #expect(await lab.code { _ = try await lab.convert(gone) } == .notFound)
+    let secret = lab.folder.appending(path: "secret.png")
+    try Fixture.encoded([Fixture.receipt()], as: "public.png").write(to: secret)
+    try FileManager.default.createSymbolicLink(
+      at: lab.blobs.appending(path: gone), withDestinationURL: secret)
+    #expect(await lab.code { _ = try await lab.convert(gone) } == .notFound)
+  }
+
+  @Test("whoever opens a file from outside reaches no file of the owner, no network and no other program")
+  func sandbox() async throws {
+    let lab = try Lab()
+    let secret = lab.folder.appending(path: "secret")
+    try Data("x".utf8).write(to: secret)
+    /// The same rules with another program in the place of ours.
+    func isLet(_ program: String, _ arguments: String...) async -> Bool {
+      let command = RunningCommand(
+        "/usr/bin/sandbox-exec",
+        ["-p", MediaTool.sandbox, "-D", "TOOL=\(program)", program] + arguments, grace: 0)
+      return await command.result(patience: 20)?.status == 0
+    }
+    #expect(await isLet("/usr/bin/true"))
+    #expect(await !isLet("/bin/cat", secret.path(percentEncoded: false)))
+    #expect(await !isLet("/usr/bin/nc", "-z", "-w", "2", "127.0.0.1", "22"))
+    #expect(await !isLet("/usr/bin/env", "/usr/bin/true"))
+    #expect(await !isLet("/usr/bin/touch", lab.blobs.appending(path: "new").path(percentEncoded: false)))
+  }
+
+  /// Notes what each step was given.
+  private final class Steps: MediaSteps {
+    let ran = Mutex<[(MediaStep, isFile: Bool)]>([])
+    let answers: [MediaStep: String]
+    init(_ answers: [MediaStep: String]) { self.answers = answers }
+    func run(_ step: MediaStep, page: Int?, input: MediaInput) async -> Data? {
+      let isFile = if case .file = input { true } else { false }
+      ran.withLock { $0.append((step, isFile)) }
+      return answers[step].map { Data($0.utf8) }
+    }
+  }
+
+  @Test("the reader of words gets only what the sandbox has drawn, never the file")
+  func onlyOurOwn() async throws {
+    let steps = Steps([
+      .draw: "{\"width\":1,\"height\":1}\nour own copy",
+      .read: "{\"text\":\"hi\",\"confidence\":90,\"coverage\":4}\n",
+    ])
+    let lab = try Lab(steps)
+    let read = try await lab.text(try lab.put(Data("a file from outside".utf8)))
+    #expect(read.text == "hi")
+    let ran = steps.ran.withLock { $0 }
+    #expect(ran.map(\.0) == [.draw, .read] && ran.map(\.isFile) == [true, false])
+  }
+
+  @Test("a file that breaks its reader is an error in words, and the app goes on")
+  func broken() async throws {
+    let lab = try Lab(Steps([:]))
+    let blob = try lab.put(Data("x".utf8))
+    #expect(await lab.code { _ = try await lab.convert(blob) } == .toolFailed)
+    let slow = MediaTool(path: "/bin/sleep", patience: 0.2)
+    #expect(await slow.run(.read, page: 30, input: .data(Data())) == nil)
+  }
+
+  @Test("no switch stands before it, as it needs no right")
+  func noSwitch() {
+    #expect(!Switches.namespaces.contains("media"))
+  }
+
+  @Test("a short piece goes beside its line, and a second column stays a line of its own")
+  func rows() {
+    func line(_ text: String, _ x: Double, _ y: Double, _ width: Double) -> FoundLine {
+      FoundLine(text: text, box: CGRect(x: x, y: y, width: width, height: 0.02), confidence: 0.8)
+    }
+    let found = arranged([
+      line("Tax", 0.1, 0.5, 0.1), line("1.58", 0.7, 0.502, 0.1),
+      line("The first column of a page", 0.1, 0.3, 0.3),
+      line("the second column of the same page", 0.6, 0.3, 0.3),
+    ])
+    #expect(
+      found.text
+        == "Tax  1.58\nThe first column of a page\nthe second column of the same page")
+    #expect(found.confidence == 80 && found.coverage == 2)
+    #expect(arranged([]) == arranged([line("", 0, 0, 0)]))
+  }
+}

@@ -55,7 +55,10 @@ struct Assembly {
       clock: clock, version: config.version, port: config.port,
       enteredName: { HostConfig.enteredName },
       profile: { try? Data(contentsOf: profile) })
-    let handlers: [String: any NamespaceHandling] = [:]
+    let handlers: [String: any NamespaceHandling] = [
+      "media": MediaDesk(
+        data: data, tool: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-media")))
+    ]
     let service = HelperService(
       .init(
         state: state, secrets: Secrets(vault: outside.vault), mac: mac, sleep: SystemSleepBlock(),

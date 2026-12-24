@@ -164,7 +164,10 @@ final class HelperSession: Sendable {
     let name = method.rawValue
     let namespace = String(name[..<(name.lastIndex(of: ".") ?? name.endIndex)])
     if namespace == "system" { return try await system(method, params) }
-    guard service.switches.isOn(namespace) else { throw switchedOff(namespace) }
+    // It reads nothing but files that the daemon has already, so there is no right that the owner could withhold.
+    if namespace != "media" {
+      guard service.switches.isOn(namespace) else { throw switchedOff(namespace) }
+    }
     if namespace == "cred", hasCriticalFault() {
       throw HelperFailure(.policyBlocked, "a protection of this Mac is off")
     }

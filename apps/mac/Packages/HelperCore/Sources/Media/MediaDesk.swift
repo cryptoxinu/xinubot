@@ -1,0 +1,170 @@
+import CryptoKit
+import Darwin
+import Foundation
+import XinuProtocol
+
+/// The namespace `media` (L48): the copy of a picture that a model may get, and the words in it. It takes and gives
+/// blobs of the daemon by their digests. It needs no right of macOS, so it has no switch, and it asks no network.
+public struct MediaDesk: NamespaceHandling {
+  /// The bytes of a stored file, the same bound as in the daemon.
+  static let largestIn = 50 * 1024 * 1024
+  /// No JPEG of the sizes made here comes near it.
+  static let largestOut = 24 * 1024 * 1024
+
+  let blobs: URL
+  let steps: any MediaSteps
+
+  public init(data: URL, tool: String) {
+    self.init(
+      blobs: data.appending(path: "blobs", directoryHint: .isDirectory),
+      steps: MediaTool(path: tool))
+  }
+  init(blobs: URL, steps: any MediaSteps) {
+    self.blobs = blobs
+    self.steps = steps
+  }
+
+  public func handle(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
+    switch method {
+    case .mediaConvert:
+      return try await copy(try fromJSON(MediaConvertParams.self, params).blob, page: nil)
+    case .mediaPage:
+      let p = try fromJSON(MediaPageParams.self, params)
+      return try await copy(p.blob, page: p.page)
+    case .mediaText:
+      let p = try fromJSON(MediaTextParams.self, params)
+      let drawn = try await step(.draw, p.blob, page: p.page)
+      let read = try said(await words(in: drawn.bytes))
+      return try jsonValue(
+        MediaText(
+          text: read.facts.text ?? "", confidence: read.facts.confidence ?? 0,
+          coverage: read.facts.coverage ?? 0, pages: drawn.facts.pages))
+    default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
+    }
+  }
+
+  /// Each reader has a process of its own, as one that waits for the Mac holds up the other.
+  private func words(in picture: Data) async -> Data? {
+    if let read = await steps.run(.read, page: nil, input: .data(picture)) { return read }
+    return await steps.run(.skim, page: nil, input: .data(picture))
+  }
+
+  private func copy(_ blob: String, page: Int?) async throws -> JSONValue {
+    let made = try await step(.copy, blob, page: page)
+    guard let width = made.facts.width, let height = made.facts.height, !made.bytes.isEmpty else {
+      throw HelperFailure(.toolFailed, "the copy of the picture has another form")
+    }
+    let digest = SHA256.hash(data: made.bytes).map { String(format: "%02x", $0) }.joined()
+    try keep(made.bytes, as: digest)
+    return try jsonValue(
+      MediaCopy(
+        blob: digest, size: made.bytes.count, width: width, height: height,
+        takenAt: made.facts.takenAt, pages: made.facts.pages))
+  }
+
+  /// An upload of the daemon, which takes it over under its own name. What it does not take goes at its next start.
+  private func keep(_ bytes: Data, as digest: String) throws {
+    let path = blobs.appending(path: ".up-media-\(digest)").path(percentEncoded: false)
+    unlink(path)
+    let file = Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+    guard file >= 0 else { throw stored(errno) }
+    let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
+    do { try handle.write(contentsOf: bytes) } catch {
+      let why = errno
+      unlink(path)
+      throw stored(why)
+    }
+  }
+  private func stored(_ why: Int32) -> HelperFailure {
+    HelperFailure(
+      [ENOSPC, EDQUOT].contains(why) ? .diskLow : .toolFailed, "the copy cannot be stored (\(why))")
+  }
+
+  private func step(_ step: MediaStep, _ blob: String, page: Int?) async throws -> MediaAnswer {
+    // The schema has checked that it is a digest, so it can name nothing outside the folder.
+    let path = blobs.appending(path: blob).path(percentEncoded: false)
+    let file = Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+    guard file >= 0 else { throw HelperFailure(.notFound, "there is no such file") }
+    let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
+    var facts = stat()
+    guard fstat(file, &facts) == 0, facts.st_mode & S_IFMT == S_IFREG,
+      facts.st_size <= Self.largestIn
+    else { throw HelperFailure(.tooLarge, "the file is larger than 50 MB") }
+    return try said(await steps.run(step, page: page, input: .file(handle)))
+  }
+
+  /// One line of JSON, then the picture.
+  private func said(_ output: Data?) throws -> MediaAnswer {
+    guard let output, let end = output.firstIndex(of: 10),
+      let facts = try? JSONDecoder().decode(MediaFacts.self, from: output[..<end])
+    else {
+      throw HelperFailure(.toolFailed, "the file broke the program that opened it, or took too long")
+    }
+    if let code = facts.code {
+      throw HelperFailure(
+        code == "too_large" ? .tooLarge : .invalidFile, facts.message ?? "it cannot be read")
+    }
+    return MediaAnswer(facts: facts, bytes: Data(output[output.index(after: end)...]))
+  }
+}
+
+struct MediaFacts: Decodable, Sendable {
+  var code: String?
+  var message: String?
+  var width: Int?
+  var height: Int?
+  var takenAt: String?
+  var pages: Int?
+  var text: String?
+  var confidence: Int?
+  var coverage: Int?
+}
+struct MediaAnswer: Sendable {
+  let facts: MediaFacts
+  let bytes: Data
+}
+
+public enum MediaStep: String, Sendable { case copy, draw, read, skim }
+public enum MediaInput: Sendable {
+  case file(FileHandle)
+  case data(Data)
+}
+/// Nil when the step broke, took too long or wrote too much.
+protocol MediaSteps: Sendable {
+  func run(_ step: MediaStep, page: Int?, input: MediaInput) async -> Data?
+}
+
+/// Runs `xinu-media`, one process for one step.
+struct MediaTool: MediaSteps {
+  let path: String
+  /// Of one step. The daemon waits a little longer than for three of them.
+  var patience: Double = 25
+
+  func run(_ step: MediaStep, page: Int?, input: MediaInput) async -> Data? {
+    let arguments = [step.rawValue] + (page.map { [String($0)] } ?? [])
+    let isOutside = step == .copy || step == .draw
+    let command = RunningCommand(
+      isOutside ? "/usr/bin/sandbox-exec" : path,
+      isOutside ? ["-p", Self.sandbox, "-D", "TOOL=\(path)", path] + arguments : arguments,
+      grace: 0, input: input, largest: MediaDesk.largestOut, mergesErrors: false)
+    guard let ended = await command.result(patience: patience), ended.status == 0 else { return nil }
+    return ended.output
+  }
+
+  /// The program, the frameworks of the system and the two ends that it is given: no file of the owner, no network and
+  /// no other program. The one service is the decoder of the system for HEIC and AVIF, which has a sandbox of its own.
+  static let sandbox = """
+    (version 1)
+    (deny default)
+    (allow process-exec (literal (param "TOOL")))
+    (allow file-read* (literal (param "TOOL")))
+    (allow file-read-metadata (path-ancestors (param "TOOL")))
+    (allow file-read*
+      (subpath "/System") (subpath "/usr/lib") (subpath "/usr/share") (subpath "/Library/Apple")
+      (literal "/") (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
+    (allow file-write-data (literal "/dev/null"))
+    (allow sysctl-read)
+    (allow iokit-open (iokit-user-client-class "IOSurfaceRootUserClient"))
+    (allow mach-lookup (global-name "com.apple.coremedia.videodecoder"))
+    """
+}

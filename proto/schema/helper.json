@@ -105,6 +105,57 @@
         "replaces": { "type": "boolean" }
       }
     },
+    "MediaConvertParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blob"],
+      "properties": { "blob": { "$ref": "common.json#/$defs/Sha256" } }
+    },
+    "MediaPageParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blob", "page"],
+      "properties": {
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "page": { "type": "integer", "minimum": 1, "maximum": 100000 }
+      }
+    },
+    "MediaTextParams": {
+      "description": "page: of a PDF. A picture has none.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blob"],
+      "properties": {
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "page": { "type": "integer", "minimum": 1, "maximum": 100000 }
+      }
+    },
+    "MediaCopy": {
+      "description": "A JPEG for a model: at most 1,568 pixels long, upright, without the place it was taken and without the notes of the camera. It lies in the folder of the blobs as .up-media-<blob>, where the daemon takes it over. takenAt has no zone, as the camera noted none. pages: of a PDF.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blob", "size", "width", "height"],
+      "properties": {
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "size": { "type": "integer", "minimum": 1 },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "takenAt": { "type": "string", "maxLength": 19 },
+        "pages": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "MediaText": {
+      "description": "The words that the system reads in a picture, by lines. confidence: 0 to 100, how sure it is. coverage: 0 to 100, how much of the picture the lines take.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "confidence", "coverage"],
+      "properties": {
+        "text": { "type": "string" },
+        "confidence": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "coverage": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "pages": { "type": "integer", "minimum": 1 }
+      }
+    },
     "KeepAwakeParams": {
       "type": "object",
       "additionalProperties": false,
@@ -1027,6 +1078,24 @@
       "changes": false,
       "params": { "$ref": "#/$defs/HealthParams" },
       "result": { "$ref": "#/$defs/HealthResult" }
+    },
+    "media.convert": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/MediaConvertParams" },
+      "result": { "$ref": "#/$defs/MediaCopy" }
+    },
+    "media.text": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/MediaTextParams" },
+      "result": { "$ref": "#/$defs/MediaText" }
+    },
+    "media.page": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/MediaPageParams" },
+      "result": { "$ref": "#/$defs/MediaCopy" }
     },
     "system.session_state": {
       "from": "daemon",

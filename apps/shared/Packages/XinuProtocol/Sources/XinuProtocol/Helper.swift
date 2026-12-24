@@ -179,6 +179,69 @@ public struct FilePublishParams: Codable, Sendable, Equatable {
   }
 }
 
+public struct MediaConvertParams: Codable, Sendable, Equatable {
+  public var blob: Sha256
+
+  public init(blob: Sha256) {
+    self.blob = blob
+  }
+}
+
+public struct MediaPageParams: Codable, Sendable, Equatable {
+  public var blob: Sha256
+  public var page: Int
+
+  public init(blob: Sha256, page: Int) {
+    self.blob = blob
+    self.page = page
+  }
+}
+
+/// page: of a PDF. A picture has none.
+public struct MediaTextParams: Codable, Sendable, Equatable {
+  public var blob: Sha256
+  public var page: Int?
+
+  public init(blob: Sha256, page: Int? = nil) {
+    self.blob = blob
+    self.page = page
+  }
+}
+
+/// A JPEG for a model: at most 1,568 pixels long, upright, without the place it was taken and without the notes of the camera. It lies in the folder of the blobs as .up-media-<blob>, where the daemon takes it over. takenAt has no zone, as the camera noted none. pages: of a PDF.
+public struct MediaCopy: Codable, Sendable, Equatable {
+  public var blob: Sha256
+  public var size: Int
+  public var width: Int
+  public var height: Int
+  public var takenAt: String?
+  public var pages: Int?
+
+  public init(blob: Sha256, size: Int, width: Int, height: Int, takenAt: String? = nil, pages: Int? = nil) {
+    self.blob = blob
+    self.size = size
+    self.width = width
+    self.height = height
+    self.takenAt = takenAt
+    self.pages = pages
+  }
+}
+
+/// The words that the system reads in a picture, by lines. confidence: 0 to 100, how sure it is. coverage: 0 to 100, how much of the picture the lines take.
+public struct MediaText: Codable, Sendable, Equatable {
+  public var text: String
+  public var confidence: Int
+  public var coverage: Int
+  public var pages: Int?
+
+  public init(text: String, confidence: Int, coverage: Int, pages: Int? = nil) {
+    self.text = text
+    self.confidence = confidence
+    self.coverage = coverage
+    self.pages = pages
+  }
+}
+
 public struct KeepAwakeParams: Codable, Sendable, Equatable {
   public var on: Bool
   public var reason: Reason
@@ -1749,6 +1812,9 @@ public struct BackupKeepParams: Codable, Sendable, Equatable {
 
 public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemHealth = "system.health"
+  case mediaConvert = "media.convert"
+  case mediaText = "media.text"
+  case mediaPage = "media.page"
   case systemSessionState = "system.session_state"
   case systemFilePlace = "system.file_place"
   case systemFilePublish = "system.file_publish"
