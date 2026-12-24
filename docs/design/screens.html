@@ -889,8 +889,8 @@ section('s6','6 · Approval','A bot can ask; only the app can let you sign. The 
     <h3>This is not Northbank</h3>
     <div class="warnbox"><div class="s13 t2">The page that asks</div><div class="dom" style="overflow:hidden">northb<mark>e</mark>nk.example</div><div class="s13 t2" style="margin-top:10px">Where your login belongs</div><div class="dom">northb<span style="box-shadow:inset 0 -2px 0 var(--ink)">a</span>nk.example</div></div>
     <div class="s15 t2" style="margin-top:12px">One letter differs. A mail sent Ledger there. Your login has not left the vault.</div>
-    <div class="pill big" style="margin-top:18px">Don’t sign in</div>
-    <div class="word center" style="height:44px;display:grid;place-items:center;margin-top:6px">More</div></div>`),
+    <div class="pill big" style="margin-top:18px">Not now</div>
+    <div class="word center" style="height:44px;display:grid;place-items:center;margin-top:6px">It is the right site</div></div>`),
 ]);
 
 /* ═════════ 7 · Inbox ═════════ */
@@ -1104,14 +1104,14 @@ const wall=(a,b)=>`<div class="wall" style="background:linear-gradient(160deg,${
 const la=`<div class="glassd" style="margin:8px 12px 0;padding:14px 16px"><div class="row" style="gap:12px">${av('egg',44,'working')}<div class="grow"><div class="semi" style="font-size:16px">Booking the table</div><div style="font-size:14px;color:rgba(255,255,255,.7)">Poppy · step 3 of 4</div></div><span class="mono" style="font-size:15px;color:rgba(255,255,255,.7)">2:14</span></div>
   <div class="bar" style="margin-top:12px;background:rgba(255,255,255,.22)"><i style="width:70%;background:#fff"></i></div></div>`;
 const noti=(k,st,h,d,t)=>`<div class="glassd noti">${av(k,38,st)}<div class="grow"><div class="row" style="gap:6px"><span class="semi grow cut" style="font-size:15px">${h}</span><span style="font-size:13px;color:rgba(255,255,255,.6)">${t}</span></div><div class="cut" style="font-size:15px;line-height:20px;color:rgba(255,255,255,.86)">${d}</div></div></div>`;
-section('s15','15 · Widget, notification, Live Activity','Outside the app the avatar still carries the state. A notice says who needs you and nothing private; the content shows only if previews are switched on for this phone.',()=>[
-  phone('15a','Lock screen: a Live Activity, and notices that keep quiet',`${wall('#2c4a8f','#e79a6c')}
+section('s15','15 · Widget, notification, Live Activity','Outside the app the avatar still carries the state. By default a notice is one generic line; the bot’s name and words show only when previews are switched on for this phone.',()=>[
+  phone('15a','Lock screen: a notice that keeps quiet',`${wall('#2c4a8f','#e79a6c')}
     <div style="position:absolute;top:120px;left:0;right:0;text-align:center;color:#fff"><div style="font-size:20px;font-weight:500;opacity:.9">Tuesday 23 December</div><div style="font-size:96px;line-height:100px;font-weight:600;letter-spacing:-2px">9:41</div></div>
-    <div style="position:absolute;left:0;right:0;bottom:120px">${la}${noti('mara','needs','Mara needs you','Open to see what for.','now')}${noti('post','idle','Post','Has something for you.','8:01')}</div>`,{inv:true}),
+    <div style="position:absolute;left:0;right:0;bottom:120px"><div class="glassd noti"><div class="grow"><div class="row" style="gap:6px"><span class="semi grow cut" style="font-size:15px">Xinu Bot</span><span style="font-size:13px;color:rgba(255,255,255,.6)">now</span></div><div class="cut" style="font-size:15px;line-height:20px;color:rgba(255,255,255,.86)">Open the app to see it</div></div></div></div>`,{inv:true}),
   phone('15b','With previews on, and the Dynamic Island',`${wall('#0b1230','#3a4f8f')}
     <div style="position:absolute;top:11px;left:50%;transform:translateX(-50%);width:214px;height:37px;border-radius:20px;background:#000;z-index:31;display:flex;align-items:center;justify-content:space-between;padding:0 12px 0 8px;color:#fff;font-size:14px;font-weight:600">${av('egg',24,'working')}<span class="mono">3 of 4</span></div>
     <div style="position:absolute;top:120px;left:0;right:0;text-align:center;color:#fff"><div style="font-size:20px;font-weight:500;opacity:.9">Tuesday 23 December</div><div style="font-size:96px;line-height:100px;font-weight:600;letter-spacing:-2px">9:41</div></div>
-    <div style="position:absolute;left:0;right:0;bottom:120px">${noti('mara','needs','Mara','Pay 18.40 EUR at shop.example?','now')}${noti('atlas','needs','Atlas','Three trains fit on Sunday. Which one?','8:40')}${noti('egg','done','Poppy','Booked: Friday at 19:00 for four.','9:40')}</div>`,{inv:true}),
+    <div style="position:absolute;left:0;right:0;bottom:120px">${la}${noti('mara','needs','Mara','Pay 18.40 EUR at shop.example?','now')}${noti('atlas','needs','Atlas','Three trains fit on Sunday. Which one?','8:40')}${noti('egg','done','Poppy','Booked: Friday at 19:00 for four.','9:40')}</div>`,{inv:true}),
   phone('15c','Home screen: the small widget, who needs you',`${wall('#8cc6ff','#e8f4ff')}
     <div class="widget" style="position:absolute;left:24px;top:84px;width:164px;height:164px;padding:16px;display:flex;flex-direction:column"><div class="s13 semi t2">Needs you</div>
       <div class="row" style="margin-top:auto;gap:12px">${av('mara',56,'needs')}${av('ledger',56,'needs')}</div><div class="s13 med cut" style="margin-top:10px">Mara, Ledger</div></div>
@@ -1261,7 +1261,7 @@ const mSheetPay=`<div class="msheet">${sealrow('4:12 left')}<h3>Pay 18.40 EUR?</
 const mSheetFake=`<div class="msheet"><div class="sealrow" style="color:var(--danger)">${ic('warn',17,2)}<span>Xinu Bot stopped this</span></div><h3>This is not Northbank</h3>
   <div class="warnbox" style="margin-top:12px;display:grid;grid-template-columns:auto 1fr;gap:6px 18px;align-items:baseline"><span class="s13 t2">The page that asks</span><span class="dom">northb<mark>e</mark>nk.example</span><span class="s13 t2">Where your login belongs</span><span class="dom">northb<span style="box-shadow:inset 0 -2px 0 var(--ink)">a</span>nk.example</span></div>
   <div class="t2" style="margin-top:12px">One letter differs. A mail sent Ledger there. Your login has not left the vault.</div>
-  <div class="row" style="margin-top:16px;gap:14px"><span class="word grow">More</span><div class="pill big" style="width:auto;padding:0 26px">Don’t sign in</div></div></div>`;
+  <div class="row" style="margin-top:16px;gap:14px"><span class="word grow">It is the right site</span><div class="pill big" style="width:auto;padding:0 26px">Not now</div></div></div>`;
 const mVaultRow=(f,h,d,c,on)=>lrow(f,h,d,`<span${c==='Always'?' style="color:var(--ink);font-weight:500"':''}>${c}</span>`,on?'on':'');
 const mVault=`<div class="mlist"><div class="mhead" style="position:static;padding:11px 12px 0">${mb('sidebar')}<div class="mpill" style="padding:0 14px">Vault</div><span class="grow"></span>${mb('plus')}</div>
   <div class="srch" style="height:32px;border-radius:16px;font-size:14px;margin:14px 20px 0">${ic('search',16)}Search</div>

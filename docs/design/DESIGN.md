@@ -130,7 +130,8 @@ of 150 ms or happens at once, and avatars hold still (section 7).
 
 A bot is **one solid shape in one colour with two leaning white eyes**. No face parts beyond the eyes, no outline, no
 gradient, no shadow, no symbol and no letter. The owner picks a shape and a colour when making a bot (16 x 12 = 192
-looks); both are stored in the bot's `look` as names (`shape: "egg"`, `colour: "tomato"`).
+looks); both are stored in the bot's `look` as names (`shape: "egg"`, `colour: "tomato"`). The owner's own picture may
+stand instead, cut to the bot's shape, with no eyes; the pose of the frame and the word then say the state (later).
 
 ### Shapes
 
@@ -388,10 +389,10 @@ button inside the composer).
 
 ### Outside the app
 
-- **Notification:** the avatar at 38 in the still pose of the state, the bot's name, and one line that says what kind
-  of thing waits. The content is shown only if previews are on.
+- **Notification:** by default a generic line, with no bot's name, avatar or words. With previews switched on for this
+  device: the avatar at 38 in the still pose of the state, the bot's name, and one line that says what waits.
 - **Live Activity:** the avatar at 44, the task, the step, and a bar 4 high. In the Dynamic Island the avatar and the
-  step.
+  step. On a locked phone without previews it shows the generic line, with no name and no words.
 - **Widget:** small only: the bots that need the owner, or "Nothing needs you" with the first pinned bot. Names and
   the kind of thing that waits, never content. Radius as the system gives it.
 
@@ -411,6 +412,10 @@ button inside the composer).
 
 - **Home is the roster.** No tab bar. "You" (top left) opens a sheet of eight cards: Needs you, Vault, Routines,
   Ideas, Models, Connections, This Mac, This phone.
+- **Where the rest lives:** people and voices in "Memory" (a bot's page, or "…" in the chat); standing rules and what
+  bots may do in a bot's page under "May use", and for items in "Vault"; tasks and automations in "Routines"; trackers
+  on the bot that keeps them and in search; the log of what was done, and health, in "This Mac"; usage in "Models". A
+  bot's space is said on its page and is a filter in search.
 - **Chat:** back, the name pill, "…". "…" holds: What it can do, Memory, Routines, Model, Search in this chat, Mute.
 - **A bot's page** (tap on the name): the avatar at 96, the name, one sentence of what it does, six cards: Memory,
   Routines, Can do, Voice, Computer, May use.
@@ -441,6 +446,8 @@ button inside the composer).
 - **A panel beside the chat,** on `side`, radius 16, 8 from the window's edge: 452 wide for the bot's computer (the
   live picture, the steps, "Take over", "Stop"), 600 for a comparison (the pick, then every row as a table with
   Price, Fees, Total and Seen). One panel at a time. Full screen for taking over is black as on iPhone.
+- **No column of threads** and one count, not one for each bot. A bot's other talks open from its name and from
+  search. A bot that waits shows it by its dot and bold name.
 - **List and item** (Vault, What a bot can do): a list of 372 and the item on a `side` panel with padding 34 and 40.
 - **The signed sheet:** 560 wide, radius 28, `raised`, `pop` shadow, 16 above the window's lower edge in the chat's
   column, with the `scrim` over the whole window. It never covers the message it belongs to.
@@ -468,9 +475,11 @@ These rules keep what a bot sends apart from what the app asks. They come before
    exactly who, what, where and up to how much, with its own pill ("Allow, and pay 18.40 EUR") and "Change the limits"
    as a line of its own. One Face ID signs both, and every word that is signed is on screen before it. "Always" is never
    offered for a look-alike, for a new recipient or where the rules give no standing permission.
-8. **A look-alike site** gets a sheet with no way to sign: a warning sign and "Xinu Bot stopped this" in `danger`,
-   "This is not <name>", both addresses in `address` one above the other with the differing letter marked, one line
-   of what happened, and the black pill "Don't sign in".
+8. **A look-alike site** gets a warning in place of the sheet, with no way to sign: a warning sign and "Xinu Bot
+   stopped this" in `danger`, "This is not <name>", both addresses in `address` one above the other with the differing
+   letter marked, one line of what happened, and the black pill "Not now". Under it one grey line, "It is the right
+   site": it shows the whole address and leads back to the ordinary sheet, for this once. That is logged, and the sheet
+   offers no "Always".
 9. **Mail:** every recipient, the subject, the whole text and each attachment are on the sheet before the pill.
 10. A request that ran out says so in "Needs you" and offers "Ask again". It never signs late.
 

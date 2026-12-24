@@ -700,10 +700,10 @@ provider or an account, so it can be installed on any Mac the owner uses, the ho
   sentence is about push delivery, texting from the phone or how the iPhone app is distributed.
 
 **R-096. The same state everywhere.** The daemon holds everything the owner would expect to find on the other device:
-threads, cards, decisions, read marks, unsent text in a composer, pins, order and sections of the roster, and appearance
-of bots. Nothing syncs from device to device. Read marks, unsent text and the roster live in one table outside the event
-log, `owner_state`; after a restore they are as old as the backup. What stays on one device: its keys, its permission
-settings, window layout, and its outbox.
+threads, cards, decisions, read marks, unsent text in a composer, pinned bots and their order, and appearance
+of bots. The roster is one list, with no sections by space. Nothing syncs from device to device. Read marks, unsent
+text and the roster live in one table outside the event log, `owner_state`; after a restore they are as old as the
+backup. What stays on one device: its keys, its permission settings, window layout, and its outbox.
 
 - A change made in one app is visible in the other, if it is open and connected, within one second at the 95th
   percentile, measured from the daemon's acceptance, over the link.
@@ -3131,9 +3131,10 @@ whatever the choice.
    word, and to no site a page talked a bot into.
 3. **A look-alike gets nothing.** Only an equal origin is the place. When the address of a new place differs from a
    stored place of the item, or from the directory's entry for the item's name, by a few characters or by
-   look-alike letters, the card's title is "This is not Netflix", the address stands large, in plain ASCII and
-   unbroken, the main button is "Don't sign in", and "Allow once anyway" is reached only by a second step. No
-   "Always" is offered.
+   look-alike letters, the warning stands in place of the sheet: the title "This is not Netflix", the address large, in
+   plain ASCII and unbroken. It holds no way to sign. Its main pill is "Not now"; under it one grey line, "It is the
+   right site", shows the whole address and leads back to the ordinary sheet, for this once. That is logged. No "Always"
+   is offered.
 4. An item without a place, such as a door code, can be shown to the owner and sent to a person; nothing else.
 
 **R-318. Use without showing.** A model sees titles, kinds, sites and hints, and names an item by its id. It has one
@@ -3525,7 +3526,8 @@ that failed". Nothing is promised that is not in the plan.
 scenario S9 in that chat; the screen is a second door to the same thing. The sheet the owner signs holds the name,
 the voice, the tools, the model, what it remembers and its face. A face is a shape and a colour, by the names of
 `docs/design/DESIGN.md` section 7, that code picks from the slug, or a picture the owner sends, which the helper
-scales, strips and stores in the bot's folder. A drawn
+scales, strips and stores in the bot's folder. The picture is cut to the bot's shape, and the
+state is then said by the pose of the frame and the word; L25 builds it, not in the first version. A drawn
 picture is offered only when the owner has connected a service that draws; it is stored the same way and loads
 nothing from outside (R-270). `BOT.yaml` holds it in `look`. The roster, the thread and a push show it on both apps.
 

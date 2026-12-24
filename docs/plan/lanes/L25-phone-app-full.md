@@ -47,6 +47,8 @@ L25a and L25b "the phone" and "Face ID" mean either app and its sensor (R-095); 
 - **L25a.** Design tokens and screen states; the full inbox; memory review and search; people records; rules and grants,
   opened at one rule by "Change this rule"; voices with edit history; usage, pace, credit and limits; the bot editor
   with archive and removal; audit search; the full health screen with "Dates".
+- **Later, not in the first version:** the owner's own picture for a bot (R-340), cut to the bot's shape; its state
+  is said by the pose of the frame and the word.
 - **L25b.** Tracker tables and trip view; the full metrics table and its drafts; the automation editor; the task board;
   live-view polish and the list of open tabs.
 - **L25c.** Live Activity for a running task, the next-trip widget, the small widget "who needs you", the share
@@ -76,7 +78,7 @@ calls the network. No screen adds a route, a table or a signed body, and the lan
 | Memory search | a | `GET /memory/search` (online only) | none | L12's memory sheet, restyled here: `POST /memory/forget`, its `undo`, and the `purge` surface |
 | People | a | `GET /entities?space=&q=` | refetch on open | `POST /entities/{id}/merge`, `/split`, `/voice` |
 | Rules and grants | a | `GET /policy` | `grant.changed`, `approval.resolved`, refetch on open | `POST /policy/pending`, then `/policy/confirm` (signed, also with a `GrantBody`); `POST /grants/{id}/revoke`. Provider entries and accounts are listed and open Connections (L36a), which alone changes them; this lane has no accounts screen |
-| Roster order | a | the `roster` value of L09a's `OwnerStateStore` | `state.changed` | `PUT /state/{key}` with its revision: sections, their order, the bots in each, pins and hidden bots. On `conflict` it redraws from the stored value and says so |
+| Roster order | a | the `roster` value of L09a's `OwnerStateStore` | `state.changed` | `PUT /state/{key}` with its revision: pinned bots and their order, and hidden bots. The roster is one list with no sections by space; a bot's space is said on its page and is a filter in search. On `conflict` it redraws from the stored value and says so |
 | Voices | a | `GET /home/file`, `GET /home/history` under `owner/voices/` | `home.changed` | `POST /home/file`, `POST /home/revert` |
 | Bot editor | a | `GET /bots/{slug}`, `GET /home/history` | `bot.changed`, `home.changed` | `POST /bots/{slug}/files`, `POST /home/revert`; `POST /bots/{slug}/archive`, `DELETE /bots/{slug}` |
 | Usage and limits | a | `GET /usage` | `usage.recorded`, `budget.warning`, `budget.reached` | `POST /limits/raise` (signed); `POST /prices` (a price, credit loaded) |
@@ -85,6 +87,18 @@ calls the network. No screen adds a route, a table or a signed body, and the lan
 | Automations | b | `GET /automations` | `automation.changed` | `PUT /automations/{bot}/{slug}`, `/state` (pause, disable), `/run`; `POST /automations/enable` (signed) |
 | Task board | b | `GET /tasks` | `task.changed`, `run.state` | `POST /tasks/{id}/cancel` |
 | Live view | b | `WS /computer/{id}` | `lease.changed` | the view of L54 |
+
+**Where each screen is.** "You" has the eight places of `docs/design/DESIGN.md` section 10 and no others.
+
+| Screen | Is found |
+|---|---|
+| People, voices, memory review and search, the import sheet | "Memory", from a bot's page or "…" in its chat |
+| Standing rules, grants, what a bot may do | "May use" on the bot's page; for items, "Vault" |
+| Automations and the task board | "Routines" |
+| Trackers and the trip view | on the bot that keeps them, and in search |
+| Audit search, health with "Dates" | "This Mac" |
+| Usage, pace, credit and limits | "Models" |
+| The bot editor with archive and removal | the bot's page, which also says its space |
 
 ### Swift types
 ```swift
@@ -135,7 +149,7 @@ avatar and a word.
 | 8 | Expired items move to "Recently expired". A draft offers "Reopen", which resolves target and voice again; an approval offers "Ask again" for 24 hours, which gives a new card. Both need a new signature: an old approval is never revived. Anything else opens the thread with a prepared request in the composer. A challenge in state `lost` says that the page is gone. |
 | 9 | A proposal shows its target, line diff, source with date and origin. When `tainted` is true it says "Drawn from content you did not write" and names the source. The origin of a `home_edit` reads "Changed on disk". The most wanted come first, and one that lapsed after 30 days without use is gone from the list. |
 | 10 | Accept and reject act on one item and are sent after a 10-second Undo. If the app closes first, the item stays open. What contracts section 4 marks **K** is signed instead and has no Undo: also a `skill` or `home_edit` that holds a script, and a `home_edit` that changes a rule, automation, bot or extension. A proposal with `contradicts`, edited or not, shows the fact in force beside it and asks "Replace it?" as a step of its own, which sets `confirmReplace`. A `fact` can be accepted for this bot or for its space. |
-| 11 | The memory screen is L12's sheet with this lane's styling, opened from "You" too: origin, date, source, scope, a mark for sensitive facts, forget with undo, and the purge card. "Import" in "You" opens L15's sheet. |
+| 11 | The memory screen is L12's sheet with this lane's styling, opened from a bot's page and the chat's "…": origin, date, source, scope, a mark for sensitive facts, forget with undo, and the purge card. "Import" in "Memory" opens L15's sheet. |
 | 12 | People: merge shows both records side by side, split lists the handles, and both name what will change. A voice can be pinned to a person or cleared. |
 
 ### L25a: rules and grants
