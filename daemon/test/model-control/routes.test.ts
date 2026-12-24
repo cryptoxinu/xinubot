@@ -43,14 +43,36 @@ const another = (t: Parameters<typeof twoModels>[0], d: WholeDaemon): Promise<Sc
     .device('phone')
     .pair(d.host.port('pairing').begin().qr);
 
+test('everyone: a change for everyone has one way, by its preview, and so has taking it away', async (t) => {
+  const d = await twoModels(t, []);
+  for (const body of [{ scope: 'everyone', choice: fixed(second) }, { scope: 'everyone' }])
+    await assert.rejects(choose(d.phone, body), (e: unknown) => {
+      assert.ok(refused('invalid_argument')(e));
+      assert.match(String(e), /POST \/models\/everyone\/preview/);
+      return true;
+    });
+  assert.deepEqual(d.rows('SELECT 1 FROM model_choices'), []);
+  await apply(d.phone, await preview(d.phone));
+  assert.deepEqual((await read(d.phone, 'role=talk&scope=everyone'))['current'], fixed(second));
+  const shown = await d.phone.change('POST', '/models/everyone/preview', { ...TALK, keepPerBot: true });
+  assert.deepEqual(
+    (shown['lines'] as JsonObject[]).map((l) => [l['space'], l['from'], l['to']]),
+    [
+      ['work', 'second', null],
+      ['personal', 'second', 'main'],
+    ],
+  );
+  const { changeId } = await apply(d.phone, shown);
+  assert.equal((await read(d.phone, 'role=talk&scope=everyone'))['current'], null);
+  await undo(d.phone, changeId);
+  assert.deepEqual((await read(d.phone, 'role=talk&scope=everyone'))['current'], fixed(second));
+});
+
 test('choice: a talk, a bot and everyone, the narrow before the wide, and each is taken away again', async (t) => {
   const d = await twoModels(t, [says('other'), says('fake'), says('other'), says('fake')]);
   const { phone } = d;
   const id = await d.thread();
-  assert.deepEqual(
-    (await choose(phone, { scope: 'everyone', choice: fixed(second) }))['choice'],
-    fixed(second),
-  );
+  await apply(phone, await preview(phone));
   await d.ask(id, 'One');
   await choose(phone, { scope: 'bot', id: 'primary', choice: fixed(main) });
   await d.ask(id, 'Two');
@@ -59,8 +81,12 @@ test('choice: a talk, a bot and everyone, the narrow before the wide, and each i
   assert.deepEqual([there['current'], models(there)], [fixed(second), ['second']]);
   assert.equal((there['resolved'] as JsonObject)['from'], 'thread');
   await d.ask(id, 'Three');
-  for (const place of [{ scope: 'thread', id }, { scope: 'bot', id: 'primary' }, { scope: 'everyone' }])
+  for (const place of [
+    { scope: 'thread', id },
+    { scope: 'bot', id: 'primary' },
+  ])
     assert.equal((await choose(phone, place))['choice'], null);
+  await apply(phone, await phone.change('POST', '/models/everyone/preview', { ...TALK, keepPerBot: false }));
   const after = await read(phone, `role=talk&scope=thread&id=${id}`);
   assert.deepEqual([after['current'], (after['resolved'] as JsonObject)['from']], [null, 'set_up']);
   await d.ask(id, 'Four');

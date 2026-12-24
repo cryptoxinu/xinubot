@@ -39,7 +39,8 @@ export interface Preview {
 }
 interface AskedOfAll {
   role: Role;
-  choice: Selection;
+  /** Null: that there is none for everyone, so that each space has what it is set up with. */
+  choice: Selection | null;
   /** Bots with a choice of their own go on with it. */
   keepPerBot: boolean;
 }
@@ -101,10 +102,10 @@ export class Changes {
 
   /** What a change for everyone would do. Nothing is changed yet. */
   preview(t: Tx, asked: AskedOfAll, threadId?: string): Preview {
-    const choice = tidy(asked.choice);
     const { role, keepPerBot } = asked;
+    const choice = asked.choice === null ? null : tidy(asked.choice);
     const everyone: Place = { scope: 'everyone', id: '', role };
-    checkChoice(t, this.#checks(), everyone, choice);
+    if (choice !== null) checkChoice(t, this.#checks(), everyone, choice);
     const seen = this.#look(t, { role, choice, keepPerBot }, threadId);
     const id = this.#keep(t, 'shown', everyone, { choice, keepPerBot }, [], threadId, seen.digest);
     return { id, digest: seen.digest, lines: seen.lines, talks: this.#talks(t, role, threadId) };
@@ -118,7 +119,8 @@ export class Changes {
     const seen = this.#look(t, asked, row.threadId);
     if (row.digest !== digest || seen.digest !== digest)
       throw stale('something has changed since this was shown');
-    checkChoice(t, this.#checks(), { scope: 'everyone', id: '', role: row.role }, asked.choice);
+    if (asked.choice !== null)
+      checkChoice(t, this.#checks(), { scope: 'everyone', id: '', role: row.role }, asked.choice);
     const parts = this.#o.places.write(
       t,
       seen.steps.map(({ after, ...place }) => ({ ...place, choice: after })),
@@ -211,7 +213,7 @@ export class Changes {
       bot.rights.spaces.map((space): Line => {
         const [now, then] = [first(bot, space), first(bot, space, after)];
         const keeps = then?.from === 'bot' || then?.from === 'space' ? then.from : undefined;
-        const blocked = keeps === undefined ? this.#blocked(choice, space) : null;
+        const blocked = keeps === undefined && choice !== null ? this.#blocked(choice, space) : null;
         return {
           ...{ bot: bot.slug, name: bot.file?.name ?? bot.slug, space },
           ...{ from: modelsOf(now?.choice), to: modelsOf(then?.choice) },
@@ -223,7 +225,7 @@ export class Changes {
     const facts = {
       ...{ role, choice, keepPerBot, steps, lines },
       choices: bots.map((b) => [b.slug, ...b.rights.spaces.map((s) => first(b, s)?.choice ?? null)]),
-      models: choice.refs.map((ref) =>
+      models: (choice?.refs ?? []).map((ref) =>
         this.#o
           .control()
           .profiles()

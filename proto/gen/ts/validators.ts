@@ -40646,7 +40646,7 @@ return errors === 0;
 }
 
 const checkEveryonePreviewRequest = validate1072;
-const schema371 = {"type":"object","additionalProperties":false,"required":["clientOpId","role","choice","keepPerBot"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"role":{"$ref":"#/$defs/ModelRole"},"choice":{"$ref":"#/$defs/Selection"},"keepPerBot":{"type":"boolean"}}};
+const schema371 = {"type":"object","additionalProperties":false,"required":["clientOpId","role","keepPerBot"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"role":{"$ref":"#/$defs/ModelRole"},"choice":{"$ref":"#/$defs/Selection"},"keepPerBot":{"type":"boolean"}}};
 
 function validate1072(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -40654,7 +40654,7 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if(((((data.clientOpId === undefined) && (missing0 = "clientOpId")) || ((data.role === undefined) && (missing0 = "role"))) || ((data.choice === undefined) && (missing0 = "choice"))) || ((data.keepPerBot === undefined) && (missing0 = "keepPerBot"))){
+if((((data.clientOpId === undefined) && (missing0 = "clientOpId")) || ((data.role === undefined) && (missing0 = "role"))) || ((data.keepPerBot === undefined) && (missing0 = "keepPerBot"))){
 validate1072.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }

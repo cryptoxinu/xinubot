@@ -74,6 +74,12 @@ export function mountRoutes(p: RouteParts): void {
       const place = placeOf(t, checks, q, c.deviceId);
       if (!scopes().includes(place.scope))
         throw new XinuError('unsupported', `nothing keeps a choice for a ${place.scope} now`);
+      if (place.scope === 'everyone')
+        throw new XinuError(
+          'invalid_argument',
+          'a change for everyone is shown first: POST /models/everyone/preview, then /models/everyone/apply',
+          { field: 'scope' },
+        );
       const threadId = place.scope === 'thread' ? { threadId: place.id } : {};
       const made = p.changes.set(t, place, q.choice ?? null, { deviceId: c.deviceId, ...threadId });
       // One for a space holds only when it is signed, so until then the answer says what still counts.
@@ -83,7 +89,7 @@ export function mountRoutes(p: RouteParts): void {
   });
 
   mount<RouteInput<EveryonePreviewRequest>, Json>('POST /models/everyone/preview', {
-    handle: (t, { body: { role, choice, keepPerBot } }) =>
+    handle: (t, { body: { role, choice = null, keepPerBot } }) =>
       ok(p.changes.preview(t, { role, choice, keepPerBot })),
   });
   mount<RouteInput<EveryoneApplyRequest>, Json>('POST /models/everyone/apply', {

@@ -193,7 +193,8 @@ export class ModelTalk {
       const { changeId } = changes.apply(t, id, digest, deviceId);
       this.#told(t, here, { role, who: WHO.everyone, changeId });
     } catch (e) {
-      if (!(e instanceof XinuError) || e.code !== 'conflict') throw e;
+      // A card is only made for a model, never for none.
+      if (!(e instanceof XinuError) || e.code !== 'conflict' || choice === null) throw e;
       this.#propose(t, here, role, choice, 'Something has changed since. This is how it would be now:');
     }
   }

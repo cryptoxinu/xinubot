@@ -2445,7 +2445,7 @@ public struct ModelChoiceQuery: Codable, Sendable, Equatable {
   }
 }
 
-/// Set a scoped model choice, or clear it by leaving `choice` out.
+/// Set a scoped model choice, or clear it by leaving `choice` out. One for everyone is shown first (`EveryonePreviewRequest`).
 public struct ModelChoiceRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var role: ModelRole
@@ -2462,13 +2462,14 @@ public struct ModelChoiceRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// What a choice for every bot would do, or what taking it away would do when `choice` is left out.
 public struct EveryonePreviewRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var role: ModelRole
-  public var choice: Selection
+  public var choice: Selection?
   public var keepPerBot: Bool
 
-  public init(clientOpId: ClientOpId, role: ModelRole, choice: Selection, keepPerBot: Bool) {
+  public init(clientOpId: ClientOpId, role: ModelRole, choice: Selection? = nil, keepPerBot: Bool) {
     self.clientOpId = clientOpId
     self.role = role
     self.choice = choice

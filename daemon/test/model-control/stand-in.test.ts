@@ -43,8 +43,9 @@ test('stand_in: a picture that the model of the talk cannot see is answered by o
 test('stand_in: the model that was chosen for pictures answers to them, and was meant to', async (t) => {
   const d = await twoModels(t, [says('other', 'A plan.')], [{ ...SECOND, capabilities: SEES }]);
   const id = await d.thread();
-  const vision = { role: 'vision', scope: 'everyone', choice: fixed(second) };
-  await d.phone.change('POST', '/models/choice', vision);
+  const vision = { role: 'vision', choice: fixed(second), keepPerBot: false };
+  const { id: change = '', digest = '' } = await d.phone.change('POST', '/models/everyone/preview', vision);
+  await d.phone.change('POST', '/models/everyone/apply', { id: change, digest });
   assert.equal(await picture(d, id), 'succeeded', d.lines.slice(-4).join(''));
   assert.deepEqual(lines(d, id), []);
   d.script.check();

@@ -1964,7 +1964,7 @@ export interface ModelChoiceQuery {
   space?: string;
 }
 
-/** Set a scoped model choice, or clear it by leaving `choice` out. */
+/** Set a scoped model choice, or clear it by leaving `choice` out. One for everyone is shown first (`EveryonePreviewRequest`). */
 export interface ModelChoiceRequest {
   clientOpId: ClientOpId;
   role: ModelRole;
@@ -1973,10 +1973,11 @@ export interface ModelChoiceRequest {
   choice?: Selection;
 }
 
+/** What a choice for every bot would do, or what taking it away would do when `choice` is left out. */
 export interface EveryonePreviewRequest {
   clientOpId: ClientOpId;
   role: ModelRole;
-  choice: Selection;
+  choice?: Selection;
   keepPerBot: boolean;
 }
 
