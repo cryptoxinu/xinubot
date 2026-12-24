@@ -66,15 +66,16 @@ final class StubDaemon: RunningDaemon {
     if obeys.contains(signal) { end(DaemonExit(code: nil)) }
   }
   func end(_ exit: DaemonExit) {
+    // How it ended is settled before anybody can see that it is gone, as with a real process.
+    state.withLock { if $0.exit == nil { $0.exit = exit } }
     atEnd()
     channel.close(.exit)
     far.close(.exit)
     let waiting = state.withLock { state in
-      if state.exit == nil { state.exit = exit }
       defer { state.waiting = [] }
-      return state.waiting
+      return state.waiting.map { ($0, state.exit ?? exit) }
     }
-    for one in waiting { one.resume(returning: exit) }
+    for (one, exit) in waiting { one.resume(returning: exit) }
   }
   func ended() async -> DaemonExit {
     await withCheckedContinuation { one in
