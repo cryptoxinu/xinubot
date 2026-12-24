@@ -72,16 +72,19 @@ export function newestOf(r: Reader, o: { bot: string; threadId: string }): strin
   return row === undefined ? null : String(row['id']);
 }
 
-/** What the card of a view holds. It says whether there is more behind it than it shows. */
-export function cardOf(whole: View, asPage: boolean): ViewCard {
+/** The card of a view, and the same in words. The body says whether there is more behind the card than it shows. */
+export function cardOf(whole: View, asPage: boolean): { body: ViewCard; fallback: string } {
   const view = shown(whole);
   const page = asPage || cardBlocks(view).length < view.blocks.length;
-  return { viewId: view.id, rev: view.rev, fallback: fallbackOf(view), ...(page ? { page } : {}) };
+  return {
+    body: { viewId: view.id, rev: view.rev, ...(page ? { page } : {}) },
+    fallback: fallbackOf(view),
+  };
 }
 
 /** Whether the bot has asked for a page, and not only had more to show than a card takes. */
 export const askedAsPage = (card: Pick<ViewCard, 'page'>, whole: View): boolean =>
-  card.page === true && cardOf(whole, false).page !== true;
+  card.page === true && cardOf(whole, false).body.page !== true;
 
 export class ViewRows {
   readonly #clock: Clock;

@@ -1,6 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
-import { type ErrorCode, LineCounter, type Node, isMap, isScalar, isSeq, parseDocument, visit } from 'yaml';
+import { isMap, isScalar, isSeq } from 'yaml';
 import { XinuError } from '../errors.ts';
+import { NotPlain, plainDocument } from '../plain-yaml.ts';
 import { type RulesFile, digestOf } from './file-state.ts';
 import { FILE_KINDS, ITEM_KEY } from './staging.ts';
 
@@ -39,26 +40,16 @@ const wrongOn = (line: number, why: string): never => {
   throw new Unusable(`line ${line}: ${why}`);
 };
 
-/** What the owner can put right, for the mistakes that a person makes in an editor. */
-const MISTAKES: Partial<Record<ErrorCode, string>> = {
-  BAD_INDENT: 'the spaces at its beginning do not fit the lines around it',
-  DUPLICATE_KEY: 'a name is there twice',
-  MISSING_CHAR: 'a sign is missing, such as a quote, a bracket or a colon',
-  TAB_AS_INDENT: 'a tab stands where only spaces may',
-  TAG_RESOLVE_FAILED: 'a tag is not allowed here',
-};
-
 /** Plain data only: no references, no tags and no key twice. */
 export function entriesIn(file: RulesFile, text: string): FileEntry[] {
-  const lineCounter = new LineCounter();
-  const lineAt = (offset: number | undefined): number => lineCounter.linePos(offset ?? 0).line || 1;
-  const lineOf = (node: unknown): number => lineAt((node as Node | null)?.range?.[0]);
-  const doc = parseDocument(text, { schema: 'core', uniqueKeys: true, version: '1.2', lineCounter });
-  const [first] = [...doc.errors, ...doc.warnings].sort((a, b) => a.pos[0] - b.pos[0]);
-  if (first !== undefined) wrongOn(lineAt(first.pos[0]), MISTAKES[first.code] ?? 'this is no plain YAML');
-  visit(doc, {
-    Alias: (_, node) => wrongOn(lineOf(node), 'a word that begins with "*" needs quotes'),
-  });
+  let plain: ReturnType<typeof plainDocument>;
+  try {
+    plain = plainDocument(text);
+  } catch (e) {
+    if (e instanceof NotPlain) return wrongOn(e.line, e.why);
+    throw e;
+  }
+  const { doc, lineOf } = plain;
 
   const name = LIST[file];
   const only = `the file holds only the list "${name}"`;

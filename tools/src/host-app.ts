@@ -19,6 +19,8 @@ import { ROOT, isMain } from './lib.ts';
 
 export const sha256 = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
 const MANIFEST = 'manifest.json';
+/** The only thing in `dist/` that is no part of the daemon. */
+const CLI = 'xinu.mjs';
 const daemonFolder = (app: string): string => join(app, 'Contents', 'Resources', 'daemon');
 const run = (program: string, args: string[]): string => execFileSync(program, args, { encoding: 'utf8' });
 
@@ -37,13 +39,13 @@ export function readIdentity(file = join(ROOT, 'apps/mac/Config/Identity.local.x
   return identity;
 }
 
-/** The runtime, the program and its migrations, and nothing that was there before. */
+/** The runtime, the program and all files that it reads, and nothing that was there before. */
 export function placeDaemon(app: string, from: { runtime: string; dist: string }): void {
   const folder = daemonFolder(app);
   rmSync(folder, { recursive: true, force: true });
   cpSync(from.runtime, join(folder, 'xinud'));
-  cpSync(join(from.dist, 'xinud.mjs'), join(folder, 'xinud.mjs'));
-  cpSync(join(from.dist, 'migrations'), join(folder, 'migrations'), { recursive: true });
+  for (const name of readdirSync(from.dist))
+    if (name !== CLI) cpSync(join(from.dist, name), join(folder, name), { recursive: true });
 }
 
 /** The digest of every file of the daemon. Written after the runtime was signed; the signature of the app seals it. */

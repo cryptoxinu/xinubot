@@ -8,10 +8,15 @@ import type { Signer } from './signer.ts';
 export const SEND = '*/*/fixture_send.send';
 export const setting = (value: Json, key = SEND): JsonObject => ({ kind: 'thing_setting', key, value });
 
-export async function changesStart(t: TestContext, wire: (h: Host) => void = () => undefined) {
+export async function changesStart(
+  t: TestContext,
+  wire: (h: Host) => void = () => undefined,
+  more: Pick<NonNullable<Parameters<typeof policyStart>[1]>, 'tools'> = {},
+) {
   const devices = new FakeDevices();
   const p = devices.of(
     await policyStart(t, {
+      ...more,
       wire(h) {
         devices.wire(h);
         wire(h);

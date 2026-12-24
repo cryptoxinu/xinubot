@@ -33,6 +33,7 @@ export function mountTalk(p: Parts): void {
   mount<RouteInput<ThreadRequest>, ThreadAnswer>('POST /threads', {
     handle(t, { body }) {
       const { clock } = h();
+      h().optional('roster')?.require(t, body.bot, body.space);
       const id = idMaker(clock)('thr');
       const labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
       t.prepare(
@@ -45,6 +46,12 @@ export function mountTalk(p: Parts): void {
     },
   });
 
+  /** A bot that was put away or removed begins nothing new. */
+  function requireBot(t: Tx, threadId: string): void {
+    const row = t.prepare('SELECT bot, space FROM threads WHERE id = ?').get([threadId]);
+    if (row !== undefined) h().optional('roster')?.require(t, String(row['bot']), String(row['space']));
+  }
+
   /** Checks what the message names, then stores it (rule 33). */
   function accept(
     t: Tx,
@@ -56,6 +63,8 @@ export function mountTalk(p: Parts): void {
     const files = new Files({ store: h().store, r: t, deviceId: c.deviceId, now: h().clock.now() });
     for (const b of m.blocks)
       if (b.type === 'attachment' && !files.mayName(b.blob, m.threadId)) hidden('file');
+    // A word that stops a run is heard whatever has become of the bot.
+    if (m.stops === undefined) requireBot(t, m.threadId);
     const accepted = t.acceptOwnerMessage(m);
     p.devices.ownerActed(t, c.deviceId);
     return accepted;

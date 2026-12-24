@@ -13,13 +13,11 @@ import { picturesFor } from './pictures.ts';
 import { type Fault, Report } from './report.ts';
 import { type StoredView, type ViewRows, askedAsPage, cardOf, newestOf, readView } from './store.ts';
 
-/**
- * The four operations that `send_card` gains (R-407). The tool is L07's: each has the form of its `SendKind`, so that
- * one line for each registers it. The card and the answers to it are registered by `module.ts`.
- */
+/** The four operations that `send_card` gains (R-407), each in the form of `registerCardKind`. */
 export interface SendOperation {
   schema: JSONSchema;
   effect?: 'read';
+  says?: string;
   run(args: JsonObject, ctx: ToolContext): Promise<ToolResult>;
 }
 
@@ -31,7 +29,7 @@ const object = (name: string, required = true): JSONSchema => ({
 });
 
 /** What the description of `send_card` says of them. Together with their names it is all that each request pays for. */
-export const SEND_CARD_LINE = 'For numbers, plans, choices: help, then view.';
+const SEND_CARD_LINE = 'For numbers, plans, choices: help, then view.';
 
 export function viewOperations(p: {
   host: () => Host;
@@ -40,7 +38,11 @@ export function viewOperations(p: {
 }): Record<'view' | 'page' | 'change' | 'help', SendOperation> {
   const views = new BotViews(p);
   return {
-    view: { schema: object('view'), run: (args, ctx) => views.send(args['view'] ?? null, ctx, false) },
+    view: {
+      schema: object('view'),
+      says: SEND_CARD_LINE,
+      run: (args, ctx) => views.send(args['view'] ?? null, ctx, false),
+    },
     page: { schema: object('view'), run: (args, ctx) => views.send(args['view'] ?? null, ctx, true) },
     change: { schema: object('change'), run: (args, ctx) => views.change(args['change'] ?? null, ctx) },
     help: {
@@ -62,6 +64,11 @@ const said = (value: Json, more = '', isError = false): ToolResult => ({
   ],
   ...(isError ? { isError: true, applied: false } : {}),
 });
+
+const cardBody = (whole: View, asPage: boolean): { body: JsonObject; fallback: string } => {
+  const { body, fallback } = cardOf(whole, asPage);
+  return { body: { ...body }, fallback };
+};
 
 const AGAIN = 'Nothing was shown. Put this right and send the whole view once more.';
 const CHANGE_AGAIN = 'Nothing was changed. Put this right and send the change once more.';
@@ -85,7 +92,7 @@ class BotViews {
     const { whole } = found;
     if (whole === undefined) return this.#sendBack('view', ctx, found);
     const cardId = ctx.cards.create('view', (t, labels) => ({
-      body: { ...cardOf(whole, asPage) },
+      ...cardBody(whole, asPage),
       then: (card) => {
         const { bot, space, threadId } = ctx;
         const row = { ...{ bot, space, threadId, cardId: card, whole }, untrusted: labels.untrusted };
@@ -117,7 +124,7 @@ class BotViews {
     if (sameView(before.whole, whole)) return said(answerOf(found, before.whole, before.cardId));
     const page = this.#isPage(before);
     ctx.cards.update(before.cardId, (t, labels) => ({
-      body: { ...cardOf(whole, page) },
+      ...cardBody(whole, page),
       then: () => this.#p.rows().next(t, before, whole, { by: 'bot', labels, untrusted: labels.untrusted }),
     }));
     return said(answerOf(found, whole, before.cardId));

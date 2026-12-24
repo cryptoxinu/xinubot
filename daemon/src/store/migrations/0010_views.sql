@@ -14,6 +14,8 @@ CREATE TABLE cards_next (
   created_by TEXT NOT NULL CHECK (created_by IN ('bot', 'engine')),
   action_id TEXT,
   labels TEXT NOT NULL CHECK (json_valid(labels)),
+  -- The body in words, made by code, for an app that does not know the kind yet.
+  fallback TEXT,
   resolved_by TEXT,
   resolved_at INTEGER,
   created_at INTEGER NOT NULL

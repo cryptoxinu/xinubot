@@ -1,6 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
-import type { EventRow, SqlDriver, Store } from '../store/index.ts';
+import { type EventRow, type SqlDriver, type Store, THREAD_OF_PROPOSAL } from '../store/index.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -15,7 +15,7 @@ const THREAD_OF = {
   cardId: 'SELECT thread_id AS id FROM cards WHERE id = ?',
   draftId: 'SELECT thread_id AS id FROM drafts WHERE id = ?',
   messageId: 'SELECT thread_id AS id FROM messages WHERE id = ?',
-  proposalId: "SELECT json_extract(source, '$.threadId') AS id FROM proposals WHERE id = ?",
+  proposalId: `SELECT ${THREAD_OF_PROPOSAL} AS id FROM proposals WHERE id = ?`,
 } as const;
 type Ref = keyof typeof THREAD_OF;
 const REFS = Object.keys(THREAD_OF) as Ref[];
@@ -76,6 +76,7 @@ export class Visibility {
       const row = o[name];
       if (row === undefined) return true;
       if (name === 'thread' && !this.thread(idIn(row, 'id') ?? '')) return false;
+      if (name === 'proposal' && !this.shows('proposalId', idIn(row, 'id') ?? '')) return false;
       return this.object(row);
     });
   }

@@ -1214,10 +1214,12 @@ public struct ProposalResolveRequest: Codable, Sendable, Equatable {
 public struct ProposalResolveAnswer: Codable, Sendable, Equatable {
   public var proposal: ProposalRecord
   public var commit: String?
+  public var pendingId: String?
 
-  public init(proposal: ProposalRecord, commit: String? = nil) {
+  public init(proposal: ProposalRecord, commit: String? = nil, pendingId: String? = nil) {
     self.proposal = proposal
     self.commit = commit
+    self.pendingId = pendingId
   }
 }
 
@@ -1237,13 +1239,15 @@ public struct PolicyPendingAnswer: Codable, Sendable, Equatable {
   public var diff: String
   public var diffDigest: String
   public var policyVersion: Int
+  public var inForce: Bool?
   public var automations: [AutomationRef]?
 
-  public init(pendingId: String, diff: String, diffDigest: String, policyVersion: Int, automations: [AutomationRef]? = nil) {
+  public init(pendingId: String, diff: String, diffDigest: String, policyVersion: Int, inForce: Bool? = nil, automations: [AutomationRef]? = nil) {
     self.pendingId = pendingId
     self.diff = diff
     self.diffDigest = diffDigest
     self.policyVersion = policyVersion
+    self.inForce = inForce
     self.automations = automations
   }
 }
