@@ -4,7 +4,10 @@ import { CHECK_CASES } from '../../../evals/vault-intake/corpus-check.ts';
 import { CASES, fake } from '../../../evals/vault-intake/corpus.ts';
 import { score } from '../../../evals/vault-intake/score.ts';
 import { gather } from '../../src/vault/gather.ts';
-import { leftIn, recognise, signInCodes, suspect } from '../../src/vault/recognise.ts';
+import { type Found, isSecretField } from '../../src/vault/kinds.ts';
+import { contextOf, leftIn, recognise, signInCodes } from '../../src/vault/recognise.ts';
+import { suspect } from '../../src/vault/suspect.ts';
+import { BY_CLASS, KNOWN_GAPS, NOTHING_BY_CLASS } from './classes.ts';
 import { GIVES, GIVES_NOTHING } from './sentences.ts';
 
 const j = (...parts: string[]): string => parts.join('');
@@ -165,7 +168,101 @@ test('what is left once the finds are out holds nothing that the redactor finds,
   }
 });
 
-test('a long paste is read in a moment', () => {
+/** The finds of a message that is read with the one before it. */
+function readAfter(text: string, before: string | undefined): Found[] {
+  if (before === undefined) return recognise(text);
+  const gave = recognise(before).filter((f) => isSecretField(f.kind, f.field));
+  return recognise(text, contextOf(before, gave));
+}
+const secretsAfter = (text: string, before?: string): Found[] =>
+  readAfter(text, before).filter((f) => isSecretField(f.kind, f.field));
+
+test('intake.classes: values of words, signs, dials, programmes, papers, and the second of two messages', () => {
+  for (const [text, values, before] of BY_CLASS) {
+    const found = secretsAfter(text, before);
+    let at = 0;
+    for (const value of values.split(' + ')) {
+      const start = text.indexOf(value, at);
+      at = start + value.length;
+      const isTaken = found.some((f) => f.start <= start && at <= f.end);
+      assert.ok(isTaken, JSON.stringify([text, value, found.map((f) => text.slice(f.start, f.end))]));
+    }
+  }
+});
+
+test('intake.classes: what only sounds like one of them is left alone', () => {
+  const wrong = NOTHING_BY_CLASS.flatMap(([text, before]) =>
+    secretsAfter(text, before).map((f) => `${text} => ${text.slice(f.start, f.end)}`),
+  );
+  assert.deepEqual(wrong, []);
+});
+
+test('intake.suspect: a second reader sees what the rules miss, and at most 20 in 100 messages without a secret', () => {
+  for (const [text] of KNOWN_GAPS) assert.ok(suspect(text), text);
+  for (const text of [
+    'our password for the lodge, you know, the bird one',
+    'mein Passwort steht da: das mit dem Fuchs',
+  ])
+    assert.ok(suspect(text), text);
+  const clean = NOTHING_BY_CLASS.map(([text]) => text);
+  const asked = clean.filter(suspect).length;
+  assert.ok(asked / clean.length <= 0.2, `${asked} of ${clean.length}`);
+});
+
+test('intake.half: a value of several words is never cut in half', () => {
+  for (const value of [
+    'salt and pepper',
+    'winter never sleeps',
+    'time for tea',
+    'cat in the hat',
+    'sun at noon',
+  ])
+    for (const lead of ['the password is ', 'my wifi password: ', 'das Passwort ist '])
+      assert.equal(secretsOf(lead + value), value, lead + value);
+  // A new sentence without a mark between the two is none of it.
+  assert.equal(secretsOf('the password is pelican and the pin is 4471'), 'pelican 4471');
+  assert.equal(secretsOf('the password is pelican for the school portal'), 'pelican');
+});
+
+test('intake.phone: the number of a firm is no code of the lock it looks after', () => {
+  for (const text of [
+    'the alarm company is Example Security, their number is 0800 5550199',
+    'ring the alarm people on 5550142',
+    'alarm: call 555-0142 if it goes off',
+    "the security firm's number is 020 7946 0958",
+    'Der Alarmdienst: ruf 030 5550199 an',
+    'La alarma: llama al 900 555 019',
+  ])
+    assert.equal(secretsOf(text), '', text);
+  assert.equal(secretsOf('call them, the alarm code is 5550142'), '5550142');
+  assert.equal(secretsOf('ring me when you are at the gate, code 4471'), '4471');
+});
+
+test('intake.pins: a pin of a board is none of a card', () => {
+  for (const text of [
+    'Connect pin 4821 of the board',
+    'solder pin 1204 to ground',
+    'Verbinde Pin 1204 mit Masse',
+  ])
+    assert.equal(secretsOf(text), '', text);
+  assert.equal(secretsOf('the pin for the board room is 4821'), '4821');
+  assert.equal(secretsOf('door pin 4821'), '4821');
+});
+
+test('intake.speed: a million characters of the worst kind are read and put together in under a second', () => {
+  const strong = j('Plum', 'Tree!42 ');
+  // One spare run takes the first look at the code out of the figure.
+  for (const part of [strong, strong, '4111 1111 1111 1111 ', '[vault: Netflix] ', 'the gate is 4471 or ']) {
+    const text = part.repeat(Math.ceil(1_000_000 / part.length));
+    const from = process.cpuUsage();
+    const groups = gather([text], [recognise(text)]);
+    const { user } = process.cpuUsage(from);
+    if (part.startsWith('[')) assert.deepEqual(groups, []);
+    assert.ok(user < 1_000_000, `${JSON.stringify(part)}: ${user / 1000} ms`);
+  }
+});
+
+test('intake.speed: no other text takes more time than its length asks for', () => {
   for (const part of [
     'a-',
     'a/',
@@ -174,17 +271,35 @@ test('a long paste is read in a moment', () => {
     '4111 ',
     'member ',
     'gate ',
-    'the gate is 4471 or ',
     '=',
     'WIFI:',
     'x@y.',
     '```\n',
+    'L 14 ',
   ]) {
-    const from = process.hrtime.bigint();
-    recognise(part.repeat(Math.ceil(60_000 / part.length)));
-    const ms = Number((process.hrtime.bigint() - from) / 1_000_000n);
-    assert.ok(ms < 10_000, `${JSON.stringify(part)}: ${ms} ms`);
+    const text = part.repeat(Math.ceil(100_000 / part.length));
+    const from = process.cpuUsage();
+    gather([text], [recognise(text)]);
+    suspect(text);
+    const { user } = process.cpuUsage(from);
+    assert.ok(user < 3_000_000, `${JSON.stringify(part)}: ${user / 1000} ms`);
   }
+});
+
+test('intake.limit: above 200 finds the rest is taken as it stands, and nothing of it is let through', () => {
+  const values = Array.from({ length: 400 }, (_, i) => j('Plum', `Tree!${1000 + i}`));
+  const text = `list ${values.join(' ')} end`;
+  const groups = gather([text, 'the gate is 4471'], [recognise(text), recognise('the gate is 4471')]);
+  const left = (block: number, whole: string): string =>
+    groups
+      .flatMap((g) => g.places)
+      .filter((p) => p.block === block)
+      .toSorted((a, b) => b.start - a.start)
+      .reduce((s, p) => s.slice(0, p.start) + s.slice(p.end), whole);
+  assert.equal(left(0, text).trim(), 'list');
+  assert.equal(left(1, 'the gate is 4471'), 'the gate is ');
+  assert.ok(groups.length <= 205, String(groups.length));
+  assert.equal(groups.at(-1)?.kind, 'note');
 });
 
 test('a message with a word of step 2 beside something that is no word is one for the reader', () => {

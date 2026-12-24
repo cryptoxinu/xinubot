@@ -278,7 +278,10 @@ test('item.separate: a network that is named has one item, and a user is one onl
   await x.say(thread, 'wifi: BlueHeron / trout-lake-88');
   await x.say(thread, 'wifi: RedHeron / trout-lake-99');
   assert.deepEqual(
-    x.items().map((i) => i.versions),
+    x
+      .items()
+      .map((i) => i.versions)
+      .sort((a, b) => b.length - a.length),
     [[1, 2], [1]],
   );
 });
@@ -321,4 +324,41 @@ test('intake: the site of the thread names a login that has no name of its own',
   assert.equal(item?.title, 'shop.example.com');
   const [row] = x.g.rows('SELECT places FROM vault_items');
   assert.equal(row?.['places'], '[{"kind":"site","origin":"https://shop.example.com"}]');
+});
+
+test("intake.second_message: it is read with the owner's one before it, in this thread and for five minutes", async (t) => {
+  const x = await vaultLab(t);
+  const after = async (first: string, second: string, thread = x.g.thread()): Promise<string> => {
+    await x.say(thread, first);
+    return x.text((await x.say(thread, second)).messageId);
+  };
+  assert.equal(await after('the wifi password at the cabin is', 'marmaladejar'), '[vault: Cabin]');
+  assert.equal(await after('shed alarm code: 9034', 'no sorry, 9043'), 'no sorry, [vault: Shed alarm code]');
+  assert.equal(await after('here comes the code for the back door', '2580#'), '[vault: Back door]');
+  // What nothing before it speaks of stays, and so does a remark.
+  for (const [first, second] of [
+    ['see you at the station', '4471'],
+    ['the garage code is 4471', 'ok sounds good'],
+    ['the garage code is 4471', '1200 people came'],
+    ['the wifi password is trout-lake-77', 'actually it is raining'],
+  ] as const)
+    assert.equal(await after(first, second), second);
+  // Another thread says nothing of this one.
+  await x.say(x.g.thread(), 'the wifi password at the cabin is');
+  const other = x.g.thread();
+  assert.equal(x.text((await x.say(other, 'marmaladejar')).messageId), 'marmaladejar');
+});
+
+test('intake.second_message: after five minutes, or once its value was put back, the one before says nothing', async (t) => {
+  const x = await vaultLab(t);
+  const thread = x.g.thread();
+  await x.say(thread, 'the wifi password at the cabin is');
+  await x.g.clock.advance(5 * 60_000 + 1);
+  assert.equal(x.text((await x.say(thread, 'marmaladejar')).messageId), 'marmaladejar');
+
+  const next = x.g.thread();
+  const first = await x.say(next, 'the shed code is 4471');
+  const item = chipsOf(x, first.messageId)[0]?.item ?? '';
+  await x.phone.change('POST', `/vault/items/${item}/put-back`, { messageId: first.messageId });
+  assert.equal(x.text((await x.say(next, 'no, 4417')).messageId), 'no, 4417');
 });

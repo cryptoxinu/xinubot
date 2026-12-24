@@ -1,6 +1,6 @@
 import { put } from './chip.ts';
 import { KINDS, isSecretField } from './kinds.ts';
-import { type Found, recognise, signInCodes, suspect } from './recognise.ts';
+import { type Found, mayHold, recognise, signInCodes } from './recognise.ts';
 import { atMost } from './text.ts';
 
 /*
@@ -61,6 +61,6 @@ const LONG_NUMBER = /(?<![+\d])\d(?:[ -]?\d){11}/;
 export function staysOnDevice(text: string, names: readonly string[], isKept: IsKept): boolean {
   const holds = (words: string): boolean =>
     secretParts(words, isKept).length > 0 ||
-    (!isKept(words, { start: 0, end: words.length }) && (suspect(words) || LONG_NUMBER.test(words)));
+    (!isKept(words, { start: 0, end: words.length }) && (mayHold(words) || LONG_NUMBER.test(words)));
   return holds(text) || names.some((name) => fileNameInShort(name, name.length) !== name);
 }

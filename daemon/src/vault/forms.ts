@@ -78,9 +78,10 @@ export function forms(text: string): Found[] {
   // The line of a passport that a machine reads.
   for (const m of text.matchAll(/(?<!\w)[A-Z0-9<]{30,44}(?!\w)/g))
     if (m[0].includes('<<')) add(m, 'identity', 'number');
-  for (const m of text.matchAll(/\bWIFI:[^\n]*?;P:([^;\n]+);/g)) add(m, 'wifi', 'password', 1);
-  for (const m of text.matchAll(/\bWIFI:[^\n]*?\bS:([^;\n]+);(?=[^\n]*\bP:)/g)) add(m, 'wifi', 'network', 1);
-  for (const m of text.matchAll(/\botpauth:\/\/[^\s]*?[?&]secret=([A-Z2-7]{16,})/gi))
+  for (const m of text.matchAll(/\bWIFI:[^\n]{0,300}?;P:([^;\n]+);/g)) add(m, 'wifi', 'password', 1);
+  for (const m of text.matchAll(/\bWIFI:[^\n]{0,300}?\bS:([^;\n]+);(?=[^\n]{0,300}\bP:)/g))
+    add(m, 'wifi', 'network', 1);
+  for (const m of text.matchAll(/\botpauth:\/\/[^\s]{0,500}?[?&]secret=([A-Z2-7]{16,})/gi))
     add(m, 'login', 'seed', 1);
   // A card as it is spoken: thirteen to nineteen digit words that pass the check.
   for (const m of text.matchAll(

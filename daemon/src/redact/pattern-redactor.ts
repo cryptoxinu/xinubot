@@ -1,6 +1,7 @@
 import type { Json } from '@xinu/proto';
 import type { RedactEdit, RedactHit, RedactKind, Redactor } from '../ports.ts';
 import { KeptList, type KeptWords, type Span } from './kept.ts';
+import { reading, remembered } from './remembered.ts';
 import { PATTERNS, PLACEHOLDERS, SECRET_NAMES, STAND_IN, placeholder } from './patterns.ts';
 
 export interface Found {
@@ -30,6 +31,10 @@ function findAll(text: string): Found[] {
   return merged;
 }
 
+/** The parts between two stand-ins are short and often the same. */
+const findInShort = remembered(findAll);
+const SHORT = 200;
+
 /** How often what is left of a text is searched again. More only happens in text made for it, which goes as a whole. */
 const ROUNDS = 8;
 
@@ -38,11 +43,13 @@ const ROUNDS = 8;
  * read apart, until no part holds anything to find. So the parts that stay are the parts of the output, and cleaning
  * the output again finds nothing. A stand-in of the vault parts it too, and the words in it are read as a part.
  */
-export function secretsIn(text: string): Found[] {
+export const secretsIn = (text: string): Found[] => reading(() => search(text));
+function search(text: string): Found[] {
   const found: Found[] = [];
-  const search = (start: number, end: number, round: number): void => {
+  const look = (start: number, end: number, round: number): void => {
     if (start === end) return;
-    const here = findAll(text.slice(start, end)).map((f) => ({
+    const part = text.slice(start, end);
+    const here = (part.length <= SHORT ? findInShort : findAll)(part).map((f) => ({
       ...f,
       ...{ start: start + f.start, end: start + f.end },
     }));
@@ -51,18 +58,18 @@ export function secretsIn(text: string): Found[] {
     if (round === ROUNDS) return void found.push({ start, end, kind: first.kind });
     let at = start;
     for (const f of here) {
-      search(at, f.start, round + 1);
+      look(at, f.start, round + 1);
       found.push(f);
       at = f.end;
     }
-    search(at, end, round + 1);
+    look(at, end, round + 1);
   };
   let at = 0;
   for (const [start, end] of borders(text)) {
-    search(at, start, 1);
+    look(at, start, 1);
     at = end;
   }
-  search(at, text.length, 1);
+  look(at, text.length, 1);
   return found;
 }
 

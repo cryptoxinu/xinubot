@@ -93,3 +93,17 @@ test('chip: ranges move with the text, and a stand-in goes back or becomes a mar
   assert.deepEqual(gone.message.chips, [{ item: 'other' }]);
   assert.ok(!JSON.stringify(gone).includes(item));
 });
+
+test('gather: a title names a site, a lock or a thing, and no verb, adverb or "Email"', () => {
+  for (const [text, title] of [
+    ['elevator needs 4471', 'Elevator'],
+    ['Alarm ausschalten mit 9034', 'Alarm'],
+    ['el código de la alarma ahora es 9034', 'Alarma'],
+    ['Das Passwort für den Laptop haben wir auf Schneeflocke geändert', 'Laptop'],
+    ['cambié la contraseña a limonada', ''],
+    ['my email password is marzipan', ''],
+    ['the password currently is marzipan', ''],
+    ['Email password (gmail) is winterberry', 'Gmail'],
+  ] as const)
+    assert.equal(things(text)[0]?.title, title, text);
+});

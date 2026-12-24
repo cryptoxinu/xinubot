@@ -1,10 +1,17 @@
 import type { RedactKind } from '../ports.ts';
 import { secretsIn } from '../redact/pattern-redactor.ts';
 import { PLACEHOLDERS } from '../redact/patterns.ts';
+import { reading } from '../redact/remembered.ts';
 import { cueOf } from './cues.ts';
+import { figures, withSigns } from './figures.ts';
+import { type Before, contextOf, follows } from './followup.ts';
 import { cardParts, forms } from './forms.ts';
-import type { Found, FoundBy } from './kinds.ts';
-export type { Found };
+import { type Found, type FoundBy, isSecretField } from './kinds.ts';
+export type { Before, Found };
+export { contextOf };
+import { isPhone } from './phone.ts';
+import { MOST_FINDS, limited } from './limit.ts';
+import { phrases } from './phrases.ts';
 import { NUMBER_WORDS, bare, isNumber, isOdd, isStrong, tokens } from './text.ts';
 import { company, names, pairs, words } from './words.ts';
 
@@ -101,19 +108,66 @@ export function leftIn(text: string, taken: readonly Place[]): Found[] {
   return [...more, ...net(text.slice(at), at)];
 }
 
-/** Everything code takes out of the owner's words, in the order of the text (R-312, steps 1 to 3). */
-export function recognise(text: string): Found[] {
-  const said = spoken(text);
+/**
+ * Everything code takes out of the owner's words, in the order of the text (R-312, steps 1 to 3). `before` is what the
+ * owner's message before this one leaves open.
+ */
+export function recognise(text: string, before?: Before): Found[] {
+  return reading(() => {
+    const said = spoken(text);
+    return text.length <= PIECE ? read(text, said, before) : inPieces(text, said);
+  });
+}
+
+/** So long that no message of a chat is longer: what stands in one sentence is read in one go. */
+const PIECE = 8_000;
+/** A long text is read piece by piece, so that the time grows with its length and not with the square of it. */
+function inPieces(text: string, said: string): Found[] {
+  const found: Found[] = [];
+  let secrets = 0;
+  for (let from = 0; from < text.length && secrets <= MOST_FINDS;) {
+    const to = endOfPiece(text, from);
+    for (const f of read(text.slice(from, to), said.slice(from, to))) {
+      found.push({ ...f, start: from + f.start, end: from + f.end });
+      if (isSecretField(f.kind, f.field)) secrets++;
+    }
+    from = to;
+  }
+  // A key can be longer than a piece.
+  const all = secrets > MOST_FINDS ? found : merge([...found, ...net(text)]);
+  return limited([text], [all]).found[0] ?? [];
+}
+/** The end of a line, of a sentence or of a word, the best that the piece has. */
+function endOfPiece(text: string, from: number): number {
+  if (text.length - from <= PIECE) return text.length;
+  const piece = text.slice(from, from + PIECE);
+  const line = piece.lastIndexOf('\n');
+  if (line > 0) return from + line + 1;
+  const sentence = /^[\s\S]*[.!?;]\s/.exec(piece)?.[0].length ?? 0;
+  if (sentence > 0) return from + sentence;
+  const word = piece.search(/\s\S*$/);
+  if (word > 0) return from + word + 1;
+  const next = text.slice(from + PIECE).search(/\s/);
+  return next < 0 ? text.length : from + PIECE + next + 1;
+}
+
+function read(text: string, said: string, before?: Before): Found[] {
   const list = tokens(said);
   const byForm = forms(text);
   const byNet = net(text);
   const cards = [...byNet, ...byForm].filter((f) => f.kind === 'card').flatMap((c) => cardParts(text, c));
-  const first = [...byForm, ...words(said, list), ...pairs(list), ...cards, ...byNet];
+  const byWord = [...words(said, list), ...figures(said, list), ...phrases(said, list)];
+  const signed = byWord
+    .filter((f) => f.kind !== 'code' || !isPhone(said, list, f))
+    .map((f) => withSigns(list, f));
+  const first = [...byForm, ...signed, ...pairs(list), ...cards, ...byNet];
+  if (first.length === 0 && before !== undefined) first.push(...follows(said, before));
   let found = merge([...first, ...company(list, first)]);
   const codes = signInCodes(text);
   // A value that a code of a sign-in is only a part of is no code of a sign-in.
   found = found.filter((f) => !codes.some((c) => c.start <= f.start && f.end <= c.end));
   found = merge(names(list, found));
+  if (found.length === 0 && codes.length === 0) return found;
   // With one part out, what is left of the text can read as a secret again.
   for (let more = leftIn(text, [...found, ...codes]); more.length > 0;) {
     found = merge([...found, ...more]);
@@ -122,8 +176,8 @@ export function recognise(text: string): Found[] {
   return found;
 }
 
-/** A message in which nothing was found, but which a second reader should see before a provider does. */
-export function suspect(text: string): boolean {
+/** Something that looks like a value beside a word for a secret, or on its own like one. */
+export function mayHold(text: string): boolean {
   const list = tokens(spoken(text));
   if (list.some((t) => isStrong(t.text))) return true;
   const named = list.some((t) => cueOf(bare(t.text)) !== undefined);

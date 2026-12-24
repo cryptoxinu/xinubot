@@ -17,6 +17,7 @@ import type { Clock, Redactor } from '../ports.ts';
 import { placeholder } from '../redact/patterns.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
 import { type TextRange, put, standIn } from './chip.ts';
+import { earlier } from './earlier.ts';
 import { type Gathered, type Place, brandOf, gather, valueOf } from './gather.ts';
 import { type Outline, type SealedItem, type Take, knownFor, shownAs, tooLate } from './items.ts';
 import { KINDS } from './kinds.ts';
@@ -55,7 +56,7 @@ export interface IntakeOptions {
   clock: Clock;
   log: () => Logger;
   /** Another recogniser, for a test that makes it blind. */
-  recognise?: (text: string) => Found[];
+  recognise?: typeof recognise;
 }
 
 const MAX_FIELD_BYTES = 65_536;
@@ -96,13 +97,23 @@ export class Intake {
     const renamed = blocks.some((b, i) => isRenamed(b, input.blocks[i]));
     const texts = blocks.map((b) => (b.type === 'text' ? b.text : ''));
     const codes = texts.map(signInCodes);
+    const read = this.#o.recognise ?? recognise;
+    const alone = texts.map((text) => read(text));
+    // Only a message that gives nothing by itself is read with the one before it.
+    const before = alone.every((f) => f.length === 0)
+      ? this.#o.store().readTx((r) => earlier(r, input.thread, this.#o.clock.now()))
+      : undefined;
+    const first = texts.findIndex((text) => text !== '');
     const found = texts.map((text, i) => {
-      const finds = (this.#o.recognise ?? recognise)(text);
+      const finds = before !== undefined && i === first ? read(text, before) : (alone[i] ?? []);
       const own = finds.filter((f) => !redactor().isKept(text, f, input.thread));
       return net ? this.#withNet(input.thread, text, own, codes[i] ?? []) : own;
     });
     if (net) this.#count.missed += 1;
-    let groups = gather(texts, found);
+    // "No sorry, 9043" says no name: it is of the thing that the message before it named.
+    let groups = gather(texts, found).map((g) =>
+      g.title === '' && g.kind === before?.kind ? { ...g, title: before.title } : g,
+    );
     if (groups.length === 0 && how.whole === true) groups = whole(texts, codes);
     const removed = codes.flatMap((list, block) => list.map((c) => ({ ...c, block })));
     const gone = removed.filter((c) => !groups.some((g) => g.places.some((p) => overlaps(p, c))));
