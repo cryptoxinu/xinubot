@@ -133,7 +133,8 @@ test('undo.each_guard_alone', async (t) => {
     let leases = 0;
     const takeAction = x.e.fence.takeAction.bind(x.e.fence);
     x.e.fence.takeAction = (...a) => {
-      leases += 1;
+      // A pass that is wrong would ask without an end.
+      if (++leases === 20) x.e.queue.close();
       return takeAction(...a);
     };
     x.approve(id);
