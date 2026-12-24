@@ -54,6 +54,12 @@ export interface Workspace {
   sweep(keep: (runId: string) => boolean): Promise<void>;
   /** Deletes one. It does nothing when it is gone. */
   remove(runId: string): Promise<void>;
+  /**
+   * Closes one while something of a job may live: it goes to a name at which the sandbox of that job lets nothing be
+   * written. Nobody can work in it until `releaseAll` brings it back.
+   */
+  hold(runId: string): void;
+  releaseAll(): void;
 }
 /** The state of each file, by its path. Its change time cannot be set back by a job. */
 export type Look = ReadonlyMap<string, string>;
@@ -61,6 +67,7 @@ export type Look = ReadonlyMap<string, string>;
 const RUN_ID = /^run_[0-9A-Z]{26}$/;
 const AREAS = ['files', 'tmp'] as const;
 const IN = join('files', 'in');
+const HELD = '.held';
 const RECORD = 'labels.json';
 /** The names under which `placeOnce` has put something into this workspace. */
 const PLACED = 'placed.json';
@@ -88,7 +95,26 @@ export class RunWorkspaces implements Workspace {
 
   #root(runId: string): string {
     if (!RUN_ID.test(runId)) throw new XinuError('invalid_argument', 'this is no run');
-    return join(this.#folder, runId);
+    const root = join(this.#folder, runId);
+    if (existsSync(`${root}${HELD}`))
+      throw new XinuError(
+        'conflict',
+        'something that a command started could not be ended, so the files of this conversation are closed until it is gone',
+      );
+    return root;
+  }
+
+  hold(runId: string): void {
+    const root = join(this.#folder, runId);
+    if (RUN_ID.test(runId) && existsSync(root)) renameSync(root, `${root}${HELD}`);
+  }
+  releaseAll(): void {
+    if (!existsSync(this.#folder)) return;
+    for (const name of readdirSync(this.#folder)) {
+      const runId = name.slice(0, -HELD.length);
+      if (name.endsWith(HELD) && RUN_ID.test(runId))
+        renameSync(join(this.#folder, name), join(this.#folder, runId));
+    }
   }
 
   open(runId: string): Promise<string> {
@@ -244,6 +270,8 @@ export class RunWorkspaces implements Workspace {
   }
 
   remove(runId: string): Promise<void> {
+    // One that is closed goes with a later sweep.
+    if (existsSync(join(this.#folder, `${runId}${HELD}`))) return Promise.resolve();
     const root = this.#root(runId);
     if (existsSync(root)) {
       unlock(root);

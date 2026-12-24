@@ -6,7 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { test } from 'node:test';
-import { endExactly, processes } from '../../src/tools/shell/processes.ts';
+import { systemClock } from '../../src/clock.ts';
 import { endLeftovers } from '../../src/tools/shell/runner.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 
@@ -56,17 +56,18 @@ for (const [name, command, limits, status] of [
     assert.ok(pids.length >= 2, r.text);
     assert.deepEqual(pids.filter(alive), []);
     assert.deepEqual(lab.lines, []);
-    assert.ok(!existsSync(join(r.folder, 'processes.json')));
+    assert.ok(!existsSync(join(r.folder, 'job.json')));
   });
 
-test('no_survivors.supervisor_killed', ON_MAC, async (t) => {
+test('no_survivors.halt_is_refused', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
   writeFileSync(join(lab.files, 'hide.py'), HIDE);
-  // The job ends the one process that could tell which others belong to it.
+  // The job tries it on a child of its own.
   const r = await lab.run(
-    'python3 hide.py; sleep 1.5; up=$PPID; /usr/bin/perl -e "kill 9, getppid()" & kill -KILL -- 0 $PPID; sleep 60',
+    'python3 hide.py; sleep 30 & for s in KILL STOP TSTP TTIN TTOU; do kill -$s $! 2>/dev/null && echo $s; done; kill $! && echo asked; echo end',
   );
-  assert.equal(r.status, 'killed');
+  assert.deepEqual([r.status, r.exitCode], ['exited', 0]);
+  assert.match(r.text, /^asked\n[^]*end\n$/);
   assert.deepEqual(pidsIn(join(lab.files, 'pids')).filter(alive), []);
 });
 
@@ -97,23 +98,12 @@ test('no_survivors.daemon_killed', ON_MAC, async (t) => {
   assert.equal(pids.length, 2);
   child.kill('SIGKILL');
   await once(child, 'exit');
-  // The supervisor sees that nobody gives orders any more; the next start clears what it could not.
+  // The keeper sees that nobody gives orders any more.
   for (let n = 0; n < 30 && pids.some(alive); n++) await wait(100);
   assert.deepEqual(pids.filter(alive), []);
-  assert.equal(await endLeftovers(workspaces, { info: () => undefined, error: () => undefined }), 0);
-  assert.ok(!existsSync(join(workspaces, 'run_01JZ0000000000000000000000/jobs/one/processes.json')));
-});
-
-test('leftovers.reused_id', ON_MAC, async (t) => {
-  const other = spawn('/bin/sleep', ['60'], { stdio: 'ignore' });
-  t.after(() => other.kill('SIGKILL'));
-  const pid = other.pid ?? 0;
-  const now = await processes();
-  assert.equal(endExactly({ pid, started: 'Mon Jan  1 00:00:00 2001' }, now), false);
-  assert.ok(alive(pid));
-  const mine = now.find((p) => p.pid === pid);
-  assert.ok(mine !== undefined && endExactly(mine, now));
-  await once(other, 'exit');
+  const log = { info: () => undefined, error: () => undefined };
+  assert.deepEqual(await endLeftovers(workspaces, { clock: systemClock, log }), []);
+  assert.ok(!existsSync(join(workspaces, 'run_01JZ0000000000000000000000/jobs/one/job.json')));
 });
 
 test('job.cancelled', ON_MAC, async (t) => {
@@ -171,7 +161,7 @@ test('shell.args_clean', ON_MAC, async (t) => {
   ps.stdout.on('data', (d) => (seen += String(d)));
   await once(ps, 'close');
   const { text } = await run;
-  assert.ok(seen.includes('sandbox-exec') || seen.includes('supervisor.sh'), 'the job was seen');
+  assert.match(seen, /\/jobs\/1\/command/, 'the job was seen');
   assert.ok(!seen.includes(canary) && !seen.includes(lab.mount));
   assert.ok(text.includes(canary));
 });

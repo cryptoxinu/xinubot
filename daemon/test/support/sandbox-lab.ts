@@ -6,6 +6,7 @@ import { systemClock } from '../../src/clock.ts';
 import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { developerTools, jobEnvironment } from '../../src/tools/shell/developer.ts';
+import type { KeeperParts } from '../../src/tools/shell/keeper-link.ts';
 import type { Reach } from '../../src/tools/shell/profile.ts';
 import { type Runtime, ownRuntime } from '../../src/tools/shell/runtime.ts';
 import { JOB_LIMITS, type JobResult, type Limits, MacSandbox } from '../../src/tools/shell/runner.ts';
@@ -31,7 +32,11 @@ export interface Lab {
 }
 
 /** `runtime`: another one than that of the test, given its folder. */
-export function sandboxLab(t: TestContext, runtime?: (root: string) => Runtime): Lab {
+export function sandboxLab(
+  t: TestContext,
+  runtime?: (root: string) => Runtime,
+  keeper?: KeeperParts['keeper'],
+): Lab {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'xinu-sandbox-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const [files, tmp, outside, mount] = ['ws/files', 'ws/tmp', 'outside', 'mount'].map((p) => {
@@ -50,6 +55,7 @@ export function sandboxLab(t: TestContext, runtime?: (root: string) => Runtime):
     log,
     developer,
     runtime: runtime?.(root) ?? ownRuntime(),
+    ...(keeper === undefined ? {} : { keeper }),
   });
   sandbox.holds(true);
   let n = 0;

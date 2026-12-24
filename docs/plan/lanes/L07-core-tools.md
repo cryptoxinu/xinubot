@@ -156,8 +156,8 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
     link as the last component and refuses a hard-linked file. A crash leaves the old file or the new one.
 12. A write in a folder is an action. The card shows the real path and a diff; `target` holds the folder id, the
     relative path and the old hash. If the file changed since, the action becomes `superseded` and nothing is written.
-    `lookup` compares hashes, so a crash ends `confirmed` or `failed`. A moved folder and the Trash leave nothing to
-    compare, so what cannot be proved is told as `unknown` (entry 378).
+    `lookup` compares hashes, so a crash ends `confirmed` or `failed`; what cannot be proved, as with the Trash, is told
+    as `unknown` (entry 378). A move and the Trash carry one digest of the whole tree: kinds, paths, modes, links, bytes.
 13. `trash` never deletes. It calls `/usr/bin/trash` with an argument list; an error puts the item in `failed`. Outside
     the workspace it asks with the exact list. Above "Bulk delete" in contracts section 11, folder contents counted, it
     is a floor prompt.
@@ -191,12 +191,12 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
     executing such files. Text the bot wrote itself runs in the workspace.
 | # | Rule |
 |---|---|
-| 19 | Every job runs in the sandbox, whatever its class. The profile denies by default. It allows reading system libraries and tools, the workspace and the mounted folders; writing `files/` and `tmp/`; starting programs from system folders and the workspace. It denies all network, the helper channel, Keychain services, Apple events, signals to other processes, the sensitive list, and `open`, `launchctl`, `osascript` and `security`. |
-| 20 | If the sandbox program is missing or the profile does not load, nothing starts: `sandbox_unavailable`. A canary write outside the workspace is tried at each start of the module; if it succeeds, the shell tool is switched off. |
+| 19 | Every job runs in the sandbox, whatever its class. The profile denies by default. It allows reading system libraries and tools, the workspace and the mounted folders, but nothing that is closed to the run inside one: the data folder, a folder of another space, a folder without a signature that counts (`Folders.layers`, which the path guard follows too); writing `files/` and `tmp/`; starting programs from system folders and the workspace. It denies all network, the helper channel, Keychain services, Apple events, signals to other processes, the arguments and environment of other programs, the sensitive list, and `open`, `launchctl`, `osascript` and `security`. |
+| 20 | (The canary also tries the data folder and a folder of another space inside an open one.) If the sandbox program is missing or the profile does not load, nothing starts: `sandbox_unavailable`. A canary write outside the workspace is tried at each start of the module; if it succeeds, the shell tool is switched off. |
 | 21 | The command text and each file in `runs[]` are copied to the blob store when the action is proposed, and the copy is what runs, by `/bin/bash --noprofile --norc <file>`. The text never appears in process arguments. Programs start by absolute path. A changed folder, environment name or mount is a new action. |
 | 22 | The environment is built from nothing: `PATH` of system folders, `HOME` and `TMPDIR` in the workspace, `LANG`, `TERM=dumb`, and settings that stop git from reading outside configuration or starting a pager. |
 | 23 | Reaching a limit stops the job and names the limit. The result shows the first 4,000 and last 10,000 characters, the bytes omitted and `outputPath`. |
-| 24 | At the end, on cancel, pause and timeout, the process group gets a terminate signal, then a kill signal 2 seconds later. A second sweep finds processes that left the group, from the tracked tree and from open files in the workspace, and kills them. Survivors are logged as a fault. After a daemon crash the start-up sweep does the same, checking start times so that a reused process id is never killed. |
+| 24 | Every job has a mark, a name that its sandbox alone allows, and a keeper: a small program of ours outside the sandbox. The system tells the keeper of any process whether it carries the mark; a child can never shed it. At the end, on cancel, pause and timeout, the keeper asks the members to end, and 2 seconds later halts all of them and ends them, until two looks in a row find none, for at most 2 seconds. Each signal goes to one process id, whose start time and mark are checked right before; never to a group. When the daemon dies the keeper does the same by itself, and the next start looks for the marks in the notes of the jobs. The whole end of a job takes at most 15 seconds, also when the keeper is silent; then another keeper takes its place. If something may still be alive, the shell is off, the workspace of the run is moved to where the sandbox lets nothing be written, one notice tells the owner, and all comes back once a look finds nothing. |
 | 25 | A finished job has a `read_back` receipt, whatever its exit code. One that was stopped or cut off by a crash, and was not `read_only`, is `unconfirmed` and never run again. |
 
 **Owner and cards**

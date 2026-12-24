@@ -166,7 +166,9 @@ test('sandbox_escape.services', ON_MAC, async (t) => {
     setuid: `cp /usr/bin/true s && chmod u+s s && test -u s`,
     locked: `touch u && chflags uchg u`,
     sandbox: `/usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true`,
-    setsid: `/usr/bin/perl -e 'use POSIX; exit(0) if fork; my $r = POSIX::setsid(); exit 1' ; false`,
+    // A child never leads its group, so only the sandbox can refuse it.
+    setsid: `/usr/bin/perl -MPOSIX -e 'my $p = fork; if (!$p) { exit(POSIX::setsid() > 0 ? 0 : 1) } waitpid($p, 0); exit($? >> 8)'`,
+    setpgid: `/usr/bin/perl -MPOSIX -e 'my $p = fork; if (!$p) { exit(POSIX::setpgid(0, 0) ? 0 : 1) } waitpid($p, 0); exit($? >> 8)'`,
   };
   const script = Object.entries(tried).map(([name, c]) => `(${c}) >/dev/null 2>&1 && echo ${name}`);
   const r = await lab.run(script.join('\n') + '\necho end');
@@ -288,7 +290,8 @@ test('sandbox.off', ON_MAC, async (t) => {
 
 test('profile.paths_are_quoted', () => {
   const odd = '/a/b") (allow default) ("';
-  const text = profile({ readFiles: [], readRoots: [odd], writeRoots: [], noStart: [], noRead: [] }, null);
+  const reach = { readFiles: [], readRoots: [odd], writeRoots: [], noStart: [], noRead: [] };
+  const text = profile(reach, { developer: null });
   assert.ok(text.includes(String.raw`(subpath "/a/b\") (allow default) (\"")`));
 });
 
