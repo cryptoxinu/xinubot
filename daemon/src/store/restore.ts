@@ -18,3 +18,13 @@ export function carryOps(t: Tx, deviceId: string): void {
     )
     .run([deviceId]);
 }
+
+/** What was fetched from the web is fetched again. Each row lets go of its file. */
+export function emptyCache(t: Tx): void {
+  const { db } = openOf(t);
+  db.prepare(
+    `UPDATE blobs SET refs = max(0, refs - (SELECT count(*) FROM cache WHERE blob = blobs.sha256))
+     WHERE sha256 IN (SELECT blob FROM cache)`,
+  ).run();
+  db.prepare('DELETE FROM cache').run();
+}

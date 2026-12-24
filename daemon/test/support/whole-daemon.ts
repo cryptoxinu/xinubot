@@ -9,8 +9,9 @@ import { NO_PRICE, PriceBook } from '../../src/models/prices.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
 import type { Clock } from '../../src/ports.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import { placeRestore } from '../../src/restore/place.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
-import type { OpenedStore } from '../../src/store/index.ts';
+import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { signed } from './engine-start.ts';
@@ -23,6 +24,7 @@ import { ScriptedClients, type ScriptedDevice } from './scripted-client.ts';
 import { ScriptedProvider, type Turn } from './scripted-provider/script.ts';
 import { type WireServer, wireServer } from './scripted-provider/wire-server.ts';
 import { shipped } from './shipped.ts';
+import { type Signer, signerOf } from './signer.ts';
 import { tempRoot } from './temp-store.ts';
 
 const ACCOUNT = 'acc_00000000000000000000000000';
@@ -70,8 +72,10 @@ export interface WholeDaemon {
   root: string;
   /** The log. */
   lines: string[];
-  /** A phone that is paired, and holds an approval key. */
+  /** A phone that is paired, and holds an approval key. With `again` it is not paired yet. */
   phone: ScriptedDevice;
+  /** More devices of the same daemon. */
+  clients: ScriptedClients;
   rows(sql: string, ...params: (string | number)[]): Record<string, unknown>[];
   /** A new thread, made as an app makes one. */
   thread(): Promise<string>;
@@ -81,6 +85,9 @@ export interface WholeDaemon {
   ask(threadId: string, text: string): Promise<string>;
   /** The yes of the owner on the phone, for the one action that waits. Gives its run. */
   approve(): Promise<string>;
+  /** After a restore: the owner enters the key of the model again, and signs again on the phone what it may do. */
+  signIn(): void;
+  stop(): Promise<void>;
 }
 
 /**
@@ -99,9 +106,11 @@ export async function wholeDaemon(
     swap?: (m: DaemonModule) => DaemonModule;
     /** The folder that the owner chose for backups in Xinu Host, and the key of them. */
     backup?: { root: string; key: string };
+    /** A data folder that is there already, and what Xinu Host keeps for it. Nothing is written into its database. */
+    again?: { root: string; secrets?: Record<string, string> };
   } = {},
 ): Promise<WholeDaemon> {
-  const root = tempRoot(t);
+  const root = o.again?.root ?? tempRoot(t);
   const dir = dataDir(root);
   const redactor = new PatternRedactor();
   const lines: string[] = [];
@@ -120,6 +129,7 @@ export async function wholeDaemon(
     secrets: {
       [KEY]: 'a-key-of-the-test',
       ...(o.backup === undefined ? {} : { 'backup.key': o.backup.key }),
+      ...o.again?.secrets,
     },
     ...(o.backup === undefined ? {} : { backup: { root: o.backup.root, data: root } }),
   });
@@ -156,8 +166,14 @@ export async function wholeDaemon(
         link = await connectHelper({ transport: mac.transport, clock, log });
         return () => link.client.close();
       },
-      restore: () => {
+      restore: async () => {
         const lock = takeWriterLock(dir);
+        try {
+          await placeRestore(link.client, root, { log });
+        } catch (e) {
+          lock.release();
+          throw e;
+        }
         return () => lock.release();
       },
       store: () => (store = quickStore({ dir, clock, redactor, log })),
@@ -166,37 +182,51 @@ export async function wholeDaemon(
   });
   t.after(() => running.stop());
 
-  store.tx((tx) => {
+  const provider = {
+    ...{ slug: 'fake', wire: 'anthropic', baseUrl: server.baseUrl('anthropic'), keyName: KEY },
+    models: [{ id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }].map(
+      (m) => ({ ...m, efforts: [] }),
+    ),
+  };
+  /** What the owner signs, so that a model may be asked. */
+  const allow = (tx: Tx, by?: Signer): void => {
     const at = clock.now();
-    const model = { id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
-    const provider = {
-      ...{ slug: 'fake', wire: 'anthropic', baseUrl: server.baseUrl('anthropic'), keyName: KEY },
-      models: [{ ...model, capabilities: ['cache'], efforts: [] }],
-    };
-    tx.prepare(
-      `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
-       VALUES (?, 'personal', 'provider', 'A key', 'ok', 0, 1, 1, 1, ?, 0)`,
-    ).run([ACCOUNT, JSON.stringify({ provider })]);
     const value = {
       ...{ slug: 'fake', kind: 'model', dataClasses: ['public', 'personal'], trains: 'no' },
       ...{ models: [{ model: 'main', role: 'primary' }], profiles: { [ACCOUNT]: true } },
     };
-    signed(tx, { kind: 'provider_entry', key: 'personal/fake', value, at });
+    signed(tx, { kind: 'provider_entry', key: 'personal/fake', value, at }, by);
     for (const key of ['day', 'month'])
-      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at });
+      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at }, by);
+  };
+  const setUp = (tx: Tx): void => {
+    tx.prepare(
+      `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+       VALUES (?, 'personal', 'provider', 'A key', 'ok', 0, 1, 1, 1, ?, 0)`,
+    ).run([ACCOUNT, JSON.stringify({ provider })]);
+    allow(tx);
     new PriceBook(() => store, clock).put(tx, {
       ...NO_PRICE,
       ...{ provider: 'fake', model: 'main', source: 'owner', validFrom: 0 },
       ...{ input: 1_000_000, cached: 100_000, write: 1_000_000, output: 5_000_000 },
     });
-  });
+  };
+  if (o.again === undefined) store.tx(setUp);
 
-  const phone = await new ScriptedClients(t, { port, clock })
-    .device('phone')
-    .pair(host.port('pairing').begin().qr);
+  const clients = new ScriptedClients(t, { port, clock });
+  const phone = clients.device('phone');
+  if (o.again === undefined) await phone.pair(host.port('pairing').begin().qr);
   const rows: WholeDaemon['rows'] = (sql, ...params) => store.readTx((r) => r.prepare(sql).all(params));
   const x: WholeDaemon = {
-    ...{ host, store, port, script, server, mac, root, lines, phone, rows },
+    ...{ host, store, port, script, server, mac, root, lines, phone, clients, rows },
+    stop: () => running.stop(),
+    signIn: () =>
+      store.tx((tx) => {
+        tx.prepare("UPDATE accounts SET state = 'ok', config = ? WHERE id = ?").run([
+          ...[JSON.stringify({ provider }), ACCOUNT],
+        ]);
+        if (phone.approve !== null) allow(tx, signerOf(phone.id, phone.approve));
+      }),
     async thread() {
       const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
       return (thread as { id: string }).id;

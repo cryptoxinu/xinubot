@@ -3,7 +3,7 @@ import { metaOf, putMeta } from '../backup/claim.ts';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { AuditSink, Clock } from '../ports.ts';
-import { restoresIn } from '../restore/restored.ts';
+import { restoresIn, stillAwaited } from '../restore/restored.ts';
 import type { Tx } from '../store/index.ts';
 import { carryOps } from '../store/restore.ts';
 import type { LedgerEntry } from './entries.ts';
@@ -33,6 +33,11 @@ export class Clients {
 
   isFirst(r: Reader, deviceId: string): boolean {
     return !mergedIn(r).includes(deviceId);
+  }
+
+  /** The devices of a set without its ledger that have not come back, but for those that the ledger names. */
+  awaited(r: Reader, revoked: (deviceId: string) => boolean): string[] {
+    return stillAwaited(r, revoked, mergedIn(r));
   }
 
   entry(e: ClientEntry): LedgerEntry {

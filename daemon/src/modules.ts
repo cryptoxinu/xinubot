@@ -10,6 +10,7 @@ import { ledgerModule } from './ledger/module.ts';
 import { modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
 import type { Redactor } from './ports.ts';
+import { restoreModule } from './restore/module.ts';
 import { agentLoopModule } from './runtime/module.ts';
 import { skillsModule } from './skills/module.ts';
 import type { DataDir } from './store/datadir.ts';
@@ -31,6 +32,7 @@ export const modules = (o: {
   parts: () => Health[];
 }): ModuleEntry[] => [
   { module: storeModule(o) },
+  { module: restoreModule({ dir: o.dir }), whenPaused: true },
   { module: helperModule(o), whenPaused: true },
   { module: modelsModule() },
   { module: agentLoopModule() },

@@ -187,7 +187,7 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
   // -- At a start
 
   /** Before anything listens: the file made whole, and everything done again that this database lacks (rule 20). */
-  async reconcile(): Promise<Replayed> {
+  async reconcile(told?: (done: Replayed) => Promise<void>): Promise<Replayed> {
     const { store, log, clock } = this.#p;
     const { noted, all, trust } = store().readTx((r) => ({
       ...{ noted: notedIn(r), all: mustReplayAll(r), trust: trustIn(r) },
@@ -222,6 +222,8 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
       done.unresolved.push(...unresolved);
     }
     this.#reconciled = true;
+    // Only what has been told is over: killed before that, the next start goes through all of it once more.
+    await told?.(done);
     store().tx((t) => {
       this.#note(t);
       replayedAll(t, clock.now());
@@ -299,6 +301,10 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
     return quiet;
   }
 
+  /** Of a restore without the ledger: who may still know of a purge (S2). */
+  awaited(r: Reader): string[] {
+    return this.#clients.awaited(r, (id) => this.#file.names(id));
+  }
   pending(deviceId: string): boolean {
     return this.#p.store().readTx((r) => this.#clients.pending(r, deviceId));
   }

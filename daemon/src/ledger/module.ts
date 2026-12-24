@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { DaemonModule, Host } from '../host.ts';
+import { registerResumeGuard } from '../engine/registry.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { Ledger } from './ledger.ts';
 import { endTrust } from './trust.ts';
@@ -27,9 +28,26 @@ export function ledgerModule(o: { dir: DataDir }): DaemonModule {
       h.provide('ledgerPort', made);
       h.provide('ledgerCopy', made);
       h.provide('ledgerReplay', made);
+      registerResumeGuard('ledger', (r) => {
+        const count = made.awaited(r).length;
+        if (count === 0) return null;
+        const who = count === 1 ? 'one device' : `${count} devices`;
+        return {
+          reason: 'ledger_missing',
+          text: `the backup came without the list of what was removed. Pair ${who} again, or revoke what will not return`,
+        };
+      });
     },
-    async reconcile() {
-      await ledger?.reconcile();
+    async reconcile(h) {
+      if (ledger === null) return;
+      const restore = h.optional('restoreSteps');
+      try {
+        const all = ledger;
+        await all.reconcile(async (done) => restore?.replayed(done, all.purges()));
+      } catch (e) {
+        restore?.failed(e);
+        throw e;
+      }
     },
     work() {
       ledger?.begin();

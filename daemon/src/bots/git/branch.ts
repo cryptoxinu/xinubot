@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { fault } from '../../engine/fault.ts';
+import { defineFaultPoints, fault } from '../../engine/fault.ts';
 import { FRESH, OID, Objects, putFile } from './objects.ts';
 import { type RefLock, lockFile } from './ref-lock.ts';
 import { filesUnder } from './trees.ts';
+
+FAULT: defineFaultPoints('home-branch', ['home_locked']);
 
 const BRANCH = 'refs/heads/main';
 /** Commits made by hand that nobody has been asked about yet, each under its own name. */

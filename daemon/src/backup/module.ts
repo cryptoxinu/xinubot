@@ -70,6 +70,7 @@ export function backupModule(o: { dir: DataDir }): DaemonModule {
         destination: () => (configured() ? destination : null),
         test: () => h.optional('lightTest'),
         ledger: () => h.optional('ledgerCopy')?.state() ?? 'ok',
+        ran: async (done, why) => h.optional('restoreSteps')?.ran(done, why),
       });
       const lossList = new LossList();
       lossList.source(() => ownLosses(h.store));
@@ -92,9 +93,11 @@ export function backupModule(o: { dir: DataDir }): DaemonModule {
       );
       registerSystemJob('restore-test', 'weekly@sun@04:30', () => Promise.try(() => backups.weekly()));
     },
-    async work() {
+    work(h) {
       parts?.lossList.close();
-      parts?.backups.beginHousekeeping();
+      // After a restore the first set comes at once, so that a second loss does not fall back to the old one (rule 26).
+      if (h.optional('restoreSteps')?.owesSet() === true) parts?.backups.begin('owner');
+      else parts?.backups.beginHousekeeping();
       return Promise.resolve();
     },
     async stop() {

@@ -40,6 +40,8 @@ const TEXTS = {
     'Another Mac has taken over from this one, so this one is paused and makes no more backups.',
   restore_test_failed: 'The weekly test could not open the last backup.',
   restore_drill_due: 'Time to try your recovery key: open Xinu Host and run a drill.',
+  restore_report:
+    'This Mac was restored from a backup, and everything is paused. Xinu Host shows what changed. Nothing is sent until you resume.',
   ledger_from_client:
     'A paired device knew of something you had removed or revoked and this Mac did not. It is done now.',
 } as const;

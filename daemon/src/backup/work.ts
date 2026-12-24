@@ -1,8 +1,13 @@
-import { XinuError } from '../errors.ts';
+import { createHash } from 'node:crypto';
+import { createReadStream, readFileSync } from 'node:fs';
+import { type Checked, checkChain } from '../audit/chain.ts';
+import { importInto } from '../bots/transfer.ts';
+import { XinuError, diskError } from '../errors.ts';
+import { openDatabase } from '../store/driver-node-sqlite.ts';
 import { trouble } from './destination.ts';
 import type { KeyBundle } from './recovery-key.ts';
 import { type SealedFile, checkTag, openBytes, openFile, sealBytes, sealFile, withTag } from './seal.ts';
-import { type CopyFacts, cleanCopy } from './snapshot.ts';
+import { type CopyFacts, checkCopy, cleanCopy, readFacts } from './snapshot.ts';
 
 /** What takes processor time in a backup or a restore. It runs in a thread of its own, so that the daemon answers. */
 export interface Work {
@@ -14,6 +19,12 @@ export interface Work {
   /** With the MAC of our key at its end. */
   sealText(p: { text: string; to: string; key: KeyBundle }): Promise<SealedFile>;
   openText(p: { from: string; key: KeyBundle; most: number }): Promise<string>;
+  /** Null when there is no such file. */
+  digest(p: { path: string }): Promise<string | null>;
+  /** Reads a whole database that nobody has open, and every row of its audit log. It changes nothing. */
+  examine(p: { path: string }): { facts: CopyFacts; audit: Checked };
+  /** Makes `home/` out of its history, with every object read. */
+  unpack(p: { pack: string; to: string; commit: string }): Promise<void>;
 }
 
 export const work: Work = {
@@ -30,6 +41,27 @@ export const work: Work = {
   open: ({ from, to, key }) => openFile(from, to, key),
   sealText: ({ text, to, key }) => sealBytes(Buffer.from(withTag(text, key)), to, key),
   openText: async ({ from, key, most }) => checkTag(await openBytes(from, key, most), key),
+  async digest({ path }) {
+    const hash = createHash('sha256');
+    try {
+      for await (const part of createReadStream(path)) hash.update(part as Buffer);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw diskError(e);
+    }
+    return hash.digest('hex');
+  },
+  examine({ path }) {
+    const db = openDatabase(path, { waitMs: 0, readOnly: true });
+    try {
+      checkCopy(db);
+      const facts = readFacts(db);
+      return { facts, audit: checkChain(db, 1, facts.auditHead.n === 0 ? null : facts.auditHead) };
+    } finally {
+      db.close();
+    }
+  },
+  unpack: ({ pack, to, commit }) => importInto(to, readFileSync(pack), commit),
 };
 
 export type WorkName = keyof Work;
@@ -53,6 +85,9 @@ export async function carryOut({ id, name, args }: Order): Promise<Outcome> {
       return { id, error: { code: e.code, message: e.message, details: e.details } };
     // The message can hold a path of the owner's; the kind says enough.
     const code = (e as { code?: unknown } | null)?.code;
-    return { id, error: { message: typeof code === 'string' ? code : 'unknown' } };
+    return {
+      id,
+      error: { message: typeof code === 'string' ? code : e instanceof Error ? e.name : 'unknown' },
+    };
   }
 }

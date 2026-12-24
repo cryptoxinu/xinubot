@@ -1,0 +1,58 @@
+import type { Check } from '../backup/service.ts';
+import type { Reader } from '../engine/rows.ts';
+import { epochOf } from '../gateway/meta.ts';
+import { metaOf } from '../backup/claim.ts';
+import { XinuError } from '../errors.ts';
+import type { Replayed } from '../ledger/port.ts';
+import { itemsInForce } from '../policy/signed-items.ts';
+import type { Found, Journal } from './journal.ts';
+import { didIn } from './restored.ts';
+
+/** What Xinu Host shows after a restore, and what a test of a set comes to. Ids and numbers alone (SEC-100). */
+export interface RestoreReport {
+  kind: 'restore' | 'rollback';
+  set: string;
+  setAt: number;
+  epoch: number;
+  installId: string;
+  checks: Check[];
+  ledgerCopy: 'ok' | 'missing';
+  replayed: number;
+  /** Files that nobody could clean of what a line purges. */
+  remaining: string[];
+  /** Sends whose text was purged and that may have gone out. */
+  unresolved: string[];
+  devicesRevoked: number;
+  /** Purges that are newer than the set. They were done again. */
+  olderThanPurges: number;
+  expired: number;
+  unconfirmed: string[];
+  draftsExpired: number;
+  grantsSuspended: string[];
+  automationsHeld: number;
+  accountsToSignIn: string[];
+  /** What the owner had signed and must sign again before it counts: limits, model providers and wider settings. */
+  settingsToSign: string[];
+  /** When the owner let the system go on. */
+  resumedAt?: number;
+}
+
+export function reportOf(
+  r: Reader,
+  o: { journal: Journal; found: Found; replayed: Replayed; purges: readonly { n: number }[] },
+): RestoreReport {
+  const did = didIn(r);
+  if (did === null) throw new XinuError('conflict', 'nothing was restored');
+  const { journal, found, replayed, purges } = o;
+  return {
+    ...{ kind: journal.kind, set: journal.set, setAt: found.setAt, epoch: epochOf(r) },
+    installId: metaOf(r, 'install_id') ?? '',
+    ...{ checks: found.checks, ledgerCopy: found.ledgerCopy, replayed: replayed.applied },
+    ...{ remaining: replayed.remaining, unresolved: replayed.unresolved },
+    olderThanPurges: purges.filter((p) => p.n > found.ledgerN).length,
+    ...did,
+    settingsToSign: itemsInForce(r)
+      .filter((i) => i.trust === 'lapsed')
+      .map((i) => i.id),
+  };
+}

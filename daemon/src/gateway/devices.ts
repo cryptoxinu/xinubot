@@ -195,7 +195,7 @@ export class Devices implements DeviceService {
   revokeIn(t: Tx, deviceId: string, by: string): void {
     const d = this.find(t, deviceId);
     if (d === null) throw new XinuError('not_found', 'no such device');
-    if (d.revoked) return;
+    if (d.revoked) return this.#endForGood(t, d, by);
     const now = this.#h().clock.now();
     const rows = t
       .prepare('SELECT key_id, state FROM approval_keys WHERE device_id = ? ORDER BY created_at')
@@ -216,6 +216,23 @@ export class Devices implements DeviceService {
     const proof = ledger?.proof(deviceId) ?? signProof(this.#h().port('identity'), body);
     this.tell(t, deviceId, 'revoked', { kind: 'revoke', by, proof });
     this.#calls.add(t, { op: 'forget', deviceId, keyIds });
+  }
+
+  /**
+   * One that a restore alone has revoked may pair again. The owner says here that it will not: from now on the ledger
+   * names it (L34, S2). For any other it is there already.
+   */
+  #endForGood(t: Tx, d: Device, by: string): void {
+    const ledger = this.#h().optional('ledgerPort');
+    if (ledger === null || ledger.revoked(d.id, '')) return;
+    const keyIds = t
+      .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND retired_why = 'revoked'")
+      .all([d.id])
+      .map((r) => String(r['key_id']));
+    ledger.deviceRevoked(t, d.id, keyIds);
+    const proof = ledger.proof(d.id);
+    if (proof === null) throw new Error('the ledger has no line for the device it just noted');
+    this.tell(t, d.id, 'revoked', { kind: 'revoke', by, proof });
   }
 
   dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void {

@@ -98,8 +98,19 @@ interface Run {
   installId: string;
   epoch: number;
 }
+/** What a test of a set works with. */
+export interface Trial {
+  place: SealedPlace;
+  worker: WorkerLink;
+  signal: AbortSignal;
+  /** Empty, and emptied again after it. */
+  folder: string;
+  /** What else works in the folder, and must have ended before it is emptied. */
+  endsWith(end: () => Promise<unknown>): void;
+}
 interface Running {
   abort: AbortController;
+  ends: (() => Promise<unknown>)[];
   /** Resolves when no plain copy is left. */
   wiped: PromiseWithResolvers<void>;
 }
@@ -138,21 +149,23 @@ export class BackupRunner {
    * Does `fn` with the key and a thread, after what is under way with the destination, and leaves `backup/` empty
    * whatever happens. Only one run or test is taken at a time; a copy of the ledger waits its turn.
    */
-  async #alone<T>(kind: 'run' | 'copy', fn: (r: Run) => Promise<T>): Promise<T> {
+  async #alone<T>(kind: 'run' | 'copy', fn: (r: Run & Pick<Running, 'ends'>) => Promise<T>): Promise<T> {
     if (kind === 'run' && this.#running !== null) throw trouble('busy');
-    const running: Running = { abort: new AbortController(), wiped: Promise.withResolvers<void>() };
-    const { abort, wiped } = running;
+    const running: Running = {
+      ...{ abort: new AbortController(), ends: [], wiped: Promise.withResolvers<void>() },
+    };
+    const { abort, wiped, ends } = running;
     const worker = new WorkerLink();
     // The plain copies go first and at once. What is on its way to the destination is sealed, and is taken back after it.
     abort.signal.addEventListener('abort', () => {
-      void Promise.allSettled([worker.end(), this.#copying]).then(() => {
+      void Promise.allSettled([worker.end(), this.#copying, ...ends.map((end) => end())]).then(() => {
         emptyFolders(this.#backup);
         wiped.resolve();
       });
     });
     const work = this.#turn.then(async () => {
       try {
-        return await this.#with(worker, abort.signal, fn);
+        return await this.#with(worker, abort.signal, (r) => fn({ ...r, ends }));
       } catch (e) {
         throw abort.signal.aborted ? trouble('stopped') : diskError(e);
       } finally {
@@ -202,6 +215,16 @@ export class BackupRunner {
       await this.#enter(r);
       await this.#p.ledger()?.exchange(r.place);
     });
+  }
+
+  /** Lends the place, a thread and an empty folder for the test of a set. It ends as a run does when something is purged. */
+  lend<T>(fn: (t: Trial) => Promise<T>): Promise<T> {
+    return this.#alone('run', ({ place, worker, signal, ends }) =>
+      fn({
+        ...{ place, worker, signal, folder: join(this.#backup, 'staging') },
+        endsWith: (end) => void ends.push(end),
+      }),
+    );
   }
 
   run(reason: Reason): Promise<RunResult> {

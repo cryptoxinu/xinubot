@@ -259,7 +259,8 @@ test('limits.signed', async (t) => {
   await t.test('nobody else reads the table', () => {
     const src = join(import.meta.dirname, '..', '..', 'src');
     const readers = globSync('**/*.ts', { cwd: src })
-      .filter((f) => !f.startsWith('policy/'))
+      // The list of what goes into a backup names every table and reads none.
+      .filter((f) => !f.startsWith('policy/') && f !== 'backup/set.ts')
       .filter((f) => /\bpolicy_items\b/.test(readFileSync(join(src, f), 'utf8')));
     assert.deepEqual(readers, [], 'an item is read through signed-items.ts, which checks its signature');
   });

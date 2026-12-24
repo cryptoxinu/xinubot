@@ -21,6 +21,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
   assert.deepEqual(names, [
     ...[
       'store',
+      'restore',
       'helper',
       'models',
       'agent-loop',

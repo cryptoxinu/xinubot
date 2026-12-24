@@ -9,7 +9,7 @@ import { choosePlace, chosen, drillDueAt, lastDrillAt, lastGoodAt, lastTested, p
 import type { Reason } from './manifest.ts';
 import { type NotYet, mayConnectIn } from './may-connect.ts';
 import { RENEW_MS, STALE_MS } from './retention.ts';
-import type { BackupRunner, Check, RunResult } from './service.ts';
+import type { BackupRunner, Check, RunResult, Trial } from './service.ts';
 
 export type BackupState = (typeof BACKUP_STATES)[number];
 const HOUR = 60 * 60 * 1000;
@@ -29,6 +29,8 @@ export interface BackupsParts {
   test: () => LightTest | null;
   /** The state of the ledger, for the screens. */
   ledger: () => string;
+  /** After each run. `why`: it did not work. */
+  ran?: (done: RunResult | null, why?: string) => Promise<void>;
 }
 
 /** `BackupService`: what the owner, the jobs and the other lanes ask of the backups. */
@@ -56,10 +58,13 @@ export class Backups {
       this.#say();
       const done = await run;
       this.#last = null;
+      await this.#p.ran?.(done);
       return done;
     } catch (e) {
-      this.#last = reasonOf(e) ?? (e instanceof XinuError ? e.code : 'failed');
-      this.#p.log.error('backup.failed', e, { reason, why: this.#last });
+      const why = reasonOf(e) ?? (e instanceof XinuError ? e.code : 'failed');
+      this.#last = why;
+      this.#p.log.error('backup.failed', e, { reason, why });
+      await this.#p.ran?.(null, why);
       throw e;
     } finally {
       this.#say();
@@ -75,6 +80,14 @@ export class Backups {
   }
   keep(set: string, keep: boolean): Promise<void> {
     return this.#p.runner.keep(set, keep);
+  }
+  /** For the test of a set. */
+  lend<T>(fn: (t: Trial) => Promise<T>): Promise<T> {
+    return this.#p.runner.lend(fn);
+  }
+  /** The name of the newest set that is whole; null: there is none. */
+  newestGood(): string | null {
+    return this.#p.runner.newestGood()?.name ?? null;
   }
   /** Of the ledger by itself, after a new line. */
   copyLedger(): Promise<void> {
