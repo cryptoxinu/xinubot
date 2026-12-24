@@ -155,11 +155,14 @@ export class FakeVault {
     if (owner === null) throw new VaultRefusal('there is no key of the owner');
     return {
       items: items.map(({ envelope, hostWrap, said }) => {
+        const { item, version } = envelope;
+        if (envelope.installation !== this.installation) return { item, version };
         const old = this.#open(envelope, hostWrap);
         const key = randomBytes(32);
         const name = `${envelope.item} ${envelope.version}`;
         if (this.#undo.delete(name)) this.#hold(envelope.item, envelope.version, key);
         return {
+          ...{ item, version },
           envelope: {
             ...envelope,
             ...{ sealed: lock(key, JSON.stringify(old.fields)), owner: wrap(key, owner, 'owner') },

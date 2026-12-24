@@ -247,7 +247,7 @@ let helperSchemaText = #"""
   "VaultSettleItem":{"type":"object","additionalProperties":false,"required":["envelope","hostWrap","said"],"properties":{"envelope":{"$ref":"#/$defs/VaultEnvelope"},"hostWrap":{"$ref":"#/$defs/VaultWrap"},"said":{"type":"array","items":{"type":"string","maxLength":1400000},"maxItems":1000}}},
   "VaultSettleParams":{"type":"object","additionalProperties":false,"required":["items"],"properties":{"items":{"type":"array","items":{"$ref":"#/$defs/VaultSettleItem"},"maxItems":50}}},
   "VaultSettleResult":{"type":"object","additionalProperties":false,"required":["items"],"properties":{"items":{"type":"array","items":{"$ref":"#/$defs/VaultSettled"}}}},
-  "VaultSettled":{"type":"object","additionalProperties":false,"required":["envelope","said"],"properties":{"envelope":{"$ref":"#/$defs/VaultEnvelope"},"said":{"type":"array","items":{"type":"string"}}}},
+  "VaultSettled":{"type":"object","additionalProperties":false,"required":["item","version"],"properties":{"item":{"$ref":"#/$defs/ItemId"},"version":{"type":"integer","minimum":1,"maximum":9007199254740991},"envelope":{"$ref":"#/$defs/VaultEnvelope"},"said":{"type":"array","items":{"type":"string"}}}},
   "VaultWrap":{"type":"object","additionalProperties":false,"required":["key","encapsulated","sealed"],"properties":{"key":{"type":"string","maxLength":64},"encapsulated":{"type":"string","maxLength":128},"sealed":{"type":"string","maxLength":128}}}
   }}
   """#

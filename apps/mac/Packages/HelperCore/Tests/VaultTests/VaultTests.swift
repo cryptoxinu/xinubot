@@ -23,7 +23,7 @@ private struct Bench {
   }
   func seal(
     _ fields: [(String, String)], item: Int = 1, kind: String = "login", said: [String] = ["a / b"],
-    known: [VaultKnown] = [], space: String = "personal"
+    known: [VaultKnown] = [], space: String = "personal", by other: VaultSealer? = nil
   ) async throws -> VaultSealed {
     let list = fields.map { name, value in
       JSONValue.object([
@@ -35,7 +35,7 @@ private struct Bench {
       "item": .string(itemId(item)), "kind": .string(kind), "fields": .array(list),
       "said": .array(said.map { .string($0) }), "known": try jsonValue(known),
     ]
-    let answer = try await sealer.handle(
+    let answer = try await (other ?? sealer).handle(
       .vaultSeal,
       .object(["op": .string("op-1"), "space": .string(space), "items": .array([.object(one)])]))
     return try #require(try fromJSON(VaultSealResult.self, answer).items.first)
@@ -70,6 +70,15 @@ private struct Bench {
       .object(["op": .string(op), "envelope": try jsonValue(e), "said": .string(said)]))
     return try fromJSON(VaultPutBackResult.self, answer).said
   }
+}
+
+/// A store that is full.
+private struct ReadOnlyVault: SecretVault {
+  let inner: MemoryVault
+  func read(_ name: String) throws -> Data? { try inner.read(name) }
+  func write(_ name: String, _ value: Data) throws { throw HelperFailure(.toolFailed, "no room") }
+  func delete(_ name: String) throws { throw HelperFailure(.toolFailed, "no room") }
+  func list() throws -> [StoredSecret] { try inner.list() }
 }
 
 private let login = [("site", "shop.example"), ("user", "sam"), ("password", "made-Up-9")]
@@ -179,6 +188,38 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
       try await b.seal([("code", "4471")], item: 6, kind: "code", known: known).how == .same)
   }
 
+  @Test func aNewStartGivesNoNewGuesses() async throws {
+    let b = Bench()
+    let pin = try await b.seal([("code", "4471")], kind: "code")
+    let known = [try b.known(pin, named: false)]
+    func guess(_ code: String, by sealer: VaultSealer) async throws -> VaultSealed.How {
+      try await b.seal([("code", code)], item: 2, kind: "code", known: known, by: sealer).how
+    }
+    for n in 0..<VaultGuesses.most {
+      let fresh = VaultSealer(host: b.host, vault: b.vault, clock: b.clock)
+      #expect(try await guess("90\(10 + n)", by: fresh) == .new)
+    }
+    let last = VaultSealer(host: b.host, vault: b.vault, clock: b.clock)
+    #expect(try await guess("4471", by: last) == .new)
+    // What is kept names the item and no value, and after an hour it is compared again.
+    let kept = String(decoding: try #require(try b.vault.read(VaultGuesses.storeName)), as: UTF8.self)
+    #expect(kept.contains(itemId(1)) && !kept.contains("4471"))
+    b.clock.advance(3601)
+    let later = VaultSealer(host: b.host, vault: b.vault, clock: b.clock)
+    #expect(try await guess("4471", by: later) == .same)
+  }
+
+  @Test func whatCannotBeCountedIsNotAnswered() async throws {
+    let b = Bench()
+    let pin = try await b.seal([("code", "4471")], kind: "code")
+    let known = [try b.known(pin, named: false)]
+    let refusing = VaultSealer(
+      host: b.host, vault: ReadOnlyVault(inner: b.vault), clock: b.clock)
+    await #expect(throws: HelperFailure.self) {
+      try await b.seal([("code", "4471")], item: 2, kind: "code", known: known, by: refusing)
+    }
+  }
+
   @Test func anEnvelopeOfAnotherVaultIsNotTakenIn() async throws {
     let (one, other) = (Bench(), Bench())
     let theirs = try await other.seal(login)
@@ -193,9 +234,9 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
     let params = VaultSettleParams(items: [
       .init(envelope: theirs.envelope!, hostWrap: theirs.hostWrap!, said: [])
     ])
-    await #expect(throws: HelperFailure.self) {
-      _ = try await one.sealer.handle(.vaultSettle, try jsonValue(params))
-    }
+    let settled = try fromJSON(
+      VaultSettleResult.self, try await one.sealer.handle(.vaultSettle, try jsonValue(params)))
+    #expect(settled.items.map(\.item) == [itemId(1)] && settled.items[0].envelope == nil)
   }
 
   @Test func whatThisMacCannotOpenGetsAPendingVersion() async throws {
@@ -299,13 +340,40 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
     let settled = try #require(
       try fromJSON(VaultSettleResult.self, try await b.sealer.handle(.vaultSettle, params)).items
         .first)
-    let e = settled.envelope
+    let e = try #require(settled.envelope)
     #expect(try b.values(e, b.ownerKey(e))["password"] == "made-Up-9")
     // The way in of this Mac opened the old key only.
     let old = try VaultBox.unwrap(s.hostWrap!, with: b.host, VaultBox.header(e))
     #expect(throws: HelperFailure.self) { try VaultBox.open(e, old) }
     // The 10 minutes go on.
-    #expect(try await b.putBack(e, settled.said[0]) == ["a / b"])
+    #expect(try await b.putBack(e, try #require(settled.said)[0]) == ["a / b"])
+  }
+
+  @Test func whatCannotBeOpenedKeepsNoOtherFromBeingSealed() async throws {
+    let (b, other) = (Bench(), Bench())
+    let good = [try await b.seal(login), try await b.seal([("code", "4471")], item: 4, kind: "code")]
+    let foreign = try await other.seal(login, item: 2)
+    var damaged = try await b.seal(login, item: 3)
+    damaged.envelope?.sealed = try #require(good[0].envelope).sealed
+    try b.setUp()
+    let params = JSONValue.object([
+      "items": .array(
+        try [good[0], foreign, damaged, good[1]].map { s in
+          .object([
+            "envelope": try jsonValue(s.envelope!), "hostWrap": try jsonValue(s.hostWrap!),
+            "said": .array([.string(s.said)]),
+          ])
+        })
+    ])
+    let items = try fromJSON(
+      VaultSettleResult.self, try await b.sealer.handle(.vaultSettle, params)
+    ).items
+    #expect(items.map(\.item) == [1, 2, 3, 4].map(itemId))
+    #expect(items.map { $0.envelope == nil } == [false, true, true, false])
+    #expect(items.map { $0.said == nil } == [false, true, true, false])
+    // A Mac that is locked can open none of them, and says that instead of "damaged".
+    b.vault.isLocked.withLock { $0 = true }
+    #expect(await lateCode { try await b.sealer.handle(.vaultSettle, params) } == .hostLocked)
   }
 }
 

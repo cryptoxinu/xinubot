@@ -2404,9 +2404,12 @@ export interface VaultSettleParams {
   items: VaultSettleItem[];
 }
 
+/** The answer for one version. Without an envelope this Mac cannot open it: it is of another vault, or damaged. */
 export interface VaultSettled {
-  envelope: VaultEnvelope;
-  said: string[];
+  item: ItemId;
+  version: number;
+  envelope?: VaultEnvelope;
+  said?: string[];
 }
 
 export interface VaultSettleResult {

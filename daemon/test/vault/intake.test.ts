@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import type { MessageBlock } from '@xinu/proto';
 import { CASES } from '../../../evals/vault-intake/corpus.ts';
 import { CHECK_CASES } from '../../../evals/vault-intake/corpus-check.ts';
@@ -313,6 +314,54 @@ test('provisional: sealed to the Mac before there is a key of the owner, and to 
   assert.equal(x.items()[0]?.state, 'in_force');
   assert.deepEqual(wraps(), [null]);
   assert.deepEqual(x.items()[0]?.fields(), { code: '4471' });
+});
+
+test('provisional: what this Mac cannot open is left out, health says so, and everything else is sealed', async (t) => {
+  const x = await vaultLab(t);
+  const thread = x.g.thread();
+  // More than one call takes, with the foreign ones in the first and in the last.
+  for (let n = 10; n < 23; n++) await x.say(thread, `the code for locker ${n}a is 44${n}`);
+  const ids = x.items().map((i) => i.id);
+  assert.equal(ids.length, 13);
+  const foreign = [ids[0], ids[1], ids[12]];
+  x.g.host.store.tx((t) => {
+    for (const id of foreign)
+      t.prepare(
+        "UPDATE vault_versions SET envelope = json_set(envelope, '$.installation', ?) WHERE item_id = ?",
+      ).run(['A'.repeat(22), id ?? '']);
+  });
+  x.mac.vault.owner = Buffer.alloc(32, 7);
+  const settle = (): Promise<void> => x.g.host.port('vault').settle();
+  const states = (): unknown[] => x.items().map((i) => [i.id, i.state]);
+  const told = (): unknown[] =>
+    x.g
+      .rows("SELECT payload FROM events WHERE type = 'health.changed' ORDER BY seq")
+      .map((e) => JSON.parse(String(e['payload'])) as JsonObject)
+      .filter((p) => p['component'] === 'vault')
+      .map((p) => [p['state'], p['detail']]);
+  await settle();
+  const expected = ids.map((id) => [id, foreign.includes(id) ? 'provisional' : 'in_force']);
+  assert.deepEqual(states(), expected);
+  assert.deepEqual(told(), [
+    [
+      'degraded',
+      '3 items of the vault cannot be opened on this Mac, so I left them as they are. This happens after a backup of another Mac was read back.',
+    ],
+  ]);
+  await settle();
+  assert.equal(told().length, 1, 'told once');
+  assert.deepEqual(states(), expected);
+  // Once it can be opened, the next start seals it and health is well again.
+  x.g.host.store.tx((t) =>
+    t
+      .prepare(
+        "UPDATE vault_versions SET envelope = json_set(envelope, '$.installation', ?) WHERE host_wrap IS NOT NULL",
+      )
+      .run([x.mac.vault.installation]),
+  );
+  await settle();
+  assert.ok(x.items().every((i) => i.state === 'in_force'));
+  assert.deepEqual(told().at(-1), ['ok', undefined]);
 });
 
 test('intake: the site of the thread names a login that has no name of its own', async (t) => {

@@ -1012,10 +1012,13 @@
       "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSettleItem" }, "maxItems": 50 } }
     },
     "VaultSettled": {
+      "description": "The answer for one version. Without an envelope this Mac cannot open it: it is of another vault, or damaged.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["envelope", "said"],
+      "required": ["item", "version"],
       "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "version": { "type": "integer", "minimum": 1 },
         "envelope": { "$ref": "#/$defs/VaultEnvelope" },
         "said": { "type": "array", "items": { "type": "string" } }
       }

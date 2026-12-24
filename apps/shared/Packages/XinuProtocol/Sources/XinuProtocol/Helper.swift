@@ -1736,11 +1736,16 @@ public struct VaultSettleParams: Codable, Sendable, Equatable {
   }
 }
 
+/// The answer for one version. Without an envelope this Mac cannot open it: it is of another vault, or damaged.
 public struct VaultSettled: Codable, Sendable, Equatable {
-  public var envelope: VaultEnvelope
-  public var said: [String]
+  public var item: ItemId
+  public var version: Int
+  public var envelope: VaultEnvelope?
+  public var said: [String]?
 
-  public init(envelope: VaultEnvelope, said: [String]) {
+  public init(item: ItemId, version: Int, envelope: VaultEnvelope? = nil, said: [String]? = nil) {
+    self.item = item
+    self.version = version
     self.envelope = envelope
     self.said = said
   }

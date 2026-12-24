@@ -23,7 +23,7 @@ public final class VaultSealer: NamespaceHandling {
     self.host = host
     self.vault = vault
     undo = VaultUndo(clock: clock)
-    guesses = VaultGuesses(clock: clock)
+    guesses = VaultGuesses(clock: clock, vault: vault)
   }
 
   public func handle(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
@@ -114,10 +114,12 @@ public final class VaultSealer: NamespaceHandling {
     let space = p["space"]?.text ?? ""
     let owner = try ownerKey()
     let installation = try ownInstallation()
-    return VaultSealResult(
-      items: try (p["items"]?.items ?? []).map { item in
-        try seal(Given(item.fields), space: space, owner: owner, in: installation)
-      })
+    let items = try (p["items"]?.items ?? []).map { item in
+      try seal(Given(item.fields), space: space, owner: owner, in: installation)
+    }
+    // Before anybody hears what was equal: an answer that is not counted is a free guess.
+    try guesses.keep()
+    return VaultSealResult(items: items)
   }
 
   private func seal(
@@ -142,7 +144,7 @@ public final class VaultSealer: NamespaceHandling {
     }
     // Above the limit it answers as for a value that it has never seen.
     for (known, key, fields) in opened
-    where guesses.allows(known.envelope.item) && holds(fields, given.main) {
+    where try guesses.allows(known.envelope.item) && holds(fields, given.main) {
       if given.fields.allSatisfy({ holds(fields, $0) }) {
         let e = known.envelope
         undo.hold(key, item: e.item, version: e.version)
@@ -204,7 +206,8 @@ public final class VaultSealer: NamespaceHandling {
   // MARK: Settle
 
   /// Seals provisional versions again for the owner alone. The key is new, so an old copy of the host's wrap opens
-  /// nothing of what lies in the database from then on.
+  /// nothing of what lies in the database from then on. Each has its own answer: one that this Mac cannot open, as after
+  /// a backup of another vault was read back, keeps no other from being sealed.
   private func settle(_ p: VaultSettleParams) throws -> VaultSettleResult {
     guard let owner = try ownerKey() else {
       throw HelperFailure(.needsDevice, "the vault has no key of the owner yet")
@@ -212,21 +215,31 @@ public final class VaultSealer: NamespaceHandling {
     let installation = try ownInstallation()
     return VaultSettleResult(
       items: try p.items.map { one in
-        let e = one.envelope
-        guard e.installation == installation else { throw VaultBox.broken }
-        let header = VaultBox.header(e)
-        let old = try VaultBox.unwrap(one.hostWrap, with: host, header)
-        let key = SymmetricKey(size: .bits256)
-        let fields = try VaultBox.open(e, old)
-        let said = try one.said.map {
-          try VaultBox.sealSaid(try VaultBox.openSaid($0, old, header), key, header)
+        do {
+          return try settle(one, for: owner, in: installation)
+        } catch let failure as HelperFailure where failure == VaultBox.broken {
+          return VaultSettled(item: one.envelope.item, version: one.envelope.version)
         }
-        let envelope = VaultEnvelope(
-          installation: installation, item: e.item, version: e.version, space: e.space, kind: e.kind, fields: e.fields,
-          sealed: try VaultBox.seal(fields, key, header),
-          owner: try VaultBox.wrap(key, to: owner, header))
-        undo.replace(key, item: e.item, version: e.version)
-        return VaultSettled(envelope: envelope, said: said)
       })
+  }
+
+  private func settle(
+    _ one: VaultSettleItem, for owner: P256.KeyAgreement.PublicKey, in installation: String
+  ) throws -> VaultSettled {
+    let e = one.envelope
+    guard e.installation == installation else { throw VaultBox.broken }
+    let header = VaultBox.header(e)
+    let old = try VaultBox.unwrap(one.hostWrap, with: host, header)
+    let key = SymmetricKey(size: .bits256)
+    let fields = try VaultBox.open(e, old)
+    let said = try one.said.map {
+      try VaultBox.sealSaid(try VaultBox.openSaid($0, old, header), key, header)
+    }
+    let envelope = VaultEnvelope(
+      installation: installation, item: e.item, version: e.version, space: e.space, kind: e.kind, fields: e.fields,
+      sealed: try VaultBox.seal(fields, key, header),
+      owner: try VaultBox.wrap(key, to: owner, header))
+    undo.replace(key, item: e.item, version: e.version)
+    return VaultSettled(item: e.item, version: e.version, envelope: envelope, said: said)
   }
 }
