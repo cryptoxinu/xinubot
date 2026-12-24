@@ -234,12 +234,22 @@ test('citations.unknown_ref: a mark becomes the source that the run found, and n
     'In code `a[s1]` it stays, and [s1](x) too.',
   );
   assert.equal(await show('[s1]', x.p.child(w.run.id)), '[source not found]');
+  // A view draws no links, and says the site.
+  const named = x.p.port('citations').named(w.run.id, 'Good [s1], and [s2, s9]. A [list] stays.');
+  assert.equal(named, 'Good (example.com), and (news.example.com, source not found). A [list] stays.');
   // In a table, and nowhere else on it, by the code that makes the card.
   await x.call(w, 'send_card', { op: 'table', columns: ['Tent', 'Source'], rows: [['Two', '[s2] [s9]']] });
   const [card] = x.p.cards('table');
   assert.deepEqual(card?.body['rows'], [['Two', `[news.example.com](${hit(2).url}) [source not found]`]]);
   await x.p.crash();
   assert.equal(await show('[s3]'), `[news.example.com](${hit(3).url})`);
+  // A run whose list has made room for newer ones keeps its words until the list is read again.
+  const citations = x.p.port('citations');
+  for (let i = 0; i < 100; i += 1) await citations.load(`other-${i}`);
+  assert.equal(citations.named(w.run.id, '300 EUR [s3]'), '300 EUR [s3]');
+  await citations.load(w.run.id);
+  assert.equal(citations.named(w.run.id, '300 EUR [s3]'), '300 EUR (news.example.com)');
+  assert.equal(citations.named('other-99', '300 EUR [s3]'), '300 EUR [s3]');
 });
 
 test('search.length: fifty long posts stay whole facts, whose addresses count as given', async (t) => {
