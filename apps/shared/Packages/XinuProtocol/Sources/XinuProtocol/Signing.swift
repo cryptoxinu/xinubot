@@ -1020,8 +1020,9 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
   public var folderId: String
   public var path: String
   public var access: Access
+  public var space: String
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, folderId: String, path: String, access: Access) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, folderId: String, path: String, access: Access, space: String) {
     self.v = 1
     self.kind = "folder"
     self.expiresAt = expiresAt
@@ -1031,14 +1032,15 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
     self.folderId = folderId
     self.path = path
     self.access = access
+    self.space = space
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, folderId, path, access
+    case v, kind, expiresAt, epoch, deviceId, nonce, folderId, path, access, space
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access", "space"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1057,6 +1059,8 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
     self.path = try values.decode(String.self, forKey: .path)
     try decoder.require(self.path.utf16.count <= 4096, "path")
     self.access = try values.decode(Access.self, forKey: .access)
+    self.space = try values.decode(String.self, forKey: .space)
+    try decoder.require(self.space.utf16.count <= 64, "space")
   }
 
   public enum Access: String, Codable, Sendable, CaseIterable {

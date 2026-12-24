@@ -113,7 +113,7 @@ test('pictures.once: pixels go out with one request, and from the second one on 
     x.script.seen.reduce((n, s) => n + pixels(s), 0),
     1,
   );
-  const line = `[Attached file: board.png, image/png, 26 bytes, file ${blob}]`;
+  const line = `[Attached file: board.png, image/png, 26 bytes, at in/board-${blob.slice(0, 6)}.png, file ${blob}]`;
   for (const s of x.script.seen.slice(1)) assert.equal(textOf(s).split(line).length, 2);
   grows(x.script.seen.slice(2, 9));
   // Before the picture nothing changes at all.
@@ -149,7 +149,10 @@ test('pictures.once: the note stands in its place from the second request on, th
   await send(thread, 'really?');
   assert.deepEqual(shows(x), [1, 0, 0, 0]);
   const [first, ...rest] = x.script.seen;
-  assert.match(textOf(first), /\[Attached file: board\.png, image\/png, 26 bytes, file /);
+  assert.match(
+    textOf(first),
+    /\[Attached file: board\.png, image\/png, 26 bytes, at in\/board-[0-9a-f]{6}\.png, file /,
+  );
   grows(rest);
   for (const s of rest) {
     assert.ok(textOf(s).includes(note));

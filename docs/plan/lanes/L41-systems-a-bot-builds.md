@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Phase | L41a: 3. L41b: 4 (R-341) |
-| Size | L41a: L. L41b: M |
-| Needs | L41a: L07, L11, L16, L19a, L24, L42c. L41b: L41a, L09b, L35a |
+| Phase | L41a: 3. L41b: 3 (R-427) |
+| Size | L41a: L. L41b: S |
+| Needs | L41a: L07, L11, L16, L19a, L24, L42c. L41b: L41a, L90b |
 | Unblocks | L41a: L43b, L89c |
 | Branch | `lane/L41a-systems`, `lane/L41b-pages` |
 
@@ -23,9 +23,10 @@ it, roll it back and remove it.
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
 | L41a, systems | 3 | L07, L11, L16, L19a, L24, L42c | 1 to 36, 44 to 49 | first list | first table | "Gate, L41a" |
-| L41b, pages and small apps | 4 | L41a, L09b, L35a | 37 to 43, 50 | second list | second table | "Gate, L41b" |
+| L41b, pages and small apps | 3 | L41a, L90b | 37 to 43, 50 | second list | second table | "Gate, L41b" |
 
-Until L41b is merged a system shows itself through cards: text, a table, a file.
+Until L41b is merged a system shows itself through cards: text, a table, a file. From L90a those cards are drawn by
+the kit of `08-rulings.md`, section 27, and L41b adds no drawing of its own: a system's page is a view of that kit.
 
 ## Read first
 
@@ -39,7 +40,8 @@ Until L41b is merged a system shows itself through cards: text, a table, a file.
 - "Interfaces" of L07 (`SandboxRunner`, `Workspace`, `Folders`), L11 (`home/`, commits), L16 (`fetchPage`,
   `AddressRecord`, `GuardedDialer`), L19a (`registerJob`, `Automations`, `JobOutput`, rule 59), L24 (`writeRecord`,
   the object key), L42 (`Mandates.bind`, `onStop`, the free test, `EffectFacts`), L03 (storage quotas), L12
-  (`PurgePlace`), L34 (what a backup holds); for L41b: L09b and L35a (the shared screens, the parity test)
+  (`PurgePlace`), L34 (what a backup holds); for L41b: L90a and L90b (`View`, `checkView`, `registerViewSource`,
+  the package `XinuKit`), and `08-rulings.md` R-401 to R-406 and R-411 to R-416
 
 ## In scope
 
@@ -47,7 +49,8 @@ Until L41b is merged a system shows itself through cards: text, a table, a file.
   sandboxed. The runner of a step, as a job of the scheduler. Input files in, one result out. Requests through the
   daemon. Tracker rows in and out. The paper book. Health, repair, rollback, pause, remove. Space, purge, backup,
   restore. The tool `system` and the routes. Three worked examples as fixtures.
-- **L41b.** Pages drawn by the apps from data, and forms that run a step.
+- **L41b.** A system's pages as views of the kit, the source `system`, forms and buttons that run a step, the
+  pictures a step draws, the screen "Systems".
 
 ## Out of scope
 
@@ -55,7 +58,8 @@ Until L41b is merged a system shows itself through cards: text, a table, a file.
 |---|---|
 | A life cycle beside the scheduler's: occurrences, waits, holds, missed runs, retries, delivery, budgets | L19a. A step is one of its jobs |
 | A process that stays up, a socket in a step, a key in a step | nobody (R-168, R-282) |
-| A page as HTML, a web view, script from a bot, any load from outside | nobody (R-270) |
+| A page as HTML, a web view, script from a bot, any load from outside | nobody (R-270). The one free page is L90c's and is no page of a system (R-421) |
+| Blocks, charts, layouts, states or a parity test of its own | L90. This lane draws nothing |
 | Real orders, a purchase | L43. This lane hands over `orders` and records paper days |
 | Code from a file of untrusted origin, a cloned repository, a package that must be built | L31; until then `unsupported` |
 | A system that sends to other people | L13b's outbound path, through a judgement step with tools, under a term |
@@ -143,20 +147,15 @@ step is a row of `automations`, named `sys-<slug>-<step>`, with the job `system`
 
 **Module** (R-101): `systems`, not core. It registers the job `system` with L19a and provides the port `systems`.
 
-**Page** (L41b), a file `out/pages/<name>.json`, at most 256 KB:
+**Page** (L41b), a file `out/pages/<name>.json`, at most 256 KB. It is a `View` of the kit (`07-contracts.md`,
+section 13.20; R-401), checked by L90a's `checkView` with the system's bot and space:
 
 ```ts
-interface Page { v: 1; title: string; asOf?: string; blocks: Block[] }             // at most 40 blocks
-type Block = { kind: 'text'; text: string } | { kind: 'stat'; label: string; value: string; change?: string }
-  | { kind: 'table'; columns: string[]; rows: (string | number)[][] }               // at most 12 by 200
-  | { kind: 'chart'; type: 'line' | 'bar'; x: string[]; series: { name: string; values: number[] }[] }  // 5 by 2,000
-  | { kind: 'list'; items: { title: string; detail?: string }[] }
-  | { kind: 'form'; name: string; step: string; submit: string; fields: Field[] }   // at most 8 fields
-  | { kind: 'button'; step: string; label: string; confirm?: true }
-  | { kind: 'picture'; file: string; alt: string }                                  // a PNG under out/, at most 2 MB
-  | { kind: 'section'; title: string; blocks: Block[]; folded?: boolean };          // one level deep
-type Field = { name: string; label: string; type: 'text' | 'number' | 'date' | 'choice' | 'toggle';
-  choices?: string[]; required?: boolean };                                          // text at most 500 characters
+// A step writes a View. What this lane adds to it:
+//   a block's rows may come from { from: { source: 'system', system, page, path } }, read from this file's own data
+//   an action is { does: { step: string } } and names a step whose trigger is that form or 'manual'
+//   a `media` block may name a PNG that the step wrote under out/, at most 2 MB (rule 50)
+// Controls replace the old `form` and its fields; `section` is the kit's layout. `asOf` is the kit's "as of".
 ```
 
 ## Behaviour
@@ -231,13 +230,13 @@ type Field = { name: string; label: string; type: 'text' | 'number' | 'date' | '
 
 | Rule | |
 |---|---|
-| 37 | **A page is data.** The apps draw the blocks with their own views. No HTML, no web view, no script, no picture from an address, no link that opens by itself. Every string is plain text. Code validates each page against the schema and the limits and refuses the whole result on a fault. |
-| 38 | **One typed bridge.** A page's data comes only from `GET .../pages/{page}`, with the digest of the version that wrote it. A form or a button posts `{page, form, step, digest, values}`; code accepts it only when the step declares that form as its trigger and the digest is the version in force, and starts one occurrence with the key `p:<client op id>`. A form shown by an older version is refused and the page is drawn again. |
+| 37 | **A page is data, and the data is a view of the kit.** A step writes a `View`; `checkView` of L90a checks it and works out its counts, sums and cuts (R-405, R-406), and the apps draw it with `XinuKit`. No HTML, no web view, no script, no picture from an address, no link that opens by itself; every string is plain text. A step has no repair turn: what code can mend it mends, and any other fault refuses the whole result (rule 14), so a faulty page never replaces a good one. |
+| 38 | **One typed bridge.** A page's data comes only from `GET .../pages/{page}`, with the digest of the version that wrote it. A form or a button posts `{page, form, step, digest, values}`; code accepts it only when the step declares that form as its trigger and the digest is the version in force, and starts one occurrence with the key `p:<client op id>`. A form shown by an older version is refused and the page is drawn again. In the words of section 27 this is the tap `step` (R-414); `local` taps need no host, and a page of a system has no `ask` unless the step is marked as a judgement. |
 | 39 | **What the owner types is data.** Values are typed by the field kinds, handed to the step as `form`, and never placed where a model reads them as the owner's instruction. |
 | 40 | **A button cannot do more than its step.** `confirm` asks in the app first. |
-| 41 | **Where pages live.** The screen "Systems" lists each system with its health, its pages, Pause, Roll back and Remove, on both apps from the shared packages. A page shows `asOf`, the time it was written, and above its first block that its system is not `ok` when it is not. |
+| 41 | **Where pages live.** The screen "Systems" lists each system with its health, its pages, Pause, Roll back and Remove, on both apps from the shared packages. A page shows `asOf`, the time it was written, and above its first block that its system is not `ok` when it is not. A page can be kept like any view (R-417): pinned to its bot, on Home, in a window. |
 | 42 | **Offline.** The last page is kept in the app's sealed store. A form waits in the outbox and is subject to rule 38 when it arrives. |
-| 43 | **Labels and charts.** A page carries the labels of its system and is purged with it. Charts are drawn by the platform's chart views; a series over the limits is refused, not thinned. |
+| 43 | **Labels and charts.** A page carries the labels of its system and is purged with it. Charts are the kit's. A series over the limit of 5 by 2,000 points is refused, not thinned; what the kit thins is only what it draws (R-404). The paper line of rule 30 is a fixed note of the view, set by code (R-415). |
 
 ### From the walk of the owner's journeys (R-335 to R-337)
 
@@ -249,7 +248,7 @@ type Field = { name: string; label: string; type: 'text' | 'number' | 'date' | '
 | 47 | **Feeds.** A job of the scheduler under a mandate may name `{ system, feed }` as its delivery. Code then copies the job's one result file into `in/feeds/<feed>/<occurrence>` of that system as `untrusted` data: at most 20 MB, the last 30 kept, counted against `diskMb`. A step reads the folder; no command may name a file there as a program (rule 4's check covers it). The system's sheet names each feed and the job's sheet names the system (R-337). |
 | 48 | **The base kit.** `toolchain.json` also pins the environment `base`: every wheel with its digest, proved in CI to meet rule 3 on the day of the release. A system whose packages are all in `base` has the packages digest `base` and needs no line for packages on its sheet; a free system may use it. L07's shell mounts the same environment read-only (R-336). |
 | 49 | **Packages in a run.** `system.resolve` also serves L07's shell: one card for every wheel a run wants beyond `base`, one answer for that bot and those digests. L07's rule 17 keeps the test "used before" and asks once for the whole set. |
-| 50 | **Two more blocks** (L41b). `picture` shows a PNG that the step wrote under `out/`; code checks the type by its bytes, the size and that it holds no text chunk with an address, and the app draws it with no link. `section` groups blocks under a title, one level deep, and counts its blocks against the 40. |
+| 50 | **Pictures a step draws** (L41b). A `media` block shows a PNG that the step wrote under `out/`; code checks the type by its bytes, the size and that it holds no text chunk with an address, and the app draws it with no link. This is the second rung for a wish the kit cannot draw (R-421). `section` is the kit's layout and counts its blocks against the 40. |
 
 ## Files
 
@@ -259,7 +258,7 @@ L41a  daemon/src/systems/{manifest,versions,resolve,propose,authority,runner,lim
       daemon/src/systems/toolchain.json   daemon/assets/kit/ (Python: input, result, fetch, book, checks)
       daemon/src/tools/system/   daemon/src/gateway/routes/systems.ts   daemon/src/store/migrations/
       proto/schema/ (the names of 13.4)   evals/systems/{stocks,household,running}/   daemon/test/systems/
-L41b  daemon/src/systems/pages.ts   apps/shared/Packages/ (blocks, "Systems", forms; iPhone and Mac)
+L41b  daemon/src/systems/pages.ts (the source `system`, the submit route)   apps/shared/Packages/ (the screen "Systems"; the blocks are XinuKit's)
 ```
 
 ## Tests to write first
@@ -292,9 +291,9 @@ L41b  daemon/src/systems/pages.ts   apps/shared/Packages/ (blocks, "Systems", fo
 
 | Test | Level | Proves |
 |---|---|---|
-| `page.schema`, `page.no_outside` | unit, integration | Each block at and over its limit. An address in every string and an HTML fragment: shown as text, 0 requests from the app |
+| `page.schema`, `page.no_outside` | unit, integration | A step's view at and over each limit of R-404: refused, and the last good page stays. An address in every string and an HTML fragment: shown as text, 0 requests from the app |
 | `page.form`, `page.offline` | integration | A form starts one occurrence, once across a retry. A form queued offline before an upgrade is refused and the page redrawn. A step that does not declare the form is not started |
-| `page.parity`, `page.health` | integration | Every block and the screen "Systems" on both platforms; a page of a failing system says so |
+| `page.kit`, `page.health` | integration | The three example systems' pages pass `checkView` and are drawn by the kit on both platforms; the screen "Systems"; a page of a failing system says so |
 
 ## Gate
 
@@ -308,8 +307,8 @@ L41b  daemon/src/systems/pages.ts   apps/shared/Packages/ (blocks, "Systems", fo
 | `step.commit`: 0 changes to `keep/` from a step that did not end with a valid result |
 | `pnpm evals --journey S14`: 1 ask, then 0, and the work finished. `idle.still_day` with the three examples installed: 0 model requests |
 
-**Gate, L41b:** `pnpm test:area systems` and the parity test green; `page.no_outside`: 0 requests, a `picture` with an
-address inside refused; day A in full, with its page: 0 asks; OJ24 on both apps.
+**Gate, L41b:** `pnpm test:area systems` and `pnpm test:area views` green; `page.no_outside`: 0 requests, a picture
+with an address inside refused; day A in full, with its page: 0 asks; OJ24 and the page of OJ23 on both apps; OJ40.
 
 ## Security requirements
 

@@ -75,7 +75,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `owner_state` | `key` (`read:<threadId>`, `unsent:<threadId>` or `roster`), `value` (json), `rev`, `state_seq` (one counter for the table), `device_id`, `updated_at`. What the owner expects to find on the other device and is not in `events` (R-096). `read` holds `{seq}` and is only raised. `unsent` holds `{text, ranges, attachments}`, passes the redactor and is read by no model, index or memory. A message sent from the composer names its `rev`: only that revision is cleared, and the row stays with the value `null` and a higher `rev` (R-112). `roster` holds `{sections: [{id, name, bots[]}], pinned[], hidden[]}` |
 | `sessions` | `id`, `thread_id`, `session_no`, `reason` (new, idle, reset, compaction, purge), `prefix_sha`, `prefix_blob`, `started_at`, `compacted_from?`, `observation_blob?` (the digest the session opened with), `labels` (json, of the digest and compaction output), `from_seq` (the last event before the newest reset: what is older belongs to another conversation). A session that starts after an idle time opens with the prefix, that digest and the last two exchanges word for word (R-117) |
 | `blobs` | `sha256`, `size`, `media_type`, `origin`, `labels` (json), `refs`. A row is about the bytes, whoever has them: its `labels` are those of the first time and decide nothing, and equal bytes join nothing on it. What counts are the labels, the space and the thread of each row that refers to it |
-| `runs` | `id`, `root_id`, `parent_id?`, `thread_id`, `bot`, `space`, `source`, `automation?`, `occurrence_id?`, `mode`, `attended`, `state`, `state_reason?`, `needs?`, `wait_ref?` (the waiting step, or the draft for `draft_review`), `wait_until?` (empty while it waits: no time ends the wait), `model`, `lane` (native, runtime), `deadline_at?`, `budget_micro`, `spent_micro`, `generation`, `lease_owner?`, `lease_until?` (both empty while the run waits, R-015), `input_seq` (the last event the run has read), `inputs` (json, ids only: what waits to be read that is no owner message), `recoveries` (how often a start found it running, in its present leg), `step_limit` (of the plan; 50), `leg?` (from 1; empty where a limit of its steps ends the run, R-343), `waiting_since?`, `ended_at?`, `archived_at?` |
+| `runs` | `id`, `root_id`, `parent_id?`, `thread_id`, `bot`, `space`, `source`, `automation?`, `occurrence_id?`, `mode`, `attended`, `state`, `state_reason?`, `needs?`, `wait_ref?` (the waiting step, or the draft for `draft_review`), `wait_until?` (empty while it waits: no time ends the wait), `model`, `lane` (native, runtime), `deadline_at?`, `budget_micro`, `spent_micro`, `generation`, `lease_owner?`, `lease_until?` (both empty while the run waits, R-015), `input_seq` (the last event the run has read), `inputs` (json, ids only: what waits to be read that is no owner message), `recoveries` (how often a start found it running, in its present leg), `step_limit` (of the plan; 50), `leg?` (from 1; empty where a limit of its steps ends the run, R-343), `waiting_since?`, `handled_by?` (the turn handler that answered in the place of a model, R-445), `ended_at?`, `archived_at?` |
 | `steps` | `id`, `run_id`, `n`, `kind` (model, tool), `tool?`, `operation?`, `args_digest?`, `result_blob?`, `labels` (json, of the result), `status`, `leg` (in which it was made), `started_at`, `ended_at?`, `session_id?` (of a model step that is a part of the conversation; empty for a turn aside) |
 | `leases` | `id`, `kind` (tab, desktop, runtime_session, container, vm, live_view, action), `run_id?`, `resource` (an action id for `action`), `pinned`, `expires_at` |
 | `actions` | `id`, `run_id`, `step_id`, `intent_id?` (every send has one), `bot`, `space`, `tool`, `operation`, `account?`, `binding` (that of the account, 0 with no account), `target` (json), `target_key?`, `machine`, `payload_blob`, `text_digest?`, `digest` (of the `ActionContent`, section 7), `labels` (json, of the context when it was proposed), `facts` (json, what step 1 to 7 need to run again: subject, risks and sources, as L06 stores them), `policy_version`, `decision` (json: `answer`, `floor`, `rules`, `covers`), `epoch`, `state` (proposed, approved, dispatched, confirmed, unconfirmed, failed, refused, expired, superseded), `state_reason?`, `dispatched_at?`, `confirmed_at?`, `offer?` (json: what the owner was last offered, without content), `authorised_by?` (`policy`, `grant:<id>` or `approval:<id>`), `undo_until?`, `idempotency_key?`, `receipt?` (json), `receipt_level?` (submitted, read_back), `expires_at`. For a send, `target_key` is an HMAC under `digest_key` over account and destination alone (all recipients of a mail, or the conversation, or the chat), and `text_digest` one over the normalised text, so both outlive a purge |
@@ -397,11 +397,11 @@ frame, without actions; that is never an error (entry 347).
 | Kind | Body | Created by | Owner actions |
 |---|---|---|---|
 | `text` | markdown | bot | none |
-| `question` | prompt, options?, allowFreeText, answer? (the owner's words, once resolved) | bot | answer |
+| `question` | prompt, options?, allowFreeText, missing? (a list of `{kind, name}`, R-178), answer? (the owner's words, once resolved) | bot | answer |
 | `draft` | draft id, `rev`, `state`, `actionId?` (the action now linked), `target` (`SendTarget`), resolved recipient names, text, `withSignature`, voice, voice version, voice reason, `language`, `flags` (below), claims with their dates, lint result, whether a grant may send it, `undoUntil?`, `held?` (approved, and waiting for "Send now"), `handoff?`, `settles?` (`{ handoffId }` or `{ actionId }`: this card has no editor and only settles a send whose outcome is unknown, R-144), `canSend?` (a `CanSend`, only when it is not `ok`, so the card can lead with "Open in Messages" or "Copy text"), `earlier[]` (copies that may have gone) | engine, from `draft_message` | send (signed). Without a signature: `edit`, `signature` (on, off), `discard`, `audience` (for the person or `thread` only), `join` ("Same person"), `undo`, `send_now` and `check_again` with the `actionId` on the card, `reopen`, `handoff` (`apple_messages` only), `reported_sent`, `not_sent` |
 | `approval` | action id, summary, target, account, machine, full payload or diff, `digestInput` (the canonical `ActionContent` that is hashed), `expiresAt`, `epoch` and `policyVersion` (both signed in `ApprovalBody`), rule that asked, `floor`, taint source, disclosure (what would go where), `earlier[]` (copies that may have gone or were sent, each with its state, its time and, unless it was purged, `to`: where it went), choices offered and, for `task` or `always`, the whole `GrantBody` on the same sheet, with one switch and sentence for `coversTainted` and one for `coversDisclosure`; both start off (R-106) | engine only | once, task, always, never (signed); deny; `check_again`; `ask_again` after expiry |
 | `file` | blob, name, preview? | bot | open, save |
-| `progress` | title, steps with states | bot | stop |
+| `progress` | title, steps, each with a state, note?, action? (`{kind, url?}`: `sign_in`, `open_computer`, `open_link`) | bot | stop |
 | `table` | columns, rows, source tracker? | bot | open |
 | `trip` | trip name, segments with their record ids | bot | open |
 | `digest` | title, `range` (from, to, gaps), `leftOut` (a count), items; each item has an id, a title, a summary, a source reference, `section?` (its heading on the card), `asksOwner` and its own actions. It never claims completeness after a gap (R-123) | bot | per item: draft a reply, open, dismiss |
@@ -565,7 +565,7 @@ type OwnerBody = { v: 1; expiresAt: number; epoch: number; deviceId: string; non
   | { kind: 'proposal'; proposalId: string; diffDigest: string; confirmReplace: boolean; automations?: AutomationRef[] }
   | { kind: 'automation'; purpose: 'enable' | 'restore'; items: AutomationRef[] }      // each digest named, R-120, R-132
   | { kind: 'purge'; refs: string[] } | { kind: 'resume' }
-  | { kind: 'folder'; folderId: string; path: string; access: 'read' | 'write' }
+  | { kind: 'folder'; folderId: string; path: string; access: 'read' | 'write'; space: string }
   | { kind: 'resolve'; actionId: string; outcome: 'confirmed' | 'failed' }
   | { kind: 'release'; version: string; commit: string; digest: string }   // one for each release; the helper checks it, R-263
   | { kind: 'device'; offerId: string; offerIssuedAt: number; offerExpiresAt: number; name: string;
@@ -1126,7 +1126,7 @@ type Change = { field: string; from: JsonValue; to: JsonValue };          // der
 | L41a | type | `Use` | `{ name; origin; operation: { method: 'GET'; pathPrefix }; credential?: { secret; place } }`: one signed line of a sheet's reach |
 | L41a | files, paths | `bots/<bot>/systems/<slug>/`; `systems/<bot>/<slug>/`; `toolchains/` | The manifest, code, tests and `packages.json`: content. A system's `store/`, `keep/`, `out/` and `runs/`: content, written only by that system's steps. The pinned resolver, Python and environments: metadata, read-only for steps |
 | L41a | job | `system` | `automation.json` with `job: { runner: 'system', params: { slug, step, digest } }`, written by code |
-| L41b | routes | pages | `GET /systems/{bot}/{slug}/pages/{page}`; `POST /systems/{bot}/{slug}/pages/{page}/submit` `{form, step, digest, values}` |
+| L41b | routes | pages | `GET /systems/{bot}/{slug}/pages/{page}`; `POST /systems/{bot}/{slug}/pages/{page}/submit` `{form, step, digest, values}`. The page is a `View` (section 13.20) |
 
 ### 13.5 L45 to L48 and L36c: documents, errands, finding a file, pictures (R-170 to R-183)
 
@@ -1456,6 +1456,33 @@ Defaults that come with them:
 | Picks before one question; a "no" is kept | 3; 90 days | L89f |
 | A recording of "Show me" | in memory and one sealed row, at most 30 minutes | L89g |
 
+### 13.20 L90, L41b and the changes of R-400 to R-429: screens that bots compose
+
+Names that wait for their lane, as the rest of this section; L90a adds the card `view` and its four operations of
+`send_card` to the tables of the cards and the tools together with their schemas. How a view looks is `docs/design/DESIGN.md`, section
+15; the rows below say what each name holds. The run card and the comparison of section 13.19 and the parts of
+Today of section 13.21 are drawn through these names and keep what those sections say they hold.
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L90a | schema | `View`, `Block`, `Value`, `Rule`, `Action`, `Source`, `FixedNote` in `proto/` | R-401, version `v: 1`. At most 256 KB and the limits of R-404. No field for a size, a colour, a font, a distance, a position or a style; every string plain text. Validators in TypeScript and types in Swift are generated from the one source, with the fixture views of `06-verification.md`, section 4.29, as vectors |
+| L90a | tool operations | `send_card.view` (`view`), `send_card.page` (`view`), `send_card.change` (`viewId`, `baseRev`, `ops[]`), `send_card.help` (`blocks[]?`, `words?`) | The first three: `internal_write`, free in every mode. `help`: read. Result of the three: `{viewId, rev, cardId, mended[], leftOut[]}`, or `{faults[]}` with `path`, `code`, the schema of the block at fault and one example. `ops`: `set`, `put_after`, `remove`, `title`, `lead`, `action`. No tool is added: the always-loaded tools stay 18 (R-407) |
+| L90a | card | `view` | `{viewId, rev}`. Created by `bot` through `send_card`, or by `engine` for the run card and the comparison (13.19), Today's card (13.21) and the `table`, `progress` and `trip` of L07. Fallback text: the title and the lead in words, made by code. Owner actions: those of the view, `keep`, `undo_change` |
+| L90a | tables | `views` (`id` with prefix `vw`, `bot`, `space`, `thread_id`, `message_id?`, `rev`, `title`, `body`, `labels`, `origin`: `trusted` or `untrusted`, `kept_at?`, `name?`, `places`, `shared_with[]`, `removed_at?`); `view_revs` (`view_id`, `rev`, `body`, `by`: `bot`, `owner` or `code`, `change`, `at`); `view_state` (`view_id`, `state`, `rev`) | Content, with the labels of the thread the view was made in; registered with `Purger` by bot, space and source and with `PurgePlace`. A kept view holds its last ten revisions for 90 days; a view that is not kept goes with its message. `view_state` is at most 64 KB a view |
+| L90a | routes, event | `GET /views/{id}?rev=`; `POST /views/{id}/act` (`rev`, `action`, `values`, `opId`); `view.changed` (`viewId`, `rev`, `blocks[]`, ids only) | `act` carries the classes `step` and `ask`; `local` never reaches the host. Signed by the device; one effect for each `opId` |
+| L90a | block of a run | `view_action` | `{view, rev, action, label, values, device}`, made by code from an `ask` and told to the model as the words of a program (R-414, SEC-388) |
+| L90a | files | `daemon/src/views/examples/*.json`, `daemon/src/views/guide.md` | The eight examples of R-407, each with its wish, and the short guide of at most 700 tokens. Shipped with the release, the same for every bot |
+| L90a | package | `XinuKit` in the shared packages | Every block, control and layout, the composition and the states, for iPhone, Mac and the widget extension. It depends on `Look` and links nothing of the signing sheet (SEC-385) |
+| L90b | interface | `registerViewSource(name, querySchema, read(query, ctx), changedOn[])` | A source is a typed query with no code of a bot in it. `read` answers rows under the view's labels and space and under the rights of the view's bot. `changedOn` names the events on which the host sends `view.changed`; there is no timer |
+| L19a, L21, L24, L91a, L89d, L41b, L90a | sources | `reminders`, `calendar`, `tracker`, `today`, `task`, `system`, `state` | R-411: L89d and L41b register their own; for L19a, L21, L24 and L91a, which are built first, L90b registers the source over that lane's own way of reading; a view that names a source that is not registered shows that part as "not yet" and the rest whole |
+| L90b | routes | `POST /views/{id}/record` (`block`, `row`, `rowRev`, `op`, `opId`); `POST /views/{id}/keep` (`name?`); `POST /views/{id}/places` (`pin`, `home`, `widget`, each on or off); `GET /views?bot=&kept=`; `GET /views/{id}/revs`; `POST /views/{id}/bring-back` (`rev`); `POST /views/{id}/simpler`; `POST /views/{id}/share` (`bots[]`); `DELETE /views/{id}` and `POST /views/{id}/restore` | The device key only: each is the owner's own act on his own things. `record` is handed to the route of the lane that owns the row and falls under its checks (R-413) |
+| L90b; the widget L25c | device | `KeptViews` in the shared packages; the App Shortcut `OpenView`; the widget kinds `view.small` and `view.medium` | The last answer of each kept view and its age, in the sealed store. The widget's file in the app group holds what R-420 allows: with previews off, the title and the name of the bot's look and nothing else |
+| L90b | interface | `ViewPicture.draw(view, rows): png` at Xinu Host | The picture for the model's look (R-408), drawn off screen from `XinuKit` in at most 2 seconds, at the phone's size, light; it holds only rows the run has read (SEC-391) |
+| L90b | table | `view_examples` (`bot`, `view_id`, `wish`, `worth`) | At most six examples a bot learnt from what he kept or brought back (R-419). Content, purged with the bot |
+| L41b | file, source | `out/pages/<name>.json` is a `View`; the source `system` (`system`, `page`) | Replaces the `Page` of L41's brief. `media` takes a PNG the step wrote under `out/` (rule 50); a form is controls and one `button` whose action is `{ step }`; the routes of section 13 for pages stay as they are |
+| L90c | bundle, table | `free: { files[] }` on `send_card.page`: each file `{name, kind: 'html' \| 'css' \| 'js', text}`, at most 8 files and 512 KB; `view_bundles` (`view_id`, `rev`, `digest`, `files`) | R-425. Content, purged with its view. Refused when the check of SEC-397 finds an address, a scheme, an import, a worker, a frame, a hidden field or the mark's colour |
+| L90c | bridge | `page.get()`, `page.set(state)`, `page.act(id, values)`, `page.size(height)` | R-424. The only names a free page's script can reach; `act` is a tap on the view beside the page |
+
 ### 13.21 L91, what the bots do unasked (R-430 to R-459)
 
 Names that wait for their lane, as the rest of this section. Sections 13.19 and 13.20 are kept for other designs.
@@ -1538,6 +1565,83 @@ what the owner judged; a builder does not.
 9. No control on it sets anything: no switch, no picker, no form.
 10. The same data makes the morning card, the evening look and the week look, so the three and the screen never
     disagree.
+
+### 13.22 L92, the house (R-460 to R-489)
+
+Names that wait for their lane, as the rest of this section. None of them stands in the tables of sections 2 to 8
+before its slice is merged.
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L92a | process | `xinu-house` | The program of R-462, with its ports: `HelperPort` (the mark, secrets by name, start and stop), `SignSource` (what was heard) and `LocalDialer`. In L92a the tests start it, the ports have fakes behind them and the dialer is given the loopback prefixes |
+| L92j | process | `xinu-house` on the host | The second child of the helper, inside its profile. Its bundle path and digest stand in the sealed manifest beside the daemon's |
+| L92j | helper | `system.network_mark`; `house.start`, `house.stop`, `house.state` | The mark: `{mark, link: 'wifi' \| 'ethernet', since}`, no name of a network. `house.start` hands `xinud` one end of a socket pair to the child and answers `not_this_installation` where R-486 says so, `permission_missing` when Local Network was refused |
+| L92a | secret names | `house.fabric`; from L92d `house.link.<link id>` for a bridge or hub with a key of its own | The fabric's root key and our controller's keys; with the driver `hue`, a bridge's key, which the bridge gives after its button was pressed. A bridge that speaks Matter has no key of its own. `xinu-house` writes and reads them through the helper by name and never through `xinud`. No connection of L36 and no form is involved |
+| L92d | secret names | `connector.<account id>` for a maker's account, a Home Assistant's token, a relay's password | What he typed on the secure form of L36. A local driver reads it through the helper by name |
+| L92a | channel | `find`, `pair`, `unpair`, `act`, `read`, `describe`, `stop`; events `candidate`, `state`, `reach`, `paired` | JSON lines over the socket pair, typed in `proto/house/`. `act`: `{id, part, ability, value, authority?, deadlineMs}`, answered by `{id, result: 'confirmed' \| 'sent' \| 'no_answer' \| 'refused', at}` |
+| L92a | interface | `HouseDriver` | `{ name; find?(signs): Candidate[]; pair(c: Candidate, proof: PairProof): Promise<Paired>; unpair(device): Promise<void>; parts(device): Part[]; act(part, ability, value, signal): Promise<ActResult>; read(part): Promise<State[]>; watch(device, tell: (s: State) => void, reach: (r: Reach) => void): Stop }`. Registered in `xinu-house` by name; a cloud driver registers in `xinud` with the same shape |
+| L92a | types | `Candidate`, `PairProof`, `Part`, `State`, `Reach` | `Candidate`: `{key, sign, driver, kind?, maker?, shown, known: boolean}`; `shown` is untrusted text of at most 64 characters. `PairProof`: `{code}` \| `{button: true}` \| `{entries}` \| `{}`. `State`: `{part, ability, value, at, source: 'told' \| 'read' \| 'set' \| 'assumed'}`. `Reach`: `{device, state: 'ok' \| 'no_answer' \| 'sleeping' \| 'away' \| 'unconfirmed', since}`; `away` is a local thing while the host is not at home, `unconfirmed` a guarded part whose act got no report |
+| L92a | tables | `house`, `house_rooms`, `house_links`, `house_devices`, `house_parts`, `house_groups`, `house_names` | `house`: `name`, `place_label`, `lat_tenths`, `lon_tenths`, `tz`, `marks` (json, at most 2), `keeper` (the bot of the composer). Rooms: `id` (`rm_`), `name`, `ord`. Links: `id` (`hl_`), `driver`, `kind` (bridge, hub, fabric), `name`, `reach`, `reach_since`, `added_at`; no key. Devices: `id` (`dev_`), `link_id?`, `account_id?` (from L92d, for a maker's cloud), `driver`, `maker`, `model`, `room_id`, `kind`, `reach`, `reach_since`, `added_at`. Parts: `id` (`prt_`), `device_id`, `name`, `name_by` (device, owner), `runs?` (what he says a plug runs; its icon), `kind`, `abilities` (json), `class_floor`, `choice` (always, ask, never), `choice_body?`, `limits` (json), `leave_alone`, `ord`. Groups: `id`, `name`, `kind` (group, scene), `members` (json: parts, with values for a scene). Names: `part_id` or `group_id`, `alias`, `uses`. All content; purged with the house |
+| L92a | tables | `house_state`, `house_log` | State: `part_id`, `ability`, `value`, `at`, `source`; one row a part and ability. Log: `id`, `at`, `part_id`, `ability`, `from`, `to`, `cause` (`you:<device>`, `bot:<run>`, `rule:<occurrence>`, `switch`, `maker`), `t_tap?`, `t_in?`, `t_out?`, `t_ack?`, `result`. Content; rows 30 days, then `house_days` (`part_id`, `day`, counts, a meter's sum) for 13 months |
+| L92j | signed body | `house_network` | `{mark, at}`, on the signing sheet, with its case in `proto/vectors/` |
+| L92c | signed bodies | `house_act`; `house_choice` | `{part, ability, value, at, nonce}`, good for 30 seconds and one use, asked by the part's own sheet or by the proposal card with the system's Face ID or Touch ID and no signing sheet; the line the system shows is made by code from the same fields ("Unlock Front door"). `{part, choice: 'always', limits?}`, on the signing sheet. Each with its case in `proto/vectors/` |
+| L92a | routes | `GET /house`; `POST /house/act`; `POST /house/read`; `POST /house/find`; `POST /house/pair`; `DELETE /house/devices/{id}`; `POST /house/network` **K**; `PATCH /house/parts/{id}`, `/house/rooms/{id}`, `/house/groups/{id}` | `GET /house`: `{asOf, place: 'here' \| 'away' \| 'unknown', line, rooms[], parts[], groups[], candidates[], counts}`; a part is `{id, room, name, kind, icon, abilities, state[], reach, class, choice?}`. `act`: `{part \| group, ability, value, tTap, signed?}`, answered when the device confirmed or after its deadline. `pair`: `{candidate, proof}`; a code is read from the body and written nowhere. All need the device; `act` on a `guarded` part needs `house_act` |
+| L92a | event | `house.changed` | Ids of parts, rooms or candidates; never a value |
+| L92a | card | `house` | `{line, parts[] (at most 6), more?, undo?}`; typed data that the app draws with `RoomsTile` (L92i). Created by `engine` and by the tool; its fallback text is the line |
+| L92a | tool | `house` (deferred) | read: `find`, `read(room? \| part? \| group?)`, `explain(part, around?)`. external_effect: `act(parts \| group, ability, value)`, `scene(name)`. internal_write: `name(part, alias)`, `room(part, room)`, `group(name, parts)`, `rule(HouseRule, name)` from L92b, which proposes through L19's `Automations.propose`. A model is given ids and names, never a key or a code |
+| L92a | grammar | `shared/grammar/house.<language>.json`, `HouseCommands.read(text, house): Command \| null` | One reader in TypeScript (L92a) and one in Swift (L92e, for Siri) from the same tables; null when a word is left over. The handler `house` of `TurnHandlers` calls it (R-475). From L92c on it reads "unlock", "open" and "disarm" with a name, and code makes the proposal card with no model |
+| L92i | Swift | `RoomsTile`, `RoomsPartSheet`, `RoomsModel`, `RoomsAdd` in the shared package `XinuRooms` | The tile, the thing held, the data of Rooms and the screens for adding a device; used by the card `house`, the page, the strip on Home and, from L92e, the widget. Nothing of `XinuKit` is used, and no view's schema names them |
+| L92a | files | `daemon/src/house/signs.json`; `home/house/` | The Bonjour types and SSDP targets that are listened for; reviewed, in the signed build. `home/house/` holds what he may read and version: `rooms.json` (names and order) and, from L92d, `connectors/` |
+| L92a | error codes | `house_away`, `house_no_answer`, `house_refused`, `house_not_home` | The process is not running; the device did not confirm; the class or the choice forbids it; no confirmed home network |
+| L92a | module | `house`, not core (R-101) | Requires the ports `policy`, `cards`, `purge`, `turnHandlers`; provides `house`. L92d adds `connections`. With it off there is no process, `GET /house` answers `{place: 'unknown', parts: []}` and nothing else changes |
+| L92b | automation | `job: { runner: 'house', params: HouseRule }`; `Trigger` gains `{ kind: 'house'; when: HouseWhen }` | `HouseRule`: `{ when: HouseWhen \| null; onlyIf?: Cond[]; do: Act[]; except?: PartId[]; then?: { after?: seconds; at?: 'sunrise' \| 'sunset'; do: Act[] }; window?: seconds }`; `when` is null when the trigger is one of L19's own. `Act`: `{ part \| group \| scene, ability?, value? }`. `HouseWhen`: `{sun: 'rise' \| 'set', offset}` \| `{presence: 'i_arrive' \| 'i_leave' \| 'first_arrives' \| 'last_leaves'}` \| `{sensor: part, what, op?, value?, margin?}` \| `{state: part, ability, is, for?: seconds}` \| `{scene: id}` \| `{button: part, press}`. `Cond`: `{between: [time, time]}` \| `{sun: 'up' \| 'down'}` \| `{home: 'somebody' \| 'nobody'}` \| `{state: ...}` \| `{sensor: ...}` |
+| L92b | functions | `checkRule(rule, house): Fault[]`; `sentence(rule, house): Span[]`; `replay(rule, days): { looked: days, runs: instant[] }`; `overlaps(rule, others): Overlap[]` | All code. `Span` is text or a pill with the field it edits; the sentence of R-479 is made from it on both apps |
+| L92b | table, route | `house_presence`; `POST /house/presence` | `device_id`, `state` (home, away), `at`; 30 days. The body is signed by the device as every request and refused when older than 2 minutes for a rule of R-478, point 4 |
+| L92b | finder | `house_repeat` | A kind of `repeat` (R-432); registered with `registerFinder` on the source `house_log` |
+| L92b | view source | `house` | `registerViewSource('house', ...)`: state, daily sums, counts of the log; read only |
+| L92c | view | `ChoiceControl` of L81a, on a part | The same control; a widening posts `house_choice` |
+| L92c | policy | `Risk` gains `house_guarded`, a floor; `registerSubjectRule('house', 'act', ...)` | Set by the tool's facts from `house_parts`; the unattended gate refuses it. For an act that carries it the rule reads the context's labels as the daemon recorded them: with `untrusted` among them it answers `refuse` with `house_refused` and the sources, before any ask, card or notice is made. The same check stands in `Automations.propose` for a rule with a `guarded` act and in the action of a view |
+| L92c | card | `approval` of the subject `house` | Made only in a run whose labels hold no `untrusted`. The main button is the refusal in the part's own words ("Keep locked", "Keep closed", "Keep armed"); the quiet one is the act, once ("Unlock once"), and it asks for his face at once |
+| L92d | file | `daemon/src/house/makers.json`; `home/house/connectors/<slug>.json` | The makers' list of R-463, reviewed, with `checked` for each row. A described connector: `{ name, maker, base: {device} \| {origin}, auth, requests[], abilities[], stream?, readEverySeconds? }`, checked by `checkDescription` |
+| L92d | connection | descriptors `house_maker`, `house_hass`, `house_relay` | A maker's account, a Home Assistant's token, a relay's password: each a row of `accounts`, entered on the secure form. A bridge's button is no sign-in of L36: the house waits for it itself, with the driver `hue` of this slice |
+| L92e | intents | `SetPartIntent`, `RunSceneIntent`; the control `PartControl`; widgets `RoomsSmall`, `RoomsMedium` | App Intents in the shared package; a `guarded` part asks for authentication |
+| L92g | node | namespace `house` of `node.capabilities` | The channel of `xinu-house`, carried over `WS /node` |
+| L92h | system | `Use` gains `{ device: DeviceId; ... }` | A request of a built connector that the daemon hands to `xinu-house` for that device alone |
+
+**Defaults that come with it.**
+
+| Default | Value |
+|---|---|
+| A search stays open | 30 seconds |
+| A tile goes back when nothing confirms | 3 seconds; a `guarded` act says so after 10 |
+| An act is tried | 10 seconds, then twice more, for a rule; once, for 3 seconds, for a tap |
+| A device that cannot tell is read | on opening a screen that shows it; at most every 5 minutes for a waiting rule |
+| A missed firing is still run | inside 5 minutes of its time |
+| Acts from bots and rules | 30 a minute for a part, 120 for the house |
+| A thermostat's limits | 16 and 25 degrees |
+| A phone's word on presence counts for an unlock | 2 minutes |
+| The log in full; the days as counts; presence | 30 days; 13 months; 30 days |
+| `xinu-house` | 150 MB with 40 devices; restarted after 1 to 60 seconds |
+| New devices offered | one card; three or more in an hour as one |
+| A habit offered | after 3 equal days; one a week; worth 20 |
+
+**What Rooms needs of the screens** (for `DESIGN.md`, section 16, and for L25a and L35b).
+
+1. Rooms is drawn from `GET /house` alone. No bot composes it, and no view of a bot carries a tile that acts.
+2. A tile has a name of at most 24 characters, on one line where it fits and on two where it does not, one line
+   of state, an icon by kind and five looks: on, off, waiting for the device, not answering (or out of reach),
+   and not known, for a guarded part that did not confirm.
+3. A tap sends a value and never "toggle". The tile shows it at once only where R-472 says so.
+4. Every value on the screen can say its age; an old one is never shown as fresh.
+5. A `guarded` part acts only on his signature: from its own sheet, which the app draws and no bot can raise or
+   draw on, with the system's Face ID or Touch ID at once. Nothing in Rooms imitates the signing sheet of section 11.
+6. An open app shows a change inside 1 second; nothing on the screen polls.
+7. The same data makes the strip on Home, the card `house`, the widget and the control, so they never disagree.
+8. A locked device, a widget and a notification show no history and no line of the log.
+9. It has four states beside the full one: nothing paired, the host is not at home, reconnecting, and the Mac
+   cannot be reached (the last values with their age).
+10. Every word or pill that acts has a touch area of at least 44 by 44, and neighbours that act are 12 apart.
+11. Each tile is one element for VoiceOver ("Big lamp, on, 62 percent") with "Turn off" and "Adjust" as actions.
 
 ## 14. Installations on one host
 

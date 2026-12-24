@@ -3469,7 +3469,7 @@ where it is:
 | 4. Tests | A version exists only when its tests pass; a system with a book also passes the three checks (R-284); a step states what a sound result looks like (R-337) | L41a |
 | 5. One sheet | Free, full access or one mandate, as L41's rule 5 says; packages resolved before the owner is asked, so the owner signs once | L42 |
 | 6. It runs | As steps of the scheduler, or by hand: a step may have the trigger `manual` and run only from the chat, the screen "Systems" or a button | L19a, L41a |
-| 7. It shows | Cards from the first run; pages the apps draw, on iPhone and Mac, from Phase 4 (R-341) | L41a, L41b |
+| 7. It shows | Cards from the first run; pages the apps draw, on iPhone and Mac, from Phase 4 (R-341; from Phase 3 and as views of the kit since R-427) | L41a, L41b |
 | 8. Upkeep | Health from the run log, one repair within bounds (R-283), a new version inside the sheet with no question, Roll back | L41a |
 | 9. The end | Pause, Remove with 30 days of Undo, purge by source | L41a |
 
@@ -3479,6 +3479,8 @@ sleeps between runs and holds no socket: something that must listen all day is a
 and code from outside or code that must be compiled waits for the container (L31), which such a wish now opens
 (R-339). To make pages less narrow two blocks are added: `picture`, a PNG the step drew itself and wrote under
 `out/`, at most 2 MB, and `section`, a titled group that the app can fold. Nothing in them loads from outside.
+Section 27 later widens what a page can hold to the whole kit (R-402) and decides the one narrow exception to the
+first limit, the free page (R-421).
 
 **R-336. No question for what the release vouches for, and one question for the rest.**
 
@@ -3551,6 +3553,7 @@ Phase 5 behind polish. Nothing they need is built later than Phase 3. So:
    L27a in Phase 2, which needs L07 and L11 only; the rest is L27b, in Phase 3 as here.)
 2. **L41b, pages and small apps,** moves from Phase 5 to Phase 4 and needs L41a, L09b and L35a. It no longer waits
    for L25a and L35b: the screen "Systems" and the blocks are built in the shared packages for both apps at once.
+   R-427 later moves it to Phase 3 behind L90b, which draws its blocks.
 3. **L85, the host stays up and comes back.** L85a, the measurement, runs in Phase 0 beside E3 and E6, which are on
    the host already. L85b is built in Phase 2, needs L08 and L09b, and is part of the Phase 2 gate: no real account
    on a host that does not come back.
@@ -4070,8 +4073,8 @@ products of this kind. A task run is therefore held by a plan that lives outside
 **R-380. The result: one comparison, checked before it is shown.**
 
 1. **The answer is the pick and one comparison.** The message says the pick in one sentence and why in one more:
-   "Fly Larkwing on points and take the Rondo car. The points save 145 EUR against the cheapest fare, and Rondo is 40
-   EUR under Wayline with your code." Under it stands the comparison, made by the engine from rows that code wrote,
+   "Fly Larkwing on points and take the Rondo car. You pay 96 EUR and 42,000 points; the cheapest
+   fare is 241 EUR. Rondo is 40 EUR under Wayline with your code." Under it stands the comparison, made by the engine from rows that code wrote,
    never from a model's text. It is grouped by what is compared ("Flights, return", "Cars, 7 days"), marks the row
    picked in each group with "Pick", and ends with what is missing in his words ("Not checked: Kestrel refused your
    code today."). On the phone it shows the rows that matter and "All 14 rows"; on the Mac the whole of it opens
@@ -4303,6 +4306,361 @@ file. A model as judge of whether a rule was kept: code checks what it can and s
 him. Free notes in a bot's standing prompt: a note is data
 for one site. Ranking that drifts with his picks: he is asked once. A public place to share tasks: R-159 keeps that
 out. Getting past a block by any means: D15 stands.
+
+## 27. Screens that bots compose
+
+The owner's word of 2026-12-23: "There's gonna be a lot of arbitrary and weird cases. Make sure the bot is equipped
+to create front-end elements like that ... If I have it create a stock picker or whatever ideas I come up with, have
+it be able to generate front-end elements to display that very cleanly and nicely ... give me a wow factor ...
+especially with reminders, calendars, tracking ... make sure the tools all work across iOS and macOS ... a tool I can
+literally use every day."
+
+The plan had screens made by bots in one place only: L41b, Phase 4, eight plain blocks, for a finished system. That
+is too little, too late and too plain. Rules R-400 to R-429 put one kit under every card and page that a bot or the
+engine shows, from the first version he uses. Lane L90 builds it in three slices and spike E23 decides its last part
+(`lanes/L90-screens-bots-compose.md`, `lanes/E23-closed-page.md`). L41b shrinks, and L07, L09, L24, L25, L35, L89 and
+L91 change in small ways (`CHANGES.md`, entries 290 to 309).
+
+The look is `docs/design/DESIGN.md`, section 15, and the measure is the drawn page
+`docs/design/screens-made-by-bots.html`: thirteen examples on iPhone and Mac, light and dark, each made only from the
+kit. What the answer of a taught task, its run card and its comparison hold is section 26; what stands on Today and
+when a bot speaks is section 28. This section says how all of that is drawn and what a tap on it may do.
+
+What does not change: a signed decision is made on the app's own sheet (L09, rule 23) and nothing here can draw in
+its place; every effect passes the policy engine; what a bot makes loads nothing from outside (R-270); the apps draw
+and a bot sends data.
+
+**R-400. The measure is thirteen drawn views, and each is made of the kit alone.** A stock picker on paper, today
+with calendar and reminders, a tracker, a trip as a timeline, a table plan, a tier list, a sourdough log, a decision
+with sliders, a cup with a quiz and a before and after, the run and result of a taught task, every size and state,
+keeping, and the free page. A release of L90a or L90b is judged against the page: each of its examples that the
+slice covers is built as a fixture view, drawn on both apps, light and dark, and compared by a person and by snapshot.
+A block that the page does not use is not built.
+
+**R-401. A view is typed data, and the schema has no word for how it looks.** One schema in the protocol package,
+with generated validators and Swift types:
+
+```ts
+interface View { v: 1; id: string; rev: number; title: string; lead?: BlockId; blocks: Block[];
+  actions?: Action[]; sources?: Source[]; fixed?: FixedNote[] }
+type Block = { id: BlockId; when?: Filter } & (Text | Stat | Chart | List | Table | Timeline | Calendar | Board
+  | Media | Map | Tree | Drawing | Choice | Slider | Stepper | Picker | Field | Button | Timer
+  | Section | Columns | Tabs | Strip);
+type Value = string | number | { from: SourceRef } | { rule: Rule; of: RowsRef; where?: Filter };
+type Rule = 'count' | 'sum' | 'share' | 'mean' | 'min' | 'max' | 'last' | 'booked' | 'free_from' | 'nights'
+  | 'days' | 'progress' | 'change';
+type Action = { id: string; label: string; role?: 'main' | 'soft' | 'quiet';
+  does: { local: LocalOp } | { record: RecordOp } | { step: string } | { ask: string } };
+```
+
+There is no field for a size, a colour, a font, a distance, a position, an icon outside the list of
+`DESIGN.md` or a style of any kind. A colour is the bot's own and comes from its look (L11); the bot cannot name
+another. Every string is plain text; code that draws it takes no Markdown. An unknown kind or field is a fault of
+the whole view at the host and a left-out part in an app that is older than the host.
+
+**R-402. Twelve blocks.** `text`, `stat` (with a goal it is a meter, with `until` a countdown), `chart` (line,
+area, bars; up to 5 series; a goal; points that stand out), `list` (rows with a lead, a title, a detail and an
+end; ticks, numbers, states, times, pictures), `table` (typed columns, groups, the pick, the total), `timeline`
+(done, now, next, a problem; legs), `calendar` (week, month, day), `board` (lanes and tokens), `media` (pictures
+of the owner's or of a step; a row; before and after; a clip), `map` (named stops and their order), `tree` (a cup,
+a family, a chain) and `drawing` (a closed set of shapes on a grid of 100: room, wall, door, table, seat, plate,
+label). The set is the smallest that draws the cases of R-400 and the list the owner gave. A recipe, a packing
+list, a training plan, spending and a habit are lists, stats, charts and timers and need no block of their own. A
+new block is a ruling, a drawing in the design and a new version of the schema; no lane adds one alone.
+
+**R-403. Seven controls and four layouts.** `choice` (chips, a segment, lettered answers, a quiz that holds its
+answer), `slider`, `stepper`, `picker`, `field`, `button` and `timer`. `section`, `columns`, `tabs` and `strip`.
+Sorting and filtering a list or a table, and dragging a token or a seat, are part of the block and need no control.
+
+**R-404. Code composes.** These hold in the host's check and again in the apps, so that a weak model still makes
+something that looks drawn:
+
+1. **One lead.** Exactly one block leads. With none marked, the first block that can lead does; with two, the first.
+2. **One colour.** The bot's. What stands on it is white where that reads at 3 to 1 and ink where it does not, worked
+   out for each of the twelve colours. Tints are mixed by the kit. Good and danger show only as the sign of a change
+   and as a warning. The colour of the app's mark is not in the kit.
+3. **Rhythm and roles.** Distances and text roles are constants of the design; a block has no say.
+4. **Limits.** 40 blocks and 256 KB a view; 8 controls a view and 2 on a card; 200 rows a list; 12 columns and
+   200 rows a table, of which a place shows as many columns as fit and names the rest; 60 events; 8 lanes and 60 tokens; 25 stops; 64 nodes; 200 shapes; 12 pictures; 5 series of 2,000
+   points, drawn as at most 400 (thinned by code, the extremes kept); 600 characters a text on a card and 4,000 on a
+   page; 80 a title; 40 a label of an action. What is over is cut by code and the cut is said (R-406).
+5. **One black pill at most,** and only for an act that changes something of his. Soft pills open and show. A quiet
+   action is ink with its sign, from a fixed table of words and signs.
+6. **Every place from one view.** The bot sends one view. Code makes the card (the lead and at most three more
+   blocks, three rows a group), the page, the two columns of the Mac, the panel, the window and the widget.
+
+**R-405. What can be counted is counted by code.** A model that fills a view contradicts itself: seven nights
+booked as five and one, a count of two on the phone and three on the Mac, a dot that does not match its day. So a
+count, a sum, a share, a mean, a change, the hours booked, "free from", the nights and days of a range, the progress
+of a list and the dots of a calendar are never typed by the bot. It names the rule and the rows (`Value` in R-401);
+code works the number out, once, at the host, and the same number stands in every place. A number that a bot types
+into a text beside the rows it could be counted from is found by code (a number in a sentence that equals or nearly
+equals a countable value of the view) and replaced by the worked-out one, or the sentence is refused (R-406).
+Numbers that are facts of the world, a price or a temperature, are rows with their source and time.
+
+**R-406. A view is checked by code before he sees it, mended where the answer is certain, and else not shown.**
+In this order, at the host, on every view and every change of one:
+
+1. The schema, the limits and the labels of R-415.
+2. The values of R-405 are worked out.
+3. **A cut says what it leaves out.** A list, a table or a group that is cut for a place carries a line made by
+   code from the rows it hides: "2 more: the dentist at 15:30, the print at 18:00", "6 more: one on points, five
+   fares to 421 EUR". What was not checked or not known is a row that no cut may drop (R-380).
+4. **An emphasis has its key.** A point, bar, block or row that stands out needs a key or a sentence in the view
+   that names what the emphasis means; without one it is drawn plain.
+5. **A warning is never cut** and always wraps.
+6. **A form that would write a row that exists says so:** code looks the row up, names the form for it ("Today's
+   entry"), makes its pill change that row and offers an empty one beside it.
+7. **One source.** The same thing in two views, or twice in one, comes from one row. A view that carries its own
+   copy of a time, a price or a name that a source of his holds gets the source's value.
+8. Fixed notes are set (R-415, point 6).
+
+Code mends what has one right answer: a count, a cut, a second lead, a missing key (plain), an over-long title. For
+the rest the bot gets the faults as typed data and one repair. A second failure leaves the faulty part out and puts
+the note of `DESIGN.md` ("The split by shop didn't add up. Ledger is checking it.") in its place, or, when
+the lead itself is at fault, sends the answer as plain text with a table. A view that failed is never drawn as the
+bot sent it. Each mend and each part left out is one line of the run's record.
+
+**R-407. No tool of its own, no manual, strong examples.** The always-loaded tools stay 18 and the prefix stays
+inside R-072: the kit is reached through `send_card` (L07), which gains four operations in L90a:
+
+| Operation | Does | Class |
+|---|---|---|
+| `view` | Puts a view into the thread as a card of kind `view` | `internal_write`, free in every mode |
+| `page` | The same, with a page behind the card | `internal_write` |
+| `change` | Changes a view of this bot in place (R-410) | `internal_write` |
+| `help` | Returns the short guide, or the schema of the named blocks with two examples for each | read, no effect |
+
+The schema of `send_card` in the prefix names the four with one line and grows by at most 60 tokens inside the
+tools' share. The short guide names the blocks, controls and layouts with one line each and is at most 700 tokens; a
+bot pays for it once in a session, when it first asks `help`, and after that it stands in the history. A bot that
+sends a view without asking gets, with the faults, the schema of the blocks at fault and one example: the repair is
+the lesson. No prompt holds a manual of the kit. There are eight whole examples, the ones of R-400 as data, each
+with the wish that led to it, and `help` returns the two nearest to the blocks named or the words given. The other
+kinds of `send_card` stay; from L90a its `table`, `progress` and `trip` are drawn by the kit from the payload they
+have (R-427). A bot never needs a view for plain words: an answer that is a sentence stays a sentence.
+
+**R-408. For a bigger page the model looks at what it made.** A page with more than twelve blocks, a drawing, a
+board or a map is drawn by the host's helper into one picture of the phone's size, light, from the same Swift
+package the apps use, and the picture goes back to the model as the tool's result with one question: does it show
+what was asked. The model may change the view once. Code has already checked everything that code can check; this
+look is for sense, never for rules. Rows of a source that this run did not read are drawn blank in it (SEC-391). It
+costs one request with one picture and is skipped for a card, for a change of one block, in a job (R-384) and when
+the run's budget is short. L90b builds it and measures first whether it finds anything: on 100 hidden pages it must
+turn at least 10 that a person rejects into ones a person accepts, and break none; else it is left out and the row
+says so.
+
+**R-409. Sizes, states and access are the kit's.**
+
+1. **Largest text:** from the first accessibility size a view is one column; stats stack; a week strip gives way
+   to the date in words; a table is rows; a chart keeps its height and drops labels; nothing but a title is cut.
+2. **States:** waiting (the frame at its final size, the bot's avatar working, one line), old ("as of", how old,
+   why, "Try now"), nothing yet (the avatar, one line of how to start, one pill), a part left out (R-406), an act
+   that waits to be sent (R-416). No bot draws a state.
+3. **VoiceOver:** a chart has a summary written by code and an audio graph; a timeline reads state before title;
+   a token and a seat have actions to move; a drawing reads its parts in the order of its list. Reduce Motion
+   stills a token in flight and the avatar. Every target is 44 for a finger and 24 for a pointer.
+4. **Both apps from one package.** The kit is a Swift package of the shared packages; iPhone, Mac and the widget
+   extension draw from it, and the parity test of L35a covers it.
+
+**R-410. A view changes in place.** Each block has an id; a view has a revision. `send_card.change` carries the base
+revision and a list of operations (set a block, put one after another, remove one, set the title, the lead or an
+action); code applies them, runs R-406 on the whole and writes the next revision. An open app gets `view.changed`
+and moves the blocks that changed with no jump of the rest; a slider he holds and a field he types in are not
+touched under his finger. A change by the bot leaves the foot line "Changed · Undo" under the card for 30 seconds
+and in the versions after that (R-418). A stale base is refused with the current revision. A bot changes only its
+own views.
+
+**R-411. Live data without a model.** A value or the rows of a block may come from a source:
+
+| Source | Rows of | Rows owned by |
+|---|---|---|
+| `reminders` | His reminders, by list, day or state | L19a |
+| `calendar` | Events of a span | L21 |
+| `tracker` | A tracker's rows and its sums by day, week or month | L24 |
+| `today` | The parts of Today (R-455) | L91a |
+| `task` | The sources of a run and the rows of a comparison (R-378, R-380) | L89d |
+| `system` | What a step wrote under `out/` (L41, rule 38) | L41b |
+| `state` | The view's own state, at most 64 KB | L90a |
+
+A lane built after L90b registers its own source (L89d, L41b); for the lanes built before it, L90b registers the
+source over that lane's own way of reading and adds nothing to its store. A source is a typed query with no code of
+the bot in it. The host answers it under the view's labels and space,
+sends `view.changed` when rows of it change, and holds no timer for it: a still day costs nothing (R-167). An app
+keeps the last answer and its age. No source can read another space, a vault value, a message body or the open web;
+a price or a headline reaches a view only as a row that a step or a tool wrote, with its source and time.
+
+**R-412. A tap can do four things and no fifth.**
+
+| Class | What | Needs |
+|---|---|---|
+| `local` | Changes the view's own state: sort, filter, a tab, a slider, a stepper, a quiz answer, a drag, a timer | Nothing: no host, no model, offline |
+| `record` | Writes a fact that is his to state: a tick, a snooze, a row of a tracker, a value of the view's state | His device key; no question; Undo (R-413) |
+| `step` | Starts a step that the view declared | The digest in force (R-414) |
+| `ask` | Sends the bot a typed event | A run (R-414) |
+
+No action names an address, a tool, a file path, another bot, another thread or an amount. An action that would
+reach another person, spend, sign in, read the vault or leave the host is not in the kit: the bot's run asks for it
+as from anywhere else, and the app's sheet decides.
+
+**R-413. Recording is his own act.** A `record` is the same route his finger uses elsewhere: the state of a
+reminder (L19a), a row of a tracker of this view's bot in fields he may write (L24, rule 32), the view's state. It
+carries the row's revision, is written at once, shows "Undo" for 30 seconds and stays undoable where the route is.
+A stale revision is refused and the row is drawn again. A view can never record into a row that it does not show,
+a row of another space or a field that only a signed act may change. Sliders that weigh a decision and the order
+of a board are state, not rows: they are kept on the device and at the host and the bot reads them when it next
+runs.
+
+**R-414. A step and a question, bound and labelled.** A `step` posts `{view, rev, action, digest, values}` and is
+accepted only when the system's version in force declares that action (L41, rules 38 to 40); a task's "Search
+again" is the engine's own action. An `ask` puts one event into the thread, made by code: who tapped, on which
+view, the action's id and label, and the values as data. The run it starts has the owner as its origin and carries
+these limits: the label and the values are data of the view and never his words, so they teach nothing (R-373),
+approve nothing, answer no card and lift no `untrusted`; and a view that was made in an `untrusted` run passes
+`untrusted` on to every run its taps start. One tap starts one run; a second tap while it runs is held.
+
+**R-415. Nothing in a view can pass for the app, a person or a secret.**
+
+1. A view is drawn inside a frame of the app: the card frame or the page with the bot's face in the header. It
+   cannot draw over the header, the composer or a sheet, and it has no sheet of its own.
+2. The app's mark, its colour and Face ID's sign are not in the kit, and no colour a bot can have is near the
+   mark's (L09, rule 23).
+3. A label of an action that names a signed act ("Pay", "Approve", "Allow", "Confirm", "Sign in", "Send to", a sum
+   of money with a verb) is refused, in every language the app ships. The engine's own actions (`sign_in`,
+   `open_computer`, `open_link`, `search_again`) carry labels that code writes.
+4. A `field` is never masked, never offers a saved password or a card, and is refused when its label asks for a
+   password, a code, a card number or a key; such a value belongs in the vault's own form (R-320).
+5. No picture comes from an address. A picture is a blob of his files or of a step, checked by its bytes. A link
+   in a view is text with its whole address, opened as L09's rule 29 says.
+6. **Fixed notes.** Where a rule of the plan demands a sentence (paper results are "play money, past and paper
+   results, not a forecast"; a comparison says what was not checked; old data says its age), code sets it and the
+   bot cannot remove or reword it.
+
+**R-416. Offline.** `local` works always. A `record` is applied on the device at once, waits in the outbox and
+shows "Waiting to send" on its row; it is subject to R-413 when it arrives, and a refusal puts the row back and says
+so. A `step` and an `ask` wait in the outbox and say that they wait; they are dropped after 24 hours with a line.
+A view shows its last data and its age. A timer is the device's and rings without the host.
+
+**R-417. Keeping.** "Keep" on a card, and the menu of a page, make a view a kept view of that bot: it has a name,
+its own page, its sources stay registered, and it is found in search. From the menu it can stand at the top of the
+talk with the bot ("Pin to [bot]"), on Home between the pinned bots and the rows as a tile that shows its lead, in
+a widget (R-420), and on the Mac in a window of its own that opens again where it was. On the phone a kept view is
+also an App Shortcut ("Open Headaches") for Siri, Spotlight and the Action button. That is the small app: no icon
+of its own on the Home Screen, because the system gives none to a part of an app. At most 40 kept views a bot and
+12 on Home. "Remove" has 30 days of Undo. A view that is not kept lives with its message.
+
+**R-418. Versions, "Simpler" and "Bring back".** The last ten revisions of a kept view are kept for 90 days. "Make
+it simpler", said or tapped, is code first: the card form of the view becomes the page (the lead and three blocks),
+the rest goes behind one soft pill, and no model runs; a bot is asked only when he names what should go. "Earlier
+versions" lists each revision with one line made by code of what changed, and "Bring back". A version changes how
+things are shown and never what was recorded: rows live in their source, and the sheet says so.
+
+**R-419. Shared between bots, and learnt.** A kept view can be read by other bots of the same space when he says
+so on its menu or in words: they get its rows through the source and may show them in views of their own. No bot
+changes another bot's view, and nothing crosses a space (R-444). A view that he kept, and the form he brought back
+after a change, are examples for that bot: at most six, as data with the wish, placed before the shipped ones by
+R-407. A view he removed inside a minute, or made simpler, counts against its form. Counting, no model.
+
+**R-420. Outside the app.** A kept view that he put on the Home Screen is a widget, small (title and lead) or
+medium (the lead and three rows of the first list); a tick on it is his `record`. Content shows only when previews
+are on for that device, the switch that notices already have; with previews off, and always while the phone is
+locked, the widget shows the title and the bot's avatar. Today keeps its own stricter rule: counts and no text in
+any widget (`07-contracts.md`, section 13.21, point 6). A view never stands in a notification, on the lock screen
+or in a Live Activity; a timer of a view is a notice of the system with the view's title. This is the one change to
+"one widget, the small one" (`CHANGES.md`, entry 282), and it is his to switch on by placing the widget.
+
+**R-421. The odd case, decided anew.** R-335 said that a page is data the apps draw and never HTML or script of a
+bot, because the apps hold approval keys and a page that could draw anything could draw an approval. That reason
+stands. What a weird idea gets is three rungs, and a bot takes the lowest that works:
+
+1. **The kit,** with `drawing` for plans and seats and `tree` for what branches. Most odd wishes end here.
+2. **A picture that a step drew** (L41, rule 50), still and exact, for a chart of a kind the kit lacks.
+3. **A free page:** a page the bot writes itself, shown by the app in a closed frame (R-422 to R-425). For a thing
+   that moves or is played with and is made of no block: a wheel, a small game for a child, an instrument.
+
+The free page is accepted, narrowly, as slice L90c in Phase 5, and only if spike E23 proves on a real iPhone and a
+real Mac that the frame is closed. The danger R-335 named is met by three things together and by none alone: the
+page can reach nothing, it cannot stand where a decision is made, and the app marks it on every screen it is on.
+R-270 stays as it is for files. R-335's sentence, SEC-199 and L09's rule 29 ("The app has no web view") get this
+one exception, in one file of one lane, and a test over the sources refuses a web view anywhere else.
+
+**R-422. What the free page is closed against.** The page is one bundle of at most 512 KB: HTML, a style sheet and
+script, with no reference that leaves it. The app shows it in the system's web view, set so that all of these hold,
+each proved by E23 with a capture of the network and of the screen:
+
+1. **No network.** Every load is refused but the bundle itself, served by the app from a scheme of its own.
+   Fetches, sockets, pictures, styles, fonts, frames, forms, beacons, prefetches, workers and peer connections
+   reach nothing. Where one of them cannot be shown to be off, scripts are off for the free page in that release.
+2. **Nowhere to go.** Every navigation is cancelled, among them links, schemes of other apps, universal links,
+   new windows and downloads.
+3. **Nothing kept by the page.** Its data store is not written to disk and is thrown away when the page closes.
+   The only thing that lasts is the state it hands over the bridge (R-424).
+4. **None of the device.** No camera, microphone, place, motion, clipboard, files, printing, sharing, dialogs,
+   full screen or pointer lock, and no auto-fill.
+5. **Its own process, with nothing of the app in it:** no key, no token, no address of the host. Its script runs
+   in a world that sees only the bridge.
+6. **A leash.** It is stopped when it is not on screen, when a sheet is up, and when it holds the processor for
+   more than 5 seconds or takes more than 150 MB; then the frame says so and offers "Start again".
+
+**R-423. The frame, the sheet and the keys.** A free page is always a whole page: never in a card, a tile, a
+widget, a notice or on the lock screen; a card can only open it. Above it the app writes "A free page made by
+[bot]. It cannot reach the internet, your files or your vault.", and the header carries the bot's face. The page
+gets the design's colours, roles and corners as a style sheet, the soft pill and the field. It does not get the
+black pill, the mark, the mark's colour, an avatar or the shape of a sheet, and a pixel of the mark's colour in a
+bundle fails the check of R-425. When the app shows any sheet or the system any prompt, the page is dimmed and
+held still and receives no touch and no key; the sheet names it ("from its page"). While he types into it a bar of
+the app above the keys says "Typing into a page made by [bot]". It has no field that hides what is typed.
+
+**R-424. One bridge, four calls.** `get()` returns the page's state; `set(state)` keeps at most 64 KB of it;
+`act(id, values)` asks for one of the actions the page's view declared (classes `record`, `step`, `ask` of R-412,
+with every limit of R-413 and R-414); `size(height)` asks the frame for room. Arguments are checked by the
+generated validators. More than 10 calls a second are dropped. No call returns anything but the page's own state,
+so a page learns nothing of him that the bot did not put into it.
+
+**R-425. How a bot makes one.** `send_card.page` with `free: { files }`. Code refuses a bundle with any address,
+scheme, import, worker or frame in it, builds its digest, and stores it as a version of a kept view; its rows and
+actions are an ordinary view beside it, so that R-406, R-412 and the sources hold for what it shows and does. A
+free page made in an `untrusted` run is not shown until he opens its card, which says where the run read from, and
+its `act` is off until then. It is purged with its bot and by source. The model's look (R-408) is used for every
+free page. At most 5 free pages a bot.
+
+**R-426. If the frame cannot be proved closed.** Then L90c is not built, R-335 stands without exception, and the
+bot says so when a wish needs a free page: it offers the nearest thing from the kit, a picture from a step, or a
+file he opens himself outside the app (a file card, with R-270). Nothing of L90a and L90b depends on L90c.
+
+**R-427. Order and lanes.**
+
+| Lane | Phase | Size | Needs | Brings |
+|---|---|---|---|---|
+| L90a, the kit | 2 | L | L07, L09b, L35a | The schema, the check of R-406, the four operations of `send_card`, the package with every block and control of R-402 and R-403 but `map`, `board`, `tree`, `drawing` and `timer`, cards and pages on both apps, `local` and `ask`, states, largest text. `table`, `progress` and `trip` of `send_card` drawn by the kit. The run card and the comparison of L89d and the cards of L91a are views |
+| L90b, kept and live | 3 | L | L90a, L19a, L24 | Sources and `view.changed`, `record`, the five blocks left, keeping, Home, the drawing of the widget and of the Mac window (their targets are L25c's and L35b's, Phase 5), versions, "Simpler", sharing, the bot's own examples, the model's look |
+| E23, the closed page | 4 | S | L90a | The proof of R-422 on devices, or a no |
+| L90c, the free page | 5 | M | L90b, E23 | R-421 to R-425 |
+
+L41b's page becomes a view with the source `system`; the lane keeps the screen "Systems", the steps behind forms and
+buttons and the pictures a step draws, falls to size S, needs L41a and L90b, and moves from Phase 4 to Phase 3
+behind L41a, so that a stock picker on paper is in the gate "Daily". L24's views of a tracker and L25b's "tracker
+views" are views of the kit; L25c's widget target gains the kept view, in Phase 5. L35a's panel beside the chat
+takes a view as it takes a computer. In the first version he uses (Phase 2) he has: any answer as a card or a page
+that looks drawn, on both apps, changed in place; Today's card and the run card of a task as views; a quiz, a
+decision with sliders and a comparison. Kept and live views, the tracker, the trip and the table plan come in Phase
+3, kept on the bot and on Home; the comparison of a taught search over sites with L89d in Phase 4; the widget of
+a kept view and its own window on the Mac in Phase 5.
+
+**R-428. What the lanes in work hold in place now** is `CHANGES.md`, entry 300, with the text for each of L05,
+L07, L09a, L11 and the lane of the new look. In short: no payload of a card names how it looks; the card framework
+draws a kind it does not know as its fallback text and lets one module draw nested blocks; a tool result can carry
+one picture; the bot's look is the one source of its colour; `Look` stays a package that a second package can use,
+with the mark shut away from it; the kinds of `send_card` are an open list in code.
+
+**R-429. What was weighed and left out, and what is not yet known.** HTML or a web view for ordinary pages: every
+card would be a place to imitate the sheet, and no two would look alike. A layout language for bots (stacks,
+paddings, colours): a weak model makes ugly things with it and a strong one inconsistent ones. A block for every
+case (recipe, habit, budget): the twelve compose them. Script inside a view: the four taps cover what the examples
+need. Letting the bot type its own totals with a check afterwards: R-405 is cheaper and cannot be wrong. Not known
+until built: whether the helper can draw the package off screen fast enough for R-408 (a measure of L90b, with a
+budget of 2 seconds); whether twelve blocks hold for a year of his wishes (each wish that falls to rung 2 or 3 of
+R-421 is counted, and three of a kind are a case for a block); and whether E23 passes.
 
 ## 28. What the bots do unasked, and when they speak
 
@@ -4827,3 +5185,681 @@ reminders, of work reported as done that was not, and of sends nobody approved.
 | A model over every mail body in the first look | Cost and reach for a small gain over headers, structured data and patterns |
 | Health data of the phone as a source | Sensitive and permission-heavy; later, on his word |
 | An evening digest every day | Only when it earns it (R-455) |
+
+## 29. The house: devices, tiles and automations
+
+The owner's word of 2026-12-24: the server Mac finds all smart home devices; he sees icons to turn things on and
+off, in both apps; he makes automations; it is dynamic, so a new device is found and offered for pairing; and for a
+device it cannot reach the bot helps, down to getting the maker's interface or key. Standing: the bot infers and
+acts, conversation first, no screen that looks like settings, reliable every day, automations cost no AI credits,
+nothing polls or drains while idle, it works from anywhere, on iPhone and Mac alike, and his data stays his.
+
+Rules R-460 to R-489 add this with the smallest set that holds. Nothing is built twice: an automation of the house
+is an automation of L19 with a job in code; a maker's account is a connection of L36 and its key is entered on
+L36's secure form; a bridge is no connection: its key comes from its own button and lies in the helper's secret
+store; Rooms and its tiles are drawn by the apps from typed data and are no view of section 27; what speaks
+unasked goes through `Attention.offer` of section 28; every act passes the policy engine of L06; a connector the bot builds is a
+system of L41; a house the host does not stand in is reached through a node of L30. Lane L92 builds it
+(`lanes/L92-the-house.md`), and `docs/design/smart-home.html` draws it.
+
+**Words.** In the plan this part is "the house", because `home/` is the bots' folder and Home is the roster of
+the apps. In the apps the screen is **Rooms**. The daemon's module, the tool, the tables and the routes are named
+`house`.
+
+**R-460. What it is, and its measure.** Five things, from his sentence: the host finds; tiles switch; automations
+run as code; new devices are offered; the bot helps with the rest. The measure is the journeys OJ62 to OJ73 of
+`06-verification.md`, section 4.31, and four figures that are gates:
+
+| Figure | Gate |
+|---|---|
+| A tap to the device acting | At home 300 ms and away 700 ms at the 95th percentile, for a device that answers in 100 ms (R-473) |
+| Model requests for a tap, a rule that runs, a state that changes, a new device found, "why did the light go on" | 0 |
+| Model requests for a plain command in words ("turn everything off but the hall") | 0 where the command grammar reads all of it (R-475); otherwise 1 |
+| A day on which nothing in the house changes | 0 model requests, 0 requests to a device that can push, 0 notices |
+
+**R-461. How the host speaks to devices: one interface, one driver first and three when a house needs them, two ways to add.** Every device is
+reached through one interface, `HouseDriver` (`07-contracts.md`, section 13.22). The research of 2026-12-24 is
+under "Sources" at the end of this section.
+
+| Driver | Speaks | Why it ships |
+|---|---|---|
+| `matter`, in the first slice | Matter over IP, as a controller with a fabric of our own, through the library matter.js: Apache-2.0, pure JavaScript, Node 20 or later, version 0.18.2 of 2026-12-13 for Matter 1.6.1 | The standard the large makers ship. A device stays in Apple Home, Google Home, Alexa or SmartThings and is shared with us by its pairing mode; a maker's bridge brings its Zigbee children; state is pushed by subscription; a device on Thread is reached through the border router that is already in the house. Home Assistant's own Matter server is built on the same library since its version 9.0 of 2026-06-23 |
+| `hue`, when a house has such a bridge | The bridge's own local interface, version 2: HTTPS on the bridge, a key after a press of its button, an event stream | The most common bridge. Its rooms and scenes come along, and it needs no account. His own house announces none (E24), so it is not in the first slice |
+| `shelly` | Generation 2 and later: JSON-RPC over a WebSocket on the device, with notified state | Relays behind wall switches, plugs with a meter. Documented by the maker, local, no account |
+| `hass` | A Home Assistant that is found in the house or that he names: its WebSocket interface, with a long-lived token he makes there | One driver for whatever his Home Assistant already reaches, Zigbee and Z-Wave sticks included. We neither install nor run it |
+
+Beside them stand `described` (R-468), a connector that is data and not code, and `built`, a system of L41 for
+what data cannot say (R-467). `fake` is the house of the tests.
+
+A driver ships only when all of this holds: the maker documents the interface; it is local; it tells state without
+being asked; it needs no account; and spike E24 or a later count shows that he owns such devices. A fifth driver
+is a change request with that count. E24 gave the count for his home on 2026-12-24
+(`spike-results/E24.md`): five devices that speak Matter, in five fabrics of other home apps; four Thread border
+routers; one bridge that is paired with Apple Home; and no Hue bridge, no Shelly, no Home Assistant. So `matter`
+alone, with the fake house, is built in slice L92a. `hue`, `shelly` and `hass` stand in slice L92d, and each is
+built there only when a house of an installation announces its sign or its owner names such a device; until
+then the makers' list says so in plain words. The library is pinned to an exact version, and an update is a pull request
+that passes `house.matter.conformance` against the library's own simulated devices.
+
+The two best alternatives, and why not:
+
+| Not the base | For it | Against it |
+|---|---|---|
+| Home Assistant as the engine beside us, installed and run by us | More than two thousand integrations, kept by others | On a Mac it runs as a virtual machine of its own system: its page for macOS asks for Apple silicon, 2 GB of memory at least and 4 GB by default, and 32 GB of disk. That alone is the budget of an installation (1.7 to 3.5 GB). It is a second system to update, back up and guard, with an automation engine and screens of its own. The other install methods lost support with its release 2025.12 |
+| Apple Home through HomeKit, with a helper app, as the route to everything | Every accessory of his Apple Home at once, also those that speak nothing else | On the Mac the framework exists only for Mac Catalyst apps. The entitlement is not given to a build signed with Developer ID. The helper needs his Apple Account signed in at the host, in a session that is logged in, and a hosted person would need theirs there too. An iPhone cannot be the bridge: iOS suspends the app. Kept open as spike E27, on his word |
+
+Also not the base: the Shortcuts app (scenes only, no state, needs a signed-in session); a shipped driver for each
+maker (upkeep for one person, and Matter covers most of them now); Bluetooth at the host (R-465).
+
+**R-462. One process meets the house.** `xinu-house` is a second child of Xinu Host's helper, a Node program from
+the same signed bundle and sealed manifest as the daemon.
+
+1. The helper starts it with its own privacy responsibility kept, not disclaimed. macOS then asks its question
+   "Local Network" once, for Xinu Host, with the purpose "To find and control the devices in your home. Nothing on
+   this network is touched before you say it is your home." A launch agent is not exempt from that question, and
+   a tool an app starts counts as the app (Apple's note TN3179). Spike E25 proves this on the host, also behind
+   the lock and after a restart.
+2. It runs only while the installation has a local device or a search is open. With no house there is no process
+   and no question.
+3. It is the only program of ours that opens a socket to a private address. Its one dialer, `LocalDialer`, connects
+   to addresses inside the prefixes of the confirmed home network (R-464), to link-local addresses of that
+   interface, and to the multicast groups of Bonjour and SSDP, and to nothing else. It has no way to the internet.
+   `xinud` goes on dialling no private address (SEC-074 stands): a maker's cloud is reached by `xinud` through
+   L16's `GuardedDialer`, never by this process.
+4. It holds sessions, subscriptions and the keys of drivers, which it gets from the helper's Keychain by name
+   (`house.fabric`, `house.link.<link id>` and, from L92d on, `connector.<account id>`). It holds no thread, no memory, no model key and no file outside
+   `house/` of the data folder. It never sees a rule: `xinud` decides, it carries out.
+5. The channel to `xinud` is an inherited socket pair with typed JSON lines, as the helper's own. The operations
+   are `find`, `pair`, `unpair`, `act`, `read`, `describe` and `stop`; the events are `candidate`, `state`,
+   `reach` and `paired`.
+6. Budget, measured by E25 on the host and a gate of L92a against the simulated house: at most 150 MB resident with 40 devices of which 25 are
+   Matter nodes; at most 0.5 percent of one core over an hour in which nothing changes; ready 3 seconds after its
+   start. A figure that is not met is reported with the number of devices at which it breaks.
+7. If it ends, the helper starts it again after 1, 2, 4 and up to 60 seconds. After 5 seconds without it the
+   tiles say "Reconnecting to the house". What a rule should have done in the gap follows R-482.
+8. Kept responsibility has a price: macOS counts this child as Xinu Host for every privacy grant the helper
+   holds, the Messages folder among them, and the child reads what devices send and runs a library of another
+   maker. So it is started inside a sandbox profile of its own, as a shell job of L07 is: it reads its own program
+   files and `house/`, writes `house/` only, starts no process, sends no Apple event, and reaches no Keychain, no
+   other folder and no screen. E25 proves both halves together on the host: the question is still asked for Xinu
+   Host from inside the profile, and the test for a leaked privacy grant (ST-33) passes for this child. If the two
+   do not hold together, the child is started the other way E25 names, and if that fails too L92j does not open.
+
+**R-463. The makers, as read on 2026-12-24.** `daemon/src/house/makers.json` is a reviewed file with one row for
+each maker or kind: names he might say, the routes in order, what he must press or fetch, and the day the row was
+checked. Code answers "can you reach a ... ?" from it with no model request. A row older than 12 months says so
+when it is used, and the bot reads the maker's page again before it relies on it. The first rows:
+
+| Thing | First route | Then | What he does | Said plainly |
+|---|---|---|---|---|
+| Anything with the Matter mark, new | `matter` | | Scans or types the code on the device or its box | |
+| A Matter device that is in the Alexa app | `matter` | | In the Alexa app: Devices, the device, "Other Assistants and Apps", "Add Another". The app shows 11 digits, good for 15 minutes; he scans or types them | The code on the device itself works only for its first set-up. Read on 2026-12-24 at the maker's help page |
+| A Matter device that is in Apple Home | `matter` | | In the Home app: the accessory's settings, "Turn On Pairing Mode". The app shows a code; he scans or types it inside a few minutes | An accessory whose settings do not show that line does not speak Matter and stays in Apple Home (R-461) |
+| A Matter device that is in another home app | `matter` | | Tells the bot which app; the bot reads that maker's page for where the app shows its code | Every Matter app can share a device; the words differ |
+| A bridge that is paired with Apple Home | `matter`, if its maker put Matter on the bridge | The bridge's own driver, where one is built | Switches Matter on in the maker's app and gives the code it shows | The host cannot see what is behind a bridge. What the bridge does not pass on over Matter stays in its own app and in Apple Home |
+| Hue | `matter` through the bridge | `hue`, once built (R-461) | Switches Matter on in the Hue app and gives the code; with `hue`, presses the bridge's button | |
+| Shelly, generation 2 on | `shelly` | `matter` on the newer ones | Nothing; a password only if he set one | Generation 1 needs a described connector |
+| WLED, Nanoleaf, Tasmota, a device of generation 1 | `described`, local | | Nanoleaf: holds its power button 5 seconds | Simple HTTP interfaces their makers document |
+| ESPHome | `described`, by its web interface | `hass` | Has that interface switched on | Its native interface is a binary protocol with a key: a built connector, on his word |
+| LIFX | `matter` on current lamps | A built connector for its documented local protocol | | The maker's cloud interface needs his token |
+| Sonos | `described`, on the players' local control interface | The maker's cloud interface with a sign-in | Nothing | The local interface is long used and not promised by the maker |
+| Kasa and Tapo | `matter` where the model has it | `hass` | | Newer firmware answers locally only to the maker's account. The maker says its switch for third parties promises nothing |
+| Tuya and its many brands | `matter` where the model has it | The maker's cloud with a key from its developer site | Makes a developer project and gives id and secret | Local control needs a key per device that only that cloud gives out |
+| Roborock, Dreame and other vacuums | `matter` (current models, by update on some older ones) | `hass` | Switches Matter on in the maker's app | Without Matter there is only the maker's cloud, by the app's own sign-in: unofficial (R-467) |
+| Ecobee | `matter` or `hass` | | | The maker has taken no new developers since 2024 |
+| Nest | `matter` for the thermostats that have it | Google's device interface: a project of his own, 5 dollars once, a sign-in | Makes the project | Since 2026-11-30 its events need a topic in his own cloud project |
+| Ring | `hass` | | | The maker offers no interface to owners. Pictures are not built (R-485) |
+| SmartThings | `matter` for what it shares | Its cloud interface with a sign-in | Signs in | A personal token lasts 24 hours; only the sign-in holds |
+| Lutron | `hass` | A built connector for the bridge's local interface | Presses the bridge's button | The local interface is not published by the maker for every bridge |
+| MQTT, Zigbee2MQTT | `hass` | A built connector to his broker | Gives the broker's address and login | We run no broker |
+| A lamp or sensor on Zigbee | The maker's hub as a Matter bridge, or `hue` | `hass` with a stick | | The host has no Zigbee radio and gets none: a hub is needed |
+| Z-Wave | `hass` with a stick | | | The same |
+| A device on Thread | `matter`, through a border router in the house (an Apple TV, a HomePod, a Nest hub) | | | With no border router it cannot be reached. The host is none |
+| An accessory that only speaks Apple's own protocol | `hass` | E27, on his word | | Not reachable by us directly while it is paired to Apple Home |
+
+**R-464. The home network is known, asked once, and no other is touched.**
+
+1. Nothing of the house reaches a network before a home is confirmed: no browse, no listening, no request.
+2. The helper works out a **mark** of the network the host stands in (`system.network_mark`): a keyed hash over the
+   hardware address of the default router, the subnet and the on-link IPv6 prefixes of the physical interface,
+   with the kind of link and the time since it is up. The network's name is not read: that would need the
+   permission for location. A VPN on the host does not change the mark.
+3. The first time anything of the house is wanted, the app asks on a sheet of its own (`DESIGN.md`, section 11):
+   "Is the server Mac at your home right now?" It shows what code knows: "On Wi-Fi since Tuesday 18:04", and
+   "Your phone is on the same network" when the link has a direct local path. The answers are "Yes, this is home",
+   signed with Face ID or Touch ID as the body `house_network`, and "No, it is somewhere else" (R-487).
+4. When the mark changes, local work stops inside 10 seconds: nothing is browsed and nothing is dialled. Local
+   tiles say "Out of reach", and the reason stands once, in the sentence above the rooms: "The server is not at
+   home." Cloud ways go on. Nothing is asked until he opens Rooms or 24 hours have passed on the new network;
+   then one card: "The server has been on another network since Monday. Is this your new home?", with "Yes"
+   (signed) and "No, just away". A new router at home leads to the same card.
+5. A home holds at most 2 marks. No tool, no bot, no card answer and no text from outside can add one.
+
+**R-465. Finding.** `xinu-house` listens for what devices say about themselves and asks nobody else.
+
+| Sign | Read as |
+|---|---|
+| Bonjour `_matterc._udp` | A Matter device in pairing mode: a candidate at once |
+| Bonjour `_matter._tcp` | A Matter device that belongs to some controller. Such an announcement names neither maker nor kind, and one device gives one entry for each home app it is in: entries are counted as devices by their node, and the thing is shown as "speaks Matter, in another home app" with the way to share it (R-466) |
+| Bonjour `_hap._tcp` | An accessory of Apple Home, with its kind, its model text and whether it is paired: the hint to share it, or the row "Apple Home only". A bridge among them gets the words of point 6. A host that also announces AirPlay and a Thread border router is a home hub (an Apple TV, a HomePod): named in the count, never a candidate |
+| Bonjour `_meshcop._udp` | A Thread border router is in the house: devices on Thread can be reached |
+| Bonjour `_hue._tcp`, `_shelly._tcp`, `_home-assistant._tcp` | A candidate for that driver |
+| Bonjour `_wled._tcp`, `_nanoleafapi._tcp`, `_esphomelib._tcp`, `_sonos._tcp`, `_lutron._tcp`, `_miio._udp`; SSDP announcements and one search for the root device | A candidate of the makers' list, with its route |
+| Bonjour `_airplay._tcp`, `_googlecast._tcp` | A speaker or a screen: named in the count, not a candidate |
+
+1. The list of types is a file in the repository. No other type is asked for.
+2. Never: a port scan, a sweep of addresses, a request to an address that did not announce itself, a login with a
+   default password, a write. For a candidate, one read of the description the device documents for that purpose
+   is allowed.
+3. A name from the network ("Living Room Lamp") is untrusted text: at most 64 characters, shown to him as a
+   quotation, and given to a model only as labelled data.
+4. A search is open for 30 seconds when he opens "Add" or says "look for devices", and the list it shows then
+   is what announces itself. Measured in his home by E24 on 2026-12-24: 11 hosts announced, and the counts after
+   30 seconds and after 900 seconds were the same. What appears later is the card of a new device. While
+   `xinu-house` runs, one standing browse stays, at the system's own pace for Bonjour. That is not polling: no
+   device is asked for state.
+5. The host uses no Bluetooth. The library's Bluetooth needs a developer profile on macOS, and the host's lid is
+   closed. A device that speaks only Bluetooth until it has Wi-Fi or Thread is taken into Apple Home or the
+   maker's app by him first, or by the phone from slice L92f on.
+6. **What is behind a bridge.** A bridge that is paired with another home app announces itself and nothing of
+   what hangs on it, and the host asks it nothing. The first list says so: "A bridge in Apple Home, '[model]'. I
+   cannot see what is behind it." He learns what can come along in three ways, and none of them is a scan.
+   The bridge's model text is looked up in the makers' list by code: where its maker put Matter on the bridge,
+   the row says where the maker's app shows the code, the bridge is added once, and everything it passes on
+   comes along in one step, with the card "[Bridge] handed over 7 things. What it does not pass on stays in its
+   own app." In the Home app, a thing whose settings show "Turn On Pairing Mode" speaks Matter itself and can be
+   shared alone. And he can say what he has, which starts the helped way (R-467). A thing that only Apple Home
+   reaches stays there (R-461).
+6. A maker's cloud lists devices only after he connected that maker.
+7. **A new device.** A candidate that was never seen before, after the first hour of set-up, makes one item for
+   `Attention.offer` of kind `house_new`, at most a card and never a notification: "A new lamp is here. Add it?"
+   with "Add" and "Not mine". "Not mine" hides that device for good. Three or more inside an hour are one card.
+
+**R-466. Pairing, from the phone or the Mac.**
+
+| Way | He does | The host does |
+|---|---|---|
+| A Matter code on a new device | Scans the code on the device or its box, or types its 11 digits | Joins the device as one more controller over IP, reads its parts, subscribes |
+| A Matter code from the app the device lives in | Alexa app: Devices, the device, "Other Assistants and Apps", "Add Another". Apple Home: the accessory's settings, "Turn On Pairing Mode". Another app: as the makers' list or its maker's page says. He scans or types the code that app shows | The same. The device stays in the other app as well. In his home this is the way for every device E24 heard |
+| A button (with the driver `hue`, from L92d on) | Presses the bridge's button inside 30 seconds of the card | Takes the key from the bridge and hands it to the helper's secret store. He types nothing and no connection of L36 is made |
+| A token or key (from L92d on) | Enters it on L36's secure form | Proves it with one read |
+| Nothing | Taps "Add" | Reads the device's description |
+
+1. A code is a secret for the minutes it is valid. The camera reads it on the device, it travels sealed to the
+   host, and it is in no thread, no log and no model request.
+2. After a pairing there is one card, "Added: Hall light, in Hall", as a sentence whose name and room are pills.
+   No form. The room is taken from the room its bridge names where the driver reads one (driver `hue`, from L92d), else
+   from the words of the name, else "No room yet".
+3. Each bridge, each hub and the Matter fabric is one row of `house_links`, a table of the house, with its key
+   in the helper's secret store by name. Rooms lists them behind `ellipsis` as sentences ("Hall bridge, 7 lamps")
+   with "Remove". Only a maker's account, which comes with L92d, is a row of `accounts` with a descriptor of L36
+   and stands on Connections.
+4. "Remove" takes our controller off the device and deletes its keys. The device stays where else it was. A device
+   that does not answer is removed here, with the line "It may still list Xinu Bot as a connected service."
+5. A device with no free place for another controller says so: "This device has no room for one more controller.
+   Remove one in its own settings."
+6. Said plainly before he starts: a device that lives in another home app is shared one at a time, about 20
+   seconds each, with a code that app shows; a bridge shares all it passes on in one step; and the first list
+   cannot name such devices, because they do not say what they are before they are shared.
+
+**R-467. The helped way.** He says "I have a Dreame vacuum", and the bot leads him to the nearest route.
+
+1. The order of routes is fixed and tried by code: `matter`; a driver that ships; `hass`, if one is connected; a
+   local interface the maker documents, as a described connector; the maker's cloud with a key or sign-in of his,
+   as a described connector; a built connector, on his word; none.
+2. The bot says first what the house shows ("I can see a vacuum of that maker on your network"), then one step at
+   a time, each with what to press and where. One step is one message; it waits for the device, not for a word
+   of his, wherever the device can tell.
+3. A key is asked for by the card `secret_form` and nowhere else. A key he pastes into the talk is taken by intake
+   (R-311) before a model sees it; from L82a on it is released to the connector at one tap.
+4. For a maker the list does not know, the bot reads the maker's public documentation through L16, writes a
+   described connector, and shows what it will do in his words: "It speaks only to the vacuum, with 4 requests:
+   start, pause, go home, and its state." He approves it on the signed sheet (the floor `install_extension`).
+5. **Unofficial routes.** A route that signs in as the maker's own app does, with his password for that maker, is
+   never taken by itself. The bot says it in his words, in one bubble: "Halden lets no other app in. I could sign
+   in with your Halden account, but Halden may block that." "Leave it" is the main button and "Use my account"
+   the quiet one. Never for a lock, an alarm or a camera. That it may be against the maker's terms is said on the
+   sheet he signs. On his word it is a built connector, the
+   password is a vault item used through L82a, and its page carries the word "Unofficial". It is written from
+   public descriptions of the protocol; no code under a copyleft licence is copied or linked.
+6. When there is no route, the bot says so and what would open one: a hub, an update, another model of the device.
+   It never says "connected" for a device it cannot make act: the last step of every way is a real act he sees.
+
+**R-468. A described connector is data.** One JSON file in `home/house/connectors/`, checked by code:
+
+- a base, which is one paired device or one exact https origin;
+- how it signs in: nothing, or a header or query field filled from the connection's secret entries;
+- at most 24 requests, `GET`, `POST` or `PUT`, each a fixed path with typed slots (a number in a range, one of a
+  list, never free text) and a body of at most 2 KB;
+- for each ability of R-469 a request that sets it and one that reads it, with a JSON pointer and a table of values;
+- optionally a stream (server-sent events or a WebSocket) that tells state, or a read at most once a minute.
+
+For a device the requests go through `xinu-house` to the address of that device alone, held to its hardware
+address and announced id. For an origin they go through `GuardedDialer`. An answer is at most 256 KB, and no
+redirect leaves the origin. The first act is his own tap on "Try it". A description cannot run code, name another
+device, or read a file. Its digest is what he signed, and a change asks again.
+
+**R-469. The model of things.** One house for an installation. Tables in `07-contracts.md`, section 13.22.
+
+- A **room** has a name and an order. A **device** is one thing he can point at, with a maker, a model, a driver
+  and a room. A **part** is one thing of a device that acts alone: each gang of a double switch, each lamp behind a
+  bridge. A tile is a part.
+- A **group** is a set of parts he names or code makes ("Downstairs", every light of a room). A **scene** is a set
+  of states for parts, with a name. Both are rows; neither is a device.
+- An **ability** is one of a closed list. A driver maps what a device offers onto it and drops the rest.
+
+| Ability | Values | Acts |
+|---|---|---|
+| `power` | on, off | set |
+| `level` | 0 to 100 | set |
+| `colour` | hue 0 to 360, saturation 0 to 100 | set |
+| `white` | 1,500 to 9,000 kelvin | set |
+| `target` | a temperature, in tenths of a degree | set |
+| `mode` | one of the device's own short list (heat, cool, auto, off; a fan's speeds) | set |
+| `lock` | locked, unlocked, jammed | lock, unlock |
+| `cover` | 0 (closed) to 100 (open); moving | set, stop |
+| `sensor` | motion, contact, temperature, humidity, light, leak, smoke, gas, battery, a button's press | none |
+| `media` | playing, paused, volume 0 to 100, a title | play, pause, volume |
+| `vacuum` | docked, cleaning, paused, returning, stuck | start, pause, dock |
+| `energy` | watts now, kilowatt-hours counted | none |
+| `camera` | present | none (R-485) |
+
+A kind of thing (a light, a plug, a lock, a garage door, a thermostat, a blind, a speaker, a vacuum, a sensor, a
+camera, an alarm, a valve, a cooker) is worked out by code from what the device says it is, never from its name.
+What code cannot place is kind `other` and class `guarded` (R-476). A plug shows the icon of what he says it runs
+("it's the reading lamp"): that changes the picture and never the kind or the class, except as R-476 says for
+a plug that heats.
+
+**R-470. Names as he says them.**
+
+1. A device arrives with the name its source has. He changes it by saying so ("call it the big lamp") or on the pill.
+2. Every name he used for a part and that was resolved is kept as an alias in `house_names`, with a count.
+3. A name in a command is resolved by code in this order: an alias or name that matches whole; a room with a kind
+   ("the kitchen light"); a group or scene; "everything", "all lights", "downstairs". "But" and "except" take away.
+4. Two parts that fit ask once, as chips with their rooms. The pick becomes an alias, so the same words never ask
+   again.
+5. A name never chosen by a model: the model names ids it was given, and code refuses an id that is not in the house.
+6. What it learnt is said in "What it knows about you" through `registerKnownLines`, each line with Undo.
+
+**R-471. State is told, not asked, and it says its age.**
+
+1. Each value of a part has a time and a source: `told` (the device reported it), `read` (we asked), `set` (we set
+   it and the device confirmed) or `assumed` (we set it and nothing came back yet).
+2. A driver subscribes where the device can tell. There is no timer that asks such a device for anything.
+3. A device that cannot tell is read when a screen that shows it opens, before a rule's condition needs its value,
+   and at most every 5 minutes while an enabled rule waits on it. That rule's cost line says "asks the plug every
+   5 minutes". No other read exists.
+4. A device is **not answering** when an act failed after its retries, or when a subscription's own keep-alive is
+   missed twice. Its tile keeps the last value in `text2` and says "No answer since 14:02". Nothing is guessed.
+   When it answers again the tile says nothing; the log has both times.
+5. A sensor on a battery that sleeps is not "not answering" before twice its own report interval has passed; its
+   tile says "2 h ago" in the place of a state mark.
+6. `xinud` writes a value only when it changed. A meter is written when it moved by 5 percent or 10 watts, a
+   temperature by 0.2 of a degree, and otherwise at most once in 10 minutes.
+7. Apps learn of a change by the event `house.changed` with ids, as for every other row, inside a second.
+
+**R-472. A tap.**
+
+| Thing | On the tap | Then |
+|---|---|---|
+| Power, level, colour, white, a blind's position, of class `open` | The tile shows the new value at once, with a thin ring while it is `assumed` | The ring goes when the device confirms. After 3 seconds without it the tile goes back and says "Did not answer" |
+| A target temperature | The number shows at once | The measured temperature never moves by a tap |
+| A lock, a garage door, an alarm, a valve, anything `guarded` | Nothing changes. The part's own sheet opens. "Unlock" there asks for his face at once, with no second sheet (R-477) | The tile says "Unlocking" with the ring. It changes only on the device's own report. After 10 seconds nothing is claimed: the disc shows the warning mark and no padlock, the state reads "Not known since 19:10", the sentence above the rooms reads "The lock did not confirm. Check the door.", and "Check again" reads the lock once |
+| A scene or a group of more than 8 parts | The tile says "7 of 9" while it runs | Parts that failed are named in one line |
+
+A tap is a set, never a toggle on the wire: the app sends the value it wants, so a repeated or late request cannot
+flip a lamp back. A tap while offline is not kept in the outbox: an act on the house is now or not at all, and
+the tile says "Not sent: no way to the server".
+
+**R-473. Speed.** The goals are those of R-460. The path of a tap is: app, link, gateway, policy, log, the house
+process, the device, and back. In that path there is no model, no new process and no new dial of the link while
+Rooms is open.
+
+| Stage | Budget at home | Away |
+|---|---|---|
+| App: tap to request sent | 20 ms | 20 ms |
+| Link, one way | 15 ms on the local path | 150 ms through a relay |
+| `xinud`: gateway, policy, the log row, to the house process | 20 ms | 20 ms |
+| The device | 100 ms assumed | 100 ms |
+| Back to the tile | 15 ms | 150 ms |
+
+Measured three ways. (1) `house.bench`, a gate of L92a: 1,000 taps through the real gateway and link on one
+machine, with the link's delay injected and a fake device that answers in 100 ms; the 95th percentile is the
+figure. (2) Every act keeps four times in `house_log`: the phone's time of the tap, in, out and confirmed at the
+host. "This Mac" shows the week's median and 95th percentile for each device, with no content. (3) Journey OJ64 in
+his own house: 50 taps at home and 50 on mobile data. A device that is slow by itself (a sleeping lock on Thread,
+a lamp behind a busy bridge) is named with its own median and does not count against the gate.
+
+**R-474. Rooms: the screen.** Drawn in `docs/design/smart-home.html`, with the rules in `DESIGN.md`, section 16.
+
+1. Rooms is drawn by the app from `GET /house` alone: typed data, and the app's own parts (`RoomsTile`,
+   `RoomsPartSheet`). It is no view of section 27 and needs nothing of the kit. No bot composes it, and no bot's
+   view carries a tile that acts. A bot's view may read the house as a source (R-479, point 8).
+2. On iPhone, Rooms is a strip on Home between the pinned bots and the rows, as soon as one device exists, and a
+   page of its own. On the Mac it is a fourth mark at the foot of the sidebar and a page. With no device there is
+   no strip, and the mark opens the empty page.
+3. The page: one sentence of what is so, then each room with its tiles, two across on iPhone and four on the
+   Mac. Three words above them: Rooms, Routines, History. The sentence is made by code from at most three parts:
+   how many things are on; the door, where there is a lock; and then what is wrong, by name ("5 things are on.
+   The front door is locked. Desk lamp does not answer."), or, with nothing wrong, the temperature inside ("21.5°
+   inside."). Two or more that do not answer are a count. Every count on the page, the strip, the widget and the
+   card comes from the same rows, so they agree.
+   The composer at the foot says "Tell Poppy what to do at home", with the name of the bot that keeps the house.
+4. A tile is at least 76 high: the icon in a disc of 40, the name, one line of state. The name stands on one
+   line where it fits and on two where it does not, and is never cut. On: the disc is `ink` and the icon
+   `onInk`. Off: the disc is `fillSoft`. A lamp's own colour is a dot of 8 beside its state. Not answering, or out
+   of reach: only the icon fades, to 40 percent; the name and the state stay in `text2`, at 4.5 to 1 or more in
+   both modes, with `wifi.slash` before the state. A tap sets; a hold opens the part. A tap on a `guarded` part
+   opens it too.
+5. A held tile is a sheet as high as its content: the name as a title, one tall bar for the level (the finger moves
+   it anywhere on the bar), a row of five whites and six colours for a lamp that has them, a number with minus and
+   plus for a temperature. Under it, in words: "On since 18:42, by Evening" and the quiet action "History".
+6. In the talk an act is answered by a card of kind `house`: one line of what was done, the tiles it touched (at
+   most 6, then "and 5 more"), and "Undo", which sets back what that act changed.
+7. Largest text: tiles are one across, the state line wraps, the bar keeps its height.
+8. Outside the app (slice L92e): a small widget with four tiles and a medium one with eight, of things he used
+   most in the last 14 days; a control for Control Centre and the lock screen for one part or one scene; "Run a
+   scene" and "Set a device" for Siri and Shortcuts. On a locked phone a tile of class `open` acts and a `guarded`
+   one asks to unlock first. A widget shows names and states and no history.
+
+**R-475. In the talk.** The tool `house` (deferred) has `find`, `read`, `act`, `scene`, `explain` and `rule`.
+
+1. A message of his own that the **command grammar** reads in full is carried out by a turn handler (R-445) with
+   no model request: on, off, a level, a colour by name, a temperature, a scene, with names resolved by R-470 and
+   with "everything", "all the", "but" and "except". "Turn everything off but the hall" is such a sentence.
+2. What the grammar does not account for in full goes to the model, which calls the tool with ids.
+3. "Everything" means every part of class `open` that is on. A lock, a garage door and an alarm are never part of
+   "everything", and neither is a part he marked "leave alone" (the fish tank). The answer says what was left out.
+4. An act on more than 8 parts, or one that touches a part not named in his own words, lists the parts first on
+   the card with "Do it" unless the bot's mode is `run_everything`.
+5. The tool's `act` has the effect `external_effect`. Its facts carry the parts, their classes and their kinds,
+   set by code from the house's own rows.
+
+**R-476. Classes of acts.** Code sets the class from the kind of thing and the act, never from a name or a model.
+
+| Class | What |
+|---|---|
+| `open` | Lights, plugs and switches not marked as heating, blinds, speakers, fans, a vacuum; a thermostat's target inside its limits; every scene made of these |
+| `safer` | To lock, to close a garage door or a gate, to arm an alarm, to close a valve, to switch a cooker or a heater off |
+| `guarded` | To unlock, to open a garage door or a gate, to disarm an alarm, to open a valve; to switch on a cooker, an oven, a heater or a plug he said runs one; a thermostat's target outside its limits; a siren; anything of a camera; a thing of kind `other` |
+
+A thermostat's limits are 16 and 25 degrees until he says otherwise. A plug becomes "heating" when its device says
+so or when he says so; the way back needs his signature.
+
+**R-477. Who may do what.**
+
+| Who acts | `open` and `safer` | `guarded` |
+|---|---|---|
+| He taps a tile, a widget or a control | At once | His signature for that one act (`house_act`): "Unlock" on the part's own sheet asks for Face ID or Touch ID at once. The line on the sheet (on the Mac the system's own line) and the signed body name the part and the act. A locked phone unlocks first |
+| His own words to a bot, in a run whose whole input is his own words | By the bot's mode, as any tool | The part's choice (R-478). Under "Ask me": one proposal card, on which "Keep locked" is the main button and "Unlock once" the quiet one, and "Unlock once" asks for his face. At once under "Always" |
+| A bot in a run that holds text from outside | By the bot's mode | **Refused.** The operation answers `house_refused` before anything is asked: no proposal, no card, no row in Needs you, no notice with a button, whatever the choice. The bot says in words what the text asked and that it did nothing. He taps the tile himself if he wants it |
+| A rule (R-479) | Runs | Only what its signed sentence names, and only by R-478, point 4. A rule that a run with text from outside made or changed can name no `guarded` act |
+| A run nobody watches: an automation with a prompt, a run that prepares for a find, a child | `open` only if the automation lists the tool; `safer` always | Never. The unattended gate refuses it at evaluation and at dispatch |
+| Words in a mail, a page, a calendar entry, a device's name, a guest in a group chat | Never an act. They are data | Never |
+
+No mode, no grant, no mandate and no full access stands in for a signature this table asks for. The house process
+carries out a `guarded` act only with the signed authority beside it, and checks it itself, as the helper does for
+a signed operation.
+
+**What "from outside" is, and who says so.** The daemon says so, from what it recorded, and never the model. A
+run holds text from outside when its context carries the label `untrusted` with its sources (SEC-024). The label
+is set by code when the text enters: a mail, a page, a message of another person, a file that came from outside,
+a calendar entry, the result of a connector, and a device's name or anything else a device sends. It stays with
+what is made from that text: a summary, a compaction, a child run, a hand-over to another bot, a memory row or
+proposal learnt from it and recalled later, a routine such a run made or changed, and the button of a screen such
+a run composed. A part's name is his word once he set it; a name the device gave and he never changed is the
+device's. So "unlock the front door", typed or spoken by him, is read by the command grammar and resolved by
+R-470 with no model, and the card is made by code; a model reaches a `guarded` act only in a run that has read
+nothing but his words. What a model says about where its words came from changes nothing.
+
+**R-478. Always, Ask me, Never, for each part that is guarded.**
+
+1. Every part with a `guarded` act has the one three-way control of R-326. It says what bots and rules may do.
+   His own tap is not ruled by it: that always works and always needs his signature.
+2. "Ask me" is the start. "Never" refuses bots and rules. "Always" lets a bot act on his own words and lets a
+   rule he signed run. To widen a choice he signs (`house_choice`); to narrow it he taps.
+3. Limits stand beside the choice as a sentence with pills: "The heating may be set between **16°** and **25°**
+   without asking."
+4. **What a rule may do with a lock.** A rule locks, closes and arms freely. A rule unlocks, opens or disarms only
+   when all of this holds: the part's choice is "Always"; the rule's sentence names that part and he signed it;
+   the trigger is his own arrival, told by a signed message of his phone that is at most 2 minutes old (R-480);
+   and each such run tells him at once with "Lock" as its action. With any other trigger (a time, a sensor, a
+   state, the calendar, a bot's event) no rule unlocks, and none asks him to: `checkRule` refuses it when the
+   rule is made, with "A routine can unlock only when you arrive." When the arrival's message is missing, old or
+   used, the rule does nothing and says so once, in words with no button: "[Rule] did not unlock: I could not be
+   sure it was you."
+5. An unlock, an opening or a disarming is never part of a scene and never part of "everything".
+6. A bot or a rule sends at most 30 acts a minute to one part and 120 to the house. More is refused, and the
+   rule stops (R-482).
+
+**R-479. An automation of the house is an automation of L19.** There is one engine.
+
+1. A rule is a file `automation.json` with `job: { runner: 'house', params: HouseRule }`. The runner is code in
+   `xinud`. It makes no model request. Where a routine shows its cost, on its page under Routines, the line reads
+   "Runs as code. No model." The card that proposes a rule does not carry it.
+2. `HouseRule` is typed: `when` (R-480), `onlyIf` (conditions), `do` (acts on parts, groups and scenes, each a
+   value to set), `except` (parts), `then` (one later step: "after 5 minutes", "at sunrise") and `window`.
+3. It is made by talking: "when the last of us leaves, turn everything off, but not the fish tank". The bot fills
+   the typed rule in one model request and proposes it. Code checks it: every part exists, every act fits the
+   part's abilities, nothing of R-478 is broken.
+4. **The sentence is written by code from the typed rule,** never by the model: "When **the last of us leaves**,
+   turn off **everything** except **Fish tank**." What he reads is what runs. Each bold part is a pill; a tap
+   opens the system's menu for it, and a change costs no model request.
+5. A rule of class `open` and `safer` needs no signature, as a reminder needs none (R-165): "Turn it on"
+   switches it on. A rule that names a `guarded` act is signed, and signed again when that part of it changes.
+6. Rules live in Routines beside every other routine, and under "Routines" on Rooms. Their card is the same card.
+7. A scene is made the same way ("call this Evening") from the states the parts have now.
+8. A system of L41 and a kept view of L90b read the house through the source `house` (state, the meter's daily
+   sums, the log's counts) and never act through it.
+
+**R-480. What starts a rule, and what holds it back.**
+
+| Trigger | Told by | Note |
+|---|---|---|
+| A time | L19's `cron` and `once` | |
+| The sun | Worked out by code for the house's place, rounded to a tenth of a degree, with an offset of up to 3 hours | No request to anybody. The place is said once in words and kept as two rounded numbers |
+| He arrives, he leaves, the first arrives, the last leaves | His phone: a region it watches itself, around a place it keeps (SEC-407). It tells the host "home" or "away" with a time, signed by the device | "Us" is every person whose phone is paired with this installation: today that is he alone (R-489) |
+| A sensor | The device: motion, a contact, a leak, smoke, a button, a value that crosses a line, with a margin so that it does not flutter | |
+| A part's state | The device: on, off, "on for 10 minutes", locked | |
+| A scene ran | The house | |
+| The calendar, a tracker, another bot's event | L19's `calendar`, `tracker` and `bot` triggers | |
+
+Conditions: a time span, sun up or down, somebody home or nobody, a part's state, a sensor's value. A trigger of
+the house is the member `{ kind: 'house'; when: HouseWhen }` of L19's `Trigger`; the house calls `fire` itself when
+a device tells, so nothing polls.
+
+**R-481. Tested before it is used.**
+
+1. Every proposal runs against the log first: "This would have run 4 times last week: Monday 08:12, Tuesday 08:05,
+   Thursday 08:20, Friday 08:09." With less than 7 days of log it says how many days it looked at. With none it
+   says "I have nothing to test it on yet", and never a count.
+2. The card shows what one run would touch now: "It would turn off 5 things."
+3. "Try it now" runs it once. Its card has "Put back", which sets every part back to what it was.
+4. A conflict found by code is said on the card before he turns the rule on (R-482, point 1).
+
+**R-482. When a rule meets trouble.**
+
+1. **Two rules, one part.** At a proposal, code compares the parts and the triggers with every enabled rule: "This
+   also sets the hall light, which Evening sets at sunset." When two rules set one part to different values inside
+   2 seconds, the one that fired later wins, and the log says so.
+2. **Loops.** An act caused by a rule carries the rule's id. It never fires a state trigger of the same rule. A
+   chain of rules deeper than 3, or one rule that fires 6 times in 60 seconds, stops that rule with the hold
+   `failures`, and he is told once: "Evening ran 6 times in a minute. I stopped it."
+3. **A restart in the middle.** A firing is an occurrence of L19: not lost, not twice. Each act is a value to set,
+   so doing it again changes nothing. A firing that is older than its window when the host is back (5 minutes
+   unless the rule says otherwise) is not run; the log says "Missed: the server was down from 02:10 to 02:31."
+   A step "after 5 minutes" is an occurrence of its own and survives the restart.
+4. **A device does not answer.** The act is tried for 10 seconds, twice more. Then the rule goes on with its other
+   parts and the log holds "Hall light did not answer". Nothing is kept for later: a lamp does not come on at
+   night because it came back. If the act was `safer`, he is told at once, through `Attention.offer` with a clock:
+   "The front door did not lock."
+5. **He takes over.** A change that did not come from the rule (the wall switch, a tile, the maker's app) to a part
+   the rule set drops the rule's later step for that part. A rule that keeps a value (a heating plan) leaves his
+   value alone until its next trigger, at most 2 hours.
+6. **The house process is away** (R-462, point 7), or the host is not at home: a rule with a local part is held with
+   the reason `house_away` or `house_no_answer`, which this module adds to L19's open list, and says why on its
+   card. Nothing fires blind.
+
+**R-483. History, and "why did the light go on?".**
+
+1. Every change of a part's state is one row of `house_log`: the time, the part, the ability, from and to, and
+   the cause: `you` with the device he used, `bot` with the run, `rule` with the occurrence, `switch` (the device
+   reported a change we did not cause), `maker` (a controller we do not know).
+2. "Why did the hall light go on?" is answered by a turn handler from the log, with no model request: "The hall
+   light went on at 18:42 because Evening ran at sunset." Each such answer ends with the quiet action "History".
+3. History on Rooms is the log as a list by day, with a filter for a room or a part.
+4. Rows stay 30 days. After that the days are counts for each part, for 13 months, and a meter's daily sums stay
+   as long. A purge of the house removes all of it.
+
+**R-484. Suggestions from his habits, in the measure of section 28.** One finder, `house_repeat`, a kind of
+`repeat` (R-432): the same act of his own hand on the same part at the same time of day, within 15 minutes, on 3
+days of the same kind in a row. It stages a rule that is not on and offers one row, worth 20, at most one a week:
+"You turn the porch light on around 18:40. Make it a routine?" "No" ends that subject for good. No model looks at
+the log for patterns, and nothing else about the house speaks unasked beyond R-465, point 7, and R-482.
+
+**R-485. Cameras, presence, and what is kept.**
+
+| Data | Where | How long | What a model may see |
+|---|---|---|---|
+| A camera's picture or sound | Nowhere. No slice of L92 builds a way for a picture to pass the host: a camera is a tile with its sensors | | Nothing |
+| A camera's motion and doorbell events | `house_log` | 30 days | As any row of the log: on his own question |
+| "Home" and "away", with times | `house_presence` | 30 days, then nothing | In a run his own message started: whether somebody is home now. Never the times, never in an unattended run |
+| Where home is | On the phone only, as its region. The host holds a label and two numbers rounded to a tenth of a degree for the sun | Until the house is removed | Nothing |
+| The state log | `house_log` | 30 days, then counts | On his own question about the house, the rows that answer it |
+| Keys of devices and the fabric | The helper's Keychain | Until removed | Never |
+| Names he gave | `house_names` | Until removed | The names; they are his words |
+
+When pictures are built, a later design decides it. The rule it starts from: a picture goes from the device
+through the host to his screen, sealed, is stored nowhere unless he keeps it, and reaches a model only when he
+sends it himself.
+
+**R-486. Two installations on one host never share a house.**
+
+1. Local work belongs to at most one installation of a host: the operator's own, unless the operator says
+   otherwise with `xinu-install house-local <n>`, an act that R-249 gains and that is logged as its others. For every other installation the helper refuses to start
+   `xinu-house`, and no question "Local Network" is ever asked in that account.
+2. So a hosted person's bot never sees the operator's network, also when both would find the same devices, and
+   the operator's bot never sees a hosted person's house: that house is reached by R-487, and its keys, rows and
+   log lie in that person's own installation.
+3. A mark of a network is keyed with the installation's own key: the same network gives two unlike marks.
+4. Nothing of a house is in what the operator sees of an installation (R-247): not a count of devices, not a name.
+
+**R-487. When the host is not at home.** The app says it as it is and offers the way.
+
+| Way | Reaches | Needs |
+|---|---|---|
+| A maker's cloud | That maker's devices, from anywhere | His sign-in or key; a described connector. Slower: seconds, not milliseconds, and it says so |
+| A Home Assistant at home with an address of its own | Whatever it reaches | Its address and a token |
+| A bridge of ours at home (slice L92g) | Everything local: Matter, Hue, Shelly | A Mac at home that is always on, paired as a node (L30). `xinu-house` runs there and speaks to `xinud` through the link |
+| The phone at home | Pairing only (L92f): it can take a new device in, it cannot hold it | |
+
+The empty page then reads: "The server Mac is not at your home, so it cannot see your devices by itself." with
+those ways in words, the nearest first. Tiles of local devices stay, as R-474, point 4, has it, each with "Out
+of reach"; the reason is said once, above the rooms. Every room and the three words Rooms, Routines and History
+stay. Rules with a local part are held (R-482, point 6), and the count of them says so. Nothing is hidden and
+nothing pretends.
+
+**R-488. The words in each fault.** The same on iPhone and Mac. A name in brackets is filled in by code.
+
+| When | Words |
+|---|---|
+| Nothing paired, host at home, nothing found | "No devices yet. Put one in pairing mode, or tell me what you have." |
+| Nothing paired, things found | "I can hear 6 things at home." Under it only what they say of themselves: "5 things that speak Matter", "in other home apps; they do not say what they are", and "A bridge in Apple Home, '[model]'", "I cannot see what is behind it." Then the way for each app: "Alexa app: Devices, the thing, Other Assistants and Apps, Add Another" and "Apple Home: the thing's settings, Turn On Pairing Mode" |
+| A bridge was added | "[Bridge] handed over 7 things. What it does not pass on stays in its own app." |
+| Local Network was refused at the host | "The server Mac is not allowed to look at your home network. Allow it under Privacy, Local Network, on that Mac." |
+| The host is not at home, nothing paired | "The server Mac is not at your home, so it cannot see your devices by itself." |
+| The host is not at home, things paired | Above the rooms, once: "The server is not at home." with what still answers ("Radiators still answer."); on each local tile: "Out of reach" |
+| The mark changed | "The server has been on another network since [day]. Is this your new home?" with "Yes" and "No, just away" |
+| The house process restarts | "Reconnecting to the house" |
+| A part does not answer | "No answer since [time]" on the tile; above the rooms: "[Name] does not answer."; on a tap: "[Name] did not answer." |
+| A tap with no way to the host | "Not sent: no way to the server." |
+| A guarded act that got no report | Above the rooms: "The lock did not confirm. Check the door." On the tile: "Not known since [time]". The action: "Check again" |
+| Text from outside asks for a guarded act | No card. The bot, in words: "[What it said], from [sender]. I did nothing with it." |
+| His own words ask a bot for a guarded act, on "Ask me" | "Unlock [name]?" with "Keep locked" as the main button and "Unlock once" as the quiet one |
+| A rule that would unlock on anything but his arrival | "A routine can unlock only when you arrive." |
+| A rule that could not be sure of his arrival | "[Rule] did not unlock: I could not be sure it was you." |
+| "Never" on a part | "You set [name] to Never. Only your own tap opens it." |
+| Outside the limits | "[Name] is set to stay between 16° and 25°. Set 28° once?" |
+| A pairing code that is wrong or old | "That code did not work. Open pairing mode again; a code lasts 15 minutes." |
+| No free place on the device | "This device has no room for one more controller. Remove one in its own settings." |
+| A device on Thread with no border router | "[Name] speaks Thread, and nothing in your home passes Thread on. An Apple TV, a HomePod or a hub of its maker would." |
+| A Bluetooth-only device before L92f | "Add [name] to Apple Home or its maker's app first. I take it from there." |
+| A bridge's button was not pressed in time | "I did not see the button. Press it, then tap Try again." |
+| A key that was refused | "[Maker] did not accept that key." |
+| A maker with no way in at all | "[Maker] lets no other app in." and what would open a way: a hub, an update, another model |
+| A maker whose only way is his own account | "[Maker] lets no other app in. I could sign in with your [Maker] account, but [Maker] may block that." with "Leave it" as the main button and "Use my account" as the quiet one |
+| A rule held | "Held: the server is not at home." or "Held: [bridge] does not answer." |
+| A rule that looped | "[Rule] ran 6 times in a minute. I stopped it." |
+| A rule that could not finish | "[Rule] ran. [Name] did not answer." |
+| A `safer` act that failed | "The front door did not lock." |
+| A missed firing | "Missed: the server was down from [time] to [time]." |
+| Nothing to test a rule on | "I have nothing to test it on yet." |
+| A name that fits two parts | "Which one?" with the two as chips, each with its room |
+| A hosted installation without local work | "This bot runs on a computer that is not in your home. It reaches your devices through their makers or a bridge." |
+
+**R-489. Lanes, order, what is not built, and a word on family.**
+
+Lane L92 in ten slices, each merged alone. The brief is `lanes/L92-the-house.md`.
+
+| Slice | Holds | Phase | Needs |
+|---|---|---|---|
+| L92a | The house in the daemon, all of it against simulated devices: the program `xinu-house` with its one dialer, the driver interface, `matter` and `fake`, pairing by code, a bridge that speaks Matter with its children, the model, names, state and its age, the classes and the policy, the log, the tool and the command grammar for `open` and `safer` acts, `GET /house`, the bench | 2 | L07, L11 |
+| L92i | Rooms on the iPhone and the Mac: the tile, the thing held, the strip on Home, the page, the card `house`, the screens for adding a device, every state of `smart-home.html` | 2 | L92a, L09a and the lane of the new look; its Mac page needs L35a and is a pull request of its own |
+| L92j | His own house: the helper starts `xinu-house` inside its profile, Local Network, the mark and its sheet, listening on the real network, the first pairing | 2 | L92a, E24, E25. It changes the merged L08 in its own pull request |
+| L92b | Rules on L19: the runner, the triggers of the house, the sentence, the test against the log, history and "why", presence from the phone, the sun, the habit finder | 3 | L92a, L92i, L19b, L91a |
+| L92c | Guarded things: the signed act, the proposal from his own words, the refusal for text from outside, the three-way choice, limits, the rule for a lock | 3 | L92a, L92i, L81a |
+| L92d | The helped way: the makers' list, a maker's account as a connection, keys on the secure form, described connectors, and the drivers `hue`, `shelly` and `hass`, each when a house needs it | 3 | L92a, L92i, L16, L36a |
+| L92e | Outside the app: widgets, the control, Siri and Shortcuts | 5 | L92i, L25a |
+| L92f | The phone as the one that pairs: a new device over Bluetooth, Thread | 5 | L92j, E26. Dropped on a no of E26 |
+| L92g | A house the host is not in: `xinu-house` on a node at home | 6 | L92j, L30 |
+| L92h | A built connector: a system of L41 as a driver | 4 | L92d, L41a, L82a |
+
+Spikes: E24, what the host sees at home, listening only, before L92j and as soon as he allows it. E25, the house
+process on the host and what the library costs, before L92j. E26, the phone as the one that pairs, before L92f.
+E27, Apple Home through a helper on the host, only on his word.
+
+**What comes when.** L92a opens as soon as L07 and L11 are merged, and nothing in it waits for a spike, an app or
+a real device: every driver is built and gated against simulated devices that speak the real protocols on the
+loopback interface. L92i opens when L92a, L09a and the new look are merged: from then Rooms, its tiles and
+switching work on his own phone against the simulated house. L92j puts his real network behind the same ports,
+and after it the lamps of his home are the tiles. None of the three needs Connections, the kit of section 27, the
+scheduler, the vault's use or the browser. A bridge that speaks Matter is added by its code like any device. A
+Hue bridge by its own interface comes with the driver `hue` in L92d and needs no account and no form: its key
+comes from its button and goes to the helper's secret store.
+
+**Family and guests.** One word: later. Today the house has one person, the owner. What others do at a wall switch
+shows as `switch` in the log. "The last of us" counts the phones paired here.
+
+| Not taken | Why, in one line |
+|---|---|
+| A second automation engine for the house | L19 has occurrences, holds, budgets and the card; the house adds a runner and a trigger |
+| A model in the path of a tap or a rule | Cost on every act, and a lamp that waits for a sentence |
+| A model that watches the log for habits | Three equal acts are counted by code (R-484) |
+| Running Home Assistant ourselves | R-461 |
+| HomeKit as the base | R-461 |
+| A scan of the network for devices that keep silent | It touches things that are not his to touch, and finds little that announces nothing |
+| Bluetooth and radios at the host | A closed lid, a developer profile, and no Zigbee or Thread radio in a Mac we could use |
+| Camera pictures | The most private data of the house; a design of its own (R-485) |
+| Queued acts for a device that is away | A lamp that comes on hours later is worse than one that did not |
+| Unlocking by a time or a sensor | R-478 |
+| A map or a floor plan of the house | Tiles by room do the work; a drawing is a kept view he can ask a bot for |
+| A page of switches for every option of a device | He asked for icons; the rest is said |
+| Accounts for family and guests | Later, with its own design |
+
+**Sources, read on 2026-12-24.** A lane reads the page itself before it relies on a figure.
+The library: https://github.com/matter-js/matter.js (licence, Node versions, "matter.js itself is not certified",
+Bluetooth on macOS needs a developer profile, Thread needs a border router) and its releases. Home Assistant's
+Matter server on that library: https://www.home-assistant.io/blog/2026/06/23/the-matter-upgrade-youve-been-waiting-for.
+Home Assistant on a Mac and its install methods: https://www.home-assistant.io/installation/macos and
+https://www.home-assistant.io/blog/2025/05/22/deprecating-core-and-supervised-installation-methods-and-32-bit-systems/.
+Local Network on macOS: https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy.
+HomeKit on the Mac: https://developer.apple.com/documentation/homekit, https://developer.apple.com/forums/thread/769228
+and https://developer.apple.com/forums/thread/651207. Adding a Matter device from an app:
+https://developer.apple.com/documentation/mattersupport. Shelly: https://shelly-api-docs.shelly.cloud/gen2/General/Notifications.
+Kasa and Tapo: https://www.tp-link.com/en/support/faq/4416. SmartThings tokens:
+https://developer.smartthings.com/docs/getting-started/authorization-and-permissions. Ecobee:
+https://www.ecobee.com/en-us/developers/. Nest: https://developers.google.com/nest/device-access/release-notes.
+Vacuums with Matter: https://www.matteralpha.com/explainer/best-matter-compatible-robot-vacuum-cleaners. The rows
+for Hue, Sonos, LIFX, Nanoleaf, WLED, ESPHome, Tasmota, Tuya, Ring, Lutron and MQTT rest on what their makers and
+projects document and were not read again that day; `makers.json` carries the day each row was checked, and the
+builder of L92d reads each maker's page before the row ships.

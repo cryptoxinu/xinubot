@@ -4,6 +4,11 @@ The rules for every screen of the iPhone app and the Mac app. `screens.html` in 
 in a browser, phones at 393 points and Mac windows at 1280, light and dark. Where the page and this file disagree,
 this file is right and the page has a fault.
 
+What a bot puts on a screen when words are not enough is section 15, **the kit**, drawn in
+`screens-made-by-bots.html`.
+
+The smart home is section 16, **the house**, drawn in `smart-home.html`.
+
 All sizes are points. "Ink" is the one text colour; "canvas" is the ground behind everything.
 
 ## 1. Six rules
@@ -318,9 +323,13 @@ button inside the composer).
 
 ### A taught task
 
+Both cards of a taught task are views of the kit (section 15): the run is a list with states, the result a table.
+What follows says how those two look.
+
 - **Places being checked:** one card. Head: the task's name semibold, what was asked in `small`, and a small pale
-  pill "Open" for the computer. Then a hairline and one row for each place, at least 52 high: a mark of 22 (as in
-  Steps; `lock` in `ink` when the owner is needed), the place in `message` medium, and its state in words in `small`:
+  quiet action "Open" for the computer. Then a bar of the bot's colour for how many places are done and one row for
+  each place, at least 44 high: a mark of 24 (done: a check on the bot's colour; looking: the bot's own face; next: a
+  hollow dot; needs the owner: `person` on `ink`; not checked: the warning sign in `danger`), the place in `message` medium, and its state in words in `small`:
   "Done · 14 fares", "Looking", "Next", and "Needs you: sign in" in `ink` semibold with a small black pill.
   A row says "with your code" only when the page itself confirmed the code. When it did not, the row ends as
   "Code not accepted" and, if a price without the code was read, says so: "Code not accepted · 3 cars at the open
@@ -395,6 +404,10 @@ button inside the composer).
   step. On a locked phone without previews it shows the generic line, with no name and no words.
 - **Widget:** small only: the bots that need the owner, or "Nothing needs you" with the first pinned bot. Names and
   the kind of thing that waits, never content. Radius as the system gives it.
+- **A kept view on the Home Screen** (section 15) is a second kind of widget, small or medium, and only for a view
+  the owner put there himself. It shows its title and the bot's avatar. Its lead appears only with previews
+  switched on for this device, and never while the phone is locked. Today as a widget shows counts and no words. No
+  widget of a view shows a draft or an approval.
 
 ### Largest text and long names
 
@@ -482,6 +495,9 @@ These rules keep what a bot sends apart from what the app asks. They come before
    offers no "Always".
 9. **Mail:** every recipient, the subject, the whole text and each attachment are on the sheet before the pill.
 10. A request that ran out says so in "Needs you" and offers "Ask again". It never signs late.
+11. **One act needs no sheet:** the owner's own "Unlock" on a lock's own sheet in Rooms (section 16). He has just
+    named the thing and the act himself, so that pill asks for Face ID or Touch ID at once. No bot and no text from
+    outside can open that sheet or press that pill.
 
 ## 12. Words
 
@@ -500,7 +516,11 @@ These rules keep what a bot sends apart from what the app asks. They come before
   and reads the act, the place and the facts before the pill. A comparison row reads option, total, what comes on
   top, source and time, and "picked" where it is the pick.
 - **Reduce Motion, Reduce Transparency, Increase Contrast:** sections 5, 6 and 7.
-- **Targets:** 44 by 44 for a finger, 24 by 24 for a pointer.
+- **Targets:** 44 by 44 for a finger, 24 by 24 for a pointer. This holds for every word and every pill that
+  acts, whatever its drawn size: "Undo", "Not mine", "No", "Make it", "Check again", a pill inside a sentence. Two
+  that stand side by side are at least 12 apart, and 20 where one of them is a plain word. A sentence with pills
+  has its lines 46 apart and its pills 34 high, so the areas of two lines never meet. A row of actions is at
+  least 44 high.
 - **Contrast:** 4.5 to 1 for all text, 3 to 1 for icons and the outline of a control.
 - **Colour:** never the only sign. The bot's colour never carries meaning.
 
@@ -510,6 +530,8 @@ These rules keep what a bot sends apart from what the app asks. They come before
 |---|---|
 | Let the avatar and one line say what a bot does | Typing dots, spinners, progress rings, status badges |
 | One black pill, grey words for the rest | Two filled buttons side by side; a coloured button |
+| In a view of the kit: a quiet action in ink with its sign | A grey word under a card that reads as a caption |
+| Let the kit count, sum and cut, and say what a cut leaves out | A number typed by a bot beside the rows it was counted from |
 | Say a setting as a sentence with pills, or ask in chat | Grey capital labels over rows of switches |
 | Put a state into words on a card | A grid of icons in grey circles |
 | Give a thing a face: an avatar, a drawn card, a letter tile, the page's own picture | A grey tile with a generic icon as the picture of an item |
@@ -519,3 +541,315 @@ These rules keep what a bot sends apart from what the app asks. They come before
 | Show the app's mark only beside a signed decision | The mark or its colour as decoration |
 | Name the act and the place on a signed sheet | "Allow", "Approve", "Continue" |
 | Cut a long name at the end and keep the whole of it one tap away | Shrink text to make it fit |
+
+## 15. Screens made by bots: the kit
+
+A bot never draws. It sends a **view**: typed data that names blocks and fills them. The apps draw the view, so
+every result looks like the rest of this file. A bot can say what is there, what leads and what a tap asks for. It
+cannot say a size, a colour, a font, a distance or a place on the screen, and the schema has no field for any of them.
+
+### Where a view stands
+
+| Place | What it is | Width |
+|---|---|---|
+| Card | In the talk, in the card frame of section 9: head with the title semibold and one `small` `text2` word at the right (a time or a count) | 334 |
+| Page | Its own screen. The header pill carries the bot's face and the view's title; `pin` and `ellipsis` at the right; the composer says "Tell <name> what to change" | 353 inside 20 |
+| Mac page | Two columns, 520 and the rest, 48 apart; the lead and the largest block left, lists and controls right | 1280 window |
+| Panel | Beside the talk on the Mac, where the bot's computer also stands | 600 |
+| Window | A kept view alone, without the sidebar and the talk | from 480 |
+| Widget | Only for a view the owner put on the Home Screen himself. With previews on for this device: small, the title and the lead; medium, the lead and the first list, three rows. With previews off, and always while the phone is locked: the bot's avatar at 60 and the title, nothing else | system |
+
+The bot sends one view. The kit makes every place from it: a card takes the lead and at most three more blocks, and
+a list or table in a card shows three rows of each group and then says what it leaves out.
+
+### Twelve blocks
+
+| Block | The bot sends | Drawn as |
+|---|---|---|
+| `text` | Up to 600 characters, plain or with bold | `second` in `text2`, bold in `ink` |
+| `stat` | A label, a value, a unit, a change, a note; a goal makes it a meter; `until` makes it a countdown | Label `small`, value `heading`; as the lead `hero`, as a single count `digits`. Meter: a bar 6 high or a ring; the change with a small triangle in `good` or `danger` |
+| `chart` | Kind (line, area, bars), up to 5 series of numbers with their dates or names, a goal, which points stand out | Axis, steps, labels and their places are worked out by the kit. Grid in `hairline`, labels `tiny` in `text2` at the right and below. The first series in the bot's colour, a comparison in `faint`. A finger reads one point in a small raised label. Under the chart a key whenever two tones are in it |
+| `list` | Rows: a lead (tick, number, state, time, emoji, letters, picture, avatar), a title, a detail, an end (value, tag, small chart, one small pill) | Rows 52 high, 44 in a card; title `message` medium, detail `small`. Ticked rows turn `text2` |
+| `table` | Columns with a kind (text, number, money, time), rows, groups, the row that is the pick, the column that is the total | Mac: a table, numbers tabular and right, the total semibold. Phone: each row as a list row with the total at the right and the other cells in the detail |
+| `timeline` | Events with a time, a title, a detail, a state, an action; legs between them | A rail. Done: a check on the bot's colour and the rail in that colour. Now: the bot's own face at 22. Next: a hollow dot. A leg is a dotted rail with one `small` line |
+| `calendar` | Kind (week, month, day) and events or values by day | Week: seven or more columns, the chosen day on an `ink` disc, one dot under a day that has rows. Month: cells of 38 whose tint (16, 30, 44, 58% of the bot's colour) is the value. Day: hour lines and blocks; one block may lead, tinted; a line for now |
+| `board` | Lanes with a letter or a name, tokens in them | Lanes divided by hairlines; tokens are raised pills that can be dragged. A token in flight is lifted and turned 3°; its old place stays as a dashed outline |
+| `media` | Pictures of the owner's or made by a step; kind (one, row, before and after, clip) | Radius 19. A caption on a dark pill in the corner. Before and after: one frame, a white line with a round handle |
+| `map` | Stops with names and states, the order they are visited in | The system's map with a route in the bot's colour and a white casing, named pins, a halo on the one that is now. Never a map drawn by the bot |
+| `tree` | Nodes and who follows whom; kind (cup, family, chain) | Boxes of radius 12 joined by rounded lines; the path that is decided in the bot's colour; one box may lead |
+| `drawing` | Shapes from a closed set: room, wall, door, table, seat, plate, label, each with a place on a grid of 100 | Strokes in `ink` at 1.5, fills only from the bot's tints and `fill`. Every seat or part that can be touched is at least 44. Labels in `small`, never smaller |
+
+### Seven controls
+
+| Control | What it is | Drawn as |
+|---|---|---|
+| `choice` | One or several of a few: chips, a segment, lettered answers, a quiz that knows its answer | Chips 36 high with an outline, chosen ones on `fill` with a check. A kept wish shows a check, a broken one a cross on `dangerSoft` |
+| `slider` | A value on a scale, with words for where it stands | Track 4 high in `ink` up to a white thumb of 24; label left, the value in words right |
+| `stepper` | A small whole number | Minus, number, plus; each side 40 |
+| `picker` | One of many, or a date | An inline pill in a sentence (section 9) opening the system's menu |
+| `field` | One line or a few of text | The field of section 9. Never masked; a label that asks for a password, a code or a card number is refused |
+| `button` | An act | See "Actions" below |
+| `timer` | A countdown the device runs | A ring of 52 in the bot's colour with pause inside, the time in `title`, what it is for in `small`. It rings as a notice of the system |
+
+### Four layouts
+
+`section` (a heading in `second` semibold with one count or one quiet action at its right), `columns` (two or three
+stats side by side; on the Mac two columns of blocks), `tabs` (the words of section 9, one in `ink`) and `strip`
+(a row that scrolls sideways and shows the edge of the next item).
+
+### Composition, kept by code
+
+- **One lead.** A view has exactly one lead: the first stat, picture, map or drawing. If the bot marks none the kit
+  picks the first block that can lead; if it marks two the first wins.
+- **One colour.** The bot's own, from its look. On it stands white where that reads at 3 to 1, else `ink`; text never
+  stands on the full colour except in a mark of 24 or less. Tints are mixed by the kit. `good` and `danger` appear
+  only as the sign of a change and as a warning. `seal` never appears.
+- **Rhythm.** 16 between blocks on a card, 20 on a page, 22 on the Mac; 6 between a heading and its block.
+- **Limits.** 40 blocks and 256 KB a view; 8 controls a view and 2 on a card; 200 rows a list, 12 columns a table (a
+  place shows as many as fit and names the rest), 60 events, 8 lanes and 60 tokens, 25 stops, 64 nodes, 200 shapes, 12
+  pictures, 400 points a series (more are thinned by the kit). What is over a limit is cut, and the cut is said.
+- **Text.** Every text has a role of section 3. A title is one line and is cut at the end; a warning, a sentence
+  that explains an emphasis and a "not checked" line always wrap and are never cut. The value an emphasis
+  stands on is never cut either: a meter, a second detail or a column gives way first.
+
+### What the code works out, never the bot
+
+A model that fills a view contradicts itself the way a tired person does. So everything that can be counted is
+counted from the rows of the view, and the bot can only name the rule:
+
+| The bot says | The kit shows |
+|---|---|
+| "count of rows that are due" | "Due today 2", the same number wherever it stands |
+| "sum of this column", "share of the sum" | The total, the bar and "26% of it" |
+| "booked hours", "free from" | Worked out from the day's blocks |
+| A date range | The nights, the days of a strip and "day 1 of 8" from the two dates |
+| Nothing | The dot under a day that has rows; "2 of 5 done" and its bar; "14 rows" |
+
+Five more checks run before a view is shown:
+
+1. **A cut says what it leaves out:** "2 more: the dentist at 15:30, the print at 18:00", "6 more: one on points,
+   five fares to 421 EUR". The line is `small` medium in `ink` with `chevron.right`.
+2. **An emphasis has its key.** Bars at full colour, a tinted block, a tag: each needs a key under the chart or a
+   sentence in the view that says what it means, or the emphasis is dropped.
+3. **A warning is never cut.**
+4. **A form that would write a row that exists says so:** its heading becomes "Today's entry", its pill "Save the
+   change", and "Add another" starts an empty one.
+5. **One source.** The same thing in two views (a time, a price, a name) comes from the same row; a view may not
+   carry its own copy.
+
+A view that fails is mended by the kit where the answer is certain (a count, a cut, a second lead). Where it is not,
+the bot gets one chance to repair it. After that the part is left out and the view says so (below), or the answer
+falls back to plain text. The rules in full are `docs/plan/08-rulings.md`, R-400 to R-429.
+
+### Actions
+
+- **The black pill:** at most one in a view, for the one thing that changes something of the owner's ("Save the
+  change", "Ask Nordwind for a date"). Many views have none. A bot cannot label a pill with a signed act ("Pay",
+  "Approve", "Allow", "Confirm", "Sign in", "Send to"); "Sign in" on a run card is the app's own action and its
+  words are written by code.
+- **The soft pill** (`fill`): opening and looking ("Open", "The whole day", "Find one").
+- **A quiet action** is `second` medium in `ink` with a sign, never a grey word: a small symbol before it where the
+  act has one (`pin` Keep, `arrow.uturn.backward` Undo, Put back, Bring back, Reset; `plus` Add; `repeat` Shuffle,
+  Try now, Search again; `doc.on.doc` Copy; `display` Open the computer) and `chevron.right` after it where it leads
+  somewhere (Tomorrow, Costs, Sources). "Stop" is the one word in `danger`. In a card's foot the quiet action
+  stands left and the pill right. Its target is 44 high.
+
+A tap can do four things and no fifth: change the view's own state (sort, filter, a slider, a tab, a quiz answer;
+no model, works offline); record a fact of the owner's (a tick, a tracker row; written at once with "Undo", kept
+in the outbox when offline and marked "Waiting to send"); start a step that the view declared; or ask the bot.
+Anything that leaves the house or needs a decision is asked by the app on the sheet of section 11, never inside
+the view.
+
+### States
+
+| State | Look |
+|---|---|
+| Waiting | The frame at its final size at once. Bars of `fill` where text will be, one block where the chart will be, and the bot's avatar at 24, working, with one `small` line ("Reading today's prices"). No spinner |
+| Old | The head says "as of 9:12". One `small` line with `wifi.slash`: how old, why, and "Try now" ("29 minutes old. Can't reach your Mac."). The age is made by the kit from the time the head shows. Numbers stay in `ink` |
+| Nothing yet | The bot's avatar at 44, "Nothing here yet" semibold, one `small` line that says how to start, one soft pill |
+| A part is wrong | The part is left out. In its place a note on `fillSoft`, radius 14, with the warning sign: what is missing, in the owner's words, and that the bot is checking it ("The split by shop didn't add up. Ledger is checking it."). Never the validator's text or a figure of the fault |
+| Offline act | The row stays as the owner left it, with `wifi.slash` and "Waiting to send" |
+
+### Sizes and largest text
+
+Card, page, Mac, panel and widget are made by the kit from the same view. From the first accessibility size on a
+view is one column: stats stack, a week strip gives way to the date in words, a table is always rows, a chart keeps
+its height and drops every second label, a tick is 40. Nothing is cut that is not a title.
+
+### Access
+
+A chart reads as one element with a summary the kit writes ("Line chart. Your five, from 10,000 on 1 December to
+10,412 today. The market, 10,180.") and its points as an audio graph. A meter reads its value and its goal. A
+timeline reads state before title ("Done. 7:10. Larkwing LW 482 to Lisbon"). A token and a seat have the actions
+"Move up", "Move down", "Swap with". A drawing reads its parts in the order of the list beside it. Colour never
+carries a meaning alone: every tint has a number, a mark or a key.
+
+### Keeping
+
+"Keep" in a card's foot pins the view to the bot. The menu behind `ellipsis` on a page: Pin to <name>, Put on Home,
+Add a widget, Share with a bot, Simpler, Earlier versions, Remove (`danger`). On Home kept views stand as a strip
+of tiles 150 by 132 between the pinned bots and the rows: the bot's avatar at 22 and the title in `small` semibold,
+then the lead in `heading` and one `small` line. "Earlier versions" is a sheet with one row a version and "Bring
+back"; it says that entries are the same in every version.
+
+### The free page
+
+For the rare idea that is not made of blocks, a bot may write a page of its own. The app shows it in a frame that
+the page cannot touch:
+
+- Above it one line in `small` with `wand.and.stars`: "**A free page made by <name>.** It cannot reach the
+  internet, your files or your vault."
+- The page itself in a panel of radius 22 on `fillSoft` with a hairline. Inside, the bot's page gets the colours,
+  type roles and corners of this file as a style sheet, the soft pill and the field. It does not get the black
+  pill, the app's mark, `seal`, a bot's avatar or the look of a sheet.
+- A free page is always a whole page: never in a card, a widget, a notice or on the lock screen.
+- When it asks for an act, the sheet of section 11 rises over it; the page is dimmed and held still, and the sheet
+  says "from its page". While the owner types into it, a bar above the keys says "Typing into a page made by <name>"
+  with the bot's avatar at 22.
+
+## 16. The house
+
+The owner's devices at home. The screen is called **Rooms**. It is drawn by the app from one answer of the server,
+it is the same on iPhone and Mac, and a bot draws none of it. How it works is section 29 of the rulings (R-460 to
+R-489); the words for every fault are R-488.
+
+### Where it stands
+
+| Place | What it is |
+|---|---|
+| Home, iPhone | A strip between the pinned bots and the rows, as soon as one device exists: a card of radius 22 with "Rooms" semibold and one `small` line at the right ("5 on · door locked"), then four discs of 44 with their names in 11.5 medium and a fifth with `chevron.right` and "All rooms". The four are the things he switched most in 14 days. A tap on a disc switches; a tap on the card's head opens Rooms |
+| Rooms, iPhone | Its own screen. The header pill says "Rooms"; `plus` and `ellipsis` at the right. One sentence in `heading` that says what is so and names a thing in trouble ("5 things are on. The front door is locked. Desk lamp does not answer."). It starts 128 from the top of the screen, clear of the top bar; the fade under the top bar is drawn only while the page is scrolled. Then the three words Rooms, Routines and History as tabs, then each room: its name in 15 semibold, the count that is on at the right in `small` `text2`, and its tiles two across, 8 apart. At the end one `small` line: "13 things in 6 rooms". Where the page goes on, the next room shows half behind the composer. The composer says "Tell <name> what to do at home", where the name is the bot that keeps the house |
+| Rooms, Mac | A fourth mark at the foot of the sidebar, `square.split.2x2`, before Vault, on `fill` while open. The page has padding 40, the sentence in 24, and tiles four across, 10 apart. Rooms that fit share a line: a room takes as many columns as it has tiles |
+| In the talk | A card `house`: what was done in semibold, the tiles it touched on `fillSoft` with radius 18, one `text2` sentence for what was left out and why, and "Undo" with `arrow.uturn.backward` |
+
+### The tile
+
+At least 76 high, radius 22, on `raised` with the `card` shadow, padding 10 and 12. A disc of 40 with the icon of its
+kind at 21, then the name in 15 medium (14 on the Mac) and one line of state in 13 `text2`. The name stands on one
+line where it fits and on two where it does not; it is never cut. A tile has five looks and no others:
+
+| Look | Drawn as |
+|---|---|
+| On | The disc is `ink`, the icon `onInk`. The state says "On" and the level ("On · 62%") |
+| Off, closed, locked | The disc is `fillSoft`, the icon `ink`. The state is one word |
+| Waiting | The new value at once, with a ring of 1.5 in `faint`, 2.5 from the disc, until the device confirms. After 3 seconds without an answer the tile goes back and says "Did not answer". A lock says "Unlocking" with the ring for at most 10 seconds and then takes the look "Not known" |
+| Not answering | Only the icon fades, to 40%. The name stays `ink` and the state `text2`, at least 4.5 to 1 in light and dark, with `wifi.slash` before it and since when: "No answer since 14:02". The sentence at the top names the thing: "Desk lamp does not answer." With the server away from home the state is "Out of reach" and the reason stands once, above the rooms. The last value is not shown as if it were true |
+| Not known | A lock, a garage door or an alarm that did not report after a signed act: `exclamationmark.triangle` in `danger` on the `fillSoft` disc and "Not known since 19:10". No padlock and no ring. The sentence says "The lock did not confirm. Check the door." and under it stands the soft pill "Check again", which asks the lock once |
+
+- A lamp that has a colour shows it as a dot of 8 with a hairline before its state. It is the only colour on the
+  page and it is never a ground, a ring or an icon.
+- A tap sets. A hold (a long click on the Mac) opens the thing. A lock, a garage door and an alarm never move on a
+  tap alone: the tap opens the thing's own sheet (below).
+- A thing he marked "leave alone" says so in its state ("On · leave alone") and is left out of "everything".
+- No switch, no slider and no percentage bar on a tile. No badge, no battery sign, no maker's name or mark.
+
+### A thing, held
+
+A sheet as high as its content (section 9). The name in `title`, the room under it in `text2`.
+
+- **Level:** one bar 128 wide and 264 high, radius 38, on `fill`; the part that is on in `ink` with the number in 22
+  semibold `onInk` at its foot. The finger moves it from anywhere on the bar. No knob and no track.
+- **Whites and colours:** one row of five whites and, for a lamp that has colours, one row of six, each a circle of
+  40. The picked one has a ring of 2 in `ink`, 3 away. Never a wheel.
+- **Temperature:** the number he sets in 64 semibold between `minus` and `plus` in circles of 52 on `fill`. What is
+  measured stands beside the room ("Bedroom · 21.5° now"). What bots may do is a sentence with two pills: "Bots may
+  set it between 16° and 25°".
+- **A lock:** a disc of 96 with the lock at 40, "Locked since 18:05, by hand at the door", the black pill "Unlock",
+  and under "Bots and routines may unlock it" the three-way choice Always, Ask me, Never. It starts at "Ask me".
+  "Unlock" asks for Face ID or Touch ID at once. No sheet of section 11 comes between and no table repeats what
+  he has just done. While the system asks, the line under the disc reads "Unlock Front door" in 13 semibold,
+  made by code, and the pill is `faint`. What is signed names the door and the act.
+- Under every thing one `text2` line that says why it is as it is ("On since 18:42, by Evening") and the word
+  "History" with `chevron.right`. No list of options: the rest is said in the talk.
+- **Mac:** the same thing as a popover 232 wide, radius 24, `pop` shadow, under its tile; the bar 96 by 160. For a
+  lock the system's own Touch ID line names the door and the act: "Xinu Bot wants to unlock Front door".
+
+### A lock, asked for in words
+
+- **His own words** ("unlock the front door"), with nothing from outside in what the bot has read: a card with the
+  app's mark and "Needs you", the question "Unlock Front door?", the room and since when it is locked, and two
+  actions. The black pill is "Keep locked". "Unlock once" is a plain word beside it and asks for Face ID.
+- **Words from outside** (a mail, a page, somebody else's message, a file, the name a device gives itself): no
+  card, no button and no notice, whatever the lock is set to. The bot says in a bubble what the text asked and that
+  it did nothing with it. If he wants the door open, he taps its tile.
+
+### Routines and History
+
+- **A new routine** is a card in the talk: "New routine: <name>" with "not on yet" at the right, the rule as one
+  sentence with pills (section 9) that code wrote from the rule itself, what it never touches in `small`, a
+  hairline, how often it would have run last week, with the times (with less than a week of log, the days it
+  looked at), and "Change" beside the black pill "Turn it on". No line about how or where it runs.
+- **Routines:** a card of radius 22 for each: the name in 16 semibold and at the right a control, a pill 32 high
+  on `fill` with "On" or "Off" and `chevron.down` (a tap turns the routine off or on; "Held" stands there as a
+  plain word), the
+  sentence in 15, and "Ran today at 18:42" or "Runs tonight at 23:00" in `small` with the time in `ink` medium. A
+  habit that code has counted is offered once, at the foot, on `fillSoft`: one sentence, "No" and the soft pill
+  "Make it".
+- **History:** groups by day. A row is the time in 15 `text2` with tabular figures, 42 wide, then what happened in
+  15 medium and who or what did it in 13 `text2` ("You, on the iPhone", "By hand, at the door", "Evening ran"). No
+  icons and no colour in a row. On the Mac, Routines and History stand side by side, 48 apart.
+
+### Adding
+
+- A device the server has not seen before is one card in the talk and never a notice: an icon tile of its kind, "A
+  new plug is here. Add it?", what the device calls itself as a quotation in `text2`, "Not mine" and the black pill
+  "Add".
+- **A code** is read by the camera on a screen of its own: a finder of radius 30, four corners, "Point at the code"
+  and the word "Type the eleven digits". On the Mac it is typed on a plain sheet. A code and a maker's key are
+  never typed into the composer; the field for them is 52 high, radius 16, on `fillSoft`, in the mono face.
+- **A thing that lives in another home app** is shared from there with a code that app shows. The bot gives that
+  app's own steps as a numbered list in one bubble, the last step in the words of the button, and under it the
+  black pill "Scan the code" ("Type the code" on the Mac).
+- **A bridge's button:** a sheet with "Press the button on the bridge", a ring of 132 with the seconds left in 34,
+  and "Not now". It comes with the first driver that pairs by a button.
+- **Added** is a sentence with two pills, the name and the room, then its tile, then one bubble that says where it
+  is: "It is in Rooms, under Living room." A plug takes the icon of what he says it runs. No form.
+- **No way in** is one bubble in his words ("Halden lets no other app in. I could sign in with your Halden account,
+  but Halden may block that."), the black pill "Leave it" and the plain word "Use my account". It is never offered
+  for a lock, an alarm or a camera.
+- **The first time:** the question "Is the server Mac at your home right now?" is a signed sheet (section 11) with
+  two facts and no name of any network. What was heard is one sentence ("I can hear 6 things at home."), then rows
+  with an icon tile and no more than each thing says of itself, then under "Share each from the app it lives in"
+  one row for each app with its steps and `chevron.right`, and one black pill "Scan a code" ("Type its code" on
+  the Mac).
+
+### The server away from home
+
+Every room, every tile and the three words stay where they are. A thing that cannot be reached has the pale icon and
+the state "Out of reach"; the reason stands once, in the sentence ("The server is not at home. Radiators still
+answer."). Above the rooms one card asks, once: "The server has been on another network since Monday. Is this your
+new home?" with the plain word "No, just away" and the black pill "Yes", which is signed. A routine that needs a
+thing at home is held, and History says so in two lines: "Evening did not run", "Held: the server is not at home."
+
+### Outside the app
+
+- **Widget:** small, four things (158 by 158); medium, eight (338 by 158). Padding 12 on every side, the disc at 36
+  and the name in 11 medium with room for two lines, so a second line never touches the edge. Names and states, no
+  history. A tap on a lamp switches it; a tap on a lock opens the app at its sheet.
+- **Control Centre and the Lock Screen:** one control for a thing or a routine, with the system's shape. Only a
+  thing that is on is lit. A routine is never lit: it says when it ran ("Ran at 18:42"). A lock says "Face ID
+  first".
+- A notice about the house follows section 9: generic unless previews are on for this device.
+
+### Icons by kind
+
+Drawn by us in the page, SF Symbols in the apps. No maker's mark and no picture of a product, anywhere.
+
+| Kind | Symbol | Kind | Symbol |
+|---|---|---|---|
+| Light | `lightbulb` | Lamp | `lamp.table` |
+| Light strip | `light.strip.2` | Plug | `powerplug` |
+| Lock | `lock`, `lock.open` | Heating | `thermometer.medium` |
+| Speaker | `hifispeaker` | Vacuum | `robotic.vacuum` |
+| Garage door | `door.garage.closed` | Blind | `blinds.horizontal.closed` |
+| Sensor | `sensor` | Bridge | `wifi.router` |
+| Sunset, sunrise | `sunset`, `sunrise` | Rooms | `square.split.2x2` |
+| Undo | `arrow.uturn.backward` | Less, more | `minus`, `plus` |
+| No answer | `wifi.slash` | Not known | `exclamationmark.triangle` |
+
+### Largest text and access
+
+From the first accessibility size on, tiles are one across and the Home strip becomes two rows of two. A tile reads
+its name, its state and its room ("Big lamp. On, 62 percent. Living room.") and has the actions "Switch" and "Open";
+a level is an adjustable element in steps of 10. A colour is read by its name. "Not answering", "Out of reach" and
+"Not known" are said in words and never by paleness or by a mark alone.

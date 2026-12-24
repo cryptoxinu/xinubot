@@ -155,13 +155,68 @@ public struct QuestionCard: Codable, Sendable, Equatable {
   public var prompt: String
   public var options: [String]?
   public var allowFreeText: Bool
+  public var missing: [MissingThing]?
   public var answer: String?
 
-  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool, answer: String? = nil) {
+  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool, missing: [MissingThing]? = nil, answer: String? = nil) {
     self.prompt = prompt
     self.options = options
     self.allowFreeText = allowFreeText
+    self.missing = missing
     self.answer = answer
+  }
+}
+
+/// What the bot would have needed (R-178).
+public struct MissingThing: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var name: String
+
+  public init(kind: Kind, name: String) {
+    self.kind = kind
+    self.name = name
+  }
+
+  public enum Kind: OpenEnum {
+    case connection
+    case permission
+    case file
+    case fact
+    case decision
+    case tool
+    case machine
+    case refused
+    case unknown(String)
+
+    public static let known: [Self] = [.connection, .permission, .file, .fact, .decision, .tool, .machine, .refused]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "connection": self = .connection
+      case "permission": self = .permission
+      case "file": self = .file
+      case "fact": self = .fact
+      case "decision": self = .decision
+      case "tool": self = .tool
+      case "machine": self = .machine
+      case "refused": self = .refused
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .connection: "connection"
+      case .permission: "permission"
+      case .file: "file"
+      case .fact: "fact"
+      case .decision: "decision"
+      case .tool: "tool"
+      case .machine: "machine"
+      case .refused: "refused"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 

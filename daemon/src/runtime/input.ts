@@ -3,6 +3,7 @@ import { storedInputs, type StoredInput } from '../engine/run-states.ts';
 import type { ResumedBy, Run } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
+import { whereabouts } from '../tools/files/attachments.ts';
 import { NONE } from '../tools/labels.ts';
 import {
   type Entry,
@@ -17,6 +18,7 @@ import {
   textPart,
 } from './history.ts';
 import { fileLine } from './pictures.ts';
+import { shorter } from './notes.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
 const PICTURES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
@@ -39,7 +41,7 @@ export function messageParts(
       return b.text === '' ? [] : [textPart(kind, b.text, labels, strange)];
     }
     const labels = unionLabels(about, FILE);
-    const line = textPart('file', fileLine(b), labels);
+    const line = textPart('file', fileLine({ ...b, where: whereabouts(b) }), labels);
     return PICTURES.has(b.mediaType)
       ? [line, part('file', { type: 'image', blob: b.blob, mediaType: b.mediaType }, labels)]
       : [line];
@@ -136,16 +138,78 @@ export const stoppedWords = (e: Entry): string[] =>
   );
 export const stoppedNote = (): Part => noted('stopped', OVER, NONE);
 
+const ANSWERED =
+  ': code of Xinu Bot has answered the message above, without you. It is done: do nothing about it unless the owner asks.';
+const ANSWERED_TOKENS = 1_000;
+/** What the owner was shown by the handler that ended this run, as it stands now. */
+function answeredPart(r: Reader, runId: string): Part {
+  const cards = r
+    .prepare('SELECT kind, state, body, labels FROM cards WHERE run_id = ? ORDER BY id')
+    .all([runId]);
+  const lines = cards.map(({ kind, state, body }) => {
+    const { markdown } = JSON.parse(String(body)) as { markdown?: string };
+    const words = kind === 'text' && markdown !== undefined ? markdown : String(body);
+    return `card (${String(kind)}, ${String(state)}): ${words}`;
+  });
+  const labels = cards.map((c) => JSON.parse(String(c['labels'])) as Labels).reduce(unionLabels, NONE);
+  return noted('answered', `${ANSWERED}\n${shorter(lines.join('\n'), ANSWERED_TOKENS)}`, labels);
+}
+/** The words of the cards in such notes. */
+export const answeredWords = (e: Entry): string[] =>
+  e.parts.flatMap(({ kind, block: b }) =>
+    kind === 'answered' && isText(b) ? [b.text.slice(b.text.indexOf('\n') + 1)] : [],
+  );
+
+/**
+ * The message that waits first for this run, when it is the owner's own word and nothing else: typed or spoken, on a
+ * phone or a Mac, with no word of another hand and no file in it. A program can write as a `cli` device (R-264), so
+ * that is not enough. Null too for a run that has begun to work.
+ */
+export function ownMessage(
+  r: Reader,
+  run: Pick<Run, 'id' | 'threadId'>,
+): { id: string; seq: number; words: string } | null {
+  if (r.prepare('SELECT 1 AS n FROM steps WHERE run_id = ? LIMIT 1').get([run.id]) !== undefined) return null;
+  const waiting = r
+    .prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL")
+    .all([run.threadId])
+    .map((m) => String(m['id']));
+  // From the newest back, so that the age of the thread does not matter.
+  const first = r
+    .prepare(
+      `SELECT seq, json_extract(payload, '$.message.id') AS id FROM events
+       WHERE thread_id = ? AND type = 'message.created'
+         AND json_extract(payload, '$.message.id') IN (SELECT value FROM json_each(?))
+       ORDER BY seq DESC LIMIT ?`,
+    )
+    .all([run.threadId, JSON.stringify(waiting), waiting.length])
+    .at(-1);
+  if (first === undefined) return null;
+  const id = String(first['id']);
+  const row = r
+    .prepare('SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id WHERE m.id = ?')
+    .get([id]);
+  if (row === undefined || !FULL_VOICE.has(String(row['kind']))) return null;
+  const parts = messageParts(blocksOf(row));
+  const said = saidIn(parts);
+  if (said.length === 0 || labelsOfParts(parts).untrusted || said.some(({ by }) => by !== 'owner'))
+    return null;
+  return { id, seq: Number(first['seq']), words: said.map(({ text }) => text).join('\n') };
+}
+const FULL_VOICE = new Set(['phone', 'mac']);
+
 /**
  * What the owner wrote after `after` that a run has taken and no model has read, because the run ended first. The next
  * one begins with it, oldest first. The word that stopped a run is no message to a model; what the run had taken in is
- * told as stopped. A message that was refused as too long does not come back, and neither does what was refused with
- * it: that run has read all up to its `input_seq`, so nothing before it is looked at again.
+ * told as stopped, and what a handler has answered comes with its answer. A message that was refused as too long does
+ * not come back, and neither does what was refused with it: that run has read all up to its `input_seq`, so nothing
+ * before it is looked at again.
  */
 export function leftOver(r: Reader, o: { threadId: string; after: number }): Part[] {
   const rows = r
     .prepare(
-      `SELECT m.blocks, r.state, r.state_reason, json_extract(e.payload, '$.message.runId') IS NOT NULL AS stops
+      `SELECT m.blocks, m.run_id, r.state, r.state_reason, r.handled_by,
+         json_extract(e.payload, '$.message.runId') IS NOT NULL AS stops
        FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN runs r ON r.id = m.run_id
        WHERE e.thread_id = ? AND e.type = 'message.created' AND e.seq > ? AND m.role = 'owner' ORDER BY e.seq`,
     )
@@ -155,7 +219,9 @@ export function leftOver(r: Reader, o: { threadId: string; after: number }): Par
     const [state, reason] = [row['state'], row['state_reason']];
     if (row['stops'] === 1) continue;
     const parts = messageParts(blocksOf(row));
-    if (parts.length > 0) found.push(wasStopped({ state, reason }) ? [unheard(parts)] : parts);
+    if (parts.length === 0) continue;
+    if (row['handled_by'] !== null) found.push([...parts, answeredPart(r, String(row['run_id']))]);
+    else found.push(wasStopped({ state, reason }) ? [unheard(parts)] : parts);
   }
   return found.flat();
 }
@@ -223,7 +289,7 @@ export function entriesFromRows(
 ): Entry[] {
   return r
     .prepare(
-      `SELECT m.role, m.blocks, m.run_id, m.created_at, r.state, r.state_reason
+      `SELECT m.role, m.blocks, m.run_id, m.created_at, r.state, r.state_reason, r.handled_by
        FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN runs r ON r.id = m.run_id
        WHERE e.thread_id = ? AND e.type = 'message.created' AND e.seq > ? AND (e.seq <= ? OR m.role = 'bot')
          AND (m.role = 'bot' OR m.role = 'owner' AND json_extract(e.payload, '$.message.runId') IS NULL)
@@ -242,6 +308,7 @@ export function entriesFromRows(
           )
         : messageParts(blocksOf(m));
       if (parts.length === 0) return [];
+      if (!isBot && m['handled_by'] !== null) parts.push(answeredPart(r, String(m['run_id'])));
       return [
         {
           ...{ role: isBot ? 'assistant' : 'user', parts },

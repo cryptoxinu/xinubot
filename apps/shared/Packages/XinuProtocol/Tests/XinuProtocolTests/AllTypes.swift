@@ -157,6 +157,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "CardFields": CardFields.self,
   "TextCard": TextCard.self,
   "QuestionCard": QuestionCard.self,
+  "MissingThing": MissingThing.self,
   "DraftFlag": DraftFlag.self,
   "RecipientName": RecipientName.self,
   "EarlierCopy": EarlierCopy.self,

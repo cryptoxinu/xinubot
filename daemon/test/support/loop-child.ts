@@ -17,7 +17,7 @@ import type { Adapter, WireBlock, WireCall, WireEvent } from '../../src/models/w
 import type { Clock } from '../../src/ports.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { Mutations, mount } from '../../src/routes.ts';
-import { agentLoopModule } from '../../src/runtime/module.ts';
+import { agentLoopModule, registerTurnHandler } from '../../src/runtime/module.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
 import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
@@ -41,17 +41,35 @@ const [root = '', port = '', client = '', began = '0'] = process.argv.slice(2);
 /** Its clock runs faster than time, so that nobody waits for a look-up. It goes on over a restart. */
 const SPEED = 100;
 /**
- * The points of the loop itself: around the commit of a request, of its answer, of what a call waits for, and of the
- * receipt that stands between the last two.
+ * The points of the loop itself: around the commit of a request, of its answer, of what a call waits for, of the receipt
+ * that stands between the last two, and of the end of a run.
  */
-const RUNTIME = ['ask', 'answer', 'park', 'receipt'].flatMap((p) => [
+const RUNTIME = ['ask', 'answer', 'park', 'receipt', 'terminal'].flatMap((p) => [
   `before_${p}_commit`,
   `after_${p}_commit`,
 ]);
+/**
+ * Both clocks stand still within one turn of the event loop. A handler has 200 ms, which are two at this speed, and a call
+ * has 60 s to begin, which are 600 ms: on a busy computer a process can lose more than that in the middle of a line.
+ */
+let turn: { day: number; elapsed: number } | null = null;
+function time(): { day: number; elapsed: number } {
+  if (turn === null) {
+    turn = {
+      day: Number(began) + Math.floor((Date.now() - Number(began)) * SPEED),
+      elapsed: performance.now() * SPEED,
+    };
+    setImmediate(() => (turn = null));
+  }
+  return turn;
+}
+/** The calls whose time is over before their tool is called, each at its first try: as when the computer has no time for it. */
+const late = new Set((process.env['XINU_CHILD_LATE'] ?? '').split(' ').filter(Boolean));
+let lost = 0;
 const PROVIDER = 'acc_0000000000000000000000FAKE';
 const clock: Clock = {
-  now: () => Number(began) + Math.floor((Date.now() - Number(began)) * SPEED),
-  elapsed: () => performance.now() * SPEED,
+  now: () => time().day + lost,
+  elapsed: () => time().elapsed,
   setTimer(ms, fn) {
     const timer = setTimeout(fn, Math.min(ms / SPEED, 2 ** 31 - 1));
     return { cancel: () => clearTimeout(timer) };
@@ -104,8 +122,13 @@ const PLANS: Record<string, Call[][]> = {
     [['wait', 'three-d']],
   ],
 };
-const THREADS: Record<string, string> = { one: 'one', more: 'one', two: 'two', three: 'three' };
-const MESSAGES = Object.keys(PLANS);
+/** Code answers this one, so no model may ever be asked for its run. */
+const HANDLED = 'rule';
+const THREADS: Record<string, string> = {
+  ...{ one: 'one', more: 'one', two: 'two', three: 'three' },
+  [HANDLED]: HANDLED,
+};
+const MESSAGES = [...Object.keys(PLANS), HANDLED];
 /** The call that is sent and then waits. */
 const WAITS = 'three-d';
 
@@ -155,7 +178,11 @@ function inspect(call: WireCall): void {
     })),
   );
   if (wrong !== null) say(`bad request: ${wrong}`);
-  for (const text of MESSAGES) if (said(call, text) > 1) say(`bad request: ${text} is there more than once`);
+  for (const text of MESSAGES) {
+    const times = said(call, text);
+    if (times > 0) say(`read ${text}`);
+    if (times > 1) say(`bad request: ${text} is there more than once`);
+  }
 }
 
 /** Of the note that asks a model to go on after a cut answer. */
@@ -193,9 +220,14 @@ gate.second = (a) => decision(a.operation === 'strict' ? 'ask' : 'allow');
 const policy = new FakePolicy(() => gate);
 policy.allow('desk.read', 'desk.note', 'desk.send', 'desk.strict', 'desk.wait');
 
+/**
+ * More than a busy computer takes for a call. A call that is to be late uses up this time, and its run has 30 minutes in
+ * all; what is left is still three seconds of real time for each call.
+ */
+const CALL_MS = late.size > 0 ? 300_000 : 1_000_000;
 const outside = {
   effect: 'external_effect',
-  timeoutMs: 1_000_000,
+  timeoutMs: CALL_MS,
   does: async (args: JsonObject, { key = '' }: { key?: string }) =>
     words('sent', { receipt: await service.effect(key, subject(args), clock.now()) }),
 } as const;
@@ -221,13 +253,18 @@ const desk = fakeTool(
     },
   },
   {
-    facts: (_, args) =>
-      Promise.resolve(
+    facts(_, args) {
+      if (late.delete(subject(args as Json))) {
+        lost += CALL_MS + 1;
+        say(`late ${subject(args as Json)}`);
+      }
+      return Promise.resolve(
         factsOf({
           target: { to: subject(args as Json) } as Json as never,
           payload: new TextEncoder().encode(JSON.stringify(args)),
         }),
-      ),
+      );
+    },
     lookup: (_, a) => service.look(a.id),
     resume: (_op, _args, _ctx, { by }) => Promise.resolve(words(`it was sent and went on after ${by}`)),
   },
@@ -241,6 +278,13 @@ const fakes = fakeModule('fakes', {
     h.provide('policy', policy);
     h.provide('audit', new DevAuditSink());
     h.provide('secretSource', { get: () => Promise.resolve('a key') });
+    registerTurnHandler('rules', 1, ({ words: text, threadId, runId }) => {
+      if (text !== HANDLED) return 'pass';
+      const about = { threadId, runId, createdBy: 'engine', labels: NO_LABELS } as const;
+      return {
+        handled: (t) => void t.putCard({ ...about, kind: 'text', body: { markdown: 'Noted.' } }),
+      };
+    });
     h.provide('hostProbe', { sample: () => Promise.resolve({ loadPerCore: 0, freeDiskBytes: 2 ** 40 }) });
     mount<{ text: string }, { runId: string }>('POST /threads/{id}/messages', {
       handle(t, { text }) {
@@ -314,6 +358,10 @@ function prepare(t: Tx): void {
       `INSERT OR IGNORE INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
        VALUES (?, 'primary', 'work', ?, 1, ?, '[]', 0)`,
     ).run([threadId(m), m, JSON.stringify(NO_LABELS)]);
+  t.prepare(
+    `INSERT OR IGNORE INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces,
+       capabilities, last_seen_at, created_at) VALUES (?, 'p', 'phone', 0, 'enrolled', 'own', 'own', '[]', '[]', 1, 1)`,
+  ).run([DEVICE]);
   const provider = {
     ...{ slug: 'fake', wire: 'openai_compatible', baseUrl: 'http://127.0.0.1:1001/v1' },
     models: [

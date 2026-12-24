@@ -63,7 +63,9 @@ export function lastExchanges(entries: readonly Entry[]): Entry[] {
     .filter((of) => of.some(fromOwner))
     .slice(-EXCHANGES)
     .flatMap((of): Entry[] => {
-      const asked = of.flatMap((e) => e.parts.filter((p) => isOwners(p) || p.kind === 'stopped'));
+      const asked = of.flatMap((e) =>
+        e.parts.filter((p) => isOwners(p) || p.kind === 'stopped' || p.kind === 'answered'),
+      );
       const said = of.filter((e) => e.role === 'assistant');
       const last = said.slice(said.findLastIndex((e) => callsOf(e).length > 0) + 1).flatMap(texts);
       const answer = last.length > 0 ? last : said.map(texts).findLast((t) => t.length > 0);

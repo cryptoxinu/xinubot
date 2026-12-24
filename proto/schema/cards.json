@@ -21,7 +21,10 @@
         "notice"
       ]
     },
-    "CardState": { "type": "string", "enum": ["open", "resolved", "expired", "superseded", "dismissed", "lost"] },
+    "CardState": {
+      "type": "string",
+      "enum": ["open", "resolved", "expired", "superseded", "dismissed", "lost"]
+    },
     "CardFields": {
       "type": "object",
       "additionalProperties": false,
@@ -54,7 +57,24 @@
         "prompt": { "type": "string" },
         "options": { "type": "array", "items": { "type": "string" } },
         "allowFreeText": { "type": "boolean" },
-        "answer": { "description": "What the owner answered, once resolved: the text of the option or their own words.", "type": "string" }
+        "missing": { "type": "array", "items": { "$ref": "#/$defs/MissingThing" } },
+        "answer": {
+          "description": "What the owner answered, once resolved: the text of the option or their own words.",
+          "type": "string"
+        }
+      }
+    },
+    "MissingThing": {
+      "description": "What the bot would have needed (R-178).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["connection", "permission", "file", "fact", "decision", "tool", "machine", "refused"]
+        },
+        "name": { "type": "string" }
       }
     },
     "DraftFlag": {
@@ -97,7 +117,10 @@
       "description": "One of the two: what this card settles (R-144).",
       "type": "object",
       "additionalProperties": false,
-      "properties": { "handoffId": { "type": "string" }, "actionId": { "$ref": "common.json#/$defs/ActionId" } }
+      "properties": {
+        "handoffId": { "type": "string" },
+        "actionId": { "$ref": "common.json#/$defs/ActionId" }
+      }
     },
     "DraftCard": {
       "type": "object",
@@ -297,7 +320,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["from", "to"],
-      "properties": { "from": { "$ref": "common.json#/$defs/Millis" }, "to": { "$ref": "common.json#/$defs/Millis" } }
+      "properties": {
+        "from": { "$ref": "common.json#/$defs/Millis" },
+        "to": { "$ref": "common.json#/$defs/Millis" }
+      }
     },
     "DigestSource": {
       "type": "object",
@@ -347,7 +373,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["accountId", "reason"],
-      "properties": { "accountId": { "$ref": "common.json#/$defs/AccountId" }, "reason": { "type": "string" } }
+      "properties": {
+        "accountId": { "$ref": "common.json#/$defs/AccountId" },
+        "reason": { "type": "string" }
+      }
     },
     "ProposalCard": {
       "type": "object",

@@ -347,6 +347,7 @@ export interface OwnerFolder {
   folderId: string;
   path: string;
   access: "read" | "write";
+  space: string;
 }
 
 export interface OwnerResolve {
@@ -924,7 +925,14 @@ export interface QuestionCard {
   prompt: string;
   options?: string[];
   allowFreeText: boolean;
+  missing?: MissingThing[];
   answer?: string;
+}
+
+/** What the bot would have needed (R-178). */
+export interface MissingThing {
+  kind: "connection" | "permission" | "file" | "fact" | "decision" | "tool" | "machine" | "refused";
+  name: string;
 }
 
 export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft";

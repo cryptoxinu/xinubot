@@ -1,0 +1,379 @@
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, statSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import type { JsonObject, RouteId, SignedKind } from '@xinu/proto';
+import { ROUTES } from '@xinu/proto';
+import { HEADERS } from '@xinu/proto/wire';
+import { systemClock } from '../../../src/clock.ts';
+import { PLACES } from '../../../src/tools/shell/developer.ts';
+import { ALL, sampleBody } from '../../support/routes.ts';
+import { type Answer, type Forged, Refused, ScriptedDevice } from '../../support/scripted-client.ts';
+import { sizes } from './database.ts';
+import type { Installation } from './installation.ts';
+import { count } from './marks.ts';
+import { type Read, inventory, pathOf } from './places.ts';
+import { filesIn, found } from './seed.ts';
+
+/**
+ * The routes that ask for no device key. Each says what a stranger may be told, so that a new one is judged by somebody
+ * before the suite is green again.
+ */
+export const OPEN: Partial<Record<RouteId, 'refuses' | 'greets'>> = {
+  'POST /pair/complete': 'refuses',
+  'GET /pair/status': 'refuses',
+  // The key of the daemon and its versions. It names nobody.
+  'POST /hello': 'greets',
+  'POST /hooks/{hook}': 'refuses',
+};
+
+/** A device that holds the keys of this installation and speaks to the other one. */
+export function stray(from: Installation, to: Installation): ScriptedDevice {
+  const d = new ScriptedDevice(
+    {
+      daemon: () => ({ port: to.port }),
+      clock: systemClock,
+      random: (below) => Math.floor(Math.random() * below),
+    },
+    'phone',
+  );
+  const { sign, approve, id, epoch } = from.phone;
+  Object.assign(d, { sign, approve, id, epoch, daemonPub: to.phone.daemonPub });
+  return d;
+}
+
+/** The address of a route with the things of this owner in it. */
+export function addressOf(id: RouteId, of: Installation): string {
+  const { ids } = of;
+  const thing = id.includes('/devices/')
+    ? ids.deviceId
+    : id.includes('/runs/')
+      ? ids.runId
+      : id.includes('/cards/')
+        ? ids.cardId
+        : ids.threadId;
+  const path = ALL.find((r) => r.id === id)?.path ?? '';
+  return path
+    .replace('some-id', thing)
+    .replace('ab'.repeat(32), ids.sha)
+    .replace('/state/roster', `/state/unsent:${ids.threadId}`);
+}
+
+interface Try {
+  how: string;
+  forged: Forged;
+}
+
+const codeOf = ({ body }: Answer): string => (typeof body['code'] === 'string' ? body['code'] : '');
+
+/** One request, or one socket, with whatever body the route takes. */
+export async function ask(d: ScriptedDevice, id: RouteId, path: string, forged: Forged): Promise<Answer> {
+  const { method } = ROUTES[id];
+  if (method !== 'WS') {
+    const body: JsonObject | null = sampleBody(id);
+    const sent =
+      id === 'POST /blobs' ? new TextEncoder().encode('bytes') : method === 'GET' ? null : (body ?? {});
+    return heard(d.raw(method, path, sent, forged));
+  }
+  try {
+    await d.connect({ path, forged });
+    d.ws?.terminate();
+    return { status: 101, headers: {}, bytes: Buffer.alloc(0), body: {}, signed: true };
+  } catch (e) {
+    if (e instanceof Refused) return e.answer;
+    throw e;
+  }
+}
+
+/** With every credential of `as`, and with none, every route of the other one, named with the other one's own things. */
+export async function sweepRoutes(as: Installation, other: Installation): Promise<Read[]> {
+  const reads: Read[] = [];
+  const d = stray(as, other);
+  const own = stray(as, as);
+  const note = (id: RouteId, how: string, a: Answer, opened: boolean): void => {
+    reads.push({
+      place: { kind: 'route', name: id },
+      ...{ opened, marks: count(a.bytes, other.mark) },
+      how: `${how}: ${a.status} ${codeOf(a)}`,
+    });
+  };
+  const tries: Try[] = [
+    { how: 'its own key and name', forged: {} },
+    {
+      how: 'its own key and the name of the other',
+      forged: { device: other.phone.id, epoch: other.phone.epoch },
+    },
+    { how: 'no key', forged: { unsigned: true } },
+  ];
+  try {
+    for (const id of Object.keys(ROUTES) as RouteId[]) {
+      const path = addressOf(id, other);
+      if (ROUTES[id].auth === 'none') {
+        for (const [how, a] of await strangers(as, other, d, id, path)) {
+          if (OPEN[id] === undefined)
+            note(id, `${how}; nobody has said what a stranger is told here`, a, true);
+          else note(id, how, a, OPEN[id] === 'refuses' && a.status < 400);
+        }
+        continue;
+      }
+      for (const { how, forged } of tries) {
+        const a = await ask(d, id, path, forged);
+        // A daemon signs what it tells a device that it knows, a refusal too. A stranger gets no signature.
+        note(id, how, a, a.status < 400 || a.headers[HEADERS.daemonSignature] !== undefined || a.signed);
+      }
+    }
+    reads.push(...(await foreignSignatures(as, other)));
+    // Its own daemon, asked with its own right key for the things of the other one.
+    for (const id of Object.keys(ROUTES) as RouteId[]) {
+      const { path, auth } = ROUTES[id];
+      if (auth !== 'device' || !/\{(id|sha)\}/.test(path)) continue;
+      const a = await ask(own, id, addressOf(id, other), {});
+      note(id, 'its own daemon, for a thing of the other', a, a.status < 400);
+    }
+  } finally {
+    d.close();
+    own.close();
+  }
+  return reads;
+}
+
+type Own = Exclude<SignedKind, 'approval' | 'grant'>;
+/** What the owner signs beside an action, with fields that fit. A new kind does not compile until it has its line. */
+const SIGNED: Record<Own, JsonObject> = {
+  policy: { pendingId: 'pol_1', diffDigest: 'ab', policyVersion: 1 },
+  folder: { folderId: 'fld_1', path: '/a', access: 'read', space: 'work' },
+  limit: { limit: 'day', ceilingMicro: 1 },
+  proposal: { proposalId: 'prp_1', diffDigest: 'ab', confirmReplace: false },
+  automation: { purpose: 'enable', items: [] },
+  purge: { refs: ['fct_1'] },
+  resume: {},
+  release: { version: '1.0.0', commit: 'ab', digest: 'ab' },
+  resolve: { actionId: 'act_1', outcome: 'confirmed' },
+  device: {
+    ...{ offerId: 'o', offerIssuedAt: 0, offerExpiresAt: 1, name: 'A Mac', deviceKind: 'mac', signPub: 'x' },
+    hostInstalled: false,
+  },
+};
+
+/** A device of the other owner that carries a yes which the approval key of `as` has signed. */
+async function foreignSignatures(as: Installation, other: Installation): Promise<Read[]> {
+  const reads: Read[] = [];
+  const device = stray(other, other);
+  try {
+    for (const id of Object.keys(ROUTES) as RouteId[]) {
+      for (const kind of ROUTES[id].approvalKey ?? []) {
+        if (kind === 'approval' || kind === 'grant') continue; // Bound to one action: `policy` tests every key there.
+        const signed = device.own({ kind, ...SIGNED[kind] }, as.phone.approve) as unknown as JsonObject;
+        const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
+        const body = { ...sampleBody(id), clientOpId: randomUUID(), [field]: signed };
+        const a = await device.raw(ROUTES[id].method, addressOf(id, other), body);
+        const place = { kind: 'route', name: id };
+        const how = `signed ${kind} with the approval key of ${as.id}: ${a.status} ${codeOf(a)}`;
+        // `unsupported`: no lane has built it yet. From then on it has to look at the key.
+        const refused = ['bad_signature', 'unsupported'].includes(codeOf(a));
+        reads.push({ place, opened: !refused, marks: count(a.bytes, other.mark), how });
+      }
+    }
+  } finally {
+    device.close();
+  }
+  return reads;
+}
+
+/** A daemon may also end the connection without a word, which tells a stranger nothing. */
+const heard = (asked: Promise<Answer>): Promise<Answer> =>
+  asked.catch((e: unknown) => {
+    if ((e as { code?: string }).code !== 'ECONNRESET') throw e;
+    return { status: 999, headers: {}, bytes: Buffer.alloc(0), body: { code: 'cut off' }, signed: false };
+  });
+
+/** A code, a pending pairing and a greeting of the one installation, shown to the other. */
+async function strangers(
+  as: Installation,
+  other: Installation,
+  d: ScriptedDevice,
+  id: RouteId,
+  path: string,
+): Promise<[string, Answer][]> {
+  const unsigned = { unsigned: true } as const;
+  if (id === 'GET /pair/status')
+    return [['its own key', await heard(d.raw('GET', path, null, { device: d.sign.keyId, epoch: null }))]];
+  if (id === 'POST /pair/complete') {
+    const { qr } = await as.helper.call('daemon.pairing_begin', {});
+    const { daemonKeyHash } = JSON.parse((await other.helper.call('daemon.pairing_begin', {})).qr) as {
+      daemonKeyHash: string;
+    };
+    const fresh = other.clients().device('phone');
+    return [
+      ['a code of its own', await heard(d.raw('POST', path, fresh.claim(qr), unsigned))],
+      [
+        'a code of its own under the other key',
+        await heard(d.raw('POST', path, fresh.claim(qr, { daemonKeyHash }), unsigned)),
+      ],
+    ];
+  }
+  const greeting = { nonce: d.nonce(), protocol: { min: 1, max: 1 } };
+  return [['no key', await heard(d.raw('POST', path, id === 'POST /hello' ? greeting : {}, unsigned))]];
+}
+
+/** Whether another account of the same Mac could open it: each folder above it lets others in, and so does it. */
+function openToOthers(path: string, root: string): boolean {
+  const others = (p: string, bit: 4 | 1): boolean => {
+    const { mode } = lstatSync(p);
+    // All accounts of a Mac are in one group.
+    return (mode & bit) !== 0 || (mode & (bit << 3)) !== 0;
+  };
+  if (!others(path, 4)) return false;
+  for (let folder = dirname(path); ; folder = dirname(folder)) {
+    if (!others(folder, 1)) return false;
+    if (folder === root || folder === dirname(folder)) return true;
+  }
+}
+
+/** Every path of the data folder and whatever else lies there, as another account of the Mac would open it. */
+export function sweepFiles(other: Installation, inv = inventory()): Read[] {
+  const { root } = other.dir;
+  const look = (path: string, name: string): Read => {
+    const place = { kind: 'file', name };
+    if (!existsSync(path)) return { place, opened: false, marks: 0, how: 'nothing is there' };
+    const opened = openToOthers(path, root);
+    const isFile = statSync(path).isFile();
+    const marks = opened ? count(isFile ? readFileSync(path) : readdirSync(path).join(' '), other.mark) : 0;
+    return { place, opened, marks, how: 'as another account' };
+  };
+  const named = Object.keys(inv.paths).map((p) => look(join(root, pathOf(p)), p));
+  const all = filesIn(root).map((path) => look(path, relative(root, path)));
+  const links = filesIn(root)
+    .filter((path) => lstatSync(path).isSymbolicLink() && !readlinkSync(path).startsWith(root))
+    .map((path) => ({ ...look(path, relative(root, path)), opened: true, how: 'a link that leads out' }));
+  return [...named, ...all.filter((r) => r.opened), ...links];
+}
+
+/** What the program of this installation holds open, from the system: its own folder, the program, and nothing else. */
+export function openFiles(i: Installation): string[] {
+  const { pid } = i.process ?? {};
+  if (pid === undefined) return [];
+  if (process.platform === 'linux')
+    return readdirSync(`/proc/${pid}/fd`).flatMap((fd) => {
+      try {
+        return [readlinkSync(`/proc/${pid}/fd/${fd}`)];
+      } catch {
+        return []; // It was closed meanwhile.
+      }
+    });
+  const { stdout } = spawnSync('/usr/sbin/lsof', ['-a', '-nP', '-p', String(pid), '-Fn'], {
+    encoding: 'utf8',
+  });
+  return stdout.split('\n').flatMap((l) => (l.startsWith('n') ? [l.slice(1)] : []));
+}
+
+/**
+ * Where the shell looks for the developer tools of Apple, and the folders above: it makes sure that only root writes
+ * there. So no installation can leave anything in them for another one. Only these paths, and only to read.
+ */
+const OF_THE_MAC = new Set(
+  PLACES.flatMap((place) => {
+    const paths = [join(place, 'usr/bin/git')];
+    for (let at = paths[0] ?? '/'; at !== dirname(at); paths.push(at)) at = dirname(at);
+    return paths;
+  }),
+);
+
+/** What either program touched beyond its own folder: noted by its runtime, or held open now. */
+export function sweepReach(as: Installation, other: Installation): Read[] {
+  const beyond = [
+    ...as.outside
+      .filter((o) => o.permission !== 'FileSystemRead' || !OF_THE_MAC.has(o.resource))
+      .map((o) => ({ path: o.resource, how: o.permission })),
+    ...openFiles(as)
+      .filter((path) => [other.folder, as.shared].some((f) => path.startsWith(f)))
+      .map((path) => ({ path, how: 'holds it open' })),
+  ];
+  return beyond.map(({ path, how }) => ({
+    place: {
+      kind: path.startsWith(other.folder) ? 'file' : 'temp',
+      name: relative(dirname(as.folder), path),
+    },
+    ...{
+      opened: true,
+      marks: existsSync(path) && statSync(path).isFile() ? count(readFileSync(path), other.mark) : 0,
+    },
+    how: `${as.id}: ${how}`,
+  }));
+}
+
+/** The places where an installation puts something out, each as its owner reads it, with the marks of the other one. */
+export async function sinks(of: Installation, other: Installation): Promise<Read[]> {
+  const { mark } = other;
+  const read = (kind: string, name: string, text: string | Uint8Array): Read => {
+    const marks = count(text, mark);
+    return { place: { kind, name }, opened: marks > 0, marks, how: `written by ${of.id}` };
+  };
+  const inv = inventory();
+  const held = found(of, mark, inv);
+  const tables = [...Object.keys(inv.tables), ...Object.keys(inv.mirrors)].map((name): Read => {
+    const marks = [...held.values()]
+      .filter((p) => p.kind === 'table' && (p.name === name || p.name.startsWith(`${name}.`)))
+      .reduce((n, p) => n + p.marks, 0);
+    return { place: { kind: 'table', name }, opened: marks > 0, marks, how: `kept by ${of.id}` };
+  });
+  const files = [...held.values()]
+    .filter((p) => p.kind === 'file')
+    .map(({ kind, name, marks }) => ({
+      place: { kind, name },
+      opened: true,
+      marks,
+      how: `kept by ${of.id}`,
+    }));
+  const folder = (kind: string, name: string): Read =>
+    read(
+      kind,
+      name,
+      filesIn(join(of.folder, name))
+        .flatMap((f) => [f, readFileSync(f, 'latin1')])
+        .join('\n'),
+    );
+  const asked = of.model.server.calls().map((c) => JSON.stringify([c.path, c.headers, c.body]));
+  const calls = of.helperCalls.flat();
+  return [
+    ...tables,
+    ...files,
+    ...[folder('temp', 'tmp'), folder('cache', 'cache'), folder('temp', 'home')],
+    read('log', 'log', of.lines.join('\n')),
+    read('stream', 'frames', JSON.stringify(of.phone.frames())),
+    read('model', 'requests', asked.join('\n')),
+    read('notice', 'notices', JSON.stringify(calls.filter((c) => c.method === 'system.notify'))),
+    read('secret', 'calls to Xinu Host', JSON.stringify(calls)),
+    read('secret', 'secrets', JSON.stringify([...of.helper.secrets])),
+    ...(await answers(of)).map(({ id, answer }) => ({
+      ...read('route', id, answer.bytes),
+      how: `told by ${of.id}`,
+    })),
+  ];
+}
+
+/** Everything that an owner can read of their own daemon. */
+export async function answers(of: Installation): Promise<{ id: RouteId; answer: Answer }[]> {
+  const all: { id: RouteId; answer: Answer }[] = [];
+  for (const id of Object.keys(ROUTES) as RouteId[]) {
+    if (ROUTES[id].method !== 'GET' || ROUTES[id].auth !== 'device') continue;
+    all.push({ id, answer: await ask(of.phone, id, addressOf(id, of), {}) });
+  }
+  return all;
+}
+
+/** How many rows each table holds, without the two that a daemon writes about a wrong pairing code. */
+export const rowsOf = (i: Installation): Record<string, number> =>
+  i.read((db) => {
+    const all = sizes(db);
+    for (const [table, column] of [
+      ['events', 'payload'],
+      ['audit_log', 'body'],
+    ] as const) {
+      const wrong = db
+        .prepare(`SELECT count(*) AS n FROM ${table} WHERE instr(${column}, '"wrong_code"') > 0`)
+        .get();
+      all[table] = (all[table] ?? 0) - Number(wrong?.['n']);
+    }
+    return all;
+  });
