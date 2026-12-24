@@ -30,6 +30,9 @@ const CHILD = join(import.meta.dirname, 'update-child.ts');
 /** How often Xinu Host starts a new build before it lets it go. */
 const STARTS = 2;
 
+/** Longer than any step takes on a slow machine. What is not there by then does not come. */
+const LIMIT_MS = 90_000;
+
 /** A made-up build of Xinu Bot: which program it is, and what is wrong with it. */
 export interface Build {
   version: string;
@@ -249,7 +252,22 @@ export class UpdateMac {
   }
   async down(): Promise<void> {
     this.daemon.child.kill('SIGTERM');
-    await this.daemon.ended;
+    await this.over();
+  }
+  /** Until the daemon that runs has ended. One that does not is a fault, and says what it did. */
+  async over(): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
+    const { daemon } = this;
+    const late = new AbortController();
+    try {
+      return await Promise.race([
+        daemon.ended,
+        sleep(LIMIT_MS, null, { signal: late.signal }).then(() => {
+          throw new Error(`the daemon did not end:\n${daemon.lines().slice(-8).join('\n')}`);
+        }),
+      ]);
+    } finally {
+      late.abort();
+    }
   }
   async pair(): Promise<void> {
     await this.phone.pair((await this.daemon.helper.call('daemon.pairing_begin', {})).qr);
@@ -261,7 +279,7 @@ export class UpdateMac {
    * daemon that has ended again, a few times. `env` is for the first of them.
    */
   async hostGoesOn(env: NodeJS.ProcessEnv = {}): Promise<void> {
-    await this.daemon.ended;
+    await this.over();
     this.#next?.();
     this.#next = null;
     if (this.seen.state !== 'watching') return void (await this.up(env));
@@ -330,7 +348,7 @@ export class UpdateMac {
     }, states.join(' or '));
   }
   async #until<T>(ask: () => Promise<T | null>, what: string): Promise<T> {
-    const limit = performance.now() + 90_000;
+    const limit = performance.now() + LIMIT_MS;
     for (;;) {
       const got = await ask();
       if (got !== null) return got;

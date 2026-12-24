@@ -6,6 +6,7 @@ import type { ReleaseEntry } from '@xinu/proto';
 import { UPDATE_STEPS } from '../../src/update/journal.ts';
 import { inLanes } from '../support/fault-harness.ts';
 import { GONE } from '../support/on-end.ts';
+import { Refused } from '../support/scripted-client.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { Shelf, UpdateMac, newerSchema } from '../support/update-lab.ts';
 
@@ -39,7 +40,7 @@ async function cases(
   });
 }
 const killed = async (mac: UpdateMac, point: string): Promise<void> => {
-  const { signal } = await mac.daemon.ended;
+  const { signal } = await mac.over();
   assert.equal(
     signal,
     'SIGKILL',
@@ -93,9 +94,11 @@ async function wayBack(
 ): Promise<void> {
   await mac.up({ XINU_FAULT: `${point}:1` });
   // Of the return itself the next start tells, not this one.
-  await mac.goBack(p).catch(() => undefined);
+  await mac.goBack(p).catch((e: unknown) => {
+    // The process may end before its answer is out. A no is something else.
+    if (e instanceof Refused) throw e;
+  });
   if (point.endsWith('_returned')) {
-    await mac.daemon.ended;
     await mac.hostGoesOn({ XINU_FAULT: `${point}:1` }).catch(() => undefined);
   }
   await killed(mac, point);

@@ -104,6 +104,10 @@ export class FakeHelper {
     this.secrets = new Map(Object.entries({ 'daemon.identity': identity, ...o.secrets }));
     ours.setEncoding('utf8');
     ours.on('error', () => undefined);
+    ours.on('close', () => {
+      for (const asked of this.#answers.values()) asked.reject(new Error('the daemon is gone'));
+      this.#answers.clear();
+    });
     ours.on('data', (chunk: string) => {
       this.#text += chunk;
       for (let end = this.#text.indexOf('\n'); end >= 0; end = this.#text.indexOf('\n')) {
@@ -135,6 +139,7 @@ export class FakeHelper {
   call<M extends HelperMethod>(method: M, params: HelperParams[M]): Promise<HelperResults[M]> {
     const id = this.#next++;
     return new Promise((resolve, reject) => {
+      if (this.#stream.destroyed) return reject(new Error('the daemon is gone'));
       this.#answers.set(id, { resolve: resolve as (v: Json) => void, reject });
       this.raw(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
     });

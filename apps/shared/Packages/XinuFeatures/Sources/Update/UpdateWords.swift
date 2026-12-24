@@ -97,7 +97,7 @@ struct UpdateLook: Equatable {
   private static func resting(_ status: UpdateStatus) -> UpdateLook {
     var look = UpdateLook(title: "Version \(status.current.version)", other: status.previous)
     if let offer = status.available {
-      look.title = "Version \(offer.version) is there"
+      look.title = "Version \(offer.version) is available"
       look.symbol = "arrow.down.circle"
       look.notes = offer.notes.isEmpty ? nil : offer.notes
       look.text = "Your Mac runs \(status.current.version). Nothing is downloaded before you sign."

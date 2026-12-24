@@ -68,7 +68,10 @@ export function updateModule(o: UpdateOptions): DaemonModule {
           ? { reason: 'update_running', text: 'a new build is being put in place' }
           : null;
       });
-      mountUpdate(() => updates);
+      mountUpdate(
+        () => updates,
+        () => host.settled(['update']),
+      );
       // A look at a list, once a week. Whatever it finds, nothing is fetched before the owner has signed.
       registerSystemJob('update-look', 'weekly@mon@10:00', () => updates.look());
       registerSystemJob('update-tidy', 'every@60m', () => Promise.try(() => updates.tidy()));
@@ -82,7 +85,12 @@ export function updateModule(o: UpdateOptions): DaemonModule {
   };
 }
 
-function mountUpdate(updates: () => Updates): void {
+/** `settled`: what the last process left has been seen to. Before that a new journal would be taken for an old one. */
+function mountUpdate(updates: () => Updates, settled: () => Promise<unknown>): void {
+  const prepare = async (): Promise<void> => {
+    await settled();
+    await updates().see();
+  };
   mount<RouteInput, UpdateStatus>('GET /update', {
     async prepare() {
       await updates().see();
@@ -91,7 +99,7 @@ function mountUpdate(updates: () => Updates): void {
     handle: (t) => ({ status: 200, response: updates().status(t) }),
   });
   mount<RouteInput<SignedOperation>, { started: true }>('POST /update/start', {
-    prepare: () => updates().see(),
+    prepare,
     handle(t, { body }, c) {
       if (c.signed?.kind !== 'release') throw new TypeError('the gateway let another body through');
       updates().accept(t, c.signed, body.authority);
@@ -99,7 +107,7 @@ function mountUpdate(updates: () => Updates): void {
     },
   });
   mount<RouteInput<SignedOperation>, { started: true }>('POST /update/back', {
-    prepare: () => updates().see(),
+    prepare,
     handle(t, { body }, c) {
       if (c.signed?.kind !== 'rollback') throw new TypeError('the gateway let another body through');
       updates().acceptBack(t, c.signed, body.authority);

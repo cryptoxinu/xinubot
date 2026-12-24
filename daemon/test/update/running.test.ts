@@ -30,13 +30,15 @@ interface Updating {
   /** Set: Xinu Host checks the build until this is called. */
   check: { hold: Promise<void> | null };
   disk: { free: number };
-  sign(): Promise<JsonObject>;
+  sign(on?: WholeDaemon): Promise<JsonObject>;
   status(): Promise<UpdateStatus>;
   state(): string | undefined;
   /** Until the daemon has said "install": what comes then is the work of Xinu Host. */
   asksToInstall(): Promise<void>;
   /** Xinu Host has put the new build in its place, and starts it. */
   asNew(): Promise<WholeDaemon>;
+  /** The same build starts again, and what begins before its part for updates needs until `turn`. */
+  asBefore(turn: Promise<void>): Promise<WholeDaemon>;
 }
 
 /** A daemon with a model, and a release that it was offered. */
@@ -50,7 +52,7 @@ async function updating(
   const seen: UpdateSeen = { state: 'none', updater: true, repository: REPOSITORY };
   const check: Updating['check'] = { hold: null };
   const disk = { free: 1000 ** 4 };
-  const paused = (): string => String(d.rows("SELECT value FROM meta WHERE key = 'paused'")[0]?.['value']);
+  const paused = (): string => String(runs.rows("SELECT value FROM meta WHERE key = 'paused'")[0]?.['value']);
   const update = {
     ...{ version: '1.0.0', proves: provesWith(shelf.pub), free: () => Promise.resolve(disk.free) },
     fixtures: {
@@ -68,32 +70,45 @@ async function updating(
   } as const;
   const web = { net: shelf.web.net, ca: shelf.web.ca };
   const d = await wholeDaemon(t, turns, { ...o, web, update });
+  let runs = d;
   const { entry } = shelf.put('1.1.0');
   const status = async (): Promise<UpdateStatus> =>
     (await d.phone.call('GET', '/update')) as unknown as UpdateStatus;
   const state = (): string | undefined =>
     d.rows("SELECT json_extract(value, '$.state') AS s FROM meta WHERE key = 'update_state'")[0]?.['s'] as
       string | undefined;
+  const again = async (
+    version: string,
+    more: Parameters<typeof wholeDaemon>[2] = {},
+  ): Promise<WholeDaemon> => {
+    await d.stop();
+    runs = await wholeDaemon(t, turns, {
+      ...{ ...o, ...more, web, update: { ...update, version } },
+      again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
+    });
+    return runs;
+  };
   await status();
   await until('the offer', () => d.rows("SELECT 1 FROM meta WHERE key = 'update_offer'").length === 1);
   return {
     ...{ d, shelf, entry, asked, seen, check, disk, status, state },
-    sign() {
+    sign(on = d) {
       const { version, commit, sha256: digest } = entry;
       const body = { kind: 'release', version, commit, digest } as const;
-      return d.phone.change('POST', '/update/start', {
-        authority: d.phone.own(body) as unknown as JsonObject,
+      return on.phone.change('POST', '/update/start', {
+        authority: on.phone.own(body) as unknown as JsonObject,
       });
     },
     asksToInstall: () => until('install', () => asked.some((a) => a.startsWith('install'))),
     async asNew() {
       await d.stop();
       Object.assign(seen, { state: 'good', from: '1.0.0', to: '1.1.0' });
-      return wholeDaemon(t, turns, {
-        ...{ ...o, web, update: { ...update, version: '1.1.0' } },
-        again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
-      });
+      return again('1.1.0');
     },
+    asBefore: (turn) =>
+      again('1.0.0', {
+        swap: (m) => (m.name !== 'ledger' ? m : { ...m, work: (h, w) => turn.then(() => m.work?.(h, w)) }),
+      }),
   };
 }
 const metaOf = (d: WholeDaemon, key: string): unknown =>
@@ -133,6 +148,26 @@ test('a run that does not end is stopped after two minutes, and what the owner w
   await isGood(n);
   assert.equal(metaOf(n, 'paused'), '0');
   assert.match(String(n.rows("SELECT blocks FROM messages WHERE role = 'owner'")[0]?.['blocks']), /Say it\./);
+});
+
+test('a signature that comes before a paused start has seen to what was left is not taken for a leftover', async (t) => {
+  const u = await updating(t, []);
+  const [turn, checked] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  u.check.hold = checked.promise;
+  await u.d.phone.change('POST', '/pause');
+  const n = await u.asBefore(turn.promise);
+  const { sign, approve, id, epoch, daemonPub } = u.d.phone;
+  Object.assign(n.phone, { sign, approve, id, epoch, daemonPub });
+  const signed = u.sign(n);
+  // Two answers later the signature has long come too.
+  for (let i = 0; i < 2; i += 1) await n.phone.call('GET', '/update');
+  turn.resolve();
+  assert.deepEqual(await signed, { started: true });
+  assert.deepEqual(await n.host.settled(['update']), { update: 'ready' });
+  checked.resolve();
+  await u.asksToInstall();
+  assert.deepEqual(n.rows("SELECT body FROM cards WHERE body LIKE '%update_refused%'"), []);
+  assert.deepEqual(u.asked, ['verify', 'install, paused 1']);
 });
 
 test('two updates at once are one, and a pause of the owner in the middle of it stays', async (t) => {

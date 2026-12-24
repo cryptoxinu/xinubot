@@ -191,7 +191,7 @@ export class Updates {
       if (!isNewer(found.version, this.#p.version())) return rows.putOffer(t, null, now);
       rows.putOffer(t, found, now);
       if (before?.version === found.version) return;
-      const text = `Version ${found.version} of Xinu Bot is there. Open "Update" to see what it brings and to sign for it.`;
+      const text = `Version ${found.version} of Xinu Bot is available. Open "Update" to see what it brings and to sign for it.`;
       putNotice(t, { code: 'update_available', text });
     });
   }
@@ -490,6 +490,8 @@ export class Updates {
   /** What the last process left. It is judged by what lies on the disk and what Xinu Host says, never by a guess. */
   async settle(): Promise<void> {
     await this.see();
+    // This is a later try, and what lies there now is of this process.
+    if (this.#work !== null) return;
     const back = this.files.back();
     if (this.#p.waits !== null) {
       // The one that was asked for before this start had no yes that is known: the owner signs again.
