@@ -1010,6 +1010,7 @@ public struct OwnerResume: Codable, Sendable, Equatable {
   }
 }
 
+/// copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does.
 public struct OwnerFolder: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1021,8 +1022,10 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
   public var path: String
   public var access: Access
   public var space: String
+  public var copiedBy: String?
+  public var editsCopied: Bool?
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, folderId: String, path: String, access: Access, space: String) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, folderId: String, path: String, access: Access, space: String, copiedBy: String? = nil, editsCopied: Bool? = nil) {
     self.v = 1
     self.kind = "folder"
     self.expiresAt = expiresAt
@@ -1033,14 +1036,16 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
     self.path = path
     self.access = access
     self.space = space
+    self.copiedBy = copiedBy
+    self.editsCopied = editsCopied
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, folderId, path, access, space
+    case v, kind, expiresAt, epoch, deviceId, nonce, folderId, path, access, space, copiedBy, editsCopied
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access", "space"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access", "space", "copiedBy", "editsCopied"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1061,6 +1066,9 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
     self.access = try values.decode(Access.self, forKey: .access)
     self.space = try values.decode(String.self, forKey: .space)
     try decoder.require(self.space.utf16.count <= 64, "space")
+    self.copiedBy = try values.decodeIfPresent(String.self, forKey: .copiedBy)
+    try decoder.require(self.copiedBy == nil || (self.copiedBy!.utf16.count <= 64), "copiedBy")
+    self.editsCopied = try values.decodeIfPresent(Bool.self, forKey: .editsCopied)
   }
 
   public enum Access: String, Codable, Sendable, CaseIterable {

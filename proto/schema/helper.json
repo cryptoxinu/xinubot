@@ -76,6 +76,35 @@
         "lidClosed": { "type": "boolean" }
       }
     },
+    "FilePlaceParams": {
+      "description": "path need not exist yet: the nearest folder that does answers for it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": { "path": { "type": "string", "maxLength": 4096 } }
+    },
+    "FilePlace": {
+      "description": "copiedBy: the service that copies it, as the system knows it. shared: with other people, through that service. othersRead: other accounts of this Mac can.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shared", "othersRead"],
+      "properties": {
+        "copiedBy": { "type": "string", "maxLength": 64 },
+        "shared": { "type": "boolean" },
+        "othersRead": { "type": "boolean" }
+      }
+    },
+    "FilePublishParams": {
+      "description": "Both paths are files of one folder. replaces: the two change places in one step, and temporary holds what stood at path. Without it, temporary gets the name path, which nothing may have.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "temporary", "replaces"],
+      "properties": {
+        "path": { "type": "string", "maxLength": 4096 },
+        "temporary": { "type": "string", "maxLength": 4096 },
+        "replaces": { "type": "boolean" }
+      }
+    },
     "KeepAwakeParams": {
       "type": "object",
       "additionalProperties": false,
@@ -1169,6 +1198,18 @@
       "changes": false,
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/SessionState" }
+    },
+    "system.file_place": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/FilePlaceParams" },
+      "result": { "$ref": "#/$defs/FilePlace" }
+    },
+    "system.file_publish": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/FilePublishParams" },
+      "result": { "$ref": "#/$defs/Done" }
     },
     "system.keep_awake": {
       "from": "daemon",

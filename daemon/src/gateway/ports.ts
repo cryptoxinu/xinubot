@@ -226,8 +226,13 @@ export type CardAnswer = (
   c: CallContext,
 ) => 'final' | { final: CardContent['body'] } | 'stays' | { stays: AnswerRef };
 export type ExpandRef = (t: Tx, id: string, deviceId: string) => Json;
-/** Does what a button of a `notice` asks, in the transaction of the answer. */
-export type NoticeAct = (t: Tx, card: CardRecord, action: 'undo' | 'raise', c: CallContext) => void;
+/** Does what a button of a `notice` asks, in the transaction of the answer. 'stays': the card has more to offer. */
+export type NoticeAct = (
+  t: Tx,
+  card: CardRecord,
+  action: 'undo' | 'undo_all' | 'raise',
+  c: CallContext,
+) => 'final' | 'stays' | undefined;
 /**
  * What follows when the owner has answered a notice for good, by its code. It runs in the transaction of the answer,
  * after the card is resolved: both hold, or neither.
@@ -238,7 +243,7 @@ export const transients = new Registry<string, TransientHandler<unknown>>('trans
 export const sockets = new Registry<SocketRoute, SocketHandler>('socket');
 export const cardAnswers = new Registry<CardKind, CardAnswer>('answer to a card');
 export const answerRefs = new Registry<string, ExpandRef>('answer reference');
-export const noticeActs = new Registry<string, NoticeAct>('notice');
+export const noticeActs = new Registry<string, { act: NoticeAct; alsoSettled: boolean }>('notice');
 export const acknowledged = new Registry<string, Acknowledged>('acknowledged notice');
 
 declare module '../host.ts' {
