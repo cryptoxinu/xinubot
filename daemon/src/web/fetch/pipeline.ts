@@ -47,6 +47,17 @@ export interface FetchOrder {
   reader?: (url: string, signal: AbortSignal) => Promise<{ title: string; text: string } | null>;
 }
 
+export interface Follow {
+  signal: AbortSignal;
+  runId?: string;
+  /** The reviewed row that the address was made from, for the log. */
+  source?: string;
+  accept: string;
+  maxBytes: number;
+  /** Where a redirect may lead, when not everywhere. */
+  within?: (next: URL) => boolean;
+}
+
 const no = (code: 'policy_blocked' | 'unsupported' | 'not_found' | 'tool_failed', why: string): XinuError =>
   new XinuError(code, why);
 
@@ -66,7 +77,7 @@ export function openable(given: string): URL {
 export class PageFetcher {
   readonly #p: { http: Http; cache: WebCache; clock: Clock; extractor: Extractor };
   readonly #gate = new Gate(AT_ONCE);
-  /** Told of every page that was opened and read. */
+  /** Told of every page that was opened and read, and that may be kept. */
   onRead: ((o: FetchOrder, page: Page) => void) | null = null;
 
   constructor(p: { http: Http; cache: WebCache; clock: Clock; extractor: Extractor }) {
@@ -90,7 +101,7 @@ export class PageFetcher {
         const got = await this.#gate.in(keys, signal, () => this.#get(url, { ...o, signal }));
         if (!('page' in got)) return { status: 'not_read', reason: got.unread };
         cache.put(key, { value: { page: got.page } satisfies Kept, labels: FROM_WEB, ttl: got.ttl });
-        this.onRead?.(o, got.page);
+        if (got.ttl > 0) this.onRead?.(o, got.page);
         return { status: 'ok', page: got.page, cached: false, retrievedAt: clock.now() };
       });
     } catch (e) {
@@ -103,10 +114,7 @@ export class PageFetcher {
   }
 
   /** One answer after all redirects, each a request of its own to an address that is checked again (rule 19). */
-  async follow(
-    start: URL,
-    o: { signal: AbortSignal; runId?: string; accept: string; maxBytes: number },
-  ): Promise<{ got: Got; url: URL }> {
+  async follow(start: URL, o: Follow): Promise<{ got: Got; url: URL }> {
     const { http, clock } = this.#p;
     const end = clock.elapsed() + TOTAL_MS;
     let url = start;
@@ -114,14 +122,20 @@ export class PageFetcher {
       const got = await http.ask({
         ...{ url, signal: o.signal, totalMs: Math.max(1, end - clock.elapsed()), maxBytes: o.maxBytes },
         headers: { accept: o.accept, 'accept-language': 'en, *;q=0.5' },
-        asker: { credentialId: 'fetch', ...(o.runId === undefined ? {} : { runId: o.runId }) },
+        asker: {
+          credentialId: 'fetch',
+          ...(o.runId === undefined ? {} : { runId: o.runId }),
+          ...(o.source === undefined ? {} : { source: o.source }),
+        },
         wants: (status) => !isRedirect(status),
       });
       const { location } = got.headers;
       if (!isRedirect(got.status) || location === undefined) return { got, url };
       if (hop === MOST_HOPS)
         throw no('unsupported', 'the site sends from one address to the next without an end');
-      url = openable(URL.parse(location, url)?.href ?? '');
+      const next = openable(URL.parse(location, url)?.href ?? '');
+      if (o.within?.(next) === false) throw no('policy_blocked', 'the site sends to another site');
+      url = next;
     }
   }
 

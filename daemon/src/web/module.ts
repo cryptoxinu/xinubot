@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { registerSystemJob } from '../engine/module.ts';
 import { isPaused } from '../engine/rows.ts';
@@ -20,12 +21,14 @@ import { Dialer, type GuardedDialer, type NetworkParts } from './egress/dialer.t
 import { EgressLog } from './egress/log.ts';
 import { type EgressProxy, Proxy } from './egress/proxy.ts';
 import { Extractor } from './fetch/extractor.ts';
+import { shrinkWith } from './fetch/pictures.ts';
 import { PageFetcher } from './fetch/pipeline.ts';
 import { READER, askReader } from './fetch/reader.ts';
 import { SEARCH_TOOL, Searches } from './history.ts';
 import { Http } from './http.ts';
 import { SearchLadder } from './ladder.ts';
 import { tellOnce } from './notices.ts';
+import { type LinkCards, PageCards } from './link-cards.ts';
 import { noteSearchPrices } from './prices.ts';
 import { tavily } from './providers/free.ts';
 import { vendorSearch } from './providers/model.ts';
@@ -33,6 +36,8 @@ import { exa } from './providers/paid.ts';
 import type { Source, SourceParts } from './providers/source.ts';
 import { xaiSearch } from './providers/xai.ts';
 import { ServiceRung, listedIn } from './registry.ts';
+import { type ReviewedSources, reviewedSources } from './reviewed.ts';
+import { type Robots, robotsReader } from './robots.ts';
 import { pageLinks, searchLinks } from './results.ts';
 import type { Ladder } from './types.ts';
 
@@ -47,6 +52,12 @@ declare module '../host.ts' {
     refusedSearches: Pick<Searches, 'refuse'>;
     /** One address that the owner gave outside a run (L38b). */
     fetchPage: FetchPage;
+    /** For the phone, which loads nothing from the web by itself (L09). */
+    linkCards: LinkCards;
+    /** What `robots.txt` of a site asks of every program (L89d). */
+    robots: Robots;
+    /** The places of `sources/origins.json`, for jobs that ship with us (L91b). */
+    reviewedSources: ReviewedSources;
   }
 }
 
@@ -72,6 +83,8 @@ export function webModule(o: WebOptions): DaemonModule {
   let log: EgressLog | null = null;
   let unhook: (() => void) | null = null;
   let extractor: Extractor | null = null;
+  let cards: PageCards | null = null;
+  const pictures = join(o.folder, 'workspaces', '.pictures');
   const cutAll = (): void => {
     proxy?.cutAll();
     dialer?.closeAll();
@@ -148,6 +161,10 @@ export function webModule(o: WebOptions): DaemonModule {
       });
       extractor = new Extractor(clock);
       const pages = new PageFetcher({ http, cache, clock, extractor });
+      const made = new PageCards({ cache, pages, shrink: shrinkWith(pictures, () => h.optional('sandbox')) });
+      pages.onRead = (order, page) => made.read(order, page);
+      cards = made;
+      h.provide('linkCards', made);
       const fetching = {
         ...{ store, citations, pages, addresses },
         ...{ labels: () => h.port('labels'), policy: () => h.port('policy') },
@@ -159,6 +176,8 @@ export function webModule(o: WebOptions): DaemonModule {
         hasBrowser: () => ladder.hasBrowser(),
       };
       h.provide('fetchPage', pageForOwner(fetching));
+      h.provide('robots', robotsReader(pages, clock));
+      h.provide('reviewedSources', reviewedSources(pages));
       const fetch = fetchTool(fetching);
       h.extend('toolRegistry', (r) => {
         r.register(search);
@@ -176,6 +195,8 @@ export function webModule(o: WebOptions): DaemonModule {
       );
     },
     work(h) {
+      // What a crash has left.
+      rmSync(pictures, { recursive: true, force: true });
       noteSearchPrices(h.store, h.clock);
       unhook ??= h.store.onCommit((events) => {
         if (events.some((e) => e.type === 'system.paused')) cutAll();
@@ -187,6 +208,7 @@ export function webModule(o: WebOptions): DaemonModule {
       unhook = null;
       proxy?.stop();
       dialer?.closeAll();
+      await cards?.stop();
       await extractor?.stop();
       log?.close();
     },

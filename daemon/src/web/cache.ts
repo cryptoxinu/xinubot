@@ -59,18 +59,53 @@ export class WebCache {
     }
   }
 
+  /** A row that holds bytes and no value, as long as it lives. */
+  bytesOf(k: CacheKey): { sha256: string; size: number } | null {
+    const now = this.#clock.now();
+    const row = this.#store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT b.sha256, b.size FROM cache c JOIN blobs b ON b.sha256 = c.blob
+           WHERE c.key = ? AND c.fetched_at <= ? AND c.fetched_at + c.ttl > ?`,
+        )
+        .get([WebCache.key(k), now, now]),
+    );
+    return row === undefined ? null : { sha256: String(row['sha256']), size: Number(row['size']) };
+  }
+
   put<T>(k: CacheKey, { value, labels, ttl }: Fresh<T>): void {
     if (ttl <= 0) return;
+    const blob = jsonBlob(this.#blobs(), value, { origin: 'untrusted', labels });
+    this.#keep(k, { labels, ttl }, (t) => {
+      blob.put(t);
+      return blob.sha256;
+    });
+  }
+
+  putBytes(
+    k: CacheKey,
+    data: Uint8Array,
+    { mediaType, labels, ttl }: Omit<Fresh<never>, 'value'> & { mediaType: string },
+  ): void {
+    if (ttl <= 0) return;
+    this.#keep(k, { labels, ttl }, (t) => {
+      const { sha256 } = this.#blobs().putIn(t, data, { mediaType, origin: 'untrusted', labels });
+      this.#blobs().addRef(t, sha256);
+      return sha256;
+    });
+  }
+
+  /** `blob` stores what is kept, with one reference, and gives its name. */
+  #keep(k: CacheKey, { labels, ttl }: Omit<Fresh<never>, 'value'>, blob: (t: Tx) => string): void {
     const now = this.#clock.now();
     const key = WebCache.key(k);
-    const blob = jsonBlob(this.#blobs(), value, { origin: 'untrusted', labels });
     this.#store().tx((t) => {
       this.#drop(t, 'key = ?', [key]);
-      blob.put(t);
+      const sha256 = blob(t);
       t.prepare(
         `INSERT INTO cache (key, space, kind, blob, labels, fetched_at, ttl, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run([key, k.space, k.kind, blob.sha256, JSON.stringify(labels), now, ttl, now]);
+      ).run([key, k.space, k.kind, sha256, JSON.stringify(labels), now, ttl, now]);
     });
   }
 

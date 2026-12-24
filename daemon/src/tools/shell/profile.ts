@@ -37,8 +37,9 @@ const rule = (says: string, filters: string): string => (filters === '' ? '' : `
 /**
  * The macOS sandbox of one job (rule 19). It denies by default, the last rule that fits wins, and every process that
  * the job starts is in it for good. No network, no service, no other process: only what is listed.
+ * `proxy`: the port of this Mac behind which our own proxy decides where the job may go.
  */
-export function profile(r: Reach, developer: string | null): string {
+export function profile(r: Reach, developer: string | null, proxy?: number): string {
   const tools = developer === null ? [] : [developer];
   const sensitive = sensitivePatterns()
     .map((p) => `(regex #"${p}")`)
@@ -80,6 +81,7 @@ export function profile(r: Reach, developer: string | null): string {
     rule('deny file-read* file-link', each('literal', r.noRead)),
     '',
     `(deny file-read* file-write* file-link process-exec\n  ${sensitive})`,
+    ...(proxy === undefined ? [] : [`(allow network-outbound (remote tcp "localhost:${proxy}"))`]),
     // A process that leaves the group of its job would be harder to find at the end.
     '(deny syscall-unix (syscall-number SYS_setsid) (syscall-number SYS_setpgid))',
     '',

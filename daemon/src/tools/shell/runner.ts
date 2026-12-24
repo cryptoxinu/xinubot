@@ -7,6 +7,7 @@ import type { Readable, Writable } from 'node:stream';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
+import type { EgressCredential } from '../../web/egress/proxy.ts';
 import { type Proc, endExactly, processes, startOf } from './processes.ts';
 import { type Reach, profile } from './profile.ts';
 import { SUPERVISOR } from './supervisor.ts';
@@ -35,6 +36,8 @@ export interface Job {
   reach: Reach;
   env: Record<string, string>;
   limits: Limits;
+  /** The one way out of the sandbox (L16). Without it the job has no network at all. */
+  proxy?: EgressCredential;
 }
 export type StoppedBy = 'time' | 'output' | 'memory' | 'processes' | 'disk';
 export interface JobResult {
@@ -119,6 +122,13 @@ export class MacSandbox implements SandboxRunner {
   }
 }
 
+/** As the common programs look for it, in both spellings. */
+function wayOut({ host, port, username, password }: EgressCredential): Record<string, string> {
+  const url = `http://${username}:${password}@${host}:${port}`;
+  const names = ['http_proxy', 'https_proxy', 'all_proxy'].flatMap((n) => [n, n.toUpperCase()]);
+  return { ...Object.fromEntries(names.map((n) => [n, url])), no_proxy: '', NO_PROXY: '' };
+}
+
 export const unavailable = (): XinuError =>
   new XinuError(
     'sandbox_unavailable',
@@ -194,11 +204,12 @@ class RunningJob {
   }
 
   async #launch(over: (why: StoppedBy) => void): Promise<void> {
-    const { folder, reach, commandFile, cwd, env, limits } = this.#job;
+    const { folder, reach, commandFile, cwd, limits, proxy } = this.#job;
+    const env = { ...this.#job.env, ...(proxy === undefined ? {} : wayOut(proxy)) };
     const [rules, supervisor] = [join(folder, 'profile.sb'), join(folder, 'supervisor.sh')];
     const seen = { ...reach, readFiles: [...reach.readFiles, supervisor, commandFile] };
     // Paths can name what is private, so they stand in this file and not among the arguments (S2).
-    writeFileSync(rules, profile(seen, this.#p.developer), { mode: 0o600 });
+    writeFileSync(rules, profile(seen, this.#p.developer, proxy?.port), { mode: 0o600 });
     writeFileSync(supervisor, SUPERVISOR, { mode: 0o600 });
     // The system counts all processes of this account, not those of the job.
     const most = (await processes()).length + limits.processes;

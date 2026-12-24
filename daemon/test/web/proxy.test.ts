@@ -11,6 +11,7 @@ import { type EgressCredential, Proxy } from '../../src/web/egress/proxy.ts';
 import { until } from '../support/engine-start.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { FakeNetwork, PUBLIC, listener, scratch } from '../support/fake-network.ts';
+import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 import { codeIs } from '../support/temp-store.ts';
 
 function lab(t: TestContext) {
@@ -234,3 +235,41 @@ test('proxy.pause', async (t) => {
   x.proxy.stop();
   await assert.rejects(x.proxy.issue({ client: 'chrome' }), codeIs('tool_failed'));
 });
+
+test(
+  'proxy.child_only_way_out: a child in the sandbox reaches its hosts by the proxy, and nothing else',
+  ON_MAC,
+  async (t) => {
+    const x = lab(t);
+    const box = sandboxLab(t);
+    const site = createServer((q, r) => r.end(`hello from ${String(q.headers.host)}\n`));
+    await new Promise<void>((done) => site.listen(0, '127.0.0.1', done));
+    t.after(() => site.close());
+    for (const name of ['good.example.com', 'other.example.com']) x.net.names.set(name, [PUBLIC.a]);
+    x.net.places.set(PUBLIC.a, (site.address() as AddressInfo).port);
+    // Something else that listens on this Mac.
+    const near = await listener(t);
+    const proxy = await x.proxy.issue({ client: 'child', allowedHosts: ['good.example.com'] });
+    const script = `
+    /usr/bin/curl -s -m 5 http://good.example.com/
+    /usr/bin/curl -s -m 5 -p http://good.example.com:80/
+    /usr/bin/curl -s -m 5 -f http://other.example.com/ && echo other
+    /usr/bin/curl -s -m 5 -f http://127.0.0.1:${near.port}/ && echo through
+    /usr/bin/curl -s -m 5 --noproxy '*' http://127.0.0.1:${near.port}/ && echo near
+    (exec 5<>/dev/tcp/127.0.0.1/${near.port}) 2>/dev/null && echo tcp
+    (exec 5<>/dev/tcp/45.20.0.1/80) 2>/dev/null && echo direct
+    (echo x > /dev/udp/127.0.0.1/${proxy.port}) 2>/dev/null && echo udp
+    /usr/bin/dscacheutil -q host -a name example.com | grep -q address && echo name
+    /usr/bin/perl -MSocket -e 'socket(S,PF_INET,SOCK_STREAM,0) or exit 1; bind(S,sockaddr_in(0,INADDR_ANY)) or exit 1; listen(S,1) or exit 1' && echo listens
+    echo end`;
+    const r = await box.run(script, { proxy });
+    assert.equal(r.text, 'hello from good.example.com\nhello from good.example.com\nend\n');
+    assert.equal(near.got(), 0);
+
+    // With its credential taken back, or none given, the same child has no network.
+    x.proxy.revoke(proxy.id);
+    assert.equal((await box.run(script, { proxy })).text, 'end\n');
+    assert.equal((await box.run(script)).text, 'end\n');
+    assert.ok(!r.text.includes(proxy.password));
+  },
+);
