@@ -6,6 +6,7 @@ import { XinuError } from '../../src/errors.ts';
 import { beforeEachRequest } from '../../src/gateway/mount.ts';
 import { paired } from '../support/paired.ts';
 import { ALL } from '../support/routes.ts';
+import { until } from '../support/scripted-client.ts';
 
 test('before_each: a closed gateway is closed on every route, upload and stream, before a body is read', async (t) => {
   let isClosed = false;
@@ -47,4 +48,26 @@ test('before_each: a closed gateway is closed on every route, upload and stream,
   assert.equal(unsigned.body['code'], 'unauthenticated');
   isClosed = false;
   await phone.call('GET', '/inbox');
+});
+
+test('before_each: whoever closes the gateway closes what is open too, and only that', async (t) => {
+  const closed = new Set<string>();
+  const wire = (): void =>
+    beforeEachRequest('a test', (_, device) => {
+      if (device !== null && closed.has(device.id)) throw new XinuError('paused', 'closed for now');
+    });
+  const p = await paired(t, { wire });
+  const mac = await p.add('mac');
+  for (const d of [p.phone, mac]) {
+    await d.sync();
+    await d.connect();
+  }
+  closed.add(mac.id);
+  p.g.host.port('openStreams').askAgain();
+  await until(() => mac.closed !== null, 'the stream of the Mac');
+  assert.equal(mac.closed?.code, 1008);
+  assert.equal(p.phone.closed, null);
+  await p.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+  await until(() => p.phone.applied().some((e) => e.type === 'thread.created'), 'the event');
+  assert.ok(!mac.applied().some((e) => e.type === 'thread.created'));
 });

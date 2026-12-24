@@ -40,7 +40,11 @@ export function registerAnswerRef(ref: string, expand: ExpandRef): void {
   answerRefs.add(ref, expand);
 }
 
-/** For a core module, whose own state may close the whole gateway: no handler and no upload path can miss it. */
+/**
+ * For a core module, whose own state may close the whole gateway: no handler and no upload path can miss it. It is asked
+ * before a body is read and once more when one has come. When its answer changes, `openStreams.askAgain()` asks it about
+ * what is open already.
+ */
 export function beforeEachRequest(name: string, check: RequestCheck): void {
   requestChecks.add(name, check);
 }

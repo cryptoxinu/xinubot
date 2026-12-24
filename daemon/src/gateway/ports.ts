@@ -274,6 +274,12 @@ export const noticeActs = new Registry<string, { act: NoticeAct; alsoSettled: bo
 export const acknowledged = new Registry<string, Acknowledged>('acknowledged notice');
 export const requestChecks = new Registry<string, RequestCheck>('check before a request');
 
+/** For who has registered a check of requests and begins to refuse: a stream was asked about only when it opened. */
+export interface OpenStreams {
+  /** Asks every check about each open stream, and closes those that one refuses. */
+  askAgain(): void;
+}
+
 declare module '../host.ts' {
   interface PortMap {
     // Required.
@@ -297,6 +303,7 @@ declare module '../host.ts' {
     ownerSigned: OwnerSignedCheck;
     presence: Presence;
     pairing: PairingService;
+    openStreams: OpenStreams;
     deltas: DeltaSink;
     gateway: { listen(): Promise<() => Promise<void>> };
   }

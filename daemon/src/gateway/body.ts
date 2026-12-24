@@ -22,6 +22,11 @@ export interface BodyLimits {
   wholeMs?: number;
 }
 
+/** The longest wait for the whole body of an ordinary request. A line of 16 KB a second has brought the largest by then. */
+export const JSON_MS = 2 * 60_000;
+/** The same for a file: ten minutes, and what such a line needs for its size. */
+export const uploadMs = (size: number): number => 10 * 60_000 + size / 16;
+
 const tooLarge = (maxBytes: number): never => {
   throw new XinuError('invalid_argument', 'the body is too large', { maxBytes });
 };

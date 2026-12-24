@@ -33,6 +33,7 @@ import type { OpAnswer, Tx } from '../store/index.ts';
 import { type Claims, checkSignature, readClaims } from './auth.ts';
 import {
   CutOff,
+  JSON_MS,
   MAX_BLOB_BYTES,
   MAX_JSON,
   MAX_PAIRING,
@@ -40,6 +41,7 @@ import {
   readBody,
   readJson,
   readQuery,
+  uploadMs,
   wholeBody,
 } from './body.ts';
 import { Connections } from './connections.ts';
@@ -110,7 +112,7 @@ export class GatewayServer {
     this.#nonces = new Nonces(clock);
     this.#connections = new Connections(clock);
     this.#failures = new Failures(clock, log);
-    this.#upgrades = new Upgrades({ parts: o.parts });
+    this.#upgrades = new Upgrades({ parts: o.parts, ended: (id) => this.#connections.endOf(id) });
     this.#server = createServer({
       ...{ maxHeaderSize: HEAD_BYTES, headersTimeout: HEAD_MS, connectionsCheckingInterval: 1000 },
       // The time of a body is watched by `readBody`, since a large file may take long.
@@ -177,12 +179,12 @@ export class GatewayServer {
   }
 
   /** Who sent it, and whether the signature, the time and the nonce are right. */
-  #verify(req: IncomingMessage, match: Match): Caller {
+  #verify(req: IncomingMessage, match: Match, res?: ServerResponse): Caller {
     const claims = readClaims(req);
     const device = this.#h.store.readTx((r) => this.#p.devices.find(r, claims.device));
     if (device === null) throw new XinuError('unauthenticated', 'no such device');
     this.#checkSignature(req, claims, device.signPub);
-    this.#connections.verified(req.socket);
+    this.#connections.verified(req.socket, res && { deviceId: device.id, req, res });
     return { device, claims, match };
   }
 
@@ -225,7 +227,7 @@ export class GatewayServer {
         await this.#open(req, res, match);
         return;
       }
-      caller = this.#verify(req, match);
+      caller = this.#verify(req, match, res);
       this.#admit(caller);
       this.#ask(match.id, caller.device);
       await this.#serve(req, res, caller);
@@ -401,7 +403,13 @@ export class GatewayServer {
     checkLength(req, maxBytes);
     const epoch = this.#epoch(caller);
     this.#continue(req, res);
-    const bytes = await wholeBody(req, this.#h.clock, { maxBytes, digest: claims.body, quietMs: QUIET_MS });
+    const limits = { maxBytes, digest: claims.body, quietMs: QUIET_MS, wholeMs: JSON_MS };
+    const bytes = await wholeBody(req, this.#h.clock, limits);
+    if (bytes.length > 0) {
+      // It can have taken minutes.
+      this.#h.store.readTx((r) => this.#stillIn(r, device.id));
+      this.#ask(id, device);
+    }
     const query = readQuery((req.url ?? '').replace(/^[^?]*\??/, ''), checks.whole);
     const body = checks.body === null ? null : readJson(bytes);
     // Of the decisions only the deny is for sides of any age.
@@ -459,10 +467,12 @@ export class GatewayServer {
     if (h === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
     const { owners } = this.#p;
     await (route.method === 'GET' ? owners.forRead(routes.moduleOf(id)) : owners.need(routes.moduleOf(id)));
+    this.#h.store.readTx((r) => this.#stillIn(r, c.deviceId));
     const prepared = await h.prepare?.(q, c);
     // A read that nobody waits for any more is not made, and ends no snapshot of the same device.
     if (route.method === 'GET' && isGone(res)) throw new CutOff();
     return this.#h.store.tx((t) => {
+      this.#stillIn(t, c.deviceId);
       const { status, response } = h.handle(t, q, c, prepared);
       return { status, response: h.present === undefined ? (response as Json) : h.present(t, response, c) };
     });
@@ -483,6 +493,7 @@ export class GatewayServer {
     };
     return this.#oneAtATime(JSON.stringify([c.deviceId, clientOpId]), async () => {
       const { store } = this.#h;
+      store.readTx((r) => this.#stillIn(r, c.deviceId));
       let first = (t: Tx): void => this.#stillPaired(t, c);
       if (route.approvalKey !== null && store.findOp(op) === null) {
         const spend = this.#authority(caller, body, c);
@@ -497,11 +508,15 @@ export class GatewayServer {
     });
   }
 
-  /** A revocation or a restore can have come while the request waited. */
-  #stillPaired(t: Tx, c: CallContext): void {
-    if (this.#p.devices.find(t, c.deviceId)?.revoked !== false) {
+  /** Asked again after every wait: a revocation can have come meanwhile. */
+  #stillIn(r: Parameters<Serving['devices']['find']>[0], deviceId: string): void {
+    if (this.#p.devices.find(r, deviceId)?.revoked !== false)
       throw new XinuError('device_revoked', 'this device was revoked');
-    }
+  }
+
+  /** The same, and a restore. */
+  #stillPaired(t: Tx, c: CallContext): void {
+    this.#stillIn(t, c.deviceId);
     if (epochOf(t) !== c.epoch) throw new XinuError('stale_epoch', 'made before a restore');
   }
 
@@ -557,6 +572,7 @@ export class GatewayServer {
     );
     // Before it is taken: a module that is off would leave it claimed for good.
     if (known === undefined) await this.#p.owners.need(transients.moduleOf(caller.match.id));
+    store.readTx((r) => this.#stillIn(r, c.deviceId));
     const { claimed, op } = store.claimOp({ deviceId: c.deviceId, clientOpId, route: caller.match.id });
     try {
       return claimed ? await h.run(q, c) : h.present(op, c);
@@ -582,7 +598,8 @@ export class GatewayServer {
     checkLength(req, MAX_BLOB_BYTES);
     if ((req.url ?? '').includes('?')) throw new XinuError('invalid_argument', 'the route takes no query');
     this.#continue(req, res);
-    const limits = { maxBytes: MAX_BLOB_BYTES, digest: claims.body, quietMs: QUIET_MS };
+    const wholeMs = uploadMs(Number(req.headers['content-length'] ?? MAX_BLOB_BYTES));
+    const limits = { maxBytes: MAX_BLOB_BYTES, digest: claims.body, quietMs: QUIET_MS, wholeMs };
     const { store, clock } = this.#h;
     const { sha256, size } = await this.#h.port('blobs').put(readBody(req, this.#h.clock, limits), {
       // Kept with the upload. The row is shared with whoever else has the same bytes.
@@ -594,9 +611,7 @@ export class GatewayServer {
     });
     const mediaType = mediaTypeOf(req.headers['content-type'] ?? '');
     store.tx((t) => {
-      // It may have ended while the file came.
-      if (this.#p.devices.find(t, device.id)?.revoked !== false)
-        throw new XinuError('device_revoked', 'the device was revoked');
+      this.#stillIn(t, device.id);
       noteUpload(t, { deviceId: device.id, sha256, mediaType, at: clock.now() });
     });
     this.#send(res, 201, { sha256, size }, claims.nonce);
@@ -637,6 +652,11 @@ export class GatewayServer {
   }
 
   // Sockets.
+
+  /** For a check of requests that has begun to refuse. */
+  askAgain(): void {
+    this.#upgrades.askAgain((id, device) => this.#ask(id, device));
+  }
 
   async #upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     let caller: Caller | null = null;

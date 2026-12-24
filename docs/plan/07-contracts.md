@@ -1876,7 +1876,9 @@ for the asking device itself, and `POST /pause`. Every other route, `POST /blobs
 and the stream included, answers `notice_pending`. The check is one step of the gateway, after the device is known and
 before a body is read, so no handler and no upload path can miss it. L70 registers it with
 `beforeEachRequest(name, (route, device) => void)` of `gateway/mount.ts`; it throws the answer, and `device` is null on a
-route that is open to strangers.
+route that is open to strangers. It is asked once more when a body has come, which can take minutes. A stream was asked
+about only when it opened: whoever begins to refuse calls the port `openStreams.askAgain()`, which asks about each open
+one and closes with 1008 those that are refused.
 
 New error codes in section 9: `notice_pending`; `client_too_old`; `already_paired` is a state of the app, not an
 answer of a daemon. The event `installation.changed` follows a signed notice, a change of level or of push,

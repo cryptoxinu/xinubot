@@ -41,6 +41,7 @@ export function gatewayModule(o: {
   let offers: Offers;
   let parts: Parts;
   let serving: Serving | null = null;
+  let server: GatewayServer | null = null;
   const h = (): Host => host;
 
   /** Who watches the listener cannot keep it from opening or closing. */
@@ -62,20 +63,21 @@ export function gatewayModule(o: {
     host.store.tx((t) => forgetUploads(t, host.clock.now()));
     const streams = new Streams({ host, devices, presence: parts.presence });
     serving = { ...parts, mutations, streams };
-    const server = new GatewayServer({ parts: serving, listener: o.listener, startedAt });
+    const made = new GatewayServer({ parts: serving, listener: o.listener, startedAt });
+    server = made;
     const stop = async (): Promise<void> => {
       try {
         tellStatus(null);
         pairing.close();
       } finally {
-        await server.stop().finally(() => {
+        await made.stop().finally(() => {
           streams.close();
           closeSync();
           closeNewcomers();
         });
       }
     };
-    await server.listen();
+    await made.listen();
     try {
       tellStatus(o.listener.port);
       devices.watchLate();
@@ -145,6 +147,7 @@ export function gatewayModule(o: {
     /** What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). */
     reconcile() {
       offers.settle();
+      host.provide('openStreams', { askAgain: () => server?.askAgain() });
       devices.dropLate();
       return Promise.resolve();
     },
