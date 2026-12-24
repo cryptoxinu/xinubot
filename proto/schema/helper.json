@@ -255,6 +255,60 @@
         "offer": { "$ref": "signing.json#/$defs/PairingOffer" }
       }
     },
+    "ReleaseEntry": {
+      "description": "Xinu Host in release.json. sha256 is that of the disk image.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bundleId", "version", "build", "commit", "sha256", "size", "minMacos"],
+      "properties": {
+        "bundleId": { "type": "string", "maxLength": 200 },
+        "version": { "type": "string", "maxLength": 64 },
+        "build": { "type": "integer", "minimum": 0 },
+        "commit": { "type": "string", "maxLength": 64 },
+        "sha256": { "type": "string", "maxLength": 64 },
+        "size": { "type": "integer", "minimum": 0 },
+        "minMacos": { "type": "string", "maxLength": 32 },
+        "schemaVersion": { "type": "integer", "minimum": 0 },
+        "notes": { "type": "string", "maxLength": 4000 }
+      }
+    },
+    "UpdateVerifyParams": {
+      "description": "The image lies in update/staging of the data folder, under its digest.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["authority", "release"],
+      "properties": {
+        "authority": { "$ref": "signing.json#/$defs/OwnerSigned" },
+        "release": { "$ref": "#/$defs/ReleaseEntry" }
+      }
+    },
+    "UpdateInstallParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["digest"],
+      "properties": { "digest": { "type": "string", "maxLength": 64 } }
+    },
+    "UpdateBackParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["authority"],
+      "properties": { "authority": { "$ref": "signing.json#/$defs/OwnerSigned" } }
+    },
+    "UpdateSeen": {
+      "description": "What the program that puts builds in place says. repository: where releases lie, as this build was made; empty: nowhere.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "updater", "repository"],
+      "properties": {
+        "state": { "type": "string", "enum": ["none", "staged", "placing", "watching", "good", "back"] },
+        "updater": { "type": "boolean" },
+        "repository": { "type": "string" },
+        "from": { "type": "string" },
+        "to": { "type": "string" },
+        "reason": { "type": "string" },
+        "previous": { "type": "string" }
+      }
+    },
     "CredentialEntry": {
       "type": "object",
       "additionalProperties": false,
@@ -1081,6 +1135,30 @@
       "changes": true,
       "params": { "$ref": "#/$defs/DeviceEnrolParams" },
       "result": { "$ref": "#/$defs/StoredResult" }
+    },
+    "system.update.state": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/UpdateSeen" }
+    },
+    "system.update.verify": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/UpdateVerifyParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "system.update.install": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/UpdateInstallParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "system.update.back": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/UpdateBackParams" },
+      "result": { "$ref": "#/$defs/Done" }
     },
     "cred.account_list": {
       "from": "daemon",

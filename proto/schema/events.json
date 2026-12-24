@@ -228,6 +228,21 @@
       "required": ["lease"],
       "properties": { "lease": { "$ref": "entities.json#/$defs/LeaseRecord" } }
     },
+    "UpdateState": {
+      "description": "Where an update of Xinu Bot stands. version: the build that is meant. reason: a code, for refused, went_back and waits_for_owner.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "at"],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": ["checking", "verified", "installing", "good", "went_back", "waits_for_owner", "refused"]
+        },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "version": { "type": "string" },
+        "reason": { "type": "string" }
+      }
+    },
     "HealthChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -353,6 +368,7 @@
     "record.changed": { "payload": { "$ref": "#/$defs/RecordChanged" } },
     "system.paused": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "system.resumed": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
+    "update.state": { "payload": { "$ref": "#/$defs/UpdateState" } },
     "withheld": { "payload": { "$ref": "#/$defs/Withheld" } }
   }
 }

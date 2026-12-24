@@ -17,6 +17,10 @@ let helperSchemaText = #"""
   "system.key_retired":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/KeyRetiredParams"},"result":{"$ref":"#/$defs/KeyRetiredResult"}},
   "system.grant_revoked":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/GrantRevokedParams"},"result":{"$ref":"#/$defs/GrantRevokedResult"}},
   "system.device_enrol":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/DeviceEnrolParams"},"result":{"$ref":"#/$defs/StoredResult"}},
+  "system.update.state":{"from":"daemon","changes":false,"params":{"$ref":"#/$defs/Nothing"},"result":{"$ref":"#/$defs/UpdateSeen"}},
+  "system.update.verify":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/UpdateVerifyParams"},"result":{"$ref":"#/$defs/Done"}},
+  "system.update.install":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/UpdateInstallParams"},"result":{"$ref":"#/$defs/Done"}},
+  "system.update.back":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/UpdateBackParams"},"result":{"$ref":"#/$defs/Done"}},
   "cred.account_list":{"from":"daemon","changes":false,"params":{"$ref":"#/$defs/Nothing"},"result":{"$ref":"#/$defs/CredentialList"}},
   "cred.release_for_fill":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/SignedParams"},"result":{"$ref":"#/$defs/FillResult"}},
   "cred.otp_latest":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/CodeParams"},"result":{"$ref":"#/$defs/CodeResult"}},
@@ -198,6 +202,7 @@ let helperSchemaText = #"""
   "Receipt":{"type":"object","additionalProperties":false,"required":["level","ref","at"],"properties":{"level":{"$ref":"#/$defs/ReceiptLevel"},"ref":{"$ref":"#/$defs/JsonObject"},"at":{"$ref":"#/$defs/Millis"}}},
   "ReceiptLevel":{"type":"string","enum":["submitted","read_back"]},
   "Redirect":{"type":"object","required":["kind"],"discriminator":{"propertyName":"kind"},"oneOf":[{"$ref":"#/$defs/AppSchemeRedirect"},{"$ref":"#/$defs/LoopbackRedirect"}]},
+  "ReleaseEntry":{"type":"object","additionalProperties":false,"required":["bundleId","version","build","commit","sha256","size","minMacos"],"properties":{"bundleId":{"type":"string","maxLength":200},"version":{"type":"string","maxLength":64},"build":{"type":"integer","minimum":0,"maximum":9007199254740991},"commit":{"type":"string","maxLength":64},"sha256":{"type":"string","maxLength":64},"size":{"type":"integer","minimum":0,"maximum":9007199254740991},"minMacos":{"type":"string","maxLength":32},"schemaVersion":{"type":"integer","minimum":0,"maximum":9007199254740991},"notes":{"type":"string","maxLength":4000}}},
   "ReminderCreateParams":{"type":"object","additionalProperties":false,"required":["title"],"properties":{"list":{"type":"string","maxLength":512},"title":{"type":"string","maxLength":1000},"notes":{"type":"string","maxLength":20000},"due":{"$ref":"#/$defs/EventTime"}}},
   "ReminderListParams":{"type":"object","additionalProperties":false,"required":[],"properties":{"list":{"type":"string","maxLength":512},"dueBefore":{"type":"string","maxLength":64},"completed":{"type":"boolean"},"limit":{"type":"integer","minimum":1,"maximum":100}}},
   "ReminderUpdateParams":{"type":"object","additionalProperties":false,"required":["id","version","changes"],"properties":{"id":{"type":"string","maxLength":512},"version":{"type":"string","maxLength":128},"changes":{"$ref":"#/$defs/JsonObject","maxSize":100000}}},
@@ -227,6 +232,10 @@ let helperSchemaText = #"""
   "TextNewParams":{"type":"object","additionalProperties":false,"required":["cursor","limit"],"properties":{"cursor":{"anyOf":[{"type":"string","maxLength":8192},{"type":"null"}]},"limit":{"type":"integer","minimum":1,"maximum":200}}},
   "TextNewResult":{"type":"object","additionalProperties":false,"required":["items","cursor","reset"],"properties":{"items":{"type":"array","items":{"$ref":"#/$defs/TextMessage"}},"cursor":{"type":"string"},"reset":{"type":"boolean"}}},
   "TextSearchParams":{"type":"object","additionalProperties":false,"required":["text","limit"],"properties":{"text":{"type":"string","maxLength":1000},"chat":{"type":"string","maxLength":512},"after":{"$ref":"#/$defs/Millis"},"before":{"$ref":"#/$defs/Millis"},"limit":{"type":"integer","minimum":1,"maximum":50}}},
-  "TimedEvent":{"type":"object","additionalProperties":false,"required":["kind","local","timeZone"],"properties":{"kind":{"type":"string","const":"timed"},"local":{"type":"string","maxLength":32},"timeZone":{"type":"string","maxLength":64}}}
+  "TimedEvent":{"type":"object","additionalProperties":false,"required":["kind","local","timeZone"],"properties":{"kind":{"type":"string","const":"timed"},"local":{"type":"string","maxLength":32},"timeZone":{"type":"string","maxLength":64}}},
+  "UpdateBackParams":{"type":"object","additionalProperties":false,"required":["authority"],"properties":{"authority":{"$ref":"#/$defs/OwnerSigned"}}},
+  "UpdateInstallParams":{"type":"object","additionalProperties":false,"required":["digest"],"properties":{"digest":{"type":"string","maxLength":64}}},
+  "UpdateSeen":{"type":"object","additionalProperties":false,"required":["state","updater","repository"],"properties":{"state":{"type":"string","enum":["none","staged","placing","watching","good","back"]},"updater":{"type":"boolean"},"repository":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"reason":{"type":"string"},"previous":{"type":"string"}}},
+  "UpdateVerifyParams":{"type":"object","additionalProperties":false,"required":["authority","release"],"properties":{"authority":{"$ref":"#/$defs/OwnerSigned"},"release":{"$ref":"#/$defs/ReleaseEntry"}}}
   }}
   """#

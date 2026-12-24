@@ -109,6 +109,89 @@ public struct HelloAnswer: Codable, Sendable, Equatable {
   }
 }
 
+public struct UpdateCurrent: Codable, Sendable, Equatable {
+  public var version: String
+  public var commit: String
+
+  public init(version: String, commit: String) {
+    self.version = version
+    self.commit = commit
+  }
+}
+
+public struct UpdateOffer: Codable, Sendable, Equatable {
+  public var version: String
+  public var commit: String
+  public var digest: String
+  public var notes: String
+
+  public init(version: String, commit: String, digest: String, notes: String) {
+    self.version = version
+    self.commit = commit
+    self.digest = digest
+    self.notes = notes
+  }
+}
+
+/// The kept build before. dataFrom: going back loses what came after it.
+public struct UpdatePrevious: Codable, Sendable, Equatable {
+  public var version: String
+  public var until: Millis
+  public var dataFrom: Millis?
+
+  public init(version: String, until: Millis, dataFrom: Millis? = nil) {
+    self.version = version
+    self.until = until
+    self.dataFrom = dataFrom
+  }
+}
+
+/// ways: whether this Mac can be updated from elsewhere at all.
+public struct UpdateStatus: Codable, Sendable, Equatable {
+  public var current: UpdateCurrent
+  public var available: UpdateOffer?
+  public var previous: UpdatePrevious?
+  public var state: UpdateState?
+  public var checkedAt: Millis?
+  public var ways: Ways
+
+  public init(current: UpdateCurrent, available: UpdateOffer? = nil, previous: UpdatePrevious? = nil, state: UpdateState? = nil, checkedAt: Millis? = nil, ways: Ways) {
+    self.current = current
+    self.available = available
+    self.previous = previous
+    self.state = state
+    self.checkedAt = checkedAt
+    self.ways = ways
+  }
+
+  public enum Ways: OpenEnum {
+    case ready
+    case noUpdater
+    case noSource
+    case unknown(String)
+
+    public static let known: [Self] = [.ready, .noUpdater, .noSource]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "ready": self = .ready
+      case "no_updater": self = .noUpdater
+      case "no_source": self = .noSource
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .ready: "ready"
+      case .noUpdater: "no_updater"
+      case .noSource: "no_source"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 /// A ClientEntry with its ledger line n; seqs as in purge.applied.
 public struct MissedEntry: Codable, Sendable, Equatable {
   public var kind: Kind
@@ -2848,6 +2931,9 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/health", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/resume", auth: .device, approvalKey: ["resume"], mutation: true, transient: false),
+    Route(method: "GET", path: "/update", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/update/start", auth: .device, approvalKey: ["release"], mutation: true, transient: false),
+    Route(method: "POST", path: "/update/back", auth: .device, approvalKey: ["rollback"], mutation: true, transient: false),
     Route(method: "POST", path: "/blobs", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),

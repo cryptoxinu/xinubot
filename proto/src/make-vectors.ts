@@ -300,6 +300,12 @@ good(
   'OwnerBody',
   owner('release', { version: '1.4.0', commit: 'c'.repeat(40), digest: digest('release') }),
 );
+good('owner, rollback', 'OwnerBody', owner('rollback', { version: '1.3.0' }));
+good(
+  'owner, rollback that loses data',
+  'OwnerBody',
+  owner('rollback', { version: '1.3.0', dataFrom: 1_766_000_000_000 }),
+);
 good(
   'owner, device with an approval key',
   'OwnerBody',

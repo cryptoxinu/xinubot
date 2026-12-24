@@ -285,6 +285,60 @@ public struct LeaseChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// Where an update of Xinu Bot stands. version: the build that is meant. reason: a code, for refused, went_back and waits_for_owner.
+public struct UpdateState: Codable, Sendable, Equatable {
+  public var state: State
+  public var at: Millis
+  public var version: String?
+  public var reason: String?
+
+  public init(state: State, at: Millis, version: String? = nil, reason: String? = nil) {
+    self.state = state
+    self.at = at
+    self.version = version
+    self.reason = reason
+  }
+
+  public enum State: OpenEnum {
+    case checking
+    case verified
+    case installing
+    case good
+    case wentBack
+    case waitsForOwner
+    case refused
+    case unknown(String)
+
+    public static let known: [Self] = [.checking, .verified, .installing, .good, .wentBack, .waitsForOwner, .refused]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "checking": self = .checking
+      case "verified": self = .verified
+      case "installing": self = .installing
+      case "good": self = .good
+      case "went_back": self = .wentBack
+      case "waits_for_owner": self = .waitsForOwner
+      case "refused": self = .refused
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .checking: "checking"
+      case .verified: "verified"
+      case .installing: "installing"
+      case .good: "good"
+      case .wentBack: "went_back"
+      case .waitsForOwner: "waits_for_owner"
+      case .refused: "refused"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct HealthChanged: Codable, Sendable, Equatable {
   public var component: String
   public var state: String
@@ -458,6 +512,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case recordChanged(RecordChanged)
     case systemPaused(PausedOrResumed)
     case systemResumed(PausedOrResumed)
+    case updateState(UpdateState)
     case withheld(Withheld)
     case unknown(String, JSONValue)
 
@@ -496,6 +551,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .recordChanged: "record.changed"
       case .systemPaused: "system.paused"
       case .systemResumed: "system.resumed"
+      case .updateState: "update.state"
       case .withheld: "withheld"
       case .unknown(let tag, _): tag
       }
@@ -555,6 +611,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "record.changed": self.payload = .recordChanged(try values.decode(RecordChanged.self, forKey: .payload))
     case "system.paused": self.payload = .systemPaused(try values.decode(PausedOrResumed.self, forKey: .payload))
     case "system.resumed": self.payload = .systemResumed(try values.decode(PausedOrResumed.self, forKey: .payload))
+    case "update.state": self.payload = .updateState(try values.decode(UpdateState.self, forKey: .payload))
     case "withheld": self.payload = .withheld(try values.decode(Withheld.self, forKey: .payload))
     default: self.payload = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .payload) ?? .null)
     }
@@ -601,6 +658,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .recordChanged(let value): try values.encode(value, forKey: .payload)
     case .systemPaused(let value): try values.encode(value, forKey: .payload)
     case .systemResumed(let value): try values.encode(value, forKey: .payload)
+    case .updateState(let value): try values.encode(value, forKey: .payload)
     case .withheld(let value): try values.encode(value, forKey: .payload)
     case .unknown(_, let value): try values.encode(value, forKey: .payload)
     }

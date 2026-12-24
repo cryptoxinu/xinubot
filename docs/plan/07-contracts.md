@@ -244,6 +244,7 @@ and `state.changed` are the two exceptions: they are sent live without a `seq` a
 | `automation.changed` | bot, slug, version, approved version, enabled, holds |
 | `record.changed` | space, collection, record id, `rev` (drives the `tracker` trigger and phone views) |
 | `system.paused`, `system.resumed` | `by`; on `system.paused` also `nextExpectedAt?`, when the Mac is expected back after a planned stop (R-332). The event comes once more when that time comes or changes while the pause stands |
+| `update.state` | `state` (checking, verified, installing, good, went_back, waits_for_owner, refused), `at`, `version?`, `reason?`: where an update of Xinu Host stands (R-334) |
 | `withheld` | nothing: what a device gets, under the same `seq`, in place of any event of a thread that is private to another device (R-127) |
 
 **Run states.** Active: `queued`, `running`, `needs_owner`. Terminal: `succeeded`, `nothing_to_do`, `failed`,
@@ -342,6 +343,9 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `GET /models/usage` | For each sign-in and each bot what was used `today` and this `month` (`requests`, `tokens`, `costMicro`); for a sign-in also its `state`, `paidBy` (request, plan), `freeAt?` and `left`: `tokens`, `requests`, `creditMicro` and `sharedCreditMicro`, each `{left, of?, resetsAt?}` and there only when known, or `unknown` when none is. `unassigned?` is what no sign-in of now has (L40) |
 | `GET /health` | Component and permission states, automatic macOS restarts among them, and `dates[]`, `{kind, name, at, action}`: every clock that can stop something (phone build, Mac profile, developer membership, the relay's bill, sign-ins, grants, restore drill) (R-122) |
 | `POST /pause`, `POST /resume` **K** | Kill switch level one. **K** applies to `resume` |
+| `GET /update` | `{ current, available?, previous?, state?, checkedAt?, ways }`. `available` is the newest release that the weekly check found, with `version`, `commit`, `digest` and `notes`; `previous` the kept build before, with `version`, `until` and, when going back loses data, `dataFrom`; `ways` is `ready`, `no_updater` or `no_source` |
+| `POST /update/start` **K** | An `OwnerBody` of kind `release` for the build that `GET /update` offers. Nothing is fetched before it. The helper checks the signature and the build itself (SEC-291). `conflict` with `details.reason` `update_running` while one goes on |
+| `POST /update/back` **K** | An `OwnerBody` of kind `rollback` with the `version` of the kept build and, when data is lost, the `dataFrom` that the owner was shown. While an unfinished update waits, this route and `GET /update` are the only ones that answer; every other says `conflict` with `details.reason` `update_waits` |
 | `POST /blobs`, `GET /blobs/{sha}` | Attachments. A device reads a file that it uploaded in the last 24 hours, or that a message, unsent text, card, draft, step, action or session shows in a thread it sees. It names a file in a message or in unsent text when it uploaded it in that time or when this same thread shows it already. Anything else is `not_found`, whether the host holds the bytes or not, and an upload is always taken in full and answered alike, so nobody learns that somebody else has them. After `not_found` for a file it still holds, a client uploads it again |
 | `POST /push/register` | `{kind: alert or live_activity, token, environment, topic, pushKey, runId?, buildExpiresAt?}` |
 | `WS /computer/{id}` | Live view of one leased tab; input only while the owner holds a control session |
@@ -577,6 +581,7 @@ type OwnerBody = { v: 1; expiresAt: number; epoch: number; deviceId: string; non
   | { kind: 'folder'; folderId: string; path: string; access: 'read' | 'write'; space: string }
   | { kind: 'resolve'; actionId: string; outcome: 'confirmed' | 'failed' }
   | { kind: 'release'; version: string; commit: string; digest: string }   // one for each release; the helper checks it, R-263
+  | { kind: 'rollback'; version: string; dataFrom?: number }   // back to the kept build; dataFrom: what is lost, as shown
   | { kind: 'device'; offerId: string; offerIssuedAt: number; offerExpiresAt: number; name: string;
       deviceKind: 'mac' | 'phone'; signPub: string; approvePub?: string; hostInstalled: boolean });
 type AutomationRef = { bot: string; slug: string; version: number; digest: string };   // digest: bindings included
@@ -805,6 +810,7 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 | Namespace | Operations |
 |---|---|
 | `system` | `health`, `session_state`, `keep_awake`, `notify`, `secret_get(name)` (allowlist), `secret_put(name, value)` (from the secure form only), `secret_store(name, value)` (tokens the daemon obtained or refreshed; only the names `connector.<account id>` and `mcp.<server id>`; it cannot read), `secret_delete(name)` (names of the kinds `connector.`, `mcp.`, `site.`, `provider.` and `hook.`, when the owner removes the thing they belong to; never `daemon.identity` or `backup.key`), `local_auth(purpose)` (the L08 brief lists the purposes), `pairing_cancel(pairingId)` (the daemon has ended that attempt, so its window closes), `device_revoked(deviceId, keyIds)`, `key_retired(keyId, activates?)` (`activates`: the replacement that is now in force; without it nothing gains trust, R-142), `grant_revoked(grantId)`, `device_enrol(deviceId, keyId, owner, offer)` (checks that an enrolled approval key signed the `device` body, or that the owner confirmed at Xinu Host with local authentication, before it stores the new approval key) |
+| `system.update` | `state` (what the program that puts builds in place says), `verify(authority, release)`, `install(digest)`, `back(authority)`: L86. The helper checks the signed body against the keys it enrolled and takes nothing else as leave |
 | `cred` | `account_list` (names only), `release_for_fill(content, payload, authority)`, `otp_latest(match, content, payload, authority)`, `vault_sync` |
 | `apple.messages` | `search`, `history`, `new_since(cursor)`, `send(content, payload, authority)` |
 | `apple.calendar` | `list`, `get`, `create`, `update`, `delete`, `changes_since` |
@@ -1078,6 +1084,7 @@ installation's account. A run's workspace is the only path in it that tools may 
 | `vm/` | Virtual machine disk images | content | no |
 | `run/` | Sockets and the writer's lock file | metadata | no |
 | `previous/` | The last good build of Xinu Host and, where installed on the same Mac, of the chat app, and, until its time is up, a snapshot from before an update; a purge deletes the snapshot at once | content | no |
+| `update/` | The journal of an update, the downloaded image until it is in place, and the working copy of the listener that waits for the owner's word (L86) | content | no |
 | `backup/`, `restore/` | Staging files of a running backup or restore, emptied after every run and at every start; the L34 brief lists them and the journal and report among them that are `metadata` | content | no |
 | `backup-index.json` | Names of the blobs already stored at the destination; outside `backup/`, so that emptying it loses nothing | metadata | no |
 | `desktop/act-journal.jsonl` | On each machine, in the helper's folder: action ids, digests and results of desktop acts | metadata | no |
@@ -1403,7 +1410,7 @@ Names that wait for their lane, as the rest of this section. Those of R-343 are 
 | L85b | route, events, card | `POST /host/restart/prepare`; `host.restarting`, `host.low_power`; card `host_restart` | The signed act before an administrator restarts the Mac. No route restarts it |
 | L85b | "Set up" row | `host` | After `permissions` |
 | L86 | routes, events | `GET /update`, `POST /update/start`, `POST /update/back`; `update.state` | Signed with an `OwnerBody` of kind `release` or `rollback` |
-| L86 | helper | `system.update.verify`, `install`, `back` | The helper checks the signed body itself (SEC-291) |
+| L86 | helper | `system.update.verify`, `install`, `back`, `state` | The helper checks the signed body itself (SEC-291). Built, with what CHANGES 520 to 524 say |
 | L87 | tables | `run_legs`, `wishes` | Content, by the labels of the run's thread |
 | L87 | events, tool, route | `run.leg`; `run.waits` with `needs: limit` and a reason; tool `wish`; `GET /wishes` | One line for each leg; the list "Wishes" |
 | L41a | manifest | `Step.trigger.kind = manual`; `Step.expects`; `Use.operation` with `POST`, `path`, `kind: query`; `System.feeds` | Rules 44 to 47 of L41's brief |

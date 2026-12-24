@@ -373,6 +373,18 @@ export interface OwnerRelease {
   digest: string;
 }
 
+/** Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown. */
+export interface OwnerRollback {
+  v: 1;
+  kind: "rollback";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  version: string;
+  dataFrom?: number;
+}
+
 export interface OwnerDevice {
   v: 1;
   kind: "device";
@@ -390,7 +402,7 @@ export interface OwnerDevice {
   hostInstalled: boolean;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerDevice;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice;
 
 export interface PairingOffer {
   v: 1;
@@ -863,6 +875,14 @@ export interface LeaseChanged {
   lease: LeaseRecord;
 }
 
+/** Where an update of Xinu Bot stands. version: the build that is meant. reason: a code, for refused, went_back and waits_for_owner. */
+export interface UpdateState {
+  state: "checking" | "verified" | "installing" | "good" | "went_back" | "waits_for_owner" | "refused";
+  at: Millis;
+  version?: string;
+  reason?: string;
+}
+
 export interface HealthChanged {
   component: string;
   state: string;
@@ -1219,6 +1239,35 @@ export interface HelloAnswer {
   protocol: ProtocolRange;
   refused?: "client_too_old" | "daemon_too_old";
   signature: string;
+}
+
+export interface UpdateCurrent {
+  version: string;
+  commit: string;
+}
+
+export interface UpdateOffer {
+  version: string;
+  commit: string;
+  digest: string;
+  notes: string;
+}
+
+/** The kept build before. dataFrom: going back loses what came after it. */
+export interface UpdatePrevious {
+  version: string;
+  until: Millis;
+  dataFrom?: Millis;
+}
+
+/** ways: whether this Mac can be updated from elsewhere at all. */
+export interface UpdateStatus {
+  current: UpdateCurrent;
+  available?: UpdateOffer;
+  previous?: UpdatePrevious;
+  state?: UpdateState;
+  checkedAt?: Millis;
+  ways: "ready" | "no_updater" | "no_source";
 }
 
 /** A ClientEntry with its ledger line n; seqs as in purge.applied. */
@@ -2246,6 +2295,44 @@ export interface DeviceEnrolParams {
   offer: PairingOffer;
 }
 
+/** Xinu Host in release.json. sha256 is that of the disk image. */
+export interface ReleaseEntry {
+  bundleId: string;
+  version: string;
+  build: number;
+  commit: string;
+  sha256: string;
+  size: number;
+  minMacos: string;
+  schemaVersion?: number;
+  notes?: string;
+}
+
+/** The image lies in update/staging of the data folder, under its digest. */
+export interface UpdateVerifyParams {
+  authority: OwnerSigned;
+  release: ReleaseEntry;
+}
+
+export interface UpdateInstallParams {
+  digest: string;
+}
+
+export interface UpdateBackParams {
+  authority: OwnerSigned;
+}
+
+/** What the program that puts builds in place says. repository: where releases lie, as this build was made; empty: nowhere. */
+export interface UpdateSeen {
+  state: "none" | "staged" | "placing" | "watching" | "good" | "back";
+  updater: boolean;
+  repository: string;
+  from?: string;
+  to?: string;
+  reason?: string;
+  previous?: string;
+}
+
 export interface CredentialEntry {
   accountId: AccountId;
   fields: string[];
@@ -2829,6 +2916,7 @@ export type EventFrame =
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
   | (EventFields & { type: "system.resumed"; payload: PausedOrResumed })
+  | (EventFields & { type: "update.state"; payload: UpdateState })
   | (EventFields & { type: "withheld"; payload: Withheld });
 
 export type LiveFrame =
@@ -2888,6 +2976,7 @@ export interface EventPayloads {
   "record.changed": RecordChanged;
   "system.paused": PausedOrResumed;
   "system.resumed": PausedOrResumed;
+  "update.state": UpdateState;
   "withheld": Withheld;
 }
 
@@ -2898,7 +2987,7 @@ export interface LiveEventPayloads {
   "state.changed": OwnerStateEntry;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","system.paused","system.resumed","withheld"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","system.paused","system.resumed","update.state","withheld"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","client_too_old","daemon_too_old"] as const satisfies ErrorCode[];
 
@@ -3015,6 +3104,9 @@ export const ROUTES = {
   "GET /health": {"method":"GET","path":"/health","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /pause": {"method":"POST","path":"/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /resume": {"method":"POST","path":"/resume","auth":"device","approvalKey":["resume"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "GET /update": {"method":"GET","path":"/update","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /update/start": {"method":"POST","path":"/update/start","auth":"device","approvalKey":["release"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /update/back": {"method":"POST","path":"/update/back","auth":"device","approvalKey":["rollback"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /blobs": {"method":"POST","path":"/blobs","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /blobs/{sha}": {"method":"GET","path":"/blobs/{sha}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /push/register": {"method":"POST","path":"/push/register","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -3042,6 +3134,10 @@ export interface HelperParams {
   "system.key_retired": KeyRetiredParams;
   "system.grant_revoked": GrantRevokedParams;
   "system.device_enrol": DeviceEnrolParams;
+  "system.update.state": Nothing;
+  "system.update.verify": UpdateVerifyParams;
+  "system.update.install": UpdateInstallParams;
+  "system.update.back": UpdateBackParams;
   "cred.account_list": Nothing;
   "cred.release_for_fill": SignedParams;
   "cred.otp_latest": CodeParams;
@@ -3122,6 +3218,10 @@ export interface HelperResults {
   "system.key_retired": KeyRetiredResult;
   "system.grant_revoked": GrantRevokedResult;
   "system.device_enrol": StoredResult;
+  "system.update.state": UpdateSeen;
+  "system.update.verify": Done;
+  "system.update.install": Done;
+  "system.update.back": Done;
   "cred.account_list": CredentialList;
   "cred.release_for_fill": FillResult;
   "cred.otp_latest": CodeResult;
