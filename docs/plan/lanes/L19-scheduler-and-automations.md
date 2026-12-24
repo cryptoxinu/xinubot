@@ -58,7 +58,7 @@ Each slice is built, gated, audited and merged alone.
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
 | L19a, scheduler | 2 | L03, L06, L07, L09b, L11, L16, L42c | 1 to 32, 44 to 61 | "Files", first list | First test table | "Gate, L19a" |
-| L19b, triggers | 3 | L14, L19a | 33 to 43 | "Files", second list | Second test table | "Gate, L19b" |
+| L19b, triggers | 3 | L14, L19a | 33 to 43, 62, 63 | "Files", second list | Second test table | "Gate, L19b" |
 
 Until L19b is merged the schema accepts every trigger, and enabling any but `cron` and `once` answers `unsupported`.
 
@@ -79,6 +79,27 @@ Only these. Do not load the rest of the plan.
   `01-product.md` scenario S7
 - "Interfaces". L19a: L03 (queue, limits, `registerSystemJob`), L06 (`setUnattendedGate`), L07 (`SandboxRunner`), L09b
   (`PushGate`), L11 (`home/`), L16 (`EgressProxy`, fetch). L19b: L14, L07 (folders)
+
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact. This
+section is for L19b; L19a is not merged.
+
+| Fact | Where | What follows |
+|---|---|---|
+| Nothing of the scheduler is built. The engine has the two seams it will use: `registerSystemJob(name, schedule, fn)` and `setAutomationGate(fn, accounts?)`; the tables `automations`, `occurrences`, `deliveries` and `cursors` are in the schema | `daemon/src/engine/registry.ts`, `proto/schema/store.json` | L19b opens when L19a and L14 are merged and takes `fire`, `registerGate` and the holds from L19a's code |
+| What a site asks of programs is read by a built port: `robots(origin, path)` answers `allowed`, `disallowed`, `none` or `unreachable`, kept for a day | `daemon/src/web/robots.ts`, port `robots` | Rule 63. A page that is watched every few minutes is the case R-379 speaks of, and the brief did not ask |
+| The places that ship with us, for a `registered` source | `daemon/src/sources/origins.json`, port `reviewedSources` | Rule 39 reads them through the port and holds no list of its own |
+| The helper stores and reads a named secret | `system.secret_put`, `system.secret_get` in `proto/schema/helper.json` | Rule 62: the key of a hook is made by code and stored there. No form takes it |
+| No connector and no tracker is built | `PROGRESS.md` | `message`, `calendar` and `tracker` are tested with fixture sources (`source.fixtures`); enabling one before its lane is merged answers `unsupported`, as rule 36 says |
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| One signature when an automation with a trigger is enabled (L19a's rule 3) | When he asked for it in a sentence and the card is in front of him | It stays disabled |
+| For a hook: he pastes the key the card shows into the program that calls | Once, right after enabling | That program's calls answer 401 |
+| Nothing else. No key to invent, no folder to pick from a list, no page to describe: the sentence names it | | |
 
 ## In scope
 
@@ -213,7 +234,7 @@ state route without opening the app (L09b's notification category `reminder`).
 
 **Webhook** (L19b). `POST /v1/hooks/{hook}`, body at most 256 KB. Headers: `X-Xinu-Timestamp` (UTC seconds),
 `X-Xinu-Delivery` (1 to 128 of `A-Z a-z 0-9 _ -`), `X-Xinu-Signature`: `v1=` and the hex HMAC-SHA256 over
-`timestamp.delivery.body`. The key is the secret `hook.<hook>`, from the secure form. The reply is 202 `{occurrenceId}`.
+`timestamp.delivery.body`. The key is the secret `hook.<hook>`, made by code (rule 62); nobody types one. The reply is 202 `{occurrenceId}`.
 
 ## Behaviour
 
@@ -291,7 +312,7 @@ state route without opening the app (L09b's notification category `reminder`).
 | 49 | **It fires without a model.** Code writes one `reminder` card and one push with the text. Done ends a `once` reminder and this occurrence of a repeating one. Snooze writes one new occurrence at the chosen time, with the key `z:<occurrence id>:<n>`. Neither needs a signature, from the card or from the push. A reminder is never held for `unread` or `failures`. |
 | 50 | **Whose words.** `provenance` is `user` when the route made it, or when the text and the time stand in the owner's own message of this turn; code compares them. Then quiet hours and the daily cap do not hold it back: the owner chose the time. Any other reminder is `bot`: it follows quiet hours and the cap, and counts among the 20 free things a bot may make in a day. One made in an `untrusted` context also raises one `notice` with undo, and its card names what was being read. |
 | 51 | **Time.** The zone is `owner` unless the owner named a place or a zone: "at 9" means 9 where the owner is (rule 12). After the host was down, asleep or paused, a `once` reminder that is at most 30 days late is delivered at once and says when it was due; a repeating one delivers its newest firing and folds the older ones (rule 13). The next due reminder counts for `nextExpectedAt` (rule 47). |
-| 52 | **One place for each reminder.** This lane holds reminders that Xinu Bot delivers. When the owner says "in Reminders", names one of their lists, or has set the item `reminders.store` to `apple`, the bot calls L23's `reminders.create` and this lane makes nothing: Apple's app notifies. A reminder that follows a tracker row, such as a rental car, is L24's and fires through its registered source. Nothing is copied from one place to another, so nothing notifies twice. |
+| 52 | **One place for each reminder.** This lane holds reminders that Xinu Bot delivers. When the owner says "in Reminders", names one of their lists, or has set the item `reminders.store` to `apple`, the bot calls `reminders.create`, which is L91b's (R-449, R-520), and this lane makes nothing: Apple's app notifies. Until L91b is merged that call answers that Apple's lists come with it, and the reminder is kept here. A reminder that follows a tracker row, such as a rental car, is L24's and fires through its registered source. Nothing is copied from one place to another, so nothing notifies twice. |
 
 ### L19a: code first, and days on which nothing happens
 
@@ -322,6 +343,8 @@ state route without opening the app (L09b's notification category `reminder`).
 | 41 | **`webhook`.** Valid signature (constant-time comparison) and a timestamp within 300 seconds. Unknown hook, bad signature and old timestamp give the same 401. Headers are checked before the body. 30 a minute a hook. |
 | 42 | A repeated delivery id returns the first reply and runs nothing. The body is untrusted. The route has a loopback listener of its own that this lane adds (R-351), for programs on the host or behind a way in that the owner runs, and for callers the owner listed. It never comes over the link. |
 | 43 | While paused, sources are not polled and webhooks get 503. A source then continues from its saved position. |
+| 62 | **The key of a hook is made here.** When a `webhook` automation is enabled, code makes 32 random bytes and stores them as `hook.<hook>` through the helper. The answer of the enabling to the device that signed carries the key once, and the card shows it with "Copy" beside the three header names until it is closed. It is in no event, log, prompt or chat. "New key" on the automation makes another, and the old one answers 401 from that moment. The owner invents and types no key. |
+| 63 | **A page that is watched is one its site lets programs read** (R-379). Before the first reading of an `event_source` of type `web`, and once a day after, code asks the built `robots(origin, path)`. On `disallowed`, enabling answers `not_allowed` with one sentence: "This site asks programs not to read that page. I can look at it when you ask." A watch whose page is closed later gets the hold `site_rules` and one `notice`, and is no failure; it is asked again daily and goes on by itself when the site allows it. `allowed`, `none` and `unreachable` run. |
 
 ## Files
 
@@ -386,7 +409,8 @@ All use the fake clock.
 | `source.fixtures`, `source.registered` | integration | `message` and `calendar` with a fixture source; no source; an account that needs sign-in or is paused. Cadence, `nextAt`, `sourceChanged`, and `recheck` that answers null before the start and before delivery |
 | `event_source.cases`, `file.places` | integration | The S7 watch as an `event_source`, with the same counts; first reading, each `state`, `cooldown`, a refused page, a private address. Links out of the folder, sensitive paths, a burst, a rename, a revoked folder |
 | `bot.no_loops`, `webhook.attacks` | integration | Rule 40, with a circle of three. ST-53; equal answers for unknown hook and bad signature, oversize body, flood, paused |
-| `events.labels`, `daemon.triggers` | integration | Each kind gives a tainted run where its source is untrusted; another space is refused. A signed webhook to the built daemon starts one run |
+| `webhook.key_made`, `event_source.site_rules` | integration | Rule 62: enabling a hook stores a key nobody typed; the answer to the signing device holds it once and a later read does not; no event, log line or prompt holds it; after "New key" the old one gets 401. Rule 63: a fixture site that closes the path: not enabled, the one sentence; one that closes it later: held, one notice, no further request for the page; a site without the file runs |
+| `events.labels`, `daemon.triggers` | integration | Each kind gives a tainted run where its source is untrusted; another space is refused. A signed webhook to the built daemon starts one run. He says "tell me when the price on this page drops under 400": one card, one signature, the fixture page changes twice inside the cooldown and one delivery is in the inbox; a quiet day has no model call |
 
 ## Gate
 

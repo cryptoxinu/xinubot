@@ -35,12 +35,12 @@ async function withFiles(t: TestContext) {
   await d.host.port('backupService').idle();
   return { d, disk };
 }
-/** Every row but those that note the test itself. */
+/** Every row but those that note the test itself, or when the daemon beside it last did its own work of each minute. */
 const allRows = (d: WholeDaemon): Record<string, unknown[]> =>
   Object.fromEntries(
     d
       .rows(
-        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT IN ('meta', 'audit_log', 'owner_state') ORDER BY 1",
+        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT IN ('meta', 'audit_log', 'owner_state', 'system_jobs') ORDER BY 1",
       )
       .map(({ name }) => [String(name), d.rows(`SELECT * FROM "${String(name)}"`)]),
   );
@@ -71,7 +71,11 @@ test('restore_test.isolated: the test runs the whole restore on a copy, which is
   assert.equal(newer(since[2] ?? 0), read().length);
   assert.deepEqual([allRows(d), d.store.head().epoch], before);
   assert.deepEqual(readdirSync(disk, { recursive: true }).sort(), there);
-  const asked = d.mac.calls.slice(seen).map((c) => c.method);
+  // The daemon itself asks after the health of the Mac each minute, however long the test takes.
+  const asked = d.mac.calls
+    .slice(seen)
+    .map((c) => c.method)
+    .filter((m) => m !== 'system.health');
   assert.ok(
     asked.every((m) => ['backup.stat', 'backup.list', 'backup.get', 'system.secret_get'].includes(m)),
     asked.join(),
