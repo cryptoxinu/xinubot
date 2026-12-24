@@ -81,9 +81,6 @@ importers:
       csv-parse:
         specifier: 7.0.3
         version: 7.0.3
-      html-entities:
-        specifier: 2.6.0
-        version: 2.6.0
       linkedom:
         specifier: 0.18.15
         version: 0.18.15
@@ -99,9 +96,6 @@ importers:
       tree-sitter-bash:
         specifier: 0.25.1
         version: 0.25.1
-      wasm-xlsxwriter:
-        specifier: 0.13.3
-        version: 0.13.3
       web-tree-sitter:
         specifier: 0.27.3
         version: 0.27.3
@@ -909,9 +903,6 @@ packages:
   uri-js@4.4.1:
     resolution: {integrity: sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg==}
 
-  wasm-xlsxwriter@0.13.3:
-    resolution: {integrity: sha512-0i1Sk0GUJOIFqlGnfSJXXPehcTEa0HRZ/Sb936JzVAoARCr+MWQ+PX0z8ZF9nILKrX3Pc5+FBrMnZpd0beq6pw==}
-
   web-tree-sitter@0.27.3:
     resolution: {integrity: sha512-SBd9kag4k16bwomKQ/vMEEAZGsgJkIGaDErvOrCPgRM9W1pPe5C3YOnmQnvEWovAEGEVccm+qgdt3rWkD8Q0pA==}
 
@@ -1662,8 +1653,6 @@ snapshots:
   uri-js@4.4.1:
     dependencies:
       punycode: 2.3.1
-
-  wasm-xlsxwriter@0.13.3: {}
 
   web-tree-sitter@0.27.3: {}
 

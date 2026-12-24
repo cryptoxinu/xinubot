@@ -388,8 +388,11 @@ function sayUnits(q: SheetQuery, fields: Fields, telling: Telling): void {
   }
 }
 
-/** Answers a typed question about one table. All arithmetic is decimal, and all of it is here. */
-export async function runQuery(book: Book, tag: string, q: SheetQuery): Promise<QueryResult> {
+/**
+ * Answers a typed question about one table. All arithmetic is decimal, and all of it is here. `second`: the other file
+ * that a lookup reads its table from.
+ */
+export async function runQuery(book: Book, tag: string, q: SheetQuery, second?: Book): Promise<QueryResult> {
   const check = new SumCheck(book);
   const table = await tableBy(book, q.table, check, q.read);
   const [skipped, telling, fields] = [new Skipped(), new Telling(), new Fields(table)];
@@ -408,8 +411,13 @@ export async function runQuery(book: Book, tag: string, q: SheetQuery): Promise<
   ];
   if (q.lookup !== undefined) {
     const { lookup } = q;
-    const other = await tableBy(book, lookup.table, check);
+    const other = await tableBy(
+      second ?? book,
+      lookup.table,
+      second === undefined ? check : new SumCheck(second),
+    );
     telling.add(other);
+    if (second !== undefined) telling.add(second);
     const before = new Fields(table);
     const isUsed = usedNames.some((n) => !before.has(n));
     rows = joinRows({ lookup, fields, other, rows, skipped, telling, isUsed });

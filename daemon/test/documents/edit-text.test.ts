@@ -13,7 +13,7 @@ import { writeZip } from '../fixtures/workbooks/zip.ts';
 import { readFile } from './support/books.ts';
 
 const docOf = async (bytes: Buffer): Promise<Doc> => {
-  const opened = await open(bytes, 'a.docx');
+  const opened = await open(bytes, { name: 'a.docx' });
   return 'doc' in opened ? opened.doc : assert.fail('it is a text');
 };
 /** Changes a file and has the change checked. Gives the file with what was told of it. */

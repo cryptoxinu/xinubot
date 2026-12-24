@@ -135,7 +135,7 @@ function formatsIn(parts: Parts, main: string): (style: string | undefined) => F
 
 const DAY_MS = 86_400_000;
 /** The number of a day in one of the two systems. The system of 1900 has a 29 February in that year. */
-function serialOf(text: string, from1904: boolean): string | null {
+export function serialOf(text: string, from1904: boolean): string | null {
   const ms = Date.parse(text.includes('T') ? `${text}Z` : `${text}T00:00:00Z`);
   if (Number.isNaN(ms)) return null;
   const day = Math.floor(ms / DAY_MS);
@@ -148,6 +148,12 @@ function serialOf(text: string, from1904: boolean): string | null {
 const LONGEST = 32_767;
 // eslint-disable-next-line no-control-regex -- signs that no XML can hold
 const NO_XML = /[\0-\x08\x0b-\x1f\ufffe\uffff]/;
+
+export function checkText(value: string, ref: string): void {
+  // `_x0041_` stands for a letter in these files, so such a text would come back as another one.
+  if (value.length > LONGEST || NO_XML.test(value) || /_x[0-9a-f]{4}_/i.test(value) || !value.isWellFormed())
+    throw wrong(`the new text of ${ref} is longer than a cell can hold or has signs that no cell can hold`);
+}
 
 /** The type and the inside of a cell with this value. */
 function contentOf(
@@ -174,15 +180,13 @@ function contentOf(
   }
   if (value.startsWith('=') && !o.formulasAsText)
     throw needsApp(`the new value of ${ref} is a formula, and only the app can work one out`);
-  // `_x0041_` stands for a letter in these files, so such a text would come back as another one.
-  if (value.length > LONGEST || NO_XML.test(value) || /_x[0-9a-f]{4}_/i.test(value) || !value.isWellFormed())
-    throw wrong(`the new text of ${ref} is longer than a cell can hold or has signs that no cell can hold`);
+  checkText(value, ref);
   return {
     type: ' t="inlineStr"',
     body: `<${p}is><${p}t xml:space="preserve">${escaped(value)}</${p}t></${p}is>`,
   };
 }
-function digitsOf(n: string, ref: string): string {
+export function digitsOf(n: string, ref: string): string {
   if (!/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(n) || !Number.isFinite(Number(n)))
     throw wrong(`the new value of ${ref} is no number`);
   if (

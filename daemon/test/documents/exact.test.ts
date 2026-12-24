@@ -12,7 +12,10 @@ async function said(
   ask: Ask,
 ): Promise<{ refused?: string; exact?: boolean; lines: string[] }> {
   try {
-    const { answer } = await parse(bytes, { name: 'file', tag: tagOf(bytes), withEntries: false }, ask);
+    const { answer } = await parse(
+      { files: { input: { name: 'file', tag: tagOf(bytes) } }, withEntries: false, ask },
+      () => bytes,
+    );
     assert.equal(typeof answer['exact'], 'boolean', `${ask.op} says whether it is exact`);
     return {
       exact: answer['exact'] === true,

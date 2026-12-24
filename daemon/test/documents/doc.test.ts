@@ -165,13 +165,13 @@ test('open.limits: a document that is locked, too large, damaged or of another k
   await refuses(readFile(Buffer.from('%PDF-1.7\nnothing')), /no sound PDF/, 'invalid_file');
   const zip = (...names: string[]) => writeZip(names.map((n) => [n, 'x'] as const));
   await refuses(
-    open(zip('Index/Document.iwa'), 'a.numbers'),
+    open(zip('Index/Document.iwa'), { name: 'a.numbers' }),
     /Numbers cannot be read.*saved as/,
     'unsupported',
   );
-  await refuses(open(zip('Index.zip'), 'x'), /Numbers, Pages or Keynote/, 'unsupported');
-  await refuses(open(zip('mimetype', 'content.xml'), 'a.ods'), /OpenDocument/, 'unsupported');
-  await refuses(open(zip('a.txt'), 'a.zip'), /no Office file/, 'invalid_file');
-  await refuses(open(Buffer.from('{\\rtf1 x}'), 'a.rtf'), /RTF/, 'unsupported');
-  await refuses(open(Buffer.from([1, 0, 2, 255, 0]), 'a.bin'), /no text/, 'invalid_file');
+  await refuses(open(zip('Index.zip'), { name: 'x' }), /Numbers, Pages or Keynote/, 'unsupported');
+  await refuses(open(zip('mimetype', 'content.xml'), { name: 'a.ods' }), /OpenDocument/, 'unsupported');
+  await refuses(open(zip('a.txt'), { name: 'a.zip' }), /no Office file/, 'invalid_file');
+  await refuses(open(Buffer.from('{\\rtf1 x}'), { name: 'a.rtf' }), /RTF/, 'unsupported');
+  await refuses(open(Buffer.from([1, 0, 2, 255, 0]), { name: 'a.bin' }), /no text/, 'invalid_file');
 });

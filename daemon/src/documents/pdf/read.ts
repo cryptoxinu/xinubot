@@ -108,10 +108,8 @@ function linesOf(items: readonly (Item | { type: string })[]): string {
 
 const named = (e: unknown): string => (e instanceof Error ? e.name : '');
 
-export async function openPdf(bytes: Buffer): Promise<Doc> {
+async function opened(bytes: Buffer): Promise<{ got: Pdf; isDamaged: boolean }> {
   const library = await load();
-  let pdf: Pdf;
-  let isListDamaged = false;
   try {
     const loading = library.getDocument({
       data: new Uint8Array(bytes),
@@ -132,7 +130,7 @@ export async function openPdf(bytes: Buffer): Promise<Doc> {
         disableAutoFetch: true,
       },
     });
-    ({ got: pdf, isDamaged: isListDamaged } = await heard(() => loading.promise));
+    return await heard(() => loading.promise);
   } catch (e) {
     if (named(e) === 'PasswordException')
       throw new DocFault(
@@ -141,6 +139,29 @@ export async function openPdf(bytes: Buffer): Promise<Doc> {
       );
     throw broken('it is no sound PDF');
   }
+}
+
+/** What stands in each field of a form, by its name. A box is `yes` or `no`. */
+export async function valuesIn(bytes: Buffer): Promise<Map<string, string>> {
+  const { got: pdf } = await opened(bytes);
+  const values = new Map<string, string>();
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n);
+    for (const a of (await heard(() => page.getAnnotations({ intent: 'any' }))).got) {
+      if (a.subtype !== 'Widget' || a.fieldName == null || a.pushButton === true) continue;
+      const { fieldValue: v } = a;
+      if (a.checkBox === true) values.set(a.fieldName, v != null && v === a.exportValue ? 'yes' : 'no');
+      else if (Array.isArray(v)) values.set(a.fieldName, v.filter((x) => typeof x === 'string').join(', '));
+      else
+        values.set(a.fieldName, typeof v === 'string' && !(a.radioButton === true && v === 'Off') ? v : '');
+    }
+    page.cleanup();
+  }
+  return values;
+}
+
+export async function openPdf(bytes: Buffer): Promise<Doc> {
+  const { got: pdf, isDamaged: isListDamaged } = await opened(bytes);
   const read = new Map<number, Unit>();
   const [garbled, damaged] = [new Set<number>(), new Set<number>()];
   const fields = new Map<number, PageFields>();

@@ -1,0 +1,226 @@
+import type { JsonObject } from '@xinu/proto';
+import type { Separator } from './csv/read.ts';
+import { editBook, partOfBook } from './edit-book.ts';
+import type { OneCell, SetCells, TextChange } from './edits.ts';
+import { DocFault, LIMITS, broken } from './limits.ts';
+import { makeBook, makeCsv } from './make/book.ts';
+import { checkMade } from './make/check.ts';
+import { makeDeck } from './make/deck.ts';
+import { makePdf } from './make/pdf.ts';
+import type { NewFile } from './make/spec.ts';
+import { makeWord } from './make/word.ts';
+import { Package } from './package.ts';
+import { type Opened, open } from './parse.ts';
+import { patchText } from './patch/text.ts';
+import { type FieldValues, fillPdf, pagesIn, pagesOf } from './pdf/change.ts';
+import { valuesIn } from './pdf/read.ts';
+import type { Given, InputName, Request } from './request.ts';
+import type { Doc } from './text.ts';
+import { verifyText } from './verify-text.ts';
+import { type Side, type StatedSpan, checkOutside, packageSide, plainSide, verifyBook } from './verify.ts';
+
+export interface PagesArgs {
+  keep?: string;
+  /** Pages of the second file. */
+  add?: string;
+}
+/** A change of one file, or a new one. */
+export type Change =
+  | { op: 'cells'; changes: SetCells[]; formulasAsText: boolean; separator?: Separator }
+  | { op: 'text'; change: TextChange; isUntracked: boolean }
+  | { op: 'fill'; fields: FieldValues }
+  | ({ op: 'pages' } & PagesArgs)
+  | { op: 'make'; file: NewFile; isUntrusted: boolean };
+/** Work is done by one process and checked by another one, which shares no memory with the first (rule 18). */
+export type Work = { is: 'write'; change: Change } | { is: 'check'; change: Change };
+
+/** What the writer states of its work. Whoever checks it believes nothing of it. */
+export interface Stated {
+  cells?: OneCell[];
+  manifest: StatedSpan[];
+  derived?: { sheet: string; ref: string }[];
+}
+export interface Done {
+  kind: string;
+  answer: JsonObject;
+  made?: Buffer;
+  stated?: Stated;
+}
+
+export async function carryOut(
+  request: Extract<Request, { work: Work }>,
+  bytesOf: (name: InputName) => Buffer,
+): Promise<Done> {
+  const { work, files } = request;
+  const read = (name: InputName): { bytes: Buffer; given: Given } => {
+    const given = files[name];
+    if (given === undefined) throw new DocFault('invalid_argument', `the ${name} file is missing`);
+    const bytes = bytesOf(name);
+    if (bytes.length === 0) throw broken('it is empty');
+    if (bytes.length > LIMITS.placeBytes)
+      throw new DocFault('too_large', `the file is larger than ${LIMITS.placeBytes / 1024 / 1024} MB`);
+    return { bytes, given };
+  };
+  if (work.is === 'check') return check(work.change, request.stated ?? { manifest: [] }, read);
+  const done = await write(work.change, read);
+  if ((done.made?.length ?? 0) > LIMITS.placeBytes)
+    throw new DocFault(
+      'too_large',
+      `the new file would be larger than ${LIMITS.placeBytes / 1024 / 1024} MB`,
+    );
+  return done;
+}
+
+type Read = (name: InputName) => { bytes: Buffer; given: Given };
+const opened = async ({ bytes, given }: ReturnType<Read>, separator?: Separator): Promise<Opened> =>
+  open(bytes, given, separator);
+const json = (value: object): JsonObject => value as JsonObject;
+
+async function write(change: Change, read: Read): Promise<Done> {
+  if (change.op === 'make') {
+    const { file, isUntrusted } = change;
+    const made = await makeFile(file, isUntrusted);
+    return { kind: file.kind, answer: json({ open: made.open }), made: made.bytes };
+  }
+  const old = read('input');
+  const file = await opened(old, change.op === 'cells' ? change.separator : undefined);
+  const kind = 'book' in file ? file.book.kind : file.doc.kind;
+  const of = (kinds: string[], says: string): void => {
+    if (!kinds.includes(kind)) throw new DocFault('unsupported', `this is a ${kind} file. ${says}`);
+  };
+  switch (change.op) {
+    case 'cells': {
+      if (!('book' in file))
+        throw new DocFault('unsupported', `this is a ${kind} file and has no cells. Use the tool doc`);
+      const { bytes, stated, notUpdated, asText } = await editBook(old.bytes, file.book, change);
+      return { kind, answer: json({ notUpdated, asText }), made: bytes, stated };
+    }
+    case 'text': {
+      of(['docx', 'pptx'], 'Only the text of a .docx or .pptx is changed; for a plain text use files_write');
+      const { bytes, manifest, ...told } = patchText(old.bytes, change.change, change);
+      return { kind, answer: json(told), made: bytes, stated: { manifest } };
+    }
+    case 'fill': {
+      of(['pdf'], 'Only a PDF has fields to fill');
+      const { bytes, manifest, ...told } = await fillPdf(old.bytes, change.fields);
+      return { kind, answer: json(told), made: bytes, stated: { manifest } };
+    }
+    case 'pages': {
+      of(['pdf'], 'Pages are taken from a PDF alone');
+      const { bytes, manifest, ...told } = await pagesOf(
+        old.bytes,
+        change,
+        change.add === undefined ? undefined : read('other').bytes,
+      );
+      return { kind, answer: json(told), made: bytes, stated: { manifest } };
+    }
+  }
+}
+
+async function makeFile(file: NewFile, isUntrusted: boolean): Promise<{ bytes: Buffer; open: number }> {
+  switch (file.kind) {
+    case 'xlsx':
+      return makeBook(file.sheets, { formulasAsText: isUntrusted });
+    case 'csv':
+      return makeCsv(file.sheets, { isUntrusted });
+    case 'docx':
+      return { bytes: makeWord(file.markdown), open: 0 };
+    case 'pptx':
+      return { bytes: makeDeck(file.slides), open: 0 };
+    case 'pdf':
+      return { bytes: await makePdf(file.markdown), open: 0 };
+  }
+}
+
+const failed = (what: string): DocFault =>
+  new DocFault('tool_failed', `the changed file did not pass its check, so nothing was changed: ${what}`);
+
+async function check(change: Change, stated: Stated, read: Read): Promise<Done> {
+  const separator = change.op === 'cells' ? change.separator : undefined;
+  const next = read('next');
+  const nextFile = await opened(next, separator);
+  const kind = 'book' in nextFile ? nextFile.book.kind : nextFile.doc.kind;
+  if (change.op === 'make') {
+    await checkMade(next.bytes, change.file, nextFile);
+    return { kind, answer: {} };
+  }
+  const old = read('input');
+  const oldFile = await opened(old, separator);
+  if (kind !== ('book' in oldFile ? oldFile.book.kind : oldFile.doc.kind))
+    throw failed('it is a file of another kind');
+  switch (change.op) {
+    case 'cells': {
+      if (!('book' in oldFile) || !('book' in nextFile)) throw failed('it is no table');
+      const isText = oldFile.book.fields !== undefined;
+      const sides = await sidesOf(old.bytes, next.bytes, isText);
+      const main = isText ? '' : partOfBook(await Package.open(old.bytes));
+      const verified = await verifyBook({
+        ...{ old: oldFile.book, next: nextFile.book, sides, main },
+        ...{ cells: asked(change.changes, stated), manifest: stated.manifest, derived: stated.derived ?? [] },
+      });
+      return { kind, answer: json(verified) };
+    }
+    case 'text': {
+      const [a, b] = [docOf(oldFile), docOf(nextFile)];
+      const sides = await sidesOf(old.bytes, next.bytes, false);
+      await verifyText({ old: a, next: b, sides, change: change.change, manifest: stated.manifest });
+      return { kind, answer: {} };
+    }
+    case 'fill':
+      await checkOutside(plainSide(old.bytes), plainSide(next.bytes), stated.manifest);
+      await checkFields(old.bytes, next.bytes, change.fields);
+      return { kind, answer: {} };
+    case 'pages':
+      await checkPages(docOf(nextFile), [
+        [docOf(oldFile), change.keep],
+        ...(change.add === undefined ? [] : ([[docOf(await opened(read('other'))), change.add]] as const)),
+      ]);
+      return { kind, answer: {} };
+  }
+}
+const docOf = (o: Opened): Doc => {
+  if (!('doc' in o)) throw failed('it is no text');
+  return o.doc;
+};
+async function sidesOf(old: Buffer, next: Buffer, isText: boolean): Promise<{ old: Side; next: Side }> {
+  if (isText) return { old: plainSide(old), next: plainSide(next) };
+  return { old: packageSide(await Package.open(old)), next: packageSide(await Package.open(next)) };
+}
+
+/** The cells as they were asked for. The writer may only write a place in its own way, and mark a formula as text. */
+function asked(changes: readonly SetCells[], { cells = [] }: Stated): OneCell[] {
+  const key = (sheet: string, ref: string): string =>
+    `${sheet.toLowerCase()}!${ref.replaceAll('$', '').toUpperCase()}`;
+  const wanted = new Map(
+    changes.flatMap((c) =>
+      c.cells.map((x) => [key(c.sheet, x.ref), x.value === '' ? null : x.value] as const),
+    ),
+  );
+  const isAll = cells.length === wanted.size && cells.every((c) => wanted.has(key(c.sheet, c.ref)));
+  if (!isAll) throw failed('other cells were changed than those that were named');
+  return cells.map((c) => ({ ...c, value: wanted.get(key(c.sheet, c.ref)) ?? null }));
+}
+
+/** The fields hold what was asked for, and all others what they held. */
+async function checkFields(old: Buffer, next: Buffer, fields: FieldValues): Promise<void> {
+  const [before, after] = [await valuesIn(old), await valuesIn(next)];
+  if (before.size !== after.size) throw failed('a field is missing');
+  for (const [name, was] of before) {
+    const given = Object.hasOwn(fields, name) ? fields[name] : undefined;
+    const wanted = given === undefined ? was : typeof given === 'boolean' ? (given ? 'yes' : 'no') : given;
+    const now = after.get(name) ?? '';
+    if (now.replaceAll(/\r\n?/g, '\n') !== wanted.replaceAll(/\r\n?/g, '\n'))
+      throw failed(
+        `the field "${name.slice(0, 80)}" ${given === undefined ? 'has changed' : 'does not read back'}`,
+      );
+  }
+}
+async function checkPages(next: Doc, from: readonly (readonly [Doc, string | undefined])[]): Promise<void> {
+  let n = 0;
+  for (const [doc, wanted] of from)
+    for (const i of pagesIn(wanted ?? '1-', doc.count)) {
+      const [was, now] = [await doc.unit(i), await next.unit(n++)];
+      if (was.text !== now.text) throw failed(`${was.at} of the source reads otherwise in the new file`);
+    }
+  if (n !== next.count) throw failed('it has another number of pages');
+}

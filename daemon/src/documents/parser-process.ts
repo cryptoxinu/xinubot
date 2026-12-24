@@ -5,6 +5,7 @@ import {
   copyFileSync,
   cpSync,
   existsSync,
+  fstatSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -18,14 +19,16 @@ import { dirname, join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { JobResult, SandboxRunner, Used } from '../tools/shell/runner.ts';
-import { DocFault, ENTRY_CAPS, FAULT_CODES, type FaultCode, KINDS, PARSER_LIMITS } from './limits.ts';
+import { DocFault, ENTRY_CAPS, FAULT_CODES, type FaultCode, KINDS, LIMITS, PARSER_LIMITS } from './limits.ts';
 import type { EntryDraft } from './entries.ts';
 import type { Ask, Entries, Parsed } from './parse.ts';
-import { INPUT, REQUEST, type Request } from './request.ts';
+import { type Given, INPUTS, type InputName, MADE, REQUEST, type Request, STATED } from './request.ts';
+import type { Stated, Work } from './work.ts';
 
 /** The bundler puts them beside the daemon. */
 const BUNDLED = join(import.meta.dirname, 'parser.mjs');
 const LETTERS = 'cmaps';
+const TYPE = 'fonts';
 /** A run of a workspace has a folder `jobs`, and the start of the daemon ends and clears what lies in one. */
 const PLACE = join('workspaces', '.documents', 'jobs');
 /** The heap ends in good order a little before the process is ended from outside. */
@@ -48,6 +51,15 @@ export interface Answered {
   answer: JsonObject;
   entries?: Entries;
   used: Used;
+}
+export type Sources = Partial<Record<InputName, Source>>;
+/** What a piece of work gave: the new file in memory, so that what is checked is what is published. */
+export interface Worked {
+  tags: Partial<Record<InputName, string>>;
+  kind: string;
+  answer: JsonObject;
+  made?: Buffer;
+  stated?: Stated;
 }
 /** A file that could not be read, with the digest by which its labels are found. */
 export class Unread extends Error {
@@ -97,6 +109,8 @@ export interface ParserParts {
   /** The data folder. */
   folder: string;
   sandbox: () => SandboxRunner | Promise<SandboxRunner>;
+  /** Whether an edit of ours set the flag for a full calculation in the file with this digest. */
+  isOurFlag?: (tag: string) => boolean;
   /** For tests: another program than ours, and limits that are reached sooner. */
   program?: Program;
   limits?: Partial<ParserLimits>;
@@ -120,11 +134,29 @@ export class ParserProcess {
   /** `isUrgent`: somebody waits for the answer. Throws `Unread` for a file that cannot be read or is over a limit. */
   async ask(
     source: Source,
-    o: { ask: Ask; withEntries: boolean; isUrgent: boolean; signal: AbortSignal },
+    o: { ask: Ask; withEntries: boolean; isUrgent: boolean; signal: AbortSignal; other?: Source },
   ): Promise<Answered> {
+    const { ask, withEntries, isUrgent, signal, other } = o;
+    const files = { input: source, ...(other === undefined ? {} : { other }) };
+    const got = await this.#job(files, { ask, withEntries }, { isUrgent, signal, mostAnswer: MOST_ANSWER });
+    const { tag, size } = got.files.input ?? { tag: '', size: 0 };
+    return { ...got.said, tag, size, used: got.used };
+  }
+
+  /** Changes a file, makes a new one, or checks what another process has made. Somebody always waits for it. */
+  async work(files: Sources, o: { work: Work; stated?: Stated; signal: AbortSignal }): Promise<Worked> {
+    const { work, stated, signal } = o;
+    const request = { work, ...(stated === undefined ? {} : { stated }) };
+    const got = await this.#job(files, request, { isUrgent: true, signal, mostAnswer: MOST_WORK });
+    const { kind, answer } = got.said;
+    const tags = Object.fromEntries(Object.entries(got.files).map(([name, f]) => [name, f.tag]));
+    return { tags, kind, answer, ...got.left };
+  }
+
+  async #job(files: Sources, asked: Asked, o: JobOptions): Promise<JobSaid> {
     await this.#turn(o.isUrgent, o.signal);
     try {
-      return await this.#read(source, o);
+      return await this.#read(files, asked, o);
     } finally {
       this.#isBusy = false;
       this.#next();
@@ -159,7 +191,7 @@ export class ParserProcess {
     first?.go();
   }
 
-  async #read(source: Source, o: { ask: Ask; withEntries: boolean; signal: AbortSignal }): Promise<Answered> {
+  async #read(sources: Sources, asked: Asked, { signal, mostAnswer }: JobOptions): Promise<JobSaid> {
     const sandbox = await this.#p.sandbox();
     if (!(await sandbox.available())) throw unavailable();
     const place = join(this.#p.folder, PLACE, randomUUID());
@@ -167,16 +199,26 @@ export class ParserProcess {
     // The sandbox judges real paths only.
     const folder = realpathSync.native(place);
     try {
-      const input = join(folder, INPUT);
-      const { tag, size } = await source.copy(input);
-      if (o.signal.aborted) throw stopped();
-      const request: Request = { name: source.name, tag, withEntries: o.withEntries, ask: o.ask };
+      const files: JobSaid['files'] = {};
+      const given: Partial<Record<InputName, Given>> = {};
+      for (const name of NAMES) {
+        const source = sources[name];
+        if (source === undefined) continue;
+        const copy = await source.copy(join(folder, INPUTS[name]));
+        files[name] = copy;
+        const isOurs = this.#p.isOurFlag?.(copy.tag) === true;
+        given[name] = { name: source.name, tag: copy.tag, ...(isOurs ? { hasOwnFlag: true } : {}) };
+      }
+      if (signal.aborted) throw stopped();
+      const request: Request = { files: given, ...asked };
       writeFileSync(join(folder, REQUEST), JSON.stringify(request), { mode: 0o600 });
-      const result = await this.#run(sandbox, folder, o.signal);
+      const result = await this.#run(sandbox, folder, Object.keys(files) as InputName[], signal);
       try {
-        return { tag, size, ...said(result, this.#limits()), used: result.used };
+        const told = said(result, this.#limits(), mostAnswer);
+        const left = 'work' in asked && asked.work.is === 'write' ? leftIn(folder) : {};
+        return { files, said: told, left, used: result.used };
       } catch (e) {
-        if (e instanceof DocFault) throw new Unread(e, tag);
+        if (e instanceof DocFault) throw new Unread(e, files.input?.tag ?? '');
         throw e;
       }
     } finally {
@@ -189,14 +231,25 @@ export class ParserProcess {
     return { ...PARSER_LIMITS, ...this.#p.limits };
   }
 
-  #run(sandbox: SandboxRunner, folder: string, signal: AbortSignal): Promise<JobResult> {
+  #run(
+    sandbox: SandboxRunner,
+    folder: string,
+    names: readonly InputName[],
+    signal: AbortSignal,
+  ): Promise<JobResult> {
     const { bundle, start, files, folders } = this.#p.program ?? ours();
     const limits = this.#limits();
     const own = join(folder, 'parser.mjs');
     if (bundle !== null) copyFileSync(bundle, own, constants.COPYFILE_FICLONE);
-    const letters = join(folder, LETTERS);
-    if (bundle !== null && mayBePdf(join(folder, INPUT)))
-      cpSync(join(dirname(bundle), LETTERS), letters, { recursive: true, mode: constants.COPYFILE_FICLONE });
+    const inputs = names.map((n) => join(folder, INPUTS[n]));
+    const [letters, type] = [join(folder, LETTERS), join(folder, TYPE)];
+    const bring = (name: string, to: string): void => {
+      if (bundle !== null)
+        cpSync(join(dirname(bundle), name), to, { recursive: true, mode: constants.COPYFILE_FICLONE });
+    };
+    if (inputs.some(mayBePdf)) bring(LETTERS, letters);
+    // A new PDF, or one with new words in its fields, brings its letters along.
+    if (names.length === 0 || inputs.some(mayBePdf)) bring(TYPE, type);
     const commandFile = join(folder, 'command');
     // What it complains of can hold text of the file, so nobody reads it.
     writeFileSync(
@@ -205,16 +258,15 @@ export class ParserProcess {
       { mode: 0o600 },
     );
     const scratch = join(folder, 'tmp');
-    const input = join(folder, INPUT);
     return sandbox.run(
       {
         ...{ folder, commandFile, cwd: folder, env: { ...ENV, HOME: scratch, TMPDIR: `${scratch}/` } },
         reach: {
-          readFiles: [folder, input, join(folder, REQUEST), ...(bundle === null ? files : [own])],
+          readFiles: [folder, ...inputs, join(folder, REQUEST), ...(bundle === null ? files : [own])],
           ...{
-            readRoots: bundle === null ? folders : [letters],
+            readRoots: bundle === null ? folders : [letters, type],
             writeRoots: [scratch],
-            noStart: [input],
+            noStart: inputs,
             noRead: [],
           },
         },
@@ -230,6 +282,44 @@ export class ParserProcess {
   }
 }
 
+type Asked = { ask: Ask; withEntries: boolean } | { work: Work; stated?: Stated };
+interface JobOptions {
+  isUrgent: boolean;
+  signal: AbortSignal;
+  mostAnswer: number;
+}
+interface JobSaid {
+  files: Partial<Record<InputName, { tag: string; size: number }>>;
+  said: Parsed;
+  left: Pick<Worked, 'made' | 'stated'>;
+  used: Used;
+}
+const MB = 1024 * 1024;
+const MOST_STATED = 32 * MB;
+const NAMES = Object.keys(INPUTS) as InputName[];
+
+/** The new file and what its writer says of it. A link that a hostile file made its process put there is not followed. */
+function leftIn(folder: string): JobSaid['left'] {
+  const read = (path: string, most: number): Buffer => {
+    const file = openSync(
+      join(folder, path),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    try {
+      const { size } = fstatSync(file);
+      if (!fstatSync(file).isFile() || size > most) throw failed('left');
+      return readFileSync(file);
+    } finally {
+      closeSync(file);
+    }
+  };
+  if (!existsSync(join(folder, MADE))) throw failed('nothing made');
+  const made = read(MADE, LIMITS.placeBytes);
+  if (!existsSync(join(folder, STATED))) return { made };
+  // It is handed on to the process that checks the work, and nothing of it is used here.
+  return { made, stated: JSON.parse(read(STATED, MOST_STATED).toString('utf8')) as Stated };
+}
+
 const stopped = (): XinuError => new XinuError('tool_failed', 'the reading of a document was stopped');
 const unavailable = (): XinuError =>
   new XinuError(
@@ -237,11 +327,14 @@ const unavailable = (): XinuError =>
     'documents cannot be read now, because the sandbox that keeps a dangerous file away from everything else does not hold on this Mac',
   );
 
-const MB = 1024 * 1024;
 const over = (what: string): DocFault => new DocFault('too_large', `the file was not read: ${what}`);
 
 /** What the parser has said, or why it said nothing. A process that read a hostile file is not believed. */
-function said({ status, limit, exitCode, output }: JobResult, most: ParserLimits): Parsed {
+function said(
+  { status, limit, exitCode, output }: JobResult,
+  most: ParserLimits,
+  mostAnswer: number,
+): Parsed {
   const { timeoutMs, cpuMs, memoryBytes, scratchBytes, answerBytes } = most;
   const memory = `it needs more than ${memoryBytes / MB} MB of memory`;
   switch (limit) {
@@ -268,7 +361,7 @@ function said({ status, limit, exitCode, output }: JobResult, most: ParserLimits
   if (status === 'exited' && NO_MEMORY.has(exitCode ?? 0)) throw over(memory);
   if (status !== 'exited' || exitCode !== 0) throw failed(`${status} ${exitCode ?? ''}`.trim());
   if (statSync(output).size > answerBytes) throw failed('output');
-  return believed(readFileSync(output, 'utf8'));
+  return believed(readFileSync(output, 'utf8'), mostAnswer);
 }
 
 const failed = (why: string): XinuError =>
@@ -278,9 +371,11 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 /** An answer to a model is far smaller; this only stops one that is no answer of ours. */
 const MOST_ANSWER = 64 * 1024;
+/** An edit names up to 2,000 cells with what they held, for the daemon and not for a model. */
+const MOST_WORK = 4 * MB;
 const MOST_WORDS = 1000;
 
-function believed(text: string): Parsed {
+function believed(text: string, mostAnswer: number): Parsed {
   let line: unknown;
   try {
     line = JSON.parse(text);
@@ -302,7 +397,7 @@ function believed(text: string): Parsed {
   const { answer, entries } = ok;
   const kind = KINDS.find((k) => k === ok['kind']);
   if (kind === undefined) throw failed('kind');
-  if (JSON.stringify(answer).length > MOST_ANSWER) throw failed('answer');
+  if (JSON.stringify(answer).length > mostAnswer) throw failed('answer');
   const found = isObject(entries) ? entriesOf(entries) : null;
   return { kind, answer: answer as JsonObject, ...(found === null ? {} : { entries: found }) };
 }

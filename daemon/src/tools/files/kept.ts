@@ -44,7 +44,13 @@ export interface Change {
   /** What stands there, or null for nothing. */
   old: { data: Uint8Array; sha256: string } | null;
   next: Uint8Array;
+  /** Looks once more after a moment, for a program that has the file open and saves it as a whole (L45 rule 20). */
+  looksTwice?: true;
 }
+/** `crossed`: somebody saved over it at once. `unseen`: nobody can read it now. */
+export type Seen = 'written' | 'crossed' | 'unseen';
+/** How long a program may take to save what it has open. */
+const SECOND_LOOK_MS = 2_000;
 const rowOf = (r: Record<string, unknown>): Row => ({
   ...{ id: Number(r['id']), runId: String(r['run_id']), folderId: String(r['folder_id']) },
   ...{ path: String(r['path']), temporary: r['temporary'] as string | null },
@@ -85,8 +91,8 @@ export class KeptFiles {
     this.#p = p;
   }
 
-  /** Writes a file of the owner that a version is kept of. */
-  async replace(c: Change): Promise<void> {
+  /** Writes a file of the owner that a version is kept of. Answers what stands there now. */
+  async replace(c: Change): Promise<Seen> {
     FAULT: await faultAt('kept_before_row');
     const row = this.#p.store().tx((t) => this.#keep(t, c));
     this.#busy.add(row.id);
@@ -96,9 +102,10 @@ export class KeptFiles {
       await this.#write(c.path, c.next, {
         ...{ old: c.old?.sha256 ?? null, temporary: row.temporary ?? temporaryFor(c.path) },
         ...{ row, isOut: (now: boolean) => void (isOut = now) },
+        ...(c.looksTwice === true ? { pause: () => this.#pause() } : {}),
       });
       // The file is written, so nothing here may say that it was not. The next look finds what is missing.
-      await this.#look(row);
+      return await this.#look(row);
     } catch (e) {
       // Whatever was thrown, the file says best whether our bytes are in it.
       const now = isOut ? row.newDigest : await this.#digestAt(row);
@@ -111,6 +118,12 @@ export class KeptFiles {
     } finally {
       this.#busy.delete(row.id);
     }
+  }
+
+  #pause(): Promise<void> {
+    return new Promise((resolve) => {
+      this.#p.clock.setTimer(SECOND_LOOK_MS, resolve);
+    });
   }
 
   /** Writes a file of the owner that no version is kept of: the owner has said yes to this very change. */
@@ -129,6 +142,7 @@ export class KeptFiles {
       old: string | null;
       temporary: string;
       isOut: (now: boolean) => void;
+      pause?: () => Promise<void>;
     },
   ): Promise<void> {
     return replaceOwn(path, next, { ...o, publish: this.#p.publish }).catch((e: unknown) => {
@@ -205,17 +219,20 @@ export class KeptFiles {
   }
 
   /** What became of a file that was to be written: the file itself says it. While nobody can read it, the row waits. */
-  async #look(row: Row): Promise<void> {
+  async #look(row: Row): Promise<Seen> {
     try {
       await this.#clear(row, { ours: row.newDigest, old: row.oldBlob });
       const now = await this.#digestAt(row);
-      if (typeof now === 'object' && now !== null) return;
+      if (typeof now === 'object' && now !== null) return 'unseen';
+      const seen = now === row.newDigest ? 'written' : 'crossed';
       this.#p.store().tx((t) => {
         if (now === row.oldBlob && now !== row.newDigest) this.#drop(t, row);
-        else this.#tell(t, row, now === row.newDigest ? 'written' : 'crossed');
+        else this.#tell(t, row, seen);
       });
+      return seen;
     } catch (e) {
       this.#p.log.error('files.kept', e, { run: row.runId });
+      return 'unseen';
     }
   }
 

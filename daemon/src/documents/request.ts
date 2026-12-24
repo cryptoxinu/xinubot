@@ -1,16 +1,27 @@
 import type { Ask, Parsed } from './parse.ts';
+import type { Stated, Work } from './work.ts';
 
-/** What lies in the folder of a parser, beside the program: what is asked, and the file. */
+/** What lies in the folder of a parser, beside the program: what is asked, and the files. */
 export const REQUEST = 'request.json';
-export const INPUT = 'input';
+/** The file, a second one of a question or a change, and a new one that is to be checked. */
+export const INPUTS = { input: 'input', other: 'other', next: 'next' } as const;
+export type InputName = keyof typeof INPUTS;
+/** What a writer leaves in its scratch folder. */
+export const MADE = 'tmp/made';
+export const STATED = 'tmp/stated.json';
 
-export interface Request {
+/** One file of a job, by the digest that the daemon worked out. */
+export interface Given {
   name: string;
-  /** The digest of the file, worked out by the daemon. */
   tag: string;
-  withEntries: boolean;
-  ask: Ask;
+  /** Its flag that asks for a full calculation is ours, so what the app stored in it holds still (L45, rule 9). */
+  hasOwnFlag?: true;
 }
+export type Request = { files: Partial<Record<InputName, Given>> } & (
+  | { ask: Ask; withEntries: boolean }
+  /** `stated`: what the writer said of its work, for the one who checks it. */
+  | { work: Work; stated?: Stated }
+);
 export type Said =
   | { ok: Parsed }
   | { fault: { code: string; message: string } }
