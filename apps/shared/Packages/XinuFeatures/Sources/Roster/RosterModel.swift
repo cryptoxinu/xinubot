@@ -214,6 +214,17 @@ public final class RosterModel {
     await workspace.ownerState.put(.roster, value)
   }
 
+  /// The bot that keeps the house: the owner's first one, wherever it stands in the list.
+  var keeper: Entry? { (pinned + others + hidden).first { $0.bot.primary } }
+
+  /// The newest talk with a bot, or its first one.
+  func talk(with entry: Entry) async throws -> ThreadId {
+    if let newest = entry.newest { return newest.id }
+    let spaces = entry.bot.spaces
+    return try await newThread(
+      with: entry.bot, in: spaces.contains("personal") ? "personal" : spaces.first ?? "personal")
+  }
+
   func newThread(with bot: BotRecord, in space: Slug) async throws -> ThreadId {
     try await workspace.newThread(bot: bot.slug, space: space).id
   }

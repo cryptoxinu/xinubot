@@ -106,6 +106,8 @@ public enum ActionStyle: Sendable, Equatable {
 public struct CardAction: Sendable, Identifiable {
   public let id: String
   public let title: LocalizedStringResource
+  /// Beside a word that is no caption but leads back or on.
+  public let symbol: String?
   public let style: ActionStyle
   public let effect: ActionEffect
   /// Asked before the effect runs.
@@ -114,11 +116,12 @@ public struct CardAction: Sendable, Identifiable {
   public let afterExpiry: Bool
 
   public init(
-    id: String, title: LocalizedStringResource, style: ActionStyle = .plain, effect: ActionEffect,
-    confirm: LocalizedStringResource? = nil, afterExpiry: Bool = false
+    id: String, title: LocalizedStringResource, symbol: String? = nil, style: ActionStyle = .plain,
+    effect: ActionEffect, confirm: LocalizedStringResource? = nil, afterExpiry: Bool = false
   ) {
     self.id = id
     self.title = title
+    self.symbol = symbol
     self.style = style
     self.effect = effect
     self.confirm = confirm

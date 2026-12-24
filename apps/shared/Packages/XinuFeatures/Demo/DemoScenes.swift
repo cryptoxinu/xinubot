@@ -2,6 +2,7 @@
   import Foundation
   import XinuFeatures
   import XinuProtocol
+  import XinuRooms
   import XinuSync
   import XinuSigning
 
@@ -43,8 +44,67 @@
       case "one": await one()
       case "names": await names()
       case "long": await long()
+      case _ where scene.hasPrefix("house"): await house(String(scene.dropFirst(6)))
       default: await morning(scene)
       }
+    }
+
+    // MARK: The house
+
+    /// The code of the plug that can be added.
+    static let plugCode = "34970112332"
+
+    /// "house" is that of the design. Behind a dot stands what is another about it: "small", "large", "away", "none",
+    /// "lost" for a lock that did not confirm.
+    private func house(_ kind: String) async {
+      await quiet()
+      await addHouseTalk()
+      let now = now.millis
+      var sample =
+        switch kind {
+        case "small": SampleHouse.small(now: now)
+        case "large": SampleHouse.large(now: now)
+        case "none": SampleHouse(now: now)
+        default: SampleHouse.design(now: now)
+        }
+      let desk = sample.id("Desk lamp")
+      sample.change { view in
+        view.line = "No devices yet. Put one in pairing mode, or tell me what you have."
+        view.candidates = SampleHouse.heard
+        guard kind == "away" else { return }
+        view.place = .away
+        for index in view.parts.indices where view.parts[index].kind != .thermostat {
+          view.parts[index].reach = .away
+        }
+      }
+      if kind == "lost" {
+        sample.change("Front door") { ($0.reach, $0.since) = (.unconfirmed, now - 60_000) }
+      }
+      var new = SampleHouse(now: now)
+      new.part("Plug", .plug, [(.power, .string("off"))])
+      let plug = new.view.parts.first.map { part in
+        var part = part
+        (part.id, part.device) = (
+          "prt_01JZ0000000000000000000099", "dev_01JZ0000000000000000000099"
+        )
+        return part
+      }
+      let view = sample.view
+      await daemon.turn { daemon in
+        var house = FakeHouse(view)
+        house.delay = .milliseconds(400)
+        house.silent = [desk]
+        house.codes = plug.map { [Self.plugCode: $0] } ?? [:]
+        daemon.house = house
+      }
+    }
+
+    /// What Poppy did at home when the owner asked in words.
+    private func addHouseTalk() async {
+      let talk = await talk("poppy", "At home", "9:38")
+      await talk.say("9:38", .owner, "turn everything off but the hall")
+      await talk.show(
+        "9:38", Samples(now: now), Samples.house(until: (now + 600).millis))
     }
 
     // MARK: The list

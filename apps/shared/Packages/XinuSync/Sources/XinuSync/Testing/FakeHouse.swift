@@ -88,11 +88,28 @@
 
     private func set(_ id: PartId, _ request: HouseActRequest, _ source: HouseState.Source) {
       let state = HouseState(
-        ability: request.ability, value: request.value, at: time, source: source)
+        ability: request.ability,
+        value: source == .told
+          ? Self.told(request, before: part(id)?.state.first { $0.ability == request.ability })
+          : request.value, at: time, source: source)
       tell(id) { part, _ in
         part.state.removeAll { $0.ability == state.ability }
         part.state.append(state)
       }
+    }
+
+    /// A blind tells its place and a speaker what it plays, whatever word asked for it.
+    private static func told(_ request: HouseActRequest, before: HouseState?) -> JSONValue {
+      var fields: JSONObject = if case .object(let fields)? = before?.value { fields } else { [:] }
+      switch (request.ability, request.value) {
+      case (.cover, let place):
+        if case .integer = place { fields["position"] = place }
+        fields["moving"] = .bool(false)
+      case (.media, .string): fields["play"] = request.value
+      case (.media, .object(let new)): fields.merge(new) { $1 }
+      default: return request.value
+      }
+      return .object(fields)
     }
 
     /// A device says something of itself.
