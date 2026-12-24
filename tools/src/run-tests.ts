@@ -7,6 +7,9 @@ import { ROOT, isMain } from './lib.ts';
 
 export const PACKAGES = ['proto', 'daemon', 'cli', 'evals', 'tools', 'relay'] as const;
 
+/** An area with this end takes minutes. It runs when it is asked for by name, and not among all the others. */
+const LONG = /^[^/]+\/test\/[^/]+-long\//;
+
 /** The test files to run. Throws when a package, or the area asked for, has none. */
 export function selectTests(root: string, o: { area?: string; package?: string }): string[] {
   const packages = o.package === undefined ? PACKAGES : PACKAGES.filter((p) => p === o.package);
@@ -14,7 +17,9 @@ export function selectTests(root: string, o: { area?: string; package?: string }
   if (o.area !== undefined && !/^[a-z0-9-]+$/.test(o.area)) throw new Error('not a valid area name');
   const files: string[] = [];
   for (const p of packages) {
-    const found = globSync(`${p}/test/${o.area ?? '**'}/**/*.test.ts`, { cwd: root });
+    const found = globSync(`${p}/test/${o.area ?? '**'}/**/*.test.ts`, { cwd: root }).filter(
+      (f) => o.area !== undefined || !LONG.test(f),
+    );
     if (o.area === undefined && found.length === 0) throw new Error(`package ${p} has no test`);
     files.push(...found);
   }
