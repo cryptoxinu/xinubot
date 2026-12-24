@@ -40,11 +40,19 @@ const oneLine = (s: string): string => s.replace(/\s+/g, ' ').slice(0, 200);
 const isPicture = (b: ContentBlock): b is Picture => b.type === 'image';
 
 /** The line that stands for a file among the messages. */
-export function fileLine(f: { name?: string; mediaType: string; size?: number; blob: string }): string {
+export function fileLine(f: {
+  name?: string;
+  mediaType: string;
+  size?: number;
+  blob: string;
+  /** Where the tools find it, and that nothing has read it when no tool can. */
+  where?: string;
+}): string {
   const about = [
     ...(f.name === undefined ? [] : [oneLine(f.name)]),
     oneLine(f.mediaType),
     ...(f.size === undefined ? [] : [`${f.size} bytes`]),
+    ...(f.where === undefined ? [] : [f.where]),
   ];
   return `[Attached file: ${about.join(', ')}, file ${f.blob}]`;
 }

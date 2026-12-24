@@ -1,0 +1,268 @@
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Effect, Json, JsonObject, Labels, Subject } from '@xinu/proto';
+import { XinuError } from '../../errors.ts';
+import type { Redactor } from '../../ports.ts';
+import { placeAttachments } from '../files/attachments.ts';
+import { type FileParts, bytes, facts, joined, labelsOutside, provably } from '../files/parts.ts';
+import { NONE } from '../labels.ts';
+import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
+import { classify } from './classify.ts';
+import { jobEnvironment } from './developer.ts';
+import { takeOutput } from './output.ts';
+import type { ShellParser } from './parse.ts';
+import { type JobPlan, type RunArgs, planJob } from './plan.ts';
+import { JOB_LIMITS, type JobResult, type SandboxRunner, type StoppedBy, unavailable } from './runner.ts';
+import { wasInstalled } from './used-packages.ts';
+
+const MAX_SECONDS = 600;
+/** Beside the time of the job: to put the sandbox up, and to clear away what is left. */
+const AROUND_MS = 60_000;
+const MOST_CHANGED = 20;
+
+export interface ShellParts extends FileParts {
+  sandbox: SandboxRunner;
+  /** Null until the grammar is loaded. */
+  parser: () => ShellParser | null;
+  redactor: () => Redactor;
+  developer: string | null;
+}
+
+const LIMIT_WORDS: Readonly<Record<StoppedBy, string>> = {
+  time: 'it took longer than its time; give more timeoutSeconds, or make it a smaller step',
+  output: 'it wrote more than 10 MB of output; send it to a file',
+  memory: 'it used more than 1 GB of memory',
+  processes: 'it started more than 64 processes at once',
+  disk: 'it wrote more than 1 GB to the disk',
+};
+
+/** Runs a command in a sandbox that can write only the workspace of its run and has no network (rules 14 to 25). */
+export function shellTool(p: ShellParts): Tool {
+  const parser = (): ShellParser => {
+    const parse = p.parser();
+    if (parse === null) throw unavailable();
+    return parse;
+  };
+
+  const effect = (args: unknown): Effect => {
+    const { command, environment } = args as RunArgs;
+    // It is only told that there is none.
+    if (environment === 'container') return 'read';
+    switch (classify(command, parser()).class) {
+      case 'read_only':
+        return 'read';
+      case 'workspace':
+        return 'internal_write';
+      case 'install':
+      case 'refuse':
+        return 'external_effect';
+    }
+  };
+
+  async function stated(args: RunArgs, ctx: ToolContext): Promise<ActionFacts> {
+    const common = { risks: [], account: null, machine: 'host', payload: bytes(args.command) };
+    if (args.environment === 'container') return { ...common, subject: null, target: {} };
+    await placeAttachments(p, ctx);
+    const plan = await planJob(p, parser(), args, ctx);
+    const { packages, argv } = plan.report;
+    const known =
+      packages.length > 0 && p.store().readTx((r) => packages.every((x) => wasInstalled(r, ctx.bot, x)));
+    const target = {
+      ...targetOf(plan),
+      // Without it no grant fits: one can cover what this bot has installed before, and never a new package.
+      ...(known && argv !== null ? { argv } : {}),
+      ...(args.reason === undefined ? {} : { reason: args.reason }),
+    };
+    return { ...common, target, subject: commandSubjects(target)[0] ?? null };
+  }
+
+  async function job(args: RunArgs, ctx: ToolContext): Promise<ToolResult> {
+    if (!(await p.sandbox.available())) throw unavailable();
+    await placeAttachments(p, ctx);
+    const plan = await planJob(p, parser(), args, ctx);
+    if (plan.report.class === 'install') requireAllowed(plan, ctx);
+    const reads = plan.report.class === 'read_only';
+    if (!reads) p.room();
+
+    const root = await p.workspaces.open(ctx.runId);
+    const folder = join(root, 'jobs', ctx.stepId);
+    // What only reads has a folder of its own for what programs drop, so that several can run at once.
+    const own = join(folder, 'tmp');
+    mkdirSync(own, { recursive: true, mode: 0o700 });
+    const commandFile = join(folder, 'command');
+    writeFileSync(commandFile, plan.command, { mode: 0o600 });
+    const [files, tmp] = [join(root, 'files'), join(root, 'tmp')];
+    const { opaque } = plan.report;
+    const reach = {
+      readFiles: [],
+      readRoots: [...plan.mounts.map((f) => f.path), ...(reads ? [files, tmp] : [])],
+      writeRoots: reads ? [own] : [files, tmp],
+      noStart: plan.strange,
+      noRead: opaque ? plan.strange : [],
+    };
+    const mounted = plan.mounts.map((f) => labelsOutside({ folderId: f.id }));
+    // A folder of the owner, or a file from outside that it could read, may be in all that it has written.
+    const strange = mounted.length > 0 || (!opaque && plan.strange.length > 0);
+    const before = reads ? null : p.workspaces.look(ctx.runId);
+    let result: JobResult;
+    let changed: string[] = [];
+    try {
+      result = await p.sandbox.run(
+        {
+          ...{ folder, commandFile, cwd: plan.cwd, reach },
+          env: jobEnvironment(reads ? own : tmp, p.developer),
+          limits: {
+            ...JOB_LIMITS,
+            ...(args.timeoutSeconds === undefined ? {} : { timeoutMs: args.timeoutSeconds * 1000 }),
+          },
+        },
+        ctx.signal,
+      );
+    } finally {
+      if (before !== null)
+        changed = await p.workspaces.noteChanged(ctx.runId, before, {
+          origin: strange ? 'untrusted' : 'agent',
+          labels: joined([p.labels(ctx.threadId), ...mounted, { ...NONE, untrusted: true }]),
+        });
+      rmSync(own, { recursive: true, force: true });
+    }
+    // What it could read, it could print.
+    const labels = joined([p.workspaces.labelsIn(ctx.runId), ...mounted, { ...NONE, untrusted: true }]);
+    const output = await takeOutput(result.output, {
+      ...{ redactor: p.redactor(), workspaces: p.workspaces, runId: ctx.runId },
+      ...{ name: `output-${ctx.stepId.slice(-8)}.txt`, as: { origin: 'untrusted', labels } },
+    });
+    return told({ plan, result, output, changed, labels }, ctx);
+  }
+
+  return {
+    name: 'shell',
+    description:
+      'Run a bash command. It reads and writes your workspace, reads the `folders` you name by id, and has no network.',
+    load: 'always',
+    operations: {
+      run: {
+        effect,
+        labels: { readsPrivate: false, returnsUntrusted: true },
+        timeoutMs: MAX_SECONDS * 1000 + AROUND_MS,
+        schema: {
+          type: 'object',
+          properties: {
+            command: { type: 'string', minLength: 1, maxLength: 8000 },
+            environment: { type: 'string', enum: ['workspace', 'container'] },
+            cwd: { type: 'string', minLength: 1, maxLength: 4096 },
+            folders: { type: 'array', items: { type: 'string', maxLength: 64 }, maxItems: 4 },
+            timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_SECONDS },
+            reason: { type: 'string', maxLength: 200 },
+          },
+          required: ['command'],
+          additionalProperties: false,
+        },
+      },
+    },
+    notYet: {
+      container: {
+        kind: 'not_built',
+        what: 'Xinu Bot cannot run commands in a container yet; they run in the workspace only.',
+        lane: 'L31',
+      },
+    },
+    run(_, given, ctx) {
+      const args = given as RunArgs;
+      if (args.environment === 'container')
+        return Promise.resolve({ content: [], origin: 'system', isError: true, notYet: 'container' });
+      return provably(ctx, () => job(args, ctx));
+    },
+    facts: (_, args, ctx) => stated(args as RunArgs, ctx),
+    summary: () => 'Running a command',
+  };
+}
+
+/**
+ * What a grant for a command can name: the first words of one simple command, word by word (rule 16). A card offers the
+ * program with its subcommand; the owner can have signed a shorter or a longer beginning in Settings.
+ */
+export function commandSubjects({ argv }: JsonObject): Subject[] {
+  if (!Array.isArray(argv) || argv.length === 0 || !argv.every((x) => typeof x === 'string')) return [];
+  const offered = /^[a-z][\w-]*$/.test(argv[1] ?? '') ? 2 : 1;
+  const others = argv.map((_, i) => i + 1).filter((n) => n !== offered);
+  return [offered, ...others].map((n) => ({ kind: 'command', prefix: argv.slice(0, n) }));
+}
+
+function targetOf(plan: JobPlan): JsonObject {
+  const { packages } = plan.report;
+  return {
+    ...{ environment: 'workspace', command: plan.command, cwd: plan.cwd },
+    envNames: Object.keys(jobEnvironment('', null)),
+    mounts: plan.mounts.map((f) => ({ folderId: f.id, access: 'read' })),
+    packages: packages as unknown as Json,
+    runs: plan.runs as unknown as Json,
+    ...(packages.length === 0
+      ? {}
+      : { note: 'Commands have no network yet, so a package that is not on this Mac cannot be downloaded.' }),
+  };
+}
+
+/** What runs is what was allowed: the same text at the same place with the same files. */
+function requireAllowed(plan: JobPlan, ctx: ToolContext): void {
+  if (ctx.approved === undefined) throw new XinuError('policy_blocked', 'this install was not allowed');
+  const { target, payload } = ctx.approved;
+  const now = targetOf(plan);
+  const same =
+    new TextDecoder().decode(payload) === plan.command &&
+    Object.entries(now).every(([k, v]) => JSON.stringify(target[k]) === JSON.stringify(v));
+  if (!same)
+    throw new XinuError(
+      'conflict',
+      'the command or a file that it starts is not what it was when this was allowed. Nothing was run',
+    );
+}
+
+function told(
+  o: {
+    plan: JobPlan;
+    result: JobResult;
+    output: Awaited<ReturnType<typeof takeOutput>>;
+    changed: string[];
+    labels: Labels;
+  },
+  ctx: ToolContext,
+): ToolResult {
+  const { result, output, changed, plan } = o;
+  const { status, exitCode, limit, durationMs } = result;
+  const finished = status === 'exited';
+  const refused = finished && exitCode !== 0 && /operation not permitted/i.test(output.text);
+  const hints = [
+    ...(limit === undefined ? [] : [`Stopped: ${LIMIT_WORDS[limit]}.`]),
+    ...(refused
+      ? [
+          'The sandbox lets a command write in the workspace only, and gives it no network and no other files.',
+        ]
+      : []),
+  ];
+  const names = changed.map((x) => (x.startsWith('files/') ? x.slice('files/'.length) : `../${x}`));
+  return {
+    ...{ origin: 'untrusted', labels: o.labels, isError: !finished },
+    content: facts(
+      {
+        ...{ status, ...(exitCode === undefined ? {} : { exitCode }), durationMs },
+        omittedBytes: output.omittedBytes,
+        ...(output.outputPath === undefined ? {} : { outputPath: output.outputPath }),
+        ...(names.length === 0 ? {} : { changed: names.slice(0, MOST_CHANGED) }),
+        ...(names.length > MOST_CHANGED ? { changedInAll: names.length } : {}),
+        ...(plan.runs.length === 0 ? {} : { runs: plan.runs as unknown as Json }),
+        ...(hints.length === 0 ? {} : { hint: hints.join(' ') }),
+      },
+      output.text,
+    ),
+    // One that was stopped may have done a part of its work, so it gets none and is never run again (rule 25).
+    ...(finished
+      ? {
+          receipt: {
+            ...{ level: 'read_back' as const, at: ctx.clock.now() },
+            ref: { stepId: ctx.stepId, exitCode: exitCode ?? null },
+          },
+        }
+      : {}),
+  };
+}

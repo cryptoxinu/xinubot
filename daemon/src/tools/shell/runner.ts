@@ -122,7 +122,7 @@ export class MacSandbox implements SandboxRunner {
 export const unavailable = (): XinuError =>
   new XinuError(
     'sandbox_unavailable',
-    'commands are switched off, because the sandbox does not hold on this Mac. Nothing was run; the file tools work.',
+    'commands are switched off, because the sandbox does not hold on this Mac. Nothing was run; the file tools work',
   );
 
 interface Parts {

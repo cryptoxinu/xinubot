@@ -3,12 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { parse as fromYaml } from 'yaml';
-import {
-  type CommandClass,
-  type CommandReport,
-  classify,
-  prefixMatches,
-} from '../../src/tools/shell/classify.ts';
+import { type CommandClass, type CommandReport, classify } from '../../src/tools/shell/classify.ts';
 import { type ShellParser, shellParser } from '../../src/tools/shell/parse.ts';
 import { randomFrom } from '../support/temp-store.ts';
 
@@ -183,8 +178,4 @@ test('prefix_grant.one_simple_command', () => {
     'git log\nrm x',
   ])
     assert.equal(of(c).argv, null, c);
-  assert.ok(prefixMatches(['git', 'log'], ['git', 'log', '-n5']));
-  assert.ok(!prefixMatches(['git', 'lo'], ['git', 'log']));
-  assert.ok(!prefixMatches(['git', 'log'], ['git']));
-  assert.ok(!prefixMatches([], ['git']));
 });

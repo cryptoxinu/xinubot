@@ -127,10 +127,6 @@ export function classify(command: string, parse: ShellParser): CommandReport {
   return { ...report, class: reads ? 'read_only' : 'workspace', argv };
 }
 
-/** Whole words of one simple command (rule 16). A grant can never name every command. */
-export const prefixMatches = (prefix: readonly string[], argv: readonly string[]): boolean =>
-  prefix.length > 0 && prefix.length <= argv.length && prefix.every((word, n) => argv[n] === word);
-
 class Findings {
   readonly packages: PackageRef[] = [];
   readonly starts = new Set<string>();

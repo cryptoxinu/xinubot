@@ -3,6 +3,7 @@ import { storedInputs, type StoredInput } from '../engine/run-states.ts';
 import type { ResumedBy, Run } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
+import { whereabouts } from '../tools/files/attachments.ts';
 import { NONE } from '../tools/labels.ts';
 import {
   type Entry,
@@ -38,7 +39,7 @@ export function messageParts(
       return b.text === '' ? [] : [textPart(kind, b.text, labels, strange)];
     }
     const labels = unionLabels(about, FILE);
-    const line = textPart('file', fileLine(b), labels);
+    const line = textPart('file', fileLine({ ...b, where: whereabouts(b) }), labels);
     return PICTURES.has(b.mediaType)
       ? [line, part('file', { type: 'image', blob: b.blob, mediaType: b.mediaType }, labels)]
       : [line];

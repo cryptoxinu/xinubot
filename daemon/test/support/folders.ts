@@ -5,6 +5,7 @@ import type { TestContext } from 'node:test';
 import { onPolicyConfirm } from '../../src/policy/index.ts';
 import { StoredFolders } from '../../src/tools/paths/folders.ts';
 import { FileGuard } from '../../src/tools/paths/guard.ts';
+import type { PolicyTest } from './policy-start.ts';
 import { changesStart, stage } from './policy-changes.ts';
 import type { Signer } from './signer.ts';
 
@@ -15,22 +16,10 @@ export function ownerRoot(t: TestContext): string {
   return root;
 }
 
-/** The real store, policy and signatures, with the folders and the path guard on top. */
-export async function foldersStart(t: TestContext) {
-  const made: { folders?: StoredFolders } = {};
-  const { p, devices } = await changesStart(t, () =>
-    onPolicyConfirm('folder', '', (tx, item) => made.folders?.confirm(tx, item)),
-  );
-  const folders = new StoredFolders({ read: (fn) => p.read(fn), clock: p.clock, dataRoot: p.f.dir.root });
-  made.folders = folders;
-  const owner = ownerRoot(t);
-  const guard = new FileGuard({
-    dataRoot: p.f.dir.root,
-    spaceOf: (runId) => p.run(runId).space,
-    folders: () => folders.list(),
-  });
-  /** What the owner does in the app: names a folder, reads what it means and signs it. */
-  const add = async (
+/** What the owner does in the app: names a folder, reads what it means and signs it. */
+export const folderAdder =
+  (p: PolicyTest) =>
+  async (
     path: string,
     access: 'read' | 'write' = 'read',
     o: { space?: string; label?: string; by?: Signer } = {},
@@ -46,6 +35,22 @@ export async function foldersStart(t: TestContext) {
     await p.signedRoute('POST /policy/confirm', { kind: 'folder', folderId, path, access }, { by });
     return folderId;
   };
+
+/** The real store, policy and signatures, with the folders and the path guard on top. */
+export async function foldersStart(t: TestContext) {
+  const made: { folders?: StoredFolders } = {};
+  const { p, devices } = await changesStart(t, () =>
+    onPolicyConfirm('folder', '', (tx, item) => made.folders?.confirm(tx, item)),
+  );
+  const folders = new StoredFolders({ read: (fn) => p.read(fn), clock: p.clock, dataRoot: p.f.dir.root });
+  made.folders = folders;
+  const owner = ownerRoot(t);
+  const guard = new FileGuard({
+    dataRoot: p.f.dir.root,
+    spaceOf: (runId) => p.run(runId).space,
+    folders: () => folders.list(),
+  });
+  const add = folderAdder(p);
   const make = (path: string): string => {
     mkdirSync(join(owner, path), { recursive: true });
     return join(owner, path);

@@ -9,6 +9,7 @@ import {
   openSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeSync,
@@ -18,6 +19,7 @@ import { basename, dirname, extname, join } from 'node:path';
 import type { Labels, Origin } from '@xinu/proto';
 import { XinuError, diskError } from '../errors.ts';
 import type { BlobStore, Store } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
 import { sha256 } from '../tools/files/hash.ts';
 import { plainName } from '../tools/paths/sensitive.ts';
 
@@ -40,6 +42,8 @@ export interface Workspace {
   look(runId: string): Look;
   /** Notes each file that a job made or changed since `before`, and answers their paths. */
   noteChanged(runId: string, before: Look, as: Pick<FileRecord, 'origin' | 'labels'>): Promise<string[]>;
+  /** What all of its files together bring into a thread, by their names and without a look at their bytes. */
+  labelsIn(runId: string): Labels;
   /** The files that came from outside, whatever became of their labels. */
   untrusted(runId: string): string[];
   /** Deletes the workspaces of runs that `keep` no longer names. */
@@ -82,7 +86,8 @@ export class RunWorkspaces implements Workspace {
     const root = this.#root(runId);
     for (const path of [root, ...AREAS.map((a) => join(root, a)), join(root, 'jobs')])
       mkdirSync(path, { recursive: true, mode: 0o700 });
-    return Promise.resolve(root);
+    // The data folder may stand behind a link, and the sandbox judges real paths only.
+    return Promise.resolve(realpathSync.native(root));
   }
 
   async place(runId: string, from: PlacedFrom, name: string): Promise<string> {
@@ -178,6 +183,13 @@ export class RunWorkspaces implements Workspace {
     return changed.map(([path]) => path);
   }
 
+  labelsIn(runId: string): Labels {
+    const known = new Map(this.#records(runId).map((r) => [r.relPath, r.labels]));
+    return plainFiles(this.#root(runId))
+      .map((path) => known.get(path) ?? UNKNOWN.labels)
+      .reduce(unionLabels, { spaces: [], private: false, untrusted: false, privateSources: [] });
+  }
+
   untrusted(runId: string): string[] {
     return plainFiles(this.#root(runId)).filter((path) => {
       try {
@@ -249,7 +261,7 @@ function writeWhole(path: string, data: Uint8Array): void {
 }
 
 /** One plain name out of what a sender called the file. */
-function safeName(given: string): string {
+export function safeName(given: string): string {
   const plain = basename(given.normalize('NFC').replaceAll('\\', '/'))
     // eslint-disable-next-line no-control-regex
     .replaceAll(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '')

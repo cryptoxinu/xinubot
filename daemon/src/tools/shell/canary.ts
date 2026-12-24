@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { type Server, createServer } from 'node:net';
 import { join } from 'node:path';
 import type { Limits, MacSandbox } from './runner.ts';
@@ -25,10 +25,12 @@ echo end
  * Rule 20: tries at each start what no job may do, in the sandbox that every job gets. Answers what worked all the
  * same, and nothing when the sandbox holds. A job that may signal others would also make our own clean-up dangerous.
  */
-export async function canary(sandbox: MacSandbox, folder: string, signal: AbortSignal): Promise<string[]> {
-  rmSync(folder, { recursive: true, force: true });
+export async function canary(sandbox: MacSandbox, at: string, signal: AbortSignal): Promise<string[]> {
+  rmSync(at, { recursive: true, force: true });
+  mkdirSync(at, { recursive: true, mode: 0o700 });
+  const folder = realpathSync.native(at);
   const [inside, outside] = [join(folder, 'inside'), join(folder, 'outside')];
-  for (const path of [folder, inside, outside]) mkdirSync(path, { mode: 0o700 });
+  for (const path of [inside, outside]) mkdirSync(path, { mode: 0o700 });
   writeFileSync(join(outside, 'secret'), `${SECRET}\n`, { mode: 0o600 });
   const sleeper = spawn('/bin/sleep', ['20'], { stdio: 'ignore', env: {} });
   let server: Server | null = null;

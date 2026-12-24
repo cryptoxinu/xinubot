@@ -31,6 +31,7 @@ import {
 } from '../../src/policy/types.ts';
 import type { CallContext } from '../../src/ports.ts';
 import { routes } from '../../src/routes.ts';
+import type { DataDir } from '../../src/store/datadir.ts';
 import type { OpenedStore, SqlValue, Tx } from '../../src/store/index.ts';
 import { unionLabels } from '../../src/store/tx.ts';
 import type { Health } from '../../src/works.ts';
@@ -166,7 +167,12 @@ const jsonOf = (v: unknown): JsonObject => JSON.parse(String(v)) as JsonObject;
  */
 export async function policyStart(
   t: TestContext,
-  o: { wire?: (h: Host) => void; more?: (DaemonModule | ModuleEntry)[] } = {},
+  o: {
+    wire?: (h: Host) => void;
+    more?: (DaemonModule | ModuleEntry)[];
+    /** The real tools: `wire` provides the labels, and these modules bring what it calls. */
+    tools?: (dir: DataDir) => DaemonModule[];
+  } = {},
 ): Promise<PolicyTest> {
   const f = fakeStart(t);
   const labels = new FakeLabels();
@@ -179,7 +185,7 @@ export async function policyStart(
     core: true,
     wire(h) {
       host = h;
-      h.provide('labels', labels);
+      if (o.tools === undefined) h.provide('labels', labels);
       h.provide('worker', worker);
       h.provide('hostProbe', { sample: () => Promise.resolve({ loadPerCore: 0, freeDiskBytes: 100 * GB }) });
       for (const spec of fixtureSpecs(service, () => clock.now())) registerEffect(spec);
@@ -207,6 +213,7 @@ export async function policyStart(
       { module: policyModule({ dir: f.dir }), whenPaused: true },
       { module: engineModule({ folder: f.dir.root }), whenPaused: true },
       ...(o.more ?? []),
+      ...(o.tools?.(f.dir) ?? []),
     ]);
     await rest();
   };
