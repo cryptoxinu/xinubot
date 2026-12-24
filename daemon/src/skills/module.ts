@@ -111,7 +111,8 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
         'indexes',
         async (bot, space) => {
           await ready();
-          return { skills: await made.index(bot, space) };
+          // As beside a message: names, and lines of the owner or of ours. One that says nothing counts as a stranger's.
+          return { skills: await made.index(bot, space), labels: NONE };
         },
         ['skills'],
       );
