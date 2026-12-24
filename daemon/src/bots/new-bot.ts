@@ -10,6 +10,8 @@ import { readBot } from './bot-file.ts';
 import { requireSeeded } from './edits.ts';
 import { diffOf } from './git/lines.ts';
 import { filesOf } from './folder-text.ts';
+import { linesOfFiles } from './long-diff.ts';
+import { requireOwnName } from './like-names.ts';
 import type { Actor, CommitInfo, HomeFile, HomeRepo } from './home-repo.ts';
 import { type Rights, rightKey } from './rights.ts';
 import { type Roster, recordOf } from './roster.ts';
@@ -28,15 +30,23 @@ const itemsOf = (slug: string, rights: Rights) =>
  * The whole bot as the owner reads and signs it. Its first lines are the rights, in the words of a change of the policy,
  * and every line that a file holds begins with a sign, so no file can write a line of ours.
  */
-export function textOfNew({ slug, files }: NewBot): string {
-  const { says } = readBot(files.find((f) => f.path === `bots/${slug}/BOT.yaml`)?.text ?? '');
+export const textOfNew = (bot: NewBot): string =>
+  [headOfNew(bot), '\n', ...diffsOf(bot).map((d) => d.diff)].join('');
+/** The same with one line for each file. */
+export const shortOfNew = (bot: NewBot): string => `${headOfNew(bot)}\n${linesOfFiles(diffsOf(bot))}`;
+
+const diffsOf = ({ files }: NewBot): { path: string; diff: string }[] =>
+  [...files]
+    .sort((a, b) => (a.path < b.path ? -1 : 1))
+    .map((f) => ({ path: f.path, diff: diffOf(f.path, null, f.text) }));
+function headOfNew({ slug, files }: NewBot): string {
+  const { file, says } = readBot(files.find((f) => f.path === `bots/${slug}/BOT.yaml`)?.text ?? '');
   return [
     newBotLine(slug),
+    `Its name: ${file.name}\n`,
     ...itemsOf(slug, says).map(
       ({ key, value }) => `${itemLine('bot_permission', key, undefined, value, value.length > 0)}\n`,
     ),
-    '\n',
-    ...[...files].sort((a, b) => (a.path < b.path ? -1 : 1)).map((f) => diffOf(f.path, null, f.text)),
   ].join('');
 }
 /** What `textOfNew` made. */
@@ -87,6 +97,7 @@ export function requireNew(t: Pick<Tx, 'prepare'>, o: Makers, { slug, files }: N
     throw new XinuError('invalid_argument', 'a new bot begins in the mode ask and with nothing else', {
       field: 'mode',
     });
+  requireOwnName(t, o.roster, slug, file.name);
   o.roster.requireRoom(t, recordOf({ slug, file, rights, state: 'active' }));
 }
 
@@ -96,7 +107,8 @@ export function makeBot(
   o: Makers,
   m: {
     text: string;
-    signed: Omit<KeptSignature, 'diff'>;
+    /** `diff`: what the owner signed, when that is a short form of the text. */
+    signed: Omit<KeptSignature, 'diff'> & { diff?: string };
     deviceId: string;
     actor: Actor;
     origin: 'agent' | 'imported' | 'untrusted';
@@ -112,7 +124,7 @@ export function makeBot(
   dropBotItems(t, slug);
   putBotItems(t, itemsOf(slug, says), {
     ...{ newId: () => o.newId('prp'), at: o.clock.now(), deviceId: m.deviceId },
-    signed: { ...m.signed, diff: m.text },
+    signed: { diff: m.text, ...m.signed },
   });
   const info = o.home().commitIn(t, {
     ...{ verb: 'create', files, actor: m.actor, origin: m.origin },

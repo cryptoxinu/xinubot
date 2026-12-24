@@ -24,7 +24,10 @@ export interface MemoryScope {
   reads: ('fact' | 'note' | 'journal')[];
 }
 
-/** Everything of one space that a run may reach. It is made from the row of the run and never from what a model says. */
+/**
+ * Everything of one space that a run may reach. It is made from the row of the run and never from what a model says.
+ * Each call throws `policy_blocked` with the reason `left_space` once the bot no longer works in the space.
+ */
 export interface SpaceContext {
   readonly space: string;
   readonly bot: string;
@@ -66,6 +69,17 @@ export class SpaceContexts {
     );
     if (row === undefined) throw new XinuError('not_found', 'no such run');
     const [bot, space, threadId] = [String(row['bot']), String(row['space']), String(row['thread_id'])];
+    /** Read again at each use: the owner may take the space from the bot while the run is at work. */
+    const inSpace = <T>(fn: (r: Reader) => T): T =>
+      store.readTx((r) => {
+        const found = roster.find(r, bot);
+        if (found?.state !== 'active' || !found.rights.spaces.includes(space))
+          throw new XinuError('policy_blocked', 'the bot does not work in this space any more', {
+            ...{ reason: 'left_space', bot, space },
+          });
+        return fn(r);
+      });
+    inSpace(() => undefined);
     const askedBy = typeof row['asked_by'] === 'string' && row['asked_by'] !== bot ? row['asked_by'] : null;
     const accounts = (r: Reader): SpaceAccount[] =>
       r
@@ -79,20 +93,18 @@ export class SpaceContexts {
         }));
     return {
       ...{ space, bot, threadId, askedBy },
-      accounts: () => store.readTx(accounts),
+      accounts: () => inSpace(accounts),
       account(id) {
-        const found = store.readTx(accounts).find((a) => a.id === id);
+        const found = inSpace(accounts).find((a) => a.id === id);
         if (found === undefined) throw new XinuError('not_found', 'no such account');
         return found;
       },
       providers: (kind) =>
-        store
-          .readTx((r) => providersOf(r, space))
-          .flatMap(({ slug, value }) => {
-            const v = value as Record<string, unknown>;
-            return v['kind'] === kind ? [{ slug, kind, value: v }] : [];
-          }),
-      scopes: () => store.readTx((r) => scopesOf(r, roster, { bot, space, threadId })),
+        inSpace((r) => providersOf(r, space)).flatMap(({ slug, value }) => {
+          const v = value as Record<string, unknown>;
+          return v['kind'] === kind ? [{ slug, kind, value: v }] : [];
+        }),
+      scopes: () => inSpace((r) => scopesOf(r, roster, { bot, space, threadId })),
     };
   }
 }

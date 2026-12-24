@@ -18,7 +18,10 @@ export interface Wish {
 }
 export type Way = 'direct' | 'proposal' | 'refused';
 
-/** What a bot may propose to change (rule 15). */
+/**
+ * What a bot may propose to change (rule 15). `soul` and `bot` are read in every space of the bot, so whatever else may
+ * hold at once some day, a change of them that was born in one space needs the owner's yes.
+ */
 const OF_A_BOT: readonly HomeKind[] = ['soul', 'memory', 'note', 'bot'];
 
 /**

@@ -3,6 +3,7 @@ import { draftOfFiles } from '../../bots/file-proposals.ts';
 import type { HomeRepo } from '../../bots/home-repo.ts';
 import { wayOf } from '../../bots/needs-proposal.ts';
 import type { Proposals } from '../../bots/proposals.ts';
+import type { Roster } from '../../bots/roster.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import { dayIn, startOf } from '../../memory/dates.ts';
@@ -35,6 +36,7 @@ export interface MemoryToolParts {
   contextOf: (runId: string) => SpaceContext;
   labels: () => Pick<LabelStore, 'read'>;
   home: () => HomeRepo;
+  roster: () => Roster;
   proposals: () => Proposals;
 }
 
@@ -174,7 +176,11 @@ export function memoryTool(o: MemoryToolParts): Tool {
         return { status: 'applied', id: changeId };
       }
       const id = o.proposals().queue(t, {
-        ...{ ...draftOfFiles(t, o.home(), files), kind: 'memory_file', origin: 'agent' },
+        ...{
+          ...draftOfFiles(t, { home: o.home(), roster: o.roster() }, files),
+          kind: 'memory_file',
+          origin: 'agent',
+        },
         ...{ tainted: labels.untrusted, labels, source: { bot, threadId, runId } },
         oneLine: `Keep a note on ${title}?`,
       });

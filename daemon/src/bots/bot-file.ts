@@ -4,14 +4,15 @@ import { XinuError } from '../errors.ts';
 import type { ModelRef } from '../models/types.ts';
 import { NotPlain, plainDocument } from '../plain-yaml.ts';
 import { MODES } from '../policy/settings.ts';
+import { type SaidLook, colourIn, shapeIn } from './look.ts';
 import { isSlug } from './names.ts';
 import type { Rights } from './rights.ts';
 
 /** What `BOT.yaml` says that the owner may change at once: the plain fields. */
 export interface BotFile {
   name: string;
-  look?: Look;
-  avatar?: Look | { picture: string };
+  /** Only what the file names. `Roster.look` has the whole of it. */
+  look?: SaidLook;
   /** One line on what this bot is for. It stands in the space index of every bot of the space. */
   role: string;
   model: BotModels;
@@ -23,10 +24,6 @@ export interface BotFile {
   attention?: { most: Attention };
 }
 export type Attention = 'row' | 'card' | 'notify';
-export interface Look {
-  colour: string;
-  symbol: string;
-}
 export interface BotModels {
   primary?: ModelRef;
   background?: ModelRef;
@@ -47,7 +44,7 @@ export interface ReadBot {
 
 export const DEFAULT_VOICE = 'owner-chat';
 const ATTENTION = /^(?:row|card|notify)$/;
-const MAX_NAME = 40;
+export const MAX_NAME = 40;
 const MAX_ROLE = 100;
 const MAX_LIST = 100;
 
@@ -118,15 +115,19 @@ export const isToolName = (v: unknown): v is string => typeof v === 'string' && 
 const toolAt = (v: unknown, name: string): string =>
   isToolName(v) ? v : wrong(name, 'is no name of a tool');
 
-function lookIn(f: Fields): Look {
+/** A name that the design does not have is no fault of the file: the bot then looks as its short name says. */
+function lookIn(f: Fields): SaidLook {
+  const shape = f.has('shape') ? shapeIn(f.text('shape', MAX_NAME)) : undefined;
+  const colour = f.has('colour') ? colourIn(f.text('colour', MAX_NAME)) : undefined;
   return {
-    colour: f.text('colour', /^#[0-9a-f]{6}$/i),
-    symbol: f.text('symbol', /^[a-z0-9][a-z0-9.]{0,63}$/),
+    ...(shape === undefined ? {} : { shape }),
+    ...(colour === undefined ? {} : { colour }),
+    ...(f.has('picture') ? { picture: f.text('picture', /^[0-9a-f]{64}$/) } : {}),
   };
 }
 
 const KEYS = [
-  ...['name', 'look', 'avatar', 'role', 'spaces', 'primary', 'archived', 'model', 'mode', 'tools', 'voice'],
+  ...['name', 'look', 'role', 'spaces', 'primary', 'archived', 'model', 'mode', 'tools', 'voice'],
   ...['voices', 'peers_readable', 'attention'],
 ];
 
@@ -136,19 +137,12 @@ export function readBot(text: string): ReadBot {
   const model = f.below('model', ['primary', 'background', 'writing', 'fallback']);
   const roles = (['primary', 'background', 'writing'] as const).filter((role) => model.has(role));
   const tools = f.below('tools', ['allow', 'pinned']);
-  const avatar = f.has('avatar') ? f.below('avatar', ['symbol', 'colour', 'picture']) : null;
-  const picture = avatar?.has('picture') === true;
-  if (picture && (avatar.has('symbol') || avatar.has('colour')))
-    wrong('avatar', 'is a picture, or a symbol with its colour');
   const attention = f.below('attention', ['most']);
   const mode = f.text('mode', /^/, 'ask');
   return {
     file: {
       name: f.text('name', MAX_NAME),
-      ...(f.has('look') ? { look: lookIn(f.below('look', ['colour', 'symbol'])) } : {}),
-      ...(avatar === null
-        ? {}
-        : { avatar: picture ? { picture: avatar.text('picture', /^[0-9a-f]{64}$/) } : lookIn(avatar) }),
+      ...(f.has('look') ? { look: lookIn(f.below('look', ['shape', 'colour', 'picture'])) } : {}),
       role: f.text('role', MAX_ROLE, ''),
       model: {
         ...Object.fromEntries(roles.map((role) => [role, modelAt(model.text(role, /^/), model.name(role))])),
@@ -196,7 +190,7 @@ function plainIn(text: string): unknown {
 
 /** The file of a new bot. What stands at its default is left out, so that a later default counts. */
 export function writeBot(file: Omit<Partial<BotFile>, 'name'> & { name: string }, rights: Rights): string {
-  const { name, look, avatar, role = '', model, voice = DEFAULT_VOICE, voices = [], attention } = file;
+  const { name, look, role = '', model, voice = DEFAULT_VOICE, voices = [], attention } = file;
   const ref = (m: ModelRef): string => `${m.provider}/${m.model}`;
   const { fallback = [], ...named } = model ?? {};
   const roles = Object.entries(named).map(([role, m]): [string, string | string[]] => [role, ref(m)]);
@@ -205,7 +199,6 @@ export function writeBot(file: Omit<Partial<BotFile>, 'name'> & { name: string }
     stringify({
       name,
       ...(look === undefined ? {} : { look }),
-      ...(avatar === undefined ? {} : { avatar }),
       ...(role === '' ? {} : { role }),
       ...(roles.length === 0 ? {} : { model: Object.fromEntries(roles) }),
       ...(voice === DEFAULT_VOICE ? {} : { voice: { conversation: voice } }),

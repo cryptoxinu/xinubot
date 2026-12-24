@@ -10,6 +10,7 @@ import type { Store, Tx } from '../store/index.ts';
 import { Repository } from './git/branch.ts';
 import { history, readCommit, writeCommit } from './git/commits.ts';
 import { merged } from './git/lines.ts';
+import { oidOf } from './git/objects.ts';
 import { blobAt, changedTree, filesUnder, treeDiff } from './git/trees.ts';
 import { showOnDisk } from './home-disk.ts';
 import {
@@ -24,10 +25,10 @@ import {
   logChange,
   setMeta,
 } from './home-log.ts';
-import { botOf, commonPath, requireLength, requirePath, spaceOf } from './home-paths.ts';
+import { TakenNames, botOf, commonPath, requireLength, requirePath, spaceOf } from './home-paths.ts';
 import { finishSwap, rewrite } from './rewrite.ts';
 import { packOf } from './transfer.ts';
-import { WorkFiles } from './work-files.ts';
+import { type Replaced, WorkFiles } from './work-files.ts';
 
 export type { CommitInfo, LoggedChange } from './home-log.ts';
 export { importInto } from './transfer.ts';
@@ -40,6 +41,11 @@ export type Actor =
 export interface HomeFile {
   path: string;
   text: string | null;
+}
+/** What stands on the disk and is not in force. */
+export interface OutsideEdit extends HomeFile {
+  /** It stands in none of the files, but in a commit made by hand, or in a file that ours has replaced. */
+  kept?: true;
 }
 export interface HomeChange {
   verb: Verb;
@@ -80,14 +86,21 @@ export interface HomeRepo {
   history(path: string, limit: number): Promise<LoggedChange[]>;
   lastChange(r: Reader, path: string): LoggedChange | null;
   revert(commitOrChangeId: string, actor: Actor): Promise<CommitInfo>;
-  /** What taking a change back would write now, and the change. `conflict` when a later one touched the same lines. */
-  inverse(r: Reader, commitOrChangeId: string): { change: LoggedChange; files: HomeFile[] };
+  /**
+   * What taking a change back would write now, and the change. `conflict` when a later one touched the same lines.
+   * `stays`: files that the change made and that are not taken away with it.
+   */
+  inverse(
+    r: Reader,
+    commitOrChangeId: string,
+    stays?: (path: string) => boolean,
+  ): { change: LoggedChange; files: HomeFile[] };
   /** A change with `home/` as it was before and after it. */
   sides(
     r: Reader,
     commitOrChangeId: string,
   ): { change: LoggedChange; before: HomeView | null; after: HomeView };
-  outsideEdits(): Promise<HomeFile[]>;
+  outsideEdits(): Promise<OutsideEdit[]>;
   /** In `wire`, through `Host.extend`. `*` stands for one part of a path, `**` for any number. */
   addCheck(glob: string, check: Check): void;
   /** In `wire`: runs in the transaction of each commit, after the commit is recorded. */
@@ -105,7 +118,7 @@ declare module '../host.ts' {
 }
 
 FAULT: defineFaultPoints('home', [
-  ...['home_objects', 'home_recorded', 'home_file', 'home_files', 'home_branch'],
+  ...['home_objects', 'home_recorded', 'home_file', 'home_aside', 'home_files', 'home_branch'],
   ...['rewrite_objects', 'rewrite_recorded', 'rewrite_committed', 'rewrite_files', 'rewrite_old_away'],
   ...['rewrite_new_in', 'rewrite_old_gone'],
 ]);
@@ -134,6 +147,8 @@ export class Home implements HomeRepo {
   readonly #checks: { form: RegExp; check: Check }[] = [];
   readonly #hooks: ((t: Tx, c: HomeChange, info: CommitInfo) => void)[] = [];
   #repository: Repository | null = null;
+  /** Where the edits lie that the last look found in files that ours had replaced. */
+  readonly #held = new Map<OutsideEdit, Replaced>();
   /** Rewriting and copying the history wait for each other. */
   #queue: Promise<unknown> = Promise.resolve();
 
@@ -231,8 +246,8 @@ export class Home implements HomeRepo {
       if (there) return { commit: there.commit, changeId: there.changeId, paths: [], at: there.at };
       throw new XinuError('not_found', 'there is no such file');
     }
+    refuseTwins(base === null ? [] : filesUnder(objects, base).keys(), blobs);
     const tree = changedTree(objects, base, blobs);
-    refuseTwins(filesUnder(objects, tree).keys(), blobs);
     const at = this.#o.clock.now();
     // An id without its prefix is a ULID.
     const changeId = this.#o.newId('prp').slice('prp_'.length);
@@ -286,7 +301,11 @@ export class Home implements HomeRepo {
     });
   }
 
-  inverse(r: Reader, commitOrChangeId: string): { change: LoggedChange; files: HomeFile[] } {
+  inverse(
+    r: Reader,
+    commitOrChangeId: string,
+    stays: (path: string) => boolean = () => false,
+  ): { change: LoggedChange; files: HomeFile[] } {
     const { objects } = this.#git;
     const change = findChange(r, commitOrChangeId);
     const head = headOf(r);
@@ -299,7 +318,7 @@ export class Home implements HomeRepo {
     const files: HomeFile[] = [];
     for (const [path, { before, after }] of treeDiff(objects, readCommit(objects, parent).tree, tree)) {
       const current = blobAt(objects, now, path);
-      if (current === before) continue;
+      if (current === before || (before === null && stays(path))) continue;
       if (current === after) {
         files.push({ path, text: text(before) });
         continue;
@@ -323,18 +342,21 @@ export class Home implements HomeRepo {
     };
   }
 
-  outsideEdits(): Promise<HomeFile[]> {
+  outsideEdits(): Promise<OutsideEdit[]> {
     return Promise.try(() => this.outside().edits);
   }
-  /** What the disk holds that the commit in force does not: from the files, and from a commit made by hand. */
-  outside(): { edits: HomeFile[]; unusable: string[]; branch: string | null } {
+  /**
+   * What the disk holds that the commit in force does not: from the files, from a commit made by hand, and from files
+   * that somebody wrote into after ours had replaced them.
+   */
+  outside(): { edits: OutsideEdit[]; unusable: string[]; branch: string | null } {
     this.show();
     const { objects } = this.#git;
     const head = this.#o.store().readTx(headOf);
     if (head === null) return { edits: [], unusable: [], branch: null };
     const { tree } = readCommit(objects, head);
     const files = filesUnder(objects, tree);
-    const edits = new Map<string, HomeFile>();
+    const edits = new Map<string, OutsideEdit>();
     const unusable = new Set<string>();
     const paths = new Set([...this.#work.all(), ...files.keys()]);
     for (const path of paths) {
@@ -348,10 +370,36 @@ export class Home implements HomeRepo {
     }
     const branch = this.#git.branch();
     if (branch !== null && branch !== head) {
-      for (const [path, text] of this.#madeByHand(branch, tree))
-        if (!edits.has(path) && !unusable.has(path)) edits.set(path, { path, text });
+      for (const [path, text] of this.#madeByHand(branch, tree)) {
+        const seen = edits.get(path);
+        if (!unusable.has(path) && (seen === undefined || seen.text === text))
+          edits.set(path, { path, text, kept: true });
+      }
     }
-    return { edits: [...edits.values()], unusable: [...unusable], branch: branch === head ? null : branch };
+    const found: OutsideEdit[] = [...edits.values()];
+    this.#held.clear();
+    for (const r of this.#work.replaced()) {
+      try {
+        const text = this.#work.writtenSince(r);
+        if (text === null || oidOf('blob', Buffer.from(text)) === files.get(r.path)) this.#work.forget(r);
+        else {
+          const edit: OutsideEdit = { path: r.path, text, kept: true };
+          this.#held.set(edit, r);
+          found.push(edit);
+        }
+      } catch {
+        unusable.add(r.path);
+      }
+    }
+    return { edits: found, unusable: [...unusable], branch: branch === head ? null : branch };
+  }
+  /** These are kept as proposals now, so the files that held them may go. */
+  forget(edits: readonly OutsideEdit[]): void {
+    for (const edit of edits) {
+      const held = this.#held.get(edit);
+      if (held !== undefined) this.#work.forget(held);
+      this.#held.delete(edit);
+    }
   }
   /** A commit that cannot be read changes nothing: what the owner sees are the files. */
   #madeByHand(commit: string, tree: string): Map<string, string | null> {
@@ -377,10 +425,10 @@ export class Home implements HomeRepo {
   /** Puts one file back as it is in force, unless it changed again since the owner saw it. */
   putBack(path: string, seen: string | null): void {
     const text = this.#o.store().readTx((r) => this.view(r)?.read(path) ?? null);
-    const oid = this.#work.oidAt(path);
-    if ((oid === null ? null : this.#work.text(path)) !== seen) return;
-    if (text === null) this.#work.remove(path);
-    else this.#work.write(path, Buffer.from(text));
+    if (text === seen) return;
+    const bytes = (x: string | null): Buffer | null => (x === null ? null : Buffer.from(x));
+    const held = bytes(seen);
+    this.#work.replace(path, held === null ? null : oidOf('blob', held), bytes(text));
   }
 
   async *versions(path?: string): AsyncGenerator<{ path: string; blobId: string; text: string }> {
@@ -455,14 +503,12 @@ function messageOf(c: HomeChange, paths: readonly string[], changeId: string): s
   return `${c.verb}(${[...places].sort().join(', ')}): ${count}\n\n${trailers.join('\n')}\n`;
 }
 
-/** Two names that differ only in their case are one file on the disk of a Mac. */
-function refuseTwins(all: Iterable<string>, changed: ReadonlyMap<string, string | null>): void {
-  const added = new Set([...changed].filter(([, blob]) => blob !== null).map(([path]) => path));
-  const byName = new Map<string, string>();
-  for (const path of all) {
-    const twin = byName.get(path.toLowerCase());
-    if (twin !== undefined && (added.has(path) || added.has(twin)))
-      throw new XinuError('conflict', 'a file with this name is there in other letters', { path: twin });
-    byName.set(path.toLowerCase(), path);
-  }
+/**
+ * Two names that differ only in the form of their letters are one file on the disk of a Mac, and no name is a file and a
+ * folder. A name that this change takes away still counts, as the files follow the change one by one.
+ */
+function refuseTwins(there: Iterable<string>, changed: ReadonlyMap<string, string | null>): void {
+  const names = new TakenNames();
+  for (const path of there) names.take(path);
+  for (const [path, blob] of changed) if (blob !== null) names.add(path);
 }

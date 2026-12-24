@@ -275,7 +275,7 @@ function build(h: Host, o: MemoryOptions) {
     r.register(
       memoryTool({
         ...{ clock, store, retriever, ledger, contextOf, home, labels: () => h.port('labels') },
-        proposals: () => h.port('proposals'),
+        ...{ roster: () => h.port('roster'), proposals: () => h.port('proposals') },
       }),
     );
     r.register(sessionSearch({ clock, store, retriever, contextOf }));
@@ -293,7 +293,9 @@ function build(h: Host, o: MemoryOptions) {
     p.onForget((e) => forgetter.again(e));
     p.onDone((t) => void readFiles(t));
   });
-  const reviewed = (): ReviewParts => ({ home: home(), proposals: h.port('proposals'), ledger });
+  const reviewed = (): ReviewParts => ({
+    ...{ home: home(), roster: h.port('roster'), proposals: h.port('proposals'), ledger },
+  });
   registerSystemJob('memory-review', 'daily@08:00', () =>
     Promise.try(() => store().tx((t) => review(t, reviewed(), clock.now()))),
   );

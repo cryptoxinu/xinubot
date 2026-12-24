@@ -1,13 +1,13 @@
-import type { BotRecord } from '@xinu/proto';
-import { sha256Hex } from '@xinu/proto/signing';
+import type { BotLook, BotRecord } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { MAX_BOTS_BYTES } from '../gateway/cuts.ts';
 import type { BotList } from '../gateway/ports.ts';
-import { FIRST_BOT } from '../policy/settings.ts';
-import { type BotFile, type Look, readBot } from './bot-file.ts';
+import { FIRST_BOT, primaryOf } from '../policy/settings.ts';
+import { type BotFile, readBot } from './bot-file.ts';
 import type { HomeRepo, HomeView } from './home-repo.ts';
-import { type Rights, primaryOf, rightsOf } from './rights.ts';
+import { lookOf } from './look.ts';
+import { type Rights, rightsOf } from './rights.ts';
 
 export interface Bot {
   slug: string;
@@ -73,6 +73,19 @@ export class Roster implements BotList {
     return this.all(t).map(recordOf);
   }
 
+  /**
+   * The one place that says how a bot looks, also for what a removed bot has left: as it did last, with `gone`, which is
+   * drawn greyed.
+   */
+  look(r: Reader, slug: string): BotLook {
+    const bot = this.find(r, slug);
+    if (bot !== null) return lookOf(slug, bot.file?.look);
+    const home = this.#home();
+    const last = home.lastChange(r, filePath(slug));
+    const text = last === null ? null : (home.sides(r, last.changeId).before?.read(filePath(slug)) ?? null);
+    return { ...lookOf(slug, (text === null ? null : fileOf(text))?.look), gone: true };
+  }
+
   /** The bot, when something new may begin with it in this space. */
   require(r: Reader, slug: string, space: string): Bot {
     const bot = this.find(r, slug);
@@ -104,17 +117,6 @@ export function recordOf({ slug, file, rights, state }: Bot): BotRecord {
   const { spaces, primary } = rights;
   return {
     ...{ slug, name: file?.name ?? slug, state, primary, spaces },
-    look: { ...(file?.avatar ?? file?.look ?? faceOf(slug)) },
-  };
-}
-
-const COLOURS = ['#c2571a', '#2f7d5b', '#3a63b8', '#8a4fa3', '#b03a52', '#3d7f8c', '#94722a', '#5b6472'];
-const SYMBOLS = ['star', 'leaf', 'book', 'globe', 'heart', 'bolt', 'flag', 'moon', 'cloud', 'key'];
-/** The face that code picks from the name. */
-export function faceOf(slug: string): Look {
-  const n = Number.parseInt(sha256Hex(slug).slice(0, 8), 16);
-  return {
-    colour: COLOURS[n % COLOURS.length] ?? '',
-    symbol: SYMBOLS[Math.floor(n / COLOURS.length) % SYMBOLS.length] ?? '',
+    look: lookOf(slug, file?.look),
   };
 }

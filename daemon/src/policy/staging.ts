@@ -196,8 +196,6 @@ export function itemTexts(r: Reader, items: readonly SettingItem[]): string[][] 
         ],
   );
 }
-/** The change as a whole: this is what the owner signs, by its digest. */
-export const diffOf = (r: Reader, items: readonly SettingItem[]): string => textOf(itemTexts(r, items));
 
 function takenBack(r: Reader, id: string): string {
   const row = r.prepare('SELECT tool, operation, subject, bot FROM denials WHERE id = ?').get([id]);

@@ -7,7 +7,7 @@ import { readBot, withRights } from './bot-file.ts';
 import { findChange } from './home-log.ts';
 import { botOf, kindOf, requirePath, spaceOf } from './home-paths.ts';
 import type { HomeChange, HomeFile, HomeRepo } from './home-repo.ts';
-import { itemsBetween } from './rights.ts';
+import { itemsBetween, rightAt } from './rights.ts';
 import type { Roster } from './roster.ts';
 import { providersOf, readProviders } from './space-files.ts';
 
@@ -16,10 +16,11 @@ export interface EditParts {
   roster: Roster;
   policy: () => Pick<PolicyChanges, 'stage'>;
 }
+type Item = { kind: string; key: string; value: Json };
 /** What of a change of files holds at once, and what waits for the owner's signature. */
 interface Sorted {
   files: HomeFile[];
-  items: { kind: string; key: string; value: Json }[];
+  items: Item[];
 }
 
 const refuse = (message: string, path: string): never => {
@@ -73,7 +74,10 @@ export class Edits {
         if (kept !== view?.read(path)) sorted.files.push({ path, text: kept });
       } else sorted.files.push({ path, text });
     }
-    return sorted;
+    // The mark of the primary bot moves in one step: giving it to one takes it from the other.
+    const isMark = ({ key }: Item): boolean => rightAt(key)?.right === 'primary';
+    const moves = sorted.items.some((i) => isMark(i) && i.value === true);
+    return moves ? { ...sorted, items: sorted.items.filter((i) => !isMark(i) || i.value === true) } : sorted;
   }
 
   /** Commits what holds at once and stages the rest. `t` is the transaction of the caller. */

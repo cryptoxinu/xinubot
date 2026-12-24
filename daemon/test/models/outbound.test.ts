@@ -284,7 +284,7 @@ test('transport.address: only https, or http on this machine; a redirect is not 
       .health()
       .some((h) => h.component === bad && h.state === 'misconfigured'),
   );
-  lab.allow('personal', 'far');
+  lab.allow('personal', 'far', { models: ['x'] });
   assert.equal(errorOf(await lab.ask({ chain: [{ provider: 'far', model: 'x' }] }))?.code, 'provider_auth');
   lab.script.add(fails({ code: 'provider_error', status: 307 }));
   lab.server.headers = { location: `${lab.server.baseUrl('openai')}/elsewhere` };

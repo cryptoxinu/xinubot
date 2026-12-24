@@ -1,16 +1,20 @@
+import { randomUUID } from 'node:crypto';
 import {
   closeSync,
   constants,
+  linkSync,
   lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   rmdirSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { FRESH, oidOf, putFile } from './git/objects.ts';
+import { dirname, join, relative } from 'node:path';
+import { fault } from '../engine/fault.ts';
+import { FRESH, flushFolder, freshFile, oidOf } from './git/objects.ts';
 import { HOME_FOLDERS, MAX_TEXT } from './home-paths.ts';
 
 /** Why a file on the disk is none that we can take: it is a link, a folder, too large, or no text. */
@@ -18,6 +22,21 @@ export class NoPlainFile extends Error {}
 
 /** The most bytes that a text of the greatest length can have. */
 const MAX_BYTES = 4 * MAX_TEXT;
+/**
+ * Where a file lies once ours took its place, until a look finds that nobody wrote into it since: an editor may still
+ * hold it open. Below it a folder for each, `<the blob it held>.<the blob that took its place>.<any>`, and then its path.
+ */
+const REPLACED = `${FRESH}replaced`;
+const NONE = '-';
+
+/** A file that was moved out of the way. */
+export interface Replaced {
+  path: string;
+  /** Where it lies now. */
+  at: string;
+  before: string;
+  after: string;
+}
 interface Seen {
   stamp: string;
   oid: string;
@@ -42,25 +61,13 @@ export class WorkFiles {
     const stamp = [s.ino, s.size, s.mtimeNs, s.ctimeNs].join(' ');
     const seen = this.#seen.get(path);
     if (seen?.stamp === stamp) return seen.oid;
-    const oid = oidOf('blob', this.#bytes(path));
+    const oid = oidOf('blob', bytesAt(join(this.#root, path)));
     this.#seen.set(path, { stamp, oid });
     return oid;
   }
 
   text(path: string): string {
-    const text = this.#bytes(path).toString('utf8');
-    if (text.includes('\ufffd') || text.includes('\0')) throw new NoPlainFile(path);
-    return text;
-  }
-
-  /** Does not follow a link, one that came a moment ago neither. */
-  #bytes(path: string): Buffer {
-    const file = openSync(join(this.#root, path), constants.O_RDONLY | constants.O_NOFOLLOW);
-    try {
-      return readFileSync(file);
-    } finally {
-      closeSync(file);
-    }
+    return textOf(bytesAt(join(this.#root, path)), path);
   }
 
   /** False when a folder on the way is missing. A link on the way is refused. */
@@ -95,23 +102,139 @@ export class WorkFiles {
     return found.sort();
   }
 
-  write(path: string, data: Buffer): void {
-    this.#folderOf(path);
-    mkdirSync(dirname(join(this.#root, path)), { recursive: true, mode: 0o700 });
-    putFile(join(this.#root, path), data);
+  /**
+   * Makes the file say this, or takes it away for null, when it holds what `expected` names. The file that was there is
+   * first moved aside and only then compared, so that nothing which somebody writes meanwhile is ever lost.
+   */
+  replace(path: string, expected: string | null, data: Buffer | null): void {
+    if (this.oidAt(path) !== expected) return;
+    const place = join(this.#root, path);
+    if (data !== null) mkdirSync(dirname(place), { recursive: true, mode: 0o700 });
+    const fresh = data === null ? null : freshFile(place, data);
+    try {
+      if (expected !== null && !this.#moveAside(path, expected, data)) return;
+      FAULT: fault('home_aside');
+      if (fresh !== null) this.#putIn(fresh, place);
+    } finally {
+      if (fresh !== null) rmSync(fresh, { force: true });
+    }
+    if (data === null) this.#removeEmpty(path);
+    else flushFolder(dirname(place));
   }
 
-  /** Takes the folders with it that are empty then. */
-  remove(path: string): void {
-    this.#folderOf(path);
-    rmSync(join(this.#root, path), { force: true });
-    this.#seen.delete(path);
-    for (let folder = dirname(path); folder.includes('/'); folder = dirname(folder)) {
-      try {
-        rmdirSync(join(this.#root, folder));
-      } catch {
-        return; // It holds something else, or is gone.
-      }
+  /** False when it is no longer the file that was to be replaced: then it stands in its place again. */
+  #moveAside(path: string, before: string, data: Buffer | null): boolean {
+    const after = data === null ? NONE : oidOf('blob', data);
+    const at = join(this.#root, REPLACED, `${before}.${after}.${randomUUID()}`, path);
+    mkdirSync(dirname(at), { recursive: true, mode: 0o700 });
+    try {
+      renameSync(join(this.#root, path), at);
+    } catch (e) {
+      this.#drop(at, path);
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw e;
+    }
+    return !this.#restore({ path, at, before, after });
+  }
+
+  /** Puts a file back that somebody wrote to. When another stands there by now, both are kept. */
+  #restore(r: Replaced): boolean {
+    if (this.#oidOf(r) === r.before) return false;
+    const place = join(this.#root, r.path);
+    const isFile = lstatSync(r.at).isFile();
+    if (isFile ? this.#putIn(r.at, place) : lstatSync(place, { throwIfNoEntry: false }) === undefined) {
+      if (!isFile) renameSync(r.at, place);
+      this.forget(r);
+    }
+    return true;
+  }
+
+  /** Gives a file its name, unless one of that name came first. */
+  #putIn(from: string, place: string): boolean {
+    try {
+      linkSync(from, place);
+      return true;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+      throw e;
     }
   }
+
+  /** Whether a crash cut this change off after the old file was moved. Afterwards the file may be written as a new one. */
+  wasCutOff(path: string, before: string, after: string | null): boolean {
+    const cut = this.replaced().find(
+      (r) => r.path === path && r.before === before && r.after === (after ?? NONE),
+    );
+    return cut !== undefined && !this.#restore(cut);
+  }
+
+  /** The files that were moved aside. */
+  replaced(): Replaced[] {
+    const root = join(this.#root, REPLACED);
+    if (lstatSync(root, { throwIfNoEntry: false })?.isDirectory() !== true) return [];
+    return readdirSync(root).flatMap((name) => {
+      const [before = '', after = ''] = name.split('.');
+      const files = readdirSync(join(root, name), { withFileTypes: true, recursive: true });
+      return files
+        .filter((e) => !e.isDirectory())
+        .map((e) => {
+          const at = join(e.parentPath, e.name);
+          return { path: relative(join(root, name), at), at, before, after };
+        });
+    });
+  }
+  /** What somebody wrote into it since, null when nobody did. Throws `NoPlainFile`. */
+  writtenSince(r: Replaced): string | null {
+    const oid = this.#oidOf(r);
+    if (oid === null) throw new NoPlainFile(r.path);
+    return oid === r.before ? null : textOf(bytesAt(r.at), r.path);
+  }
+  #oidOf({ at }: Replaced): string | null {
+    const s = lstatSync(at);
+    return s.isFile() && s.size <= MAX_BYTES ? oidOf('blob', bytesAt(at)) : null;
+  }
+  forget({ at, path }: Replaced): void {
+    this.#drop(at, path);
+  }
+  /** Those that nobody wrote to. A purge must leave none of them. */
+  forgetUntouched(): void {
+    for (const r of this.replaced()) if (this.#oidOf(r) === r.before) this.forget(r);
+  }
+  /** With the folder made for it, and the one of all of them when it is the last. */
+  #drop(at: string, path: string): void {
+    rmSync(at.slice(0, -path.length), { recursive: true, force: true });
+    removeEmptyFolder(join(this.#root, REPLACED));
+  }
+
+  /** Takes the folders with it that are empty now. */
+  #removeEmpty(path: string): void {
+    this.#seen.delete(path);
+    for (let folder = dirname(path); folder.includes('/'); folder = dirname(folder))
+      if (!removeEmptyFolder(join(this.#root, folder))) return;
+  }
+}
+
+/** False when it holds something, or is gone. */
+function removeEmptyFolder(path: string): boolean {
+  try {
+    rmdirSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Does not follow a link, one that came a moment ago neither. */
+function bytesAt(path: string): Buffer {
+  const file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    return readFileSync(file);
+  } finally {
+    closeSync(file);
+  }
+}
+function textOf(bytes: Buffer, path: string): string {
+  const text = bytes.toString('utf8');
+  if (text.includes('\ufffd') || text.includes('\0')) throw new NoPlainFile(path);
+  return text;
 }

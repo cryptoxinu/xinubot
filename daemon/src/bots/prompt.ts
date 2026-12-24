@@ -1,3 +1,4 @@
+import type { Labels } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { modelsInForce } from '../prompt/built-in-sources.ts';
 import { promptPart } from '../prompt/parts.ts';
@@ -8,6 +9,7 @@ import type { HomeRepo } from './home-repo.ts';
 import { botModel } from './models.ts';
 import type { Roster } from './roster.ts';
 import { spaceIndex } from './space-index.ts';
+import { isFromOutside, labelsOfText } from './text-origin.ts';
 
 export interface PromptParts {
   store: () => Store;
@@ -29,26 +31,41 @@ export const modelsOf = (o: Pick<PromptParts, 'store' | 'roster'>): BotModels =>
 
 /** The parts of a prompt that stand in `home/`. In `wire` only. Each reads the commit in force and never the disk. */
 export function promptParts(o: PromptParts): void {
-  const read = (path: string): string => o.store().readTx((r) => o.home().view(r)?.read(path)) ?? '';
+  /** The texts of these files, and what they bring with them. */
+  const read = (paths: readonly string[], space?: string): { texts: string[]; labels: Labels } =>
+    o.store().readTx((r) => {
+      const view = o.home().view(r);
+      const texts = paths.map((path) => view?.read(path) ?? '');
+      const outside = texts.some((text, i) => isFromOutside(r, o.home(), paths[i] ?? '', text));
+      return { texts, labels: labelsOfText({ outside, ...(space === undefined ? {} : { space }) }) };
+    });
 
   promptPart('owner', async () => {
     await o.ready();
-    return { profile: read('owner/PROFILE.md'), standing: read('owner/STANDING.md') };
+    const { texts, labels } = read(['owner/PROFILE.md', 'owner/STANDING.md']);
+    const [profile = '', standing = ''] = texts;
+    return { profile, standing, labels };
   });
   promptPart(
     'bot',
     async (slug, space) => {
       await o.ready();
+      const rights = o.store().readTx((r) => o.roster.find(r, slug))?.rights;
+      if (rights?.spaces.includes(space) !== true)
+        throw new XinuError('policy_blocked', `${slug} does not work in ${space}`, { reason: 'left_space' });
       const model = o.models.of(slug, space);
       if (model === null) throw new XinuError('provider_not_allowed', 'no model is set up to talk with');
-      return { soul: read(`bots/${slug}/SOUL.md`), model };
+      const { texts, labels } = read([`bots/${slug}/SOUL.md`]);
+      return { soul: texts[0] ?? '', model, labels };
     },
-    ['soul', 'model'],
+    ['soul', 'model', 'labels'],
   );
   promptPart('memory', async (slug, space) => {
     await o.ready();
+    const { texts, labels } = read([`bots/${slug}/memory/${space}/MEMORY.md`], space);
     return {
-      memory: read(`bots/${slug}/memory/${space}/MEMORY.md`),
+      ...{ memory: texts[0] ?? '', labels },
+      // Its names and lines of purpose stand in files that the owner has signed, each of one short line.
       spaceIndex: o.store().readTx((r) => spaceIndex(r, o.roster, space)),
     };
   });

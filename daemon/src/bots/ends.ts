@@ -6,10 +6,12 @@ import type { PolicyChanges } from '../policy/changes.ts';
 import { FIRST_BOT } from '../policy/settings.ts';
 import type { Grants } from '../policy/types.ts';
 import type { Clock } from '../ports.ts';
+import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
 import type { idMaker } from '../ids.ts';
 import { readBot, withRights } from './bot-file.ts';
 import type { Edits } from './edits.ts';
+import { botOf, kindOf } from './home-paths.ts';
 import type { Actor, CommitInfo, HomeFile, HomeRepo, HomeView } from './home-repo.ts';
 import { itemsBetween, rightKey, rightsOf } from './rights.ts';
 import type { Bot, Roster } from './roster.ts';
@@ -22,6 +24,18 @@ declare module '../host.ts' {
   interface PortMap {
     knowledge: Knowledge;
   }
+}
+
+/** Told in the transaction that removes a bot, when nothing of it is in force any more. */
+export interface BotRemoved {
+  slug: string;
+  /** Where it worked until now. */
+  spaces: string[];
+}
+const listeners = new Registry<string, (t: Tx, e: BotRemoved) => void>('listener for removed bots');
+/** In `wire`. A listener that throws leaves the bot in place. */
+export function onBotRemoved(fn: (t: Tx, e: BotRemoved) => void): void {
+  listeners.add(`${listeners.keys().length}`, fn);
 }
 
 export interface EndParts {
@@ -74,7 +88,7 @@ export class Ends {
 
   /** The folder, what the owner signed for the bot, its grants and its automations end together. Its threads stay. */
   remove(t: Tx, slug: string, actor: Owner, reverts?: string): CommitInfo {
-    this.mayLeave(t, slug);
+    const { spaces } = this.mayLeave(t, slug).rights;
     const files = (this.#o.home().view(t)?.list(`bots/${slug}`) ?? []).map((path) => ({ path, text: null }));
     const info = this.#o.home().commitIn(t, {
       ...{ verb: 'remove', files, actor, origin: 'owner' },
@@ -94,6 +108,7 @@ export class Ends {
         },
       );
     t.prepare('DELETE FROM automations WHERE bot = ?').run([slug]);
+    for (const k of listeners.keys()) listeners.get(k)?.(t, { slug, spaces });
     return info;
   }
 
@@ -111,7 +126,11 @@ export class Ends {
       if (has === true) return idsOf(this.remove(t, slug, actor, changeId));
       return this.#bringBack(t, slug, before, actor, changeId);
     }
-    const { files } = home.inverse(t, commitOrChangeId);
+    // What a bot knew in a space stays when it leaves it (rule 25), also when joining it is taken back.
+    const { files } = home.inverse(
+      ...([t, commitOrChangeId] as const),
+      (path) => kindOf(path) === 'memory' && slugs.includes(botOf(path) ?? ''),
+    );
     const [only, ...others] = files;
     const [slug] = slugs;
     if (only?.text != null && others.length === 0 && slug !== undefined && only.path === fileOf(slug)) {

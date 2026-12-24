@@ -14,9 +14,9 @@ export function showOnDisk(
     FAULT: fault('home_file');
     try {
       const now = work.oidAt(path);
-      if (now === after || now !== before) continue;
-      if (after === null) work.remove(path);
-      else work.write(path, body(after));
+      if (now === after) continue;
+      const cutOff = now === null && before !== null && work.wasCutOff(path, before, after);
+      work.replace(path, cutOff ? null : before, after === null ? null : body(after));
     } catch (e) {
       if (!(e instanceof NoPlainFile)) throw e;
     }

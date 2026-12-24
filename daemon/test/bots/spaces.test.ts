@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
-import { providerAllowed } from '../../src/models/policy-filter.ts';
+import { PolicyFilter, providerAllowed } from '../../src/models/policy-filter.ts';
 import { spaceIndex } from '../../src/bots/space-index.ts';
 import { readSharing } from '../../src/bots/space-files.ts';
 import { textTokens } from '../../src/prompt/estimate.ts';
@@ -116,6 +116,26 @@ test('space.provider_filter, provider.space_not_flag and space.local_only', asyn
   assert.deepEqual(both(), [false, true], 'nothing before the signature');
   await b.sign(off.pendingId);
   assert.deepEqual(both(), [true, true]);
+});
+
+test('provider.one_check: the live chain and its fallbacks ask the same question as the helper', async (t) => {
+  const b = await botsStart(t);
+  b.item('provider_entry', 'work/one', entry('one', { profiles: { key: true } }));
+  const filter = new PolicyFilter(() => b.f.store as never, {
+    find: (ref) => ({ ...ref, profile: 'key' }) as never,
+  });
+  const context = { spaces: ['work'], private: true, dataClass: 'work' } as const;
+  const models = ['mid', 'huge', 'small'];
+  const chain = models.map((model) => ({ provider: 'one', model }));
+  const said = models.filter((m) => b.read((r) => providerAllowed(r, ['work'], 'one', m, 'work')));
+  assert.deepEqual(said, ['mid', 'small']);
+  assert.deepEqual(
+    filter.allowed(chain, { ...context, spaces: ['work'] }).map((m) => m.model),
+    said,
+  );
+  assert.deepEqual(filter.reasons(chain, { ...context, spaces: ['work'] }), [
+    'work has not allowed the model huge of one',
+  ]);
 });
 
 test('space.sharing_file', async (t) => {

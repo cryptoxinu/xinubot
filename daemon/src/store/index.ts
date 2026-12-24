@@ -11,6 +11,7 @@ import { openDatabase } from './driver-node-sqlite.ts';
 import { type EventQuery, type NewEvent, append, readEvents } from './events.ts';
 import { compact } from './fts.ts';
 import { type InboxCounts, countInbox, noteInbox } from './inbox.ts';
+export { THREAD_OF_PROPOSAL } from './inbox.ts';
 import { type NewMessage, type OwnerMessage, acceptOwnerMessage, putMessage } from './messages.ts';
 import { type Migration, migrate, shippedMigrations } from './migrate.ts';
 import { type ClientOp, type OpAnswer, type TransientOp, claimOp, findOp, setOp, storeOp } from './ops.ts';

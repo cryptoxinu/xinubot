@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { draftOfFiles } from '../../src/bots/file-proposals.ts';
 import { item } from '../support/capture-lab.ts';
 import { type Writer, memoryStart } from '../support/memory-start.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -80,6 +81,32 @@ test('memory.apart: no request of one space holds a word of the other, in either
     for (const word of Object.values(canary[other]))
       assert.ok(!again.includes(word) && !fresh.includes(word), `${word} of ${other} in ${space}`);
   }
+});
+
+test('memory.labels: a line of MEMORY.md that came from outside marks every talk of that space until it is gone', async (t) => {
+  const x = await memoryStart(t);
+  const path = 'bots/primary/memory/work/MEMORY.md';
+  const marked = async (space: string): Promise<boolean> => {
+    const thread = x.chat({ space });
+    await x.tell(thread, 'Hello');
+    return x.labels.read(thread).labels.untrusted;
+  };
+  x.put({ [path]: '- Reports go out on Friday.\n' });
+  assert.equal(await marked('work'), false);
+  // A bot that had read a page asked for this line, and the owner took it.
+  const id = x.propose({
+    ...x.store.readTx((r) =>
+      draftOfFiles(r, { home: x.port('homeRepo'), roster: x.port('roster') }, [
+        { path, text: '- Reports go out on Friday.\n- Copies go to the printer Okkervil.\n' },
+      ]),
+    ),
+    ...{ kind: 'memory_file', origin: 'agent', tainted: true, source: { bot: 'primary' } },
+  });
+  await x.route('POST /proposals/{id}/resolve', { id }, { decision: 'accept', clientOpId: 'op' });
+  assert.match(x.file(path), /Okkervil/);
+  assert.deepEqual([await marked('work'), await marked('personal')], [true, false]);
+  x.put({ [path]: '- Reports go out on Friday.\n' });
+  assert.equal(await marked('work'), false);
 });
 
 test('memory.correction: the next turn of every conversation has the new value, whatever its beginning says', async (t) => {

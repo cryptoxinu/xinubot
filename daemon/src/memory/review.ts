@@ -2,6 +2,7 @@ import { stringify } from 'yaml';
 import { draftOfFiles } from '../bots/file-proposals.ts';
 import type { HomeRepo } from '../bots/home-repo.ts';
 import type { Proposals } from '../bots/proposals.ts';
+import type { Roster } from '../bots/roster.ts';
 import { readSharing } from '../bots/space-files.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
@@ -16,6 +17,7 @@ const TIMES = 3;
 
 export interface ReviewParts {
   home: HomeRepo;
+  roster: Roster;
   proposals: Proposals;
   ledger: Ledger;
 }
@@ -58,7 +60,7 @@ function offerPreference(t: Tx, p: ReviewParts, now: number): void {
   const text = p.home.view(t)?.read(path) ?? '';
   const files = [{ path, text: `${text.trimEnd()}${text.trim() === '' ? '' : '\n'}- ${value}\n` }];
   propose(t, p, {
-    ...{ ...draftOfFiles(t, p.home, files), kind: 'memory_file', source: { factId: id } },
+    ...{ ...draftOfFiles(t, p, files), kind: 'memory_file', source: { factId: id } },
     oneLine: `Several bots needed this: "${value}". Put it on your sheet, which every bot reads first?`,
   });
 }
@@ -98,7 +100,7 @@ export function offerSharing(t: Tx, p: ReviewParts, spaceName: (space: string) =
     const files = [{ path, text: stringify({ kinds: { ...now, [kind]: to } }) }];
     const what = KINDS[kind as SensitiveKind];
     propose(t, p, {
-      ...{ ...draftOfFiles(t, p.home, files), kind: 'home_edit', source: {} },
+      ...{ ...draftOfFiles(t, p, files), kind: 'home_edit', source: {} },
       oneLine:
         to === 'all'
           ? `Share ${what} with all bots in ${spaceName(space)} from now on?`

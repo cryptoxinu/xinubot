@@ -113,6 +113,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "ProposalRecord": ProposalRecord.self,
   "DeviceRecord": DeviceRecord.self,
   "BotRecord": BotRecord.self,
+  "BotLook": BotLook.self,
   "OwnerStateKey": OwnerStateKey.self,
   "OwnerStateEntry": OwnerStateEntry.self,
   "ReadMark": ReadMark.self,

@@ -6,6 +6,7 @@ import { frontOf, withFront } from './front-matter.ts';
 import { originsOf } from './home-log.ts';
 import { type HomeKind, kindOf } from './home-paths.ts';
 import type { HomeView } from './home-repo.ts';
+import { lookOf } from './look.ts';
 import { jobText, plainJob } from './recipe.ts';
 import type { Bot } from './roster.ts';
 
@@ -74,8 +75,9 @@ export function recipeOf(
     return [{ slug: job, automation: made, ...(others.length === 0 ? {} : { files: others }) }];
   });
 
-  const { name, role, look, avatar, voices } = file;
-  const face = avatar !== undefined && 'symbol' in avatar ? avatar : look;
+  const { name, role, look, voices } = file;
+  // As it looks here, whatever its short name will be there. A picture stays.
+  const { shape, colour } = lookOf(slug, look);
   const own = voices.filter((v) => v.space === space);
   const allow = rights.allow ?? [];
   const whole: BotRecipe = {
@@ -84,7 +86,7 @@ export function recipeOf(
     profile: {
       name,
       ...(role === '' ? {} : { role }),
-      ...(face === undefined ? {} : { look: face }),
+      look: { shape, colour },
       soul: texts.get('SOUL.md') ?? '',
       ...(own.length === 0 ? {} : { voices: own }),
     },

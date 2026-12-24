@@ -25,7 +25,10 @@ CREATE INDEX commit_map_by_old ON commit_map (old_commit);
 -- What accepting it does, and the digest of that: the same thing rejected once is not asked again.
 ALTER TABLE proposals ADD COLUMN change TEXT CHECK (change IS NULL OR json_valid(change));
 ALTER TABLE proposals ADD COLUMN digest TEXT;
+-- The whole of a long diff; `diff` then holds a short form that names this digest.
+ALTER TABLE proposals ADD COLUMN diff_blob TEXT;
 CREATE INDEX proposals_by_digest ON proposals (digest, state) WHERE digest IS NOT NULL;
+CREATE INDEX proposals_by_diff_blob ON proposals (diff_blob) WHERE diff_blob IS NOT NULL;
 CREATE INDEX proposals_by_state ON proposals (state, id);
 
 -- The last run of a bot in a space, and what of a bot has not ended.

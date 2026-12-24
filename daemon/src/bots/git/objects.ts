@@ -44,8 +44,8 @@ export function flushFolder(path: string): void {
 /** How the name of a file begins that is not yet in its place. */
 export const FRESH = '.xinu-';
 
-/** Puts a whole file in its place, or leaves the old one. `lasting`: it is on the disk for good when this returns. */
-export function putFile(path: string, data: string | Uint8Array, lasting = true): void {
+/** Writes a whole file beside its place and answers its name there. */
+export function freshFile(path: string, data: string | Uint8Array, lasting = true): string {
   const fresh = join(dirname(path), `${FRESH}${randomUUID()}`);
   try {
     const file = openSync(fresh, 'wx', 0o600);
@@ -56,6 +56,17 @@ export function putFile(path: string, data: string | Uint8Array, lasting = true)
     } finally {
       closeSync(file);
     }
+    return fresh;
+  } catch (e) {
+    rmSync(fresh, { force: true });
+    throw diskError(e);
+  }
+}
+
+/** Puts a whole file in its place, or leaves the old one. `lasting`: it is on the disk for good when this returns. */
+export function putFile(path: string, data: string | Uint8Array, lasting = true): void {
+  const fresh = freshFile(path, data, lasting);
+  try {
     renameSync(fresh, path);
     if (lasting) flushFolder(dirname(path));
   } catch (e) {
@@ -81,17 +92,31 @@ export class Objects {
     return join(this.#dir, oid.slice(0, 2), oid.slice(2));
   }
 
-  /** On the disk for good when it returns. The same content is written once. */
+  /**
+   * On the disk for good when it returns, and read back good. The same content is written once, unless what stands there
+   * is damaged: then these bytes, which are known to be right, take its place.
+   */
   write(type: ObjectType, body: Buffer): string {
     const oid = oidOf(type, body);
     const path = this.#path(oid);
-    if (existsSync(path)) return oid;
+    if (this.#isGood(oid)) return oid;
     if (!existsSync(dirname(path))) {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
       flushFolder(this.#dir);
     }
     putFile(path, deflateSync(framed(type, body)));
+    if (!this.#isGood(oid)) throw damaged(`the object ${oid}`);
     return oid;
+  }
+
+  /** Whether it lies here as a file of its own that says what its name says. */
+  #isGood(oid: string): boolean {
+    try {
+      const found = this.#loose(oid);
+      return found !== null && oidOf(found.type, found.body) === oid;
+    } catch {
+      return false;
+    }
   }
 
   has(oid: string): boolean {

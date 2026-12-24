@@ -35,16 +35,20 @@ test('recipe.round_trip', async (t) => {
   assert.deepEqual([first.memory.notes.length, first.skills.length], [1, 1]);
   assert.ok(first.automations.length > 0);
   await b.clock.advance(60_000);
-  await b.made('ada-two', { recipe: first });
+  await b.made('ada-two', { recipe: first, name: 'Another' });
   const second = await exported(b, 'ada-two');
-  assert.equal(bytes(second), bytes(first));
+  assert.equal(second.profile.name, 'Another');
+  assert.equal(bytes({ ...second, profile: first.profile }), bytes(first));
+  assert.deepEqual({ ...second.profile, name: '' }, { ...first.profile, name: '' });
   assert.notEqual(second.exportedAt, first.exportedAt);
 });
 
 test('recipe.starters: all seven come in and may do no more than their list says', async (t) => {
   const b = await botsStart(t);
   for (const slug of starters()) {
-    await b.made(`the-${slug}`, { spaces: ['work', 'personal'], recipe: starter(slug) });
+    await b.made(`the-${slug}`, {
+      ...{ spaces: ['work', 'personal'], recipe: starter(slug), name: `The ${slug}` },
+    });
     const bot = b.read((r) => b.port('roster').find(r, `the-${slug}`));
     assert.deepEqual(
       [bot?.state, bot?.rights.mode, bot?.rights.allow],

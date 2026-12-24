@@ -58,7 +58,8 @@ test('bot.caps_and_schema', async (t) => {
     refused('name: A\nspaces: [work, work]\n', 'spaces');
     refused('name: A\ntools:\n  allow: ["*"]\n', 'tools.allow[0]');
     refused('name: A\nmodel:\n  primary: justaname\n', 'model.primary');
-    refused('name: A\nlook: { colour: red, symbol: star }\n', 'look.colour');
+    refused('name: A\nlook: { colour: berry, symbol: star }\n', 'look.symbol');
+    refused('name: A\nlook: { picture: me.png }\n', 'look.picture');
     refused('role: A role\n', 'name');
     refused('name: A\nattention: { most: call }\n', 'attention.most');
     refused('name: A\nattention: { quiet: 22:00 }\n', 'attention.quiet');
@@ -130,7 +131,7 @@ test('bot.new_text', async (t) => {
     for (const soul of ['Help.\n', 'No end', '', '\n', `${hostile}\\ No newline at end of file\n`, hostile]) {
       const text = textOfNew(bot(soul));
       assert.deepEqual(newFrom(text), bot(soul));
-      assert.match(text, /^A new bot: ada\nbot_permission ada\.spaces: /);
+      assert.match(text, /^A new bot: ada\nIts name: Ada\nbot_permission ada\.spaces: /);
     }
   });
   await t.test('a text that somebody changed is none', () => {

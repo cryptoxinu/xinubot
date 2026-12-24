@@ -1115,10 +1115,12 @@ public struct ProposalResolveRequest: Codable, Sendable, Equatable {
 public struct ProposalResolveAnswer: Codable, Sendable, Equatable {
   public var proposal: ProposalRecord
   public var commit: String?
+  public var pendingId: String?
 
-  public init(proposal: ProposalRecord, commit: String? = nil) {
+  public init(proposal: ProposalRecord, commit: String? = nil, pendingId: String? = nil) {
     self.proposal = proposal
     self.commit = commit
+    self.pendingId = pendingId
   }
 }
 

@@ -10,6 +10,7 @@ export const cancelledBy = (r: Run): string | null =>
     ? r.stateReason.slice(CANCELLING.length)
     : null;
 
+/** For another module: the run starts nothing more from the commit of this on. Its `cancel` follows. */
 export function markCancelled(t: Tx, runId: string, by: string): void {
   t.prepare("UPDATE runs SET state_reason = ? WHERE id = ? AND state = 'running'").run([
     ...[CANCELLING + by, runId],
