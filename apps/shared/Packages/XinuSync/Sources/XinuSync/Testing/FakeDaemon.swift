@@ -94,6 +94,7 @@
 
     /// What it says of its Mac.
     public internal(set) var settings = FakeSettings()
+    var vault: [ItemId: FakeItem] = [:]
     var devices: [String: String] = [:]
     var names: [DeviceId: String] = [:]
     private var policy = FakePolicy()
@@ -251,6 +252,16 @@
       if !messageIds.insert(message.id).inserted { messages.removeAll { $0.id == message.id } }
       messages.append(message)
       append(.messageCreated(MessageCreated(message: message)), in: message.threadId)
+    }
+
+    /// Another text in the first block of a message.
+    func rewrite(_ id: MessageId, _ block: TextBlock, _ chips: [VaultChip]? = nil) {
+      guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
+      messages[index].blocks[0] = .text(block)
+      messages[index].chips = chips
+      append(
+        .messageBlock(MessageBlockDone(messageId: id, blockIndex: 0, block: .text(block))),
+        in: messages[index].threadId)
     }
 
     public func add(card: CardRecord) {
@@ -566,6 +577,7 @@
         else { throw refusal(.approvalMismatch) }
       case ("devices", "revoke"): try drop(words[1])
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
+      case ("vault", _): if let done = try vaulted(words, body) { return done }
       default: if let done = try change(words, fields, by: device) { return done }
       }
       return Data("{}".utf8)
@@ -939,7 +951,7 @@
     private func value(_ value: some Encodable) throws -> JSONValue {
       try JSONDecoder().decode(JSONValue.self, from: json(value))
     }
-    private func read<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+    func read<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
       do { return try JSONDecoder().decode(type, from: data) } catch {
         throw refusal(.invalidArgument)
       }

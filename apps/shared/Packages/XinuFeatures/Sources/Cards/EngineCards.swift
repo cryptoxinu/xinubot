@@ -201,10 +201,13 @@ public enum NoticeModule: CardModule {
 
   public static func row(_ model: NoticeCard, _ context: CardContext) -> some View {
     let look = look(model.code)
-    return HStack(alignment: .firstTextBaseline, spacing: Space.ten) {
-      Image(systemName: look.symbol).foregroundStyle(look.isUrgent ? Tint.danger : Tint.text2)
-        .accessibilityHidden(true)
-      Text(MarkedText.attributed(model.text)).fixedSize(horizontal: false, vertical: true)
+    return VStack(alignment: .leading, spacing: Space.ten) {
+      HStack(alignment: .firstTextBaseline, spacing: Space.ten) {
+        Image(systemName: look.symbol).foregroundStyle(look.isUrgent ? Tint.danger : Tint.text2)
+          .accessibilityHidden(true)
+        Text(MarkedText.attributed(model.text)).fixedSize(horizontal: false, vertical: true)
+      }
+      if let chips = model.chips, !chips.isEmpty { SavedFromFile(chips: chips, context: context) }
     }
   }
 
@@ -216,6 +219,7 @@ public enum NoticeModule: CardModule {
     if code.contains("audit") || code.contains("security") || code.contains("signature") {
       return ("exclamationmark.triangle", true)
     }
+    if code.hasPrefix("vault_") { return ("lock", false) }
     if code.contains("device") { return ("key", true) }
     if code.contains("budget") || code.contains("limit") || code.contains("flood") {
       return ("gauge.with.dots.needle.67percent", true)

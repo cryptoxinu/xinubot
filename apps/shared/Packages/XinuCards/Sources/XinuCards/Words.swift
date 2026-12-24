@@ -124,6 +124,11 @@ public enum Words {
       "This was answered or changed in the meantime. Nothing was done."
     case WorkspaceError.wrongBytes, is VerifyError:
       "What came back is not what was asked for. Nothing was done."
+    // The Mac says here how to go on, and only it knows.
+    case DaemonError.refused(let body)
+    where [.needsDevice, .vaultUnavailable].contains(body.code) && !body.message.isEmpty
+      && !MarkedText.hasMarks(body.message):
+      body.message
     case DaemonError.refused(let body): body.maxBytes.map(tooLong) ?? refusal(body.code)
     case DaemonError.notVerified:
       "This host did not prove that it is your Mac. Nothing was sent."

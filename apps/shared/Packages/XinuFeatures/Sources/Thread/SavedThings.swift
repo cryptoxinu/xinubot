@@ -1,0 +1,183 @@
+import Foundation
+import Look
+import SwiftUI
+import XinuCards
+import XinuProtocol
+import XinuStore
+
+/// The owner's words, taken apart at what lies in the vault.
+enum OwnerPiece: Equatable {
+  case words(String)
+  case saved(VaultChip)
+  /// Something was there and is gone, or this device does not know what it was.
+  case gone(String)
+
+  static func pieces(_ block: TextBlock, _ chips: [VaultChip]) -> [OwnerPiece] {
+    // The places count as JavaScript does, in units of UTF-16.
+    let text = block.text as NSString
+    let places = (block.ranges ?? [])
+      .filter { $0.kind == .vault && 0 <= $0.start && $0.start < $0.end && $0.end <= text.length }
+      .sorted { $0.start < $1.start }
+    var pieces: [OwnerPiece] = []
+    var at = 0
+    func add(upTo end: Int, isAfterChip: Bool) {
+      guard end > at else { return }
+      let words = text.substring(with: NSRange(location: at, length: end - at))
+      // The chip has a line of its own, so the full stop of its sentence would stand alone.
+      let trimmed =
+        (isAfterChip ? String(words.drop { !$0.isLetter && !$0.isNumber && isEnd($0) }) : words)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmed.isEmpty { pieces.append(.words(trimmed)) }
+    }
+    for place in places where place.start >= at {
+      add(upTo: place.start, isAfterChip: at > 0)
+      let standIn = text.substring(
+        with: NSRange(location: place.start, length: place.end - place.start))
+      pieces.append(
+        chips.first { $0.item == place.item }.map(OwnerPiece.saved) ?? .gone(name(standIn)))
+      at = place.end
+    }
+    add(upTo: text.length, isAfterChip: at > 0)
+    return pieces
+  }
+
+  private static func isEnd(_ letter: Character) -> Bool {
+    letter.isWhitespace || ".,;:!?".contains(letter)
+  }
+
+  /// `[vault: Visa ending 1111]` without its brackets.
+  private static func name(_ standIn: String) -> String {
+    let start = "[vault: "
+    guard standIn.hasPrefix(start), standIn.hasSuffix("]") else { return "" }
+    let name = String(standIn.dropFirst(start.count).dropLast())
+    return name == "removed" ? "" : name
+  }
+}
+
+extension VaultChip {
+  /// "Visa ending 1111".
+  var name: String {
+    let name = MarkedText.hasMarks(title) || title.isEmpty ? "Something" : title
+    guard let ending = hint.ending, !name.hasSuffix(ending) else { return name }
+    return "\(name) ending \(ending)"
+  }
+
+  var symbol: String {
+    switch kind {
+    case .login: "person.badge.key"
+    case .card: "creditcard"
+    case .identity: "person.text.rectangle"
+    case .bank: "building.columns"
+    case .wifi: "wifi"
+    case .code: "circle.grid.3x3"
+    case .licence: "checkmark.seal"
+    case .key: "key"
+    case .recovery: "lifepreserver"
+    case .note: "note.text"
+    case .address: "house"
+    case .membership: "person.crop.rectangle"
+    case .unknown: "lock"
+    }
+  }
+}
+
+/// The taps on what was saved. All of them need the Mac now, and none waits: the owner looks for the words.
+enum VaultAct {
+  static func undo(_ item: ItemId, in message: MessageId) -> ActionEffect {
+    undo(item, ["messageId": .string(message)])
+  }
+
+  static func undo(_ item: ItemId, on card: CardId) -> ActionEffect {
+    undo(item, ["cardId": .string(card)])
+  }
+
+  private static func undo(_ item: ItemId, _ place: JSONObject) -> ActionEffect {
+    .now(Mutation(kind: .other, route: "POST /vault/items/\(item)/put-back", body: place))
+  }
+
+  static func forget(_ item: ItemId) -> ActionEffect {
+    .now(Mutation(kind: .other, route: "POST /vault/items/\(item)/forget"))
+  }
+
+  static func save(_ message: MessageId) -> ActionEffect {
+    .now(
+      Mutation(kind: .other, route: "POST /vault/save", body: ["messageId": .string(message)]))
+  }
+}
+
+/// One text of the owner. What went to the vault is a chip in it.
+struct OwnerText: View {
+  let block: TextBlock
+  let message: MessageRecord?
+  let stage: Stage
+
+  var body: some View {
+    let pieces = OwnerPiece.pieces(block, message?.chips ?? [])
+    if pieces.allSatisfy(\.isWords) {
+      Bubble(block.text, from: .owner)
+    } else {
+      Bubble(from: .owner) {
+        VStack(alignment: .leading, spacing: Space.tight) {
+          ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
+            switch piece {
+            case .words(let words): BubbleText(words)
+            case .saved(let chip): saved(chip)
+            case .gone(let name):
+              SavedMark(
+                "lock", name.isEmpty ? Text("Removed") : Text(verbatim: name), on: .owner)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private func saved(_ chip: VaultChip) -> some View {
+    SavedChip(
+      SavedMark(chip.symbol, Text("\(chip.name) · Saved"), on: .owner),
+      id: "saved.\(chip.kind.rawValue)"
+    ) {
+      if let message {
+        Button {
+          act(VaultAct.undo(chip.item, in: message.id))
+        } label: {
+          Text("Undo save")
+          Text("Removes it from the vault and shows it in chat again.")
+        }
+      }
+      Button(role: .destructive) {
+        act(VaultAct.forget(chip.item))
+      } label: {
+        Text("Don’t keep that")
+        Text("Deletes it from the vault. The chat shows only that something was here.")
+      }
+    }
+  }
+
+  private func act(_ effect: ActionEffect) {
+    Task { await stage.perform(effect, card: nil) }
+  }
+}
+
+extension OwnerPiece {
+  fileprivate var isWords: Bool { if case .words = self { true } else { false } }
+}
+
+/// What was found in a file, each with its way back.
+struct SavedFromFile: View {
+  let chips: [VaultChip]
+  let context: CardContext
+
+  var body: some View {
+    ForEach(chips, id: \.item) { chip in
+      HStack(spacing: Space.s) {
+        SavedMark(chip.symbol, Text(verbatim: chip.name), on: .bot)
+        Spacer(minLength: 0)
+        WordButton("Undo", .ink, id: "saved.undo") {
+          context.perform(VaultAct.undo(chip.item, on: context.card.id))
+        }
+        .accessibilityLabel(Text("Undo: \(chip.name)"))
+      }
+    }
+  }
+}
