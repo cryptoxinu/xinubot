@@ -102,6 +102,16 @@ export const changesFrom = (r: Reader, path: string, origins: readonly Origin[],
     .all([path, JSON.stringify(origins), limit])
     .map((x) => String(x['change_id']));
 
+/** Our commits that changed a file after this one, or all of them. */
+export const commitsSince = (r: Reader, path: string, commit: string | null): string[] =>
+  r
+    .prepare(
+      `SELECT c.commit_id FROM home_paths AS p JOIN home_changes AS c ON c.n = p.n
+       WHERE p.path = ? AND c.n > coalesce((SELECT n FROM home_changes WHERE commit_id = ?), 0) ORDER BY c.n DESC`,
+    )
+    .all([path, commit === null ? null : (findChange(r, commit)?.commit ?? commit)])
+    .map((x) => String(x['commit_id']));
+
 const MAX_REWRITES = 1000;
 /** By change id or commit id. A commit from before a purge leads to its successor. */
 export function findChange(r: Reader, id: string): LoggedChange | null {
