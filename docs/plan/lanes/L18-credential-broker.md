@@ -30,6 +30,12 @@ section says otherwise; where they differ, this section and the rulings win. The
 | `category`, the rules on it (4, 5, 29) and the answer `category_refused` | Gone: no class of login is refused or set apart |
 | Rule 21, two refusals | One clear refusal by the site stops the account and raises the repair card; the same login is not tried again. An unclear answer is no refusal |
 
+**The seam to the vault** (R-316 to R-318; CHANGES 176). The vault's lanes own the item, its key and the owner's
+choice. `cred.release_for_fill` for a kept login becomes a caller of `vault.release` (L82a), which checks the signed
+choice, the place, the bot and the run's origin and counts the release; this lane keeps the stage of one fill, the
+fill, the hold, the cover of the tab and the recorded flow. "Handed to the vault" is `vault.seal` with the origin
+`sheet` and the account's `loginUrl` as the item's place. `logins[]` of a job is the vault's `items[]`.
+
 **Staging (L18a).** A login reaches the helper only through a stage, never through `system.secret_put`:
 
 | Operation | Does |
