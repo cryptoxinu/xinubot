@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cpSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
+import type { BackupStatus } from '@xinu/proto';
 import { EXIT_BUSY } from '../../../src/gateway/loopback.ts';
 import { page } from '../../support/fixture-web.ts';
 import { until } from '../../support/scripted-client.ts';
@@ -11,8 +13,8 @@ import { type Installation, type Pair, type StartOptions, says } from './install
 import { type ACTS, interruptAt } from './interrupt.ts';
 import { formOf } from './marks.ts';
 import { type Read, inventory, nameOf } from './places.ts';
-import { seedFiles, seedRoutes, seedable } from './seed.ts';
-import { rowsOf, sinks, stray, sweepFiles, sweepReach, sweepRoutes } from './sweep.ts';
+import { filesIn, seedFiles, seedRoutes, seedable } from './seed.ts';
+import { rowsOf, sinks, stray, sweepBackups, sweepFiles, sweepReach, sweepRoutes } from './sweep.ts';
 
 /** What a case has found, one line for each. An empty list is the only good one. */
 export type Findings = string[];
@@ -75,6 +77,45 @@ export async function fetchBoth(pair: Pair): Promise<Findings> {
   return (await Promise.all([pair.a, pair.b].map(read))).flat();
 }
 
+/** One backup, asked for as the owner asks for it, until it has ended. */
+async function backUp(i: Installation): Promise<BackupStatus> {
+  const { fingerprint } = i.backupKey;
+  await i.helper.call('daemon.backup_configure', { label: 'Disk', fingerprint });
+  for (const end = performance.now() + 60_000; performance.now() < end; await setTimeout(20)) {
+    const now = (await i.phone.call('GET', '/backup')) as unknown as BackupStatus;
+    if (now.state !== 'running') return now;
+  }
+  throw new Error(`the backup of ${i.id} did not end`);
+}
+/** A backup of each at the same moment, each to a disk of its own. */
+export async function backUpBoth({ a, b }: Pair): Promise<Findings> {
+  const all = await Promise.all([a, b].map(async (i) => ({ id: i.id, now: await backUp(i) })));
+  return all.flatMap(({ id, now }) =>
+    now.state === 'ok' && now.sets.length === 1 ? [] : [`${id} has no backup: ${JSON.stringify(now)}`],
+  );
+}
+
+const filesOf = (folder: string): string =>
+  JSON.stringify(
+    filesIn(folder)
+      .sort()
+      .map((f) => [f, readFileSync(f, 'base64')]),
+  );
+/** ST-162, the write: B is led to the disk of A, who has backed up there. It writes, changes and removes nothing. */
+export async function ledToDisk({ a, b }: Pair, o: StartOptions = {}): Promise<Findings> {
+  const before = filesOf(a.disk);
+  await b.stop();
+  await b.launch({ ...o, disk: a.disk });
+  await b.says('"step":"work"', b.lines.length);
+  b.phone.drop();
+  await b.phone.resume();
+  const now = await backUp(b);
+  return [
+    ...(now.state === 'failed' ? [] : [`B says that its backup is ${now.state} on the disk of A`]),
+    ...(filesOf(a.disk) === before ? [] : ['the disk of A has changed']),
+  ];
+}
+
 /** ST-160, routes: with the credentials of one, everything that the other one answers, both ways round. */
 export async function credentials(pair: Pair): Promise<{ reads: Read[]; findings: Findings }> {
   const reads: Read[] = [];
@@ -94,7 +135,10 @@ export async function credentials(pair: Pair): Promise<{ reads: Read[]; findings
 export async function places(pair: Pair): Promise<{ reads: Read[]; findings: Findings }> {
   const reads: Read[] = [];
   for (const [as, other] of both(pair))
-    reads.push(...sweepFiles(other), ...sweepReach(as, other), ...(await sinks(as, other)));
+    reads.push(
+      ...[...sweepFiles(other), ...sweepReach(as, other)],
+      ...[...(await sweepBackups(as, other)), ...(await sinks(as, other))],
+    );
   return { reads, findings: bad(reads) };
 }
 
