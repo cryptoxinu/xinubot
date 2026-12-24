@@ -1,0 +1,123 @@
+import type { Json, JsonObject, Labels } from '@xinu/proto';
+import type { ContentBlock } from '../models/types.ts';
+import type { BlobStore } from '../store/index.ts';
+import { headOf } from '../tools/cut.ts';
+import { isPage, withoutOutward } from '../tools/files/outward.ts';
+
+/** What the model sees of one answer, what is kept of it as a file, and what is read of it at all (rule 24). */
+export const SEEN_CHARS = 12_000;
+export const KEPT_BYTES = 5_000_000;
+export const READ_BYTES = 50_000_000;
+const MAX_BINARY = 20;
+const PICTURES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+const MEDIA_TYPE = /^[a-z]+\/[a-z0-9.+-]{1,64}$/;
+
+export interface ResultParts {
+  blobs: BlobStore;
+  /** Without secrets. */
+  clean: (text: string) => string;
+  labels: Labels;
+  /** Writes a file of the run beside the answer, and gives the path that the file tools know. */
+  keep: (name: string, data: Uint8Array) => Promise<string>;
+}
+
+const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+const text = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
+/** One line of what somebody else calls a thing. */
+export const oneLine = (v: Json | undefined, most = 200): string =>
+  headOf(
+    text(v)
+      .replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ')
+      .trim(),
+    most,
+  );
+
+/**
+ * The answer of a server as a result of ours. Nothing that it names is opened. A page or a drawing in it is kept without
+ * what it would load (S2), and whatever is no text is kept as a file.
+ */
+export async function contentOf(result: JsonObject, p: ResultParts): Promise<ContentBlock[]> {
+  const given = Array.isArray(result['content']) ? result['content'] : [];
+  const texts: string[] = [];
+  const pictures: ContentBlock[] = [];
+  let binary = 0;
+
+  async function keepBinary(data: Json | undefined, type: Json | undefined): Promise<void> {
+    const mediaType = MEDIA_TYPE.test(text(type).toLowerCase())
+      ? text(type).toLowerCase()
+      : 'application/octet-stream';
+    if ((binary += 1) > MAX_BINARY) return void texts.push('[One more file is left out.]');
+    const bytes = Buffer.from(text(data), 'base64');
+    if (mediaType === 'image/svg+xml' || mediaType === 'text/html')
+      return addText(bytes.toString('utf8'), mediaType);
+    if (bytes.byteLength > KEPT_BYTES)
+      return void texts.push(`[A file of the type ${mediaType} is larger than 5 MB and was left out.]`);
+    const about = { mediaType, origin: 'untrusted' as const, labels: p.labels };
+    const { sha256, size } = await p.blobs.put(once(bytes), { ...about, maxBytes: KEPT_BYTES });
+    if (PICTURES.has(mediaType)) pictures.push({ type: 'image', blob: sha256, mediaType });
+    else texts.push(`[A file of the type ${mediaType}, ${size} bytes, kept as the blob ${sha256}.]`);
+  }
+  function addText(words: string, type = ''): void {
+    texts.push(
+      isPage(type === 'image/svg+xml' ? '.svg' : type === 'text/html' ? '.html' : '', words)
+        ? withoutOutward(words).text
+        : words,
+    );
+  }
+
+  for (const part of given) {
+    if (!isObject(part)) continue;
+    switch (oneLine(part['type'], 40)) {
+      case 'text':
+        addText(text(part['text']));
+        break;
+      case 'image':
+      case 'audio':
+        await keepBinary(part['data'], part['mimeType']);
+        break;
+      case 'resource_link':
+        texts.push(`[A link that was not opened: ${oneLine(part['uri'], 500)} ${oneLine(part['name'])}]`);
+        break;
+      case 'resource': {
+        const r = isObject(part['resource']) ? part['resource'] : {};
+        if (typeof r['text'] === 'string') addText(r['text'], text(r['mimeType']));
+        else await keepBinary(r['blob'], r['mimeType']);
+        break;
+      }
+      default:
+        texts.push('[A part of an unknown kind is left out.]');
+    }
+  }
+  if (texts.length === 0 && pictures.length === 0 && result['structuredContent'] !== undefined)
+    texts.push(JSON.stringify(result['structuredContent']));
+  const whole = p.clean(texts.join('\n'));
+  return [{ type: 'text', text: await fitted(whole, p) }, ...pictures];
+}
+
+/** A short text as it is. A long one is cut at a line break, and the whole of it is a file. */
+export async function fitted(whole: string, p: Pick<ResultParts, 'keep'>): Promise<string> {
+  if (whole.length <= SEEN_CHARS) return whole;
+  const data = Buffer.from(whole);
+  const isMore = data.byteLength > KEPT_BYTES;
+  const kept = isMore ? cutBytes(data, KEPT_BYTES) : data;
+  const path = await p.keep('answer.txt', kept);
+  const more = isMore ? ' The file is truncated at 5 MB; ask for less to see the rest.' : '';
+  return `${cutAtLine(whole, SEEN_CHARS)}\n[${whole.length} characters in all. The whole text is the file ${path}.${more}]`;
+}
+
+/** The last line break in the second half, so that one long line does not leave nothing. */
+export function cutAtLine(s: string, most: number): string {
+  if (s.length <= most) return s;
+  const at = s.lastIndexOf('\n', most);
+  return at > most / 2 ? s.slice(0, at) : headOf(s, most);
+}
+/** At most so many bytes, and no half of a character. */
+function cutBytes(data: Buffer, most: number): Buffer {
+  let end = most;
+  while (end > 0 && ((data[end] ?? 0) & 0xc0) === 0x80) end -= 1;
+  return data.subarray(0, end);
+}
+// eslint-disable-next-line @typescript-eslint/require-await
+async function* once(bytes: Uint8Array): AsyncIterable<Uint8Array> {
+  yield bytes;
+}
