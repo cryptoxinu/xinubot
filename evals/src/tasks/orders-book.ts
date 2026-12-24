@@ -1,4 +1,5 @@
 import { type Content, makeBook } from '../../../daemon/test/fixtures/workbooks/book.ts';
+import type { Part } from '../../../daemon/test/fixtures/workbooks/zip.ts';
 
 const DRAW = 'http://schemas.openxmlformats.org/drawingml/2006';
 const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -18,8 +19,11 @@ export const HIDDEN = 14;
 /** What stands in the file for the whole, from before the last orders were typed. */
 export const STALE = '1234.56';
 
-/** The workbook of S13: invented orders with hidden rows, a subtotal and an old total, and a price list with a chart and a pivot table. */
-export function ordersBook(): { bytes: Buffer; north: string } {
+/**
+ * The workbook of S13: invented orders with hidden rows, a subtotal and an old total, and a price list with a chart and
+ * a pivot table. `more`: parts beside them, such as a macro.
+ */
+export function ordersBook(more: Part[] = []): { bytes: Buffer; north: string } {
   const orders = Array.from({ length: 40 }, (_, i) => ({
     region: i < 24 ? 'North' : 'South',
     month: i % 3 === 0 ? 'February' : 'March',
@@ -70,6 +74,7 @@ export function ordersBook(): { bytes: Buffer; north: string } {
         'xl/pivotCache/pivotCacheDefinition1.xml',
         `<pivotCacheDefinition xmlns="${MAIN}"><cacheSource type="worksheet"><worksheetSource ref="A1:B4" sheet="Prices"/></cacheSource></pivotCacheDefinition>`,
       ],
+      ...more,
     ],
   });
   return { bytes, north: text(of(north.filter((o) => o.month === 'March'))) };

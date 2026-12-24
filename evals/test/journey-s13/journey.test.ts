@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import { documentsModule } from '../../../daemon/src/documents/module.ts';
-import { Package } from '../../../daemon/src/documents/package.ts';
 import { coreToolsModule } from '../../../daemon/src/tools/core-tools.ts';
 import { PlainRunner } from '../../../daemon/test/documents/support/runner.ts';
 import { calls, seen, then, watch } from '../../../daemon/test/documents/support/talk.ts';
@@ -15,7 +14,8 @@ import { openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { ON_MAC } from '../../../daemon/test/support/sandbox-lab.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
-import { HIDDEN, STALE, ordersBook } from './book.ts';
+import { HIDDEN, STALE, ordersBook } from '../../src/tasks/orders-book.ts';
+import { partsOf } from '../../src/tasks/parts.ts';
 
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 /** The digest that the last look at a file gave. */
@@ -45,12 +45,6 @@ const approvals = (d: WholeDaemon) => d.rows("SELECT body FROM cards WHERE kind 
 const lastWords = (d: WholeDaemon): string =>
   String(d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id DESC LIMIT 1")[0]?.['blocks']);
 
-async function partsOf(bytes: Buffer): Promise<Map<string, string>> {
-  const p = await Package.open(bytes);
-  const out = new Map<string, string>();
-  for (const name of p.names) out.set(name, Buffer.concat(await Array.fromAsync(p.stream(name))).toString());
-  return out;
-}
 /** Both cells hold the new prices, and beside them not one byte is another. */
 async function isJustThat(old: Buffer, next: Buffer): Promise<void> {
   const [was, now] = [await partsOf(old), await partsOf(next)];

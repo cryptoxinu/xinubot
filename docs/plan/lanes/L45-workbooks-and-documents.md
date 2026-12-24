@@ -71,13 +71,13 @@ and proposed corrections as a copy, and no edit of an existing workbook.
 | `sheet.sample` | `source`, `table`, `rows?` (`head`, `tail`, `spread`; 1 to 20), `columns?` | `{columns, rows: Cell[][], total, exact, notes[]}` | read |
 | `sheet.query` | `source`, `query: SheetQuery` | `QueryResult` | read |
 | `sheet.find` | `source`, `text?` or `value?`, `table?`, `limit?` (1 to 50) | `{hits[], total, exact, notes[]}` | read |
-| `sheet.edit` | `source`, `baseTag`, `changes: CellChange[]`, `to?` (`in_place`, `copy`) | `EditResult` | by zone; online: external_effect |
-| `sheet.create` | `path`, `kind` (`xlsx`, `csv`), `sheets[]` | `{path, tag}` | by zone |
+| `sheet.edit` | `source`, `baseTag` (`file.tag` of `describe`), `changes: CellChange[]`, `to?` (`in_place`, `copy`), `separator?` | `EditResult` | by zone; online: external_effect |
+| `sheet.create` | `path`, `kind` (`xlsx`, `csv`), `sheets[]` of `name`, `columns[]` (`name`, `type?`, `unit?`, `decimals?`, `total?`) and `rows[][]`; a cell is a value or `{formula}` | `{path, tag}` | by zone |
 | `sheet.undo` | `editId` | `EditResult` | as the edit |
 | `doc.read` | `source`, `part?` (`outline`, `text`, `comments`, `page`, `slide`), `n?`, `query?`, `offset?` | `{kind, tag, exact, outline?, text?, locators[], nextOffset?, scanned?: number[], notes?}`, at most 4,000 tokens | read |
-| `doc.edit` | `source`, `baseTag`, `edits[]` of `find`, `replace`, `in?`; or `fill` | `EditResult`, always a new file | by zone |
+| `doc.edit` | `source`, `baseTag`, `edits[]` of `find`, `replace`, `in?`; or `fill`; `untracked?` (only when the owner agreed to a change without a mark) | `EditResult`, always a new file | by zone |
 | `doc.create` | `path`, `kind` (`docx`, `pptx`, `pdf`), `markdown` or `slides[]` | `{path, tag}` | by zone |
-| `doc.pdf` | `source`, `op` (`fill`, `pages`), `fields?`, `keep?`, `add?`, `to` | `{path, tag, fields?}` | by zone |
+| `doc.pdf` | `source`, `to`; `fields` to fill a form, or `keep?` and `add?` (`source`, `pages`) to take pages | `{path, tag, fields?}` | by zone |
 
 "By zone" is L07's: an internal write in the workspace, an external effect in a folder the owner chose. A local file
 states the reach `own`. An online sheet states what its connector read about who can open it (rule 28).
@@ -104,7 +104,7 @@ type TableRef = string | { sheet: string; range: string; headerRows: number };  
 interface SheetQuery { table: TableRef; where?: Condition[]; totals?: 'leave_out' | 'keep';   // Condition: L24's
   groupBy?: string[]; measures?: { fn: 'count' | 'sum' | 'avg' | 'min' | 'max' | 'count_distinct'; column?: string;
     as: string }[];
-  lookup?: { table: TableRef; on: [string, string]; take: string[]; many?: boolean };
+  lookup?: { source?: DocSource; separator?: string; table: TableRef; on: [string, string]; take: string[]; many?: boolean };
   columns?: string[]; sort?: { field: string; dir: 'asc' | 'desc' }[]; visibleOnly?: boolean;
   limit?: number; after?: string }                                           // limit 1 to 200, default 50
 interface QueryResult { columns: string[]; rows: CellValue[][]; total: number; next?: string;
@@ -116,8 +116,10 @@ type CellChange = { op: 'set'; sheet: string; cells: { ref: string; value: CellV
 interface EditResult { editId: string;
   state: 'planned' | 'done' | 'copy' | 'conflict' | 'overwritten' | 'partial' | 'refused' | 'needs_app';
   path?: string; tag?: string; why?: string;             // copy: where it lies and why it is not in place
-  diff: { sheet: string; ref: string; before: string; after: string; derived?: 'value_removed' }[];
+  diff: { sheet: string; ref: string; before: string; after: string; column?: string; row?: string;
+    derived?: 'value_removed' }[];
   counts: { cells: number; derived: number }; notUpdated: string[];   // charts and pivot tables that show old numbers
+  stale?: string[]; asText?: string[]; notes?: string[];   // typed numbers that may be wrong now; texts like a formula
   written?: string[]; notWritten?: string[] }            // partial, online
 interface Workbook { map(): Promise<WorkbookMap>; cells(sheet: string, range: string): Promise<Cell[][]>;
   apply(changes: CellChange[], baseTag: string): Promise<EditResult>; readBack(refs: string[]): Promise<Cell[]> }
@@ -132,10 +134,8 @@ existing workbook ships before a person has opened its files in Excel ("By hand"
 answers with a new file.
 
 **Tables.** `doc_files` (id `dfl_`): `space`, `kind`, `place` (content), `name` (content), `tag`, `labels`,
-`indexed_tag`. `doc_edits` (id `dce_`): `file_id`, `rev`, `run_id`, `action_id?`, `before_tag`, `after_tag`, `diff`
-(a blob; content), `state` (`staged`, `swapped`, `settled`, `copy`, `conflict`, `overwritten`, `undone`), `temp`
-(content), `earlier?` (the blob of the kept earlier version), `undone_by?`. This lane keeps no store of versions of
-its own.
+`indexed_tag`. `doc_edits` (id `dce_`) is stated in
+`07-contracts.md`, section 2 (entry 508). This lane keeps no store of versions of its own.
 
 **Module** (R-101): `documents`, not core. Provides `workbooks`, `docText` and `formats`. While it is off both tools
 answer `tool_failed`. Helper operation `files.swap` (L45b): an atomic exchange of two paths on one volume. L42a has built
@@ -156,7 +156,7 @@ reader has to pass it.
 
 | # | Rule |
 |---|---|
-| 1 | **One parser process.** A file is parsed in a child process of its own, started through L07's sandbox with no network and read access to that one file and a scratch folder. The parent streams the result and enforces the budget: 30 seconds of wall time, 20 of processor time, 512 MB of memory measured from outside, 1 GB of scratch. **A file that is saved while it is copied** is compared before and after by its size and times and copied once more; if it changed again, the answer is `conflict`: it is being written. Over any of the limits the process is killed, the call ends `too_large` or `timeout` with the number, and the scratch folder is removed. One parse runs at a time on the host; a second waits. **512 MB is what ends a parser; the real peak can stand above it between two looks,** for at most the 50 ms from one look at its memory to the next (a look at the whole family of processes comes every 250 ms). At the end of a job the highest memory that the system has kept for the process is compared with the limit: if it was over, the result is not used and the answer is `too_large`, so nothing passes unseen. The heap ends itself at 440 MB (`--max-old-space-size`). As one parser runs at a time, what stands over the limit never adds up. |
+| 1 | **One parser process.** A file is parsed in a child process of its own, started through L07's sandbox with no network and read access to that one file, or to the two that a `lookup.source` names, and a scratch folder. The parent streams the result and enforces the budget: 30 seconds of wall time, 20 of processor time, 512 MB of memory measured from outside, 1 GB of scratch. **A file that is saved while it is copied** is compared before and after by its size and times and copied once more; if it changed again, the answer is `conflict`: it is being written. Over any of the limits the process is killed, the call ends `too_large` or `timeout` with the number, and the scratch folder is removed. One parse runs at a time on the host; a second waits. **512 MB is what ends a parser; the real peak can stand above it between two looks,** for at most the 50 ms from one look at its memory to the next (a look at the whole family of processes comes every 250 ms). At the end of a job the highest memory that the system has kept for the process is compared with the limit: if it was over, the result is not used and the answer is `too_large`, so nothing passes unseen. The heap ends itself at 440 MB (`--max-old-space-size`). As one parser runs at a time, what stands over the limit never adds up. |
 | 2 | **Limits before allocation.** A file of at most 50 MB through a transfer and 100 MB read in place; at most 2,000 parts; 400 MB unpacked, counted as bytes come out; for an edit at most 100 MB unpacked, else `too_large`, because its memory grows with that size; a ratio of 200 for a part; XML nesting of 64; a string of 1 MB; a range expanded to at most 2 million cells; a PDF page of at most 50 megapixels. Two parts whose names are equal after normalising, a relation that leaves the package, a document type definition and an entity are `invalid_file`. Nothing outside the package is followed. |
 | 3 | **What is read.** Workbooks: sheets, cells with value and format, formulas with their stored value, merges, hidden rows, columns and sheets, filters, named tables, names, the date system, the calculation mode, protection, a signature. A macro is never run and never read as text. Word: paragraphs with heading level, tables, comments, headers, footers, footnotes, tracked changes as inserted or deleted. Slides: title, text and notes. A cell that spans columns or rows is followed by a mark (`←`, `↑`) at each other place it takes, so that every number stands under its own column. Boxes to tick are told as yes or no. Numbers of lists that the app works out, pictures, charts, equations and signs are counted as not read. PDF: the text of each page, with the values of form fields and typed-on texts at their place, marked as filled in; a field that cannot be read is counted; a page without text is listed in `scanned`, and one that is damaged or whose font does not name its letters is told as such. A web page and a plain text are documents for `doc`, whatever their name says, and never a table. A file with a password, and `.xls`, `.doc`, `.ppt`, `.numbers`, `.pages`, `.key`, are `unsupported`, with the advice to save an open copy. |
 | 4 | **Never the whole file in the prompt.** No operation returns more than 4,000 tokens; each says `total` and how to read on. A map that does not fit ends with `next`. |
@@ -196,8 +196,8 @@ reader has to pass it.
 |---|---|
 | 19 | **In place, when the exchange is sound.** `baseTag` is the digest of the bytes that were read. Code publishes in place only when all hold: the file lies on a volume that reports the atomic exchange (APFS does); it is not in a folder a sync client or the system's cloud keeps (`Library/Mobile Documents`, `Library/CloudStorage`, a file provider's domain) and is not a placeholder; no lock file of an office app lies beside it; its digest is still `baseTag`. Then the helper exchanges the two paths in one step, and code reads the displaced file: its digest must be `baseTag`. |
 | 20 | **A save that crossed.** If the displaced bytes are not `baseTag`, somebody saved between the read and the exchange. Code checks that the live path still holds its own file, exchanges back, verifies again, and answers `conflict` with the edit kept as a copy. After 2 seconds it looks once more: a displaced file that changed (a program wrote through a handle it held) is exchanged back the same way; a live path that no longer holds the edit (a program saved over it) is `overwritten`, and the edit is offered as a copy. The displaced file becomes the kept earlier version (rule 22); nothing is deleted in these steps. |
-| 21 | **Elsewhere, a copy.** On any other volume, in a cloud or synced folder, beside a lock file, or when the owner or the bot asked for it, the edit is a new file beside the old one, named "{name} (edited {date})", and the result says why. What stays open is said once, in the card: a program that had the file open may save its own older content over the change later, and the version kept is the way back. |
-| 22 | **Journal, the earlier version, undo.** `doc_edits` is written before each step, with the temporary path, so a restart finishes or takes back an edit and leaves the old file or the new one, never a half. The bytes that were there before go to the one keeper of earlier versions (L42 rule 7): a blob with the file's labels, 30 days, with Undo; only then does the edit state `keepsEarlier`, and without it the edit is a copy. Undo publishes those bytes by rules 19 to 21; when the file has changed since, it is `conflict` and the earlier version is offered as a copy. Under the disk floor: `disk_low`, and nothing is staged. |
+| 21 | **Elsewhere, a copy.** On any other volume, in a cloud or synced folder, beside a lock file, in a folder that other people see or of which nobody can say who does, or when the owner or the bot asked for it, the edit is a new file, also after a yes. It lies beside the old one, is named "{name} (edited {date})", and the result says why. What stays open is said once, in the card: a program that had the file open may save its own older content over the change later, and the version kept is the way back. |
+| 22 | **Journal, the earlier version, undo.** `doc_edits` is written before the file is. After a stop the digest of the bytes at the path says what became of the edit, and Xinu Host clears its own temporary files, so a restart leaves the old file or the new one, never a half. The bytes that were there before go to the one keeper of earlier versions (L42 rule 7): a blob with the file's labels, 30 days, with Undo; only then does the edit state `keepsEarlier`, and without it the edit is a copy. Undo publishes those bytes by rules 19 to 21; when the file has changed since, it is `conflict` and the earlier version is offered as a copy. Under the disk floor: `disk_low`, and nothing is staged. |
 | 23 | **Values on the way in.** A value must fit its column. A string that looks like a number or a date is refused, with the cell. Text from an `untrusted` source is stored as text, also when it begins with `=`, `+`, `-` or `@`; in a CSV it gets a leading apostrophe. The same holds online, where values are sent raw. |
 
 ### New files, Word, slides and PDF (L45b)
@@ -296,6 +296,6 @@ evals/test/journey-s13/
 
 | Point | Default |
 |---|---|
-| Packages | `yauzl`, `fflate` (MIT); an XML event parser that is kept up, chosen at adoption (not `saxes`, which is archived); `csv-parse`, `csv-stringify` (MIT); `pdfjs-dist` (Apache-2.0); `@cantoo/pdf-lib` (MIT); `docx`, `pptxgenjs` (MIT). Each pinned with its transitive licences in `dependencies.md` |
-| The patcher and the writer of new workbooks | Ours, from `spikes/E20/patch.ts`; `wasm-xlsxwriter`, pinned, with its crates' notices in ours, and `hucre` as the second choice behind the same function |
+| Packages | `sax`, `csv-parse`, `numfmt`, `pdfjs-dist` to read; `@cantoo/pdf-lib` with `@pdf-lib/fontkit` to write a PDF. Each pinned with its licence in `dependencies.md` |
+| The patcher and the writers of workbooks, letters and decks | Ours: `daemon/src/documents/{patch,make}/`. `wasm-xlsxwriter` holds a part under a licence that is not on our list (entry 509) |
 | The owner's choice of place | In place where rule 19 holds; "always a copy" is one setting for a folder |

@@ -7,7 +7,7 @@ import { Telling, listed, plural } from '../telling.ts';
 import type { CellValue, Measure, QueryResult, SheetQuery, Why } from '../types.ts';
 import { SumCheck } from '../xlsx/check.ts';
 import type { Book } from '../xlsx/workbook.ts';
-import { type Verdict, checkOpen, folded, hintOf, testOf } from './conditions.ts';
+import { type Condition, type Verdict, checkOpen, folded, hintOf, testOf } from './conditions.ts';
 import { type Field, Fields, type Row, comparedOf, currencyColumns } from './fields.ts';
 import { joinRows } from './join.ts';
 import { sayColumns } from './say.ts';
@@ -405,10 +405,8 @@ export async function runQuery(book: Book, tag: string, q: SheetQuery, second?: 
     .filter((at) => q.visibleOnly !== true || !grid.isHidden(grid.rowNumber(at)))
     .map(toRow);
   const isGrouped = q.measures !== undefined || q.groupBy !== undefined;
-  const usedNames = [
-    ...[...(q.where ?? []).map((c) => c.field), ...(q.groupBy ?? [])],
-    ...(q.measures ?? []).flatMap((m) => m.column ?? []),
-  ];
+  const namesOfFigures = [...(q.groupBy ?? []), ...(q.measures ?? []).flatMap((m) => m.column ?? [])];
+  const usedNames = [...(q.where ?? []).map((c) => c.field), ...namesOfFigures];
   if (q.lookup !== undefined) {
     const { lookup } = q;
     const other = await tableBy(
@@ -419,7 +417,12 @@ export async function runQuery(book: Book, tag: string, q: SheetQuery, second?: 
     telling.add(other);
     if (second !== undefined) telling.add(second);
     const before = new Fields(table);
-    const isUsed = usedNames.some((n) => !before.has(n));
+    // Whoever only asks whether there is a partner gets just that from a row without one.
+    const isAskedFor = ({ op }: Condition): boolean => op === 'empty' || op === 'not_empty';
+    const isUsed = [
+      ...(q.where ?? []).filter((c) => !isAskedFor(c)).map((c) => c.field),
+      ...namesOfFigures,
+    ].some((n) => !before.has(n));
     rows = joinRows({ lookup, fields, other, rows, skipped, telling, isUsed });
     if (other.maybeRows.length > 0)
       telling.doubt(

@@ -30,6 +30,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   // One that is still open would be looked up at the start, and be gone.
   kept_files: { state: 'undone', not_after: 8e15 },
   model_changes: { state: 'undone' },
+  doc_edits: { state: 'undone', own_flag: 0, not_after: 8e15 },
 };
 /** The one column that is marked as content and holds none: 16 random bytes that `audit_log` itself makes. */
 const RANDOM = ['audit_log.salt'];

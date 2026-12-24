@@ -120,6 +120,21 @@ test('lookup.source: a table of one file is joined with one of another, with the
   ]);
   const { labels } = x.labels.read(w.run.threadId);
   assert.deepEqual([labels.private, labels.privateSources], [true, [`folder:${x.folderId}`]]);
+
+  // What stands in one file and not in the other is exact: no figure goes without its partner.
+  x.put('papers/more.csv', 'Item;Kind\nTea;Drink\nMilk;Drink\n');
+  const alone = said(
+    await x.call(w, 'sheet', {
+      ...{ op: 'query', source: { path: x.path('more.csv') } },
+      query: {
+        table: 'Sheet1!A1:B3',
+        lookup: { source: { path: 'sold.xlsx' }, table: 'Data!A1:B3', on: ['Item', 'Item'], take: ['Sold'] },
+        where: [{ field: 'Sold', op: 'empty' }],
+        columns: ['Item'],
+      },
+    }),
+  );
+  assert.deepEqual([alone['rows'], alone['exact']], [[['Milk']], true], JSON.stringify(alone));
 });
 
 test('doc.replace: a text in a letter is replaced in a copy, tracked, and the letter stays', async (t) => {

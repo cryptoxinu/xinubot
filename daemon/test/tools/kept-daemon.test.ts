@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { setTimeout as wait } from 'node:timers/promises';
 import type { ApprovalCard, JsonObject } from '@xinu/proto';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
@@ -12,7 +11,7 @@ import { ownerRoot } from '../support/folders.ts';
 import { oneDisk } from '../support/mac-disk.ts';
 import { openFolder } from '../support/open-folder.ts';
 import { until } from '../support/model-lab.ts';
-import type { ScriptedDevice } from '../support/scripted-client.ts';
+import { screen } from '../support/screen.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -197,35 +196,6 @@ test(
     d.script.check();
   },
 );
-
-/** What the phone knows of the cards and the runs, from the events that it fetches. */
-function screen(phone: ScriptedDevice) {
-  const last = new Map<string, JsonObject>();
-  const states = new Map<string, string>();
-  const look = async (): Promise<void> => {
-    await phone.sync();
-    for (const { type, payload } of phone.applied() as unknown as { type: string; payload: JsonObject }[]) {
-      if (type === 'run.state') states.set(textAt(payload, 'runId'), textAt(payload, 'state'));
-      const card = payload['card'] as JsonObject | undefined;
-      if (card !== undefined) last.set(textAt(card, 'id'), card);
-    }
-  };
-  const cards = (kind: string, code?: string): { id: string; body: JsonObject }[] =>
-    [...last.values()]
-      .filter((c) => c['kind'] === kind)
-      .map((c) => ({ id: textAt(c, 'id'), body: c['body'] as JsonObject }))
-      .filter((c) => code === undefined || c.body['code'] === code);
-  return {
-    ...{ cards, states },
-    async shows(what: string, fn: () => boolean): Promise<void> {
-      const end = performance.now() + 60_000;
-      for (await look(); !fn(); await look()) {
-        if (performance.now() > end) throw new Error(`the phone never showed ${what}`);
-        await wait(50);
-      }
-    },
-  };
-}
 
 test('kept.daemon_killed: a daemon that dies as it writes finds out, tells of it once and can still undo', async (t) => {
   const { folder, change, text } = plan(t);
