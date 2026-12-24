@@ -197,6 +197,10 @@ export async function playTrace(
     const { run, state } = await ask(thread, `Turn ${n}. ${order}`);
     if (state !== 'succeeded') trouble = `turn ${n} ended ${state}`;
     const rows = counted.get(run) ?? [];
+    // A share says nothing about a turn that was not played: the calls bring what each request adds.
+    const made = look.ran.filter((r) => r.ctx.runId === run).length;
+    if (trouble === undefined && (made !== calls || rows.length !== calls + 1))
+      trouble = `turn ${n} made ${made} of ${calls} calls in ${rows.length} of ${calls + 1} requests`;
     const silent = rows.some((u) => u.unreported?.includes('cachedRead') === true);
     const share = cacheShare(rows.map((u) => ({ ...u, estimated: false })));
     shares.push(silent || share === 'unknown' ? null : share);

@@ -141,3 +141,49 @@ test('cache marks: each request marks a place that an earlier one had marked ove
     assert.ok(head >= 1 && head + here.length <= 4, `request ${i + 1}`);
   }
 });
+
+/** How far before a mark the service looks for something it has written (its own documentation). */
+const LOOKS_BACK = 20;
+
+test('cache marks: a service that looks back 20 blocks finds all it has, however much a step added and after a request that broke off', async (t) => {
+  // Without thoughts: those leave the history with their run, and what stood behind them reads otherwise (rule 5).
+  const pages = (...n: number[]): Turn =>
+    calls(...n.map((k) => ({ name: 'notes', args: { op: 'read', n: k } })));
+  const many = pages(...Array.from({ length: 22 }, (_, n) => n));
+  const broken: Turn = { events: [{ text: 'I be' }, { cut: true }] };
+  const x = await loopLab(t, [pages(1), many, broken, pages(50), says('done'), broken, many, says('again')], {
+    ...{ models: [MAIN], wire_: 'anthropic' },
+    tools: [fakeTool('notes', { read: { does: ({ n }) => words(`page ${JSON.stringify(n)}`) } })],
+  });
+  x.policy.allow('notes.read');
+  const thread = x.thread();
+  for (const text of ['one', 'two']) await x.ask(thread, text);
+  x.script.check();
+  const { seen } = x.script;
+  assert.equal(seen.length, 8);
+  const upTo = (s: Seen, i: number): string => JSON.stringify(s.blocks.slice(0, i + 1).map((b) => b.body));
+
+  /** The last block of each request that the service finds again, with marks at these places; -1 for none. */
+  const found = (marksOf: (s: Seen) => number[]): { at: number; had: number }[] => {
+    const written = new Set<string>();
+    let had = -1;
+    return seen.map((s, n) => {
+      const marks = marksOf(s);
+      const places = marks.flatMap((m) => Array.from({ length: LOOKS_BACK + 1 }, (_, k) => m - k));
+      const result = { at: Math.max(-1, ...places.filter((i) => i >= 0 && written.has(upTo(s, i)))), had };
+      // One that broke off is not counted on: nobody knows whether it was written.
+      if (n !== 2 && n !== 5) {
+        for (const m of marks) written.add(upTo(s, m));
+        had = Math.max(...marks);
+      }
+      return result;
+    });
+  };
+  const ours = found((s) => s.blocks.flatMap((b, i) => (b.mark ? [i] : [])));
+  for (const [n, { at, had }] of ours.entries())
+    assert.equal(at, had, `request ${n + 1} finds ${at} of ${had}`);
+  assert.ok(seen.every((s) => s.blocks.filter((b) => b.mark).length <= 2));
+  // Steps of 44 blocks: a first mark that sits 15 blocks before the second looks back over 35 of them and finds less.
+  const fifteen = found((s) => [s.blocks.length - 16, s.blocks.length - 1].filter((i) => i >= 0));
+  assert.ok(fifteen.some(({ at, had }) => at < had));
+});

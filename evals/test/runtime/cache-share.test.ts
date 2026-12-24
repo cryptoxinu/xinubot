@@ -3,10 +3,8 @@ import { type TestContext, test } from 'node:test';
 import type { Wire } from '../../../daemon/src/models/types.ts';
 import { systemClock } from '../../../daemon/src/clock.ts';
 import {
-  type Beat,
   type ScriptEvent,
   ScriptedProvider,
-  type Seen,
   type Turn,
 } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
@@ -16,22 +14,6 @@ const answer: Turn = { events: [{ text: 'ready' }, { stop: 'end' }] };
 const call: Turn = {
   events: [{ tool_call: { name: 'look', args: { op: 'read' } } }, { stop: 'tool_calls' }],
 };
-
-/**
- * The server states one fresh token when an answer starts. When all of the input is cached none is left at the end, and
- * the client takes no bill from a count that went down.
- */
-class Provider extends ScriptedProvider {
-  override play(seen: Seen): Beat[] {
-    return super
-      .play(seen)
-      .map((b) =>
-        b.type === 'end' && b.usage !== null
-          ? { ...b, usage: { ...b.usage, input: Math.max(1, b.usage.input) } }
-          : b,
-      );
-  }
-}
 
 /** The trace against a scripted provider on loopback, reached with the adapter that ships. */
 async function play(
@@ -44,7 +26,7 @@ async function play(
   const all = o.turns ?? [answer, ...Array.from({ length: 10 }, () => [call, call, answer]).flat()];
   const turns = all.map(({ events }) => ({ events: o.usage === undefined ? events : [o.usage, ...events] }));
   const model = { provider: 'fake', model: 'main', ...limits, capabilities, cacheMinTokens: 1_024 };
-  const script = new Provider({ models: [{ ...model, tokensPerByte: 1 / 3.5 }], turns }, systemClock);
+  const script = new ScriptedProvider({ models: [{ ...model, tokensPerByte: 1 / 3.5 }], turns }, systemClock);
   const server = await wireServer(t, { script, clock: systemClock, provider: { [wire]: 'fake' } });
   const spec = {
     ...{ slug: 'fake', wire, baseUrl: server.baseUrl(wire), roles: { main: 'main' } },
@@ -89,4 +71,24 @@ test('cache-share: the cap stops the spending, and an unfinished trace is no pas
   assert.ok(report.costMicro <= 200_000, String(report.costMicro));
   assert.ok(!passedAll([report]));
   assert.ok(!passedAll([]));
+});
+
+test('cache-share: a model that does not make the calls of a turn has not played the trace, and is no pass', async (t) => {
+  const one = { tool_call: { name: 'look', args: { op: 'read' } } };
+  const both: Turn = { events: [one, one, { stop: 'tool_calls' }] };
+  const cases: [string, Turn[], string][] = [
+    ['none', Array.from({ length: 11 }, () => answer), 'turn 1 made 0 of 2 calls in 1 of 3 requests'],
+    [
+      'none in the second',
+      [answer, call, call, answer, answer],
+      'turn 2 made 0 of 2 calls in 1 of 3 requests',
+    ],
+    ['one', [answer, call, answer], 'turn 1 made 1 of 2 calls in 2 of 3 requests'],
+    ['both at once', [answer, both, answer], 'turn 1 made 2 of 2 calls in 2 of 3 requests'],
+  ];
+  for (const [name, turns, why] of cases) {
+    const { report } = await play(t, { turns });
+    assert.deepEqual([report.verdict, report.trouble], ['incomplete', why], name);
+    assert.ok(!passedAll([report]), name);
+  }
 });
