@@ -66,13 +66,17 @@ export function sentencesOf(text: string): Sentence[] {
   return out;
 }
 
+const NEXT = [
+  'but|because|although|though|while|whereas|so|and|aber|pero|mais',
+  // "I was there until May now I work here": the time of the one is not that of the other.
+  '(?:now|then|before that|after that)\\s+(?:i|we|he|she|it|they|my|our)',
+].join('|');
+const BEFORE_NEXT = new RegExp(`\\s(?=(?:${NEXT})\\s)`, 'giu');
 /** The clauses of a sentence, with their places in it. */
 export function clausesOf(sentence: string): { start: number; end: number }[] {
   const ends = [
     ...[...sentence.matchAll(/[;:,–—](?=\s|$)|\s-\s/gu)].map((m) => m.index + m[0].length),
-    ...[
-      ...sentence.matchAll(/\s(?=(?:but|because|although|though|while|whereas|so|and|aber|pero|mais)\s)/giu),
-    ].map((m) => m.index),
+    ...[...sentence.matchAll(BEFORE_NEXT)].map((m) => m.index),
     sentence.length,
   ].sort((a, b) => a - b);
   let start = 0;

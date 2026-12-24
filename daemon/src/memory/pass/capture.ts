@@ -23,7 +23,8 @@ import { type AskParts, readTurn } from './ask.ts';
 import { type Decision, type Turn, byCode, decide } from './decide.ts';
 import { isAcknowledgement, ownWords, sentencesOf } from './own-words.ts';
 import { type Phrase, phrasesIn } from './phrases.ts';
-import { choicesOf, justKept, pointedAt, recalled } from './pointed.ts';
+import { MATTERS } from './over.ts';
+import { choicesOf, justKept, pointedAt, recalled, speaksOf } from './pointed.ts';
 import {
   type Message,
   UNREAD,
@@ -168,6 +169,7 @@ export class Capture {
       ...(o.to === undefined ? {} : { told: o.to === 'bot' ? ('only_you' as const) : ('everyone' as const) }),
       ...{ today: store().readTx((r) => ledger.today(r)), shared: (p) => this.#p.shared(o.space, p) },
       known: (kind) => store().readTx((r) => ledger.ofKind(r, group, kind)),
+      matters: () => store().readTx((r) => ledger.matters(r, group, MATTERS)),
     };
     // What it costs is booked on the last run of that bot.
     const read = o.run === null ? { items: null } : await this.#ask(group, turn, 'turn', o.run.id);
@@ -292,6 +294,7 @@ export class Capture {
       shown: [...new Map(shown.map((f) => [f.id, f])).values()].slice(0, SHOWN),
       ...{ today, shared: (predicate) => this.#p.shared(g.space, predicate) },
       known: (kind) => this.#p.store().readTx((x) => ledger.ofKind(x, g, kind)),
+      matters: () => this.#p.store().readTx((x) => ledger.matters(x, g, MATTERS)),
       ...(new Set(days).size < 2
         ? {}
         : {
@@ -354,7 +357,7 @@ export class Capture {
     decided: readonly Decision[] | null,
     results: readonly Result[],
   ): Promise<void> {
-    const { store, ledger } = this.#p;
+    const { store, ledger, stems } = this.#p;
     const last = g.messages.at(-1);
     if (last === undefined) return;
     const find = (d: { ref: string | null; words: string }): Fact[] =>
@@ -390,9 +393,14 @@ export class Capture {
       });
     }
     const refs = new Set<string>();
-    for (const d of decided?.flatMap((x) => (x.do === 'forget' ? [x] : [])) ?? saying('forget')) {
-      const rows = find(d);
-      if (rows.length === 1 && decided !== null) refs.add(rows[0]?.id ?? '');
+    const asked =
+      decided?.flatMap((x) => (x.do === 'forget' ? [x] : [])) ??
+      saying('forget').map((s) => ({ ...s, sure: false }));
+    for (const d of asked) {
+      const near = find(d);
+      // What was not just said or shown can be far back: then the owner sees what is found, and says.
+      const rows = near.length > 0 ? near : store().readTx((r) => speaksOf(r, g, d.words, stems));
+      if (rows.length === 1 && d.sure && near.length > 0) refs.add(rows[0]?.id ?? '');
       else if (rows.length > 0)
         store().tx((t) =>
           this.#which(t, g, 'Which of these should I forget?', rows, (options) => ({
@@ -458,8 +466,14 @@ export class Capture {
       const ref = p.options[answer];
       if (p.do === 'amend') {
         const row = ref === undefined ? null : ledger.read(t, ref);
-        if (row === null && answer !== SOMETHING_NEW) return [];
+        if (row === null && (answer !== SOMETHING_NEW || p.beside !== undefined)) return [];
+        // Another thing in the place of the first: it has a row already, and the first is over.
+        if (row !== null && p.beside !== undefined && withAmount(row.value, p.fact.value) === null) {
+          ledger.end(t, row.id, p.beside);
+          return [];
+        }
         const kept = ledger.write(t, row === null ? p.fact : amended(row, p.fact));
+        if (p.beside !== undefined) ledger.end(t, p.beside, kept.id);
         t.append({
           ...{ type: 'memory.kept', threadId },
           payload: { threadId, messageId: p.messageId, refs: [kept.id] },

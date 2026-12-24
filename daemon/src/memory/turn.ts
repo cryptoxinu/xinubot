@@ -25,6 +25,8 @@ import { markWanted } from './wanted.ts';
 
 /** How long a turn waits for what the owner asked to be kept, so that the bot can say what became of it. */
 const HELD_MS = 2_000;
+/** How long the first questions after a start wait for the reading of what was said before it. */
+const UNREAD_MS = 1_500;
 const MOST_QUERY = 2_000;
 const PREVIOUS = 300;
 
@@ -49,6 +51,8 @@ const NOTHING: Given = { recall: '', labels: NONE };
 /** What memory gives to a turn: the block of recalled things, and what became of "remember that" (rules 8, 11, 13 to 18). */
 export class TurnRecall {
   readonly #p: TurnParts;
+  /** The reading of what a stop left. Null when that is done. */
+  #unread: Promise<void> | null | undefined;
   constructor(p: TurnParts) {
     this.#p = p;
   }
@@ -67,6 +71,7 @@ export class TurnRecall {
       return NOTHING;
     }
     this.#p.embedder().wake();
+    await this.#caughtUp();
     const captured = await this.#captured(i.runId, own);
     const from = clock.elapsed();
     try {
@@ -76,6 +81,23 @@ export class TurnRecall {
       this.#p.log().error('memory.recall', e, { run: i.runId, ms: Math.round(clock.elapsed() - from) });
       return { recall: [captured, UNAVAILABLE].filter((s) => s !== '').join('\n'), labels: NONE };
     }
+  }
+
+  /**
+   * After a start, words that were said before it may not have been read yet. The first questions wait a moment for them,
+   * and are answered without them when that takes longer.
+   */
+  async #caughtUp(): Promise<void> {
+    const { capture, clock, log } = this.#p;
+    if (this.#unread === null) return;
+    this.#unread ??= capture()
+      .redo()
+      .catch((e: unknown) => log().error('memory.redo', e))
+      .finally(() => (this.#unread = null))
+      .then(() => undefined);
+    await withDeadline(clock, UNREAD_MS, this.#unread, () => new Error('late')).catch(
+      () => (this.#unread = null),
+    );
   }
 
   async #block(
@@ -170,7 +192,7 @@ export class TurnRecall {
       const old = plain(f.value);
       const kept = f.kind !== 'fact' && f.thread === q.ctx.threadId && f.validFrom < startedAt;
       const seen = read.has(f.id) || kept || (old.length >= 3 && holds(prefix, old));
-      const now = seen ? ledger.inForce(t, f) : null;
+      const now = seen ? ledger.current(t, f.id) : null;
       return now === null || read.has(now.id) ? [] : [now.id];
     });
     return retriever.factsOf(t, q, [...new Set(next)]).slice(0, LIMITS.items);

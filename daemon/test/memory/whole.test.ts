@@ -301,3 +301,32 @@ test('memory.cost: a day without a word of the owner asks no model and commits n
     before,
   );
 });
+
+test('restart.unread: the first question after a restart waits a moment for what was said before it', async (t) => {
+  for (const [takes, known] of [
+    [1_000, true],
+    [60_000, false],
+  ] as const) {
+    const x = await memoryStart(t);
+    // The daemon ends while the words are read.
+    x.writer = () => new Promise<JsonObject[]>(() => undefined);
+    await x.tell(x.chat(), 'My vet is Dr Moss.');
+    x.writer = (said) =>
+      new Promise((resolve) => {
+        const found = said.includes('Dr Moss') ? [item({ predicate: 'vet', value: 'Dr Moss' })] : [];
+        x.clock.setTimer(takes, () => resolve(found));
+      });
+    await x.crash();
+    const asked = x.asked.length;
+    const answer = x.tell(x.chat(), 'Who is my vet?');
+    await x.wait(900);
+    assert.ok(!x.asked.slice(asked).some((r) => r.output === undefined), 'it waits');
+    await x.wait(700);
+    await answer;
+    assert.equal(x.recalled().includes('Dr Moss'), known, `a reading of ${takes} ms`);
+    // Later questions wait for nothing.
+    const from = x.clock.now();
+    await x.tell(x.chat(), 'Who is my dentist?');
+    assert.ok(x.clock.now() - from < 100);
+  }
+});

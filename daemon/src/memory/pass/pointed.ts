@@ -1,5 +1,6 @@
 import { withIsoDays } from '../dates.ts';
-import type { Ledger } from '../ledger.ts';
+import { type Ledger, factOf } from '../ledger.ts';
+import { type Stems, isStop } from '../retrieve/stems.ts';
 import { spoken } from '../predicates.ts';
 import { HIDDEN, holds, plain } from '../tombstones.ts';
 import type { Fact, Reader } from '../types.ts';
@@ -38,7 +39,7 @@ export function justKept(
 const FILLER = new Set(
   `that this it them what i said told you about from your memory please just the a an and to of is was my me be have all
   no yes ok okay know should you can could may would like keep us between for also forget erase delete remove
-  tell everyone everybody others only`.split(/\s+/),
+  tell everyone everybody others only take out notes want none business`.split(/\s+/),
 );
 
 /**
@@ -64,6 +65,35 @@ export function pointedAt(
   });
   const best = Math.max(0, ...scored.map((s) => s.n));
   return best === 0 ? [] : scored.filter((s) => s.n === best).map((s) => s.f);
+}
+
+/** Rows of a space that the words of a request name, the best first, wherever they were said. */
+export function speaksOf(
+  r: Reader,
+  ctx: { bot: string; space: string; threadId: string },
+  text: string,
+  stems: Stems,
+): Fact[] {
+  const words = (plain(text).match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !FILLER.has(w) && !isStop(w));
+  const terms = [...new Set(stems.of([words.join(' ')])[0])].map((w) => `"${w}"`);
+  if (terms.length === 0) return [];
+  const rows = r
+    .prepare(
+      `SELECT f.* FROM (SELECT rowid AS code, rank FROM recall_fts WHERE recall_fts MATCH ? AND rowid % 2 = 0
+         ORDER BY rank LIMIT 200) x JOIN facts f ON f.n * 2 = x.code
+       WHERE f.valid_to IS NULL AND f.scope IN (?, ?, ?) AND f.id NOT IN (${HIDDEN}) ORDER BY x.rank LIMIT 20`,
+    )
+    .all([
+      terms.join(' OR '),
+      ...[`space:${ctx.space}`, `bot:${ctx.bot}@${ctx.space}`, `thread:${ctx.threadId}`],
+    ])
+    .map(factOf);
+  const scored = rows.map((f) => {
+    const said = plain(`${f.subject} ${spoken(f.predicate)} ${f.value}`);
+    return { f, n: words.filter((w) => holds(said, w)).length };
+  });
+  const best = Math.max(1, ...scored.map((s) => s.n));
+  return scored.filter((s) => s.n === best).map((s) => s.f);
 }
 
 /**

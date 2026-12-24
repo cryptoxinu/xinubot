@@ -1,10 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
+import { UNSPACED } from '../tombstones.ts';
 import { type Sentence, clausesOf, sentencesOf } from './own-words.ts';
 
 export type PhraseClass =
-  'fact' | 'correction' | 'newer' | 'standing' | 'task' | 'forget' | 'only_you' | 'everyone' | 'both_spaces';
+  | 'fact'
+  | 'correction'
+  | 'newer'
+  | 'adds'
+  | 'standing'
+  | 'task'
+  | 'forget'
+  | 'only_you'
+  | 'everyone'
+  | 'both_spaces';
 export interface Phrase {
   class: PhraseClass;
   /** The sentence in which it stands. */
@@ -24,11 +34,15 @@ export interface Place {
 
 const plainQuotes = (s: string): string => s.replace(/[’‘]/g, "'");
 const escaped = (s: string): string => s.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+const AT_END = '(?=\\s*(?:$|[^\\s\\p{L}\\p{N}]|(?:and|for|in|at|on|from)\\s))';
 const pattern = (phrase: string, start = false): RegExp => {
+  // "It is mine too" adds something, and "it is too high" does not.
+  if (phrase.endsWith('$')) return new RegExp(`${pattern(phrase.slice(0, -1)).source}${AT_END}`, 'iu');
   const words = plainQuotes(phrase)
     .split(' ')
     .map((w) => (w === '*' ? '[^\\s,;.!?]+(?: [^\\s,;.!?]+){0,5}' : escaped(w)))
     .join('\\s+');
+  if (UNSPACED.test(phrase)) return new RegExp(words, 'iu');
   const end = phrase.endsWith(':') ? '' : "(?![\\p{L}\\p{N}'])";
   return new RegExp(`${start ? '^\\W*' : "(?<![\\p{L}\\p{N}'])"}${words}${end}`, 'iu');
 };

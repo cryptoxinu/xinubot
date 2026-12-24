@@ -1,7 +1,9 @@
 # Phrases of the owner that say how a clause may be meant. They are hints: none of them alone deletes a thing, shares it
 # or lets it reach further; the reading of the turn has to say the same. Nothing has to be said for a thing to be kept.
 # `*` stands for one to six words. `after_bot`: only at the start of a message that answers the bot. `newer`: words of a
-# correction that are also common words, so they count only for a row that says the same kind of thing.
+# correction that are also common words, so they count only for a row that says the same kind of thing. `adds`: words by
+# which a thing stands beside another and takes the place of none; `$` ends a phrase that counts only at the end of its part
+# of a sentence.
 fact:
   [
     remember that,
@@ -27,8 +29,94 @@ correction:
     'is * now',
     not * but,
     no longer true,
+    switched to,
+    'switched * to',
+    raised to,
+    lowered to,
+    increased to,
+    reduced to,
+    went up to,
+    went down to,
   ]
-newer: [now, instead, nowadays, these days, from today]
+newer:
+  - instead
+  - instead of
+  - now
+  - nowadays
+  - these days
+  - from today
+  - after all
+  - new dose
+  - stattdessen
+  - jetzt
+  - inzwischen
+  - en vez de
+  - ahora
+  - au lieu de
+  - maintenant
+  - désormais
+  - invece
+  - adesso
+  - in plaats van
+  - agora
+  - teraz
+  - теперь
+  - 现在
+  - 今は
+adds:
+  - also
+  - too$
+  - as well
+  - another
+  - additionally
+  - in addition
+  - on top
+  - besides
+  - plus
+  - a second
+  - an extra
+  - auch
+  - ebenfalls
+  - außerdem
+  - zusätzlich
+  - noch ein
+  - noch eine
+  - noch einen
+  - también
+  - además
+  - otro
+  - otra
+  - aussi
+  - également
+  - en plus
+  - un autre
+  - une autre
+  - anche
+  - inoltre
+  - un altro
+  - un'altra
+  - também
+  - além disso
+  - outro
+  - outra
+  - ook
+  - daarnaast
+  - nog een
+  - też
+  - także
+  - również
+  - också
+  - også
+  - även
+  - ayrıca
+  - также
+  - тоже
+  - ещё
+  - 也
+  - 还
+  - 另外
+  - また
+  - 또한
 after_bot: [no, that's wrong, that is wrong, that's not right, actually, I meant, I said]
 standing: [from now on, going forward, always, never, stop doing, every time you, by default]
 task:

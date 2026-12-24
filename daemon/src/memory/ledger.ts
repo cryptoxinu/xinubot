@@ -16,6 +16,10 @@ import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from '
 
 /** The value of a key that the owner said is no longer so. */
 export const NONE_VALUE = '(none)';
+/** The id of what holds now in the place of a row that was replaced, also under another key. */
+export const CURRENT = `WITH RECURSIVE line(id) AS (VALUES (?) UNION SELECT f.superseded_by FROM facts f JOIN line
+  ON f.id = line.id WHERE f.superseded_by IS NOT NULL) SELECT f.id FROM line JOIN facts f ON f.id = line.id
+  WHERE f.valid_to IS NULL`;
 export const MOST_VALUE = 500;
 
 export function factOf(r: Row): Fact {
@@ -73,6 +77,10 @@ export class Ledger {
       .get([k.scope, k.subject, k.predicate]);
     return row === undefined ? null : factOf(row);
   }
+  current(r: Reader, id: string): Fact | null {
+    const row = r.prepare(`SELECT * FROM facts WHERE id = (${CURRENT})`).get([id]);
+    return row === undefined ? null : factOf(row);
+  }
   today(r: Reader): Day {
     return dayIn(this.#p.clock.now(), this.#p.zone(r));
   }
@@ -105,6 +113,26 @@ export class Ledger {
       .filter((f) => f.predicate.toLowerCase() === kind || f.predicate.toLowerCase().startsWith(`${kind}/`));
   }
 
+  /** What a bot works with that can come to an end: open promises, and what is in force of these kinds or is an amount. */
+  matters(
+    r: Reader,
+    ctx: { bot: string; space: string; threadId: string },
+    kinds: readonly string[],
+  ): Fact[] {
+    return r
+      .prepare(
+        `SELECT * FROM facts WHERE valid_to IS NULL AND scope IN (?, ?, ?) AND id NOT IN (${HIDDEN})
+           AND (open = 1 OR (open IS NULL AND (value GLOB '*[$€£¥]*'
+             OR lower(substr(predicate, 1, instr(predicate || '/', '/') - 1)) IN (SELECT value FROM json_each(?)))))
+         ORDER BY n DESC LIMIT 200`,
+      )
+      .all([
+        ...[`space:${ctx.space}`, `bot:${ctx.bot}@${ctx.space}`, `thread:${ctx.threadId}`],
+        JSON.stringify(kinds),
+      ])
+      .map(factOf);
+  }
+
   /** Whether two values say the same, whatever their case, spaces and way to write a day. */
   same(r: Reader, a: string, b: string): boolean {
     const day = this.today(r);
@@ -122,13 +150,16 @@ export class Ledger {
    * later wins, whenever it is read: older words are history.
    */
   write(t: Tx, f: NewFact): Kept {
-    const clean = this.#cleaned(f);
+    let clean = this.#cleaned(f);
     const owner = clean.origin === 'owner';
     const saidAt = clean.saidAt ?? clean.validFrom;
     if (isTombstoned(t, clean, owner ? saidAt : 0))
       throw new XinuError('conflict', 'the owner had this forgotten');
-    const there = this.inForce(t, clean);
+    const there = this.inForce(t, clean) ?? this.#ending(t, clean);
     const older = owner && there?.origin === 'owner' && saidAt < this.saidAt(t, there);
+    // What the owner said of who knows it holds for its history too, until words of theirs change it.
+    if (there?.knownBy === 'owner' && clean.knownBy !== 'owner' && clean.scope.startsWith('space:'))
+      clean = { ...clean, knownTo: there.knownTo, knownBy: 'owner' };
     if (there !== null && clean.validTo === undefined && this.same(t, there.value, clean.value)) {
       // Said again by the owner, a forgotten thing is back, as a row that no tombstone names.
       if (owner && this.isHidden(t, there.id)) return this.#replace(t, there, clean);
@@ -146,6 +177,21 @@ export class Ledger {
     if (clean.direct === true && against === null)
       return { status: 'applied', id: this.#insert(t, clean, null) };
     return this.#propose(t, clean, against);
+  }
+
+  #ending(r: Reader, f: NewFact): Fact | null {
+    const row = f.instead === undefined ? null : this.read(r, f.instead);
+    return row?.validTo === null && row.space === f.space ? row : null;
+  }
+
+  /** Ends a row in favour of another one that says the same thing, as the owner has told. */
+  end(t: Tx, id: string, by: string, runId?: string): void {
+    const [row, now] = [this.read(t, id), this.read(t, by)];
+    if (row === null || now === null || row.validTo !== null || row.id === now.id) return;
+    const at = Math.max(row.validFrom, now.validFrom);
+    t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([at, by, id]);
+    this.audit(t, { op: 'replace', target: id, after: by, origin: 'owner', runId });
+    if (!this.same(t, row.value, now.value)) this.#p.replaced?.(t, row, now);
   }
 
   /** The fact in force that says something else of the same thing, for the owner to decide between the two. */
@@ -202,15 +248,9 @@ export class Ledger {
   #replace(t: Tx, there: Fact | null, f: NewFact): Kept {
     if (f.validTo !== undefined) return { status: 'applied', id: this.#insert(t, f, f.validTo) };
     if (there === null) return { status: 'applied', id: this.#insert(t, f, null) };
-    // Who knew the old value knows the new one, and so does the bot that was told.
-    const keeps = f.knownBy !== 'owner' && there.scope.startsWith('space:');
-    const knownTo =
-      there.knownTo === null || f.knownTo === null ? null : [...new Set([...there.knownTo, ...f.knownTo])];
-    const next = !keeps
-      ? f
-      : there.knownBy === 'owner' || !f.sensitive
-        ? { ...f, knownTo: there.knownTo === null ? null : knownTo, knownBy: there.knownBy }
-        : { ...f, knownTo: there.knownTo === null ? f.knownTo : knownTo };
+    // Who knew the old value knows the new one, and so does the bot that was told, unless the owner has said who may.
+    const next =
+      f.knownBy === 'owner' || !there.scope.startsWith('space:') ? f : { ...f, ...knowingOf(there, f) };
     // Since when it is so may lie before the day on which the old one was heard of.
     const from = f.saidAt === undefined ? Math.max(f.validFrom, there.validFrom) : f.validFrom;
     const at = Math.max(from, there.validFrom);
@@ -471,6 +511,13 @@ function renewed(there: Fact, f: NewFact): NewFact {
       unsure: f.unsure && there.unsure,
     },
   };
+}
+
+/** Who knows a new value that comes without a word about it. */
+function knowingOf(there: Fact, f: NewFact): Pick<NewFact, 'knownTo' | 'knownBy'> {
+  if (there.knownTo === null) return f.sensitive ? f : { knownTo: null, knownBy: there.knownBy };
+  const both = f.knownTo === null ? null : [...new Set([...there.knownTo, ...f.knownTo])];
+  return { knownTo: both, knownBy: f.sensitive ? f.knownBy : there.knownBy };
 }
 
 type Known = { knownTo: string[] | null; by: Fact['knownBy'] };

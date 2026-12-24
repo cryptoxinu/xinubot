@@ -4,7 +4,7 @@ import type { Clock } from '../../ports.ts';
 import type { Row } from '../../store/driver.ts';
 import type { Store } from '../../store/index.ts';
 import { type Range, dayIn, startOf } from '../dates.ts';
-import { NONE_VALUE, factOf } from '../ledger.ts';
+import { CURRENT, NONE_VALUE, factOf } from '../ledger.ts';
 import { predicateOf } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Embedder, Fact, Reader, RecallItem, RecallQuery, Retriever } from '../types.ts';
@@ -341,7 +341,7 @@ export class HybridRetriever implements Retriever {
     const { subjects } = namesIn(r, item.value, q.ctx.space);
     const closed = r
       .prepare(
-        `SELECT f.scope, f.subject, f.predicate, f.value FROM json_each($subjects) s JOIN facts f ON
+        `SELECT f.id, f.value FROM json_each($subjects) s JOIN facts f ON
            f.subject = s.value COLLATE NOCASE WHERE f.valid_to IS NOT NULL AND f.superseded_by IS NOT NULL
            AND (f.space IS NULL OR f.space = $space) ORDER BY f.valid_to DESC LIMIT 200`,
       )
@@ -349,11 +349,8 @@ export class HybridRetriever implements Retriever {
       .find((f) => plain(String(f['value'])).length >= 3 && holds(text, plain(String(f['value']))));
     if (closed === undefined) return one;
     const next = r
-      .prepare(
-        `SELECT n * 2 AS code, value FROM facts WHERE scope = ? AND subject = ? COLLATE NOCASE
-           AND predicate = ? COLLATE NOCASE AND valid_to IS NULL`,
-      )
-      .get([closed['scope'] ?? null, closed['subject'] ?? null, closed['predicate'] ?? null]);
+      .prepare(`SELECT n * 2 AS code, value FROM facts WHERE id = (${CURRENT})`)
+      .get([String(closed['id'])]);
     // It tells of the change itself, so it is right as it stands.
     if (next === undefined || holds(text, plain(String(next['value'])))) return one;
     const [there] = this.#read(r, { ...reach, need: [] }, [codeOf(next)]);

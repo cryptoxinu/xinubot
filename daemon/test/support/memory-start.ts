@@ -23,7 +23,7 @@ import type { Turn } from './scripted-provider/script.ts';
 import { DEVICE, NO_LABELS, tempRoot } from './temp-store.ts';
 
 /** What the scripted writer finds in the owner's words of one request. */
-export type Writer = (said: string, request: string) => JsonObject[] | Error;
+export type Writer = (said: string, request: string) => JsonObject[] | Error | Promise<JsonObject[]>;
 
 export interface Row {
   id: string;
@@ -252,7 +252,7 @@ async function* written(x: MemoryTest | null, passes: string[], req: ModelReques
   const text = req.messages.map((m) => m.content.map((c) => (c.type === 'text' ? c.text : '')).join()).join();
   passes.push(text);
   const said = /<owner_said>\n([\s\S]*)\n<\/owner_said>/.exec(text)?.[1] ?? '';
-  const items = x?.writer(said, text) ?? [];
+  const items = (await x?.writer(said, text)) ?? [];
   if (items instanceof Error) throw items;
   yield { type: 'text' as const, index: 0, text: JSON.stringify({ items }), done: true };
   yield {

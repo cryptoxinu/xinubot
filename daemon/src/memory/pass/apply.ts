@@ -39,8 +39,8 @@ export type Pending =
   | { do: 'replace'; fact: NewFact; messageId: string }
   | { do: 'audience'; options: Record<string, string>; to: Audience; messageId: string }
   | { do: 'forget'; options: Record<string, string>; messageId: string }
-  /** A new amount, of one of these or of something new. */
-  | { do: 'amend'; options: Record<string, string>; fact: NewFact; messageId: string }
+  /** A new value, of one of these or of something new. `beside`: the row that holds it until the owner has said. */
+  | { do: 'amend'; options: Record<string, string>; fact: NewFact; beside?: string; messageId: string }
   /** A preference that several bots needed: the pages it goes to, by what the owner taps. */
   | { do: 'sheet'; options: Record<string, string[]>; ref: string };
 
@@ -56,6 +56,7 @@ export function apply(
   decisions: readonly Decision[],
 ): { results: Result[]; dropped: number } {
   const results: Result[] = [];
+  const asked = new Set<string>();
   let dropped = 0;
   const last = g.messages.at(-1);
   if (last === undefined) return { results, dropped };
@@ -67,8 +68,12 @@ export function apply(
   const sourceOf = (quote: string): Said =>
     dated.find((d) => holds(d.words, plain(withIsoDays(quote, d.day))))?.m ?? last;
 
-  for (const d of decisions) {
-    if (d.do === 'teach' || d.do === 'forget' || d.do === 'audience') continue;
+  for (const given of decisions) {
+    if (given.do === 'teach' || given.do === 'forget' || given.do === 'audience') continue;
+    const isAsked = given.do === 'which' && given.kept && asked.has(given.refs.join());
+    // One card for each thing, however many amounts one message names.
+    const d: typeof given = isAsked ? given.statement : given;
+    if (d.do === 'which') asked.add(d.refs.join());
     try {
       const m = sourceOf(d.do === 'which' ? d.statement.quote : d.quote);
       const r = t.savepoint((): Result | null =>
@@ -116,7 +121,8 @@ function close(
 const sameKey = ({ scope, subject, predicate }: Key): Key => ({ scope, subject, predicate });
 
 function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | null {
-  const there = ledger.inForce(t, s);
+  const ending = s.instead === undefined ? null : ledger.read(t, s.instead);
+  const there = ledger.inForce(t, s) ?? (ending?.validTo === null ? ending : null);
   const other =
     there !== null &&
     !ledger.isHidden(t, there.id) &&
@@ -148,6 +154,7 @@ function factOf(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): NewFact
     ...{ knownTo: s.knownTo, knownBy: s.knownBy },
     ...(s.reason === undefined ? {} : { reason: s.reason }),
     ...(s.due === undefined ? {} : { due: s.due }),
+    ...(s.instead === undefined ? {} : { instead: s.instead }),
     ...(s.past ? { validTo: Math.max(since, until) } : {}),
     ...(s.byBot
       ? { origin: 'agent' as const, labels: g.labels, source: g.previousId ?? m.id, direct: true as const }
@@ -155,7 +162,10 @@ function factOf(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): NewFact
   };
 }
 
-/** "It is 10 mg now", and there are two things that it can be of: a wrong dose is worse than one question. */
+/**
+ * "It is 10 mg now", and there are two things that it can be of: a wrong dose is worse than one question. What may as
+ * well be something new is kept meanwhile, so that nothing hangs on the answer.
+ */
 function which(
   t: Tx,
   ledger: Ledger,
@@ -164,13 +174,16 @@ function which(
   m: Said,
 ): Result | null {
   const rows = d.refs.flatMap((id) => ledger.read(t, id) ?? []).filter((f) => ledger.saidAt(t, f) <= m.at);
-  if (rows.length === 0) return null;
+  const beside = d.kept ? keep(t, ledger, g, d.statement, m) : null;
+  if (rows.length === 0 || (d.kept && beside?.status !== 'saved')) return beside;
   const options = choicesOf(rows.slice(0, 6), g.bot);
-  const fact = factOf(t, ledger, g, d.statement, m);
-  const id = question(t, ledger, g, `What is ${fact.value} now?`, [...Object.keys(options), SOMETHING_NEW], {
+  const fact = { ...factOf(t, ledger, g, d.statement, m), value: d.value };
+  const prompt = beside === null ? `What is ${d.value} now?` : `Is "${d.value}" a change of one of these?`;
+  const id = question(t, ledger, g, prompt, [...Object.keys(options), SOMETHING_NEW], {
     ...{ do: 'amend', options, fact, messageId: m.id },
+    ...(beside === null ? {} : { beside: beside.id }),
   });
-  return { messageId: m.id, id, status: 'asked' };
+  return beside ?? { messageId: m.id, id, status: 'asked' };
 }
 export const SOMETHING_NEW = 'Something new';
 

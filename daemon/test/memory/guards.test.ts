@@ -53,6 +53,22 @@ test('facts.guard_sql: raw SQL cannot close, edit, delete or shadow a fact of th
       );
     }
     assert.throws(() => db.exec('UPDATE facts SET valid_to = 9'), /only the owner replaces/);
+    // Nor does one of the owner about something else, or of another space, end it.
+    for (const [n, other] of [
+      [4, { predicate: 'vet' }],
+      [5, { scope: 'space:personal', space: 'personal' }],
+    ] as const) {
+      put(db, n, other);
+      const by = id('fct', n);
+      assert.throws(
+        () => db.exec(`UPDATE facts SET valid_to = 9, superseded_by = '${by}' WHERE value = 'value 1'`),
+        /only the owner replaces/,
+      );
+      db.exec(
+        `INSERT INTO tombstones VALUES ('${id('tmb', 'X')}', 'purge', '{"refs":["${by}"]}', '', 'purge', NULL, 1);
+         DELETE FROM facts WHERE id = '${by}'; DELETE FROM tombstones`,
+      );
+    }
     for (const c of ['value', 'subject', 'predicate', 'scope', 'space', 'origin', 'labels', 'sensitivity'])
       assert.throws(() => db.exec(`UPDATE facts SET ${c} = ${c}`), /replaced and never changed/, c);
     for (const c of ['n', 'id', 'kind', 'reason', 'due', 'valid_from', 'unsure', 'vault_ref', 'source_msg'])

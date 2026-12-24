@@ -55,7 +55,12 @@ const VALUE = '~';
 const digest = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16);
 export const valueKey = (text: string): string => `${VALUE}${digest(slug(text))}`;
 /** A key without a part that is only a digest. */
-export const shownKey = (key: string): string => key.replace(new RegExp(`/${VALUE}.*`), '');
+export const shownKey = (key: string): string => key.replace(new RegExp(`[/_]${VALUE}.*`), '');
+/** What the second part of a key says. */
+export const secondOf = (key: string): string => shownKey(key).split('/')[1] ?? '';
+/** A key for a thing that stands beside one of the same key. */
+export const besideKey = (key: string, value: string): string =>
+  `${shownKey(key)}${secondOf(key) === '' ? '/' : '_'}${valueKey(`${key} ${value}`)}`;
 /** The words of a predicate as people write them. */
 export const spoken = (key: string): string => shownKey(key).replaceAll('_', ' ').replaceAll('/', ' ');
 
@@ -88,7 +93,7 @@ const HOW_OFTEN =
   /(?<!\p{L})(?:once|twice|daily|weekly|(?:a|per|each|every|in the|at) (?:day|week|month|morning|evening|night)|now|instead|only)(?!\p{L})/giu;
 /** The amounts of money and medicine in a value: "5 mg", "€300". */
 export const amountsIn = (value: string): string[] => value.match(AMOUNT) ?? [];
-const besideAmounts = (value: string): string =>
+export const besideAmounts = (value: string): string =>
   value
     .replace(AMOUNT, ' ')
     .replace(HOW_OFTEN, ' ')

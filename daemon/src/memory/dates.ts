@@ -86,6 +86,12 @@ export function withIsoDays(text: string, today: Day, year = true): string {
 const AT = `(?:(?<y>\\d{4})-(?<mo>\\d{2})(?:-(?<d>\\d{2}))?|(?:(?<d2>\\d{1,2})(?:st|nd|rd|th)? )?(?<m2>${MONTH})\\b\\.?(?:,? (?<y2>\\d{4}))?|(?<y3>(?:19|20)\\d{2}))(?![\\d-])`;
 const SINCE = new RegExp(`\\b(?:in|on|since|from|as of|back in) (?:early |late |mid-?)?${AT}`, 'iu');
 const UNTIL = new RegExp(`\\b(?:until|till|up to|through) (?:early |late |mid-?)?${AT}`, 'iu');
+const ONLY_WHEN = new RegExp(
+  `^(?:(?:and|but|only|in|on|since|from|as of|back|until|till|up to|through|early|late|mid|the|of|\\d+(?:st|nd|rd|th)?|${MONTH})(?![\\p{L}\\p{N}])|[^\\p{L}\\p{N}])+$`,
+  'iu',
+);
+/** Whether a part of a sentence says nothing but a time: ", until May 2026". */
+export const saysOnlyWhen = (text: string): boolean => ONLY_WHEN.test(text);
 const PAST = /(?<!\p{L})(?:was|were|had|did|went|ran|used to|\p{L}{2,}ed)(?!\p{L})/iu;
 const PRESENT = /(?<!\p{L})(?:is|are|am|will|stays?|works?|lives?)(?!\p{L})|['’](?:s|re|m|ll)(?!\p{L})/iu;
 /**
@@ -94,6 +100,9 @@ const PRESENT = /(?<!\p{L})(?:is|are|am|will|stays?|works?|lives?)(?!\p{L})|['�
  */
 export function statedTimes(text: string, today: Day): { from?: Day; to?: Day } {
   const isOver = PAST.test(text) && !PRESENT.test(text);
+  const goesOn = /(?<!\p{L})(?:is|are|am|will|stays?|works?|lives?)(?!\p{L})|['’](?:re|m|ll)(?!\p{L})/iu.test(
+    text,
+  );
   const read = (what: RegExp): Day | undefined => {
     const g = what.exec(text)?.groups;
     if (g === undefined) return undefined;
@@ -103,7 +112,7 @@ export function statedTimes(text: string, today: Day): { from?: Day; to?: Day } 
     const given = g['y'] ?? g['y2'] ?? g['y3'];
     const now = Number(today.slice(0, 4));
     const of = (year: number): Day | null => made(year, month, day);
-    if (given === undefined && what === UNTIL && !isOver) return undefined;
+    if (what === UNTIL && (given === undefined ? !isOver : goesOn)) return undefined;
     // A month without a year is the last one that there was.
     const last =
       given === undefined ? [of(now), of(now - 1)].find((d) => d !== null && d <= today) : of(Number(given));
