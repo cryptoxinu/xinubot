@@ -90,10 +90,11 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm test --part "$PART"
 
+  # Needs no Xcode, and there are far more machines of this kind. The pull request runs it on the newer system too.
   daemon:
     needs: [changes, static, test]
     if: needs.changes.outputs.daemon == 'true'
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
