@@ -20,6 +20,7 @@ import { memoryTool } from '../tools/memory/index.ts';
 import { sessionSearch } from '../tools/session-search/index.ts';
 import { readJson } from '../tools/stored.ts';
 import { TOLD, toldBy, underAnswer } from './after-run.ts';
+import { takeBackMemory } from './disowned.ts';
 import { EmbedderChild } from './embed/child.ts';
 import { VectorKeeper } from './embed/keeper.ts';
 import { CachedVectors, type TextVectors } from './embed/text-vectors.ts';
@@ -284,6 +285,12 @@ function build(h: Host, o: MemoryOptions) {
         },
       ),
     ),
+  );
+  h.extend('devices', (d) =>
+    d.onDisowned((t, gone) => {
+      forgetSoon();
+      return takeBackMemory(t, { ledger, forgetter }, gone);
+    }),
   );
   const contextOf = (runId: string) => h.port('spaceContext').of(runId);
   h.extend('toolRegistry', (r) => {

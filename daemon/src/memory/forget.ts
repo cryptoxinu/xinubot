@@ -40,17 +40,24 @@ export class Forgetter {
 
   /** `threadId`: where the owner said it, for the line with the undo. */
   async forget(refs: readonly string[], reason: string, threadId?: string): Promise<{ tombstoneId: string }> {
-    const tombstoneId = this.#p.store().tx((t) => this.begin(t, refs, reason, threadId));
+    const tombstoneId = this.#p
+      .store()
+      .tx((t) => this.begin(t, refs, reason, { ...(threadId === undefined ? {} : { threadId }) }));
     await this.#finish(tombstoneId);
     return { tombstoneId };
   }
-  /** The first step, in the caller's transaction. `redo` does the rest. */
-  begin(t: Tx, refs: readonly string[], reason: string, threadId?: string): string {
+  /** The first step, in the caller's transaction. `redo` does the rest. `said`: as `matchOf` has it. */
+  begin(
+    t: Tx,
+    refs: readonly string[],
+    reason: string,
+    { threadId, said = true }: { threadId?: string; said?: boolean } = {},
+  ): string {
     if (refs.length === 0) throw new XinuError('invalid_argument', 'nothing is named', { field: 'refs' });
     const { newId, clock, ledger, places } = this.#p;
     for (const ref of refs) this.#requireOwner(t, ref);
     const tombstoneId = newId('tmb');
-    const match = matchOf(t, refs);
+    const match = matchOf(t, refs, { said });
     const kind = refs.every((r) => r.startsWith('fct_')) ? 'fact' : 'item';
     putTombstone(t, { id: tombstoneId, kind, match, reason, mode: 'suppress', at: clock.now() });
     for (const p of places()) p.hide?.(t, match.refs, tombstoneId, false);

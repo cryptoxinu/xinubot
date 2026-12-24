@@ -81,6 +81,16 @@ export class Ledger {
     const row = r.prepare(`SELECT * FROM facts WHERE id = (${CURRENT})`).get([id]);
     return row === undefined ? null : factOf(row);
   }
+  /** What stood in the place of this row, the last of them first. */
+  before(r: Reader, id: string): Fact[] {
+    return r
+      .prepare(
+        `WITH RECURSIVE line(id) AS (VALUES (?) UNION SELECT f.id FROM facts f JOIN line ON f.superseded_by = line.id)
+         SELECT f.* FROM line JOIN facts f ON f.id = line.id WHERE f.id <> ? ORDER BY f.n DESC`,
+      )
+      .all([id, id])
+      .map(factOf);
+  }
   today(r: Reader): Day {
     return dayIn(this.#p.clock.now(), this.#p.zone(r));
   }
@@ -275,7 +285,7 @@ export class Ledger {
   /** The owner takes an end back: what was, holds again just as it was. A row that was replaced stays, so it is a copy. */
   restore(t: Tx, was: string, now: string): Kept {
     const [old, there] = [this.read(t, was), this.read(t, now)];
-    if (old === null || there === null || there.validTo !== null || old.supersededBy !== there.id)
+    if (old === null || there === null || there.validTo !== null || this.current(t, old.id)?.id !== there.id)
       throw new XinuError('conflict', 'it has changed since');
     if (this.isHidden(t, old.id)) throw new XinuError('not_found', 'the owner had this forgotten');
     const { kind, scope, space, subject, predicate, value, reason, due, validFrom, origin, labels } = old;
