@@ -1,8 +1,8 @@
 import { XinuError } from '../errors.ts';
 import type { Repository } from './git/branch.ts';
-import { history, readCommit, writeCommit } from './git/commits.ts';
+import { history, moveCommit, parentsOf, readCommit, writeCommit } from './git/commits.ts';
 import type { Objects } from './git/objects.ts';
-import { changedTree, treeDiff } from './git/trees.ts';
+import { blobAt, changedTree, movedTree, treeDiff } from './git/trees.ts';
 
 /** What a commit made by hand changed, beside the commit of ours on which it stands. */
 export interface MadeByHand {
@@ -48,9 +48,12 @@ export function keepChanges(
   r.keep(name, writeCommit(objects, { tree, parent: base, at: on?.at ?? 0, message: 'made by hand\n' }));
 }
 
+/** What a change of the history does to the message of a commit, which has the place of a file by this name. */
+export const MESSAGE = 'COMMIT_EDITMSG';
+
 /**
- * Takes what was committed by hand along into a history that is written anew. `newOf`: the commit there that stands for
- * one of ours. `blobFor`: the blob there with the text of this one, null when nothing of it may stay.
+ * Takes what was committed by hand along into a history that is written anew, commit by commit. `newOf`: the commit there
+ * that stands for one of ours. `blobFor`: the blob there with the text of this one, null when nothing of it may stay.
  */
 export function carryKept(
   old: Repository,
@@ -59,19 +62,50 @@ export function carryKept(
     isOurs: (commit: string) => boolean;
     newOf: (commit: string) => string | null;
     blobFor: (path: string, oid: string) => string | null;
+    message: (text: string) => string;
   },
 ): void {
   old.keepHeads(o.isOurs);
-  const there = fresh.kept();
-  for (const [name, commit] of old.kept()) {
-    const found = there.has(name) ? null : madeByHand(old.objects, commit, o.isOurs);
-    if (found === null) continue;
-    const blobs = new Map<string, string | null>();
-    for (const [path, { after }] of found.changes) {
-      const blob = after === null ? null : o.blobFor(path, after);
-      // A text that may not stay is no wish to take the file away.
-      if (after === null || blob !== null) blobs.set(path, blob);
+  const moved = new Map<string, string>();
+  const newOf = (oid: string): string | null => (o.isOurs(oid) ? o.newOf(oid) : (moved.get(oid) ?? null));
+  const move = (oid: string): string => {
+    const parents = parentsOf(old.objects, oid).flatMap((p) => newOf(p) ?? []);
+    // A text that may not stay is no wish to take the file away.
+    const [parent] = parents;
+    const instead = (path: string): string | null =>
+      parent === undefined ? null : blobAt(fresh.objects, readCommit(fresh.objects, parent).tree, path);
+    const { tree: was } = readCommit(old.objects, oid);
+    const tree = movedTree(
+      old.objects,
+      fresh.objects,
+      was,
+      (path, blob) => o.blobFor(path, blob) ?? instead(path),
+    );
+    return moveCommit(old.objects, fresh.objects, oid, { tree, parents, message: o.message });
+  };
+  const carry = (tip: string): string | null => {
+    // Each after those before it, as a merge has two of them.
+    for (const left = [tip]; left.length > 0;) {
+      const oid = left.at(-1) ?? tip;
+      const first = o.isOurs(oid)
+        ? []
+        : parentsOf(old.objects, oid).filter((p) => !o.isOurs(p) && !moved.has(p));
+      if (first.length > 0) {
+        left.push(...first);
+        continue;
+      }
+      if (!o.isOurs(oid) && !moved.has(oid)) moved.set(oid, move(oid));
+      left.pop();
     }
-    keepChanges(fresh, name, found.base === null ? null : o.newOf(found.base), blobs);
+    return newOf(tip);
+  };
+  const [kept, done] = [fresh.kept(), fresh.done()];
+  for (const [name, commit] of old.kept()) {
+    const tip = kept.has(name) ? null : carry(commit);
+    if (tip !== null) fresh.keep(name, tip);
+  }
+  for (const [name, commit] of old.done()) {
+    const tip = done.has(name) ? null : carry(commit);
+    if (tip !== null) fresh.keepDone(name, tip);
   }
 }

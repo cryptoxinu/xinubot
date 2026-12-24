@@ -15,21 +15,26 @@ import { canonicalJson, parseSignedBody } from '@xinu/proto/signing';
 import type { StoredAuditLog } from '../audit/log.ts';
 import { type Reader, epochOf, findRun, readAction } from '../engine/rows.ts';
 import type { ActionStates, EngineSignals } from '../engine/types.ts';
+import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import { Visibility } from '../gateway/private.ts';
+import type { Logger } from '../log.ts';
 import type { AuditSink, CallContext, Clock } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { type PolicyChanges, policyVersion } from './changes.ts';
 import { checkGrant, readGrant } from './grants.ts';
+import { folderPlace } from './registries.ts';
 import type { Renewal } from './renewal.ts';
 import { hostMayApprove, isBroken, itemsInForce, limitKey } from './signed-items.ts';
+import type { FoundPlace } from './staging.ts';
 import type { Grants, OwnerAuthority } from './types.ts';
 
 const AUDIT_PAGE = 200;
 
 export interface RouteParts {
   clock: Clock;
+  log: Logger;
   audit: AuditSink;
   auditLog: StoredAuditLog;
   authority: OwnerAuthority;
@@ -55,7 +60,9 @@ export function mountPolicy(o: RouteParts): void {
   });
 
   mount<RouteInput<PolicyPendingRequest>, PolicyPendingAnswer>('POST /policy/pending', {
-    handle: (t, { body }, c) => ok(o.changes.stage(t, body.items, c.deviceId)),
+    prepare: ({ body }) => placeIn(o, body.items),
+    handle: (t, { body }, c, found) =>
+      ok(o.changes.stage(t, body.items, c.deviceId, found as FoundPlace | undefined)),
     after: ({ inForce }) => (inForce === true ? o.confirmed() : undefined),
   });
 
@@ -130,6 +137,24 @@ export function mountPolicy(o: RouteParts): void {
   });
 
   mountAudit(o.auditLog);
+}
+
+const PLACE_MS = 5_000;
+/** Of a folder: who else may have it, for the sheet. Whoever does not answer by then has said nothing. */
+async function placeIn(o: RouteParts, items: readonly Json[]): Promise<FoundPlace | undefined> {
+  const [item] = items;
+  const look = folderPlace();
+  if (typeof item !== 'object' || item === null || Array.isArray(item) || look === undefined)
+    return undefined;
+  const { kind, path } = item;
+  if (kind !== 'folder' || typeof path !== 'string' || !path.startsWith('/')) return undefined;
+  try {
+    const found = Promise.try(() => look(path));
+    return await withDeadline(o.clock, PLACE_MS, found, () => new XinuError('timeout', 'no answer'));
+  } catch (e) {
+    o.log.error('policy.folder_place', e, {});
+    return { place: 'unknown' };
+  }
 }
 
 /** The log as a device reads it, a page at a time and without the rows about a thread private to another, and its end. */

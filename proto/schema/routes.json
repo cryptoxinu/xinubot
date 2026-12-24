@@ -205,7 +205,8 @@
       "properties": {
         "rev": { "type": "integer", "minimum": 0 },
         "stateSeq": { "type": "integer", "minimum": 0 },
-        "value": { "x-json": true }
+        "value": { "x-json": true },
+        "localOnly": { "type": "boolean" }
       }
     },
     "BackupSet": {
@@ -329,6 +330,83 @@
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "blocks": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageBlock" }, "maxItems": 100 },
         "composerRev": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ViewQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "rev": { "type": "integer", "minimum": 1 } }
+    },
+    "ViewAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["view", "cardId"],
+      "properties": {
+        "view": { "$ref": "views.json#/$defs/View" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "state": {
+          "description": "What stood in the controls when a tap last reached the host, by their ids.",
+          "x-json": true
+        },
+        "changed": { "$ref": "#/$defs/ViewLastChange" }
+      }
+    },
+    "ViewLastChange": {
+      "description": "The last change, when the bot made it: the foot of the card offers to undo it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "line"],
+      "properties": {
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "line": { "type": "string", "maxLength": 400 }
+      }
+    },
+    "ViewActRequest": {
+      "description": "A tap whose action is a step or a question. A change of the view itself never leaves the app.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "rev", "action"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "rev": { "type": "integer", "minimum": 1 },
+        "action": { "$ref": "views.json#/$defs/ViewActionId" },
+        "row": {
+          "description": "The row whose action was tapped, by its id.",
+          "$ref": "views.json#/$defs/RowId"
+        },
+        "values": {
+          "description": "The controls of the view by their ids, each with what stands in it.",
+          "x-json": true,
+          "x-maxSize": 65536
+        },
+        "digest": {
+          "description": "Of a step: the version that declared it.",
+          "$ref": "common.json#/$defs/Sha256"
+        }
+      }
+    },
+    "ViewActAnswer": {
+      "description": "Either a message and the run that reads it, or held: nothing was started and nothing waits.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "held": { "$ref": "#/$defs/ViewHeld" }
+      }
+    },
+    "ViewHeld": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["why"],
+      "properties": {
+        "why": {
+          "description": "at_work: the run of an earlier tap has not ended. too_many: 30 in the last hour.",
+          "type": "string",
+          "enum": ["at_work", "too_many"]
+        },
+        "until": { "$ref": "common.json#/$defs/Millis" }
       }
     },
     "MessageAccepted": {
@@ -1369,6 +1447,60 @@
         "buildExpiresAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "VaultPutBackRequest": {
+      "description": "Where the value stood. The answer never holds it: the message comes back with its event.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "x-exactlyOne": ["messageId", "cardId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" }
+      }
+    },
+    "VaultPutBackAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "runId": { "$ref": "common.json#/$defs/RunId" } }
+    },
+    "VaultForgetAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tombstoneId"],
+      "properties": { "tombstoneId": { "$ref": "common.json#/$defs/TombstoneId" } }
+    },
+    "VaultSaveRequest": {
+      "description": "A whole message as one note: one that is stored, or one that is sent with this, which then is never stored in the clear.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "x-exactlyOne": ["messageId", "message"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "message": { "$ref": "#/$defs/VaultSaveMessage" }
+      }
+    },
+    "VaultSaveMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "blocks"],
+      "properties": {
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "blocks": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageBlock" }, "maxItems": 100 }
+      }
+    },
+    "VaultSaveAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messageId", "item"],
+      "properties": {
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "runId": { "$ref": "common.json#/$defs/RunId" }
+      }
+    },
     "SecretRequest": {
       "description": "entry names one value inside a bundle.",
       "type": "object",
@@ -1554,6 +1686,18 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
+    },
+    "GET /views/{id}": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/ViewQuery" },
+      "response": { "$ref": "#/$defs/ViewAnswer" }
+    },
+    "POST /views/{id}/act": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ViewActRequest" },
+      "response": { "$ref": "#/$defs/ViewActAnswer" }
     },
     "POST /drafts/{id}/prepare": {
       "auth": "device",
@@ -1939,6 +2083,24 @@
       "response": { "x-json": true }
     },
     "WS /computer/{id}": { "auth": "device", "mutation": false },
+    "POST /vault/items/{id}/put-back": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/VaultPutBackRequest" },
+      "response": { "$ref": "#/$defs/VaultPutBackAnswer" }
+    },
+    "POST /vault/items/{id}/forget": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/VaultForgetAnswer" }
+    },
+    "POST /vault/save": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/VaultSaveRequest" },
+      "response": { "$ref": "#/$defs/VaultSaveAnswer" }
+    },
     "POST /secrets/{name}": {
       "auth": "device",
       "mutation": true,

@@ -1,8 +1,9 @@
-import type { CardKind, CardRecord, CardState, Json, JsonObject, Labels } from '@xinu/proto';
+import type { CardKind, CardRecord, CardState, Json, JsonObject, Labels, QuestionCard } from '@xinu/proto';
 import * as valid from '@xinu/proto/validators';
 import { addRef, dropRef } from './blob-rows.ts';
 import type { Row } from './driver.ts';
 import { append, checkItem } from './events.ts';
+import { refuseSecrets } from './messages.ts';
 import { type Open, cleaned, fail, json, maybe, requireLabels, text, unionLabels } from './tx.ts';
 
 type Content<C> = C extends { kind: infer K; body: infer B } ? { kind: K; body: B } : never;
@@ -16,11 +17,17 @@ export type NewCard = {
   createdBy: 'bot' | 'engine';
   actionId?: string;
   labels: Labels;
+  /** The body in words, made by code, for an app that does not know the kind yet. */
+  fallback?: string;
 } & CardContent;
 /** `resolvedBy` is the device that answered, or null when code settled the card. */
-export type CardPatch = { body?: CardContent['body']; labels?: Labels; actionId?: string } & (
-  { state?: Exclude<CardState, 'resolved'> } | { state: 'resolved'; resolvedBy: string | null }
-);
+export type CardPatch = {
+  body?: CardContent['body'];
+  /** Goes with a new body: without one, the words of the old body go. */
+  fallback?: string;
+  labels?: Labels;
+  actionId?: string;
+} & ({ state?: Exclude<CardState, 'resolved'> } | { state: 'resolved'; resolvedBy: string | null });
 
 const ENGINE_ONLY: readonly CardKind[] = [
   'draft',
@@ -52,22 +59,26 @@ const BODIES: Readonly<Record<CardKind, Check>> = {
   grant_renewal: valid.validateGrantRenewalCard,
   notice: valid.validateNoticeCard,
   model_picker: valid.validateModelPickerCard,
+  view: valid.validateViewCard,
 };
 
 /** Room that a new body leaves, so that the card can still be settled. */
 const SPARE_BYTES = 2048;
 
 /** The body as it is stored: cleaned, and still one that belongs to the kind. */
-function bodyOf(o: Open, kind: CardKind, given: CardContent['body']): Json {
+function bodyOf(o: Open, kind: CardKind, given: CardContent['body'], words: string | null): Json {
   const body = cleaned(o, given as unknown as Json);
   const validate = BODIES[kind];
   if (!validate(body)) {
     const { path = '', rule = '' } = validate.faults[0] ?? {};
     fail('invalid_argument', `the body does not fit a card of kind ${kind}: ${rule} at ${path || 'the top'}`);
   }
-  checkItem(JSON.stringify(body), SPARE_BYTES);
+  checkItem(JSON.stringify([body, words]), SPARE_BYTES);
   return body;
 }
+
+const wordsOf = (o: Open, c: { fallback?: string }): string | null =>
+  c.fallback === undefined ? null : (cleaned(o, c.fallback) as string);
 
 /**
  * The file a card shows. The store holds the reference for it. Its labels come with the card, from the lane that makes it
@@ -84,6 +95,7 @@ export function cardRecord(r: Row): CardRecord {
     ...maybe('runId', r['run_id']),
     ...maybe('resolvedBy', r['resolved_by']),
     ...maybe('resolvedAt', r['resolved_at']),
+    ...maybe('fallback', r['fallback']),
   } as unknown as CardRecord;
 }
 
@@ -100,17 +112,18 @@ export function putCard(o: Open, c: NewCard): string {
     fail('invalid_argument', `only the engine makes a card of kind ${c.kind}`);
   }
   const id = c.id ?? o.newId('crd');
-  const body = bodyOf(o, c.kind, c.body);
+  const words = wordsOf(o, c);
+  const body = bodyOf(o, c.kind, c.body, words);
   const file = fileOf(c.kind, body);
   if (file !== null) addRef(o.db, file);
   o.db
     .prepare(
-      `INSERT INTO cards (id, thread_id, run_id, kind, state, body, created_by, action_id, labels, created_at)
-       VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)`,
+      `INSERT INTO cards (id, thread_id, run_id, kind, state, body, created_by, action_id, labels, fallback,
+         created_at) VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)`,
     )
     .run([
       ...[id, c.threadId, c.runId ?? null, c.kind, JSON.stringify(body)],
-      ...[c.createdBy, c.actionId ?? null, JSON.stringify(c.labels), o.clock.now()],
+      ...[c.createdBy, c.actionId ?? null, JSON.stringify(c.labels), words, o.clock.now()],
     ]);
   announce(o, 'card.created', id);
   return id;
@@ -138,7 +151,13 @@ export function updateCard(o: Open, id: string, patch: CardPatch): void {
   let labels = json(row, 'labels') as unknown as Labels;
   if (patch.labels !== undefined) labels = unionLabels(labels, requireLabels(patch.labels));
   const kind = text(row, 'kind') as CardKind;
-  const body = patch.body === undefined ? null : bodyOf(o, kind, patch.body);
+  if (kind === 'question' && patch.body !== undefined) {
+    // An option is the bot's, and its words were cleaned when the card was made.
+    const { answer, options = [] } = patch.body as QuestionCard;
+    if (answer !== undefined && !options.includes(answer)) refuseSecrets(o, answer);
+  }
+  const words = patch.body === undefined ? (row['fallback'] ?? null) : wordsOf(o, patch);
+  const body = patch.body === undefined ? null : bodyOf(o, kind, patch.body, words as string | null);
   if (body !== null) {
     const [old, next] = [fileOf(kind, json(row, 'body')), fileOf(kind, body)];
     // The new reference first, so that a file in both bodies is never without one.
@@ -149,11 +168,11 @@ export function updateCard(o: Open, id: string, patch: CardPatch): void {
   }
   o.db
     .prepare(
-      `UPDATE cards SET state = ?, body = ifnull(?, body), labels = ?, action_id = ifnull(?, action_id),
+      `UPDATE cards SET state = ?, body = ifnull(?, body), fallback = ?, labels = ?, action_id = ifnull(?, action_id),
          resolved_by = ifnull(?, resolved_by), resolved_at = ifnull(?, resolved_at) WHERE id = ?`,
     )
     .run([
-      ...[to, body === null ? null : JSON.stringify(body), JSON.stringify(labels)],
+      ...[to, body === null ? null : JSON.stringify(body), words, JSON.stringify(labels)],
       ...[
         patch.actionId ?? null,
         resolved?.resolvedBy ?? null,

@@ -88,6 +88,11 @@ cover, "Always at bank.example", and then "Not now". Who it is for stands on the
 
 ### L82a: what the helper checks at every release
 1. The item's choice with its signature: without a valid `vault_choice` the choice is "Ask me".
+   **A stand-in is filled by the item's id alone,** as the range of the stored block or the action names it. Its words
+   (`[vault: Netflix]`) are text that anybody can write; they fill nothing. **What the envelope binds** is the
+   installation, the item, its version, space, kind and field names. Title, hint and places are rows of the daemon's
+   database and bound by nothing, and a row of an older version is a valid envelope too: so the places, the bots and the
+   version that a release goes by come from the owner's signed `vault_choice` or approval, never from the row.
 2. **Never:** refused. No operation releases a "Never" item to anything but the owner's own device.
 3. **Ask me:** an approval signed by an enrolled approval key over this action's digest, at most 5 minutes old, not
    used before, with the item's key wrapped for the one-time key `vault.offer` gave for this digest. The helper has

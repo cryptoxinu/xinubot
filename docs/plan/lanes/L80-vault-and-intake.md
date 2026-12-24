@@ -96,11 +96,16 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
    new version. For an item the host cannot open, it becomes a pending version that is dropped at the item's next
    opening if it was the same.
 7. A new value for a known site and user name is a new version; ten are kept.
-8. A sign-in code is found only with words of signing in around it, is removed and not kept, and `codes` counts it.
+8. A sign-in code is found only with the words of a code that is good once around it (R-313), is removed and not kept,
+   and `codes` counts it.
 9. With no owner key yet, the envelope is sealed to the host key and marked `provisional` (R-313).
 10. When the helper cannot be reached, a message with a find is answered `unavailable` and not stored.
 11. The store refuses a block of the owner's in which the redactor still finds something; the gateway then takes
     what the redactor names as a `note` and writes again.
+11a. **Files under `home/`** go through the same intake (R-311, point 7): the owner's edits on a route and in a proposal
+    before the write, an edit by hand at the next look, with a line and Undo. A value that anybody else writes is refused,
+    for new lines only and by the number of the line. The owner's own work in the git folder is never deleted: commits and
+    staged texts keep a name of ours and go along into a new history.
 
 ### L80a: the chip and its taps
 12. The event of the message carries the chip's data: item, kind, title, hint.
@@ -132,7 +137,8 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     time alone.
 
 ### L80b: the reader and the late catch
-25. A message goes to `vault.read` when code found something in it or `suspect` says so. No other message waits.
+25. A message goes to `vault.read` when code found something in it or `suspect` says so. No other message waits. When
+    `earlier` names an open message before it, the reader is given both (R-312, step 4).
 26. The reader adds parts and removes none. A part it names that is not in the text word for word is dropped.
 27. It answers within 2 seconds or is not waited for: the message goes on as code left it.
 28. The reader is macOS's on-device model where it meets the gate on the auditor's set; where it is not there or
@@ -145,6 +151,11 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     session (SEC-101).
 32. A model's text that repeats a value is caught by the redactor on its way into the store, as before.
 33. Step 4 and step 5 are counted apart in health, so the owner and the designer see how often each was needed.
+34. The reader is scored at the load that `suspect` gives it now: up to 25 in 100 everyday messages, and nearly every near
+    miss. What it takes wrongly there counts against the 3 in 100 of the gate together with the code's own wrong takes.
+
+**Before the first real value** the orchestrator tries, together with the owner, the app bundle of Xinu Host with its
+provisioning profile, as the Keychain group of the host key needs it (E15). Until then every key is a stand-in.
 
 ## Files
 
@@ -175,8 +186,9 @@ proto/schema/{store,helper,routes}.json
 | `redact.three_faults` | unit | Rule 18, each with the case from the study |
 
 **The canary test.** One made-up value of each kind goes in by each way this lane has (typed, pasted, dictated text,
-"Save this", a card answer with text, a shared text). Then the test searches for each value, whole and in its usual
-spellings, in: the database and its write-ahead file, the index, every blob, `home/` and its git objects, every log
+"Save this", a card answer with text, a shared text, a file under `home/`, a second message), and is typed as unsent
+text, as the title of a thread and as the name of a file, where nothing is kept. Then the test searches for each value, whole and in its usual
+spellings, in: the database and its write-ahead file, every table that its schema names, the index, every blob, `home/` and its git objects, every log
 and the egress log, the audit rows, a crash text forced after the seal, a backup set opened with the test's key,
 every request to the fake provider, every notice, the outbox and the mirror of both fake apps, and the helper's and
 the daemon's memory after the seal, by a dump in the test build. It passes with 0 hits outside the envelope. L81,
@@ -235,3 +247,15 @@ L82 and L84 each add their ways in and out to the same test.
 | A plain field the owner gives in passing, such as an address | Kept as an `address` item when the sentence says it is the owner's own; the text stays in the message |
 | The longest value | 64 KB of text for a field; a file up to the blob limit of L01 |
 | The 10 minutes of "Put back" | Ends early when the helper restarts |
+
+## Owed
+
+What L80a leaves to others, each with the lane that takes it.
+
+| What | Lane |
+|---|---|
+| A HEAD on a branch that is not born yet goes back to `main` at the next look. No text is lost | L11 |
+| After a kill right after the database was written, with a stash or a tag made before the next start, the old history stays with the value in it, and it is not proved that a line follows | L11 |
+| A clock of the Mac set forward an hour empties the count of comparisons (`vault.guesses`): count by the time since the start as well, or accept it, as whoever sets the clock is an administrator | L81 |
+| What the owner types into a field of a composed screen (`POST /views/{id}/act`) passes the redactor alone. It goes through `Intake.take` before it is stored or sent | L90b |
+| "send Kim the wifi password marmaladejar" is missed by the code, and "send the wifi password marmaladejar to Kim" takes "to Kim" along. `suspect` hands both to the reader | L80b |

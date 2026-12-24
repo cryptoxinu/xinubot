@@ -36,6 +36,8 @@ export type ChunkId = string;
 
 export type EntityId = string;
 
+export type ViewId = string;
+
 export type ProposalId = string;
 
 export type TombstoneId = string;
@@ -59,6 +61,9 @@ export type GrantId = string;
 export type AccountId = string;
 
 export type FolderId = string;
+
+/** One thing in the vault. */
+export type ItemId = string;
 
 /** A bot, space, voice, automation, skill or tracker. */
 export type Slug = string;
@@ -101,7 +106,7 @@ export interface ProtocolRange {
   max: number;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "client_too_old" | "daemon_too_old" | "unknown";
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "client_too_old" | "daemon_too_old" | "vault_unavailable" | "intake_missed" | "needs_device" | "unknown";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -118,11 +123,660 @@ export interface DateRow {
   action: string;
 }
 
-/** Offsets count UTF-16 units; end is exclusive. */
+/** The name of a block inside its view. */
+export type BlockId = string;
+
+/** The name of an action inside its view. */
+export type ViewActionId = string;
+
+/** The name of a row. It stands once in the whole view. */
+export type RowId = string;
+
+/** What a cell of a row holds. */
+export type Scalar = string | number | boolean;
+
+/** What code works out from rows (R-405). */
+export type Rule = "count" | "sum" | "share" | "mean" | "min" | "max" | "last" | "booked" | "free_from" | "nights" | "days" | "progress" | "change" | "left" | "per" | "until" | "unknown";
+
+/** Which rows, or when a block stands: the field of a row, or the id of a control. */
+export interface Filter {
+  field: string;
+  is?: Scalar;
+  not?: Scalar;
+  oneOf?: Scalar[];
+  atLeast?: Scalar;
+  atMost?: Scalar;
+  control?: string;
+  set?: boolean;
+}
+
+/** The rows of a block of this view or of a source, and the field to read of each. */
+export interface RowsRef {
+  block?: BlockId;
+  source?: string;
+  field?: string;
+}
+
+/** One value of a source. */
+export interface SourceRef {
+  source: string;
+  row?: RowId;
+  field: string;
+}
+
+/** A rule over rows as one side of left, per or until. It is none of these three itself. */
+export interface Part {
+  rule: Rule;
+  of: RowsRef;
+  where?: Filter;
+  show?: string;
+  as?: "number" | "percent" | "unknown";
+}
+
+/** One side of left, per or until: a number, an amount such as 1200 EUR, a date, the id of a stat, slider, stepper or picker, a cell as block.row.field, or a rule over rows. */
+export type Operand = string | number | Part;
+
+/** A value that code works out. The bot names the rule and the rows; code writes the result beside them. */
+export interface Worked {
+  rule?: Rule;
+  from?: SourceRef;
+  of?: RowsRef;
+  where?: Filter;
+  show?: string;
+  as?: "number" | "percent" | "unknown";
+  a?: Operand;
+  b?: Operand;
+  result?: Scalar;
+  total?: number;
+  missing?: number;
+  unit?: string;
+}
+
+/** A fact as it is, or a value that code works out. */
+export type Value = string | number | Worked;
+
+/** Where a row stands. */
+export type RowState = "done" | "now" | "next" | "problem" | "need" | "not_checked" | "unknown";
+
+/** A few sentences. */
+export interface ProseBlock {
+  type: "text";
+  id: BlockId;
+  when?: Filter;
+  strong?: string;
+  text: string;
+  kind?: "plain" | "warning" | "unknown";
+}
+
+/** One number that matters. With a goal it is a meter, with until a countdown. */
+export interface StatBlock {
+  type: "stat";
+  id: BlockId;
+  when?: Filter;
+  label?: string;
+  value: Value;
+  unit?: string;
+  note?: Value;
+  change?: Value;
+  goal?: Value;
+  until?: string;
+  action?: ViewActionId;
+}
+
+/** One line or one set of bars. */
+export interface Series {
+  name: string;
+  values?: (number | null)[];
+  unit?: string;
+  field?: string;
+  quiet?: boolean;
+}
+
+/** Numbers over time or by name. */
+export interface ChartBlock {
+  type: "chart";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  kind: "line" | "area" | "bars" | "unknown";
+  x?: string[];
+  rows?: string;
+  by?: string;
+  series: Series[];
+  unit?: string;
+  goal?: number;
+  range?: string;
+  pick?: string[];
+  means?: string;
+}
+
+/** One row. */
+export interface ListRow {
+  id?: RowId;
+  title: string;
+  detail?: string;
+  end?: Value;
+  endNote?: Value;
+  done?: boolean;
+  state?: RowState;
+  at?: string;
+  until?: string;
+  readAt?: string;
+  emoji?: string;
+  letters?: string;
+  picture?: Sha256;
+  spark?: number[];
+  group?: string;
+  tag?: string;
+  pick?: boolean;
+  keep?: boolean;
+  cells?: JsonObject;
+  isTotal?: boolean;
+  action?: ViewActionId;
+}
+
+/** Things in rows: tasks, places, people, steps, costs. */
+export interface ListBlock {
+  type: "list";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  lead?: "tick" | "number" | "state" | "time" | "emoji" | "letters" | "picture" | "avatar" | "unknown";
+  rows: ListRow[];
+  unit?: string;
+  source?: string;
+  where?: Filter;
+  sort?: string;
+  more?: string;
+  means?: string;
+  action?: ViewActionId;
+}
+
+/** One part of a score: a column, how much it counts, and which end is good. */
+export interface ScorePart {
+  field: string;
+  control?: BlockId;
+  weight?: number;
+  good: "low" | "high" | "unknown";
+}
+
+/** One column. */
+export interface Column {
+  key: string;
+  title: string;
+  kind?: "text" | "number" | "money" | "time" | "date" | "duration" | "percent" | "change" | "share" | "sum" | "score" | "unknown";
+  unit?: string;
+  decimals?: number;
+  of?: string[];
+  parts?: ScorePart[];
+  decides?: boolean;
+}
+
+/** One row: a value for the key of each column. */
+export interface TableRow {
+  id?: RowId;
+  cells: JsonObject;
+  readAt?: string;
+  group?: string;
+  tag?: string;
+  state?: RowState;
+  pick?: boolean;
+  keep?: boolean;
+  isTotal?: boolean;
+  action?: ViewActionId;
+}
+
+/** Things compared by the same few facts. */
+export interface TableBlock {
+  type: "table";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  columns: Column[];
+  rows: TableRow[];
+  total?: string[];
+  foot?: Worked[];
+  source?: string;
+  where?: Filter;
+  sort?: string;
+  more?: string;
+  means?: string;
+  action?: ViewActionId;
+}
+
+/** One event. */
+export interface TimelineEvent {
+  id?: RowId;
+  at?: string;
+  until?: string;
+  day?: string;
+  title: string;
+  detail?: string;
+  state?: RowState;
+  leg?: string;
+  tag?: string;
+  keep?: boolean;
+  action?: ViewActionId;
+}
+
+/** What happens in order. */
+export interface TimelineBlock {
+  type: "timeline";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  events: TimelineEvent[];
+  more?: string;
+  action?: ViewActionId;
+}
+
+/** One event of a day. */
+export interface CalendarEvent {
+  id?: RowId;
+  at: string;
+  until?: string;
+  title: string;
+  detail?: string;
+  pick?: boolean;
+  action?: ViewActionId;
+}
+
+/** What a day of a month holds. */
+export interface DayValue {
+  day: string;
+  value: number;
+}
+
+/** Days: events, or a value for each day. */
+export interface CalendarBlock {
+  type: "calendar";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  kind: "week" | "month" | "day" | "unknown";
+  from?: string;
+  to?: string;
+  day?: string;
+  events?: CalendarEvent[];
+  values?: DayValue[];
+  max?: number;
+  rows?: string;
+  field?: string;
+  marks?: string[];
+  more?: string;
+  means?: string;
+  action?: ViewActionId;
+}
+
+/** One thing in a lane. */
+export interface Token {
+  id?: RowId;
+  title: string;
+  emoji?: string;
+  letters?: string;
+  pick?: boolean;
+  cells?: JsonObject;
+}
+
+/** One lane. */
+export interface Lane {
+  id?: RowId;
+  title: string;
+  letter?: string;
+  tokens: Token[];
+}
+
+/** Things sorted into lanes, to be dragged. */
+export interface BoardBlock {
+  type: "board";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  lanes: Lane[];
+  means?: string;
+  more?: string;
+}
+
+/** A picture of the owner or of a step, by the digest of its bytes. */
+export interface Picture {
+  blob: Sha256;
+  caption?: string;
+  alt?: string;
+}
+
+/** Pictures; before_after takes two. */
+export interface MediaBlock {
+  type: "media";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  kind: "one" | "row" | "before_after" | "clip" | "unknown";
+  pictures: Picture[];
+}
+
+/** A named place. */
+export interface Stop {
+  id?: RowId;
+  title: string;
+  place?: string;
+  lat?: number;
+  lon?: number;
+  at?: string;
+  state?: RowState;
+}
+
+/** Places in the order they are visited. */
+export interface MapBlock {
+  type: "map";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  stops: Stop[];
+  route?: boolean;
+}
+
+/** One side of a match. */
+export interface Side {
+  title: string;
+  score?: Scalar;
+  won?: boolean;
+}
+
+/** One box. */
+export interface TreeNode {
+  id: RowId;
+  title?: string;
+  detail?: string;
+  to?: RowId;
+  round?: string;
+  sides?: Side[];
+  done?: boolean;
+  pick?: boolean;
+}
+
+/** Who or what follows whom. */
+export interface TreeBlock {
+  type: "tree";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  kind: "cup" | "family" | "chain" | "unknown";
+  nodes: TreeNode[];
+  means?: string;
+}
+
+/** One shape on a grid of 100 by 100. */
+export interface DrawingShape {
+  id?: RowId;
+  kind: "room" | "wall" | "door" | "table" | "seat" | "plate" | "label" | "unknown";
+  x: number;
+  y: number;
+  w?: number;
+  h?: number;
+  x2?: number;
+  y2?: number;
+  turn?: number;
+  title?: string;
+  pick?: boolean;
+}
+
+/** A plan of a room or a table. */
+export interface DrawingBlock {
+  type: "drawing";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  shapes: DrawingShape[];
+  means?: string;
+}
+
+/** One option. */
+export interface ChoiceOption {
+  id?: RowId;
+  title: string;
+  state?: "kept" | "broken" | "unknown";
+  detail?: string;
+}
+
+/** One question of a quiz. */
+export interface Question {
+  title: string;
+  options: string[];
+  right: string;
+  why?: string;
+}
+
+/** One or several of a few. */
+export interface ChoiceBlock {
+  type: "choice";
+  id: BlockId;
+  when?: Filter;
+  label?: string;
+  kind: "chips" | "segment" | "answers" | "quiz" | "unknown";
+  options?: ChoiceOption[];
+  many?: boolean;
+  value?: RowId[];
+  questions?: Question[];
+}
+
+/** A value on a scale. */
+export interface SliderBlock {
+  type: "slider";
+  id: BlockId;
+  when?: Filter;
+  label: string;
+  min: number;
+  max: number;
+  step?: number;
+  value: number;
+  unit?: string;
+  words?: string[];
+}
+
+/** A small whole number. */
+export interface StepperBlock {
+  type: "stepper";
+  id: BlockId;
+  when?: Filter;
+  label: string;
+  min?: number;
+  max?: number;
+  value: number;
+  unit?: string;
+}
+
+/** One of many, or a date. */
+export interface PickerBlock {
+  type: "picker";
+  id: BlockId;
+  when?: Filter;
+  label: string;
+  kind: "one" | "date" | "unknown";
+  options?: ChoiceOption[];
+  value?: string;
+}
+
+/** Words that the owner types. Never for a password, a code or a card. */
+export interface FieldBlock {
+  type: "field";
+  id: BlockId;
+  when?: Filter;
+  label: string;
+  lines?: "one" | "few" | "unknown";
+  placeholder?: string;
+  value?: string;
+}
+
+/** An action at this place. */
+export interface ButtonBlock {
+  type: "button";
+  id: BlockId;
+  when?: Filter;
+  action: ViewActionId;
+}
+
+/** A countdown that the device runs. */
+export interface TimerBlock {
+  type: "timer";
+  id: BlockId;
+  when?: Filter;
+  label: string;
+  seconds?: number;
+  until?: string;
+}
+
+/** A heading over blocks, named by their ids. */
+export interface SectionBlock {
+  type: "section";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  blocks: BlockId[];
+  action?: ViewActionId;
+}
+
+/** Two or three blocks side by side. */
+export interface ColumnsBlock {
+  type: "columns";
+  id: BlockId;
+  when?: Filter;
+  blocks: BlockId[];
+}
+
+/** One tab. */
+export interface TabPart {
+  id?: RowId;
+  title: string;
+  blocks: BlockId[];
+}
+
+/** One part at a time. */
+export interface TabsBlock {
+  type: "tabs";
+  id: BlockId;
+  when?: Filter;
+  tabs: TabPart[];
+}
+
+/** Blocks in a row that scrolls sideways. */
+export interface StripBlock {
+  type: "strip";
+  id: BlockId;
+  when?: Filter;
+  blocks: BlockId[];
+}
+
+/** Set by code in the place of a part that is not shown. */
+export interface LeftOutBlock {
+  type: "left_out";
+  id: BlockId;
+  when?: Filter;
+  was: string;
+  why: "fault" | "not_yet" | "unknown";
+  text: string;
+}
+
+/** One part of a view. */
+export type Block = ProseBlock | StatBlock | ChartBlock | ListBlock | TableBlock | TimelineBlock | CalendarBlock | BoardBlock | MediaBlock | MapBlock | TreeBlock | DrawingBlock | ChoiceBlock | SliderBlock | StepperBlock | PickerBlock | FieldBlock | ButtonBlock | TimerBlock | SectionBlock | ColumnsBlock | TabsBlock | StripBlock | LeftOutBlock | UnknownMember;
+
+/** A change of the view itself, on the device. */
+export interface LocalOp {
+  op: "sort" | "filter" | "show" | "open" | "set" | "reset" | "shuffle" | "next" | "copy" | "unknown";
+  block?: BlockId;
+  field?: string;
+  where?: Filter;
+  to?: Scalar;
+}
+
+/** A fact of the owner, written by the lane that owns the row. */
+export interface RecordOp {
+  source: string;
+  op: "tick" | "snooze" | "add" | "set" | "remove" | "unknown";
+  block?: BlockId;
+  row?: RowId;
+  rowRev?: number;
+  fields?: JsonObject;
+  key?: string;
+}
+
+/** One of the four things a tap can do. */
+export interface Does {
+  local?: LocalOp;
+  record?: RecordOp;
+  step?: string;
+  ask?: string;
+}
+
+/** What the owner can do. */
+export interface Action {
+  id: ViewActionId;
+  label: string;
+  role?: "main" | "soft" | "quiet" | "unknown";
+  does: Does;
+}
+
+/** Rows that the host reads. */
+export interface Source {
+  id: string;
+  name: "reminders" | "calendar" | "tracker" | "today" | "task" | "system" | "state" | "unknown";
+  query?: JsonObject;
+}
+
+/** A sentence that code writes. A bot can ask for one and never remove one. */
+export interface FixedNote {
+  kind: "paper" | "not_checked" | "untrusted" | "unknown";
+  text?: string;
+}
+
+/** What a bot shows: typed data that the apps draw (R-401). */
+export interface View {
+  v: 1;
+  id: ViewId;
+  rev: number;
+  title: string;
+  aside?: Value;
+  asOf?: Millis;
+  lead?: BlockId;
+  blocks: Block[];
+  actions?: Action[];
+  sources?: Source[];
+  fixed?: FixedNote[];
+}
+
+/** Offsets count UTF-16 units; end is exclusive. `vault` lies over the stand-in of a value that is in the vault, and names its item; `kept_plain` over a value the owner put back. Only the daemon sets these two. */
 export interface TextRange {
   start: number;
   end: number;
-  kind: "pasted" | "quoted" | "unknown";
+  kind: "pasted" | "quoted" | "vault" | "kept_plain" | "unknown";
+  item?: ItemId;
+}
+
+export type VaultKind = "login" | "card" | "identity" | "bank" | "wifi" | "code" | "licence" | "key" | "recovery" | "note" | "address" | "membership" | "unknown";
+
+/** What a list, a chip and a model may see of an item beside its title: plain fields, and of a long secret its last four characters. */
+export interface VaultHint {
+  user?: string;
+  brand?: string;
+  ending?: string;
+}
+
+/** What stands in a message or on a card in the place of a value. Never the value. */
+export interface VaultChip {
+  item: ItemId;
+  kind: VaultKind;
+  title: string;
+  hint: VaultHint;
 }
 
 /** Markdown. */
@@ -147,7 +801,22 @@ export interface CardBlock {
   cardId: CardId;
 }
 
-export type MessageBlock = TextBlock | AttachmentBlock | CardBlock | UnknownMember;
+/** A tap on a view that asks the bot something. Code writes it from the stored view. It is the word of a program and never the owner's (R-414). */
+export interface ViewActionBlock {
+  type: "view_action";
+  view: ViewId;
+  rev: number;
+  action: ViewActionId;
+  label: string;
+  ask: string;
+  row?: RowId;
+  rowTitle?: string;
+  about?: string;
+  values: Json;
+  device: DeviceId;
+}
+
+export type MessageBlock = TextBlock | AttachmentBlock | CardBlock | ViewActionBlock | UnknownMember;
 
 export type RunState = "queued" | "running" | "needs_owner" | "succeeded" | "nothing_to_do" | "failed" | "cancelled" | "outcome_unknown" | "out_of_budget" | "unknown";
 
@@ -200,6 +869,7 @@ export interface MessageRecord {
   clientOpId?: ClientOpId;
   runId?: RunId;
   origin: Origin;
+  chips?: VaultChip[];
   createdAt: Millis;
 }
 
@@ -568,6 +1238,34 @@ export interface RecordChanged {
   rev: number;
 }
 
+/** An item was made, got a new version, or was given once more. `messageId` or `cardId` says where it stood. */
+export interface VaultSaved {
+  chip: VaultChip;
+  version: number;
+  how: "new" | "version" | "same" | "pending" | "unknown";
+  messageId?: MessageId;
+  cardId?: CardId;
+  blockIndex?: number;
+  range?: TextRange;
+}
+
+export interface VaultChanged {
+  chip: VaultChip;
+  version: number;
+}
+
+export interface VaultRemoved {
+  item: ItemId;
+  why: "put_back" | "forgotten" | "unknown";
+}
+
+/** Ids only: an open app reads the new revision and moves the blocks that are named here. */
+export interface ViewChanged {
+  viewId: ViewId;
+  rev: number;
+  blocks: BlockId[];
+}
+
 export interface PausedOrResumed {
   by: string;
   nextExpectedAt?: Millis;
@@ -576,7 +1274,7 @@ export interface PausedOrResumed {
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
 export type Withheld = Record<string, never>;
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "unknown";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "view" | "unknown";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost" | "unknown";
 
@@ -601,6 +1299,7 @@ export interface QuestionCard {
   allowFreeText: boolean;
   missing?: MissingThing[];
   answer?: string;
+  answerRanges?: TextRange[];
 }
 
 /** What the bot would have needed (R-178). */
@@ -802,12 +1501,13 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "keep" | "raise" | "open" | "unknown";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "unknown";
 
 export interface NoticeCard {
   code: string;
   text: string;
   actions: NoticeAction[];
+  chips?: VaultChip[];
 }
 
 export interface ModelRef {
@@ -839,6 +1539,13 @@ export interface ModelPickerCard {
   actions: ModelPickerAction[];
   wish?: ModelRef;
   change?: ModelPickerChange;
+}
+
+/** A view that a bot made (R-401). The view itself is read with GET /views/{id}. */
+export interface ViewCard {
+  viewId: ViewId;
+  rev: number;
+  page?: boolean;
 }
 
 /** A mutation that needs no more than its id. */
@@ -966,6 +1673,7 @@ export interface StatePutAnswer {
   rev: number;
   stateSeq: number;
   value: Json;
+  localOnly?: boolean;
 }
 
 export interface BackupSet {
@@ -1045,6 +1753,46 @@ export interface MessageRequest {
   clientOpId: ClientOpId;
   blocks: MessageBlock[];
   composerRev?: number;
+}
+
+export interface ViewQuery {
+  rev?: number;
+}
+
+export interface ViewAnswer {
+  view: View;
+  cardId: CardId;
+  state?: Json;
+  changed?: ViewLastChange;
+}
+
+/** The last change, when the bot made it: the foot of the card offers to undo it. */
+export interface ViewLastChange {
+  at: Millis;
+  line: string;
+}
+
+/** A tap whose action is a step or a question. A change of the view itself never leaves the app. */
+export interface ViewActRequest {
+  clientOpId: ClientOpId;
+  rev: number;
+  action: ViewActionId;
+  row?: RowId;
+  values?: Json;
+  digest?: Sha256;
+}
+
+/** Either a message and the run that reads it, or held: nothing was started and nothing waits. */
+export interface ViewActAnswer {
+  messageId?: MessageId;
+  runId?: RunId;
+  seq?: number;
+  held?: ViewHeld;
+}
+
+export interface ViewHeld {
+  why: "at_work" | "too_many" | "unknown";
+  until?: Millis;
 }
 
 export interface MessageAccepted {
@@ -1725,6 +2473,39 @@ export interface PushRequest {
   buildExpiresAt?: Millis;
 }
 
+/** Where the value stood. The answer never holds it: the message comes back with its event. */
+export interface VaultPutBackRequest {
+  clientOpId: ClientOpId;
+  messageId?: MessageId;
+  cardId?: CardId;
+}
+
+export interface VaultPutBackAnswer {
+  runId?: RunId;
+}
+
+export interface VaultForgetAnswer {
+  tombstoneId: TombstoneId;
+}
+
+/** A whole message as one note: one that is stored, or one that is sent with this, which then is never stored in the clear. */
+export interface VaultSaveRequest {
+  clientOpId: ClientOpId;
+  messageId?: MessageId;
+  message?: VaultSaveMessage;
+}
+
+export interface VaultSaveMessage {
+  threadId: ThreadId;
+  blocks: MessageBlock[];
+}
+
+export interface VaultSaveAnswer {
+  messageId: MessageId;
+  item: ItemId;
+  runId?: RunId;
+}
+
 /** entry names one value inside a bundle. */
 export interface SecretRequest {
   clientOpId: ClientOpId;
@@ -1795,6 +2576,25 @@ export interface SessionState {
   locked: boolean;
   displayOn: boolean;
   lidClosed?: boolean;
+}
+
+/** path need not exist yet: the nearest folder that does answers for it. */
+export interface FilePlaceParams {
+  path: string;
+}
+
+/** copiedBy: the service that copies it, as the system knows it. shared: with other people, through that service. othersRead: other accounts of this Mac can. */
+export interface FilePlace {
+  copiedBy?: string;
+  shared: boolean;
+  othersRead: boolean;
+}
+
+/** Both paths are files of one folder. replaces: the two change places in one step, and temporary holds what stood at path. Without it, temporary gets the name path, which nothing may have. */
+export interface FilePublishParams {
+  path: string;
+  temporary: string;
+  replaces: boolean;
 }
 
 export interface KeepAwakeParams {
@@ -2307,6 +3107,115 @@ export interface PairingBegun {
   expiresAt: Millis;
 }
 
+/** A field with its value. `ending`: the answer names the last characters of it, when it is long enough to spare them. */
+export interface VaultField {
+  name: string;
+  secret: boolean;
+  value: string;
+  ending?: boolean;
+}
+
+export interface VaultFieldName {
+  name: string;
+  secret: boolean;
+}
+
+/** The key of a version for one recipient: HPKE with P-256, HKDF-SHA256 and AES-256-GCM. `key` is the id of the recipient's public key. */
+export interface VaultWrap {
+  key: string;
+  encapsulated: string;
+  sealed: string;
+}
+
+/** One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional. */
+export interface VaultEnvelope {
+  v: 1;
+  installation: string;
+  item: ItemId;
+  version: number;
+  space: Slug;
+  kind: VaultKind;
+  fields: VaultFieldName[];
+  sealed: string;
+  owner?: VaultWrap;
+}
+
+/** An item that is there and may be the one meant. `named`: its site and user, or its network, are the same, so another value is a new version of it. */
+export interface VaultKnown {
+  envelope: VaultEnvelope;
+  hostWrap?: VaultWrap;
+  newest: number;
+  named: boolean;
+}
+
+/** `said`: the owner's own words that the item stands for, to put back to the character. */
+export interface VaultSealItem {
+  item: ItemId;
+  kind: VaultKind;
+  fields: VaultField[];
+  said: string[];
+  known: VaultKnown[];
+}
+
+export interface VaultSealParams {
+  op: ClientOpId;
+  space: Slug;
+  items: VaultSealItem[];
+}
+
+/** `same`: a known item already holds it, and there is no envelope. `pending`: a known item that this Mac cannot open. `said` is sealed under the key of the version it names. */
+export interface VaultSealed {
+  item: ItemId;
+  version: number;
+  how: "new" | "version" | "same" | "pending" | "unknown";
+  ending?: string;
+  envelope?: VaultEnvelope;
+  hostWrap?: VaultWrap;
+  said: string;
+}
+
+export interface VaultSealResult {
+  items: VaultSealed[];
+}
+
+/** Works for 10 minutes after the seal, once, from a key the helper holds in memory. */
+export interface VaultPutBackParams {
+  op: ClientOpId;
+  envelope: VaultEnvelope;
+  said: string;
+}
+
+export interface VaultPutBackResult {
+  said: string[];
+}
+
+export interface VaultForgetParams {
+  item: ItemId;
+}
+
+export interface VaultSettleItem {
+  envelope: VaultEnvelope;
+  hostWrap: VaultWrap;
+  said: string[];
+}
+
+/** Provisional versions, sealed again under new keys for the owner alone. */
+export interface VaultSettleParams {
+  items: VaultSettleItem[];
+}
+
+/** The answer for one version. Without an envelope this Mac cannot open it: it is of another vault, or damaged. */
+export interface VaultSettled {
+  item: ItemId;
+  version: number;
+  envelope?: VaultEnvelope;
+  said?: string[];
+}
+
+export interface VaultSettleResult {
+  items: VaultSettled[];
+}
+
 export interface PauseParams {
   expectedBackAt?: Millis;
 }
@@ -2488,8 +3397,12 @@ export type EventFrame =
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
+  | (EventFields & { type: "view.changed"; payload: ViewChanged })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
   | (EventFields & { type: "system.resumed"; payload: PausedOrResumed })
+  | (EventFields & { type: "vault.saved"; payload: VaultSaved })
+  | (EventFields & { type: "vault.changed"; payload: VaultChanged })
+  | (EventFields & { type: "vault.removed"; payload: VaultRemoved })
   | (EventFields & { type: "withheld"; payload: Withheld })
   | (EventFields & { type: 'unknown'; raw: JsonObject });
 
@@ -2514,6 +3427,7 @@ export type CardRecord =
   | (CardFields & { kind: "grant_renewal"; body: GrantRenewalCard })
   | (CardFields & { kind: "notice"; body: NoticeCard })
   | (CardFields & { kind: "model_picker"; body: ModelPickerCard })
+  | (CardFields & { kind: "view"; body: ViewCard })
   | (CardFields & { kind: 'unknown'; raw: JsonObject });
 
 export interface ReceivedTypes {
@@ -2530,6 +3444,7 @@ export interface ReceivedTypes {
   "FactId": FactId;
   "ChunkId": ChunkId;
   "EntityId": EntityId;
+  "ViewId": ViewId;
   "ProposalId": ProposalId;
   "TombstoneId": TombstoneId;
   "StyleEventId": StyleEventId;
@@ -2542,6 +3457,7 @@ export interface ReceivedTypes {
   "GrantId": GrantId;
   "AccountId": AccountId;
   "FolderId": FolderId;
+  "ItemId": ItemId;
   "Slug": Slug;
   "Sha256": Sha256;
   "ClientOpId": ClientOpId;
@@ -2597,10 +3513,77 @@ export interface ReceivedTypes {
   "ProofBody": ProofBody;
   "Proof": Proof;
   "ClientEntry": ClientEntry;
+  "BlockId": BlockId;
+  "ViewActionId": ViewActionId;
+  "RowId": RowId;
+  "Scalar": Scalar;
+  "Rule": Rule;
+  "Filter": Filter;
+  "RowsRef": RowsRef;
+  "SourceRef": SourceRef;
+  "Part": Part;
+  "Operand": Operand;
+  "Worked": Worked;
+  "Value": Value;
+  "RowState": RowState;
+  "ProseBlock": ProseBlock;
+  "StatBlock": StatBlock;
+  "Series": Series;
+  "ChartBlock": ChartBlock;
+  "ListRow": ListRow;
+  "ListBlock": ListBlock;
+  "ScorePart": ScorePart;
+  "Column": Column;
+  "TableRow": TableRow;
+  "TableBlock": TableBlock;
+  "TimelineEvent": TimelineEvent;
+  "TimelineBlock": TimelineBlock;
+  "CalendarEvent": CalendarEvent;
+  "DayValue": DayValue;
+  "CalendarBlock": CalendarBlock;
+  "Token": Token;
+  "Lane": Lane;
+  "BoardBlock": BoardBlock;
+  "Picture": Picture;
+  "MediaBlock": MediaBlock;
+  "Stop": Stop;
+  "MapBlock": MapBlock;
+  "Side": Side;
+  "TreeNode": TreeNode;
+  "TreeBlock": TreeBlock;
+  "DrawingShape": DrawingShape;
+  "DrawingBlock": DrawingBlock;
+  "ChoiceOption": ChoiceOption;
+  "Question": Question;
+  "ChoiceBlock": ChoiceBlock;
+  "SliderBlock": SliderBlock;
+  "StepperBlock": StepperBlock;
+  "PickerBlock": PickerBlock;
+  "FieldBlock": FieldBlock;
+  "ButtonBlock": ButtonBlock;
+  "TimerBlock": TimerBlock;
+  "SectionBlock": SectionBlock;
+  "ColumnsBlock": ColumnsBlock;
+  "TabPart": TabPart;
+  "TabsBlock": TabsBlock;
+  "StripBlock": StripBlock;
+  "LeftOutBlock": LeftOutBlock;
+  "Block": Block;
+  "LocalOp": LocalOp;
+  "RecordOp": RecordOp;
+  "Does": Does;
+  "Action": Action;
+  "Source": Source;
+  "FixedNote": FixedNote;
+  "View": View;
   "TextRange": TextRange;
+  "VaultKind": VaultKind;
+  "VaultHint": VaultHint;
+  "VaultChip": VaultChip;
   "TextBlock": TextBlock;
   "AttachmentBlock": AttachmentBlock;
   "CardBlock": CardBlock;
+  "ViewActionBlock": ViewActionBlock;
   "MessageBlock": MessageBlock;
   "RunState": RunState;
   "Needs": Needs;
@@ -2664,6 +3647,10 @@ export interface ReceivedTypes {
   "ConnectionChanged": ConnectionChanged;
   "AutomationChanged": AutomationChanged;
   "RecordChanged": RecordChanged;
+  "VaultSaved": VaultSaved;
+  "VaultChanged": VaultChanged;
+  "VaultRemoved": VaultRemoved;
+  "ViewChanged": ViewChanged;
   "PausedOrResumed": PausedOrResumed;
   "Withheld": Withheld;
   "CardKind": CardKind;
@@ -2705,6 +3692,7 @@ export interface ReceivedTypes {
   "ModelPickerAction": ModelPickerAction;
   "ModelPickerChange": ModelPickerChange;
   "ModelPickerCard": ModelPickerCard;
+  "ViewCard": ViewCard;
   "Operation": Operation;
   "SignedOperation": SignedOperation;
   "SignedPairing": SignedPairing;
@@ -2737,6 +3725,12 @@ export interface ReceivedTypes {
   "ThreadEventsPage": ThreadEventsPage;
   "ThreadModelRequest": ThreadModelRequest;
   "MessageRequest": MessageRequest;
+  "ViewQuery": ViewQuery;
+  "ViewAnswer": ViewAnswer;
+  "ViewLastChange": ViewLastChange;
+  "ViewActRequest": ViewActRequest;
+  "ViewActAnswer": ViewActAnswer;
+  "ViewHeld": ViewHeld;
   "MessageAccepted": MessageAccepted;
   "SteerRequest": SteerRequest;
   "CardAnswerRequest": CardAnswerRequest;
@@ -2848,6 +3842,12 @@ export interface ReceivedTypes {
   "HealthAnswer": HealthAnswer;
   "BlobAnswer": BlobAnswer;
   "PushRequest": PushRequest;
+  "VaultPutBackRequest": VaultPutBackRequest;
+  "VaultPutBackAnswer": VaultPutBackAnswer;
+  "VaultForgetAnswer": VaultForgetAnswer;
+  "VaultSaveRequest": VaultSaveRequest;
+  "VaultSaveMessage": VaultSaveMessage;
+  "VaultSaveAnswer": VaultSaveAnswer;
   "SecretRequest": SecretRequest;
   "DevicesAnswer": DevicesAnswer;
   "EnrolRequest": EnrolRequest;
@@ -2860,6 +3860,9 @@ export interface ReceivedTypes {
   "HealthParams": HealthParams;
   "HealthResult": HealthResult;
   "SessionState": SessionState;
+  "FilePlaceParams": FilePlaceParams;
+  "FilePlace": FilePlace;
+  "FilePublishParams": FilePublishParams;
   "KeepAwakeParams": KeepAwakeParams;
   "KeepAwakeResult": KeepAwakeResult;
   "NotifyParams": NotifyParams;
@@ -2954,6 +3957,22 @@ export interface ReceivedTypes {
   "NodeNamespace": NodeNamespace;
   "NodeCapabilities": NodeCapabilities;
   "PairingBegun": PairingBegun;
+  "VaultField": VaultField;
+  "VaultFieldName": VaultFieldName;
+  "VaultWrap": VaultWrap;
+  "VaultEnvelope": VaultEnvelope;
+  "VaultKnown": VaultKnown;
+  "VaultSealItem": VaultSealItem;
+  "VaultSealParams": VaultSealParams;
+  "VaultSealed": VaultSealed;
+  "VaultSealResult": VaultSealResult;
+  "VaultPutBackParams": VaultPutBackParams;
+  "VaultPutBackResult": VaultPutBackResult;
+  "VaultForgetParams": VaultForgetParams;
+  "VaultSettleItem": VaultSettleItem;
+  "VaultSettleParams": VaultSettleParams;
+  "VaultSettled": VaultSettled;
+  "VaultSettleResult": VaultSettleResult;
   "PauseParams": PauseParams;
   "PairingCancelParams": PairingCancelParams;
   "PairingConfirmParams": PairingConfirmParams;

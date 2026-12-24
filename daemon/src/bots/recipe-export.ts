@@ -2,6 +2,8 @@ import type { BotRecipe, Json, JsonObject, RecipeFile } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Redactor } from '../ports.ts';
+import { REMOVED } from '../vault/chip.ts';
+import { STAND_INS } from '../vault/file-text.ts';
 import { frontOf, withFront } from './front-matter.ts';
 import { originsOf } from './home-log.ts';
 import { type HomeKind, kindOf } from './home-paths.ts';
@@ -39,7 +41,8 @@ export function recipeOf(
   const texts = new Map<string, string>();
   for (const path of view.list(root)) {
     const kind = kindOf(path);
-    const text = view.read(path);
+    // What the vault holds of the owner is not even named to others.
+    const text = view.read(path)?.replace(STAND_INS, REMOVED) ?? null;
     if (kind === null || text === null || kind === 'bot') continue;
     if (kind === 'skill') {
       const main = mainFileOf(path);

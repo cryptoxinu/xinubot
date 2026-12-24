@@ -290,11 +290,13 @@ public struct StatePutAnswer: Codable, Sendable, Equatable {
   public var rev: Int
   public var stateSeq: Int
   public var value: JSONValue
+  public var localOnly: Bool?
 
-  public init(rev: Int, stateSeq: Int, value: JSONValue) {
+  public init(rev: Int, stateSeq: Int, value: JSONValue, localOnly: Bool? = nil) {
     self.rev = rev
     self.stateSeq = stateSeq
     self.value = value
+    self.localOnly = localOnly
   }
 }
 
@@ -521,6 +523,107 @@ public struct MessageRequest: Codable, Sendable, Equatable {
     self.clientOpId = clientOpId
     self.blocks = blocks
     self.composerRev = composerRev
+  }
+}
+
+public struct ViewQuery: Codable, Sendable, Equatable {
+  public var rev: Int?
+
+  public init(rev: Int? = nil) {
+    self.rev = rev
+  }
+}
+
+public struct ViewAnswer: Codable, Sendable, Equatable {
+  public var view: KitView
+  public var cardId: CardId
+  public var state: JSONValue?
+  public var changed: ViewLastChange?
+
+  public init(view: KitView, cardId: CardId, state: JSONValue? = nil, changed: ViewLastChange? = nil) {
+    self.view = view
+    self.cardId = cardId
+    self.state = state
+    self.changed = changed
+  }
+}
+
+/// The last change, when the bot made it: the foot of the card offers to undo it.
+public struct ViewLastChange: Codable, Sendable, Equatable {
+  public var at: Millis
+  public var line: String
+
+  public init(at: Millis, line: String) {
+    self.at = at
+    self.line = line
+  }
+}
+
+/// A tap whose action is a step or a question. A change of the view itself never leaves the app.
+public struct ViewActRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var rev: Int
+  public var action: ViewActionId
+  public var row: RowId?
+  public var values: JSONValue?
+  public var digest: Sha256?
+
+  public init(clientOpId: ClientOpId, rev: Int, action: ViewActionId, row: RowId? = nil, values: JSONValue? = nil, digest: Sha256? = nil) {
+    self.clientOpId = clientOpId
+    self.rev = rev
+    self.action = action
+    self.row = row
+    self.values = values
+    self.digest = digest
+  }
+}
+
+/// Either a message and the run that reads it, or held: nothing was started and nothing waits.
+public struct ViewActAnswer: Codable, Sendable, Equatable {
+  public var messageId: MessageId?
+  public var runId: RunId?
+  public var seq: Int?
+  public var held: ViewHeld?
+
+  public init(messageId: MessageId? = nil, runId: RunId? = nil, seq: Int? = nil, held: ViewHeld? = nil) {
+    self.messageId = messageId
+    self.runId = runId
+    self.seq = seq
+    self.held = held
+  }
+}
+
+public struct ViewHeld: Codable, Sendable, Equatable {
+  public var why: Why
+  public var until: Millis?
+
+  public init(why: Why, until: Millis? = nil) {
+    self.why = why
+    self.until = until
+  }
+
+  public enum Why: OpenEnum {
+    case atWork
+    case tooMany
+    case unknown(String)
+
+    public static let known: [Self] = [.atWork, .tooMany]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "at_work": self = .atWork
+      case "too_many": self = .tooMany
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .atWork: "at_work"
+      case .tooMany: "too_many"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -1346,7 +1449,7 @@ public struct RecordRemove: Codable, Sendable, Equatable {
   }
 }
 
-public enum RecordEdit: Codable, Sendable, Equatable {
+public indirect enum RecordEdit: Codable, Sendable, Equatable {
   case upsert(RecordUpsert)
   case remove(RecordRemove)
   case unknown(String, JSONValue)
@@ -1392,7 +1495,7 @@ public struct WikiQuery: Codable, Sendable, Equatable {
   }
 }
 
-public enum WikiPageRequest: Codable, Sendable, Equatable {
+public indirect enum WikiPageRequest: Codable, Sendable, Equatable {
   case person(WikiPersonPage)
   case company(WikiCompanyPage)
   case project(WikiProjectPage)
@@ -2043,7 +2146,7 @@ public struct LoopbackRedirect: Codable, Sendable, Equatable {
   }
 }
 
-public enum Redirect: Codable, Sendable, Equatable {
+public indirect enum Redirect: Codable, Sendable, Equatable {
   case appScheme(AppSchemeRedirect)
   case loopback(LoopbackRedirect)
   case unknown(String, JSONValue)
@@ -2683,6 +2786,94 @@ public struct PushRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// Where the value stood. The answer never holds it: the message comes back with its event.
+public struct VaultPutBackRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var messageId: MessageId?
+  public var cardId: CardId?
+
+  public init(clientOpId: ClientOpId, messageId: MessageId? = nil, cardId: CardId? = nil) {
+    self.clientOpId = clientOpId
+    self.messageId = messageId
+    self.cardId = cardId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, messageId, cardId
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.messageId = try values.decodeIfPresent(MessageId.self, forKey: .messageId)
+    self.cardId = try values.decodeIfPresent(CardId.self, forKey: .cardId)
+    try decoder.require([self.messageId != nil, self.cardId != nil].count { $0 } == 1, "not exactly one of messageId, cardId")
+  }
+}
+
+public struct VaultPutBackAnswer: Codable, Sendable, Equatable {
+  public var runId: RunId?
+
+  public init(runId: RunId? = nil) {
+    self.runId = runId
+  }
+}
+
+public struct VaultForgetAnswer: Codable, Sendable, Equatable {
+  public var tombstoneId: TombstoneId
+
+  public init(tombstoneId: TombstoneId) {
+    self.tombstoneId = tombstoneId
+  }
+}
+
+/// A whole message as one note: one that is stored, or one that is sent with this, which then is never stored in the clear.
+public struct VaultSaveRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var messageId: MessageId?
+  public var message: VaultSaveMessage?
+
+  public init(clientOpId: ClientOpId, messageId: MessageId? = nil, message: VaultSaveMessage? = nil) {
+    self.clientOpId = clientOpId
+    self.messageId = messageId
+    self.message = message
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, messageId, message
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.messageId = try values.decodeIfPresent(MessageId.self, forKey: .messageId)
+    self.message = try values.decodeIfPresent(VaultSaveMessage.self, forKey: .message)
+    try decoder.require([self.messageId != nil, self.message != nil].count { $0 } == 1, "not exactly one of messageId, message")
+  }
+}
+
+public struct VaultSaveMessage: Codable, Sendable, Equatable {
+  public var threadId: ThreadId
+  public var blocks: [MessageBlock]
+
+  public init(threadId: ThreadId, blocks: [MessageBlock]) {
+    self.threadId = threadId
+    self.blocks = blocks
+  }
+}
+
+public struct VaultSaveAnswer: Codable, Sendable, Equatable {
+  public var messageId: MessageId
+  public var item: ItemId
+  public var runId: RunId?
+
+  public init(messageId: MessageId, item: ItemId, runId: RunId? = nil) {
+    self.messageId = messageId
+    self.item = item
+    self.runId = runId
+  }
+}
+
 /// entry names one value inside a bundle.
 public struct SecretRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -2776,6 +2967,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/cards/{id}/answer", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/cards/{id}/notify", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/cards/{id}/seen", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/views/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/views/{id}/act", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/drafts/{id}/prepare", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/decision", auth: .device, approvalKey: ["approval", "grant"], mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/resolve", auth: .device, approvalKey: ["resolve"], mutation: true, transient: false),
@@ -2852,6 +3045,9 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "WS", path: "/computer/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/vault/items/{id}/put-back", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/vault/items/{id}/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/vault/save", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/{name}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/devices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),
