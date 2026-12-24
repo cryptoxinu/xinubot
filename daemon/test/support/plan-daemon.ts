@@ -1,0 +1,202 @@
+/**
+ * The whole daemon driving the `claude-plan` lane: the real gateway, planner, worker, executor, policy, store and
+ * history of {@link wholeDaemon}, with only the vendor's own program scripted — here a {@link PlanProbe} standing in for
+ * the Claude Agent SDK at the one transport seam. The init frame echoes exactly the tools the lockdown exposes, so the
+ * runtime's own init check passes; each pushed user message consumes the next scripted {@link Step}, which may itself
+ * drive a Xinu tool through the real executor.
+ *
+ * Two test-only seams, both faithful to the shipped path. `claude-plan` is reconstructed with the probe as its
+ * transport and `fake` as the provider it serves (the harness's stand-in vendor), every other option left at
+ * `claudePlanModule`'s own default, so a shipped stand-in (permissive billing, `unknown` training, relative folders, no
+ * picture reader) is exercised exactly as `modules.ts` wires it today. And, when `force` is set, the planner is wrapped
+ * to pick the `runtime` lane, because nothing in the shipped planner selects it yet (audit N1); a test of the selection
+ * itself leaves `force` off and configures a plan sign-in instead.
+ */
+import type { TestContext } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import type { Run, RunPlan } from '../../src/engine/types.ts';
+import type { DaemonModule } from '../../src/host.ts';
+import { claudePlanModule } from '../../src/runtime/claude-plan/module.ts';
+import { mcpName } from '../../src/runtime/claude-plan/tool-server.ts';
+import type {
+  SdkInitMessage,
+  SdkMessage,
+  SdkResultMessage,
+  SdkUserMessage,
+  SubscriptionSession,
+  SubscriptionTransport,
+  TransportOptions,
+} from '../../src/runtime/claude-plan/transport.ts';
+import type { Tool } from '../../src/tools/types.ts';
+import { defaultInit } from './fake-subscription-transport.ts';
+import type { Turn } from './scripted-provider/script.ts';
+import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
+
+/** A result frame that ends the model's turn cleanly, at zero vendor cost unless a test says otherwise. */
+export const resultOk = (o: Partial<SdkResultMessage> = {}): SdkResultMessage => ({
+  type: 'result',
+  subtype: 'success',
+  usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+  total_cost_usd: 0,
+  ...o,
+});
+
+/** One streamed piece of assistant text, as the SDK sends it. */
+export const say = (text: string): SdkMessage => ({
+  type: 'stream_event',
+  event: { type: 'content_block_delta', delta: { type: 'text_delta', text } },
+});
+
+/** What one pushed user message makes the vendor emit. It may drive a Xinu tool through the real executor first. */
+export type Step = (opts: TransportOptions, user: SdkUserMessage) => Promise<SdkMessage[] | 'eof'>;
+
+/** The model says some words and ends the turn. */
+export const answers = (...text: string[]): Step => (): Promise<SdkMessage[]> =>
+  Promise.resolve([...text.map(say), resultOk()]);
+
+/** The model calls one Xinu tool (so the real executor runs it), then ends the turn with `after`. */
+export const callsTool =
+  (tool: string, operation: string, args: JsonObject, after: SdkMessage[] = [resultOk()]): Step =>
+  async (opts): Promise<SdkMessage[]> => {
+    const def = opts.mcpServers['xinu']?.tools.find((d) => d.name === tool);
+    if (def === undefined) throw new Error(`the child was given no tool ${tool}`);
+    await def.handler({ operation, args });
+    return after;
+  };
+
+export class ProbeSession implements SubscriptionSession {
+  readonly pushed: SdkUserMessage[] = [];
+  interrupts = 0;
+  closed = false;
+  readonly setModelCalls: (string | undefined)[] = [];
+  readonly #inbox: (SdkUserMessage | null)[] = [];
+  #wake: ((m: SdkUserMessage | null) => void) | null = null;
+  readonly opts: TransportOptions;
+  readonly #probe: PlanProbe;
+
+  constructor(opts: TransportOptions, probe: PlanProbe) {
+    this.opts = opts;
+    this.#probe = probe;
+  }
+
+  async *messages(): AsyncIterable<SdkMessage> {
+    const init = this.#probe.initFor(this.opts);
+    if (init !== null) yield init;
+    for (;;) {
+      const user = await this.#next();
+      if (user === null) return;
+      const out = await this.#probe.take()(this.opts, user);
+      if (out === 'eof') return;
+      for (const m of out) yield m;
+    }
+  }
+
+  #next(): Promise<SdkUserMessage | null> {
+    const queued = this.#inbox.shift();
+    if (queued !== undefined) return Promise.resolve(queued);
+    return new Promise((resolve) => (this.#wake = resolve));
+  }
+
+  push(m: SdkUserMessage): void {
+    this.pushed.push(m);
+    this.#deliver(m);
+  }
+
+  #deliver(m: SdkUserMessage | null): void {
+    const w = this.#wake;
+    if (w !== null) {
+      this.#wake = null;
+      w(m);
+    } else this.#inbox.push(m);
+  }
+
+  interrupt(): Promise<void> {
+    this.interrupts += 1;
+    return Promise.resolve();
+  }
+  setModel(model: string | undefined): Promise<void> {
+    this.setModelCalls.push(model);
+    return Promise.resolve();
+  }
+  close(): Promise<void> {
+    this.closed = true;
+    this.#deliver(null);
+    return Promise.resolve();
+  }
+}
+
+/** The scripted vendor program. Steps are consumed in order across every session the run opens; the last repeats. */
+export class PlanProbe implements SubscriptionTransport {
+  readonly sessions: ProbeSession[] = [];
+  lastOptions: TransportOptions | null = null;
+  readonly #steps: Step[];
+  readonly initFor: (o: TransportOptions) => SdkInitMessage | null;
+  #i = 0;
+
+  constructor(
+    steps: Step[],
+    initFor: (o: TransportOptions) => SdkInitMessage | null = (o) =>
+      defaultInit(
+        (o.mcpServers['xinu']?.tools ?? []).map((t) => mcpName(t.name)),
+        o.model,
+      ),
+  ) {
+    this.#steps = steps;
+    this.initFor = initFor;
+  }
+
+  take(): Step {
+    const step = this.#steps[this.#i] ?? this.#steps.at(-1);
+    this.#i += 1;
+    if (step === undefined) throw new Error('the probe has no step scripted');
+    return step;
+  }
+
+  open(o: TransportOptions): SubscriptionSession {
+    this.lastOptions = o;
+    const session = new ProbeSession(o, this);
+    this.sessions.push(session);
+    return session;
+  }
+}
+
+/** Wraps the agent loop so the planner picks the `runtime` lane, standing in for the selection the audit (N1) wants. */
+function forceLane(m: DaemonModule): DaemonModule {
+  return {
+    ...m,
+    wire(h) {
+      m.wire(h);
+      h.extend('planner', (planner) => {
+        const original = planner.plan.bind(planner);
+        planner.plan = (run: Run): RunPlan => ({ ...original(run), lane: 'runtime' });
+      });
+    },
+  };
+}
+
+export interface PlanDaemon extends WholeDaemon {
+  probe: PlanProbe;
+}
+
+/**
+ * Start the whole daemon with the `claude-plan` lane driven by `steps`. `force` (default true) makes the planner choose
+ * the lane; leave it off to test the selection itself. `tools` registers extra tools, as {@link wholeDaemon} does.
+ */
+export async function planDaemon(
+  t: TestContext,
+  steps: Step[],
+  o: { tools?: Tool[]; force?: boolean; native?: Turn[] } = {},
+): Promise<PlanDaemon> {
+  const probe = new PlanProbe(steps);
+  const force = o.force ?? true;
+  const d = await wholeDaemon(t, o.native ?? [], {
+    ...(o.tools === undefined ? {} : { tools: o.tools }),
+    swap: (m) => {
+      if (m.name === 'claude-plan')
+        return claudePlanModule({ transport: probe, subscriptionProvider: 'fake' });
+      if (force && m.name === 'agent-loop') return forceLane(m);
+      return m;
+    },
+  });
+  return { ...d, probe };
+}
