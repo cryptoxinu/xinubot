@@ -1,12 +1,13 @@
 import { lstatSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import type { Effect, Json } from '@xinu/proto';
+import type { Effect, Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
+import { type Link, type ReadStep, addressesIn } from '../../web/address-record.ts';
 import type { Resolved } from '../paths/guard.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
 import { lookAt, readEffect, readFacts, readOnce } from './outside.ts';
-import { type FileParts, type Known, facts, labelsOutside, nameOf } from './parts.ts';
+import { type FileParts, type Known, facts, labelsOutside, nameOf, textAt } from './parts.ts';
 import { type ReadArgs, isDigest, readFileTool } from './read.ts';
 import { MOST_ENTRIES, search, walk } from './search.ts';
 
@@ -166,6 +167,16 @@ export function filesTool(p: FileParts): Tool {
     summary: (op) =>
       op === 'search' ? 'Searching files' : op === 'list' ? 'Looking into a folder' : 'Reading a file',
   };
+}
+
+/** The addresses in the files that were read outside the workspace, where a bot writes what it likes. */
+export function fileLinks({ result }: ReadStep): Link[] {
+  const [first, ...rest] = result.content.map((b) => (b.type === 'text' ? b.text : ''));
+  const said = JSON.parse(first ?? '{}') as JsonObject;
+  const found = (Array.isArray(said['matches']) ? said['matches'] : []) as JsonObject[];
+  const isOutside = (o: JsonObject): boolean => textAt(o, 'path').startsWith('/');
+  const texts = [...(isOutside(said) ? rest : []), ...found.filter(isOutside).map((m) => textAt(m, 'text'))];
+  return texts.flatMap(addressesIn).map((url) => ({ url, from: 'file' }));
 }
 
 /** The name of something found under a folder, for the next call. */

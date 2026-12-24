@@ -16,14 +16,14 @@ public struct OwnerFiles: Sendable {
   }
 
   let cloud: @Sendable (String) throws -> Cloud
-  let hasOtherAccounts: @Sendable () -> Bool
+  let accounts: @Sendable () -> [uid_t]
 
   public init(
     cloud: @escaping @Sendable (String) throws -> Cloud = Self.askSystem,
-    hasOtherAccounts: @escaping @Sendable () -> Bool = Self.countAccounts
+    accounts: @escaping @Sendable () -> [uid_t] = Self.everyAccount
   ) {
     self.cloud = cloud
-    self.hasOtherAccounts = hasOtherAccounts
+    self.accounts = accounts
   }
 
   /// The system can be slow here, or hang on a volume that is gone, so it gets a thread of its own.
@@ -46,7 +46,7 @@ public struct OwnerFiles: Sendable {
     }
     return FilePlace(
       copiedBy: isCopied ? "iCloud" : nil, shared: isShared,
-      othersRead: try hasOtherAccounts() && othersRead(steps))
+      othersRead: try accounts().contains(where: Self.isSomebodyElse) && othersRead(steps))
   }
 
   /// The path, or the nearest folder that is there, and every folder above it, the innermost first.
@@ -114,19 +114,20 @@ public struct OwnerFiles: Sendable {
     return false
   }
 
+  /// People begin at 501. An account for sharing alone counts, too: nobody can log in to it, and it reads over the network.
+  private static func isSomebodyElse(_ account: uid_t) -> Bool {
+    account > 500 && account < 0x7fff_ffff && account != getuid()
+  }
+
   /// The list of accounts is one for the whole process.
-  private static let accounts = Mutex(())
-  public static let countAccounts: @Sendable () -> Bool = {
-    accounts.withLock { _ in
+  private static let reading = Mutex(())
+  public static let everyAccount: @Sendable () -> [uid_t] = {
+    reading.withLock { _ in
       setpwent()
       defer { endpwent() }
-      while let row = getpwent()?.pointee {
-        // People begin at 501. An account that nobody can log in to reads nothing.
-        guard row.pw_uid > 500, row.pw_uid < 0x7fff_ffff, row.pw_uid != getuid() else { continue }
-        let shell = row.pw_shell.map { String(cString: $0) } ?? ""
-        if !shell.hasSuffix("/false") && !shell.hasSuffix("/nologin") { return true }
-      }
-      return false
+      var all: [uid_t] = []
+      while let row = getpwent()?.pointee { all.append(row.pw_uid) }
+      return all
     }
   }
 

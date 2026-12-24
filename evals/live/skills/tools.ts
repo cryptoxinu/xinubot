@@ -1,4 +1,6 @@
+import { registerModelCard } from '../../../daemon/src/model-control/for-bots.ts';
 import { askOwnerTool } from '../../../daemon/src/tools/cards/ask-owner.ts';
+import { registerOwnKinds } from '../../../daemon/src/tools/cards/own-kinds.ts';
 import { sendCardTool } from '../../../daemon/src/tools/cards/send-card.ts';
 import { toolCall } from '../../../daemon/src/tools/call.ts';
 import { filesWriteTool } from '../../../daemon/src/tools/files/files-write.ts';
@@ -11,6 +13,8 @@ import { TOOL_ORDER } from '../../../daemon/src/tools/tool-order.ts';
 import type { Tool } from '../../../daemon/src/tools/types.ts';
 import { fetchTool } from '../../../daemon/src/tools/web/fetch-tool.ts';
 import { searchTool } from '../../../daemon/src/tools/web/search-tool.ts';
+import { registeringAs } from '../../../daemon/src/registry.ts';
+import { viewsModule } from '../../../daemon/src/views/module.ts';
 
 /** Nothing here is run: a model is shown the tools, and what it calls is only looked at. */
 const unused = <T extends object>(has: Partial<T> = {}): T =>
@@ -23,9 +27,17 @@ const unused = <T extends object>(has: Partial<T> = {}): T =>
 
 type Json = Tool['operations'][string]['schema'][string];
 
+/** The cards that a bot can send are those that the modules have registered by then. */
+function sendCard(): Tool {
+  registeringAs('model-control', () => registerModelCard(unused()));
+  registeringAs('core-tools', () => registerOwnKinds(unused()));
+  registeringAs('views', () => void viewsModule().wire(unused()));
+  return sendCardTool();
+}
+
 const built: readonly Tool[] = [
   askOwnerTool(unused()),
-  sendCardTool(),
+  sendCard(),
   filesTool(unused()),
   filesWriteTool(unused()),
   shellTool(unused<Parameters<typeof shellTool>[0]>({ developer: developerTools() })),

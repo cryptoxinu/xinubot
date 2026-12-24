@@ -369,11 +369,16 @@ export class KeptFiles {
     });
   }
 
-  /** What became of a later change of the same file that is not back, whichever press it belongs to. */
+  /**
+   * What a later change of the same file, that is not back, makes of this one. What stands there now can look like the
+   * work of this one, and what the owner wrote in between is then only in the version that the later one kept.
+   */
   #later(row: Row): Pick<Row, 'state' | 'why'> | undefined {
-    return this.#where("state IN ('undo', 'left')").find(
-      (r) => r.id > row.id && r.path === row.path && r.askedAt !== null,
-    );
+    const later = this.#where("state <> 'undone'").find((r) => r.id > row.id && r.path === row.path);
+    if (later === undefined) return undefined;
+    // One that is asked for, or not looked at yet, can still go back.
+    const waits = later.state === 'undo' || later.state === 'kept';
+    return waits ? { state: 'undo', why: later.why } : { state: 'left', why: 'edited' };
   }
 
   /** One notice for each press. While something waits it is written again when there is news, and not at each try. */

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { gainsFormula } from '../../src/tools/files/formulas.ts';
-import { type Written, isPlainDocument } from '../../src/tools/files/plain-document.ts';
+import { type Written, isBesideBuild, isPlainDocument } from '../../src/tools/files/plain-document.ts';
+import { ownerRoot } from '../support/folders.ts';
 
 const bytes = (text: string): Uint8Array => Buffer.from(text);
 /** Whether a change goes through unasked. A stranger was read, unless it says otherwise. */
@@ -40,6 +43,8 @@ test('plain.names: no name of a build or an agent, in the file or in a folder ab
       'a.framework/a.txt',
       'b.PLUGIN/a.md',
     ],
+    ...['CRUSH.md', 'SOUL.md', 'MEMORY.md', 'HEARTBEAT.md', 'rules/a.md', 'Instructions/a.md'],
+    ...['steering/a.md', 'hooks/a.md', 'plugins/a.md'],
     ...['AGENT.md', 'QWEN.md', 'WARP.md', 'CONVENTIONS.md', 'agents.override.md', 'copilot-instructions.md'],
     ...['a.prompt.md', 'python.instructions.md', 'plan.chatmode.md', 'AGENTS.txt', 'x.agent.md'],
     ...[
@@ -59,10 +64,17 @@ test('plain.names: no name of a build or an agent, in the file or in a folder ab
     assert.equal(isKept(`/Users/example/code/${path}`), true, path);
 });
 
-test('plain.beside_build: a text beside a build asks once a stranger was read (F2)', () => {
+test('plain.beside_build: a text beside a build asks once a stranger was read (F2)', (t) => {
   assert.equal(isKept('/p/extra.txt', 'x', { besideBuild: true }), false);
   assert.equal(isKept('/p/extra.txt', 'x', { besideBuild: true, untrusted: false }), true);
   assert.equal(isKept('/p/extra.md', 'x', { besideBuild: true }), true, 'no build reads it');
+  // The build may stand above the folder that the owner opened.
+  const root = ownerRoot(t);
+  const file = join(root, 'project/src/deep/extra.txt');
+  mkdirSync(join(root, 'project/src/deep'), { recursive: true });
+  assert.equal(isBesideBuild(file), false);
+  writeFileSync(join(root, 'project/CMakeLists.txt'), '');
+  assert.equal(isBesideBuild(file), true);
 });
 
 test('plain.loads: no note that gains what a viewer loads or runs by itself (F3)', () => {
@@ -150,7 +162,10 @@ test('plain.new_kinds: a new file may be of more kinds, as it replaces nothing (
     assert.equal(isKept(`/p/${name}`, 'x', { untrusted: false }), true, name);
     assert.equal(isKept(`/p/${name}`, 'x', { was: 'y', untrusted: false }), false, `${name}, there already`);
   }
-  for (const name of ['package.json', 'tsconfig.build.json', 'mcp.json', 'settings.json', 'manifest.json'])
+  for (const name of [
+    ...['package.json', 'tsconfig.build.json', 'mcp.json', 'settings.json', 'manifest.json', 'hooks.json'],
+    ...['plugin.json', 'nx.json', 'turbo.json', 'keybindings.json', 'wrangler.jsonc'],
+  ])
     assert.equal(isKept(`/p/${name}`, '{}', { untrusted: false }), false, `${name} is obeyed`);
   assert.equal(isKept('/p/a.json', '{}', { untrusted: false, besideBuild: true }), false, 'beside a build');
   for (const name of ['a.yaml', 'a.toml', 'a.ini', 'a.xml', 'a.plist', 'a.svg', 'a.ics', 'a.rtf', 'a.tex'])
