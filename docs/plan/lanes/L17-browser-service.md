@@ -29,6 +29,7 @@ The brief is revised as a whole before the lane opens. This lane and L54 are bui
 | A pinned challenge that the owner solved | Control returns by itself only when the challenge is gone and the action the bot was about to send is unchanged. Comparing a form and sending it once are L46's |
 | "Tier 0" | Is called "by hand". Once L52a is built the `sign_in` card opens its sheet, and the page is reached from a line of that sheet (R-499) |
 | The tool `sign_in` | Takes `account`, or `site` (an origin) where the space has no connection for it. With `site`, code makes the row through `ensureSite` when the origin is the place of a kept login of the space or stands in the owner's own message of this run, and answers `needs_owner` otherwise (R-498). Test: `signin.by_site` |
+| Built differently (CHANGES 495 to 499) | (1) After a restart of the daemon an old tab id answers `not_found`; rule 14 opened it anew. (2) A run that holds every tab itself gets `lease_limit` at once. (3) A row made by `ensureSite` keeps in `config.namedTo` the bots he named it to, and rule 39's signed list is not needed for these while there is none. (4) An answer of rung 6 is not cached and not shared. (5) A trial of Chrome follows every start of the daemon. (6) The hostile page is `chrome.proxy_only` in `daemon/test/browser/hostile.chrome.test.ts`, the drive test `evals/live/browser`; `spikes/E3` is gone |
 | The classifier of controls | Gains two hard blocks: `hard.sign` (R-193) and `hard.password_change` (R-194). The owner does these by hand in the view |
 | Tests `live.control`, `LiveViewMinimalTests`; ST-26 | The view suite of `06-verification.md`, section 4.23, on this source, on real Chrome on the locked host; ST-26 as amended, ST-128 to ST-131 |
 | The gate | Gains the rows of that suite with the figures spike E16 fixed. L54 is `done` only with them |
@@ -276,7 +277,7 @@ tab's lease id. Every change emits `lease.changed`.
 ### From spike E3
 
 What the spike found on the host (`spike-results/E3.md`, which has the full list of flags with their reasons; the code
-to take over is in `spikes/E3/src`). It wins over the rules above where they differ.
+to take over was in `spikes/E3/src`). It wins over the rules above where they differ.
 
 | # | Rule |
 |---|---|

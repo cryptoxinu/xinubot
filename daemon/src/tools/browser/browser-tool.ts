@@ -211,7 +211,11 @@ export function browserTool(p: BrowserToolParts): Tool {
     const { outline, ...rest } = s;
     const at = { url: s.url, title: s.title, retrievedAt: ctx.clock.now() };
     const [source] = /^https?:/.test(s.url) ? ((await p.citations()?.mark(ctx.runId, [at])) ?? []) : [];
-    const said = { ...facts, ...(source === undefined ? {} : { source }), ...(rest as unknown as JsonObject) };
+    const said = {
+      ...facts,
+      ...(source === undefined ? {} : { source }),
+      ...(rest as unknown as JsonObject),
+    };
     return result(browser.labelsOf(o), said, outline);
   };
 

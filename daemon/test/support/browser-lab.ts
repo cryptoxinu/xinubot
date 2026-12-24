@@ -65,8 +65,8 @@ export function refIn(outline: string, role: string, name: string): string {
   return /\[ref=([^\]]+)\]/.exec(at[0] ?? '')?.[1] ?? assert.fail(at[0]);
 }
 
-export const testChrome = (web: FixtureWeb): Omit<BrowserOptions, 'folder'> => ({
-  ...{ test: { headless: HEADLESS, args: spki(web.identity.cert) }, ca: web.ca },
+export const testChrome = (web: FixtureWeb, headless = HEADLESS): Omit<BrowserOptions, 'folder'> => ({
+  ...{ test: { headless, args: spki(web.identity.cert) }, ca: web.ca },
   app: () => CHROME_APP ?? null,
 });
 
@@ -81,7 +81,7 @@ function putAdList(root: string, more: readonly string[]): void {
 /** The real tools, policy and engine on a real Chrome without a window, on an internet of the test. */
 export async function browserLab(
   given: TestContext | Ends,
-  { ads, ...o }: Partial<BrowserOptions> & { ads?: readonly string[] } = {},
+  { ads, headless, ...o }: Partial<BrowserOptions> & { ads?: readonly string[]; headless?: boolean } = {},
 ): Promise<BrowserLab> {
   const connections = new FakeConnections();
   const x = (await webLab(given as TestContext, {
@@ -90,7 +90,7 @@ export async function browserLab(
     },
     more: (root, web) => {
       if (ads !== undefined) putAdList(root, ads);
-      return [onRealTime(browserModule({ folder: root, ...testChrome(web), ...o }))];
+      return [onRealTime(browserModule({ folder: root, ...testChrome(web, headless), ...o }))];
     },
   })) as BrowserLab;
   Object.defineProperty(x, 'browser', { get: () => x.p.port('browser') });

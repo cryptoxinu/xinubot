@@ -5,6 +5,7 @@ import { ACTIVE, type Reader, isPaused } from '../engine/rows.ts';
 import type { Quotas, ResourceLeases } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
+import { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, EventRow, Store } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
@@ -16,6 +17,7 @@ import type { BrowserSystem } from './chrome/system.ts';
 import { ChromePages } from './chrome-pages.ts';
 import type { BrowserAct, SiteRule } from './classify.ts';
 import { TabFiles } from './files.ts';
+import { ensureSite } from './new-site.ts';
 import type { Judged } from './page/tab.ts';
 import { Running } from './running.ts';
 import { type Site, type SiteConnections, Sites, ownRule } from './sites.ts';
@@ -112,10 +114,12 @@ export class Browser implements BrowserService {
   readonly #last = new Map<string, string>();
   readonly #listeners = new Set<() => void>();
   readonly #stop = new AbortController();
+  readonly #newId: ReturnType<typeof idMaker>;
 
   constructor(p: BrowserParts) {
     this.#p = p;
     const { clock, folder } = p;
+    this.#newId = idMaker(clock);
     const store = (): Store => p.store();
     this.ads = new AdList({
       ...{ file: join(folder, 'browser', 'ad-hosts.txt'), clock, http: () => p.http() },
@@ -192,6 +196,15 @@ export class Browser implements BrowserService {
       space: o.space,
       ...(isSigningIn ? { signingIn: true } : {}),
     });
+  }
+  ensureSite(space: string, origin: string, { runId }: { runId: string }): string | null {
+    const url = URL.parse(origin);
+    if (url?.protocol !== 'https:' || url.origin !== origin)
+      throw new XinuError('invalid_argument', 'a site is given as https://name, without a path');
+    const why = this.sites.why(url, null);
+    if (why !== null) throw new XinuError('policy_blocked', why);
+    const o = { at: this.#p.clock.now(), newId: this.#newId };
+    return this.#p.store().tx((t) => ensureSite(t, { space, origin, runId }, o));
   }
   async #mayWork(): Promise<void> {
     if (this.#read(isPaused)) throw new XinuError('paused', 'Xinu Bot is paused');

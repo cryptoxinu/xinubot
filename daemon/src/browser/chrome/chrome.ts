@@ -13,6 +13,8 @@ const TRIES = 3;
 const AGAIN_MS = 500;
 /** From the order to close until nothing of it is left. */
 const GONE_MS = 10_000;
+/** So often in a row the Mac may not say which processes there are. */
+const MOST_SILENT = 4;
 const LOOK_MS = 250;
 /** Rule 4: once before the first page, and once more. */
 const SECOND_LOOK_MS = 60_000;
@@ -300,12 +302,18 @@ async function notInUse(p: ChromeParts, profile: string): Promise<void> {
 /** Only for a folder that `notInUse` has let us have: whatever is on it then is ours. */
 async function endAll(p: ChromeParts, profile: string): Promise<void> {
   const end = p.clock.elapsed() + GONE_MS;
-  for (let n = 0; ; n++) {
-    const left = await p.system.processesOf(profile);
-    if (left.length === 0) return;
-    if (p.clock.elapsed() > end)
+  for (let [signals, silent] = [0, 0]; ; await after(p.clock, LOOK_MS)) {
+    try {
+      const left = await p.system.processesOf(profile);
+      if (left.length === 0) return;
+      await p.system.end(left, signals++ === 0 ? 'SIGTERM' : 'SIGKILL');
+      silent = 0;
+    } catch (e) {
+      // A Mac that is full of other work can be too slow to say which there are: it is asked again, or they would stay.
+      if (++silent >= MOST_SILENT) throw e;
+    }
+    // Nobody is given up on who was not told to end.
+    if (signals > 2 && p.clock.elapsed() > end)
       throw new XinuError('conflict', 'the profile of the browser is in use and does not get free');
-    await p.system.end(left, n === 0 ? 'SIGTERM' : 'SIGKILL');
-    await after(p.clock, LOOK_MS);
   }
 }

@@ -466,8 +466,8 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `shell` | A | by command class: `run` (`environment`: `workspace`, `container`) | untrusted; private when a granted folder is mounted | L07 |
 | `web_search` | A | read: `search`, `x_search`; the query is cut and, in a `private` context, sent without contact details and long numbers (R-023, R-268) | untrusted | L16 |
 | `web_fetch` | A | read: `fetch`. An address the model composed never asks (R-020, step 7 (b)): in a context that is `untrusted` only it runs inside the limits of section 11 (R-261) and is refused with `use_search` beyond them, and it is refused so when the context is `private` too (R-121), whether it is fetched directly or through a listed page reader; the address is never cut (R-023) | untrusted | L16 |
-| `browser` | A | read: `open`, `snapshot`, `screenshot`, `close`. read or external_effect by the classifier: `act`, `download` | untrusted | L17 |
-| `sign_in` | A | external_effect: `sign_in(account)`. Floor when a stored credential is released at Tier 1. At Tier 0 it is internal_write: it only raises the `sign_in` card, and the owner signs in | none | L17 (Tier 0), L18 |
+| `browser` | A | read: `open`, `snapshot`, `screenshot`, `close`. read or external_effect by the classifier: `act`, `download` | per_result: always untrusted, and private with the account in a tab of a signed-in site. A page is a source: its result has `source` (`s1`) | L17 |
+| `sign_in` | A | external_effect: `sign_in(account)` or `sign_in(site)`. Floor when a stored credential is released at Tier 1. At Tier 0 it is internal_write: it only raises the `sign_in` card, and the owner signs in | none | L17 (Tier 0), L18 |
 | `memory` | A | read: `search` (at most 10 items; a model's own search never widens who knows a row, R-292). internal_write: `save`, `forget_request` | per_result; private | L12 |
 | `session_search` | A | read: `search`, `around` | private; also the labels of the thread the text came from | L12 |
 | `wiki` | deferred | read: `index`, `page`, `source`. It has no operation that writes, in either slice (R-145) | per_result: a page carries the labels of every source worked into it, so `private` and `untrusted` | L38 |
@@ -786,9 +786,28 @@ interface ConnectionView { id: string; service: string; space: string; label: st
   parts?: { id: string; service: string; name: string; words: string; paused: boolean; reason?: string }[] }
 // browser/   one Chrome for each space, chosen from the run. 'public' is an empty context without the space's cookies;
 //            an account id opens the profile, after that account's permission and identity check (R-121)
+// L17: runId is null where the owner opened the tab. A reference counts only with the snapshot it came from. Tabs that a
+// run holds itself do not make it wait. ensureSite looks the proof up itself: an address of the site in the owner's own
+// words in this thread or the one above it, or a kept login in a run that comes from him; null when there is neither.
 interface BrowserService {
-  lease(runId: string, as: 'public' | { account: string }): Promise<TabLease>;  release(leaseId: string): Promise<void>;
-  snapshot(l: TabLease): Promise<Snapshot>;  act(l: TabLease, a: BrowserAct): Promise<ActResult>;
+  lease(runId: string, as: 'public' | { account: string },
+    o?: { wait?: boolean; signal?: AbortSignal; space?: string }): Promise<TabLease>;
+  release(leaseId: string): Promise<void>;  open(l: TabLease, url: string): Promise<Snapshot>;
+  snapshot(l: TabLease, o?: { scope?: string; offset?: number }): Promise<Snapshot>;
+  act(l: TabLease, snapshotId: string, a: BrowserAct): Promise<ActResult>;
+  screenshot(l: TabLease, at?: RefAt): Promise<BlobRef>;  download(l: TabLease, at: RefAt): Promise<QuarantinedFile>;
+  form(l: TabLease): Promise<FormFacts>;  capture(l: TabLease): Promise<BlobRef>;
+  locate(l: TabLease, by: { role: string; name: string; within?: string }): Promise<RefAt[]>;
+  text(l: TabLease, at: RefAt): Promise<{ text: string; labels: Labels }>;
+  pin(leaseId: string, until: number, why: PinReason): void;  unpin(leaseId: string): void;
+  hold(leaseId: string, why: HoldReason): Promise<{ release(): Promise<void> }>;
+  holdAccount(account: string, runId: string): Promise<{ release(): Promise<void> }>;
+  showChallenge(l: TabLease, o: { cardId?: string; until: number }): Promise<'solved' | 'lost' | 'expired'>;
+  line(runId: string): { place: number; since: number } | null;  state(space: string): 'active' | 'grace' | 'stopped';
+  registerSiteRules(fn: (runId: string, origin: string) => SiteRule | null): void;
+  registerPlanned(fn: (runId: string, origin: string, text: string) => boolean): void;
+  ensureSite(space: string, origin: string, by: { runId: string }): string | null;
+  clearProfile(space: string): Promise<void>;
 }
 // modules.ts   how the daemon is put together (R-101); one entry for each lane that adds a daemon part
 interface PortMap {}                                     // each lane adds its ports by declaration merging
@@ -1304,8 +1323,8 @@ lanes are codes that exist.
 | L54 | signed body | `takeover` | `computer`, `takeId`, `gen`, `resumeHash`, `force`, `scope` (`full`, `challenge`), `record`; used once. Whole from the first build; a body that lacks `scope` or `record` is refused (R-500, R-501) |
 | L54 | socket | `want` gains `at?` (a lease of that computer); `control` gains `also?` (`at`, `name`); `record_stop` | Which tab the picture shows; the run's other tabs in work, by the site's name; the end of a recording that leaves the take (R-500) |
 | L54, L89g | interface | `registerRecorder(TakeRecorder)`; `OwnerAct` (`takeId`, `n`, `origin`, `path`, `role`, `label`, `kind`, `text?`) | One recorder at most. The judge hands it each applied event of a take with `record`, never a frame, never the text of a secret field (R-385, R-500) |
-| L17 | `ComputerSource`, more | `allowed(id, scope, e, signed)`; `target(id, at, e)` | A signed scope `challenge` reaches a pinned challenge in a tab of a kept profile; what an owner's event hit: origin, path, role, label, `secret`, `otherTab` (R-500, R-501) |
-| L17 | function, tool | `ensureSite(space, origin, by)`; `sign_in` takes `account` or `site` | A `site` connection made by code, in the state `needs_sign_in`, only for an origin from the owner's own words or the place of a kept login (R-498) |
+| L17 | `ComputerSource`, more | `allowed(id, scope, { at?, point?, signed })`; `target(id, at, point?)`; `shown(id, at?)`; `also(id, at?)`; `watch(id)`, all in `daemon/src/browser/computer.ts`; the first two answer with a promise | A signed scope `challenge` reaches a pinned challenge in a tab of a kept profile; what an owner's event hit: origin, path, role, label, `secret`, `otherTab` (R-500, R-501) |
+| L17 | function, tool | `ensureSite(space, origin, by: { runId })`; `sign_in` takes `account` or `site` | A `site` connection made by code, in the state `needs_sign_in`, only for an origin from the owner's own words or the place of a kept login (R-498). `config.namedTo` holds the bots he named it to; it counts only while he has signed no list `browser.account.<id>` |
 | L54 | run wait | `owner_takeover` | No end time; ended only by the control gate |
 | L54 | lease kind | `live_view` goes | Control is the gate's state, not a lease |
 | L54 | errors | `owner_in_control`; `stale_control` | A bot's act or look while the owner or nobody holds the computer; one that names an old `gen` |

@@ -2,7 +2,7 @@ import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { isControlSite, isPrivateHost } from '../policy/hard-blocks.ts';
-import { findItem, itemsInForce, signedItem } from '../policy/signed-items.ts';
+import { findItem, itemsInForce } from '../policy/signed-items.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import type { SiteRule } from './classify.ts';
@@ -277,10 +277,17 @@ export class Sites {
   }
 }
 
-/** By the owner's signature alone, read anew each time. */
+/**
+ * By the owner's signature, read anew each time. While there is no such list, the bot to which he named the site may use
+ * it: he signed in there for it (R-498). A list of his always wins, also one whose signature no longer holds.
+ */
 const isAllowed = (r: Reader, account: string, bot: string): boolean => {
-  const bots = signedItem(r, 'thing_setting', PLACES.account + account);
-  return Array.isArray(bots) && bots.includes(bot);
+  const list = findItem(r, 'thing_setting', PLACES.account + account);
+  if (list !== null)
+    return list.trust === 'in_force' && Array.isArray(list.value) && list.value.includes(bot);
+  const row = r.prepare('SELECT config FROM accounts WHERE id = ?').get([account]);
+  const { namedTo } = record(JSON.parse(text(row?.['config']) || '{}'));
+  return Array.isArray(namedTo) && namedTo.includes(bot);
 };
 
 function siteOf(row: Record<string, unknown>): Site {

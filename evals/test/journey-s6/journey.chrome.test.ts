@@ -56,8 +56,9 @@ test(
     };
     d.store.tx((tx) => signed(tx, entry));
     assert.equal(await d.ask(await d.thread(), 'What is new at the harbour? Read all five.'), 'needs_owner');
-    const cards = (kind: string) => d.rows('SELECT state FROM cards WHERE kind = ?', kind);
-    assert.deepEqual(cards('challenge'), [{ state: 'open' }]);
+    const cards = (kind: string) =>
+      d.rows('SELECT state FROM cards WHERE kind = ?', kind).map((c) => c['state']);
+    assert.deepEqual(cards('challenge'), ['open']);
 
     // The owner is busy. The page waits for longer than a tab that nobody uses.
     const { tabs } = d.host.port('browser') as Browser;
@@ -70,7 +71,7 @@ test(
     assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
     d.script.check();
 
-    assert.deepEqual([cards('challenge'), cards('approval')], [[{ state: 'resolved' }], []]);
+    assert.deepEqual([cards('challenge'), cards('approval')], [['resolved'], []]);
     assert.equal(touched, 0, 'the bot sent nothing to the check');
     const [last] = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id DESC LIMIT 1");
     for (const f of found) assert.ok(String(last?.['blocks']).includes(`(${f.url})`), f.url);

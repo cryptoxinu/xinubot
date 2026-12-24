@@ -129,5 +129,10 @@ export interface BrowserService {
   locate(l: TabLease, by: { role: string; name: string; within?: string }): Promise<RefAt[]>;
   text(l: TabLease, at: RefAt): Promise<{ text: string; labels: Labels }>;
   line(runId: string): { place: number; since: number } | null;
+  /**
+   * The connection of a site, made where there is none, for a run whose owner wrote an address of it or keeps a login
+   * for it (R-498). Null: neither holds. It is never signed in by this.
+   */
+  ensureSite(space: string, origin: string, by: { runId: string }): string | null;
   holdAccount(account: string, runId: string): Promise<{ release(): Promise<void> }>;
 }

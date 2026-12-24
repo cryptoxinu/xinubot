@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, test } from 'node:test';
-import { type BrowserLab, browserLab, factsOf, outlineOf, refIn } from '../support/browser-lab.ts';
+import type { JsonObject } from '@xinu/proto';
+import { type BrowserLab, SPACE, browserLab, factsOf, outlineOf, refIn } from '../support/browser-lab.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
+import type { AtWork } from '../support/engine-start.ts';
 import { page } from '../support/fixture-web.ts';
 
 const HOST = 'shop.example.org';
@@ -114,6 +116,100 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     await x.b(w, 'close', { tab });
     const third = await x.call(w, 'sign_in', { op: 'sign_in', account });
     assert.equal(said(third)['how'], 'already_signed_in', words(third));
+    await w.end();
+  });
+
+  test('signin.by_site: a site that the owner named is connected by naming it, and nothing else connects one', async () => {
+    who = null;
+    const site = `https://${HOST}`;
+    x.p.tx((t) => t.prepare("DELETE FROM accounts WHERE kind = 'site'").run([]));
+    const rows = () =>
+      x.p.read((r) => r.prepare("SELECT * FROM accounts WHERE kind = 'site' ORDER BY id").all([]));
+    const signIn = (w: AtWork, args: JsonObject) => x.call(w, 'sign_in', { op: 'sign_in', ...args });
+
+    const unnamed = await x.p.atWork();
+    assert.equal(said(await signIn(unnamed, { site }))['reason'], 'needs_owner');
+    refusedWith(await signIn(unnamed, { site: 'https://localhost' }), 'policy_blocked', /private_address/);
+    refusedWith(await signIn(unnamed, { site: 'http://shop.example.org' }), 'invalid_argument', /https/);
+    refusedWith(await signIn(unnamed, {}), 'invalid_argument', /either/);
+    assert.deepEqual([rows().length, x.p.cards('sign_in').filter((k) => k.state === 'open').length], [0, 0]);
+    await unnamed.end();
+
+    const thread = x.p.thread();
+    x.p.say(thread, `Compare the prices at ${HOST}, I sign in there myself`);
+    const w = await x.p.atWork({ thread });
+    const c = await signIn(w, { site: `${site}/prices` });
+    assert.equal(c.wait?.needs, 'sign_in', words(c));
+    const [row, ...more] = rows();
+    assert.ok(row !== undefined && more.length === 0);
+    const account = String(row['id']);
+    const { state, tier, label, origin_url } = row;
+    assert.deepEqual(
+      { state, tier, label, origin_url },
+      {
+        ...{ state: 'needs_sign_in', tier: 0, label: HOST, origin_url: site },
+      },
+    );
+    const told = x.p.read((r) =>
+      r.prepare("SELECT payload FROM events WHERE type = 'connection.changed'").all([]),
+    );
+    assert.deepEqual(
+      told.map((e) => JSON.parse(String(e['payload'])) as unknown),
+      [{ accountId: account, rev: 1 }],
+    );
+    // The owner signs in on the page and says that this is their account: the site shows no name to go by.
+    x.connections.onSignedIn = (id) => {
+      x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]));
+    };
+    const { tab } = said(c) as { tab: string };
+    assert.equal(await x.browser.challenges.look(tab, { asked: true }), true);
+    assert.deepEqual(said(await x.goOn(w, c, 'answer')), { ok: true, how: 'owner', tab });
+    assert.match(outlineOf(await x.b(w, 'open', { url: `${site}/`, account, tab })), /Prices/);
+    await x.b(w, 'close', { tab });
+
+    // Now somebody is signed in, so to name it to another bot is not enough, and a list that the owner signed wins.
+    const elsewhere = x.p.thread();
+    x.p.say(elsewhere, `And you, look at ${site} too`);
+    const other = await x.p.atWork({ thread: elsewhere, bot: 'second' });
+    refusedWith(await signIn(other, { site }), 'policy_blocked', /may not use/);
+    await other.end();
+    x.p.item('thing_setting', `browser.account.${account}`, []);
+    refusedWith(await x.b(w, 'open', { url: `${site}/`, account }), 'policy_blocked', /may not use/);
+    assert.equal(rows().length, 1);
+    await w.end();
+  });
+
+  test('signin.by_site: a login that is kept names its site, for a run that comes from the owner', async () => {
+    const site = 'https://blog.example.org';
+    const keep = (bots: unknown): void =>
+      x.p.tx((t) => {
+        t.prepare('DELETE FROM vault_items').run([]);
+        t.prepare(
+          `INSERT INTO vault_items (id, space, kind, title, places, bots, hint, plain, version, choice, state, origin,
+             created_at, updated_at)
+           VALUES ('itm_1', ?, 'login', 'Blog', ?, ?, '{}', '{}', 1, 'ask', 'in_force', 'owner', 0, 0)`,
+        ).run([
+          SPACE,
+          JSON.stringify([{ kind: 'site', origin: 'https://www.blog.example.org' }]),
+          JSON.stringify(bots),
+        ]);
+      });
+    const ensure = async (runOf: Record<string, string> = {}): Promise<string | null> => {
+      const w = await x.p.atWork(runOf);
+      const id = x.browser.ensureSite(SPACE, site, { runId: w.run.id });
+      await w.end();
+      return id;
+    };
+    assert.equal(await ensure(), null);
+    keep(['second']);
+    assert.equal(await ensure(), null, 'the login is for another bot');
+    keep('space');
+    assert.equal(await ensure({ source: 'automation' }), null, 'nobody asked for this run');
+    const id = await ensure();
+    assert.match(id ?? '', /^acc_/);
+    assert.equal(await ensure(), id);
+    const w = await x.p.atWork();
+    assert.throws(() => x.browser.ensureSite('other', site, { runId: w.run.id }), /another space/);
     await w.end();
   });
 

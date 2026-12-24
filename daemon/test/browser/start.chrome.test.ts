@@ -58,3 +58,25 @@ test(
     assert.deepEqual(readdirSync(x.parts.records), []);
   },
 );
+
+test(
+  'a Mac that does not say which processes there are is asked again, and none is left',
+  { skip },
+  async (t) => {
+    let silent = 0;
+    const x = await chromeLab(t, {
+      system: {
+        processesOf: (profile) =>
+          silent-- > 0
+            ? Promise.reject(new Error('/bin/ps gave no answer'))
+            : macBrowserSystem.processesOf(profile),
+      },
+    });
+    const c = await x.start();
+    // It hangs: nothing but a signal ends it.
+    for (const p of await c.processes()) process.kill(p.pid, 'SIGSTOP');
+    silent = 2;
+    await c.close();
+    assert.deepEqual(await macBrowserSystem.processesOf(join(x.folder, 'work')), []);
+  },
+);

@@ -88,14 +88,17 @@ export function signInTool(p: SignInParts): Tool {
   return {
     name: SIGN_IN_TOOL,
     description:
-      'Signs in to a site connection when it asks for it. The owner does it by hand; you never see a password. Gives a `tab` to go on in.',
+      'Signs in to a site for the owner’s own account there: give the `account` of its connection, or `site`, as https://name, where there is none yet. The owner does it by hand; you never see a password. Gives a `tab` to go on in.',
     load: 'always',
     operations: {
       sign_in: {
         schema: {
           type: 'object',
-          properties: { account: { type: 'string', maxLength: 64 } },
-          ...{ required: ['account'], additionalProperties: false },
+          properties: {
+            account: { type: 'string', maxLength: 64 },
+            site: { type: 'string', maxLength: 300 },
+          },
+          ...{ additionalProperties: false },
         },
         effect: () => (p.tiers().length === 0 ? 'internal_write' : 'external_effect'),
         ...{ labels: { readsPrivate: false, returnsUntrusted: false }, timeoutMs: TIMEOUT_MS },
@@ -103,10 +106,16 @@ export function signInTool(p: SignInParts): Tool {
     },
     summary: () => 'Signing in to a site',
     facts(_op, args) {
-      const { account } = args as { account: string };
+      const { account, site } = asked(args);
       const payload = new TextEncoder().encode('Sign in with what is stored for this account');
       return Promise.resolve({
-        ...{ subject: null, target: { account }, account, machine: 'host', payload },
+        ...{
+          subject: null,
+          target: account === null ? { site } : { account },
+          account,
+          machine: 'host',
+          payload,
+        },
         risks: p.tiers().length === 0 ? [] : ['credential_release'],
       });
     },
@@ -116,8 +125,11 @@ export function signInTool(p: SignInParts): Tool {
           'unsupported',
           'connections to sites are not in this build yet, so nobody can sign in',
         );
-      const { account } = args as { account: string };
-      return signIn(browser.sites.need(account, { bot: ctx.bot, space: ctx.space, signingIn: true }), ctx);
+      const { bot, space, runId } = ctx;
+      const { account: given, site } = asked(args);
+      const account = given ?? browser.ensureSite(space, site, { runId });
+      if (account === null) return answer({ ok: false, reason: 'needs_owner' }, null, UNNAMED);
+      return signIn(browser.sites.need(account, { bot, space, signingIn: true }), ctx);
     },
     async resume(_op, _args, _ctx, end) {
       const h = held.get(end.stepId);
@@ -144,6 +156,15 @@ export function signInTool(p: SignInParts): Tool {
     },
   };
 }
+/** One of the two. Of an address only its site counts. */
+function asked(args: unknown): { account: string | null; site: string } {
+  const { account, site } = args as { account?: string; site?: string };
+  if ((account === undefined) === (site === undefined))
+    throw new XinuError('invalid_argument', 'give either account or site');
+  return { account: account ?? null, site: URL.parse(site ?? '')?.origin ?? '' };
+}
+const UNNAMED =
+  'the owner has not named this site and keeps no login for it: ask them for its address, or whether you should sign in there';
 const LOST = 'the browser ended while the owner was signing in: ask once more';
 const receipt = (how: string, ctx: ToolContext) => ({
   ...{ level: 'read_back' as const, ref: { how }, at: ctx.clock.now() },

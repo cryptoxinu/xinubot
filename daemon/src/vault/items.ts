@@ -11,6 +11,7 @@ import type {
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { XinuError } from '../errors.ts';
 import { idMaker } from '../ids.ts';
+import { siteKey } from '../policy/named-sites.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import { type KeptWords, sentenceOf } from '../redact/kept.ts';
 import type { CardContent, Row, SqlDriver, Tx } from '../store/index.ts';
@@ -185,6 +186,21 @@ const moved = (): never => {
 };
 export const isMoved = (e: unknown): boolean =>
   e instanceof XinuError && e.code === 'conflict' && e.details?.['reason'] === MOVED;
+
+/** Whether a login that this bot may be given is kept for this site. */
+export const keepsLogin = (r: Reader, o: { space: string; bot: string; site: string }): boolean =>
+  r
+    .prepare(
+      `SELECT places, bots FROM vault_items
+       WHERE space = ? AND kind = 'login' AND state <> 'removed' AND choice <> 'never'`,
+    )
+    .all([o.space])
+    .some((i) => {
+      const bots = parsed<'space' | string[]>(i['bots']);
+      const places = parsed<{ origin?: string }[]>(i['places']);
+      const isHere = places.some((p) => p.origin !== undefined && siteKey(p.origin) === siteKey(o.site));
+      return isHere && (bots === 'space' || bots.includes(o.bot));
+    });
 
 const row = (r: Reader, item: string): Row | undefined =>
   r.prepare("SELECT * FROM vault_items WHERE id = ? AND state <> 'removed'").get([item]);

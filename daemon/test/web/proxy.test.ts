@@ -218,7 +218,10 @@ test('proxy.home_address: no page reaches the address of the home itself', async
   await x.clock.advance(11 * 60_000);
   assert.equal(await status(`${PUBLIC.b}:443`), 403);
   assert.equal(asked, 2);
-  assert.equal(gatewayIn('   route to: default\n    gateway: 192.168.7.1\n  interface: en0\n'), '192.168.7.1');
+  assert.equal(
+    gatewayIn('   route to: default\n    gateway: 192.168.7.1\n  interface: en0\n'),
+    '192.168.7.1',
+  );
   assert.equal(gatewayIn('gateway: link#4'), null);
   assert.equal(outerAddressIn(Uint8Array.of(0, 128, 0, 0, 0, 0, 0, 9, 45, 20, 0, 2)), PUBLIC.b);
   assert.equal(outerAddressIn(Uint8Array.of(0, 128, 0, 3, 0, 0, 0, 9, 45, 20, 0, 2)), null);

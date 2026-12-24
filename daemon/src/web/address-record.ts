@@ -1,6 +1,6 @@
 import type { Json, MessageBlock } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { addressIn, ownParts, ownWords } from '../policy/named-sites.ts';
+import { addressIn, ownParts, ownWords, siteKey } from '../policy/named-sites.ts';
 import type { AddressFacts } from '../policy/types.ts';
 import { Registry } from '../registry.ts';
 import type { BlobStore, Store } from '../store/index.ts';
@@ -101,6 +101,13 @@ export function differing(given: string, now: string): number {
 /** Whether the owner wrote this very address in this thread or in the one that gave it its task. */
 export function isGivenByOwner(r: Reader, threadId: string, url: string): boolean {
   const asked = plainAddress(url)?.href;
+  return asked !== undefined && ownAddresses(r, threadId).some((u) => u.href === asked);
+}
+/** Whether the owner wrote an address of this site there. With and without `www.` is one site. */
+export const isSiteOfOwner = (r: Reader, threadId: string, origin: string): boolean =>
+  ownAddresses(r, threadId).some((u) => siteKey(u.origin) === siteKey(origin));
+
+function ownAddresses(r: Reader, threadId: string): URL[] {
   const blocks = threadsAbove(r, threadId).flatMap((id) =>
     messagesIn(r, id).flatMap((m) => (m.own ? m.blocks : [])),
   );
@@ -108,7 +115,7 @@ export function isGivenByOwner(r: Reader, threadId: string, url: string): boolea
     ...ownWords(b).flatMap((w) => [addressIn(w) ?? [], addressesIn(w)].flat()),
     ...ownParts(b).flatMap(addressesIn),
   ]);
-  return asked !== undefined && own.some((u) => plainAddress(u)?.href === asked);
+  return own.flatMap((u) => plainAddress(u) ?? []);
 }
 
 const rankOf = (from: string): number => (from === 'owner' ? 0 : from === 'search' ? 1 : 2);
