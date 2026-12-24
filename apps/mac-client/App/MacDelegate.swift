@@ -18,8 +18,15 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
 
 /// The empty toolbar gives the three buttons of the window the height of the header beside them.
 struct WindowSetup: NSViewRepresentable {
+  let hidesButtons: Bool
+
   func makeNSView(context: Context) -> NSView { Finder() }
-  func updateNSView(_ view: NSView, context: Context) {}
+
+  func updateNSView(_ view: NSView, context: Context) {
+    for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+      view.window?.standardWindowButton(button)?.isHidden = hidesButtons
+    }
+  }
 
   private final class Finder: NSView {
     override func viewDidMoveToWindow() {

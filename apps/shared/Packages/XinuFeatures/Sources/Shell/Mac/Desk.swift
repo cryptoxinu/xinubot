@@ -117,7 +117,8 @@ public final class Desk {
   /// Gives the panel the whole window, or puts it back beside the talk.
   public func fill(_ on: Bool) { if !isSigning { isFull = on && panel != nil } }
 
-  var isTakenOver: Bool { isFull && panel?.surface == Self.computer }
+  /// The bot's computer covers the window, the three buttons of the window included.
+  public var isTakenOver: Bool { isFull && panel?.surface == Self.computer }
 
   public func closePanel() {
     guard !isSigning else { return }

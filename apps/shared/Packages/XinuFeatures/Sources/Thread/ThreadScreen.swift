@@ -261,7 +261,7 @@ private struct TimelineRowView: View {
     case .card(let card):
       TalkSide(isOwner: false, isCard: true) {
         ThreadCard(card: card, model: model, bot: bot, stage: stage)
-          .frame(maxWidth: Compat.isPhone ? nil : Size.macCard)
+          .frame(maxWidth: Compat.isPhone ? nil : Size.macCard, alignment: .leading)
       }
     case .waiting(let item):
       WaitingMessage(

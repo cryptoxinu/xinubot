@@ -17,7 +17,7 @@ struct XinuMacApp: App {
         .frame(
           minWidth: Size.Mac.smallestWindow.width, minHeight: Size.Mac.smallestWindow.height
         )
-        .background(WindowSetup())
+        .background(WindowSetup(hidesButtons: desk.isTakenOver))
     }
     .windowStyle(.hiddenTitleBar)
     .windowResizability(.contentMinSize)

@@ -41,6 +41,7 @@ public struct WelcomeScreen: View {
       }
       .font(Letters.message).multilineTextAlignment(.center)
       Pill("Pair with your Mac", size: .large, id: "welcome.pair", action: start)
+        .frame(maxWidth: Compat.isPhone ? nil : Size.Mac.computer)
         .padding(.top, Space.xxl + Space.card)
     }
     .foregroundStyle(Tint.ink)
