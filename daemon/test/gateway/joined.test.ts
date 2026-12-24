@@ -6,23 +6,20 @@ import { loopback } from '../../src/gateway/loopback.ts';
 import { gatewayModule } from '../../src/gateway/module.ts';
 import { acknowledged } from '../../src/gateway/ports.ts';
 import type { Host } from '../../src/host.ts';
-import { modules } from '../../src/modules.ts';
 import { reply, send } from '../fakes/fixture-tools.ts';
 import { putCard } from '../support/cards.ts';
 import { rest } from '../support/engine-start.ts';
 import { FakePairingHost, identityOf } from '../support/fake-gateway.ts';
+import { shipped } from '../support/shipped.ts';
 import { paired } from '../support/paired.ts';
 import { policyStart } from '../support/policy-start.ts';
 import { ScriptedClients, until } from '../support/scripted-client.ts';
 
 test('joined.order: who uses a part comes after it', async (t) => {
   const { g } = await paired(t);
-  const names = modules({ dir: g.dir, redactor: g.f.redactor, address: { port: 0 } }).map(
-    (m) => m.module.name,
-  );
+  const names = shipped({ dir: g.dir, redactor: g.f.redactor }).map((m) => m.module.name);
   assert.deepEqual(names, [
-    ...['store', 'dev-secrets', 'models', 'development-stand-ins', 'agent-stand-ins'],
-    ...['policy', 'engine', 'gateway'],
+    ...['store', 'helper', 'models', 'agent-stand-ins', 'policy', 'engine', 'gateway'],
   ]);
 });
 

@@ -24,12 +24,12 @@ import { XinuError } from '../../src/errors.ts';
 import type { PauseSwitch } from '../../src/engine/types.ts';
 import { StoredAuditLog } from '../../src/audit/log.ts';
 import { mountAudit } from '../../src/policy/routes.ts';
-import { modules as shipped } from '../../src/modules.ts';
 import type { AuditSink, EngineControl } from '../../src/ports.ts';
 import type { Tx } from '../../src/store/index.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import type { FakeClock } from './fake-clock.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
+import { shipped } from './shipped.ts';
 import { NO_LABELS } from './temp-store.ts';
 
 export const identityOf = (key: SigningKey): IdentityKey => ({

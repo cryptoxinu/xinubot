@@ -4,7 +4,9 @@ import { once } from 'node:events';
 import { chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import type { Duplex, Readable } from 'node:stream';
 import { type TestContext, test } from 'node:test';
+import { FakeHelper } from '../support/fake-helper.ts';
 import { freePort } from '../support/program.ts';
 import { tempRoot } from '../support/temp-store.ts';
 
@@ -40,12 +42,13 @@ async function daemon(t: TestContext, root: string, ...flags: string[]): Promise
   delete env['NODE_TEST_CONTEXT'];
   const p = spawn(process.execPath, [...flags, MAIN, '--data', root, '--port', String(await freePort())], {
     env,
-    stdio: ['ignore', 'ignore', 'pipe'],
+    stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
   });
+  new FakeHelper({ fixtures: {}, stream: p.stdio[3] as Duplex });
   t.after(() => p.kill('SIGKILL'));
   const lines: string[] = [];
   const waiting = new Map(STEPS.map((s) => [s, Promise.withResolvers<void>()]));
-  createInterface(p.stderr).on('line', (l) => {
+  createInterface(p.stderr as Readable).on('line', (l) => {
     lines.push(l);
     const step = /"event":"start\.step","step":"(\w+)"/.exec(l)?.[1];
     waiting.get(step ?? '')?.resolve();
@@ -63,7 +66,9 @@ test('start.order: the program starts with its own list, refuses a second one, a
   const first = await daemon(t, root);
   await first.reached('work');
   const second = await daemon(t, root);
-  assert.equal(await second.ended, 1);
+  // Xinu Host waits after 75 and does not count it as a fall.
+  assert.equal(await second.ended, 75);
+  assert.match(second.lines.join('\n'), /"event":"start\.failed","step":"restore","reason":"writer_taken"/);
   assert.match(second.lines.join('\n'), /stopped at the step restore\. another process holds the database/);
   first.process.kill('SIGTERM');
   assert.equal(await first.ended, 0);

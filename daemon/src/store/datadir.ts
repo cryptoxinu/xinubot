@@ -43,6 +43,12 @@ export const dataDir = (root: string): DataDir => ({
   blobs: join(root, 'blobs'),
 });
 
+/** The folders that Xinu Host gave this process, so that a program it starts writes nothing outside the data folder. */
+const ownFolders = (): Record<string, string | undefined> => {
+  const { HOME, TMPDIR, XDG_CACHE_HOME } = process.env;
+  return { HOME, TMPDIR, XDG_CACHE_HOME };
+};
+
 /** How many paths go to one call of `ls`: a command line has a greatest length. */
 const BATCH = 1000;
 
@@ -53,7 +59,7 @@ function withExtraEntries(paths: readonly string[]): string | undefined {
   for (let at = 0; at < paths.length; at += BATCH) {
     const { stdout, status, error } = spawnSync('/bin/ls', [flags, '--', ...paths.slice(at, at + BATCH)], {
       encoding: 'utf8',
-      env: { LC_ALL: 'C' },
+      env: { ...ownFolders(), LC_ALL: 'C' },
       maxBuffer: 64 * 1024 * 1024,
     });
     // 1: a file went while the others were listed, as when another daemon is at work here.

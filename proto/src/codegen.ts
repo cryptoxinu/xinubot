@@ -2,6 +2,7 @@ import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wri
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { generateHelperSchema } from './gen-helper-schema.ts';
 import { compareWithContracts, generateInventory } from './gen-inventory.ts';
 import { generateSwift, generateSwiftTypeList } from './gen-swift.ts';
 import { generateIndex, generateReceived } from './gen-ts.ts';
@@ -13,6 +14,7 @@ import { buildSchema, readRaw } from './schema.ts';
 const TS = 'proto/gen/ts';
 const PACKAGE = 'apps/shared/Packages/XinuProtocol';
 const SWIFT = `${PACKAGE}/Sources/XinuProtocol`;
+const HELPER = 'apps/mac/Packages/HelperCore/Sources/Schema/HelperSchemaText.swift';
 
 /** Every generated file by its path. Throws when the schema breaks a rule of the linter. */
 function generate(root: string): Map<string, string> {
@@ -28,6 +30,7 @@ function generate(root: string): Map<string, string> {
     ['proto/INVENTORY.md', generateInventory(schema)],
     ['proto/fixtures/types.json', generateFixtures(schema)],
     [`${PACKAGE}/Tests/XinuProtocolTests/AllTypes.swift`, generateSwiftTypeList(schema)],
+    [HELPER, generateHelperSchema(schema)],
     ...Object.entries(generateSwift(schema)).map(([name, text]): [string, string] => [
       `${SWIFT}/${name}`,
       text,

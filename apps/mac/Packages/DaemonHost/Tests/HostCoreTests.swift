@@ -1,0 +1,432 @@
+import Foundation
+import HelperCore
+import HelperTestSupport
+import Synchronization
+import Testing
+import XinuProtocol
+
+@testable import DaemonHost
+
+private final class Memory: SecretVault, StateStorage {
+  private let items = Mutex<[String: Data]>([:])
+  func read(_ name: String) throws -> Data? { items.withLock { $0[name] } }
+  func write(_ name: String, _ value: Data) throws { items.withLock { $0[name] = value } }
+  func delete(_ name: String) throws { items.withLock { _ = $0.removeValue(forKey: name) } }
+  func list() throws -> [StoredSecret] { [] }
+  func load() throws -> Data? { try read("state") }
+  func save(_ data: Data) throws { try write("state", data) }
+}
+
+private struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRunner, OwnerPrompts {
+  var yes = true
+  func session() -> SessionState {
+    SessionState(loggedIn: true, onConsole: true, locked: false, displayOn: true, lidClosed: nil)
+  }
+  func bootTime() -> Int { 1 }
+  func macosBuild() -> String { "test" }
+  func loadPerCore() -> Double { 0 }
+  func freeDiskBytes() -> Int { 1 }
+  func block(_ name: String, seconds: Int) -> UInt32? { 1 }
+  func release(_ id: UInt32) {}
+  func show(title: String, text: String) async -> Bool { true }
+  func status(_ namespace: String) -> Permission { .notAsked }
+  func ask(_ namespace: String) async -> Bool { false }
+  func run(_ path: String, _ arguments: [String]) async -> CommandResult? { nil }
+  func confirm(_ question: OwnerQuestion) async throws -> Bool { yes }
+}
+
+/// A daemon in shell: it greets, then gives each later line the next answer.
+private func daemon(_ answers: [String]) throws -> Launcher {
+  let all = answers.map { "read line <&3; echo '\($0)' >&3" }.joined(separator: "\n")
+  return try shell(
+    """
+    echo '{"jsonrpc":"2.0","id":1,"method":"system.health","params":{"schemaVersion":1}}' >&3
+    read line <&3
+    \(all)
+    while read line <&3; do :; done
+    """)
+}
+
+private func answer(_ id: Int, _ result: String) -> String {
+  "{\"jsonrpc\":\"2.0\",\"id\":\(id),\"result\":\(result)}"
+}
+
+/// A daemon in shell that leaves the first call of `method` without an answer, and gives every other call the result of
+/// its method. What it was asked stands in the log.
+private func daemon(missing method: String, _ results: [String: String], _ log: Lines) throws
+  -> Launcher
+{
+  let cases = results.map { "*\($0.key)*) result='\($0.value)';;" }.joined(separator: "\n")
+  return try shell(
+    """
+    echo '{"jsonrpc":"2.0","id":1,"method":"system.health","params":{"schemaVersion":1}}' >&3
+    missed=
+    while read line <&3; do
+      case "$line" in *'"method"'*) ;; *) continue;; esac
+      echo "$line" >&2
+      case "$line" in *\(method)*) if [ -z "$missed" ]; then missed=1; continue; fi;; esac
+      id=${line#*\\"id\\":}; id=${id%%[,\\}]*}
+      case "$line" in
+      \(cases)
+      esac
+      echo "{\\"jsonrpc\\":\\"2.0\\",\\"id\\":$id,\\"result\\":$result}" >&3
+    done
+    """, log: log)
+}
+
+private struct Bench {
+  let core: HostCore
+  let clock = TestClock()
+  let launchd = StubLaunchd()
+  let scratch: Scratch
+  let run: RunFolder
+
+  init(
+    _ launcher: any DaemonLaunching, says yes: Bool = true,
+    table: any ProcessTable = SystemProcesses()
+  ) throws {
+    scratch = try Scratch()
+    run = RunFolder(data: scratch.url)
+    let quiet = Quiet(yes: yes)
+    let memory = Memory()
+    let state = try StateBox(storage: memory)
+    let posture = Posture(
+      commands: quiet, home: scratch.url.path, privateFolders: [], programs: [], browsers: [],
+      administrators: { nil })
+    let monitor = HealthMonitor(
+      state: state, posture: posture, commands: quiet, permissions: quiet, mac: quiet, clock: clock,
+      version: "1", profile: { nil })
+    let service = HelperService(
+      .init(
+        state: state, secrets: Secrets(vault: memory), mac: quiet, sleep: quiet, notices: quiet,
+        prompts: quiet, permissions: quiet, clock: clock, appVersion: "1",
+        posture: { monitor.postureRows() }, dates: { monitor.dateRows() }, wantsEnclave: true))
+    core = HostCore(
+      .init(
+        service: service, monitor: monitor, state: state, clock: clock, run: run,
+        table: table, launchd: launchd, launcher: launcher, isOurs: { true },
+        notices: quiet, labels: ["our.job"]))
+  }
+
+  func running() async {
+    for await now in await core.supervisor.conditions() where now == .greeted { return }
+  }
+  func kill() {
+    for one in run.records().all where one.role == "daemon" { Darwin.kill(-one.pid, SIGKILL) }
+  }
+}
+
+extension Result where Failure == any Error {
+  fileprivate init(_ work: () async throws -> Success) async {
+    do { self = .success(try await work()) } catch { self = .failure(error) }
+  }
+}
+
+private func status(serving: Bool = true, paused: Bool = false) -> String {
+  #"{"serving":\#(serving),"port":1,"paused":\#(paused),"epoch":4,"counts":{"approval":2},"components":[{"component":"module.x","state":"degraded","detail":"It fell."}]}"#
+}
+
+@Suite("host-core") struct HostCoreTests {
+  @Test func theStartedDaemonIsGreetedAndAsked() async throws {
+    let b = try Bench(daemon([answer(1, status(paused: true))]))
+    await b.core.begin()
+    await b.running()
+    let records = b.run.records().all
+    #expect(Set(records.map(\.role)) == ["host", "daemon"])
+    #expect(records.allSatisfy { $0.startedMicros != nil && $0.boot != nil })
+    let view = await b.core.look()
+    #expect(view.state == .serving && view.status?.paused == true)
+    #expect(view.rows.contains { $0.component == "daemon" && $0.state == "ok" })
+    #expect(view.rows.contains { $0.component == "module.x" && $0.sentence == "It fell." })
+    b.kill()
+  }
+
+  @Test func aGreetingAloneIsNotWorking() async throws {
+    let b = try Bench(daemon([answer(1, status(serving: false)), "nothing"]))
+    await b.core.begin()
+    #expect(await b.core.look().state == .starting)
+    await b.running()
+    // It answers, and serves nothing yet.
+    let first = await b.core.look()
+    #expect(first.state == .starting && first.status?.serving == false)
+    #expect(!first.rows.contains { $0.component == "daemon" && $0.weight == .fine })
+    b.kill()
+  }
+
+  @Test func aGreetingWithoutAnAnswerIsStartingAndThenSilent() async throws {
+    let b = try Bench(daemon([]))
+    let (core, clock) = (b.core, b.clock)
+    await core.begin()
+    await b.running()
+    async let early = core.look()
+    await until { clock.waits(5) }
+    clock.advance(5)
+    #expect(await early.state == .starting)
+    clock.advance(HostCore.startPatience)
+    async let late = core.look()
+    await until { clock.waits(5) }
+    clock.advance(5)
+    #expect(await late.state == .silent)
+    b.kill()
+  }
+
+  @Test func aMissedAnswerAfterAGoodOneIsSilentAndKeepsNothingOld() async throws {
+    let b = try Bench(daemon([answer(1, status()), "nothing"]))
+    let (core, clock) = (b.core, b.clock)
+    await core.begin()
+    await b.running()
+    #expect(await core.look().state == .serving)
+    async let second = core.look()
+    await until { clock.waits(5) }
+    clock.advance(5)
+    let view = await second
+    #expect(view.state == .silent && view.status == nil)
+    #expect(view.rows.contains { $0.component == "daemon" && $0.weight == .critical })
+    #expect(!view.rows.contains { $0.component == "module.x" })
+    // After its end the last answer does not count either.
+    b.kill()
+    for await now in await core.supervisor.conditions() where now == .retrying { break }
+    #expect(await core.look().state == .retrying)
+    await core.end()
+  }
+
+  @Test func aPauseIsSaidOnlyOnTheDaemonsWord() async throws {
+    let b = try Bench(daemon([answer(1, #"{"ok":true}"#), "nothing"]))
+    let (core, clock) = (b.core, b.clock)
+    #expect(await core.pause() == .noAnswer)
+    await core.begin()
+    await b.running()
+    #expect(await core.pause() == .paused)
+    async let second = core.pause()
+    await until { clock.waits(2) }
+    clock.advance(2)
+    #expect(await second == .noAnswer)
+    b.kill()
+  }
+
+  @Test func aPauseBeforeAPlannedStopSaysWhenTheMacIsBack() async throws {
+    let log = Lines()
+    let b = try Bench(daemon(missing: "nothing", ["daemon.pause": #"{"ok":true}"#], log))
+    await b.core.begin()
+    await b.running()
+    #expect(await b.core.pause() == .paused)
+    // What the daemon says to its log arrives apart from its answer.
+    await until { log.text.contains("daemon.pause") }
+    #expect(!log.text.contains("expectedBackAt"))
+    #expect(await b.core.pause(expectedBackAt: Date(timeIntervalSince1970: 1000)) == .paused)
+    await until { log.text.contains(#""expectedBackAt":1000000"#) }
+    b.kill()
+  }
+
+  @Test func aRevocationWaitsUntilTheDaemonHasSaidThatItKnows() async throws {
+    // It misses the first time, as one that falls at that moment does.
+    let log = Lines()
+    let results = [
+      "daemon.status": status(), "device_revoke": #"{"ok":true}"#,
+      "device_list": #"{"devices":[]}"#,
+    ]
+    let b = try Bench(daemon(missing: "device_revoke", results, log))
+    let (core, clock) = (b.core, b.clock)
+    try await core.revoke("dev_01JZ0000000000000000000000")
+    #expect(core.service.enrolment.isRevoked("dev_01JZ0000000000000000000000"))
+    var devices = await core.devices()
+    #expect(
+      devices.paired == nil && devices.pending.map(\.id) == ["dev_01JZ0000000000000000000000"])
+    await core.begin()
+    await until { log.text.contains("device_revoke") && clock.waits(10) }
+    #expect(!core.service.enrolment.pendingRevocations.isEmpty)
+    clock.advance(10)
+    // The next look tells it again, and does not wait for it.
+    while !core.service.enrolment.pendingRevocations.isEmpty {
+      #expect(await core.look().state == .serving)
+    }
+    devices = await core.devices()
+    #expect(devices == HostDevices(paired: [], pending: []))
+    #expect(core.service.enrolment.isRevoked("dev_01JZ0000000000000000000000"))
+    b.kill()
+  }
+
+  /// The daemon answers for its status and then not for the revocation.
+  @Test func aRevocationHoldsUpNoLookAndKeepsNoOldAnswer() async throws {
+    let log = Lines()
+    let b = try Bench(daemon(missing: "device_revoke", ["daemon.status": status()], log))
+    let (core, clock) = (b.core, b.clock)
+    await core.begin()
+    await b.running()
+    try core.service.enrolment.deviceRevoked(
+      "dev_01JZ0000000000000000000000", keyIds: [], isPending: true)
+    let isDone = Mutex(false)
+    let look = Task {
+      defer { isDone.withLock { $0 = true } }
+      return await core.look()
+    }
+    await until { log.text.contains("device_revoke") && clock.waits(10) }
+    for _ in 0..<2000 where !isDone.withLock({ $0 }) { await Task.yield() }
+    #expect(isDone.withLock { $0 }, "the look waits for the revocation")
+    b.kill()
+    let view = await look.value
+    #expect(view.pendingRevocations == ["dev_01JZ0000000000000000000000"])
+    for await now in await core.supervisor.conditions() where now == .retrying { break }
+    #expect(await core.look().state == .retrying)
+    await core.end()
+  }
+
+  @Test func aRevokedDeviceIsNotAmongThePaired() async throws {
+    let id = { (n: Int) in "dev_01JZ000000000000000000000\(n)" }
+    let row = { (n: Int, state: String) in
+      #"{"id":"\#(id(n))","name":"D\#(n)","kind":"phone","state":"\#(state)","canApprove":true,"hostInstalled":false,"presence":"idle"}"#
+    }
+    let rows = [row(1, "enrolled"), row(2, "revoked"), row(3, "enrolled")].joined(separator: ",")
+    let b = try Bench(daemon([answer(1, #"{"devices":[\#(rows)]}"#)]))
+    // The daemon itself had this one revoked here, and its list is behind.
+    try b.core.service.enrolment.deviceRevoked(id(3), keyIds: [])
+    await b.core.begin()
+    await b.running()
+    let devices = await b.core.devices()
+    #expect(devices.paired?.map(\.name) == ["D1"])
+    #expect(devices.pending.isEmpty)
+    b.kill()
+  }
+
+  @Test func aResumeWithoutAnAnswerIsLookedUpFirst() async throws {
+    for paused in [false, true] {
+      let log = Lines()
+      let results = ["daemon.status": status(paused: paused)]
+      let b = try Bench(daemon(missing: "daemon.resume", results, log))
+      let (core, clock) = (b.core, b.clock)
+      await core.begin()
+      await b.running()
+      async let result = Result { try await core.resume() }
+      await until { log.text.contains("daemon.resume") && clock.waits(10) }
+      clock.advance(10)
+      switch await result {
+      case .success(let isResumed): #expect(isResumed && !paused)
+      case .failure(let failure):
+        #expect((failure as? HelperFailure)?.code == .outcomeUnknown && paused)
+      }
+      b.kill()
+    }
+  }
+
+  @Test func afterAStopItStartsOnlyWithTheOwnersWordAndPaused() async throws {
+    let refused = try Bench(StubLauncher(), says: false)
+    try refused.run.markStopped()
+    await refused.core.begin()
+    #expect(refused.core.isStopped)
+    #expect(try await refused.core.startAgain() == false)
+    #expect(refused.core.isStopped)
+
+    let launcher = StubLauncher()
+    let b = try Bench(launcher)
+    try b.run.markStopped()
+    await b.core.begin()
+    #expect(launcher.count == 0)
+    #expect(try await b.core.startAgain())
+    await until { launcher.count == 1 }
+    #expect(b.launchd.calls.withLock { $0 } == ["enable our.job"])
+    #expect(!b.core.isStopped)
+    let mark = b.run.folder.appending(path: "start-paused").path()
+    #expect(fileFacts(mark)?.mode == 0o600)
+    launcher.last.end(DaemonExit(code: 0))
+  }
+
+  @Test func aStartAtLoginThatStaysOffIsSaid() async throws {
+    let b = try Bench(StubLauncher())
+    try b.run.markStopped()
+    b.launchd.job.withLock { $0.obeys = false }
+    await #expect(throws: HelperFailure.self) { try await b.core.startAgain() }
+    #expect(b.core.isStopped)
+  }
+}
+
+/// `xinu-stop` as the menu sees it, with the very same core and no process of its own.
+private final class ToolInside: StopTool {
+  private let core: StopCore
+  private let known = AsyncStream.makeStream(of: Void.self)
+  private let ended = AsyncStream.makeStream(of: Void.self)
+  private let work = Mutex<Task<Bool, Never>?>(nil)
+  init(_ core: StopCore) {
+    self.core = core
+    let (known, ended) = (known.continuation, ended.stream)
+    work.withLock {
+      $0 = Task {
+        await core.stop {
+          known.finish()
+          for await _ in ended {}
+        }.isStopped
+      }
+    }
+  }
+  func noted() async { for await _ in known.stream {} }
+  func goOn() { ended.continuation.finish() }
+  func verdict() async -> Bool { await work.withLock { $0 }!.value }
+}
+
+@Suite("menu-stop") struct MenuStopTests {
+  private func stop(_ child: Set<Int32>) async throws -> (Bench, StubTable, StubDaemon) {
+    let launcher = StubLauncher()
+    let table = launcher.table
+    let b = try Bench(launcher, table: table)
+    await b.core.begin()
+    await until { launcher.count == 1 }
+    // The clock below runs ahead of the disk, so the record has to be there first.
+    await until { !b.run.records().all.isEmpty }
+    let daemon = launcher.last
+    table.rows.withLock { $0[7] = .init(start: 2, group: daemon.pid, obeys: child) }
+    let core = StopCore(
+      run: b.run, labels: ["our.job"], app: "/A.app", launchd: b.launchd, table: table,
+      clock: b.clock)
+    // The daemon ends when it is asked to, as a healthy one does. Its child stays.
+    let host = b.core
+    await finish(b.clock) { await host.stopEverything { ToolInside(core) } }
+    return (b, table, daemon)
+  }
+
+  @Test func aChildThatOutlivesTheDaemonEndsByForce() async throws {
+    let (b, table, daemon) = try await stop([SIGKILL])
+    #expect(table.rows.withLock { $0.isEmpty })
+    let signals = table.signals.withLock { $0 }
+    #expect(signals.contains { $0.pid == 7 && $0.signal == SIGKILL })
+    #expect(!signals.contains { $0.pid == daemon.pid && $0.signal == SIGKILL })
+    // Xinu Host is the last to go.
+    #expect(signals.last?.pid == getpid())
+    #expect(b.run.mark == .stopped && b.core.stopMark == .stopped)
+    #expect(b.run.records().all.isEmpty)
+  }
+
+  @Test func aChildThatStaysIsSaidInTheMenu() async throws {
+    let (b, table, daemon) = try await stop([])
+    #expect(b.core.stopMark == .incomplete)
+    let view = await b.core.look()
+    #expect(view.state == .stopIncomplete)
+    #expect(view.rows.contains { $0.component == "daemon" && $0.weight == .critical })
+    #expect(b.run.records().all.contains { $0.pid == daemon.pid })
+    // The app lives on to say it.
+    #expect(!table.signals.withLock { $0.contains { $0.pid == getpid() } })
+    #expect(!b.launchd.calls.withLock { $0.contains("unload our.job") })
+  }
+
+  @Test func aToolThatCannotStartIsIncomplete() async throws {
+    let launcher = StubLauncher()
+    let b = try Bench(launcher, table: launcher.table)
+    await b.core.begin()
+    await until { launcher.count == 1 }
+    let host = b.core
+    await finish(b.clock) { await host.stopEverything { throw CancellationError() } }
+    #expect(b.core.stopMark == .incomplete)
+    #expect(launcher.table.rows.withLock { $0.isEmpty })
+  }
+
+  @Test func theToolIsFollowedToItsEnd() async throws {
+    let shell = URL(filePath: "/bin/sh")
+    let good = try StopProcess(shell, ["-c", "echo noted; cat >/dev/null; exit 0"])
+    await good.noted()
+    good.goOn()
+    #expect(await good.verdict())
+    let bad = try StopProcess(shell, ["-c", "exit 1"])
+    await bad.noted()
+    bad.goOn()
+    #expect(await bad.verdict() == false)
+    #expect(throws: (any Error).self) { try StopProcess(URL(filePath: "/no/such/tool"), []) }
+  }
+}

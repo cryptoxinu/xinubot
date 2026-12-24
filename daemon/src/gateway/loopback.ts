@@ -5,8 +5,8 @@ import type { Listener } from './ports.ts';
 
 /** The port of the daemon (E7). Another one comes from the local configuration alone. */
 export const PORT = 47_615;
-/** The exit code of a start that stopped because another program has the port. */
-export const EXIT_PORT_TAKEN = 75;
+/** The exit code of a start that stopped because another program holds the port or the data folder. */
+export const EXIT_BUSY = 75;
 const HERE = '127.0.0.1';
 
 /** Where the daemon listens on this Mac and under which name it is reached from elsewhere. */
