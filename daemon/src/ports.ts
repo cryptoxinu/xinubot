@@ -26,6 +26,8 @@ export interface Redactor {
   redactJson(v: Json, place: RedactPlace): { value: Json; hits: RedactHit[] };
   /** Leaves this text alone from now on, since the owner has said that it is no secret. The answer takes that back. */
   keep(text: string): () => void;
+  /** Whether this is, or is a whole part of, a text that is kept so. */
+  isKept(secret: string): boolean;
 }
 
 /** Writes an audit row in the caller's transaction. Throws when it cannot, so that the caller's work fails too. */

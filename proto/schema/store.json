@@ -1197,6 +1197,8 @@
         "host_wrap": { "type": "json", "optional": true, "mark": "content" },
         "blob": { "type": "text", "optional": true, "mark": "content" },
         "fields": { "type": "json", "mark": "metadata" },
+        "hint": { "type": "json", "mark": "content" },
+        "plain": { "type": "json", "mark": "content" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["item_id", "version"]
@@ -1211,6 +1213,12 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["source", "item_id"]
+    },
+    "vault_kept": {
+      "columns": {
+        "source": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      }
     }
   },
   "fts": {

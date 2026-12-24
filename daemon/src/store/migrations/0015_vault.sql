@@ -36,6 +36,9 @@ CREATE TABLE vault_versions (
   host_wrap TEXT CHECK (json_valid(host_wrap)),
   blob TEXT,
   fields TEXT NOT NULL CHECK (json_valid(fields)),
+  -- What the item showed while this version was in force.
+  hint TEXT NOT NULL CHECK (json_valid(hint)),
+  plain TEXT NOT NULL CHECK (json_valid(plain)),
   created_at INTEGER NOT NULL,
   PRIMARY KEY (item_id, version)
 ) STRICT;
@@ -53,3 +56,9 @@ CREATE TABLE vault_takes (
   FOREIGN KEY (item_id, version) REFERENCES vault_versions (item_id, version) ON DELETE CASCADE
 ) STRICT;
 CREATE INDEX vault_takes_by_item ON vault_takes (item_id, version);
+
+-- The messages and cards with a text that the owner put back, which the redactor leaves alone from then on.
+CREATE TABLE vault_kept (
+  source TEXT PRIMARY KEY NOT NULL,
+  created_at INTEGER NOT NULL
+) STRICT;

@@ -65,6 +65,10 @@ export interface WholeDaemon {
   /** The model: what it was asked, and what it says. */
   script: ScriptedProvider;
   server: WireServer;
+  /** Xinu Host, with the vault that it keeps. */
+  mac: FakeHelper;
+  /** The data folder. */
+  root: string;
   /** The log. */
   lines: string[];
   /** A phone that is paired, and holds an approval key. */
@@ -176,7 +180,7 @@ export async function wholeDaemon(
     .pair(host.port('pairing').begin().qr);
   const rows: WholeDaemon['rows'] = (sql, ...params) => store.readTx((r) => r.prepare(sql).all(params));
   const x: WholeDaemon = {
-    ...{ host, store, port, script, server, lines, phone, rows },
+    ...{ host, store, port, script, server, mac, root, lines, phone, rows },
     async thread() {
       const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
       return (thread as { id: string }).id;

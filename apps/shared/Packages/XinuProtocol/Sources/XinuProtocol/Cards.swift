@@ -154,12 +154,14 @@ public struct QuestionCard: Codable, Sendable, Equatable {
   public var options: [String]?
   public var allowFreeText: Bool
   public var answer: String?
+  public var answerRanges: [TextRange]?
 
-  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool, answer: String? = nil) {
+  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool, answer: String? = nil, answerRanges: [TextRange]? = nil) {
     self.prompt = prompt
     self.options = options
     self.allowFreeText = allowFreeText
     self.answer = answer
+    self.answerRanges = answerRanges
   }
 }
 

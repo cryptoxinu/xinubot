@@ -77,6 +77,19 @@ test('intake.sets: numbers and codes of a company or a programme (R-377)', () =>
     assert.deepEqual(read(clean), [], clean);
 });
 
+test('intake.sets: an account number ends where the words after it begin', () => {
+  const [be, es, de] = ['BE68 5390 0754 7034', 'ES91 2100 0418 4502 0005 1332', 'DE89370400440532013000'];
+  const accounts = (text: string): string[] =>
+    recognise(text)
+      .filter((f) => f.kind === 'bank')
+      .map((f) => text.slice(f.start, f.end));
+  for (const n of [be, be.replaceAll(' ', ''), es, de])
+    for (const after of [' please', ' by Friday', ' from me', ', thanks', ''])
+      assert.deepEqual(accounts(`transfer to ${n}${after}`), [n], after);
+  assert.deepEqual(accounts(`${be} ${es} ${de}`), [be, es, de]);
+  assert.deepEqual(accounts('in 2024 room AB12 some more words here and there'), []);
+});
+
 test('a code of a sign-in is one only by the words of signing in, and never beside a lock', () => {
   const codes = (text: string): string[] => signInCodes(text).map((c) => text.slice(c.start, c.end));
   assert.deepEqual(codes('482913 is your Example verification code'), ['482913']);

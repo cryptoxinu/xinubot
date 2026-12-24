@@ -25,6 +25,23 @@ function ibanOk(raw: string): boolean {
   return rest === 1;
 }
 
+/** Account numbers. The words after one can look like more groups of it: "BE68 5390 0754 7034 by Friday". */
+function* ibans(text: string): Generator<{ start: number; end: number }> {
+  const form = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/gi;
+  for (let m = form.exec(text); m !== null; m = form.exec(text)) {
+    let value = m[0];
+    let isOne = ibanOk(value);
+    while (!isOne && value.includes(' ')) {
+      value = value.slice(0, value.lastIndexOf(' '));
+      isOne = ibanOk(value) && value.replace(/\D/g, '').length >= FEWEST_DIGITS;
+    }
+    if (isOne) yield { start: m.index, end: m.index + value.length };
+    form.lastIndex = m.index + value.length;
+  }
+}
+/** Words after two letters and two digits pass the check now and then; the digits of an account they do not have. */
+const FEWEST_DIGITS = 8;
+
 function luhn(raw: string): boolean {
   const digits = raw.replace(/\D/g, '');
   let sum = 0;
@@ -43,9 +60,8 @@ export function forms(text: string): Found[] {
     const start = m.index + m[0].lastIndexOf(value);
     found.push({ start, end: start + value.length, kind, field, by: 'form' });
   };
-  for (const m of text.matchAll(/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/gi)) {
-    if (ibanOk(m[0])) add(m, 'bank', 'number');
-  }
+  for (const { start, end } of ibans(text))
+    found.push({ start, end, kind: 'bank', field: 'number', by: 'form' });
   for (const m of text.matchAll(/(?<![\w-])\d{3}-\d{2}-\d{4}(?![\w-])/g)) add(m, 'identity', 'number');
   // A card in the grouping of its scheme.
   for (const m of text.matchAll(

@@ -1,5 +1,7 @@
 import type { Json } from '@xinu/proto';
 import type { Host } from '../host.ts';
+import type { Intake } from '../vault/intake.ts';
+import type { OwnerWords } from './accept.ts';
 import type { Mutations } from '../routes.ts';
 import type { Devices } from './devices.ts';
 import type { Offers } from './offers.ts';
@@ -19,6 +21,8 @@ export interface Parts {
   ownerSigned: OwnerSignedBodies;
   pairing: Pairing;
   presence: PresenceBook;
+  intake: Intake;
+  words: OwnerWords;
   sync: Sync;
 }
 

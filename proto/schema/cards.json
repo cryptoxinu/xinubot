@@ -50,7 +50,12 @@
         "prompt": { "type": "string" },
         "options": { "type": "array", "items": { "type": "string" } },
         "allowFreeText": { "type": "boolean" },
-        "answer": { "description": "What the owner answered, once resolved: the text of the option or their own words.", "type": "string" }
+        "answer": { "description": "What the owner answered, once resolved: the text of the option or their own words.", "type": "string" },
+        "answerRanges": {
+          "description": "The parts of the answer that stand for an item of the vault, or that the owner put back.",
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/TextRange" }
+        }
       }
     },
     "DraftFlag": {

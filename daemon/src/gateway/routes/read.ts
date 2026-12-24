@@ -128,7 +128,18 @@ export function mountReads(p: Parts): void {
           ...{ component: module, state },
           ...(reason === undefined ? {} : { detail: reason }),
         }));
-      return ok({ components: [...modules, ...(parts?.components() ?? [])], dates: parts?.dates() ?? [] });
+      // The numbers since the start: how often each was done, and nothing of what (rule 24 of the vault).
+      const intake = {
+        component: 'vault.intake',
+        state: 'ok',
+        detail: Object.entries(p.intake.counts)
+          .map(([name, n]) => `${name} ${n}`)
+          .join(', '),
+      };
+      return ok({
+        components: [...modules, intake, ...(parts?.components() ?? [])],
+        dates: parts?.dates() ?? [],
+      });
     },
   });
 

@@ -1,0 +1,408 @@
+import type {
+  MessageBlock,
+  VaultField,
+  VaultHint,
+  VaultKnown,
+  VaultSealItem,
+  VaultSealed,
+} from '@xinu/proto';
+import { defineFaultPoints, faultAt } from '../engine/fault.ts';
+import { XinuError } from '../errors.ts';
+import type { Helper } from '../helper/client.ts';
+import { idMaker } from '../ids.ts';
+import type { Logger } from '../log.ts';
+import { sitesIn } from '../policy/named-sites.ts';
+import type { Clock, Redactor } from '../ports.ts';
+import { placeholder } from '../redact/patterns.ts';
+import type { SqlDriver, Store } from '../store/index.ts';
+import { type TextRange, put, standIn } from './chip.ts';
+import { type Gathered, type Place, brandOf, gather, valueOf } from './gather.ts';
+import { type Outline, type SealedItem, type Take, knownFor, shownAs } from './items.ts';
+import { KINDS } from './kinds.ts';
+import { type Found, leftIn, recognise, signInCodes } from './recognise.ts';
+import { isAddress, isStrong } from './text.ts';
+
+/*
+ * The one module of the daemon that holds a value on its way in (rule 21). It keeps none: a value lives as long as the
+ * call that seals it, and what comes out of here names it only by its item.
+ */
+
+export interface Taken {
+  /** Each value replaced by its stand-in, with a range of kind `vault`. */
+  blocks: MessageBlock[];
+  items: SealedItem[];
+  /** Codes of a sign-in: taken out and not kept. */
+  codes: number;
+  /** What the vault held of these kinds when the values were sealed. */
+  stamp: string;
+}
+export interface TakeInput {
+  blocks: readonly MessageBlock[];
+  space: string;
+  thread: string;
+  op: string;
+}
+export interface IntakeOptions {
+  helper: () => Helper | null;
+  store: () => Store;
+  redactor: () => Redactor;
+  clock: Clock;
+  log: () => Logger;
+  /** Another recogniser, for a test that makes it blind. */
+  recognise?: (text: string) => Found[];
+}
+
+const MAX_FIELD_BYTES = 65_536;
+/** One call to the helper: so many things, and so much text, that it stays well below the longest line. */
+const MOST_ITEMS = 50;
+const MOST_CHARS = 1024 * 1024;
+const MOST_PLACES = 1000;
+const SLOW_MS = 200;
+/** How far back the thread is looked through for the site it is about. */
+const MESSAGES_BACK = 20;
+const CODE = placeholder('one_time_code');
+
+FAULT: defineFaultPoints('intake', ['intake.before_seal', 'intake.after_seal']);
+
+export class Intake {
+  readonly #o: IntakeOptions;
+  readonly #count = { sealed: 0, failed: 0, missed: 0, codes: 0, putBack: 0, forgotten: 0 };
+
+  constructor(o: IntakeOptions) {
+    this.#o = o;
+  }
+
+  /** What was done since the start, for health (rule 24). */
+  get counts(): Readonly<Record<'sealed' | 'failed' | 'missed' | 'codes' | 'putBack' | 'forgotten', number>> {
+    return this.#count;
+  }
+
+  /**
+   * Takes what is worth keeping out of what the owner gave, and has it sealed. Nothing is stored here: the caller writes
+   * the items and the blocks in one transaction, or takes the seal back with `undo`. `whole`: the owner said to keep
+   * it, so without a find the whole of it is a note. `net`: what the redactor still sees is a note as well, after the
+   * store refused what this gave before.
+   */
+  async take(input: TakeInput, how: { whole?: boolean; net?: boolean } = {}): Promise<Taken> {
+    const blocks = input.blocks.map(plain);
+    const texts = blocks.map((b) => (b.type === 'text' ? b.text : ''));
+    const codes = texts.map(signInCodes);
+    const { redactor } = this.#o;
+    const found = texts.map((text, i) => {
+      const finds = (this.#o.recognise ?? recognise)(text);
+      const own = finds.filter((f) => !redactor().isKept(text.slice(f.start, f.end)));
+      return how.net === true ? this.#withNet(text, own, codes[i] ?? []) : own;
+    });
+    if (how.net === true) this.#count.missed += 1;
+    let groups = gather(texts, found);
+    if (groups.length === 0 && how.whole === true) groups = whole(texts, codes);
+    const removed = codes.flatMap((list, block) => list.map((c) => ({ ...c, block })));
+    const gone = removed.filter((c) => !groups.some((g) => g.places.some((p) => overlaps(p, c))));
+    this.#count.codes += gone.length;
+    if (groups.length === 0 && gone.length === 0) return { blocks, items: [], codes: 0, stamp: '' };
+    const { sealed, stamp } = await this.#seal(input, blocks, texts, groups);
+    return { ...this.#rewrite(blocks, texts, groups, sealed, gone), codes: gone.length, stamp };
+  }
+
+  #withNet(text: string, own: readonly Found[], codes: readonly { start: number; end: number }[]): Found[] {
+    const out = [...own];
+    const left = (): Found[] =>
+      leftIn(text, [...out, ...codes]).filter((f) => !this.#o.redactor().isKept(text.slice(f.start, f.end)));
+    for (let more = left(); more.length > 0; more = left())
+      out.push(...more.map((f): Found => ({ ...f, kind: 'note', field: 'text' })));
+    return out;
+  }
+
+  /** Hands the values to the helper and forgets them. Without its answer nothing goes on (rule 10). */
+  async #seal(
+    input: TakeInput,
+    blocks: readonly MessageBlock[],
+    texts: readonly string[],
+    groups: readonly Gathered[],
+  ): Promise<{ sealed: Omit<SealedItem, 'at'>[]; stamp: string }> {
+    if (groups.length === 0) return { sealed: [], stamp: '' };
+    const newId = idMaker(this.#o.clock);
+    const { outlines, known, stamp } = this.#o.store().readTx((r) => {
+      const sites = { here: sitesHere(blocks, groups), before: lastSite(r, input.thread) };
+      const outlines = groups.map((g) => outlineOf(g, texts, sites));
+      return { outlines, ...knownFor(r, input.space, outlines) };
+    });
+    const parts = groups.map((g, i): VaultSealItem => sealItem(g, texts, newId('itm'), known[i] ?? []));
+    FAULT: await faultAt('intake.before_seal');
+    const answers = await this.#ask(input, parts);
+    FAULT: await faultAt('intake.after_seal');
+    const sealed = answers.map((a, i): Omit<SealedItem, 'at'> => {
+      const [g, o] = [groups[i], outlines[i]];
+      if (g === undefined || o === undefined) throw unavailable();
+      return {
+        ...o,
+        ...{ item: a.item, version: a.version, how: a.how, by: g.by, said: a.said },
+        hint: { ...o.hint, ...(a.ending === undefined ? {} : { ending: a.ending }) },
+        fields: parts[i]?.fields.map(({ name, secret }) => ({ name, secret })) ?? [],
+        ...(g.person === undefined ? {} : { person: g.person }),
+        ...(a.envelope === undefined ? {} : { envelope: a.envelope }),
+        ...(a.hostWrap === undefined ? {} : { hostWrap: a.hostWrap }),
+      };
+    });
+    return { sealed, stamp };
+  }
+
+  async #ask(input: TakeInput, parts: readonly VaultSealItem[]): Promise<VaultSealed[]> {
+    const { clock, log } = this.#o;
+    const helper = this.#o.helper();
+    const from = clock.elapsed();
+    const sealed: VaultSealed[] = [];
+    try {
+      if (helper === null) throw unavailable();
+      for (const items of inCalls(parts)) {
+        const answer = await helper.call('vault.seal', { op: input.op, space: input.space, items });
+        sealed.push(...answer.items);
+        if (answer.items.length !== items.length) throw unavailable();
+      }
+      if (new Set(sealed.map((s) => s.item)).size !== sealed.length) throw unavailable();
+    } catch (e) {
+      this.#count.failed += 1;
+      log().error('vault.seal_failed', e);
+      await this.#drop(sealed);
+      if (e instanceof XinuError && e.code === 'invalid_argument') throw e;
+      throw unavailable();
+    }
+    this.#count.sealed += sealed.length;
+    const ms = Math.round(clock.elapsed() - from);
+    if (ms > SLOW_MS) log().info('vault.seal_slow', { ms });
+    return sealed;
+  }
+
+  /** The message as it is stored: each value and what joins it is one stand-in. */
+  #rewrite(
+    blocks: readonly MessageBlock[],
+    texts: readonly string[],
+    groups: readonly Gathered[],
+    sealed: readonly Omit<SealedItem, 'at'>[],
+    gone: readonly Place[],
+  ): { blocks: MessageBlock[]; items: SealedItem[] } {
+    const names = this.#o.store().readTx((r) =>
+      sealed.map((s) => {
+        const { title, hint } = shownAs(r, s as SealedItem);
+        return standIn(s.kind, title, hint);
+      }),
+    );
+    const at = new Map<string, SealedItem['at']>();
+    const out = blocks.map((b, block): MessageBlock => {
+      if (b.type !== 'text') return b;
+      const puts = [
+        ...groups.flatMap((g, i) =>
+          g.places
+            .filter((p) => p.block === block)
+            .map(({ start, end }) => ({ start, end, text: names[i] ?? '', item: sealed[i]?.item })),
+        ),
+        ...gone
+          .filter((p) => p.block === block)
+          .map(({ start, end }) => ({ start, end, text: CODE, item: undefined })),
+      ].sort((a, b) => a.start - b.start);
+      if (puts.length === 0) return b;
+      const done = put(texts[block] ?? '', puts, b.ranges ?? []);
+      const ranges = done.places.flatMap((p, i): TextRange[] => {
+        const item = puts[i]?.item;
+        if (item === undefined) return [];
+        const range: TextRange = { ...p, kind: 'vault', item };
+        if (!at.has(item)) at.set(item, { blockIndex: block, range });
+        return [range];
+      });
+      const all = [...done.ranges, ...ranges].sort((x, y) => x.start - y.start);
+      return { ...b, text: done.text, ...(all.length === 0 ? {} : { ranges: all }) };
+    });
+    const items = sealed.map((s): SealedItem => {
+      const first = at.get(s.item);
+      if (first === undefined) throw unavailable();
+      return { ...s, at: first };
+    });
+    return { blocks: out, items };
+  }
+
+  /** The transaction did not commit: what the helper holds for "Put back" goes. */
+  undo(taken: Taken | undefined): Promise<void> {
+    return this.#drop(taken?.items ?? []);
+  }
+
+  /** Only of new items: an item that was there keeps what an earlier message may still put back. */
+  async #drop(items: readonly { item: string; how: string }[]): Promise<void> {
+    for (const { item, how } of items) if (how === 'new') await this.#forget(item);
+  }
+
+  /** The owner's own words, once more, for the message they came from. */
+  async putBack(op: string, take: Take): Promise<string[]> {
+    const helper = this.#o.helper();
+    if (helper === null) throw unavailable();
+    const { envelope, said } = take;
+    const answer = await helper.call('vault.put_back', { op, envelope, said }).catch((e: unknown) => {
+      if (e instanceof XinuError && e.code === 'needs_device') throw e;
+      this.#o.log().error('vault.put_back_failed', e);
+      throw unavailable();
+    });
+    this.#count.putBack += 1;
+    return answer.said;
+  }
+
+  /** The item is gone. The helper holds nothing of it for longer than 10 minutes, so a failure is only logged. */
+  async forget(item: string): Promise<void> {
+    this.#count.forgotten += 1;
+    await this.#forget(item);
+  }
+  async #forget(item: string): Promise<void> {
+    try {
+      await this.#o.helper()?.call('vault.forget', { item });
+    } catch (e) {
+      this.#o.log().error('vault.forget_failed', e, { item });
+    }
+  }
+}
+
+const unavailable = (): XinuError =>
+  new XinuError(
+    'vault_unavailable',
+    'the vault on the Mac does not answer. The message was not stored; send it again',
+  );
+
+const overlaps = (a: Place, b: Place): boolean => a.block === b.block && a.start < b.end && b.start < a.end;
+
+/** Only the daemon says where the vault stands in a text. */
+function plain(b: MessageBlock): MessageBlock {
+  if (b.type !== 'text' || b.ranges === undefined) return b;
+  const ranges = b.ranges.filter((r) => r.kind === 'pasted' || r.kind === 'quoted');
+  return { ...b, ranges: ranges.map(({ start, end, kind }) => ({ start, end, kind })) };
+}
+
+/** "Save this" of a message in which nothing was found: all of its words are one note. */
+function whole(
+  texts: readonly string[],
+  codes: readonly (readonly { start: number; end: number }[])[],
+): Gathered[] {
+  const places = texts.flatMap((text, block) => {
+    const out: Place[] = [];
+    let at = 0;
+    // The code of a sign-in is not kept, also not in a note.
+    for (const c of [...(codes[block] ?? []), { start: text.length, end: text.length }]) {
+      if (text.slice(at, c.start).trim() !== '') out.push({ block, start: at, end: c.start });
+      at = c.end;
+    }
+    return out;
+  });
+  if (places.length === 0) return [];
+  const fields = places.map((p) => ({ ...p, name: 'text', secret: true }));
+  return [{ kind: 'note', by: 'owner', fields, places, title: '' }];
+}
+
+/** The fields of a thing with their values, the one that makes it what it is first. */
+function valuesOf(g: Gathered, texts: readonly string[]): VaultField[] {
+  const { secret, plain: open, ending } = KINDS[g.kind];
+  const names = [...new Set(g.fields.map((f) => f.name))];
+  names.sort((a, b) => [...secret, ...open].indexOf(a) - [...secret, ...open].indexOf(b));
+  return names.map((name) => {
+    const parts = g.fields.filter((f) => f.name === name);
+    const value = parts
+      .map((p) => valueOf(g.kind, name, texts[p.block]?.slice(p.start, p.end) ?? ''))
+      .join('\n');
+    if (Buffer.byteLength(value) > MAX_FIELD_BYTES)
+      throw new XinuError('invalid_argument', 'one thing for the vault has at most 64 KB', {
+        maxBytes: MAX_FIELD_BYTES,
+      });
+    // A name that is made like a password may be one, so it is shown to nobody.
+    const isSecret = secret.includes(name) || (name === 'user' && isStrong(value) && !isAddress(value));
+    return { name, secret: isSecret, value, ...(name === ending ? { ending: true } : {}) };
+  });
+}
+
+const SHORTEST_WITH_ENDING = 8;
+/** A site as a name: `example.com` of `https://www.example.com`. */
+const siteName = (origin: string): string => (URL.parse(origin)?.host ?? '').replace(/^www\./, '');
+
+/** What a list and a model may know of the thing, worked out here because it needs the value. */
+function outlineOf(
+  g: Gathered,
+  texts: readonly string[],
+  sites: { here: readonly string[]; before: string | undefined },
+): Outline {
+  const fields = valuesOf(g, texts);
+  const open = fields.filter((f) => !f.secret);
+  const plainFields = Object.fromEntries(open.map((f) => [f.name, f.value.slice(0, 320)]));
+  const number = fields.find((f) => f.name === 'number')?.value ?? '';
+  const brand = g.kind === 'card' ? brandOf(number) : undefined;
+  const { user } = plainFields;
+  const isEnding = fields.some((f) => f.ending === true) && number.length >= SHORTEST_WITH_ENDING;
+  const hint: VaultHint = {
+    ...(user === undefined ? {} : { user }),
+    ...(brand === undefined ? {} : { brand }),
+    ...(isEnding ? { ending: number.slice(-4) } : {}),
+  };
+  const site = g.kind === 'login' || g.kind === 'membership' ? siteFor(g.title, sites) : undefined;
+  return {
+    ...{ kind: g.kind, hint, plain: plainFields },
+    title: g.title !== '' ? g.title : site !== undefined ? siteName(site) : (brand ?? ''),
+    ...(site === undefined ? {} : { site }),
+  };
+}
+
+/** The site of this message that the name says, or its only one; else the last one of the thread, if the name allows. */
+function siteFor(
+  title: string,
+  { here, before }: { here: readonly string[]; before: string | undefined },
+): string | undefined {
+  const isNamed = (site: string): boolean => isSameName(title, siteName(site));
+  const found = here.find(isNamed) ?? (here.length === 1 ? here[0] : undefined);
+  if (found !== undefined || before === undefined) return found;
+  return title === '' || isNamed(before) ? before : undefined;
+}
+/** The sites in the words of a message that stay. A value can have the form of one. */
+function sitesHere(blocks: readonly MessageBlock[], groups: readonly Gathered[]): string[] {
+  const sites = blocks.flatMap((b, block) => {
+    if (b.type !== 'text') return [];
+    const blank = groups
+      .flatMap((g) => g.places)
+      .filter((p) => p.block === block)
+      .reduce((t, p) => t.slice(0, p.start) + ' '.repeat(p.end - p.start) + t.slice(p.end), b.text);
+    return [...sitesIn({ ...b, text: blank })];
+  });
+  return [...new Set(sites)];
+}
+const isSameName = (title: string, host: string): boolean =>
+  host
+    .split('.')
+    .slice(0, -1)
+    .includes(title.toLowerCase().replace(/[^a-z\d]+/g, ''));
+
+function sealItem(g: Gathered, texts: readonly string[], item: string, known: VaultKnown[]): VaultSealItem {
+  const said = g.places.map((p) => texts[p.block]?.slice(p.start, p.end) ?? '');
+  if (said.length > MOST_PLACES)
+    throw new XinuError('invalid_argument', 'the same value stands there too often');
+  return { item, kind: g.kind, fields: valuesOf(g, texts), said, known };
+}
+
+/** The things of a long paste, in calls that each fit into a line of the channel. */
+function* inCalls(parts: readonly VaultSealItem[]): Generator<VaultSealItem[]> {
+  const size = (p: VaultSealItem): number => JSON.stringify(p).length;
+  let call: VaultSealItem[] = [];
+  let chars = 0;
+  for (const p of parts) {
+    const n = size(p);
+    if (call.length > 0 && (call.length === MOST_ITEMS || chars + n > MOST_CHARS)) {
+      yield call;
+      [call, chars] = [[], 0];
+    }
+    call.push(p);
+    chars += n;
+  }
+  if (call.length > 0) yield call;
+}
+
+/** The site that the owner named last in this thread. */
+function lastSite(r: Pick<SqlDriver, 'prepare'>, thread: string): string | undefined {
+  for (const m of r
+    .prepare("SELECT blocks FROM messages WHERE thread_id = ? AND role = 'owner' ORDER BY id DESC LIMIT ?")
+    .all([thread, MESSAGES_BACK])) {
+    const sites = (JSON.parse(String(m['blocks'])) as MessageBlock[]).flatMap((b) => [...sitesIn(b)]);
+    const last = sites.at(-1);
+    if (last !== undefined) return last;
+  }
+  return undefined;
+}

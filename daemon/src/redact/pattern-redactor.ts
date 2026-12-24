@@ -98,6 +98,12 @@ export class PatternRedactor implements Redactor {
 
   /** Whether this is, or is a whole part of, a text that the owner has said is no secret. */
   isKept(secret: string): boolean {
+    // A pattern can take the full stop of the sentence with the value.
+    const bare = secret.replace(/[.,;:!?)"'”]+$/, '');
+    return this.#holds(secret) || (bare !== secret && bare !== '' && this.#holds(bare));
+  }
+
+  #holds(secret: string): boolean {
     for (const text of this.#kept.keys()) {
       for (let at = text.indexOf(secret); at >= 0; at = text.indexOf(secret, at + 1)) {
         const around = [text[at - 1], text[at + secret.length]];

@@ -632,6 +632,7 @@ export interface QuestionCard {
   options?: string[];
   allowFreeText: boolean;
   answer?: string;
+  answerRanges?: TextRange[];
 }
 
 export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft" | "unknown";

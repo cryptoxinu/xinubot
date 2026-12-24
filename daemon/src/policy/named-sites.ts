@@ -53,6 +53,8 @@ export function sitesIn(b: MessageBlock): Set<string> {
   if (b.inputKind === 'pasted') words.push(...copied(b.text));
   if (b.inputKind !== 'typed' && b.inputKind !== 'spoken') own = '';
   for (const { start, end, kind } of b.ranges ?? []) {
+    // What was put back is the owner's own words, and a stand-in names no site.
+    if (kind === 'kept_plain') continue;
     if (kind === 'pasted') words.push(...copied(b.text.slice(start, end)));
     own = own.slice(0, start) + ' '.repeat(own.slice(start, end).length) + own.slice(end);
   }

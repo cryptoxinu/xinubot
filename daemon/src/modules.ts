@@ -10,6 +10,7 @@ import type { Redactor } from './ports.ts';
 import { agentLoopModule } from './runtime/module.ts';
 import type { DataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
+import { vaultModule } from './vault/module.ts';
 import type { Health } from './works.ts';
 
 /**
@@ -31,5 +32,6 @@ export const modules = (o: {
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },
+  { module: vaultModule(), whenPaused: true },
   { module: gatewayModule({ listener: loopback(o.address), release: BUILD_KIND === 'release' }) },
 ];
