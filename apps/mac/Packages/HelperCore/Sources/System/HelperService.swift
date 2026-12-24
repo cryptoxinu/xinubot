@@ -24,13 +24,14 @@ public final class HelperService: Sendable {
     public var dates: @Sendable () -> [DateRow]
     public var wantsEnclave: Bool
     public var handlers: [String: any NamespaceHandling]
+    public var files: OwnerFiles
 
     public init(
       state: StateBox, secrets: Secrets, mac: any MacFacts, sleep: any SleepBlocking,
       notices: any Notifying, prompts: any OwnerPrompts, permissions: any Permissions,
       clock: any HostClock, appVersion: String, posture: @escaping @Sendable () -> [PostureCheck],
       dates: @escaping @Sendable () -> [DateRow], wantsEnclave: Bool,
-      handlers: [String: any NamespaceHandling] = [:]
+      handlers: [String: any NamespaceHandling] = [:], files: OwnerFiles = OwnerFiles()
     ) {
       self.state = state
       self.secrets = secrets
@@ -45,6 +46,7 @@ public final class HelperService: Sendable {
       self.dates = dates
       self.wantsEnclave = wantsEnclave
       self.handlers = handlers
+      self.files = files
     }
   }
 
@@ -208,6 +210,13 @@ final class HelperSession: Sendable {
     let parts = service.parts
     switch method {
     case .systemSessionState: return try jsonValue(parts.mac.session())
+    case .systemFilePlace:
+      let p = try fromJSON(FilePlaceParams.self, params)
+      return try jsonValue(try await parts.files.answer { try $0.place(p.path) })
+    case .systemFilePublish:
+      let p = try fromJSON(FilePublishParams.self, params)
+      try await parts.files.answer { try $0.publish(p) }
+      return .object(["ok": .bool(true)])
     case .systemKeepAwake:
       let p = try fromJSON(KeepAwakeParams.self, params)
       return .object([

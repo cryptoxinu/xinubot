@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Labels } from '@xinu/proto';
-import { registerFloor, registerGrantLimit, setUnattendedGate } from '../../src/policy/index.ts';
+import {
+  type Ask,
+  registerFloor,
+  registerGrantLimit,
+  setUnattendedGate,
+  term,
+} from '../../src/policy/index.ts';
 import { type Call, post, read, send } from '../fakes/fixture-tools.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { BOTH, type PolicyTest, TAINTED, policyStart } from '../support/policy-start.ts';
@@ -16,13 +22,13 @@ interface Ready {
   grant: string | null;
   id: string;
   /** Read by the floor and by the silence gate of this daemon. */
-  rule: { floor: string | null; mayAct: boolean };
+  rule: { floor: readonly Ask[]; mayAct: boolean };
 }
 type By = 'policy' | 'grant' | 'owner';
 
 /** An action that was allowed a moment ago and has not gone out. */
 async function ready(t: TestContext, by: By, run: Record<string, string | number> = {}): Promise<Ready> {
-  const rule: Ready['rule'] = { floor: null, mayAct: true };
+  const rule: Ready['rule'] = { floor: [], mayAct: true };
   const p = await policyStart(t, {
     wire() {
       registerFloor('fixture_send', 'send', null, () => rule.floor);
@@ -78,7 +84,7 @@ const CHANGES: Record<
     now: 'ask',
     does: ({ p }) => p.item('thing_setting', '*/*/fixture_send.send', 'always_ask'),
   },
-  'a floor': { now: 'ask', does: ({ rule }) => (rule.floor = 'group_text') },
+  'a floor': { now: 'ask', does: ({ rule }) => (rule.floor = [term('group')]) },
   'a label': {
     now: 'ask',
     does: ({ p, w }) => p.labels.threads.set(w.run.threadId, { labels: TAINTED, sources: [] }),
