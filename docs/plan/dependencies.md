@@ -27,6 +27,10 @@ with the manifests. A version must be at least seven days old; an exception name
 | `@ai-sdk/openai-compatible` | 3.0.106 | Apache-2.0 | `ModelClient`, in `daemon/src/models/adapters/` | yes | L04 | 2026-12-23 |
 | `@ai-sdk/provider` | 4.0.41 | Apache-2.0 | the types of the four above | yes | L04 | 2026-12-23 |
 | `@eslint/js` | 10.0.1 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
+| `@matter/general` | 0.18.2 | Apache-2.0 | `HouseDriver` in `daemon/src/house/local/matter/driver.ts`; its `Network` and `Crypto` are given by us, so it opens no socket of its own. The package `@matter/nodejs`, which would, is not taken | yes | L92a | 2026-12-24 |
+| `@matter/node` | 0.18.2 | Apache-2.0 | `HouseDriver`, as above: the controller; in `fakes/house` the simulated devices | yes | L92a | 2026-12-24 |
+| `@matter/protocol` | 0.18.2 | Apache-2.0 | `HouseDriver`, as above: the fabric and the reports of a subscription | yes | L92a | 2026-12-24 |
+| `@matter/types` | 0.18.2 | Apache-2.0 | `HouseDriver`, as above: the clusters and the pairing codes | yes | L92a | 2026-12-24 |
 | `@mozilla/readability` | 0.6.0 | Apache-2.0 | `daemon/src/web/fetch/readable.ts`, in the process that reads pages: finds the article of a page | yes | L16 | 2026-12-24 |
 | `@types/node` | 26.6.12 | MIT | `pnpm typecheck` | no | L00 | 2026-12-23 |
 | `@types/ws` | 8.18.1 | MIT | `pnpm typecheck` | no | L02 | 2026-12-23 |
