@@ -126,7 +126,7 @@ export function fetchTool(p: FetchParts): Tool {
       // One after the other, because what one address tells counts for the next.
       const verdicts: (Item | null)[] = [];
       for (const url of urls) verdicts.push(urls.length === 1 ? null : await judge(url, ctx));
-      const local = isLocal(ctx);
+      const localOnly = isLocal(ctx);
       const reader = readerOf(ctx);
       const items = await Promise.all(
         urls.map(async (url, i): Promise<Item> => {
@@ -139,7 +139,7 @@ export function fetchTool(p: FetchParts): Tool {
           });
         }),
       );
-      return shown(p, ctx, { urls, items, offset, local });
+      return shown(p, ctx, { urls, items, offset, localOnly });
     },
   };
 }
@@ -149,7 +149,7 @@ const refused = (code: string, message: string): Item => ({ status: 'refused', c
 async function shown(
   p: Pick<FetchParts, 'citations' | 'hasBrowser'>,
   ctx: ToolContext,
-  o: { urls: string[]; items: Item[]; offset: number; local: boolean },
+  o: { urls: string[]; items: Item[]; offset: number; localOnly: boolean },
 ): Promise<ToolResult> {
   const read = o.items.filter((x) => x.status === 'ok');
   const refs = await p.citations.mark(
@@ -167,7 +167,7 @@ async function shown(
       return { status: 'error', requestedUrl, error: { code, message, retryable } };
     }
     if (x.status === 'not_read') {
-      const why = x.reason === 'needs_script' && o.local ? { note: LOCAL_ONLY } : {};
+      const why = x.reason === 'needs_script' && o.localOnly ? { note: LOCAL_ONLY } : {};
       return { status: 'not_read', requestedUrl, reason: x.reason, browser: p.hasBrowser(), ...why };
     }
     const n = read.indexOf(x);
