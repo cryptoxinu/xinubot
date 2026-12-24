@@ -1,5 +1,5 @@
 import { existsSync, renameSync, rmSync, statSync } from 'node:fs';
-import { statfs, writeFile } from 'node:fs/promises';
+import { stat, statfs, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { flushFolder } from '../bots/git/objects.ts';
@@ -19,7 +19,15 @@ import type { Store } from '../store/index.ts';
 import { claimPlace, installIdIn, metaOf, noteTwin, putMeta } from './claim.ts';
 import { type Destination, reasonOf, trouble } from './destination.ts';
 import { BackupIndex, type IndexedSet } from './index.ts';
-import { noteRemovesNothing, removesNothing } from './known.ts';
+import { type Shown, markLost, shownIn } from './let-go.ts';
+import {
+  letGoFiles,
+  noteLetGo,
+  notePutBack,
+  noteRemovesNothing,
+  putBackSince,
+  removesNothing,
+} from './known.ts';
 import { type BackupManifest, type Kept, type Reason, readKept, readManifest } from './manifest.ts';
 import { SealedPlace, emptyFolders } from './place.ts';
 import type { KeyBundle } from './recovery-key.ts';
@@ -40,7 +48,7 @@ import type { Whereabouts } from './whereabouts.ts';
 import { WorkerLink } from './worker-link.ts';
 
 const STEPS = [
-  ...['snapshot', 'home_pack', 'blob_put', 'db_put', 'manifest_put', 'verify', 'mend', 'prune'],
+  ...['snapshot', 'home_pack', 'blob_put', 'put_back', 'db_put', 'manifest_put', 'verify', 'mend', 'prune'],
 ] as const;
 FAULT: defineFaultPoints(
   'backup',
@@ -59,6 +67,8 @@ const READ_WEEKLY = 20;
 const WEEKS_FOR_ALL = 11;
 /** `meta`: the newest set of this Mac, and the one that it is about to finish. */
 export const WROTE = 'backup_wrote';
+/** After so many times in vain the owner is asked to help with a file that is good at the destination. */
+const TRIES = 2;
 /** What sealing adds: 16 bytes for each 64 KB, and a head. */
 const sealedSize = (plain: number): number => plain + 16 * (Math.ceil(plain / 65_536) + 1) + 1024;
 
@@ -111,9 +121,9 @@ export interface ServiceParts {
 export interface FilesHere {
   /** A run has looked at all of them, a test only at some. */
   ofRun: boolean;
-  /** Nobody has a good copy: the newest set goes without them. */
+  /** Nobody has a good copy: the newest set goes without them. What the owner has let go is not among them. */
   lost: Whereabouts[];
-  /** The copy at the destination is good. `since`: the oldest set that surely has it. */
+  /** The copy at the destination is good, and could not be put back twice. `since`: the oldest set that surely has it. */
   toPutBack: (Whereabouts & { since: number })[];
 }
 /** What the test of a set came upon. */
@@ -348,18 +358,23 @@ export class BackupRunner {
     const isThere = (b: { stored: string; size: number }): boolean =>
       there.get(blobName(b.stored)) === b.size;
     const sets = await setsThere(r.place.to);
+    const newest = knownSets(index).sort(inOrder).at(-1);
+    const lost = newest === undefined ? [] : (index.sets.get(newest.name)?.lost ?? []);
     for (const name of index.sets.keys())
       if (sets.get(name)?.has('manifest.age') !== true) index.sets.delete(name);
-    index.spoiled([...index.blobs.values()].filter((b) => !isThere(b)).map((b) => b.stored));
+    index.missing([...index.blobs.values()], isThere);
     for (const [name, files] of sets) {
       if (index.sets.has(name) || !files.has('manifest.age')) continue;
       const found = await this.#readSet(r, name, files);
-      index.spoiled(found.blobs.filter((b) => !isThere(b)).map((b) => b.stored));
+      index.missing(found.blobs, isThere);
       for (const b of found.blobs)
-        if (!index.bad.has(b.stored) && !index.blobs.has(b.plain))
+        if (!index.isBad(b.stored) && !index.blobs.has(b.plain))
           index.blobs.set(b.plain, { stored: b.stored, size: b.size, read: 0 });
       index.sets.set(name, found.set);
     }
+    // What nobody had a good copy of may have one here: another disk, or the old one again.
+    for (const sha256 of [...lost, ...this.#p.store().readTx(letGoFiles)])
+      if (index.blobs.has(sha256) && !index.here.has(sha256)) index.here.set(sha256, 0);
     await this.#mark(r, index);
     index.save();
     this.#index = index;
@@ -380,7 +395,7 @@ export class BackupRunner {
     } catch (e) {
       if (!isUnreadable(e)) throw e;
       return {
-        set: { purges: [], installId: '', kept: null, whole: false, bad: [], lost: 0 },
+        set: { purges: [], installId: '', kept: null, whole: false, bad: [], lost: [] },
         blobs: [],
       };
     }
@@ -388,7 +403,7 @@ export class BackupRunner {
 
   /** Each set says how many of its files cannot be opened. */
   async #mark(r: Run, index: BackupIndex): Promise<void> {
-    if (index.bad.size === 0) return;
+    if (index.bad.size + index.gone.size === 0) return;
     for (const [name, s] of index.sets) {
       try {
         s.bad = index.badIn(await manifestOf(r.place, name));
@@ -411,7 +426,7 @@ export class BackupRunner {
       const m = await manifestOf(r.place, name);
       const blobs = m.blobs.map((b) => {
         const now = index.blobs.get(b.plain);
-        return index.bad.has(b.stored) && now !== undefined
+        return index.isBad(b.stored) && now !== undefined
           ? { plain: b.plain, stored: now.stored, size: now.size }
           : b;
       });
@@ -453,6 +468,7 @@ export class BackupRunner {
       if (b !== undefined) b.read = now;
     }
     await this.#lookHere(r, index, tried.opened);
+    if ((await this.#putBackHere(r, index)).length > 0) await this.#mark(r, index);
     index.save();
     if (database !== undefined) await this.#nameHere(r, index, null, database);
     if (tried.broken || tried.bad.length > 0)
@@ -468,14 +484,123 @@ export class BackupRunner {
       .readTx((t) => t.prepare('SELECT sha256, size FROM blobs WHERE refs > 0').all())
       .map((b) => ({ sha256: String(b['sha256']), size: Number(b['size']) }))
       .filter((b) => index.blobs.has(b.sha256));
-    const again = [...read, ...index.here];
+    const again = [...read, ...index.here.keys()];
     const found = await r.worker.do('unsound', { dir: this.#p.dir.blobs, files, read: again });
+    const before = new Map(index.here);
     index.here.clear();
     for (const sha256 of found) {
       // One whose transaction has just ended may still wait for its name.
       if (await isOpen(this.#p.blobs().open(sha256))) continue;
-      index.here.add(sha256);
+      index.here.set(sha256, before.get(sha256) ?? 0);
     }
+  }
+  /**
+   * Its name is its digest, so code proves that the bytes are the right ones, and nobody is asked: the good copies from
+   * the destination take the place of the damaged files. The answer names those whose copy there is bad as well.
+   */
+  async #putBackHere(r: Run, index: BackupIndex): Promise<string[]> {
+    const { dir, store, clock, log } = this.#p;
+    const [bad, back]: [string[], string[]] = [[], []];
+    for (const [sha256, tries] of [...index.here]) {
+      const at = index.blobs.get(sha256);
+      if (at === undefined) continue;
+      goOn(r.signal);
+      const part = join(this.#backup, 'staging', 'file.part');
+      try {
+        rmSync(part, { force: true });
+        if (!(await opens(r.place, { plain: sha256, ...at }, part))) {
+          bad.push(sha256);
+          index.spoiled([at.stored]);
+          index.here.delete(sha256);
+          continue;
+        }
+        goOn(r.signal);
+        FAULT: await faultAt('before_put_back');
+        if (store().readTx((t) => refsOf(t, sha256)) > 0) renameSync(part, join(dir.blobs, sha256));
+        FAULT: await faultAt('after_put_back');
+        index.here.delete(sha256);
+        back.push(sha256);
+      } catch (e) {
+        goOn(r.signal);
+        if (reasonOf(e) === 'destination_missing') throw e;
+        index.here.set(sha256, tries + 1);
+        log.error('backup.put_back', e);
+      }
+    }
+    if (back.length > 0) {
+      flushFolder(dir.blobs);
+      const now = clock.now();
+      store().tx((t) => notePutBack(t, putBackSince(t) + back.length, now));
+      this.#audit({ did: 'put_back', files: back.length });
+    }
+    await this.#foundAgain();
+    return bad;
+  }
+
+  /** What the owner had let go and is good again, wherever it came from, stands in its talk as before. */
+  async #foundAgain(): Promise<void> {
+    const { store, clock, blobs } = this.#p;
+    const past = store().readTx(letGoFiles);
+    const again: string[] = [];
+    for (const sha256 of past) if (await isOpen(blobs().open(sha256))) again.push(sha256);
+    const gone = store().readTx((t) => past.filter((sha256) => refsOf(t, sha256) === 0));
+    if (again.length + gone.length === 0) return;
+    const shown = await this.#shown(again);
+    store().tx((t) => {
+      for (const s of shown) markLost(t, s, false);
+      noteLetGo(
+        t,
+        letGoFiles(t).filter((f) => !again.includes(f) && !gone.includes(f)),
+        clock.now(),
+      );
+      if (again.length > 0)
+        this.#p.audit().append(t, { kind: 'backup', body: { did: 'found_again', files: again } });
+    });
+  }
+
+  /** The files that no backup has and that the owner has not let go. */
+  #lost(): string[] {
+    const newest = this.sets().at(-1);
+    const lost = newest === undefined ? [] : (this.#cached()?.sets.get(newest.name)?.lost ?? []);
+    if (lost.length === 0) return [];
+    return this.#p.store().readTx((t) => {
+      const past = letGoFiles(t);
+      return lost.filter((f) => !past.includes(f) && refsOf(t, f) > 0);
+    });
+  }
+  /**
+   * The owner gives up on the files that are lost: they are counted no more, their talks say that they were lost, and
+   * the log keeps which they were. `count`: as many as the owner has read of.
+   */
+  async letGo(count: number): Promise<void> {
+    const lost = (): string[] => {
+      const files = this.#lost();
+      if (files.length !== count) throw new XinuError('conflict', 'other files are lost now');
+      return files;
+    };
+    const files = lost();
+    const { store, clock } = this.#p;
+    const shown = await this.#shown(files);
+    // A run may have found a good copy in the meantime.
+    lost();
+    store().tx((t) => {
+      for (const s of shown) {
+        markLost(t, s, true);
+        const { sha256, name, thread } = s;
+        const body = {
+          ...{ did: 'let_file_go', file: sha256 },
+          ...(name === null ? {} : { name }),
+          ...(thread === null ? {} : { thread }),
+        };
+        this.#p.audit().append(t, { kind: 'backup', body });
+      }
+      noteLetGo(t, [...new Set([...letGoFiles(t), ...files])], clock.now());
+    });
+    if (this.#here !== null) this.#here = { ...this.#here, lost: [] };
+  }
+  #shown(files: readonly string[]): Promise<Shown[]> {
+    const { store, dir } = this.#p;
+    return shownIn(store(), files, () => stat(dir.root));
   }
   /** `lost`: by a run; null: a test does not know. */
   async #nameHere(
@@ -489,56 +614,38 @@ export class BackupRunner {
         ? Promise.resolve([])
         : r.worker.do('whereabouts', { path: database, files: [...files] });
     const since = this.sets().find((s) => s.damaged === 0)?.at ?? this.#p.clock.now();
+    const past = this.#p.store().readTx(letGoFiles);
+    const inVain = [...index.here].flatMap(([f, tries]) => (tries < TRIES ? [] : [f]));
     this.#here = {
       ofRun: lost !== null,
-      lost: lost === null ? (this.#here?.lost ?? []) : await about(lost),
-      toPutBack: (await about([...index.here])).map((f) => ({ ...f, since: Math.max(since, f.at) })),
+      lost: lost === null ? (this.#here?.lost ?? []) : await about(lost.filter((f) => !past.includes(f))),
+      toPutBack: (await about(inVain)).map((f) => ({ ...f, since: Math.max(since, f.at) })),
     };
   }
   /** What the last run or test found; null: there was none since the start. */
   filesHere(): FilesHere | null {
     return this.#here;
   }
-  /** Of the newest set, and of the Mac. */
-  countHere(): { lost: number; toPutBack: number } {
-    const index = this.#cached();
-    const newest = this.sets().at(-1);
+  /** `inVain`: of those that are good at the destination, the ones that could not be put back. */
+  countHere(): { lost: number; toPutBack: number; inVain: number } {
+    const here = [...(this.#cached()?.here.values() ?? [])];
     return {
-      lost: newest === undefined ? 0 : (index?.sets.get(newest.name)?.lost ?? 0),
-      toPutBack: index?.here.size ?? 0,
+      lost: this.#lost().length,
+      ...{ toPutBack: here.length, inVain: here.filter((tries) => tries >= TRIES).length },
     };
   }
 
-  /** Puts the good copies from the destination in the place of the damaged files. Resolves with how many. */
+  /** The same as each run does by itself. Resolves with how many it put back. */
   putBack(): Promise<number> {
     return this.#alone('run', async (r) => {
       if (!(await r.place.to.stat()).present) throw trouble('destination_missing');
       await r.place.checkFormat({ write: false });
       const index = await this.#indexOf(r);
-      const { blobs } = this.#p.dir;
-      const bad: string[] = [];
-      let count = 0;
-      for (const sha256 of [...index.here]) {
-        const at = index.blobs.get(sha256);
-        if (at === undefined) continue;
-        goOn(r.signal);
-        const part = join(this.#backup, 'staging', 'file.part');
-        rmSync(part, { force: true });
-        if (!(await opens(r.place, { plain: sha256, ...at }, part))) {
-          bad.push(at.stored);
-          continue;
-        }
-        const wanted = this.#p.store().readTx((t) => refsOf(t, sha256));
-        if (wanted > 0) renameSync(part, join(blobs, sha256));
-        index.here.delete(sha256);
-        count += 1;
-      }
-      flushFolder(blobs);
-      index.spoiled(bad);
+      const before = index.here.size;
+      const bad = await this.#putBackHere(r, index);
       await this.#mark(r, index);
       index.save();
-      this.#audit({ did: 'put_back', files: count });
-      return count;
+      return before - bad.length - index.here.size;
     });
   }
 
@@ -579,6 +686,11 @@ export class BackupRunner {
     const { lost, ...blobs } = await this.#sendBlobs(r, missing, index);
     let { sent } = blobs;
     await this.#lookHere(r, index, []);
+    const bad = await this.#putBackHere(r, index);
+    if (bad.length > 0) {
+      lost.push(...facts.blobs.filter((b) => bad.includes(b.sha256)));
+      await this.#mark(r, index);
+    }
     const at = await this.#timeOf(r, facts);
     const set = setName(at, facts.epoch, facts.headSeq);
     try {
@@ -823,7 +935,7 @@ export class BackupRunner {
   async #dropBlobs(r: Run, index: BackupIndex, anyGone: boolean): Promise<void> {
     const there = await r.place.to.list('blobs/');
     const known = new Set([...index.blobs.values()].map((b) => blobName(b.stored)));
-    if (!anyGone && index.bad.size === 0 && there.every((f) => known.has(f.name))) return;
+    if (!anyGone && index.bad.size + index.gone.size === 0 && there.every((f) => known.has(f.name))) return;
     const needed = new Set<string>();
     for (const [name, files] of await setsThere(r.place.to)) {
       if (!files.has('manifest.age')) continue;
@@ -837,7 +949,8 @@ export class BackupRunner {
     }
     for (const { name } of there) if (!needed.has(name)) await r.place.to.remove(requireStoredName(name));
     for (const [plain, b] of index.blobs) if (!needed.has(blobName(b.stored))) index.blobs.delete(plain);
-    for (const stored of index.bad) if (!needed.has(blobName(stored))) index.bad.delete(stored);
+    for (const names of [index.bad, index.gone])
+      for (const stored of names.keys()) if (!needed.has(blobName(stored))) names.delete(stored);
     index.save();
   }
 
@@ -935,7 +1048,7 @@ const refsOf = (r: Reader, sha256: string): number =>
   Number(r.prepare('SELECT refs FROM blobs WHERE sha256 = ?').get([sha256])?.['refs'] ?? 0);
 
 const factsOf = (m: BackupManifest): Omit<IndexedSet, 'kept' | 'whole'> => ({
-  ...{ purges: m.purges, installId: m.installId, bad: [], lost: m.lost?.length ?? 0 },
+  ...{ purges: m.purges, installId: m.installId, bad: [], lost: m.lost?.map((l) => l.plain) ?? [] },
 });
 const isWhole = (s: IndexedSet): boolean => s.whole && s.bad.length === 0;
 

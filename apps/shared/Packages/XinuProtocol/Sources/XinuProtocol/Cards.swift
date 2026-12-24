@@ -163,13 +163,15 @@ public struct QuestionCard: Codable, Sendable, Equatable {
   public var allowFreeText: Bool
   public var missing: [MissingThing]?
   public var answer: String?
+  public var answerRanges: [TextRange]?
 
-  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool, missing: [MissingThing]? = nil, answer: String? = nil) {
+  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool, missing: [MissingThing]? = nil, answer: String? = nil, answerRanges: [TextRange]? = nil) {
     self.prompt = prompt
     self.options = options
     self.allowFreeText = allowFreeText
     self.missing = missing
     self.answer = answer
+    self.answerRanges = answerRanges
   }
 }
 
@@ -431,11 +433,13 @@ public struct FileCard: Codable, Sendable, Equatable {
   public var blob: Sha256
   public var name: String
   public var preview: String?
+  public var lost: Bool?
 
-  public init(blob: Sha256, name: String, preview: String? = nil) {
+  public init(blob: Sha256, name: String, preview: String? = nil, lost: Bool? = nil) {
     self.blob = blob
     self.name = name
     self.preview = preview
+    self.lost = lost
   }
 }
 
@@ -853,11 +857,13 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   public var code: String
   public var text: String
   public var actions: [NoticeAction]
+  public var chips: [VaultChip]?
 
-  public init(code: String, text: String, actions: [NoticeAction]) {
+  public init(code: String, text: String, actions: [NoticeAction], chips: [VaultChip]? = nil) {
     self.code = code
     self.text = text
     self.actions = actions
+    self.chips = chips
   }
 }
 

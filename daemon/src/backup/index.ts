@@ -13,6 +13,7 @@ export interface BlobPlace {
   /** When it was last opened, or written and read back; 0: nobody knows. */
   read: number;
 }
+type Stored = Pick<BlobPlace, 'stored' | 'size'>;
 export interface IndexedSet {
   purges: string[];
   installId: string;
@@ -22,39 +23,43 @@ export interface IndexedSet {
   whole: boolean;
   /** The sealed files that it names and that cannot be opened. */
   bad: string[];
-  /** So many files were damaged on the Mac already when it was made. */
-  lost: number;
+  /** Files that were damaged on the Mac already when it was made, by their names in `blobs/`. */
+  lost: string[];
 }
 interface Content {
-  v: 2;
+  v: 3;
   fingerprint: string;
   blobs: Record<string, [stored: string, size: number, read: number]>;
   sets: Record<string, IndexedSet>;
   bad: string[];
-  here: string[];
+  gone: Record<string, number>;
+  here: Record<string, number>;
 }
 
 const isCount = (v: unknown): boolean => Number.isSafeInteger(v) && Number(v) >= 0;
 const areDigests = (v: unknown): boolean => Array.isArray(v) && v.every(isDigest);
 function isContent(v: unknown): v is Content {
   const c = v as Partial<Content> | null;
-  if (c?.v !== 2 || typeof c.fingerprint !== 'string') return false;
-  if (typeof c.blobs !== 'object' || typeof c.sets !== 'object') return false;
+  if (c?.v !== 3 || typeof c.fingerprint !== 'string') return false;
+  if ([c.blobs, c.sets, c.gone, c.here].some((part) => typeof part !== 'object' || part === null))
+    return false;
   return (
     areDigests(c.bad) &&
-    areDigests(c.here) &&
-    Object.entries(c.blobs).every(
+    [c.gone, c.here].every((part) =>
+      Object.entries(part ?? {}).every(([name, n]) => isDigest(name) && isCount(n)),
+    ) &&
+    Object.entries(c.blobs ?? {}).every(
       ([plain, at]) =>
         isDigest(plain) && Array.isArray(at) && isDigest(at[0]) && isCount(at[1]) && isCount(at[2]),
     ) &&
-    Object.entries(c.sets).every(
+    Object.entries(c.sets ?? {}).every(
       ([name, s]) =>
         readSetName(name) !== null &&
         Array.isArray(s.purges) &&
         typeof s.installId === 'string' &&
         typeof s.whole === 'boolean' &&
         areDigests(s.bad) &&
-        isCount(s.lost) &&
+        areDigests(s.lost) &&
         (s.kept === null || Array.isArray(s.kept)),
     )
   );
@@ -68,8 +73,13 @@ export class BackupIndex {
   readonly sets: Map<string, IndexedSet>;
   /** Sealed files that could not be opened. None of them is trusted again, whatever a manifest says. */
   readonly bad: Set<string>;
-  /** Files that are damaged on this Mac, while the copy at the destination is good. */
-  readonly here: Set<string>;
+  /** Sealed files that do not lie there now, with their sizes. On another disk, or on the old one again, they may. */
+  readonly gone: Map<string, number>;
+  /**
+   * Files that are damaged on this Mac, while the copy at the destination is good, each with how often it could not be
+   * put back.
+   */
+  readonly here: Map<string, number>;
 
   private constructor(path: string, part: string, c: Content) {
     this.#path = path;
@@ -80,7 +90,8 @@ export class BackupIndex {
     );
     this.sets = new Map(Object.entries(c.sets));
     this.bad = new Set(c.bad);
-    this.here = new Set(c.here);
+    this.gone = new Map(Object.entries(c.gone));
+    this.here = new Map(Object.entries(c.here));
   }
 
   /** Null when there is none that can be read for this key. */
@@ -95,26 +106,44 @@ export class BackupIndex {
     return new BackupIndex(join(root, NAME), join(root, 'backup', PART), v);
   }
   static empty(root: string, fingerprint: string): BackupIndex {
-    const none: Content = { v: 2, fingerprint, blobs: {}, sets: {}, bad: [], here: [] };
+    const none: Content = { v: 3, fingerprint, blobs: {}, sets: {}, bad: [], gone: {}, here: {} };
     return new BackupIndex(join(root, NAME), join(root, 'backup', PART), none);
   }
 
   /** Takes these sealed files out: the next run sends what they held again. */
   spoiled(stored: Iterable<string>): void {
     for (const s of stored) this.bad.add(s);
-    for (const [plain, b] of this.blobs) if (this.bad.has(b.stored)) this.blobs.delete(plain);
+    this.#dropBad();
+  }
+  /** Compares these with what lies there. A set whose file is there again is forgotten, so that it is read anew. */
+  missing(files: readonly Stored[], isThere: (f: Stored) => boolean): void {
+    for (const [stored, size] of this.gone) {
+      if (!isThere({ stored, size })) continue;
+      this.gone.delete(stored);
+      for (const [name, s] of this.sets) if (s.bad.includes(stored)) this.sets.delete(name);
+    }
+    for (const f of files) if (!isThere(f)) this.gone.set(f.stored, f.size);
+    this.#dropBad();
+  }
+  #dropBad(): void {
+    for (const [plain, b] of this.blobs) if (this.isBad(b.stored)) this.blobs.delete(plain);
+  }
+  /** Whether a set that names it lacks it. */
+  isBad(stored: string): boolean {
+    return this.bad.has(stored) || this.gone.has(stored);
   }
   badIn(m: BackupManifest): string[] {
-    return m.blobs.filter((b) => this.bad.has(b.stored)).map((b) => b.stored);
+    return m.blobs.filter((b) => this.isBad(b.stored)).map((b) => b.stored);
   }
 
   /** The whole file at once, so that a crash leaves the old one or the new one. */
   save(): void {
     const content: Content = {
-      ...{ v: 2, fingerprint: this.fingerprint },
+      ...{ v: 3, fingerprint: this.fingerprint },
       blobs: Object.fromEntries([...this.blobs].map(([k, b]) => [k, [b.stored, b.size, b.read]])),
       sets: Object.fromEntries(this.sets),
-      ...{ bad: [...this.bad], here: [...this.here] },
+      ...{ bad: [...this.bad], gone: Object.fromEntries(this.gone) },
+      ...{ here: Object.fromEntries(this.here) },
     };
     rmSync(this.#part, { force: true });
     const file = openSync(this.#part, 'wx', 0o600);

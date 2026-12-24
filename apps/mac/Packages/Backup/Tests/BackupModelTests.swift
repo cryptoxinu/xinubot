@@ -229,6 +229,24 @@ import XinuProtocol
     #expect(model.headline == "The backup repairs itself")
   }
 
+  /// Rule 5: nobody has it any more, and the owner has read of how many.
+  @Test func aLostFileIsLetGoWithTheCountThatWasShown() async throws {
+    try isKept()
+    try bench.control.says(.daemonBackupLetGo, #"{"ok":true}"#)
+    try status("ok")
+    await model.look()
+    await model.letGo()
+    #expect(bench.control.params(.daemonBackupLetGo).isEmpty, "there is none")
+    try bench.control.says(
+      .daemonBackupStatus,
+      #"{"state":"damaged","filesLost":2,"sets":[],"destination":"ok","ledger":"ok"}"#)
+    await model.look()
+    try status("ok")
+    await model.letGo()
+    #expect(bench.control.params(.daemonBackupLetGo) == [["files": .integer(2)]])
+    #expect(model.fault == nil && model.gone == 0 && model.headline == "Your backup is up to date")
+  }
+
   /// Rule 34: the one that the owner sits at goes on.
   @Test func ofTwoCopiesTheOwnerChoosesThisOne() async throws {
     try isKept()

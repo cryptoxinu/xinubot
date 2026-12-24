@@ -58,7 +58,9 @@ struct Assembly {
       enteredName: { HostConfig.enteredName },
       profile: { try? Data(contentsOf: profile) })
     let handlers: [String: any NamespaceHandling] = [
-      "backup": BackupNamespace(memory: outside.place, data: data)
+      "backup": BackupNamespace(memory: outside.place, data: data),
+      "vault": VaultSealer(
+        host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock),
     ]
     let service = HelperService(
       .init(

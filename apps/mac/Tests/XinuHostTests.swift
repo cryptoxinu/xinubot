@@ -125,7 +125,8 @@ import Testing
   @Test func eachQuestionToTheOwnerFinishesItsSentence() {
     let day = Date(timeIntervalSince1970: 0)
     for question in [
-      OwnerQuestion.restore(day), .acceptRestore, .keepBackup(day), .deleteBackup(day),
+      OwnerQuestion.restore(day), .restoreWithout(files: 1, day), .acceptRestore, .keepBackup(day),
+      .deleteBackup(day),
     ] {
       // macOS puts "Xinu Host is trying to" before it, and the full stop after it.
       #expect(question.reason.first?.isLowercase == true && question.reason.last != ".")

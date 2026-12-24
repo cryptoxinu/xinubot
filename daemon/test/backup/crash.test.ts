@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cpSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { faultPoints } from '../../src/engine/fault.ts';
@@ -171,6 +171,31 @@ test('backup.crash_matrix: killed while older sets are mended, each of them open
       4,
       `${name}: each file once, and no damaged one`,
     );
+  });
+  t.diagnostic(`${cases.length} kills`);
+});
+
+test('backup.crash_matrix: killed while damaged files are put back, each is whole or still known to be damaged', async (t) => {
+  const lab = await backupLab(t);
+  const names = [String(await lab.say('one', 2000)), String(await lab.say('two', 2000))];
+  const right = names.map((name) => readFileSync(join(lab.dir.blobs, name)));
+  await lab.runner.run('nightly');
+  rmSync(join(lab.dir.blobs, names[0] ?? ''));
+  writeFileSync(join(lab.dir.blobs, names[1] ?? ''), 'short');
+  await lab.clock.advance(DAY);
+  const copy = copies(lab);
+  const cases = ['before', 'after'].flatMap((when) => [1, 2].map((n) => `${when}_put_back:${n}`));
+  await inLanes(2, cases, async (at) => {
+    const root = copy(at);
+    const first = await runChild(root, { XINU_FAULT: at });
+    assert.ok(first.killed, `${at}: ${first.errors}`);
+    const second = await runChild(root);
+    assert.ok(second.said !== null, `${at}: ${second.errors}`);
+    for (const [i, name] of names.entries())
+      assert.ok(readFileSync(join(root, 'data', 'blobs', name)).equals(right[i] ?? Buffer.of()), at);
+    assert.deepEqual(plainFiles(join(root, 'data')), [], at);
+    const { manifest } = await openSet(t, join(root, 'outside'), lab.key, second.said.set);
+    assert.deepEqual([manifest.blobs.length, manifest.lost], [2, undefined], at);
   });
   t.diagnostic(`${cases.length} kills`);
 });

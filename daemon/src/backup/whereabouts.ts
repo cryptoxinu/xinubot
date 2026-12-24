@@ -14,6 +14,11 @@ export interface Whereabouts {
 
 export function whereaboutsIn(db: Pick<SqlDriver, 'prepare'>, files: readonly string[]): Whereabouts[] {
   const row = db.prepare('SELECT media_type, created_at FROM blobs WHERE sha256 = ?');
+  const onCard = db.prepare(
+    `SELECT c.thread_id, c.created_at, t.title, json_extract(c.body, '$.name') AS name
+     FROM cards c JOIN threads t ON t.id = c.thread_id
+     WHERE c.kind = 'file' AND json_extract(c.body, '$.blob') = ? ORDER BY c.created_at DESC LIMIT 1`,
+  );
   const said = db.prepare(
     `SELECT m.thread_id, m.created_at, t.title,
        (SELECT json_extract(b.value, '$.name') FROM json_each(m.blocks) b
@@ -23,7 +28,7 @@ export function whereaboutsIn(db: Pick<SqlDriver, 'prepare'>, files: readonly st
   );
   return files.map((sha256) => {
     const about = row.get([sha256]);
-    const m = said.get([sha256]);
+    const m = said.get([sha256]) ?? onCard.get([sha256]);
     const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
     return {
       ...{ sha256, kind: String(about?.['media_type']).startsWith('image/') ? 'picture' : 'file' },

@@ -139,6 +139,10 @@ function answerHost(client: HostAnswers, b: Backups, losses: LossList): void {
     b.beginPutBack();
     return { ok: true };
   });
+  client.handle('daemon.backup_let_go', async ({ files }) => {
+    await b.letGo(files);
+    return { ok: true };
+  });
   client.handle('daemon.loss_list', () => ({ items: losses.list() }));
 }
 

@@ -111,8 +111,8 @@ export class HelperClient implements Helper {
     if (from !== 'daemon') throw new XinuError('invalid_argument', `${m} is not ours to call`);
     if (!params(p)) throw new XinuError('invalid_argument', `${m} got a wrong argument`);
     const id = this.#next++;
-    const line = `${JSON.stringify({ jsonrpc: '2.0', id, method: m, params: p })}\n`;
-    if (Buffer.byteLength(line) > MAX_LINE) throw new XinuError('invalid_argument', `${m} got too much`);
+    const line = Buffer.from(`${JSON.stringify({ jsonrpc: '2.0', id, method: m, params: p })}\n`);
+    if (line.length > MAX_LINE) throw new XinuError('invalid_argument', `${m} got too much`);
     if (this.#stream === null || this.#closed) throw gone();
     const answer = await new Promise<Json>((resolve, reject) => {
       const ms = LIMITS[m] ?? CALL_MS;
@@ -121,7 +121,10 @@ export class HelperClient implements Helper {
         reject(unanswered(m, 'timeout', `${m} got no answer`));
       });
       this.#waiting.set(id, { method: m, resolve, reject, timer });
-      this.#stream?.write(line);
+      // A line for the vault holds values, so nothing of it stays once it is written.
+      this.#stream?.write(line, () => {
+        if (m.startsWith('vault.')) line.fill(0);
+      });
     });
     if (!result(answer)) throw unanswered(m, 'tool_failed', `${m} got an answer of another form`);
     return answer;

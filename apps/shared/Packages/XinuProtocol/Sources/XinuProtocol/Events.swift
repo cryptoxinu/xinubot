@@ -397,6 +397,101 @@ public struct RecordChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// An item was made, got a new version, or was given once more. `messageId` or `cardId` says where it stood.
+public struct VaultSaved: Codable, Sendable, Equatable {
+  public var chip: VaultChip
+  public var version: Int
+  public var how: How
+  public var messageId: MessageId?
+  public var cardId: CardId?
+  public var blockIndex: Int?
+  public var range: TextRange?
+
+  public init(chip: VaultChip, version: Int, how: How, messageId: MessageId? = nil, cardId: CardId? = nil, blockIndex: Int? = nil, range: TextRange? = nil) {
+    self.chip = chip
+    self.version = version
+    self.how = how
+    self.messageId = messageId
+    self.cardId = cardId
+    self.blockIndex = blockIndex
+    self.range = range
+  }
+
+  public enum How: OpenEnum {
+    case new
+    case version
+    case same
+    case pending
+    case unknown(String)
+
+    public static let known: [Self] = [.new, .version, .same, .pending]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "new": self = .new
+      case "version": self = .version
+      case "same": self = .same
+      case "pending": self = .pending
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .new: "new"
+      case .version: "version"
+      case .same: "same"
+      case .pending: "pending"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct VaultChanged: Codable, Sendable, Equatable {
+  public var chip: VaultChip
+  public var version: Int
+
+  public init(chip: VaultChip, version: Int) {
+    self.chip = chip
+    self.version = version
+  }
+}
+
+public struct VaultRemoved: Codable, Sendable, Equatable {
+  public var item: ItemId
+  public var why: Why
+
+  public init(item: ItemId, why: Why) {
+    self.item = item
+    self.why = why
+  }
+
+  public enum Why: OpenEnum {
+    case putBack
+    case forgotten
+    case unknown(String)
+
+    public static let known: [Self] = [.putBack, .forgotten]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "put_back": self = .putBack
+      case "forgotten": self = .forgotten
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .putBack: "put_back"
+      case .forgotten: "forgotten"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 /// Ids only: an open app reads the new revision and moves the blocks that are named here.
 public struct ViewChanged: Codable, Sendable, Equatable {
   public var viewId: ViewId
@@ -472,6 +567,9 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case viewChanged(ViewChanged)
     case systemPaused(PausedOrResumed)
     case systemResumed(PausedOrResumed)
+    case vaultSaved(VaultSaved)
+    case vaultChanged(VaultChanged)
+    case vaultRemoved(VaultRemoved)
     case withheld(Withheld)
     case unknown(String, JSONValue)
 
@@ -511,6 +609,9 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .viewChanged: "view.changed"
       case .systemPaused: "system.paused"
       case .systemResumed: "system.resumed"
+      case .vaultSaved: "vault.saved"
+      case .vaultChanged: "vault.changed"
+      case .vaultRemoved: "vault.removed"
       case .withheld: "withheld"
       case .unknown(let tag, _): tag
       }
@@ -571,6 +672,9 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "view.changed": self.payload = .viewChanged(try values.decode(ViewChanged.self, forKey: .payload))
     case "system.paused": self.payload = .systemPaused(try values.decode(PausedOrResumed.self, forKey: .payload))
     case "system.resumed": self.payload = .systemResumed(try values.decode(PausedOrResumed.self, forKey: .payload))
+    case "vault.saved": self.payload = .vaultSaved(try values.decode(VaultSaved.self, forKey: .payload))
+    case "vault.changed": self.payload = .vaultChanged(try values.decode(VaultChanged.self, forKey: .payload))
+    case "vault.removed": self.payload = .vaultRemoved(try values.decode(VaultRemoved.self, forKey: .payload))
     case "withheld": self.payload = .withheld(try values.decode(Withheld.self, forKey: .payload))
     default: self.payload = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .payload) ?? .null)
     }
@@ -618,6 +722,9 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .viewChanged(let value): try values.encode(value, forKey: .payload)
     case .systemPaused(let value): try values.encode(value, forKey: .payload)
     case .systemResumed(let value): try values.encode(value, forKey: .payload)
+    case .vaultSaved(let value): try values.encode(value, forKey: .payload)
+    case .vaultChanged(let value): try values.encode(value, forKey: .payload)
+    case .vaultRemoved(let value): try values.encode(value, forKey: .payload)
     case .withheld(let value): try values.encode(value, forKey: .payload)
     case .unknown(_, let value): try values.encode(value, forKey: .payload)
     }

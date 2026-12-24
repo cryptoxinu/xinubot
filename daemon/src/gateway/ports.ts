@@ -119,6 +119,8 @@ export interface LedgerPort {
   keyRetired(t: Tx, deviceId: string, keyId: string, why: 'dropped' | 'replaced'): void;
   /** L06, when `mac_approval_on_host` goes out of force. */
   hostApprovalOff(t: Tx, itemId: string): void;
+  /** The line of a purge, in its transaction. */
+  purged(t: Tx, tombstoneId: string, refs: string[]): { n: number; proof: Proof };
   apply(t: Tx, deviceId: string, entries: ClientEntry[]): { applied: string[]; open: string[] };
   /** The number of the newest line, 0 without one. It loads no line. */
   head(): number;

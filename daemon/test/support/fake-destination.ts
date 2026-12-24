@@ -13,6 +13,8 @@ export class FakeDestination implements Destination {
   sameVolumeAsData = false;
   /** Runs before each put; what it throws is the answer. */
   before: ((name: string) => Promise<void> | void) | null = null;
+  /** The same before each get. */
+  beforeGet: ((name: string) => void) | null = null;
 
   constructor(root: string, dataDir: string) {
     this.root = root;
@@ -40,6 +42,7 @@ export class FakeDestination implements Destination {
   }
   async get(name: string, to: string): Promise<Stored> {
     this.#here();
+    this.beforeGet?.(name);
     return this.folder.get(name, to);
   }
   #here(): void {

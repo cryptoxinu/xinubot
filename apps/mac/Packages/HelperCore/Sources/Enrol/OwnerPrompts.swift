@@ -10,6 +10,8 @@ public enum OwnerQuestion: Sendable, Equatable {
   case administrators(Set<String>)
   /// From the backup of this moment.
   case restore(Date)
+  /// The same backup without so many files, which the window names.
+  case restoreWithout(files: Int, Date)
   case acceptRestore
   case keepBackup(Date)
   case deleteBackup(Date)

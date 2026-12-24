@@ -243,13 +243,16 @@ final class RestoreFlow {
 
   /// The word is for the files that were on the screen. One that is found damaged later is asked for again.
   func goOn(without files: [LostFile]) async {
-    guard case .underWay(var journal) = parts.files.look(),
-      journal.error == RestoreTrouble.filesLost, !files.isEmpty
+    guard case .underWay(let shown) = parts.files.look(), !files.isEmpty,
+      shown.error == RestoreTrouble.filesLost, let set = SetName(shown.set)
     else { return }
     fault = nil
-    journal.without = Set(files.map(\.sha256)).union(journal.without ?? []).sorted()
-    journal.error = nil
     do {
+      guard try await parts.service.confirmRestore(of: set.at, without: files.count) else { return }
+      // The window stays open while the owner signs.
+      guard case .underWay(var journal) = parts.files.look(), journal == shown else { return }
+      journal.without = Set(files.map(\.sha256)).union(journal.without ?? []).sorted()
+      journal.error = nil
       try parts.files.write(journal)
       await tryAgain()
     } catch { fault = sentence(error) }

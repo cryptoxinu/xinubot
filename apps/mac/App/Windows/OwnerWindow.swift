@@ -78,6 +78,8 @@ extension OwnerQuestion {
     case .start: "start Xinu Bot again"
     case .administrators(let names): "remember who may administer this Mac: \(listed(names))"
     case .restore(let at): "replace this Mac's Xinu Bot with the backup of \(Self.day(at))"
+    case .restoreWithout(let files, let at):
+      "bring back the backup of \(Self.day(at)) without \(files == 1 ? "1 file" : "\(files) files")"
     case .acceptRestore: "note that you have read what the restore changed"
     case .keepBackup(let at): "keep the backup of \(Self.day(at))"
     case .deleteBackup(let at): "delete the backup of \(Self.day(at))"

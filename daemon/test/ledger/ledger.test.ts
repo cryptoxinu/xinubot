@@ -85,6 +85,34 @@ test('ledger.order: a transaction that is undone leaves its line, and then the c
   assert.equal(x.meta('ledger_n'), '1');
 });
 
+test('ledger.own_purge: a part that purges by itself has its line in the same transaction, and its work is done when that is undone', async (t) => {
+  const x = await ledgerLab(t);
+  const again: string[] = [];
+  x.ledger.onPurged('itm_', {
+    entries: () => [],
+    again: (_, e, line) => void again.push(`${e.tombstoneId} ${e.refs.join()} ${line.n}`),
+  });
+  x.p.tx((tx) => {
+    const { n, proof } = x.ledger.purged(tx, TOMB(1), ['itm_1']);
+    assert.deepEqual([n, x.lines().length], [1, 1], 'on the disk before anything goes');
+    assert.deepEqual(proof, x.ledger.proof(TOMB(1)));
+  });
+  await rest();
+  assert.ok(x.backups.told.includes('halt'), 'no plain copy of it stays');
+  assert.deepEqual([again, x.meta('ledger_n')], [[], '1']);
+  assert.throws(
+    () =>
+      x.p.tx((tx) => {
+        x.ledger.purged(tx, TOMB(2), ['itm_2']);
+        throw new Error('the disk is full');
+      }),
+    /full/,
+  );
+  await rest();
+  assert.deepEqual([again, x.meta('ledger_n')], [[`${TOMB(2)} itm_2 2`], '2']);
+  assert.deepEqual(x.purger.again, [], 'the purger of memory is not asked');
+});
+
 test('ledger.no_content: no text, name or reason is in any byte of it', async (t) => {
   const x = await ledgerLab(t);
   const message = x.message('canary-text');

@@ -22,6 +22,7 @@ import {
   type LedgerEntry,
   type LedgerLine,
   type MemoryLedgerEntry,
+  type PurgeEntry,
   type SwitchEntry,
   type TrustEntry,
   entryOf,
@@ -31,7 +32,7 @@ import {
   proofBodyOf,
 } from './entries.ts';
 import { LedgerFile, type NewLine } from './file.ts';
-import type { LedgerState, Purger, Replayed, RevocationLedger } from './port.ts';
+import type { LedgerState, PurgeOf, Purger, Replayed, RevocationLedger } from './port.ts';
 import { type StopAgain, trustIn } from './trust.ts';
 
 FAULT: defineFaultPoints('ledger', [
@@ -73,6 +74,8 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
   /** What is being done again now, by name: whoever does it may ask for its line once more. */
   readonly #doing = new Set<string>();
   readonly stops = new Map<string, StopAgain>();
+  /** By the first letters of their ids. */
+  readonly #purges = new Map<string, PurgeOf>();
   #settling: Promise<unknown> = Promise.resolve();
   #copying: Promise<unknown> = Promise.resolve();
   #copyWaits: Promise<'copied' | 'pending'> | null = null;
@@ -115,7 +118,7 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
   }
 
   /** In the caller's transaction: the line stays when that is undone, and then the change is made by itself (rule 39). */
-  #trust(t: Tx, entry: TrustEntry): void {
+  #inTx(t: Tx, entry: TrustEntry | PurgeEntry): void {
     const known = this.#file.find(entry);
     const n = this.#add({ entry }, notedIn(t));
     this.#note(t);
@@ -128,10 +131,32 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
     open.afterCommit.push(() => void this.copyOut());
   }
   deviceRevoked(t: Tx, deviceId: string, keyIds: string[]): void {
-    this.#trust(t, { v: 1, kind: 'device', at: this.#p.clock.now(), deviceId, keyIds });
+    this.#inTx(t, { v: 1, kind: 'device', at: this.#p.clock.now(), deviceId, keyIds });
   }
   keyRetired(t: Tx, deviceId: string, keyId: string, why: 'dropped' | 'replaced'): void {
-    this.#trust(t, { v: 1, kind: 'key', at: this.#p.clock.now(), keyId, deviceId, why });
+    this.#inTx(t, { v: 1, kind: 'key', at: this.#p.clock.now(), keyId, deviceId, why });
+  }
+  /** What the caller removes in this transaction. A run of the backup that has a plain copy of it ends. */
+  purged(t: Tx, tombstoneId: string, refs: string[]): { n: number; proof: Proof } {
+    const entry: PurgeEntry = {
+      ...{ v: 1, kind: 'purge', tombstoneId, at: this.#p.clock.now(), refs },
+      ...{ digests: [], gitObjects: [], keepOldSets: false },
+    };
+    this.#inTx(t, entry);
+    openOf(t).afterCommit.push(() => void this.#p.backups()?.halt());
+    return this.#lineOf(entry);
+  }
+  #lineOf(e: PurgeEntry): { n: number; proof: Proof } {
+    return { n: this.#file.find(e) ?? 0, proof: this.proof(e.tombstoneId) };
+  }
+  onPurged(prefix: string, by: PurgeOf): void {
+    this.#purges.set(prefix, by);
+  }
+  /** Who removes such things by itself; null: the purger of memory does. */
+  #ownerOf({ refs }: PurgeEntry): PurgeOf | null {
+    for (const [prefix, by] of this.#purges)
+      if (refs.length > 0 && refs.every((ref) => ref.startsWith(prefix))) return by;
+    return null;
   }
   hostApprovalOff(t: Tx, itemId: string): void {
     this.#off(t, { v: 1, kind: 'host_approval', at: this.#p.clock.now(), id: itemId });
@@ -145,7 +170,7 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
   /** Each time is a line of its own, as the owner can switch it on again in between. */
   #off(t: Tx, entry: SwitchEntry): void {
     while (this.#file.find(entry) !== null) entry.at += 1;
-    this.#trust(t, entry);
+    this.#inTx(t, entry);
   }
 
   /** How far this database knows the ledger: up to the first line whose change it lacks. */
@@ -200,10 +225,11 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
   /** Before anything listens: the file made whole, and everything done again that this database lacks (rule 20). */
   async reconcile(told?: (done: Replayed) => Promise<void>): Promise<Replayed> {
     const { store, log, clock } = this.#p;
-    const { noted, all, trust } = store().readTx((r) => ({
-      ...{ noted: notedIn(r), all: mustReplayAll(r), trust: trustIn(r) },
+    const { noted, all, own } = store().readTx((r) => ({
+      ...{ noted: notedIn(r), all: mustReplayAll(r) },
+      own: [...trustIn(r), ...[...this.#purges.values()].flatMap((by) => by.entries(r))],
     }));
-    const known: NewLine[] = [...(this.#p.purger()?.entries() ?? []), ...trust]
+    const known: NewLine[] = [...(this.#p.purger()?.entries() ?? []), ...own]
       .sort((a, b) => a.at - b.at)
       .map((entry) => this.#signed(entry));
     this.#file.startAfter(noted);
@@ -269,6 +295,11 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
     try {
       if (entry.kind === 'device' || entry.kind === 'key' || isSwitch(entry)) {
         this.#p.store().tx((t) => this.#p.end(t, entry));
+        return { remaining: [], unresolved: [] };
+      }
+      const by = entry.kind === 'purge' ? this.#ownerOf(entry) : null;
+      if (by !== null && entry.kind === 'purge') {
+        this.#p.store().tx((t) => by.again(t, entry, this.#lineOf(entry)));
         return { remaining: [], unresolved: [] };
       }
       const purger = this.#p.purger();

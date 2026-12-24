@@ -255,7 +255,16 @@ private let older = "20261223T033000Z-e7-s1100"
 
     let before = try #require(journal)
     let starts = bench.control.now.withLock { $0.starts }
+    // What is left out is gone, so the owner signs for it as for the restore itself.
+    bench.owner.agrees.withLock { $0 = false }
     await flow.goOn(without: [files[0]])
+    #expect(journal == before && bench.control.now.withLock { $0.starts } == starts)
+    bench.owner.agrees.withLock { $0 = true }
+    await flow.goOn(without: [files[0]])
+    let day = try #require(SetName(before.set)).at
+    #expect(
+      bench.owner.asked.withLock { $0.suffix(2) }
+        == [.restoreWithout(files: 1, day), .restoreWithout(files: 1, day)])
     let after = try #require(journal)
     #expect(after.without == [a] && after.error == nil)
     #expect([after.set, after.step] == [before.set, before.step])

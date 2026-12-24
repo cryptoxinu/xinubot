@@ -47,6 +47,16 @@ export const toldFiles = (r: Reader): string[] => read<string[]>(r, 'backup_file
 export const noteTold = (t: Tx, files: readonly string[], now: number): void =>
   putMeta(t, 'backup_files_told', files.length === 0 ? null : JSON.stringify(files), now);
 
+/** Lost files that the owner has let go: nobody counts or asks about them any more. */
+export const letGoFiles = (r: Reader): string[] => read<string[]>(r, LET_GO) ?? [];
+export const noteLetGo = (t: Tx, files: readonly string[], now: number): void =>
+  putMeta(t, LET_GO, files.length === 0 ? null : JSON.stringify(files), now);
+export const LET_GO = 'backup_files_let_go';
+/** So many damaged files came back from the destination by themselves since the last notice said so. */
+export const putBackSince = (r: Reader): number => numberOf(r, 'backup_files_put_back') ?? 0;
+export const notePutBack = (t: Tx, files: number, now: number): void =>
+  putMeta(t, 'backup_files_put_back', files === 0 ? null : files, now);
+
 /**
  * The owner chose a place, or another one. Under another key everything that was proven belongs to the old one: a set, a
  * test and a drill are asked for again (rule 40).

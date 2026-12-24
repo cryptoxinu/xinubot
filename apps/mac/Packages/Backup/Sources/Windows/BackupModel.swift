@@ -221,7 +221,7 @@ public final class BackupModel {
 
   // -- What is damaged, and two copies of one Mac
 
-  /// Damaged on this Mac, with a good copy in the backup.
+  /// Damaged on this Mac, with a good copy in the backup that did not come back by itself.
   var toPutBack: Int { isPresent ? status?.filesToPutBack ?? 0 : 0 }
   /// Damaged on this Mac, and no backup has it.
   var gone: Int { status?.filesLost ?? 0 }
@@ -231,6 +231,19 @@ public final class BackupModel {
     fault = nil
     do {
       let _: Done = try await parts.control.daemon().call(.daemonBackupPutBack, Nothing())
+    } catch { fault = sentence(error) }
+    await look()
+  }
+
+  /// The owner gives up on as many files as the window says. Their chats say then that they were lost, and a good copy
+  /// that turns up later still comes back.
+  func letGo() async {
+    let files = gone
+    guard files > 0 else { return }
+    fault = nil
+    do {
+      let _: Done = try await parts.control.daemon().call(
+        .daemonBackupLetGo, BackupLetGoParams(files: files))
     } catch { fault = sentence(error) }
     await look()
   }

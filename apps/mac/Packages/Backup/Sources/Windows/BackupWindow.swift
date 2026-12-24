@@ -89,7 +89,10 @@ public struct BackupWindow: View {
         Text("This one has stopped, so that neither harms the backups of the other.")
       }
       if model.toPutBack > 0 {
-        Text(Self.files(model.toPutBack, "has", "have") + " a good copy in the backup.")
+        Text(
+          Self.files(
+            model.toPutBack, "could not be put back yet. The backup still has it.",
+            "could not be put back yet. The backup still has them."))
       }
       if model.gone > 0 {
         Text(Self.files(model.gone, "is", "are") + " in no backup. The chat says which.")
@@ -104,6 +107,10 @@ public struct BackupWindow: View {
           Task { await model.putBack() }
         }
         .buttonStyle(PillStyle())
+      }
+      if model.gone > 0 && !model.isSecondCopy {
+        Button("Let \(model.gone == 1 ? "It" : "Them") Go") { Task { await model.letGo() } }
+          .buttonStyle(PillStyle(kind: isLossTheQuestion ? .main : .pale))
       }
       Button("Use Another Folder…") { purpose = .backUp }
         .buttonStyle(PillStyle(kind: isFolderTheQuestion ? .main : .pale))
@@ -123,6 +130,7 @@ public struct BackupWindow: View {
   private var isFolderTheQuestion: Bool {
     model.goesWithThisMac && !model.isSecondCopy && model.toPutBack == 0
   }
+  private var isLossTheQuestion: Bool { model.toPutBack == 0 && !isFolderTheQuestion }
 
   private static func files(_ n: Int, _ one: String, _ many: String) -> String {
     n == 1 ? "1 damaged file \(one)" : "\(n) damaged files \(many)"

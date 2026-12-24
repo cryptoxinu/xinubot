@@ -8,6 +8,7 @@ import { sha256Hex } from '@xinu/proto/signing';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import type { Whereabouts } from '../../src/backup/whereabouts.ts';
 import { partsOf } from '../../src/restore/fetch.ts';
+import { messageParts } from '../../src/runtime/input.ts';
 import { flip, openSet, setsIn } from '../support/backup-lab.ts';
 import { newMac } from '../support/new-mac.ts';
 import { tempRoot, typed } from '../support/temp-store.ts';
@@ -118,8 +119,8 @@ async function storedOf(
   return manifest.blobs.find((b) => b.plain === plain)?.stored ?? '';
 }
 
-test('blob.damaged_here: the backups go on, the talk says what was lost, and a good copy is put back', async (t) => {
-  const { d, thread, send, run, configure, backups } = await withPictures(t);
+test('blob.damaged_here: a good copy comes back by itself, what is lost is said in its talk, and the owner lets it go', async (t) => {
+  const { d, disk, key, thread, send, run, configure, backups } = await withPictures(t);
   const old = await send('the-mill.txt');
   await configure();
   const gone = await send('the-harbour.txt');
@@ -127,19 +128,42 @@ test('blob.damaged_here: the backups go on, the talk says what was lost, and a g
   rmSync(at(old.sha256));
   rmSync(at(gone.sha256));
   const s = await run();
-  assert.deepEqual([s.state, s.filesLost, s.filesToPutBack, s.destination], ['damaged', 1, 1, 'ok']);
-  const [lost] = notices(d, 'backup_file_lost');
-  assert.equal(lost?.thread, thread);
-  assert.match(lost.text, /^The file of .* is damaged on this Mac, and no backup has it\./);
-  const [there] = notices(d, 'backup_file_damaged');
-  assert.equal(there?.thread, thread);
-  assert.match(there.text, /I still have it from .*Xinu Host can put it back\./);
-
-  assert.deepEqual(await d.mac.call('daemon.backup_put_back', {}), { ok: true });
-  await backups.idle();
   assert.ok(readFileSync(at(old.sha256)).equals(old.bytes));
-  assert.equal((await rested(d)).filesToPutBack, undefined);
+  assert.deepEqual([s.state, s.filesLost, s.filesToPutBack, s.destination], ['damaged', 1, undefined, 'ok']);
+  assert.deepEqual(notices(d, 'backup_file_damaged'), []);
+  const [lost, ...more] = notices(d, 'backup_file_lost');
+  assert.deepEqual([lost?.thread, more], [thread, []]);
+  assert.match(
+    lost?.text ?? '',
+    /^The file of .* is damaged on this Mac, and no backup has it\..* 1 damaged file was put back from the backup\.$/,
+  );
+  // Another number is not what the owner has read.
+  await assert.rejects(d.mac.call('daemon.backup_let_go', { files: 2 }));
+  assert.deepEqual(await d.mac.call('daemon.backup_let_go', { files: 1 }), { ok: true });
   const after = await run();
-  assert.deepEqual([after.filesLost, after.filesToPutBack], [1, undefined]);
+  assert.deepEqual([after.state, after.filesLost], ['ok', undefined]);
   assert.equal(notices(d, 'backup_file_lost').length, 1, 'told once');
+
+  // The message keeps its place and says what became of the file, on the phone and to the model.
+  const { messages } = await d.phone.snapshot();
+  const files = messages
+    .flatMap((m) => m.blocks)
+    .flatMap((x) => (x.type === 'attachment' ? [[x.name, x.lost]] : []));
+  assert.deepEqual(files.toSorted(), [
+    ['the-harbour.txt', true],
+    ['the-mill.txt', undefined],
+  ]);
+  // A conversation that is built anew has the line; one that goes on keeps the words it had.
+  const told = JSON.stringify(messages.flatMap((m) => messageParts(m.blocks)));
+  assert.match(told, /the-harbour\.txt[^\]]*lost: it was damaged/);
+  assert.doesNotMatch(told, /the-mill\.txt[^\]]*lost/);
+
+  // A restore asks nothing about a file that was let go.
+  await run();
+  await backups.idle();
+  await d.stop();
+  const mac = newMac(t, { disk, key, set: setsIn(disk).at(-1) ?? '' });
+  const done = await tryRestore(t, mac);
+  assert.deepEqual(done.status?.report['lost'], [], done.lines.slice(-5).join('\n'));
+  assert.ok(readFileSync(join(mac.root, 'blobs', old.sha256)).equals(old.bytes));
 });

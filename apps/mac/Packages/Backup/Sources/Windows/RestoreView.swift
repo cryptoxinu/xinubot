@@ -106,7 +106,7 @@ struct RestoreView: View {
       .scrollBounceBehavior(.basedOnSize)
       .frame(maxHeight: 220)
     } actions: {
-      Button(lost.count == 1 ? "Go On Without It" : "Go On Without Them") {
+      Button(lost.count == 1 ? "Go On Without It…" : "Go On Without Them…") {
         Task { await flow.goOn(without: lost) }
       }
       .buttonStyle(PillStyle())
