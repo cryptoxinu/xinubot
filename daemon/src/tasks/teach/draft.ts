@@ -42,9 +42,7 @@ const NO_PLACE = new Set(
   august september october november december english german french spanish italian dutch euro euros pdf ok gps usd eur gbp
   also then never always only whenever when every if for and but use check look compare give tell find show add put sort
   take read open write list send book the a an my your this that these those here in at on from to with not no without drop skip plus instead remove forget leave exclude sort please
-  prices from ok compare start stop go try once again more any all each both only show`.split(
-    /\s+/,
-  ),
+  prices from ok compare start stop go try once again more any all each both only show`.split(/\s+/),
 );
 const NAME =
   /(?<![\p{L}\p{N}])\p{Lu}[\p{L}\p{N}'’&]*(?:\.[a-z]{2,6}(?!\p{L}))?(?:[ -]\p{Lu}[\p{L}\p{N}'’&]*)*/gu;

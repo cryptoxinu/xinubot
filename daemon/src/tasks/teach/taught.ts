@@ -1,0 +1,65 @@
+import type { Reader } from '../../engine/rows.ts';
+import type { Tx } from '../../store/index.ts';
+import type { Home } from '../schema/types.ts';
+import type { Wish } from './keep.ts';
+
+/** `open`: to be written. `asked`: a card waits. `done`: it is written. `left`: nothing came of it. */
+export type TaughtState = 'open' | 'asked' | 'done' | 'left';
+export interface TaughtRow {
+  messageId: string;
+  start: number;
+  end: number;
+  home: Home;
+  task: string | null;
+  state: TaughtState;
+}
+
+const rowOf = (x: Record<string, unknown>): TaughtRow => ({
+  ...{ messageId: String(x['message_id']), start: Number(x['from_at']), end: Number(x['to_at']) },
+  ...{ home: x['home'] as Home, state: x['state'] as TaughtState },
+  task: typeof x['task'] === 'string' ? x['task'] : null,
+});
+
+/** Which statements of these messages have been seen, so that a sentence teaches once. */
+export const taughtOf = (r: Reader, messageIds: readonly string[]): TaughtRow[] =>
+  r
+    .prepare(
+      `SELECT * FROM taught WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY message_id, from_at`,
+    )
+    .all([JSON.stringify(messageIds)])
+    .map(rowOf);
+export const openRows = (r: Reader): TaughtRow[] =>
+  r
+    .prepare("SELECT * FROM taught WHERE state = 'open' ORDER BY created_at, message_id, from_at")
+    .all()
+    .map(rowOf);
+
+export function markTaught(
+  t: Tx,
+  s: Omit<TaughtRow, 'task'> & { task?: string | null; card?: { id: string; options: Record<string, Wish> } },
+  at: number,
+): void {
+  t.prepare(
+    `INSERT INTO taught (message_id, from_at, to_at, home, task, state, card_id, wish, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (message_id, from_at) DO UPDATE SET to_at = excluded.to_at, home = excluded.home,
+       task = excluded.task, state = excluded.state, card_id = excluded.card_id, wish = excluded.wish`,
+  ).run([
+    ...[s.messageId, s.start, s.end, s.home, s.task ?? null, s.state, s.card?.id ?? null],
+    ...[s.card === undefined ? null : t.clean(JSON.stringify(s.card.options)), at],
+  ]);
+}
+/** The statement that a card asks about, with what each of its buttons does. */
+export function askedBy(r: Reader, cardId: string): (TaughtRow & { options: Record<string, Wish> }) | null {
+  const x = r.prepare("SELECT * FROM taught WHERE card_id = ? AND state = 'asked'").get([cardId]);
+  if (x === undefined) return null;
+  return { ...rowOf(x), options: JSON.parse(String(x['wish'] ?? '{}')) as Record<string, Wish> };
+}
+export const openCards = (r: Reader): string[] =>
+  r
+    .prepare(
+      `SELECT t.card_id FROM taught t JOIN cards c ON c.id = t.card_id
+       WHERE t.state = 'asked' AND c.state <> 'open'`,
+    )
+    .all()
+    .map((x) => String(x['card_id']));

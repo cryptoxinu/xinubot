@@ -8,6 +8,7 @@ import { idFor } from './names.ts';
 import { type Places, ruleAt } from './proposal.ts';
 import type { Said } from './said.ts';
 import { confirmed, voiced } from './voice.ts';
+import { meant, shared } from './words.ts';
 
 export interface Changed {
   task: TaskJson;
@@ -22,26 +23,6 @@ const LEAVES =
   /(?<!\p{L})(?:not|no|never|drop|without|skip|leave out|remove|exclude|take .+ out|stop|don't|do not|forget|instead of|rather than|nicht|ohne|kein\p{L}*|no longer)(?!\p{L})/iu;
 const ADDS =
   /(?<!\p{L})(?:also|too|as well|add|include|plus|instead|take|use|check|look at|auch|también|aussi)(?!\p{L})/iu;
-const LITTLE = new Set(
-  `the a an and or of in on at to for with without me my i you your it its that this these those them they is are be do does
-  don not no never always any anything from now future please also too more longer rule rules drop forget remove show give
-  tell again can may should again ok okay about one ones skip leave out include check use take will would want need`.split(
-    /\s+/,
-  ),
-);
-const meant = (s: string): Set<string> =>
-  new Set(
-    (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
-      .filter((w) => !LITTLE.has(w) && w.length > 1)
-      .map((w) => (w.length > 4 ? w.replace(/(?:ings?|ies|es|s|en|e)$/u, '') : w)),
-  );
-/** How much of the shorter of two texts stands in the other, from 0 to 1 (rule 12 of the lane). */
-export function shared(a: string, b: string): number {
-  const [x, y] = [meant(a), meant(b)];
-  const least = Math.min(x.size, y.size);
-  return least === 0 ? 0 : [...x].filter((w) => y.has(w)).length / least;
-}
-
 /** The places of a task that some words name. */
 const placesIn = (task: TaskJson, words: string): TaskSource[] =>
   task.sources.filter((s) => {

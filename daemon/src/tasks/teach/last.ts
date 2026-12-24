@@ -1,0 +1,48 @@
+import type { MessageBlock } from '@xinu/proto';
+import { findChange } from '../../bots/home-log.ts';
+import type { Reader } from '../../engine/rows.ts';
+import type { Home } from '../schema/types.ts';
+import { STANDING } from './rules.ts';
+
+export type Receipt = Extract<MessageBlock, { type: 'receipt' }>;
+/** What was taught or changed last in a thread, and the task that is talked of. */
+export interface Last {
+  /** The last receipt that has something to take back. */
+  receipt: (Receipt & { version: string }) | null;
+  home: Home | null;
+  task: string | null;
+}
+/** After so many messages of the owner "that" means something else. */
+const NEAR = 6;
+
+/** What "it", "that" and "undo that" can mean in this thread. */
+export function lastOf(r: Reader, threadId: string, bot: string): Last {
+  const since = Number(
+    r
+      .prepare(
+        `SELECT min(n) AS n FROM (SELECT n FROM messages WHERE thread_id = ? AND role = 'owner' ORDER BY n DESC LIMIT ${NEAR})`,
+      )
+      .get([threadId])?.['n'] ?? 0,
+  );
+  const said = r
+    .prepare(
+      `SELECT m.n, b.value AS block FROM messages m, json_each(m.blocks) b
+       WHERE m.thread_id = ? AND m.role = 'bot' AND m.n >= ? AND b.value ->> 'type' = 'receipt'
+         AND b.value ->> 'version' IS NOT NULL ORDER BY m.n DESC, b.key DESC LIMIT 1`,
+    )
+    .get([threadId, since]);
+  const ran = r
+    .prepare(
+      `SELECT t.task, (SELECT max(n) FROM messages m WHERE m.run_id = t.run_id) AS n
+       FROM task_runs t JOIN runs x ON x.id = t.run_id WHERE x.thread_id = ? AND t.bot = ? ORDER BY t.rowid DESC LIMIT 1`,
+    )
+    .get([threadId, bot]);
+  const ranTask = ran !== undefined && Number(ran['n'] ?? 0) >= since ? String(ran['task']) : null;
+  if (said === undefined) return { receipt: null, home: ranTask === null ? null : 'task', task: ranTask };
+  const receipt = JSON.parse(String(said['block'])) as Receipt & { version: string };
+  const paths = findChange(r, receipt.version)?.paths ?? [];
+  const home: Home =
+    receipt.task !== undefined ? 'task' : paths.includes(STANDING) ? 'all_bots_rule' : 'bot_rule';
+  const later = ranTask !== null && Number(ran?.['n']) > Number(said['n']);
+  return { receipt, home, task: later ? ranTask : (receipt.task ?? ranTask) };
+}
