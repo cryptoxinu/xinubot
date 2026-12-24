@@ -4073,8 +4073,8 @@ products of this kind. A task run is therefore held by a plan that lives outside
 **R-380. The result: one comparison, checked before it is shown.**
 
 1. **The answer is the pick and one comparison.** The message says the pick in one sentence and why in one more:
-   "Fly Larkwing on points and take the Rondo car. The points save 145 EUR against the cheapest fare, and Rondo is 40
-   EUR under Wayline with your code." Under it stands the comparison, made by the engine from rows that code wrote,
+   "Fly Larkwing on points and take the Rondo car. You pay 96 EUR and 42,000 points; the cheapest
+   fare is 241 EUR. Rondo is 40 EUR under Wayline with your code." Under it stands the comparison, made by the engine from rows that code wrote,
    never from a model's text. It is grouped by what is compared ("Flights, return", "Cars, 7 days"), marks the row
    picked in each group with "Pick", and ends with what is missing in his words ("Not checked: Kestrel refused your
    code today."). On the phone it shows the rows that matter and "All 14 rows"; on the Mac the whole of it opens
