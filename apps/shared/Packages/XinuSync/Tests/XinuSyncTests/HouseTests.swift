@@ -70,7 +70,9 @@ private let on = HouseSetting(ability: .power, value: .string("on"))
       $0.unreachable = .hostSilent
       $0.cut()
     }
-    try await eventually("the link is gone") { !workspace.link.isLive && workspace.link != .connecting }
+    try await eventually("the link is gone") {
+      !workspace.link.isLive && workspace.link != .connecting
+    }
     await #expect(throws: HouseError.notSent) { try await workspace.act(lamp, on) }
     await daemon.turn { $0.unreachable = nil }
     await workspace.retry()
