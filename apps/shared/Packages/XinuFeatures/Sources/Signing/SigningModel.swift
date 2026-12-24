@@ -14,7 +14,8 @@ final class SigningModel {
     case loading
     case decision(VerifiedApproval, differences: [DraftDifference])
     case renewal([GrantRenewal])
-    case owner(OwnerBody, change: String?)
+    /// `words` says in sentences what the exact text of the change says. Only that text is signed.
+    case owner(OwnerBody, change: String?, words: [String])
     /// Nothing can be signed. The sheet says why.
     case refused(String)
   }
@@ -97,7 +98,7 @@ final class SigningModel {
         if !approval.choices.contains(choice) { choice = .once }
       } catch { refuse(Words.problem(error)) }
     case .renewal: showRenewal(now)
-    case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .owner(let body): show(.owner(body, change: change(of: body), words: []))
     case .draft(_, let rev, _, _):
       // What gets signed was frozen before. Only another text, or the end of the draft, ends this.
       guard Self.isDraft(now, rev) else {
@@ -127,7 +128,8 @@ final class SigningModel {
       show(.decision(approval, differences: []))
       choice = approval.choices.contains(decision) ? decision : .once
     case .renewal(let card): showRenewal(card)
-    case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .owner(.policy(let policy)): await showRules(policy)
+    case .owner(let body): show(.owner(body, change: change(of: body), words: []))
     case .draft(let draft, let rev, let target, let text):
       do {
         let (approval, differences) = try await workspace.prepare(
@@ -135,6 +137,19 @@ final class SigningModel {
         show(.decision(approval, differences: differences))
       } catch { refuse(Words.problem(error)) }
     }
+  }
+
+  /// The change of the rules that waits under this id, only when it is the one whose digest gets signed.
+  private func showRules(_ policy: OwnerPolicy) async {
+    do {
+      let rules: WaitingChanges = try await workspace.load("/policy")
+      guard
+        let waiting = rules.pending.first(where: {
+          $0.pendingId == policy.pendingId && sha256Hex($0.diff) == policy.diffDigest
+        })
+      else { return refuse("This change does not wait any more, or it says something else now.") }
+      show(.owner(.policy(policy), change: waiting.diff, words: waiting.words ?? []))
+    } catch { refuse(Words.problem(error)) }
   }
 
   /// The change that a suggestion makes, only when it is the one whose digest gets signed.
@@ -200,10 +215,12 @@ final class SigningModel {
       return approval.payloadText != nil && approval.choices.contains(choice)
         && approval.expiresAt > workspace.now()
     case .renewal(let grants): return !grants.isEmpty
-    case .owner(let body, let change):
-      // A suggestion whose text is not the one that gets signed cannot be shown, so it cannot be signed.
-      if case .proposal = body { return change != nil }
-      return true
+    case .owner(let body, let change, _):
+      // A change whose text is not the one that gets signed cannot be shown, so it cannot be signed.
+      switch body {
+      case .proposal, .policy: return change != nil
+      default: return true
+      }
     case .loading, .refused: return false
     }
   }
@@ -236,7 +253,7 @@ final class SigningModel {
         guard let card else { return }
         try await workspace.renew(
           card, reason: "Renew these permissions", ifStill: self.isStillAsked)
-      case .owner(let body, _):
+      case .owner(let body, _, _):
         try await workspace.submit(
           body, reason: OwnerWords.title(body), ifStill: self.isStillAsked)
       case .loading, .refused: return
@@ -266,7 +283,7 @@ final class SigningModel {
 
   /// The change of the rules that this sheet can put away.
   var change: ProposalId? {
-    if case .owner(.policy(let policy), _) = content { policy.pendingId } else { nil }
+    if case .owner(.policy(let policy), _, _) = content { policy.pendingId } else { nil }
   }
 
   func decline() async {

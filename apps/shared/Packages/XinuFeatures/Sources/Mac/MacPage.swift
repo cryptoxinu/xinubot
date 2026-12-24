@@ -1,0 +1,194 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuProtocol
+import XinuSync
+
+/// Whether the Mac is there and well, and the one switch that stops everything.
+struct MacPage: View {
+  let workspace: Workspace
+  let roster: RosterModel
+  let stage: Stage
+  let go: (Place) -> Void
+  @State private var health = Reading<HealthAnswer>()
+  @State private var rules = Reading<WaitingChanges>()
+  @State private var showsAll = false
+
+  var body: some View {
+    let trouble = LinkWords(workspace.link)
+    SidePage("This Mac", id: "mac") {
+      VStack(spacing: Space.l) {
+        head(trouble)
+        if workspace.auditNote != nil { AuditCard(workspace: workspace) }
+        PageCards {
+          PageCard(
+            "checklist", "Set up",
+            line: roster.setUp.next.map { SetUpWords($0.name).title } ?? "Done", id: "mac.setup"
+          ) { go(.setUp) }
+          PageCard("checkmark.shield", "Rules", line: waiting, id: "mac.waiting") { go(.waiting) }
+        }
+        if let value = health.value, trouble == nil { parts(value) }
+      }
+    } buttons: {
+      LinkHelp(workspace: workspace) {}
+      if workspace.link == .paused {
+        Pill("Let them work again", size: .large, id: "mac.resume") {
+          Task { await stage.perform(.sign(.owner(OwnerAsk.resume)), card: nil) }
+        }
+      } else if workspace.link == .live {
+        PauseButton(workspace: workspace, stage: stage, id: "mac.pause")
+      }
+    }
+    .rereads(workspace, stage, on: workspace.news.health + workspace.news.rules) {
+      async let one: Void = health.read("/health", of: workspace)
+      async let two: Void = rules.read("/policy", of: workspace)
+      _ = await (one, two)
+    }
+  }
+
+  private var face: BotFace { roster.pinned.first?.face ?? .app }
+
+  private var waiting: String {
+    switch rules.value?.pending.count ?? 0 {
+    case 0: "Nothing waits"
+    case 1: "1 change waits for you"
+    case let count: "\(count) changes wait for you"
+    }
+  }
+
+  @ViewBuilder private func head(_ trouble: LinkWords?) -> some View {
+    if let trouble {
+      Hero(
+        face, state: workspace.link == .connecting ? .waiting : .asleep,
+        title: Text(trouble.title), line: Text(trouble.words))
+      if let lastSeen = workspace.lastSeen {
+        Text(verbatim: lastSeen).font(Letters.small).foregroundStyle(Tint.text2)
+      }
+    } else if workspace.link == .paused {
+      Hero(
+        face, state: .asleep, title: Text("Paused"),
+        line: Text("Your bots do nothing until you let them work again.")
+      )
+      .accessibilityElement(children: .combine).accessibilityIdentifier("mac.paused")
+    } else if faults.isEmpty {
+      Hero(
+        face, state: .done, title: Text("Everything works"),
+        line: Text("Your Mac is connected, and what you see here is up to date."))
+    } else {
+      Hero(
+        face, state: .needs,
+        title: Text(faults.contains(where: \.needsMac) ? "Your Mac needs you" : "Something is off"),
+        line: Text("The rest works."))
+    }
+  }
+
+  // MARK: Its parts
+
+  private var lines: [HealthLine] { (health.value?.components ?? []).map(HealthLine.init) }
+  private var faults: [HealthLine] { lines.filter { !$0.isFine } }
+
+  @ViewBuilder private func parts(_ value: HealthAnswer) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      group("Needs you at the Mac", faults.filter(\.needsMac), "display")
+      group("Off right now", faults.filter { !$0.needsMac }, "exclamationmark.circle")
+      if !value.dates.isEmpty {
+        GroupLabel("Dates")
+        ForEach(value.dates.sorted { $0.at < $1.at }, id: \.self.name) { date in
+          ListRow(
+            Text(verbatim: date.name),
+            line: Text(verbatim: "\(Self.day(date.at)). \(date.action)")
+          ) {
+            Tile("calendar")
+          }
+          .accessibilityElement(children: .combine)
+        }
+      }
+      let fine = lines.filter(\.isFine)
+      if !fine.isEmpty {
+        QuietAction(
+          to: Text(showsAll ? "Show less" : "\(fine.count) parts work"), id: "mac.parts"
+        ) { withAnimation(Motion.calm(Motion.settle)) { showsAll.toggle() } }
+        .padding(.horizontal, Space.page).frame(minHeight: Size.touch)
+        if showsAll {
+          ForEach(fine) { part in
+            StepRow(Text(verbatim: part.title), .done, bot: face)
+              .padding(.horizontal, Space.page).padding(.vertical, Space.tight)
+          }
+        }
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  @ViewBuilder private func group(
+    _ title: LocalizedStringKey, _ lines: [HealthLine], _ symbol: String
+  ) -> some View {
+    if !lines.isEmpty {
+      GroupLabel(title)
+      ForEach(lines) { part in
+        ListRow(Text(verbatim: part.title), line: part.line.map { Text(verbatim: $0) }) {
+          Tile(symbol)
+        }
+        .accessibilityElement(children: .combine).accessibilityIdentifier("mac.part.\(part.id)")
+      }
+    }
+  }
+
+  private static func day(_ millis: Millis) -> String {
+    Date(millis: millis).formatted(date: .long, time: .omitted)
+  }
+}
+
+/// Stops everything. The page says "Paused" when the Mac says so, and not before.
+struct PauseButton: View {
+  let workspace: Workspace
+  let stage: Stage
+  let id: String
+  @State private var isBusy = false
+
+  var body: some View {
+    Pill(
+      isBusy ? "One moment" : "Pause everything", symbol: "pause", .pale, size: .large, id: id
+    ) {
+      isBusy = true
+      Task {
+        do { try await workspace.pause() } catch { stage.problem = Words.problem(error) }
+        isBusy = false
+      }
+    }
+    .disabled(isBusy || workspace.link != .live)
+  }
+}
+
+/// The log of all that was done is not the one that this device knows.
+private struct AuditCard: View {
+  let workspace: Workspace
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      switch workspace.auditNote {
+      case .changed:
+        CardHead(
+          Text("The log of what was done was changed"),
+          line: Text(
+            "Entries that this \(Compat.deviceWord) saw before are gone or say something else. If you did not put a backup back, somebody else may have been at your Mac. Pause everything and look."
+          ))
+        Pill("I have seen this", symbol: Compat.isPhone ? "faceid" : nil, .danger, id: "audit.seen")
+        { Task { await workspace.dismissAuditNote() } }
+      case .restored(let lost):
+        CardHead(
+          Text("Your Mac was put back from a backup"),
+          line: Text(
+            lost == 1
+              ? "1 entry of the log came after that backup and is gone."
+              : "\(lost) entries of the log came after that backup and are gone."))
+        Pill("Fine", .pale, id: "audit.seen") { Task { await workspace.dismissAuditNote() } }
+      case nil: EmptyView()
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(Space.l).ground(.card).padding(.horizontal, Space.l)
+    .accessibilityElement(children: .contain).accessibilityIdentifier("audit.note")
+  }
+}

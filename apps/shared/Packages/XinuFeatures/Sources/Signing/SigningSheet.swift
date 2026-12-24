@@ -91,7 +91,8 @@ struct SigningPage: View {
           now: workspace.now)
       }
     case .renewal(let grants): RenewalPage(grants: grants, bots: bots, now: workspace.now())
-    case .owner(let body, let change): OwnerPage(request: body, change: change)
+    case .owner(let body, let change, let words):
+      OwnerPage(request: body, change: change, words: words)
     }
   }
 }
@@ -289,10 +290,23 @@ private struct RenewalPage: View {
 private struct OwnerPage: View {
   let request: OwnerBody
   let change: String?
+  let words: [String]
 
   var body: some View {
     SheetQuestion(question: OwnerWords.title(request) + "?")
-    Facts { ForEach(OwnerWords.fields(request)) { SignedFact($0) } }.padding(.top, Space.s)
+    if words.isEmpty {
+      Facts { ForEach(OwnerWords.fields(request)) { SignedFact($0) } }.padding(.top, Space.s)
+    } else {
+      VStack(alignment: .leading, spacing: Space.s) {
+        ForEach(words, id: \.self) { line in
+          Text(MarkedText.attributed(line)).exactly().font(Letters.message)
+            .foregroundStyle(Tint.ink)
+        }
+      }
+      .padding(.top, Space.s)
+      Text("Exactly this is written down").font(Letters.second).foregroundStyle(Tint.text2)
+        .padding(.top, Space.l)
+    }
     if let change { DiffView(diff: change).padding(.top, Space.s) }
     if case .proposal = request, change == nil {
       SheetWarning("The text of this suggestion is not the one that would be signed.")
@@ -411,7 +425,7 @@ struct SigningFoot: View {
         approval.earlier.isEmpty ? ActionWords.act(approval.content) : "Send anyway"
       return model.choice == .once ? act : "Allow, and \(ActionWords.inSentence(act))"
     case .renewal: return "Renew"
-    case .owner(let body, _): return OwnerWords.act(body)
+    case .owner(let body, _, _): return OwnerWords.act(body)
     case .loading, .refused: return "One moment"
     }
   }

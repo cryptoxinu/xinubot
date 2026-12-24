@@ -1,0 +1,139 @@
+import XCTest
+
+/// From a phone that knows no Mac to the first answer, and the screens for what waits, what is spent and how the Mac
+/// does.
+final class SetupUITests: DemoCase {
+  private var taps = 0
+
+  private func touch(_ id: String, _ line: UInt = #line) {
+    tap(id, line)
+    taps += 1
+  }
+
+  private func sign(_ line: UInt = #line) {
+    let button = see("signing.approve", line)
+    if !button.isEnabled {
+      touch("signing.scroll", line)
+      XCTAssertTrue(
+        button.wait(for: \.isEnabled, toEqual: true, timeout: Self.patience), line: line)
+    }
+    touch("signing.approve", line)
+    isGone("signing.sheet", line)
+  }
+
+  /// Rule 49: at most 20 taps from the first screen to the first answer.
+  func testFromNothingToTheFirstAnswer() {
+    start("new")
+    touch("welcome.pair")
+    // The camera reads the code by itself. This tap stands for it and is not counted.
+    reads("demo.code")
+    see("pairing.digits")
+    picture("setup-digits")
+    touch("pairing.match")
+
+    // The screen comes by itself, with one thing to do.
+    see("setup.next")
+    picture("setup")
+    touch("setup.next")
+    see("limits.sign")
+    picture("limits")
+    for _ in 0..<3 {
+      touch("limits.sign")
+      sign()
+    }
+    touch("limits.done")
+
+    see("setup.model_key")
+    touch("setup.next")
+    touch("key.field")
+    element("key.field").typeText("not-a-real-key")
+    if app.keyboards.buttons["Return"].exists { app.keyboards.buttons["Return"].tap() }
+    touch("key.trains")
+    picture("key")
+    touch("key.add")
+    see("key.use")
+    picture("key-who-does-what")
+    touch("key.use")
+    see("signing.sheet")
+    picture("key-signing")
+    sign()
+
+    see("setup.next")
+    picture("setup-ask")
+    touch("setup.next")
+    touch("composer.text")
+    element("composer.text").typeText("Good morning")
+    touch("composer.send")
+    seeText("Good morning")
+    see("message.bot")
+    wait(for: "missing", 0)
+    XCTAssertLessThanOrEqual(taps, 20)
+    // Three amounts and one key.
+    XCTAssertEqual(fact("faces"), 4)
+  }
+
+  func testAChangeOfTheRulesIsDropped() {
+    start("talks")
+    touch("roster.you")
+    touch("you.mac")
+    see("mac.parts")
+    picture("mac")
+    touch("mac.waiting")
+    seeText("Poppy in personal")
+    picture("waiting")
+    touch("change.drop")
+    isGone("change.drop")
+    XCTAssertEqual(fact("faces"), 0)
+  }
+
+  /// Pause works at once and asks for nothing. Letting them work again is signed.
+  func testPauseAndResume() {
+    start("talks")
+    touch("roster.needs")
+    see("inbox")
+    picture("inbox")
+    touch("inbox.pause")
+    see("inbox.paused")
+    picture("inbox-paused")
+    XCTAssertEqual(fact("faces"), 0)
+    touch("inbox.resume")
+    see("signing.sheet")
+    sign()
+    isGone("inbox.paused")
+    XCTAssertEqual(fact("faces"), 1)
+  }
+
+  func testWhatIsSpent() {
+    start("talks")
+    touch("roster.you")
+    picture("you")
+    touch("you.models")
+    see("models.month")
+    seeText("left of")
+    picture("models")
+  }
+
+  /// Everything can still be read and reached at the largest letters.
+  func testTheLargestLetters() {
+    app.launchArguments = Self.largestText
+    start("fresh")
+    see("setup.next")
+    picture("largest-setup")
+    XCTAssertTrue(element("setup.next").isHittable)
+    tap("setup.next")
+    see("limits.sign")
+    picture("largest-limits")
+    XCTAssertTrue(element("limits.sign").isHittable)
+    app.terminate()
+    start("talks")
+    tap("roster.needs")
+    see("inbox")
+    picture("largest-inbox")
+    tap("header.back")
+    tap("roster.you")
+    picture("largest-you")
+    tap("you.models")
+    see("models.month")
+    picture("largest-models")
+  }
+}

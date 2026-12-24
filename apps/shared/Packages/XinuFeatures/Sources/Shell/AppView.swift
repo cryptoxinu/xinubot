@@ -28,6 +28,7 @@ public struct AppView: View {
         .tint(Tint.ink)
       }
       .task { await client.start() }
+      .onOpenURL { url in client.destination = AppLink(url) ?? client.destination }
   }
 
   private struct PairingItem: Identifiable {
@@ -107,6 +108,8 @@ struct WorkspaceView: View {
   @State private var stage: Stage
   @State private var roster: RosterModel
   @State private var opened: Place?
+  @State private var jump: Place?
+  @Environment(Client.self) private var client
 
   init(workspace: Workspace) {
     self.workspace = workspace
@@ -119,14 +122,36 @@ struct WorkspaceView: View {
   var body: some View {
     Group {
       if Compat.isPhone {
-        PhoneShell(workspace: workspace, stage: stage, roster: roster)
+        PhoneShell(workspace: workspace, stage: stage, roster: roster, jump: $jump)
       } else {
         window
       }
     }
     .task { await roster.follow() }
-    .task { await stage.listen(to: workspace.notices) }
+    .rereads(workspace, stage, on: workspace.news.health) {
+      await roster.setUp.read(from: workspace)
+    }
+    .onChange(of: client.destination, initial: true) { follow(client.destination) }
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
+  }
+
+  /// A notice was tapped, or an address of the app. It opens something and does nothing else. What a sheet asks at that
+  /// moment is not answered by it, and goes.
+  private func follow(_ link: AppLink?) {
+    guard let link else { return }
+    client.destination = nil
+    stage.endSigning()
+    stage.surface = nil
+    stage.open(nil)
+    switch link {
+    case .thread(let id): jump = .thread(id)
+    case .card(let id, let thread):
+      jump = .thread(thread)
+      stage.open(id, in: thread)
+    case .device, .phone: jump = .device
+    case .mac: jump = .mac
+    }
+    if !Compat.isPhone { opened = jump }
   }
 
   /// Bots and talk side by side.
@@ -156,7 +181,11 @@ struct StageLayer: ViewModifier {
   func body(content: Content) -> some View {
     content
       .sheet(item: opened) { item in
-        OpenedCard(id: item.id, stage: stage, workspace: workspace, roster: roster).sheetLook()
+        OpenedCard(
+          id: item.id, thread: stage.openedThread, stage: stage, workspace: workspace,
+          roster: roster
+        )
+        .sheetLook()
       }
       .sheet(item: $stage.surface) { route in
         stage.catalog.screen(route, stage).sheetLook()
@@ -188,7 +217,7 @@ struct StageLayer: ViewModifier {
   private var opened: Binding<OpenedItem?> {
     Binding(
       get: { stage.signing == nil ? stage.opened.map(OpenedItem.init) : nil },
-      set: { stage.opened = $0?.id })
+      set: { stage.open($0?.id) })
   }
 
   private var signing: Binding<SigningItem?> {
@@ -203,6 +232,8 @@ struct StageLayer: ViewModifier {
 /// A card on its own, kept up to date while it is open.
 struct OpenedCard: View {
   let id: CardId
+  /// Where a link says that it is. Its older events are read when the card is not here.
+  var thread: ThreadId?
   let stage: Stage
   let workspace: Workspace
   let roster: RosterModel
@@ -221,7 +252,12 @@ struct OpenedCard: View {
               fullScreen: true),
             title: Words.kind(card.kind))
         } else if isGone {
-          ContentUnavailableView("This item is no longer here", systemImage: "tray")
+          VStack {
+            Hero(
+              .app, state: .idle, title: Text("This item is no longer here"),
+              line: Text("It was answered, or it ran out."))
+          }
+          .frame(maxHeight: .infinity).accessibilityIdentifier("card.gone")
         } else {
           ProgressView()
         }
@@ -229,20 +265,20 @@ struct OpenedCard: View {
       .inlineTitle()
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {
-          Button("Done") { stage.opened = nil }.accessibilityIdentifier("card.done")
+          Button("Done") { stage.open(nil) }.accessibilityIdentifier("card.done")
         }
       }
     }
     .environment(
       \.openURL,
       OpenURLAction { url in
-        stage.opened = nil
+        stage.open(nil)
         stage.follow(url)
         return .handled
       }
     )
     .task {
-      guard let card = try? await workspace.store.card(id) else {
+      guard let card = await workspace.find(id, in: thread) else {
         isGone = true
         return
       }

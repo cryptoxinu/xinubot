@@ -20,6 +20,14 @@ struct YouPage: View {
           } mark: {
             AvatarStack(bots: roster.needing, size: Size.Avatar.sentence)
           }
+          if let next = roster.setUp.next, roster.setUp.isUnfinished {
+            PageCard(
+              "checklist", "Set up", line: SetUpWords(next.name).title, id: "you.setup"
+            ) { go(.setUp) }
+          }
+          PageCard("dollarsign.circle", "Models", line: "What they cost", id: "you.models") {
+            go(.models)
+          }
           PageCard("display", "This Mac", line: mac, id: "you.mac") { go(.mac) }
           PageCard(
             "faceid", "This \(Compat.deviceWord)", line: device,

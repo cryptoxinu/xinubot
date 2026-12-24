@@ -18,7 +18,10 @@ public final class Store: Sendable {
   let db: DatabaseQueue
   let files: Files
 
-  public init(_ location: StoreLocation, of pairing: PairingId) throws {
+  /// `former` is the pairing before a restore of the Mac. Its store goes on under the new one without the mirror.
+  public init(_ location: StoreLocation, of pairing: PairingId, after former: PairingId? = nil)
+    throws
+  {
     guard location.key == nil else { throw StoreError.sealingUnavailable }
     var configuration = Configuration()
     configuration.prepareDatabase { db in
@@ -38,6 +41,13 @@ public final class Store: Sendable {
     try db.write { db in
       try db.execute(
         sql: "UPDATE link SET pairing = ? WHERE pairing IS NULL", arguments: [pairing])
+      if let former, try String.fetchOne(db, sql: "SELECT pairing FROM link") == former {
+        try dropMirror(db)
+        // The restore ended the old device id by itself, so there is none to revoke.
+        try db.execute(
+          sql: "UPDATE link SET pairing = ?, device = NULL, needs_snapshot = 1",
+          arguments: [pairing])
+      }
       guard try String.fetchOne(db, sql: "SELECT pairing FROM link") == pairing else {
         throw StoreError.anotherPairing
       }

@@ -72,13 +72,45 @@ extension Catalog {
   }
 }
 
-extension Stage {
-  /// Runs while the app is open: the table goes to the system, and what the owner answered on notices to the outbox.
-  public func listen(to notifier: any Notifier) async {
-    await notifier.set(categories: catalog.categories)
-    for await reply in notifier.replies() {
-      guard let mutation = catalog.mutation(for: reply) else { continue }
-      await perform(.queue(mutation), card: nil)
+/// Carries out what the owner answers on notices, whether the app is open, locked or was only just woken for it. The one
+/// listener of the app, from its start to its end.
+@MainActor
+public final class NoticeDesk {
+  private let client: Client
+  private let catalog: Catalog
+  private var listening: Task<Void, Never>?
+
+  public init(client: Client, catalog: Catalog) {
+    self.client = client
+    self.catalog = catalog
+  }
+
+  public func open() {
+    guard listening == nil else { return }
+    let notifier = client.platform.notifier
+    let (client, catalog) = (client, catalog)
+    listening = Task {
+      await notifier.set(categories: catalog.categories)
+      for await reply in notifier.replies() {
+        await Self.take(reply, client, catalog)
+        notifier.finished(reply)
+      }
+    }
+  }
+
+  public func close() { listening?.cancel() }
+
+  private static func take(_ reply: NoticeReply, _ client: Client, _ catalog: Catalog) async {
+    if reply.action == NoticeReply.open {
+      client.destination = reply.url.flatMap(AppLink.init) ?? client.destination
+      return
+    }
+    guard let mutation = catalog.mutation(for: reply) else { return }
+    do { try await client.carry(mutation) } catch {
+      // The answer is not kept anywhere, so the notice comes back, and the thing still waits in the app.
+      await client.platform.notifier.show(
+        Notice(
+          id: reply.notice, title: Notice.plainTitle, body: Notice.plainBody, url: reply.url))
     }
   }
 }

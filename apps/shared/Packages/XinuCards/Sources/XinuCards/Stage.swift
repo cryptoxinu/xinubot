@@ -65,8 +65,9 @@ public final class Stage {
   @ObservationIgnored public let host: any StageHost
   public private(set) var signing: SigningItem?
   public var surface: SurfaceRoute?
-  /// A card opened full screen.
-  public var opened: CardId?
+  /// A card opened full screen, and the talk that a link named for it.
+  public private(set) var opened: CardId?
+  public private(set) var openedThread: ThreadId?
   public var link: LinkPrompt?
   /// One sentence about an action that failed.
   public var problem: String?
@@ -106,7 +107,7 @@ public final class Stage {
         if let request { sign(request, card) }
       }
     case .sign(let request): sign(request, card)
-    case .open(Self.cardSurface, let parameters): opened = parameters["id"] ?? card?.id
+    case .open(Self.cardSurface, let parameters): open(parameters["id"] ?? card?.id)
     case .open(let surface, let parameters):
       guard catalog.hasSurface(surface) else { return }
       self.surface = SurfaceRoute(surface: surface, parameters: parameters)
@@ -123,6 +124,10 @@ public final class Stage {
   }
 
   public func endSigning() { signing = nil }
+
+  public func open(_ card: CardId?, in thread: ThreadId? = nil) {
+    (opened, openedThread) = (card, thread)
+  }
 
   /// A link in text. It opens after the owner saw its whole address.
   public func follow(_ url: URL) {

@@ -1,0 +1,394 @@
+import Foundation
+import Testing
+import XinuDemo
+import XinuPlatform
+import XinuProtocol
+import XinuSigning
+import XinuStore
+import XinuSync
+import XinuVerify
+
+@testable import XinuCards
+@testable import XinuFeatures
+
+/// The inbox, what is spent, the rules, a key, and the way from nothing to the first answer.
+@MainActor @Suite struct PhoneTests {
+  private func follow(_ workspace: Workspace) -> (roster: RosterModel, end: () -> Void) {
+    let roster = RosterModel(workspace: workspace)
+    let following = Task { await roster.follow() }
+    return (roster, { following.cancel() })
+  }
+
+  private func signed(_ body: OwnerBody, _ workspace: Workspace) async -> SigningModel {
+    let model = SigningModel(SigningItem(request: .owner(body), card: nil), workspace: workspace) {}
+    await model.load()
+    model.end(of: model.reading, isVisible: true)
+    return model
+  }
+
+  // MARK: InboxAfterReconnect
+
+  /// Push is off. What was asked and answered while the phone was away is right within two seconds of its return.
+  @Test func theInboxIsRightAfterReconnecting() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let (roster, end) = follow(workspace)
+    defer { end() }
+    let samples = Samples()
+    let first = samples.card(Samples.question, id: "crd_1")
+    await demo.daemon.add(card: first)
+    try await eventually("one") { roster.needsCount == 1 }
+    #expect(demo.notifier.state.withLock { $0.badge } == 1)
+
+    await demo.daemon.turn {
+      $0.unreachable = .noInternet
+      $0.cut()
+    }
+    try await eventually("away") { !workspace.link.isLive }
+    await demo.daemon.update("crd_1") { $0.state = .resolved }
+    await demo.daemon.add(card: samples.card(Samples.notice(), id: "crd_2"))
+    await demo.daemon.add(card: samples.card(samples.approval(), id: "crd_3"))
+    await demo.daemon.add(card: samples.card(Samples.draft(), id: "crd_4"))
+    #expect(roster.needsCount == 1)
+    await demo.daemon.turn { $0.unreachable = nil }
+    await workspace.retry()
+    try await eventually("live") { workspace.link.isLive }
+    let back = ContinuousClock.now
+    // What a bot cannot go on without stands first.
+    try await eventually("the new ones") { roster.needs.map(\.id) == ["crd_3", "crd_4", "crd_2"] }
+    try await eventually("one number everywhere") {
+      demo.notifier.state.withLock { $0.badge } == roster.needsCount
+    }
+    #expect(ContinuousClock.now - back < .seconds(2))
+  }
+
+  // MARK: UsageAndLimits
+
+  @Test func whatWasSpentAndWhatIsLeft() async throws {
+    let (_, workspace) = try await open()
+    let usage: Usage = try await workspace.load("/usage")
+    let month = try #require(usage.limit(.month))
+    #expect(SpendingWords.left(month) == "$65.80 left of $100")
+    #expect(SpendingWords.pace(month)?.hasPrefix("At this week’s pace it is reached on ") == true)
+    #expect(usage.limit(.away)?.ceilingMicro == 2_000_000)
+    let signIns: SignIns = try await workspace.load("/models/usage")
+    // Nobody says how much is left, and that is not a zero.
+    #expect(signIns.profiles.first?.left == nil)
+    let left = SpendingWords.left(of: try #require(signIns.profiles.first), now: Date())
+    #expect(left.hasPrefix("Nobody says how much is left."))
+  }
+
+  @Test func aLimitHoldsOnlyWhenItIsSigned() async throws {
+    let (demo, workspace) = try await open(.fresh)
+    let model = await signed(OwnerAsk.limit("month", 100 * Money.dollar), workspace)
+    #expect(await demo.daemon.settings.limits.isEmpty)
+    await model.sign()
+    #expect(model.problem == nil)
+    #expect(await demo.daemon.settings.limits["month"]?.ceiling == 100_000_000)
+    #expect(demo.vault.state.withLock { $0.prompts } == ["Allow $100 a month"])
+  }
+
+  @Test func amountsAreReadAsTheyAreTyped() {
+    #expect(Money.micro("12") == 12_000_000)
+    #expect(Money.micro(" 0,25 ") == 250_000)
+    #expect(Money.micro("1.234567") == 1_234_567)
+    for wrong in ["", "-1", "1e3", "1.2.3", "$5", "9999999", "one"] {
+      #expect(Money.micro(wrong) == nil, "\(wrong)")
+    }
+    #expect(Money.words(0) == "$0")
+    #expect(Money.words(500) == "less than $0.01")
+    #expect(Money.words(12_400_000) == "$12.40")
+    #expect(SpendingLimit.next(100 * Money.dollar, up: true) == 150 * Money.dollar)
+    #expect(SpendingLimit.next(Money.dollar, up: false) == nil)
+  }
+
+  @Test func aModelWithoutAPriceGetsOne() async throws {
+    let (demo, workspace) = try await open()
+    await demo.daemon.set { $0.unpriced = ["model-x"] }
+    let prices: Prices = try await workspace.load("/prices")
+    let missing = try #require(prices.missing.first)
+    try await workspace.tell(price: 3_000_000, 15_000_000, of: missing)
+    let after: Prices = try await workspace.load("/prices")
+    #expect(after.missing.isEmpty)
+  }
+
+  // MARK: PolicyPending
+
+  /// The sheet shows the exact text whose digest is signed. When the Mac has another text by then, nothing can be signed.
+  @Test func aChangeOfTheRulesIsSignedWithItsOwnText() async throws {
+    let (demo, workspace) = try await open()
+    let model = await signed(Samples.rules, workspace)
+    guard case .owner(_, let change, let words) = model.content else {
+      Issue.record("not shown")
+      return
+    }
+    #expect(change == Samples.ruleDiff)
+    #expect(words == Samples.ruleWords)
+    #expect(model.canSign)
+
+    await demo.daemon.set { $0.waiting = [.init(id: "prp_1", diff: "+ something else")] }
+    let other = await signed(Samples.rules, workspace)
+    #expect(!other.canSign)
+    guard case .refused = other.content else {
+      Issue.record("shown")
+      return
+    }
+    await other.sign()
+    #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
+  }
+
+  @Test func aConfirmedChangeWaitsNoLonger() async throws {
+    let (demo, workspace) = try await open()
+    let rules: WaitingChanges = try await workspace.load("/policy")
+    let change = try #require(rules.pending.first)
+    #expect(OwnerWords.lines(change) == Samples.ruleWords)
+    let ask = try #require(OwnerAsk.confirm(change, version: rules.policyVersion))
+    let model = await signed(ask, workspace)
+    await model.sign()
+    #expect(model.problem == nil)
+    #expect(await demo.daemon.settings.waiting.isEmpty)
+    #expect(await demo.daemon.settings.policyVersion == 4)
+  }
+
+  // MARK: SecretForm
+
+  @Test func aKeyIsHandedOverAndForgotten() async throws {
+    let (demo, workspace) = try await open(.fresh)
+    let model = KeyModel(workspace: workspace)
+    #expect(!model.canAdd)
+    let secret = "not-a-real-key"
+    model.key = " \(secret)\n"
+    model.doesNotTrain = true
+    await model.add()
+    #expect(model.key.isEmpty)
+    #expect(model.problem == nil)
+    #expect(await demo.daemon.settings.secrets == ["provider.anthropic": secret])
+    #expect(model.picked["primary"] == model.models.first)
+
+    model.pick(model.models[1], for: "writing")
+    let ask = try #require(await model.use())
+    // Nothing answers until it is signed, and one signature covers both spaces.
+    #expect(await demo.daemon.settings.answers.isEmpty)
+    let sheet = await signed(ask, workspace)
+    guard case .owner(_, let change?, _) = sheet.content else {
+      Issue.record("not shown")
+      return
+    }
+    #expect(change.contains(model.models[1]))
+    #expect(!change.contains(secret))
+    await sheet.sign()
+    #expect(await demo.daemon.settings.answers == ["personal", "work"])
+    #expect(demo.vault.state.withLock { $0.prompts.count } == 1)
+  }
+
+  @Test func aKeyThatIsNotTakenSaysSo() async throws {
+    let (demo, workspace) = try await open(.fresh)
+    await demo.daemon.set { $0.refusedKey = "half-a-key" }
+    let model = KeyModel(workspace: workspace)
+    model.key = "half-a-key"
+    await model.add()
+    #expect(model.problem?.hasPrefix("They did not take this key.") == true)
+    #expect(model.key.isEmpty)
+    guard case .key = model.step else {
+      Issue.record("it went on")
+      return
+    }
+  }
+
+  @Test func aKeyIsForgottenByItself() async throws {
+    let (_, workspace) = try await open(.fresh)
+    let model = KeyModel(workspace: workspace, clock: ShortClock())
+    model.key = "left behind"
+    try await eventually("gone") { model.key.isEmpty }
+    model.key = "in the background"
+    model.drop()
+    #expect(model.key.isEmpty)
+  }
+
+  /// A message came back without the key that was in it, so the app offers the right place for it.
+  @Test func aKeyInAMessageOffersThePlaceForIt() async throws {
+    let (demo, workspace) = try await open()
+    let thread = try #require(await demo.daemon.threads.first).id
+    let model = ThreadModel(thread, workspace: workspace)
+    let following = Task { await model.follow() }
+    defer { following.cancel() }
+    try await eventually("loaded") { model.isLoaded }
+    #expect(!model.hidKey)
+    for (index, text) in ["use [removed: api_key] for it", "never mind"].enumerated() {
+      await demo.daemon.add(
+        message: MessageRecord(
+          id: demo.daemon.id("msg"), threadId: thread, role: .owner, source: .owner,
+          blocks: [.text(TextBlock(text: text, inputKind: .typed))], origin: .owner,
+          createdAt: Date().millis))
+      try await eventually("shown") { model.hidKey == (index == 0) }
+    }
+  }
+
+  // MARK: SetupOrder
+
+  @Test func theMacComesFirst() async throws {
+    let (demo, workspace) = try await open(.fresh)
+    let setUp = SetUpModel()
+    await demo.daemon.set { $0.hostIsReady = false }
+    await setUp.read(from: workspace)
+    #expect(setUp.rows.map(\.name).prefix(5) == [.host, .pair, .limits, .modelKey, .ask])
+    #expect(setUp.next?.name == .host)
+    #expect(setUp.isBlocked)
+
+    await demo.daemon.set { $0.hostIsReady = true }
+    await setUp.read(from: workspace)
+    #expect(!setUp.isBlocked)
+    #expect(setUp.next?.name == .limits)
+    #expect(setUp.isUnfinished)
+    await demo.daemon.set {
+      $0.limits = ["day": .init(10), "month": .init(100)]
+      $0.answers = ["personal"]
+    }
+    await setUp.read(from: workspace)
+    #expect(setUp.next?.name == .ask)
+  }
+
+  /// The row "Your first question" is done with a finished answer, and the page stops opening by itself.
+  @Test func theFirstAnswerEndsIt() async throws {
+    let (demo, workspace) = try await open(.fresh)
+    await demo.daemon.set {
+      $0.limits = ["day": .init(10), "month": .init(100)]
+      $0.answers = ["personal"]
+    }
+    let (roster, end) = follow(workspace)
+    defer { end() }
+    try await eventually("a bot") { !(roster.pinned + roster.others).isEmpty }
+    let bot = try #require((roster.pinned + roster.others).first).bot
+    let thread = try await roster.newThread(with: bot, in: "personal")
+    let news = workspace.news.health
+    try await workspace.send([.text(TextBlock(text: "hello", inputKind: .typed))], in: thread)
+    try await eventually("told") { workspace.news.health > news }
+    await roster.setUp.read(from: workspace)
+    #expect(!roster.setUp.isUnfinished)
+  }
+
+  // MARK: AfterSend
+
+  private func after(_ body: CardRecord.Body, _ status: CardStatus) throws -> (
+    AfterSend?, [String]
+  ) {
+    guard case .draft(let draft) = body else { throw CancellationError() }
+    let card = Samples().card(body)
+    let actions = DraftModule.actions(try DraftModule.model(card), status)
+    return (AfterSend(draft, status), actions.map(\.id))
+  }
+
+  @Test func afterSendTheDraftSaysWhereItIs() throws {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let status = CardStatus(now: now)
+    let action = "act_01JZ0000000000000000000001"
+    let until = now.millis + 9_400
+    let goes = try after(
+      Samples.draft(state: .prepared, action: action, undoUntil: until), status)
+    #expect(goes.0 == .goes(action, at: until))
+    #expect(goes.0?.title(at: now) == "Goes in 10 s")
+    #expect(goes.1 == ["undo"])
+    // The time is over, and the Mac has not said yet that it went. "Undo" would be a promise.
+    let late = try after(
+      Samples.draft(state: .prepared, action: action, undoUntil: now.millis - 1), status)
+    #expect(late.0 == .sending && late.1.isEmpty)
+
+    let held = try after(Samples.draft(state: .prepared, action: action, held: true), status)
+    #expect(held.0?.title(at: now) == "Not sent yet")
+    #expect(held.1 == ["send_now", "undo"])
+
+    let handoff = Handoff(id: "hnd_1", deviceId: "dev_2", state: .open, at: 1)
+    let open = try after(Samples.draft(state: .handedOff, handoff: handoff), status)
+    #expect(open.1 == ["reported_sent", "not_sent"])
+    #expect(open.0?.line(thisDevice: "dev_1")?.contains("another device") == true)
+    #expect(open.0?.line(thisDevice: "dev_2")?.contains("this device") == true)
+
+    let byHand = try after(Samples.draft(settles: Settles(handoffId: "hnd_1")), status)
+    #expect(byHand.1 == ["reported_sent", "not_sent"])
+    let unsure = try after(Samples.draft(settles: Settles(actionId: action)), status)
+    #expect(unsure.1 == ["confirmed", "failed"])
+    let lost = try after(
+      Samples.draft(state: .sending, action: action), CardStatus(action: .unconfirmed, now: now))
+    #expect(lost.1 == ["check_again"])
+    // Before Send nothing of this is there.
+    #expect(try after(Samples.draft(), status).0 == nil)
+  }
+
+  /// Every answer names the action or the hand-off that is on the screen.
+  @Test func undoNamesWhatItUndoes() throws {
+    let action = "act_01JZ0000000000000000000001"
+    let state = AfterSend.held(action)
+    for shown in state.actions {
+      guard case .answer(let body) = shown.effect, case .object(let fields) = body.answer else {
+        Issue.record("no answer")
+        return
+      }
+      #expect(fields["actionId"] == .string(action))
+      #expect(fields["action"] == .string(shown.id))
+    }
+  }
+
+  // MARK: DeepLinkRecovery and the notices
+
+  @Test func anAddressOpensAndDoesNothingElse() {
+    let url = { (text: String) in URL(string: text).flatMap(AppLink.init) }
+    #expect(url("xinubot://thread/thr_1") == .thread("thr_1"))
+    #expect(url("xinubot://thread/thr_1/card/crd_1") == .card("crd_1", in: "thr_1"))
+    #expect(url("xinubot://device/dev_1") == .device("dev_1"))
+    #expect(url("xinubot://mac") == .mac)
+    for wrong in [
+      "https://thread/thr_1", "xinubot://thread", "xinubot://thread/thr_1/approve/act_1",
+      "xinubot://thread/thr_1/card/../../x", "xinubot://thread/%00", "xinubot://approve/act_1",
+      "xinubot://thread/thr_1/card/crd_1/once",
+    ] { #expect(url(wrong) == nil, "\(wrong)") }
+    for link in [AppLink.thread("thr_1"), .card("crd_1", in: "thr_1"), .device("d"), .mac, .phone] {
+      #expect(AppLink(link.url) == link)
+    }
+  }
+
+  /// NoticeDefault: "Deny" is the only thing that a notice can answer, it needs the phone unlocked, and it signs nothing.
+  @Test func aNoticeCanOnlySayNo() async throws {
+    let catalog = Catalog(registrations)
+    let category = try #require(catalog.categories.first { $0.id == CardKind.approval.rawValue })
+    #expect(category.actions.map(\.id) == ["deny"])
+    #expect(category.actions.count { !$0.needsUnlock } == 0)
+    let action = "act_01JZ0000000000000000000001"
+    let deny = NoticeReply(
+      notice: "crd_1", category: category.id, action: "deny", actionId: action)
+    let no = try #require(catalog.mutation(for: deny))
+    #expect(no.kind == .denial)
+    #expect(no.body == ["decision": .string("deny")])
+    for other in ["approve", "once", "always", "allow"] {
+      let reply = NoticeReply(
+        notice: "crd_1", category: category.id, action: other, actionId: action)
+      #expect(catalog.mutation(for: reply) == nil, "\(other)")
+    }
+  }
+
+  /// "Deny" on the lock screen while the app is closed: it goes once, without a face, and the app stays locked.
+  @Test func denyWorksWhileTheAppIsClosed() async throws {
+    let demo = try await Demo(.empty, pace: .milliseconds(1))
+    let samples = Samples()
+    let card = samples.card(samples.approval(), id: "crd_1")
+    guard case .approval(let body) = card.body else { return }
+    await demo.daemon.add(card: card)
+    await demo.daemon.run(Samples.run, .needsOwner, needs: .approval, in: card.threadId)
+    demo.notifier.answers.add(
+      NoticeReply(
+        notice: "crd_1", category: CardKind.approval.rawValue, action: "deny",
+        actionId: body.actionId))
+    try await eventually("denied") {
+      await demo.daemon.cards.first { $0.id == "crd_1" }?.state == .resolved
+    }
+    let sent = await demo.daemon.seen.filter { $0.path.hasSuffix("/decision") }
+    #expect(sent.count == 1)
+    #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
+    if case .open = demo.client.phase { Issue.record("the app opened itself") }
+  }
+}
+
+/// Its waits are over at once.
+private struct ShortClock: Clock {
+  var now: ContinuousClock.Instant { .now }
+  var minimumResolution: Duration { .zero }
+  func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {}
+}

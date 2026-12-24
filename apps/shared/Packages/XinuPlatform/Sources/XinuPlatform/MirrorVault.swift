@@ -24,6 +24,19 @@ public protocol MirrorVault: Sendable {
   func destroy() throws
 }
 
+extension MirrorVault {
+  /// Gives the store of a pairing the name of the one that follows it. Asked again it does nothing.
+  public func rename(_ old: PairingId, to new: PairingId) throws {
+    guard let from = try open(old).folder, let to = try open(new).folder else { return }
+    let files = FileManager.default
+    if files.fileExists(atPath: from.path(percentEncoded: false)),
+      !files.fileExists(atPath: to.path(percentEncoded: false))
+    {
+      try files.moveItem(at: from, to: to)
+    }
+  }
+}
+
 /// Keeps everything in memory. For previews, tests and a volume that is not encrypted.
 public struct MemoryVault: MirrorVault {
   public init() {}

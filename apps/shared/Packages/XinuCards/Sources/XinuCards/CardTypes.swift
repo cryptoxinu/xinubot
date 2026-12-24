@@ -207,7 +207,7 @@ public struct CardContext {
   public var isOpen: Bool { status.state == .open && !status.isWaiting }
 
   /// The card on a screen of its own, where all of it is shown.
-  public func open() { stage.opened = card.id }
+  public func open() { stage.open(card.id) }
 
   public func perform(_ effect: ActionEffect) {
     let stage = stage

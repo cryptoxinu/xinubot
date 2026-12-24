@@ -14,6 +14,7 @@ struct InboxScreen: View {
   @State private var outbox: [CardId: OutboxItem] = [:]
   /// Said "Not now" to a moment ago. It goes out when the time to take it back is over.
   @State private var passed: [CardId: Task<Void, Never>] = [:]
+  @State private var isPausing = false
   @Environment(\.dismiss) private var dismiss
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var textSize
@@ -23,6 +24,7 @@ struct InboxScreen: View {
     TimelineView(.periodic(from: .now, by: 20)) { _ in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
+          if model.workspace.link == .paused { paused }
           if cards.isEmpty, textSize.isAccessibilitySize {
             nothing.padding(.top, Space.l)
             if !model.earlier.isEmpty { earlier }
@@ -52,6 +54,13 @@ struct InboxScreen: View {
           RoundButton("Back", "chevron.left", id: "header.back") { dismiss() }
         }
         TitlePill("Needs you")
+      } trailing: {
+        if model.workspace.link == .live {
+          RoundButton(isPausing ? "One moment" : "Pause everything", "pause", id: "inbox.pause") {
+            pause()
+          }
+          .disabled(isPausing)
+        }
       }
       .padding(.bottom, Space.tight)
     }
@@ -68,6 +77,29 @@ struct InboxScreen: View {
   }
 
   private var cards: [CardRecord] { model.needs }
+
+  /// The page says "Paused" when the Mac says so, and not before. Without a connection there is no button: a tap that
+  /// waits would be a promise.
+  private func pause() {
+    isPausing = true
+    Task {
+      do { try await model.workspace.pause() } catch { stage.problem = Words.problem(error) }
+      isPausing = false
+    }
+  }
+
+  private var paused: some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      CardHead(
+        Text("Paused"), line: Text("Your bots do nothing until you let them work again."))
+      Pill("Let them work again", id: "inbox.resume") {
+        Task { await stage.perform(.sign(.owner(OwnerAsk.resume)), card: nil) }
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(Space.l).ground(.card).padding(.horizontal, Space.l).padding(.vertical, Space.m)
+    .accessibilityElement(children: .contain).accessibilityIdentifier("inbox.paused")
+  }
 
   /// It stands in the middle of the page, and at large letters in the list, where it can be scrolled.
   private var nothing: some View {

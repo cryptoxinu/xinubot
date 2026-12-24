@@ -13,11 +13,29 @@
       public var badge = 0
       public var scheduled: [(notice: Notice, time: NoticeTime)] = []
       public var categories: [NoticeCategory] = []
+      public var permission: NoticePermission = .notAsked
+      /// What the owner says to the question of the system.
+      public var allows = true
+      /// So many times the question was asked.
+      public var questions = 0
+      public var address: PushRegistration?
     }
     public let state = Mutex(State())
     public let answers = NoticeReplies()
     public init() {}
-    public func register() -> PushRegistration? { nil }
+    public func register() -> PushRegistration? {
+      state.withLock { $0.permission == .allowed ? $0.address : nil }
+    }
+    public func unregister() { state.withLock { $0.address = nil } }
+    public func permission() -> NoticePermission { state.withLock { $0.permission } }
+    public func askPermission() -> Bool {
+      state.withLock {
+        $0.questions += 1
+        if $0.permission == .notAsked { $0.permission = $0.allows ? .allowed : .refused }
+        return $0.permission == .allowed
+      }
+    }
+    public func finished(_ reply: NoticeReply) { answers.finish(reply) }
     public func show(_ notice: Notice) {
       state.withLock {
         $0.forget([notice.id])

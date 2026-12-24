@@ -37,6 +37,8 @@ public final class RosterModel {
   }
 
   public let workspace: Workspace
+  /// What is still to be done before the bots can work.
+  let setUp = SetUpModel()
   /// The first three that the owner pinned stand large on top.
   public private(set) var pinned: [Entry] = []
   /// All others: the rest of the pinned ones, then the latest talk first.
@@ -111,9 +113,17 @@ public final class RosterModel {
 
   /// The number of things in "Needs you". Every place that shows a number shows this one.
   public var needsCount: Int { content.waiting.count }
-  /// What runs out first is on top, then the rest in the order it came.
+  /// What a bot cannot go on without stands first, then what only waits. Of one kind the first to run out is on top.
   public var needs: [CardRecord] {
-    content.waiting.sorted { ($0.endsAt ?? .max, $0.id) < ($1.endsAt ?? .max, $1.id) }
+    content.waiting.sorted {
+      (Self.rank($0), $0.endsAt ?? .max, $0.id) < (Self.rank($1), $1.endsAt ?? .max, $1.id)
+    }
+  }
+  private static let order: [CardKind] = [
+    .approval, .challenge, .signIn, .question, .draft, .proposal, .grantRenewal, .notice,
+  ]
+  private static func rank(_ card: CardRecord) -> Int {
+    order.firstIndex { $0.rawValue == card.kind } ?? order.count
   }
   public var earlier: [CardRecord] { content.earlier }
 

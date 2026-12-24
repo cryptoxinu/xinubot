@@ -49,7 +49,7 @@ private struct Deaf: WakeWork {
     let (demo, workspace) = try await open()
     let catalog = Catalog([.notices(SampleNotices.self), .notices(SampleNotices.self)])
     #expect(catalog.problems == [.twoCategories("sample")])
-    let stage = Stage(host: workspace, catalog: catalog)
+    let desk = NoticeDesk(client: demo.client, catalog: catalog)
     // Taken before anybody listened, as when the app was locked, and without a connection.
     demo.notifier.answers.add(NoticeReply(notice: "crd_1", category: "sample", action: "no"))
     await demo.daemon.turn {
@@ -57,8 +57,8 @@ private struct Deaf: WakeWork {
       $0.cut()
     }
     try await eventually("no connection") { !workspace.link.isLive }
-    let listening = Task { await stage.listen(to: workspace.notices) }
-    defer { listening.cancel() }
+    desk.open()
+    defer { desk.close() }
     demo.notifier.answers.add(
       NoticeReply(notice: "crd_2", category: "sample", action: "say", text: "at noon"))
     demo.notifier.answers.add(NoticeReply(notice: "crd_3", category: "sample", action: "other"))

@@ -51,10 +51,7 @@ extension Store {
           proof: entry.proof)
         try keep(kept, n: entry.n, db)
       }
-      for table in [
-        "threads", "events", "messages", "cards", "bots", "drafts", "owner_state", "runs",
-        "actions", "history",
-      ] { try db.execute(sql: "DELETE FROM \(table)") }
+      try dropMirror(db)
       if before.epoch == 0 {
         // Made before this device had heard an epoch, so not before a restore.
         try db.execute(
@@ -98,10 +95,10 @@ extension Store {
   /// Forgets everything: a revocation or an unpair.
   public func erase() async throws {
     try await db.write { db in
-      for table in [
-        "threads", "events", "messages", "cards", "bots", "drafts", "owner_state", "runs",
-        "actions", "history", "outbox", "ledger", "composer",
-      ] { try db.execute(sql: "DELETE FROM \(table)") }
+      try dropMirror(db)
+      for table in ["outbox", "ledger", "composer"] {
+        try db.execute(sql: "DELETE FROM \(table)")
+      }
       try db.execute(
         sql: """
           UPDATE link SET last_seq = 0, state_seq = 0, ledger_n = 0, epoch = 0, next_expected_at = NULL,
@@ -323,4 +320,12 @@ extension Store {
       try putComposer(composer, thread, db)
     }
   }
+}
+
+/// What the daemon can send again.
+func dropMirror(_ db: Database) throws {
+  for table in [
+    "threads", "events", "messages", "cards", "bots", "drafts", "owner_state", "runs",
+    "actions", "history",
+  ] { try db.execute(sql: "DELETE FROM \(table)") }
 }

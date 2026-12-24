@@ -11,8 +11,9 @@ public enum PairingReason: Sendable, Equatable {
   /// The enrolled face changed. The daemon adds an approval key only together with a new device, so both keys are new
   /// and the old device is revoked afterwards. Outbox, ledger and audit head stay.
   case newKeys
-  /// The daemon came back from a backup with a new key. Only a proof by the old key could say that it is the same one,
-  /// and lane L34 adds that. Until then the answer is `alreadyPaired`.
+  /// The Mac came back from a backup, with a new key. The owner says so here and compares the digits there, for no old
+  /// key is left that could prove it. The device key stays, by which the daemon knows what it took before; the approval
+  /// key is new. Outbox, ledger and audit head stay, and nothing goes out by itself.
   case afterRestore
 }
 
@@ -100,7 +101,8 @@ public final class Pairing {
     }
     // Nobody else gets a word, a greeting included.
     guard
-      reason == .first || reason == .newKeys && current.map({ code.names($0.daemonPub) }) == true
+      reason == .first
+        || current.map({ code.names($0.daemonPub) == (reason == .newKeys) }) == true
     else {
       step = .failed(.alreadyPaired)
       return
@@ -120,10 +122,16 @@ public final class Pairing {
     guard code.names(daemonPub) else { throw PairingFailure.wrongKey }
     if let side = hello.tooOld { throw DaemonError.tooOld(side) }
     try checkOwnerIsHere()
-    let keys = current.map { KeyRef(for: $0.pairing) } ?? KeyRef(with: daemonPub)
+    let restored = reason == .afterRestore ? current : nil
+    let keys =
+      restored == nil
+      ? current.map { KeyRef(for: $0.pairing) } ?? KeyRef(with: daemonPub)
+      : KeyRef(with: daemonPub)
     try onKeys(self, keys)
     self.keys = keys
-    let signer = try vault.makeDeviceKey(keys)
+    let signer =
+      try restored.map { try vault.keepDeviceKey(of: $0.keys, as: keys) }
+      ?? vault.makeDeviceKey(keys)
     let approval = try vault.makeApprovalKey(keys)
     guard let kind = PairingBody.DeviceKind(rawValue: kind.rawValue) else {
       throw PairingFailure.refused
@@ -131,7 +139,8 @@ public final class Pairing {
     let body = PairingBody(
       code: code.code, daemonKeyHash: code.daemonKeyHash, name: name, deviceKind: kind,
       signPub: signer.publicKey, approvePub: approval.publicKey,
-      approveKeyKind: PairingBody.ApproveKeyKind(rawValue: vault.approvalKeyKind), rePair: nil)
+      approveKeyKind: PairingBody.ApproveKeyKind(rawValue: vault.approvalKeyKind),
+      rePair: restored.map { RePair(deviceId: $0.deviceId, epoch: $0.epoch) })
     let daemon = Daemon(
       transport: transport, signer: signer, deviceId: signer.keyId, daemonPub: daemonPub, now: now)
     let answer: PairCompleteAnswer = try await daemon.call(
@@ -199,8 +208,16 @@ public final class Pairing {
     var identity = Identity(
       host: claim.host, daemonPub: status.daemonPub, deviceId: status.deviceId,
       epoch: status.epoch, keys: keys)
-    identity.auditN = current?.auditN
-    identity.auditHash = current?.auditHash
+    identity.previews = current?.previews
+    // What this device knows of the log and of the other devices holds for the Mac that it knew.
+    if let current {
+      identity.auditN = current.auditN
+      identity.auditHash = current.auditHash
+      identity.auditEpoch = current.auditEpoch
+      identity.auditNote = current.auditNote
+      identity.knownDevices = current.knownDevices
+      if reason == .afterRestore { identity.formerPairing = current.pairing }
+    }
     try await onDone(self, identity)
     step = .done
   }

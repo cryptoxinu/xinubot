@@ -25,6 +25,7 @@ public actor SyncEngine {
   private(set) var daemon: Daemon
   private let notifier: any Notifier
   private let live: LiveTexts
+  private let news: News
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
   let onEpoch: @Sendable (Int) async -> Void
@@ -54,7 +55,7 @@ public actor SyncEngine {
   private var onLive: [@Sendable () async -> Void] = []
 
   init(
-    store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts,
+    store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
     clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void
@@ -63,6 +64,7 @@ public actor SyncEngine {
     self.daemon = daemon
     self.notifier = notifier
     self.live = live
+    self.news = news
     self.clock = clock
     self.onEpoch = onEpoch
     self.onRevoked = onRevoked
@@ -461,6 +463,7 @@ public actor SyncEngine {
     await withdraw(events.flatMap(Self.handled))
     try await store.apply(events)
     if !events.isEmpty { gotThrough = true }
+    await news.take(events)
     for event in events {
       switch event.payload {
       case .messageCreated(let change):
@@ -540,9 +543,13 @@ public actor SyncEngine {
         do {
           try await upload(item.files)
           let (method, path) = Self.split(item.mutation.route)
-          _ = try await daemon.send(
+          let answer = try await daemon.send(
             method, path, Daemon.bytes(item.mutation.body), mutation: true)
-          try await store.settle(item.id, .accepted)
+          if item.mutation.kind == .cancel, let reason = Self.leftAlone(answer) {
+            try await store.settle(item.id, .refused, error: reason)
+          } else {
+            try await store.settle(item.id, .accepted)
+          }
           refusals[lane] = nil
           gotThrough = true
         } catch DaemonError.refused(let body) {
@@ -554,6 +561,13 @@ public actor SyncEngine {
         }
       }
     }
+  }
+
+  /// Why a run goes on after a Stop: the owner asked it something more on another device since the tap.
+  private static func leftAlone(_ answer: Data) -> ErrorCode? {
+    guard let answer = try? JSONDecoder().decode(CancelAnswer.self, from: answer), !answer.stopped
+    else { return nil }
+    return ErrorCode(rawValue: answer.reason?.rawValue ?? "")
   }
 
   /// Returns true when this lane stops for now.

@@ -12,9 +12,18 @@ public struct Identity: Codable, Sendable, Equatable {
   public var epoch: Int
   /// The keys of this device id. They name the pairing too.
   public let keys: KeyRef
-  /// The last audit entry this device saw (lane L09b compares it).
+  /// The last audit entry this device saw, and the epoch in which it saw it.
   public var auditN: Int?
   public var auditHash: String?
+  public var auditEpoch: Int?
+  /// What the owner still has to hear about that log.
+  public var auditNote: AuditNote?
+  /// Whether notices on this device say who asks and what for. Off until the owner switches it on (S2).
+  public var previews: Bool?
+  /// The other devices that the owner knows about. Nil until this one looked for the first time.
+  public var knownDevices: [DeviceId]?
+  /// The pairing before a restore of the Mac, until its store goes on under this one.
+  public var formerPairing: PairingId?
 
   public init(host: String, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef) {
     self.host = host
@@ -28,6 +37,14 @@ public struct Identity: Codable, Sendable, Equatable {
 
   /// Whether keys and data were made for the daemon that is pinned here.
   public var isBound: Bool { pairing.hasPrefix(KeyRef.mark(daemonPub)) }
+}
+
+public enum AuditNote: Codable, Sendable, Equatable {
+  /// Entries that this device saw are gone, or say something else now. It stays until the owner dismisses it with their
+  /// face.
+  case changed
+  /// The Mac was restored from a backup, and so many entries came after it.
+  case restored(lost: Int)
 }
 
 extension KeyRef {
@@ -47,7 +64,8 @@ public enum PairingRecord: Codable, Sendable, Equatable {
   /// A first pairing has begun and is making these keys. They speak for nobody yet.
   case unpaired(to: KeyRef)
   case paired(Identity)
-  /// The same pairing gets new keys. Until they are the present ones the old identity counts.
+  /// The device gets new keys, for the same Mac or for the one that came back from its backup. Until they are the
+  /// present ones the old identity counts.
   case refreshing(Identity, to: KeyRef)
   /// The pairing has ended and its data is being removed. Nothing opens and nothing is paired before that is done. The
   /// name is missing when the record before this one could not be read.

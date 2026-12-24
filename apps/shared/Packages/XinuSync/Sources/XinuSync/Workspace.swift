@@ -38,6 +38,7 @@ public final class Workspace {
   public let ownerState: OwnerState
   public let outbox: any Outbox
   public let live: LiveTexts
+  public let news: News
   public let deviceId: DeviceId
   public private(set) var link: LinkState = .connecting
   public private(set) var lastContact: Date?
@@ -50,14 +51,28 @@ public final class Workspace {
   @ObservationIgnored let engine: SyncEngine
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
+  @ObservationIgnored private let identities: any IdentityStore
+  @ObservationIgnored private let ownNotices: OwnNotices
+  @ObservationIgnored private let buildEnds: Date?
+  /// What the daemon has as the address of this device since the app was opened.
+  @ObservationIgnored private var registered: PushRegistration?
+  /// Whether the system lets the app show notices.
+  public private(set) var noticePermission: NoticePermission = .notAsked
+  /// Whether notices on this device have the bot's name and words. Off at the start (S2).
+  public private(set) var showsPreviews: Bool
+  /// What the owner has to hear about the log of all that was done.
+  public private(set) var auditNote: AuditNote?
+  /// Devices that came since this one looked last, until the owner says whether they know them.
+  public internal(set) var newDevices: [DeviceRecord] = []
+  @ObservationIgnored private let session: any SessionGuard
   @ObservationIgnored private let links: any LinkOpener
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private var watching: [Task<Void, Never>] = []
   @ObservationIgnored private var idling: Task<Void, Never>?
 
   init(
-    platform: Platform, store: Store, identity: Identity, transport: any Transport,
-    clock: any Clock<Duration>, now: @escaping @Sendable () -> Date,
+    platform: Platform, store: Store, identity: Identity, identities: any IdentityStore,
+    transport: any Transport, clock: any Clock<Duration>, now: @escaping @Sendable () -> Date,
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void
   ) throws {
@@ -66,24 +81,34 @@ public final class Workspace {
     self.now = now
     vault = platform.keys
     keys = identity.keys
+    self.identities = identities
+    buildEnds = platform.buildEnds
+    showsPreviews = identity.previews == true
+    ownNotices = OwnNotices(
+      notifier: platform.notifier,
+      showsWords: { (try? identities.identity())??.previews == true })
+    auditNote = identity.auditNote
+    session = platform.session
     links = platform.links
     notices = platform.notifier
     self.clock = clock
     deviceId = identity.deviceId
     canApprove = signers.approval != nil
     live = LiveTexts()
+    news = News()
     engine = SyncEngine(
       store: store,
       daemon: Daemon(
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
         daemonPub: identity.daemonPub, epoch: identity.epoch, now: now),
-      notifier: platform.notifier, live: live, clock: clock, onEpoch: onEpoch,
+      notifier: platform.notifier, live: live, news: news, clock: clock, onEpoch: onEpoch,
       onRevoked: onRevoked)
     ownerState = OwnerState(store: store, engine: engine, clock: clock)
     outbox = StoreOutbox(store: store, engine: engine, now: now)
   }
 
-  func open() async {
+  /// Not in front: the app was woken for a moment, and nobody looks at it.
+  func open(isInFront: Bool = true) async {
     let ownerState = ownerState
     let store = store
     // The engine keeps this for its whole life, and `ownerState` keeps the engine.
@@ -91,14 +116,28 @@ public final class Workspace {
       let threads = (try? await store.threadsWithUnsentText()) ?? []
       await ownerState?.resume(threads)
     }
+    if isInFront {
+      await engine.whenLive { [weak self] in await self?.registerForPush() }
+      await engine.whenLive { [weak self] in await self?.checkAudit() }
+      await engine.whenLive { [weak self] in await self?.checkDevices() }
+      news.onDevices = { [weak self] in Task { await self?.checkDevices() } }
+      await ownNotices.build(ends: buildEnds, now: now())
+      noticePermission = await notices.permission()
+    }
     let states = await engine.state
     watching = [
       Task { [weak self] in
         for await state in states { self?.link = state }
       },
       Task { [weak self] in
+        var isSetFor: Date?
         for await link in store.observeLink() {
-          self?.lastContact = link.lastContact.map(Date.init(millis:))
+          guard let self else { return }
+          lastContact = link.lastContact.map(Date.init(millis:))
+          guard let lastContact else { continue }
+          isSetFor = await ownNotices.contact(
+            at: lastContact, nextExpected: link.nextExpectedAt.map(Date.init(millis:)),
+            isSetFor: isSetFor)
         }
       },
       Task { [engine] in
@@ -109,8 +148,26 @@ public final class Workspace {
         for await _ in changes.map({ _ in }) { await engine.clockChanged() }
       },
     ]
+    if !isInFront { await engine.set(presence: .idle) }
     await engine.start()
-    await touched()
+    if isInFront { await touched() }
+  }
+
+  /// Returns when the item is on the Mac or was refused there, or at the limit.
+  func sent(_ id: UUID, within limit: Duration) async {
+    let id = id.uuidString.lowercased()
+    let waiting = Task { [store] in
+      for await items in store.observeOutbox() {
+        let item = items.first { $0.id == id }
+        if item == nil || ![.queued, .sending].contains(item?.state) { return }
+      }
+    }
+    let watch = Task { [clock] in
+      try? await clock.sleep(for: limit)
+      waiting.cancel()
+    }
+    await waiting.value
+    watch.cancel()
   }
 
   func close() async {
@@ -124,6 +181,7 @@ public final class Workspace {
   func resumeSync() async {
     canApprove = (try? vault.signers(keys).approval) != nil
     await engine.start()
+    await lookAtPermission()
   }
 
   // MARK: Presence
@@ -146,6 +204,116 @@ public final class Workspace {
 
   public func retry() async { await engine.retry() }
   public func browse(_ url: URL) async -> Bool { await links.browse(url) }
+
+  // MARK: Notices
+
+  /// The daemon learns where the push service finds this device, once for each opening and again when it changed. The
+  /// pushes are sealed for a key that only this pairing has.
+  func registerForPush() async {
+    guard let address = try? await notices.register(), address != registered else { return }
+    do {
+      let key = try vault.pushKey(keys) ?? vault.makePushKey(keys)
+      var body: JSONObject = [
+        "kind": .string("alert"), "token": .string(address.token),
+        "environment": .string(address.environment), "topic": .string(address.topic),
+        "pushKey": .string(key.publicKey),
+      ]
+      if let buildEnds { body["buildExpiresAt"] = .integer(Int64(buildEnds.millis)) }
+      try await now(Mutation(kind: .other, route: "POST /push/register", body: body))
+      registered = address
+    } catch {
+      // The next opening tries again. Until then the list in the app is right without a push.
+    }
+  }
+
+  /// The tap on "Tell me here". The system asks once; after a no only its own settings help.
+  public func allowNotices() async {
+    noticePermission = await notices.askPermission() ? .allowed : .refused
+    if noticePermission == .allowed { await registerForPush() }
+  }
+
+  /// Again when the app comes back, as from the settings of the system.
+  func lookAtPermission() async {
+    noticePermission = await notices.permission()
+    if noticePermission == .allowed { await registerForPush() }
+  }
+
+  /// Whether notices on this device say who asks and what for. The extension reads the same record.
+  public func show(previews: Bool) throws {
+    try change { $0.previews = previews }
+    showsPreviews = previews
+  }
+
+  private func change(_ edit: (inout Identity) -> Void) throws {
+    guard let record = try identities.load(), var identity = record.identity, identity.keys == keys
+    else { throw KeyVaultError.noKeys }
+    edit(&identity)
+    try identities.save(record.with(identity))
+  }
+
+  var knownDevices: [DeviceId]? { get throws { try identities.identity()?.knownDevices } }
+  func remember(_ devices: [DeviceId]) throws { try change { $0.knownDevices = devices } }
+
+  // MARK: The log
+
+  /// On every connection: whether the log of what was done still goes on from the entry that this device saw last.
+  func checkAudit() async {
+    guard let known = try? identities.identity(), known.keys == keys,
+      let head: AuditHead = try? await load("/audit/head"),
+      let epoch = try? await store.link().epoch
+    else { return }
+    let seen = known.auditN.flatMap { n in known.auditHash.map { AuditHead(n: n, hash: $0) } }
+    var there: AuditEntry??
+    if let seen, seen.n > 0, head.n >= seen.n {
+      guard let page: AuditPage = try? await load("/audit?after=\(seen.n - 1)") else { return }
+      there = .some(page.entries.first)
+    }
+    var after: AuditEntry?
+    if let seen, head.n < seen.n || (there??.n == seen.n && there??.hash != seen.hash),
+      epoch != known.auditEpoch
+    {
+      after = await restoreEntry(below: head.n)
+    }
+    let finding = AuditCheck.compare(
+      seen: seen, head: head, there: there ?? nil, isSameEpoch: epoch == known.auditEpoch,
+      restore: after)
+    do {
+      try change {
+        // An entry that did not fit stays the one to compare with, until the owner has seen the alarm.
+        if finding != .changed {
+          ($0.auditN, $0.auditHash, $0.auditEpoch) = (head.n, head.hash, epoch)
+        }
+        if $0.auditNote != .changed { $0.auditNote = finding ?? $0.auditNote }
+      }
+      auditNote = try identities.identity()?.auditNote
+    } catch {
+      // It is compared again at the next connection.
+    }
+  }
+
+  /// The entry that a restore wrote, looked for among the last ones.
+  private func restoreEntry(below head: Int) async -> AuditEntry? {
+    let page: AuditPage? = try? await load(
+      "/audit?after=\(max(0, head - AuditCheck.restoreReach))&q=restore")
+    return page?.entries.last { $0.kind == "restore" }
+  }
+
+  /// The owner has read it. What was changed behind their back goes only with their face, and from then on the log as
+  /// it is now counts.
+  public func dismissAuditNote() async {
+    guard let note = auditNote else { return }
+    if note == .changed {
+      isAskingOwner = true
+      defer { isAskingOwner = false }
+      guard await session.authenticateOwner(reason: "Say that you have seen this") else { return }
+    }
+    try? change {
+      if note == .changed { ($0.auditN, $0.auditHash, $0.auditEpoch) = (nil, nil, nil) }
+      $0.auditNote = nil
+    }
+    auditNote = nil
+    await checkAudit()
+  }
 
   // MARK: Acting
 
@@ -224,6 +392,30 @@ public final class Workspace {
   public func older(_ thread: ThreadId, before seq: Int?) async throws -> Bool {
     guard link.isLive else { throw TransportError.hostSilent }
     return try await engine.older(thread, before: seq)
+  }
+
+  /// How long a link waits for the connection before it says that the card is not here.
+  static let findLimit: Duration = .seconds(15)
+  private static let findPages = 20
+
+  /// A card that a link names. When it is not on this device yet, what was missed is read first, then the older events
+  /// of its talk. Nil when it is nowhere.
+  public func find(_ id: CardId, in thread: ThreadId?) async -> CardRecord? {
+    if let card = try? await store.card(id) { return card }
+    let end = ContinuousClock.now + Self.findLimit
+    while !link.isLive {
+      guard ContinuousClock.now < end, !Task.isCancelled else { return nil }
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    if let card = try? await store.card(id) { return card }
+    guard let thread else { return nil }
+    for _ in 0..<Self.findPages {
+      let first = try? await store.firstSeq(of: thread)
+      guard let more = try? await older(thread, before: first) else { return nil }
+      if let card = try? await store.card(id) { return card }
+      if !more { return nil }
+    }
+    return nil
   }
 
   /// Bytes by their digest, from this device or from the daemon. Bytes with another digest are refused.

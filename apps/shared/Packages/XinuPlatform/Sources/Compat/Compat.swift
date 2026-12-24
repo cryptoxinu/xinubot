@@ -164,6 +164,25 @@ extension View {
     #endif
   }
 
+  /// A key or a password that goes to the Mac. The system neither offers to keep it nor fills one in, and no picture
+  /// of the screen has it.
+  @ViewBuilder public func secretEntry() -> some View {
+    #if os(iOS)
+      plainEntry().textContentType(.oneTimeCode).keyboardType(.asciiCapable).privacySensitive()
+    #else
+      plainEntry().privacySensitive()
+    #endif
+  }
+
+  /// An amount of money.
+  @ViewBuilder public func amountEntry() -> some View {
+    #if os(iOS)
+      keyboardType(.decimalPad)
+    #else
+      self
+    #endif
+  }
+
   /// Over everything on the iPhone; a sheet of its own on the Mac.
   @ViewBuilder public func cover<Item: Identifiable, Content: View>(
     item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Content

@@ -127,16 +127,19 @@
     public static func draft(
       _ text: String = draftText, target: SendTarget = .mail(mail), rev: Int = 3,
       state: DraftState = .open, flags: [DraftFlag] = [.firstContact], canSend: CanSend? = nil,
-      earlier: [EarlierCopy] = []
+      earlier: [EarlierCopy] = [], action: ActionId? = nil, undoUntil: Millis? = nil,
+      held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil
     ) -> CardRecord.Body {
       .draft(
         DraftCard(
-          draftId: "dft_01JZ0000000000000000000001", rev: rev, state: state, target: target,
+          draftId: "dft_01JZ0000000000000000000001", rev: rev, state: state, actionId: action,
+          target: target,
           recipients: [RecipientName(handle: "mara@pension-alder.example", name: "Mara Lind")],
           text: text, withSignature: true, voice: "personal", voiceVersion: 2,
           voiceReason: "as you write to places you book", language: "en", flags: flags,
           claims: [], lint: .object(["failures": .array([])]), grantMaySend: false,
-          canSend: canSend, earlier: earlier))
+          undoUntil: undoUntil, held: held, handoff: handoff, settles: settles, canSend: canSend,
+          earlier: earlier))
     }
 
     public func action(
@@ -225,7 +228,9 @@
     public static let rules = OwnerBody.policy(
       OwnerPolicy(
         expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: "prp_1",
-        diffDigest: sha256Hex(diff), policyVersion: 3))
+        diffDigest: sha256Hex(ruleDiff), policyVersion: 3))
+    public static let ruleDiff = "+ thing_setting poppy/personal/calendar.create = \"allow\""
+    public static let ruleWords = ["Poppy in personal, calendar, create: allowed"]
 
     public static let diff = """
       - Prefers a window seat

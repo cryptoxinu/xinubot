@@ -139,6 +139,10 @@ extension Store {
     let epoch = try XinuStore.link(db).epoch
     var body = mutation.body
     body["clientOpId"] = .string(id.uuidString.lowercased())
+    // A Stop can wait a long time. It ends only what this device knew of at the tap.
+    if mutation.kind == .cancel {
+      body["knownSeq"] = .integer(Int64(try XinuStore.link(db).lastSeq))
+    }
     if namesRevision { body[revisionKey] = .null }
     try db.execute(
       sql: """

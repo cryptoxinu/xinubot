@@ -1,6 +1,7 @@
 #if DEBUG
   import Foundation
   import Synchronization
+  import XinuCards
   import XinuFeatures
   import XinuPlatform
   import XinuProtocol
@@ -17,6 +18,9 @@
       case talks
       case empty
       case unpaired
+      /// Paired a moment ago: one bot, no talk, and nothing is set up. `new` is not even paired.
+      case fresh
+      case new
       /// A screen of the design with its own talk.
       case scene(String)
       /// One thread with the first sample of a kind, or with all of them, the hostile ones included.
@@ -29,6 +33,8 @@
         case "talks": self = .talks
         case "empty": self = .empty
         case "unpaired": self = .unpaired
+        case "fresh": self = .fresh
+        case "new": self = .new
         case _ where name.hasPrefix("scene."): self = .scene(String(name.dropFirst(6)))
         case _ where name.hasPrefix("card."):
           self = .card(CardKind(rawValue: String(name.dropFirst(5))))
@@ -88,6 +94,7 @@
     let identities = MemoryIdentityStore()
     public let notifier = TestNotifier()
     public let links = TestLinks()
+    public let desk: NoticeDesk
     private static let device = "dev_01JZ0000000000000000000001"
 
     public init(
@@ -99,7 +106,7 @@
       let daemon = FakeDaemon()
       self.daemon = daemon
       vault = SoftwareVault(biometry: biometry)
-      if scenario != .unpaired {
+      if ![.unpaired, .new].contains(scenario) {
         let keys = KeyRef(with: daemon.publicKey)
         let signer = vault.makeDeviceKey(keys)
         let approval = try vault.makeApprovalKey(keys)
@@ -116,13 +123,18 @@
           mirror: trouble.contains(.stuckData) ? StuckVault(inner: mirror) : mirror,
           notifier: notifier, links: links, session: session),
         identities: identities, transport: { _ in daemon.transport }, clock: clock)
+      desk = NoticeDesk(client: client, catalog: Catalog(registrations))
+      desk.open()
       switch scenario {
       case .empty: await daemon.turn { $0.bots = [] }
       case .talks, .unpaired: await DemoTalks(daemon).fill()
+      case .fresh, .new: await DemoTalks(daemon).begin()
       case .scene(let name): await DemoScenes(daemon).fill(name)
       case .card(let kind): await DemoTalks(daemon).show(kind, all: false)
       case .cards(let kind): await DemoTalks(daemon).show(kind, all: true)
       }
+      let isNew = [.fresh, .new].contains(scenario)
+      await daemon.set { $0 = isNew ? .fresh : Self.settings }
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       let answers = DemoAnswers(pace: pace)
       await daemon.turn { daemon in
@@ -149,6 +161,34 @@
         }
         daemon.lostRoutes = trouble.contains(.lostAnswers) ? ["/decision": 2, "/messages": 2] : [:]
       }
+    }
+  }
+
+  extension Demo {
+    /// A Mac in the middle of an ordinary month.
+    nonisolated private static var settings: FakeSettings {
+      var all = FakeSettings()
+      let day: TimeInterval = 24 * 60 * 60
+      all.waiting = [
+        .init(id: "prp_1", diff: Samples.ruleDiff, words: Samples.ruleWords)
+      ]
+      all.limits["month"]?.reachedOn = FakeDaemon.day(Date() + 9 * day)
+      all.askedMost = (6, "creating an event in your calendar")
+      all.dates = [
+        DateRow(
+          kind: "build", name: "The app on your phone", at: (Date() + 41 * day).millis,
+          action: "Install the newer one before then."),
+        DateRow(
+          kind: "certificate", name: "Xinu Host", at: (Date() + 220 * day).millis,
+          action: "Update it on your Mac."),
+      ]
+      all.faults = [
+        HealthComponent(component: "permission.calendar", state: "missing"),
+        HealthComponent(
+          component: "web", state: "off",
+          detail: "Reading websites does not work right now. The rest works."),
+      ]
+      return all
     }
   }
 

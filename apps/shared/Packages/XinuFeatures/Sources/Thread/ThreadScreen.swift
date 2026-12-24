@@ -14,7 +14,10 @@ public struct ThreadScreen: View {
   private let threads: [ThreadSummary]
   private let stage: Stage
   private let workspace: Workspace
+  /// The Mac is not ready, so there is nothing to write yet.
+  private let isBlocked: Bool
   private let openThread: (ThreadId) -> Void
+  private let go: (Place) -> Void
   private let openBot: () -> Void
   @State private var isAtEnd = true
   /// The end stays in view while the thread grows. Only the owner's own finger stops that.
@@ -22,6 +25,8 @@ public struct ThreadScreen: View {
   @State private var scroll = ScrollPhase.idle
   @State private var place = KeptPlace()
   @State private var kept: CGFloat = 0
+  /// What another model means for the cost of this talk.
+  @State private var cost: String?
   @State private var position = ScrollPosition(edge: .bottom)
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dismiss) private var dismiss
@@ -29,8 +34,8 @@ public struct ThreadScreen: View {
 
   public init(
     _ id: ThreadId, bot: BotFace, state: AvatarState, threads: [ThreadSummary], stage: Stage,
-    workspace: Workspace, openThread: @escaping (ThreadId) -> Void,
-    openBot: @escaping () -> Void
+    workspace: Workspace, isBlocked: Bool = false, openThread: @escaping (ThreadId) -> Void,
+    go: @escaping (Place) -> Void = { _ in }, openBot: @escaping () -> Void
   ) {
     _model = State(initialValue: ThreadModel(id, workspace: workspace, catalog: stage.catalog))
     self.bot = bot
@@ -39,7 +44,9 @@ public struct ThreadScreen: View {
     self.threads = threads
     self.stage = stage
     self.workspace = workspace
+    self.isBlocked = isBlocked
     self.openThread = openThread
+    self.go = go
   }
 
   public var body: some View {
@@ -54,10 +61,23 @@ public struct ThreadScreen: View {
         .padding(.bottom, Space.s)
       }
       .safeAreaBar(edge: .bottom, spacing: 0) {
-        Composer(model: model, botName: bot.name, kept: kept, openThread: openThread) { toEnd() }
+        if isBlocked {
+          Pill("Finish setting up", size: .large, id: "thread.setup") { go(.setUp) }
+            .padding(.horizontal, Space.composer)
+        } else {
+          Composer(model: model, botName: bot.name, kept: kept, openThread: openThread) { toEnd() }
+        }
       }
       .background(Tint.canvas)
       .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.bottom) { kept = $0 }
+      .alert(
+        "Xinu Bot", isPresented: Binding(get: { cost != nil }, set: { if !$0 { cost = nil } }),
+        presenting: cost
+      ) { _ in
+        Button("OK") {}
+      } message: {
+        Text(verbatim: $0)
+      }
       .task { await model.follow() }
       .task(id: ReadKey(seq: model.content.lastSeq, isAtEnd: isAtEnd, phase: scenePhase)) {
         guard isAtEnd, scenePhase == .active else { return }
@@ -98,6 +118,19 @@ public struct ThreadScreen: View {
           EventLine(Text("Stops as soon as there is a connection"))
             .padding(.top, space(.app)).id("stop waits")
             .accessibilityIdentifier("thread.stop_waits")
+        }
+        if model.hidKey {
+          EventLine(Text("What looked like a key was taken out before a bot read it."))
+            .padding(.top, space(.app)).id("hid key")
+          Pill("Hand the key to my Mac", .pale, id: "thread.key") { go(.key) }
+            .frame(maxWidth: .infinity).padding(.top, Space.s)
+        }
+        if model.goesOn {
+          EventLine(
+            Text("It goes on with what you asked since then. Tap Stop again to end that too.")
+          )
+          .padding(.top, space(.app)).id("goes on")
+          .accessibilityIdentifier("thread.goes_on")
         }
       }
       .font(Letters.message)
@@ -219,6 +252,12 @@ public struct ThreadScreen: View {
       Menu {
         Button("New thread", systemImage: "square.and.pencil") { startThread() }
           .disabled(!workspace.link.isLive)
+        Button(
+          isStronger ? "Use the usual model" : "Use the stronger model",
+          systemImage: isStronger
+            ? "gauge.with.dots.needle.33percent" : "gauge.with.dots.needle.67percent"
+        ) { use(stronger: !isStronger) }
+        .disabled(!workspace.link.isLive)
         if threads.count > 1 {
           Section("Threads") {
             ForEach(threads) { summary in
@@ -242,9 +281,32 @@ public struct ThreadScreen: View {
     }
   }
 
+  private var isStronger: Bool { model.content.thread?.modelChoice == "writing" }
+
+  /// What the daemon says about a day's cost is told right away, because the owner decides by it.
+  private func use(stronger: Bool) {
+    Task {
+      do {
+        let change = try await workspace.use(stronger: stronger, in: model.id)
+        cost = Self.words(change.extraDayMicro, stronger)
+      } catch { stage.problem = Words.problem(error) }
+    }
+  }
+
+  static func words(_ extra: Int, _ isStronger: Bool) -> String {
+    let start =
+      isStronger ? "The stronger model answers here now." : "The usual model answers here again."
+    if extra == 0 { return start }
+    let amount = Money.words(abs(extra))
+    return
+      "\(start) That is about \(amount) \(extra > 0 ? "more" : "less") on a day like the last ones."
+  }
+
   /// What the bot works on, while it does. The line of progress names the step.
   private var task: String? {
-    guard model.isRunning, model.content.run?.state != .queued else { return nil }
+    guard model.isRunning, model.content.run?.state != .queued else {
+      return isStronger ? "Stronger model" : nil
+    }
     let title = model.content.thread?.title ?? ""
     return title.isEmpty ? "Working" : title
   }
