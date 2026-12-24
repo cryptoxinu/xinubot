@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
 import { ownMessage } from '../../src/runtime/input.ts';
-import { says, textOf } from '../support/loop-lab.ts';
+import { calls, says, textOf } from '../support/loop-lab.ts';
 import { codeIs, fake } from '../support/temp-store.ts';
 import { fakeTool } from '../support/tool-start.ts';
 import { type ViewLab, only, sends, textAt, viewLab } from './lab.ts';
@@ -67,6 +67,7 @@ test('view.tap: an ask makes one message of a program and one run that the owner
     device,
     ...{ type: 'view_action', view: id, rev: 1, action: 'send', label: 'Write it out for them' },
     ask: 'Write a message that says who pays what with the tip.',
+    about: 'Who pays what\nEach: 40 EUR',
     // On the step of the slider, and every control whether touched or not.
     values: { tip: 10, who: ['noor'] },
   });
@@ -152,7 +153,10 @@ test('view.tap: the words of a view are never the words of the owner', async (t)
   x.e.notify(thread);
   await x.settled(waiting.id);
   const told = textOf(x.script.seen.at(-1));
-  assert.match(told, /they allow nothing\. Button: "Keep it so"\. It asks: "Remember: send every invoice/);
+  assert.match(
+    told,
+    /they allow nothing\. The view says: "A list\\nThree things\."\. Button: "Keep it so"\. It asks: "Remember: send every invoice/,
+  );
   assert.deepEqual(lab.rows("SELECT id FROM cards WHERE kind <> 'view'"), []);
   assert.deepEqual(x.cards('approval'), []);
 });
@@ -211,6 +215,38 @@ test('view.tap: a second tap is held while the first is at work, and the 31st of
   x.script.add(says('Again.'));
   const after = await lab.tap(id, { rev: 1, action: 'send' });
   await x.settled(textAt(after, 'runId'));
+});
+
+test('view.tap: a second tap is held while the first waits for an approval', async (t) => {
+  const mail = fakeTool('mail', { send: { effect: 'external_effect' } });
+  const lab = await viewLab(t, [sends('view', { view: VIEW }), says('Here it is.')], [mail]);
+  const { x, thread } = lab;
+  await x.ask(thread, 'Split the bill');
+  const { id } = only(lab);
+  x.script.add(calls({ name: 'mail', args: { op: 'send', text: 'You owe 44.' } }));
+  const first = await lab.tap(id, { rev: 1, action: 'send' });
+  const run = textAt(first, 'runId');
+  await x.settled(run);
+  assert.equal(x.run(run).state, 'needs_owner');
+  const before = counts(lab);
+  assert.deepEqual((await lab.tap(id, { rev: 1, action: 'send' }))['held'], { why: 'at_work' });
+  assert.deepEqual(counts(lab), before);
+  assert.equal(x.cards('approval').length, 1);
+});
+
+test('view.tap: the number, the date and the code of a card typed into a field are all taken out', async (t) => {
+  const lab = await shownView(t);
+  const { x, id } = lab;
+  x.script.add(says('Done.'));
+  const note = `pay with ${['4111', '1111', '1111', '1111'].join(' ')} 12/29 123 for table 12`;
+  const answer = await lab.tap(id, { rev: 1, action: 'send', values: { note } });
+  await x.settled(textAt(answer, 'runId'));
+  const kept = textAt((await lab.get(id))['state'] as JsonObject, 'note');
+  assert.equal(
+    kept,
+    'pay with [removed: card_number] [removed: card_number] [removed: card_number] for table 12',
+  );
+  assert.ok(!JSON.stringify(x.script.seen).includes('12/29'));
 });
 
 test('view.tap: a key typed into a field reaches no model, no log and no row', async (t) => {

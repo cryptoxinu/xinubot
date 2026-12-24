@@ -1,6 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { KINDS, isObject, nodeOf } from './form.ts';
 import type { Report } from './report.ts';
+import { ROW_FIELDS } from './one-row.ts';
 import { omit, textOf } from './rows.ts';
 
 /**
@@ -177,8 +178,6 @@ function withStrong(b: JsonObject): JsonObject {
   const [, strong, rest] = /^\s*\*\*([^*\n]{1,200})\*\*\s+(\S[\s\S]*)$/.exec(text) ?? [];
   return strong === undefined || rest === undefined ? b : { ...b, strong, text: rest };
 }
-
-const ROW_FIELDS = ['id', 'cells', 'group', 'tag', 'state', 'pick', 'keep', 'action'];
 
 /** Columns may be names, and a row may be a list of its cells or hold them beside its own fields. */
 function withCells(b: JsonObject): JsonObject {

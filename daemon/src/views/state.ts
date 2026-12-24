@@ -1,4 +1,6 @@
 import type { Block, Json, JsonObject, View } from '@xinu/proto';
+import type { RedactHit } from '../ports.ts';
+import { placeholder } from '../redact/patterns.ts';
 import { isObject, readAs } from './form.ts';
 import { type Aspect, held } from './local.ts';
 import { momentOf } from './numbers.ts';
@@ -98,4 +100,22 @@ function quiz(v: Json): Json | undefined {
 export function controlsOf(view: View, state: State): JsonObject {
   const all = { ...stateOf(view), ...state };
   return Object.fromEntries(Object.entries(all).filter(([k]) => !k.includes(':')));
+}
+
+/** The date to which a card is good, and a group of three or four digits: its code. */
+const CARD_PART = /(?<![\d.,])(?:(?:0?[1-9]|1[0-2])\s?[/-]\s?(?:20)?\d{2}|\d{3,4})(?![\d]|[.,]\d)/g;
+/**
+ * Where the number of a card was taken out, its date and its code go too: beside the number in the same text, and in a
+ * field that holds nothing else. No card asks for them, but someone may type them all the same.
+ */
+export function withoutCardParts(state: State, hits: readonly RedactHit[]): State {
+  if (!hits.some((h) => h.kind === 'card_number')) return state;
+  const gone = placeholder('card_number');
+  const alone = (v: string): boolean => v.trim().replace(CARD_PART, '') === '';
+  return Object.fromEntries(
+    Object.entries(state).map(([k, v]) => [
+      k,
+      typeof v === 'string' && (v.includes(gone) || alone(v)) ? v.replace(CARD_PART, gone) : v,
+    ]),
+  );
 }

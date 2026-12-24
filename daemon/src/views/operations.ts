@@ -4,14 +4,23 @@ import type { Host } from '../host.ts';
 import type { JSONSchema } from '../models/types.ts';
 import type { Tx } from '../store/index.ts';
 import type { ToolContext, ToolResult } from '../tools/types.ts';
-import { CHANGE_EXAMPLE, allFresh, changed, sameView, standsOut } from './change.ts';
+import { CHANGE_EXAMPLE, allFresh, changed, difference, opsOf, sameView, standsOut } from './change.ts';
 import { type CheckContext, type ViewCheck, checkView } from './check.ts';
 import { DRAWN, shown } from './compose.ts';
 import { isObject } from './form.ts';
 import { help, lessonJson, taught } from './help.ts';
 import { picturesFor } from './pictures.ts';
 import { type Fault, Report } from './report.ts';
-import { type StoredView, type ViewRows, askedAsPage, cardOf, newestOf, readView } from './store.ts';
+import { askedToRead, blocksFor, namesOf, readBack } from './read-back.ts';
+import {
+  type StoredView,
+  type ViewRows,
+  askedAsPage,
+  cardOf,
+  newestOf,
+  readRevision,
+  readView,
+} from './store.ts';
 
 /** The four operations that `send_card` gains (R-407), each in the form of `registerCardKind`. */
 export interface SendOperation {
@@ -65,6 +74,12 @@ const said = (value: Json, more = '', isError = false): ToolResult => ({
   ...(isError ? { isError: true, applied: false } : {}),
 });
 
+/** What a view says goes back to its bot with the marks that the view carries. */
+const saidOf = (view: StoredView, value: Json, isError = false): ToolResult => ({
+  ...said(value, '', isError),
+  ...{ origin: view.untrusted ? 'untrusted' : 'system', labels: view.labels },
+});
+
 const cardBody = (whole: View, asPage: boolean): { body: JsonObject; fallback: string } => {
   const { body, fallback } = cardOf(whole, asPage);
   return { body: { ...body }, fallback };
@@ -107,9 +122,14 @@ class BotViews {
     const asked = this.#clean(given);
     const before = this.#mine(asked, ctx);
     if ('faults' in before) return said(before, '', true);
+    const change = isObject(asked) ? asked : {};
+    const ops = opsOf(change);
+    if (ops === undefined) return saidOf(before, readBack(shown(before.whole), askedToRead(change)));
+    if (change['rev'] !== before.rev) return this.#stale(before, change['rev']);
     const report = new Report();
-    const raw = changed(before.whole, isObject(asked) ? (asked['ops'] ?? []) : [], report);
-    if (raw === undefined) return this.#sendBack('change', ctx, { faults: report.faults, kinds: new Map() });
+    const now = changed(before.whole, ops, report);
+    if (now === undefined) return this.#sendBack('change', ctx, { faults: report.faults, kinds: new Map() });
+    const { view: raw, parts } = now;
     const around = await this.#around(raw, ctx, { id: before.id, rev: before.rev + 1, last: false });
     const found = checkView(raw, {
       ...{ ...around, out: standsOut(before.whole) },
@@ -118,7 +138,7 @@ class BotViews {
     // A part that is at fault never takes the place of one that was right.
     if (found.whole === undefined) return this.#sendBack('change', ctx, found);
     // What was not sent again is as old as it was.
-    const fresh = allFresh(before.whole, found.whole);
+    const fresh = allFresh(before.whole, found.whole, parts);
     const asOf = Math.min(
       found.whole.asOf ?? around.now,
       fresh ? Infinity : (before.whole.asOf ?? around.now),
@@ -134,9 +154,9 @@ class BotViews {
     return said(answerOf(found, whole, before.cardId));
   }
 
-  /** The view that a change names, or why it cannot be changed: it is not this bot's here, or it has moved on. */
+  /** The view that a change names, or why it cannot be changed: it is not this bot's here. */
   #mine(asked: Json, ctx: ToolContext): StoredView | { faults: Json; [k: string]: Json } {
-    const { id, rev } = isObject(asked) ? asked : {};
+    const { id } = isObject(asked) ? asked : {};
     const { bot, threadId } = ctx;
     const store = this.#p.host().store;
     const fault = (path: string, code: Fault['code'], says: string): { faults: Json } => ({
@@ -148,14 +168,28 @@ class BotViews {
       const hint = newest === null ? 'send one with `view` first' : `the newest is ${newest}`;
       return fault('id', 'missing', `\`id\` names a view that you made in this conversation; ${hint}`);
     }
-    if (rev === view.rev) return view;
-    const blocks = view.whole.blocks.map((b) => ({ id: b.id, type: b.type }));
-    const stale = fault(
-      'rev',
-      'stale',
-      `the view stands at revision ${view.rev} now, with the blocks below; send the change for that revision`,
+    return view;
+  }
+
+  /** The view has moved on: the bot gets what has changed since the revision that it knew. */
+  #stale(view: StoredView, rev: Json | undefined): ToolResult {
+    const now = shown(view.whole);
+    const known =
+      typeof rev !== 'number' ? null : this.#p.host().store.readTx((r) => readRevision(r, view.id, rev));
+    const moved = known === null ? undefined : new Set(difference(shown(known.whole), now).blocks);
+    const { blocks, ...rest } = blocksFor(now.blocks.filter((b) => moved?.has(b.id) !== false));
+    const fault: Fault = {
+      ...{ path: 'rev', code: 'stale' },
+      says: `the view stands at revision ${view.rev} now; \`changed\` has what is new. Send the change for that revision`,
+    };
+    return saidOf(
+      view,
+      {
+        ...{ faults: [{ ...fault }], id: view.id, rev: view.rev, title: now.title },
+        ...{ blocks: namesOf(now), changed: blocks ?? [], ...rest },
+      },
+      true,
     );
-    return { ...stale, id: view.id, rev: view.rev, title: view.whole.title, blocks };
   }
 
   #isPage(v: StoredView): boolean {
