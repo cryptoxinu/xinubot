@@ -23,7 +23,8 @@ private struct Bench {
   }
   func seal(
     _ fields: [(String, String)], item: Int = 1, kind: String = "login", said: [String] = ["a / b"],
-    known: [VaultKnown] = [], space: String = "personal", by other: VaultSealer? = nil
+    known: [VaultKnown] = [], space: String = "personal", held: Bool = false,
+    elsewhere: [[String]] = [], by other: VaultSealer? = nil
   ) async throws -> VaultSealed {
     let list = fields.map { name, value in
       JSONValue.object([
@@ -34,6 +35,8 @@ private struct Bench {
     let one: JSONObject = [
       "item": .string(itemId(item)), "kind": .string(kind), "fields": .array(list),
       "said": .array(said.map { .string($0) }), "known": try jsonValue(known),
+      "held": .bool(held),
+      "elsewhere": .array(elsewhere.map { .array($0.map { .string($0) }) }),
     ]
     let answer = try await (other ?? sealer).handle(
       .vaultSeal,
@@ -64,10 +67,14 @@ private struct Bench {
       data: try recipient.open(
         try #require(bytes(ofBase64url: wrap.sealed)), authenticating: VaultBox.header(e)))
   }
-  func putBack(_ e: VaultEnvelope, _ said: String, op: String = "op-9") async throws -> [String] {
-    let answer = try await sealer.handle(
-      .vaultPutBack,
-      .object(["op": .string(op), "envelope": try jsonValue(e), "said": .string(said)]))
+  func putBack(
+    _ e: VaultEnvelope, _ said: String, op: String = "op-9", by wrap: VaultWrap? = nil
+  ) async throws -> [String] {
+    var params: JSONObject = [
+      "op": .string(op), "envelope": try jsonValue(e), "said": .string(said),
+    ]
+    if let wrap { params["hostWrap"] = try jsonValue(wrap) }
+    let answer = try await sealer.handle(.vaultPutBack, .object(params))
     return try fromJSON(VaultPutBackResult.self, answer).said
   }
 }
@@ -202,7 +209,8 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
     let last = VaultSealer(host: b.host, vault: b.vault, clock: b.clock)
     #expect(try await guess("4471", by: last) == .new)
     // What is kept names the item and no value, and after an hour it is compared again.
-    let kept = String(decoding: try #require(try b.vault.read(VaultGuesses.storeName)), as: UTF8.self)
+    let kept = String(
+      decoding: try #require(try b.vault.read(VaultGuesses.storeName)), as: UTF8.self)
     #expect(kept.contains(itemId(1)) && !kept.contains("4471"))
     b.clock.advance(3601)
     let later = VaultSealer(host: b.host, vault: b.vault, clock: b.clock)
@@ -301,6 +309,49 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
     #expect(b.sealer.undo.count == 0)
   }
 
+  /// "Held back": the owner always gets back what turned out harmless, also once the vault is set up.
+  @Test func wordsThatNobodyReadComeBackAtAnyTime() async throws {
+    let b = Bench()
+    try b.setUp()
+    let held = try await b.seal(
+      [("text", "lunch at three")], kind: "note", said: ["lunch at three"], held: true)
+    let e = try #require(held.envelope)
+    #expect(e.held == true && e.owner != nil)
+    b.clock.advance(VaultUndo.seconds * 100)
+    #expect(try await b.putBack(e, held.said, by: held.hostWrap) == ["lunch at three"])
+    #expect(try await b.putBack(e, held.said, op: "op-10", by: held.hostWrap) == ["lunch at three"])
+
+    // The word for it is bound, so nobody makes a kept value one of these.
+    var other = e
+    other.held = nil
+    await #expect(throws: HelperFailure.self) {
+      try await b.putBack(other, held.said, by: held.hostWrap)
+    }
+    let b2 = Bench()
+    let kept = try await b2.seal(login)
+    var opened = try #require(kept.envelope)
+    #expect(opened.held == nil)
+    b2.clock.advance(VaultUndo.seconds + 1)
+    await #expect(throws: HelperFailure.self) {
+      try await b2.putBack(opened, kept.said, by: kept.hostWrap)
+    }
+    opened.held = true
+    await #expect(throws: HelperFailure.self) {
+      try await b2.putBack(opened, kept.said, by: kept.hostWrap)
+    }
+  }
+
+  @Test func theWordsOfEachOtherMessageComeBackForThatOne() async throws {
+    let b = Bench()
+    let s = try await b.seal(login, elsewhere: [["made-Up-9"], ["Made Up 9", "made-Up-9"]])
+    let e = try #require(s.envelope)
+    let elsewhere = try #require(s.elsewhere)
+    #expect(try await b.putBack(e, elsewhere[1]) == ["Made Up 9", "made-Up-9"])
+    #expect(try await b.putBack(e, elsewhere[0]) == ["made-Up-9"])
+    let again = try await b.seal(login, known: [try b.known(s)], elsewhere: [["9"]])
+    #expect(again.how == .same && again.elsewhere?.count == 1)
+  }
+
   @Test func theKeyIsGoneWithoutACall() async throws {
     let b = Bench()
     _ = try await b.seal(login)
@@ -351,7 +402,9 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
 
   @Test func whatCannotBeOpenedKeepsNoOtherFromBeingSealed() async throws {
     let (b, other) = (Bench(), Bench())
-    let good = [try await b.seal(login), try await b.seal([("code", "4471")], item: 4, kind: "code")]
+    let good = [
+      try await b.seal(login), try await b.seal([("code", "4471")], item: 4, kind: "code"),
+    ]
     let foreign = try await other.seal(login, item: 2)
     var damaged = try await b.seal(login, item: 3)
     damaged.envelope?.sealed = try #require(good[0].envelope).sealed

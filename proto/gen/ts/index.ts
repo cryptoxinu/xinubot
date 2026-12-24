@@ -3511,6 +3511,7 @@ export interface VaultEnvelope {
   kind: VaultKind;
   fields: VaultFieldName[];
   sealed: string;
+  held?: boolean;
   owner?: VaultWrap;
 }
 
@@ -3522,12 +3523,14 @@ export interface VaultKnown {
   named: boolean;
 }
 
-/** `said`: the owner's own words that the item stands for, to put back to the character. */
+/** `said`: the owner's own words that the item stands for, to put back to the character. `elsewhere`: the same for each other message that says the value. `held`: words that nobody has read yet, which are an item of their own. */
 export interface VaultSealItem {
   item: ItemId;
   kind: VaultKind;
   fields: VaultField[];
   said: string[];
+  elsewhere?: string[][];
+  held?: boolean;
   known: VaultKnown[];
 }
 
@@ -3546,16 +3549,18 @@ export interface VaultSealed {
   envelope?: VaultEnvelope;
   hostWrap?: VaultWrap;
   said: string;
+  elsewhere?: string[];
 }
 
 export interface VaultSealResult {
   items: VaultSealed[];
 }
 
-/** Works for 10 minutes after the seal, once, from a key the helper holds in memory. */
+/** Works for 10 minutes after the seal, once, from a key the helper holds in memory; for `held` words at any time, with the wrap for this Mac. */
 export interface VaultPutBackParams {
   op: ClientOpId;
   envelope: VaultEnvelope;
+  hostWrap?: VaultWrap;
   said: string;
 }
 
