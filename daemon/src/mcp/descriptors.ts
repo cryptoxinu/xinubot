@@ -16,7 +16,7 @@ import type {
 import type { Reader } from '../engine/rows.ts';
 import type { ConnectionReason } from '../connections/types.ts';
 import { type Listed, knownOf } from './entry.ts';
-import { type Server, serverOf } from './rows.ts';
+import { type Server, keyOf, serverOf } from './rows.ts';
 
 /** What the descriptors of servers ask the hub. */
 export interface HubPart {
@@ -70,6 +70,10 @@ function common(hub: HubPart): Omit<ConnectionDescriptor, 'id' | 'name' | 'signI
       const s = serverOf(a);
       return s === null ? null : hub.waits(r, s);
     },
+    settings(a) {
+      const s = serverOf(a);
+      return s === null ? null : keyOf(s.server);
+    },
     line(a) {
       const { shown } = stateOf(a);
       const entry = serverOf(a)?.entry;
@@ -89,26 +93,12 @@ function personOf(claims: JsonObject | null): Pick<Identity, 'principal' | 'tena
   return { principal: sub, tenant: iss, shown: shown ?? 'The person who signed in' };
 }
 
-/** The three ways in which a server that nobody knows is offered. A row gets the one that fits it by itself. */
-export function addressDescriptors(hub: HubPart): ConnectionDescriptor[] {
-  const both = common(hub);
-  const aliases = ['mcp', 'connector', 'server', 'add by address'];
-  return [
-    {
-      ...{ ...both, id: 'mcp_address', name: 'Add by address', aliases },
-      ...{ signIn: 'oauth', redirect: 'loopback', oauth: () => ({}) },
-    },
-    {
-      ...both,
-      id: 'mcp_address_key',
-      name: 'Add by address, with a key',
-      aliases,
-      signIn: 'key',
-      entries: [],
-    },
-    { ...both, id: 'mcp_address_open', name: 'Add by address, without a sign-in', aliases, signIn: 'none' },
-  ];
-}
+/** How a server that nobody knows is offered. Its row says by itself whether it wants a sign-in, a key or neither. */
+export const addressDescriptor = (hub: HubPart): ConnectionDescriptor => ({
+  ...{ ...common(hub), id: 'mcp_address', name: 'Add by address' },
+  aliases: ['mcp', 'connector', 'server', 'add by address'],
+  ...{ signIn: 'oauth', redirect: 'loopback', oauth: () => ({}) },
+});
 /** A service of our own list, as the page offers it. What becomes a row of it is looked at first (`McpHub.begin`). */
 export const listedDescriptor = (hub: HubPart, l: Listed): ConnectionDescriptor => ({
   ...{ ...common(hub), id: l.entry.id, name: l.entry.name, group: l.group, signIn: l.signIn },

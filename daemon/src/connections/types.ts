@@ -167,6 +167,8 @@ export interface ConnectionDescriptor {
   line?(a: Account): string;
   /** The change that waits for the owner's signature before this account goes on, or before all of it can be used. */
   waits?(r: Reader, a: Account): string | null;
+  /** The key under which the policy keeps what the owner signed of this account, with everything behind it by `:`. */
+  settings?(a: Account): string | null;
   /** Rows of `accounts.config` beside `connection` that this service begins with. */
   config?(id: string): JsonObject;
   /** Shown on the sheet before anything is asked, for example whether a model provider trains on what it gets. */

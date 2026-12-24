@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { nameOf } from '../../src/connections/words.ts';
 import { fakeServer } from '../fakes/mcp-server.ts';
 import { mcpStart, words } from '../support/mcp-start.ts';
 
@@ -43,4 +44,32 @@ test('add.two_signatures: nothing is asked before the first one, and no tool is 
   assert.match(words(done), /list_tasks is done/);
   assert.deepEqual([done.origin, done.labels?.untrusted, done.labels?.private], ['untrusted', true, true]);
   assert.equal(s.calls.length, 1);
+});
+
+test('add: the row of a server says itself what it wants of the owner, for it is in no list', async (t) => {
+  const x = await mcpStart(t);
+  const { services } = await x.list();
+  const byAddress = services.filter((v) => v.id.startsWith('mcp_address'));
+  assert.deepEqual(
+    byAddress.map((v) => v.name),
+    ['Add by address'],
+  );
+  assert.equal((await x.view((await x.put({ url: fakeServer(x.web).url })).id)).own?.signIn, 'none');
+
+  const s = fakeServer(x.web, { path: '/other', token: 'the-key' });
+  const { id } = await x.put(
+    { url: s.url, headers: { 'X-Key': '' }, headerSecretKeys: ['X-Key'] },
+    { name: 'house', more: { label: 'My house' } },
+  );
+  await x.sign(id);
+  const { own, settings, next } = await x.view(id);
+  assert.deepEqual(
+    [own?.name, own?.signIn, next, settings],
+    ['My house', 'key', 'key', `mcp:${x.mcp(id).server}`],
+  );
+  assert.deepEqual(
+    own?.entries?.map((e) => [e.name, e.label, e.secret]),
+    [['headers.X-Key', 'X-Key', true]],
+  );
+  assert.equal(nameOf(x.mcp(id).account), 'My house');
 });

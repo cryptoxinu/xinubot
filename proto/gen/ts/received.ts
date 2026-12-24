@@ -2258,6 +2258,8 @@ export interface ConnectionView {
   step?: ConnectionStep;
   next?: "guide" | "sign_in" | "key" | "code" | "mac" | "live_view" | "signature" | "choose" | "resume" | "unknown";
   pendingId?: ProposalId;
+  own?: ServiceView;
+  settings?: string;
   deadlines: ConnectionDeadline[];
   lastSync?: Millis;
   bots: string[];

@@ -22,7 +22,7 @@ import type { DeferredSource, FoundTool, Tool, ToolContext } from '../tools/type
 import type { Http } from '../web/http.ts';
 import { type Beginning, begin } from './begin.ts';
 import { LONGEST_MS, type McpCalls } from './calls.ts';
-import { type HubPart, addressDescriptors, listedDescriptor } from './descriptors.ts';
+import { type HubPart, addressDescriptor, listedDescriptor } from './descriptors.ts';
 import { discover } from './discovery.ts';
 import type { Listed } from './entry.ts';
 import type { Lists } from './lists.ts';
@@ -159,7 +159,7 @@ export class McpHub implements DeferredSource, HubPart {
     this.#listed = list;
   }
   offered(): ConnectionDescriptor[] {
-    return [...addressDescriptors(this), ...this.#listed().map((l) => listedDescriptor(this, l))];
+    return [addressDescriptor(this), ...this.#listed().map((l) => listedDescriptor(this, l))];
   }
   isListed(id: string): boolean {
     return this.#listed().some((l) => l.entry.id === id);

@@ -1139,6 +1139,14 @@
           "description": "The change in GET /policy that the owner signs before this connection goes on, or before all of it can be used.",
           "$ref": "common.json#/$defs/ProposalId"
         },
+        "own": {
+          "description": "What this row is, when no service in the list describes it, as a server that the owner added by its address.",
+          "$ref": "#/$defs/ServiceView"
+        },
+        "settings": {
+          "description": "The key in GET /policy under which everything stands that the owner has signed of it.",
+          "type": "string"
+        },
         "deadlines": { "type": "array", "items": { "$ref": "#/$defs/ConnectionDeadline" } },
         "lastSync": { "$ref": "common.json#/$defs/Millis" },
         "bots": { "type": "array", "items": { "type": "string" } },

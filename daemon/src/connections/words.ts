@@ -1,18 +1,15 @@
-import { descriptorNamed, suiteOf } from './registry.ts';
-import { type Account } from './types.ts';
+import { descriptorNamed, descriptorNow, suiteOf } from './registry.ts';
+import type { Account, ConnectionDescriptor } from './types.ts';
 import { stateOf } from './rows.ts';
 
 // The few sentences that the daemon itself writes. The apps have those of the page and of the sign-in card.
 
+/** The row itself knows best what it is: a server that the owner added by its address is in no list. */
+const servedBy = (a: Account): Pick<ConnectionDescriptor, 'name' | 'removeBy'> | undefined =>
+  suiteOf(stateOf(a).service) ?? descriptorNow(a) ?? descriptorNamed(stateOf(a).service);
 /** What the owner calls the service of this row. */
-export function nameOf(a: Account): string {
-  const { service } = stateOf(a);
-  return suiteOf(service)?.name ?? descriptorNamed(service)?.name ?? a.label;
-}
-export const removeByOf = (a: Account): string | undefined => {
-  const { service } = stateOf(a);
-  return suiteOf(service)?.removeBy ?? descriptorNamed(service)?.removeBy;
-};
+export const nameOf = (a: Account): string => servedBy(a)?.name ?? a.label;
+export const removeByOf = (a: Account): string | undefined => servedBy(a)?.removeBy;
 export const manyNeedYou = (n: number): string =>
   n === 1 ? 'One connection needs you.' : `${n} connections need you.`;
 export const forgotten = (name: string, removeBy: string | undefined): string =>

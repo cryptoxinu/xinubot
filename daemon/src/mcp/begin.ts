@@ -122,10 +122,8 @@ export async function begin(
       ...(asks.length === 0 ? {} : { asks }),
       ...(listed === null ? {} : { entry: knownOf(listed) }),
     };
-    const byAddress =
-      signIn !== null ? 'mcp_address' : asks.length > 0 ? 'mcp_address_key' : 'mcp_address_open';
     return {
-      service: listed?.entry.id ?? byAddress,
+      service: listed?.entry.id ?? 'mcp_address',
       label,
       config: row as unknown as JsonObject,
       made(t, a) {

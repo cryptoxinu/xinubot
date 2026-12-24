@@ -1896,6 +1896,8 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var step: ConnectionStep?
   public var next: Next?
   public var pendingId: ProposalId?
+  public var own: ServiceView?
+  public var settings: String?
   public var deadlines: [ConnectionDeadline]
   public var lastSync: Millis?
   public var bots: [String]
@@ -1904,7 +1906,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var parts: [ConnectionPart]?
   public var on: String?
 
-  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil, on: String? = nil) {
+  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil, on: String? = nil) {
     self.id = id
     self.service = service
     self.space = space
@@ -1916,6 +1918,8 @@ public struct ConnectionView: Codable, Sendable, Equatable {
     self.step = step
     self.next = next
     self.pendingId = pendingId
+    self.own = own
+    self.settings = settings
     self.deadlines = deadlines
     self.lastSync = lastSync
     self.bots = bots

@@ -95,6 +95,8 @@ export class Views {
         : c.reason;
     const can = suite === undefined ? (d?.can ?? { reads: [], asks: [] }) : canOf(partsOf(suite.id), parts);
     const sign = words === 'removing' ? null : (d?.waits?.(r, a) ?? null);
+    const settings = d?.settings?.(a) ?? null;
+    const isListed = suite !== undefined || d === null || descriptorNamed(c.service) === d;
     const had = new Set(parts.map((x) => stateOf(x).service));
     const canAdd = words === 'removing' ? [] : partsOf(c.service).filter((x) => !had.has(x.id));
     return {
@@ -106,6 +108,8 @@ export class Views {
         : { step: { guide: open.guide.id, n: open.at + 1, of: open.guide.steps.length } }),
       ...(next === undefined ? {} : { next }),
       ...(sign === null ? {} : { pendingId: sign }),
+      ...(isListed ? {} : { own: this.#serviceOf(d, allRows(r)) }),
+      ...(settings === null ? {} : { settings }),
       deadlines: [...c.deadlines, ...(under === null ? [] : [{ kind: under.phase, at: under.at }])],
       ...(lastSync([a, ...parts]) === 0 ? {} : { lastSync: lastSync([a, ...parts]) }),
       bots: this.#bots(r).flatMap((b) => (b.spaces.includes(a.space) ? [b.slug] : [])),
@@ -141,23 +145,7 @@ export class Views {
 
   /** Every service that this build can connect. A suite is one of them, and its parts are none. */
   services(r: Reader): ServiceView[] {
-    const connected = allRows(r).filter((a) => isRoot(a) && a.state !== 'removing' && stateOf(a).inForce > 0);
-    const isDone = (guide: string): boolean =>
-      guideOf(guide)?.serves === 'several_accounts' &&
-      connected.some((a) => {
-        const { service } = stateOf(a);
-        return (suiteOf(service)?.registration ?? descriptorNamed(service)?.registration) === guide;
-      });
-    const setup = (guide: string | undefined): Pick<ServiceView, 'setup' | 'minutes' | 'place' | 'guide'> => {
-      const g = guideOf(guide);
-      if (g === undefined) return { setup: 'none' };
-      return {
-        setup: isDone(g.id) ? 'done' : 'once',
-        minutes: g.minutes,
-        place: g.place,
-        guide: viewOfGuide(g),
-      };
-    };
+    const rows = allRows(r);
     return [
       ...allSuites().map((s): ServiceView => ({
         ...{
@@ -168,27 +156,35 @@ export class Views {
           route: 'built_in',
           signIn: 'oauth',
         },
-        ...{ available: true, ...setup(s.registration), can: canOf(partsOf(s.id)), redirect: s.redirect },
+        ...{
+          available: true,
+          ...setupOf(s.registration, rows),
+          can: canOf(partsOf(s.id)),
+          redirect: s.redirect,
+        },
         parts: partsOf(s.id).map((d) => ({ id: d.id, name: d.name, can: d.can })),
         ...(s.signInLasts === undefined ? {} : { signInLasts: s.signInLasts.days }),
       })),
-      ...offered().map((d): ServiceView => ({
-        ...{
-          id: d.id,
-          name: d.name,
-          aliases: d.aliases ?? [],
-          group: d.group,
-          route: d.route,
-          signIn: d.signIn,
-        },
-        ...{ available: true, ...setup(d.registration), can: d.can },
-        ...(d.redirect === undefined ? {} : { redirect: d.redirect }),
-        ...(d.signInLasts === undefined ? {} : { signInLasts: d.signInLasts.days }),
-        ...(d.keyPage === undefined ? {} : { keyPage: d.keyPage }),
-        ...(d.entries === undefined ? {} : { entries: d.entries }),
-        ...(d.note === undefined ? {} : { note: d.note }),
-      })),
+      ...offered().map((d) => this.#serviceOf(d, rows)),
     ];
+  }
+  #serviceOf(d: ConnectionDescriptor, rows: readonly Account[]): ServiceView {
+    return {
+      ...{
+        id: d.id,
+        name: d.name,
+        aliases: d.aliases ?? [],
+        group: d.group,
+        route: d.route,
+        signIn: d.signIn,
+      },
+      ...{ available: true, ...setupOf(d.registration, rows), can: d.can },
+      ...(d.redirect === undefined ? {} : { redirect: d.redirect }),
+      ...(d.signInLasts === undefined ? {} : { signInLasts: d.signInLasts.days }),
+      ...(d.keyPage === undefined ? {} : { keyPage: d.keyPage }),
+      ...(d.entries === undefined ? {} : { entries: d.entries }),
+      ...(d.note === undefined ? {} : { note: d.note }),
+    };
   }
 
   /** The row "Connect accounts" of the screen "Set up" (rule 51). */
@@ -205,6 +201,23 @@ export class Views {
       ? { name: 'accounts', state: 'next' }
       : { name: 'accounts', state: 'later', reason };
   }
+}
+
+/** What has to be done before the first sign-in, and whether another account has brought it. */
+function setupOf(
+  guide: string | undefined,
+  rows: readonly Account[],
+): Pick<ServiceView, 'setup' | 'minutes' | 'place' | 'guide'> {
+  const g = guideOf(guide);
+  if (g === undefined) return { setup: 'none' };
+  const isDone =
+    g.serves === 'several_accounts' &&
+    rows.some((a) => {
+      const { service, inForce } = stateOf(a);
+      if (!isRoot(a) || a.state === 'removing' || inForce === 0) return false;
+      return (suiteOf(service)?.registration ?? descriptorNamed(service)?.registration) === g.id;
+    });
+  return { setup: isDone ? 'done' : 'once', minutes: g.minutes, place: g.place, guide: viewOfGuide(g) };
 }
 
 const lastSync = (rows: readonly Account[]): number =>

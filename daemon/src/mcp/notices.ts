@@ -9,7 +9,10 @@ const DAY_MS = 24 * 60 * 60_000;
 export type News = 'connector_changed' | 'connector_stopped' | 'connector_files_changed';
 const codeOf = (kind: News, server: string): string => `${kind}.${server}`;
 
-/** One card at a time for each kind of news of a server, and at most one a day. False: it was not said now. */
+/**
+ * One card at a time for each kind of news of a server, and at most one a day. False: it was not said now. The app finds
+ * the server in the code and offers what helps.
+ */
 export function tellOwner(t: Tx, clock: Clock, s: Server, kind: News, text: string): boolean {
   const code = codeOf(kind, s.server);
   const last = t
@@ -20,7 +23,7 @@ export function tellOwner(t: Tx, clock: Clock, s: Server, kind: News, text: stri
     .get([code]);
   if (last?.['state'] === 'open') return true;
   if (last !== undefined && clock.now() - Number(last['created_at']) < DAY_MS) return false;
-  return putNotice(t, { code, text: t.clean(text), actions: ['open', 'ack'] }) !== null;
+  return putNotice(t, { code, text: t.clean(text), actions: ['ack'] }) !== null;
 }
 const openOf = (r: Reader, codes: readonly string[]): string[] =>
   r
