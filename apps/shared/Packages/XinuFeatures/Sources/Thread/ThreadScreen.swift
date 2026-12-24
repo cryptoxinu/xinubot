@@ -36,7 +36,7 @@ public struct ThreadScreen: View {
     timeline
       .overlay(alignment: .bottom) { if !isAtEnd { toTheEnd } }
       .overlay { if model.isLoaded, model.rows.isEmpty, live == nil { empty } }
-      .safeAreaInset(edge: .top, spacing: 0) { LinkBanner(workspace: workspace) }
+      .safeAreaInset(edge: .top, spacing: 0) { LinkBanner(workspace: workspace, stage: stage) }
       .safeAreaInset(edge: .bottom, spacing: 0) {
         Composer(model: model, botName: bot.name, openThread: openThread) { toEnd() }
       }

@@ -44,8 +44,16 @@ public struct RosterScreen: View {
     // On the list alone: further out it would take the place of the banner's.
     .accessibilityIdentifier("roster")
     .overlay { if model.isLoaded, model.sections.isEmpty, model.hidden.isEmpty { empty } }
-    .safeAreaInset(edge: .top, spacing: 0) { LinkBanner(workspace: model.workspace) }
+    .safeAreaInset(edge: .top, spacing: 0) { LinkBanner(workspace: model.workspace, stage: stage) }
     .navigationTitle("Bots")
+    .toolbar {
+      ToolbarItem {
+        Button("Update", systemImage: "arrow.down.circle") {
+          Task { await stage.perform(.open(surface: UpdateSurface.id, [:]), card: nil) }
+        }
+        .accessibilityIdentifier("roster.update")
+      }
+    }
     .alert("The list changed on another device", isPresented: lost) {
       Button("OK") {}
     } message: {

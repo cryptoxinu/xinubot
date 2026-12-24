@@ -251,6 +251,9 @@ public actor SyncEngine {
       if let side = body.tooOld { await say(tooOld: side, isProven: true) }
     case DaemonError.unsigned(let body) where body.tooOld != nil:
       if let side = body.tooOld { await say(tooOld: side, isProven: false) }
+    case DaemonError.refused(let body) where body.isWaitingForUpdate:
+      isProven = true
+      set(.updateWaits)
     case DaemonError.refused, DaemonError.unsigned: set(.daemonDown)
     default: set(.hostSilent(.distantPast))
     }
@@ -606,9 +609,15 @@ public actor SyncEngine {
     }
   }
 
+  /// What a daemon answers while an unfinished update waits for the owner.
+  private static let whileWaiting: Set<String> = ["GET /update", "POST /update/back"]
+  private func takes(_ route: String) -> Bool {
+    current.isLive || (current == .updateWaits && Self.whileWaiting.contains(route))
+  }
+
   /// What a screen asks for. It goes over the same live, verified link as everything else, or not at all.
   func read(_ path: String) async throws -> Data {
-    guard isLive else { throw TransportError.hostSilent }
+    guard isProven, takes("GET \(path)") else { throw TransportError.hostSilent }
     return try await daemon.send("GET", path)
   }
 
@@ -620,14 +629,14 @@ public actor SyncEngine {
   /// For what may never wait in the outbox: it goes on a live, verified link or not at all. When the link is cut on the
   /// way, the same operation goes again as soon as the link is back, so that it is carried out once.
   func now(_ mutation: Mutation) async throws -> Data {
-    guard current.isLive else { throw TransportError.hostSilent }
+    guard takes(mutation.route) else { throw TransportError.hostSilent }
     let (method, path) = Self.split(mutation.route)
     var body = mutation.body
     body["clientOpId"] = .string(UUID().uuidString.lowercased())
     let bytes = try Daemon.bytes(body)
     let end = ContinuousClock.now + Self.tapPatience
     while true {
-      if isLive {
+      if isProven, takes(mutation.route) {
         do { return try await daemon.send(method, path, bytes, mutation: true) } catch {
           if let side = (error as? DaemonError)?.body?.tooOld {
             await say(tooOld: side, isProven: true)
@@ -640,7 +649,7 @@ public actor SyncEngine {
       }
       try await clock.sleep(for: .milliseconds(200))
       // Another state says that the link will not be back soon.
-      guard current.isLive || current == .connecting, ContinuousClock.now < end else {
+      guard takes(mutation.route) || current == .connecting, ContinuousClock.now < end else {
         throw TransportError.hostSilent
       }
     }

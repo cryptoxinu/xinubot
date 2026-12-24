@@ -18,7 +18,8 @@ enum OwnerWords {
     case .resolve(let resolve):
       resolve.outcome == .confirmed ? "Say that this happened" : "Say that this did not happen"
     case .device: "Add a device"
-    case .release(let release): "Release version \(release.version)"
+    case .release(let release): "Install version \(release.version) on your Mac"
+    case .rollback(let rollback): "Go back to version \(rollback.version)"
     }
   }
 
@@ -49,9 +50,25 @@ enum OwnerWords {
         ]
       case .release(let release):
         [("Version", release.version), ("Commit", release.commit), ("Its digest", release.digest)]
+      case .rollback(let rollback): [("Version", rollback.version)]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
+    }
+  }
+
+  /// What the owner loses with it, or what else they have to know before they sign.
+  static func warning(_ body: OwnerBody, now: Date) -> String? {
+    switch body {
+    case .release:
+      "Your bots stop for a few minutes. If the new version does not come up, the one before returns."
+    case .rollback(let rollback):
+      if let from = rollback.dataFrom {
+        "Everything that came in after \(Words.moment(Date(millis: from), now: now)) is lost: messages, drafts and what your bots learned. What was already sent stays sent. Bots stay paused until you resume."
+      } else {
+        "Your data stays as it is. Your bots stop for a few minutes."
+      }
+    default: nil
     }
   }
 

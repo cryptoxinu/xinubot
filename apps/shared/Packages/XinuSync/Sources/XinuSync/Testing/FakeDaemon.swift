@@ -81,6 +81,13 @@
     /// Another device changes this just before a stream is open.
     public var changesWhileOpening: [String: JSONValue] = [:]
     public var script: Script?
+    /// What it says of its build. While `waitsForUpdate` it answers nothing but this and the word for the way back.
+    public var update = UpdateStatus(
+      current: UpdateCurrent(version: "1.0.0", commit: String(repeating: "a", count: 40)),
+      ways: .ready)
+    public var waitsForUpdate = false
+    /// The bodies that were signed for an update or for the way back.
+    public private(set) var updates: [OwnerBody] = []
     /// The bytes one message may have as it is sent.
     public var largestMessage = 1_000_000
     /// What it speaks, and what a client said of itself.
@@ -390,6 +397,11 @@
       if let body = refusals.first(where: { path.hasPrefix($0.key) })?.value {
         throw Refusal(body: body)
       }
+      if waitsForUpdate,
+        !["GET /update", "POST /update/back"].contains("\(request.method) \(path)")
+      {
+        throw refusal(.conflict, ["reason": .string("update_waits")])
+      }
       if needsLedger.contains(device), path != "/sync/ledger" {
         throw refusal(.conflict, ["reason": .string("ledger_pending")])
       }
@@ -437,6 +449,7 @@
           StatePage(
             stateSeq: isLast ? stateSeq : page.last?.stateSeq ?? 0, entries: page, more: !isLast))
       case ("PUT", "state", _): return try putState(words[1], read(StatePut.self, body), device)
+      case ("GET", "update", _): return try json(update)
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "threads", 3):
         if broken == .emptyHistory { return try json(ThreadEventsPage(events: [], more: true)) }
@@ -545,6 +558,8 @@
         guard case .resolve(let signed) = try owner(fields, [.resolve], device),
           signed.actionId == words[1]
         else { throw refusal(.approvalMismatch) }
+      case ("update", "start"): updates.append(try owner(fields, [.release], device))
+      case ("update", "back"): updates.append(try owner(fields, [.rollback], device))
       case ("devices", "revoke"): try drop(words[1])
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       default: break

@@ -6,6 +6,7 @@ import XinuSync
 /// Says why nothing is live, and what helps. Each state has its own sentence.
 struct LinkBanner: View {
   let workspace: Workspace
+  let stage: Stage
   @Environment(Client.self) private var client: Client?
   /// A short reconnect is not worth a word.
   @State private var isSlow = false
@@ -52,6 +53,10 @@ struct LinkBanner: View {
       VStack(alignment: .trailing, spacing: Space.s) {
         button("Try again") { await workspace.retry() }
         button("Pair again", id: "link.pair_again") { client?.beginPairing(.newKeys) }
+      }
+    case .tooOld, .updateWaits:
+      button("Show", id: "link.update") {
+        await stage.perform(.open(surface: UpdateSurface.id, [:]), card: nil)
       }
     default: EmptyView()
     }
@@ -111,6 +116,11 @@ struct LinkBanner: View {
       (
         "Xinu Host on your bot’s computer is too old for this app. Update it there. You can still read, stop and deny.",
         "arrow.down.app.fill", Tint.warn
+      )
+    case .updateWaits:
+      (
+        "A new version of Xinu Bot did not come up on your Mac. It waits for your word on going back.",
+        "arrow.uturn.backward.circle.fill", Tint.warn
       )
     case .clock(let seconds):
       (

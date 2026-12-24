@@ -13,6 +13,9 @@ public enum LinkState: Sendable, Equatable {
   /// The two have no version of the protocol in common. What is here can still be read and everything else waits. Stop
   /// and Deny still go out, but only to a host that signed what it said.
   case tooOld(TooOld, isProven: Bool = true)
+  /// A new build of Xinu Bot changed the data and did not come up. The one before answers two questions, and one of them
+  /// takes the owner's word for the way back (R-334). Everything else waits.
+  case updateWaits
   /// This device's clock is off by so many seconds.
   case clock(Int)
 
@@ -23,6 +26,9 @@ public enum LinkState: Sendable, Equatable {
   public var takesStop: Bool {
     if case .tooOld(_, let isProven) = self { isProven } else { isLive }
   }
+
+  /// The owner can sign for an update or for the way back.
+  public var takesUpdate: Bool { isLive || self == .updateWaits }
 
   /// The daemon is reached and proved who it is.
   public var isLive: Bool { self == .live || self == .paused }

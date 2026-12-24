@@ -73,7 +73,9 @@ struct SigningSheet: View {
           grant: grant.body, bot: bots.first { $0.slug == grant.body.bot }?.name,
           now: workspace.now(), saysCovers: true)
       }
-    case .owner(let body, let change): OwnerContent(body: body, change: change)
+    case .owner(let body, let change):
+      OwnerContent(
+        body: body, change: change, warning: OwnerWords.warning(body, now: workspace.now()))
     }
   }
 
@@ -85,10 +87,12 @@ struct SigningSheet: View {
 private struct OwnerContent: View {
   let request: OwnerBody
   let change: String?
+  let warning: String?
 
-  init(body: OwnerBody, change: String?) {
+  init(body: OwnerBody, change: String?, warning: String?) {
     request = body
     self.change = change
+    self.warning = warning
   }
 
   var body: some View {
@@ -96,6 +100,7 @@ private struct OwnerContent: View {
       .accessibilityAddTraits(.isHeader)
     let fields = OwnerWords.fields(request)
     if !fields.isEmpty { Panel { ForEach(fields) { SignedField(field: $0) } } }
+    if let warning { SheetWarning("\(warning)") }
     if let change { DiffView(diff: change) }
     if case .proposal = request, change == nil {
       SheetWarning("The text of this suggestion is not the one that would be signed.")

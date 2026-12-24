@@ -235,6 +235,16 @@ public final class Workspace {
     return data
   }
 
+  /// Which build runs at the Mac, what is there, and how an update goes.
+  public func updateStatus() async throws -> UpdateStatus {
+    let data = try await engine.read("/update")
+    guard
+      let status: UpdateStatus = Lenient.decode(
+        try JSONDecoder().decode(JSONValue.self, from: data))
+    else { throw DaemonError.unreadable }
+    return status
+  }
+
   // MARK: Signing
 
   private func gate() async throws -> ApprovalGate {
@@ -360,8 +370,8 @@ public final class Workspace {
       )
     // Lane L35a sends it, with the tag and the proof of the scanned offer.
     case .device: throw GateError.notOffered
-    // It is published beside the release and goes to no route. Lane L33 builds that step.
-    case .release: throw GateError.notOffered
+    case .release: ("POST /update/start", [:])
+    case .rollback: ("POST /update/back", [:])
     }
   }
 
