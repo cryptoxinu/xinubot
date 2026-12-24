@@ -39,6 +39,8 @@ export interface Withdrawal {
   seen: string;
   blobs: NewBlob[];
   actions: string[];
+  /** Earlier states of a step, which nothing names any more and which the daily sweep would take. */
+  left: string[];
 }
 
 export interface WithdrawParts {
@@ -76,6 +78,13 @@ function blobsIn(r: Reader, threads: readonly string[], since: number): Blob[] {
     (x: Row): Blob => ({ table, column, id: String(x['id']), sha256: String(x['blob']) });
   return [...steps.map(of('steps', 'result_blob')), ...sessions.map(of('sessions', 'observation_blob'))];
 }
+const leftSince = (r: Reader, since: number): string[] =>
+  r
+    .prepare(
+      "SELECT sha256 FROM blobs WHERE refs = 0 AND origin <> 'owner' AND created_at >= ? ORDER BY sha256",
+    )
+    .all([since])
+    .map((x) => String(x['sha256']));
 /** The conversation, and those of its helpers: a helper may have been told. */
 const familyOf = (r: Reader, threadId: string): string[] => [
   ...new Set([
@@ -177,11 +186,12 @@ export class Withdrawals {
   async #prepare(o: { threadId: string; since: number; swaps: readonly Swap[] }): Promise<Withdrawal> {
     const { store, blobs } = this.#p;
     const swaps = o.swaps.filter((s) => s.words !== '');
-    const [threads, found, actions] = store().readTx((r) => {
+    const [threads, found, actions, left] = store().readTx((r) => {
       const threads = familyOf(r, o.threadId);
-      return [threads, blobsIn(r, threads, o.since), actionsIn(r, threads, o.since)] as const;
+      const [own, acts] = [blobsIn(r, threads, o.since), actionsIn(r, threads, o.since)];
+      return [threads, own, acts, leftSince(r, o.since)] as const;
     });
-    const w: Withdrawal = { threads, swaps, since: o.since, seen: '', blobs: [], actions: [] };
+    const w: Withdrawal = { threads, swaps, since: o.since, seen: '', blobs: [], actions: [], left: [] };
     w.seen = JSON.stringify([found, actions.map((a) => String(a['id']))]);
     const holds = (text: string): boolean => swaps.some((s) => placesIn(text, s.words).length > 0);
     for (const b of found) {
@@ -193,7 +203,21 @@ export class Withdrawals {
       const payload = new TextDecoder().decode(await readBlob(blobs(), String(a['payload_blob'])));
       if ([...columns, payload].some(holds)) w.actions.push(String(a['id']));
     }
+    for (const sha256 of left) if (await this.#holds(sha256, swaps)) w.left.push(sha256);
     return w;
+  }
+
+  /** Whether a file has one of the words, as they are or as they stand in JSON. */
+  async #holds(sha256: string, swaps: readonly Swap[]): Promise<boolean> {
+    try {
+      const text = new TextDecoder().decode(await readBlob(this.#p.blobs(), sha256));
+      return swaps.some(
+        ({ words }) => text.includes(words) || text.includes(JSON.stringify(words).slice(1, -1)),
+      );
+    } catch (e) {
+      if (e instanceof XinuError && e.code === 'not_found') return false;
+      throw e;
+    }
   }
 
   async #changed(b: Blob, swaps: readonly Swap[]): Promise<NewBlob | null> {
@@ -252,6 +276,12 @@ export class Withdrawals {
       blobs().dropNow(t, b.sha256);
       t.prepare(`UPDATE ${b.table} SET ${b.column} = ? WHERE id = ?`).run([sha256, b.id]);
     }
+    const drop = (sha256: string): void => {
+      blobs().addRef(t, sha256);
+      blobs().dropNow(t, sha256);
+    };
+    const unused = new Set(leftSince(t, w.since));
+    for (const sha256 of w.left) if (unused.has(sha256)) drop(sha256);
     return this.#rows(t, w, (id, tombstone) => {
       const row = t.prepare('SELECT payload_blob FROM actions WHERE id = ?').get([id]);
       const payload = String(row?.['payload_blob']);
@@ -294,14 +324,7 @@ export class Withdrawals {
         t.prepare('UPDATE threads SET title = ? WHERE id = ?').run([title, String(x['id'])]);
         threadUpdated(t, String(x['id']));
       }
-      for (const u of rows(
-        `SELECT key, value, device_id FROM owner_state
-         WHERE key IN (SELECT 'unsent:' || value FROM json_each(?1)) AND instr(value, ?2) > 0`,
-      ))
-        t.putState({
-          ...{ key: String(u['key']), deviceId: String(u['device_id']) },
-          value: swapped(JSON.parse(String(u['value'])) as Json, w.swaps),
-        });
+      t.rewriteUnsent(w.threads, holding, (v) => swapped(v, w.swaps));
       for (const [table, column, isJson, where] of VIEW_TEXTS)
         for (const v of rows(
           `SELECT rowid AS n, ${column} AS text FROM ${table}

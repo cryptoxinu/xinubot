@@ -3,6 +3,7 @@ import { validateEventFrame } from '@xinu/proto/validators';
 import { append, eventRow } from './events.ts';
 import { mirrorMessage } from './fts.ts';
 import { cleanBlock, ownBlock, runFor } from './messages.ts';
+import { putState, readState } from './owner-state.ts';
 import { type Open, cleaned, fail, json, text } from './tx.ts';
 
 /** Changes what a stored message says: its row, its mirror, and an event for each block that is another one. */
@@ -73,4 +74,19 @@ export function forgetBody(o: Open, messageId: string): void {
          SELECT device_id, client_op_id FROM messages WHERE id = ?)`,
     )
     .run([messageId]);
+}
+
+/** Changes what the owner has typed and not sent in these threads, where it holds this text. */
+export function rewriteUnsent(
+  o: Open,
+  threads: readonly string[],
+  holding: string,
+  change: (value: Json) => Json,
+): void {
+  for (const threadId of threads) {
+    const state = readState(o.db, `unsent:${threadId}`);
+    if (state === undefined || state.value === null || !JSON.stringify(state.value).includes(holding))
+      continue;
+    putState(o, { key: state.key, value: change(state.value), deviceId: state.deviceId });
+  }
 }
