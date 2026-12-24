@@ -416,7 +416,7 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
   }
 
   @Test func aWrapWithAKeyOfAnotherLengthFailsAlone() async throws {
-    let b = Bench()
+    let b = try Bench()
     let good = try await b.seal(login)
     try b.setUp()
     for bytes in [Data(), Data(count: 12), Data(count: 64), Data(count: 65), Data(count: 200)] {
