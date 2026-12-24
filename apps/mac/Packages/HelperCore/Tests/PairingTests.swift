@@ -717,18 +717,19 @@ private struct OfferCase {
     let active = try jsonValue(PairingConfirmed(state: .active))
     try c.host.daemon.on(.daemonPairingCancel, Done(ok: true))
     c.host.daemon.on(.daemonPairingConfirm) { [daemon = c.host.daemon] _ in
-      while daemon.params(.daemonPairingCancel).isEmpty { await Task.yield() }
+      // The yes is here, so from now on only the lock can end it. It is looked at once a second.
+      mac.lock()
+      for _ in 0..<10_000 where daemon.params(.daemonPairingCancel).isEmpty {
+        if clock.waits(1) { clock.advance(1) }
+        try await Task.sleep(for: .milliseconds(1))
+      }
       return active
     }
-    let offer = try c.offer()
-    async let answer = c.take(offer)
-    await until { clock.waits(1) }
-    mac.lock()
-    clock.advance(1)
-    guard case .confirmed = await answer else {
+    guard case .confirmed = await c.take(try c.offer()) else {
       Issue.record("the daemon has a device that this Mac does not know")
       return
     }
+    #expect(c.host.daemon.params(.daemonPairingCancel).count == 1)
     #expect(c.host.state.now.devices[c.app.id] != nil)
   }
 
