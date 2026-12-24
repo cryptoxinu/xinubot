@@ -1,4 +1,4 @@
-import type { Actor, HomeFile, HomeRepo } from '../bots/home-repo.ts';
+import type { Actor, HomeRepo, HomeView } from '../bots/home-repo.ts';
 import { botOf } from '../bots/home-paths.ts';
 import { putNotice } from '../engine/health.ts';
 import { XinuError } from '../errors.ts';
@@ -6,13 +6,12 @@ import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, ForgetEntry, PurgePlace, RevocationLedger } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
-import type { Ledger } from './ledger.ts';
+import { type Ledger, noted } from './ledger.ts';
+import { LEAST } from './purge/texts.ts';
 import { type Match, holds, matchOf, plain, putTombstone } from './tombstones.ts';
 import type { Reader } from './types.ts';
 
 export const FORGOTTEN = 'memory_forgotten';
-/** A shorter value stands in too many lines that say something else. */
-const LEAST = 4;
 
 export interface ForgetParts {
   clock: Clock;
@@ -88,7 +87,7 @@ export class Forgetter {
     const mode = t.prepare('SELECT mode FROM tombstones WHERE id = ?').get([tombstoneId])?.['mode'];
     if (mode === undefined) throw new XinuError('not_found', 'nothing was forgotten under this id');
     if (mode !== 'suppress') throw new XinuError('unsupported', 'what was purged does not come back');
-    if (!has(t, 'forget_undone', tombstoneId))
+    if (!noted(t, 'forget_undone', tombstoneId))
       this.#p.ledger.audit(t, { op: 'forget_undone', target: tombstoneId, origin: 'owner' });
   }
   /** The undo of the notice that said so. */
@@ -98,6 +97,26 @@ export class Forgetter {
       .get([cardId]);
     if (row === undefined) throw new XinuError('not_found', 'this card takes nothing back');
     this.undoIn(t, String(row['after']));
+  }
+
+  /** What a line of the ledger says, in a copy of the database that may be older. Ids it does not have are no error. */
+  async again(e: ForgetEntry): Promise<string> {
+    const { store, ledger, places } = this.#p;
+    const id = e.tombstoneId;
+    const there = store().readTx((r) => r.prepare('SELECT 1 AS n FROM tombstones WHERE id = ?').get([id]));
+    if (e.kind === 'forget_undone') {
+      if (there !== undefined) await this.unforget(id);
+      return id;
+    }
+    if (there === undefined)
+      store().tx((t) => {
+        const match = matchOf(t, e.refs);
+        putTombstone(t, { id, kind: 'item', match, reason: '', mode: 'suppress', at: e.at });
+        for (const p of places()) p.hide?.(t, match.refs, id, false);
+        ledger.audit(t, { op: 'forget', target: id, origin: 'owner' });
+      });
+    await this.#finish(id);
+    return id;
   }
 
   /** What a stop left half done. */
@@ -120,8 +139,9 @@ export class Forgetter {
     const { store, ledger, home } = this.#p;
     await this.#p.revocations()?.append(this.#entry(tombstoneId, 'forget'));
     store().tx((t) => {
-      if (has(t, 'forget_done', tombstoneId)) return;
-      const files = this.#without(t, matchIn(t, tombstoneId));
+      if (noted(t, 'forget_done', tombstoneId)) return;
+      const view = home().view(t);
+      const files = view === null ? [] : linesGone(t, view, matchIn(t, tombstoneId).refs);
       const change =
         files.length === 0
           ? null
@@ -137,7 +157,7 @@ export class Forgetter {
     const { store, ledger, log, places } = this.#p;
     await this.#p.revocations()?.append(this.#entry(tombstoneId, 'forget_undone'));
     store().tx((t) => {
-      if (has(t, 'forget_undone_done', tombstoneId)) return;
+      if (noted(t, 'forget_undone_done', tombstoneId)) return;
       const { refs } = matchIn(t, tombstoneId);
       const change = t
         .prepare("SELECT after FROM memory_audit WHERE op = 'forget_done' AND target = ?")
@@ -169,21 +189,6 @@ export class Forgetter {
     const { refs } = JSON.parse(String(row?.['match'])) as Match;
     return { v: 1, kind, tombstoneId, at: Number(row?.['created_at']), refs };
   }
-
-  /** The files that bots and the owner's sheets begin with, without the lines that hold what is forgotten. */
-  #without(t: Tx, match: Match): HomeFile[] {
-    const view = this.#p.home().view(t);
-    if (view === null) return [];
-    const said = textsOf(t, match.refs);
-    if (said.length === 0) return [];
-    return view.list('').flatMap((path): HomeFile[] => {
-      const values = said.filter((s) => reaches(path, s.scope)).map((s) => s.text);
-      const text = values.length === 0 ? null : view.read(path);
-      if (text === null) return [];
-      const left = withoutLines(text, values);
-      return left === text ? [] : [{ path, text: left }];
-    });
-  }
 }
 const ACTOR: Actor = { kind: 'system', job: 'forget' };
 
@@ -194,6 +199,23 @@ export function withoutLines(text: string, values: readonly string[]): string {
     .split('\n')
     .filter((line) => !old.some((v) => holds(plain(line), v)))
     .join('\n');
+}
+
+/** The files that bots and the owner's sheets begin with, without the lines that hold what these rows say. */
+export function linesGone(
+  r: Reader,
+  view: HomeView,
+  refs: readonly string[],
+): { path: string; text: string }[] {
+  const said = textsOf(r, refs);
+  if (said.length === 0) return [];
+  return view.list('').flatMap((path) => {
+    const values = said.filter((s) => reaches(path, s.scope)).map((s) => s.text);
+    const text = values.length === 0 ? null : view.read(path);
+    if (text === null) return [];
+    const left = withoutLines(text, values);
+    return left === text ? [] : [{ path, text: left }];
+  });
 }
 
 /** The words of the named rows, each with the scope where files may repeat them. */
@@ -230,5 +252,3 @@ export function reaches(path: string, scope: string): boolean {
 
 const matchIn = (r: Reader, id: string): Match =>
   JSON.parse(String(r.prepare('SELECT match FROM tombstones WHERE id = ?').get([id])?.['match'])) as Match;
-const has = (r: Reader, op: string, target: string): boolean =>
-  r.prepare('SELECT 1 AS n FROM memory_audit WHERE op = ? AND target = ?').get([op, target]) !== undefined;

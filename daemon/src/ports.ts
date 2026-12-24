@@ -88,8 +88,8 @@ export type MemoryLedgerEntry = PurgeEntry | ForgetEntry | ServiceDeleteEntry;
 
 /** The lines that a backup from before them does not know (L34). Without it nothing is written down there. */
 export interface RevocationLedger {
-  /** Resolves once the line is on the disk. A repeat adds no line. */
-  append(e: MemoryLedgerEntry): Promise<void>;
+  /** Resolves with the number of the line once it is on the disk. A repeat adds no line. */
+  append(e: MemoryLedgerEntry): Promise<number>;
   /** Made when the line was added, by the id of the tombstone. */
   proof(tombstoneId: string): JsonObject;
 }
@@ -107,6 +107,8 @@ export interface PurgePlace {
   /** How the ids of its own items begin, as `wln_`. */
   ids?: readonly string[];
   find(text: string): Promise<PlaceItem[]>;
+  /** What stands under its own ids, for the card and to look for the same words elsewhere. */
+  read?(refs: string[]): Promise<{ item: PlaceItem; text: string }[]>;
   /** `digests` are those of the entry. Doing it again changes nothing, and it needs no network. */
   remove(refs: string[], tombstoneId: string, digests: string[]): Promise<void>;
   /** It goes only as a whole. */

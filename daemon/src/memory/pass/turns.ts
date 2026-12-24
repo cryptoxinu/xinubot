@@ -10,7 +10,9 @@ export interface Message extends Said {
   blocks: MessageBlock[];
 }
 
-export const UNREAD = `NOT EXISTS (SELECT 1 FROM memory_audit a WHERE a.op = 'capture' AND a.target = m.id)`;
+/** Neither read nor taken back by the owner before it was. */
+export const UNREAD = `(m.id NOT IN (${HIDDEN})
+  AND NOT EXISTS (SELECT 1 FROM memory_audit a WHERE a.op = 'capture' AND a.target = m.id))`;
 /** Read once, named by no row, and in no second reading. */
 export const AGAIN = `NOT ${UNREAD} AND NOT EXISTS (SELECT 1 FROM facts f WHERE f.source_msg = m.id)
   AND m.id NOT IN (${HIDDEN})

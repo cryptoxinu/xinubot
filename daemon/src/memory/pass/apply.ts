@@ -11,6 +11,7 @@ import { type Decision, SAID, type Statement } from './decide.ts';
 
 export interface Said {
   id: string;
+  /** Empty for what was written by hand. */
   runId: string;
   words: string;
   at: number;
@@ -110,7 +111,8 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
   if (asSaid && !s.predicate.startsWith(`${SAID}/`)) return null;
   const fact: NewFact = {
     ...{ kind: s.kind, scope: s.scope, space: s.space, subject: s.subject, predicate: s.predicate },
-    ...{ value: s.value, validFrom: m.at, sensitive: s.sensitive, unsure: s.unsure, runId: m.runId },
+    ...{ value: s.value, validFrom: m.at, sensitive: s.sensitive, unsure: s.unsure },
+    ...(m.runId === '' ? {} : { runId: m.runId }),
     ...{ knownTo: s.knownTo, knownBy: s.knownBy },
     ...(s.reason === undefined ? {} : { reason: s.reason }),
     ...(s.due === undefined ? {} : { due: s.due }),

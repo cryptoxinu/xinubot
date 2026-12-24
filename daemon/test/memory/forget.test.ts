@@ -22,7 +22,7 @@ test('forget.sticks: gone at once from what is recalled, from the files, and fro
   const x = await memoryStart(t, {
     extend: (h) =>
       h.provide('revocationLedger', {
-        append: (e) => Promise.resolve(void lines.push(e)),
+        append: (e) => Promise.resolve(lines.push(e)),
         proof: () => {
           throw new Error('nothing is proved here');
         },

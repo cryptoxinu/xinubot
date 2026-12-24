@@ -1,7 +1,9 @@
 import { ownerZone } from '../../engine/zone.ts';
+import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
+import { NONE } from '../../tools/labels.ts';
 import { dayIn } from '../dates.ts';
 import type { Ledger } from '../ledger.ts';
 import type { Stems } from '../retrieve/stems.ts';
@@ -9,7 +11,7 @@ import type { Fact, Reader } from '../types.ts';
 import { type Group, type Pending, REPLACE, type Result, type Said, apply, question } from './apply.ts';
 import { type AskParts, readTurn } from './ask.ts';
 import { type Decision, type Turn, byCode, decide, wordIn } from './decide.ts';
-import { isAcknowledgement } from './own-words.ts';
+import { isAcknowledgement, ownWords, sentencesOf } from './own-words.ts';
 import { type Phrase, phrasesIn } from './phrases.ts';
 import { AGAIN, type Message, UNREAD, groupOf, lastOfBot, promisesOf, sessionDue } from './turns.ts';
 import { justKept, namesOf, pointedAt, recalled } from './pointed.ts';
@@ -52,6 +54,21 @@ export interface CaptureParts {
   forget: (refs: string[], reason: string, threadId: string) => Promise<unknown>;
   /** The reason why no model reads, for the health of the module; null when one does. */
   unread: (why: string | null) => void;
+}
+
+export interface ByHand {
+  space: string;
+  /** On whose page it was written. */
+  bot: string;
+  text: string;
+  to?: 'bot' | 'all';
+  at: number;
+  /** What the row names as its source. */
+  source: string;
+  /** Rows that it may be about. */
+  near: Fact[];
+  /** The last run of that bot there. Without one no model is asked. */
+  run: { id: string; threadId: string } | null;
 }
 
 const SHOWN = 15;
@@ -105,6 +122,42 @@ export class Capture {
   /** Words of the owner, as they typed them in the memory sheet. */
   async message(messageId: string): Promise<Result[]> {
     return this.#next(() => this.#read(this.#unreadOf('m.id = ?', [messageId])));
+  }
+
+  /**
+   * What the owner adds in the memory sheet, read as their own words. The answer writes it, in the caller's transaction.
+   * Something is kept in every case, as it stands when nothing better is found in it.
+   */
+  async byHand(o: ByHand): Promise<(t: Tx) => Result[]> {
+    const { store, stems, ledger } = this.#p;
+    const words = ownWords([{ type: 'text', text: o.text, inputKind: 'typed' }]);
+    const [first, ...others] = sentencesOf(words);
+    if (first === undefined) throw new XinuError('invalid_argument', 'there is nothing to keep');
+    const told: Phrase[] =
+      o.to === undefined
+        ? []
+        : [{ class: o.to === 'bot' ? 'only_you' : 'everyone', sentence: first, rest: first.text }];
+    const group: Group = {
+      ...{ threadId: o.run?.threadId ?? '', bot: o.bot, space: o.space, previousId: null, labels: NONE },
+      messages: [{ id: o.source, runId: '', words, at: o.at }],
+    };
+    const turn: Turn = {
+      ...{ ctx: group, words, previous: '', shown: o.near },
+      phrases: [...phrasesIn(words, { answersBot: false }), ...told],
+      ...{ today: store().readTx((r) => ledger.today(r)), shared: (p) => this.#p.shared(o.space, p) },
+    };
+    // What it costs is booked on the last run of that bot.
+    const read = o.run === null ? { items: null } : await this.#ask(group, turn, 'turn', o.run.id);
+    const found = decide(
+      (read.items ?? []).map((i) => (i.about === 'work' ? { ...i, about: 'person' as const } : i)),
+      turn,
+    ).decisions.filter((d) => d.do !== 'teach');
+    const whole: Phrase[] = [first, ...others].map((s) => ({ class: 'fact', sentence: s, rest: s.text }));
+    const asItStands = byCode({ ...turn, phrases: [...whole, ...told] }, (s) => stems.predicates(s));
+    return (t) => {
+      const kept = apply(t, ledger, group, found).results;
+      return kept.length > 0 ? kept : apply(t, ledger, group, asItStands).results;
+    };
   }
 
   /** What a stop left: messages whose run has ended and that nobody has read. */
@@ -176,12 +229,17 @@ export class Capture {
     return results;
   }
 
-  async #ask(g: Group, turn: Turn, what: 'turn' | 'session'): ReturnType<typeof readTurn> {
+  async #ask(
+    g: Group,
+    turn: Turn,
+    what: 'turn' | 'session',
+    runId = g.messages.at(-1)?.runId ?? '',
+  ): ReturnType<typeof readTurn> {
     const last = g.messages.at(-1);
     const read = await readTurn(
       this.#p.ask,
       {
-        ...{ runId: last?.runId ?? '', key: `${what}:${last?.id ?? ''}`, labels: g.labels },
+        ...{ runId, key: `${what}:${last?.id ?? ''}`, labels: g.labels },
         ...{ bot: g.bot, space: g.space, threadId: g.threadId, today: turn.today },
         ...{ previous: turn.previous, words: turn.words, shown: turn.shown },
       },

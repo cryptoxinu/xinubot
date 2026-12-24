@@ -6,6 +6,7 @@ import { gatewayModule } from './gateway/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { ModuleEntry } from './host.ts';
 import { memoryModule } from './memory/module.ts';
+import { purgeModule } from './memory/purge/module.ts';
 import { modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
 import type { Redactor } from './ports.ts';
@@ -31,6 +32,7 @@ export const modules = (o: {
   { module: modelsModule() },
   { module: agentLoopModule() },
   { module: botsModule({ dir: o.dir }), whenPaused: true },
+  { module: purgeModule({ dir: o.dir }), whenPaused: true },
   { module: memoryModule({ dir: o.dir }) },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },

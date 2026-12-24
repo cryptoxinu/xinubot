@@ -48,10 +48,10 @@ const factIs = (q: Reach): string =>
 const chunkIs = (q: Reach): string =>
   [
     `c.scope IN (SELECT value FROM json_each($facts) UNION SELECT value FROM json_each($notes)
-      UNION SELECT value FROM json_each($threads))`,
+      UNION SELECT value FROM json_each($threads) UNION SELECT $here)`,
     `CASE c.kind WHEN 'note' THEN c.scope IN ${IN('notes')} WHEN 'journal' THEN c.scope IN ${IN('journals')}
       WHEN 'round' THEN c.scope IN ${IN('threads')} AND c.created_at < $before
-      ${q.auto ? '' : `WHEN 'document' THEN c.scope IN ${IN('facts')}`} ELSE 0 END`,
+      ${q.auto ? '' : `WHEN 'document' THEN c.scope IN ${IN('facts')} OR c.scope = $here`} ELSE 0 END`,
     ...(q.kinds === undefined ? [] : [`c.kind IN ${IN('kinds')}`]),
     ...(q.within === undefined ? [] : ['c.created_at BETWEEN $from AND $to']),
     `c.id NOT IN (${HIDDEN}) AND c.path NOT IN (${HIDDEN})`,
@@ -102,7 +102,7 @@ export function valuesOf(
   // What is a bot's own is not for the bot that asked it, nor the other way round.
   const scopes = q.ctx.scopes().filter((s) => q.onBehalfOf === undefined || !s.scope.startsWith('bot:'));
   const all: Record<string, SqlValue> = {
-    ...{ bot: q.ctx.bot, other: q.onBehalfOf ?? null },
+    ...{ bot: q.ctx.bot, other: q.onBehalfOf ?? null, here: `thread:${q.ctx.threadId}` },
     ...{ facts: list(scopesFor(scopes, 'fact')), notes: list(scopesFor(scopes, 'note')) },
     ...{
       journals: list(scopesFor(scopes, 'journal')),

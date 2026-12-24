@@ -37,11 +37,22 @@ export const HIDDEN = "SELECT r.value FROM tombstones t, json_each(t.match, '$.r
 
 export function putTombstone(
   t: Tx,
-  o: { id: string; kind: string; match: Match; reason: string; mode: 'suppress' | 'purge'; at: number },
+  o: {
+    id: string;
+    kind: string;
+    match: Match;
+    reason: string;
+    mode: 'suppress' | 'purge';
+    gitObjects?: string[];
+    at: number;
+  },
 ): void {
   t.prepare(
-    'INSERT INTO tombstones (id, kind, match, reason, mode, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-  ).run([o.id, o.kind, JSON.stringify(o.match), o.reason, o.mode, o.at]);
+    `INSERT INTO tombstones (id, kind, match, reason, mode, git_objects, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run([
+    ...[o.id, o.kind, JSON.stringify(o.match), o.reason, o.mode],
+    ...[o.gitObjects === undefined ? null : JSON.stringify(o.gitObjects), o.at],
+  ]);
 }
 
 /**

@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { JsonObject, Labels, MessageBlock, Origin } from '@xinu/proto';
 import { botsModule } from '../../src/bots/module.ts';
@@ -7,6 +10,7 @@ import { noticeActs } from '../../src/gateway/ports.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import type { DaemonModule, Host, PortMap } from '../../src/host.ts';
 import { memoryModule } from '../../src/memory/module.ts';
+import { purgeModule } from '../../src/memory/purge/module.ts';
 import type { ModelRequest } from '../../src/models/types.ts';
 import { policyModule } from '../../src/policy/module.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
@@ -16,7 +20,7 @@ import { rest, signed } from './engine-start.ts';
 import { type LoopTest, loopLab, says } from './loop-lab.ts';
 import { FakeEmbedder } from './memory-lab.ts';
 import type { Turn } from './scripted-provider/script.ts';
-import { DEVICE, NO_LABELS } from './temp-store.ts';
+import { DEVICE, NO_LABELS, tempRoot } from './temp-store.ts';
 
 /** What the scripted writer finds in the owner's words of one request. */
 export type Writer = (said: string, request: string) => JsonObject[] | Error;
@@ -34,6 +38,8 @@ export interface Row {
 }
 export interface MemoryTest extends LoopTest {
   embedder: FakeEmbedder;
+  /** The embedder is awake: the vectors that are missing are made. */
+  woken(): void;
   writer: Writer;
   /** The requests of the pass, as the model layer got them. */
   passes: string[];
@@ -53,6 +59,8 @@ export interface MemoryTest extends LoopTest {
   /** Taps "undo" on a notice. */
   tapNotice(code: string): Promise<void>;
   openCards(kind: string): { id: string; body: JsonObject }[];
+  /** Copies the data folder as it is now, as a backup does. The answer starts the daemon on that copy. */
+  copy(): () => Promise<void>;
   count(sql: string, ...args: (string | number)[]): number;
   /** Puts files into `home/`, as an accepted change or an edit of the owner does. */
   put(files: Record<string, string | null>, origin?: Origin): void;
@@ -82,7 +90,14 @@ export async function memoryStart(
     ...(o.tools === undefined ? {} : { tools: o.tools }),
     modules: [
       botsModule({ dir: folder }),
-      memoryModule({ dir: folder, embedder: () => embedder }),
+      purgeModule({ dir: folder }),
+      memoryModule({
+        dir: folder,
+        embedder(told) {
+          x.woken = () => told.woken();
+          return embedder;
+        },
+      }),
       ...(o.modules ?? []),
     ],
     extend(h) {
@@ -204,6 +219,22 @@ export async function memoryStart(
         .all([kind])
         .map((c) => ({ id: String(c['id']), body: JSON.parse(String(c['body'])) as JsonObject })),
     );
+  x.copy = () => {
+    const kept = tempRoot(t);
+    const { root } = x.dir;
+    mkdirSync(kept);
+    execFileSync('cp', ['-Rp', `${root}/.`, kept]);
+    return async () => {
+      const abandon = x.f.abandon.bind(x.f);
+      x.f.abandon = () => {
+        abandon();
+        x.f.abandon = abandon;
+        for (const name of readdirSync(root)) rmSync(join(root, name), { recursive: true });
+        execFileSync('cp', ['-Rp', `${kept}/.`, root]);
+      };
+      await x.crash();
+    };
+  };
   x.count = (sql, ...args) =>
     Number(Object.values(x.store.readTx((r) => r.prepare(sql).get(args)) ?? {})[0] ?? 0);
   return x;

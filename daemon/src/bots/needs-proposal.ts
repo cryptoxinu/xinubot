@@ -13,6 +13,8 @@ export interface Wish {
   forOthers: boolean;
   /** Something from outside was read before. */
   tainted: boolean;
+  /** Of a bot: it writes down something for itself with `memory.save`, and changes nothing that stands there. */
+  saves?: true;
 }
 export type Way = 'direct' | 'proposal' | 'refused';
 
@@ -27,6 +29,7 @@ export function wayOf(w: Wish): Way {
   if (w.by === 'owner') return 'direct';
   if (w.by === 'disk') return 'proposal';
   if (!OF_A_BOT.includes(w.kind) || (w.kind === 'bot' && w.tainted)) return 'refused';
+  if (w.saves === true && w.own && w.kind === 'note' && !w.tainted) return 'direct';
   return w.own || w.forOthers ? 'proposal' : 'refused';
 }
 

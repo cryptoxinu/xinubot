@@ -6,14 +6,18 @@ import { registerSystemJob } from '../engine/registry.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
+import { mountMemory } from '../gateway/routes/memory.ts';
 import type { DaemonModule, Host, Try } from '../host.ts';
 import { idMaker } from '../ids.ts';
-import type { PurgePlace, Purger, RevocationLedger } from '../ports.ts';
+import type { RevocationLedger } from '../ports.ts';
+import { registerFacts } from '../policy/index.ts';
 import { promptPart } from '../prompt/parts.ts';
 import type { Prefix } from '../prompt/types.ts';
 import { modelResolver } from '../runtime/resolve-models.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { EventRow, Store, Tx } from '../store/index.ts';
+import { memoryTool } from '../tools/memory/index.ts';
+import { sessionSearch } from '../tools/session-search/index.ts';
 import { readJson } from '../tools/stored.ts';
 import { TOLD, toldBy, underAnswer } from './after-run.ts';
 import { EmbedderChild } from './embed/child.ts';
@@ -22,19 +26,21 @@ import { pinnedModel } from './embed/pinned.ts';
 import { applierOfFacts } from './fact-proposals.ts';
 import { checkSensitive, correctFiles } from './files.ts';
 import { FORGOTTEN, Forgetter } from './forget.ts';
+import { DocumentIndex, type Indexer } from './indexer.ts';
 import { keptOf } from './kept.ts';
 import { Ledger } from './ledger.ts';
 import { type IndexParts, indexAll, indexFile, nowhereIn } from './notes.ts';
 import { Capture } from './pass/capture.ts';
 import { IDLE_MS } from './pass/turns.ts';
 import { predicateOf } from './predicates.ts';
-import { HybridRetriever } from './retrieve/retriever.ts';
+import { HybridRetriever, LIMITS } from './retrieve/retriever.ts';
 import { ShortVectors } from './retrieve/vectors.ts';
 import { type ReviewParts, offerSharing, review } from './review.ts';
 import { keepRound } from './rounds.ts';
 import { type Listeners, Memory, type MemoryService } from './service.ts';
+import { sheet } from './sheet.ts';
 import { TurnRecall } from './turn.ts';
-import type { Embedder, OpenLoop, Retriever } from './types.ts';
+import type { Embedder, OpenLoop, Reader, Retriever } from './types.ts';
 
 /** What the pass offers to the part that notices things (L91b), when there is one. */
 export interface Finders {
@@ -56,7 +62,8 @@ declare module '../host.ts' {
     memoryService: MemoryService;
     retriever: Retriever;
     embedder: Embedder;
-    purger: Purger;
+    /** For text that other parts hold and want found (R-173). */
+    indexer: Indexer;
     /** L34. */
     revocationLedger: RevocationLedger;
     /** L91b. */
@@ -85,7 +92,18 @@ export function memoryModule(o: MemoryOptions): DaemonModule {
   return {
     name: 'memory',
     core: false,
-    requires: ['homeRepo', 'roster', 'spaceContext', 'proposals', 'modelClient', 'budget', 'promptSources'],
+    requires: [
+      'purger',
+      'homeRepo',
+      'roster',
+      'spaceContext',
+      'proposals',
+      'modelClient',
+      'budget',
+      'promptSources',
+      'toolRegistry',
+      'labels',
+    ],
     wire(h) {
       parts = build(h, o);
     },
@@ -102,7 +120,6 @@ function build(h: Host, o: MemoryOptions) {
   const redactor = () => h.port('redactor');
   const blobs = () => h.port('blobs');
   const home = () => h.port('homeRepo');
-  const places: PurgePlace[] = [];
   const sinks: Listeners = { loops: null, teaching: null, ownerWords: null };
   const health = new HealthReports();
   const report = (part: string, why: string | null): void => {
@@ -149,9 +166,13 @@ function build(h: Host, o: MemoryOptions) {
   const retriever = new HybridRetriever({ store, clock, embedder, vectors, nameOf });
   const forgetter = new Forgetter({
     ...{ clock, log, store, ledger, newId, home },
-    ...{ places: () => places, revocations: () => h.optional('revocationLedger') },
+    ...{ places: () => h.port('purger').given(), revocations: () => h.optional('revocationLedger') },
   });
+  const documents = new DocumentIndex({ clock, store, redactor, newId });
   const index: IndexParts = { newId, now: () => clock.now(), arrived: (id) => keeper.arrived(id) };
+
+  /** The steps after the first, once the transaction of the caller has ended. */
+  const forgetSoon = (): void => void clock.setTimer(0, () => void forgetter.redo().catch(failed('forget')));
 
   // -- What is kept of what the owner says
 
@@ -232,7 +253,31 @@ function build(h: Host, o: MemoryOptions) {
   h.provide('knowledge', { share: (bot, space) => service.share(bot, space) });
   h.provide('retriever', retriever);
   h.provide('embedder', awake);
-  h.extend('proposals', (q) => q.addApplier(applierOfFacts(ledger, () => clock.now())));
+  h.provide('indexer', documents);
+  h.extend('proposals', (q) =>
+    q.addApplier(
+      applierOfFacts(
+        ledger,
+        () => clock.now(),
+        (t, refs, reason) => {
+          forgetter.begin(t, refs, reason);
+          forgetSoon();
+        },
+      ),
+    ),
+  );
+  const contextOf = (runId: string) => h.port('spaceContext').of(runId);
+  h.extend('toolRegistry', (r) => {
+    r.register(
+      memoryTool({
+        ...{ clock, store, retriever, ledger, contextOf, home, labels: () => h.port('labels') },
+        proposals: () => h.port('proposals'),
+      }),
+    );
+    r.register(sessionSearch({ clock, store, retriever, contextOf }));
+  });
+  // Neither reads an address nor sends anything to one.
+  for (const tool of ['memory', 'session_search']) registerFacts(tool, '*', []);
   h.extend('homeRepo', (repo) => {
     repo.onChange((t, change) => {
       for (const { path, text } of change.files) indexFile(t, index, path, text, change.origin);
@@ -240,17 +285,51 @@ function build(h: Host, o: MemoryOptions) {
     for (const file of ['owner/PROFILE.md', 'owner/STANDING.md', 'bots/*/memory/*/MEMORY.md'])
       repo.addCheck(file, (_, text) => store().readTx((r) => checkSensitive(r, retriever.stems, text)));
   });
+  h.extend('purger', (p) => {
+    p.onForget((e) => forgetter.again(e));
+    p.onDone((t) => void readFiles(t));
+  });
   const reviewed = (): ReviewParts => ({ home: home(), proposals: h.port('proposals'), ledger });
   registerSystemJob('memory-review', 'daily@08:00', () =>
     Promise.try(() => store().tx((t) => review(t, reviewed(), clock.now()))),
   );
+
+  // -- The memory sheet
+
+  const hasBot = (t: Reader, slug: string, space?: string): boolean => {
+    const bot = h.port('roster').find(t, slug);
+    return bot?.state === 'active' && (space === undefined || bot.rights.spaces.includes(space));
+  };
+  mountMemory({
+    ...{ clock, ledger, forgetter, hasBot, purger: () => h.port('purger') },
+    sheet: (t, q) => sheet(t, { stems: retriever.stems, clock }, q),
+    steered: (t) => offerSharing(t, reviewed(), spaceName),
+    async read(given) {
+      const { bot, space, text } = given;
+      const run = store().readTx((r) => {
+        if (!hasBot(r, bot, space)) throw new XinuError('invalid_argument', 'bot is not in this space');
+        return r
+          .prepare(
+            `SELECT r.id, r.thread_id FROM runs r JOIN threads t ON t.id = r.thread_id
+             WHERE r.bot = ? AND r.space = ? AND t.private_to IS NULL ORDER BY r.id DESC LIMIT 1`,
+          )
+          .get([bot, space]);
+      });
+      if (run === undefined) return capture().byHand({ ...given, near: [], run: null });
+      const id = String(run['id']);
+      const about = { ctx: contextOf(id), text, limit: LIMITS.items, maxTokens: LIMITS.tokens };
+      const items = await retriever.search({ ...about, purpose: 'tool' });
+      const near = store().readTx((r) => items.flatMap((i) => ledger.read(r, i.ref) ?? []));
+      return capture().byHand({ ...given, near, run: { id, threadId: String(run['thread_id']) } });
+    },
+  });
 
   // -- What the owner taps
 
   onNoticeAction(FORGOTTEN, (t, card, action) => {
     if (action !== 'undo') throw new XinuError('unsupported', 'there is nothing to raise');
     forgetter.undoCard(t, card.id);
-    clock.setTimer(0, () => void forgetter.redo().catch(failed('unforget')));
+    forgetSoon();
   });
   onNoticeAction(TOLD, (t, card, action) => {
     const change = toldBy(t, card.id);
@@ -309,6 +388,12 @@ function build(h: Host, o: MemoryOptions) {
     }
   };
 
+  /** Brings the index to what the files say, where it has not followed each change. */
+  function readFiles(t: Tx): void {
+    const view = home().view(t);
+    if (view !== null) indexAll(t, index, view, (path) => home().lastChange(t, path)?.origin ?? 'untrusted');
+  }
+
   let unfollow: (() => void) | null = null;
   return {
     async work(s: Store, attempt: Try): Promise<void> {
@@ -317,9 +402,8 @@ function build(h: Host, o: MemoryOptions) {
       await capture().redoAnswers();
       if (!attempt.live()) return;
       s.tx((t) => {
-        const view = home().view(t);
-        if (view !== null)
-          indexAll(t, index, view, (path) => home().lastChange(t, path)?.origin ?? 'untrusted');
+        readFiles(t);
+        documents.tidy(t);
         // Rounds of runs that ended while nobody listened.
         const missed = t
           .prepare(

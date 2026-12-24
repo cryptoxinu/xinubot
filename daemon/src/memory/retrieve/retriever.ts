@@ -76,14 +76,23 @@ export class HybridRetriever implements Retriever {
 
   /** These facts, of those that the bot may read now. */
   factsOf(r: Reader, q: Pick<RecallQuery, 'ctx' | 'onBehalfOf'>, ids: readonly string[]): RecallItem[] {
-    if (ids.length === 0) return [];
+    return this.itemsOf(r, q, ids).filter((i) => i.subject !== undefined);
+  }
+  /** Of these refs, as a search gave them, what the bot may read now. */
+  itemsOf(r: Reader, q: Pick<RecallQuery, 'ctx' | 'onBehalfOf'>, refs: readonly string[]): RecallItem[] {
+    if (refs.length === 0) return [];
     const codes = r
-      .prepare('SELECT n * 2 AS code FROM facts WHERE id IN (SELECT value FROM json_each(?))')
-      .all([JSON.stringify(ids)])
+      .prepare(
+        `SELECT f.n * 2 AS code FROM json_each($refs) j JOIN facts f ON f.id = j.value
+         UNION SELECT c.n * 2 + 1 FROM json_each($refs) j JOIN chunks c ON c.id = j.value
+         UNION SELECT c.n * 2 + 1 FROM json_each($refs) j JOIN chunks c ON c.kind = 'round' AND c.path = j.value`,
+      )
+      .all({ refs: JSON.stringify(refs) })
       .map(codeOf);
     const { ctx, onBehalfOf } = q;
     const reach: Reach = {
-      ...{ ctx, auto: false, named: [], need: [], rounds: { threads: [], before: 0 } },
+      ...{ ctx, auto: false, named: [], need: [] },
+      rounds: { threads: [ctx.threadId], before: Number.MAX_SAFE_INTEGER },
       ...(onBehalfOf === undefined ? {} : { onBehalfOf }),
     };
     return this.#read(r, reach, codes).map((c) => c.item);

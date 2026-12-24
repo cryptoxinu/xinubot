@@ -366,26 +366,8 @@ export class Ledger {
 
   // -- What was done
 
-  audit(
-    t: Tx,
-    a: {
-      op: string;
-      target: string;
-      before?: string;
-      after?: string;
-      origin: Origin;
-      runId?: string | undefined;
-    },
-  ): string {
-    const id = `mad_${randomUUID()}`;
-    t.prepare(
-      `INSERT INTO memory_audit (id, op, target, before, after, origin, run_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run([
-      ...[id, a.op, a.target, a.before ?? null, a.after ?? null, a.origin, a.runId ?? null],
-      this.#p.clock.now(),
-    ]);
-    return id;
+  audit(t: Tx, a: Noted): string {
+    return note(t, a, this.#p.clock.now());
   }
 
   /** What was kept from a message, in the order it was. */
@@ -396,6 +378,26 @@ export class Ledger {
       .map(factOf);
   }
 }
+
+interface Noted {
+  op: string;
+  target: string;
+  before?: string;
+  after?: string;
+  origin: Origin;
+  runId?: string | undefined;
+}
+/** A line in the log of what was done to memory. */
+export function note(t: Tx, a: Noted, now: number): string {
+  const id = `mad_${randomUUID()}`;
+  t.prepare(
+    `INSERT INTO memory_audit (id, op, target, before, after, origin, run_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run([id, a.op, a.target, a.before ?? null, a.after ?? null, a.origin, a.runId ?? null, now]);
+  return id;
+}
+export const noted = (r: Reader, op: string, target: string): boolean =>
+  r.prepare('SELECT 1 AS n FROM memory_audit WHERE op = ? AND target = ?').get([op, target]) !== undefined;
 
 type Known = { knownTo: string[] | null; by: Fact['knownBy'] };
 const only = (bots: readonly string[]): Audience => ({ to: 'bot', bot: bots[0] ?? '' });
