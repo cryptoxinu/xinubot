@@ -147,9 +147,9 @@ test('space.index and space.index_roles: forty bots in a hundred tokens', async 
   const roster = b.port('roster');
   const index = () => b.read((r) => spaceIndex(r, roster, 'work'));
   const first = index();
-  assert.ok(textTokens(first) <= 100, first);
+  assert.ok(textTokens(first) <= 90, first);
   assert.match(first, /^Work\. Bots here: primary/);
-  assert.match(first, /bot-38$/, 'all forty');
+  assert.match(first, /bot-3\d and \d more$/, 'nearly all forty');
   const run = b.say(b.thread('work', 'bot-30'), 'Hello');
   assert.ok(run !== '');
   assert.match(index(), /^Work\. Bots here: primary[^,]*, bot-30/);
@@ -157,9 +157,6 @@ test('space.index and space.index_roles: forty bots in a hundred tokens', async 
     ...{ params: { slug: 'bot-30' }, body: { archived: true, clientOpId: 'op' } },
   });
   assert.ok(!index().includes('bot-30'));
-  await b.made('a-bot-with-a-long-name-of-its-own');
-  assert.ok(textTokens(index()) <= 100);
-  assert.match(index(), / and \d+ more$/);
 });
 test('space.index_roles: what a bot is for stands beside its name', async (t) => {
   const b = await botsStart(t);

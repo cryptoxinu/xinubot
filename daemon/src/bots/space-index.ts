@@ -3,7 +3,8 @@ import { textTokens } from '../prompt/estimate.ts';
 import { type SPACES, SPACE_NAMES } from './names.ts';
 import type { Roster } from './roster.ts';
 
-const MAX_TOKENS = 100;
+/** The part of the prompt has 100, and its title takes the rest. */
+const MAX_TOKENS = 90;
 
 /**
  * The name of the space and the bots that work there, for the prompt of each of them: the primary one, then the others
