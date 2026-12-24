@@ -1,0 +1,232 @@
+import type { TestContext } from 'node:test';
+import type { JsonObject, Labels, MessageBlock, Origin } from '@xinu/proto';
+import { botsModule } from '../../src/bots/module.ts';
+import { folderOf } from '../../src/bots/recipe.ts';
+import type { ProposalDraft } from '../../src/bots/proposals.ts';
+import { noticeActs } from '../../src/gateway/ports.ts';
+import { visibleCard } from '../../src/gateway/routes/cards.ts';
+import type { DaemonModule, Host, PortMap } from '../../src/host.ts';
+import { memoryModule } from '../../src/memory/module.ts';
+import type { ModelRequest } from '../../src/models/types.ts';
+import { policyModule } from '../../src/policy/module.ts';
+import type { DataDir } from '../../src/store/datadir.ts';
+import type { Tool } from '../../src/tools/types.ts';
+import { RECIPE } from './bots-start.ts';
+import { rest, signed } from './engine-start.ts';
+import { type LoopTest, loopLab, says } from './loop-lab.ts';
+import { FakeEmbedder } from './memory-lab.ts';
+import type { Turn } from './scripted-provider/script.ts';
+import { DEVICE, NO_LABELS } from './temp-store.ts';
+
+/** What the scripted writer finds in the owner's words of one request. */
+export type Writer = (said: string, request: string) => JsonObject[] | Error;
+
+export interface Row {
+  id: string;
+  kind: string;
+  scope: string;
+  subject: string;
+  predicate: string;
+  value: string;
+  origin: string;
+  known: string[] | null;
+  over: boolean;
+}
+export interface MemoryTest extends LoopTest {
+  embedder: FakeEmbedder;
+  writer: Writer;
+  /** The requests of the pass, as the model layer got them. */
+  passes: string[];
+  port<K extends keyof PortMap>(k: K): PortMap[K];
+  chat(o?: { bot?: string; space?: string; privateTo?: string; labels?: Partial<Labels> }): string;
+  /** A bot beside the first, with the owner's word for its spaces. */
+  bot(slug: string, spaces?: string[]): void;
+  /** The owner says it, the bot answers, and the pass has read it. The whole request that the bot was asked. */
+  tell(threadId: string, text: string | MessageBlock[], ...turns: Turn[]): Promise<string>;
+  /** The block of recalled things in the last request to the bot. */
+  recalled(): string;
+  rows(where?: string): Row[];
+  /** Time passes, and what falls due is done. */
+  wait(ms: number): Promise<void>;
+  /** The host was away for so long: what fell due meanwhile is done once. */
+  away(ms: number): Promise<void>;
+  /** Taps "undo" on a notice. */
+  tapNotice(code: string): Promise<void>;
+  openCards(kind: string): { id: string; body: JsonObject }[];
+  count(sql: string, ...args: (string | number)[]): number;
+  /** Puts files into `home/`, as an accepted change or an edit of the owner does. */
+  put(files: Record<string, string | null>, origin?: Origin): void;
+  file(path: string): string;
+  /** Hands a proposal in, as a tool or an import does. */
+  propose(d: ProposalDraft): string;
+}
+
+/** The loop, the policy, the bots and memory as the daemon runs them, with a scripted provider and a scripted writer. */
+export async function memoryStart(
+  t: TestContext,
+  o: { tools?: Tool[]; extend?: (h: Host) => void; modules?: DaemonModule[] } = {},
+): Promise<MemoryTest> {
+  let dir: DataDir | null = null;
+  // The folder is made when the daemon starts, after its parts.
+  const folder = new Proxy({} as DataDir, {
+    get: (_, k) => (dir === null ? undefined : (Reflect.get(dir, k) as unknown)),
+  });
+  const embedder = new FakeEmbedder();
+  const lab: { x: MemoryTest | null } = { x: null };
+  const passes: string[] = [];
+  const x = (await loopLab(t, [], {
+    policy: (d) => {
+      dir = d;
+      return policyModule({ dir: d });
+    },
+    ...(o.tools === undefined ? {} : { tools: o.tools }),
+    modules: [
+      botsModule({ dir: folder }),
+      memoryModule({ dir: folder, embedder: () => embedder }),
+      ...(o.modules ?? []),
+    ],
+    extend(h) {
+      h.extend('modelClient', (c) => {
+        const stream = c.stream.bind(c);
+        c.stream = (req, signal) =>
+          req.output === undefined ? stream(req, signal) : written(lab.x, passes, req);
+      });
+      o.extend?.(h);
+    },
+  })) as MemoryTest;
+  lab.x = x;
+  Object.assign(x, { embedder, passes, writer: () => [] });
+  x.port = (k) => x.h.port(k);
+  const isReady = async (): Promise<void> => {
+    for (const part of ['bots', 'memory'])
+      if ((await x.h.need(part)) !== 'ready') throw new Error(x.f.lines.join('\n'));
+    await rest(4);
+  };
+  x.allow('personal', 'fake', { main: 'primary', background: 'background' });
+  await isReady();
+  const crash = x.crash.bind(x);
+  x.crash = async () => {
+    await crash();
+    await isReady();
+  };
+
+  let sent = 0;
+  let recalled = '';
+  x.chat = ({ bot = 'primary', space = 'work', privateTo, labels } = {}) => {
+    const id = x.e.newId('thr');
+    x.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, private_to, created_at)
+           VALUES (?, ?, ?, 'A thread', 1, ?, '[]', ?, ?)`,
+        )
+        .run([
+          ...[id, bot, space, JSON.stringify({ ...NO_LABELS, ...labels }), privateTo ?? null],
+          x.clock.now(),
+        ]),
+    );
+    return id;
+  };
+  x.bot = (slug, spaces = ['work']) =>
+    x.tx((tx) => {
+      const home = x.port('homeRepo');
+      const { bot } = folderOf(
+        { ...RECIPE, profile: { name: slug.charAt(0).toUpperCase() + slug.slice(1), soul: 'It helps.\n' } },
+        { slug, spaces, check: () => undefined },
+      );
+      home.commitIn(tx, {
+        ...{ verb: 'create', files: bot.files, origin: 'owner', actor: { kind: 'system', job: 'test' } },
+      });
+      signed(tx, { kind: 'bot_permission', key: `${slug}.spaces`, value: spaces, at: x.clock.now() });
+    });
+  x.tell = async (threadId, text, ...turns) => {
+    x.script.add(...(turns.length === 0 ? [says('Fine.')] : turns));
+    const from = x.asked.length;
+    const blocks: MessageBlock[] =
+      typeof text === 'string' ? [{ type: 'text', text, inputKind: 'typed' }] : text;
+    const about = { deviceId: DEVICE, clientOpId: `tell-${++sent}`, threadId, blocks };
+    const { runId } = x.tx((tx) => tx.acceptOwnerMessage(about));
+    x.e.notify(threadId);
+    await x.settled(runId);
+    if (x.run(runId).state !== 'succeeded')
+      throw new Error(`${x.run(runId).state} ${x.f.lines.slice(-4).join('')}`);
+    await rest(6);
+    const [first] = x.asked.slice(from).filter((r) => r.output === undefined);
+    const request = JSON.stringify(first ?? '');
+    recalled = /<recall items=[\s\S]*?<\/recall>/.exec(wordsIn(first))?.[0] ?? '';
+    await x.wait(1);
+    return request;
+  };
+  x.recalled = () => recalled;
+  x.wait = async (ms) => {
+    await x.clock.advance(ms);
+    await rest(4);
+  };
+  x.away = async (ms) => {
+    await x.clock.jump(ms);
+    await rest(4);
+    await x.wait(1);
+  };
+  x.rows = (where = '1') =>
+    x.store.readTx((r) =>
+      r
+        .prepare(`SELECT * FROM facts WHERE ${where} ORDER BY n`)
+        .all()
+        .map((f) => ({
+          ...{ id: String(f['id']), kind: String(f['kind']), scope: String(f['scope']) },
+          ...{ subject: String(f['subject']), predicate: String(f['predicate']), value: String(f['value']) },
+          ...{ origin: String(f['origin']), over: f['valid_to'] !== null },
+          known: f['known_to'] === null ? null : (JSON.parse(String(f['known_to'])) as string[]),
+        })),
+    );
+  x.put = (files, origin = 'owner') =>
+    x.tx((tx) => {
+      const all = Object.entries(files).map(([path, text]) => ({ path, text }));
+      const actor = { kind: 'system', job: 'test' } as const;
+      x.port('homeRepo').commitIn(tx, { verb: 'edit', files: all, origin, actor });
+    });
+  x.file = (path) => x.store.readTx((r) => x.port('homeRepo').view(r)?.read(path)) ?? '';
+  x.propose = (d) => x.tx((tx) => x.port('proposals').queue(tx, d));
+  x.tapNotice = async (code) => {
+    const card = x.openCards('notice').find((c) => c.body['code'] === code);
+    if (card === undefined) throw new Error(`no notice ${code}`);
+    x.tx((tx) => {
+      const record = visibleCard(tx, card.id, DEVICE);
+      noticeActs.get(code)?.(tx, record, 'undo', { deviceId: DEVICE, kind: 'mac', epoch: 1 });
+      tx.updateCard(card.id, { state: 'resolved', resolvedBy: DEVICE });
+    });
+    await x.wait(1);
+  };
+  x.openCards = (kind) =>
+    x.store.readTx((r) =>
+      r
+        .prepare("SELECT id, body FROM cards WHERE kind = ? AND state = 'open' ORDER BY id")
+        .all([kind])
+        .map((c) => ({ id: String(c['id']), body: JSON.parse(String(c['body'])) as JsonObject })),
+    );
+  x.count = (sql, ...args) =>
+    Number(Object.values(x.store.readTx((r) => r.prepare(sql).get(args)) ?? {})[0] ?? 0);
+  return x;
+}
+
+/** The last message of a request, which holds what was said and what was recalled for it. */
+const wordsIn = (r: ModelRequest | undefined): string =>
+  r?.messages
+    .at(-1)
+    ?.content.map((c) => (c.type === 'text' ? c.text : ''))
+    .join('\n') ?? '';
+
+async function* written(x: MemoryTest | null, passes: string[], req: ModelRequest) {
+  await Promise.resolve();
+  const text = req.messages.map((m) => m.content.map((c) => (c.type === 'text' ? c.text : '')).join()).join();
+  passes.push(text);
+  const said = /<owner_said>\n([\s\S]*)\n<\/owner_said>/.exec(text)?.[1] ?? '';
+  const items = x?.writer(said, text) ?? [];
+  if (items instanceof Error) throw items;
+  yield { type: 'text' as const, index: 0, text: JSON.stringify({ items }), done: true };
+  yield {
+    type: 'stop' as const,
+    ref: req.chain[0] ?? { provider: '', model: '' },
+    reason: 'end' as const,
+  };
+}

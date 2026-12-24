@@ -4,7 +4,7 @@ import { predicateKey, predicateOf, slug } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Fact, SpaceContext } from '../types.ts';
 import type { PassItem } from './ask.ts';
-import { type Sentence, isAcknowledgement, sentencesOf } from './own-words.ts';
+import { type Sentence, isAcknowledgement, sentencesOf, withoutNames } from './own-words.ts';
 import type { Phrase } from './phrases.ts';
 
 /** One thing the owner said, as code found it in their own words. */
@@ -175,7 +175,7 @@ export function byCode(t: Turn, named: (text: string) => string[]): Statement[] 
     if (QUESTION.test(s.text)) return [];
     const text = (rest ?? s.text).replace(/^[\s,;:.–-]+/u, '').trim();
     if (text.length < 4 || isAcknowledgement(text)) return [];
-    about.set(s.start, named(text));
+    about.set(s.start, named(withoutNames(text)));
     const predicates = about.get(s.start) ?? [];
     const words = text.match(/[\p{L}\p{N}]+/gu) ?? [];
     if (rest === undefined && (predicates.length === 0 || words.length < 4 || !STATES.test(text))) return [];

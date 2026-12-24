@@ -137,7 +137,14 @@ function build(h: Host, o: MemoryOptions) {
   const ledger = new Ledger({
     ...{ clock, redactor, newId, zone: ownerZone },
     arrived: (_, id) => keeper.arrived(id),
-    replaced: (t, old, now) => correctFiles(t, home(), old, now, clock.now()),
+    replaced: (t, old, now) => {
+      try {
+        t.savepoint(() => correctFiles(t, home(), old, now, clock.now()));
+      } catch (e) {
+        // The fact stands, and a turn is told of it (rule 11); a file that cannot be written now says the old thing.
+        log().error('memory.correct_files', e, { fact: now.id });
+      }
+    },
   });
   const retriever = new HybridRetriever({ store, clock, embedder, vectors, nameOf });
   const forgetter = new Forgetter({
@@ -268,12 +275,14 @@ function build(h: Host, o: MemoryOptions) {
       underAnswer(t, ledger, runId, nameOf);
       const round = keepRound(t, { runId, newId, now: clock.now() });
       if (round !== null) keeper.arrived(round);
-      offerSharing(t, reviewed(), spaceName);
       return t.prepare('SELECT thread_id, source FROM runs WHERE id = ?').get([runId]);
     });
     if (run?.['source'] !== 'owner') return;
     void capture()
       .run(runId)
+      .then(() => {
+        store().tx((t) => offerSharing(t, reviewed(), spaceName));
+      })
       .catch(failed('capture'))
       .finally(() => later(String(run['thread_id'])));
   }

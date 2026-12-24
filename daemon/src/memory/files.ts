@@ -1,11 +1,13 @@
 import type { Checked, HomeFile, HomeRepo } from '../bots/home-repo.ts';
 import { ownerZone } from '../engine/zone.ts';
+import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { dayIn } from './dates.ts';
 import { reaches, withoutLines } from './forget.ts';
 import { NONE_VALUE } from './ledger.ts';
 import { journalText } from './notes.ts';
 import { STATES } from './pass/decide.ts';
+import { withoutNames } from './pass/own-words.ts';
 import { predicateOf, spoken } from './predicates.ts';
 import type { Stems } from './retrieve/stems.ts';
 import type { Fact, Reader } from './types.ts';
@@ -31,17 +33,19 @@ export function correctFiles(t: Tx, home: HomeRepo, old: Fact, now: Fact, at: nu
   const view = home.view(t);
   if (view === null || now.origin !== 'owner') return;
   const files: HomeFile[] = [];
+  /** The same without the lines of the old value, for a new value that may not stand there. */
+  const shorter: HomeFile[] = [];
   if (old.value.trim().length >= LEAST && old.value !== NONE_VALUE)
     for (const path of view.list('')) {
       // What was written down on a day stays as it was said.
       if (!reaches(path, old.scope) || path.includes('/journal/') || path.endsWith('/corrections.md'))
         continue;
       const text = view.read(path) ?? '';
-      const next =
-        now.value === NONE_VALUE
-          ? withoutLines(text, [old.value])
-          : text.replace(written(old.value), () => now.value);
-      if (next !== text) files.push({ path, text: next });
+      const without = withoutLines(text, [old.value]);
+      if (without === text) continue;
+      const over = now.value === NONE_VALUE;
+      files.push({ path, text: over ? without : text.replace(written(old.value), () => now.value) });
+      shorter.push({ path, text: without });
     }
   const bot = /^bot:([^@]+)@/.exec(now.scope)?.[1];
   if (bot !== undefined && view.read(`bots/${bot}/BOT.yaml`) !== null) {
@@ -53,10 +57,18 @@ export function correctFiles(t: Tx, home: HomeRepo, old: Fact, now: Fact, at: nu
       ...{ time: time.format(at), space: now.space ?? '', text: said },
       ...{ sources: now.source === null ? [] : [now.source], origin: 'owner' },
     });
-    files.push({ path, text: `${view.read(path) ?? ''}${line}\n` });
+    const longer = { path, text: `${view.read(path) ?? ''}${line}\n` };
+    files.push(longer);
+    shorter.push(longer);
   }
-  if (files.length > 0)
-    home.commitIn(t, { verb: 'edit', files, actor: { kind: 'system', job: 'correction' }, origin: 'owner' });
+  if (files.length === 0) return;
+  const change = { verb: 'edit', actor: { kind: 'system', job: 'correction' }, origin: 'owner' } as const;
+  try {
+    t.savepoint(() => home.commitIn(t, { ...change, files }));
+  } catch (e) {
+    if (!(e instanceof XinuError) || e.code !== 'invalid_argument') throw e;
+    home.commitIn(t, { ...change, files: shorter });
+  }
 }
 
 /** Files that stand in every prompt hold nothing sensitive, whoever writes them (rule 4). */
@@ -68,7 +80,9 @@ export function checkSensitive(r: Reader, stems: Stems, text: string): Checked {
     .filter((v) => v.length >= LEAST && v !== NONE_VALUE);
   for (const line of text.split('\n')) {
     if (line.trim() === '' || line.startsWith('#')) continue;
-    const named = stems.predicates(line).find((p) => (predicateOf(p)?.sensitive ?? null) !== null);
+    const named = stems
+      .predicates(withoutNames(line))
+      .find((p) => (predicateOf(p)?.sensitive ?? null) !== null);
     if ((named !== undefined && STATES.test(line)) || known.some((v) => written(v).test(line)))
       return {
         ok: false,

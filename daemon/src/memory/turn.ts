@@ -17,6 +17,7 @@ import type { Capture } from './pass/capture.ts';
 import type { Result } from './pass/apply.ts';
 import { UNAVAILABLE, blockOf, fitting, tokensOf } from './retrieve/block.ts';
 import { type HybridRetriever, LIMITS } from './retrieve/retriever.ts';
+import { staysInside } from './rounds.ts';
 import { holds, plain } from './tombstones.ts';
 import type { Embedder, Reader, RecallItem, RecallQuery, SpaceContext } from './types.ts';
 import { markWanted } from './wanted.ts';
@@ -169,11 +170,14 @@ export class TurnRecall {
   #logged(t: Tx, o: { runId: string; text: string; items: readonly RecallItem[]; gated: boolean }): void {
     const items = o.items.map(({ ref, kind, score }): JsonObject => ({ ref, kind, score }));
     const labels = o.items.map((i) => i.labels).reduce(unionLabels, NONE);
+    const threadId = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([o.runId])?.['thread_id'];
+    // Of a chat that is private to a device not even the question is written down here (R-140).
+    const text = staysInside(t, String(threadId)) ? '' : o.text;
     t.prepare(
       `INSERT INTO recall_log (id, run_id, query, gated, items, tokens, origin, labels, created_at)
        VALUES (?, ?, ?, ?, ?, ?, 'system', ?, ?)`,
     ).run([
-      ...[`rcl_${randomUUID()}`, o.runId, o.text, o.gated ? 1 : 0, JSON.stringify(items)],
+      ...[`rcl_${randomUUID()}`, o.runId, text, o.gated ? 1 : 0, JSON.stringify(items)],
       ...[tokensOf(blockOf(o.items, 'UTC')), JSON.stringify(labels), this.#p.clock.now()],
     ]);
   }

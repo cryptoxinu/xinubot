@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { item } from '../support/capture-lab.ts';
+import { type Writer, memoryStart } from '../support/memory-start.ts';
+import { codeIs } from '../support/temp-store.ts';
+
+const MINUTE = 60_000;
+const ROLE = { subject: 'Ilse Brandt', predicate: 'role' };
+/** Finds one thing for each of these words that the owner says. */
+const finds =
+  (things: Record<string, JsonObject>): Writer =>
+  (said) =>
+    Object.entries(things).flatMap(([word, i]) => (said.includes(word) ? [item(i)] : []));
+
+test('memory.continuity: one bot is told, the other bot of the space knows, and nobody in the other space', async (t) => {
+  const x = await memoryStart(t);
+  x.bot('ada', ['work', 'personal']);
+  x.writer = finds({ partner: { ...ROLE, value: 'partner at Fennel Capital' } });
+  await x.tell(x.chat(), 'Ilse Brandt is a partner at Fennel Capital now.');
+  assert.deepEqual(
+    x.rows().map((r) => [r.scope, r.value, r.origin]),
+    [['space:work', 'partner at Fennel Capital', 'owner']],
+  );
+  const asks = 'What does Ilse Brandt do?';
+  const thread = x.chat({ bot: 'ada' });
+  await x.tell(thread, asks);
+  assert.match(
+    x.recalled(),
+    /Ilse Brandt \| role \| "partner at Fennel Capital" \| since \d{4}-\d\d-\d\d \| owner \| msg_/,
+  );
+  assert.deepEqual(x.labels.read(thread).labels.privateSources, ['memory:work']);
+  for (const bot of ['ada', 'primary']) {
+    const request = await x.tell(x.chat({ bot, space: 'personal' }), asks);
+    assert.equal(x.recalled(), '');
+    assert.ok(!request.includes('Fennel'));
+  }
+});
+
+test('memory.correction: the next turn of every conversation has the new value, whatever its beginning says', async (t) => {
+  const x = await memoryStart(t);
+  const sheet = 'bots/primary/memory/work/MEMORY.md';
+  x.put({ [sheet]: '- Ilse Brandt is a partner at Fennel Capital.\n- The office opens at nine.\n' });
+  x.writer = finds({
+    partner: { ...ROLE, value: 'partner at Fennel Capital' },
+    broker: { ...ROLE, value: 'broker at Beta Bank' },
+  });
+  const [one, other] = [x.chat(), x.chat()];
+  await x.tell(one, 'Ilse Brandt is a partner at Fennel Capital.');
+  assert.match(await x.tell(other, 'Hello, shall we plan the week?'), /partner at Fennel Capital/);
+  await x.tell(one, 'Ilse Brandt is a broker at Beta Bank now.');
+  assert.deepEqual(
+    x.rows().map((r) => [r.value, r.over]),
+    [
+      ['partner at Fennel Capital', true],
+      ['broker at Beta Bank', false],
+    ],
+  );
+  assert.equal(x.file(sheet), '- Ilse Brandt is a broker at Beta Bank.\n- The office opens at nine.\n');
+  // It speaks of something else, and still its bot must not go on with the old one.
+  await x.tell(other, 'And what about the boiler?');
+  assert.match(x.recalled(), /"broker at Beta Bank"/);
+  await x.tell(other, 'And what about the garden?');
+  assert.doesNotMatch(x.recalled(), /broker/, 'said once is enough');
+
+  // Of a sensitive thing the old line goes, and the new one is not written there.
+  x.put({ [sheet]: '- Orla Quist has peanuts for lunch.\n- The office opens at nine.\n' });
+  const diet = { subject: 'Orla Quist', predicate: 'diet' };
+  x.writer = finds({
+    lunch: { ...diet, value: 'peanuts for lunch' },
+    allergy: { ...diet, value: 'a peanut allergy', sensitive: true },
+  });
+  await x.tell(one, 'Orla Quist has peanuts for lunch.');
+  await x.tell(one, 'Orla Quist has a peanut allergy, I was wrong.');
+  assert.equal(x.rows().at(-1)?.value, 'a peanut allergy');
+  assert.equal(x.file(sheet), '- The office opens at nine.\n');
+});
+
+test('recall.quiet: thanks and small talk bring nothing, and a private chat leaves nothing', async (t) => {
+  const x = await memoryStart(t);
+  x.writer = finds({ partner: { ...ROLE, value: 'partner at Fennel Capital' } });
+  await x.tell(x.chat(), 'Ilse Brandt is a partner at Fennel Capital.');
+  const thread = x.chat();
+  const passes = x.passes.length;
+  for (const text of ['Thanks!', 'ok great']) {
+    assert.ok(!(await x.tell(thread, text)).includes('<recall'));
+    assert.equal(x.passes.length, passes, 'nobody is asked about it');
+  }
+  await x.tell(thread, 'What a lovely morning, is it not?');
+  assert.equal(x.recalled(), '');
+  assert.deepEqual(
+    x.store
+      .readTx((r) => r.prepare('SELECT gated FROM recall_log ORDER BY rowid').all())
+      .map((l) => l['gated']),
+    [0, 1, 1, 0],
+  );
+
+  // memory.private_thread: nothing of it is read, indexed, noted or found.
+  const secret = x.chat({ privateTo: 'dev_phone' });
+  await x.tell(secret, 'Remember that the partner Orla Quist gets the violet envelope.');
+  await x.wait(20 * MINUTE);
+  await x.crash();
+  const asked = await x.tell(x.chat(), 'Who gets the envelope, Orla Quist?');
+  assert.ok(!asked.includes('violet'));
+  assert.equal(x.recalled(), '');
+  for (const table of ['facts', 'chunks', 'memory_audit', 'proposals', 'recall_log', 'home_changes']) {
+    const rows = JSON.stringify(x.store.readTx((r) => r.prepare(`SELECT * FROM ${table}`).all()));
+    assert.ok(!rows.includes('violet'), table);
+  }
+  assert.ok(x.passes.every((p) => !p.includes('Remember that the partner Orla')));
+});
+
+test('memory.sensitive: it stands in no text that every request holds, and is recalled when it is asked for', async (t) => {
+  const x = await memoryStart(t);
+  x.writer = finds({ peanuts: { predicate: 'allergic_to', value: 'peanuts', sensitive: true } });
+  await x.tell(x.chat(), 'I am allergic to peanuts.');
+  assert.deepEqual(
+    x.rows().map((r) => r.known),
+    [['primary']],
+  );
+  for (const path of ['owner/PROFILE.md', 'owner/STANDING.md', 'bots/primary/memory/work/MEMORY.md'])
+    for (const text of ['- Is allergic to shellfish.\n', '- No peanuts in the kitchen.\n'])
+      assert.throws(() => x.put({ [path]: text }), codeIs('invalid_argument'), `${path}: ${text}`);
+  x.put({ 'owner/PROFILE.md': '- Likes short answers.\n' });
+  const thread = x.chat();
+  const request = await x.tell(thread, 'Order lunch for me.');
+  assert.ok(!request.includes('peanuts'));
+  await x.tell(thread, 'What am I allergic to?');
+  assert.match(x.recalled(), /"peanuts"/);
+  assert.ok(x.labels.read(thread).labels.privateSources.includes('memory:work:sensitive'));
+});
+
+test('vault.pointer and redactor.memory: a secret that the owner tells reaches no row, index, file, vector or log', async (t) => {
+  const x = await memoryStart(t);
+  const secrets = ['4111 1111 1111 1111', 'hunter2-Zebra9', '4471'];
+  x.writer = (said) => [
+    ...(said.includes('Remember') ? [item({ predicate: 'note', value: said.slice(0, 200) })] : []),
+    item({ predicate: 'passport', value: 'in the vault, expires in May', sensitive: true }),
+  ];
+  const thread = x.chat();
+  await x.tell(thread, `Remember that my card is ${secrets[0] ?? ''}.`);
+  await x.tell(thread, `Remember that the password: ${secrets[1] ?? ''}`);
+  await x.tell(thread, `Remember that the door code is ${secrets[2] ?? ''}`);
+  await x.tell(thread, 'My passport is in the vault, expires in May.');
+  await x.wait(MINUTE);
+  assert.deepEqual(
+    x.rows().map((r) => r.value),
+    ['in the vault, expires in May'],
+  );
+  for (const table of ['facts', 'chunks', 'memory_audit', 'recall_log', 'proposals', 'messages', 'events']) {
+    const rows = JSON.stringify(x.store.readTx((r) => r.prepare(`SELECT * FROM ${table}`).all()));
+    for (const s of secrets) assert.ok(!rows.includes(s), `${table}: ${s}`);
+  }
+  for (const s of secrets) {
+    assert.ok(!x.embedder.asked.some((q) => q.includes(s)), s);
+    assert.ok(!x.passes.some((q) => q.includes(s)), s);
+    assert.ok(!x.f.lines.join('').includes(s), s);
+  }
+  await x.tell(x.chat(), 'Where is my passport?');
+  assert.match(x.recalled(), /"in the vault, expires in May"/);
+});
+
+test('memory.cost: a day without a word of the owner asks no model and commits nothing', async (t) => {
+  const x = await memoryStart(t);
+  await x.tell(x.chat(), 'Ilse Brandt is a partner at Fennel Capital.');
+  await x.wait(20 * MINUTE);
+  const before = [
+    x.asked.length,
+    x.count('SELECT count(*) FROM home_changes'),
+    x.count('SELECT count(*) FROM memory_audit'),
+  ];
+  assert.equal(x.passes.length, 2, 'after the turn, and once more when the chat has been still');
+  for (let i = 0; i < 24; i++) await x.wait(60 * MINUTE);
+  assert.deepEqual(
+    [
+      x.asked.length,
+      x.count('SELECT count(*) FROM home_changes'),
+      x.count('SELECT count(*) FROM memory_audit'),
+    ],
+    before,
+  );
+});

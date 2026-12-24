@@ -70,27 +70,30 @@ function offerPreference(t: Tx, p: ReviewParts, now: number): void {
 export function offerSharing(t: Tx, p: ReviewParts, spaceName: (space: string) => string): void {
   const rows = t
     .prepare(
-      `SELECT f.space, f.predicate, x.value ->> 'knownTo' IS NULL AS wide, count(DISTINCT f.id) AS n
-       FROM memory_audit a, json_each(a.after) x JOIN facts f ON f.id = x.key
-       WHERE a.op = 'audience' AND a.target ->> 'cause' = 'owner' AND f.sensitivity = 'sensitive'
-       GROUP BY f.space, f.predicate, wide`,
+      `SELECT space, predicate, known_to IS NULL AS wide FROM facts
+       WHERE known_by = 'owner' AND sensitivity = 'sensitive' AND scope = 'space:' || space ORDER BY n DESC LIMIT 500`,
     )
     .all();
-  const times = new Map<string, number>();
+  // The last ones of each kind, newest first: the owner may have changed their mind.
+  const words = new Map<string, boolean[]>();
   for (const r of rows) {
     const kind = predicateOf(String(r['predicate']))?.sensitive ?? null;
-    if (kind === null || typeof r['space'] !== 'string') continue;
-    const key = `${r['space']} ${kind} ${r['wide'] === 1 ? 'all' : 'told'}`;
-    times.set(key, (times.get(key) ?? 0) + Number(r['n']));
+    if (kind === null) continue;
+    const key = `${String(r['space'])} ${kind}`;
+    const last = words.get(key) ?? [];
+    if (last.length < TIMES) words.set(key, [...last, r['wide'] === 1]);
   }
-  for (const [key, n] of times) {
-    const [space = '', kind = '', to = ''] = key.split(' ') as [string, SensitiveKind, 'all' | 'told'];
+  for (const [of, last] of words) {
+    if (last.length < TIMES || new Set(last).size > 1) continue;
+    const [space = '', kind = ''] = of.split(' ') as [string, SensitiveKind];
+    const to = last[0] === true ? 'all' : 'told';
+    const key = `${of} ${to}`;
     const path = `spaces/${space}/sharing.yaml`;
     const now = readSharing(p.home.view(t)?.read(path) ?? null);
     const before = t
       .prepare("SELECT 1 AS n FROM memory_audit WHERE op = 'sharing_offer' AND target = ?")
       .get([key]);
-    if (n < TIMES || now[kind as SensitiveKind] === to || before !== undefined) continue;
+    if (now[kind as SensitiveKind] === to || before !== undefined) continue;
     p.ledger.audit(t, { op: 'sharing_offer', target: key, origin: 'system' });
     const files = [{ path, text: stringify({ kinds: { ...now, [kind]: to } }) }];
     const what = KINDS[kind as SensitiveKind];

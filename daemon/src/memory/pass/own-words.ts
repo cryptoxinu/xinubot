@@ -76,3 +76,7 @@ export function isAcknowledgement(text: string): boolean {
   const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   return words.length <= 4 && words.every((w) => ACKNOWLEDGEMENTS.has(w));
 }
+
+/** Names of several words say nothing of what they are made of: "Beta Bank" is no account. The first word of a line may only begin it. */
+export const withoutNames = (text: string): string =>
+  text.replace(/(?<=\p{L}[^\n]*[ ])\p{Lu}[\p{L}\p{N}'’&-]*(?: \p{Lu}[\p{L}\p{N}'’&-]*)+/gu, ' ');

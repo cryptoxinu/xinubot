@@ -8,6 +8,7 @@ import { HIDDEN } from './tombstones.ts';
 import type { Reader, SpaceContext } from './types.ts';
 
 const MOST = 40;
+const DAY = /\d{4}-\d{2}-\d{2}/g;
 /** A number, a code, an address: what is worth nothing when it is nearly right. */
 const EXACT = /(?=\S*\d)[\p{L}\d][\p{L}\d._/:-]{4,}|\S+@\S+|https?:\/\/\S+/u;
 
@@ -29,7 +30,7 @@ export function keptOf(
        ORDER BY CASE f.kind WHEN 'promise' THEN 0 WHEN 'decision' THEN 1 WHEN 'preference' THEN 2 ELSE 3 END, f.n DESC`,
     )
     .all([ctx.threadId])
-    .filter((f) => f['kind'] !== 'fact' || EXACT.test(String(f['value'])))
+    .filter((f) => f['kind'] !== 'fact' || EXACT.test(String(f['value']).replace(DAY, ' ')))
     .slice(0, MOST)
     .map((f) => String(f['id']));
   const items = retriever.factsOf(r, { ctx }, rows);

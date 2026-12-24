@@ -26,7 +26,8 @@ const IN = (name: string): string => `(SELECT value FROM json_each($${name}))`;
 
 const KNOWS = `(f.known_to IS NULL OR EXISTS (SELECT 1 FROM json_each(f.known_to) WHERE value = $bot))
   AND ($other IS NULL OR f.known_to IS NULL OR EXISTS (SELECT 1 FROM json_each(f.known_to) WHERE value = $other))`;
-const WANTED = `f.sensitivity = 'sensitive' AND f.known_by <> 'owner' AND f.predicate IN ${IN('need')}`;
+/** Of a row that no bot holds any more, only the owner decides (rule 31). */
+const WANTED = `f.sensitivity = 'sensitive' AND f.known_by <> 'owner' AND f.known_to <> '[]' AND f.predicate IN ${IN('need')}`;
 
 /** Of a fact `f`. Only what the question asks for is written, so that an index can answer for tens of thousands. */
 const factIs = (q: Reach): string =>
