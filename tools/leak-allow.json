@@ -12,10 +12,12 @@
   {
     "rule": "phone",
     "path": "daemon/test/support/engine-start.ts",
-    "reason": "An invented number for a pretend recipient, in two old commits; the file has none any more",
+    "reason": "An invented number for a pretend recipient, in four old commits; the file has none any more",
     "commits": [
       "103b308279237d18b84680bb71ffe2d2047c0beb",
-      "f9cdbeafd93198ad84123979a7d8d5799618ccec"
+      "f9cdbeafd93198ad84123979a7d8d5799618ccec",
+      "b6243b74b8183e5bf0e13513bf0e8f42f236effb",
+      "92f9a85e9428581aa47aaacee5b5c11346ecd301"
     ]
   },
   {
