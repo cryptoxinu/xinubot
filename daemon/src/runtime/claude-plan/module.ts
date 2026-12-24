@@ -13,6 +13,7 @@
 import { XinuError } from '../../errors.ts';
 import type { DaemonModule, Host, Try } from '../../host.ts';
 import type { AllowedChain } from '../../models/types.ts';
+import type { BlobStore } from '../../store/index.ts';
 import { Contexts } from '../context.ts';
 import { registerRuntime } from '../runtimes.ts';
 import type { AgentRuntime } from '../types.ts';
@@ -21,6 +22,7 @@ import { FORBIDDEN_ENV } from './lockdown.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from './runtime.ts';
 import { createSdkTransport } from './sdk-transport.ts';
 import type { SessionState } from './plan.ts';
+import { signedTrains } from './trains.ts';
 import type { SubscriptionTransport } from './transport.ts';
 
 /** A small readiness port so the planner (L05) can keep a bot on its native model while this lane is off. */
@@ -46,13 +48,13 @@ export interface ClaudePlanOptions {
   /** The provider this lane serves. Default `anthropic`. */
   subscriptionProvider?: string;
   /**
-   * The space-policy filter and the live billing status admission reads (A4, A7). In the merged tree L04 supplies the
-   * real `allowedChain` (used by default) and L05 injects a real billing reader; the default billing is permissive and
-   * MUST be replaced in production, because it cannot by itself prove overage is off.
+   * The space-policy filter and the live billing status admission reads (A4, A7). L04 supplies the real `allowedChain`
+   * (used by default). The default billing REFUSES (unknown): the lane cannot by itself prove the login is plan-only
+   * with overage off, so production must inject a reader that proves it; a test that wants a turn to run passes one too.
    */
   allowed?: AllowedChain;
   billing?: () => BillingStatus;
-  /** Whether a profile's provider may train on what it is sent (R-114); unknown is treated as yes. Default: unknown. */
+  /** Whether a profile's provider may train on what it is sent (R-114). Default: the owner's signed value (N13). */
   trains?: (profile: string) => 'no' | 'yes' | 'unknown';
   /** Where to root the per-profile login folder and the per-thread work folder when explicit functions are not given. */
   dataDir?: string;
@@ -73,6 +75,17 @@ function cleanEnv(src: Readonly<Record<string, string | undefined>>): Record<str
   return out;
 }
 
+/** Reads a blob's whole contents as base64, or null if it is gone. */
+async function readBlobBase64(blobs: BlobStore, sha256: string): Promise<{ base64: string } | null> {
+  try {
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of blobs.open(sha256)) chunks.push(chunk);
+    return { base64: Buffer.concat(chunks).toString('base64') };
+  } catch {
+    return null;
+  }
+}
+
 export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
   let transport: SubscriptionTransport | null = o.transport ?? null;
   const baseEnv = cleanEnv(o.baseEnv ?? process.env);
@@ -80,7 +93,6 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
   const dataDir = o.dataDir ?? '.xinu';
   const loginDir = o.loginDir ?? ((p: string): string => `${dataDir}/claude/logins/${p}`);
   const workDir = o.workDir ?? ((t: string): string => `${dataDir}/claude/work/${t}`);
-  const trains = o.trains ?? ((): 'unknown' => 'unknown');
 
   return {
     name: 'claude-plan',
@@ -92,11 +104,16 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         () => h.store,
         () => h.port('blobs'),
       );
+      const trains = o.trains ?? signedTrains(() => h.store);
+      // Read a picture's bytes from the one blob store, so an attached image reaches the child (N12).
+      const image =
+        o.image ??
+        ((blob: string): Promise<{ base64: string } | null> => readBlobBase64(h.port('blobs'), blob));
       const admit: AdmitDeps = {
         subscriptionProvider: o.subscriptionProvider ?? 'anthropic',
         allowed: o.allowed ?? ((chain, policy) => h.port('allowedChain')(chain, policy)),
-        // Permissive default; production injects a reader that proves the login is plan-only with overage off (A7).
-        billing: o.billing ?? ((): BillingStatus => ({ planOnly: true, overageEnabled: false })),
+        // Refuse by default (unknown billing): the lane cannot prove plan-only with overage off on its own (A7, N1).
+        billing: o.billing ?? ((): BillingStatus => ({ planOnly: false, overageEnabled: false })),
       };
 
       const make = (): AgentRuntime => {
@@ -115,10 +132,10 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           loginDir,
           workDir,
           trains,
+          image,
           ...(o.executable === undefined ? {} : { executable: o.executable }),
           ...(o.startupMs === undefined ? {} : { startupMs: o.startupMs }),
           ...(o.handoverMaxChars === undefined ? {} : { handoverMaxChars: o.handoverMaxChars }),
-          ...(o.image === undefined ? {} : { image: o.image }),
           ...(o.onSession === undefined ? {} : { onSession: o.onSession }),
         };
         return new ClaudePlanRuntime(deps);

@@ -98,6 +98,7 @@ test('a key that would bill a key is stripped from the child environment (R-147)
     claudePlanModule({
       transport,
       baseEnv: { PATH: '/usr/bin', HOME: '/home/x', ANTHROPIC_API_KEY: 'sk-should-be-dropped' },
+      billing: () => ({ planOnly: true, overageEnabled: false }),
     }),
     host,
   );
@@ -109,5 +110,27 @@ test('a key that would bill a key is stripped from the child environment (R-147)
   await drain(rt.send(w.input));
   assert.equal(transport.lastOptions?.env['ANTHROPIC_API_KEY'], undefined, 'the key never reached the child');
   assert.equal(transport.lastOptions?.env['PATH'], '/usr/bin');
+  await rt.stop();
+});
+
+test('the default billing refuses, so an unproven login never opens a session (N1)', async () => {
+  const transport = new FakeTransport({
+    init: defaultInit(EXPECTED),
+    onTurn: () => [{ type: 'result', subtype: 'success', total_cost_usd: 0 }],
+  });
+  const host = fakeHost();
+  // No billing reader given: the lane cannot prove plan-only with overage off, so it must refuse.
+  const make = wire(claudePlanModule({ transport, baseEnv: { PATH: '/usr/bin' } }), host);
+  const rt = make();
+  await rt.start(fakeSpec({ tools: new FakeExecutor(), toolNames: ['files', 'tool_search'] }));
+  const { ctx } = fakeRunContext({});
+  const events = await drain(rt.send(fakeTurnInput({ ctx }).input));
+  const done = events.find((e) => (e as { type: string }).type === 'done') as {
+    reason: string;
+    error?: { code: string };
+  };
+  assert.equal(done.reason, 'error');
+  assert.equal(done.error?.code, 'provider_not_allowed');
+  assert.equal(transport.lastOptions, null, 'no child session was ever opened');
   await rt.stop();
 });

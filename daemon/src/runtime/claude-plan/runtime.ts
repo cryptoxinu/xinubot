@@ -87,8 +87,8 @@ export interface RuntimeDeps {
   workDir: (threadId: string) => string;
   /** Whether this profile's provider may train on what it is sent (R-114); `unknown` is treated as yes. */
   trains: (profile: string) => 'no' | 'yes' | 'unknown';
-  /** Resolves an image blob to base64 for the SDK; absent means images are left out of the prompt. */
-  image?: ((blob: string) => Promise<{ base64: string; mediaType: string } | null>) | undefined;
+  /** Reads an image blob's bytes as base64 for the SDK; absent, or null, means the picture cannot be passed (N12). */
+  image?: ((blob: string, mediaType: string) => Promise<{ base64: string } | null>) | undefined;
   /** Char budget for the handover record. Default 120k. */
   handoverMaxChars?: number | undefined;
   /** Persists the session identity (session.json) for observability; optional. */
@@ -772,13 +772,18 @@ export class ClaudePlanRuntime implements AgentRuntime {
         const b = inWords(p);
         if (b.type === 'text') {
           if (b.text.trim() !== '') content.push({ type: 'text', text: redact(b.text) });
-        } else if (b.type === 'image' && this.#deps.image !== undefined) {
-          const img = await this.#deps.image(b.blob);
+        } else if (b.type === 'image') {
+          const img = this.#deps.image === undefined ? null : await this.#deps.image(b.blob, b.mediaType);
           if (img !== null)
             content.push({
               type: 'image',
-              source: { type: 'base64', media_type: img.mediaType, data: img.base64 },
+              source: { type: 'base64', media_type: b.mediaType, data: img.base64 },
             });
+          else {
+            // Never drop a picture in silence (N12): tell the reader it was left out, and record why.
+            this.#deps.log.info('claude_plan.picture_omitted', { run: turn.ctx.run.id, media: b.mediaType });
+            content.push({ type: 'text', text: '[a picture the owner attached could not be included here]' });
+          }
         }
       }
     }

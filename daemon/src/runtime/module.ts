@@ -72,7 +72,21 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
             resolveModels,
           }),
       );
-      h.provide('planner', new Planner({ store, clock, models: () => h.optional('botModels') }));
+      h.provide(
+        'planner',
+        new Planner({
+          store,
+          clock,
+          models: () => h.optional('botModels'),
+          // A plan sign-in whose program is installed and ready runs on the subscription lane; otherwise the
+          // native loop (R-147, audit N1). `runtimeOf` reads the model's profile; `claudePlan.ready` the install.
+          lane: (model) => {
+            const runtime = h.optional('modelControl')?.runtimeOf(model) ?? null;
+            if (runtime === null) return null;
+            return h.optional('claudePlan')?.ready() === true ? 'runtime' : null;
+          },
+        }),
+      );
       h.provide(
         'worker',
         new Worker({

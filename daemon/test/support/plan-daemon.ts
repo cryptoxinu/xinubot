@@ -193,7 +193,12 @@ export async function planDaemon(
     ...(o.tools === undefined ? {} : { tools: o.tools }),
     swap: (m) => {
       if (m.name === 'claude-plan')
-        return claudePlanModule({ transport: probe, subscriptionProvider: 'fake' });
+        return claudePlanModule({
+          transport: probe,
+          subscriptionProvider: 'fake',
+          // A properly set-up plan login: billable on the plan, overage off. (The default refuses; audit N1.)
+          billing: () => ({ planOnly: true, overageEnabled: false }),
+        });
       if (force && m.name === 'agent-loop') return forceLane(m);
       return m;
     },
