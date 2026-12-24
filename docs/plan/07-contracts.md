@@ -1077,7 +1077,7 @@ before and after. Nobody adds them earlier. From the day the slice is merged, th
 | L42a | facts | `ActionFacts.reach`, `.keepsEarlier`, `.store` | `own`, `others` or `money`, none meaning `others`; whether the earlier state can be put back; for a store, what its connector read when the action is judged and again just before dispatch: `ref`, `access` (`only_owner`, `shared`, `unknown`) and `version` of the access list (R-269). They count only for the operations in `free-list.ts`, never for `mcp:*` |
 | L42a | types | `Condition`, `SignatureReason` | What a term may cover: `automation`, `package`, `first_contact`, `several_people`, `group`, `invitation`, `text`, `same_text`, `desktop_commit`, `bulk_trash`, `errand`, `new_bot`. What only a signature meets: `always_ask`, `crossing`, `earlier_copy`, `lint_failed_twice`, `permanent_delete`, `credential_release`, `install`, `more_authority`, `money`, `unknown` (a rule that failed, or a name nobody knows). `registerFloor` returns every one that applies |
 | L42a | rule ids | `free.<item>`, `store.shared`, `store.unknown` | `free.<item>`: an answer of step 5 for the operations of R-155 that go to a store. Their effect stays `external_effect`. The other two: the ask of one that would be free, were it known that nobody else can read its place. The card names the place |
-| L42a | notice codes | `files_changed`, `files_put_back` | One for each run that changed files of the owner, with Undo; and how the Undo went, with the files that stayed as they are |
+| L42a | notice codes | `files_changed`, `files_put_back` | One open notice for each conversation in which files of the owner were changed, with `undo` for the last run and `undo_all`; and how each Undo went, with the files that stayed as they are or wait, and why. `files_saved_beside`: a save of the owner got a name of its own |
 | L42a | table | `kept_files` | Section 2 |
 | L19a | count | free things | Free reminders, automations and systems a bot made by itself, 20 for each bot in the owner's day |
 | L42b | policy items | `full_access`, `send.<kind>` | `on`, signed, or `ask_first`, from the device; `show` or `send` for each of the six kinds. Settings of R-265. `text_grants` goes |
@@ -1163,7 +1163,7 @@ type Change = { field: string; from: JsonValue; to: JsonValue };          // der
 | L45b | tools | `sheet.edit`, `.create`, `.undo`; `doc.edit`, `.create`, `.pdf` | an internal write in the workspace, an external effect in a folder the owner chose; a local file states the reach `own` and `keepsEarlier` |
 | L45b | table | `doc_edits` | id prefix `dce`. `diff` and `temp` are `content`; `earlier?` names the kept earlier version |
 | L45b | interface | `Preserver`, `ChangedSpan` | The seam spike E20 fills, and the change manifest. `Formats` is stated by the apps design and provided by this slice |
-| L45b | helper | `files.swap` | Exchanges two paths of one volume in one step, or answers `unsupported`; it never deletes |
+| L45b | helper | `files.swap` | Exchanges two paths of one volume in one step, or answers `unsupported`; it never deletes. Built by L42a as `system.file_publish` for two files of one folder |
 | L45c | tool | `sheet.edit` online, with `append` and `structure` | external_effect; the reach is what the connector read (R-269) |
 | L36c | interface | `CloudFiles` | `search`, `meta`, `access`, `download`. Read only |
 | L20a | interface | `MailConnector.attachments` | Message and attachment ids, name, kind, size, date and sender. It reads no body |

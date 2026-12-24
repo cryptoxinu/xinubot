@@ -366,8 +366,11 @@ of them runs unasked. A tool of an MCP server, or one that is not on the list, t
 ask. Through the real tool executor and a connector fake that keeps
 its own state: an event is added to the owner's own calendar with no card; the same calendar shared between proposal
 and dispatch, also after the owner signed, and one whose sharing cannot be read, ask, name the store, and nothing is
-written. An edit of a plain document in a folder can be undone to the same bytes, also after a kill at any step; one
-that something may run later, or in a synced folder, asks.
+written. An edit of a plain document in a folder can be undone to the same bytes, also after a kill at any step of
+the change or of the undo; one that something may run, obey or load from later, or whose folder is shared, readable by
+others or copied by a service without the owner's signed yes, asks (`kept.place`, `kept.copied`, `plain.*`). A save of the
+owner at the last moment is never lost (`swap.save_between`). A full disk, a folder that is away and a version that cannot
+be read are named as what they are, and the file goes back later (`undo.reason`).
 
 **Free jobs and the count (L19a).** 21 reminders a bot made by itself: the last asks; 21 the owner worded: none. A job
 with a model, a tool, a read or write of the owner's, or any network is not free.

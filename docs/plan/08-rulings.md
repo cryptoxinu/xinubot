@@ -1813,8 +1813,11 @@ command is no condition: `sudo` is refused, and any other job is judged by what 
   other person;
 - a change to a plain document in a folder the owner opened for writing, when the earlier version is kept (added
   2026-12-24, CHANGES 430). The owner signed that folder for writing. It holds under three conditions: the file is of a
-  kind that nothing runs, the folder is on a local volume that no service syncs, and what is kept stays marked as
-  outside content (L42, rule 7).
+  kind that nothing runs, obeys or loads from, nobody else has the folder, and what is kept stays marked as outside
+  content (L42, rule 7). Nobody else has it when Xinu Host answers that it is on a disk of this Mac, that no service
+  copies it, that it is shared with nobody and that no other account can read it; no answer means that the bot asks. A
+  folder that a service copies is not the owner's alone by itself. The owner can say once, in the act that opens the
+  folder, that bots may edit there without asking although this service copies it. A shared folder is never free.
 
 **No question is not no check.** A write through a connector stays on the path of every effect: who has access is
 read fresh before it, and the action is judged again at dispatch. New free reminders, automations and systems are
