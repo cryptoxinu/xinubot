@@ -15,6 +15,7 @@ import { ShortVectors } from '../../src/memory/retrieve/vectors.ts';
 import type { Clock } from '../../src/ports.ts';
 import { FakeClock, settle } from '../support/fake-clock.ts';
 import { ledgerLab, recallLab, FakeEmbedder } from '../support/memory-lab.ts';
+import { tempRoot } from '../support/temp-store.ts';
 
 const FILE = 'the weights of a model';
 
@@ -317,6 +318,11 @@ test('embedder.orphan: the program ends with the daemon, also when that is kille
   assert.ok(runs());
   daemon.kill('SIGKILL');
   await until(() => !runs());
+
+  // While the daemon is there, it lives: long enough to do its work.
+  const file = tempRoot(t);
+  tied('/bin/sh', ['-c', 'sleep 0.2; : > "$0"', file]);
+  await until(() => existsSync(file));
 
   // Killed on purpose it goes at once, under the number that the daemon knows.
   const child = tied('/bin/sleep', ['60']);
