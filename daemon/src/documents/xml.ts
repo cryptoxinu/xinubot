@@ -1,5 +1,5 @@
-import sax from 'sax';
 import { DocFault, LIMITS, broken, tooLarge } from './limits.ts';
+import { sax } from './sax.ts';
 
 /** Names without their prefix: programs choose their own (`x:row`, `row`). */
 export type Attributes = Record<string, string | undefined>;

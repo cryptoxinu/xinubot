@@ -29,6 +29,8 @@ export interface Entries {
   isWhole: boolean;
 }
 export interface Parsed {
+  /** What the bytes are, whatever the name says. */
+  kind: string;
   answer: JsonObject;
   entries?: Entries;
 }
@@ -99,27 +101,36 @@ export async function parse(
   if (bytes.length > LIMITS.placeBytes)
     throw new DocFault('too_large', `the file is larger than ${LIMITS.placeBytes / 1024 / 1024} MB`);
   const opened = await open(bytes, file.name);
-  const { tag, withEntries } = file;
+  const { kind } = 'doc' in opened ? opened.doc : opened.book;
+  return { kind, ...(await answer(opened, bytes.length, file, ask)) };
+}
+
+async function answer(
+  opened: Opened,
+  size: number,
+  { name, tag, withEntries }: { name: string; tag: string; withEntries: boolean },
+  ask: Ask,
+): Promise<Omit<Parsed, 'kind'>> {
   if ('doc' in opened) {
     const { doc } = opened;
-    if (ask.op === 'index') return { answer: {}, entries: await docEntries(doc, file.name) };
+    if (ask.op === 'index') return { answer: {}, entries: await docEntries(doc, name) };
     if (ask.op !== 'read')
       throw new DocFault('unsupported', `this is a ${doc.kind} file and has no cells. Use the tool doc`);
-    const answer = json(await readDoc(doc, tag, ask));
-    return withEntries ? { answer, entries: await docEntries(doc, file.name) } : { answer };
+    const said = json(await readDoc(doc, tag, ask));
+    return withEntries ? { answer: said, entries: await docEntries(doc, name) } : { answer: said };
   }
   const { book } = opened;
-  const facts: FileFacts = { name: file.name, kind: book.kind, tag, size: bytes.length };
+  const facts: FileFacts = { name: name, kind: book.kind, tag, size };
   switch (ask.op) {
     case 'describe': {
       const whole = await readWhole(book);
-      const answer = json(mapOf(book, facts, whole, ask.after));
+      const said = json(mapOf(book, facts, whole, ask.after));
       return withEntries && ask.after === undefined
-        ? { answer, entries: bookEntries(file.name, whole) }
-        : { answer };
+        ? { answer: said, entries: bookEntries(name, whole) }
+        : { answer: said };
     }
     case 'index':
-      return { answer: {}, entries: bookEntries(file.name, await readWhole(book)) };
+      return { answer: {}, entries: bookEntries(name, await readWhole(book)) };
     case 'sample':
       return { answer: json(await sample(book, ask)) };
     case 'query':

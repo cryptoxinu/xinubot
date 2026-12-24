@@ -3,21 +3,10 @@ import { basename, join } from 'node:path';
 import type { Effect, Json } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
-import { pathError } from '../paths/open.ts';
 import type { Resolved } from '../paths/guard.ts';
-import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
-import { placeAttachments } from './attachments.ts';
-import {
-  type FileParts,
-  type Known,
-  bytes,
-  facts,
-  isFree,
-  labelsOutside,
-  nameOf,
-  readable,
-  textAt,
-} from './parts.ts';
+import type { Tool, ToolContext, ToolResult } from '../types.ts';
+import { lookAt, readEffect, readFacts, readOnce } from './outside.ts';
+import { type FileParts, type Known, facts, labelsOutside, nameOf } from './parts.ts';
 import { type ReadArgs, isDigest, readFileTool } from './read.ts';
 import { MOST_ENTRIES, search, walk } from './search.ts';
 
@@ -47,14 +36,7 @@ const whole = (minimum: number, maximum?: number): Json => ({
 
 /** Reads the workspace and the folders of the owner; anything else on the Mac only when the owner allows it once. */
 export function filesTool(p: FileParts): Tool {
-  /** What a call may look at. For a path in no folder it must be the one that the owner was asked about. */
-  async function look(args: Args, ctx: ToolContext): Promise<Resolved> {
-    await placeAttachments(p, ctx);
-    const at = readable(p, args.path, ctx.runId);
-    if (!isFree(at) && ctx.approved?.target['path'] !== at.real)
-      throw new XinuError('policy_blocked', `${args.path} is in no folder that the owner has opened`);
-    return at;
-  }
+  const look = (args: Args, ctx: ToolContext): Promise<Resolved> => lookAt(p, args.path, ctx);
 
   const mayEnter =
     (runId: string, from: Resolved) =>
@@ -136,7 +118,6 @@ export function filesTool(p: FileParts): Tool {
     };
   }
 
-  /** A read that failed has changed nothing, also one that the owner had to allow. */
   async function answered(op: string, args: Args, ctx: ToolContext): Promise<ToolResult> {
     if (op === 'list') return list(args, ctx);
     if (op === 'search') return find(args as SearchArgs, ctx);
@@ -144,15 +125,7 @@ export function filesTool(p: FileParts): Tool {
     return readFileTool(p, args, ctx);
   }
 
-  const effect = (args: unknown, ctx: ToolContext): Effect => {
-    const { path: input } = args as Args;
-    if (isDigest(input)) return 'read';
-    try {
-      return isFree(p.guard.resolve(input, ctx.runId)) ? 'read' : 'external_effect';
-    } catch {
-      return 'external_effect'; // the facts say what is wrong with it, and nobody is asked
-    }
-  };
+  const effect = (args: unknown, ctx: ToolContext): Effect => readEffect(p, (args as Args).path, ctx.runId);
   const common = { effect, labels: 'per_result' as const, idempotent: true as const };
 
   return {
@@ -178,40 +151,17 @@ export function filesTool(p: FileParts): Tool {
     notYet: {
       document: {
         kind: 'not_built',
-        what: 'Xinu Bot cannot read PDF and office files yet. The owner can paste the part that matters.',
+        what: 'Xinu Bot cannot read this kind of document yet. A copy as .docx, .xlsx, .pptx, .csv or .pdf can be read.',
         lane: 'L45',
       },
       sound: { kind: 'not_built', what: 'Xinu Bot cannot listen to sound or watch film yet.' },
     },
-    async run(op, given, ctx) {
+    run: (op, given, ctx) => readOnce(ctx, () => answered(op, given as Args, ctx)),
+    facts(op, given, ctx) {
       const args = given as Args;
-      if (ctx.key === undefined) return answered(op, args, ctx);
-      const done = await answered(op, args, ctx).catch((e: unknown): ToolResult => {
-        const text = e instanceof XinuError ? `${e.code}: ${e.message}` : 'tool_failed: it could not be read';
-        return { content: [{ type: 'text', text }], origin: 'system', isError: true, applied: false };
-      });
-      if (done.isError === true || done.notYet !== undefined) return { ...done, applied: false };
-      const ref = { path: textAt(ctx.approved?.target ?? {}, 'path') };
-      return { ...done, receipt: { level: 'read_back', ref, at: ctx.clock.now() } };
-    },
-    async facts(op, given, ctx): Promise<ActionFacts> {
-      const args = given as Args;
-      const none = { subject: null, risks: [], account: null, machine: 'host' };
-      if (isDigest(args.path)) return { ...none, target: { file: args.path }, payload: bytes('') };
-      await placeAttachments(p, ctx);
-      const at = readable(p, args.path, ctx.runId);
-      try {
-        statSync(at.real);
-      } catch (e) {
-        throw pathError(e, args.path);
-      }
       const says = { read: 'Read this file', list: 'List this folder', search: 'Search this folder' }[op];
       const query = op === 'search' ? ` for "${(args as SearchArgs).query}"` : '';
-      return {
-        ...{ ...none, target: { path: at.real }, payload: bytes(`${says ?? op}${query}: ${at.real}`) },
-        // A grant can name a folder that the owner chose and nothing else on the Mac.
-        subject: null,
-      };
+      return readFacts(p, { path: args.path, says: `${says ?? op}${query}` }, ctx);
     },
     summary: (op) =>
       op === 'search' ? 'Searching files' : op === 'list' ? 'Looking into a folder' : 'Reading a file',

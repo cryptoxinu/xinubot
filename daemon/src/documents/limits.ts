@@ -33,6 +33,12 @@ export const PARSER_LIMITS = {
 export const ANSWER_TOKENS = 4_000;
 export const MAP_TOKENS = 1_500;
 
+/** The entries that one file gives to the search, their text in bytes, and the longest one in characters (rule 13). */
+export const ENTRY_CAPS = { entries: 500, text: 200_000, each: 2_000 } as const;
+
+/** The kinds of files that are read. */
+export const KINDS = ['xlsx', 'xlsm', 'csv', 'tsv', 'docx', 'pptx', 'pdf'] as const;
+
 export const FAULT_CODES = [
   ...(['invalid_file', 'too_large', 'unsupported', 'invalid_argument', 'not_found', 'conflict'] as const),
   ...(['timeout'] as const),

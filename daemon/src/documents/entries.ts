@@ -1,5 +1,6 @@
 import { short } from './answer.ts';
 import { type Whole, isSmall } from './describe.ts';
+import { ENTRY_CAPS } from './limits.ts';
 import type { Table } from './tables.ts';
 import type { Doc } from './text.ts';
 
@@ -9,7 +10,6 @@ export interface EntryDraft {
   title: string;
   text: string;
 }
-export const ENTRY_CAPS = { entries: 500, text: 200_000, each: 2_000 };
 
 /** Takes entries until one of the limits is reached. */
 class Taken {

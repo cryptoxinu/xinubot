@@ -41,6 +41,7 @@ async function load(): Promise<Library> {
   all['Path2D'] ??= Nothing;
   all['ImageData'] ??= Nothing;
   // With the worker in the same process nothing is fetched and no thread is started.
+  // @ts-expect-error The worker has no types. It is only handed on.
   all['pdfjsWorker'] ??= await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
   return await import('pdfjs-dist/legacy/build/pdf.mjs');
 }

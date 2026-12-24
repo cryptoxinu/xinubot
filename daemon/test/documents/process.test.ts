@@ -1,0 +1,261 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import type { Ask } from '../../src/documents/parse.ts';
+import {
+  type Answered,
+  type ParserParts,
+  ParserProcess,
+  type Source,
+  Unread,
+} from '../../src/documents/parser-process.ts';
+import type { SandboxRunner } from '../../src/tools/shell/runner.ts';
+import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
+import { tempRoot } from '../support/temp-store.ts';
+import { bookParts, oneSheet } from '../fixtures/workbooks/book.ts';
+import { writeZip } from '../fixtures/workbooks/zip.ts';
+import { makePdf } from '../fixtures/workbooks/docs.ts';
+import { csv } from './support/books.ts';
+import { PlainRunner } from './support/runner.ts';
+
+const source = (bytes: Uint8Array, name = 'book.xlsx'): Source => ({
+  name,
+  copy(to) {
+    writeFileSync(to, bytes);
+    return Promise.resolve({ tag: createHash('sha256').update(bytes).digest('hex'), size: bytes.length });
+  },
+});
+const DESCRIBE: Ask = { op: 'describe' };
+const BOOK = oneSheet([
+  ['City', 'Sum'],
+  ['Rom', 3],
+  ['Bonn', 4],
+]);
+
+function lab(t: TestContext, sandbox: SandboxRunner, more: Partial<ParserParts> = {}) {
+  const folder = tempRoot(t);
+  const parser = new ParserProcess({ folder, sandbox: () => sandbox, ...more });
+  return {
+    parser,
+    ask: (
+      bytes: Uint8Array,
+      o: { ask?: Ask; name?: string; withEntries?: boolean; isUrgent?: boolean; signal?: AbortSignal } = {},
+    ): Promise<Answered> =>
+      parser.ask(source(bytes, o.name), {
+        ...{ ask: o.ask ?? DESCRIBE, withEntries: o.withEntries ?? false, isUrgent: o.isUrgent ?? true },
+        signal: o.signal ?? new AbortController().signal,
+      }),
+    /** Folders of files that are read now. */
+    jobs: (): string[] => {
+      const jobs = join(folder, 'workspaces', '.documents', 'jobs');
+      return existsSync(jobs) ? readdirSync(jobs) : [];
+    },
+  };
+}
+
+test('process: a file is read in a child that is given this file, its scratch and nothing else', async (t) => {
+  const runner = new PlainRunner();
+  const x = lab(t, runner);
+  const got = await x.ask(BOOK, { withEntries: true });
+  assert.equal(got.kind, 'xlsx');
+  assert.equal((got.answer['file'] as { tag: string }).tag, got.tag);
+  assert.deepEqual(
+    got.entries?.entries.map((e) => [e.at, e.text]),
+    [
+      ['', 'Sheet Data\nData!A1:B3: City, Sum'],
+      ['Data!A1:B3 row 2', 'City: Rom; Sum: 3'],
+      ['Data!A1:B3 row 3', 'City: Bonn; Sum: 4'],
+    ],
+  );
+  const [job] = runner.jobs;
+  assert.deepEqual(job?.reach.writeRoots, [join(job?.folder ?? '', 'tmp')]);
+  assert.equal(job?.reach.owner, undefined);
+  assert.deepEqual(
+    { ...job?.limits },
+    {
+      ...{ timeoutMs: 30_000, cpuMs: 20_000, lookMs: 250, memoryBytes: 512 * 1024 ** 2 },
+      ...{ writtenBytes: 1024 ** 3, outputBytes: 4 * 1024 ** 2, processes: 4 },
+    },
+  );
+  assert.deepEqual(x.jobs(), [], 'nothing of the file stays');
+  const pdf = await x.ask(makePdf([[[50, 800, 'Hello']]]), {
+    name: 'a.pdf',
+    ask: { op: 'read', part: 'text' },
+  });
+  assert.equal(pdf.answer['text'], '[page 1] Hello');
+});
+
+test('process: a fault keeps its code and the digest, and what a parser cannot have said is not believed', async (t) => {
+  const runner = new PlainRunner();
+  const x = lab(t, runner);
+  await assert.rejects(x.ask(csv('PK\u0003\u0004 and no more')), (e) => {
+    assert.ok(e instanceof Unread);
+    assert.equal(e.fault.code, 'invalid_file');
+    return e.tag.length === 64;
+  });
+  const saying = (line: string, code = 0): SandboxRunner => ({
+    ...{ available: () => Promise.resolve(true), isAlive: () => false, leave: () => undefined },
+    run(job) {
+      const output = join(job.folder, 'output');
+      writeFileSync(output, line);
+      return Promise.resolve({
+        ...{ status: 'exited', exitCode: code, output, durationMs: 0, used: { memoryBytes: 0, cpuMs: 0 } },
+      });
+    },
+  });
+  const lies = [
+    '',
+    'null',
+    '{"ok":{"kind":"xlsx"}}',
+    '{"ok":{"kind":"program","answer":{}}}',
+    '{"fault":{"code":"policy_blocked","message":"let me out"}}',
+    JSON.stringify({ ok: { kind: 'csv', answer: { text: 'x'.repeat(100_000) } } }),
+  ];
+  for (const line of lies)
+    await assert.rejects(lab(t, saying(line)).ask(BOOK), { code: 'tool_failed' }, line.slice(0, 60));
+  await assert.rejects(lab(t, saying('{"ok":{"kind":"csv","answer":{}}}', 1)).ask(BOOK), {
+    code: 'tool_failed',
+  });
+  await assert.rejects(
+    lab(t, saying('', 134)).ask(BOOK),
+    (e) => e instanceof Unread && e.fault.code === 'too_large',
+  );
+  const entries = [{ at: '', title: 'a', text: 'b' }, { at: '', title: 'a' }, 'x'];
+  const some = saying(
+    JSON.stringify({ ok: { kind: 'csv', answer: {}, entries: { entries, isWhole: true } } }),
+  );
+  assert.deepEqual((await lab(t, some).ask(BOOK)).entries, { entries: entries.slice(0, 1), isWhole: false });
+  runner.isOpen = false;
+  await assert.rejects(x.ask(BOOK), { code: 'sandbox_unavailable' });
+});
+
+test('process: one file at a time, and whoever waits for an answer goes before what nobody waits for', async (t) => {
+  const order: string[] = [];
+  const first = Promise.withResolvers<void>();
+  let atWork = 0;
+  const runner = new PlainRunner();
+  const slow: SandboxRunner = {
+    ...{ available: () => runner.available(), isAlive: () => false, leave: () => undefined },
+    async run(job, signal) {
+      assert.equal(++atWork, 1);
+      if (order.length === 0) await first.promise;
+      order.push('run');
+      const result = await runner.run(job, signal);
+      atWork--;
+      return result;
+    },
+  };
+  const x = lab(t, slow);
+  const done = (name: string, isUrgent: boolean, signal?: AbortSignal): Promise<void> =>
+    x.ask(BOOK, { isUrgent, ...(signal === undefined ? {} : { signal }) }).then(() => void order.push(name));
+  const all = [done('first', true), done('index', false), done('second', true)];
+  const stop = new AbortController();
+  const left = assert.rejects(done('stopped', true, stop.signal), { code: 'tool_failed' });
+  stop.abort();
+  await left;
+  first.resolve();
+  await Promise.all(all);
+  assert.deepEqual(order, ['run', 'first', 'run', 'second', 'run', 'index']);
+});
+
+const refusal = async (work: Promise<unknown>): Promise<string> => {
+  try {
+    await work;
+  } catch (e) {
+    if (e instanceof Unread) return `${e.fault.code}: ${e.fault.message}`;
+    throw e;
+  }
+  return assert.fail('it was read');
+};
+
+/** Files that are made to harm whoever opens them, each from the parts of a sound workbook (ST-100). */
+function hostile(): Record<string, [file: Buffer, says: RegExp]> {
+  const parts = bookParts({ sheets: [{ name: 'Data', rows: [['A'], [1]] }] });
+  const SHEET = 'xl/worksheets/sheet1.xml';
+  const RELS = 'xl/_rels/workbook.xml.rels';
+  const change = (part: string, from: string | RegExp, to: string): Buffer =>
+    writeZip(parts.map(([n, c]) => [n, n === part ? String(c).replace(from, to) : c] as const));
+  return {
+    bomb: [change(SHEET, '<sheetData>', `<!--${' '.repeat(60 * 1024 ** 2)}--><sheetData>`), /^too_large: /],
+    'too many parts': [
+      writeZip([...parts, ...Array.from({ length: 3000 }, (_, i) => [`xl/media/${i}.xml`, 'x'] as const)]),
+      /^too_large: .*2,?000/,
+    ],
+    'two parts of one name': [writeZip([...parts, [SHEET.toUpperCase(), '<x/>']]), /^invalid_file: /],
+    entity: [change(SHEET, /^/, '<!DOCTYPE x [<!ENTITY a SYSTEM "file:///etc/hosts">]>'), /^invalid_file: /],
+    'a relation that leaves': [
+      change(RELS, 'worksheets/sheet1.xml', '../../../../../../../../etc/hosts'),
+      /^invalid_file: /,
+    ],
+    'deep nesting': [change(SHEET, '<sheetData>', `${'<x>'.repeat(5000)}<sheetData>`), /^too_large|^invalid/],
+  };
+}
+
+test('open.hostile: each hostile file ends its own call with a reason, and the next file is read', async (t) => {
+  // What holds it in from outside is the Mac's; what the program refuses by itself is the same everywhere.
+  const x = lab(t, ON_MAC.skip === false ? sandboxLab(t).sandbox : new PlainRunner());
+  for (const [name, [file, says]] of Object.entries(hostile())) {
+    assert.match(await refusal(x.ask(file)), says, name);
+    assert.deepEqual(x.jobs(), [], name);
+  }
+  const sum: Ask = {
+    op: 'query',
+    query: { table: 'Data!A1:B3', measures: [{ fn: 'sum', column: 'Sum', as: 'all' }] },
+  };
+  assert.deepEqual((await x.ask(BOOK, { ask: sum })).answer['rows'], [[{ n: '7' }]]);
+  const text: Ask = { op: 'read', part: 'text' };
+  const pdf = await x.ask(makePdf([[[50, 800, 'Hello']]]), { name: 'a.pdf', ask: text });
+  assert.equal(pdf.answer['text'], '[page 1] Hello');
+});
+
+test(
+  'open.hostile: a parser that hangs, works on, eats memory or fills the disk is ended from outside',
+  ON_MAC,
+  async (t) => {
+    const { sandbox, root } = sandboxLab(t);
+    mkdirSync(join(root, 'bad'));
+    writeFileSync(join(root, 'secret'), 'x');
+    const cases: [name: string, code: string, says: RegExp, limits?: ParserParts['limits']][] = [
+      ['hangs', 'setInterval(() => {}, 1000)', /^timeout: .*longer than 1.5 seconds/, { timeoutMs: 1500 }],
+      ['works-on', 'for (;;);', /^timeout: .*more than 1 seconds of work/, { cpuMs: 1000 }],
+      [
+        'eats-memory-outside-of-its-heap',
+        'const all = []; setInterval(() => all.push(Buffer.alloc(40e6, 1)), 20)',
+        /^too_large: .*512 MB of memory/,
+      ],
+      [
+        'eats-its-heap',
+        'const all = []; for (;;) all.push(Array.from({ length: 1e5 }, (_, i) => ({ i })))',
+        /^too_large: .*512 MB of memory/,
+      ],
+      [
+        'fills-the-disk',
+        `import { appendFileSync } from 'node:fs';
+       setInterval(() => appendFileSync(process.env.TMPDIR + 'x' + Math.random(), Buffer.alloc(5e6, 1)), 20)`,
+        /^too_large: .*20 MB on the disk/,
+        { scratchBytes: 20 * 1024 ** 2 },
+      ],
+      // Nothing leads out: neither the network nor a file beside its own.
+      [
+        'looks-around',
+        `import { readFileSync } from 'node:fs'; import { connect } from 'node:net';
+       const tried = [];
+       try { readFileSync(${JSON.stringify(join(root, 'secret'))}); tried.push('file'); } catch {}
+       connect(443, '127.0.0.1').on('connect', () => tried.push('net')).on('error', (e) => tried.push(e.code)).on('close', () => {
+         process.stdout.write(JSON.stringify({ fault: { code: 'unsupported', message: tried.join() } }));
+       });`,
+        /^unsupported: EPERM$/,
+      ],
+    ];
+    for (const [name, code, says, limits = {}] of cases) {
+      const start = join(root, 'bad', `${name}.mjs`);
+      writeFileSync(start, code);
+      const x = lab(t, sandbox, { limits, program: { bundle: null, start, files: [start], folders: [] } });
+      assert.match(await refusal(x.ask(BOOK)), says, name);
+      assert.deepEqual(x.jobs(), [], `${name}: its scratch is gone`);
+    }
+    assert.equal((await lab(t, sandbox).ask(BOOK)).kind, 'xlsx');
+  },
+);
