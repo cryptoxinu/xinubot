@@ -39,12 +39,7 @@ targets:
     type: bundle.unit-test
     platform: macOS
     sources: [Tests]
-    dependencies:
-      - target: XinuMac
-      - package: XinuPlatform
-        product: XinuPlatform
-      - package: XinuFeatures
-        product: XinuFeatures
+    dependencies: [target: XinuMac]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.mac.tests

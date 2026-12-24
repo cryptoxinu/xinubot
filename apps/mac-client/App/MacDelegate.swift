@@ -5,9 +5,10 @@ import SwiftUI
 @MainActor
 final class MacDelegate: NSObject, NSApplicationDelegate {
   #if DEBUG
-    /// An app that only takes a picture of itself has no place in the Dock and never comes to the front.
+    /// An app that only takes a picture of itself or runs tests has no place in the Dock and never comes to the front.
     func applicationWillFinishLaunching(_ notification: Notification) {
-      guard DemoStart.asked?.picture != nil else { return }
+      let isTested = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+      guard isTested || DemoStart.asked?.picture != nil else { return }
       NSApp.setActivationPolicy(.accessory)
       WindowPicture.alwaysInFront()
     }
