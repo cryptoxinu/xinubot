@@ -23,11 +23,10 @@ export async function startDaemon(
   t: TestContext,
   o: {
     data: string;
+    port?: number;
     helper?: Omit<FakeHelperOptions, 'stream'>;
     main?: string;
     env?: NodeJS.ProcessEnv;
-    /** Without it, a free one. */
-    port?: number;
   },
 ): Promise<DaemonProcess> {
   const port = String(o.port ?? (await freePort()));
