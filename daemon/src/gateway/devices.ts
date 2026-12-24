@@ -1,4 +1,4 @@
-import type { DeviceChanged, DeviceKind, DeviceRecord, Proof, ProofBody } from '@xinu/proto';
+import type { ClientEntry, DeviceChanged, DeviceKind, DeviceRecord, ProofBody } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
@@ -157,20 +157,20 @@ export class Devices implements DeviceService {
     ]);
   }
 
-  /** Appends `device.changed`, with the daemon's word when trust was taken away, and the audit entry. */
+  /** Appends `device.changed`, with the line of the ledger when trust was taken away, and the audit entry. */
   tell(
     t: Tx,
     id: string,
     change: DeviceChanged['change'],
-    audit: { kind: string; by: string; proof?: Proof },
+    audit: { kind: string; by: string; entry?: ClientEntry },
   ): void {
     const d = this.find(t, id);
     if (d === null) throw new XinuError('not_found', 'no such device');
-    const { proof, by, kind } = audit;
+    const { entry, by, kind } = audit;
     const payload: DeviceChanged = {
       device: this.record(t, d),
       change,
-      ...(proof === undefined ? {} : { proof }),
+      ...(entry === undefined ? {} : { proof: entry.proof, entry }),
     };
     t.append({ type: 'device.changed', payload });
     this.#h()
@@ -209,12 +209,10 @@ export class Devices implements DeviceService {
     t.prepare(
       "UPDATE approval_keys SET state = 'retired', retired_at = ?, retired_why = 'revoked' WHERE device_id = ? AND state <> 'retired'",
     ).run([now, deviceId]);
-    const ledger = this.#h().optional('ledgerPort');
-    ledger?.deviceRevoked(t, deviceId, keyIds);
+    this.#h().optional('ledgerPort')?.deviceRevoked(t, deviceId, keyIds);
     for (const fn of this.#hooks) fn(t, deviceId, { approvalOnly: false, keyIds });
-    const body = { v: 1, kind: 'device', id: deviceId, refs: keyIds } as const;
-    const proof = ledger?.proof(deviceId) ?? signProof(this.#h().port('identity'), body);
-    this.tell(t, deviceId, 'revoked', { kind: 'revoke', by, proof });
+    const entry = this.#entry({ kind: 'device', id: deviceId, refs: keyIds });
+    this.tell(t, deviceId, 'revoked', { kind: 'revoke', by, entry });
     this.#calls.add(t, { op: 'forget', deviceId, keyIds });
   }
 
@@ -273,7 +271,7 @@ export class Devices implements DeviceService {
     this.tell(t, deviceId, 'approval_key_dropped', {
       kind: 'revoke',
       by,
-      proof: this.#keyProof(deviceId, keyId),
+      entry: this.#keyEntry(deviceId, keyId),
     });
     this.#calls.add(t, { op: 'retire', keyId });
   }
@@ -286,10 +284,15 @@ export class Devices implements DeviceService {
     for (const fn of this.#hooks) fn(t, deviceId, { approvalOnly: true, keyIds: [keyId] });
   }
 
-  /** The proof names the key as `id` and its device as `refs`, as the ledger does. */
-  #keyProof(deviceId: string, keyId: string): Proof {
-    const body: ProofBody = { v: 1, kind: 'key', id: keyId, refs: [deviceId] };
-    return this.#h().optional('ledgerPort')?.proof(keyId) ?? signProof(this.#h().port('identity'), body);
+  /** The line names the key as `id` and its device as `refs`. */
+  #keyEntry(deviceId: string, keyId: string): ClientEntry {
+    return this.#entry({ kind: 'key', id: keyId, refs: [deviceId] });
+  }
+
+  /** A line with the proof that the ledger holds, or one signed now while there is no ledger. */
+  #entry(line: Omit<ProofBody, 'v'>): ClientEntry {
+    const proof = this.#h().optional('ledgerPort')?.proof(line.id);
+    return { ...line, proof: proof ?? signProof(this.#h().port('identity'), { v: 1, ...line }) };
   }
 
   /**
@@ -338,8 +341,8 @@ export class Devices implements DeviceService {
     }
     // Sent also when the old key was dropped meanwhile: it alone makes the new one active at the helper (R-142).
     const replaced = String(key['replaces']);
-    const proof = this.#keyProof(deviceId, replaced);
-    this.tell(t, deviceId, 'approval_key_replaced', { kind: 'pairing', by: deviceId, proof });
+    const entry = this.#keyEntry(deviceId, replaced);
+    this.tell(t, deviceId, 'approval_key_replaced', { kind: 'pairing', by: deviceId, entry });
     this.#calls.add(t, { op: 'retire', keyId: replaced, activates: keyId });
   }
 

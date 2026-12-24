@@ -1,0 +1,435 @@
+import Foundation
+import Synchronization
+import Testing
+import XinuPlatform
+import XinuProtocol
+import XinuSecurity
+import XinuSigning
+import XinuStore
+import XinuVerify
+
+@testable import XinuSync
+
+@MainActor
+private func newClient(
+  _ daemon: FakeDaemon, vault: SoftwareVault = SoftwareVault(),
+  identities: MemoryIdentityStore = MemoryIdentityStore(), session: TestSession = TestSession(),
+  mirror: any MirrorVault = MemoryVault(), now: @escaping @Sendable () -> Date = { Date() }
+) -> Client {
+  Client(
+    platform: Platform(
+      keys: vault, mirror: mirror, notifier: TestNotifier(), links: TestLinks(), session: session),
+    identities: identities, transport: { _ in daemon.transport }, clock: QuickClock(), now: now)
+}
+
+@MainActor @Suite struct PairingTests {
+  let daemon = FakeDaemon()
+  let vault = SoftwareVault()
+  let identities = MemoryIdentityStore()
+
+  private func pairing(_ reason: PairingReason = .first) async throws -> (Client, Pairing) {
+    let client = newClient(daemon, vault: vault, identities: identities)
+    await client.start()
+    client.beginPairing(reason)
+    return (client, try #require(client.pairing))
+  }
+
+  @Test func noKeyCountsBeforeBothAnswers() async throws {
+    await daemon.turn { $0.macSaysYes = nil }
+    let (client, pairing) = try await pairing()
+    await pairing.scanned(daemon.qr, deviceName: "Test phone")
+    guard case .match(let digits) = pairing.step else {
+      Issue.record("no digits: \(pairing.step)")
+      return
+    }
+    #expect(digits.count == 6)
+    let answer = Task { await pairing.answer(match: true) }
+    try await eventually("it asks") {
+      await daemon.seen.filter { $0.path == "/pair/status" }.count > 2
+    }
+    #expect(pairing.step == .waiting)
+    #expect(try identities.identity() == nil)
+    await daemon.turn { $0.macSaysYes = true }
+    await answer.value
+    #expect(pairing.step == .done)
+    guard case .open(let workspace) = client.phase else {
+      Issue.record("not open")
+      return
+    }
+    #expect(workspace.canApprove)
+    try await eventually("live") { workspace.link.isLive }
+  }
+
+  @Test func aNoOnEitherSideRemovesTheKeys() async throws {
+    let (first, here) = try await pairing()
+    await here.scanned(daemon.qr, deviceName: "Test phone")
+    await here.answer(match: false)
+    #expect(here.step == .failed(.declined))
+    #expect(vault.state.withLock { $0.device.isEmpty && $0.approval.isEmpty })
+    await daemon.turn { $0.macSaysYes = false }
+    let (second, there) = try await pairing()
+    await there.scanned(daemon.qr, deviceName: "Test phone")
+    await there.answer(match: true)
+    #expect(there.step == .failed(.declined))
+    #expect(vault.state.withLock { $0.device.isEmpty && $0.approval.isEmpty })
+    withExtendedLifetime((first, second)) {}
+  }
+
+  @Test func aHostWithAnotherKeyNeverSeesTheCode() async throws {
+    await daemon.turn { $0.impostor = true }
+    let (client, pairing) = try await pairing()
+    defer { withExtendedLifetime(client) {} }
+    await pairing.scanned(daemon.qr, deviceName: "Test phone")
+    #expect(pairing.step == .failed(.wrongKey))
+    #expect(await daemon.seen.isEmpty)
+  }
+
+  @Test func aLostWordAboutTheDigitsIsNoFailure() async throws {
+    let (client, pairing) = try await pairing()
+    defer { withExtendedLifetime(client) {} }
+    await pairing.scanned(daemon.qr, deviceName: "Test phone")
+    await daemon.turn { $0.loseAnswers = 1 }
+    await pairing.answer(match: true)
+    #expect(pairing.step == .done)
+  }
+
+  @Test func otherTextIsNoCode() async throws {
+    let (client, pairing) = try await pairing()
+    defer { withExtendedLifetime(client) {} }
+    await pairing.scanned("https://example.com", deviceName: "Test phone")
+    #expect(pairing.step == .failed(.notACode))
+    pairing.again()
+    #expect(pairing.step == .scan)
+  }
+
+  @Test func newKeysKeepTheOutbox() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
+    let first = try await device.open()
+    await first.pauseSync()
+    // On its way when the link was cut, so nobody knows whether the Mac has it.
+    let now = Date().millis
+    try await first.store.enqueue(
+      Mutation(kind: .message, route: "POST /threads/x/messages"), id: UUID(), at: now)
+    _ = try await first.store.nextToSend(at: now)
+    try await first.store.enqueue(
+      Mutation(kind: .other, route: "POST /pause"), id: UUID(), at: now)
+    try await first.store.enqueue(
+      Mutation(kind: .decision, route: "POST /actions/x/decision"), id: UUID(), at: now)
+    let old = try device.vault.signers(device.keys)
+    device.vault.state.withLock { $0.changeFaces() }
+    await daemon.turn {
+      $0.refusals["/pause"] = ErrorBody(
+        code: .conflict, message: "", retryable: false)
+    }
+    device.client.beginPairing(.newKeys)
+    let pairing = try #require(device.client.pairing)
+    await pairing.scanned(daemon.qr, deviceName: "Test phone")
+    await pairing.answer(match: true)
+    #expect(pairing.step == .done)
+    guard case .open(let second) = device.client.phase else { return }
+    #expect(second.canApprove && second.deviceId != "dev_1")
+    let keys = try #require(try device.identities.identity()).keys
+    #expect(keys.pairing == device.keys.pairing && keys != device.keys)
+    let new = try device.vault.signers(keys)
+    #expect(new.approval?.keyId != old.approval?.keyId && new.device.keyId != old.device.keyId)
+    try await eventually("the old device is revoked") {
+      await daemon.seen.contains { $0.path == "/devices/dev_1/revoke" }
+    }
+    try await eventually("the rest is as it was") {
+      try await second.store.outbox().map(\.state) == [.held, .refused, .expired]
+    }
+  }
+}
+
+@MainActor @Suite struct LockTests {
+  @Test func aFewMinutesAwayAskForFaceID() async throws {
+    let time = Mutex(Date(millis: 1_800_000_000_000))
+    let clock: @Sendable () -> Date = { time.withLock { $0 } }
+    let daemon = FakeDaemon(now: clock)
+    let vault = SoftwareVault()
+    let keys = KeyRef(with: daemon.publicKey)
+    await daemon.enrol("dev_1", signPub: vault.makeDeviceKey(keys).publicKey)
+    _ = try vault.makeApprovalKey(keys)
+    let session = TestSession()
+    let client = newClient(
+      daemon, vault: vault,
+      identities: MemoryIdentityStore(
+        Identity(host: "h", daemonPub: daemon.publicKey, deviceId: "dev_1", epoch: 1, keys: keys)),
+      session: session, now: clock)
+    session.set(opens: false)
+    await client.start()
+    #expect(client.isLocked)
+    session.set(opens: true)
+    // The prompt itself takes the app out of front. Closing it must not bring the next one.
+    await client.take(.inactive)
+    await client.take(.active)
+    #expect(client.isLocked)
+    await client.take(.sleep)
+    await client.take(.active)
+    #expect(!client.isLocked)
+    await client.take(.inactive)
+    #expect(client.isCovered)
+    await client.take(.sleep)
+    time.withLock { $0 += 60 }
+    session.set(opens: false)
+    await client.take(.active)
+    #expect(!client.isLocked && !client.isCovered)
+    await client.take(.sleep)
+    time.withLock { $0 += 301 }
+    await client.take(.active)
+    #expect(client.isLocked)
+    session.set(opens: true)
+    await client.unlock()
+    await client.take(.locked)
+    #expect(client.isLocked)
+  }
+}
+
+@MainActor @Suite struct Approvals {
+  let daemon = FakeDaemon()
+
+  /// With a run it offers "for this task" and "always" too.
+  private func card(expiresIn seconds: Int = 600, run: RunId? = nil) throws -> CardRecord {
+    let content = ActionContent(
+      tool: "mail", operation: "send", bot: "sage", space: "personal", machine: "host", binding: 1,
+      target: ["account": .string("acc_1")], payloadSha256: sha256Hex("Hi"))
+    return CardRecord(
+      id: "crd_1", threadId: thread, runId: run, state: .open, createdBy: .engine,
+      body: .approval(
+        ApprovalCard(
+          actionId: "act_1", summary: "", target: content.target, machine: "host", payload: "Hi",
+          digestInput: try canonicalJson(content), expiresAt: Date().millis + seconds * 1000,
+          epoch: 1, policyVersion: 1, rule: "", floor: false, earlier: [],
+          choices: run == nil ? [.once, .never, .deny] : [.once, .task, .always, .never, .deny],
+          grant: run == nil ? nil : grant(content), covers: run == nil ? [] : [.tainted])))
+  }
+
+  private func grant(_ content: ActionContent) -> GrantBody {
+    GrantBody(
+      grantId: "grt_1", tool: content.tool, operation: content.operation,
+      subject: .contact(ContactSubject(account: "acc_1", handle: "ana@example.com")),
+      binding: content.binding, bot: content.bot, space: content.space, coversTainted: false,
+      coversDisclosure: false, scope: .standing, issuedAt: 0,
+      notAfter: Date().millis + 86_400_000, epoch: 1, deviceId: "", nonce: "")
+  }
+
+  /// The daemon takes the permission only in the form it was minted for this decision.
+  @Test(arguments: [ApprovalDecision.task, .always])
+  func aPermissionIsTakenAsItWasOffered(_ decision: ApprovalDecision) async throws {
+    await daemon.add(thread: plainThread())
+    await daemon.run("run_1", .running, in: thread)
+    let card = try card(run: "run_1")
+    await daemon.add(card: card)
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    try await workspace.decide(
+      verify(card), decision, covering: [.tainted], reason: "Send", thread: thread, card: card.id)
+    try await eventually("answered") {
+      try await workspace.store.outbox().allSatisfy { $0.state != .queued && $0.state != .sending }
+    }
+    #expect(try await workspace.store.outbox().compactMap(\.lastError) == [])
+    try await eventually("decided") {
+      try await workspace.store.card("crd_1")?.state == .resolved
+    }
+    #expect(
+      try await workspace.store.thread(thread).actions["act_1"] == .confirmed)
+  }
+
+  /// A task that is over can be given nothing more.
+  @Test func aPermissionForATaskEndsWithIt() async throws {
+    await daemon.add(thread: plainThread())
+    await daemon.run("run_1", .succeeded, in: thread)
+    let card = try card(run: "run_1")
+    await daemon.add(card: card)
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    try await workspace.decide(
+      verify(card), .task, reason: "Send", thread: thread, card: card.id)
+    try await eventually("refused") {
+      try await workspace.store.outbox().first?.lastError == .conflict
+    }
+    #expect(try await workspace.store.card("crd_1")?.state == .open)
+  }
+
+  /// A plain fact is kept with a tap. A rule asks for the face, and what replaces another fact asks twice.
+  @Test func aProposalAsksForNoMoreThanItNeeds() async throws {
+    await daemon.add(thread: plainThread())
+    for (id, contradicts) in [("fact", nil), ("rule", nil), ("other", "fct_1")] {
+      let body = ProposalCard(
+        proposalId: "prp_\(id)", diff: id, contradicts: contradicts)
+      await daemon.add(
+        card: CardRecord(
+          id: "crd_\(id)", threadId: thread, state: .open, createdBy: .engine,
+          body: .proposal(body)))
+    }
+    await daemon.turn { $0.signedProposals = ["prp_rule"] }
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    func keep(_ id: String, _ more: JSONObject = [:]) async -> ErrorCode? {
+      let body = more.merging(["decision": .string("accept")]) { $1 }
+      do {
+        _ = try await workspace.now(
+          Mutation(kind: .other, route: "POST /proposals/prp_\(id)/resolve", body: body))
+        return nil
+      } catch { return (error as? DaemonError)?.body?.code }
+    }
+    #expect(await keep("fact") == nil)
+    #expect(await keep("rule") == .needsApproval)
+    #expect(await keep("other") == .conflict)
+    #expect(await keep("other", ["confirmReplace": .bool(true)]) == nil)
+    let open = await daemon.cards.filter { $0.state == .open }.map(\.id)
+    #expect(open == ["crd_rule"])
+    await workspace.close()
+  }
+
+  /// A large file is on its way. No, Stop and what is left to say do not wait for it.
+  @Test func denyWaitsForNoFile() async throws {
+    await daemon.add(thread: plainThread())
+    let card = try card()
+    await daemon.add(card: card)
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await daemon.turn { $0.holds = "/blobs" }
+    let file = try await workspace.attach(
+      Data("notes".utf8), name: "a.txt", mediaType: "text/plain")
+    try await workspace.send([.attachment(file)], in: thread)
+    try await eventually("the file is on its way") {
+      await daemon.seen.contains { $0.path == "/blobs" }
+    }
+    try await workspace.deny("act_1", expiresAt: nil, thread: thread, card: card.id)
+    try await eventually("denied") { try await workspace.store.card("crd_1")?.state == .resolved }
+    #expect(await daemon.messages.isEmpty)
+    await daemon.letGo()
+    try await eventually("sent") { await daemon.messages.count == 1 }
+  }
+
+  @Test func anApprovalSurvivesACutAndCountsOnce() async throws {
+    await daemon.add(thread: plainThread())
+    let card = try card()
+    await daemon.add(card: card)
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    await daemon.turn { $0.loseAnswers = 1 }
+    try await workspace.decide(verify(card), .once, reason: "Send", thread: thread, card: card.id)
+    try await eventually("decided") {
+      try await workspace.store.card("crd_1")?.state == .resolved
+    }
+    try await eventually("nothing waits") { try await workspace.store.outbox().isEmpty }
+    let decided = await daemon.log.filter {
+      if case .approvalResolved = $0.payload { true } else { false }
+    }
+    #expect(decided.count == 1)
+    #expect(device.vault.state.withLock { $0.prompts.count } == 1)
+  }
+
+  /// Another device answered while the face was asked. The signature goes nowhere.
+  @Test func whatIsAskedNoLongerIsNotSent() async throws {
+    let card = try card()
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await #expect(throws: WorkspaceError.askedNoLonger) {
+      try await workspace.decide(
+        verify(card), .once, reason: "Send", thread: nil, card: card.id, ifStill: { false })
+    }
+    #expect(try await workspace.store.outbox().isEmpty)
+    #expect(await !daemon.seen.contains { $0.path.hasSuffix("/decision") })
+    await workspace.close()
+  }
+
+  @Test func aClosedFaceIDChangesNothing() async throws {
+    let card = try card()
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    device.vault.state.withLock { $0.nextPrompt = .cancel }
+    await #expect(throws: WorkspaceError.notSigned) {
+      try await workspace.decide(verify(card), .once, reason: "", thread: nil, card: nil)
+    }
+    #expect(try await workspace.store.outbox().isEmpty)
+  }
+
+  @Test func withoutTheKeyTheOwnerCanStillDeny() async throws {
+    await daemon.add(thread: plainThread())
+    let card = try card()
+    await daemon.add(card: card)
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    device.vault.state.withLock { $0.changeFaces() }
+    await #expect(throws: WorkspaceError.cannotApprove) {
+      try await workspace.decide(verify(card), .once, reason: "", thread: nil, card: nil)
+    }
+    #expect(!workspace.canApprove)
+    try await workspace.deny("act_1", expiresAt: nil, thread: thread, card: card.id)
+    try await eventually("denied") { try await workspace.store.card("crd_1")?.state == .resolved }
+    #expect(device.vault.state.withLock { $0.prompts }.isEmpty)
+  }
+
+  @Test func aDraftIsFrozenCheckedAndShown() async throws {
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    let target = SendTarget.mail(
+      MailTarget(
+        account: "acc_1", to: ["ana@example.com"], cc: [], bcc: [], subject: "Dinner",
+        attachments: []))
+    let same = try await workspace.prepare(draft: "drf_1", rev: 2, text: "Hi", target: target)
+    #expect(same.differences.isEmpty)
+    await daemon.turn {
+      $0.alterPrepared = { $0.target["to"] = .array([.string("eve@example.com")]) }
+    }
+    let other = try await workspace.prepare(draft: "drf_1", rev: 2, text: "Hi", target: target)
+    #expect(other.differences == [.recipients])
+    await daemon.turn { $0.alterPrepared = { $0.payloadSha256 = sha256Hex("Bye") } }
+    await #expect(throws: VerifyError.payloadMismatch) {
+      _ = try await workspace.prepare(draft: "drf_1", rev: 2, text: "Hi", target: target)
+    }
+  }
+
+  @Test func filesGoBeforeTheMessageAndHaveALimit() async throws {
+    await daemon.add(thread: plainThread())
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
+    let workspace = try await device.open()
+    await #expect(throws: WorkspaceError.tooLarge) {
+      _ = try await workspace.attach(
+        Data(count: Workspace.largestFile + 1), name: "a", mediaType: "text/plain")
+    }
+    let file = try await workspace.attach(
+      Data("notes".utf8), name: "a.txt", mediaType: "text/plain")
+    try await workspace.send([.attachment(file)], in: thread)
+    try await eventually("sent") { await daemon.messages.count == 1 }
+    let paths = await daemon.seen.filter { $0.method == "POST" }.map(\.path)
+    #expect(paths == ["/blobs", "/threads/\(thread)/messages"])
+  }
+}
+
+@MainActor @Suite struct PresenceTests {
+  /// Nobody touched it for a while, so another device may be told what happens.
+  @Test func withoutATouchTheOwnerIsAway() async throws {
+    let daemon = FakeDaemon()
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    try await eventually("away") { await daemon.presence.last?.presence == .idle }
+    await device.client.take(.input)
+    try await eventually("there, and away again") {
+      await daemon.presence.map(\.presence).suffix(3) == [.idle, .active, .idle]
+    }
+    await workspace.close()
+  }
+
+  @Test func aClosedWorkspaceLetsGoOfEverything() async throws {
+    let daemon = FakeDaemon()
+    let device = try await Device(daemon, id: "dev_1")
+    weak var engine: SyncEngine?
+    weak var before: Workspace?
+    do {
+      let workspace = try await device.open()
+      (engine, before) = (workspace.engine, workspace)
+      await workspace.ownerState.put(.roster, .object([:]))
+    }
+    #expect(engine != nil)
+    await device.client.take(.locked)
+    try await eventually("gone") { engine == nil && before == nil }
+  }
+}
+
+extension Client {
+  var isLocked: Bool { if case .locked = phase { true } else { false } }
+}
