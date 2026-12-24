@@ -296,28 +296,34 @@ export function taskOf(r: Reader, run: Pick<Run, 'id' | 'parentId'>): Part[] {
     });
 }
 
+/** What came after this time; with `wholeRuns`, a run that went on after it counts from its beginning. */
+interface Since {
+  at: number;
+  wholeRuns: boolean;
+}
 /** The newest messages that a purge has left are all that there is to tell of a conversation whose steps are gone. */
 const ROWS = 200;
 /**
- * What was said in a thread, from its rows: after a purge has taken the steps. `about`: the labels that the bot's words
+ * What was said in a thread, from its rows: after a purge has taken the steps, or once they have expired. `about`: the labels that the bot's words
  * may have. It leaves out what `leftOver` leaves out, and what no model has read.
  */
 export function entriesFromRows(
   r: Reader,
-  o: { threadId: string; after: number; upTo: number; about: Labels },
+  o: { threadId: string; after: number; upTo: number; about: Labels; since?: Since },
 ): Entry[] {
   return r
     .prepare(
       `SELECT m.role, m.blocks, m.origin, m.run_id, m.created_at, r.state, r.state_reason, r.handled_by
        FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN runs r ON r.id = m.run_id
-       WHERE e.thread_id = ? AND e.type = 'message.created' AND e.seq > ? AND (e.seq <= ? OR m.role = 'bot')
+       WHERE e.thread_id = ?1 AND e.type = 'message.created' AND e.seq > ?2 AND (e.seq <= ?3 OR m.role = 'bot')
+         AND (m.created_at >= ?4 OR (?5 AND ifnull(r.ended_at >= ?4, 1)))
          AND (m.role = 'bot' OR m.role = 'owner' AND json_extract(e.payload, '$.message.runId') IS NULL)
          AND NOT (m.role = 'owner' AND r.state = 'failed' AND r.state_reason = 'context_too_long' AND NOT EXISTS (
            SELECT 1 FROM steps s WHERE s.run_id = r.id AND s.session_id IS NOT NULL AND s.status = 'done'
              AND s.started_at >= m.created_at))
        ORDER BY e.seq DESC LIMIT ${ROWS}`,
     )
-    .all([o.threadId, o.after, o.upTo])
+    .all([o.threadId, o.after, o.upTo, o.since?.at ?? 0, o.since?.wholeRuns === true ? 1 : 0])
     .reverse()
     .flatMap((m): Entry[] => {
       const isBot = m['role'] === 'bot';

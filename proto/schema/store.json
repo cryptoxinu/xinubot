@@ -348,6 +348,7 @@
         "stand_ins": { "type": "json", "optional": true, "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "archived_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "detail_gone_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -586,6 +587,45 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
+    },
+    "usage_months": {
+      "columns": {
+        "month": { "type": "text", "mark": "metadata" },
+        "from_at": { "type": "integer", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "source": { "type": "text", "mark": "metadata" },
+        "automation": { "type": "text", "mark": "metadata" },
+        "provider": { "type": "text", "mark": "metadata" },
+        "model": { "type": "text", "mark": "metadata" },
+        "profile": { "type": "text", "mark": "metadata" },
+        "private_to": { "type": "text", "mark": "metadata" },
+        "requests": { "type": "integer", "mark": "metadata" },
+        "input": { "type": "integer", "mark": "metadata" },
+        "cached_read": { "type": "integer", "mark": "metadata" },
+        "cache_write": { "type": "integer", "mark": "metadata" },
+        "output": { "type": "integer", "mark": "metadata" },
+        "cost_micro": { "type": "integer", "mark": "metadata" },
+        "estimated": { "type": "integer", "mark": "metadata" },
+        "assumed_free": { "type": "integer", "mark": "metadata" },
+        "assumed_free_micro": { "type": "integer", "mark": "metadata" },
+        "most_tokens_a_byte": { "type": "real", "optional": true, "mark": "metadata" },
+        "most_overrun": { "type": "real", "optional": true, "mark": "metadata" },
+        "dearest_search_micro": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": [
+        "month",
+        "from_at",
+        "bot",
+        "space",
+        "source",
+        "automation",
+        "provider",
+        "model",
+        "profile",
+        "private_to"
+      ]
     },
     "reservations": {
       "columns": {

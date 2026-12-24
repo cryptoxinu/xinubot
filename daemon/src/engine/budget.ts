@@ -9,18 +9,9 @@ import { putNotice } from './health.ts';
 import { findRun, isActive, readRun } from './rows.ts';
 import { pushInput, storedInputs, writeInputs } from './run-states.ts';
 import type { Budget, LimitName, NewUsage, Refusal, Reservation, Run, UsageReport } from './types.ts';
-import {
-  ALL,
-  type Scope,
-  UNATTENDED,
-  ofAutomation,
-  ofBot,
-  ofTree,
-  ratioOf,
-  settled,
-  spent,
-} from './usage.ts';
+import { ALL, type Scope, UNATTENDED, ofAutomation, ofBot, ofTree, settled, spent } from './usage.ts';
 import { usageReport } from './report.ts';
+import { ratioOf, usedSince } from './usage-months.ts';
 import { type Period, dayOf, monthOf, ownerZone } from './zone.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
@@ -408,11 +399,8 @@ export function credit(
     )
     .get([provider]);
   if (typeof row?.['n'] !== 'number') return null;
-  const used = r
-    .prepare('SELECT ifnull(sum(cost_micro), 0) AS n FROM usage WHERE provider = ? AND created_at >= ?')
-    .get([provider, Number(row['first'])]);
   return {
-    ...{ loadedMicro: row['n'], leftMicro: row['n'] - Number(used?.['n']) },
+    ...{ loadedMicro: row['n'], leftMicro: row['n'] - usedSince(r, provider, Number(row['first'])) },
     lastLoadedAt: Number(row['last']),
   };
 }

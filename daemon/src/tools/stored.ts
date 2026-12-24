@@ -25,6 +25,8 @@ export interface StoredResult {
   unsupported?: Unsupported;
   /** The blob with the whole of a long result. */
   full?: string;
+  /** The files that are kept for this step: it has a reference to each. */
+  holds?: string[];
 }
 
 const bytesOf = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
@@ -36,6 +38,15 @@ export async function readBlob(blobs: Pick<BlobStore, 'open'>, sha256: string): 
 }
 export async function readJson<T>(blobs: Pick<BlobStore, 'open'>, sha256: string): Promise<T> {
   return JSON.parse(new TextDecoder().decode(await readBlob(blobs, sha256))) as T;
+}
+
+/** The files that a step keeps beside its own blob, as that says. They go with it. */
+export function heldBy(stored: {
+  holds?: string[];
+  result?: Pick<StoredResult, 'full' | 'holds'>;
+}): string[] {
+  const { holds = [], result } = stored;
+  return [...holds, ...(result?.holds ?? (result?.full === undefined ? [] : [result.full]))];
 }
 
 /** A blob that is known by name before the transaction that stores it. */

@@ -4,7 +4,7 @@ import { defineFaultPoints, fault } from '../engine/fault.ts';
 import type { RunContext } from '../engine/types.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
-import type { BlobStore, Tx } from '../store/index.ts';
+import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { MAX_RESULT_CHARS, cutResult, textLength, wholeText } from './cut.ts';
 import { NONE, resultLabels } from './labels.ts';
@@ -31,11 +31,14 @@ export interface At {
   limits: CallLimits;
   /** Goes into what is stored next. */
   late?: StoredCall['late'];
+  /** The files that the step keeps with its result. */
+  holds?: string[];
 }
 
 export interface RecordParts {
   clock: Clock;
   log: () => Logger;
+  store: () => Store;
   blobs: () => BlobStore;
   redactor: () => Redactor;
   labels: LabelStore;
@@ -135,20 +138,20 @@ export class StepRecords {
         ? new TextEncoder().encode(wholeText(out.content))
         : null;
     const full = long === null ? undefined : sha256Hex(long);
+    const holds = [...(full === undefined ? [] : [full]), ...this.#pictures(out)];
     const result: StoredResult = {
       content: full === undefined ? out.content : cutResult(out.content, full),
       ...{ isError: out.isError === true, origin, labels: flags },
       ...(out.code === undefined ? {} : { code: out.code }),
       ...(out.unsupported === undefined ? {} : { unsupported: out.unsupported }),
       ...(full === undefined ? {} : { full }),
+      ...(holds.length === 0 ? {} : { holds }),
     };
     const value: StoredCall = { ...this.over(at), result, ...lateOf(at) };
     const blob = jsonBlob(blobs(), value, { origin, labels: flags });
     const keep = (t: Tx): void => {
-      if (long !== null && full !== undefined) {
-        blobs().putIn(t, long, { mediaType: 'text/plain', origin, labels: flags });
-        blobs().addRef(t, full);
-      }
+      if (long !== null) blobs().putIn(t, long, { mediaType: 'text/plain', origin, labels: flags });
+      for (const sha256 of holds) blobs().addRef(t, sha256);
       if (blob.sha256 !== at.blob) {
         blob.put(t);
         if (at.blob !== null) blobs().dropRef(t, at.blob);
@@ -165,7 +168,18 @@ export class StepRecords {
       });
     else at.ctx.endStep(at.stepId, { status, resultBlob: blob.sha256 }, keep);
     at.blob = blob.sha256;
+    if (holds.length > 0) at.holds = holds;
     return called(at.stepId, result);
+  }
+
+  /** The pictures in a result that are files here, each once: nothing else keeps one that a tool has just made. */
+  #pictures({ content }: Outcome): string[] {
+    const named = [...new Set(content.flatMap((b) => (b.type === 'image' ? [b.blob] : [])))];
+    if (named.length === 0) return named;
+    return this.#p.store().readTx((r) => {
+      const there = r.prepare('SELECT 1 FROM blobs WHERE sha256 = ?');
+      return named.filter((sha256) => there.get([sha256]) !== undefined);
+    });
   }
 }
 

@@ -368,6 +368,8 @@ test('files: what cannot be read says so, and which way is left', async (t) => {
   refusedWith(await alone(x, 'files', { op: 'read', path: '~/x' }), 'invalid_argument', /not expanded/);
   const picture = await x.call(w, 'files', { op: 'read', path: 'pic.png' });
   assert.deepEqual(picture.content[1], { type: 'image', blob: sha256(PIXEL), mediaType: 'image/png' });
+  const kept = x.p.read((r) => r.prepare('SELECT refs FROM blobs WHERE sha256 = ?').get([sha256(PIXEL)]));
+  assert.equal(kept?.['refs'], 1, 'the step that shows it keeps it');
 
   await t.test('a long file is read in pages that fit, and no page is cut in its middle', async () => {
     const first = said(await x.call(w, 'files', { op: 'read', path: 'long.txt', limit: 2000 }));
