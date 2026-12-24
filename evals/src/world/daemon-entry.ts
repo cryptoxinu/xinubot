@@ -29,10 +29,19 @@ export type Asked =
   | { n: number; move: number }
   /** From now on `XINU_FAULT` and `XINU_FAULT_FAIL` say this, so that pairing is over before a point can be met. */
   | { n: number; arm: { fault?: string; fails?: string } }
+  /** What the program itself knows of what it uses, and the names of its tools. */
+  | { n: number; stats: true }
   /** Starts a run that no message of the owner began, as an automation does. Nothing that ships can do this. */
   | { n: number; unattended: { threadId: string; text: string } }
   | { n: number; sql: string; params: (string | number)[] };
-export type Told = { ready: true } | { n: number; rows?: Row[]; made?: string; error?: string };
+export interface Stats {
+  /** The processor time since it started, its own and the kernel's for it. */
+  cpuMs: number;
+  rssMb: number;
+  tools: string[];
+}
+export type Told =
+  { ready: true } | { n: number; rows?: Row[]; made?: string; stats?: Stats; error?: string };
 
 const o = JSON.parse(process.argv[2] ?? '') as WorldOptions;
 const clock = new MovableClock(o.ahead);
@@ -66,6 +75,14 @@ function startUnattended(h: Host, o: { threadId: string; text: string }): string
   h.port('engine').notify(o.threadId);
   return runId;
 }
+function statsOf(h: Host): Stats {
+  const { user, system } = process.cpuUsage();
+  const tools = h
+    .port('toolRegistry')
+    .all()
+    .map((t) => t.name);
+  return { cpuMs: (user + system) / 1000, rssMb: process.memoryUsage.rss() / 2 ** 20, tools };
+}
 const answer = (m: Asked): Told => {
   if ('move' in m) {
     clock.move(m.move);
@@ -77,6 +94,7 @@ const answer = (m: Asked): Told => {
     return { n: m.n };
   }
   if (host === null) return { n: m.n, error: 'the daemon has no store yet' };
+  if ('stats' in m) return { n: m.n, stats: statsOf(host) };
   if ('unattended' in m) return { n: m.n, made: startUnattended(host, m.unattended) };
   const rows = host.store.readTx((r) => r.prepare(m.sql).all(m.params)) as Row[];
   return { n: m.n, rows };

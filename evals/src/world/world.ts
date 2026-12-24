@@ -1,5 +1,7 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { type BigIntStats, globSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createInterface } from 'node:readline';
 import type { Duplex, Readable } from 'node:stream';
@@ -32,7 +34,7 @@ import { putSignIn } from '../../../daemon/test/support/sign-in.ts';
 import { tempRoot } from '../../../daemon/test/support/temp-store.ts';
 import { worldProgram } from './bundle.ts';
 import { MovableClock } from './clock.ts';
-import type { Asked, Row, Told, WorldOptions } from './daemon-entry.ts';
+import type { Asked, Row, Stats, Told, WorldOptions } from './daemon-entry.ts';
 import { ACCOUNT } from './fixture-tools.ts';
 import { Outside } from './outside.ts';
 
@@ -115,6 +117,11 @@ export class DaemonRun {
   /** Resolves when the clock of the daemon has moved, or the daemon is gone. */
   async move(ms: number): Promise<void> {
     await this.#ask({ move: ms });
+  }
+  async stats(): Promise<Stats> {
+    const stats = (await this.#ask({ stats: true }))?.stats;
+    if (stats === undefined) throw new Error('the daemon says nothing of itself');
+    return stats;
   }
   async unattended(threadId: string, text: string): Promise<string> {
     const made = (await this.#ask({ unattended: { threadId, text } }))?.made;
@@ -271,6 +278,33 @@ export class World {
       if (performance.now() > end) throw new Error(`it never happened: ${what}\n${await this.tail()}`);
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
+  }
+  /** Each file of the data folder with its size and the time of its last change. */
+  files(): Map<string, { bytes: number; at: bigint }> {
+    const all = new Map<string, { bytes: number; at: bigint }>();
+    for (const name of globSync('**/*', { cwd: this.root })) {
+      const found: BigIntStats | undefined = statSync(join(this.root, name), {
+        bigint: true,
+        throwIfNoEntry: false,
+      });
+      if (found?.isFile() === true) all.set(name, { bytes: Number(found.size), at: found.mtimeNs });
+    }
+    return all;
+  }
+  /** The processes that the daemon has started and that still live. */
+  children(): number {
+    const pid = this.daemon.child.pid ?? 0;
+    if (process.platform === 'linux')
+      return globSync(`/proc/${pid}/task/*/children`).reduce(
+        (n, f) =>
+          n +
+          readFileSync(f, 'utf8')
+            .split(' ')
+            .filter((p) => p.trim() !== '').length,
+        0,
+      );
+    const { stdout } = spawnSync('/usr/bin/pgrep', ['-P', String(pid)], { encoding: 'utf8' });
+    return stdout.split('\n').filter((l) => l !== '').length;
   }
   /** The last lines of the log, which hold ids and codes and no content. */
   async tail(): Promise<string> {
