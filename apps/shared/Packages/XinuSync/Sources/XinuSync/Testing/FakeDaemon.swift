@@ -94,6 +94,15 @@
 
     private var devices: [String: String] = [:]
     private var policy = FakePolicy()
+    /// The owner's settings, by their key, and the changes of them that wait for a signature.
+    public private(set) var settings: [String: JSONValue] = [:]
+    private var waiting: [(change: Rules.Change, settings: [(key: String, value: JSONValue)])] = []
+    /// Nil: a daemon that has no list of full access yet.
+    public var manifest: Sha256? = sha256Hex("the list of this version")
+    /// What a change says of itself. The words of the real daemon are its own.
+    public var wordsOfChange: @Sendable ([(key: String, value: JSONValue)]) -> String = {
+      $0.map { "\($0.key) changes" }.joined(separator: "\n")
+    }
     private var prepared: [ActionId: FakePolicy.Offer] = [:]
     private var claim: (key: String, approval: String?, id: DeviceId, said: Bool)?
     private var needsLedger: Set<String> = []
@@ -439,6 +448,12 @@
             stateSeq: isLast ? stateSeq : page.last?.stateSeq ?? 0, entries: page, more: !isLast))
       case ("PUT", "state", _): return try putState(words[1], read(StatePut.self, body), device)
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
+      case ("GET", "policy", 1):
+        return try json(
+          Rules(
+            items: settings.sorted { $0.key < $1.key }.map {
+              Rules.Item(kind: "thing_setting", key: $0.key, value: $0.value)
+            }, pending: waiting.map(\.change), fullAccess: Rules.FullAccess(manifest: manifest)))
       case ("GET", "threads", 3):
         if broken == .emptyHistory { return try json(ThreadEventsPage(events: [], more: true)) }
         let before = number("before") ?? .max
@@ -518,6 +533,13 @@
           throw refusal(.notFound)
         }
         try requireOpen(card)
+        // A change of the rules is signed as one, and only `/policy/confirm` takes that.
+        if waiting.contains(where: { $0.change.pendingId == words[1] }) {
+          guard fields["decision"] == .string("reject") else {
+            throw refusal(.needsApproval, ["pendingId": .string(words[1])])
+          }
+          _ = try take(change: words[1])
+        }
         if fields["decision"] == .string("accept") {
           guard case .proposal(let shown) = card.body else { throw refusal(.notFound) }
           let replaces = fields["confirmReplace"] == .bool(true)
@@ -531,10 +553,24 @@
         }
         resolve(card.id, by: device)
       case ("policy", "confirm"):
-        if fields["authority"] != nil { _ = try owner(fields, [.policy, .folder], device) }
+        if fields["authority"] != nil,
+          case .policy(let signed) = try owner(fields, [.policy, .folder], device)
+        {
+          guard
+            let change = waiting.first(where: { $0.change.pendingId == signed.pendingId })?.change
+          else { throw refusal(.notFound) }
+          guard signed.diffDigest == change.diffDigest, signed.policyVersion == change.policyVersion
+          else { throw refusal(.approvalMismatch) }
+          put(try take(change: signed.pendingId).settings)
+          for card in cards where proposal(in: card) == signed.pendingId {
+            resolve(card.id, by: device)
+          }
+        }
         let grants: [SignedAuthority] = fields["grants"].flatMap(Lenient.decode) ?? []
         guard fields["authority"] != nil || !grants.isEmpty else { throw refusal(.invalidArgument) }
         for grant in grants { try renew(grant, device) }
+      case ("policy", "pending"): return try json(stage(read(PolicyPendingRequest.self, body)))
+      case ("policy", "decline"): _ = try take(change: words[2])
       case ("limits", "raise"): _ = try owner(fields, [.limit], device)
       case ("automations", "enable"): _ = try owner(fields, [.automation], device)
       case ("resume", _): _ = try owner(fields, [.resume], device)
@@ -551,6 +587,50 @@
       default: break
       }
       return Data("{}".utf8)
+    }
+
+    /// What only takes away holds at once, as R-163 has it.
+    private func stage(_ request: PolicyPendingRequest) throws -> PolicyPendingAnswer {
+      let items: [Rules.Item] = try request.items.map {
+        guard case .object(let fields) = $0, case .string(let key)? = fields["key"],
+          let value = fields["value"]
+        else { throw refusal(.invalidArgument) }
+        return Rules.Item(kind: "thing_setting", key: key, value: value)
+      }
+      let settings = items.map { (key: $0.key, value: $0.value) }
+      let isNarrower = items.allSatisfy {
+        [.string("ask_first"), .string("show")].contains($0.value)
+      }
+      let change = wait(for: settings, saying: wordsOfChange(settings))
+      if isNarrower { put(try take(change: change.pendingId).settings) }
+      return PolicyPendingAnswer(
+        pendingId: change.pendingId, diff: change.diff, diffDigest: change.diffDigest,
+        policyVersion: change.policyVersion ?? 0, inForce: isNarrower ? true : nil)
+    }
+
+    /// A change that waits, from here or from another device.
+    @discardableResult
+    public func wait(
+      for settings: [(key: String, value: JSONValue)], saying diff: String,
+      as name: ProposalId? = nil
+    ) -> Rules.Change {
+      let change = Rules.Change(
+        pendingId: name ?? id("prp"), diff: diff, diffDigest: sha256Hex(diff), policyVersion: 3)
+      waiting.append((change, settings))
+      return change
+    }
+
+    private func put(_ new: [(key: String, value: JSONValue)]) {
+      for (key, value) in new { settings[key] = value == .null ? nil : value }
+    }
+
+    private func take(change id: ProposalId) throws -> (
+      change: Rules.Change, settings: [(key: String, value: JSONValue)]
+    ) {
+      guard let at = waiting.firstIndex(where: { $0.change.pendingId == id }) else {
+        throw refusal(.notFound)
+      }
+      return waiting.remove(at: at)
     }
 
     private func proposal(in card: CardRecord) -> ProposalId? {

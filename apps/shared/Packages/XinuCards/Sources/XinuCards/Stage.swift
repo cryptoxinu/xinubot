@@ -101,7 +101,7 @@ public final class Stage {
       do { _ = try await host.now(mutation) } catch DaemonError.refused(let body)
         where body.code == .needsApproval && request != nil
       {
-        if let request { sign(request, card) }
+        if let request { sign(Self.rule(request, body), card) }
       }
     case .sign(let request): sign(request, card)
     case .open(Self.cardSurface, let parameters): opened = parameters["id"] ?? card?.id
@@ -114,6 +114,18 @@ public final class Stage {
       if case .system = next { return }
       try await run(next, card: card)
     }
+  }
+
+  /// A suggestion that is a change of the rules is signed as one. The sheet reads the rest of it from the daemon.
+  private static func rule(_ request: SigningRequest, _ refusal: ErrorBody) -> SigningRequest {
+    guard case .string(let id)? = refusal.details?["pendingId"],
+      case .owner(.proposal(let proposal)) = request
+    else { return request }
+    return .owner(
+      .policy(
+        OwnerPolicy(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: id,
+          diffDigest: proposal.diffDigest, policyVersion: 0)))
   }
 
   private func sign(_ request: SigningRequest, _ card: CardRecord?) {
