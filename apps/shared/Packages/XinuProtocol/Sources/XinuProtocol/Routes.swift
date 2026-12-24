@@ -2343,6 +2343,179 @@ public struct ModelsQuery: Codable, Sendable, Equatable {
   }
 }
 
+public enum ModelRole: OpenEnum {
+  case talk
+  case writeOut
+  case background
+  case vision
+  case unknown(String)
+
+  public static let known: [Self] = [.talk, .writeOut, .background, .vision]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "talk": self = .talk
+    case "write_out": self = .writeOut
+    case "background": self = .background
+    case "vision": self = .vision
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .talk: "talk"
+    case .writeOut: "write_out"
+    case .background: "background"
+    case .vision: "vision"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public enum ModelScope: OpenEnum {
+  case message
+  case thread
+  case automation
+  case bot
+  case space
+  case everyone
+  case unknown(String)
+
+  public static let known: [Self] = [.message, .thread, .automation, .bot, .space, .everyone]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "message": self = .message
+    case "thread": self = .thread
+    case "automation": self = .automation
+    case "bot": self = .bot
+    case "space": self = .space
+    case "everyone": self = .everyone
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .message: "message"
+    case .thread: "thread"
+    case .automation: "automation"
+    case .bot: "bot"
+    case .space: "space"
+    case .everyone: "everyone"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// An ordered chain of refs and the switching mode for it (L40). An absent choice means clear.
+public struct Selection: Codable, Sendable, Equatable {
+  public var refs: [ModelRef]
+  public var mode: Mode
+  public var headroomPct: Int?
+
+  public init(refs: [ModelRef], mode: Mode, headroomPct: Int? = nil) {
+    self.refs = refs
+    self.mode = mode
+    self.headroomPct = headroomPct
+  }
+
+  public enum Mode: OpenEnum {
+    case fixed
+    case balanced
+    case unknown(String)
+
+    public static let known: [Self] = [.fixed, .balanced]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "fixed": self = .fixed
+      case "balanced": self = .balanced
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .fixed: "fixed"
+      case .balanced: "balanced"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ModelChoiceQuery: Codable, Sendable, Equatable {
+  public var role: ModelRole
+  public var scope: ModelScope
+  public var id: String?
+  public var space: String?
+
+  public init(role: ModelRole, scope: ModelScope, id: String? = nil, space: String? = nil) {
+    self.role = role
+    self.scope = scope
+    self.id = id
+    self.space = space
+  }
+}
+
+/// Set a scoped model choice, or clear it by leaving `choice` out. One for everyone is shown first (`EveryonePreviewRequest`).
+public struct ModelChoiceRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var role: ModelRole
+  public var scope: ModelScope
+  public var id: String?
+  public var choice: Selection?
+
+  public init(clientOpId: ClientOpId, role: ModelRole, scope: ModelScope, id: String? = nil, choice: Selection? = nil) {
+    self.clientOpId = clientOpId
+    self.role = role
+    self.scope = scope
+    self.id = id
+    self.choice = choice
+  }
+}
+
+/// What a choice for every bot would do, or what taking it away would do when `choice` is left out.
+public struct EveryonePreviewRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var role: ModelRole
+  public var choice: Selection?
+  public var keepPerBot: Bool
+
+  public init(clientOpId: ClientOpId, role: ModelRole, choice: Selection? = nil, keepPerBot: Bool) {
+    self.clientOpId = clientOpId
+    self.role = role
+    self.choice = choice
+    self.keepPerBot = keepPerBot
+  }
+}
+
+/// Puts a change in force as the preview with this id showed it; `conflict` when something of it has changed.
+public struct EveryoneApplyRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var id: String
+  public var digest: Sha256
+
+  public init(clientOpId: ClientOpId, id: String, digest: Sha256) {
+    self.clientOpId = clientOpId
+    self.id = id
+    self.digest = digest
+  }
+}
+
+/// Takes back the change with this id, once. The daemon holds what was there before.
+public struct EveryoneUndoRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var id: String
+
+  public init(clientOpId: ClientOpId, id: String) {
+    self.clientOpId = clientOpId
+    self.id = id
+  }
+}
+
 public struct ModelInfo: Codable, Sendable, Equatable {
   public var provider: String
   public var model: String
@@ -2666,6 +2839,12 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/models", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/prices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/prices", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/models/choice", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/models/choice", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/models/everyone/preview", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/models/everyone/apply", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/models/everyone/undo", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/models/usage", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/health", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/resume", auth: .device, approvalKey: ["resume"], mutation: true, transient: false),

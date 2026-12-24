@@ -35,6 +35,9 @@ L19a takes six things before it is built. Each is a seam or a field; the behavio
 6. **The morning card's parts can be put together at any time:** `Brief.compose(now)` returns the sections of rule
    44 for each space without sending anything; the 07:30 card calls it.
 
+**From L40 (CHANGES 457).** A run without the owner keeps in `runs.stand_ins` who worked in the place of the model that
+was chosen, and why; this lane shows it with the run, in the words of `daemon/src/model-control/labels.ts`.
+
 Rule 51's "up to 30 days late" holds for a firing no device held, and rule 52 is read with R-449: one speaker for
 each reminder.
 

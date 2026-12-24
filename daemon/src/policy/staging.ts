@@ -82,11 +82,15 @@ export function wholeEntry(r: Reader, i: SettingItem): SettingItem {
   if (i.kind !== 'provider_entry' || !isObject(i.value)) return i;
   // What the owner did not sign is not carried over into what they sign next.
   const before = signedItem(r, i.kind, i.key);
-  const said = isObject(before) ? before['profiles'] : undefined;
-  if (!isObject(said)) return i;
+  if (!isObject(before)) return i;
+  // Nor does a suggestion that says nothing of what the owner chose for this space take that away.
+  const chosen = i.value['chosen'] ?? before['chosen'];
+  const value = { ...i.value, ...(chosen === undefined ? {} : { chosen }) };
+  const said = before['profiles'];
+  if (!isObject(said)) return { ...i, value };
   const { profiles = {} } = i.value;
   if (!isObject(profiles)) return wrong('an entry names each sign-in');
-  return { ...i, value: { ...i.value, profiles: { ...said, ...profiles } } };
+  return { ...i, value: { ...value, profiles: { ...said, ...profiles } } };
 }
 
 function checkValue(kind: SettingItem['kind'], key: string, value: Json): void {
