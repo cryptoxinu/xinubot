@@ -566,22 +566,27 @@ figcaption b{color:var(--ink)}
 .k-day .hr{position:absolute;left:46px;right:0}
 .k-day .hl{position:absolute;left:0;width:38px;text-align:right;font-size:12px;line-height:16px;color:var(--text2);font-variant-numeric:tabular-nums;margin-top:-8px}
 .k-blk{position:absolute;left:54px;right:0;border-radius:12px;background:color-mix(in srgb,var(--ink) 7%,var(--canvas));z-index:1;padding:6px 12px;font-size:15px;line-height:20px;font-weight:500;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.k-blk.sm{padding:1px 12px;border-radius:9px}
+.k-blk.sm{padding:4px 12px;border-radius:10px}
 .k-blk span{font-weight:400;color:var(--text2);font-size:13px;margin-left:6px}
 .k-blk.lead{background:color-mix(in srgb,var(--bot) 15%,var(--canvas));box-shadow:inset 3px 0 0 var(--bot)}
 .k-now{position:absolute;left:46px;right:0;height:1.5px;background:var(--ink);z-index:2}
 .k-now::before{content:"";position:absolute;left:-4px;top:-3.25px;width:8px;height:8px;border-radius:50%;background:var(--ink)}
 /* map, picture, drawing */
-.k-map{position:relative;border-radius:19px;overflow:hidden;background:var(--fill-soft)}
+.t-light .k-map{--land:#f1efe9;--water:#a9d1f2;--park:#cfe7c7;--road:#fff;--road2:#e4e0d7;--mtext:#8a8780;--wtext:#6f9cc7}
+.t-dark .k-map{--land:#23262b;--water:#0f2c4a;--park:#1b3524;--road:#3b3f46;--road2:#2d3137;--mtext:#8b9098;--wtext:#4f7fb0}
+.k-map{position:relative;border-radius:19px;overflow:hidden;background:var(--land)}
 .k-map svg{width:100%;height:100%}
-.k-map .wt{fill:color-mix(in srgb,#1a8cff 15%,var(--canvas))}
-.k-map .pk{fill:color-mix(in srgb,#17b95b 14%,var(--canvas))}
-.k-map .rd{fill:none;stroke:var(--canvas);stroke-width:3;stroke-linecap:round}
-.k-map .rt{fill:none;stroke:var(--bot);stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
-.k-map .st{fill:var(--ink)}
+.k-map .wt{fill:var(--water)}
+.k-map .pk{fill:var(--park)}
+.k-map .r1{fill:none;stroke:var(--road);stroke-width:5;stroke-linecap:round}
+.k-map .r2{fill:none;stroke:var(--road2);stroke-width:1.5}
+.k-map .rc{fill:none;stroke:var(--road);stroke-width:7.5;stroke-linecap:round;stroke-linejoin:round}
+.k-map .rt{fill:none;stroke:var(--bot);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+.k-map .st{fill:var(--ink);stroke:#fff;stroke-width:2}
+.k-map .halo{fill:var(--bot);opacity:.25}
 .k-map .st.me{fill:var(--bot)}
-.k-map text{font-size:12px;font-weight:600;fill:var(--on-ink);text-anchor:middle}
-.k-map .me+text{fill:var(--on-bot)}
+.k-map text{font-size:11px;font-weight:500;fill:var(--mtext);text-anchor:middle;letter-spacing:.3px}
+.k-map text.w{fill:var(--wtext);font-style:italic}
 .k-map .lb{position:absolute;height:24px;padding:0 9px;border-radius:12px;background:var(--glass);box-shadow:var(--sh-float);font-size:12px;font-weight:500;display:grid;place-items:center;white-space:nowrap}
 .card>.k-map{border-radius:0}
 .k-draw{display:block;overflow:visible}
@@ -591,7 +596,8 @@ figcaption b{color:var(--ink)}
 .k-draw .pl{fill:var(--raised);stroke:var(--hair);stroke-width:.5}
 .k-draw .seat.lead{fill:var(--bot)}
 .k-draw .lead+.in{fill:var(--on-bot)}
-.k-draw .seat{fill:var(--bot-soft)}
+.k-draw .seat{fill:color-mix(in srgb,var(--bot) 16%,var(--raised))}
+.t-dark .k-draw .seat{fill:color-mix(in srgb,var(--bot) 42%,var(--raised))}
 .k-draw .seat.me{fill:var(--ink)}
 .k-draw .seat.free{fill:none;stroke:var(--faint);stroke-width:1.5;stroke-dasharray:3 4}
 .k-draw .seat.lift{fill:var(--raised);stroke:var(--hair);stroke-width:.5;filter:drop-shadow(0 8px 14px rgba(0,0,0,.22))}
@@ -617,8 +623,8 @@ figcaption b{color:var(--ink)}
 .k-track i{position:absolute;left:0;top:12px;height:4px;border-radius:2px;background:var(--ink)}
 .k-track b{position:absolute;top:0;width:28px;height:28px;margin-left:-14px;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.2)}
 .k-step{display:inline-flex;align-items:center;height:36px;border-radius:18px;background:var(--fill);flex:none}
-.k-step span{width:36px;height:36px;display:grid;place-items:center}
-.k-step b{min-width:26px;text-align:center;font-size:15px;font-weight:500;font-variant-numeric:tabular-nums}
+.k-step span{width:40px;height:36px;display:grid;place-items:center}
+.k-step b{min-width:30px;text-align:center;font-size:15px;font-weight:500;font-variant-numeric:tabular-nums}
 .kv .tabs{padding:0}
 .kv .say{padding:0;white-space:normal;font-size:17px;line-height:44px}
 /* a kept page on the Mac */
@@ -644,6 +650,122 @@ figcaption b{color:var(--ink)}
 .card .k-cell{height:34px}
 .k-3 .nm{font-size:13px;line-height:18px;font-weight:500;margin-bottom:6px}
 .k-2{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start}
+/* board: lanes of tokens that can be dragged */
+.k-tier{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:.5px solid var(--hair)}
+.k-tier:first-child{border-top:0;padding-top:0}
+.k-tier .tl{width:40px;height:40px;border-radius:11px;background:var(--fill-soft);display:grid;place-items:center;font-size:17px;font-weight:600;flex:none}
+.k-tier .tl.s{background:var(--bot);color:var(--on-bot)}
+.k-tier .tl.a{background:color-mix(in srgb,var(--bot) 42%,transparent)}
+.k-tier .tl.b{background:color-mix(in srgb,var(--bot) 20%,transparent)}
+.k-tier .k-chips{padding:2px 0;overflow:visible;flex:1}
+.k-tok{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 13px 0 9px;border-radius:18px;background:var(--raised);box-shadow:var(--sh-card);font-size:15px;font-weight:500;white-space:nowrap}
+.k-tok.lift{box-shadow:var(--sh-pop);transform:rotate(-4deg) translate(8px,-10px);position:relative;z-index:2}
+.k-tok.ghost{background:none;box-shadow:none;border:1.5px dashed var(--faint);color:transparent}
+.k-tok.ghost *{opacity:0}
+/* timer, picture, before and after, tree */
+.k-timer{display:flex;align-items:center;gap:14px}
+.k-timer .v{font-size:34px;line-height:38px;font-weight:600;letter-spacing:-.6px;font-variant-numeric:tabular-nums}
+.k-timer .l{font-size:13px;line-height:18px;color:var(--text2)}
+.k-timer .k-ring b{display:grid;place-items:center}
+.k-pic{position:relative;border-radius:19px;overflow:hidden}
+.card>.k-pic{border-radius:0}
+.k-pic .lb,.k-ba .lb{position:absolute;bottom:10px;height:24px;padding:0 9px;border-radius:12px;background:rgba(30,30,30,.55);color:#fff;font-size:12px;font-weight:500;display:grid;place-items:center}
+.k-ba{position:relative;border-radius:19px;overflow:hidden}
+.k-ba i{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff}
+.k-ba b{position:absolute;top:50%;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:50%;background:#fff;color:#1c1c1c;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.k-tree{position:relative}
+.k-tree svg{position:absolute;inset:0}
+.k-tree path{fill:none;stroke:var(--hair);stroke-width:1.5}
+.k-tree path.won{stroke:var(--bot)}
+.k-m{position:absolute;border-radius:12px;background:var(--raised);box-shadow:var(--sh-card);padding:5px 10px;font-size:14px;line-height:20px}
+.k-m div{display:flex;justify-content:space-between;gap:6px;color:var(--text2)}
+.k-m .w{color:var(--ink);font-weight:600}
+.k-m.lead{background:color-mix(in srgb,var(--bot) 15%,var(--raised))}
+.k-m .rd{position:absolute;left:10px;top:-17px;font-size:12px;line-height:16px;color:var(--text2);white-space:nowrap}
+.k-score{display:flex;align-items:center;gap:8px;flex:none}
+.k-score .k-bar{width:44px}
+.k-score b{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;width:22px;text-align:right}
+.kv .opt .end{margin-left:auto;color:var(--good)}
+.kv .word,.k-h .w{color:var(--ink);display:inline-flex;align-items:center;gap:4px}
+.kv .word.d{color:var(--danger)}
+.k-row .h.wr{white-space:normal}
+.t-dark .kv .seg span.on{background:rgba(245,245,245,.24);box-shadow:none}
+.t-dark .k-blk{background:color-mix(in srgb,var(--ink) 18%,var(--canvas))}
+.t-dark .k-blk.lead{background:color-mix(in srgb,var(--bot) 34%,var(--canvas))}
+.t-dark .k-draw .seat.me{fill:var(--ink)}
+.t-dark .k-draw .seat.lead{fill:var(--bot)}
+.t-dark .k-draw .seat.free{fill:none}
+.t-dark .k-draw .seat.lift{fill:#4d4d4d;stroke:rgba(255,255,255,.4)}
+.k-more{font-size:13px;line-height:18px;font-weight:500;padding:4px 0 0 56px;display:flex;align-items:center;gap:4px}
+.k-key i.f{opacity:.26}
+.k-grp .k-key{margin-top:2px}
+/* state marks of a row */
+.k-st{width:24px;height:24px;border-radius:50%;flex:none;display:grid;place-items:center;color:var(--text2)}
+.k-st i{width:10px;height:10px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint)}
+.k-st.dn{background:var(--bot);color:var(--on-bot)}
+.k-st.nd{background:var(--ink);color:var(--on-ink)}
+.k-st.no{color:var(--danger)}
+.k-more.p0{padding-left:0}
+.cmp.tight td{padding:6px 0 6px 12px}
+.cmp tr.gh td{border-top:0;padding:16px 0 4px;font-size:14px;font-weight:600;text-align:left}
+.cmp tr.gh+tr td{border-top:0}
+.cmp td .q{color:var(--text2);font-weight:400}
+/* waiting, old, empty, wrong */
+.k-sk{border-radius:7px;background:var(--fill)}
+.k-state{display:flex;align-items:center;gap:8px;font-size:13px;line-height:18px;color:var(--text2)}
+.k-state .word{margin-left:auto;font-size:13px}
+.k-off{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:14px;background:var(--fill-soft);font-size:13px;line-height:18px;color:var(--text2)}
+.k-off .ic{flex:none;margin-top:1px}
+.k-empty{text-align:center;display:flex;flex-direction:column;align-items:center;gap:3px}
+.k-empty b{font-size:16px;line-height:21px;font-weight:600;margin-top:8px}
+.k-empty span{font-size:13px;line-height:18px;color:var(--text2)}
+/* widgets */
+.kw{display:flex;flex-direction:column;padding:16px}
+.kw .hd{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;line-height:18px}
+.kw .v{font-size:30px;line-height:34px;font-weight:600;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.kw .c{font-size:13px;line-height:17px;color:var(--text2)}
+.kw .r{display:flex;gap:8px;align-items:baseline;font-size:14px;line-height:19px;margin-top:5px;min-width:0}
+.kw .r>span.tm{width:38px;color:var(--text2);font-variant-numeric:tabular-nums;flex:none}
+.kw .k-tick{width:20px;height:20px}
+/* largest text */
+.kx{position:absolute;inset:0;padding:146px 20px 40px;overflow:hidden}
+.kx .l{font-size:28px;line-height:34px;color:var(--text2)}
+.kx .v{font-size:44px;line-height:50px;font-weight:600;letter-spacing:-.6px}
+.kx .h{font-size:34px;line-height:40px;font-weight:500}
+.kx .g{font-size:34px;line-height:40px;font-weight:600;margin-top:22px;display:flex;justify-content:space-between}
+.kx .it{margin-top:18px}
+.kx .tk{display:flex;gap:16px;align-items:flex-start;margin-top:14px}
+.kx .k-tick{width:40px;height:40px;margin-top:2px}
+/* kept */
+.k-kept{display:flex;gap:10px;padding:4px 20px 8px;overflow:hidden}
+.k-kt{width:150px;height:132px;flex:none;border-radius:22px;background:var(--raised);box-shadow:var(--sh-card);padding:12px 14px;display:flex;flex-direction:column}
+.k-kt .hd{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;line-height:18px}
+.k-kt .v{font-size:22px;line-height:27px;font-weight:600;letter-spacing:-.3px;margin-top:auto;white-space:nowrap}
+.k-kt .c{font-size:13px;line-height:17px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kmenu{position:absolute;right:12px;top:112px;z-index:20;margin:0}
+.kmenu .mi{display:flex;align-items:center;gap:12px}
+.kmenu .mi .ic{flex:none}
+.kmenu .mi.d{color:var(--danger)}
+.kmenu hr{border:0;border-top:.5px solid var(--hair);margin:4px 12px}
+.win.app{width:480px}
+.win.app .kpage{padding:66px 28px 84px}
+.sheet .kv .word{font-size:15px}
+/* the free page */
+.cv-top{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:18px;color:var(--text2)}
+.cv-top .ic{flex:none;color:var(--ink)}
+.cv-top b{color:var(--ink);font-weight:500}
+.cv{border-radius:22px;box-shadow:inset 0 0 0 1px var(--hair);background:var(--fill-soft);padding:18px 16px 20px;display:flex;flex-direction:column;align-items:center;gap:12px}
+.cv h4{font-size:22px;line-height:28px;font-weight:600}
+.cv p{font-size:15px;line-height:20px;color:var(--text2);text-align:center}
+.cv .res{font-size:34px;line-height:40px;font-weight:600;letter-spacing:-.6px}
+.cv .btn{height:36px;padding:0 16px;border-radius:18px;background:var(--fill);font-size:15px;font-weight:500;display:inline-flex;align-items:center}
+.cv .fld{height:44px;border-radius:14px;background:var(--raised);box-shadow:inset 0 0 0 1.5px var(--ink);display:flex;align-items:center;padding:0 14px;font-size:17px;gap:2px}
+.cv .fld i{width:2px;height:22px;background:var(--bot);display:block}
+.cv-type{position:absolute;left:0;right:0;bottom:291px;z-index:23;height:42px;background:var(--kb);display:flex;align-items:center;gap:9px;padding:0 14px;font-size:14px;font-weight:500;box-shadow:0 -.5px 0 var(--hair)}
+.ax .np span.n{line-height:42px}
+.kw .k-tick{flex:none}
+.t-light .w4{background:linear-gradient(160deg,#f6c9a8,#f3e7dc)}
+.t-dark .w4{background:linear-gradient(160deg,#3a2b4d,#14121c)}
 </style>
 </head>
 <body>
@@ -915,9 +1037,12 @@ function kChart(o){
 const kSpark=(v,w=52,h=22,tone)=>{const mn=Math.min(...v),mx=Math.max(...v);return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="flex:none;overflow:visible"><path d="${v.map((y,i)=>`${i?'L':'M'}${(i*w/(v.length-1)).toFixed(1)} ${(h-2-(y-mn)/(mx-mn||1)*(h-4)).toFixed(1)}`).join('')}" fill="none" stroke="${tone||'var(--bot)'}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;};
 
 /* list */
-const kH=(t,end='',w=false)=>`<div class="k-h"><span>${t}</span>${end?`<span${w?' class="w"':''}>${end}</span>`:''}</div>`;
+/* A quiet action is ink with a small sign beside it, so that it never reads as a caption. */
+const WI={Keep:'pin',Undo:'undo','Put back':'undo',Add:'plus','Add another':'plus',Reset:'undo',Shuffle:'repeat',Print:'doc',Stop:'','Try now':'repeat','Bring back':'undo','Search again':'repeat',Copy:'copy'};
+const kW=(t,l)=>`<span class="word${l?' l':''}${t==='Stop'?' d':''}">${WI[t]?ic(WI[t],15,2):''}${t}${t in WI?'':ic('fwd',13,2.400)}</span>`;
+const kH=(t,end='',w=false)=>`<div class="k-h"><span>${t}</span>${end?(w?`<span class="w">${WI[end]?ic(WI[end],15,2):''}${end}${end in WI?'':ic('down',13,2.400)}</span>`:`<span>${end}</span>`):''}</div>`;
 const kTick=on=>`<span class="k-tick${on?' on':''}">${on?ic('check',14,2.600):''}</span>`;
-const kRow=o=>`<div class="k-row${o.done?' done':''}${o.cls?' '+o.cls:''}">${o.lead||''}<div class="grow"><div class="h cut">${o.h}</div>${o.d?`<div class="d cut">${o.d}</div>`:''}</div>${o.end||''}</div>`;
+const kRow=o=>`<div class="k-row${o.done?' done':''}${o.cls?' '+o.cls:''}">${o.lead||''}<div class="grow"><div class="h ${o.wrap?'wr':'cut'}">${o.h}</div>${o.d?`<div class="d cut">${o.d}</div>`:''}</div>${o.end||''}</div>`;
 const kVal=(b,s='')=>`<div class="k-val"><b>${b}</b>${s?`<span>${s}</span>`:''}</div>`;
 const kEm=e=>`<div class="tile em" style="width:36px;height:36px;font-size:26px">${e}</div>`;
 const kGrp=(head,rows)=>`<div class="k-grp">${head}<div class="k-list">${rows}</div></div>`;
@@ -928,7 +1053,7 @@ const kEv=(o,bot)=>`<div class="k-ev ${o.st||'next'}"><span class="tm">${o.tm||'
 const kLeg=(t,st='')=>`<div class="k-ev leg ${st}"><span class="tm"></span><span class="nd"></span><div class="grow"><div class="h">${t}</div></div></div>`;
 
 /* calendar */
-const kWeek=days=>`<div class="k-week">${days.map(d=>`<div class="${d.on?'on':d.sel?'sel':''}"><span class="wd">${d.w}</span><span class="dn">${d.n}</span><span class="dt">${'<i></i>'.repeat(d.dots||0)}</span></div>`).join('')}</div>`;
+const kWeek=days=>`<div class="k-week" style="grid-template-columns:repeat(${days.length},1fr)">${days.map(d=>`<div class="${d.on?'on':d.sel?'sel':''}"><span class="wd">${d.w}</span><span class="dn">${d.n}</span><span class="dt">${d.dots?'<i></i>':''}</span></div>`).join('')}</div>`;
 function kMonth(o){ // o.first: column of day 1 (0 is Monday); o.days; o.level: day to 1..4; o.today
   let s=`<div class="k-month">${'MTWTFSS'.split('').map(c=>`<span class="wd">${c}</span>`).join('')}${'<span class="k-cell out"></span>'.repeat(o.first)}`;
   for(let d=1;d<=o.days;d++){const l=o.level[d];s+=`<span class="k-cell${d>o.today?' no':l?' l'+l:''}${d===o.today?' today':''}">${d}</span>`;}
@@ -937,7 +1062,7 @@ function kMonth(o){ // o.first: column of day 1 (0 is Monday); o.days; o.level: 
 function kDay(from,to,hh,evs,now){
   let s=`<div class="k-day" style="height:${(to-from)*hh+10}px">`;
   for(let t=from;t<=to;t++)s+=`<div class="hl" style="top:${(t-from)*hh+5}px">${t}:00</div><div class="hr" style="top:${(t-from)*hh+5}px"></div>`;
-  s+=evs.map(e=>{const hgt=Math.max(22,(e.b-e.a)*hh-3);return `<div class="k-blk${e.lead?' lead':''}${hgt<30?' sm':''}" style="top:${(e.a-from)*hh+6.5}px;height:${hgt}px">${e.t}${e.d?`<span>${e.d}</span>`:''}</div>`;}).join('');
+  s+=evs.map(e=>{const hgt=Math.max(28,(e.b-e.a)*hh-3);return `<div class="k-blk${e.lead?' lead':''}${hgt<32?' sm':''}" style="top:${(e.a-from)*hh+6.5}px;height:${hgt}px">${e.t}${e.d?`<span>${e.d}</span>`:''}</div>`;}).join('');
   if(now)s+=`<div class="k-now" style="top:${(now-from)*hh+4.25}px"></div>`;
   return s+'</div>';
 }
@@ -955,124 +1080,128 @@ const kActs=(...a)=>`<div class="acts">${a.join('')}</div>`;
 const kCard=(bot,title,sub,inner,top='')=>`<div class="card gap" style="--bot:${COL[BOT[bot].c]};--on-bot:${onCol(COL[BOT[bot].c])}">${top}${kv(bot,`<div class="k-head"><span class="t cut">${title}</span><span class="s">${sub}</span></div>${inner}`)}</div>`;
 const kComp=t=>`<div class="fade-bot"></div><div class="comp"><div class="rb">${ic('plus',22)}</div><div class="field"><span>${t}</span><div class="mic">${ic('mic',19)}</div></div></div>`;
 const kPage=(bot,title,inner,o={})=>`${nav({bot,name:title,right:o.right||['pin','dots']})}<div class="kpage"${o.top?` style="padding-top:${o.top}px"`:''}>${kv(bot,inner)}</div>${kComp(o.ask||'Tell '+BOT[bot].n+' what to change')}`;
-const LINES={egg:['9:41','Your day, and two things due'],mara:['9:38','The usual is ordered.'],post:['8:50','Three letters scanned.'],ledger:['9:12','Paper picks: up 4.1% since December'],atlas:['8:40','Lisbon is ready. You leave tomorrow.'],scout:['8:05','Four heat pumps, weighed your way'],pantry:['Yesterday','The starter doubled in five hours.'],coach:['Yesterday','Logged. The fourth this month.'],juno:['Monday','Eight seated, every wish kept.'],fixit:['Sunday','Plumber confirmed for Thursday at 9:00.'],press:['Sunday','Seven stories this morning.'],sprout:['12 Dec','Too cold to plant. I’ll look again in March.']};
-function kSide(sel){
+const LINES={egg:['9:41','Your day, and two things due'],mara:['9:38','The usual is ordered.'],post:['8:50','Three letters scanned.'],ledger:['9:12','Paper picks: up 4.1% since December'],atlas:['8:40','Lisbon tomorrow. One night is still open.'],scout:['8:05','Four heat pumps, weighed your way'],pantry:['Yesterday','The starter doubled in five hours.'],coach:['9:38','Logged. The fourth this month.'],juno:['Monday','Eight seated for the 27th, every wish kept.'],fixit:['Sunday','Plumber confirmed for Thursday at 9:00.'],press:['Sunday','Seven stories this morning.'],sprout:['12 Dec','Too cold to plant. I’ll look again in March.']};
+function kSide(sel,line){
   const pins=['egg','mara','post'];
   return `<div class="mside"><div class="lights"><i></i><i></i><i></i></div><div class="mtop">${mb('search')}${mb('plus')}</div>
   <div class="mpins">${pins.map(k=>mpin(k,'idle',sel===k)).join('')}</div>
-  ${Object.keys(LINES).filter(k=>!pins.includes(k)).map(k=>mrow(k,LINES[k][0],LINES[k][1],{on:sel===k,state:k==='sprout'?'asleep':'idle'})).join('')}
-  <div class="mfoot"><span class="grow" style="font-size:13px;color:var(--text2);padding-left:6px">Nothing needs you</span>${mb('lock','flat')}${mb('repeat','flat')}${mb('sliders','flat')}</div></div>`;
+  ${Object.keys(LINES).filter(k=>!pins.includes(k)&&LINES[k][0]).map(k=>mrow(k,LINES[k][0],k===sel&&line?line:LINES[k][1],{on:sel===k,state:k==='sprout'?'asleep':'idle'})).join('')}
+  <div class="mfoot"><span class="grow"></span>${mb('lock','flat')}${mb('repeat','flat')}${mb('sliders','flat')}</div></div>`;
 }
 const kMHead=(bot,title,sub='')=>`<div class="mhead">${mb('sidebar')}<div class="mpill">${av(bot,20)}<span>${title}</span>${sub?`<span class="l">${sub}</span>`:''}</div><span class="grow"></span>${mb('pin')}${mb('dots')}</div>`;
 const kMComp=t=>`<div class="mcomp"><div class="mb">${ic('plus',17,1.700)}</div><div class="field"><span>${t}</span><div class="mic">${ic('mic',16)}</div></div></div>`;
-const kMPage=(bot,title,sub,left,right,o={})=>`${kSide(bot)}<div class="mmain">${kMHead(bot,title,sub)}<div class="mpage"${o.cols?` style="grid-template-columns:${o.cols}"`:''}>${kv(bot,left)}${kv(bot,right)}</div>${kMComp(o.ask||'Tell '+BOT[bot].n+' what to change')}</div>`;
+const kMPage=(bot,title,sub,left,right,o={})=>`${kSide(bot,o.line)}<div class="mmain">${kMHead(bot,title,sub)}<div class="mpage"${o.cols?` style="grid-template-columns:${o.cols}"`:''}>${kv(bot,left)}${kv(bot,right)}</div>${kMComp(o.ask||'Tell '+BOT[bot].n+' what to change')}</div>`;
 
 </script>
 <script>
 /* ═════════ 1 · A stock picker, on paper ═════════ */
 const PV=walk(7,72,10000,10412.6,95),MK=walk(11,72,10000,10180,60);
 const CX=[{i:0,t:'1 Dec',a:'start'},{i:22,t:'Jan'},{i:44,t:'Feb'},{i:64,t:'Mar'}],kf=v=>(v/1000).toFixed(1)+'k';
-const PICKS=[['HLDN','Halden Tools','Tools maker','24%','+11.2%','2,668.80','up',walk(3,16,10,11.1,.5)],
-  ['BRWT','Brightwater Grid','Power lines','22%','+6.4%','2,340.80','up',walk(5,16,10,10.6,.5)],
-  ['CRVD','Corvid Systems','Software','20%','+3.9%','2,078.00','up',walk(9,16,10,10.4,.6)],
-  ['TSSL','Tessel Foods','Groceries','18%','+1.3%','1,824.20','up',walk(13,16,10,10.1,.4)],
-  ['QLLN','Quillon Health','Clinics','16%','−6.2%','1,500.80','down',walk(17,16,10,9.4,.5)]];
-const pickRow=(p,o={})=>kRow({lead:`<span class="k-mono">${p[0]}</span>`,h:p[1],d:`${p[2]} · ${p[3]}`,cls:o.cls,
-  end:`${o.spark?kSpark(p[7],48,22,p[6]==='down'?'var(--danger)':''):''}${kVal(p[4],p[5])}`});
+const PICKS=[['HLDN','Halden Tools','Sells to trades, not trends','26%','+11.2%','2,668.80','up',walk(3,16,10,11.1,.5)],
+  ['BRWT','Brightwater Grid','Dull, regulated, and it pays','22%','+6.4%','2,340.80','up',walk(5,16,10,10.6,.5)],
+  ['CRVD','Corvid Systems','The one bet on growth','20%','+3.9%','2,078.00','up',walk(9,16,10,10.4,.6)],
+  ['TSSL','Tessel Foods','People eat in any year','18%','+1.3%','1,824.20','up',walk(13,16,10,10.1,.4)],
+  ['QLLN','Quillon Health','Down on a fine. I would wait','14%','−6.2%','1,500.80','down',walk(17,16,10,9.4,.5)]];
+const pickRow=(p,o={})=>kRow({lead:`<span class="k-mono">${p[0]}</span>`,h:p[1],d:p[2],cls:o.cls,
+  end:`${o.spark?kSpark(p[7],48,22,p[6]==='down'?'var(--danger)':''):''}${kVal(p[4],p[3]+' of it')}`});
 const stockLead=kStat({cls:'lead',l:'Worth today, on paper',v:'10,412.60',u:'EUR',dir:'up',c:'412.60 EUR · 4.1% since 1 December'});
 const stockKey=`<div class="k-key"><span><i></i>Your five +4.1%</span><span><i class="q"></i>The market +1.8%</span></div>`;
+const stockWhy=`<div class="k-text"><b>Why these.</b> You said you would rather sleep than watch. So: five steady companies in five trades, little debt, ten years of rising sales.</div>`;
 const stockFix=`<div class="k-fix">Play money: nothing was bought. Past and paper results. Not a forecast.</div>`;
 const stockSeries=[{v:PV,end:1},{v:MK,tone:'quiet'}];
-const stockCard=kCard('ledger','Paper picks','9:12',`${stockLead}${kChart({w:302,h:104,type:'area',series:stockSeries,x:CX,fmt:kf})}
+const stockCard=kCard('ledger','Paper picks','9:12',`${stockLead}<div class="k-text"><b>Steady, little debt, five trades:</b> as you asked.</div>${kChart({w:302,h:104,type:'area',series:stockSeries,x:CX,fmt:kf})}
   <div class="k-list">${PICKS.slice(0,3).map(p=>pickRow(p,{cls:'sm'})).join('')}</div>${stockFix.replace('Play money: nothing was bought. ','')}
-  ${kActs('<span class="word l">Keep</span>','<span class="pill soft">All five</span>')}`);
+  ${kActs(kW('Keep',1),'<span class="pill soft">All five</span>')}`);
 const scrubAt=50,scrubV=PV[scrubAt].toLocaleString('en',{minimumFractionDigits:2})+' EUR';
-section('b1','1 · A stock picker, on paper','“Pick me five shares” is answered with a card, and the card opens into a page that keeps itself up to date without a model call. The number leads, the chart has a real axis and answers to a finger, and the line that says it is play money is put there by code, not by the bot. Blocks: stat, chart, list, a choice of range, one pill.',()=>[
-  phone('1a','In the talk: a card with one lead number, a chart and the three biggest. “Keep” pins it',`${nav({bot:'ledger'})}<div class="chat end">${me('Five shares to hold for years. Play money first.')}${bot('Five picks, on paper since 1 December.')}${stockCard}</div>${comp('Ledger')}`),
-  phone('1b','The page. A finger on the chart reads one day; the rows sort by a tap on “By gain”',kPage('ledger','Paper picks',`${stockLead}${kSeg(['1W','1M','3M','All'],'All')}
+section('b1','1 · A stock picker, on paper','“Pick me five shares” is answered with a card, and the card opens into a page that keeps itself up to date without a model call. The number leads, the chart has a real axis and answers to a finger, and the line that says it is play money is put there by code, not by the bot. Each share of the whole is worked out by code from the rows. Blocks: stat, text, chart, list, a choice of range.',()=>[
+  phone('1a','Asked in December, and brought back today: one lead number, the reason in his own terms, a chart and the three biggest. “Keep” pins it',`${nav({bot:'ledger'})}<div class="chat end">${stamp('1 December')}${me('Five shares to hold for years. Play money first.')}${bot('Five picks. I put 10,000 EUR of play money in today. Nothing real is bought.')}${stamp('Today 9:12')}${bot('Fourteen weeks on: your five are up 4.1%, the market 1.8%.')}${stockCard}</div>${comp('Ledger')}`),
+  phone('1b','The page. A finger on the chart reads one day; the rows sort by a tap on “By gain”',kPage('ledger','Paper picks',`${stockLead}${stockWhy}${kSeg(['1W','1M','3M','All'],'All')}
     ${kChart({w:353,h:156,type:'area',series:stockSeries,x:CX,fmt:kf,scrub:{i:scrubAt,t:'9 February',v:scrubV,w:118}})}${stockKey}${stockFix}
     ${kGrp(kH('The five','By gain',true),PICKS.map(p=>pickRow(p,{spark:1,cls:'sm'})).join(''))}`)),
-  win('1c','On the Mac the same data takes two columns: the lead and its chart, then the rows and the one black pill',kMPage('ledger','Paper picks','as of 9:12',
+  win('1c','On the Mac the same data takes two columns: the lead and its chart, then the reason and the rows',kMPage('ledger','Paper picks','as of 9:12',
     `${stockLead}<div style="width:260px">${kSeg(['1W','1M','3M','All'],'All')}</div>${kChart({w:520,h:300,type:'area',series:stockSeries,x:CX,fmt:kf,scrub:{i:scrubAt,t:'9 February',v:scrubV,w:118}})}${stockKey}
     ${kStats([{l:'Put in',v:'10,000',u:'EUR'},{l:'Best',v:'+11.2%',c:'Halden Tools'},{l:'Worst',v:'−6.2%',c:'Quillon Health'}])}${stockFix}`,
-    `${kGrp(kH('The five','By gain',true),PICKS.map(p=>pickRow(p,{spark:1})).join(''))}
-    ${kGrp(kH('Why these'),'<div class="k-text">Five steady companies in five different trades, each with little debt and ten years of rising sales. I left out anything that doubled last year.</div>')}
-    ${kActs('<span class="word l">How I picked</span>','<span class="pill">Rebalance on paper</span>')}`)),
+    `${stockWhy}${kGrp(kH('The five','By gain',true),PICKS.map(p=>pickRow(p,{spark:1})).join(''))}
+    ${kActs(kW('How I picked',1),'<span class="pill soft">Tell me each quarter</span>')}`)),
 ]);
 
 /* ═════════ 2 · Today ═════════ */
-const WEEK=[['M',8,2],['T',9,1],['W',10,3],['T',11,3,1],['F',12,1],['S',13,2],['S',14,0]].map(([w,n,dots,on])=>({w,n,dots,on}));
+const WEEK=[['M',8,1],['T',9,1],['W',10,1],['T',11,1,1],['F',12,1],['S',13,1],['S',14,0]].map(([w,n,dots,on])=>({w,n,dots,on}));
 const DAY=[{a:10,b:10.5,t:'Stand-up'},{a:11,b:12.5,t:'Budget review',d:'Room 2'},{a:13,b:14,t:'Lunch with Noor',d:'Trattoria Example'},{a:15.5,b:16.25,t:'Dentist',d:'leave by 15:05',lead:1},{a:18,b:18.5,t:'Pick up the print',d:'papermill.example'}];
 const REM=[{h:'Call the landlord about the heating',d:'<span class="late">Was due at 9:00</span>'},{h:'Renew the parking permit',d:'Today'},{h:'Water the basil',d:'Done at 7:50',done:1},{h:'Book the car service',d:'Tomorrow'}];
 const remRow=r=>kRow({lead:kTick(r.done),h:r.h,d:r.d,done:r.done});
 const todayCard=kCard('egg','Thursday 11 March','9:41',`${kWeek(WEEK)}
-  <div class="k-list">${[['10:00','Stand-up','In 19 minutes'],['11:00','Budget review','Room 2, until 12:30'],['15:30','Dentist','Leave by 15:05']].map(e=>kRow({lead:`<span class="tm">${e[0]}</span>`,h:e[1],d:e[2],cls:'sm'})).join('')}</div>
-  ${kGrp(kH('Due','2'),REM.slice(0,2).map(remRow).join(''))}${kActs('<span class="word l">Tomorrow</span>','<span class="pill soft">The whole day</span>')}`);
-section('b2','2 · Today','The calendar and the reminders in one view. A tick is the owner’s own act: it marks the reminder done at once, with no model and no question, also without a connection. The next thing that needs leaving for is the one tinted block. Blocks: calendar as a week and as a day, list with ticks, stat.',()=>[
+  <div class="k-list">${[['10:00','Stand-up','In 19 minutes'],['11:00','Budget review','Room 2, until 12:30'],['13:00','Lunch with Noor','Trattoria Example']].map(e=>kRow({lead:`<span class="tm">${e[0]}</span>`,h:e[1],d:e[2],cls:'sm'})).join('')}<div class="k-more">2 more: the dentist at 15:30, the print at 18:00${ic('fwd',13,2.400)}</div></div>
+  ${kGrp(kH('Due today','2'),REM.slice(0,2).map(remRow).join(''))}${kActs(kW('Tomorrow',1),'<span class="pill soft">The whole day</span>')}`);
+section('b2','2 · Today','The calendar and the reminders in one view. A tick is the owner’s own act: it marks the reminder done at once, with no model and no question, also without a connection. The next thing that needs leaving for is the one tinted block. A dot under a day, the hours booked, “free from” and the count of what is due are all worked out by code from the same rows, so they cannot disagree. A list that is cut says what it leaves out. Blocks: calendar as a week and as a day, list with ticks, stat.',()=>[
   phone('2a','The morning card: the week, what is next, what is due',`${nav({bot:'egg'})}<div class="chat end">${bot('Morning. A full day, and the call about the heating is overdue.')}${todayCard}</div>${comp('Poppy')}`),
   phone('2b','The page: the day with the line of now, and reminders to tick',kPage('egg','Today',`${kWeek(WEEK)}${kDay(8,19,30,DAY,9.68)}${kGrp(kH('Reminders','Add',true),REM.map(remRow).join(''))}`,{ask:'Ask Poppy, or add a reminder'})),
   win('2c','Mac: the day at full height beside the week, the reminders and what tomorrow starts with',kMPage('egg','Today','Thursday 11 March',
     `${kWeek(WEEK)}${kDay(8,19,42,DAY,9.68)}`,
-    `${kStats([{l:'In meetings',v:'2 h'},{l:'Free from',v:'16:15'},{l:'Due',v:'3'}])}${kGrp(kH('Reminders','Add',true),REM.map(remRow).join(''))}
+    `${kStats([{l:'Booked',v:'4 h 15'},{l:'Free from',v:'18:30'},{l:'Due today',v:'2'}])}${kGrp(kH('Reminders','Add',true),REM.map(remRow).join(''))}
     ${kGrp(kH('Tomorrow'),kRow({lead:'<span class="tm">5:40</span>',h:'Taxi to the airport',d:'Atlas has the trip to Lisbon',end:av('atlas',24)})+kRow({lead:'<span class="tm">7:10</span>',h:'Larkwing LW 482',d:'Seat 4C, one bag'}))}`,{ask:'Ask Poppy, or add a reminder'})),
 ]);
 
 </script>
 <script>
 /* ═════════ 3 · A tracker ═════════ */
-const HEAD={2:2,5:3,9:1,11:3},SLEEP=[7.2,6.9,7.5,6.8,5.4,7.1,7.4,5.1,6.8,7.3,7.0,7.0,7.2,4.9];
+const HEAD={2:2,5:4,9:1,11:3},SLEEP=[7.2,6.9,7.5,6.8,5.4,7.1,7.4,5.1,6.8,7.3,7.0,7.0,7.2,4.9];
 const trkLead=kStat({cls:'lead big',v:'4',u:'headaches this month',c:'Three came after a night under 6 hours.'});
 const trkMonth=kMonth({first:0,days:31,level:HEAD,today:11});
 const sleepChart=(w,h)=>kChart({w,h,type:'bar',series:[{v:SLEEP}],hi:[4,7,11,13],tk:[0,3,6,9],goal:{v:6},fmt:v=>v?v+' h':'',x:[{i:0,t:'26 Feb'},{i:7,t:'5 Mar'},{i:13,t:'Today',a:'end'}]});
+const sleepKey=`<div class="k-key"><span><i></i>The night before a headache</span><span><i class="f"></i>Other nights</span></div>`;
 const trkLog=`${kSlider('How bad','6 of 10',60)}${kGrp(kH('What came before'),kChips([['Short night','on'],'Screen late',['Stress','on'],'No lunch','Weather','Wine'],true))}`;
 const trkLast=[['Today','6 of 10','Short night, stress','4 h 50'],['Tue 9 March','3 of 10','Weather','7 h 00'],['Fri 5 March','7 of 10','Short night, no lunch','5 h 05'],['Tue 2 March','5 of 10','Short night','5 h 25']].map(r=>kRow({h:`${r[0]} · ${r[1]}`,d:r[2],end:kVal(r[3],'slept'),cls:'sm'})).join('');
-section('b3','3 · A tracker','Said once in the talk, kept as rows, and drawn so that the pattern shows by itself. The month is a grid whose tint is the strength; the bars are the nights before, with the bad ones at full colour. Logging the next one is a slider and a few chips, written straight to the tracker with no model. Blocks: stat, calendar as a month, chart, slider, choice, list.',()=>[
+section('b3','3 · A tracker','Said once in the talk, kept as rows, and drawn so that the pattern shows by itself. The month is a grid whose tint is the strength; the bars are the nights before, with the bad ones at full colour. The bars at full colour have their key under the chart. Logging is a slider and a few chips, written straight to the tracker with no model; a form that would write a row that exists says so. Blocks: stat, calendar as a month, chart, slider, choice, list.',()=>[
   phone('3a','Told in passing. The answer is short, the card shows the month, and “Undo” takes the entry back',`${nav({bot:'coach'})}<div class="chat end">${me('Headache again. About a 6. Slept badly.')}${bot('Logged for today: 6 of 10, after 4 h 50 of sleep.')}
-    ${kCard('coach','Headaches','March',`${trkLead}${trkMonth}${kActs('<span class="word l">Undo</span>','<span class="pill soft">Open</span>')}`)}</div>${comp('Coach')}`),
-  phone('3b','The page: the month, and the nights before each one',kPage('coach','Headaches',`${trkLead}${trkMonth}${kGrp(kH('Sleep, the night before','14 nights'),sleepChart(353,128))}`,{ask:'Ask Coach about this'})),
-  phone('3c','Further down: log one by hand. The pill writes a row; nothing is asked',kPage('coach','Headaches',`${kGrp(kH('Sleep, the night before','14 nights'),sleepChart(353,128))}${kGrp(kH('Log one'),trkLog)}<div class="pill big">Log it</div>${kGrp(kH('Last ones','4'),trkLast)}`,{ask:'Ask Coach about this'})),
+    ${kCard('coach','Headaches','March',`${trkLead}${trkMonth}${kActs(kW('Undo',1),'<span class="pill soft">Open</span>')}`)}</div>${comp('Coach')}`),
+  phone('3b','The page: the month, and the nights before each one',kPage('coach','Headaches',`${trkLead}${trkMonth}${kGrp(kH('Sleep, the night before','14 nights'),sleepChart(353,128)+sleepKey)}`,{ask:'Ask Coach about this'})),
+  phone('3c','Further down. Today is logged already, so the form says so and changes that row; “Add another” starts an empty one',kPage('coach','Headaches',`${kGrp(kH('Sleep, the night before','14 nights'),sleepChart(353,128)+sleepKey)}${kGrp(kH('Today’s entry','Add another',true),trkLog)}<div class="pill big">Save the change</div>${kGrp(kH('Last ones','4'),trkLast)}`,{ask:'Ask Coach about this'})),
   win('3d','Mac: three months at a glance, the chart, and the log beside them',kMPage('coach','Headaches','11 entries since January',
     `${trkLead}<div class="k-3">${[['January',4,31,{6:2,14:1,15:3,27:2}],['February',0,28,{3:1,11:3,19:2}],['March',0,31,HEAD]].map(m=>`<div><div class="nm">${m[0]}</div>${kMonth({first:m[1],days:m[2],level:m[3],today:m[0]==='March'?11:99})}</div>`).join('')}</div>
-    ${kGrp(kH('Sleep, the night before','14 nights'),sleepChart(520,170))}`,
-    `${kGrp(kH('Log one'),trkLog)}${kActs('<span class="pill">Log it</span>')}${kGrp(kH('Last ones','4'),trkLast)}`,{ask:'Ask Coach about this'})),
+    ${kGrp(kH('Sleep, the night before','14 nights'),sleepChart(520,170)+sleepKey)}`,
+    `${kGrp(kH('Today’s entry','Add another',true),trkLog)}${kActs('<span class="pill">Save the change</span>')}${kGrp(kH('Last ones','4'),trkLast)}`,{ask:'Ask Coach about this'})),
 ]);
 
 /* ═════════ 4 · A trip as a timeline ═════════ */
 function kMap(w,h,o){
   const P=o.pts.map(p=>[+(p[0]*w).toFixed(1),+(p[1]*h).toFixed(1)]),mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
   let d=`M${P[0]}`;for(let i=1;i<P.length-1;i++)d+=`Q${P[i]} ${mid(P[i],P[i+1])}`;d+=`L${P[P.length-1]}`;
-  const road=(a)=>`<path class="rd" d="M${a.map((v,i)=>(i%2?v*h:v*w).toFixed(0)).join(' ')}"/>`;
-  return `<div class="k-map" style="height:${h}px"><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
-  <path class="wt" d="M0 ${h*.74}C${w*.22} ${h*.66} ${w*.4} ${h*.9} ${w*.62} ${h*.82}S${w*.88} ${h*.6} ${w} ${h*.64}V${h}H0Z"/>
-  <ellipse class="pk" cx="${w*.3}" cy="${h*.24}" rx="${w*.13}" ry="${h*.15}"/><ellipse class="pk" cx="${w*.84}" cy="${h*.3}" rx="${w*.08}" ry="${h*.12}"/>
-  ${road([0,.5,.35,.44,.7,.52,1,.42])}${road([.18,0,.24,.4,.2,.72])}${road([.55,0,.5,.45,.58,.8])}${road([.78,0,.74,.6])}${road([0,.14,.5,.2,1,.1])}
-  <path class="rt" d="${d}"/>
-  ${o.stops.map((s,i)=>`<circle class="st${s.me?' me':''}" cx="${P[s.at][0]}" cy="${P[s.at][1]}" r="11"/><text x="${P[s.at][0]}" y="${P[s.at][1]+4.2}">${i+1}</text>`).join('')}</svg>
-  ${o.stops.filter(s=>s.t).map(s=>`<span class="lb" style="left:${P[s.at][0]+(s.dx??16)}px;top:${P[s.at][1]-12+(s.dy||0)}px">${s.t}</span>`).join('')}</div>`;
+  const ln=(c,a)=>`<path class="${c}" d="M${a.map((v,i)=>(i%2?v*h:v*w).toFixed(0)).join(' ')}"/>`;
+  const grid=[...Array(11)].map((_,i)=>ln('r2',[.04+i*.095,0,-.02+i*.095,1])).join('')+[...Array(7)].map((_,i)=>ln('r2',[0,.08+i*.13,1,.02+i*.13])).join('');
+  const stops=o.stops.slice(0,o.only||9);
+  const dot=s=>{const [x,y]=P[s.at];return `${s.st==='now'?`<circle class="halo" cx="${x}" cy="${y}" r="15"/>`:''}<circle class="st" cx="${x}" cy="${y}" r="${s.st==='now'?8:6.500}"${s.st?' style="fill:var(--bot)"':''}/>`;};
+  const lab=s=>{const [x,y]=P[s.at],sd=s.side||'r';return `<span class="lb" style="${sd==='r'?`left:${x+13}px;top:${y-12}px`:sd==='l'?`left:${x-13}px;top:${y-12}px;transform:translateX(-100%)`:sd==='t'?`left:${x}px;top:${y-38}px;transform:translateX(-50%)`:`left:${x}px;top:${y+13}px;transform:translateX(-50%)`}">${s.t}</span>`;};
+  return `<div class="k-map" style="height:${h}px"><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${grid}
+  <ellipse class="pk" cx="${w*.2}" cy="${h*.22}" rx="${w*.1}" ry="${h*.14}"/><ellipse class="pk" cx="${w*.56}" cy="${h*.2}" rx="${w*.06}" ry="${h*.1}"/>
+  <path class="wt" d="M0 ${h*.8}C${w*.2} ${h*.7} ${w*.4} ${h*.96} ${w*.62} ${h*.86}S${w*.88} ${h*.66} ${w} ${h*.7}V${h}H0Z"/>
+  ${ln('r1',[0,.52,.3,.46,.66,.36,1,.4])}${ln('r1',[.36,0,.33,.5,.38,.78])}${ln('r1',[.78,0,.74,.4,.8,.72])}
+  <text x="${w*.12}" y="${h*.4}">Baixa</text><text x="${w*.4}" y="${h*.8}">Alfama</text><text x="${w*.9}" y="${h*.54}">Oriente</text><text class="w" x="${w*.3}" y="${h*.94}">Tejo</text>
+  <path class="rc" d="${d}"/><path class="rt" d="${d}"/>${stops.map(dot).join('')}</svg>${stops.map(lab).join('')}</div>`;
 }
-const LIS={pts:[[.92,.13],[.8,.3],[.7,.36],[.62,.5],[.52,.58],[.45,.5],[.36,.56],[.22,.46],[.1,.3]],stops:[{at:0,t:'Airport',dx:-74},{at:2,me:1,t:'Rondo'},{at:4,t:'Casa do Largo',dy:22,dx:-40},{at:6},{at:8,t:'Sintra'}]};
-const tripDays=[['F',12,3,1],['S',13,2],['S',14,1],['M',15,2],['T',16,0],['W',17,1],['T',18,2]].map(([w,n,dots,on])=>({w,n,dots,on}));
-const tripGap=kRow({lead:`<div class="tile sm" style="color:var(--danger)">${ic('warn',18,2)}</div>`,h:'No room for Sunday night',d:'Sintra, 14 to 15 March',end:'<span class="pill soft sm">Find one</span>',cls:'sm'});
-const TRIP=[{tm:'5:40',h:'Taxi to the airport',st:'done'},{tm:'7:10',h:'Larkwing LW 482 to Lisbon',d:'Seat 4C · landed 8:56, four minutes early',st:'done'},
+const LIS={pts:[[.9,.1],[.84,.2],[.74,.3],[.7,.42],[.64,.54],[.5,.5],[.4,.56],[.28,.66]],stops:[{at:0,t:'Airport',st:'done',side:'l'},{at:1,t:'Rondo',st:'now',side:'b'},{at:4,t:'Casa do Largo',side:'b'},{at:5,t:'Tasca Example',side:'t'},{at:7,t:'Dinner',side:'l'}]};
+const tripDays=[['F',12,1,1],['S',13,1],['S',14,0],['M',15,1],['T',16,0],['W',17,1],['T',18,0],['F',19,1]].map(([w,n,dots,on])=>({w,n,dots,on}));
+const tripGap=kRow({lead:`<div class="tile sm" style="color:var(--danger)">${ic('warn',18,2)}</div>`,h:'No room for Sunday night',d:'Sintra, 14 to 15 March',end:'<span class="pill soft sm">Find one</span>',cls:'sm',wrap:1});
+const TRIP=[{tm:'5:40',h:'Taxi to the airport',st:'done'},{tm:'7:10',h:'Larkwing LW 482 to Lisbon',d:'Seat 4C · at the airport 8:56, four minutes early',st:'done'},
   {tm:'9:40',h:'Rondo desk, terminal 1',d:'Your compact car. Show the licence and code ••42.',st:'now',x:'<span class="pill soft sm">Show the booking</span>'},
   {leg:'25 minutes by car'},{tm:'11:00',h:'Casa do Largo',d:'Bags only. The room is ready at 15:00.'},{tm:'13:00',h:'Lunch at Tasca Example',d:'A table for two, booked'},
   {tm:'16:00',h:'Tram 28 and the old town',d:'An idea. Nothing is booked.'},{tm:'20:00',h:'Dinner by the river',d:'Booked for two'}];
 const tripTl=(a,bot='atlas')=>`<div class="k-tl">${a.map(e=>e.leg?kLeg(e.leg):kEv(e,bot)).join('')}</div>`;
-const COSTS=[['✈️','Flights','42,000 points and fees','96 EUR','Paid'],['🚗','Rondo, 7 days','With your code','212 EUR','Paid today'],['🛏️','Casa do Largo, 5 nights','Breakfast included','540 EUR','Pay there'],['🏡','Sintra, 1 night','Not booked yet','about 110','Open'],['🍽️','Meals and trams','From your last three trips','about 440','A guess']];
+const COSTS=[['✈️','Flights','42,000 points and fees','96 EUR','Paid'],['🚗','Rondo, 7 days','With your code','212 EUR','Paid today'],['🛏️','Casa do Largo, 6 nights','108 EUR a night, with breakfast','648 EUR','Pay there'],['🏡','Sintra, 1 night','Not booked yet','about 110','Open'],['🍽️','Meals and trams','From your last three trips','about 440','A guess']];
 const costRows=COSTS.map(c=>kRow({lead:kEm(c[0]),h:c[1],d:c[2],end:kVal(c[3],c[4]),cls:'sm'})).join('');
 const tripCodes=['Larkwing','Rondo','Casa do Largo'].map((n,i)=>kRow({h:n,end:`<span class="chip" style="background:var(--fill)">${ic('lock',13,2)}••${['7Q','42','18'][i]}</span>`,cls:'sm'})).join('');
-const costLead=`${kStat({cls:'lead',l:'Paid so far',v:'308',u:'of about 1,400 EUR'})}${kBar(.22)}`;
-section('b4','4 · A trip as a timeline','One view for the whole trip. The map leads, the week picks the day, and the timeline shows where things stand: what is done carries the bot’s colour, and the bot’s own face marks now. A gap the bot found is a row with one soft pill, which asks the bot and books nothing. Blocks: map, tabs, calendar as a week, timeline, list, stat with a bar.',()=>[
+const costLead=`${kStat({cls:'lead',l:'Paid so far',v:'308',u:'of about 1,500 EUR'})}${kBar(.205)}`;
+section('b4','4 · A trip as a timeline','One view for the whole trip. The map leads, the days of the trip pick the day, every pin on the map is a line of the timeline, and the timeline shows where things stand: what is done carries the bot’s colour, and the bot’s own face marks now. A gap the bot found is a row with one soft pill, which asks the bot and books nothing. Blocks: map, tabs, calendar as a week, timeline, list, stat with a bar.',()=>[
   phone('4a','Asked on the day. The card leads with the map and tells the one open thing',`${nav({bot:'atlas'})}<div class="chat end">${me('How does Lisbon look?')}${bot('On time so far. One night is still open.')}
-    ${kCard('atlas','Lisbon · 12 to 19 March','9:41',`${tripTl(TRIP.slice(1,3))}${tripGap}${kActs('<span class="word l">Costs</span>','<span class="pill soft">The whole trip</span>')}`,kMap(334,128,LIS))}</div>${comp('Atlas')}`),
-  phone('4b','The page, on “Plan”: map, the days of the trip, and today as a timeline',kPage('atlas','Lisbon',`${kTabs(['Plan','Costs','Papers'],'Plan')}${kMap(353,150,LIS)}${kWeek(tripDays)}${tripTl(TRIP)}`,{ask:'Ask Atlas, or change the plan'})),
+    ${kCard('atlas','Lisbon · 12 to 19 March','9:41',`${tripTl(TRIP.slice(1,3))}${tripGap}${kActs(kW('Costs',1),'<span class="pill soft">The whole trip</span>')}`,kMap(334,132,{...LIS,only:3}))}</div>${comp('Atlas')}`),
+  phone('4b','The page, on “Plan”: map, the days of the trip, and today as a timeline',kPage('atlas','Lisbon',`${kTabs(['Plan','Costs','Papers'],'Plan')}${kMap(353,176,LIS)}${kWeek(tripDays)}${tripTl(TRIP)}`,{ask:'Ask Atlas, or change the plan'})),
   phone('4c','“Costs”: one number with its bar, then where it goes',kPage('atlas','Lisbon',`${kTabs(['Plan','Costs','Papers'],'Costs')}${costLead}${kGrp(kH('Where it goes','5'),costRows)}${tripGap}${kGrp(kH('Booking codes'),tripCodes)}`,{ask:'Ask Atlas, or change the plan'})),
-  win('4d','Mac: the trip beside the talk, in the panel where a bot’s computer also stands',`${kSide('atlas')}<div class="mmain"><div class="mhead">${mb('sidebar')}<div class="mpill">${av('atlas',20)}<span>Atlas</span></div><span class="grow"></span>${mb('display')}${mb('dots')}</div>
+  win('4d','Mac: the trip beside the talk, in the panel where a bot’s computer also stands',`${kSide('atlas','On time so far. One night is still open.')}<div class="mmain"><div class="mhead">${mb('sidebar')}<div class="mpill">${av('atlas',20)}<span>Atlas</span></div><span class="grow"></span>${mb('display')}${mb('dots')}</div>
     <div class="mchat">${stamp('Today 9:41')}${me('How does Lisbon look?').replace(' gap','')}${bot('On time so far. You landed four minutes early and the car is waiting at Rondo. One night is still open: Sunday in Sintra.')}
     <div class="card"><div class="frow" style="padding:10px 12px;background:var(--fill-soft)">${tile('pin','sm')}<div class="grow"><div class="med cut">Lisbon · 12 to 19 March</div><div class="s13 t2 cut">Open beside the talk</div></div></div></div>
     ${me('Find a room in Sintra under 120.')}${live('atlas','Looking at four places in Sintra')}</div>${kMComp('Ask Atlas')}</div>
     <div class="stage" style="width:600px"><div class="row" style="gap:10px">${av('atlas',30,'working')}<div class="grow"><div class="med" style="font-size:14px;line-height:18px">Lisbon</div><div class="t2 cut" style="font-size:13px;line-height:17px">12 to 19 March · Friday, day 1 of 8</div></div>${mb('pin','flat')}${mb('expand','flat')}${mb('x','flat')}</div>
-    ${kv('atlas',`${kMap(564,170,LIS)}<div class="k-2" style="grid-template-columns:320px 1fr">${tripTl(TRIP.slice(1))}<div class="kv" style="gap:16px">${costLead}${kGrp(kH('Open'),tripGap.replace('<span class="pill soft sm">Find one</span>',''))}${kGrp(kH('Booking codes'),tripCodes)}</div></div>`)}</div>`),
+    ${kv('atlas',`${kMap(564,190,LIS)}<div class="k-2" style="grid-template-columns:320px 1fr">${tripTl(TRIP.slice(1))}<div class="kv" style="gap:16px">${costLead}${kGrp(kH('Open'),tripGap.replace('<span class="pill soft sm">Find one</span>',''))}${kGrp(kH('Booking codes'),tripCodes)}</div></div>`)}</div>`),
 ]);
 
 /* ═════════ 5 · A table plan (the first odd one) ═════════ */
@@ -1093,16 +1222,185 @@ function kSeats(w,h,o={}){
 const GUESTS=[{n:'Ilse'},{n:'Kim',lead:1},{n:'Noor'},{n:'Tam'},{n:'Bea'},{n:'You',me:1},{n:'Ade'},{n:'Rui'}];
 const GDRAG=GUESTS.map((g,i)=>i===6?{...g,lift:{to:4,d:[16,-22]}}:g);
 const wishes=bad=>kChips([['Kim beside Noor','ok'],['Tam and Rui apart','ok'],['Ilse near the kitchen','ok'],['Ade away from the door',bad?'bad':'ok'],['You at the long side','ok']],true);
+const wishFrom=`<div class="k-text">Two are yours. Three come from what Juno remembers: Ilse helps in the kitchen, Ade feels the draught, and you like the long side.</div>`;
 const guestRows=[['Kim','Birthday'],['Noor','No fish'],['Ilse','Leaves at ten'],['Ade','Brings the cake']].map(g=>kRow({lead:`<span class="k-mono" style="border-radius:50%;font-size:14px">${g[0][0]}</span>`,h:g[0],d:g[1],cls:'sm'})).join('');
-section('b5','5 · A table plan','The first of the odd ones: who sits where. The bot sends a room, a table, seats and names, and the kit draws them, keeps every seat large enough for a finger and writes each name at a size that can be read. A guest is moved by dragging; the wishes below are checked again by code at once, with no model. The birthday seat is the one in full colour. Blocks: drawing, choice shown as kept and broken wishes, list with a stepper.',()=>[
-  phone('5a','Asked in one sentence. The card is the table',`${nav({bot:'juno'})}<div class="chat end">${me('Seat eight for Saturday. Kim beside Noor, and keep Tam and Rui apart.')}${bot('Here is a table where every wish holds.')}
-    ${kCard('juno','Saturday dinner','8 seats',`${kSeats(302,258,{guests:GUESTS,r:21})}${kActs('<span class="word l">Shuffle</span>','<span class="pill soft">Open</span>')}`)}</div>${comp('Juno')}`),
-  phone('5b','On the page a guest is dragged to another seat. One wish breaks, and says so at once',kPage('juno','Saturday dinner',`${kSeats(353,300,{guests:GDRAG})}${kGrp(kH('Wishes','4 of 5 kept'),wishes(true))}
-    <div class="k-list">${kRow({h:'Seats at the table',d:'The table takes up to ten',end:kStep(8),cls:'sm'})}${kRow({h:'Ade would sit by the door',d:'Let go here to swap with Bea',end:'<span class="word">Put back</span>',cls:'sm'})}</div>`,{ask:'Tell Juno who else is coming'})),
-  win('5c','Mac: the table large, the wishes and the guests beside it',kMPage('juno','Saturday dinner','8 seats, 5 wishes',
+section('b5','5 · A table plan','The first of the odd ones: who sits where. The bot sends a room, a table, seats and names, and the kit draws them, keeps every seat large enough for a finger and writes each name at a size that can be read. A guest is moved by dragging; the wishes below are checked again by code at once, with no model. The birthday seat is the one in full colour. Blocks: drawing, choice shown as kept and broken wishes, text, list.',()=>[
+  phone('5a','Asked in one sentence. The card is the table',`${nav({bot:'juno'})}<div class="chat end">${me('Seat eight for the 27th. Kim beside Noor, and keep Tam and Rui apart.')}${bot('Every wish holds: your two, and three I knew of.')}
+    ${kCard('juno','Dinner on the 27th','8 seats',`${kSeats(302,258,{guests:GUESTS,r:21})}${kActs(kW('Shuffle',1),'<span class="pill soft">Open</span>')}`)}</div>${comp('Juno')}`),
+  phone('5b','On the page a guest is dragged to another seat. One wish breaks, and says so at once',kPage('juno','Table plan',`${kSeats(353,300,{guests:GDRAG})}${kGrp(kH('Wishes','4 of 5 kept'),wishes(true))}${wishFrom}
+    <div class="k-list">${kRow({h:'Ade would sit by the door',d:'Let go here to swap with Bea',end:kW('Put back'),cls:'sm'})}</div>`,{ask:'Tell Juno who else is coming'})),
+  win('5c','Mac: the table large, the wishes and the guests beside it',kMPage('juno','Dinner on the 27th','8 seats, 5 wishes',
     `${kSeats(520,440,{guests:GUESTS,r:30})}<div class="k-text">Drag a guest onto another seat to swap the two.</div>`,
-    `${kGrp(kH('Wishes','5 of 5 kept'),wishes(false))}${kGrp(kH('Guests','8'),guestRows+kRow({h:'Seats at the table',end:kStep(8)}))}
-    ${kActs('<span class="word l">Print</span>','<span class="pill soft">Shuffle</span>')}`,{ask:'Tell Juno who else is coming'})),
+    `${kGrp(kH('Wishes','5 of 5 kept'),wishes(false))}${wishFrom}${kGrp(kH('With a note','4 of 8'),guestRows)}
+    ${kActs(kW('Print',1),'<span class="pill soft">Shuffle</span>')}`,{ask:'Tell Juno who else is coming'})),
+]);
+
+</script>
+<script>
+/* ═════════ 6 · A tier list ═════════ */
+const kTier=(l,items,cls='')=>`<div class="k-tier"><span class="tl ${cls}">${l}</span><div class="k-chips wrap">${items.map(i=>`<span class="k-tok${i[2]?' '+i[2]:''}"><span>${i[0]}</span><span>${i[1]}</span></span>`).join('')}</div></div>`;
+const TIERS=(drag)=>`<div>${kTier('S',[['🔥','Forno Example'],['🍕','Lupa']].concat(drag?[['🧀','Red Oven','ghost']]:[]),'s')}${kTier('A',[['🌿','Dough and Co'],['🧄','Nonna’s Corner']].concat(drag?[['🧀','Red Oven','lift']]:[['🧀','Red Oven']]),'a')}${kTier('B',[['🍅','Slice Yard'],['🫒','Mila'],['🌶️','Crust']],'b')}${kTier('C',[['🥫','Pronto 24']])}</div>`;
+const untried=kChips(['Tavola Nord','Il Forno Due','Pizza Lab'],true);
+section('b6','6 · A tier list','A board: lanes that hold tokens, moved with a finger. The order is the owner’s and is kept on the device and at home; the bot reads it the next time it suggests where to eat. The top lane is the one in full colour. Blocks: board, choice, list.',()=>[
+  phone('6a','Made from the places the owner already rated in passing',`${nav({bot:'mara'})}<div class="chat end">${me('Rank the pizza places we tried this year.')}${bot('From what you said after each visit. Move anything I got wrong.')}
+    ${kCard('mara','Pizza in town','9 places',`${TIERS(false)}${kActs(kW('Keep',1),'<span class="pill soft">Open</span>')}`)}</div>${comp('Mara')}`),
+  phone('6b','A token in flight to the top lane; its old place stays marked until it lands',kPage('mara','Pizza in town',`${TIERS(true)}${kGrp(kH('Not tried yet','3'),untried)}
+    <div class="k-list">${kRow({lead:kEm('🔥'),h:'Forno Example',d:'Four visits. “Best crust in town,” in May',end:kVal('S','since May'),cls:'sm'})}${kRow({lead:kEm('🧀'),h:'Red Oven',d:'Two visits. Up from B in October',end:kVal('A','moving'),cls:'sm'})}</div>`,{ask:'Tell Mara about a new place'})),
+  win('6c','Mac: the board, and beside it why each place stands where it does',kMPage('mara','Pizza in town','9 places, 3 not tried',
+    `${TIERS(false)}${kGrp(kH('Not tried yet','3'),untried)}`,
+    `${kStats([{l:'Visits this year',v:'17'},{l:'Most often',v:'Lupa',c:'6 times'}])}${kGrp(kH('What you said'),[['🔥','Forno Example','“Best crust in town.”','May'],['🍕','Lupa','“Always the same, always good.”','August'],['🧀','Red Oven','“Much better with the new oven.”','October'],['🥫','Pronto 24','“Only when everything else is shut.”','March']].map(r=>kRow({lead:kEm(r[0]),h:r[1],d:r[2],end:`<span class="s13 t2">${r[3]}</span>`})).join(''))}`,{ask:'Tell Mara about a new place'})),
+]);
+
+/* ═════════ 7 · A sourdough log ═════════ */
+const loaf=(w,h)=>`<svg viewBox="0 0 240 150" preserveAspectRatio="xMidYMid slice" width="${w}" height="${h}" style="display:block"><defs><linearGradient id="lf1" x2="0" y2="1"><stop stop-color="#f6ead6"/><stop offset="1" stop-color="#ead4ae"/></linearGradient><radialGradient id="lf2" cx=".4" cy=".3"><stop stop-color="#e0a763"/><stop offset="1" stop-color="#a8642a"/></radialGradient></defs><rect width="240" height="150" fill="url(#lf1)"/><rect y="112" width="240" height="38" fill="#c9a877"/><ellipse cx="104" cy="118" rx="70" ry="8" opacity=".14"/><ellipse cx="104" cy="88" rx="66" ry="36" fill="url(#lf2)"/><path d="M62 80c18-16 60-20 84-4M70 94c20-14 52-16 70-6M84 104c14-8 34-9 46-4" fill="none" stroke="#f7e6c4" stroke-width="3.500" stroke-linecap="round"/><rect x="186" y="62" width="34" height="56" rx="6" fill="#fff" opacity=".55"/><rect x="186" y="84" width="34" height="34" rx="6" fill="#efe2c4"/><circle cx="196" cy="96" r="2.500" fill="#fff"/><circle cx="208" cy="104" r="2" fill="#fff"/><circle cx="202" cy="90" r="1.500" fill="#fff"/><rect x="184" y="58" width="38" height="6" rx="3" fill="#b9853f"/></svg>`;
+const kPic=(svg,lb='',cls='')=>`<div class="k-pic ${cls}">${svg}${lb?`<span class="lb" style="left:10px">${lb}</span>`:''}</div>`;
+const kTimer=(p,v,l)=>`<div class="k-timer">${kRing(p,52,5,ic('pause',18,2))}<div class="grow"><div class="v">${v}</div><div class="l">${l}</div></div>${kW('Skip')}</div>`;
+const RISE=[1,1.02,1.08,1.2,1.38,1.6,1.82,2.0,2.1,2.08,1.98],RISE0=[1,1.01,1.04,1.1,1.2,1.34,1.5,1.66,1.78,1.84,1.8];
+const riseChart=(w,h)=>kChart({w,h,type:'area',series:[{v:RISE,end:0},{v:RISE0,tone:'quiet'}],tk:[1,1.5,2,2.5],fmt:v=>v.toFixed(1)+'×',x:[{i:0,t:'8:00',a:'start'},{i:4,t:'10:00'},{i:8,t:'12:00'},{i:10,t:'13:00',a:'end'}],scrub:{i:8,t:'12:00 · peak',v:'2.1 times',w:104}});
+const BAKE=[{tm:'8:00',h:'Fed the starter',d:'1 to 2 to 2, at 26°',st:'done'},{tm:'13:10',h:'Mixed the dough',d:'500 g flour, 75% water',st:'done'},{tm:'14:30',h:'Second fold',d:'Your photo: good bubbles',st:'done'},{tm:'15:10',h:'Third fold',d:'Wet hands, four sides',st:'now'},{tm:'15:50',h:'Fourth fold'},{tm:'17:30',h:'Shape, then into the fridge'},{tm:'Sat',h:'Bake at 8:00',d:'250°, lid on for 25 minutes'}];
+section('b7','7 · A sourdough log','Something nobody built a widget for. A photo, a few numbers, a timer and a timeline are enough: the picture leads, the timer runs on the device and rings without the app being open, and the chart sets this bake against the last one. Blocks: media, timer, stat, timeline, chart.',()=>[
+  phone('7a','A photo comes in; the answer sets the next timer',`${nav({bot:'pantry'})}<div class="chat end"><div class="photo" style="height:150px">${loaf(232,150)}</div>${me('After the second fold.').replace(' gap','')}${bot('Good bubbles. Third fold in 40 minutes. The timer is set.')}
+    ${kCard('pantry','Bake 7','14:46',`${kTimer(.42,'24:10','until the third fold')}${tripTl(BAKE.slice(2,5),'pantry')}${kActs(kW('Last bake',1),'<span class="pill soft">The log</span>')}`)}</div>${comp('Pantry')}`),
+  phone('7b','The log: the picture leads, then the timer and the day',kPage('pantry','Bake 7',`${kPic(loaf(353,170),'After the second fold · 14:32')}${kTimer(.42,'24:10','until the third fold')}${tripTl(BAKE,'pantry')}`,{ask:'Tell Pantry how it went'})),
+  phone('7c','Further down: the starter against last time, and the numbers of this bake',kPage('pantry','Bake 7',`${kGrp(kH('The starter’s rise','against bake 6'),riseChart(353,150))}${kStats([{l:'Peak',v:'2.1×',c:'after 4 hours'},{l:'Dough',v:'26°'},{l:'Water',v:'75%'}])}
+    ${kGrp(kH('Earlier bakes','6'),[['Bake 6','Sat 6 March','Dense. Proved too cold','1.8×'],['Bake 5','Sun 28 Feb','Open crumb, your best','2.2×'],['Bake 4','Sat 20 Feb','Over-proved','2.4×']].map(b=>kRow({h:b[0],d:`${b[1]} · ${b[2]}`,end:kVal(b[3],'peak'),cls:'sm'})).join('')+'<div class="k-more p0">3 more: bakes 1 to 3'+ic('fwd',13,2.400)+'</div>')}`,{ask:'Tell Pantry how it went'})),
+]);
+
+/* ═════════ 8 · A decision with sliders ═════════ */
+const PUMPS=[['Nordwind 8','9,400 EUR','38 dB','610 EUR a year',86],['Brisa 6','8,100 EUR','44 dB','700 EUR a year',74],['Tarn Eco','11,200 EUR','35 dB','560 EUR a year',71],['Volta M','7,300 EUR','49 dB','820 EUR a year',58]];
+const pumpRow=(p,i,sm)=>kRow({lead:`<span class="tm" style="width:16px">${i+1}</span>`,h:p[0]+(i?'':'<span class="tag">Pick</span>'),d:`${p[1]} · ${p[2]} · ${p[3]}`,end:`<span class="k-score">${kBar(p[4]/100)}<b>${p[4]}</b></span>`,cls:sm?'sm':''});
+const weigh=`${kSlider('Price','matters a lot',78)}${kSlider('Quiet','matters',55)}${kSlider('Cost to run','matters most',92)}${kSlider('Looks','hardly',14)}`;
+const pumpLead=kStat({cls:'lead',l:'Fits what matters to you best',v:'Nordwind 8',c:'86 of 100. Cheapest to run after Tarn Eco, and 1,800 EUR less.'});
+section('b8','8 · A decision with sliders','The bot gathered the facts once. What matters is the owner’s to say, and moving a slider ranks the four again on the spot: the scores are worked out by the app from the numbers in the view, with no model and no wait. Blocks: stat, slider, list with a meter, table.',()=>[
+  phone('8a','The result of a comparison, as it reads on a phone',`${nav({bot:'scout'})}<div class="chat end">${me('Which heat pump should we take?')}${bot('By what you told me matters. Open it to weigh things yourself.')}
+    ${kCard('scout','Four heat pumps','8:05',`${pumpLead}<div class="k-list">${PUMPS.slice(0,3).map((p,i)=>pumpRow(p,i,1)).join('')}<div class="k-more" style="padding-left:28px">1 more: Volta M, at 58${ic('fwd',13,2.400)}</div></div>${kActs(kW('Sources',1),'<span class="pill soft">Weigh it</span>')}`)}</div>${comp('Scout')}`),
+  phone('8b','The page: four sliders, and the order follows the thumb',kPage('scout','Four heat pumps',`${pumpLead}${kGrp(kH('What matters','Reset',true),weigh)}${kGrp(kH('In this order'),PUMPS.map((p,i)=>pumpRow(p,i,1)).join(''))}`,{ask:'Ask Scout about one of them'})),
+  win('8c','Mac: the weights at the left, every fact at the right',kMPage('scout','Four heat pumps','seen today, 7:40 to 8:05',
+    `${pumpLead}${kGrp(kH('What matters','Reset',true),weigh)}`,
+    `${kGrp(kH('In this order'),`<table class="cmp"><tr><th></th><th style="width:74px">Price</th><th style="width:52px">Noise</th><th style="width:66px">A year</th><th style="width:44px">Fit</th></tr>${PUMPS.map((p,i)=>`<tr><td><b>${p[0]}</b>${i?'':'<span class="tag">Pick</span>'}<small>${['A+++ · 7 years’ cover','A++ · 5 years’ cover','A+++ · 10 years’ cover','A+ · 2 years’ cover'][i]}</small></td><td>${p[1].replace(' EUR','')}</td><td>${p[2]}</td><td>${p[3].replace(' EUR a year','')}</td><td class="tot">${p[4]}</td></tr>`).join('')}</table>`)}
+    <div class="k-text">Prices in EUR with fitting, from four offers Scout read this morning. Noise at one metre.</div>${kActs(kW('Sources',1),'<span class="pill">Ask Nordwind for a date</span>')}`,{ask:'Ask Scout about one of them',cols:'440px 1fr'})),
+]);
+
+/* ═════════ 9 · A tournament, a quiz, before and after ═════════ */
+function kBracket(w,h,rounds){
+  const bw=Math.floor((w-2*22)/3),gap=22,bh=52;let boxes='',lines='';
+  rounds.forEach((ms,r)=>ms.forEach((m,i)=>{const x=r*(bw+gap),y=(i+.5)*h/ms.length-bh/2;
+    boxes+=`<div class="k-m${m.lead?' lead':''}" style="left:${x}px;top:${y}px;width:${bw}px">${m.rd?`<span class="rd">${m.rd}</span>`:''}${m.p.map(p=>`<div${p[2]?' class="w"':''}><span class="cut">${p[0]}</span><span>${p[1]}</span></div>`).join('')}</div>`;
+    if(r<2){const y1=y+bh/2,y2=(Math.floor(i/2)+.5)*h/(ms.length/2),x1=x+bw,xm=x1+gap/2;lines+=`<path${m.done?' class="won"':''} d="M${x1} ${y1}H${xm-6}Q${xm} ${y1} ${xm} ${y1+(y2>y1?6:-6)}V${y2+(y2>y1?-6:6)}Q${xm} ${y2} ${xm+6} ${y2}H${x1+gap}"/>`;}}));
+  return `<div class="k-tree" style="height:${h}px"><svg width="${w}" height="${h}">${lines}</svg>${boxes}</div>`;
+}
+const CUP=[[{rd:'Quarter-finals',done:1,p:[['Kim',3,1],['Tam',1]]},{done:1,p:[['Noor',2],['Ade',3,1]]},{done:1,p:[['Rui',3,1],['Bea',0]]},{done:1,p:[['Ilse',3,1],['Lio',2]]}],
+  [{rd:'Semi-finals',done:1,p:[['Kim',3,1],['Ade',2]]},{lead:1,p:[['Rui','12:30'],['Ilse','today']]}],[{rd:'Final',p:[['Kim','Fri'],['Rui or Ilse','']]}]];
+const room=a=>`<rect width="240" height="160" fill="${a?'#f3efe6':'#b9b8a6'}"/><rect y="118" width="240" height="42" fill="${a?'#c8a06a':'#8a7a62'}"/>${a?'<rect x="26" y="70" width="86" height="6" rx="2" fill="#7b5a36"/><rect x="38" y="48" width="14" height="22" rx="3" fill="#d9644a"/><path d="M80 70c-7-15 0-26 7-30 7 4 14 15 7 30z" fill="#4f9a5d"/><rect x="150" y="26" width="58" height="76" rx="4" fill="#fff" stroke="#d8cfbd" stroke-width="3"/><circle cx="179" cy="58" r="15" fill="#f2c36b"/>':'<path d="M40 20l10 26-6 18 12 30M196 8l-8 30 10 22" fill="none" stroke="#8f8e7c" stroke-width="2"/><rect x="118" y="34" width="52" height="66" fill="#a3a28f"/><rect x="34" y="90" width="56" height="28" fill="#6e6652"/>'}`;
+const beforeAfter=(w,h,p=.56)=>{const id='ba'+(uid++);return `<div class="k-ba" style="width:${w}px;height:${h}px"><svg viewBox="0 0 240 160" preserveAspectRatio="xMidYMid slice" width="${w}" height="${h}"><defs><clipPath id="${id}"><rect x="${240*p}" width="240" height="160"/></clipPath></defs>${room(false)}<g clip-path="url(#${id})">${room(true)}</g></svg><i style="left:${p*100}%"></i><b style="left:${p*100}%">${ic('back',13,2.600)}${ic('fwd',13,2.600)}</b><span class="lb" style="left:10px">Before</span><span class="lb" style="right:10px">After</span></div>`;};
+const qopt=(k,t,st)=>`<div class="opt ${st}"><span class="key">${k}</span><span>${t}</span>${st==='on'?`<span class="end">${ic('check',18,2.400)}</span>`:''}</div>`;
+section('b9','9 · A tournament, a quiz, before and after','Three more that no list of widgets would have named. A tree draws a cup, a family or a chain of command from who follows whom. A quiz is a choice that knows its answer and counts on the device. Two photos of the owner’s become one picture with a line to pull. Blocks: tree, choice, stat, media.',()=>[
+  phone('9a','A cup: the tree, with today’s match as the one tinted box',kPage('post','Table-tennis cup',`${kStat({cls:'lead',l:'Next match',v:'Rui against Ilse',c:'Today at 12:30, table 2'})}<div style="padding-top:14px">${kBracket(353,290,CUP)}</div>
+    ${kGrp(kH('Most points','after 5 matches'),[['Kim','2 wins',27],['Rui','1 win',19],['Ade','1 win',18]].map((r,i)=>kRow({lead:`<span class="tm" style="width:16px">${i+1}</span>`,h:r[0],d:r[1],end:kVal(r[2],'points'),cls:'sm'})).join(''))}`,{ask:'Tell Post a result'})),
+  phone('9b','A quiz in the talk. The tap is answered by the card itself',`${nav({bot:'atlas'})}<div class="chat end">${me('Teach me five things to say in Lisbon.')}${bot('Five, one at a time. I’ll bring back the ones you miss.')}
+    ${kCard('atlas','Portuguese for the trip','3 of 5',`<div class="k-stat"><div class="l">How do you ask for the bill?</div></div><div style="margin-top:-8px">${qopt('A','A conta, por favor','on')}${qopt('B','Uma mesa, por favor','off')}${qopt('C','Onde fica a estação?','off')}</div>
+    ${kBar(.6)}${kActs('<span class="s13 t2" style="margin-right:auto">2 right, 1 to repeat</span>','<span class="pill soft">Next</span>')}`)}</div>${comp('Atlas')}`),
+  phone('9c','Two photos from the owner’s library, one line to pull',`${nav({bot:'fixit'})}<div class="chat end">${me('Show me the hallway before and after.')}${bot('March last year and last Sunday, from the same corner.')}
+    ${kCard('fixit','The hallway','2 photos',`${kStats([{l:'Paint and shelf',v:'184',u:'EUR'},{l:'Your time',v:'2',u:'weekends'}])}${kActs(kW('Other rooms',1),'<span class="pill soft">Full size</span>')}`,beforeAfter(334,200))}</div>${comp('Fixit')}`),
+]);
+
+</script>
+<script>
+/* ═════════ 10 · A task you taught ═════════ */
+WI.Open='display';
+const kMark=(st,bot)=>st==='done'?`<span class="k-st dn">${ic('check',12,3)}</span>`:st==='now'?`<span class="k-st">${av(bot,24,'working')}</span>`:st==='need'?`<span class="k-st nd">${ic('person',14,2.200)}</span>`:st==='no'?`<span class="k-st no">${ic('warn',18,1.900)}</span>`:`<span class="k-st"><i></i></span>`;
+const runRow=(r,bot)=>kRow({lead:kMark(r[0],bot),h:r[1],d:r[0]==='need'?`<span class="late">${r[2]}</span>`:r[2],end:r[3]?`<span class="pill sm">${r[3]}</span>`:'',cls:'sm',done:r[0]==='next'});
+const RUN1=[['done','Larkwing, with your points','Done · 2 award seats'],['done','Fares, every airline','Done · 7 fares'],['now','Rondo','Looking'],['need','Wayline','Needs you: sign in','Sign in'],['next','Kestrel','Next']];
+const RUN2=[['done','Larkwing, with your points','Done · 2 award seats'],['done','Fares, every airline','Done · 7 fares'],['done','Rondo','Done · 3 cars with your code'],['done','Wayline','Done · 2 cars with your code'],['no','Kestrel','Not checked: it refused your code today']];
+const runCard=(rows,sub,p,acts)=>kCard('atlas','Trip search',sub,`<div class="k-text" style="margin-top:-8px">Lisbon, 12 to 19 March</div>${kBar(p)}<div class="k-list">${rows.map(r=>runRow(r,'atlas')).join('')}</div>${acts}`);
+const pickMsg='<b>Fly Larkwing on points and take the Rondo car.</b> That is 145 EUR under the cheapest fare, and Rondo is 40 EUR under Wayline with your code.';
+const FL=[['Larkwing, on points','direct','9:49','42,000 pts','96','42,000 pts + 96',1],['Larkwing, on points','via Porto','9:49','38,000 pts','131','38,000 pts + 131'],['Meseta Air, basic','one stop','9:50','241','in it','241'],['Meseta Air, economy','one stop','9:50','279','in it','279'],['Larkwing, economy','direct','9:50','318','in it','318'],['Tagus Wings, economy','direct','9:51','334','in it','334'],['Meseta Air, flexible','one stop','9:50','356','in it','356'],['Larkwing, flexible','direct','9:50','402','in it','402'],['Tagus Wings, flexible','direct','9:51','421','in it','421']];
+const CARS=[['Rondo, compact','code ••42','9:52','198','14','212',1],['Rondo, automatic','code ••42','9:52','226','14','240'],['Wayline, compact','code ••17','9:53','240','12','252'],['Rondo, estate','code ••42','9:52','251','14','265'],['Wayline, estate','code ••17','9:53','289','12','301']];
+const cmpRow=(r,eur=' EUR')=>kRow({h:r[0]+(r[6]?'<span class="tag">Pick</span>':''),d:`${r[1].startsWith('code')?'Your '+r[1]+' taken':r[1][0].toUpperCase()+r[1].slice(1)} · seen ${r[2]}`,end:r[3].includes('pts')?kVal(r[3],`and ${r[4]} EUR`):kVal(r[5]+eur,r[4]==='in it'?'':`${r[3]} + ${r[4]} fees`),cls:'sm'});
+const kMoreP=t=>`<div class="k-more p0">${t}${ic('fwd',13,2.400)}</div>`;
+const notChecked=`<div class="k-list">${kRow({lead:`<div class="tile sm" style="color:var(--danger)">${ic('warn',18,1.800)}</div>`,h:'Not checked: Kestrel refused your code today.',cls:'sm',wrap:1})}</div>`;
+const cmpCard=kCard('atlas','Trip search','14 rows · 9:53',`${kGrp(kH('Flights, return','9'),[FL[0],FL[2],FL[4]].map(r=>cmpRow(r)).join('')+kMoreP('6 more: one on points, five fares to 421 EUR'))}${kGrp(kH('Cars, 7 days','5'),[CARS[0],CARS[2]].map(r=>cmpRow(r)).join('')+kMoreP('3 more, from 240 to 301 EUR'))}${notChecked}${kActs(kW('Search again',1),'<span class="pill soft">All 14 rows</span>')}`);
+const cmpTable=`<table class="cmp tight"><tr><th></th><th style="width:44px">Seen</th><th style="width:86px">Price</th><th style="width:44px">Fees</th><th style="width:128px">Total, EUR</th></tr>
+  <tr class="gh"><td colspan="5">Flights, return <span class="q">· 9</span></td></tr>${FL.map(r=>`<tr><td><b>${r[0]}</b>${r[6]?'<span class="tag">Pick</span>':''} <span class="q">${r[1]}</span></td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td><td class="tot">${r[5]}</td></tr>`).join('')}
+  <tr class="gh"><td colspan="5">Cars, 7 days <span class="q">· 5</span></td></tr>${CARS.map(r=>`<tr><td><b>${r[0]}</b>${r[6]?'<span class="tag">Pick</span>':''} <span class="q">${r[1]}</span></td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td><td class="tot">${r[5]}</td></tr>`).join('')}</table>`;
+section('b10','10 · A task you taught','The run and the result of a taught task are two views from the kit. The run is a list with one state a row, the same card from the first second to the last; a row that needs the owner carries the one button. The result is a table: the bot marks its pick, the code counts the rows, groups them, cuts them for the phone and says what the cut leaves out. What was not checked is never dropped. Blocks: list with states, stat with a bar, table.',()=>[
+  phone('10a','Asked for in five words. One row a place, in his words; one of them needs him',`${nav({bot:'atlas',live:'Trip search: Lisbon'})}<div class="chat end">${stamp('2 February 9:46')}${me('Lisbon, 12 to 19 March.').replace(' gap','')}
+    ${runCard(RUN1,'2 of 5 done',.4,kActs(kW('Stop',1),kW('Open')))}</div>${comp('Atlas')}`),
+  phone('10b','Seven minutes later: the pick in one sentence, then the rows that matter. Each cut says what it leaves out',`${nav({bot:'atlas',state:'done'})}<div class="chat end">${B(pickMsg)}${cmpCard}</div>${comp('Atlas')}`),
+  win('10c','Mac: the run card as it ended, and every row beside the talk',`${kSide('atlas','Fly Larkwing on points and take the Rondo car.')}<div class="mmain"><div class="mhead">${mb('sidebar')}<div class="mpill">${av('atlas',20,'done')}<span>Atlas</span></div><span class="grow"></span>${mb('display')}${mb('dots')}</div>
+    <div class="mchat">${stamp('2 February 9:46')}${me('Lisbon, 12 to 19 March.').replace(' gap','')}${runCard(RUN2,'4 of 5 done',.8,kActs(kW('Open')))}${B(pickMsg,'gap')}
+    <div class="card"><div class="frow" style="padding:10px 12px;background:var(--fill-soft)">${tile('note','sm')}<div class="grow"><div class="med cut">Trip search, 14 rows</div><div class="s13 t2 cut">Open beside the talk</div></div></div></div></div>${kMComp('Ask Atlas')}</div>
+    <div class="stage" style="width:600px"><div class="row" style="gap:10px">${av('atlas',30,'done')}<div class="grow"><div class="med" style="font-size:14px;line-height:18px">Trip search</div><div class="t2 cut" style="font-size:13px;line-height:17px">Lisbon · 12 to 19 March · 14 rows, seen 9:49 to 9:53</div></div>${mb('pin','flat')}${mb('expand','flat')}${mb('x','flat')}</div>
+    ${kv('atlas',`${cmpTable}${notChecked}${kActs(kW('Search again',1),kW('Copy'))}`)}</div>`),
+]);
+
+/* ═════════ 11 · Every size and every state ═════════ */
+const wall4=()=>`<div class="wall w4"></div>`;
+const kWid=(bot,title,w,inner)=>`<div class="widget kw" style="width:${w}px;height:164px;--bot:${COL[BOT[bot].c]}"><div class="hd">${av(bot,22)}<span>${title}</span></div>${inner}</div>`;
+const sk=(w,h,mt=0)=>`<div class="k-sk" style="width:${w};height:${h}px${mt?`;margin-top:${mt}px`:''}"></div>`;
+section('b11','11 · Every size and every state','The bot sends one view. The apps make the card, the page, the Mac page and the widget from it, and the same view at the largest text. Waiting, old data, nothing yet and a part that is wrong each have one look, decided by the kit and not by the bot.',()=>[
+  phone('11a','Home Screen: a kept view is a widget. The small one is its lead; the wide one adds the first list, and a tick works there too',`${wall4()}
+    <div style="position:absolute;left:24px;top:84px;display:flex;gap:18px">
+      ${kWid('ledger','Paper picks',164,`<div style="margin-top:auto">${kSpark(PV.filter((_,i)=>i%3===0),132,30)}</div><div class="v" style="margin-top:8px">10,412<small style="font-size:15px">.60</small></div><div class="c">Up 4.1% since December</div>`)}
+      ${kWid('coach','Headaches',164,`<div class="v" style="margin-top:auto;font-size:44px;line-height:46px">4</div><div class="c">this month. Three after a night under 6 hours.</div>`)}</div>
+    <div style="position:absolute;left:24px;top:268px">${kWid('egg','Today',346,`<div style="display:grid;grid-template-columns:1.25fr 1fr;gap:0 14px;margin-top:6px"><div style="min-width:0"><div class="r"><span class="tm">10:00</span><b class="med cut">Stand-up</b></div><div class="r"><span class="tm">11:00</span><b class="med cut">Budget review</b></div><div class="r"><span class="tm">13:00</span><b class="med cut">Lunch with Noor</b></div><div class="c" style="margin-top:6px">2 more today</div></div>
+      <div style="min-width:0"><div class="r" style="align-items:center">${kTick(false)}<b class="med cut">Call the landlord</b></div><div class="r" style="align-items:center;margin-top:8px">${kTick(false)}<b class="med cut">Parking permit</b></div><div class="c" style="margin-top:8px">Due today: 2</div></div></div>`)}</div>
+    <div style="position:absolute;left:24px;top:452px">${kWid('atlas','Lisbon',346,`<div class="c" style="margin-top:auto">Now</div><div style="font-size:19px;line-height:25px;font-weight:600">Rondo desk, terminal 1</div><div class="c">Next: Casa do Largo at 11:00 · one night still open</div><div style="margin-top:10px">${kBar(.125)}</div>`)}</div>
+    <div style="position:absolute;left:30px;right:30px;top:646px;display:grid;grid-template-columns:repeat(4,60px);justify-content:space-between">${'<div class="appico"></div>'.repeat(4)}</div>`),
+  phone('11b','Largest text. One column, nothing cut, the week strip gives way to the date, and every target grows',`${nav({bot:'egg',name:'Today'})}<div class="kx"><div class="l">Thursday 11 March</div><div class="l" style="margin-top:18px">Next, in 19 minutes</div><div class="v">Stand-up</div><div class="l">10:00</div>
+    <div class="it"><div class="h">Budget review</div><div class="l">11:00, Room 2, until 12:30</div></div>
+    <div class="g"><span>Due today</span><span style="font-weight:400;color:var(--text2)">2</span></div>
+    <div class="tk">${kTick(false)}<div><div class="h">Call the landlord about the heating</div><div class="l" style="color:var(--ink);font-weight:600">Was due at 9:00</div></div></div><div class="tk">${kTick(false)}<div><div class="h">Renew the parking permit</div><div class="l">Today</div></div></div></div><div class="fade-bot"></div>`,{cls:'ax'}),
+  phone('11c','Waiting: the frame stands at once and the bot works where the answer will be. Old data says how old, and offers one try',`${nav({bot:'ledger',state:'working'})}<div class="chat end">${me('How are my paper picks doing?')}
+    ${kCard('ledger','Paper picks','',`<div>${sk('92px',13)}${sk('190px',34,8)}${sk('150px',13,8)}</div><div class="k-sk" style="height:96px;border-radius:14px"></div><div class="k-state">${av('ledger',24,'working')}<span>Reading today’s prices</span></div>`)}
+    ${stamp('Later, in the tunnel')}
+    ${kCard('ledger','Paper picks','as of 9:12',`${stockLead}<div class="k-state">${ic('wifioff',16,1.800)}<span>Three hours old. Home does not answer.</span>${kW('Try now')}</div>`)}</div>${comp('Ledger')}`),
+  phone('11d','Nothing yet, a part that is wrong, and a tick made without a connection',`${nav({bot:'egg'})}<div class="chat end">
+    ${kCard('coach','Runs','new',`<div class="k-empty">${av('coach',44)}<b>Nothing here yet</b><span>Tell Coach after a run, or log one by hand.</span></div>${kActs('<span class="pill soft">Log a run</span>')}`)}
+    ${kCard('ledger','Spending in February','8:02',`${kStat({cls:'lead',v:'1,284.30',u:'EUR',c:'96 EUR less than in January'})}<div class="k-off">${ic('warn',17,1.800)}<span>The split by shop is left out: its parts came to 104% of the sum. <b style="color:var(--ink);font-weight:500">Ledger is asked to mend it.</b></span></div>`)}
+    ${kCard('egg','Due today','1 of 2 done',`<div class="k-list">${kRow({lead:kTick(true),h:'Renew the parking permit',d:`<span style="display:inline-flex;align-items:center;gap:5px">${ic('wifioff',14,1.800)}Ticked here. Waiting to send</span>`,done:1,cls:'sm'})}${kRow({lead:kTick(false),h:'Call the landlord about the heating',d:'<span class="late">Was due at 9:00</span>',cls:'sm'})}</div>`)}</div>${comp('Poppy')}`),
+]);
+
+/* ═════════ 12 · Keeping what you like ═════════ */
+const mi=(i,t,d='',c='')=>`<div class="mi ${c}">${ic(i,19,1.800)}<div><div>${t}</div>${d?`<small>${d}</small>`:''}</div></div>`;
+const keepMenu=`<div class="menu kmenu">${mi('pin','Pin to Coach','At the top of your talk with Coach')}${mi('home','Put on Home','Among your bots, always up to date')}${mi('display','Add a widget','Shown how on the Home Screen')}${mi('person','Share with a bot','Pantry and Poppy may read it')}<hr>${mi('wand','Simpler')}${mi('clock','Earlier versions','3 kept')}<hr>${mi('trash','Remove','','d')}</div>`;
+const kTile=(bot,t,v,c,extra='')=>`<div class="k-kt" style="--bot:${COL[BOT[bot].c]}"><div class="hd">${av(bot,22)}<span class="cut">${t}</span></div>${extra}<div class="v"${extra?' style="margin-top:6px"':''}>${v}</div><div class="c">${c}</div></div>`;
+const verRow=(h,d,end)=>kRow({h,d,end});
+section('b12','12 · Keeping what you like','A view he likes stays. “Keep” pins it; from the menu it goes to the bot, to Home or to a widget, and it can be made simpler or put back as it was. A kept view is a small app: it has a name, opens by itself, keeps itself up to date without a model, and other bots may read it if he says so. Versions change how things are shown, never what was logged.',()=>[
+  phone('12a','The menu of a view, said in words',`${kPage('coach','Headaches',`${trkLead}${trkMonth}${kGrp(kH('Sleep, the night before','14 nights'),sleepChart(353,128)+sleepKey)}`,{ask:'Ask Coach about this'})}${keepMenu}`),
+  phone('12b','Home: kept views stand between the pinned bots and the rest, each showing its lead',`${nav({left:rb('person'),right:['search','plus']})}
+    <div class="page"><div class="pins">${pinb('egg','Your day, two due')}${pinb('mara','The usual is ordered')}${pinb('post','Three letters scanned')}</div>
+    <div class="group" style="padding-top:14px">Kept<span>4</span></div>
+    <div class="k-kept">${kTile('egg','Today','10:00','Stand-up · 2 due')}${kTile('ledger','Paper picks','10,412.60','Up 4.1%',`<div style="margin-top:auto">${kSpark(PV.filter((_,i)=>i%4===0),118,24)}</div>`)}${kTile('atlas','Lisbon','Rondo desk','Now · one night open')}</div>
+    <div style="height:10px"></div>${['ledger','atlas','scout','pantry','coach'].map(k=>rrow(k,LINES[k][0],LINES[k][1])).join('')}</div><div class="fade-end" style="height:60px"></div>`),
+  phone('12c','Earlier versions. Bringing one back changes the view and leaves every entry as it is',`${kPage('coach','Headaches',`${trkLead}${trkMonth}`,{ask:'Ask Coach about this'})}<div class="dim"></div><div class="sheet"><div class="grab"></div>
+    <div style="font-size:22px;line-height:28px;font-weight:600">Earlier versions</div><div class="s13 t2" style="margin-top:4px">Your entries are the same in every one. Only how they are shown changes.</div>
+    ${kv('coach',`<div class="k-list" style="margin-top:10px">${verRow('Now','Number, month and the sleep chart','<span class="s13 t2">This one</span>')}${verRow('Tuesday 9 March','Made simpler: number and month',kW('Bring back'))}${verRow('Tuesday 2 March','As Coach first made it',kW('Bring back'))}</div>`)}
+    <div class="pill soft big" style="margin-top:14px">Done</div></div>`),
+  win('12d','On the Mac a kept view opens in a window of its own, without the talk around it',`<div class="mmain"><div style="position:absolute;left:16px;top:20px;display:flex;gap:8px;z-index:7">${['#fe5f57','#febc2e','#28c840'].map(c=>`<i style="width:12px;height:12px;border-radius:50%;background:${c};display:block"></i>`).join('')}</div>
+    <div class="mhead" style="left:84px"><div class="mpill">${av('coach',20)}<span>Headaches</span><span class="l">as of 9:38</span></div><span class="grow"></span>${mb('dots')}</div>
+    <div class="kpage">${kv('coach',`${trkLead}${trkMonth}${kGrp(kH('Sleep, the night before','14 nights'),sleepChart(424,150)+sleepKey)}`)}</div>${kMComp('Tell Coach what to change')}</div>`,'app'),
+]);
+
+/* ═════════ 13 · A free page, for what the kit cannot draw ═════════ */
+function wheel(size,parts,turn=0){
+  const c=size/2,r=c-6;let a=turn-Math.PI/2,s='';
+  const pt=(ang,rad)=>[(c+rad*Math.cos(ang)).toFixed(1),(c+rad*Math.sin(ang)).toFixed(1)];
+  parts.forEach(p=>{const b=a+p[1]*2*Math.PI,m=(a+b)/2,[tx,ty]=pt(m,r*.62);
+    s+=`<path d="M${c} ${c}L${pt(a,r)}A${r} ${r} 0 ${p[1]>.5?1:0} 1 ${pt(b,r)}Z" style="fill:color-mix(in srgb,var(--bot) ${p[2]}%,var(--raised))" stroke="var(--raised)" stroke-width="2"/><text x="${tx}" y="${+ty+5}" text-anchor="middle" style="font-size:15px;font-weight:600;fill:var(--ink)">${p[0]}</text>`;a=b;});
+  return `<svg width="${size}" height="${size+10}" viewBox="0 -10 ${size} ${size+10}" style="display:block">${s}<circle cx="${c}" cy="${c}" r="${r*.2}" style="fill:var(--raised)" stroke="var(--hair)"/><path d="M${c-11} -8h22l-11 20z" style="fill:var(--ink)"/></svg>`;
+}
+const WHO=[['Kim',.4,46],['Noor',.22,26],['Tam',.22,14],['You',.16,34]];
+const cvTop=`<div class="cv-top">${ic('wand',17,1.800)}<span><b>A free page made by Poppy.</b> It cannot reach the internet, your files or your vault.</span></div>`;
+const cvWheel=`<div class="cv"><h4>Who washes up tonight?</h4>${wheel(236,WHO,-1.92)}<div class="res">Kim</div><p>The slice grows for whoever did it least this week.</p><div class="row" style="gap:10px"><span class="btn">Spin again</span><span class="btn">Tell the family</span></div></div>`;
+const sealrow4=(left='')=>`<div class="sealrow">${sealMark(18)}<span>Xinu Bot</span>${left?`<span class="left">${left}</span>`:''}</div>`;
+section('b13','13 · A free page, for what the kit cannot draw','A few ideas are not made of blocks: a wheel that spins, a toy, a strange instrument. For these alone a bot may write a page of its own, shown in a closed frame of the app. The frame says who made it. The page has the app’s colours and type and nothing else of the app: no black pill, no mark, no way out. It can keep a little state and ask for the acts the bot declared, and each of those goes through the app as from anywhere else.',()=>[
+  phone('13a','A wheel for the washing-up. The line on top and the frame are the app’s; all inside is Poppy’s',`${kPage('egg','Who washes up',`${cvTop}${cvWheel}`,{ask:'Tell Poppy what to change'})}`),
+  phone('13b','“Tell the family” sends something, so the app asks. Its sheet stands above the page, which is dimmed and held still',`${kPage('egg','Who washes up',`${cvTop}${cvWheel}`,{ask:'Tell Poppy what to change'})}<div class="dim"></div><div class="sheet"><div class="grab"></div>${sealrow4('4:58 left')}
+    <h3>Send to Family?</h3><div class="facts"><div class="fact"><span>What</span><span>“Kim washes up tonight.”</span></div><div class="fact"><span>To</span><span>Family: Noor, Kim and Tam</span></div><div class="fact"><span>Asked by</span><span>${av('egg',20,'needs')}&nbsp; Poppy, from its page “Who washes up”</span></div></div>
+    <div class="pill big" style="margin-top:18px">${ic('faceid',22,1.700)}Send</div><div class="word center" style="height:44px;display:grid;place-items:center;margin-top:6px">Not now</div></div>`),
+  phone('13c','Typing into a free page: the app says so above the keys, every time',`${kPage('egg','Who washes up',`${cvTop}<div class="cv" style="align-items:stretch"><h4 style="text-align:center">Who is in?</h4><div class="row" style="gap:8px;flex-wrap:wrap;justify-content:center">${['Kim','Noor','Tam','You'].map(n=>`<span class="btn">${n}</span>`).join('')}</div><div class="fld"><span>Ade</span><i></i></div></div>`,{ask:''}).replace(/<div class="fade-bot"><\/div><div class="comp">.*$/s,'')}
+    <div class="cv-type">${av('egg',22)}<span>Typing into a page made by Poppy</span></div>${kb('done')}`),
 ]);
 
 </script>

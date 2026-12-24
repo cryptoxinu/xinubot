@@ -4,6 +4,9 @@ The rules for every screen of the iPhone app and the Mac app. `screens.html` in 
 in a browser, phones at 393 points and Mac windows at 1280, light and dark. Where the page and this file disagree,
 this file is right and the page has a fault.
 
+What a bot puts on a screen when words are not enough is section 15, **the kit**, drawn in
+`screens-made-by-bots.html`.
+
 All sizes are points. "Ink" is the one text colour; "canvas" is the ground behind everything.
 
 ## 1. Six rules
@@ -317,9 +320,13 @@ button inside the composer).
 
 ### A taught task
 
+Both cards of a taught task are views of the kit (section 15): the run is a list with states, the result a table.
+What follows says how those two look.
+
 - **Places being checked:** one card. Head: the task's name semibold, what was asked in `small`, and a small pale
-  pill "Open" for the computer. Then a hairline and one row for each place, at least 52 high: a mark of 22 (as in
-  Steps; `lock` in `ink` when the owner is needed), the place in `message` medium, and its state in words in `small`:
+  quiet action "Open" for the computer. Then a bar of the bot's colour for how many places are done and one row for
+  each place, at least 44 high: a mark of 24 (done: a check on the bot's colour; looking: the bot's own face; next: a
+  hollow dot; needs the owner: `person` on `ink`; not checked: the warning sign in `danger`), the place in `message` medium, and its state in words in `small`:
   "Done · 14 fares", "Looking", "Next", and "Needs you: sign in" in `ink` semibold with a small black pill.
   A row says "with your code" only when the page itself confirmed the code. When it did not, the row ends as
   "Code not accepted" and, if a price without the code was read, says so: "Code not accepted · 3 cars at the open
@@ -393,7 +400,9 @@ button inside the composer).
 - **Live Activity:** the avatar at 44, the task, the step, and a bar 4 high. In the Dynamic Island the avatar and the
   step.
 - **Widgets:** small: the bots that need the owner, or "Nothing needs you" with the first pinned bot. Medium: the
-  three pinned bots with their lines. Radius as the system gives it.
+  three pinned bots with their lines. Radius as the system gives it. A kept view has its own two widgets (section 15): small is
+  its title and lead, medium adds the first list. No widget of a view shows a draft, an approval or a count of what
+  waits.
 
 ### Largest text and long names
 
@@ -501,6 +510,8 @@ These rules keep what a bot sends apart from what the app asks. They come before
 |---|---|
 | Let the avatar and one line say what a bot does | Typing dots, spinners, progress rings, status badges |
 | One black pill, grey words for the rest | Two filled buttons side by side; a coloured button |
+| In a view of the kit: a quiet action in ink with its sign | A grey word under a card that reads as a caption |
+| Let the kit count, sum and cut, and say what a cut leaves out | A number typed by a bot beside the rows it was counted from |
 | Say a setting as a sentence with pills, or ask in chat | Grey capital labels over rows of switches |
 | Put a state into words on a card | A grid of icons in grey circles |
 | Give a thing a face: an avatar, a drawn card, a letter tile, the page's own picture | A grey tile with a generic icon as the picture of an item |
@@ -510,3 +521,165 @@ These rules keep what a bot sends apart from what the app asks. They come before
 | Show the app's mark only beside a signed decision | The mark or its colour as decoration |
 | Name the act and the place on a signed sheet | "Allow", "Approve", "Continue" |
 | Cut a long name at the end and keep the whole of it one tap away | Shrink text to make it fit |
+
+## 15. Screens made by bots: the kit
+
+A bot never draws. It sends a **view**: typed data that names blocks and fills them. The apps draw the view, so
+every result looks like the rest of this file. A bot can say what is there, what leads and what a tap asks for. It
+cannot say a size, a colour, a font, a distance or a place on the screen, and the schema has no field for any of them.
+
+### Where a view stands
+
+| Place | What it is | Width |
+|---|---|---|
+| Card | In the talk, in the card frame of section 9: head with the title semibold and one `small` `text2` word at the right (a time or a count) | 334 |
+| Page | Its own screen. The header pill carries the bot's face and the view's title; `pin` and `ellipsis` at the right; the composer says "Tell <name> what to change" | 353 inside 20 |
+| Mac page | Two columns, 520 and the rest, 48 apart; the lead and the largest block left, lists and controls right | 1280 window |
+| Panel | Beside the talk on the Mac, where the bot's computer also stands | 600 |
+| Window | A kept view alone, without the sidebar and the talk | from 480 |
+| Widget | Small: the title, the lead. Medium: the lead and the first list, three rows | system |
+
+The bot sends one view. The kit makes every place from it: a card takes the lead and at most three more blocks, and
+a list or table in a card shows three rows of each group and then says what it leaves out.
+
+### Twelve blocks
+
+| Block | The bot sends | Drawn as |
+|---|---|---|
+| `text` | Up to 600 characters, plain or with bold | `second` in `text2`, bold in `ink` |
+| `stat` | A label, a value, a unit, a change, a note; a goal makes it a meter; `until` makes it a countdown | Label `small`, value `heading`; as the lead `hero`, as a single count `digits`. Meter: a bar 6 high or a ring; the change with a small triangle in `good` or `danger` |
+| `chart` | Kind (line, area, bars), up to 5 series of numbers with their dates or names, a goal, which points stand out | Axis, steps, labels and their places are worked out by the kit. Grid in `hairline`, labels `tiny` in `text2` at the right and below. The first series in the bot's colour, a comparison in `faint`. A finger reads one point in a small raised label. Under the chart a key whenever two tones are in it |
+| `list` | Rows: a lead (tick, number, state, time, emoji, letters, picture, avatar), a title, a detail, an end (value, tag, small chart, one small pill) | Rows 52 high, 44 in a card; title `message` medium, detail `small`. Ticked rows turn `text2` |
+| `table` | Columns with a kind (text, number, money, time), rows, groups, the row that is the pick, the column that is the total | Mac: a table, numbers tabular and right, the total semibold. Phone: each row as a list row with the total at the right and the other cells in the detail |
+| `timeline` | Events with a time, a title, a detail, a state, an action; legs between them | A rail. Done: a check on the bot's colour and the rail in that colour. Now: the bot's own face at 22. Next: a hollow dot. A leg is a dotted rail with one `small` line |
+| `calendar` | Kind (week, month, day) and events or values by day | Week: seven or more columns, the chosen day on an `ink` disc, one dot under a day that has rows. Month: cells of 38 whose tint (16, 30, 44, 58% of the bot's colour) is the value. Day: hour lines and blocks; one block may lead, tinted; a line for now |
+| `board` | Lanes with a letter or a name, tokens in them | Lanes divided by hairlines; tokens are raised pills that can be dragged. A token in flight is lifted and turned 3°; its old place stays as a dashed outline |
+| `media` | Pictures of the owner's or made by a step; kind (one, row, before and after, clip) | Radius 19. A caption on a dark pill in the corner. Before and after: one frame, a white line with a round handle |
+| `map` | Stops with names and states, the order they are visited in | The system's map with a route in the bot's colour and a white casing, named pins, a halo on the one that is now. Never a map drawn by the bot |
+| `tree` | Nodes and who follows whom; kind (cup, family, chain) | Boxes of radius 12 joined by rounded lines; the path that is decided in the bot's colour; one box may lead |
+| `drawing` | Shapes from a closed set: room, wall, door, table, seat, plate, label, each with a place on a grid of 100 | Strokes in `ink` at 1.5, fills only from the bot's tints and `fill`. Every seat or part that can be touched is at least 44. Labels in `small`, never smaller |
+
+### Seven controls
+
+| Control | What it is | Drawn as |
+|---|---|---|
+| `choice` | One or several of a few: chips, a segment, lettered answers, a quiz that knows its answer | Chips 36 high with an outline, chosen ones on `fill` with a check. A kept wish shows a check, a broken one a cross on `dangerSoft` |
+| `slider` | A value on a scale, with words for where it stands | Track 4 high in `ink` up to a white thumb of 24; label left, the value in words right |
+| `stepper` | A small whole number | Minus, number, plus; each side 40 |
+| `picker` | One of many, or a date | An inline pill in a sentence (section 9) opening the system's menu |
+| `field` | One line or a few of text | The field of section 9. Never masked; a label that asks for a password, a code or a card number is refused |
+| `button` | An act | See "Actions" below |
+| `timer` | A countdown the device runs | A ring of 52 in the bot's colour with pause inside, the time in `title`, what it is for in `small`. It rings as a notice of the system |
+
+### Four layouts
+
+`section` (a heading in `second` semibold with one count or one quiet action at its right), `columns` (two or three
+stats side by side; on the Mac two columns of blocks), `tabs` (the words of section 9, one in `ink`) and `strip`
+(a row that scrolls sideways and shows the edge of the next item).
+
+### Composition, kept by code
+
+- **One lead.** A view has exactly one lead: the first stat, picture, map or drawing. If the bot marks none the kit
+  picks the first block that can lead; if it marks two the first wins.
+- **One colour.** The bot's own, from its look. On it stands white where that reads at 3 to 1, else `ink`; text never
+  stands on the full colour except in a mark of 24 or less. Tints are mixed by the kit. `good` and `danger` appear
+  only as the sign of a change and as a warning. `seal` never appears.
+- **Rhythm.** 16 between blocks on a card, 20 on a page, 22 on the Mac; 6 between a heading and its block.
+- **Limits.** 40 blocks and 256 KB a view; 8 controls a view and 2 on a card; 200 rows a list, 6 columns a table,
+  60 events, 8 lanes and 60 tokens, 25 stops, 64 nodes, 200 shapes, 12 pictures, 400 points a series (more are
+  thinned by the kit). What is over a limit is cut, and the cut is said.
+- **Text.** Every text has a role of section 3. A title is one line and is cut at the end; a warning, a sentence
+  that explains an emphasis and a "not checked" line always wrap and are never cut.
+
+### What the code works out, never the bot
+
+A model that fills a view contradicts itself the way a tired person does. So everything that can be counted is
+counted from the rows of the view, and the bot can only name the rule:
+
+| The bot says | The kit shows |
+|---|---|
+| "count of rows that are due" | "Due today 2", the same number wherever it stands |
+| "sum of this column", "share of the sum" | The total, the bar and "26% of it" |
+| "booked hours", "free from" | Worked out from the day's blocks |
+| A date range | The nights, the days of a strip and "day 1 of 8" from the two dates |
+| Nothing | The dot under a day that has rows; "2 of 5 done" and its bar; "14 rows" |
+
+Five more checks run before a view is shown:
+
+1. **A cut says what it leaves out:** "2 more: the dentist at 15:30, the print at 18:00", "6 more: one on points,
+   five fares to 421 EUR". The line is `small` medium in `ink` with `chevron.right`.
+2. **An emphasis has its key.** Bars at full colour, a tinted block, a tag: each needs a key under the chart or a
+   sentence in the view that says what it means, or the emphasis is dropped.
+3. **A warning is never cut.**
+4. **A form that would write a row that exists says so:** its heading becomes "Today's entry", its pill "Save the
+   change", and "Add another" starts an empty one.
+5. **One source.** The same thing in two views (a time, a price, a name) comes from the same row; a view may not
+   carry its own copy.
+
+A view that fails is mended by the kit where the answer is certain (a count, a cut, a second lead). Where it is not,
+the bot gets one chance to repair it. After that the part is left out and the view says so (below), or the answer
+falls back to plain text.
+
+### Actions
+
+- **The black pill:** at most one in a view, for the one thing that changes something of the owner's ("Save the
+  change", "Sign in", "Ask Nordwind for a date"). Many views have none.
+- **The soft pill** (`fill`): opening and looking ("Open", "The whole day", "Find one").
+- **A quiet action** is `second` medium in `ink` with a sign, never a grey word: a small symbol before it where the
+  act has one (`pin` Keep, `arrow.uturn.backward` Undo, Put back, Bring back, Reset; `plus` Add; `repeat` Shuffle,
+  Try now, Search again; `doc.on.doc` Copy; `display` Open the computer) and `chevron.right` after it where it leads
+  somewhere (Tomorrow, Costs, Sources). "Stop" is the one word in `danger`. In a card's foot the quiet action
+  stands left and the pill right. Its target is 44 high.
+
+A tap can do four things and no fifth: change the view's own state (sort, filter, a slider, a tab, a quiz answer;
+no model, works offline); record a fact of the owner's (a tick, a tracker row; written at once with "Undo", kept
+in the outbox when offline and marked "Waiting to send"); start a step that the view declared; or ask the bot.
+Anything that leaves the house or needs a decision is asked by the app on the sheet of section 11, never inside
+the view.
+
+### States
+
+| State | Look |
+|---|---|
+| Waiting | The frame at its final size at once. Bars of `fill` where text will be, one block where the chart will be, and the bot's avatar at 24, working, with one `small` line ("Reading today's prices"). No spinner |
+| Old | The head says "as of 9:12". One `small` line with `wifi.slash`: how old, why, and "Try now". Numbers stay in `ink` |
+| Nothing yet | The bot's avatar at 44, "Nothing here yet" semibold, one `small` line that says how to start, one soft pill |
+| A part is wrong | The part is left out. In its place a note on `fillSoft`, radius 14, with the warning sign: what is missing and why, in one sentence, and that the bot is asked to mend it |
+| Offline act | The row stays as the owner left it, with `wifi.slash` and "Waiting to send" |
+
+### Sizes and largest text
+
+Card, page, Mac, panel and widget are made by the kit from the same view. From the first accessibility size on a
+view is one column: stats stack, a week strip gives way to the date in words, a table is always rows, a chart keeps
+its height and drops every second label, a tick is 40. Nothing is cut that is not a title.
+
+### Access
+
+A chart reads as one element with a summary the kit writes ("Line chart. Your five, from 10,000 on 1 December to
+10,412 today. The market, 10,180.") and its points as an audio graph. A meter reads its value and its goal. A
+timeline reads state before title ("Done. 7:10. Larkwing LW 482 to Lisbon"). A token and a seat have the actions
+"Move up", "Move down", "Swap with". A drawing reads its parts in the order of the list beside it. Colour never
+carries a meaning alone: every tint has a number, a mark or a key.
+
+### Keeping
+
+"Keep" in a card's foot pins the view to the bot. The menu behind `ellipsis` on a page: Pin to <name>, Put on Home,
+Add a widget, Share with a bot, Simpler, Earlier versions, Remove (`danger`). On Home kept views stand as a strip
+of tiles 150 by 132 between the pinned bots and the rows: the bot's avatar at 22 and the title in `small` semibold,
+then the lead in `heading` and one `small` line. "Earlier versions" is a sheet with one row a version and "Bring
+back"; it says that entries are the same in every version.
+
+### The free page
+
+For the rare idea that is not made of blocks, a bot may write a page of its own. The app shows it in a frame that
+the page cannot touch:
+
+- Above it one line in `small` with `wand.and.stars`: "**A free page made by <name>.** It cannot reach the
+  internet, your files or your vault."
+- The page itself in a panel of radius 22 on `fillSoft` with a hairline. Inside, the bot's page gets the colours,
+  type roles and corners of this file as a style sheet, the soft pill and the field. It does not get the black
+  pill, the app's mark, `seal`, a bot's avatar or the look of a sheet.
+- A free page is always a whole page: never in a card, a widget, a notice or on the lock screen.
+- When it asks for an act, the sheet of section 11 rises over it; the page is dimmed and held still, and the sheet
+  says "from its page". While the owner types into it, a bar above the keys says "Typing into a page made by <name>"
+  with the bot's avatar at 22.
