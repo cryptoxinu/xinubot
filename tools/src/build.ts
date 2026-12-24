@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { cpSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { build } from 'esbuild';
 import type { BuildKind } from '../../daemon/src/build-info.ts';
 import { ROOT, isMain } from './lib.ts';
@@ -31,6 +31,12 @@ const WASM = ['web-tree-sitter/web-tree-sitter.wasm', 'tree-sitter-bash/tree-sit
 /** How PDF files number the letters of some scripts. */
 const CMAPS = join(dirname(fromDaemon.resolve('pdfjs-dist/package.json')), 'cmaps');
 
+/** What drives Chrome. It finds its own files by their place on the disk, so it stays a package beside the bundle. */
+const PLAYWRIGHT = 'playwright-core';
+const playwright = dirname(fromDaemon.resolve(`${PLAYWRIGHT}/package.json`));
+/** Its installers, its viewer and its types: nobody here uses them. */
+const LEFT_OUT = new Set(['bin', 'cli.js', 'index.d.ts', 'types', 'lib/vite', 'lib/xdg-open']);
+
 /** A package written as CommonJS asks for Node's own modules with `require`, which a module file does not have. */
 const REQUIRE = `import { createRequire as xinuRequire } from 'node:module';
 const require = xinuRequire(import.meta.url);`;
@@ -59,8 +65,8 @@ export async function buildBundles(o: { kind: BuildKind; outDir: string }): Prom
         target: 'node26',
         logLevel: 'warning',
         banner: { js: REQUIRE },
-        // Only for drawing pages of a PDF, which nobody does here.
-        external: ['@napi-rs/canvas'],
+        // The first is only for drawing pages of a PDF, which nobody does here.
+        external: ['@napi-rs/canvas', PLAYWRIGHT],
         // The named places where a test stops the process are not in what the owner runs.
         dropLabels: o.kind === 'release' ? ['FAULT'] : [],
         define: { __XINU_BUILD_KIND__: JSON.stringify(o.kind), __XINU_COMMIT__: JSON.stringify(commit) },
@@ -72,11 +78,12 @@ export async function buildBundles(o: { kind: BuildKind; outDir: string }): Prom
     ...FILES.map(([from, name]) => ({ from: join(ROOT, from, name), name })),
     ...WASM.map((from) => ({ from, name: basename(from) })),
     { from: CMAPS, name: 'cmaps' },
+    { from: playwright, name: `node_modules/${PLAYWRIGHT}` },
   ];
   for (const { from, name } of files) {
     const to = join(o.outDir, name);
     rmSync(to, { recursive: true, force: true });
-    cpSync(from, to, { recursive: true });
+    cpSync(from, to, { recursive: true, filter: (path) => !LEFT_OUT.has(relative(playwright, path)) });
   }
 }
 

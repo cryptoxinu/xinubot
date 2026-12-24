@@ -28,10 +28,11 @@ export function selectTests(root: string, o: { area?: string; package?: string }
 }
 
 /**
- * These open hundreds of connections or measure a time, so they run after all others and one after another. Side by side
- * they take the ports and the processor from each other, and then a slow computer looks like a fault.
+ * These open hundreds of connections, start a Chrome or measure a time, so they run after all others and one after
+ * another. Side by side they take the ports and the processor from each other, and then a slow computer looks like a
+ * fault.
  */
-const ALONE = /\/(flood|load|port|reconnect|stream)\.test\.ts$/;
+const ALONE = /(?:\/(?:flood|load|port|reconnect|stream)|\.chrome)\.test\.ts$/;
 
 /** No single test takes this long, on the slowest computer either. */
 const ONE_TEST_MS = 15 * 60_000;
