@@ -8,7 +8,7 @@ import type { Home } from '../home-repo.ts';
 import { isSlug, isSpace } from '../names.ts';
 import type { Makers } from '../new-bot.ts';
 import type { Proposals } from '../proposals.ts';
-import { MAX_RECIPE_BYTES, folderOf, readRecipe } from '../recipe.ts';
+import { MAX_RECIPE_BYTES, type Skipped, folderOf, readRecipe } from '../recipe.ts';
 import { type Importer, textOf } from './registry.ts';
 
 /** The recipe itself, or the file that holds it, with the name and the spaces that the owner chose. */
@@ -19,6 +19,7 @@ interface RecipeInput {
   blob?: string;
 }
 const KEYS = ['slug', 'spaces', 'recipe', 'blob'];
+const MOST_SKIPPED = 50;
 
 function inputOf(body: JsonObject): RecipeInput {
   const { slug, spaces, recipe, blob } = body;
@@ -64,10 +65,10 @@ export const recipeImporter = (o: RecipeParts): Importer => ({
       blob === undefined ? JSON.stringify(recipe) : await textOf(o.blobs(), blob, MAX_RECIPE_BYTES);
     const read = readRecipe(parsed(text));
     const made = folderOf(read.recipe, { slug, spaces, check: (path, t) => o.repo.check(path, t) });
-    const skipped = [...read.skipped, ...made.skipped];
+    const skipped = first([...read.skipped, ...made.skipped]);
     const proposalId = o
       .store()
-      .tx((t) => queueRecipe(t, o, { ...{ bot: made.bot, skipped }, blob: blob ?? sha256Hex(text) }));
+      .tx((t) => queueRecipe(t, o, { ...{ bot: made.bot, spaces, skipped }, blob: blob ?? sha256Hex(text) }));
     const { gettingStarted, plugins } = read.recipe;
     job.report(
       {
@@ -78,6 +79,15 @@ export const recipeImporter = (o: RecipeParts): Importer => ({
     );
   },
 });
+
+/** The report and the proposal go to every device, and a file can have any number of wrong entries. */
+const first = (all: readonly Skipped[]): Skipped[] =>
+  all.length <= MOST_SKIPPED
+    ? [...all]
+    : [
+        ...all.slice(0, MOST_SKIPPED),
+        { what: 'the recipe', why: `${all.length - MOST_SKIPPED} more were left out` },
+      ];
 
 export function parsed(text: string): unknown {
   try {

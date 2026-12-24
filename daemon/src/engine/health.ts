@@ -37,15 +37,16 @@ export class HealthReports {
 
 /**
  * The thread for a card that no run caused, one that every device sees: the newest of the primary bot, else the newest.
- * `space`: for a card with text of that space, which stands in no thread of the other. Null when there is none.
+ * `spaces`: for a card with text of these spaces, which stands in no thread of another. Null when there is none.
  */
-export function noticeThread(t: Pick<Tx, 'prepare'>, space?: string): string | null {
+export function noticeThread(t: Pick<Tx, 'prepare'>, spaces?: readonly string[]): string | null {
   const row = t
     .prepare(
-      `SELECT id FROM threads WHERE archived_at IS NULL AND private_to IS NULL AND space = ifnull(?, space)
-       ORDER BY bot = ? DESC, id DESC LIMIT 1`,
+      `SELECT id FROM threads WHERE archived_at IS NULL AND private_to IS NULL
+         AND (?1 IS NULL OR space IN (SELECT value FROM json_each(?1)))
+       ORDER BY bot = ?2 DESC, id DESC LIMIT 1`,
     )
-    .get([space ?? null, primaryOf(t)]);
+    .get([spaces === undefined ? null : JSON.stringify(spaces), primaryOf(t)]);
   return row === undefined ? null : String(row['id']);
 }
 

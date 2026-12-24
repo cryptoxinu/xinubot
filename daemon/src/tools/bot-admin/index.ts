@@ -84,7 +84,11 @@ const EDIT = {
   type: 'object',
   properties: {
     bot: text(64),
-    path: { ...text(400), description: 'In the folder of the bot, as SOUL.md or notes/plan.md' },
+    path: {
+      ...text(400),
+      description:
+        'In the folder of the bot. SOUL.md is read in all its spaces; what belongs to one space goes to memory/<space>/MEMORY.md or a note',
+    },
     newText: { type: 'string', maxLength: 100_000 },
     baseCommit: { type: 'string', maxLength: 64, description: 'The commit of the text that you changed' },
     reason: text(300),
@@ -249,14 +253,19 @@ export function botAdmin(o: BotAdminParts): Tool {
       if (items.length > 0) blocked('only the owner changes what a bot may do');
       if (files.length === 0)
         throw new XinuError('conflict', 'nothing would change', { reason: 'unchanged' });
+      const elsewhere =
+        kind === 'memory' || kind === 'note' ? [] : target.rights.spaces.filter((s) => s !== ctx.space);
+      const also = elsewhere.map((s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`).join(' and ');
+      const reason = args.reason.replaceAll(/\s+/g, ' ');
       return o.proposals().queue(t, {
         ...{ kind: KIND_OF[kind] ?? 'home_edit', origin: 'agent', tainted: labels.untrusted, labels },
-        ...draftOfFiles(t, o.repo, files),
+        ...draftOfFiles(t, { home: o.repo, roster: o.roster }, files),
         source: {
           ...{ bot: target.slug, by: ctx.bot, threadId: ctx.threadId, runId: ctx.runId, reason: args.reason },
+          ...(elsewhere.length > 0 ? { alsoReadIn: elsewhere } : {}),
           ...(labels.untrusted ? { from: sources.map((s) => ({ ...s })) } : {}),
         },
-        oneLine: args.reason.replaceAll(/\s+/g, ' ').slice(0, 200),
+        oneLine: `${also === '' ? '' : `Also read in ${also}. `}${reason}`.slice(0, 200),
       });
     });
     return answer({ status: 'queued', proposalId });

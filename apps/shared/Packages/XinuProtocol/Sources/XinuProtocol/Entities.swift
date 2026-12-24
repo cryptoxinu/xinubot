@@ -975,6 +975,7 @@ public struct ProposalRecord: Codable, Sendable, Equatable {
   public var kind: ProposalKind
   public var target: String
   public var diff: String
+  public var diffBlob: Sha256?
   public var origin: Origin
   public var source: JSONValue
   public var tainted: Bool
@@ -983,11 +984,12 @@ public struct ProposalRecord: Codable, Sendable, Equatable {
   public var decidedBy: String?
   public var createdAt: Millis
 
-  public init(id: ProposalId, kind: ProposalKind, target: String, diff: String, origin: Origin, source: JSONValue, tainted: Bool, contradicts: FactId? = nil, state: State, decidedBy: String? = nil, createdAt: Millis) {
+  public init(id: ProposalId, kind: ProposalKind, target: String, diff: String, diffBlob: Sha256? = nil, origin: Origin, source: JSONValue, tainted: Bool, contradicts: FactId? = nil, state: State, decidedBy: String? = nil, createdAt: Millis) {
     self.id = id
     self.kind = kind
     self.target = target
     self.diff = diff
+    self.diffBlob = diffBlob
     self.origin = origin
     self.source = source
     self.tainted = tainted

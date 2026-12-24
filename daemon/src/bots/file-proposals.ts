@@ -3,11 +3,14 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import type { Edits } from './edits.ts';
+import { spacesOfFiles } from './file-spaces.ts';
 import { diffOf, merged } from './git/lines.ts';
 import { kindOf } from './home-paths.ts';
 import type { HomeFile, HomeRepo } from './home-repo.ts';
 import type { Accepted, Proposal, ProposalApplier, ProposalDraft } from './proposals.ts';
+import { linesOfFiles } from './long-diff.ts';
 import { jobOff, skillOff } from './recipe.ts';
+import type { Roster } from './roster.ts';
 
 /** A new text of one file, and the last change of that file when it was written. */
 interface Wanted {
@@ -30,19 +33,26 @@ export const filesIn = (p: Pick<Proposal, 'change'>): HomeFile[] => changeOf(p).
 /** The draft of a change of files. It says nothing yet of who wants it. */
 export function draftOfFiles(
   r: Reader,
-  home: HomeRepo,
+  o: { home: HomeRepo; roster: Roster },
   files: readonly HomeFile[],
   from: { outside?: true; kept?: true } = {},
-): Pick<ProposalDraft, 'target' | 'diff' | 'change' | 'same'> {
+): Pick<ProposalDraft, 'target' | 'diff' | 'short' | 'change' | 'same' | 'spaces'> {
+  const { home } = o;
   const view = home.view(r);
+  const diffs = files.map((f) => ({
+    path: f.path,
+    diff: diffOf(f.path, view?.read(f.path) ?? null, f.text),
+  }));
   const change = {
     files: files.map((f) => ({ ...f, base: home.lastChange(r, f.path)?.changeId ?? null })),
     ...from,
   };
   return {
     target: files[0]?.path ?? '',
-    diff: files.map((f) => diffOf(f.path, view?.read(f.path) ?? null, f.text)).join(''),
+    diff: diffs.map((d) => d.diff).join(''),
+    short: linesOfFiles(diffs),
     change: change,
+    spaces: spacesOfFiles(r, o, files),
     same: { files: files.map(({ path, text }) => ({ path, text })), outside: from.outside === true },
   };
 }

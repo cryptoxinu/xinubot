@@ -1,6 +1,6 @@
-import fs, { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type {
   ApprovalDecision,
@@ -131,7 +131,10 @@ export async function botsStart(
   const b: BotsTest = Object.assign(p, {
     root,
     onDisk: (path: string) => (existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null),
-    write: (path: string, text: string) => writeFileSync(join(root, path), text),
+    write: (path: string, text: string) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    },
     text: (path: string) => p.read((r) => home().view(r)?.read(path) ?? null),
     commitOf: (path: string) => p.read((r) => home().lastChange(r, path)?.commit ?? ''),
     edit: (path: string, text: string | null, baseCommit = b.commitOf(path)) =>

@@ -95,7 +95,10 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
   const roster = new Roster(repo);
   const policy = () => h.port('policyChanges');
   const edits = new Edits({ home: repo, roster, policy });
-  const queue = new ProposalQueue({ clock, newId, policy, authority: () => h.port('ownerAuthority') });
+  const queue = new ProposalQueue({
+    ...{ clock, newId, policy, blobs },
+    authority: () => h.port('ownerAuthority'),
+  });
   const proposals = () => h.port('proposals');
   const makers: Makers = { home: repo, roster, clock, newId };
   const ends = new Ends({
@@ -108,7 +111,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     isDeferred: (name) => tools().some((t) => t.name === name && t.load === 'deferred'),
     endRuns: stopRuns,
   });
-  const outside = new OutsideEdits({ store, home, edits, proposals: queue });
+  const outside = new OutsideEdits({ store, home, roster, edits, proposals: queue });
   const imports = new Imports({ store, blobs, redactor, clock, log, newId });
   const models = modelsOf({ store, roster });
   const health = new HealthReports();

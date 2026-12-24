@@ -17,6 +17,7 @@ import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { BotModels } from '../../runtime/planner.ts';
 import { type RouteInput, mount } from '../../routes.ts';
+import { Visibility } from '../private.ts';
 import type { Store } from '../../store/index.ts';
 
 export interface BotRoutes {
@@ -37,7 +38,7 @@ export function mountBots(o: BotRoutes): void {
   });
 
   mount<RouteInput, Json>('GET /bots/{slug}', {
-    handle(t, { params }) {
+    handle(t, { params }, c) {
       const slug = params['slug'] ?? '';
       const bot = o.roster.find(t, slug);
       if (bot === null) throw new XinuError('not_found', 'no such bot');
@@ -51,7 +52,7 @@ export function mountBots(o: BotRoutes): void {
       return ok({
         ...{ bot: recordOf(bot), role: file?.role ?? '', rights, models, files },
         text: view?.read(`bots/${slug}/BOT.yaml`) ?? '',
-        ...{ pending: pendingOf(t, slug), counts: countsOf(t, slug) },
+        ...{ pending: pendingOf(t, slug, new Visibility(t, c.deviceId)), counts: countsOf(t, slug) },
       } as unknown as Json);
     },
   });
@@ -116,7 +117,11 @@ export function editFile(
 }
 
 /** What waits for the owner and is about this bot, oldest first. */
-const pendingOf = (r: Reader, slug: string): { id: string; kind: string; target: string }[] =>
+const pendingOf = (
+  r: Reader,
+  slug: string,
+  seen: Visibility,
+): { id: string; kind: string; target: string }[] =>
   r
     .prepare(
       `SELECT id, kind, target FROM proposals WHERE state = 'open'
@@ -124,6 +129,7 @@ const pendingOf = (r: Reader, slug: string): { id: string; kind: string; target:
        ORDER BY id`,
     )
     .all([slug])
+    .filter((p) => seen.shows('proposalId', String(p['id'])))
     .map((p) => ({ id: String(p['id']), kind: String(p['kind']), target: String(p['target']) }));
 
 /** What removing it would leave without a bot (rule 32). */

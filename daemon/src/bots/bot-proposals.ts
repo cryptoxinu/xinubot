@@ -1,7 +1,9 @@
 import type { Json, Labels } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
-import { type Makers, type NewBot, makeBot, requireNew, textOfNew } from './new-bot.ts';
+import { spacesOfFiles } from './file-spaces.ts';
+import { shownDiff } from './long-diff.ts';
+import { type Makers, type NewBot, makeBot, newFrom, requireNew, shortOfNew, textOfNew } from './new-bot.ts';
 import type { ProposalApplier, Proposals } from './proposals.ts';
 import type { Skipped } from './recipe.ts';
 
@@ -9,15 +11,17 @@ import type { Skipped } from './recipe.ts';
 export function queueRecipe(
   t: Tx,
   o: Makers & { proposals: () => Proposals },
-  r: { bot: NewBot; blob: string; skipped: readonly Skipped[] },
+  r: { bot: NewBot; spaces: readonly string[]; blob: string; skipped: readonly Skipped[] },
 ): string {
   requireNew(t, o, r.bot);
   const labels: Labels = {
     ...{ spaces: [], private: false, untrusted: true, privateSources: [] },
   };
+  const text = textOfNew(r.bot);
   return o.proposals().queue(t, {
-    ...{ kind: 'recipe', target: `bots/${r.bot.slug}`, diff: textOfNew(r.bot), origin: 'imported' },
-    ...{ change: { recipeBlob: r.blob }, same: textOfNew(r.bot), tainted: true, labels },
+    ...{ kind: 'recipe', target: `bots/${r.bot.slug}`, diff: text, short: shortOfNew(r.bot) },
+    ...{ origin: 'imported', tainted: true, labels, change: { recipeBlob: r.blob, text }, same: text },
+    spaces: spacesOfFiles(t, { home: o.home(), roster: o.roster }, r.bot.files, r.spaces),
     source: { import: 'recipe', recipeBlob: r.blob, leftOut: r.skipped as unknown as Json },
     oneLine: `A new bot from a file: ${r.bot.slug}`,
   });
@@ -28,13 +32,15 @@ export const applierOfBots = (kind: 'bot' | 'recipe', o: Makers): ProposalApplie
   kind,
   apply(t, p, { authority, deviceId }) {
     if (authority === undefined) throw new XinuError('needs_approval', 'this needs a signature');
-    const change = p.change as { recipeBlob?: string } | null;
+    const { recipeBlob, text = p.diff } = (p.change ?? {}) as { recipeBlob?: string; text?: string };
+    if (shownDiff(text, shortOfNew(newFrom(text))).diff !== p.diff)
+      throw new XinuError('approval_mismatch', 'this is not the bot as it was shown');
     const { body, keyId, signature } = authority;
     const { commit } = makeBot(t, o, {
-      ...{ text: p.diff, signed: { body, keyId, signature }, deviceId, proposalId: p.id },
+      ...{ text, signed: { body, keyId, signature, diff: p.diff }, deviceId, proposalId: p.id },
       actor: { kind: 'owner', deviceId },
       origin: kind === 'recipe' ? 'imported' : p.tainted ? 'untrusted' : 'agent',
-      ...(change?.recipeBlob === undefined ? {} : { told: { recipeBlob: change.recipeBlob } }),
+      ...(recipeBlob === undefined ? {} : { told: { recipeBlob } }),
     });
     return { commit };
   },

@@ -256,7 +256,8 @@ test('notice.thread: what no run caused goes to the bot that is the primary one 
   const b = await botsStart(t);
   await b.made('ada', { spaces: ['work', 'personal'] });
   const [ada, first, home] = [b.thread('work', 'ada'), b.thread('work'), b.thread('personal', 'ada')];
-  const at = (space?: string): string | null => b.read((r) => noticeThread(r, space));
+  const at = (space?: string): string | null =>
+    b.read((r) => noticeThread(r, space === undefined ? undefined : [space]));
   assert.equal(at(), first);
   await b.right('ada.primary', true);
   assert.deepEqual([at(), at('work'), at('personal')], [home, ada, home]);

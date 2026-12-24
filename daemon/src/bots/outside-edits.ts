@@ -6,6 +6,7 @@ import { draftOfFiles, filesIn, isFromDisk, isKept } from './file-proposals.ts';
 import { botOf } from './home-paths.ts';
 import type { Home, OutsideEdit } from './home-repo.ts';
 import type { Proposal, ProposalQueue } from './proposals.ts';
+import type { Roster } from './roster.ts';
 
 const CODE = 'home_unusable';
 /** So many files at once are no edit of a person. The rest is asked for when these have an answer. */
@@ -14,6 +15,7 @@ const MOST_AT_ONCE = 50;
 export interface OutsideParts {
   store: () => Store;
   home: Home;
+  roster: Roster;
   edits: Edits;
   proposals: ProposalQueue;
 }
@@ -80,7 +82,7 @@ export class OutsideEdits {
       t.savepoint(() =>
         proposals.queue(t, {
           ...{ kind: 'home_edit', origin: 'untrusted', tainted: true },
-          ...draftOfFiles(t, home, [{ path: edit.path, text: edit.text }], {
+          ...draftOfFiles(t, this.#o, [{ path: edit.path, text: edit.text }], {
             outside: true,
             ...(edit.kept === undefined ? {} : { kept: true }),
           }),

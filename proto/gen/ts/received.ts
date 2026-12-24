@@ -304,6 +304,7 @@ export interface ProposalRecord {
   kind: ProposalKind;
   target: string;
   diff: string;
+  diffBlob?: Sha256;
   origin: Origin;
   source: Json;
   tainted: boolean;
@@ -760,6 +761,7 @@ export interface SignInCard {
 export interface ProposalCard {
   proposalId: ProposalId;
   diff: string;
+  diffBlob?: Sha256;
   contradicts?: string;
   oneLine?: string;
 }
