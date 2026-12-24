@@ -73,7 +73,7 @@ Trial data only. No real account is connected.
 | L11 | Bots and spaces | done | | | | | | | | |
 | L12 | Memory | todo | | | | | | | | |
 | L16 | Search and fetch | todo | | | | | | | | In Phase 2 since R-387 and R-458, before L19a: it needs only L07. Holds the reviewed file of fixed addresses (`CHANGES.md`, entry 318) |
-| L27a | Skills: the loader | todo | | | | | | | | Needs only L07 and L11 (R-387). Registers the name `skill.teach`, which L89a fills |
+| L27a | Skills: the loader | done | | | | | | | | Needs only L07 and L11 (R-387). Registers the name `skill.teach`, which L89a fills |
 | L89a | Tasks: teach and save | todo | | | | | | | | After L27a and L12. Its gate uses a set of 200 sentences that the auditor writes and the builder never sees (R-374) |
 | L13a | Voices | todo | | | | | | | | The owner's 30-draft review is at the phase gate, not here |
 | L14 | Bots working together | todo | | | | | | | | |

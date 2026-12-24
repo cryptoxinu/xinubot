@@ -15,7 +15,6 @@ export const TOOL_ORDER = [
   'task',
   'consult_bot',
   'spawn_task',
-  'skill',
   'tool_search',
   'tool_call',
 ] as const;
