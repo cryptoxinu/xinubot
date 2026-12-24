@@ -777,9 +777,9 @@ the iPhone.
    your home right now?" and shows what code knows: "On Wi-Fi since Tuesday 18:04" and "Your phone is on the same
    network". No name of a network is read. He answers "Yes, this is home" with Face ID.
 2. **It listens.** Within a minute: "I can see 6 things at home. Add them?" Each is named by what it says of
-   itself: a bridge for lights, two plugs, a lamp, a thermostat, a speaker. Nothing was scanned and nothing was
+   itself: a bridge for lights, two plugs, a thermostat, a speaker and a lock. Nothing was scanned and nothing was
    written to.
-3. **He adds.** For the bridge the app says "Press the button on the bridge", and its eight lamps appear with the
+3. **He adds.** For the bridge the app says "Press the button on the bridge", and its seven lamps appear with the
    rooms the bridge knows. For a plug he points the camera at its code. The thermostat is already in Apple Home:
    the bot says how to share it from there in four taps, and he sends the code that the Home app shows.
 4. **Rooms.** The page shows the rooms with a tile for each thing. He taps the hall light: it is on before the

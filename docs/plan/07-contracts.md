@@ -1619,7 +1619,8 @@ before its slice is merged.
 **What Rooms needs of the screens** (for `DESIGN.md`, section 16, and for L25a and L35b).
 
 1. Rooms is drawn from `GET /house` alone. No bot composes it, and no view of a bot carries a tile that acts.
-2. A tile has a name of at most 24 characters on one line, one line of state, an icon by kind and four looks: on,
+2. A tile has a name of at most 24 characters, on one line where it fits and on two where it does not, one line
+   of state, an icon by kind and four looks: on,
    off, waiting for the device, not answering.
 3. A tap sends a value and never "toggle". The tile shows it at once only where R-472 says so.
 4. Every value on the screen can say its age; an old one is never shown as fresh.

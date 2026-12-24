@@ -5508,7 +5508,8 @@ a lamp behind a busy bridge) is named with its own median and does not count aga
 3. The page: one sentence of what is so ("5 things are on. The front door is locked. 21.5° inside."), then each
    room with its tiles, two across on iPhone and four on the Mac. Three words above them: Rooms, Routines, History.
    The composer at the foot says "Tell Poppy what to do at home", with the name of the bot that keeps the house.
-4. A tile is 76 high: the icon in a disc of 40, the name, one line of state. On: the disc is `ink` and the icon
+4. A tile is at least 76 high: the icon in a disc of 40, the name, one line of state. The name stands on one
+   line where it fits and on two where it does not, and is never cut. On: the disc is `ink` and the icon
    `onInk`. Off: the disc is `fillSoft`. A lamp's own colour is a dot of 8 beside its state. Not answering: the
    whole tile at 55 percent and `wifi.slash` in the place of the state mark. A tap sets; a hold opens the part.
 5. A held tile is a sheet as high as its content: the name as a title, one tall bar for the level (the finger moves

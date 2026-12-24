@@ -785,7 +785,7 @@ notification category is added for the house: a new device is a card and never a
 goes through `PushGate` like any other card."
 
 **L35a, the Mac app (next).**
-"(1) The marks at the foot of the sidebar are a list a module adds to; Rooms is the fourth, after the three of the
+"(1) The marks at the foot of the sidebar are a list a module adds to; Rooms is a fourth, drawn before the three of the
 design, and is not shown before a house exists or a search is open. (2) A page of the main column can be drawn by
 a module from its own model with parts of the kit, at any width from 520. (3) The request kinds `now` and `queue`
 and the event names by module are the same as on the phone, from the shared package."
@@ -797,7 +797,7 @@ is not core, and an account's kind is an open list in code: L92a adds `house_bri
 `house_maker`. (3) The secure form takes a key for any descriptor with `signIn: 'key'` and writes it with
 `secret_put`; what was typed is in no message, no log and no model request. That is how a bridge's or a maker's
 key gets in. (4) The page 'Connections' lists an account of a module with the line the module gives ('Hall
-bridge, 8 lamps') and with Remove, which calls the module first."
+bridge, 7 lamps') and with Remove, which calls the module first."
 
 **L90a, the kit (next).**
 "(1) `XinuKit` may hold parts that no view's schema names. `KitTile` and `KitPartSheet` are such parts: only the
