@@ -6,7 +6,9 @@ on:
       suite:
         description: The suite to run
         required: true
-        type: string
+        # An unknown word would start nothing and be green, so there is a list. The options are the jobs below.
+        type: choice
+        options: [models, cache-share, memory, skills, prefix]
       cap_dollars:
         description: The most this run may spend, in dollars (at most 5)
         default: '2'
@@ -16,8 +18,14 @@ on:
 permissions:
   contents: read
 
+# One at a time, whatever its suite: each run has a cap of its own.
+concurrency:
+  group: live
+
 jobs:
+  # Only the main branch gets a key: every other job needs this one, and none runs when it did not.
   sentinel:
+    if: github.ref == 'refs/heads/main'
     environment: live
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -69,6 +77,14 @@ jobs:
           XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
           XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
         run: node evals/live/runtime/cache-share.live.ts
+      # Ids and numbers, for `pnpm evals:gate --live <folder>`.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-cache-share
+          path: evals/out/live-cache-share.json
+          retention-days: 90
+          if-no-files-found: error
 
   memory:
     if: inputs.suite == 'memory'
@@ -129,3 +145,11 @@ jobs:
           XINU_LIVE_GOOGLE_KEY: ${{ secrets.XINU_LIVE_GOOGLE_KEY }}
           XINU_LIVE_AMBIENT_KEY: ${{ secrets.XINU_LIVE_AMBIENT_KEY }}
         run: node evals/live/prefix/prefix.live.ts
+      # Ids and numbers, for `pnpm evals:gate --live <folder>`.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-prefix
+          path: evals/out/live-prefix.json
+          retention-days: 90
+          if-no-files-found: error
