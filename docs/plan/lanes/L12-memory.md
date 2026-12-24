@@ -9,6 +9,16 @@
 | Branch | `lane/L12-memory` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Added by section 28 (CHANGES 318)
+
+1. `predicates.yaml` has a predicate for a place of the owner: a label ("home", "the office", a name he gave) and
+   the address as he said it. No coordinates are stored anywhere in the daemon (SEC-407).
+2. "What it knows about you" takes lines from other parts through `registerKnownLines(name, fn)`: each line is
+   plain text made by code, with one Undo. Memory stores none of them.
+3. The pass after the owner's turn (rule 6) calls `Finders.offer({kind: 'promise', ...})` when his words hold a
+   commitment with a day, from the same answer and with no second request. The port is optional: with nothing
+   registered the pass does what it does without it.
 ## Goal
 What matters in what the owner says is kept by itself, without "remember this" and without a question, and found
 again next month by every bot that should know it, with the date and the source. A correction replaces the old value at

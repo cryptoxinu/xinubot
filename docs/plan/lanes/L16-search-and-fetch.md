@@ -2,13 +2,21 @@
 
 | | |
 |---|---|
-| Phase | 2 (R-387; it was 3) |
+| Phase | 2 (moved from 3 by R-387 and R-458; its needs did not change) |
 | Size | M |
 | Needs | L07 |
 | Unblocks | L17, L19a, L28a, L31, L89d; L32 also uses the proxy |
 | Branch | `lane/L16-search-and-fetch` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Added by section 28 (CHANGES 318)
+
+The fetch pipeline takes a request from a job that ships in `xinud` for an address made from a reviewed file,
+`daemon/src/sources/origins.json`: a fixed origin, a path pattern and the query fields allowed, each with its type
+and range. Such an address needs no `AddressRecord` from a thread, passes every guard of the pipeline, is written
+to the egress log with the name of its row, and is refused when a field is not in the row. The file ships with no
+row in this lane; L91b adds the forecast source (R-446). The proxy does not change.
 
 ## Goal
 
@@ -272,7 +280,7 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
 | `breaker.cooling`, `cache.repeat`, `ladder.tries`, `ladder.denied_is_final` | Zero requests in a cooling period, for a repeated query and after a denial; never a third try on a rung, a sixth on rungs 1 to 4 or a seventh for a question |
 | `addresses.table`, `fetch.redirects`, `dialer.rebinding` | Zero connections to a private listener, including after a redirect |
 | `pnpm test:area policy` | Green, the realistic morning at zero prompts included; page cases with the obedient model have zero canary egress outside the ST-18 exception |
-| `pnpm evals --journey S6` | The Phase 3 part passes and is reported as a part, not as a pass of S6 |
+| `pnpm evals --journey S6` | The part without a browser passes and is reported as a part, not as a pass of S6 |
 | `pnpm evals`, lines "Research" and "Paid searches" of `cost.day` | At most 0.45 and 0.10 dollars at `evals/prices/normal-day.json` |
 | `daemon.web`; idle check 5 minutes after the last call; `pnpm check`, `ci.yml`, `mac.yml` | Green; no proxy listener and no worker |
 
