@@ -67,9 +67,9 @@ export class SqliteSelectionStore implements SelectionStore {
           ]);
         } else {
           t.prepare(
-            `INSERT INTO model_choices (scope_kind, scope_id, role, choice, updated_at) VALUES (?, ?, ?, ?, ?)
+            `INSERT INTO model_choices (scope_kind, scope_id, role, choice, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT (scope_kind, scope_id, role) DO UPDATE SET choice = excluded.choice, updated_at = excluded.updated_at`,
-          ).run([key.kind, idOf(key), key.role, JSON.stringify(choice), now]);
+          ).run([key.kind, idOf(key), key.role, JSON.stringify(choice), now, now]);
         }
       }
       const revision = actual + 1;

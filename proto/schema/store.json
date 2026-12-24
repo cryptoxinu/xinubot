@@ -1150,6 +1150,25 @@
         "reason": { "type": "text", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       }
+    },
+    "model_choices": {
+      "columns": {
+        "scope_kind": { "type": "text", "mark": "metadata" },
+        "scope_id": { "type": "text", "mark": "metadata" },
+        "role": { "type": "text", "mark": "metadata" },
+        "choice": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "updated_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["scope_kind", "scope_id", "role"]
+    },
+    "model_choices_meta": {
+      "columns": {
+        "id": { "type": "integer", "mark": "metadata" },
+        "revision": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
     }
   },
   "fts": {

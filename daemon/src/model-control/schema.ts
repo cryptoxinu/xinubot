@@ -7,17 +7,17 @@
  * the store's alone), so the table is made by a migration, not by the store at construction. Migration 0006 (L04)
  * already added the `profile` column this lane needs on `usage`/`credits`; this migration adds only what is missing.
  *
- * It is carried as a bundled `Migration` rather than a shipped `.sql` file until the sibling migrations 0009–0011 land
- * through the build/next merge: `shippedMigrations()` forbids a gap in the numbered files, so the `.sql` file is added
- * with the next free number (0012) at that merge, with this exact SQL. Hermetic tests append `modelChoicesMigration` to
- * `shippedMigrations()` so a fresh store and an upgraded one agree on the shape (L40-CR-2).
+ * It now ships as `daemon/src/store/migrations/0009_model_choices.sql` (the next free number in a 0001–0008 tree, per
+ * ruling 4); `MODEL_CHOICES_SQL` below is kept byte-for-byte with that file as the one source of the shape. The
+ * orchestrator renumbers the file at the final merge should a sibling lane take 0009 first. `modelChoicesMigration`
+ * stays for a hermetic test that wants the shape at an arbitrary version.
  */
 import type { Migration } from '../store/migrate.ts';
 
 /** The one revision row id; a single counter bumped on every applied change (L40-A7). */
 export const MODEL_CHOICES_REVISION_ID = 1;
 
-/** The DDL for the `model_choices` override table and its revision counter. Kept byte-for-byte with the 0012 file. */
+/** The DDL for the `model_choices` override table and its revision counter. Kept byte-for-byte with the 0009 file. */
 export const MODEL_CHOICES_SQL = `
 CREATE TABLE model_choices (
   -- message | thread | automation | bot | space | everyone (SCOPE_ORDER).
@@ -27,7 +27,10 @@ CREATE TABLE model_choices (
   -- talk | write_out | background | vision (Role).
   role       TEXT NOT NULL,
   -- The chosen Selection as JSON: { refs, mode, headroomPct? }.
-  choice     TEXT NOT NULL,
+  choice     TEXT NOT NULL CHECK (json_valid(choice)),
+  -- When the owner first set this override; unchanged by a later edit of the same row.
+  created_at INTEGER NOT NULL,
+  -- When the owner last changed it; equal to created_at until the first edit.
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (scope_kind, scope_id, role)
 ) STRICT;
@@ -35,16 +38,16 @@ CREATE TABLE model_choices (
 -- One counter, so a change-for-everyone can be previewed against a revision and applied only if the store has not moved
 -- on (L40-A7). It starts at 0, the revision a first preview binds to.
 CREATE TABLE model_choices_meta (
-  id       INTEGER PRIMARY KEY CHECK (id = ${MODEL_CHOICES_REVISION_ID}),
-  revision INTEGER NOT NULL
+  id         INTEGER PRIMARY KEY CHECK (id = ${MODEL_CHOICES_REVISION_ID}),
+  revision   INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
 ) STRICT;
-INSERT INTO model_choices_meta (id, revision) VALUES (${MODEL_CHOICES_REVISION_ID}, 0);
+INSERT INTO model_choices_meta (id, revision, created_at) VALUES (${MODEL_CHOICES_REVISION_ID}, 0, unixepoch());
 `;
 
 /**
- * This lane's migration, at the given version. Production ships it as `0012_model_choices.sql`; tests append it to
- * `shippedMigrations()` with the next free version (9 in a tree that has 0001–0008), so `migrate()` applies the same
- * SQL and fresh and upgraded stores agree.
+ * This lane's migration as a bundled `Migration` at an arbitrary version, for a hermetic test that wants the shape
+ * without the shipped file. The live store gets the same shape from `0009_model_choices.sql`.
  */
 export function modelChoicesMigration(version: number): Migration {
   return { version, name: `${String(version).padStart(4, '0')}_model_choices.sql`, sql: MODEL_CHOICES_SQL };

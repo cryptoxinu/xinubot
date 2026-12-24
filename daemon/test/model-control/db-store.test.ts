@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SqliteSelectionStore } from '../../src/model-control/db-store.ts';
-import { modelChoicesMigration } from '../../src/model-control/schema.ts';
 import { StaleRevision } from '../../src/model-control/store.ts';
 import type { Selection } from '../../src/model-control/types.ts';
 import { shippedMigrations } from '../../src/store/migrate.ts';
 import { tempStore } from '../support/temp-store.ts';
 
-/** The real store with this lane's table added at the next free version (the tree has 0001–0008, so 9). */
-const migrations = [...shippedMigrations(), modelChoicesMigration(9)];
+/** The real store, whose shipped migrations now include 0009_model_choices.sql (this lane's table). */
+const migrations = shippedMigrations();
 
 const fixed = (model: string): Selection => ({ refs: [{ provider: 'anthropic', model }], mode: 'fixed' });
 const balanced: Selection = {
