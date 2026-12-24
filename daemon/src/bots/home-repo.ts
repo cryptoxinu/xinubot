@@ -6,6 +6,7 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
+import type { KeptSignature } from '../policy/signed-items.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { Repository } from './git/branch.ts';
 import { history, readCommit, writeCommit } from './git/commits.ts';
@@ -49,6 +50,8 @@ export interface HomeChange {
   proposalId?: string;
   /** A change id. */
   reverts?: string;
+  /** The owner has signed the text of the proposal, and these files are what it showed. */
+  signed?: KeptSignature;
 }
 export type Checked = { ok: true } | { ok: false; reason: string };
 export type Check = (path: string, text: string) => Checked;

@@ -1,5 +1,7 @@
 import { XinuError } from '../../errors.ts';
+import { hidesNothing } from '../../skills/hidden.ts';
 import { type Library, SkillChanged, isCalled } from '../../skills/library.ts';
+import type { Lacking } from '../../skills/tools-here.ts';
 import type { ListedSkill } from '../../skills/types.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Store } from '../../store/index.ts';
@@ -9,8 +11,8 @@ import type { Tool, ToolContext, ToolResult } from '../types.ts';
 export interface SkillToolParts {
   library: Library;
   store: () => Store;
-  /** Whether there is a tool of this name, on or off. */
-  hasTool: (name: string) => boolean;
+  /** Which of these tools the run lacks. */
+  lacking: (names: readonly string[], ctx: ToolContext) => Promise<Lacking>;
 }
 /** More names than these say nothing to a model; the folder can be listed. */
 const MOST_FILES = 50;
@@ -23,8 +25,11 @@ export function skillTool(o: SkillToolParts): Tool {
     try {
       const ref = await o.library.resolve(ctx.bot, ctx.space, name);
       requireCalled(ref, ctx);
-      const { body, root, files, blockedScripts, truncated } = await o.library.materialise(ref, ctx.runId);
-      const missing = ref.declaredTools.filter((t) => !o.hasTool(t));
+      const { body, root, files, blockedScripts, truncated, hidden } = await o.library.materialise(
+        ref,
+        ctx.runId,
+      );
+      const { missing, notAllowed } = await o.lacking(ref.declaredTools, ctx);
       const { trusted, labels } = ref;
       return {
         ...{ origin: trusted ? 'system' : 'untrusted', labels },
@@ -35,6 +40,9 @@ export function skillTool(o: SkillToolParts): Tool {
             ...{ blockedScripts, truncated, trusted },
             ...(truncated ? { whole: `${root}/SKILL.md` } : {}),
             ...(missing.length === 0 ? {} : { missingTools: missing }),
+            ...(notAllowed.length === 0 ? {} : { toolsNotAllowed: notAllowed }),
+            // Said, so that nobody takes the body for the whole of the file.
+            ...(hidesNothing(hidden) ? {} : { takenOut: { ...hidden } }),
             ...(trusted ? {} : { note: FOREIGN }),
           },
           body,

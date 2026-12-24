@@ -8,40 +8,102 @@ import { type Findable, findSkills, isMisspelt, stem } from '../../src/skills/fi
 const FILES = join(import.meta.dirname, '../fixtures/skills');
 const read = <T>(file: string): T => JSON.parse(readFileSync(join(FILES, file), 'utf8')) as T;
 type Said = { say: string; find: string | null };
-type Taught = Record<'name' | 'title' | 'description' | 'when' | 'body', string>;
+type Taught = Record<'name' | 'title' | 'description' | 'when' | 'body', string> & { notFor?: string[] };
+/** A skill that no rule was written for, with wishes that mean it and messages that only sound like it. */
+type Unseen = Taught & { says: string[]; near: string[] };
 
-const taught = read<Taught[]>('taught.json').map(({ name, title, description, when, body }): Findable => ({
-  ...{ name, about: { title, description, when: [when], notFor: [], body } },
-}));
-const skills: Findable[] = [...taught, ...(await builtinSkills().list())];
+const findable = ({ name, title, description, when, body, notFor = [] }: Taught): Findable => ({
+  ...{ name, about: { title, description, when: [when], notFor, body } },
+});
+const shipped = (await builtinSkills().list()).filter((s) => s.off !== true);
+const taught = read<Taught[]>('taught.json').map(findable);
+const skills: Findable[] = [...taught, ...shipped];
 
-function measured(file: string) {
-  const all = read<Said[]>(file);
-  const results = all.map((s) => ({ ...s, got: findSkills(s.say, skills).map((f) => f.name) }));
-  const meant = results.filter((r) => r.find !== null);
-  const none = results.filter((r) => r.find === null);
+/** `right`: the skill that is meant comes first. Another one in its place is wrong, also with the right one behind it. */
+function measured(said: readonly Said[], among: readonly Findable[]) {
+  const got = said.map((s) => ({ ...s, first: findSkills(s.say, among)[0]?.name ?? null }));
+  const meant = got.filter((s) => s.find !== null);
+  const none = got.filter((s) => s.find === null);
   return {
-    ...{ all: all.length, meant: meant.length, none: none.length },
-    named: meant.filter((r) => r.got.includes(r.find ?? '')).length,
-    first: meant.filter((r) => r.got[0] === r.find).length,
-    wrong: meant.filter((r) => r.got.length > 0 && !r.got.includes(r.find ?? '')).length,
-    quiet: none.filter((r) => r.got.length === 0).length,
+    ...{ meant: meant.length, none: none.length },
+    right: meant.filter((s) => s.first === s.find).length,
+    wrong: meant.filter((s) => s.first !== null && s.first !== s.find).length,
+    quiet: none.filter((s) => s.first === null).length,
   };
 }
+const unseen = (file: string) => {
+  const them = read<Unseen[]>(file);
+  const names = new Set(them.map((s) => s.name));
+  const among = [...them.map(findable), ...taught.filter((s) => !names.has(s.name)), ...shipped];
+  const said = them.flatMap((s) => [
+    ...s.says.map((say) => ({ say, find: s.name })),
+    ...s.near.map((say) => ({ say, find: null })),
+  ]);
+  return measured(said, among);
+};
 
 test('finding: the skill that is meant, by words that are not its own, misspelt, short and dictated', () => {
-  const [tuned, held] = [measured('tuned.json'), measured('held-out.json')];
-  assert.ok(held.all >= 60);
-  for (const [name, m] of Object.entries({ tuned, held }))
-    console.log(
-      `finding, ${name}: ${m.named} of ${m.meant} named (${m.first} first), ${m.wrong} another one; ` +
-        `quiet in ${m.quiet} of ${m.none} where none is meant`,
-    );
-  // The held-out sentences were written before the rules, and the rules were not changed after they were first tried.
-  assert.ok(held.named / held.meant >= 0.85, `${held.named} of ${held.meant}`);
-  assert.ok(held.quiet / held.none >= 0.9, `${held.quiet} of ${held.none}`);
-  assert.ok(held.wrong <= 2);
-  assert.ok(tuned.named / tuned.meant >= 0.95 && tuned.quiet / tuned.none >= 0.9);
+  const everyday = read<string[]>('everyday.json').map((say) => ({ say, find: null }));
+  assert.equal(new Set(everyday.map((s) => s.say)).size, 100);
+  const m = {
+    tuned: measured(read<Said[]>('tuned.json'), skills),
+    held: measured(read<Said[]>('held-out.json'), skills),
+    unseenTuned: unseen('unseen-tuned.json'),
+    unseenHeld: unseen('unseen-held-out.json'),
+    everyday: measured(everyday, skills),
+  };
+  for (const [name, { right, meant, wrong, quiet, none }] of Object.entries(m))
+    console.log(`finding, ${name}: ${right} of ${meant} right, ${wrong} wrong, quiet in ${quiet} of ${none}`);
+  assert.ok(m.tuned.right >= 34 && m.tuned.quiet >= 13);
+  assert.ok(m.held.right >= 34 && m.held.wrong <= 3 && m.held.quiet >= 21);
+  // Skills for which no rule and no word was written: this is what words alone reach (entry 384).
+  assert.ok(m.unseenTuned.right >= 22 && m.unseenTuned.wrong <= 1 && m.unseenTuned.quiet >= 7);
+  assert.ok(m.unseenHeld.right >= 17 && m.unseenHeld.wrong <= 1 && m.unseenHeld.quiet >= 6);
+  // Most of these hold a word of a skill and do not mean it.
+  assert.ok(m.everyday.quiet >= 88);
+});
+
+test('finding: what a skill is not for weighs as much as what it is for', () => {
+  const about = {
+    ...{
+      title: 'Flights',
+      description: 'Looks for flights on points.',
+      when: ['when I want to fly somewhere'],
+    },
+    body: '1. Look at skyhopper.example.\n',
+  };
+  const find = (say: string, notFor: string[]): string[] =>
+    findSkills(say, [{ name: 'award-flights', about: { ...about, notFor } }, ...shipped]).map((f) => f.name);
+  const not = ['when I only ask when a flight leaves or lands'];
+  assert.deepEqual(find('my flight leaves from gate nine', []), ['award-flights']);
+  assert.deepEqual(find('my flight leaves from gate nine', not), []);
+  assert.deepEqual(find('look for a flight on points to rome', not), ['award-flights']);
+  for (const say of [
+    'is my account overdrawn',
+    'delete that email',
+    'how do I sign a pdf',
+    'connect me with a plumber',
+  ])
+    assert.deepEqual(find(say, not), [], say);
+});
+
+test('finding: a huge or hostile text of a skill costs little, and only its beginning is searched', () => {
+  const about = { title: '', description: 'Does it.', when: [], notFor: [] };
+  const began = performance.now();
+  for (const body of [
+    'a'.repeat(1_000_000),
+    'a-'.repeat(500_000),
+    'aaaa.'.repeat(200_000),
+    'www.'.repeat(250_000),
+  ])
+    findSkills('zebra crossing', [{ name: 'huge', about: { ...about, body } }]);
+  assert.ok(performance.now() - began < 1_000, `${performance.now() - began} ms`);
+  const body = `${'x '.repeat(4_000)} roomfinder.example zebras cross.`;
+  assert.deepEqual(findSkills('roomfinder zebras', [{ name: 'huge', about: { ...about, body } }]), []);
+  assert.equal(
+    findSkills('roomfinder zebras', [{ name: 'huge', about: { ...about, body: body.slice(200) } }]).length,
+    1,
+  );
 });
 
 test('finding: a name that the owner writes is certain, and "not this" is kept', () => {
@@ -68,7 +130,7 @@ test('finding: words, endings and slips', () => {
   for (const [a, b] of [
     ['restuarant', 'restaurant'],
     ['invoce', 'invoice'],
-    ['rentel', 'rental'],
+    ['expence', 'expense'],
   ] as const)
     assert.ok(isMisspelt(a, b), a);
   for (const [a, b] of [

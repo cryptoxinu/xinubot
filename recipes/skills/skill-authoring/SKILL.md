@@ -1,6 +1,9 @@
 ---
 name: skill-authoring
 description: Teaching yourself a task that comes again, or improving a skill that is there.
+metadata:
+  xinu-when: 'make a skill of this; teach yourself this; remember how this is done; improve a skill'
+  xinu-not-for: 'teach me a language; which skills are needed'
 ---
 
 # Writing a skill

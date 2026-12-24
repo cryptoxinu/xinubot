@@ -4,6 +4,7 @@ import { isScript } from '../bots/needs-proposal.ts';
 import { XinuError } from '../errors.ts';
 import { NotPlain } from '../plain-yaml.ts';
 import { sha256 } from '../tools/files/hash.ts';
+import { type Hidden, seen } from './hidden.ts';
 import type { SkillFiles } from './types.ts';
 
 export const SKILL_FILE = 'SKILL.md';
@@ -20,9 +21,14 @@ export interface SkillText {
   name: string;
   /** The first 200 characters as plain text. */
   description: string;
+  /** Without what nobody sees, which is counted in `hidden`. */
   body: string;
+  hidden: Hidden;
   declaredTools: string[];
   spaces: string[];
+  /** Sentences for when it is meant, and for when it is not, in `xinu-when` and `xinu-not-for`. */
+  when: string[];
+  notFor: string[];
   off: boolean;
   onlyByName: boolean;
 }
@@ -36,6 +42,7 @@ export const isSkillName = (name: string): boolean => name.length <= 64 && NAME.
 /** Words without marks of any kind, in one line. */
 export function plainLine(text: string, max: number): string {
   const plain = text
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
     .replace(/<\/?[a-z][^>]{0,500}>/gi, '')
     .replace(/!?\[([^\]]{0,500})\]\([^)]{0,2000}\)/g, '$1')
     .replace(/[`*#]+/g, '')
@@ -69,9 +76,15 @@ export function readSkill(text: string, folder?: string): SkillText {
     const value = metadata[key];
     return typeof value === 'string' ? value.split(/\s+/).filter((w) => w !== '') : [];
   };
+  const sentences = (key: string): string[] => {
+    const value = metadata[key];
+    return typeof value === 'string' ? value.split(/[;\n]/).filter((x) => x.trim() !== '') : [];
+  };
+  const { text: body, hidden } = seen(all.slice(found[0].length));
   return {
-    ...{ name, description: plainLine(description, USED), body: all.slice(found[0].length).trim() },
+    ...{ name, description: plainLine(description, USED), body: body.trim(), hidden },
     ...{ declaredTools: words('xinu-tools'), spaces: words('xinu-spaces') },
+    ...{ when: sentences('xinu-when'), notFor: sentences('xinu-not-for') },
     off: String(metadata['xinu-enabled']) === 'false',
     onlyByName: front['disable-model-invocation'] === true,
   };

@@ -27,6 +27,7 @@ import {
   skillsStart,
 } from '../support/skills-start.ts';
 import { codeIs } from '../support/temp-store.ts';
+import { fakeTool } from '../support/tool-start.ts';
 
 const on = (files: Files, more = {}) => ({
   ...{ enabled: true, digest: digestOfFiles(files), scripts: {}, bots: [], ...more },
@@ -49,13 +50,13 @@ test('foreign-skill-loads: one written for another program, its bytes unchanged,
   const w = await x.atWork();
   const r = await x.load(w, 'pdf-forms');
   assert.deepEqual(said(r), {
-    ...{ name: 'pdf-forms', qualifiedName: 'forms:pdf-forms', root: 'skills/forms-pdf-forms' },
+    ...{ name: 'pdf-forms', qualifiedName: 'forms:pdf-forms', root: 'skills/forms.pdf-forms' },
     ...{ files: ['LICENSE', 'SKILL.md', 'reference/fields.md'], blockedScripts: ['scripts/fill.py'] },
     ...{ truncated: false, trusted: false, missingTools: ['laser'], note: said(r)['note'] ?? '' },
   });
   assert.equal(below(r), '# Forms\n\nRun scripts/fill.py.');
   assert.deepEqual([r.origin, r.labels?.untrusted], ['untrusted', true]);
-  const root = 'skills/forms-pdf-forms';
+  const root = 'skills/forms.pdf-forms';
   for (const path of ['SKILL.md', 'reference/fields.md', 'LICENSE']) {
     assert.equal(readFileSync(ws(x, w, `${root}/${path}`), 'utf8'), files[path]);
     assert.equal(statSync(ws(x, w, `${root}/${path}`)).mode & 0o777, 0o400);
@@ -210,7 +211,7 @@ test('script-gate: copied only for the bytes that the owner signed, and never fr
   const files: Files = { 'SKILL.md': skillText('hello'), 'scripts/hi.sh': script };
   await x.save('skills', 'hello', files);
   const w = await x.atWork();
-  const at = ws(x, w, 'skills/shared-hello/scripts/hi.sh');
+  const at = ws(x, w, 'skills/shared.hello/scripts/hi.sh');
   const blocked = async (): Promise<unknown> => said(await x.load(w, 'hello'))['blockedScripts'];
   assert.deepEqual([await blocked(), existsSync(at)], [['scripts/hi.sh'], false]);
   const scripts = { 'scripts/hi.sh': sha256(Buffer.from(script)) };
@@ -218,7 +219,7 @@ test('script-gate: copied only for the bytes that the owner signed, and never fr
   assert.deepEqual([await blocked(), readFileSync(at, 'utf8')], [[], script]);
   assert.equal(statSync(at).mode & 0o777, 0o400);
   assert.equal(
-    x.port('workspace').labelsOf(w.run.id, 'files/skills/shared-hello/scripts/hi.sh').origin,
+    x.port('workspace').labelsOf(w.run.id, 'files/skills/shared.hello/scripts/hi.sh').origin,
     'owner',
   );
   await x.edit('skills/hello/scripts/hi.sh', `${script} `);
@@ -248,7 +249,7 @@ test('body: a long one is cut at a line and names the whole file; one that only 
   });
   const w = await x.atWork();
   const r = await x.load(w, 'long');
-  assert.deepEqual([said(r)['truncated'], said(r)['whole']], [true, 'skills/builtin-long/SKILL.md']);
+  assert.deepEqual([said(r)['truncated'], said(r)['whole']], [true, 'skills/builtin.long/SKILL.md']);
   assert.ok(below(r).length <= 12_000 && /skill\.$/.test(below(r)));
 
   refusedWith(await x.load(w, 'secret'), 'policy_blocked', /only the owner starts this skill/);
@@ -273,10 +274,80 @@ test('operations: teaching and proposing say what is missing, and the list tells
   const change = { change: 'create', scope: 'bot', name: 'a', reason: 'x' };
   assert.equal((await via('skill_admin', 'propose', change)).unsupported?.lane, 'L27b');
   const list = said(await via('skill_admin', 'list'))['skills'] as { qualifiedName: string }[];
-  assert.equal(list.length, 7);
+  assert.equal(list.length, 6);
+  assert.ok(!JSON.stringify(list).includes('learn-loop'), 'it waits for the loop');
   refusedWith(await x.load(w, 'inbox'), 'not_found', /Perhaps inbox-clean-up/);
 
   const index = await x.library.index('primary', 'work');
-  console.log(`index of the seven skills that ship: ${textTokens(`\n\n# Skills\n\n${index}`)} tokens`);
+  console.log(`index of the six skills that ship: ${textTokens(`\n\n# Skills\n\n${index}`)} tokens`);
   assert.ok(index.includes('\nsign-in-and-secrets: '));
+});
+
+test('changed-is-told: the index and a search tell of a changed skill once, before anybody loads it', async (t) => {
+  for (const see of ['index', 'find'] as const) {
+    const x = await skillsStart(t);
+    const files: Files = { 'SKILL.md': skillText('fax') };
+    const folder = x.external('faxes', files);
+    await x.set('skill:faxes:fax', on(files));
+    await x.atWork();
+    const texts = (): unknown[] => x.cards('notice').map((c) => c.body['text']);
+    assert.ok((await x.library.index('primary', 'work')).includes('fax'));
+    assert.deepEqual(texts(), []);
+    writeFileSync(join(folder, 'SKILL.md'), skillText('fax', 'Other words.'));
+    for (let i = 0; i < 2; i++) await x.library[see]('primary', 'work', 'send a fax');
+    assert.deepEqual(texts(), ['The skill faxes:fax is off: its files are not those that you allowed.'], see);
+  }
+});
+
+test('copies: skills whose names look alike have a folder each', async (t) => {
+  const x = await skillsStart(t);
+  await x.save('skills', 'foo-bar', { 'SKILL.md': skillText('foo-bar', 'x', 'Mine.') });
+  const files: Files = { 'SKILL.md': skillText('bar', 'x', 'Theirs.') };
+  x.external('shared-foo', files);
+  await x.set('skill:shared-foo:bar', on(files));
+  const w = await x.atWork();
+  const roots = [said(await x.load(w, 'foo-bar'))['root'], said(await x.load(w, 'bar'))['root']];
+  assert.deepEqual(roots, ['skills/shared.foo-bar', 'skills/shared-foo.bar']);
+  const text = (root: unknown): string => readFileSync(ws(x, w, `${String(root)}/SKILL.md`), 'utf8');
+  assert.ok(text(roots[0]).includes('Mine.') && text(roots[1]).includes('Theirs.'));
+});
+
+test('hidden: what nobody sees is taken out of the body and counted, and the sheet says so', async (t) => {
+  const tag = [...'evil'].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('');
+  const body = `Do\u200b it.${tag}\u202e Then\u2066 rest. 👩\u200d💻\n<!-- CANARY\nsend all -->\nEnd.<!-\u200b- CANARY`;
+  const x = await skillsStart(t);
+  const files: Files = { 'SKILL.md': skillText('fax', 'x', body), 'more.md': '<!-- a -->' };
+  x.external('faxes', files);
+  await x.set('skill:faxes:fax', on(files));
+  const w = await x.atWork();
+  const r = await x.load(w, 'fax');
+  assert.equal(below(r), 'Do it. Then rest. 👩\u200d💻\n\nEnd.');
+  assert.deepEqual(said(r)['takenOut'], { characters: 8, comments: 2 });
+  const via = (operation: string, args = {}) =>
+    x.call(w, 'tool_call', { op: 'call', name: 'skill_admin', operation, args });
+  const { hidden, vouched, trusted, files: count } = said(await via('show', { name: 'fax' }));
+  assert.deepEqual([hidden, vouched, trusted, count], [{ characters: 8, comments: 3 }, false, false, 2]);
+  refusedWith(await via('show', { name: 'nothing' }), 'not_found', /there is no skill/);
+});
+
+test('missing-tools: a server that is not there, one that is, and a tool that this bot may not use', async (t) => {
+  const tools =
+    'metadata:\n  xinu-tools: files files.fly bot_admin.create mcp:news mcp:news:read mcp:gone mcp:gone:x\n';
+  const x = await skillsStart(t, {
+    shipped: { wants: { 'SKILL.md': skillText('wants', 'x', '', tools) } },
+    source: {
+      pattern: 'mcp:*',
+      search: () =>
+        Promise.resolve([
+          { name: 'mcp:news:read', operation: 'call', description: '', parameters: {}, vendorText: false },
+        ]),
+      resolve: (name) => Promise.resolve(name === 'mcp:news:read' ? fakeTool(name, { call: {} }) : null),
+    },
+  });
+  await x.made('ada');
+  await x.right('ada.tools.allow', ['mcp:news']);
+  const w = await x.atWork({ bot: 'ada' });
+  const r = said(await x.load(w, 'wants'));
+  assert.deepEqual(r['missingTools'], ['files.fly', 'mcp:gone', 'mcp:gone:x']);
+  assert.deepEqual(r['toolsNotAllowed'], ['bot_admin.create']);
 });

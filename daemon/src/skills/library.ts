@@ -1,17 +1,34 @@
-import type { HomeRepo } from '../bots/home-repo.ts';
+import type { HomeRepo, HomeView } from '../bots/home-repo.ts';
 import type { Workspace } from '../engine/workspace.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
+import type { ChangedItem } from '../policy/registries.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { headOf } from '../tools/cut.ts';
 import { sha256 } from '../tools/files/hash.ts';
 import { copySkill, rootOf } from './copy.ts';
 import type { DiskSkills } from './disk-source.ts';
 import { type Finding, findSkills, isMisspelt, plain } from './find.ts';
+import type { Hidden } from './hidden.ts';
 import { SKILL_FILE, digestOf, readSkill, requireSize, scriptsIn } from './folder.ts';
 import { HomeSkills, isBroken } from './home-source.ts';
 import { entryOf, indexText } from './index-text.ts';
-import { type OffReason, type SkillSettings, lineOf, mayCopy, settingsOf, whyOff } from './settings.ts';
+import { hidesNothing } from './hidden.ts';
+import {
+  type OffReason,
+  SKILL_KEY,
+  type SkillSettings,
+  checkSetting,
+  settingIn,
+  isVouched,
+  isImported,
+  isOnFor,
+  lineOf,
+  mayCopy,
+  settingsOf,
+  whyOff,
+} from './settings.ts';
+import { type Similar, nearness } from './similar.ts';
 import type { ListedSkill, SkillFiles, SkillOrigin, SkillRef, SkillSource } from './types.ts';
 import { noteUse, usesOf } from './uses.ts';
 
@@ -27,6 +44,8 @@ export interface Loaded {
   files: string[];
   blockedScripts: string[];
   truncated: boolean;
+  /** What nobody sees on a screen and was taken out of the body. */
+  hidden: Hidden;
 }
 export interface SkillState {
   qualifiedName: string;
@@ -36,6 +55,15 @@ export interface SkillState {
   reason?: string;
   uses30d: number;
   lastUsedAt?: number;
+}
+/** What the sheet of one skill says beside its text. No word of its author is in it. */
+export interface SkillFacts extends SkillState {
+  trusted: boolean;
+  /** The owner has signed that this text counts as theirs. */
+  vouched: boolean;
+  files: number;
+  scripts: number;
+  hidden: Hidden;
 }
 export interface SkillLibrary {
   /** What this bot can load in this space, one of each name, in the order of precedence. */
@@ -48,6 +76,8 @@ export interface SkillLibrary {
   find(bot: string, space: string, said: string): Promise<Finding[]>;
   /** Every skill there is for this bot, also those that are off and folders that are none. */
   states(bot: string, space: string): Promise<SkillState[]>;
+  /** The same of one, by its name or its whole name, with what it hides. */
+  show(bot: string, space: string, name: string): Promise<SkillFacts>;
   /** In `wire`: one more place where skills come from. */
   addSource(s: SkillSource): void;
 }
@@ -57,13 +87,11 @@ declare module '../host.ts' {
   }
 }
 
-const ORDER: readonly SkillOrigin[] = ['bot', 'shared', 'external', 'plugin', 'builtin'];
+const ORDER: readonly SkillOrigin[] = ['bot', 'shared', 'builtin', 'external', 'plugin'];
 const WHY: Readonly<Record<OffReason, string>> = {
-  not_for_this_bot: 'the owner has it on for other bots only',
   switched_off: 'the owner has switched it off',
   changed: 'it is not what the owner allowed; it was changed since',
   not_enabled: 'the owner has not switched it on yet',
-  not_in_this_space: 'it is for another space',
 };
 
 export interface LibraryParts {
@@ -74,11 +102,15 @@ export interface LibraryParts {
   builtin: DiskSkills;
   external: DiskSkills;
   /** Tells the owner, once for each skill and digest. */
-  tell: (t: Tx, ref: SkillRef, runId: string) => void;
+  tell: (t: Tx, ref: SkillRef, runId: string | null) => void;
+  similar: () => Similar | null;
+  failed: (e: unknown) => void;
 }
 interface Seen {
   skill: ListedSkill;
   off: OffReason | null;
+  /** An import that is called as one that ships: it has its whole name only, also when the other one is off. */
+  whole: boolean;
 }
 
 export class Library implements SkillLibrary {
@@ -115,31 +147,37 @@ export class Library implements SkillLibrary {
     return this.#o.store().readTx(settingsOf);
   }
 
-  /** All that can be read, in the order of precedence, with the reason of each that is off. */
+  /**
+   * All that is there for this bot in this space, in the order of precedence, with the reason of each that is off. A
+   * skill of another space, or one that the owner has on for other bots, is not there: nobody hears of it.
+   */
   async #all(bot: string, space: string, settings: SkillSettings): Promise<Seen[]> {
     const lists = await Promise.all(this.#sources.map((s) => s.list(bot)));
+    const ships = new Set(lists.flat().flatMap((s) => (s.origin === 'builtin' ? [s.name] : [])));
     return lists
       .flat()
       .map((skill, i) => ({ skill, i }))
       .sort((a, b) => ORDER.indexOf(a.skill.origin) - ORDER.indexOf(b.skill.origin) || a.i - b.i)
+      .filter(({ skill }) => isFor(skill, { bot, space, settings }))
       .map(({ skill }) => {
         this.#botOf.set(skill, bot);
-        return { skill, off: this.#why(skill, { bot, space, settings }) };
+        const whole = isImported(skill) && ships.has(skill.name);
+        return { skill, off: this.#why(skill, settings), whole };
       });
   }
-  #why(s: ListedSkill, o: { bot: string; space: string; settings: SkillSettings }): OffReason | null {
+  #why(s: ListedSkill, settings: SkillSettings): OffReason | null {
     if (s.origin === 'builtin' && this.#pinned.get(s.qualifiedName) !== s.digest) return 'changed';
-    const off = whyOff(s, o.bot, o.settings);
-    if (off !== null) return off;
-    return s.spaces.length > 0 && !s.spaces.includes(o.space) ? 'not_in_this_space' : null;
+    return whyOff(s, settings);
   }
 
   /** One of each name: the first that is on. One that is off hides none behind it. */
   async #on(bot: string, space: string): Promise<{ skills: ListedSkill[]; settings: SkillSettings }> {
     const settings = this.settings();
     const names = new Set<string>();
-    const skills = (await this.#all(bot, space, settings)).flatMap(({ skill, off }) => {
-      if (off !== null || names.has(skill.name)) return [];
+    const skills = (await this.#all(bot, space, settings)).flatMap(({ skill, off, whole }) => {
+      // Whoever reads the index or looks for a skill sees it first, long before somebody loads it.
+      if (off === 'changed') this.#tellChanged(skill, null);
+      if (off !== null || whole || names.has(skill.name)) return [];
       names.add(skill.name);
       return [skill];
     });
@@ -165,19 +203,18 @@ export class Library implements SkillLibrary {
     if (said.trim() === '') return [];
     const { skills, settings } = await this.#on(bot, space);
     const free = skills.filter((s) => s.onlyByName !== true || isCalled(said, s.name));
-    return findSkills(
-      said,
-      // The owner's own line for a skill of somebody else is as good as a description.
-      free.map((s) =>
-        s.trusted ? s : { name: s.name, about: { ...s.about, description: lineOf(s, settings) } },
-      ),
+    // The owner's own line for a skill of somebody else is as good as a description.
+    const all = free.map((s) =>
+      s.trusted ? s : { name: s.name, about: { ...s.about, description: lineOf(s, settings) } },
     );
+    const { similar, clock, failed } = this.#o;
+    return findSkills(said, all, await nearness({ similar: similar(), clock, failed }, said, all));
   }
 
   async resolve(bot: string, space: string, name: string): Promise<ListedSkill> {
     const wanted = plain(name.trim().replace(/^\//, ''));
     const all = await this.#all(bot, space, this.settings());
-    const hits = all.filter(({ skill }) => skill.qualifiedName === wanted || skill.name === wanted);
+    const hits = all.filter((s) => isNamed(s, wanted));
     const on = hits.find((h) => h.off === null);
     if (on !== undefined) return on.skill;
     const [first] = hits;
@@ -185,7 +222,7 @@ export class Library implements SkillLibrary {
       throw new XinuError('not_found', `there is no skill ${shown(name)}${near(wanted, all)}`);
     if (first.off === 'changed') throw this.#changed(first.skill);
     throw new XinuError(
-      first.off === 'not_in_this_space' ? 'policy_blocked' : 'not_found',
+      'not_found',
       `the skill ${first.skill.qualifiedName} is off: ${WHY[first.off ?? 'not_enabled']}`,
     );
   }
@@ -195,10 +232,13 @@ export class Library implements SkillLibrary {
     return new SkillChanged(skill, `the skill ${skill.qualifiedName} was not loaded: ${WHY.changed}`);
   }
   raise(e: SkillChanged, runId: string): void {
-    const { key, digest } = e.skill;
-    if (this.#told.has(`${key} ${digest}`)) return;
-    this.#told.add(`${key} ${digest}`);
-    this.#o.store().tx((t) => this.#o.tell(t, e.skill, runId));
+    this.#tellChanged(e.skill, runId);
+  }
+  #tellChanged(skill: ListedSkill, runId: string | null): void {
+    const which = `${skill.key} ${skill.digest}`;
+    if (this.#told.has(which)) return;
+    this.#told.add(which);
+    this.#o.store().tx((t) => this.#o.tell(t, skill, runId));
   }
 
   async materialise(ref: SkillRef, runId: string): Promise<Loaded> {
@@ -234,10 +274,28 @@ export class Library implements SkillLibrary {
       origin: skill.trusted ? (skill.origin === 'builtin' ? 'system' : 'owner') : 'untrusted',
     });
     this.#o.store().tx((t) => noteUse(t, skill.key, this.#o.clock.now()));
-    const { body } = readSkill(new TextDecoder().decode(files.get(SKILL_FILE)));
+    const { body, hidden } = readSkill(new TextDecoder().decode(files.get(SKILL_FILE)));
     return {
-      ...{ body: cutBody(body), root, blockedScripts: blocked, truncated: body.length > MAX_BODY },
+      ...{ body: cutBody(body), root, blockedScripts: blocked, truncated: body.length > MAX_BODY, hidden },
       files: [...copied.keys()].sort(),
+    };
+  }
+
+  async show(bot: string, space: string, name: string): Promise<SkillFacts> {
+    const wanted = plain(name.trim().replace(/^\//, ''));
+    const settings = this.settings();
+    const all = await this.#all(bot, space, settings);
+    const hits = all.filter((s) => isNamed(s, wanted));
+    const hit = hits.find((h) => h.off === null) ?? hits[0];
+    if (hit === undefined)
+      throw new XinuError('not_found', `there is no skill ${shown(name)}${near(wanted, all)}`);
+    const { skill } = hit;
+    const state = (await this.states(bot, space)).find((s) => s.qualifiedName === skill.qualifiedName);
+    if (state === undefined) throw new XinuError('conflict', 'the skill was changed just now; ask again');
+    return {
+      ...state,
+      ...{ trusted: skill.trusted, vouched: isVouched(skill, settings), files: skill.files },
+      ...{ scripts: skill.scripts.length, hidden: skill.hidden },
     };
   }
 
@@ -245,9 +303,9 @@ export class Library implements SkillLibrary {
     const settings = this.settings();
     const uses = this.#o.store().readTx((r) => usesOf(r, this.#o.clock.now()));
     const names = new Set<string>();
-    const good = (await this.#all(bot, space, settings)).map(({ skill, off }): SkillState => {
-      const hidden = off === null && names.has(skill.name);
-      if (off === null) names.add(skill.name);
+    const good = (await this.#all(bot, space, settings)).map(({ skill, off, whole }): SkillState => {
+      const hidden = off === null && (whole || names.has(skill.name));
+      if (off === null && !whole) names.add(skill.name);
       const used = uses.get(skill.key);
       const reason =
         off !== null
@@ -271,13 +329,67 @@ export class Library implements SkillLibrary {
     ];
   }
 
-  /** How many skills of its own a bot has on, in one state of `home/`. */
-  ownOn(t: Tx, bot: string, at: 'before' | 'after', commit: string): number {
-    const view = this.#o.home().sides(t, commit)[at];
-    const settings = settingsOf(t);
-    return this.own.in(t, bot, view).filter((s) => !isBroken(s) && whyOff(s, bot, settings) === null).length;
+  /** Refuses a setting that the owner could not mean: one too many, or a yes to words that they were not shown. */
+  checkChange(t: Tx, { key, value }: ChangedItem, all: readonly ChangedItem[]): void {
+    checkSetting(key, value);
+    const bot = /^skill:bot\/([^:]+):/.exec(key)?.[1];
+    const own = bot !== undefined || key.startsWith('skill:shared:');
+    if (!own) return;
+    const before = settingsOf(t);
+    const after = new Map(before);
+    for (const i of all)
+      if (i.value === null) after.delete(i.key);
+      else if (i.key.startsWith(SKILL_KEY))
+        after.set(i.key, { value: settingIn(i.value), trust: 'in_force', since: 0 });
+    const view = this.#o.home().view(t);
+    if (bot !== undefined) this.requireRoom(t, bot, { was: view, is: view, before, after });
+    const vouched = after.get(key)?.value?.vouched;
+    if (vouched === undefined) return;
+    const found = (bot === undefined ? this.shared : this.own).in(t, bot ?? '', view, before);
+    const skill = found.find((s): s is ListedSkill => !isBroken(s) && s.key === key);
+    if (skill?.digest !== vouched)
+      throw new XinuError('conflict', 'the skill is not the one that was on the sheet', { field: 'vouched' });
+    if (!hidesNothing(skill.hidden))
+      throw new XinuError(
+        'invalid_argument',
+        'the skill holds characters or comments that nobody sees on a screen, so its text cannot count as yours',
+        { field: 'vouched' },
+      );
+  }
+  /** Throws when a bot would have more skills of its own on than it may, and more than it had. */
+  requireRoom(
+    t: Tx,
+    bot: string,
+    o: { was: HomeView | null; is: HomeView | null; before: SkillSettings; after: SkillSettings },
+  ): void {
+    const on = this.ownOn(t, bot, o.is, o.after);
+    if (on.length <= MAX_OWN || on.length <= this.ownOn(t, bot, o.was, o.before).length) return;
+    const uses = usesOf(t, this.#o.clock.now());
+    const had = new Set(this.ownOn(t, bot, o.was, o.before).map((s) => s.name));
+    const [least] = on
+      .filter((s) => had.has(s.name))
+      .sort(
+        (a, b) => (uses.get(a.key)?.count ?? 0) - (uses.get(b.key)?.count ?? 0) || (a.name < b.name ? -1 : 1),
+      );
+    throw new XinuError(
+      'invalid_argument',
+      `${bot} has ${MAX_OWN} skills of its own that are on, and more would not be found. Switch one off first` +
+        (least === undefined ? '.' : `, such as ${least.name}, which was used least.`),
+    );
+  }
+
+  /** The skills of its own that a bot has on, in one state of `home/` and with these settings. */
+  ownOn(t: Tx, bot: string, view: HomeView | null, settings = settingsOf(t)): ListedSkill[] {
+    return this.own.in(t, bot, view, settings).flatMap((s) => {
+      return !isBroken(s) && isOnFor(s, bot, settings) && whyOff(s, settings) === null ? [s] : [];
+    });
   }
 }
+
+const isNamed = ({ skill, whole }: Seen, wanted: string): boolean =>
+  skill.qualifiedName === wanted || (!whole && skill.name === wanted);
+const isFor = (s: ListedSkill, o: { bot: string; space: string; settings: SkillSettings }): boolean =>
+  isOnFor(s, o.bot, o.settings) && (s.spaces.length === 0 || s.spaces.includes(o.space));
 
 /** Thrown by `resolve` and `materialise` for a skill that somebody changed. */
 export class SkillChanged extends XinuError {

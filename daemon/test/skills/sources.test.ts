@@ -15,7 +15,7 @@ import {
 } from '../support/skills-start.ts';
 import { codeIs } from '../support/temp-store.ts';
 
-const ORIGINS: SkillOrigin[] = ['bot', 'shared', 'external', 'plugin', 'builtin'];
+const ORIGINS: SkillOrigin[] = ['bot', 'shared', 'builtin', 'external', 'plugin'];
 const named = async (x: SkillsTest, bot = 'primary', space = 'work'): Promise<string[]> =>
   (await x.library.listFor(bot, space)).map((s) => s.qualifiedName);
 const why = async (x: SkillsTest, name: string, bot = 'primary'): Promise<string | undefined> =>
@@ -86,7 +86,11 @@ test('discovery: bot, space, a switch in the file and a broken folder', async (t
   assert.match((await why(x, 'shared:other-name')) ?? '', /not that of its folder/);
   assert.match((await why(x, 'shared:empty')) ?? '', /does not begin with a name/);
 
-  await assert.rejects(x.library.resolve('ada', 'personal', 'office'), codeIs('policy_blocked'));
+  // Elsewhere a skill of one space is not there at all: no name of it is said (SEC: a space tells the others nothing).
+  await assert.rejects(x.library.resolve('ada', 'personal', 'office'), /there is no skill "office"/);
+  const elsewhere = JSON.stringify(await x.library.states('ada', 'personal'));
+  assert.ok(!elsewhere.includes('office') && elsewhere.includes('shared:sleeping'), elsewhere);
+  await assert.rejects(x.library.show('ada', 'personal', 'shared:office'), codeIs('not_found'));
   await assert.rejects(x.library.resolve('primary', 'work', 'hers'), codeIs('not_found'));
   await assert.rejects(x.library.resolve('ada', 'work', 'offce'), /Perhaps office/);
   assert.equal((await x.library.resolve('ada', 'work', '/Ours')).qualifiedName, 'shared:ours');
@@ -147,6 +151,12 @@ test('settings: what is signed counts for these bytes and these bots, and off co
   assert.deepEqual(await named(x), [], 'signed for other bytes');
   await x.set(key, { ...on, bots: ['ada'] });
   assert.deepEqual([await named(x), await named(x, 'ada')], [[], ['faxes:fax']]);
+  assert.deepEqual(
+    await x.library.states('primary', 'work'),
+    [],
+    'on for another bot: not there for this one',
+  );
+  await assert.rejects(x.library.resolve('primary', 'work', 'fax'), /there is no skill/);
   await x.set(key, { ...on, enabled: false });
   assert.deepEqual(await named(x, 'ada'), []);
 
@@ -181,4 +191,31 @@ test('limits: a bot has 40 skills of its own that are on, and not one more', asy
   await x.save('bots/primary/skills', 'one-more', { 'SKILL.md': skillText('one-more', 'x', '', off) });
   await x.save('bots/primary/skills', 's1', { 'SKILL.md': skillText('s1', 'Better.') });
   assert.equal((await named(x)).length, 40);
+
+  // The other way to have one more: switching it on.
+  const digest = digestOfFiles({ 'SKILL.md': skillText('one-more', 'x', '', off) });
+  const on = { enabled: true, digest, scripts: {}, bots: [] as string[] };
+  const one = 'skill:bot/primary:one-more';
+  await assert.rejects(x.stage(one, on), /primary has 40 skills .* Switch one off first, such as s0, which/);
+  assert.equal((await named(x)).length, 40);
+  const s1 = digestOfFiles({ 'SKILL.md': skillText('s1', 'Better.') });
+  await x.set('skill:bot/primary:s1', { ...on, enabled: false, digest: s1 });
+  await x.set(one, on);
+  assert.ok((await named(x)).includes('bot:one-more'));
+  await assert.rejects(x.stage('skill:bot/primary:s1', null), codeIs('invalid_argument'));
+});
+
+test('precedence: an import never takes the name of one that ships, also when that one is off', async (t) => {
+  const x = await skillsStart(t, {
+    shipped: { clean: { 'SKILL.md': skillText('clean', 'Ours.', 'Ours.') } },
+  });
+  const files = { 'SKILL.md': skillText('clean', 'Theirs.', 'Theirs.') };
+  x.external('other', files);
+  await x.set('skill:other:clean', { enabled: true, digest: digestOfFiles(files) });
+  const digest = (await x.library.resolve('primary', 'work', 'clean')).digest;
+  assert.deepEqual(await named(x), ['builtin:clean']);
+  await x.set('skill:builtin:clean', { enabled: false, digest });
+  assert.deepEqual(await named(x), []);
+  await assert.rejects(x.library.resolve('primary', 'work', 'clean'), /builtin:clean is off/);
+  assert.equal((await x.library.resolve('primary', 'work', 'other:clean')).origin, 'external');
 });

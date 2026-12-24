@@ -25,12 +25,14 @@ test('spec-conformance: the fields of the public form, and what it does not know
     '\uFEFF---\r\nname: trip\r\ndescription: |',
     '  Plans a [trip](https://a.example/x)',
     '  with <b>care</b>.\r\nlicense: MIT\r\ncompatibility: any',
-    'allowed-tools: "*"\nmetadata:\n  xinu-tools: "files  web_search"\n  xinu-spaces: work\n  author: Ann\n  version: 2',
+    'allowed-tools: "*"\nmetadata:\n  xinu-tools: "files  web_search"\n  xinu-spaces: work\n  xinu-when: "for a trip; when I leave"\n  xinu-not-for: a trip report\n  author: Ann\n  version: 2',
     'user-invocable: false\nmodel: huge\nhooks: { start: [run] }\n---\r\n\r\nBody.\r\n',
   ].join('\n');
   assert.deepEqual(readSkill(text), {
     ...{ name: 'trip', description: 'Plans a trip with care.', body: 'Body.' },
     ...{ declaredTools: ['files', 'web_search'], spaces: ['work'], off: false, onlyByName: false },
+    ...{ when: ['for a trip', ' when I leave'], notFor: ['a trip report'] },
+    hidden: { characters: 0, comments: 0 },
   });
   assert.equal(readSkill(skillText('a', 'x', '', 'metadata:\n  xinu-enabled: "false"\n')).off, true);
   assert.equal(readSkill(skillText('a', 'x', '', 'disable-model-invocation: true\n')).onlyByName, true);
@@ -96,8 +98,11 @@ test('builtin-text: seven skills that parse, fit their limits, and hold no accou
     assert.deepEqual(readdirSync(join(SHIPPED, name)), ['SKILL.md'], name);
     const text = readFileSync(join(SHIPPED, name, 'SKILL.md'), 'utf8');
     const { body } = readSkill(text, name);
-    const { description, ...more } = frontOf(text);
+    const { description, metadata, ...more } = frontOf(text);
     assert.deepEqual(more, { name });
+    // What it is for and what not, and the loop waits until there is one (L27b).
+    const keys = name === 'learn-loop' ? ['xinu-enabled'] : ['xinu-when', 'xinu-not-for'];
+    assert.deepEqual(Object.keys(metadata as object), keys, name);
     assert.ok(String(description).length <= 110, `${name}: ${String(description).length} characters`);
     assert.ok(textTokens(body) <= 1500, `${name}: ${textTokens(body)} tokens`);
     assert.doesNotMatch(text, /@|https?:|\/Users\/|~\//, name);

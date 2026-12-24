@@ -400,7 +400,7 @@ const keepsHere = ({ kind, key, value }: SettingItem): boolean =>
   kind === 'thing_setting' && isLocalOnlyKey(key) && value === true;
 
 function checkItems(t: Tx, items: readonly SettingItem[]): void {
-  for (const i of items) for (const rule of changeRulesOf(i.kind, i.key)) rule.check?.(t, i);
+  for (const i of items) for (const rule of changeRulesOf(i.kind, i.key)) rule.check?.(t, i, items);
 }
 
 function grantIdOf(s: SignedAuthority): string {

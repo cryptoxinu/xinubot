@@ -1,10 +1,12 @@
-import { originsOf } from '../bots/home-log.ts';
+import type { Origin } from '@xinu/proto';
+import { changesOf, originsOf } from '../bots/home-log.ts';
 import type { HomeRepo, HomeView } from '../bots/home-repo.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
 import { requireSize } from './folder.ts';
 import { listed } from './listed.ts';
+import { type SkillSettings, isVouched, settingsOf } from './settings.ts';
 import type { BrokenSkill, ListedSkill, SkillFiles, SkillSource } from './types.ts';
 
 type Found = ListedSkill | BrokenSkill;
@@ -20,6 +22,7 @@ export class HomeSkills implements SkillSource {
   readonly #store: () => Store;
   /** By folder. What is in it is read anew when a file or its origin has changed. */
   readonly #known = new Map<string, { as: string; found: Found }>();
+  readonly #foreign = new Map<string, { last: string; is: boolean }>();
 
   constructor(origin: 'bot' | 'shared', o: { home: () => HomeRepo; store: () => Store }) {
     this.origin = origin;
@@ -38,11 +41,11 @@ export class HomeSkills implements SkillSource {
     return Promise.try(() => this.#now(bot).filter(isBroken));
   }
   #now(bot: string): Found[] {
-    return this.#store().readTx((r) => this.in(r, bot, this.#home().view(r)));
+    return this.#store().readTx((r) => this.in(r, bot, this.#home().view(r), settingsOf(r)));
   }
 
   /** What there is in one state of `home/`, as a part of the caller's transaction. */
-  in(r: Reader, bot: string, view: HomeView | null): Found[] {
+  in(r: Reader, bot: string, view: HomeView | null, settings: SkillSettings): Found[] {
     if (view === null) return [];
     const root = this.folder(bot);
     const folders = new Map<string, [path: string, oid: string][]>();
@@ -54,16 +57,49 @@ export class HomeSkills implements SkillSource {
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([name, files]) => {
         const folder = `${root}/${name}`;
-        const foreign = files.some(([path]) =>
-          originsOf(r, path).some((o) => o === 'untrusted' || o === 'imported'),
+        const foreign = files.some(([path]) => this.#isForeign(r, path));
+        const paths = files.map(([p]) => p);
+        const found = this.#kept(folder, [foreign, files], () =>
+          this.#read(view, { name, folder, bot, paths, foreign }),
         );
-        const as = JSON.stringify([foreign, files]);
-        const there = this.#known.get(folder);
-        if (there?.as === as) return there.found;
-        const found = this.#read(view, { name, folder, bot, paths: files.map(([p]) => p), foreign });
-        this.#known.set(folder, { as, found });
-        return found;
+        if (!foreign || isBroken(found) || !isVouched(found, settings)) return found;
+        return this.#kept(`${folder} vouched`, [found.digest], () =>
+          this.#read(view, { name, folder, bot, paths, foreign: false }),
+        );
       });
+  }
+
+  #kept(at: string, of: unknown, make: () => Found): Found {
+    const as = JSON.stringify(of);
+    const there = this.#known.get(at);
+    if (there?.as === as) return there.found;
+    const found = make();
+    this.#known.set(at, { as, found });
+    return found;
+  }
+
+  /**
+   * Whether somebody else's words are in a file. Once there they stay, whatever is changed around them, until the owner
+   * writes a text in its place that keeps no line of it.
+   */
+  #isForeign(r: Reader, path: string): boolean {
+    if (!originsOf(r, path).some(isStrange)) return false;
+    const last = this.#home().lastChange(r, path)?.changeId ?? '';
+    const there = this.#foreign.get(path);
+    if (there?.last === last) return there.is;
+    const is = this.#stillForeign(r, path);
+    this.#foreign.set(path, { last, is });
+    return is;
+  }
+  #stillForeign(r: Reader, path: string): boolean {
+    for (const c of changesOf(r, path, MAX_CHANGES)) {
+      // What was taken back can be anybody's.
+      if (isStrange(c.origin) || c.verb === 'revert') return true;
+      if (c.verb !== 'edit' || c.origin !== 'owner' || c.proposalId !== undefined) continue;
+      const { before, after } = this.#home().sides(r, c.commit);
+      if (isWritten(before?.read(path) ?? '', after.read(path) ?? '')) return false;
+    }
+    return true;
   }
 
   #read(
@@ -91,6 +127,21 @@ export class HomeSkills implements SkillSource {
       }),
     );
   }
+}
+
+/** Of one file. Behind so many nobody looks for the one that made it the owner's. */
+const MAX_CHANGES = 200;
+const isStrange = (o: Origin): boolean => o === 'untrusted' || o === 'imported';
+/** Whether a text keeps no line of the one before. The name has to stay, and so do lines without a word. */
+function isWritten(before: string, after: string): boolean {
+  const lines = (text: string): string[] =>
+    text
+      .split('\n')
+      .map((line) => line.trim().toLowerCase())
+      .filter((line) => /[\p{L}\p{N}]/u.test(line) && !/^(?:name|metadata):/.test(line));
+  const old = new Set(lines(before));
+  const now = lines(after);
+  return now.length > 0 && !now.some((line) => old.has(line));
 }
 
 function bytesOf(view: HomeView, folder: string, paths: readonly string[]): SkillFiles {

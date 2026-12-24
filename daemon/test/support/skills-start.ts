@@ -9,7 +9,8 @@ import { digestOf } from '../../src/skills/folder.ts';
 import type { Library } from '../../src/skills/library.ts';
 import { skillsModule } from '../../src/skills/module.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
-import type { Called } from '../../src/tools/types.ts';
+import type { Similar } from '../../src/skills/similar.ts';
+import type { Called, DeferredSource } from '../../src/tools/types.ts';
 import { wireTools } from '../../src/tools/wire.ts';
 import { type BotsTest, botsStart } from './bots-start.ts';
 import type { AtWork } from './engine-start.ts';
@@ -43,7 +44,7 @@ export interface SkillsTest extends BotsTest {
 /** The real policy, engine, bots, tools and skills with a phone that signs. `shipped`: the skills in place of ours. */
 export async function skillsStart(
   t: TestContext,
-  o: { shipped?: Record<string, Files> | 'real' } = {},
+  o: { shipped?: Record<string, Files> | 'real'; source?: DeferredSource; similar?: Similar } = {},
 ): Promise<SkillsTest> {
   const got: Partial<ReturnType<typeof wireTools>> = {};
   const places = join(tempFolder(t), 'shipped');
@@ -56,6 +57,9 @@ export async function skillsStart(
     (h) => {
       Object.assign(got, wireTools(h));
       // Edits on the disk are looked for while somebody is there.
+      const { source, similar } = o;
+      if (source !== undefined) h.extend('toolRegistry', (r) => r.addSource(source));
+      if (similar !== undefined) h.provide('similar', similar);
       h.provide('presence', { active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }] });
     },
     ({ root }) => [

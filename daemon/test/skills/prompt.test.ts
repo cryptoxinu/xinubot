@@ -80,7 +80,7 @@ for (const [what, broken] of [
     assert.equal(await d.ask(await d.thread(), 'when is lunch'), 'succeeded', d.lines.slice(-8).join(''));
   });
 
-test('starter-prefix: each starter bot with the seven skills that ship is under the cap', async (t) => {
+test('starter-prefix: each starter bot with the skills that ship is under the cap', async (t) => {
   const x = await skillsStart(t, { shipped: 'real' });
   for (const slug of starters())
     await x.made(`the-${slug}`, { spaces: ['work', 'personal'], recipe: starter(slug) });

@@ -1,17 +1,27 @@
 import { join } from 'node:path';
 import { putNotice } from '../engine/health.ts';
-import { XinuError } from '../errors.ts';
 import type { DaemonModule } from '../host.ts';
 import { onPolicyChange, onPolicyConfirm, registerFacts } from '../policy/index.ts';
+import { putSkillSetting } from '../policy/skill-items.ts';
 import { promptPart } from '../prompt/parts.ts';
+import type { Prefix } from '../prompt/types.ts';
 import type { Store } from '../store/index.ts';
+import { Tools } from '../tools/registry.ts';
 import { skillAdminTool } from '../tools/skill/skill-admin.ts';
 import { skillTool } from '../tools/skill/skill.ts';
+import { readJson } from '../tools/stored.ts';
 import { type DiskSkills, builtinSkills, externalSkills } from './disk-source.ts';
-import { hintText, newsSince, ownWords, sinceOf } from './hints.ts';
-import { Library, MAX_OWN } from './library.ts';
-import { SKILL_KEY, checkSetting, lineOf } from './settings.ts';
+import { SKILL_FILE } from './folder.ts';
+import { type News, hintText, newsOf, ownWords, sessionOf, touchedSince } from './hints.ts';
+import { readIndex } from './index-text.ts';
+import { Library } from './library.ts';
+import { SKILL_KEY, lineOf, settingsOf } from './settings.ts';
+import type {} from './similar.ts';
+import { lacking } from './tools-here.ts';
 import { NONE } from './types.ts';
+import { filesAt, isOffered, skillFolders, vouching } from './vouch.ts';
+
+const NO_NEWS: News = { changed: [], gone: [] };
 
 export interface SkillsOptions {
   /** The data folder. */
@@ -33,13 +43,20 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
         ...{ store, clock: h.clock, home: () => h.port('homeRepo'), workspaces: () => h.port('workspace') },
         ...{ builtin: o.builtin ?? builtinSkills(), external: externalSkills(join(o.folder, 'extensions')) },
         tell(t, { qualifiedName }, runId) {
-          const thread = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([runId])?.['thread_id'];
+          const run =
+            runId === null ? undefined : t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([runId]);
+          const text = `The skill ${qualifiedName} is off: its files are not those that you allowed.`;
+          // After a new start it is seen again, and the owner may have the card still before them.
+          const open =
+            "SELECT 1 FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.text') = ?";
+          if (t.prepare(open).get([text]) !== undefined) return;
           putNotice(t, {
-            code: 'skill_changed',
-            text: `The skill ${qualifiedName} is off: its files are not those that you allowed.`,
-            ...(thread === undefined ? {} : { threadId: String(thread) }),
+            ...{ code: 'skill_changed', text },
+            ...(run === undefined ? {} : { threadId: String(run['thread_id']) }),
           });
         },
+        similar: () => h.optional('similar'),
+        failed: (e) => h.log.error('skills.similar', e),
       });
       library = made;
       h.provide('skills', made);
@@ -47,33 +64,47 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
       const tools = [
         skillTool({
           ...{ library: made, store },
-          hasTool: (name) =>
-            name.startsWith('mcp:') ||
-            h
-              .port('toolRegistry')
-              .all()
-              .some((t) => t.name === name),
+          lacking: (names, ctx) => lacking({ tools: new Tools(), store }, names, ctx),
         }),
         skillAdminTool({ library: made }),
       ];
       h.extend('toolRegistry', (r) => tools.forEach((t) => r.register(t)));
       for (const { name } of tools) registerFacts(name, '*', []);
 
-      onPolicyChange('thing_setting', { check: (_, i) => checkSetting(i.key, i.value) }, SKILL_KEY);
+      onPolicyChange('thing_setting', { check: (t, i, all) => made.checkChange(t, i, all) }, SKILL_KEY);
       onPolicyConfirm('thing_setting', SKILL_KEY, () => undefined);
       h.extend('homeRepo', (home) =>
-        home.onChange((t, _, { commit, paths }) => {
+        home.onChange((t, change, { commit, paths }) => {
+          const { before: was, after: is } = home.sides(t, commit);
+          const settings = settingsOf(t);
           const bots = new Set(paths.flatMap((p) => /^bots\/([^/]+)\/skills\//.exec(p)?.[1] ?? []));
-          for (const bot of bots) {
-            const now = made.ownOn(t, bot, 'after', commit);
-            if (now > MAX_OWN && now > made.ownOn(t, bot, 'before', commit))
-              throw new XinuError(
-                'invalid_argument',
-                `a bot has at most ${MAX_OWN} skills of its own that are on`,
-              );
+          for (const bot of bots) made.requireRoom(t, bot, { was, is, before: settings, after: settings });
+          const { signed, actor } = change;
+          if (signed === undefined || actor.kind !== 'owner') return;
+          for (const skill of skillFolders(paths)) {
+            const files = filesAt(is, skill.folder);
+            const value = files.has(SKILL_FILE) ? vouching(skill, files, settings) : null;
+            if (value === null || !isOffered(signed.diff, skill.key, value)) continue;
+            const at = { id: `skill:${commit}:${skill.name}`, at: h.clock.now(), deviceId: actor.deviceId };
+            putSkillSetting(t, { key: skill.key, value }, { ...at, signed });
           }
         }),
       );
+
+      async function newsFor(
+        bot: string,
+        space: string,
+        { since, prefix }: { since: number; prefix: string },
+      ): Promise<News> {
+        const settings = made.settings();
+        const on = (await made.listFor(bot, space)).filter((s) => s.onlyByName !== true);
+        const { system } = await readJson<Prefix>(h.port('blobs'), prefix);
+        return newsOf(
+          readIndex(system.map((s) => s.text).join('\n\n')),
+          on.map((s) => ({ ...s, line: lineOf(s, settings) })),
+          h.store.readTx((r) => touchedSince(r, bot, since)),
+        );
+      }
 
       const ready = (): Promise<unknown> => h.need('skills');
       promptPart(
@@ -88,23 +119,13 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
         'volatile',
         async ({ runId, input }) => {
           await ready();
-          const { run, since } = h.store.readTx((r) => ({
+          const { run, session } = h.store.readTx((r) => ({
             run: r.prepare('SELECT bot, space FROM runs WHERE id = ?').get([runId]),
-            since: sinceOf(r, runId),
+            session: sessionOf(r, runId),
           }));
           const [bot, space] = [String(run?.['bot']), String(run?.['space'])];
           const found = await made.find(bot, space, ownWords(input));
-          const settings = made.settings();
-          const on = (await made.listFor(bot, space)).filter((s) => s.onlyByName !== true);
-          const news =
-            since === null
-              ? { changed: [], gone: [] }
-              : h.store.readTx((r) =>
-                  newsSince(r, {
-                    ...{ bot, since, settings },
-                    on: on.map((s) => ({ ...s, line: lineOf(s, settings) })),
-                  }),
-                );
+          const news = session === null ? NO_NEWS : await newsFor(bot, space, session);
           // Names, and lines that the owner or we have written: nothing in them is somebody else's.
           return { skills: hintText(found, news), labels: NONE };
         },

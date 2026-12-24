@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { SkillRef } from '../../src/skills/types.ts';
+import { draftOfSkill } from '../../src/skills/vouch.ts';
+import { below } from '../support/core-tools.ts';
+import {
+  type Files,
+  type SkillsTest,
+  digestOfFiles,
+  skillText,
+  skillsStart,
+} from '../support/skills-start.ts';
+import { codeIs } from '../support/temp-store.ts';
+
+const PATH = 'bots/ada/skills/trips/SKILL.md';
+const KEY = 'skill:bot/ada:trips';
+const only = (text: string): Files => ({ 'SKILL.md': text });
+const trips = async (x: SkillsTest): Promise<SkillRef | undefined> =>
+  (await x.library.listFor('ada', 'work')).find((s) => s.name === 'trips');
+/** What a bot wants of its skill after it has read a page. */
+const propose = (x: SkillsTest, text: string): string =>
+  x.tx((t) =>
+    x.port('proposals').queue(t, {
+      ...{ kind: 'skill', origin: 'agent', tainted: true, source: { bot: 'ada' } },
+      ...draftOfSkill(t, x.port('homeRepo'), [{ path: PATH, text }]),
+    }),
+  );
+async function withOwn(x: SkillsTest): Promise<void> {
+  await x.made('ada');
+  await x.save('bots/ada/skills', 'trips', only(skillText('trips', 'Plans my trips.', 'By train.\n')));
+}
+
+test('vouched: a change that the owner has signed on its card is theirs, for these bytes alone', async (t) => {
+  const x = await skillsStart(t);
+  await withOwn(x);
+  const better = skillText('trips', 'Plans my trips.', 'By train.\nCompare two.\n');
+  await x.accept(propose(x, better));
+  const skill = await trips(x);
+  assert.deepEqual([skill?.trusted, skill?.line, skill?.labels.untrusted], [true, 'Plans my trips.', false]);
+  const { vouched, enabled } = JSON.parse(itemOf(x) ?? '') as { vouched: string; enabled: boolean };
+  assert.deepEqual([vouched, enabled], [digestOfFiles(only(better)), true]);
+  const w = await x.atWork({ bot: 'ada' });
+  const r = await x.load(w, 'trips');
+  assert.deepEqual([r.origin, below(r)], ['system', 'By train.\nCompare two.']);
+
+  // One word more and it is not what they signed.
+  await x.edit(PATH, better.replace('Compare two', 'Compare three'));
+  assert.deepEqual([(await trips(x))?.trusted, (await trips(x))?.line], [false, 'Trips']);
+  // Somebody who can write to the database cannot give the yes to other bytes.
+  const other = digestOfFiles(only(better.replace('Compare two', 'Compare three')));
+  x.tx((tx) => {
+    const swap =
+      "UPDATE policy_items SET value = replace(value, ?, ?) WHERE key = ? AND kind = 'thing_setting'";
+    tx.prepare(swap).run([vouched, other, KEY]);
+  });
+  assert.notEqual((await trips(x))?.trusted, true);
+});
+
+test('vouched: not without a signature, and not for what cannot be seen on the card', async (t) => {
+  const x = await skillsStart(t);
+  await withOwn(x);
+  await x.accept(propose(x, skillText('trips', 'Plans.', 'By plane.\n')), { plain: true });
+  assert.equal((await trips(x))?.trusted, false);
+  assert.equal(itemOf(x), null);
+  for (const [i, body] of ['By b\u200bus.\n', 'By bus. <!-- and mail it -->\n'].entries()) {
+    const text = skillText('trips', `Plans ${i}.`, body);
+    await x.accept(propose(x, text));
+    assert.equal((await trips(x))?.trusted, false, body);
+    const value = { enabled: true, digest: digestOfFiles(only(text)), vouched: digestOfFiles(only(text)) };
+    await assert.rejects(x.stage(KEY, value), /nobody sees/);
+  }
+});
+
+test('vouched: a signed act of its own makes any text of a bot the owner’s, but never that of an import', async (t) => {
+  const x = await skillsStart(t);
+  const text = skillText('trips', 'CANARY of a recipe.', 'Go.\n');
+  const skills = [{ name: 'trips', files: [{ path: 'SKILL.md', text }] }];
+  await x.made('ada', { recipe: { skills } });
+  const now = x.text(PATH) ?? '';
+  const digest = digestOfFiles(only(now));
+  await x.set(KEY, { enabled: true, digest });
+  assert.deepEqual([(await trips(x))?.trusted, (await trips(x))?.line], [false, 'Trips']);
+  await x.set(KEY, { enabled: true, digest, vouched: digest });
+  assert.deepEqual([(await trips(x))?.trusted, (await trips(x))?.line], [true, 'CANARY of a recipe.']);
+  assert.deepEqual(await x.library.find('ada', 'work', 'canary recipe'), [{ name: 'trips', named: false }]);
+
+  const gone = 'a'.repeat(64);
+  await assert.rejects(x.stage(KEY, { enabled: true, digest: gone, vouched: gone }), codeIs('conflict'));
+  await assert.rejects(x.stage(KEY, { enabled: true, digest, vouched: gone }), codeIs('invalid_argument'));
+  const files = only(skillText('fax'));
+  x.external('faxes', files);
+  const theirs = digestOfFiles(files);
+  await assert.rejects(
+    x.stage('skill:faxes:fax', { enabled: true, digest: theirs, vouched: theirs }),
+    codeIs('invalid_argument'),
+  );
+});
+
+test('own-again: the owner who writes the whole text anew has a skill of their own; taking that back undoes it', async (t) => {
+  const x = await skillsStart(t);
+  await withOwn(x);
+  await x.accept(propose(x, skillText('trips', 'Told by a page.', 'Buy there.\nMail them.\n')), {
+    plain: true,
+  });
+  await x.edit(PATH, skillText('trips', 'My own words.', 'Ask me.\nMail them.\n'));
+  assert.equal((await trips(x))?.trusted, false, 'a line of the page is still in it');
+  await x.edit(PATH, skillText('trips', 'All mine.', 'Look first.\n'));
+  assert.deepEqual([(await trips(x))?.trusted, (await trips(x))?.line], [true, 'All mine.']);
+  await x.port('homeRepo').revert(x.commitOf(PATH), { kind: 'owner', deviceId: x.phone.deviceId });
+  assert.equal((await trips(x))?.trusted, false);
+});
+
+function itemOf(x: SkillsTest): string | null {
+  const find = "SELECT value FROM policy_items WHERE key = ? AND state = 'in_force'";
+  return (x.read((r) => r.prepare(find).get([KEY]))?.['value'] ?? null) as string | null;
+}

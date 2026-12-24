@@ -1,6 +1,9 @@
 ---
 name: designing-a-bot
 description: Making a new bot for one job together with the owner, or finding that a bot they have can do it.
+metadata:
+  xinu-when: 'make a new bot; build a bot; set up an assistant that does one job'
+  xinu-not-for: 'are you a bot; what can you do; stop the bot'
 ---
 
 # Designing a bot
@@ -37,17 +40,40 @@ A draft holds no mode, no permission and no pinned tool. The owner sets those la
 
 ## 4. Show it
 
-Send the draft as a file card, then three short answers as the bot would give them: a usual request, one it has to
-refuse, and one where something is missing. This shows more than any description.
+Write the draft with `files_write` as `<slug>.xinu-recipe.json`. The slug is the short name: small letters, digits and
+single hyphens. The file is one object:
 
-Change what the owner corrects and show it again. A correction of an answer is mostly a missing line in SOUL.md.
+```json
+{
+  "schemaVersion": 1,
+  "profile": { "name": "Trips", "role": "Finds and compares trips", "soul": "# Trips\n\n…" },
+  "memory": { "core": "", "notes": [] },
+  "skills": [],
+  "automations": [],
+  "plugins": [],
+  "gettingStarted": "",
+  "tools": []
+}
+```
+
+`soul` is the text of SOUL.md, `memory.core` the facts, `tools` the names. An automation is `{ "slug", "automation" }`,
+with the object that `automation.json` would hold.
+
+Send it with `send_card.file`, then three short answers as the bot would give them: a usual request, one it has to refuse,
+and one where something is missing. This shows more than any description. Change what the owner corrects and show it
+again. A correction of an answer is mostly a missing line in SOUL.md.
 
 ## 5. Make it
 
-When they say it is right, call `bot_admin.create` once. Their "looks good" is not the approval: the card shows every
-file, and they sign there. If they refuse, ask what is wrong and do not call again with the same text.
+When they say it is right, call `bot_admin.create` once, with `slug`, `spaces` (`["work"]`, `["personal"]` or both), a
+`reason`, and one of these two:
 
-When the name belongs to a bot that was put away, say that they can bring it back in the app. You cannot.
+- `recipeBlob`: the `blob` that `send_card.file` gave you for the recipe file. An automation or a note comes only this way.
+- `name` and `soul`, with `role`, `memory` and `tools`, when there is no automation.
+
+Their "looks good" is not the approval: the card shows every file, and they sign there. If they refuse, ask what is wrong
+and do not call again with the same text. When the slug belongs to a bot that was put away, say that they can bring it
+back in the app. You cannot.
 
 ## 6. Hand over
 

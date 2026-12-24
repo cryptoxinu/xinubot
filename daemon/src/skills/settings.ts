@@ -2,6 +2,7 @@ import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { type Trust, itemsInForce } from '../policy/signed-items.ts';
+import { hidesNothing } from './hidden.ts';
 import { MAX_SUMMARY } from './listed.ts';
 import type { ListedSkill, SkillOrigin } from './types.ts';
 
@@ -15,6 +16,11 @@ export interface SkillSetting {
   scripts: Record<string, string>;
   /** Empty: every bot. */
   bots: string[];
+  /**
+   * The owner says of these very bytes that they are as their own words, although somebody else wrote some of them. Only
+   * their signature says so, and never of an extension.
+   */
+  vouched?: string;
 }
 export const SKILL_KEY = 'skill:';
 /** `skill:bot/<bot>:<name>` for a skill of one bot, as two bots can have one of the same name. */
@@ -40,6 +46,10 @@ export function checkSetting(key: string, value: Json): void {
     if (/:\/\/|\bwww\.|\]\(|<[a-z!/]/i.test(line)) wrong('localSummary', 'holds no link');
   }
   const own = source === undefined || source === 'shared';
+  if (s.vouched !== undefined) {
+    if (!own) wrong('vouched', 'is only for a skill of your own bots, not for one that came as it is');
+    if (s.vouched !== s.digest) wrong('vouched', 'is for the text that is on the sheet');
+  }
   if (!own && Object.keys(s.scripts).length > 0)
     throw new XinuError(
       'unsupported',
@@ -47,9 +57,9 @@ export function checkSetting(key: string, value: Json): void {
     );
 }
 
-function settingIn(v: unknown): SkillSetting | null {
+export function settingIn(v: unknown): SkillSetting | null {
   if (!isObject(v)) return null;
-  const { enabled, digest, localSummary, scripts = {}, bots = [], ...more } = v;
+  const { enabled, digest, localSummary, scripts = {}, bots = [], vouched, ...more } = v;
   const fits =
     typeof enabled === 'boolean' &&
     typeof digest === 'string' &&
@@ -59,11 +69,13 @@ function settingIn(v: unknown): SkillSetting | null {
     Object.values(scripts).every((x) => typeof x === 'string' && DIGEST.test(x)) &&
     Array.isArray(bots) &&
     bots.every((x) => typeof x === 'string') &&
+    (vouched === undefined || (typeof vouched === 'string' && DIGEST.test(vouched))) &&
     Object.keys(more).length === 0;
   if (!fits) return null;
   return {
     ...{ enabled, digest, scripts: scripts as Record<string, string>, bots: bots },
     ...(localSummary === undefined ? {} : { localSummary }),
+    ...(vouched === undefined ? {} : { vouched }),
   };
 }
 
@@ -79,17 +91,32 @@ const IMPORTED: readonly SkillOrigin[] = ['external', 'plugin'];
 export const isImported = (s: Pick<ListedSkill, 'origin'>): boolean => IMPORTED.includes(s.origin);
 
 /** Why a skill is off, or null when it is on. What takes away counts without a signature; what gives needs one. */
-export function whyOff(s: ListedSkill, bot: string, settings: SkillSettings): OffReason | null {
+export function whyOff(s: ListedSkill, settings: SkillSettings): OffReason | null {
   const item = settings.get(s.key);
   const set = item?.value ?? null;
-  if (set !== null && set.bots.length > 0 && !set.bots.includes(bot)) return 'not_for_this_bot';
   if (item !== undefined && (set === null || !set.enabled)) return 'switched_off';
   const signed = set !== null && item?.trust === 'in_force';
   if (signed && set.digest === s.digest) return null;
   if (isImported(s)) return signed ? 'changed' : 'not_enabled';
   return s.off === true ? 'not_enabled' : null;
 }
-export type OffReason = 'not_for_this_bot' | 'switched_off' | 'changed' | 'not_enabled' | 'not_in_this_space';
+export type OffReason = 'switched_off' | 'changed' | 'not_enabled';
+/** Whether this bot is one of those that the owner has it for. */
+export function isOnFor(s: ListedSkill, bot: string, settings: SkillSettings): boolean {
+  const bots = settings.get(s.key)?.value?.bots ?? [];
+  return bots.length === 0 || bots.includes(bot);
+}
+
+/** Whether the owner has signed that a text of a stranger, as it is now, counts as theirs. It has to be one that they saw. */
+export function isVouched(
+  s: Pick<ListedSkill, 'key' | 'digest' | 'hidden' | 'origin'>,
+  settings: SkillSettings,
+): boolean {
+  const item = settings.get(s.key);
+  return (
+    !isImported(s) && item?.trust === 'in_force' && item.value?.vouched === s.digest && hidesNothing(s.hidden)
+  );
+}
 
 /** The line that the owner wrote for a skill of somebody else, while the setting that holds it counts. */
 export function lineOf(s: ListedSkill, settings: SkillSettings): string {

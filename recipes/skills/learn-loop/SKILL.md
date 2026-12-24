@@ -1,6 +1,8 @@
 ---
 name: learn-loop
 description: Judging what went wrong in past weeks and proposing one small change to a skill for each finding.
+metadata:
+  xinu-enabled: 'false'
 ---
 
 # Learning from what happened

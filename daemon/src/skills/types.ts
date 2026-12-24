@@ -1,4 +1,5 @@
 import type { Labels } from '@xinu/proto';
+import type { Hidden } from './hidden.ts';
 
 export type SkillOrigin = 'bot' | 'shared' | 'external' | 'plugin' | 'builtin';
 
@@ -35,6 +36,10 @@ export interface ListedSkill extends SkillRef {
   /** The key of its setting among the signed items. */
   key: string;
   about: About;
+  /** How many it has. */
+  files: number;
+  /** In all its texts. */
+  hidden: Hidden;
   /** Its file says that it is off until the owner enables it. */
   off?: boolean;
   /** Only the owner calls it, with `/<name>`. */

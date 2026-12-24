@@ -282,7 +282,11 @@
       "load": "deferred",
       "lane": "L27",
       "labels": [],
-      "operations": { "list": { "effect": "read" }, "propose": { "effect": "internal_write" } }
+      "operations": {
+        "list": { "effect": "read" },
+        "show": { "effect": "read" },
+        "propose": { "effect": "internal_write" }
+      }
     },
     "computer": {
       "load": "deferred",

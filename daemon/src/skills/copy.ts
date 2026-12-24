@@ -8,7 +8,8 @@ import type { SkillFiles } from './types.ts';
 
 /** The folder of all copies, from the `files/` of a run. */
 const FOLDER = 'skills';
-export const rootOf = (qualifiedName: string): string => `${FOLDER}/${qualifiedName.replace(':', '-')}`;
+/** No name and no id of a source holds a point, so two skills never share a folder. */
+export const rootOf = (qualifiedName: string): string => `${FOLDER}/${qualifiedName.replace(':', '.')}`;
 
 /**
  * Puts the files of a skill into the workspace of a run, to be read and not changed. A copy from before gives way, and

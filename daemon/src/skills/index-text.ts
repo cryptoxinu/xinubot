@@ -16,6 +16,31 @@ export interface IndexEntry {
   builtin: boolean;
 }
 
+/** What an index says, read back from it. */
+export interface Listed {
+  names: ReadonlySet<string>;
+  /** Of those that have one. */
+  lines: ReadonlyMap<string, string>;
+  /** There were more, whose names it does not say. */
+  more: boolean;
+}
+/** `text`: the index, or a prompt that holds it. */
+export function readIndex(text: string): Listed {
+  const [, after = ''] = text.split(HEAD, 2);
+  const lines = new Map<string, string>();
+  const names = new Set<string>();
+  let more = false;
+  // Its lines stand without an empty one between them, and what follows it does not.
+  for (const line of after.replace(/^\n/, '').split('\n\n', 1)[0]?.split('\n') ?? []) {
+    const [, name, about] = /^([a-z0-9-]+): (.*)$/.exec(line) ?? [];
+    if (name !== undefined) lines.set(name, about ?? '');
+    else if (/^And \d+ more\.$/.test(line)) more = true;
+    else for (const short of line.replace(/^Also: /, '').split(', ')) if (short !== '') names.add(short);
+  }
+  for (const name of lines.keys()) names.add(name);
+  return { names, lines, more };
+}
+
 /**
  * One line for each skill, in an order that only their use and their names decide: the ones used most first, and at the
  * same use those of the owner before those that ship. When not all fit, some have only their names, and then the rest is

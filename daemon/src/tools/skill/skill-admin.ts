@@ -10,7 +10,7 @@ const text = (maxLength: number): Json => ({ type: 'string', minLength: 1, maxLe
 export const skillAdminTool = (o: { library: Library }): Tool => ({
   name: 'skill_admin',
   description:
-    'List your skills with how often each was used and why some are off, or propose a change of one.',
+    'List your skills with how often each was used and why some are off, show what one of them hides from the eye, or propose a change of one.',
   load: 'deferred',
   operations: {
     list: {
@@ -19,6 +19,16 @@ export const skillAdminTool = (o: { library: Library }): Tool => ({
       schema: {
         type: 'object',
         properties: { includeDisabled: { type: 'boolean' } },
+        additionalProperties: false,
+      },
+    },
+    show: {
+      effect: 'read',
+      labels: { readsPrivate: false, returnsUntrusted: false },
+      schema: {
+        type: 'object',
+        properties: { name: text(200) },
+        required: ['name'],
         additionalProperties: false,
       },
     },
@@ -65,7 +75,11 @@ export const skillAdminTool = (o: { library: Library }): Tool => ({
       lane: 'L27b',
     },
   },
-  async run(_, args, ctx) {
+  async run(op, args, ctx) {
+    if (op === 'show') {
+      const skill = await o.library.show(ctx.bot, ctx.space, (args as { name: string }).name);
+      return { content: facts({ ...skill } as unknown as Json), origin: 'system', labels: NONE };
+    }
     const { includeDisabled = false } = args as { includeDisabled?: boolean };
     const all = await o.library.states(ctx.bot, ctx.space);
     const skills = all.filter((s) => includeDisabled || s.enabled);

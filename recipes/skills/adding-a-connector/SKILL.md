@@ -1,6 +1,9 @@
 ---
 name: adding-a-connector
-description: Connecting an account or service, such as mail, a calendar or a chat, and what to say when one fails.
+description: Connecting an account or a service to Xinu Bot, and what to say when a connection fails.
+metadata:
+  xinu-when: 'connect an account; add an account; link an account; hook up a service; a connection does not work any more'
+  xinu-not-for: 'how much money is on my account; my bank account; a phone or an internet connection; who can I connect with'
 ---
 
 # Adding a connection
@@ -21,6 +24,10 @@ one. What you do is point to the right entry and say what will happen there.
 - That they sign in on the page of the service itself, never here, and that "Connected" stands there once it was tried.
 - Whether something has to be set up once at the service, such as allowing an app or making a key. Say it before they
   begin.
+- What they sign. A usual account needs only the sign-in. For a service that brings its own tools a sheet shows the
+  server, the bots that may use it and each tool; they confirm that once on their phone or Mac, and until then nothing of
+  it can be used. A tool that is new or was changed later stays off until they sign again. To let a paused account go on is
+  signed too; pausing is not.
 - What it lets you do: reading is free inside the space, and anything that goes out to somebody asks first.
 
 Keep it to three or four lines. The screen explains the rest.

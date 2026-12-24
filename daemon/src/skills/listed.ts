@@ -1,4 +1,5 @@
 import { XinuError } from '../errors.ts';
+import { type Hidden, seen } from './hidden.ts';
 import { type SkillText, SKILL_FILE, digestOf, plainLine, readSkill, scriptsIn } from './folder.ts';
 import { type About, type ListedSkill, NONE, type SkillFiles, type SkillOrigin } from './types.ts';
 
@@ -32,12 +33,27 @@ export function listed(
   return {
     ...{ name, qualifiedName: `${o.source}:${name}`, origin: o.origin, key: `${o.key}:${name}`, line },
     ...{ digest: digestOf(files), trusted: o.trusted, labels: { ...NONE, untrusted: !o.trusted } },
-    ...{ scripts: scriptsIn(files), declaredTools, spaces },
+    ...{ scripts: scriptsIn(files), declaredTools, spaces, files: files.size, hidden: hiddenIn(files) },
     about: o.trusted
       ? aboutOf(said, files)
       : { title: '', description: line, when: [], notFor: [], body: '' },
     ...(off ? { off } : {}),
     ...(onlyByName ? { onlyByName } : {}),
+  };
+}
+
+/** Of every file that is a text. */
+function hiddenIn(files: SkillFiles): Hidden {
+  const all = [...files.values()].flatMap((data) => {
+    try {
+      return [seen(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(data)).hidden];
+    } catch {
+      return []; // a picture
+    }
+  });
+  return {
+    characters: all.reduce((n, h) => n + h.characters, 0),
+    comments: all.reduce((n, h) => n + h.comments, 0),
   };
 }
 
@@ -49,7 +65,8 @@ function aboutOf(said: SkillText, files: SkillFiles): About {
     (Array.isArray(v) ? v : [v]).map(text).filter((x) => x.trim() !== '');
   return {
     ...{ title: text(task['title']), description: said.description, body: said.body },
-    ...{ when: texts(task['when']), notFor: texts(task['notFor']) },
+    when: [...said.when, ...texts(task['when'])],
+    notFor: [...said.notFor, ...texts(task['notFor'])],
   };
 }
 function jsonIn(data: Uint8Array | undefined): Record<string, unknown> {

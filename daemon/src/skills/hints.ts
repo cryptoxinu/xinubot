@@ -2,8 +2,7 @@ import type { Reader } from '../engine/rows.ts';
 import { textTokens } from '../prompt/estimate.ts';
 import { type Entry, saidIn } from '../runtime/history.ts';
 import type { Finding } from './find.ts';
-import { HOW } from './index-text.ts';
-import type { SkillSettings } from './settings.ts';
+import { HOW, type Listed } from './index-text.ts';
 import type { ListedSkill } from './types.ts';
 
 /** What stands beside a message is paid with each request of its run. */
@@ -17,22 +16,15 @@ export const ownWords = (input: readonly Entry[]): string =>
     .map((x) => x.text)
     .join('\n');
 
-/**
- * Since when the skills may differ from what the conversation has said of them: the last run of this thread, or the
- * beginning of the session when there was none in it.
- */
-export function sinceOf(r: Reader, runId: string): number | null {
-  const run = r.prepare('SELECT thread_id, created_at FROM runs WHERE id = ?').get([runId]);
-  if (run === undefined) return null;
-  const thread = String(run['thread_id']);
-  const session = r
-    .prepare('SELECT started_at FROM sessions WHERE thread_id = ? ORDER BY session_no DESC LIMIT 1')
-    .get([thread]);
-  if (session === undefined) return null;
-  const last = r
-    .prepare('SELECT max(created_at) AS at FROM runs WHERE thread_id = ? AND id <> ? AND created_at <= ?')
-    .get([thread, runId, Number(run['created_at'])]);
-  return Math.max(Number(session['started_at']), Number(last?.['at'] ?? 0));
+/** The session of a run: when it began, and the blob of what each of its requests begins with. */
+export function sessionOf(r: Reader, runId: string): { since: number; prefix: string } | null {
+  const row = r
+    .prepare(
+      `SELECT s.started_at, s.prefix_blob FROM runs AS x JOIN threads AS t ON t.id = x.thread_id
+       JOIN sessions AS s ON s.thread_id = t.id AND s.session_no = t.session_no WHERE x.id = ?`,
+    )
+    .get([runId]);
+  return row === undefined ? null : { since: Number(row['started_at']), prefix: String(row['prefix_blob']) };
 }
 
 export interface News {
@@ -40,39 +32,47 @@ export interface News {
   changed: { name: string; line: string }[];
   gone: string[];
 }
-/** What has become of the skills of a bot since then. `on`: those that it can load now, each with its line. */
-export function newsSince(
-  r: Reader,
-  o: {
-    bot: string;
-    since: number;
-    on: readonly (Pick<ListedSkill, 'name' | 'origin' | 'key'> & { line: string })[];
-    settings: SkillSettings;
-  },
-): News {
-  const roots = [`bots/${o.bot}/skills/`, 'skills/'];
+type On = Pick<ListedSkill, 'name' | 'origin'> & { line: string };
+/**
+ * In what the index that this conversation began with is wrong now. It is said beside every message as long as it is so:
+ * what stood beside an earlier one is not kept for ever, and the index itself does not change.
+ */
+export function newsOf(frozen: Listed, on: readonly On[], touched: ReadonlySet<string>): News {
+  const now = new Set(on.map((s) => s.name));
+  return {
+    changed: on
+      .filter((s) => {
+        if (touched.has(placeOf(s))) return true;
+        const line = frozen.lines.get(s.name);
+        return line === undefined ? !frozen.names.has(s.name) && !frozen.more : line !== s.line;
+      })
+      .map(({ name, line }) => ({ name, line })),
+    // Only what was listed can be missed: of any other one the bot never heard.
+    gone: [...frozen.names].filter((name) => !now.has(name)),
+  };
+}
+const placeOf = (s: Pick<On, 'name' | 'origin'>): string => `${s.origin} ${s.name}`;
+
+/** The skills of a bot in `home/` of which a file was written since then, but for what is learned of single sites. */
+export function touchedSince(r: Reader, bot: string, since: number): Set<string> {
   const touched = new Set<string>();
-  for (const root of roots) {
+  for (const [origin, root] of [
+    ['bot', `bots/${bot}/skills/`],
+    ['shared', 'skills/'],
+  ] as const) {
     const rows = r
       .prepare(
         `SELECT DISTINCT p.path FROM home_paths AS p JOIN home_changes AS c ON c.n = p.n
          WHERE c.created_at > ? AND p.path >= ? AND p.path < ?`,
       )
       // '0' comes after '/', so this is the end of everything below the folder.
-      .all([o.since, root, root.replace(/\/$/, '0')]);
-    for (const { path } of rows) touched.add(String(path).slice(root.length).split('/', 1)[0] ?? '');
+      .all([since, root, root.replace(/\/$/, '0')]);
+    for (const { path } of rows) {
+      const [name = '', folder] = String(path).slice(root.length).split('/');
+      if (folder !== 'sites') touched.add(placeOf({ origin, name }));
+    }
   }
-  for (const [key, { since }] of o.settings)
-    if (since > o.since && (!key.startsWith('skill:bot/') || key.startsWith(`skill:bot/${o.bot}:`)))
-      touched.add(key.slice(key.lastIndexOf(':') + 1));
-  const now = new Map(o.on.map((s) => [s.name, s.line]));
-  return {
-    changed: [...touched].sort().flatMap((name) => {
-      const line = now.get(name);
-      return line === undefined ? [] : [{ name, line }];
-    }),
-    gone: [...touched].sort().filter((name) => !now.has(name)),
-  };
+  return touched;
 }
 
 /** The lines beside a message, made of names and of lines that the index could hold too. */
