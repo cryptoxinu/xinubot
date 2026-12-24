@@ -8,6 +8,7 @@ import type { ContextPolicy, ModelControl } from '../models/types.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
 import { Changes } from './changes.ts';
+import { registerModelCard } from './for-bots.ts';
 import { Places } from './places.ts';
 import { Resolver } from './resolver.ts';
 import { mountRoutes } from './routes.ts';
@@ -68,6 +69,7 @@ export function modelControlModule(): DaemonModule {
       mountRoutes({ clock, control, roster, places, resolver, changes });
       registerTurnHandler('model-control', 10, talk.answer);
       onCardAnswer('model_picker', talk.onCard);
+      registerModelCard({ store: () => h.store, talk });
       onNoticeAction(CHANGED, talk.onUndo);
       onBotRemoved((t, { slug }) => changes.removed(t, slug));
     },

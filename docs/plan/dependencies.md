@@ -83,4 +83,5 @@ None is asked without a key or an entry that the owner listed. Prices live in th
 | xAI, X search | `daemon/src/web/providers/xai.ts` | 5 dollars for 1,000 posts, 10 for 1,000 profiles, and tokens | no cap of its own; at most 20 names; without `store: false` it keeps an answer for 30 days. Address `https://api.grok.com/v1`, model `grok-4.7`; read again on 2026-12-24 at docs.grok.com: `/docs/api-reference`, `/developers/tools/x-search`, `/docs/models` |
 | Anthropic and OpenAI, their own search | `daemon/src/web/providers/model.ts` | 10 dollars for 1,000 searches, and tokens | as for their models |
 | Jina Reader | `daemon/src/web/fetch/reader.ts` | free without a key, 20 requests a minute | off until the owner lists it as a `reader`; no key is sent until it has a price and a reservation |
+| HaGeZi's Multi LIGHT, names of advertising hosts | L17, rule H11 | free | GPL-3.0: fetched by each installation, in no release of ours. His page has a disclaimer that whoever downloads accepts; the guide for the browser names it. Read 2026-12-24 |
 | Brave Search | not taken | | forbids keeping its results |

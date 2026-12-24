@@ -215,7 +215,7 @@ export async function wholeDaemon(
   });
   onEnd(t, () => running.stop());
 
-  knowsModel(store, clock, server.baseUrl, more);
+  knowsModel(store, clock, (wire) => server.baseUrl(wire), more);
 
   const phone = await new ScriptedClients(t, { port, clock })
     .device('phone')

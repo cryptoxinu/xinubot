@@ -16,7 +16,8 @@
         "progress": { "effect": "internal_write" },
         "table": { "effect": "internal_write" },
         "trip": { "effect": "internal_write" },
-        "digest": { "effect": "internal_write" }
+        "digest": { "effect": "internal_write" },
+        "model": { "effect": "internal_write" }
       }
     },
     "draft_message": {

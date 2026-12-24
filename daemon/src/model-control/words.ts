@@ -59,17 +59,10 @@ const WHICH =
 /** Only whole sentences of a few known forms. Whatever else is said goes to the model like any message. */
 export function read(message: string): Said | null {
   if (message.length > 200 || message.includes('\n')) return null;
-  const words = message
-    .toLowerCase()
-    .replaceAll('’', "'")
-    .replace(/[.!?\s]+$/, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const words = plain(message);
   const command = /^\/models?(?: (.+))?$/.exec(words);
   if (command !== null) return command[1] === undefined ? anyOf('') : change(`use ${command[1]}`, true);
-  const said = words
-    .replace(/^(?:please|hey|now|and now|then|can you|could you|would you),? /, '')
-    .replace(/,? please$/, '');
+  const said = withoutManners(words);
   if (YES.test(said)) return { kind: 'yes' };
   if (NO.test(said)) return { kind: 'no' };
   if (UNDO_NAMED.test(said)) return { kind: 'undo', named: true };
@@ -77,6 +70,25 @@ export function read(message: string): Said | null {
   if (WHICH.test(said)) return { kind: 'which' };
   return change(said, false);
 }
+
+/** The wish of the owner as a bot passes it on. That it is about a model is certain then, as behind the command. */
+export function readWish(wish: string): Extract<Said, { kind: 'change' }> | null {
+  const said = withoutManners(plain(wish));
+  const found = change(said, true) ?? change(`use ${said}`, true);
+  return found?.kind === 'change' ? found : null;
+}
+
+const plain = (message: string): string =>
+  message
+    .toLowerCase()
+    .replaceAll('’', "'")
+    .replace(/[.!?\s]+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+const withoutManners = (words: string): string =>
+  words
+    .replace(/^(?:please|hey|now|and now|then|can you|could you|would you),? /, '')
+    .replace(/,? please$/, '');
 
 function anyOf(rest: string): Said {
   const { scope, role } = parts(rest);
@@ -144,7 +156,16 @@ export function names(said: { name: string; by: 'word' | 'form' | 'name' }, mode
   const fit = matches(said.name, model);
   if (fit === null || said.by === 'word') return fit !== null;
   if (fit === 'whole') return /[a-z]/.test(said.name);
-  return said.by === 'form' && split(said.name).some((p) => /^[a-z]{3,}$/.test(p) && !COMMON.has(p));
+  return said.by === 'form' && split(said.name).some(isOwnWord);
+}
+/** A word that stands for a model wherever it is said. */
+const isOwnWord = (part: string): boolean => /^[a-z]{3,}$/.test(part) && !COMMON.has(part);
+
+/** Whether a text speaks of models: it says the word, or a word of the name of one of these. */
+export function isAboutModels(text: string, models: readonly string[]): boolean {
+  if (/\bmodel/i.test(text)) return true;
+  const said = new Set(split(text));
+  return models.some((m) => split(m).some((p) => isOwnWord(p) && said.has(p)));
 }
 
 /** `large 5.6` names `some-large-5-6`: each part of what was said is a part of the name. Whole: nothing of it is missing. */

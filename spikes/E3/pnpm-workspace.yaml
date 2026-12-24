@@ -1,0 +1,6 @@
+# A spike has its own lock file (spikes/README.md).
+packages: []
+saveExact: true
+minimumReleaseAge: 10080
+minimumReleaseAgeStrict: true
+strictDepBuilds: true
