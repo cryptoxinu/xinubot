@@ -2,12 +2,13 @@
  * Code first, then a second reader for the messages code hands over: those in which it found something, and those in
  * which it found nothing and `suspect` says to look. The reader may add a part to take out; it removes none.
  *
- * `node run-reader.ts <program> dev|held [all]`. `<program>` is `apple/read.swift`, built with
+ * `node run-reader.ts <program> dev|held|check [all]`. `<program>` is `apple/read.swift`, built with
  * `swiftc -O -o read read.swift`: macOS's own on-device model. With `all` the reader gets every message, which shows
  * what handing over only some of them costs. `DETAIL=1` lists each miss and each false catch.
  */
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { CHECK_CASES } from './corpus-check.ts';
 import { CASES } from './corpus.ts';
 import { recognise, suspect } from './recognise.ts';
 import { type Reading, line, score } from './score.ts';
@@ -27,7 +28,7 @@ const HOW = [
 
 const [program, which = 'dev', scope = 'some'] = process.argv.slice(2);
 if (program === undefined) throw new Error('usage: node run-reader.ts <program> dev|held [all]');
-const cases = CASES.filter((c) => c.set === which);
+const cases = which === 'check' ? CHECK_CASES : CASES.filter((c) => c.set === which);
 
 const child = spawn(program, [], { stdio: ['pipe', 'pipe', 'inherit'] });
 const answers = createInterface({ input: child.stdout })[Symbol.asyncIterator]();

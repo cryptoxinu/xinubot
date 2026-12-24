@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { CHECK_CASES } from '../../vault-intake/corpus-check.ts';
 import { CASES, CLEAN_CASES, SECRET_CASES } from '../../vault-intake/corpus.ts';
 import { score } from '../../vault-intake/score.ts';
 
@@ -14,9 +15,16 @@ test('vault-intake: code alone, on the half its rules were worked out on', () =>
   assert.deepEqual([s.missed, s.falseCatches, s.dropped], [0, 0, 0]);
 });
 
-test('vault-intake: code alone gets no worse on the half that was kept back', () => {
-  const s = score(CASES.filter((c) => c.set === 'held'));
-  assert.ok(s.missed <= 8, `missed ${s.missed}`);
-  assert.ok(s.falseCatches <= 4, `false ${s.falseCatches}`);
-  assert.equal(s.dropped, 0);
+test('vault-intake: code alone gets no worse on the other two sets', () => {
+  const held = score(CASES.filter((c) => c.set === 'held'));
+  assert.ok(
+    held.missed <= 2 && held.falseCatches === 0,
+    `held: ${held.missed} missed, ${held.falseCatches} false`,
+  );
+  const check = score(CHECK_CASES);
+  assert.ok(
+    check.missed <= 4 && check.falseCatches <= 1,
+    `check: ${check.missed} missed, ${check.falseCatches} false`,
+  );
+  assert.equal(held.dropped + check.dropped, 0);
 });

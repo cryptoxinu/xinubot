@@ -399,6 +399,14 @@ const isNumber = (s: string): boolean =>
   /^[#*]?\d[\d-]*[#*]?$/.test(trim(s)) && trim(s).replace(/\D/g, '').length >= 3;
 const isShortNumber = (s: string): boolean => /^\d{1,4}$/.test(trim(s));
 
+/** What makes a number a size, a sum or a time. */
+const UNIT =
+  /^(?:mm|cm|m|km|kg|g|grams?|dollars?|euros?|eur|usd|gbp|percent|%|minutes?|mins?|hours?|days?|weeks?|people|items?|units?|by|x|am|pm|o'clock)$/;
+const BEFORE_A_TIME = /^(?:for|at|by|in|around|until|till|before|after)$/;
+function isMeasure(list: readonly Token[], from: number, to: number): boolean {
+  return UNIT.test(bare(list[to + 1]?.text ?? '')) || BEFORE_A_TIME.test(bare(list[from - 1]?.text ?? ''));
+}
+
 /** Text as speech gives it: no digit, no capital, no mark. */
 const isDictated = (text: string): boolean => !/[\dA-Z.,:;/=]/.test(text);
 
@@ -430,6 +438,7 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
           if (!hasDigit(list[last + 1]!.text) && list[last + 1]!.text.length > 1) break;
           last++;
         }
+        if (isMeasure(list, i, last)) return undefined;
         return span(list, i, last);
       }
       if (/^[A-Z]{2}$/.test(t.text) && isShortNumber(list[i + 1]?.text ?? '')) {
@@ -467,7 +476,10 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
         const last = wordRun(list, i, true);
         if (last - i >= 2) return span(list, i, last);
       }
-      if (!soft && !taken && (linked || dictated)) {
+      const linkAhead = list
+        .slice(i + 1, i + 7)
+        .some((x) => LINK.test(bare(x.text)) && !/^(?:to|with|no)$/.test(bare(x.text)));
+      if (!soft && !taken && (linked || (dictated && !linkAhead))) {
         const last = wordRun(list, i, dictated);
         // Spoken without "is": only a run that holds a number or the name of a sign is a value.
         const spoken = list
@@ -502,7 +514,7 @@ function wordRun(list: readonly Token[], from: number, whole = false): number {
   let last = from;
   while (
     last + 1 < list.length &&
-    last - from < 8 &&
+    last - from < 14 &&
     !endsClause(list[last]!) &&
     !/,$/.test(list[last]!.text)
   ) {
@@ -561,6 +573,20 @@ function forms(text: string): Span[] {
     if (m[0].includes('<<')) add(m, 'identity');
   for (const m of text.matchAll(/\bWIFI:[^\n]*?;P:([^;\n]+);/g)) add(m, 'wifi', 1);
   for (const m of text.matchAll(/\botpauth:\/\/[^\s]*?[?&]secret=([A-Z2-7]{16,})/gi)) add(m, 'recovery', 1);
+  // A card as it is spoken: thirteen to nineteen digit words that pass the check.
+  const digit: Record<string, string> = {
+    ...{ zero: '0', oh: '0', one: '1', two: '2', three: '3', four: '4', five: '5' },
+    ...{ six: '6', seven: '7', eight: '8', nine: '9' },
+  };
+  const said = /\b(?:(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b[ ,-]*){13,19}/g;
+  for (const m of text.matchAll(said)) {
+    const run = m[0].trimEnd();
+    const digits = run
+      .split(/[ ,-]+/)
+      .map((w) => digit[w] ?? '')
+      .join('');
+    if (luhn(digits)) found.push({ start: m.index, end: m.index + run.length, kind: 'card', by: 'form' });
+  }
   // Twelve or more words after "seed phrase" or "recovery phrase".
   for (const m of text.matchAll(
     /\b(?:seed|recovery|mnemonic) phrase\W{1,3}((?:[a-z]{3,8} ){11,23}[a-z]{3,8})\b/g,
@@ -593,16 +619,25 @@ function cardParts(text: string, card: Span): Span[] {
   return found;
 }
 
+/** The sentence that holds this word is a question, and nothing in it is given with a colon. */
+function asks(list: readonly Token[], at: number): boolean {
+  for (let i = at; i < list.length; i++) {
+    if (/[:=]$/.test(list[i]!.text)) return false;
+    if (/[.!?]$/.test(list[i]!.text)) return list[i]!.text.endsWith('?');
+  }
+  return false;
+}
+
 /** Step 2: a word that names a secret, and the value after it. */
 function words(text: string, list: readonly Token[]): Span[] {
   const found: Span[] = [];
-  if (/\?\s*$/.test(text) && !/[:=]/.test(text)) return found;
   const dictated = isDictated(text);
   for (const [i, t] of list.entries()) {
     const cue = cueOf(bare(t.text));
     if (cue === undefined) continue;
     if (OTHER_AFTER.has(bare(list[i + 1]?.text ?? '')) || OTHER_BEFORE.has(bare(list[i - 1]?.text ?? '')))
       continue;
+    if (asks(list, i)) continue;
     const value = valueAfter(list, i, cue, dictated);
     if (value !== undefined) found.push({ start: value.start, end: value.end, kind: cue.kind, by: 'word' });
     // "use X as the password", "X, that's the password": the value stands before its word.
@@ -681,12 +716,24 @@ export function recognise(text: string): Span[] {
     .redact(text)
     // The redactor takes the name of a function for a value: `password = input(...)`. Lane L80 corrects it there.
     .edits.filter((e) => text[e.end] !== '(' && text[e.end - 1] !== '(')
+    // It also takes a word about the value for the value: `password: required`. The same lane corrects that.
+    .filter((e) => !NOT_A_VALUE.has(text.slice(e.start, e.end).toLowerCase()))
     .map((e) => {
       const part = text.slice(e.start, e.end);
       return { start: e.start, end: e.end, kind: /^\d[\d -]{11,}$/.test(part) ? 'card' : 'key', by: 'net' };
     });
-  const cards = net.filter((s) => s.kind === 'card').flatMap((c) => cardParts(text, c));
-  return merge([...forms(text), ...words(text, list), ...pairs(list), ...cards, ...net]);
+  const formed = forms(text);
+  const cards = [...net, ...formed].filter((s) => s.kind === 'card').flatMap((c) => cardParts(text, c));
+  const found = merge([...formed, ...words(text, list), ...pairs(list), ...cards, ...net]);
+  if (found.length === 0) return found;
+  // Where one secret stands, another value that was made to be a secret is one too.
+  const company = list
+    .filter((t) => isStrong(t.text) && !found.some((f) => f.start < t.end && t.start < f.end))
+    .map((t): Span => {
+      const { start, end } = trimmed(t);
+      return { start, end, kind: 'login', by: 'pair' };
+    });
+  return merge([...found, ...company]);
 }
 
 /** What only the redactor's rule for sign-in codes found: such a value would be dropped, not kept. */

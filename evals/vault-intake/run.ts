@@ -1,14 +1,15 @@
 /**
  * Scores the code recogniser on one half of the set: `node run.ts dev` while the rules are worked on, `node run.ts held`
- * once at the end. `DETAIL=1` lists each miss and each false catch.
+ * once at the end, `node run.ts check` for the third set. `DETAIL=1` lists each miss and each false catch.
  */
 import { PatternRedactor } from '../../daemon/src/redact/pattern-redactor.ts';
+import { CHECK_CASES } from './corpus-check.ts';
 import { CASES, type Case } from './corpus.ts';
 import { recognise } from './recognise.ts';
 import { type Reader, line, score } from './score.ts';
 
-const set = process.argv[2] === 'held' ? 'held' : process.argv[2] === 'all' ? 'all' : 'dev';
-const cases = CASES.filter((c) => set === 'all' || c.set === set);
+const set = ['held', 'check'].includes(process.argv[2] ?? '') ? String(process.argv[2]) : 'dev';
+const cases = set === 'check' ? CHECK_CASES : CASES.filter((c) => c.set === set);
 const redactor = new PatternRedactor();
 
 /** What the daemon does today: the redactor alone, and what it finds is lost. */
