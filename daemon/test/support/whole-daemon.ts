@@ -3,7 +3,7 @@ import type { ApprovalBody, ApprovalCard, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { systemClock } from '../../src/clock.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
-import { type Host, start } from '../../src/host.ts';
+import { type DaemonModule, type Host, start } from '../../src/host.ts';
 import { createLogger } from '../../src/log.ts';
 import { NO_PRICE, PriceBook } from '../../src/models/prices.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
@@ -96,6 +96,8 @@ export async function wholeDaemon(
     tools?: Tool[];
     modelClock?: Clock;
     name?: (port: number) => Promise<string>;
+    /** Puts another module in the place of one that ships. */
+    swap?: (m: DaemonModule) => DaemonModule;
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     secrets?: Record<string, string>;
@@ -149,6 +151,7 @@ export async function wholeDaemon(
     entries: [
       ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link)
         .filter((e) => e.module.name !== o.without)
+        .map((e) => ({ ...e, module: o.swap?.(e.module) ?? e.module }))
         .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e)),
       { module: extra },
     ],

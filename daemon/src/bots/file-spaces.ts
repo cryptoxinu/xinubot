@@ -4,6 +4,7 @@ import { diffOf } from './git/lines.ts';
 import { botOf, kindOf, spaceOf } from './home-paths.ts';
 import type { HomeFile, HomeRepo } from './home-repo.ts';
 import type { Roster } from './roster.ts';
+import { mainFileOf, shownIn, spacesOfSkillText } from './skill-front.ts';
 
 /** The space that a line of `corrections.md` or of a journal names: `- 09:30 [work] ...`. */
 export const spaceOfLine = (line: string): string | null =>
@@ -56,6 +57,16 @@ export const spacesOfName = (
   path: string,
 ): readonly string[] | null => spacesOfPath(r, o, path, textsOf(r, o, []));
 
+/** A skill belongs to the spaces that its first lines name, before the change and after it, and so does each file of it. */
+function spacesOfSkill(path: string, both: Both, works: readonly string[] | null): readonly string[] | null {
+  const texts = both(mainFileOf(path)).filter((x) => x !== null);
+  const [first = null, ...more] = texts;
+  return more.reduce(
+    (all: readonly string[] | null, text) => shownIn(spacesOfSkillText(text), all),
+    shownIn(spacesOfSkillText(first), works),
+  );
+}
+
 /** What could be of either space, and says of neither that it is, is of none: no chat shows it. */
 function spacesOfPath(
   r: Reader,
@@ -67,8 +78,9 @@ function spacesOfPath(
   const space = spaceOf(path) ?? /^bots\/[^/]+\/memory\/([^/]+)\//.exec(path)?.[1];
   if (space !== undefined) return [space];
   const bot = botOf(path);
+  const works = bot === null ? null : (o.roster.find(r, bot)?.rights.spaces ?? ofNew ?? null);
+  if (kindOf(path) === 'skill') return spacesOfSkill(path, both, works);
   if (bot === null) return null;
-  const works = o.roster.find(r, bot)?.rights.spaces ?? ofNew ?? null;
   const ofOne = works === null || works.length < 2 ? works : [];
   const kind = kindOf(path);
   if (kind === 'corrections' || kind === 'journal') {

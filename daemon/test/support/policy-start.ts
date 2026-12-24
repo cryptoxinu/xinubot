@@ -191,7 +191,7 @@ export async function policyStart(
   const { clock } = f;
   let host: Host | null = null;
   let running: Running | null = null;
-  /** Of the core tools the real bots want no more than this. */
+  /** Of the core tools the real bots want no more than this, where the real ones are not there. */
   const workspaces = fakeModule('workspaces', {
     wire: (h) => {
       const parts = { blobs: () => h.port('blobs'), store: () => h.store };
@@ -208,8 +208,9 @@ export async function policyStart(
       for (const spec of fixtureSpecs(service, () => clock.now())) registerEffect(spec);
       fixtureSubjects();
       o.wire?.(h);
-      if (o.bots === 'real') h.provide('toolRegistry', new Tools());
-      else h.provide('botList', { list: o.bots ?? (() => BOTS) });
+      if (o.bots === 'real') {
+        if (o.tools === undefined) h.provide('toolRegistry', new Tools());
+      } else h.provide('botList', { list: o.bots ?? (() => BOTS) });
     },
   });
   const port = <K extends keyof PortMap>(k: K): PortMap[K] => {
@@ -231,9 +232,8 @@ export async function policyStart(
       fakes,
       { module: policyModule({ dir: f.dir }), whenPaused: true },
       { module: engineModule({ folder: f.dir.root }), whenPaused: true },
-      ...(o.bots === 'real'
-        ? [{ module: botsModule({ dir: f.dir }), whenPaused: true as const }, { module: workspaces }]
-        : []),
+      ...(o.bots === 'real' ? [{ module: botsModule({ dir: f.dir }), whenPaused: true as const }] : []),
+      ...(o.bots === 'real' && o.tools === undefined ? [{ module: workspaces }] : []),
       ...(o.more ?? []),
       ...(o.tools?.(f.dir) ?? []),
     ]);

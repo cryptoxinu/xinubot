@@ -1,0 +1,79 @@
+[
+  {
+    "name": "award-fares",
+    "title": "Award fares",
+    "description": "Finds seats on flights paid with miles and says which is the best use of them.",
+    "when": "when I want to fly somewhere on points",
+    "body": "1. Look at skyhopper.example, then at milesdesk.example, for the dates given and two days around them.\n2. Compare miles, taxes and stops.\n3. Tell the best one first, then two others."
+  },
+  {
+    "name": "rental-cars",
+    "title": "Rental cars",
+    "description": "Compares what a hired car costs at the four places the owner trusts.",
+    "when": "when I need a car for a trip",
+    "body": "1. Ask drivewell.example, rollaway.example, kerbside.example and autonest.example.\n2. Full cover, no young driver fee, automatic gearbox.\n3. One table, cheapest first."
+  },
+  {
+    "name": "weekly-report",
+    "title": "Weekly report",
+    "description": "Writes the Friday summary of the week for the team.",
+    "when": "on Fridays, or when I ask what got done this week",
+    "body": "1. Read the closed tasks and the notes of the week.\n2. Three headings: done, stuck, next.\n3. Half a page. No praise."
+  },
+  {
+    "name": "file-invoices",
+    "title": "File the invoices",
+    "description": "Takes the bills out of the mail and puts each into the folder of its month with vendor and amount.",
+    "when": "when bills or receipts have to be filed",
+    "body": "1. Search the mailbox for attachments that ask for payment.\n2. Name them date, vendor, amount.\n3. Put them into Bookkeeping, one folder for each month."
+  },
+  {
+    "name": "book-dinner",
+    "title": "Book a table",
+    "description": "Finds a restaurant for the evening and prepares the booking.",
+    "when": "when we want to eat out",
+    "body": "1. Quiet, vegetarian dishes, twenty minutes on foot at most.\n2. Offer three with a time.\n3. Book in the name Sam once one is chosen."
+  },
+  {
+    "name": "refill-prescription",
+    "title": "Refill the prescription",
+    "description": "Orders the next pack of tablets at the pharmacy before the old one runs out.",
+    "when": "when my pills run low",
+    "body": "1. Check the count in the note Tablets.\n2. Fill in the form of cornerpharmacy.example.\n3. Say when it can be picked up."
+  },
+  {
+    "name": "packing-list",
+    "title": "Packing list",
+    "description": "Makes the list of what to put in the suitcase, by weather and number of nights.",
+    "when": "before we leave for a trip",
+    "body": "1. Look up the forecast.\n2. Start from the note Always with me.\n3. Hand luggage only under four nights."
+  },
+  {
+    "name": "flat-hunt",
+    "title": "Flat hunt",
+    "description": "Goes through new listings of flats to let and keeps those that fit.",
+    "when": "when I ask for new apartments",
+    "body": "1. Read roomfinder.example and letboard.example since the last time.\n2. Two bedrooms, balcony, no ground floor.\n3. Add the good ones to the sheet."
+  },
+  {
+    "name": "grocery-order",
+    "title": "Grocery order",
+    "description": "Fills the basket of the supermarket with the usual things and what is missing.",
+    "when": "when the fridge is empty",
+    "body": "1. Take the usual list.\n2. Add what is on the note Kitchen.\n3. Leave the basket for me to pay."
+  },
+  {
+    "name": "gift-ideas",
+    "title": "Gift ideas",
+    "description": "Proposes three presents for a person from what is known of them.",
+    "when": "when somebody has a birthday",
+    "body": "1. Read what I noted about them.\n2. Under fifty, nothing that has to be plugged in.\n3. Three ideas with a link each."
+  },
+  {
+    "name": "meeting-notes",
+    "title": "Meeting notes",
+    "description": "Turns the rough notes of a call into decisions and to-dos with names.",
+    "when": "after a call or a meeting",
+    "body": "1. Decisions first.\n2. Then who does what until when.\n3. Send nothing, show me the draft."
+  }
+]

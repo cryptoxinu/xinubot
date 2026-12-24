@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import type { Labels, MessageBlock } from '@xinu/proto';
+import { unlock } from '../../src/engine/workspace.ts';
 import { idMaker } from '../../src/ids.ts';
 import { type Logger, createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
@@ -16,7 +17,11 @@ import { GONE, onEnd } from './on-end.ts';
 /** A data folder that is gone when the test ends. */
 export function tempRoot(t: TestContext): string {
   const parent = mkdtempSync(join(tmpdir(), 'xinu-daemon-'));
-  onEnd(t, () => rmSync(parent, GONE));
+  onEnd(t, () => {
+    // A copy of a skill is only read, and its folders let nothing be deleted either.
+    unlock(parent);
+    rmSync(parent, GONE);
+  });
   return join(parent, 'data');
 }
 

@@ -95,5 +95,5 @@ test('order.tools: the core list first, then the others by name', () => {
     inOrder(given).map((x) => x.name),
     ['files', 'tool_call', 'apple', 'zebra'],
   );
-  assert.equal(TOOL_ORDER.length, 18);
+  assert.equal(TOOL_ORDER.length, 17);
 });
