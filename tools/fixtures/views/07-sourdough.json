@@ -1,0 +1,174 @@
+{
+  "example": 7,
+  "name": "A sourdough log",
+  "wish": "After the second fold. When is the third?",
+  "bot": "pantry",
+  "now": "2027-03-13T14:46",
+  "pictures": {
+    "7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a": "The dough after its second fold"
+  },
+  "view": {
+    "v": 1,
+    "id": "vw_01JZ0000000000000000000007",
+    "rev": 1,
+    "title": "Bake 7",
+    "asOf": 1804949160000,
+    "lead": "photo",
+    "blocks": [
+      {
+        "type": "media",
+        "id": "photo",
+        "kind": "one",
+        "pictures": [
+          {
+            "blob": "7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+            "caption": "After the second fold · 14:32",
+            "alt": "Dough in a bowl with good bubbles"
+          }
+        ]
+      },
+      { "type": "timer", "id": "fold", "label": "until the third fold", "until": "2027-03-13T15:10" },
+      {
+        "type": "timeline",
+        "id": "plan",
+        "events": [
+          {
+            "id": "e1",
+            "at": "2027-03-13T08:00",
+            "title": "Fed the starter",
+            "detail": "1 to 2 to 2, at 26°",
+            "state": "done"
+          },
+          {
+            "id": "e2",
+            "at": "2027-03-13T13:10",
+            "title": "Mixed the dough",
+            "detail": "500 g flour, 75% water",
+            "state": "done"
+          },
+          {
+            "id": "e3",
+            "at": "2027-03-13T14:30",
+            "title": "Second fold",
+            "detail": "Your photo: good bubbles",
+            "state": "done"
+          },
+          {
+            "id": "e4",
+            "at": "2027-03-13T15:10",
+            "title": "Third fold",
+            "detail": "Wet hands, four sides",
+            "state": "next"
+          },
+          { "id": "e5", "at": "2027-03-13T15:50", "title": "Fourth fold", "state": "next" },
+          { "id": "e6", "at": "2027-03-13T17:30", "title": "Shape, then into the fridge", "state": "next" },
+          {
+            "id": "e7",
+            "at": "2027-03-14T08:00",
+            "title": "Bake",
+            "detail": "250°, lid on for 25 minutes",
+            "state": "next"
+          }
+        ]
+      },
+      {
+        "type": "chart",
+        "id": "rise",
+        "title": "The starter’s rise",
+        "aside": "against bake 6",
+        "kind": "area",
+        "x": [
+          "2027-03-13T08:00",
+          "2027-03-13T08:30",
+          "2027-03-13T09:00",
+          "2027-03-13T09:30",
+          "2027-03-13T10:00",
+          "2027-03-13T10:30",
+          "2027-03-13T11:00",
+          "2027-03-13T11:30",
+          "2027-03-13T12:00",
+          "2027-03-13T12:30",
+          "2027-03-13T13:00"
+        ],
+        "series": [
+          { "name": "Bake 7", "values": [1, 1.02, 1.08, 1.2, 1.38, 1.6, 1.82, 2, 2.1, 2.08, 1.98] },
+          {
+            "name": "Bake 6",
+            "values": [1, 1.01, 1.04, 1.1, 1.2, 1.34, 1.5, 1.66, 1.78, 1.84, 1.8],
+            "quiet": true
+          }
+        ],
+        "unit": "×"
+      },
+      { "type": "columns", "id": "sums", "blocks": ["peak", "dough", "water"] },
+      {
+        "type": "stat",
+        "id": "peak",
+        "label": "Peak",
+        "value": { "rule": "max", "of": { "block": "rise", "field": "Bake 7" }, "unit": "×", "result": 2.1 },
+        "note": "after 4 hours"
+      },
+      { "type": "stat", "id": "dough", "label": "Dough", "value": 26, "unit": "°" },
+      { "type": "stat", "id": "water", "label": "Water", "value": 75, "unit": "%" },
+      {
+        "type": "list",
+        "id": "earlier",
+        "title": "Earlier bakes",
+        "unit": "×",
+        "rows": [
+          {
+            "id": "b6",
+            "title": "Bake 6",
+            "detail": "Saturday 6 March · Dense. Proved too cold",
+            "end": 1.84,
+            "endNote": "peak"
+          },
+          {
+            "id": "b5",
+            "title": "Bake 5",
+            "detail": "Sunday 28 February · Open crumb, your best",
+            "end": 2.2,
+            "endNote": "peak"
+          },
+          {
+            "id": "b4",
+            "title": "Bake 4",
+            "detail": "Saturday 20 February · Over-proved",
+            "end": 2.4,
+            "endNote": "peak"
+          },
+          {
+            "id": "b3",
+            "title": "Bake 3",
+            "detail": "Sunday 7 February · Flat",
+            "end": 1.7,
+            "endNote": "peak"
+          },
+          {
+            "id": "b2",
+            "title": "Bake 2",
+            "detail": "Saturday 30 January · Good",
+            "end": 2.1,
+            "endNote": "peak"
+          },
+          {
+            "id": "b1",
+            "title": "Bake 1",
+            "detail": "Sunday 24 January · The first",
+            "end": 1.5,
+            "endNote": "peak"
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "last",
+        "label": "Last bake",
+        "role": "quiet",
+        "does": { "local": { "op": "show", "block": "rise" } }
+      },
+      { "id": "open", "label": "The log", "role": "soft", "does": { "local": { "op": "open" } } }
+    ]
+  }
+}

@@ -1,0 +1,235 @@
+{
+  "example": 10,
+  "name": "A task you taught, its result",
+  "wish": "Lisbon, 12 to 19 March.",
+  "bot": "atlas",
+  "now": "2027-02-02T09:53",
+  "by": "engine",
+  "view": {
+    "v": 1,
+    "id": "vw_01JZ0000000000000000000013",
+    "rev": 1,
+    "title": "Trip search",
+    "aside": { "rule": "count", "of": { "block": "rows" }, "unit": "rows", "result": 14 },
+    "asOf": 1801561980000,
+    "lead": "pick",
+    "blocks": [
+      {
+        "type": "text",
+        "id": "pick",
+        "strong": "Fly Larkwing on points and take the Rondo car.",
+        "text": "You pay 96 EUR and 42,000 points; the cheapest fare is 241 EUR. Rondo is 40 EUR under Wayline with your code."
+      },
+      {
+        "type": "table",
+        "id": "rows",
+        "columns": [
+          { "key": "what", "title": "Offer" },
+          { "key": "how", "title": "Which" },
+          { "key": "seen", "title": "Seen", "kind": "time" },
+          { "key": "price", "title": "Price", "kind": "money", "unit": "EUR" },
+          { "key": "fees", "title": "Fees", "kind": "money", "unit": "EUR" },
+          { "key": "total", "title": "Total", "kind": "money", "unit": "EUR" }
+        ],
+        "rows": [
+          {
+            "id": "r1",
+            "group": "Flights, return",
+            "cells": {
+              "what": "Larkwing, on points",
+              "how": "direct",
+              "seen": "09:49",
+              "price": "42,000 pts",
+              "fees": 96,
+              "total": "42,000 pts + 96"
+            },
+            "pick": true,
+            "tag": "Pick"
+          },
+          {
+            "id": "r2",
+            "group": "Flights, return",
+            "cells": {
+              "what": "Larkwing, on points",
+              "how": "via Porto",
+              "seen": "09:49",
+              "price": "38,000 pts",
+              "fees": 131,
+              "total": "38,000 pts + 131"
+            }
+          },
+          {
+            "id": "r3",
+            "group": "Flights, return",
+            "cells": {
+              "what": "Meseta Air, basic",
+              "how": "one stop",
+              "seen": "09:50",
+              "price": 241,
+              "fees": 0,
+              "total": 241
+            }
+          },
+          {
+            "id": "r4",
+            "group": "Flights, return",
+            "cells": {
+              "what": "Meseta Air, economy",
+              "how": "one stop",
+              "seen": "09:50",
+              "price": 279,
+              "fees": 0,
+              "total": 279
+            }
+          },
+          {
+            "id": "r5",
+            "group": "Flights, return",
+            "cells": {
+              "what": "Larkwing, economy",
+              "how": "direct",
+              "seen": "09:50",
+              "price": 318,
+              "fees": 0,
+              "total": 318
+            }
+          },
+          {
+            "id": "r6",
+            "group": "Flights, return",
+            "cells": {
+              "what": "Tagus Wings, economy",
+              "how": "direct",
+              "seen": "09:51",
+              "price": 334,
+              "fees": 0,
+              "total": 334
+            }
+          },
+          {
+            "id": "r7",
+            "group": "Flights, return",
+            "cells": {
+              "what": "Meseta Air, flexible",
+              "how": "one stop",
+              "seen": "09:50",
+              "price": 356,
+              "fees": 0,
+              "total": 356
+            }
+          },
+          {
+            "id": "r8",
+            "group": "Flights, return",
+            "cells": {
+              "what": "Larkwing, flexible",
+              "how": "direct",
+              "seen": "09:50",
+              "price": 402,
+              "fees": 0,
+              "total": 402
+            }
+          },
+          {
+            "id": "r9",
+            "group": "Flights, return",
+            "cells": {
+              "what": "Tagus Wings, flexible",
+              "how": "direct",
+              "seen": "09:51",
+              "price": 421,
+              "fees": 0,
+              "total": 421
+            }
+          },
+          {
+            "id": "r10",
+            "group": "Cars, 7 days",
+            "cells": {
+              "what": "Rondo, compact",
+              "how": "with your code ••42",
+              "seen": "09:52",
+              "price": 198,
+              "fees": 14,
+              "total": 212
+            },
+            "pick": true,
+            "tag": "Pick"
+          },
+          {
+            "id": "r11",
+            "group": "Cars, 7 days",
+            "cells": {
+              "what": "Rondo, automatic",
+              "how": "with your code ••42",
+              "seen": "09:52",
+              "price": 226,
+              "fees": 14,
+              "total": 240
+            }
+          },
+          {
+            "id": "r12",
+            "group": "Cars, 7 days",
+            "cells": {
+              "what": "Wayline, compact",
+              "how": "with your code ••17",
+              "seen": "09:53",
+              "price": 240,
+              "fees": 12,
+              "total": 252
+            }
+          },
+          {
+            "id": "r13",
+            "group": "Cars, 7 days",
+            "cells": {
+              "what": "Rondo, estate",
+              "how": "with your code ••42",
+              "seen": "09:52",
+              "price": 251,
+              "fees": 14,
+              "total": 265
+            }
+          },
+          {
+            "id": "r14",
+            "group": "Cars, 7 days",
+            "cells": {
+              "what": "Wayline, estate",
+              "how": "with your code ••17",
+              "seen": "09:53",
+              "price": 289,
+              "fees": 12,
+              "total": 301
+            }
+          }
+        ],
+        "means": "The ones in the first sentence"
+      },
+      {
+        "type": "list",
+        "id": "not_checked",
+        "rows": [
+          {
+            "id": "kestrel",
+            "title": "Not checked: Kestrel refused your code today.",
+            "state": "not_checked",
+            "keep": true
+          }
+        ]
+      }
+    ],
+    "actions": [
+      { "id": "search_again", "label": "Search again", "role": "quiet", "does": { "step": "search_again" } },
+      { "id": "open", "label": "All 14 rows", "role": "soft", "does": { "local": { "op": "open" } } },
+      {
+        "id": "copy",
+        "label": "Copy",
+        "role": "quiet",
+        "does": { "local": { "op": "copy", "block": "rows" } }
+      }
+    ],
+    "fixed": [{ "kind": "not_checked", "text": "Not checked: Kestrel." }]
+  }
+}

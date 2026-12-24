@@ -1,17 +1,18 @@
 import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject, Labels } from '@xinu/proto';
 import type { FileRecord } from '../../engine/workspace.ts';
 import { XinuError } from '../../errors.ts';
 import type { Resolved } from '../paths/guard.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 import { type Edit, applyEdits, diffOf } from './edit.ts';
+import { addsOnlyGiven } from './given-addresses.ts';
 import { sha256 } from './hash.ts';
 import { isPage, withoutOutward } from './outward.ts';
 import { saysKept } from './kept.ts';
 import { type FileParts, bytes, facts, joined, nameOf, writable } from './parts.ts';
 import { WITHOUT_MODES } from './local-volume.ts';
-import { isBesideBuild, isPlainDocument } from './plain-document.ts';
+import { isBesideBuild, isPlainDocument, isTableAt } from './plain-document.ts';
 import { textOf } from './read.ts';
 import { present, replaceFile, requireUnchanged } from './safe-write.ts';
 
@@ -69,7 +70,7 @@ export async function planChange(
       ? withoutOutward(made.text)
       : { text: made.text, removed: 0 };
   const next = bytes(cleaned.text);
-  const isKept = await canBeKept(p, { at, now, next, untrusted: labels.untrusted, space: ctx.space });
+  const isKept = await canBeKept(p, { at, now, next, labels, ctx });
   return {
     ...{ at, old: now?.sha256 ?? null, next, sha256: sha256(next), removed: cleaned.removed },
     ...('replacements' in made ? { replacements: made.replacements } : {}),
@@ -89,23 +90,30 @@ async function canBeKept(
     at: Resolved;
     now: { data: Uint8Array; mode: number } | null;
     next: Uint8Array;
-    untrusted: boolean;
-    space: string;
+    labels: Labels;
+    ctx: ToolContext;
   },
 ): Promise<boolean> {
-  const { at, now, next, untrusted } = c;
-  const folder = p.folders.list(c.space).find((f) => f.id === at.folderId);
+  const { at, now, next, ctx } = c;
+  const { untrusted } = c.labels;
+  const folder = p.folders.list(ctx.space).find((f) => f.id === at.folderId);
   if (at.zone !== 'folder_write' || folder === undefined) return false;
   const isSimple = WITHOUT_MODES.has((await p.diskOf(at.real).catch(() => null)) ?? '');
   // On such a disk tags and rules lie in a file beside it, and they cannot go along in one step.
   if (isSimple && existsSync(join(dirname(at.real), `._${basename(at.real)}`))) return false;
   const isExecutable = !isSimple && now !== null && (now.mode & ANY_EXECUTE) !== 0;
   const before = now === null ? null : { data: now.data, isExecutable };
-  const besideBuild = isBesideBuild(at.real, folder.path);
-  return (
-    isPlainDocument({ path: at.real, before, next, untrusted, besideBuild }) &&
-    p.kept.hasRoomFor(now?.data.length ?? 0)
-  );
+  const besideBuild = isBesideBuild(at.real);
+  if (
+    !isPlainDocument({ path: at.real, before, next, untrusted, besideBuild }) ||
+    !p.kept.hasRoomFor(now?.data.length ?? 0)
+  )
+    return false;
+  if (!untrusted || !c.labels.private) return true;
+  // Words of the owner can hide in an address that somebody else made the bot put together.
+  const [was, is] = [now?.data, next].map((data) => new TextDecoder().decode(data));
+  const isTable = isTableAt(at.real);
+  return addsOnlyGiven(was ?? '', is ?? '', { given: await p.addresses(ctx.threadId), isTable });
 }
 
 export const targetOfChange = (p: FileParts, c: Change, space: string): JsonObject => {

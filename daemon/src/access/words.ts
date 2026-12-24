@@ -1,6 +1,7 @@
 import type { OnRow } from './manifest.ts';
 
 const TALK = 'Ask you things and show you cards, files and progress in your chats';
+const VIEWS = 'Show you tables, charts and small screens it puts together, and change them';
 const TOOLS = 'Look up its own tools and skills, and use them';
 const FILES = 'Read, list and search the folders you opened';
 const CHANGE = 'Write, change, rename and move files in the folders you opened for writing';
@@ -19,6 +20,10 @@ const ROWS: Readonly<Record<string, string>> = {
   'talk.card_progress': TALK,
   'talk.card_table': TALK,
   'talk.card_digest': TALK,
+  'talk.view': VIEWS,
+  'talk.view_page': VIEWS,
+  'talk.view_change': VIEWS,
+  'talk.view_help': VIEWS,
   'tools.search': TOOLS,
   'tools.call': TOOLS,
   'skills.load': TOOLS,

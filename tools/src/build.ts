@@ -19,6 +19,7 @@ const FILES = [
   ['daemon/src/access', 'manifests'],
   ['daemon/src/prompt', 'harness.md'],
   ['daemon/src/prompt', 'default-bot'],
+  ['daemon/src/views', 'guide.md'],
   ['.', 'recipes/bots'],
   ['.', 'recipes/skills'],
 ] as const;

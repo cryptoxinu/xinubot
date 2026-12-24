@@ -17,6 +17,7 @@ import type { DataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
+import { viewsModule } from './views/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
 import type { Health } from './works.ts';
 
@@ -52,5 +53,6 @@ export const modules = (o: {
   // What the owner's choice "Full access" turns on (L53).
   { module: accessModule(), whenPaused: true },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },
+  { module: viewsModule(), whenPaused: true },
   { module: gatewayModule({ listener: loopback(o.address), release: BUILD_KIND === 'release' }) },
 ];

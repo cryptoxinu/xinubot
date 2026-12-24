@@ -65,6 +65,42 @@
       "lane": "L07"
     },
     {
+      "rowId": "talk.view",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "view",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L90a"
+    },
+    {
+      "rowId": "talk.view_page",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "page",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L90a"
+    },
+    {
+      "rowId": "talk.view_change",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "change",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L90a"
+    },
+    {
+      "rowId": "talk.view_help",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "help",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L90a"
+    },
+    {
       "rowId": "tools.search",
       "kind": "operation",
       "tool": "tool_search",

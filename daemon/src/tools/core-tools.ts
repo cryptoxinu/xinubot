@@ -8,6 +8,7 @@ import { XinuError } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
 import type { DaemonModule } from '../host.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
+import { registerLinks } from '../web/address-record.ts';
 import {
   onPolicyConfirm,
   registerFacts,
@@ -20,7 +21,7 @@ import { registerOwnKinds } from './cards/own-kinds.ts';
 import { sendCardTool } from './cards/send-card.ts';
 import type { StoreAccess } from '../policy/facts.ts';
 import { filesWriteTool, folderSubjects, touchedBy } from './files/files-write.ts';
-import { filesTool } from './files/files.ts';
+import { fileLinks, filesTool } from './files/files.ts';
 import { CHANGED, KeptFiles } from './files/kept.ts';
 import { type VolumeReader, WITHOUT_MODES, macVolumes } from './files/local-volume.ts';
 import type { FileParts } from './files/parts.ts';
@@ -93,6 +94,8 @@ export function coreToolsModule(o: {
       const parts: FileParts = {
         ...{ guard, folders, workspaces, toTrash, kept: keeper, diskOf, store: () => h.store },
         labels: (threadId) => h.port('labels').read(threadId).labels,
+        addresses: (threadId) =>
+          h.optional('addressRecord')?.addresses(threadId) ?? Promise.resolve(new Set<string>()),
         room: () => h.port('quotas').assertRoom('files'),
       };
       h.provide('workspace', workspaces);
@@ -102,6 +105,8 @@ export function coreToolsModule(o: {
 
       const tools = [askOwnerTool({ store: () => h.store }), filesTool(parts), filesWriteTool(parts)];
       registerOwnKinds(parts);
+      // An address in a file of the owner may stand in another one. It opens no page.
+      registerLinks('files', fileLinks, { opens: false });
       h.extend('toolRegistry', (r) => {
         tools.forEach((t) => r.register(t));
         // Every module has registered its cards by now.

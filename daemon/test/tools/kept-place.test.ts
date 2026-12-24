@@ -67,6 +67,13 @@ test('place.markers: a renamed folder is known by what the service leaves in it'
   }
 });
 
+test('place.home: the settings of Dropbox in the home folder say nothing of the folders beside them', () => {
+  const at = (marker: string) => (path: string) => path === marker;
+  assert.equal(serviceOf(FILE, at('/Users/example/.dropbox')), null);
+  assert.equal(serviceOf(FILE, at('/Users/example/Papers/.dropbox')), 'Dropbox');
+  assert.equal(serviceOf(FILE, at('/Users/example/.dropbox.cache')), 'Dropbox');
+});
+
 test('place.finds', async (t) => {
   await t.test("the system's own word makes a place the owner's alone", async () => {
     assert.deepEqual(await finder(() => OWN)(FILE), { state: 'own' });
@@ -107,6 +114,8 @@ test('place.access: the choice of the owner counts for the service that was name
   assert.equal(at({ state: 'copied', by: 'iCloud' }, folder({ copiedBy: 'iCloud' })), 'unknown');
   assert.equal(at({ state: 'copied', by: 'iCloud' }, chosen), 'only_owner');
   assert.equal(at({ state: 'copied', by: 'Dropbox' }, chosen), 'unknown');
+  for (const by of ['Dropbox', 'Google Drive', 'OneDrive'])
+    assert.equal(at({ state: 'copied', by }, folder({ copiedBy: by, editsCopied: true })), 'unknown', by);
   assert.equal(at({ state: 'shared' }, chosen), 'shared');
   assert.equal(at({ state: 'unknown' }, chosen), 'unknown');
 });

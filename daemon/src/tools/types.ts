@@ -138,8 +138,17 @@ export interface ToolResult {
 
 /** The cards that a tool may make, in its own thread. A kind of the engine is refused (`bot-cards.ts`). */
 export interface BotCards {
-  create(kind: CardKind, body: Json): string;
-  update(id: string, body: Json): void;
+  create(kind: CardKind, body: CardBody): string;
+  update(id: string, body: CardBody): void;
+}
+/** A body, or what makes one inside the transaction of the card, together with rows of its own. */
+export type CardBody = Json | ((t: Tx, labels: Labels) => MadeBody);
+export interface MadeBody {
+  body: Json;
+  /** The body in words, made by code, for an app that does not know the kind yet. */
+  fallback?: string;
+  /** After the row of the card. When it throws, neither is there. */
+  then?(cardId: string): void;
 }
 
 export interface ToolCall {

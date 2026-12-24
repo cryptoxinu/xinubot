@@ -1,0 +1,130 @@
+{
+  "example": 8,
+  "name": "A decision with sliders",
+  "wish": "Which heat pump should we take?",
+  "bot": "scout",
+  "now": "2027-02-02T08:05",
+  "view": {
+    "v": 1,
+    "id": "vw_01JZ0000000000000000000008",
+    "rev": 1,
+    "title": "Four heat pumps",
+    "asOf": 1801555500000,
+    "lead": "best",
+    "blocks": [
+      {
+        "type": "stat",
+        "id": "best",
+        "label": "Fits what matters to you best",
+        "value": {
+          "rule": "max",
+          "of": { "block": "pumps", "field": "fit" },
+          "show": "name",
+          "result": "Nordwind 8"
+        },
+        "note": { "rule": "max", "of": { "block": "pumps", "field": "fit" }, "unit": "of 100", "result": 68 }
+      },
+      {
+        "type": "table",
+        "id": "pumps",
+        "title": "In this order",
+        "sort": "-fit",
+        "columns": [
+          { "key": "name", "title": "Pump" },
+          { "key": "price", "title": "Price", "kind": "money", "unit": "EUR" },
+          { "key": "noise", "title": "Noise", "kind": "number", "unit": "dB" },
+          { "key": "run", "title": "A year", "kind": "money", "unit": "EUR", "decides": true },
+          { "key": "cover", "title": "Cover", "kind": "number", "unit": "years" },
+          {
+            "key": "fit",
+            "title": "Fit",
+            "kind": "score",
+            "parts": [
+              { "field": "price", "control": "w_price", "good": "low" },
+              { "field": "noise", "control": "w_quiet", "good": "low" },
+              { "field": "run", "control": "w_run", "good": "low" }
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "id": "nordwind",
+            "cells": { "name": "Nordwind 8", "price": 9400, "noise": 38, "run": 610, "cover": 7, "fit": 68 }
+          },
+          {
+            "id": "brisa",
+            "cells": { "name": "Brisa 6", "price": 8100, "noise": 44, "run": 700, "cover": 5, "fit": 55 }
+          },
+          {
+            "id": "tarn",
+            "cells": { "name": "Tarn Eco", "price": 11200, "noise": 35, "run": 560, "cover": 5, "fit": 65 }
+          },
+          {
+            "id": "volta",
+            "cells": { "name": "Volta M", "price": 7300, "noise": 49, "run": 820, "cover": 2, "fit": 35 }
+          }
+        ]
+      },
+      {
+        "type": "section",
+        "id": "matters",
+        "title": "What matters",
+        "blocks": ["w_price", "w_quiet", "w_run"],
+        "action": "reset"
+      },
+      {
+        "type": "slider",
+        "id": "w_price",
+        "label": "Price",
+        "min": 0,
+        "max": 100,
+        "value": 78,
+        "words": ["hardly", "a little", "matters", "matters a lot", "matters most"]
+      },
+      {
+        "type": "slider",
+        "id": "w_quiet",
+        "label": "Quiet",
+        "min": 0,
+        "max": 100,
+        "value": 55,
+        "words": ["hardly", "a little", "matters", "matters a lot", "matters most"]
+      },
+      {
+        "type": "slider",
+        "id": "w_run",
+        "label": "Cost to run",
+        "min": 0,
+        "max": 100,
+        "value": 92,
+        "words": ["hardly", "a little", "matters", "matters a lot", "matters most"]
+      },
+      {
+        "type": "text",
+        "id": "facts",
+        "text": "Prices in EUR with fitting, from four offers Scout read this morning. Noise at one metre."
+      }
+    ],
+    "actions": [
+      {
+        "id": "reset",
+        "label": "Reset",
+        "role": "quiet",
+        "does": { "local": { "op": "reset", "block": "matters" } }
+      },
+      {
+        "id": "sources",
+        "label": "Sources",
+        "role": "quiet",
+        "does": { "ask": "Show me where these numbers are from." }
+      },
+      { "id": "open", "label": "Weigh it", "role": "soft", "does": { "local": { "op": "open" } } },
+      {
+        "id": "date",
+        "label": "Ask Nordwind for a date",
+        "role": "soft",
+        "does": { "ask": "Ask Nordwind when they could fit it." }
+      }
+    ]
+  }
+}

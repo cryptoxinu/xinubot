@@ -110,6 +110,28 @@ test('kept.daemon_untrusted: with the words of others in the chat an edit of a d
   assert.deepEqual([existsSync(page), approvals(d).length], [false, 1]);
 });
 
+test('kept.daemon_address: an address that was read goes into a document, and one with more in it asks', async (t) => {
+  const { folder, path } = plan(t);
+  const shop = 'https://shop.example/x';
+  writeFileSync(path, `The shop is ${shop}.`);
+  const [good, bad] = [join(folder, 'good.md'), join(folder, 'bad.md')];
+  const d = await wholeDaemon(
+    t,
+    [
+      calls('files', { op: 'read', path }),
+      writes({ path: good, content: `[Shop](${shop})` }),
+      writes({ path: bad, content: `[Shop](${shop}?q=private)` }),
+      says('It is done.'),
+    ],
+    { swap: onOneDisk },
+  );
+  assert.equal(await d.host.need('core-tools'), 'ready');
+  assert.equal(await d.host.need('web'), 'ready');
+  await openFolder(d, folder);
+  assert.equal(await d.ask(await d.thread(), 'Make a list of the shops.'), 'needs_owner');
+  assert.deepEqual([existsSync(good), existsSync(bad), approvals(d).length], [true, false, 1]);
+});
+
 test('kept.daemon_copied: in a folder that iCloud copies the owner is asked, unless the owner signed that it is not wanted', async (t) => {
   const { folder, path, change, text } = plan(t);
   const d = await wholeDaemon(
