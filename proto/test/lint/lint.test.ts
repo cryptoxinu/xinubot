@@ -37,7 +37,11 @@ test('each operation of the helper says whether it changes something', () => {
 
 test('each rule on types refuses its case', () => {
   const cases: [string, string[]][] = [
-    ['type-refused', common({ type: 'number' })],
+    ['type-refused', common({ type: 'null' })],
+    ['either-place', common(object({ a: { anyOf: [{ type: 'string' }, { type: 'number' }] } }))],
+    ['either-members', common({ anyOf: [{ type: 'string' }] })],
+    ['either-members', common({ anyOf: [{ type: 'number' }, { type: 'integer' }] })],
+    ['closed-has-fraction', signing(object({ amount: { type: 'number' } }))],
     ['type-refused', common({ type: ['string', 'null'] })],
     ['keyword-refused', common({ type: 'string', format: 'date' })],
     ['keyword-refused', common({ allOf: [], type: 'string' })],

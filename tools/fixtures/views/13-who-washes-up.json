@@ -1,0 +1,42 @@
+{
+  "example": 13,
+  "name": "A wheel, as the kit answers it",
+  "wish": "Make a wheel for who washes up.",
+  "bot": "egg",
+  "now": "2027-03-11T19:30",
+  "view": {
+    "v": 1,
+    "id": "vw_01JZ0000000000000000000016",
+    "rev": 1,
+    "title": "Who washes up",
+    "asOf": 1804793400000,
+    "lead": "turns",
+    "blocks": [
+      {
+        "type": "list",
+        "id": "turns",
+        "title": "First in the list washes up",
+        "lead": "number",
+        "rows": [
+          { "id": "w1", "title": "Kim", "end": 1, "endNote": "this week" },
+          { "id": "w2", "title": "Noor", "end": 2, "endNote": "this week" },
+          { "id": "w3", "title": "Tam", "end": 2, "endNote": "this week" },
+          { "id": "w4", "title": "You", "end": 3, "endNote": "this week" }
+        ]
+      },
+      {
+        "type": "text",
+        "id": "how",
+        "text": "Shuffle, and the order is drawn anew. A wheel that spins needs a page of its own, which this version cannot show yet."
+      }
+    ],
+    "actions": [
+      {
+        "id": "shuffle",
+        "label": "Shuffle",
+        "role": "soft",
+        "does": { "local": { "op": "shuffle", "block": "turns" } }
+      }
+    ]
+  }
+}

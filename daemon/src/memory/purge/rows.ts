@@ -1,6 +1,8 @@
 import type { PlaceItem } from '../../ports.ts';
 import { letGoIn, purgeOwn } from '../../store/purge.ts';
 import type { OwnTable, Row, Tx } from '../../store/index.ts';
+import type { View } from '@xinu/proto';
+import { filesOf } from '../../views/pictures.ts';
 import type { Reader } from '../types.ts';
 import { type Finder, preview, textsIn } from './texts.ts';
 
@@ -21,6 +23,8 @@ export interface RowPlace {
   goes?: string;
   /** Columns that name a blob. The file goes with the row when nobody else has it. */
   blobs?: string[];
+  /** The same of files that are named somewhere inside the content. */
+  within?: (row: Row) => string[];
   /** What is said in a row, by which copies of it are found. */
   says?: string;
   remove: string | ((t: Tx, keys: string[], tombstoneId: string, rows: Row[]) => void);
@@ -67,8 +71,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'memory_audit.target memory_audit.before memory_audit.after', table: 'memory_audit' },
     ...{ kind: 'log', ids: 'mad_', key: 'x.id', at: 'x.created_at' },
-    // A question to the owner keeps what it is about.
-    goes: `SELECT id AS ref FROM memory_audit a WHERE op = 'asked' AND ${ABOUT}`,
+    // A question to the owner, and the line that says what was settled, keep what they are about.
+    goes: `SELECT id AS ref FROM memory_audit a WHERE op IN ('asked', 'settled') AND ${ABOUT}`,
     remove: "UPDATE memory_audit SET target = '', before = NULL, after = NULL WHERE id = :key",
   },
   {
@@ -92,11 +96,40 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     says: `(SELECT group_concat(j.value ->> 'text', char(10)) FROM json_each(x.blocks) j)`,
   },
   {
-    ...{ name: 'cards.body', table: 'cards', kind: 'card', ids: 'crd_', key: 'x.id', at: 'x.created_at' },
+    ...{
+      name: 'cards.body cards.fallback',
+      table: 'cards',
+      kind: 'card',
+      ids: 'crd_',
+      key: 'x.id',
+      at: 'x.created_at',
+    },
     goes: `SELECT id AS ref FROM cards WHERE action_id IN ${REFS}
              OR (kind = 'proposal' AND json_extract(body, '$.proposalId') IN ${REFS})
-             OR id IN (SELECT target FROM memory_audit a WHERE op = 'asked' AND ${ABOUT})`,
+             OR id IN (SELECT target FROM memory_audit a WHERE op IN ('asked', 'settled') AND ${ABOUT})
+             OR id IN (SELECT card_id FROM views WHERE id IN ${REFS})`,
     remove: own('cards'),
+  },
+  // The screens that bots compose: a view goes with its card and with the revision that it shows.
+  {
+    ...{ name: 'views.title views.body views.name', table: 'views', kind: 'view', ids: 'vw_', key: 'x.id' },
+    at: 'x.created_at',
+    goes: `SELECT id AS ref FROM views v WHERE card_id IN ${REFS} OR 'vwr:' || id || ':' || rev IN ${REFS}`,
+    remove: `UPDATE views SET title = '', body = '{}', name = NULL, removed_at = coalesce(removed_at, :now)
+             WHERE id = :key`,
+  },
+  {
+    ...{ name: 'view_revs.body view_revs.change', table: 'view_revs', kind: 'view', ids: 'vwr:' },
+    ...{ key: "x.view_id || ':' || x.rev", at: 'x.created_at' },
+    goes: `SELECT 'vwr:' || view_id || ':' || rev AS ref FROM view_revs WHERE view_id IN ${REFS}`,
+    within: (row) => filesOf(JSON.parse(String(row['body'])) as View),
+    remove: "DELETE FROM view_revs WHERE view_id || ':' || rev = :key",
+  },
+  {
+    ...{ name: 'view_state.state', table: 'view_state', kind: 'view', ids: 'vws:', key: 'x.view_id' },
+    at: 'x.created_at',
+    goes: `SELECT 'vws:' || view_id AS ref FROM view_state WHERE view_id IN ${REFS}`,
+    remove: 'DELETE FROM view_state WHERE view_id = :key',
   },
   {
     ...{ name: 'events.payload', table: 'events', kind: 'event', ids: 'evt:', key: 'x.seq', at: 'x.at' },
@@ -262,6 +295,12 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   },
 ];
 
+/** The stored files that a row names. */
+export const filesNamed = (p: RowPlace, row: Row): string[] => [
+  ...(p.blobs ?? []).flatMap((c) => (typeof row[c] === 'string' ? [row[c]] : [])),
+  ...(p.within?.(row) ?? []),
+];
+
 const PAGE = 500;
 
 /** The columns of a place that may hold words. */
@@ -350,8 +389,7 @@ export function removeRows(
   const keys = rows.map((r) => r.key);
   // The purge of an action lets go of its file itself.
   if (p.table !== 'actions')
-    for (const { row } of rows)
-      for (const c of p.blobs ?? []) if (typeof row[c] === 'string') letGoIn(t, row[c]);
+    for (const { row } of rows) for (const sha of filesNamed(p, row)) letGoIn(t, sha);
   if (typeof p.remove !== 'string')
     return p.remove(
       t,

@@ -12,6 +12,7 @@ function typeOf(n: Node, received: boolean): string {
   if (n['x-nullable'] === true) return `${typeOf({ ...n, 'x-nullable': false }, received)} | null`;
   if (n.$ref !== undefined) return refName(n.$ref);
   if (n.const !== undefined) return literal(n.const);
+  if (n.anyOf !== undefined) return n.anyOf.map((m) => typeOf(m, received)).join(' | ');
   if (n['x-json'] === true) return n.type === 'object' ? 'JsonObject' : 'Json';
   if (n.enum !== undefined) {
     const values = received && !n.enum.includes('unknown') ? [...n.enum, 'unknown'] : n.enum;

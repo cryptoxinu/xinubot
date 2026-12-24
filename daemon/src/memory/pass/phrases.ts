@@ -25,8 +25,9 @@ export interface Phrase {
   about: readonly Place[];
   /** What the sentence says beside it. */
   rest: string;
-  /** The phrase itself, in small letters. */
+  /** The phrase itself, in small letters, and what its `*` stands for. */
   said: string;
+  star: string;
 }
 
 export interface Place {
@@ -34,7 +35,7 @@ export interface Place {
   end: number;
 }
 
-const plainQuotes = (s: string): string => s.replace(/[’‘]/g, "'");
+export const plainQuotes = (s: string): string => s.replace(/[’‘]/g, "'");
 const escaped = (s: string): string => s.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
 const AT_END = '(?=\\s*(?:$|[^\\s\\p{L}\\p{N}]|(?:and|for|in|at|on|from)\\s))';
 const pattern = (phrase: string, start = false): RegExp => {
@@ -42,7 +43,10 @@ const pattern = (phrase: string, start = false): RegExp => {
   if (phrase.endsWith('$')) return new RegExp(`${pattern(phrase.slice(0, -1)).source}${AT_END}`, 'iu');
   const words = plainQuotes(phrase)
     .split(' ')
-    .map((w) => (w === '*' ? '[^\\s,;.!?]+(?: [^\\s,;.!?]+){0,5}' : escaped(w)))
+    // `n'*` is the rest of one word.
+    .map((w) =>
+      w === '*' ? '([^\\s,;.!?]+(?: [^\\s,;.!?]+){0,5})' : escaped(w).replace('\\*', '[^\\s,;.!?]+'),
+    )
     .join('\\s+');
   if (UNSPACED.test(phrase)) return new RegExp(words, 'iu');
   const end = phrase.endsWith(':') ? '' : "(?![\\p{L}\\p{N}'])";
@@ -50,21 +54,35 @@ const pattern = (phrase: string, start = false): RegExp => {
 };
 
 const WRITTEN = parse(readFileSync(join(import.meta.dirname, 'triggers.yaml'), 'utf8')) as Record<
-  PhraseClass | 'after_bot',
+  PhraseClass | 'after_bot' | EndClass | 'share',
   string[]
 >;
-const { after_bot: afterBot, ...anywhere } = WRITTEN;
+const { after_bot: afterBot, paid, off, stopped, gone, share, ...anywhere } = WRITTEN;
 const ANYWHERE = Object.entries(anywhere).map(([name, phrases]) => ({
   class: name as PhraseClass,
   patterns: phrases.map((p) => pattern(p)),
 }));
 const AFTER_BOT = afterBot.map((p) => pattern(p, true));
+/** That a debt or a task is settled, that a thing does not take place, that somebody does it no more, that it is gone. */
+export type EndClass = 'paid' | 'off' | 'stopped' | 'gone';
+const ENDINGS = Object.entries({ paid, off, stopped, gone }).flatMap(([name, phrases]) =>
+  phrases.map((p) => ({ class: name as EndClass, pattern: pattern(p) })),
+);
+/** Where a sentence speaks of an end; `m[1]` is what the `*` stands for. */
+export const endingsIn = (text: string): { class: EndClass; m: RegExpExecArray }[] =>
+  ENDINGS.flatMap((e) => {
+    const m = e.pattern.exec(text);
+    return m === null ? [] : [{ class: e.class, m }];
+  });
+const SHARE = share.map((p) => pattern(p));
+/** Whether a clause about money speaks of a part of the sum, or of money that moves. */
+export const saysShare = (clause: string): boolean => SHARE.some((p) => p.test(plainQuotes(clause)));
 
 const NOT =
   /(?<![\p{L}\p{N}])(?:not|never|no|nobody|without|cannot|stop|\p{L}+n['’]?t|nicht|nie|kein\p{L}*|nunca|jamás|ne)(?![\p{L}\p{N}])/iu;
 /** What a phrase means when the words before it, in its own clause, say the contrary. */
 const DENIED: Partial<Record<PhraseClass, PhraseClass | null>> = {
-  ...{ forget: 'fact', everyone: 'only_you', only_you: null, both_spaces: null, part: null },
+  ...{ forget: 'fact', everyone: 'only_you', only_you: null, both_spaces: null, part: null, instead: null },
 };
 const LITTLE = new Set(
   `that this it them these those what i you we they he she me us said told tell about from your memory please just the a
@@ -106,8 +124,8 @@ export function phrasesIn(words: string, o: { answersBot: boolean }): Phrase[] {
         const rest = (denied ? text.slice(0, at).replace(NOT, ' ') + text.slice(at) : text)
           .replace(p, ' ')
           .trim();
-        const said = (p.exec(text)?.[0] ?? '').toLowerCase();
-        return [{ class: meant, sentence, about: aboutOf(at, p), rest, said }];
+        const [said = '', star = ''] = (p.exec(text) ?? []).map((x) => x.toLowerCase());
+        return [{ class: meant, sentence, about: aboutOf(at, p), rest, said, star }];
       }
       return [];
     };

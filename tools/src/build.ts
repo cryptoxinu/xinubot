@@ -23,6 +23,7 @@ const FILES = [
   ['daemon/src/prompt', 'harness.md'],
   ['daemon/src/voices', 'writing.md'],
   ['daemon/src/prompt', 'default-bot'],
+  ['daemon/src/views', 'guide.md'],
   ['.', 'recipes/bots'],
   ['.', 'recipes/skills'],
   ['.', 'recipes/voices'],

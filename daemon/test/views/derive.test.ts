@@ -1,0 +1,425 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Rule, Scalar, View, Worked } from '@xinu/proto';
+import { derive, sayMissing, sayValue } from '../../src/views/derive.ts';
+import { amountOf, sayAmount, saySpan } from '../../src/views/numbers.ts';
+import { bareView, fixtures, viewOf } from './support.ts';
+
+const worked = (rule: Rule, rows: object[], field?: string, more: Partial<Worked> = {}): Worked => {
+  const of = { block: 'list', ...(field === undefined ? {} : { field }) };
+  const view = viewOf([
+    { type: 'stat', value: { rule, of, ...more } },
+    { type: 'list', rows: rows.map((r) => ({ title: 'x', ...r })) },
+  ]);
+  const { view: out, faults } = derive(view);
+  assert.deepEqual(faults, []);
+  const [stat] = out.blocks;
+  assert.ok(stat?.type === 'stat' && typeof stat.value === 'object');
+  return stat.value;
+};
+const result = (...given: Parameters<typeof worked>): Scalar | undefined => worked(...given).result;
+const faultOf = (rule: Rule, rows: object[], field?: string): string | undefined =>
+  derive(
+    viewOf([
+      { type: 'stat', value: { rule, of: { block: 'list', ...(field === undefined ? {} : { field }) } } },
+      { type: 'list', rows: rows.map((r) => ({ title: 'x', ...r })) },
+    ]),
+  ).faults[0]?.code;
+const cells = (...n: (number | string | null)[]): object[] =>
+  n.map((v) => (v === null ? {} : { cells: { n: v } }));
+/** The same, a day apart, oldest first. */
+const daily = (...n: number[]): object[] => n.map((v, i) => ({ at: `2027-03-0${i + 1}`, cells: { n: v } }));
+
+test('view.derive: the drawn views come out as they are stored', () => {
+  assert.equal(fixtures.length, 17);
+  for (const { file, now, view } of fixtures) {
+    const again = derive(bareView(view), {}, now.slice(0, 10));
+    assert.deepEqual(again.faults, [], file);
+    assert.deepEqual(again.view, view, file);
+  }
+});
+
+test('view.derive: each rule on whole rows', () => {
+  assert.equal(result('count', cells(1, 2, 3)), 3);
+  assert.equal(result('sum', cells(0.1, 0.2), 'n'), 0.3);
+  assert.equal(result('mean', cells(1, 2, 6), 'n'), 3);
+  assert.equal(result('sum', [{ end: 2 }, { end: 3 }]), 5);
+  assert.equal(result('min', cells(4, -1, 9), 'n'), -1);
+  assert.equal(result('max', cells(4, -1, 9), 'n'), 9);
+  assert.equal(result('last', daily(4, -1, 9), 'n'), 9);
+  assert.equal(result('change', daily(200, 150, 230), 'n'), 30);
+  assert.equal(result('change', daily(200, 150, 230), 'n', { as: 'percent' }), 15);
+  assert.equal(result('share', cells(1, 3), 'n', { where: { field: 'n', atLeast: 2 } }), 75);
+});
+
+test('view.derive: a gap is left out of the number and counted beside it', () => {
+  assert.deepEqual(worked('sum', cells(1, null, 3), 'n'), {
+    rule: 'sum',
+    of: { block: 'list', field: 'n' },
+    result: 4,
+    missing: 1,
+  });
+  assert.equal(worked('mean', cells(1, null, 3), 'n').result, 2);
+  assert.equal(worked('max', cells(1, null, 3), 'n').missing, 1);
+  assert.equal(worked('sum', cells(1, 'not known'), 'n').missing, 1);
+  // A short sum beside a row that shows an amount would be a lie.
+  assert.equal(faultOf('sum', cells(1, '42,000 pts + 96'), 'n'), 'unclear_number');
+});
+
+test('view.derive: no rows give a zero that is true, or nothing at all', () => {
+  assert.equal(result('count', []), 0);
+  assert.equal(result('sum', [], 'n'), 0);
+  assert.equal(result('booked', []), 0);
+  assert.equal(result('nights', []), 0);
+  assert.deepEqual([worked('progress', []).result, worked('progress', []).total], [0, 0]);
+  for (const rule of ['mean', 'min', 'max', 'last', 'share', 'change', 'free_from'] as const) {
+    assert.equal(result(rule, [], 'n'), undefined, rule);
+  }
+  assert.equal(result('share', cells(0, 0), 'n'), undefined);
+  assert.equal(result('change', daily(0, 5), 'n', { as: 'percent' }), undefined);
+});
+
+test('view.derive: two currencies and two ways to say a time are a fault and never a sum', () => {
+  assert.equal(faultOf('sum', cells('12 EUR', '9 USD'), 'n'), 'mixed_units');
+  assert.equal(faultOf('max', cells('12 EUR', '9 USD'), 'n'), 'mixed_units');
+  assert.equal(worked('sum', cells('12 EUR', '9.50 EUR'), 'n').unit, 'EUR');
+  const zones = [
+    { at: '2027-03-11T10:00Z', until: '2027-03-11T11:00Z' },
+    { at: '2027-03-11T10:30', until: '2027-03-11T12:00' },
+  ];
+  assert.equal(faultOf('booked', zones), 'mixed_zones');
+  assert.equal(faultOf('sum', cells('some', 'more'), 'n'), 'no_numbers');
+  assert.equal(faultOf('sum', cells(1), 'price'), 'no_such_field');
+});
+
+test('view.derive: the hours booked count what overlaps once, across zones and past midnight', () => {
+  const at = (a: string, b?: string): object => ({ at: a, ...(b === undefined ? {} : { until: b }) });
+  assert.equal(result('booked', [at('10:00', '11:00'), at('10:30', '12:00'), at('14:00', '14:15')]), 135);
+  assert.equal(result('booked', [at('23:30', '00:30')]), 60);
+  assert.equal(worked('booked', [at('10:00', '11:00'), at('12:00')]).missing, 1);
+  const flight = at('2027-03-12T07:10+00:00', '2027-03-12T11:00+02:00');
+  assert.equal(result('booked', [flight]), 110);
+  assert.equal(
+    result('free_from', [at('10:00', '11:00'), at('09:00', '18:30'), at('17:00', '18:00')]),
+    '18:30',
+  );
+});
+
+test('view.derive: nights and days are counted from dates, each once', () => {
+  const stay = [
+    { at: '2027-03-12', until: '2027-03-15' },
+    { at: '2027-03-15', until: '2027-03-19' },
+  ];
+  assert.equal(result('nights', stay), 7);
+  assert.equal(result('days', stay), 8);
+  assert.equal(result('nights', [...stay, { at: '2027-03-13', until: '2027-03-14' }]), 7);
+  assert.equal(result('days', [{ at: '2027-03-28', until: '2027-03-29' }]), 2);
+});
+
+test('view.derive: the last and the change go by the date of the rows, however they stand', () => {
+  const rows = [
+    { at: '2027-03-11', cells: { n: 6 } },
+    { at: '2027-03-02', cells: { n: 5 } },
+    { at: '2027-03-09', cells: { n: 3 } },
+  ];
+  assert.equal(result('last', rows, 'n'), 6);
+  assert.equal(result('change', rows, 'n'), 1);
+  assert.equal(result('min', rows, 'at'), '2027-03-02');
+  assert.equal(result('max', rows, 'n', { show: 'at' }), '2027-03-11');
+});
+
+test('view.derive: columns of a share, a sum and a score are filled by code', () => {
+  const view = viewOf([
+    {
+      type: 'table',
+      columns: [
+        { key: 'name', title: 'Name' },
+        { key: 'price', title: 'Price', kind: 'money', unit: 'EUR' },
+        { key: 'fees', title: 'Fees', kind: 'money', unit: 'EUR' },
+        { key: 'total', title: 'Total', kind: 'sum', of: ['price', 'fees'] },
+        { key: 'part', title: 'Part', kind: 'share', of: ['total'] },
+        {
+          key: 'fit',
+          title: 'Fit',
+          kind: 'score',
+          parts: [{ field: 'total', control: 'slider', good: 'low' }],
+        },
+      ],
+      rows: [
+        { cells: { name: 'a', price: 10, fees: 5, total: 99 } },
+        { cells: { name: 'b', price: 40, fees: 5 } },
+        { cells: { name: 'c' } },
+      ],
+    },
+    { type: 'slider', label: 'Price', min: 0, max: 10, value: 5 },
+  ]);
+  const [table] = derive(view).view.blocks;
+  assert.ok(table?.type === 'table');
+  assert.deepEqual(
+    table.rows.map((r) => r.cells),
+    [
+      { name: 'a', price: 10, fees: 5, total: 15, part: 25, fit: 100 },
+      { name: 'b', price: 40, fees: 5, total: 45, part: 75, fit: 0 },
+      { name: 'c' },
+    ],
+  );
+});
+
+test('view.derive: moving a slider ranks anew from the rows of the view alone', () => {
+  const pumps = fixtures.find((f) => f.file.startsWith('08'))?.view as View;
+  const best = (state: object): string => {
+    const [stat] = derive(pumps, { ...state }).view.blocks;
+    return stat?.type === 'stat' ? sayValue(stat.value) : '';
+  };
+  assert.equal(best({}), 'Nordwind 8');
+  assert.equal(best({ w_price: 100, w_quiet: 0, w_run: 0 }), 'Volta M');
+  assert.equal(best({ w_price: 0, w_quiet: 100, w_run: 0 }), 'Tarn Eco');
+});
+
+test('view.derive: the dots of a week and the bars of a chart come from the rows', () => {
+  const view = viewOf([
+    {
+      type: 'list',
+      id: 'runs',
+      rows: [
+        { title: 'c', at: '2027-03-11T07:00', cells: { km: 8 } },
+        { title: 'a', at: '2027-03-08', cells: { km: 5 } },
+        { title: 'b', at: '2027-03-11', cells: { km: 3 } },
+      ],
+    },
+    { type: 'calendar', kind: 'month', rows: 'runs', field: 'km' },
+    { type: 'chart', kind: 'bars', rows: 'runs', by: 'at', series: [{ name: 'Distance', field: 'km' }] },
+  ]);
+  const [, month, chart] = derive(view).view.blocks;
+  assert.ok(month?.type === 'calendar' && chart?.type === 'chart');
+  assert.deepEqual(month.marks, ['2027-03-08', '2027-03-11']);
+  assert.deepEqual(month.values, [
+    { day: '2027-03-08', value: 5 },
+    { day: '2027-03-11', value: 8 },
+  ]);
+  assert.deepEqual(chart.x, ['2027-03-08', '2027-03-11', '2027-03-11T07:00']);
+  assert.deepEqual(chart.series[0]?.values, [5, 3, 8]);
+});
+
+test('view.derive: a value that stands on another is worked out after it, and one that goes round is a fault', () => {
+  const chain = derive(
+    viewOf([
+      { type: 'stat', value: { rule: 'sum', of: { block: 'list', field: 'end' } } },
+      {
+        type: 'list',
+        rows: [
+          { title: 'a', end: { rule: 'count', of: { block: 'other' } } },
+          { title: 'b', end: 2 },
+        ],
+      },
+      { type: 'list', id: 'other', rows: [{ title: 'x' }, { title: 'y' }, { title: 'z' }] },
+    ]),
+  );
+  assert.deepEqual(chain.faults, []);
+  assert.ok(chain.view.blocks[0]?.type === 'stat');
+  assert.equal(sayValue(chain.view.blocks[0].value), '5');
+  const round = derive(
+    viewOf([
+      {
+        type: 'list',
+        rows: [
+          { title: 'a', end: { rule: 'sum', of: { block: 'list', field: 'end' } } },
+          { title: 'b', end: 2 },
+        ],
+      },
+    ]),
+  );
+  assert.equal(round.faults[0]?.code, 'going_round');
+});
+
+test('view.derive: numbers are read as people write them, and said one way', () => {
+  assert.deepEqual(amountOf('1,284.30 EUR'), { n: 1284.3, unit: 'EUR' });
+  assert.deepEqual(amountOf('1.284,30 €'), { n: 1284.3, unit: '€' });
+  assert.deepEqual(amountOf('−6.2%'), { n: -6.2, unit: '%' });
+  assert.deepEqual(amountOf('$12'), { n: 12, unit: '$' });
+  assert.equal(amountOf('LW 482'), null);
+  assert.equal(sayAmount(10412.6, 'EUR'), '10,412.60 EUR');
+  assert.equal(sayAmount(-6.2, '%'), '−6.2%');
+  assert.equal(sayAmount(1200, '€'), '€1,200');
+  assert.deepEqual([255, 45, 240].map(saySpan), ['4 h 15', '45 min', '4 h']);
+});
+
+test('view.derive: the common ways to write money are read, and what is no one number is told', () => {
+  for (const [text, n, unit] of [
+    ['EUR 300', 300, 'EUR'],
+    ['US$300', 300, 'USD'],
+    ['300 US$', 300, 'USD'],
+    ['300,- €', 300, '€'],
+    ['1.200,– EUR', 1200, 'EUR'],
+    ['300.– CHF', 300, 'CHF'],
+    ['ca. 300 EUR', 300, 'EUR'],
+    ['~300 EUR', 300, 'EUR'],
+    ["1'200.50 CHF", 1200.5, 'CHF'],
+    ['1’200 CHF', 1200, 'CHF'],
+    ['1 200,50 EUR', 1200.5, 'EUR'],
+    ['1\u00a0200,50 €', 1200.5, '€'],
+    ['300 Eur', 300, 'EUR'],
+    ['300 EUR*', 300, 'EUR'],
+    ['−€12', -12, '€'],
+    ['300 EUR (shop.example)', 300, 'EUR'],
+    ['300 EUR [s1]', 300, 'EUR'],
+    ['300 EUR (a.example, www.b.example)', 300, 'EUR'],
+  ] as const)
+    assert.deepEqual(amountOf(text), { n, unit }, text);
+  for (const text of ['300 EUR (2.50)', '2 x 30 EUR', '3–5 EUR', '- 12 - EUR 3'])
+    assert.equal(amountOf(text), null, text);
+  assert.equal(result('sum', cells('300 Eur', '300 EUR*', 'EUR 300', '300,- EUR'), 'n'), 1200);
+  assert.equal(faultOf('sum', cells('300 EUR', '2 x 30 EUR'), 'n'), 'unclear_number');
+  assert.equal(worked('sum', cells('300 EUR', 'not known'), 'n').missing, 1);
+});
+
+test('view.derive: money written the German way is added right, and what has two readings is sent back', () => {
+  const sum = worked('sum', cells('1.450 EUR', '612,50 EUR', '1.200,00 EUR'), 'n');
+  assert.deepEqual([sum.result, sum.unit, sum.missing], [3262.5, 'EUR', undefined]);
+  assert.equal(result('sum', cells('2.350.000 EUR', '€1.450'), 'n'), 2_351_450);
+  assert.equal(result('sum', cells('2.350.000', 1), 'n'), 2_350_001);
+  assert.equal(result('sum', cells('0,450 kg', '0.250 kg'), 'n'), 0.7);
+  assert.equal(result('max', cells('3.125%', '2.75%'), 'n'), '3.125%');
+  assert.equal(faultOf('sum', cells('1.450 km', '612 km'), 'n'), 'unclear_number');
+  assert.equal(faultOf('sum', cells('1.459 EUR/l'), 'n'), 'unclear_number');
+  assert.equal(faultOf('max', cells('1.450', 3), 'n'), 'unclear_number');
+});
+
+test('view.derive: a change goes by dates that code can read, or is a fault', () => {
+  const months = (...names: string[]): object[] =>
+    names.map((month, i) => ({ title: month, cells: { month, n: [300, 200, 100][i] ?? 0 } }));
+  assert.equal(result('change', months('December', 'November', 'October'), 'n'), 200);
+  assert.equal(faultOf('change', months('December', 'some day', 'October'), 'n'), 'no_dates');
+  assert.equal(faultOf('last', months('January', 'December'), 'n'), 'no_dates');
+  const dated = months('2026-12', '2026-11', '2026-10');
+  assert.equal(result('change', dated, 'n', { as: 'percent' }), 200);
+  assert.equal(result('last', dated, 'n'), 300);
+  // Rows that stand by the size of the amount say nothing of when.
+  assert.equal(faultOf('change', months('January', 'December', 'February'), 'n'), 'no_dates');
+  const clock = [
+    { at: '18:00', cells: { n: 9 } },
+    { at: '9:30', cells: { n: 4 } },
+  ];
+  for (const day of [clock, clock.toReversed()]) assert.equal(faultOf('change', day, 'n'), 'no_dates');
+  // What is drawn along an axis stands in its order.
+  const chart = viewOf([
+    { type: 'stat', value: { rule: 'change', of: { block: 'chart', field: 'Slept' } } },
+    {
+      type: 'chart',
+      kind: 'bars',
+      x: ['Mon', 'Tue'],
+      unit: 'h',
+      series: [{ name: 'Slept', values: [7, 5] }],
+    },
+  ]);
+  const { view, faults } = derive(chart);
+  assert.deepEqual(faults, []);
+  assert.ok(view.blocks[0]?.type === 'stat');
+  assert.equal(sayValue(view.blocks[0].value), '−2 h');
+});
+
+test('view.derive: a number that a block names by its unit alone carries it', () => {
+  const table = (cost: unknown[], more: object = {}): View =>
+    viewOf([
+      { type: 'stat', value: { rule: 'sum', of: { block: 'table', field: 'cost' } } },
+      {
+        type: 'table',
+        columns: [
+          { key: 'shop', title: 'Shop' },
+          { key: 'cost', title: 'Cost', kind: 'money', unit: 'EUR' },
+        ],
+        rows: cost.map((c, i) => ({ cells: { shop: `S${i}`, ...(c === null ? {} : { cost: c }) } })),
+        total: ['cost'],
+        ...more,
+      },
+    ]);
+  const [stat, foot] = derive(table([375, null, 200])).view.blocks;
+  assert.ok(stat?.type === 'stat' && foot?.type === 'table');
+  assert.equal(sayValue(stat.value), '575 EUR');
+  assert.equal(sayMissing(stat.value), '1 not known');
+  assert.deepEqual(foot.foot, [
+    { rule: 'sum', of: { block: 'table', field: 'cost' }, result: 575, missing: 1, unit: 'EUR' },
+  ]);
+  assert.deepEqual(derive(table(['480 USD', '210 EUR'])).faults, [
+    { path: 'blocks[0].value.of', code: 'mixed_units' },
+    { path: 'blocks[1].foot[0].of', code: 'mixed_units' },
+  ]);
+  // A bare number beside dollars is of the unit of the column.
+  assert.equal(derive(table(['480 USD', 210])).faults.length, 2);
+  assert.equal(worked('sum', [{ cells: { n: '' } }, { cells: { n: '' } }], 'n').result, undefined);
+});
+
+test('view.derive: left, per and until are worked out of two values', () => {
+  const view = viewOf([
+    { type: 'stat', id: 'goal', label: 'The goal', value: 4000, unit: 'EUR' },
+    { type: 'slider', id: 'extra', label: 'A month', min: 0, max: 500, value: 200, unit: 'EUR a month' },
+    {
+      type: 'stat',
+      id: 'open',
+      value: { rule: 'left', a: 'goal', b: { rule: 'sum', of: { block: 'saved' } } },
+    },
+    { type: 'stat', id: 'months', value: { rule: 'per', a: 'open', b: 'extra' } },
+    {
+      ...{ type: 'stat', id: 'night' },
+      value: { rule: 'per', a: 'hotel.r1.price', b: { rule: 'nights', of: { block: 'hotel' } } },
+    },
+    { type: 'stat', id: 'trip', value: { rule: 'until', a: 'hotel.r1.at' } },
+    { type: 'stat', id: 'fixed', value: { rule: 'left', a: '1.200 EUR', b: 200 } },
+    {
+      ...{ type: 'list', id: 'saved', unit: 'EUR' },
+      rows: [
+        { title: 'January', end: 1500 },
+        { title: 'February', end: 500 },
+      ],
+    },
+    {
+      ...{ type: 'list', id: 'hotel' },
+      rows: [
+        { id: 'r1', title: 'Hotel', at: '2027-03-23', until: '2027-03-26', cells: { price: '360 EUR' } },
+      ],
+    },
+  ]);
+  const said = (state: object, today: string): Record<string, string> => {
+    const out = derive(view, { ...state }, today);
+    assert.deepEqual(out.faults, []);
+    return Object.fromEntries(
+      out.view.blocks.flatMap((b) => (b.type === 'stat' ? [[b.id, sayValue(b.value, b.unit)]] : [])),
+    );
+  };
+  assert.deepEqual(said({}, '2027-03-11'), {
+    ...{ goal: '4,000 EUR', open: '2,000 EUR', months: '10 months', night: '120 EUR per night' },
+    ...{ trip: '12 days', fixed: '1,000 EUR' },
+  });
+  // The slider moves the number, and another day the days.
+  assert.equal(said({ extra: 400 }, '2027-03-11')['months'], '5 months');
+  assert.equal(said({ extra: 0 }, '2027-03-11')['months'], '–');
+  assert.deepEqual(
+    ['2027-03-22', '2027-03-23', '2027-03-25'].map((day) => said({}, day)['trip']),
+    ['1 day', 'today', '2 days ago'],
+  );
+  // Without a clock what was worked out last still stands.
+  const kept = derive(derive(view, {}, '2027-03-11').view).view.blocks[5];
+  assert.equal(kept?.type === 'stat' && sayValue(kept.value), '12 days');
+});
+
+test('view.derive: a side that is not there, no number or of another unit is a fault', () => {
+  const code = (value: object): unknown =>
+    derive(
+      viewOf([
+        { type: 'stat', id: 'x', value },
+        { type: 'stat', id: 'miles', value: 40, unit: 'km' },
+        { type: 'list', rows: [{ id: 'a', title: 'A', end: '12 EUR', at: 'soon' }] },
+      ]),
+      {},
+      '2027-03-11',
+    ).faults.map((f) => [f.path.replace('blocks[0].value.', ''), f.code])[0];
+  assert.deepEqual(code({ rule: 'left', a: 'list.a.end' }), ['b', 'no_such_value']);
+  assert.deepEqual(code({ rule: 'left', a: 'budget', b: 3 }), ['a', 'no_such_value']);
+  assert.deepEqual(code({ rule: 'left', a: 'list.a.end', b: 'miles' }), ['b', 'mixed_units']);
+  assert.deepEqual(code({ rule: 'left', a: 'list.a.title', b: 3 }), ['a', 'no_numbers']);
+  assert.deepEqual(code({ rule: 'left', a: 'list.a.cost', b: 3 }), ['a', 'no_such_field']);
+  assert.deepEqual(code({ rule: 'until', a: 'list.a.at' }), ['a', 'no_dates']);
+  // Two steps and no more.
+  const deep = { rule: 'left', of: { block: 'list' } };
+  assert.deepEqual(code({ rule: 'per', a: deep, b: 3 }), ['a', 'no_such_value']);
+});
