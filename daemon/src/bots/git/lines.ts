@@ -97,11 +97,14 @@ const isSame = (a: Hunk, b: Hunk): boolean =>
   a.lines.every((l, i) => l === b.lines[i]);
 
 const CONTEXT = 3;
+/** Follows a line that ends its file without a line break. */
+export const NO_END = '\\ No newline at end of file';
 /** The change of one file as people read it. A null stands for a file that is not there. */
 export function diffOf(path: string, before: string | null, after: string | null): string {
   const [a, b] = [linesOf(before ?? ''), linesOf(after ?? '')];
   const out = [`--- ${before === null ? '/dev/null' : path}`, `+++ ${after === null ? '/dev/null' : path}`];
-  const shown = (sign: string, line: string): string => `${sign}${line.replace(/\n$/, '')}`;
+  const shown = (sign: string, line: string): string =>
+    line.endsWith('\n') ? `${sign}${line.slice(0, -1)}` : `${sign}${line}\n${NO_END}`;
   let shift = 0;
   for (const group of groupsOf(hunksOf(a, b))) {
     const [first, last] = [group[0] as Hunk, group.at(-1) as Hunk];

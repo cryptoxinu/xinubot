@@ -18,7 +18,7 @@ import { type RulesFile, settleEntries } from './file-state.ts';
 import type { LedgerPort } from '../gateway/ports.ts';
 import { checkSigned } from './keys.ts';
 import { checkMinted, putGrant } from './minting.ts';
-import { applierOf } from './registries.ts';
+import { applierOf, changeRuleOf } from './registries.ts';
 import { HOST_APPROVAL, type KeptSignature, hostMayApprove } from './signed-items.ts';
 import {
   type SettingItem,
@@ -80,6 +80,7 @@ export class PolicyChanges {
       return this.#keep(t, { of: 'folder', item }, folderDiff(item));
     }
     const items = settingItems(given).map((i) => wholeEntry(t, i));
+    checkItems(t, items);
     const waiting: Waiting = { of: 'items', items, policyVersion: policyVersion(t) };
     const automations = this.#affected(items);
     return {
@@ -162,6 +163,7 @@ export class PolicyChanges {
     if (body.diffDigest !== sha256Hex(diff) || diff !== text)
       throw new XinuError('approval_mismatch', 'the change is not the one that was shown');
     const items = itemsOf(waiting);
+    checkItems(t, items);
     const automations = this.#named(items, body.automations ?? []);
     const lines = waiting.of === 'file' ? waiting.lines : [];
     this.#exchange(t, lines, grants, body.deviceId);
@@ -169,6 +171,8 @@ export class PolicyChanges {
 
     const hostCounted = hostMayApprove(t);
     for (const item of items) this.#apply(t, item, body.deviceId, { ...signed, diff });
+    for (const kind of new Set(items.map((i) => i.kind)))
+      changeRuleOf(kind)?.after?.(...([t, items.filter((i) => i.kind === kind), body.deviceId] as const));
     if (automations.length > 0) this.#o.digests()?.approve(t, automations);
     if (hostCounted && !hostMayApprove(t)) this.#o.ledger()?.hostApprovalOff(t, HOST_APPROVAL);
     this.#bump(t, version + 1);
@@ -382,6 +386,10 @@ export class PolicyChanges {
     };
     t.append({ type, payload: { proposal } });
   }
+}
+
+function checkItems(t: Tx, items: readonly SettingItem[]): void {
+  for (const i of items) changeRuleOf(i.kind)?.check?.(t, i);
 }
 
 function grantIdOf(s: SignedAuthority): string {

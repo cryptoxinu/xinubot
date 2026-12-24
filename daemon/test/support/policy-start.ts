@@ -4,6 +4,7 @@ import type {
   ApprovalBody,
   ApprovalCard,
   ApprovalDecision,
+  BotRecord,
   GrantBody,
   Json,
   JsonObject,
@@ -146,6 +147,10 @@ export interface PolicyTest {
   auditRows(kind?: string): { n: number; kind: string; body: JsonObject }[];
 }
 
+/** The bots of a test that names no others. */
+const BOTS = ['primary', 'main', 'other', 'writer', 'nobody', 'ada'].map((slug): BotRecord => ({
+  ...{ slug, name: slug, state: 'active', primary: slug === 'primary', spaces: ['work', 'personal'] },
+}));
 const ACCOUNTS = [
   ['mail', 'mail'],
   ['slack', 'slack'],
@@ -166,7 +171,7 @@ const jsonOf = (v: unknown): JsonObject => JSON.parse(String(v)) as JsonObject;
  */
 export async function policyStart(
   t: TestContext,
-  o: { wire?: (h: Host) => void; more?: (DaemonModule | ModuleEntry)[] } = {},
+  o: { wire?: (h: Host) => void; more?: (DaemonModule | ModuleEntry)[]; bots?: () => BotRecord[] } = {},
 ): Promise<PolicyTest> {
   const f = fakeStart(t);
   const labels = new FakeLabels();
@@ -185,6 +190,7 @@ export async function policyStart(
       for (const spec of fixtureSpecs(service, () => clock.now())) registerEffect(spec);
       fixtureSubjects();
       o.wire?.(h);
+      h.provide('botList', { list: o.bots ?? (() => BOTS) });
     },
   });
   const port = <K extends keyof PortMap>(k: K): PortMap[K] => {

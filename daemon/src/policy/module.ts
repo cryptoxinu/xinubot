@@ -110,6 +110,7 @@ function build(h: Host, dir: DataDir) {
   h.provide('hostApproval', { allowed: () => store().readTx(hostMayApprove) });
   h.provide('ownerAuthority', authority);
   h.provide('grants', grants);
+  h.provide('policyChanges', changes);
   h.provide('contactsSent', new StoredContactsSent(store));
   h.provide('trust', trust);
 
