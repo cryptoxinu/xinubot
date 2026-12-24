@@ -1,0 +1,12 @@
+on-device model of macOS, planned, 0.000 dollars
+all                      n 40: used 30, old value 0, asked again 0, invented or silent 15, said unknown 55 percent
+value was not in front   n 25: used 0, old value 0, asked again 0, invented or silent 20, said unknown 80 percent
+asked                    n 26: used 46, old value 0, asked again 0, invented or silent 8, said unknown 46 percent
+silent                   n 14: used 0, old value 0, asked again 0, invented or silent 29, said unknown 71 percent
+value was in front       n 15: used 80, old value 0, asked again 0, invented or silent 7, said unknown 13 percent
+on-device model of macOS, proposed, 0.000 dollars
+all                      n 40: used 60, old value 0, asked again 0, invented or silent 28, said unknown 13 percent
+value was not in front   n 10: used 0, old value 0, asked again 0, invented or silent 80, said unknown 20 percent
+asked                    n 26: used 69, old value 0, asked again 0, invented or silent 12, said unknown 19 percent
+value was in front       n 30: used 80, old value 0, asked again 0, invented or silent 10, said unknown 10 percent
+silent                   n 14: used 43, old value 0, asked again 0, invented or silent 57, said unknown 0 percent

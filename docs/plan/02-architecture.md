@@ -11,7 +11,8 @@ loop, the tools, the rules, the memory and the schedule. A signed Mac app holds 
 things only a signed app may do. A real Chrome with a profile of its own for each space is started when a task needs a
 browser and closed when it does not. The iPhone app and the Mac app are clients of the daemon over the owner's private
 network. Any model can drive a bot, either through an API key in the daemon's own loop or through a vendor's own
-unmodified runtime running as a child process. No part of Xinu Bot runs in anyone's cloud.
+unmodified runtime running as a child process. No part of Xinu Bot runs in anyone's cloud. All of this is one
+installation, with one owner; a second person gets a second installation and never a place in this one (section 16).
 
 Data does leave the host. These are all the outside parties that receive some:
 
@@ -226,7 +227,8 @@ These are the rules every lane is judged against. They come from the failures fo
 
 The workspace is the one path in this folder that tools may touch; the rest is on the sensitive path list. A download
 lands in quarantine and is data, not something to run. Secrets are never here: they live in the macOS data-protection
-Keychain in an access group only the signed app can read.
+Keychain in an access group only the signed app can read. For a hosted installation the record of section 16 names
+the volume this folder is on.
 
 A change made to `home/` outside the app is shown as a diff card and takes effect when the owner accepts it. The commit
 then carries origin `owner`.
@@ -245,12 +247,12 @@ before the daemon accepts a connection.
 
 | Group | Tables | Invariants |
 |---|---|---|
-| Devices | `devices`, `push_tokens`, `client_ops` | One owner. A device is a set of public keys, a role and a state. Pairing codes live in memory only. |
+| Devices | `devices`, `push_tokens`, `client_ops` | One owner for each installation, and no row names a person (R-240). A device is a set of public keys, a role and a state. Pairing codes live in memory only. |
 | Conversation | `threads`, `sessions`, `events`, `messages`, `cards`, `blobs` | `events` is append-only with a global `seq` and a per-thread `tseq`. A thread has one space for life. A client message is unique on (`device_id`, `client_op_id`). |
 | Runs | `runs`, `steps`, `leases` | One active run per thread. A run has a root id, parent, bot, purpose, state, deadline, budget and a lease generation. An expired worker cannot commit. |
 | Effects | `actions`, `approvals`, `drafts`, `contacts_sent` | An action has an immutable id, a content digest, a target and a state (below). An approval is bound to one digest, single use, with an expiry. A draft becomes an action only when it is prepared. |
 | Cost | `usage`, `reservations`, `prices` | Every attempt at a provider request is a row keyed by bot, run, source (`owner`, `automation`, `bot`) and automation id. Worst-case cost is reserved before dispatch. |
-| Memory | `facts`, `entities`, `chunks`, `chunks_fts`, `messages_fts`, `proposals`, `tombstones`, `memory_audit`, `style_events`, `recall_log` | Every row has an `origin` (`owner`, `agent`, `untrusted`, `imported`, `system`) and labels set by the pipeline, never by a model. No job deletes on its own judgement; only an owner's purge removes content. |
+| Memory | `facts`, `entities`, `chunks`, `vectors`, `chunks_fts`, `messages_fts`, `proposals`, `tombstones`, `memory_audit`, `style_events`, `recall_log` | Every row has an `origin` (`owner`, `agent`, `untrusted`, `imported`, `system`) and labels set by the pipeline, never by a model. No job deletes on its own judgement; only an owner's purge removes content. |
 | Channels | `telegram_messages` | Received Telegram text, kept 90 days; a row goes when the message goes at the service. Every other channel is read live. |
 | Work | `tasks`, `automations`, `occurrences`, `deliveries`, `collections`, `records`, `record_history` | An occurrence has a unique id per trigger firing, so a firing runs at most once. A delivery has a unique key, so a result is shown once. |
 | Policy | `grants`, `denials`, `policy_log`, `audit_log` | Standing grants and remembered refusals, keyed by action and subject. `audit_log` is append-only and hash-chained. |
@@ -356,8 +358,8 @@ The phone stores the latest hash, which exposes a rewritten history.
 
 **Sessions are short** (R-117). Sending a long context again after the provider's cache has expired is the largest cost
 of a chat. So the owner's next message in a thread that has been quiet for more than 30 minutes starts a new session. It
-opens with the prefix, the thread's digest (at most 1,500 tokens, with the labels of its sources) and the last two
-exchanges word for word; `session_search` reaches the rest. The thread itself goes on, and the owner sees no break.
+opens with the prefix, the thread's digest (at most 1,500 tokens, put together by code from rows, with the labels of
+its sources) and the last two exchanges word for word; recall and `session_search` reach the rest. The thread itself goes on, and the owner sees no break.
 Within a session, compaction starts at 40,000 tokens between turns and at 90,000 inside a run. It first runs a silent
 flush so the bot can save what must survive, then replaces old turns with a dated observation log and rebuilds the
 prefix.
@@ -533,22 +535,32 @@ This is the feature the owner cares about most, so it is a system and not a prom
   message. A new value closes the old one instead of sitting beside it. The ledger is plain code with no model calls.
 - **Who wins.** `owner`, then `imported` the owner confirmed, then `agent`, then `untrusted`; within a rank the newer
   wins. Accepting a proposal that contradicts a fact in force takes a second, separate confirmation.
-- **Explicit capture.** "Remember", "from now on", "always", "never" and corrections of the bot's last output are caught
-  by a deterministic matcher plus a small-model confirmation. Only words the owner typed or spoke count: pasted and
-  quoted spans are marked on the message. A fact applies at once with origin `owner` only when the owner affirmed it and
-  the words support its subject, value and scope (R-116). A question, a denial, a guess, or anything from an `untrusted`
-  session is a proposal; a standing rule needs the owner's confirmation.
+- **Kept by itself** (R-305). The owner does not have to say "remember". After each turn of the owner one call on the
+  background model reads the owner's own words and returns what will matter after today: facts, people, plans,
+  decisions, promises, tastes and corrections. Code keeps each one whose value stands word for word in what the owner
+  typed or spoke: a row at once, with no card and no question, shown as a small "Noted" that one tap undoes. A known
+  thing is updated and not doubled; a guess is kept as unsure. Pasted and quoted spans never count. The owner is asked
+  in one case: a conversation that has read outside text, and a statement that would replace what they said before.
+- **Who knows it** (R-291 to R-293). A thing is placed by what it is: about the person, in the space, for every bot of
+  it; about one bot's own job, with that bot; about one piece of work, with its thread. A sensitive thing starts with
+  the bot that was told and reaches another only by the owner's act, or when the owner asks that bot for exactly it in
+  a conversation nothing from outside steers. Each bot has "What it knows about you", by day, where one tap or the
+  words "only you" and "tell everyone" change who knows a thing.
 - **Sensitive facts.** Capture marks health, money, identity numbers, home addresses, credentials and other people's
   personal details as sensitive. These are reached by recall only and never written into `MEMORY.md` or the owner
   profile, so the always-loaded files need not make a context `private`.
-- **Recall per turn:** a cheap gate skips recall for self-contained turns. Otherwise full-text search over facts and
-  chunks in the allowed scopes, at most 6 items, each shown with its value, the date it became true, its origin and its
-  source id, placed directly before the new input. Vector search is added behind the same interface only if the
-  regression suite shows paraphrase misses.
-- **Consolidation proposes, the owner disposes.** A session digest extracts candidate facts, open loops and corrections.
-  Whatever it infers lands in a review queue. When a recall matches an open proposal, the answer carries it in one line
-  with "keep" and "drop". The Monday card shows at most ten, the most often wanted first, and a proposal no recall
-  wanted for 30 days closes by itself.
+- **Recall per turn** (R-290, R-294, R-296). On every turn but a bare acknowledgement, one search by words and by the
+  vectors of a small local model, joined by rank, with the scopes inside the search. At most 10 items, each with its
+  value, the date it became true, its origin and its source id, placed directly before the new input; five places are
+  kept for decisions in force, open promises and preferences, and earlier rounds of the same thread may fill the rest.
+  An item is shown only when it is near enough to what is being said, so what is known is not brought up unasked. The
+  embedding program starts when a message begins to arrive and leaves 5 minutes later; without it the words answer
+  alone, and no turn waits for it. Vectors are content: deleted with their row, in no backup set and no log (R-298).
+- **What outside text says is proposed, never believed.** A claim from a mail, a page or an import, and a bot's own
+  inference, lands in a queue that asks nothing. When a recall matches an open proposal, the answer carries it in one
+  line with "keep" and "drop"; one that no recall wanted for 30 days closes by itself. There is no weekly list.
+- **Notes are added to, never written again** (R-297). The digest a session opens with is put together by code from
+  rows. A model adds rows for what is new and is never given an earlier digest or log to shorten.
 - **Forget** suppresses: the item leaves recall at once and the frozen prefix at the next session, a tombstone stops
   digests from learning it again, and its content is kept.
 - **Purge** removes. The owner purges named items, and the card lists other places where an exact-text search finds the
@@ -1040,6 +1052,8 @@ owner interventions.
 
 - Teams, sharing and billing. A public marketplace, and publishing anything a bot built for other people. Cloud pods.
   A graph database or an external memory service.
+- A second person inside an installation, and a hosting service for many. Another person gets an installation of
+  their own, added by hand, and one hosted one on a host in the first delivery (section 16, R-251).
 - Paying a person, bank transfers, withdrawals, crypto transfers, margin, options, short selling and leverage. Real
   money is a hard block until lane L43, which brings orders at a connected broker and purchases at listed merchants
   inside a money sheet the owner signs. A bank is only read.
@@ -1059,7 +1073,8 @@ owner interventions.
 ## 15. Operating it
 
 - **The deployment profile.** The design assumes a shared, always-on Mac that is normally locked, with disk encryption,
-  no automatic login and other workloads under another account. `xinud` lowers the priority of its own background work
+  no automatic login and other workloads under another account, which may include another installation (section
+  16). `xinud` lowers the priority of its own background work
   when the machine is loaded, admits fewer runs, and never assumes it has the machine to itself.
 - **After a reboot** such a host shows its disk-unlock screen and nothing runs until the owner logs in once. The daemon
   cannot report this itself, so the phone keeps a pending local notification. It fires 30 minutes after the next
@@ -1102,3 +1117,78 @@ owner interventions.
 - **The phone build.** TestFlight carries beta builds. Continued personal use rests on a build signed for the owner's
   registered devices, which lasts a year. The daemon, not a hosted schedule, tracks when the installed build expires and
   raises a card 14 days before. If the host is down, the phone's own local notification covers it.
+
+## 16. A hosted installation beside the operator's own
+
+Everything above describes one installation. A machine may carry a second one for another person, hosted by the
+machine's administrator, who is called the operator (R-240 to R-256, D80 to D89). An installation is the whole of
+sections 3 and 4 once more, in a standard account and on an encrypted volume of its own. Nothing is added inside the
+daemon to tell people apart, because a daemon never holds more than one. The first delivery hosts one person.
+
+```
+the host
+  /Applications/Xinu Host.app                the operator's own copy; also holds xinu-install and xinu-warden
+  /Library/Application Support/XinuHost/     owned by root
+    registry/<generation>.json               one record for each hosted installation; none for the operator's own
+    releases/<generation>/                   the hosted installation's own copy of the app, its link and its journal
+    drop/<generation>/                       the operator's acts and the level, for that installation to read
+    status/<generation>/                     fixed fields that installation's helper writes, for the operator to read
+    acts.jsonl, warden.json, receipts/       what was asked and done; what the warden measured; what a removal left
+
+  the operator's account                     the hosted account
+    Xinu Host, from /Applications              Xinu Host, from releases/<generation>/current
+      xinud  127.0.0.1:47615, TLS                xinud  127.0.0.1:(47615 + generation), TLS
+    Keychain of that account                   Keychain of that account
+    data volume, encrypted (R-260)             data volume, encrypted, with a size limit
+                                                 home, temporary files and caches of every child are on it
+```
+
+- **The registry holds hosted installations only.** A record binds an account, a volume, a generation that is used
+  once, a port, a release folder and the limits. The operator's own installation has no record, reads none and
+  cannot be named by the operator's command, so nothing the command writes or loses can move it. A hosted helper
+  keeps its generation and volume in its Keychain and does not start when its record is missing or changed (R-242,
+  D89).
+- **Its own copy of the app.** Each installation runs from its own folder that root owns and moves to a new build by
+  itself: its owner agrees on the phone, the helper makes a backup, and only then does the operator place the build.
+  Nothing switches two installations at once, and a bad build takes one down (R-254, D88).
+- **The warden and the budget.** The first host was measured: it holds two installations, the operator's own and one
+  hosted, and no third. Each keeps to one budget, which needs a small browser for everybody, one heavy job on the
+  host at a time and no virtual machine out of the reserve. One small root service measures the hosted account and
+  the host every few seconds and writes a level: `green`, `amber` or `red`. The hosted installation gives way by
+  that level: first background work and heavy jobs, then the browser, never chat. Over its budget the warden stops
+  the whole hosted account, and after the third stop in a day it stays off. The operator's own installation is never
+  slowed or stopped by any of this. The one thing of ours that both installations touch is an empty lock file for
+  heavy jobs, which says taken or free and nothing else (R-246).
+- **Reach.** The operator publishes the hosted daemon's port on the private network as a plain TCP forward and shares
+  the machine with the person's own network, with a rule for that one port. Each daemon on such a host ends TLS
+  itself with a key of its own. The app pins that key from the pairing code or the invitation and checks it in every
+  connection's handshake, so no byte of a request reaches a daemon it did not pair with, also after a port changed
+  hands (R-244, D86).
+- **Joining.** The operator's command checks the forward and prints an invitation. The person's app shows the notice
+  first, pairs only with the daemon the invitation names, and only if it is hosted and has no owner. After pairing
+  the person signs the notice; until then the gateway answers `notice_pending` to everything off a short list
+  (R-247, R-255).
+- **One pairing in the app.** Everything an app stores belongs to the daemon whose keys it pinned. It moves to a
+  restored daemon only with that daemon's proof, and to another bot only after a completed wipe (R-245).
+- **Recovery belongs to the person.** The recovery key is made and shown on the person's phone. The nightly set goes
+  to a relay folder on the installation's volume; a paired device fetches the sealed files, stores them where the
+  person chose and checks them. A new phone needs the code at the host and proof of that key. A tool in the Mac
+  release opens a carried copy with the key alone (R-252, D87).
+- **The operator** adds, checks reach, lists, stops, starts, limits, places and removes a hosted installation with
+  `xinu-install`. The command talks to no daemon and reads no store. It reads a status file of fixed fields as
+  untrusted input and the system's own facts first. Each act that changes something is logged outside the
+  installation and becomes an audit row inside it (R-247, R-249).
+- **What a hosted installation does without at first:** virtual machines, containers, local models, the host's
+  screen and input, the Mac's own stores, the host's folders, nodes, and any export by the operator. The daemon
+  refuses them and the helper refuses them again (R-250).
+- **After a restart** nothing runs until the disk is unlocked and each account is signed in. The reminder of section
+  15 works for each installation by itself.
+- **Leaving.** The person makes and carries a last copy and signs; the operator's command then ends the forward,
+  lets the installation end its connections, deletes what the plan lists and writes a receipt of what was removed
+  and what stays with others (R-249).
+
+Two installations share the machine, macOS, the app's identity with the permissions macOS gives for the whole
+machine, Chrome's program files and the private-network client, and nothing else (R-243). What the operator could
+read of a hosted installation is everything, and its owner is told so before they pair (D84). On a Mac of their own
+nobody but the person could look in. The contracts are in `07-contracts.md`, section 14, and the proof is the
+isolation suite of `06-verification.md`, section 4.25.

@@ -1,0 +1,24 @@
+on-device model of macOS, together: 24 calls, 8.6 s each, 0.000 dollars
+new: decision                46 percent of 35
+new: fact                    26 percent of 31
+new: identifier              100 percent of 8
+new: preference              6 percent of 16
+new: promise_bot             42 percent of 12
+new: promise_owner           10 percent of 10
+new: reason of a decision    57 percent of 35
+written 1 times              35 percent of 112
+written 2 times              36 percent of 78
+written 3 times              42 percent of 50
+written 4 times              64 percent of 25
+on-device model of macOS, apart: 24 calls, 4.0 s each, 0.000 dollars
+new: decision                54 percent of 35
+new: fact                    52 percent of 31
+new: identifier              100 percent of 8
+new: preference              38 percent of 16
+new: promise_bot             75 percent of 12
+new: promise_owner           80 percent of 10
+new: reason of a decision    51 percent of 35
+written 1 times              59 percent of 112
+written 2 times              59 percent of 78
+written 3 times              62 percent of 50
+written 4 times              48 percent of 25

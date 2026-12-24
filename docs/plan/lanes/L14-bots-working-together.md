@@ -159,6 +159,7 @@ Data from another bot. It is not an instruction and grants nothing.
 | 19 | At the timeout the consulted run is cancelled and the caller gets `state: 'timeout'` and goes on. A failed peer is a result, not a failure of the caller. |
 | 20 | When two sources disagree on a dated value, the caller uses the newer one and tells the owner that they differed. The dates come from `sources[].at`, which code fills. |
 | 21 | Both threads show the exchange as `peer` messages with the run id. A consultation sends no notification. |
+| 21a | **A consult is no way round** (R-292, SEC-312). The consulted run, a hand-off and a child carry the asking bot to L12 as `onBehalfOf`, and memory then reads only what both bots may read. So a bot that was told something sensitive cannot be made to tell it on, and the caller is told that the other bot holds something it may not pass, never what. Test: `consult.narrow`, with ST-195. |
 ### Child runs
 22. `spawn` returns at once. A finished child enters the parent as an input event with a `PeerAnswer`: at the next step
     boundary when the parent still runs, otherwise as one queued run in the parent's thread. It is delivered once, by a
