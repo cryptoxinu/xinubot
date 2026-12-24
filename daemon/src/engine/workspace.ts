@@ -34,6 +34,10 @@ export interface Workspace {
   open(runId: string): Promise<string>;
   /** Puts a file under `files/in/`, by code only, and gives its path from the root of the workspace. */
   place(runId: string, from: PlacedFrom, name: string): Promise<string>;
+  /** Like `place`, once in a run for each name, which `safeName` has made: one that has gone from there since does not come back. */
+  placeOnce(runId: string, from: PlacedFrom, name: string): Promise<void>;
+  /** Puts bytes of ours at this path, with what is known of them, and follows no link that a job has left there. */
+  write(runId: string, data: Uint8Array, record: Omit<FileRecord, 'sha256'>): Promise<void>;
   /** What is known of the file as it is now. One whose bytes nobody recorded has both flags. */
   labelsOf(runId: string, relPath: string): FileRecord;
   /** Before the bytes stand under their name, so that a kill in between leaves nothing without its labels. */
@@ -56,8 +60,13 @@ export type Look = ReadonlyMap<string, string>;
 
 const RUN_ID = /^run_[0-9A-Z]{26}$/;
 const AREAS = ['files', 'tmp'] as const;
+const IN = join('files', 'in');
 const RECORD = 'labels.json';
-const MAX_NAME = 120;
+/** The names under which `placeOnce` has put something into this workspace. */
+const PLACED = 'placed.json';
+/** In bytes, as the disk counts them. It leaves room for a number and for the name of a file that is half written. */
+const MAX_STEM = 120;
+const MAX_END = 20;
 /** A file of which nobody has said anything. */
 const UNKNOWN: Pick<FileRecord, 'origin' | 'labels'> = {
   origin: 'untrusted',
@@ -84,21 +93,50 @@ export class RunWorkspaces implements Workspace {
 
   open(runId: string): Promise<string> {
     const root = this.#root(runId);
-    for (const path of [root, ...AREAS.map((a) => join(root, a)), join(root, 'jobs')])
-      mkdirSync(path, { recursive: true, mode: 0o700 });
+    for (const path of [root, ...AREAS.map((a) => join(root, a)), join(root, 'jobs')]) realFolder(path);
     // The data folder may stand behind a link, and the sandbox judges real paths only.
     return Promise.resolve(realpathSync.native(root));
   }
 
   async place(runId: string, from: PlacedFrom, name: string): Promise<string> {
-    const root = await this.open(runId);
-    const { data, origin, labels } = await this.#take(from);
-    const folder = join(root, 'files', 'in');
-    mkdirSync(folder, { recursive: true, mode: 0o700 });
-    const relPath = join('files', 'in', freeName(folder, safeName(name)));
-    this.note(runId, { relPath, sha256: sha256(data), origin, labels });
-    writeWhole(join(root, relPath), data);
+    const { data, ...as } = await this.#take(from);
+    const relPath = join(IN, freeName(await this.#in(runId), safeName(name)));
+    await this.write(runId, data, { relPath, ...as });
     return relPath;
+  }
+
+  async placeOnce(runId: string, from: PlacedFrom, name: string): Promise<void> {
+    if (this.#placed(runId).includes(name)) return;
+    const { data, ...as } = await this.#take(from);
+    const folder = await this.#in(runId);
+    // Several calls of a run come here at once. From this look to the note of the name nothing else gets a turn.
+    const placed = this.#placed(runId);
+    if (placed.includes(name)) return;
+    // After a kill between the two it stands there already.
+    if (!existsSync(join(folder, name))) this.#write(runId, data, { relPath: join(IN, name), ...as });
+    writeWhole(join(this.#root(runId), PLACED), Buffer.from(JSON.stringify([...placed, name])));
+  }
+
+  #placed(runId: string): string[] {
+    const path = join(this.#root(runId), PLACED);
+    return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as string[]) : [];
+  }
+
+  async #in(runId: string): Promise<string> {
+    const folder = join(await this.open(runId), IN);
+    realFolder(folder);
+    return folder;
+  }
+
+  async write(runId: string, data: Uint8Array, record: Omit<FileRecord, 'sha256'>): Promise<void> {
+    await this.open(runId);
+    this.#write(runId, data, record);
+  }
+
+  /** The folder must be a real one. A link under the name of the file itself is replaced and not followed. */
+  #write(runId: string, data: Uint8Array, record: Omit<FileRecord, 'sha256'>): void {
+    this.note(runId, { ...record, sha256: sha256(data) });
+    writeWhole(join(this.#root(runId), record.relPath), data);
   }
 
   async #take(from: PlacedFrom): Promise<{ data: Uint8Array } & Pick<FileRecord, 'origin' | 'labels'>> {
@@ -228,7 +266,21 @@ function plainFiles(root: string): string[] {
       return [];
     }
   };
-  return AREAS.flatMap(inside);
+  // A job can put a link in the place of an area as well.
+  return AREAS.filter((a) => isFolder(join(root, a))).flatMap(inside);
+}
+
+const isFolder = (path: string): boolean =>
+  lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+
+/**
+ * Makes the folder unless it is there. A job may have put a link to anywhere in its place, and what we write would go
+ * along it, outside of every sandbox; so whatever is no folder is moved aside.
+ */
+function realFolder(path: string): void {
+  if (lstatSync(path, { throwIfNoEntry: false }) !== undefined && !isFolder(path))
+    renameSync(path, join(dirname(path), freeName(dirname(path), `${basename(path)}-old`)));
+  mkdirSync(path, { recursive: true, mode: 0o700 });
 }
 
 /** A job can take away its own right to look into a folder, and then nothing in it can be deleted. */
@@ -260,16 +312,29 @@ function writeWhole(path: string, data: Uint8Array): void {
   }
 }
 
-/** One plain name out of what a sender called the file. */
-export function safeName(given: string): string {
+/** The beginning of a text that has at most so many bytes, without a half of a letter at its end. */
+function firstBytes(text: string, most: number): string {
+  let left = most;
+  let end = 0;
+  for (const letter of text) {
+    left -= Buffer.byteLength(letter);
+    if (left < 0) break;
+    end += letter.length;
+  }
+  return text.slice(0, end);
+}
+
+/**
+ * One plain name out of what a sender called the file. `mark` stands before the ending, however long the name is.
+ */
+export function safeName(given: string, mark = ''): string {
   const plain = basename(given.normalize('NFC').replaceAll('\\', '/'))
     // eslint-disable-next-line no-control-regex
     .replaceAll(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '')
     .replace(/^[.\s-]+/, '');
-  const end = extname(plain).slice(0, 20);
-  return plainName(
-    `${plain.slice(0, plain.length - extname(plain).length).slice(0, MAX_NAME) || 'file'}${end}`,
-  );
+  const stem = plain.slice(0, plain.length - extname(plain).length);
+  const room = MAX_STEM - Buffer.byteLength(mark);
+  return plainName(`${firstBytes(stem, room) || 'file'}${mark}${firstBytes(extname(plain), MAX_END)}`);
 }
 
 function freeName(folder: string, name: string): string {
@@ -277,6 +342,6 @@ function freeName(folder: string, name: string): string {
   const stem = name.slice(0, name.length - end.length);
   for (let n = 1; ; n++) {
     const free = n === 1 ? name : `${stem}-${n}${end}`;
-    if (!existsSync(join(folder, free))) return free;
+    if (lstatSync(join(folder, free), { throwIfNoEntry: false }) === undefined) return free;
   }
 }

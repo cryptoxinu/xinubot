@@ -1,5 +1,4 @@
-import { existsSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { extname } from 'node:path';
 import type { AttachmentBlock, MessageBlock } from '@xinu/proto';
 import { type Workspace, safeName } from '../../engine/workspace.ts';
 import { XinuError } from '../../errors.ts';
@@ -15,11 +14,8 @@ const MOST = 30;
  * The name of an attachment under `files/in/`. It depends on the file alone, so the path that a model read in an
  * earlier run of the thread leads to the same file in this one, though each run has a workspace of its own.
  */
-export function placedName({ blob, name }: Pick<Attached, 'blob' | 'name'>): string {
-  const plain = safeName(name);
-  const end = extname(plain);
-  return `${plain.slice(0, plain.length - end.length)}-${blob.slice(0, 6)}${end}`;
-}
+export const placedName = ({ blob, name }: Pick<Attached, 'blob' | 'name'>): string =>
+  safeName(name, `-${blob.slice(0, 6)}`);
 
 /** What the model is told of an attachment: where it is and, when nothing here reads it, that nobody has (rule 29). */
 export function whereabouts(b: Attached): string {
@@ -34,7 +30,7 @@ export async function placeAttachments(
   o: { store: () => Store; workspaces: Workspace },
   run: { runId: string; threadId: string },
 ): Promise<void> {
-  const root = await o.workspaces.open(run.runId);
+  await o.workspaces.open(run.runId);
   const rows = o.store().readTx((r) =>
     r
       .prepare(
@@ -47,13 +43,10 @@ export async function placeAttachments(
     .flatMap((m) => JSON.parse(String(m['blocks'])) as MessageBlock[])
     .filter((b) => b.type === 'attachment')
     .slice(0, MOST);
-  for (const f of files) {
-    const name = placedName(f);
-    // One that the bot has changed since stays as it is.
-    if (existsSync(join(root, 'files/in', name))) continue;
-    await o.workspaces.place(run.runId, { blob: f.blob }, name).catch((e: unknown) => {
+  for (const f of files)
+    // One that the bot has changed, renamed or put away since stays as it is.
+    await o.workspaces.placeOnce(run.runId, { blob: f.blob }, placedName(f)).catch((e: unknown) => {
       // It was purged. Its message is about to go too.
       if (!(e instanceof XinuError) || e.code !== 'not_found') throw e;
     });
-  }
 }

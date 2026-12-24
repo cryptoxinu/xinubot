@@ -146,12 +146,15 @@ async function outcome(op: string, { target }: Action): Promise<'applied' | 'not
   const t: JsonObject = target;
   try {
     if (op === 'move') {
-      const [from, to] = [isThere(textAt(t, 'from')), isThere(textAt(t, 'to'))];
-      return from === to ? 'unknown' : to ? 'applied' : 'not_applied';
+      const [from, to] = [textAt(t, 'from'), textAt(t, 'to')];
+      if (!isThere(to)) return isThere(from) ? 'not_applied' : 'unknown';
+      // Anybody could have put something there. Of a folder no digest was taken, so nothing proves it.
+      if (isThere(from) || typeof t['sha256'] !== 'string') return 'unknown';
+      return (await digestAt(to)) === t['sha256'] ? 'applied' : 'unknown';
     }
     if (op === 'trash') {
-      const paths = (t['paths'] as string[]).map(isThere);
-      return paths.every((x) => x) ? 'not_applied' : paths.some((x) => x) ? 'unknown' : 'applied';
+      // One that is gone may be in the Trash, or the owner deleted it.
+      return (t['paths'] as string[]).every(isThere) ? 'not_applied' : 'unknown';
     }
     const now = await digestAt(textAt(t, 'path'));
     if (now === t['newSha256']) return 'applied';

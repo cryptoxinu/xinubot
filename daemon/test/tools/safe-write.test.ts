@@ -184,6 +184,43 @@ test('search.finds', async (t) => {
   assert.deepEqual(names, ['.git', 'a.txt', 'elsewhere', 'in', 'node_modules', 'picture']);
 });
 
+test('search.whole_lines', async (t) => {
+  const root = ownerRoot(t);
+  const row = `${'cell,'.repeat(2040)}needle-9,end`;
+  writeFileSync(join(root, 'wide.csv'), `head\n${row}\n`);
+  const o = { clock: systemClock, mayEnter: () => true, signal: NEVER };
+  for (const [query, regex] of [
+    ['needle-9', false],
+    ['needle-\\d', true],
+  ] as const) {
+    const { matches } = await search(root, { query, regex, in: 'content', limit: 5 }, o);
+    assert.equal(matches[0]?.line, 2, query);
+    // What was found is in what is shown of the line.
+    assert.match(matches[0].text ?? '', /needle-9/);
+    assert.ok((matches[0].text ?? '').length < 400);
+  }
+});
+
+test('search.says_what_it_left_out', async (t) => {
+  const root = ownerRoot(t);
+  for (const f of ['a', 'b', 'c', '.git', 'closed', 'locked']) mkdirSync(join(root, f));
+  for (const f of ['a/1', 'b/2', 'c/3']) writeFileSync(join(root, f), 'word');
+  writeFileSync(join(root, '.env'), 'word');
+  chmodSync(join(root, 'locked'), 0);
+  const mayEnter = (p: string): boolean => !/closed|[.]env/.test(p);
+  const o = { clock: systemClock, mayEnter, signal: NEVER };
+  const q = { query: 'word', in: 'content' as const, regex: false, limit: 50 };
+  const all = await search(root, q, o);
+  chmodSync(join(root, 'locked'), 0o700);
+  assert.deepEqual([all.matches.length, all.skipped, all.skippedFolders], [3, 1, 3]);
+  assert.deepEqual([all.truncated, all.isCut], [false, false]);
+  // The last folder is behind the most that one search looks at.
+  const some = await search(root, q, { ...o, most: 9 });
+  assert.deepEqual([some.matches.length, some.truncated, some.isCut], [2, true, true]);
+  const none = await search(root, { ...q, query: 'nowhere' }, { ...o, most: 9 });
+  assert.deepEqual([none.matches, none.truncated], [[], true]);
+});
+
 test('search.endless_pattern', async (t) => {
   const root = ownerRoot(t);
   writeFileSync(join(root, 'a'), `${'a'.repeat(60)}!`);
