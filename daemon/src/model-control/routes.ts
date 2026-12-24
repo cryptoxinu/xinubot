@@ -51,7 +51,10 @@ export function mountRoutes(deps: RoutesDeps): void {
 
   mount<{ role: Role; scope: ScopeKind; id?: string; space?: string }, JsonObject>('GET /models/choice', {
     handle(_t, q) {
-      const key = q.scope === 'everyone' ? { kind: q.scope, role: q.role } : { kind: q.scope, id: q.id ?? '', role: q.role };
+      const key =
+        q.scope === 'everyone'
+          ? { kind: q.scope, role: q.role }
+          : { kind: q.scope, id: q.id ?? '', role: q.role };
       const current = store().read(key);
       const resolved = resolve({
         role: q.role,
@@ -62,51 +65,54 @@ export function mountRoutes(deps: RoutesDeps): void {
     },
   });
 
-  mount<
-    { role: Role; scope: ScopeKind; id?: string; choice?: Selection },
-    JsonObject
-  >('POST /models/choice', {
-    handle(_t, q) {
-      const s = store();
-      const choice = q.choice ?? null;
-      if (q.scope === 'everyone') s.everyone(q.role, choice);
-      else if (q.scope === 'bot') s.setBot(need(q.id, 'a bot'), q.role, choice);
-      else if (q.scope === 'thread' || q.scope === 'automation' || q.scope === 'message')
-        s.override({ kind: q.scope, id: need(q.id, 'an id'), role: q.role }, choice);
-      else
-        throw new XinuError('unsupported', 'space-level model defaults live in the home repo, not the runtime store');
-      return { status: 200, response: { revision: s.revision() } };
+  mount<{ role: Role; scope: ScopeKind; id?: string; choice?: Selection }, JsonObject>(
+    'POST /models/choice',
+    {
+      handle(_t, q) {
+        const s = store();
+        const choice = q.choice ?? null;
+        if (q.scope === 'everyone') s.everyone(q.role, choice);
+        else if (q.scope === 'bot') s.setBot(need(q.id, 'a bot'), q.role, choice);
+        else if (q.scope === 'thread' || q.scope === 'automation' || q.scope === 'message')
+          s.override({ kind: q.scope, id: need(q.id, 'an id'), role: q.role }, choice);
+        else
+          throw new XinuError(
+            'unsupported',
+            'space-level model defaults live in the home repo, not the runtime store',
+          );
+        return { status: 200, response: { revision: s.revision() } };
+      },
+    },
+  );
+
+  mount<{ role: Role; choice: Selection; keepPerBot: boolean }, JsonObject>('POST /models/everyone/preview', {
+    handle(t, q) {
+      const plan = previewEveryone(q.role, q.choice, { keepPerBot: q.keepPerBot }, botDeps(t, deps));
+      return {
+        status: 200,
+        response: { revision: plan.revision, changes: plan.changes } as unknown as JsonObject,
+      };
     },
   });
 
-  mount<
-    { role: Role; choice: Selection; keepPerBot: boolean },
-    JsonObject
-  >('POST /models/everyone/preview', {
-    handle(t, q) {
-      const plan = previewEveryone(q.role, q.choice, { keepPerBot: q.keepPerBot }, botDeps(t, deps));
-      return { status: 200, response: { revision: plan.revision, changes: plan.changes } as unknown as JsonObject };
+  mount<{ role: Role; choice: Selection; keepPerBot: boolean; revision: number }, JsonObject>(
+    'POST /models/everyone/apply',
+    {
+      handle(t, q) {
+        // Recompute the plan from the same inputs (deterministic), then apply it against the previewed revision.
+        const plan = previewEveryone(q.role, q.choice, { keepPerBot: q.keepPerBot }, botDeps(t, deps));
+        try {
+          const applied = store().apply(q.revision, plan.writes);
+          return {
+            status: 200,
+            response: { revision: applied.revision, inverse: applied.inverse } as unknown as JsonObject,
+          };
+        } catch (e) {
+          return asConflict(e);
+        }
+      },
     },
-  });
-
-  mount<
-    { role: Role; choice: Selection; keepPerBot: boolean; revision: number },
-    JsonObject
-  >('POST /models/everyone/apply', {
-    handle(t, q) {
-      // Recompute the plan from the same inputs (deterministic), then apply it against the previewed revision.
-      const plan = previewEveryone(q.role, q.choice, { keepPerBot: q.keepPerBot }, botDeps(t, deps));
-      try {
-        const applied = store().apply(q.revision, plan.writes);
-        return {
-          status: 200,
-          response: { revision: applied.revision, inverse: applied.inverse } as unknown as JsonObject,
-        };
-      } catch (e) {
-        return asConflict(e);
-      }
-    },
-  });
+  );
 
   mount<{ revision: number; writes: SelectionWrite[] }, JsonObject>('POST /models/everyone/undo', {
     handle(_t, q) {
@@ -125,7 +131,12 @@ export function mountRoutes(deps: RoutesDeps): void {
       const zone = ownerZone(t);
       const providerCost = (provider: string, period: ReturnType<typeof dayOf>): number =>
         settled(t, { where: 'u.provider = ?', params: [provider], period });
-      const profiles = usageView({ control: control(), providerCost, today: dayOf(now, zone), month: monthOf(now, zone) });
+      const profiles = usageView({
+        control: control(),
+        providerCost,
+        today: dayOf(now, zone),
+        month: monthOf(now, zone),
+      });
       return { status: 200, response: { profiles } as unknown as JsonObject };
     },
   });
@@ -133,7 +144,11 @@ export function mountRoutes(deps: RoutesDeps): void {
 
 /** `previewEveryone`'s bot list and the space each bot is read in, from L04/L11's bot list (its first space). */
 function botDeps(t: Parameters<BotList['list']>[0], deps: RoutesDeps): Parameters<typeof previewEveryone>[3] {
-  const rows = deps.bots()?.list(t)?.filter((b) => b.state === 'active') ?? [];
+  const rows =
+    deps
+      .bots()
+      ?.list(t)
+      ?.filter((b) => b.state === 'active') ?? [];
   const spaceByBot = new Map(rows.map((b) => [b.slug, b.spaces[0]]));
   return {
     bots: () => rows.map((b) => b.slug),

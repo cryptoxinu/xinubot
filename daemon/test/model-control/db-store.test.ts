@@ -42,7 +42,11 @@ test('model-control.db-store: everyone and setBot write the right scope rows, wi
   const sel = new SqliteSelectionStore(store, clock);
   sel.everyone('talk', balanced);
   sel.setBot('assistant', 'vision', fixed('claude-sonnet-5-6'));
-  assert.deepEqual(sel.read({ kind: 'everyone', role: 'talk' }), balanced, 'headroomPct survives the round-trip');
+  assert.deepEqual(
+    sel.read({ kind: 'everyone', role: 'talk' }),
+    balanced,
+    'headroomPct survives the round-trip',
+  );
   assert.deepEqual(sel.read({ kind: 'bot', id: 'assistant', role: 'vision' }), fixed('claude-sonnet-5-6'));
   assert.equal(sel.revision(), 2);
 });

@@ -206,7 +206,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
   async start(spec: SessionSpec): Promise<SessionHandle> {
     this.#spec = spec;
     const first = spec.chain[0];
-    if (first === undefined) throw new XinuError('invalid_argument', 'claude-plan started with an empty chain');
+    if (first === undefined)
+      throw new XinuError('invalid_argument', 'claude-plan started with an empty chain');
     const profile = first.profile ?? first.provider;
     this.#plan = {
       model: first.model,
@@ -340,7 +341,12 @@ export class ClaudePlanRuntime implements AgentRuntime {
       profile: plan.profile,
       tools: [...this.#expected],
     };
-    if (this.#session !== null && this.#alive && this.#identity !== null && sameSession(this.#identity, want)) {
+    if (
+      this.#session !== null &&
+      this.#alive &&
+      this.#identity !== null &&
+      sameSession(this.#identity, want)
+    ) {
       return null; // the live session already holds this history; send only the new input
     }
     await this.#closeSession();
@@ -429,7 +435,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
     try {
       for (;;) {
         const step = await Promise.race([iterator.next(), deadline]);
-        if (step.done === true) throw new XinuError('provider_error', 'the runtime ended before it was ready');
+        if (step.done === true)
+          throw new XinuError('provider_error', 'the runtime ended before it was ready');
         const msg = step.value;
         if (msg.type === 'result')
           throw new XinuError('provider_error', 'the runtime produced a result before it was ready');
@@ -447,7 +454,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (xinu?.status !== 'connected')
       throw new XinuError('unsupported', 'the Xinu tool server did not connect');
     if (init.model !== requestedModel)
-      throw new XinuError('unsupported', `the runtime chose ${init.model}, not the requested ${requestedModel}`);
+      throw new XinuError(
+        'unsupported',
+        `the runtime chose ${init.model}, not the requested ${requestedModel}`,
+      );
     const got = new Set(init.tools);
     const extra = init.tools.filter((t) => !this.#expected.has(t));
     const missing = [...this.#expected].filter((t) => !got.has(t));
@@ -482,7 +492,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
     } catch (e) {
       this.#deps.log.error('claude_plan.reader', e);
       this.#alive = false;
-      this.#queue.push({ type: 'done', reason: 'error', error: bodyOf('provider_error', 'the stream failed') });
+      this.#queue.push({
+        type: 'done',
+        reason: 'error',
+        error: bodyOf('provider_error', 'the stream failed'),
+      });
       this.#queue.finish();
     }
   }
@@ -502,7 +516,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
         return;
       case 'stream_event': {
         const delta = msg.event.delta;
-        if (msg.event.type === 'content_block_delta' && delta?.type === 'text_delta' && delta.text !== undefined)
+        if (
+          msg.event.type === 'content_block_delta' &&
+          delta?.type === 'text_delta' &&
+          delta.text !== undefined
+        )
           this.#queue.push({ type: 'text', index: this.#textIndex, text: delta.text, done: false });
         return;
       }
@@ -532,9 +550,19 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #terminal(r: SdkResultMessage | null): Terminal {
     const wait = this.#pendingWait;
     if (wait !== null)
-      return { type: 'waiting', needs: wait.needs, stepId: wait.stepId, ref: wait.ref, expiresAt: wait.expiresAt };
+      return {
+        type: 'waiting',
+        needs: wait.needs,
+        stepId: wait.stepId,
+        ref: wait.ref,
+        expiresAt: wait.expiresAt,
+      };
     if (this.#toollistBroken || this.#bypass !== null)
-      return { type: 'done', reason: 'error', error: bodyOf('provider_error', 'the runtime broke its lockdown') };
+      return {
+        type: 'done',
+        reason: 'error',
+        error: bodyOf('provider_error', 'the runtime broke its lockdown'),
+      };
     if (this.#privateWithheld)
       return {
         type: 'done',
@@ -548,7 +576,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
       return {
         type: 'done',
         reason: 'error',
-        error: bodyOf('provider_quota', `the plan limit is reached${when}`, resets === undefined ? undefined : { resetsAt: resets }),
+        error: bodyOf(
+          'provider_quota',
+          `the plan limit is reached${when}`,
+          resets === undefined ? undefined : { resetsAt: resets },
+        ),
       };
     }
     if (r?.is_error === true) {
@@ -556,7 +588,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
       return { type: 'done', reason: 'error', error: bodyOf(code, `the request failed (${code})`) };
     }
     if (r?.subtype === 'success') return { type: 'done', reason: 'end' };
-    return { type: 'done', reason: 'error', error: bodyOf('provider_error', r?.subtype ?? 'the turn did not end') };
+    return {
+      type: 'done',
+      reason: 'error',
+      error: bodyOf('provider_error', r?.subtype ?? 'the turn did not end'),
+    };
   }
 
   // -- The model step (ruling 2)
@@ -593,7 +629,18 @@ export class ClaudePlanRuntime implements AgentRuntime {
     });
     if (kept === null) throw new LeaseLost();
     const k = kept as { step: StoredStep; blob: string; labels: Labels };
-    return { ctx, stepId, ticket: null, step: k.step, blob: k.blob, labels: k.labels, ref, said: '', usage: null, cost: 0 };
+    return {
+      ctx,
+      stepId,
+      ticket: null,
+      step: k.step,
+      blob: k.blob,
+      labels: k.labels,
+      ref,
+      said: '',
+      usage: null,
+      cost: 0,
+    };
   }
 
   /** Reserve the plan turn. A refusal (a limit at 0 cost is still a limit) ends the turn out_of_budget. */
@@ -610,7 +657,12 @@ export class ClaudePlanRuntime implements AgentRuntime {
       ...(ref.profile === undefined ? {} : { profile: ref.profile }),
       requestBytes: 0,
     });
-    if (!r.ok) return { type: 'done', reason: 'error', error: bodyOf('out_of_budget', `the limit "${r.limit}" is reached`, { limit: r.limit }) };
+    if (!r.ok)
+      return {
+        type: 'done',
+        reason: 'error',
+        error: bodyOf('out_of_budget', `the limit "${r.limit}" is reached`, { limit: r.limit }),
+      };
     turn.ticket = r.id;
     return null;
   }
@@ -669,7 +721,12 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const labels = this.#deps.labels.read(ctx.run.threadId).labels;
     const output: Entry | null =
       status === 'done' && turn.said.trim() !== ''
-        ? { role: 'assistant', parts: [textPart('bot', turn.said, labels)], at: this.#deps.clock.now(), run: ctx.run.id }
+        ? {
+            role: 'assistant',
+            parts: [textPart('bot', turn.said, labels)],
+            at: this.#deps.clock.now(),
+            run: ctx.run.id,
+          }
         : null;
     // ref is set only when the model truly finished a turn (end or tool_calls); a bare stop leaves it null, as native does.
     const answered = status === 'done' && reason !== null;
@@ -683,7 +740,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const blob = this.#deps.contexts.blob(next, labels);
     const before = turn.blob;
     try {
-      ctx.endStep(stepId, { status, resultBlob: before }, (t) => this.#deps.contexts.swap(t, stepId, before, blob));
+      ctx.endStep(stepId, { status, resultBlob: before }, (t) =>
+        this.#deps.contexts.swap(t, stepId, before, blob),
+      );
     } catch (e) {
       if (!(e instanceof LeaseLost)) throw e;
       return;
@@ -716,7 +775,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
         } else if (b.type === 'image' && this.#deps.image !== undefined) {
           const img = await this.#deps.image(b.blob);
           if (img !== null)
-            content.push({ type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.base64 } });
+            content.push({
+              type: 'image',
+              source: { type: 'base64', media_type: img.mediaType, data: img.base64 },
+            });
         }
       }
     }

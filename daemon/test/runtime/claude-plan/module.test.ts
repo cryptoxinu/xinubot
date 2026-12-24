@@ -43,7 +43,10 @@ function fakeHost(): Host {
   return {
     clock: new FakeClock(),
     log: silentLog,
-    store: { tx: (fn: (t: unknown) => unknown) => fn(fakeTx), readTx: (fn: (t: unknown) => unknown) => fn(fakeTx) },
+    store: {
+      tx: (fn: (t: unknown) => unknown) => fn(fakeTx),
+      readTx: (fn: (t: unknown) => unknown) => fn(fakeTx),
+    },
     provide: (k: string, v: unknown) => void ports.set(k, v),
     port: (k: string) => {
       const v = ports.get(k);

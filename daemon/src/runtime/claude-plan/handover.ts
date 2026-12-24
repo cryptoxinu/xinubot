@@ -45,7 +45,16 @@ function wroteOf(kind: Part['kind']): string {
       return 'a tool brought';
     case 'bot':
       return 'the assistant said';
-    default:
+    case 'answered':
+    case 'go_on':
+    case 'notes':
+    case 'nudge':
+    case 'order':
+    case 'result':
+    case 'rules':
+    case 'stopped':
+    case 'told':
+    case 'volatile':
       return 'a note from Xinu Bot';
   }
 }
@@ -61,8 +70,7 @@ function partLines(p: Part): string[] {
   if (b.type === 'image') return [framed('the owner attached a picture', '(a picture)')];
   if (b.type === 'tool_call')
     return [framed('the assistant used a tool', `${b.name} (shown as a record; not to run again)`)];
-  if (b.type === 'tool_result')
-    return [framed('a tool returned', plainText(b.content) || '(nothing)')];
+  if (b.type === 'tool_result') return [framed('a tool returned', plainText(b.content) || '(nothing)')];
   if (!isText(b) || b.text.trim() === '') return [];
   return [framed(wroteOf(p.kind), b.text)];
 }
@@ -85,7 +93,10 @@ function lastExchanges(history: readonly Entry[], n: number): Entry[] {
  * The handover text, or null when there is nothing to hand over (a fresh thread). `maxChars` bounds it; the most recent
  * is kept and older parts are dropped with a note, so a long conversation never overflows the child's first prompt.
  */
-export function buildHandover(history: readonly Entry[], o: { now: number; maxChars: number }): string | null {
+export function buildHandover(
+  history: readonly Entry[],
+  o: { now: number; maxChars: number },
+): string | null {
   if (history.length === 0) return null;
   const lastAt = Math.max(0, ...history.map((e) => e.at ?? 0));
   const quiet = lastAt > 0 && o.now - lastAt > QUIET_MS;

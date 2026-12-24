@@ -87,7 +87,11 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
     core: false,
     requires: ['blobs', 'redactor', 'labels', 'allowedChain'],
     wire(h: Host) {
-      const contexts = new Contexts(h.clock, () => h.store, () => h.port('blobs'));
+      const contexts = new Contexts(
+        h.clock,
+        () => h.store,
+        () => h.port('blobs'),
+      );
       const admit: AdmitDeps = {
         subscriptionProvider: o.subscriptionProvider ?? 'anthropic',
         allowed: o.allowed ?? ((chain, policy) => h.port('allowedChain')(chain, policy)),

@@ -25,17 +25,16 @@ const sources = (): PromptSources =>
   }) as unknown as PromptSources;
 
 /** A store whose `threads.model_choice` is whatever the test seeds. */
-const store =
-  (modelChoice: string | null) =>
-  (): Store =>
-    ({
-      readTx: (fn: (r: unknown) => unknown) =>
-        fn({ prepare: () => ({ get: () => (modelChoice === null ? undefined : { model_choice: modelChoice }) }) }),
-    }) as unknown as Store;
+const store = (modelChoice: string | null) => (): Store =>
+  ({
+    readTx: (fn: (r: unknown) => unknown) =>
+      fn({
+        prepare: () => ({ get: () => (modelChoice === null ? undefined : { model_choice: modelChoice }) }),
+      }),
+  }) as unknown as Store;
 
 /** A ModelChoice whose resolve returns a canned outcome, ignoring its input. */
-const choice = (resolved: Resolved): ModelChoice =>
-  ({ store: undefined as never, resolve: () => resolved }) as ModelChoice;
+const choice = (resolved: Resolved): ModelChoice => ({ store: undefined as never, resolve: () => resolved });
 
 const scope = { bot: 'ada', threadId: 'thr_1', space: 'work' };
 

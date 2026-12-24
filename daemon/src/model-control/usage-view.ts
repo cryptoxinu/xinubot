@@ -46,18 +46,16 @@ export function usageView(deps: {
     return n;
   };
 
-  return deps.control.profiles().map(
-    (p): ProfileUsage => ({
-      provider: p.provider,
-      profile: p.profile,
-      state: p.state,
-      ...(p.until === undefined ? {} : { until: p.until }),
-      ...(p.quota === undefined ? {} : { quota: p.quota }),
-      ...(p.creditLeftMicro === undefined ? {} : { creditLeftMicro: p.creditLeftMicro }),
-      ...(p.sharedCreditLeftMicro === undefined ? {} : { sharedCreditLeftMicro: p.sharedCreditLeftMicro }),
-      providerCostTodayMicro: cost(p.provider, deps.today, todayByProvider),
-      providerCostMonthMicro: cost(p.provider, deps.month, monthByProvider),
-      perProfileCost: 'not_available',
-    }),
-  );
+  return deps.control.profiles().map((p): ProfileUsage => ({
+    provider: p.provider,
+    profile: p.profile,
+    state: p.state,
+    ...(p.until === undefined ? {} : { until: p.until }),
+    ...(p.quota === undefined ? {} : { quota: p.quota }),
+    ...(p.creditLeftMicro === undefined ? {} : { creditLeftMicro: p.creditLeftMicro }),
+    ...(p.sharedCreditLeftMicro === undefined ? {} : { sharedCreditLeftMicro: p.sharedCreditLeftMicro }),
+    providerCostTodayMicro: cost(p.provider, deps.today, todayByProvider),
+    providerCostMonthMicro: cost(p.provider, deps.month, monthByProvider),
+    perProfileCost: 'not_available',
+  }));
 }

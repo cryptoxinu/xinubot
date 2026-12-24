@@ -192,7 +192,7 @@ function notUsed<T>(what: string): T {
 export class FakeLabels implements LabelStore {
   readonly #byThread = new Map<string, Labels>();
 
-  add(_t: Tx, threadId: string, l: Labels, _stepId: string): void {
+  add(_t: Tx, threadId: string, l: Labels): void {
     const now = this.#byThread.get(threadId) ?? emptyLabels();
     this.#byThread.set(threadId, union(now, l));
   }

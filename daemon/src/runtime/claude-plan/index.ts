@@ -7,7 +7,13 @@
 export { claudePlanModule, type ClaudePlanOptions, type ClaudePlanStatus } from './module.ts';
 export { ClaudePlanRuntime, type RuntimeDeps, type StepStore } from './runtime.ts';
 export { lockdown, BUILTIN_TOOLS, FORBIDDEN_ENV, type LockdownInput } from './lockdown.ts';
-export { buildToolServer, mcpName, type ToolHost, type ToolReport, type ToolDescriptor } from './tool-server.ts';
+export {
+  buildToolServer,
+  mcpName,
+  type ToolHost,
+  type ToolReport,
+  type ToolDescriptor,
+} from './tool-server.ts';
 export { toolGate, type GateHost } from './gate.ts';
 export {
   admit,

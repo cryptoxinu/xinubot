@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { XinuError } from '../../src/errors.ts';
 import type { BotList } from '../../src/gateway/ports.ts';
-import type { AllowedChain, ModelControl, ModelRef } from '../../src/models/types.ts';
+import type { ModelControl, ModelRef } from '../../src/models/types.ts';
 import type { CallContext, Clock } from '../../src/ports.ts';
 import { emptyRegistries, registeringAs } from '../../src/registry.ts';
 import { mountRoutes } from '../../src/model-control/routes.ts';
@@ -43,14 +43,14 @@ function wire(store: InMemorySelectionStore, resolve: (a: never) => Resolved = (
       store: () => store,
       resolve: resolve as never,
       control: () => ({}) as ModelControl,
-      allowed: () => ((c: ModelRef[]) => c) as AllowedChain,
+      allowed: () => (c: ModelRef[]) => c,
       bots: () => botList,
       clock,
     }),
   );
 }
 const call = (id: string, q: unknown): { status: number; response: Record<string, unknown> } =>
-  routes.get(id as never)!.handle({} as Tx, q as never, ctx, undefined) as never;
+  routes.get(id as never)!.handle({} as Tx, q, ctx, undefined) as never;
 
 test('routes POST /models/choice: everyone, bot and thread scopes write the right rows; a space scope is refused', () => {
   const store = new InMemorySelectionStore();
@@ -71,8 +71,16 @@ test('routes POST /models/choice: everyone, bot and thread scopes write the righ
 });
 
 test('routes GET /models/choice: returns the stored choice at the scope and the resolver view', () => {
-  const store = new InMemorySelectionStore([{ key: { kind: 'everyone', role: 'talk' }, choice: sel('opus') }]);
-  const resolved: Resolved = { outcome: 'ok', chain: [ref('opus')], mode: 'fixed', from: 'everyone', why: 'w' };
+  const store = new InMemorySelectionStore([
+    { key: { kind: 'everyone', role: 'talk' }, choice: sel('opus') },
+  ]);
+  const resolved: Resolved = {
+    outcome: 'ok',
+    chain: [ref('opus')],
+    mode: 'fixed',
+    from: 'everyone',
+    why: 'w',
+  };
   wire(store, () => resolved);
   const { response } = call('GET /models/choice', { role: 'talk', scope: 'everyone', space: 'work' });
   assert.deepEqual(response['current'], sel('opus'));
@@ -101,7 +109,13 @@ test('routes POST /models/everyone: preview lists the moving bots, apply writes 
 
   // A second apply against the now-stale revision 0 is refused with conflict.
   assert.throws(
-    () => call('POST /models/everyone/apply', { role: 'talk', choice: sel('sonnet'), keepPerBot: false, revision: 0 }),
+    () =>
+      call('POST /models/everyone/apply', {
+        role: 'talk',
+        choice: sel('sonnet'),
+        keepPerBot: false,
+        revision: 0,
+      }),
     (e: unknown) => e instanceof XinuError && e.code === 'conflict',
   );
 

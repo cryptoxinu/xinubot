@@ -60,7 +60,7 @@ const okResult = (text: string): SdkToolResult => ({ content: [{ type: 'text', t
 function unwrap(args: JsonObject): { op: string; inner: JsonObject } {
   const op = typeof args['operation'] === 'string' ? args['operation'] : '';
   const raw = args['args'];
-  const inner = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as JsonObject) : {};
+  const inner = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {};
   return { op, inner };
 }
 
@@ -97,8 +97,16 @@ function makeHandler(host: ToolHost, tool: string): (args: JsonObject) => Promis
       return errorResult('waiting for the owner');
     }
     if (called.code !== undefined || called.isError === true) {
-      host.onFinished({ callId, name: tool, outcome: called.code === undefined ? 'error' : 'denied', summary });
-      const { text } = host.redactor.redact(plainText(called.content) || (called.code ?? 'tool_failed'), 'provider');
+      host.onFinished({
+        callId,
+        name: tool,
+        outcome: called.code === undefined ? 'error' : 'denied',
+        summary,
+      });
+      const { text } = host.redactor.redact(
+        plainText(called.content) || (called.code ?? 'tool_failed'),
+        'provider',
+      );
       return errorResult(text);
     }
     // A clean, private result is kept in the daemon when the provider may train; the run finishes elsewhere (R-114).

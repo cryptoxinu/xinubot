@@ -14,7 +14,13 @@ import {
   mcpName,
 } from '../../../src/runtime/claude-plan/tool-server.ts';
 import type { Called } from '../../../src/tools/types.ts';
-import { FakeExecutor, HOME, MarkingRedactor, fakeRunContext, okCalled } from '../../support/fake-runtime-deps.ts';
+import {
+  FakeExecutor,
+  HOME,
+  MarkingRedactor,
+  fakeRunContext,
+  okCalled,
+} from '../../support/fake-runtime-deps.ts';
 
 const PRIVATE: Labels = { spaces: ['home'], private: true, untrusted: false, privateSources: [] };
 const descriptors = (names: string[]): ToolDescriptor[] =>

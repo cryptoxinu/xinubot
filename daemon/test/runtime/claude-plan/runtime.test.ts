@@ -13,7 +13,11 @@ import type { RedactPlace, Redactor } from '../../../src/ports.ts';
 import type { AdmitDeps } from '../../../src/runtime/claude-plan/admission.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from '../../../src/runtime/claude-plan/runtime.ts';
 import { mcpName } from '../../../src/runtime/claude-plan/tool-server.ts';
-import type { SdkInitMessage, SdkMessage, SdkResultMessage } from '../../../src/runtime/claude-plan/transport.ts';
+import type {
+  SdkInitMessage,
+  SdkMessage,
+  SdkResultMessage,
+} from '../../../src/runtime/claude-plan/transport.ts';
 import { type Entry, part, userEntry } from '../../../src/runtime/history.ts';
 import type { RuntimeEvent } from '../../../src/runtime/types.ts';
 import { FakeClock } from '../../support/fake-clock.ts';
@@ -254,7 +258,11 @@ test('admission refuses a turn whose provider this lane does not serve', async (
 // -- Init checks (A5, A6, R-147)
 
 const initCases: { name: string; init: SdkInitMessage; code: ErrorBody['code'] }[] = [
-  { name: 'an API-key login', init: { ...defaultInit(EXPECTED), apiKeySource: 'environment' }, code: 'unsupported' },
+  {
+    name: 'an API-key login',
+    init: { ...defaultInit(EXPECTED), apiKeySource: 'environment' },
+    code: 'unsupported',
+  },
   { name: 'a wrong model', init: { ...defaultInit(EXPECTED), model: 'some-other' }, code: 'unsupported' },
   {
     name: 'the xinu server not connected',
@@ -321,7 +329,10 @@ test('a tool call runs through the executor and its result is redacted at the pr
   assert.deepEqual(executor.calls[0]?.args, { path: 'a', op: 'read' });
   assert.ok(m.redactor.places.includes('provider'));
   const tool = events.filter((e) => e.type === 'tool');
-  assert.deepEqual(tool.map((e) => (e as { phase: string }).phase), ['started', 'finished']);
+  assert.deepEqual(
+    tool.map((e) => (e as { phase: string }).phase),
+    ['started', 'finished'],
+  );
 });
 
 test('a private result is withheld from a provider that may train (R-114)', async () => {

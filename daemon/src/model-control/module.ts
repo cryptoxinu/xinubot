@@ -31,7 +31,7 @@ export interface ModelChoice {
   /** The durable selection store the Models surface reads and writes. */
   readonly store: SelectionStore;
   /** Resolve a role in a context against the stored choices and L04's live policy and profile state (L40-A8). */
-  resolve(a: ResolveInput): Resolved;
+  resolve: (a: ResolveInput) => Resolved;
 }
 
 declare module '../host.ts' {
@@ -90,7 +90,9 @@ export function modelControlModule(): DaemonModule {
       // Install the switching order on L04. `extend` runs after every module is wired, and is dropped if nobody
       // provides `modelControl`, which is exactly "off when modelControl is absent" (R-137).
       h.extend('modelControl', (mc) => {
-        mc.orderChain(chosenOrder(store(), { profiles: () => mc.profiles(), choices: (c, p) => mc.choices(c, p) }));
+        mc.orderChain(
+          chosenOrder(store(), { profiles: () => mc.profiles(), choices: (c, p) => mc.choices(c, p) }),
+        );
       });
 
       mountRoutes({

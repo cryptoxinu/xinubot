@@ -78,6 +78,7 @@ test('model-control.card: the /model picker lists only allowed refs and adds cha
   assert.deepEqual(perBot.actions, ['set'], 'change-for-everyone is only on the everyone scope');
 
   // The body (the card minus its kind) is a valid `model_picker` body under the generated proto schema.
-  const { kind: _kind, ...body } = card;
+  const body: Record<string, unknown> = { ...card };
+  delete body['kind'];
   assert.ok(validateModelPickerCard(body), JSON.stringify(validateModelPickerCard.faults));
 });
