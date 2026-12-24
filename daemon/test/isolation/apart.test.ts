@@ -8,6 +8,7 @@ import {
   judged,
   keysApart,
   places,
+  pushBoth,
   talkBoth,
   untouched,
 } from './support/cases.ts';
@@ -23,6 +24,7 @@ test('isolation.hermetic: two installations at work show each other nothing', as
   await fillBoth(pair);
   await talkBoth(pair);
   assert.deepEqual(await fetchBoth(pair), []);
+  await pushBoth(pair);
   const reads: Read[] = [];
 
   await t.test('keys: what proves who each one is belongs to it alone', () => {
@@ -83,6 +85,7 @@ test('isolation.hermetic: two installations at work show each other nothing', as
         'egress requests',
         'egress log',
         'secret secrets',
+        'push opened by the app',
         'route GET /snapshot',
         'route GET /threads/{id}/events',
         'route GET /blobs/{sha}',

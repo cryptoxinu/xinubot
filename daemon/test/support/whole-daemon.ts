@@ -6,6 +6,7 @@ import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
 import { type DaemonModule, type Host, start } from '../../src/host.ts';
 import { createLogger } from '../../src/log.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
+import type { PushOptions } from '../../src/gateway/push/module.ts';
 import type { Clock } from '../../src/ports.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
@@ -106,6 +107,8 @@ export async function wholeDaemon(
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     secrets?: Record<string, string>;
+    /** Who plays Apple's push service. Its key is the secret `push.apns`. */
+    apple?: PushOptions;
     /** The module of this name throws when it starts to work. */
     broken?: string;
     /** The module of this name is not there. */
@@ -172,7 +175,14 @@ export async function wholeDaemon(
   const running = await start({
     ...{ clock, log },
     entries: [
-      ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link)
+      ...shipped(
+        {
+          ...{ dir, redactor, address },
+          ...(web === undefined ? {} : { web }),
+          ...(o.apple === undefined ? {} : { apple: o.apple }),
+        },
+        () => link,
+      )
         .filter((e) => e.module.name !== o.without)
         .map((e) => ({ ...e, module: o.swap?.(e.module) ?? e.module }))
         .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e)),

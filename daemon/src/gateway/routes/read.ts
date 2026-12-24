@@ -22,6 +22,7 @@ import { putOwnerState } from '../state.ts';
 import { PAGE_BYTES } from '../sync.ts';
 
 const HISTORY = 100;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
 
@@ -116,19 +117,30 @@ export function mountReads(p: Parts): void {
       await p.owners.forRead(module);
       return h().port('budget');
     },
-    handle: (_t, _q, c, budget) => ok(asJson((budget as Budget).report(c.deviceId))),
+    handle(_t, _q, c, budget) {
+      const week = h().clock.now() - WEEK_MS;
+      const askedMost = h().optional('policy')?.askedMost(week) ?? null;
+      return ok(
+        asJson({ ...(budget as Budget).report(c.deviceId), ...(askedMost === null ? {} : { askedMost }) }),
+      );
+    },
   });
 
   mount<RouteInput, HealthAnswer>('GET /health', {
     handle() {
       const parts = p.owners.now('healthParts');
+      const trouble = h().optional('pushStatus')?.trouble() ?? null;
+      const push = trouble === null ? [] : [{ component: 'push.key', state: 'degraded', detail: trouble }];
       const modules = h()
         .health()
         .map(({ module, state, reason }) => ({
           ...{ component: module, state },
           ...(reason === undefined ? {} : { detail: reason }),
         }));
-      return ok({ components: [...modules, ...(parts?.components() ?? [])], dates: parts?.dates() ?? [] });
+      return ok({
+        components: [...modules, ...push, ...(parts?.components() ?? [])],
+        dates: parts?.dates() ?? [],
+      });
     },
   });
 

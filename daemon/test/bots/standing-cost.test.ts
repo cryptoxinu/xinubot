@@ -37,7 +37,10 @@ test('prefix.starters: each starter bot is under the cap of a prefix', async (t)
 
 test('idle.ten_bots: an hour in which nobody asks for anything starts no run and no process', async (t) => {
   const b = await botsStart(t, (h) =>
-    h.provide('presence', { active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }] }),
+    h.provide('presence', {
+      active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }],
+      connected: () => true,
+    }),
   );
   b.thread();
   for (let i = 0; i < 9; i++) await b.made(`bot-${i}`);

@@ -181,7 +181,10 @@ test('home.put_back_cut_off: it is no removal, and a removal is one', async (t) 
 
 const withClient = (t: TestContext): Promise<BotsTest> =>
   botsStart(t, (h) =>
-    h.provide('presence', { active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }] }),
+    h.provide('presence', {
+      active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }],
+      connected: () => true,
+    }),
   );
 const look = async (b: BotsTest): Promise<void> => {
   await b.clock.advance(61_000);

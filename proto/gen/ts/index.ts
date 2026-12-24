@@ -1301,6 +1301,7 @@ export interface StatePutAnswer {
   rev: number;
   stateSeq: number;
   value: Json;
+  localOnly?: boolean;
 }
 
 export interface BackupSet {
@@ -2058,6 +2059,39 @@ export interface PushRequest {
   pushKey: string;
   runId?: RunId;
   buildExpiresAt?: Millis;
+}
+
+/** What a push carries in its field x: a box only the device can open. HKDF-SHA256 of the agreement between epk and the device's pushKey, salt epk, info xinu-push-v1|<deviceId>; AES-256-GCM, whose tag ends box, with id as authenticated data. */
+export interface PushSealed {
+  v: 1;
+  id: string;
+  epk: string;
+  nonce: string;
+  box: string;
+}
+
+/** What the box holds. kind is withdraw for one that takes the notices in ids away and shows nothing. */
+export interface PushBody {
+  kind: string;
+  title: string;
+  body: string;
+  url: string;
+  cardId?: CardId;
+  actionId?: ActionId;
+  badge?: number;
+  ids?: string[];
+}
+
+/** knownSeq is the newest event the device held at the tap. A run that a message from another device joined after it is left alone. */
+export interface CancelRequest {
+  clientOpId: ClientOpId;
+  knownSeq?: number;
+}
+
+export interface CancelAnswer {
+  runId: RunId;
+  stopped: boolean;
+  reason?: "newer_message";
 }
 
 /** entry names one value inside a bundle. */

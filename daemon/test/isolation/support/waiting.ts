@@ -8,7 +8,7 @@ import type { Kind } from './places.ts';
 export interface Waiting {
   test: string;
   case: string;
-  lane: 'L09b' | 'L17' | 'L20' | 'L34' | 'L70a' | 'L70b' | 'L70c' | 'host';
+  lane: 'L17' | 'L20' | 'L34' | 'L70a' | 'L70b' | 'L70c' | 'host';
   /** Empty for the host part, which a person runs with a second real account: no file can say that it was done. */
   until: readonly string[];
   /** The places that nothing of the suite reaches before then. */
@@ -21,7 +21,6 @@ const HOSTED = 'daemon/src/installation';
 const NOTICE = 'daemon/src/installation/notice.ts';
 const RETIRE = 'daemon/src/installation/retire.ts';
 const BACKUP = 'daemon/src/backup';
-const PUSH = 'daemon/src/gateway/push';
 const RELEASE = 'apps/mac/Packages/Installations/Sources/Release';
 
 export const WAITING: readonly Waiting[] = [
@@ -32,13 +31,6 @@ export const WAITING: readonly Waiting[] = [
     until: [BACKUP],
     kinds: ['backup', 'relay', 'staging'],
     case: 'a set, the relay, the staging folder and a carried copy, opened with the key of each side',
-  },
-  {
-    test: 'ST-160',
-    lane: 'L09b',
-    until: [PUSH],
-    kinds: ['push'],
-    case: 'pushes, as the app of each side decodes them',
   },
   {
     test: 'ST-160',
@@ -104,7 +96,7 @@ export const WAITING: readonly Waiting[] = [
   {
     test: 'ST-167',
     lane: 'L70b',
-    until: [PUSH, NOTICE],
+    until: [NOTICE],
     case: 'a late push after a phone has moved to the other one',
   },
   {

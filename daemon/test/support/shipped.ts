@@ -1,5 +1,6 @@
 import type { Address } from '../../src/gateway/loopback.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
+import type { PushOptions } from '../../src/gateway/push/module.ts';
 import type { ModuleEntry } from '../../src/host.ts';
 import type { Logger } from '../../src/log.ts';
 import { modules } from '../../src/modules.ts';
@@ -13,6 +14,7 @@ interface Options {
   redactor: Redactor;
   address?: Address;
   web?: Pick<WebOptions, 'net' | 'ca'>;
+  apple?: PushOptions;
 }
 
 /** The list that `main.ts` starts. Without `link` it can be read, and its helper cannot be wired. */

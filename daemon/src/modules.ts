@@ -3,6 +3,7 @@ import { BUILD_KIND } from './build-info.ts';
 import { engineModule } from './engine/module.ts';
 import { type Address, loopback } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
+import { type PushOptions, pushModule } from './gateway/push/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { ModuleEntry } from './host.ts';
 import { modelControlModule } from './model-control/module.ts';
@@ -32,6 +33,8 @@ export const modules = (o: {
   parts: () => Health[];
   /** Only a test gives it: an internet of its own. */
   web?: Pick<WebOptions, 'net' | 'ca'>;
+  /** Only a test gives it: its stand-in for Apple's push service. */
+  apple?: PushOptions;
 }): ModuleEntry[] => [
   { module: storeModule(o) },
   { module: helperModule(o), whenPaused: true },
@@ -50,4 +53,6 @@ export const modules = (o: {
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },
   { module: gatewayModule({ listener: loopback(o.address), release: BUILD_KIND === 'release' }) },
+  // What waits for the owner is told while paused too.
+  { module: pushModule({ apple: o.apple }), whenPaused: true },
 ];

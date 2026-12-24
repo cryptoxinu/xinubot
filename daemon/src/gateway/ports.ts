@@ -16,6 +16,7 @@ import type {
   OwnerSigned,
   PairingOffer,
   Proof,
+  SetupRow,
   SignedAuthority,
   SignedPairing,
 } from '@xinu/proto';
@@ -163,6 +164,15 @@ export interface HostApproval {
 }
 export interface Presence {
   active(): { deviceId: string; canApprove: boolean; since: number }[];
+  /** Whether a stream of the device is open: what is committed reaches it without a push. */
+  connected(deviceId: string): boolean;
+}
+export type SetupName = SetupRow['name'];
+/** What a row says at this moment, read from what is stored. */
+export type SetupRead = () => Omit<SetupRow, 'name'>;
+/** The screen "Set up" (R-118). In `wire`, through `Host.extend`: a lane fills its own rows, each once. */
+export interface SetupRows {
+  fill(row: SetupName, read: SetupRead): void;
 }
 /** L09b. */
 export interface NotifyPort {
@@ -261,6 +271,7 @@ declare module '../host.ts' {
     devices: DeviceService;
     ownerSigned: OwnerSignedCheck;
     presence: Presence;
+    setupRows: SetupRows;
     pairing: PairingService;
     deltas: DeltaSink;
     gateway: { listen(): Promise<() => Promise<void>> };

@@ -23,6 +23,7 @@ import type { Row, Tx } from '../store/index.ts';
 import { type PolicyChanges, policyVersion } from './changes.ts';
 import { checkGrant, readGrant } from './grants.ts';
 import type { Renewal } from './renewal.ts';
+import { itemWords } from './item-words.ts';
 import { hostMayApprove, isBroken, itemsInForce, limitKey } from './signed-items.ts';
 import type { Grants, OwnerAuthority } from './types.ts';
 
@@ -214,9 +215,8 @@ function policyOf(r: Reader, changes: PolicyChanges, now: number, sees: (id: str
       id,
       kind,
       key,
-      value,
-      since,
-      revision,
+      ...{ value, words: itemWords(kind, key, value) },
+      ...{ since, revision },
       ...(isBroken(r, i) ? { counts: false, why } : { counts: true }),
     };
   });

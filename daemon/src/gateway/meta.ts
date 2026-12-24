@@ -9,6 +9,8 @@ export type MetaKey =
   | 'spent_offers'
   | 'enrol_notes'
   | 'host_calls'
+  | 'push_seen'
+  | `push_again:${string}`
   | `digest_done:${string}`
   | `card_notify:${string}`
   | `card_notify_op:${string}`
