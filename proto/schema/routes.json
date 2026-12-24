@@ -1326,6 +1326,148 @@
         "keyId": { "type": "string", "maxLength": 128 },
         "hostInstalled": { "type": "boolean" }
       }
+    },
+    "HouseActRequest": {
+      "description": "tTap is the time of the tap by the clock of the phone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "ability", "value"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "ability": { "$ref": "entities.json#/$defs/HouseAbility" },
+        "value": { "x-json": true, "x-maxSize": 500 },
+        "part": { "$ref": "common.json#/$defs/PartId" },
+        "group": { "$ref": "common.json#/$defs/HouseGroupId" },
+        "tTap": { "$ref": "common.json#/$defs/Millis" }
+      },
+      "x-exactlyOne": ["part", "group"]
+    },
+    "HouseActOutcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["part", "result", "at"],
+      "properties": {
+        "part": { "$ref": "common.json#/$defs/PartId" },
+        "result": { "type": "string", "enum": ["confirmed", "no_answer", "refused", "away"] },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "words": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "HouseActAnswer": {
+      "description": "code when nothing of it was done.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcomes"],
+      "properties": {
+        "outcomes": { "type": "array", "items": { "$ref": "#/$defs/HouseActOutcome" }, "maxItems": 2000 },
+        "code": { "$ref": "common.json#/$defs/ErrorCode" },
+        "words": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "HouseReadRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "part"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "part": { "$ref": "common.json#/$defs/PartId" }
+      }
+    },
+    "HouseReadAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["part"],
+      "properties": { "part": { "$ref": "entities.json#/$defs/HousePart" } }
+    },
+    "HouseFindAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["until"],
+      "properties": { "until": { "$ref": "common.json#/$defs/Millis" } }
+    },
+    "HouseProof": {
+      "description": "The code on the device, or the one another home app shows. Empty where none is needed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": { "code": { "type": "string", "maxLength": 64 } }
+    },
+    "HousePairRequest": {
+      "description": "Without a candidate the code says which device it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "proof"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "proof": { "$ref": "#/$defs/HouseProof" },
+        "candidate": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "HousePairAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "words"],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": ["pairing", "added", "wrong_code", "no_room", "no_answer", "failed"]
+        },
+        "words": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "HouseRemoveAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["removed", "answered"],
+      "properties": {
+        "removed": { "type": "array", "items": { "$ref": "common.json#/$defs/DeviceId" } },
+        "answered": { "type": "boolean" },
+        "words": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "HousePartPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "name": { "type": "string", "maxLength": 64 },
+        "room": { "$ref": "common.json#/$defs/RoomId", "x-nullable": true },
+        "newRoom": { "type": "string", "maxLength": 64 },
+        "runs": { "type": "string", "maxLength": 40 },
+        "heats": { "type": "boolean" },
+        "leaveAlone": { "type": "boolean" },
+        "order": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "HouseRoomPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "name": { "type": "string", "maxLength": 64 },
+        "order": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "HouseGroupPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "name": { "type": "string", "maxLength": 64 },
+        "members": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseMember" }, "maxItems": 500 }
+      }
+    },
+    "HouseCandidatePatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "notMine"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "notMine": { "type": "boolean" }
+      }
     }
   },
   "routes": {
@@ -1846,6 +1988,66 @@
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/DropApprovalRequest" },
+      "response": { "x-json": true }
+    },
+    "GET /house": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "entities.json#/$defs/HouseView" }
+    },
+    "POST /house/act": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseActRequest" },
+      "response": { "$ref": "#/$defs/HouseActAnswer" }
+    },
+    "POST /house/read": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseReadRequest" },
+      "response": { "$ref": "#/$defs/HouseReadAnswer" }
+    },
+    "POST /house/find": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/HouseFindAnswer" }
+    },
+    "POST /house/pair": {
+      "auth": "device",
+      "mutation": true,
+      "transient": true,
+      "request": { "$ref": "#/$defs/HousePairRequest" },
+      "response": { "$ref": "#/$defs/HousePairAnswer" }
+    },
+    "DELETE /house/devices/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/HouseRemoveAnswer" }
+    },
+    "PATCH /house/parts/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HousePartPatch" },
+      "response": { "x-json": true }
+    },
+    "PATCH /house/rooms/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseRoomPatch" },
+      "response": { "x-json": true }
+    },
+    "PATCH /house/groups/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseGroupPatch" },
+      "response": { "x-json": true }
+    },
+    "PATCH /house/candidates/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseCandidatePatch" },
       "response": { "x-json": true }
     }
   }

@@ -18,7 +18,8 @@
         "sign_in",
         "proposal",
         "grant_renewal",
-        "notice"
+        "notice",
+        "house"
       ]
     },
     "CardState": {
@@ -415,6 +416,64 @@
         "text": { "type": "string" },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } }
       }
+    },
+    "HouseCardPart": {
+      "description": "state is what the card did to it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "icon"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/PartId" },
+        "name": { "type": "string", "maxLength": 64 },
+        "kind": { "$ref": "entities.json#/$defs/HouseKind" },
+        "icon": { "type": "string", "maxLength": 40 },
+        "room": { "type": "string", "maxLength": 64 },
+        "state": { "$ref": "entities.json#/$defs/HouseSetting" }
+      }
+    },
+    "HouseUndo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["until", "before"],
+      "properties": {
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "before": { "type": "array", "items": { "$ref": "#/$defs/HouseBefore" }, "maxItems": 2000 }
+      }
+    },
+    "HouseBefore": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["part", "ability", "value"],
+      "properties": {
+        "part": { "$ref": "common.json#/$defs/PartId" },
+        "ability": { "$ref": "entities.json#/$defs/HouseAbility" },
+        "value": { "x-json": true, "x-maxSize": 500 }
+      }
+    },
+    "HouseAsk": {
+      "description": "which: one of the parts on the card, and words become its other name. do: all of parts, after a yes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "parts", "set"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["which", "do"] },
+        "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
+        "set": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseSetting" }, "maxItems": 13 },
+        "words": { "type": "string", "maxLength": 40 }
+      }
+    },
+    "HouseCard": {
+      "description": "Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["line", "parts"],
+      "properties": {
+        "line": { "type": "string", "maxLength": 1000 },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/HouseCardPart" }, "maxItems": 6 },
+        "more": { "type": "integer", "minimum": 1 },
+        "undo": { "$ref": "#/$defs/HouseUndo" },
+        "ask": { "$ref": "#/$defs/HouseAsk" }
+      }
     }
   },
   "cards": {
@@ -431,6 +490,7 @@
     "sign_in": { "$ref": "#/$defs/SignInCard" },
     "proposal": { "$ref": "#/$defs/ProposalCard" },
     "grant_renewal": { "$ref": "#/$defs/GrantRenewalCard" },
-    "notice": { "$ref": "#/$defs/NoticeCard" }
+    "notice": { "$ref": "#/$defs/NoticeCard" },
+    "house": { "$ref": "#/$defs/HouseCard" }
   }
 }

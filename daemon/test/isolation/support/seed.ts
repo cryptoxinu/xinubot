@@ -27,6 +27,9 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   tasks: { state: 'done' },
   cache: { ttl: 8e14 },
   accounts: { kind: 'mail' },
+  // One row for an installation; and a name belongs to a part or to a group.
+  house: { id: 1 },
+  house_names: { group_id: null },
 };
 /** The one column that is marked as content and holds none: 16 random bytes that `audit_log` itself makes. */
 const RANDOM = ['audit_log.salt'];

@@ -5,6 +5,8 @@ import type { Clock } from './ports.ts';
 export const ID_PREFIXES = [
   ...(['thr', 'msg', 'run', 'stp', 'act', 'apr', 'crd', 'drf', 'dev', 'occ', 'fct', 'chk', 'ent'] as const),
   ...(['prp', 'tmb', 'sty', 'tsk', 'rec', 'wks', 'wkp', 'wkl', 'lse', 'grt', 'acc', 'fld'] as const),
+  // The house.
+  ...(['rm', 'hl', 'prt', 'grp'] as const),
 ] as const;
 export type IdPrefix = (typeof ID_PREFIXES)[number];
 
