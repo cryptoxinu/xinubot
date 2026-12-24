@@ -158,7 +158,14 @@ async function runtimeStatusOf(
   error: string | null;
 }> {
   const reason = await s.notReady();
-  return { runtime: 'claude', version, ready: s.ready(), reason, installing: s.installing(), error: s.lastError() };
+  return {
+    runtime: 'claude',
+    version,
+    ready: s.ready(),
+    reason,
+    installing: s.installing(),
+    error: s.lastError(),
+  };
 }
 
 /** Reads a blob's whole contents as base64, or null if it is gone. */
@@ -392,7 +399,8 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       mount<RouteInput, Json>('POST /runtime/install', {
         prepare: async () => {
           const r = await check();
-          if (r.ready) return { runtime: 'claude', version: pins.version, already: true, started: false, ready: true };
+          if (r.ready)
+            return { runtime: 'claude', version: pins.version, already: true, started: false, ready: true };
           status.startInstall();
           return { runtime: 'claude', version: pins.version, already: false, started: true, ready: false };
         },

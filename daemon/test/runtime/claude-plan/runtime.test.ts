@@ -345,14 +345,21 @@ test('a credits_required frame ends the turn as a plan limit, told as bought cre
   const m = makeRuntime({
     reportLimit: (p) => limits.push(p),
     onTurn: () => [
-      { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', errorCode: 'credits_required', resetsAt } },
+      {
+        type: 'rate_limit_event',
+        rate_limit_info: { status: 'allowed', errorCode: 'credits_required', resetsAt },
+      },
       resultOk(),
     ],
   });
   const d = done((await turn(m)).events);
   assert.equal(d.reason, 'error');
   assert.equal(d.error?.code, 'provider_quota');
-  assert.equal(d.error?.details?.['ownText'], true, 'the plan sentence is the runtime’s own, not the generic one');
+  assert.equal(
+    d.error?.details?.['ownText'],
+    true,
+    'the plan sentence is the runtime’s own, not the generic one',
+  );
   assert.match(String(d.error?.message), /bought credits/);
   assert.equal(limits.length, 1, 'the sign-in is held at the breaker, not sent to a fresh child');
 });
@@ -369,7 +376,14 @@ test('an approved call that has run is marked told in the step-keeping transacti
   executor.resume = (): Promise<Resumed[]> =>
     Promise.resolve(
       (asked += 1) === 1
-        ? [{ callId: 'c1', result: okCalled('s1', 'approved and done'), late: false, told: () => void (told += 1) }]
+        ? [
+            {
+              callId: 'c1',
+              result: okCalled('s1', 'approved and done'),
+              late: false,
+              told: () => void (told += 1),
+            },
+          ]
         : [],
     );
   const m = makeRuntime({ executor, onTurn: () => [say('ok'), resultOk()] });
@@ -561,14 +575,21 @@ test('a result a contributing space forbids this provider is withheld by the rea
     onTurn: async () => {
       const r = await toolHandler(m, 'files')({ operation: 'read', args: {} });
       assert.equal(r.isError, true);
-      assert.ok(!r.content[0]?.text.includes('top secret'), 'the forbidden-space result never reached the provider');
+      assert.ok(
+        !r.content[0]?.text.includes('top secret'),
+        'the forbidden-space result never reached the provider',
+      );
       return [resultOk()];
     },
   });
   const { events } = await turn(m);
   const d = done(events);
   assert.equal(d.error?.code, 'provider_not_allowed');
-  assert.match(String(d.error?.message), /space/, 'the withhold is named as a space forbid, not a training one');
+  assert.match(
+    String(d.error?.message),
+    /space/,
+    'the withhold is named as a space forbid, not a training one',
+  );
 });
 
 // LN-21: the new words of a turn carry their own labels; a message that widens the context to a space this provider
@@ -704,7 +725,11 @@ test('§5.6: a later frame that changes the tool list breaks the session', async
 test('§5.7: a session that never becomes ready is given up after the start-up deadline', async () => {
   // No init frame ever arrives (init: null) and the child emits nothing at all, so readiness — which the real
   // program signals with the init frame it sends after the first message (LN-2) — can only end by the deadline.
-  const m = makeRuntime({ onTurn: () => new Promise<SdkMessage[]>(() => undefined), init: null, startupMs: 10_000 });
+  const m = makeRuntime({
+    onTurn: () => new Promise<SdkMessage[]>(() => undefined),
+    init: null,
+    startupMs: 10_000,
+  });
   const spec = fakeSpec({ tools: m.executor, toolNames: TOOLS });
   const started = m.rt.start(spec);
   const { ctx } = fakeRunContext({});

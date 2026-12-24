@@ -253,7 +253,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // The normal end of a run comes through here (the worker's `finally`), so the child's working folder must be
     // removed here too, not only on a mid-run close — otherwise every finished turn leaves its scratch on disk
     // (LN-10, LN-16). Best-effort: a failure to remove must not break the stop.
-    if (this.#plan !== null) await rm(this.#plan.workDir, { recursive: true, force: true }).catch(() => undefined);
+    if (this.#plan !== null)
+      await rm(this.#plan.workDir, { recursive: true, force: true }).catch(() => undefined);
   }
 
   async *send(input: TurnInput): AsyncGenerator<RuntimeEvent> {
@@ -500,7 +501,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#reader = null;
     // Remove the child's working folder so no conversation scratch is left on disk outside a purge (LN-10, LN-16). The
     // login folder is kept — it holds the sign-in. Best-effort: a failure to remove must not break the close.
-    if (this.#plan !== null) await rm(this.#plan.workDir, { recursive: true, force: true }).catch(() => undefined);
+    if (this.#plan !== null)
+      await rm(this.#plan.workDir, { recursive: true, force: true }).catch(() => undefined);
   }
 
   /** The full check the init frame is held to (LN-12): the tool list, the model and the pinned program version. */
@@ -545,7 +547,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
           .some((r) => r.provider === this.#deps.admit.subscriptionProvider);
       },
       nextCallId: () => `${ctx.run.id}:plan:${(this.#callNo += 1)}`,
-      onStarted: (callId: string, name: string, summary: string) => this.#onToolStarted(callId, name, summary),
+      onStarted: (callId: string, name: string, summary: string) =>
+        this.#onToolStarted(callId, name, summary),
       onFinished: (report: ToolReport) => this.#onToolFinished(report),
       fatal: () => this.#abortTurn(),
     };
@@ -599,10 +602,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       else signal.addEventListener('abort', aborted, { once: true });
     });
     try {
-      const init = await Promise.race([
-        readInit(iterator, this.#deps.clock, this.#deps.startupMs),
-        onStop,
-      ]);
+      const init = await Promise.race([readInit(iterator, this.#deps.clock, this.#deps.startupMs), onStop]);
       verifyInit(init, this.#initExpectation(), this.#deps.log);
       this.#alive = true;
       this.#verified = true;
@@ -688,7 +688,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
         if (open.length === 0)
           t.putCard({
             ...{ kind: 'sign_in', threadId: spec.threadId, runId: turn.ctx.run.id, createdBy: 'engine' },
-            ...{ labels: NONE, body: { accountId, reason: this.#signInError ?? 'the sign-in is no longer good' } },
+            ...{
+              labels: NONE,
+              body: { accountId, reason: this.#signInError ?? 'the sign-in is no longer good' },
+            },
           });
       } else for (const r of open) t.updateCard(String(r['id']), { state: 'superseded' });
     });

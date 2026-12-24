@@ -247,6 +247,9 @@ test('N25: an over-long history is compacted before the plan lane starts', async
     .map((r) => String(r['reason']));
   assert.ok(reasons.includes('compaction'), `expected a compaction session; got [${reasons.join(', ')}]`);
   // The compaction session is marked as coming from the one before it (ruling 2 / L05 bookkeeping).
-  const made = d.rows("SELECT compacted_from FROM sessions WHERE thread_id = ? AND reason = 'compaction'", thread);
+  const made = d.rows(
+    "SELECT compacted_from FROM sessions WHERE thread_id = ? AND reason = 'compaction'",
+    thread,
+  );
   assert.ok(made[0]?.['compacted_from'] != null, 'the compaction session records which session it shortened');
 });

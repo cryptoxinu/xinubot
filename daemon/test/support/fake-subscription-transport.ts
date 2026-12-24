@@ -64,7 +64,13 @@ export class FakeSession implements SubscriptionSession {
   constructor(
     init: SdkInitMessage | null,
     onTurn: TurnScript,
-    o: { preInit?: SdkMessage[]; account?: SdkAccount | null; initFails?: boolean; options?: TransportOptions; persistToDisk?: boolean } = {},
+    o: {
+      preInit?: SdkMessage[];
+      account?: SdkAccount | null;
+      initFails?: boolean;
+      options?: TransportOptions;
+      persistToDisk?: boolean;
+    } = {},
   ) {
     this.#init = init;
     this.#onTurn = onTurn;

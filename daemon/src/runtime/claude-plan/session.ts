@@ -54,17 +54,11 @@ export interface InitExpectation {
  * or null when it passes. Pure; it reads no runtime state, so the start-up path and the mid-session path share it.
  */
 export function checkInit(init: SdkInitMessage, want: InitExpectation): string | null {
-  if (init.apiKeySource !== 'none')
-    return 'claude-plan requires a subscription login, not an API key';
+  if (init.apiKeySource !== 'none') return 'claude-plan requires a subscription login, not an API key';
   const xinu = init.mcp_servers.find((s) => s.name === 'xinu');
   if (xinu?.status !== 'connected') return 'the Xinu tool server did not connect';
-  if (init.model !== want.model)
-    return `the runtime chose ${init.model}, not the requested ${want.model}`;
-  if (
-    want.programVersion !== undefined &&
-    init.version !== undefined &&
-    init.version !== want.programVersion
-  )
+  if (init.model !== want.model) return `the runtime chose ${init.model}, not the requested ${want.model}`;
+  if (want.programVersion !== undefined && init.version !== undefined && init.version !== want.programVersion)
     return `the runtime is version ${init.version}, not the pinned ${want.programVersion}`;
   const got = new Set(init.tools);
   const extra = init.tools.filter((t) => !want.expected.has(t));

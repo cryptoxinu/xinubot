@@ -33,7 +33,11 @@ function infoOf(known: readonly ModelInfo[], ref: ModelRef): ModelInfo | undefin
  */
 export function planCompactor(
   p: PlanCompactParts,
-): (ctx: RunContext, session: Session, history: Entry[]) => Promise<{ session: Session; history: Entry[] } | null> {
+): (
+  ctx: RunContext,
+  session: Session,
+  history: Entry[],
+) => Promise<{ session: Session; history: Entry[] } | null> {
   const compactor = new Compactor(p);
   return async (ctx, session, history) => {
     const { run } = ctx;
