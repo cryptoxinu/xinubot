@@ -376,7 +376,7 @@
     "OwnerFolder": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access"],
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access", "space"],
       "properties": {
         "v": { "const": 1 },
         "kind": { "const": "folder" },
@@ -386,7 +386,8 @@
         "nonce": { "type": "string", "maxLength": 128 },
         "folderId": { "type": "string", "maxLength": 128 },
         "path": { "type": "string", "maxLength": 4096 },
-        "access": { "type": "string", "enum": ["read", "write"] }
+        "access": { "type": "string", "enum": ["read", "write"] },
+        "space": { "type": "string", "maxLength": 64 }
       }
     },
     "OwnerResolve": {

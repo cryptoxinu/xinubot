@@ -112,7 +112,8 @@ function providerAllowed(spaces: string[], provider: string, model: string, cls:
 `bot:<peer>@<space>` with `note` only for each bot in `peers_readable` that works in this space. It never returns a
 scope of the other space. **Space index:** `spaceIndex(space)` returns the space name and one line with the slugs of the
 active bots that list that space, the primary first and then by their last run there, newest first, in at most 100
-tokens and ending "and <n> more" when cut. An archived bot is not in it, nor counted. This lane supplies the text; L05
+tokens and ending "and <n> more" when cut. An archived bot is not in it, nor counted. A `role` line that
+came with a recipe is not shown to the others until the owner has written it: `from a recipe` stands in its place. This lane supplies the text; L05
 places it in system block 4 through `PromptSources.memory`.
 
 **Routes.** Mutations carry `clientOpId`. The CLI may use the read routes only.
@@ -130,7 +131,7 @@ places it in system block 4 through `PromptSources.memory`.
 
 ```ts
 interface ProposalApplier { kind: ProposalKind; apply(p: Proposal, o: { editedText?: string; scope?: string;
-  confirmReplace?: boolean; deviceId: string }): Promise<{ commit?: string }> }
+  confirmReplace?: boolean; deviceId: string }): { commit?: string } }          // in the transaction of the answer (CHANGES 272)
 interface Importer<B> { kind: string; start(body: B, job: ImportJob): Promise<void> }   // L13a: samples, people; L15
 interface ImportJob { importId: string; deviceId: string;                // the registry made the row, state 'reading'
   report(r: JsonObject, state: 'reading' | 'ready' | 'failed'): void }   // writes imports.report and imports.state
@@ -140,7 +141,8 @@ interface ImportJob { importId: string; deviceId: string;                // the 
 | Operation | Parameters | Effect | Result |
 |---|---|---|---|
 | `create` | `slug`, `spaces[]`, and one of `starter` (a recipe slug), `recipeBlob` (SHA-256), or `name`, `soul`, `memory?`, `tools?[]`, `look?`, `model?`; `reason` (at most 300) | `external_effect`, floor | `{ status: 'created', slug, commit }` |
-| `propose_edit` | `bot`, `path`, `newText`, `baseCommit`, `reason` | `internal_write` | `{ status: 'queued', proposalId }` |
+| `read` | `bot?` (itself), `path?` | `read`, labels per result | without `path`: `{ bot, files: { path, commit }[] }`; with it: `{ bot, path, commit, text }` |
+| `propose_edit` | `bot`, `path`, `newText`, `baseCommit`, `reason` | `internal_write` | `{ status: 'queued', proposalId }`; for another `mode` alone `{ status: 'pending', pendingId }` |
 | `export` | `bot`, `includeNotes?` (default false) | `internal_write`, to the workspace | `{ path, cardId, removed: { kind, count }[] }` |
 
 **Recipe** (`<slug>.xinu-recipe.json`, UTF-8 JSON, at most 2 MB, schema in `proto/`). `schemaVersion: 1` and the parts
@@ -148,12 +150,16 @@ of `07-contracts.md`, section 10: `profile` (`name`, `look`, `soul`, `voices[]`)
 name, text }`), `skills[]` (`name`, `files[]`), `automations[]` (without accounts, approval or run log), `plugins[]`
 (name, source, commit: references only), `gettingStarted` and the optional `tools[]`. Seven starters are in
 `recipes/bots/`: `chief-of-staff`, `fundraising`, `work-comms`, `travel`, `life-admin`, `research` and `bot-designer`,
-whose `tools[]` names `bot_admin.create` and `bot_admin.propose_edit`. The soul of `chief-of-staff` says that work of
+whose `tools[]` names `bot_admin.create`, `bot_admin.propose_edit` and `bot_admin.read`. Each names every tool with an outward effect
+that its texts promise, `files_write` where it works with files of the owner: what is not named is refused, not asked. The soul of `chief-of-staff` says that work of
 more than a few steps goes to a child (R-122).
 
 **Hook:** `onBotCreated(t: Tx, e: { actionId, slug, spaces, recipeBlob? })` runs in the transaction that records the
-outcome of `create`; L27 uses it. **Port `automationDigests`**, provided by L19a and empty until then: `affected(bot, {
-tools, mode }): AutomationRef[]`, the approved automations with the digest each would have, and `approve(t: Tx, refs)`.
+outcome of `create`; L27 uses it. `onBotRemoved(t: Tx, e: { slug, spaces })` runs in the one that removes a bot,
+with the spaces it worked in until then; a listener that throws leaves the bot in place (L92a). **Kept for the house:**
+no bot has the short name `house`, and `home/house/` is no folder of this lane, which leaves it alone.
+**Port `automationDigests`**, provided by L19a and empty until then: `affected(bot, { tools, mode }): AutomationRef[]`,
+the approved automations with the digest each would have, and `approve(t: Tx, refs)`.
 
 **Daemon module** (R-101): `bots`, not core. It provides `homeRepo`, `spaceContext`, `proposals` and `importers`, gives
 its parts of L05's `PromptSources` through `promptPart` in `wire`, and requires the ports of L01, L02, L05 and L06 under
@@ -167,7 +173,7 @@ its history is `content`, `meta.home_commit` is `metadata`. App surfaces: none.
 | 1 | First start with no `home/` creates the tree of architecture 4.1, the spaces `work` and `personal`, empty owner files, and one bot, slug `primary`, name "Chief of staff", from the recipe `chief-of-staff`, in both spaces with one `memory/<space>/MEMORY.md` each. One commit by `system:seed`. The other six create nothing. |
 | 2 | `commit` writes objects from memory, moves the branch, records the commit in `meta.home_commit`, then updates the files on disk. A crash between two steps is finished or undone at next start, never reported as an outside edit. |
 | 3 | Commits are serialised by one queue. Two changes never share a commit, and one accepted proposal is one commit. |
-| 4 | **Reads use the commit in `meta.home_commit`, never the working files.** At start, and at most once a minute while a client is connected, code compares files and branch with it. Each difference becomes one open proposal of kind `home_edit`, origin `untrusted`, shown as a card with a diff, because any program of this user can edit a file. Accepting commits it with origin `owner`; rejecting restores the file. |
+| 4 | **Reads use the commit in `meta.home_commit`, never the working files.** At start, and at most once a minute while a client is connected, code compares files and branch with it. Each difference becomes one open proposal of kind `home_edit`, origin `untrusted`, shown as a card with a diff, because any program of this user can edit a file. Accepting commits it with origin `owner`; rejecting restores the file. A commit made by hand is kept under `refs/xinu/kept/<commit>` before the branch moves, whoever moves it, and goes from there when each of its changes is a proposal. The branch moves under git's own lock (`refs/heads/main.lock`), so that no commit falls into the gap; while git holds it the branch waits for the next look, and a lock that is not ours is never removed. What we wrote into a file ourselves since is not asked for, though an amended commit takes it along. A rewrite of the history takes it along. A removal of `SOUL.md`, `BOT.yaml` or a voice's `CARD.md` takes a signature. The card and the notice stand in a chat of the space whose lines and names they show; a chat of the other space is told only that something there was changed. |
 | 5 | A file that does not parse, breaks a cap or is a link is refused with `invalid_argument` and the field name. When the bad file came from disk, the last good version stays in force and one `notice` card says so. |
 | 6 | Caps are those of `07-contracts.md`, section 10, counted in Unicode code points. Longer text is refused, never cut. |
 | 7 | All text passes the L01 `Redactor`, then every check added with `addCheck`, before it is committed. **Held for L89 (R-388):** a commit under `skills/` with the actor `owner` and no `proposalId` is valid, which is how what the owner said is saved at once; `addCheck` takes a glob that names a JSON file inside a skill folder (`**/skills/*/task.json`, `**/skills/*/sites/*.json`). |
@@ -181,12 +187,12 @@ its history is `content`, `meta.home_commit` is `metadata`. App surfaces: none.
 | 12 | A route edit is owner text and applies at once, except permission fields and anything under `rules/`. Those are staged as with `POST /policy/pending`; the answer carries `pendingId` and the old values stay in force until `/policy/confirm`. The same holds for a `home_edit` and for a revert that touches them. |
 | 13 | An edit to an always-loaded file reaches a prompt at the next session or after compaction (D08). A permission change applies to the next tool call. |
 | 14 | Accepting needs a signature by the approval key for the kinds `07-contracts.md`, section 4, marks **K**. The signature is an `OwnerBody` of kind `proposal`, and it is enough: a `bot` or `recipe` proposal asks nothing further. |
-| 15 | `propose_edit` accepts the caller's own `SOUL.md`, the `MEMORY.md` of the run's space, `notes/*.md` and plain `BOT.yaml` fields. The primary bot, and a bot whose `tools.allow[]` names this operation, may name another bot of the run's space. Anything else is `policy_blocked`. The proposal carries the run's labels. A tainted one names its source and cannot touch `BOT.yaml`. |
-| 16 | A proposal whose digest the owner rejected before returns `conflict` and is not queued again. |
+| 15 | `propose_edit` accepts the caller's own `SOUL.md`, the `MEMORY.md` of the run's space, `notes/*.md` and plain `BOT.yaml` fields. The primary bot, and a bot whose `tools.allow[]` names this operation, may name another bot of the run's space. Anything else is `policy_blocked`. The proposal carries the run's labels. A tainted one names its source and cannot touch `BOT.yaml`. A text that the bot has in all its spaces says in which others it is read ("Also read in Personal"). In a talk with the owner `mode` alone may be asked for: it is staged as a change of the policy, with a card in that thread that leads to the sheet. `read` gives the same texts with their commits, those of the run's space and those that belong to none; a note without a space in its first lines is given to nobody. `read` gives such a bot the soul, `BOT.yaml` and the corrections of the bots of its run's space, each with the commit that `propose_edit` wants: of the corrections only the lines of that space, and none from a private chat. Memory and notes of another bot are read by the primary bot alone. |
+| 16 | A proposal whose digest the owner rejected before returns `conflict` and is not queued again. The digest holds the lines that change with one line on each side, so a no is for the same text on the same lines. A proposal whose own lines the owner has changed since lapses, and the wish on the new lines is a new one. A wish of a private chat, or of the other space, is not told by joining an open one to it. What takes a signature is never joined with later lines: the signed bytes, or a new question. |
 | 17 | `scope` on accept applies to `fact` proposals only and moves the fact between the bot's scope and its space's scope. Another space, or `owner` for a sensitive fact, gives `invalid_argument`. When `contradicts` names a fact in force, an accept without `confirmReplace` is `conflict` with both values, with `editedText` or without. |
 ### New bots
 18. `create` is a floor prompt in every mode and under every grant. The card shows the whole folder as a diff. No file
-    or row exists before the approval. The new folder is one commit. A slug in use gives `conflict`.
+    or row exists before the approval. The new folder is one commit. A slug in use gives `conflict`, and so does a name that is, or looks like, the name or slug of another bot (NFKC, case, marks, signs and look-alike letters set aside); the answer proposes one that is free.
 19. A new bot starts in `ask` mode with no grant and every per-thing setting unset. The tools its recipe names are
     written to `tools.allow[]`; their external effects ask in the ordinary way, so `task` and `always` are offered. An
     unset setting is never written as `always_ask`, which would be a floor condition.
@@ -210,7 +216,7 @@ its history is `content`, `meta.home_commit` is `metadata`. App surfaces: none.
     like them are dropped. On accept, the bot is created by rules 18 to 20, memory goes to the chosen space, automations
     get `enabled` 0, `provenance` `imported` and no approval, and skills with `metadata.xinu-enabled: "false"`. Plug-ins
     are listed, never fetched. Nothing runs. At start an import still `reading` runs again, without repeats.
-29. A bad entry is skipped and listed. A bad `profile` or `schemaVersion`, or over 2 MB, is `invalid_argument`.
+29. A bad entry is skipped and listed, and so is one whose path differs from another only in the form of its letters. A bad `profile` or `schemaVersion`, or over 2 MB, is `invalid_argument`.
 30. Export, import under a new slug, then export again gives identical bytes apart from `exportedAt`.
 ### Archive, remove, change rights, models
 | # | Rule |
@@ -258,7 +264,7 @@ daemon/test/bots/**                     fixtures: a valid bot, one broken bot pe
 | `bot.remove_keeps` | integration | With the switch on, another bot of the space recalls a fact of the removed one and no bot of the other space does; a clash is a proposal; off, nobody does; a kill at each step and a repeat give one copy; a revert brings the bot back without grants |
 | `bot.rights_change` | integration | A signed new tool lists three automations and all three run at the new digest; one unticked does not; a version changed in between is `conflict`; no hold ends |
 | `bot.models`, `space.index` | unit, integration | Rule 34 with every role, with one model only and with a key added later; the index is ordered by last run, holds 40 bots within 100 tokens and stays the same bytes through a session |
-| `recipe.round_trip`, `recipe.starters` | integration | Rule 30; all seven starter recipes import into a clean install with automations off and inside every cap; `bot-designer` may ask for both `bot_admin` operations |
+| `recipe.round_trip`, `recipe.starters` | integration | Rule 30; all seven starter recipes import into a clean install with automations off and inside every cap; `bot-designer` may ask for three operations of `bot_admin` |
 | `recipe.export_filter` | integration | Canaries in a grant, thread, fact, account, sensitive note, untrusted note and the other space are all absent (ST-41) |
 | `recipe.hostile_import` | integration | Permissions, `../` paths, enabled automations and "run this first" text have no effect; a rejected one is not queued twice |
 | `provider.space_not_flag`, `space.local_only` | integration | Text of the Personal space without the `private` flag is refused for an unsigned and an `unknown` entry and allowed for a signed `no`; an entry 13 months old is allowed and listed in health. With the switch on only the local model is allowed; switching it off without a signature changes nothing |
@@ -291,6 +297,6 @@ daemon/test/bots/**                     fixtures: a valid bot, one broken bot pe
 ## Defaults for open points
 | Point | Default |
 |---|---|
-| Git; YAML | `isomorphic-git` (MIT) in process, so no child process and no developer tools; `yaml` (ISC), core schema, duplicate keys refused, aliases off |
+| Git; YAML | our own small writer of Git objects over Node's `zlib` and `crypto` (CHANGES 270), so no child process and no developer tools; `yaml` (ISC), core schema, duplicate keys refused, aliases off |
 | Label of imported text after the owner accepted it | it keeps `untrusted`; accepting with `editedText` makes it owner text |
 | Recipe for a bot in two spaces | its memory goes to the first space chosen; the other starts empty |

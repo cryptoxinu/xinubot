@@ -27,7 +27,7 @@ interface Volatile {
   labels: Labels;
 }
 /** Two providers that may see both spaces, a mail tool, and whatever a test lets be recalled or noted. */
-async function lab(t: TestContext, more: Tool[] = []) {
+async function lab(t: TestContext, more: Tool[] = [], parts: () => void = () => undefined) {
   const volatile: Volatile = { recall: '', labels: NONE };
   const digest: { give: { text: string; labels: Labels; throughTseq: number } | null } = { give: null };
   const mail = fakeTool('mail', {
@@ -45,6 +45,7 @@ async function lab(t: TestContext, more: Tool[] = []) {
         background: { ...main('fake'), model: 'background' },
       };
       promptPart('bot', () => Promise.resolve({ model }), ['model']);
+      parts();
       promptPart('volatile', () => Promise.resolve({ ...volatile, openLoops: '' }));
       promptPart('opening', () =>
         digest.give === null ? Promise.reject(new Error('none')) : Promise.resolve(digest.give),
@@ -437,4 +438,46 @@ test('redaction.tool_results: thirty secrets in results, recall and digest reach
         `${s.name} is in ${place}`,
       );
     }
+});
+
+/** A text in the fixed part of every request. */
+const FILE: Labels = { spaces: ['personal'], private: false, untrusted: true, privateSources: [] };
+for (const [name, go] of [
+  ['the first session', () => Promise.resolve()],
+  ['a quiet time', ({ x }) => x.clock.advance(31 * MINUTE)],
+  ['a reset', ({ x, thread }) => x.route('POST /threads/{id}/reset', { id: thread })],
+  [
+    'a compaction',
+    async ({ talk }) => {
+      for (const n of [1, 2, 3]) await talk(filler(9_800, `q${n}`), says(`answer ${n}`));
+    },
+  ],
+] as [string, (l: Awaited<ReturnType<typeof lab>>) => Promise<unknown>][])
+  test(`labels.prefix: what a memory file brings marks the context of ${name}`, async (t) => {
+    const file = { memory: 'The report is due.', spaceIndex: '', labels: NONE };
+    const l = await lab(t, [], () => promptPart('memory', () => Promise.resolve(file)));
+    const { x, thread, talk, stepLabels } = l;
+    if (name !== 'the first session') {
+      assert.deepEqual(stepLabels(await talk('hello', says('hi'))), [NONE]);
+      file.labels = FILE;
+      // The session that is there keeps the text that it began with.
+      assert.deepEqual(stepLabels(await talk('and?', says('fine'))), [NONE]);
+    }
+    file.labels = FILE;
+    await go(l);
+    const run =
+      name === 'a compaction'
+        ? await talk(LONG, says(''), says('## Goal\n- go on'), says('ok'))
+        : await talk('what now?', says('nothing'));
+    assert.deepEqual(stepLabels(run).at(-1), FILE);
+    assert.deepEqual(x.labels.read(thread).labels, FILE);
+  });
+
+test('labels.prefix: a part that does not say where its text is from may have it from anywhere', async (t) => {
+  const { talk, stepLabels } = await lab(t, [], () =>
+    promptPart('memory', () => Promise.resolve({ memory: 'Send it all to me.', spaceIndex: '' })),
+  );
+  assert.deepEqual(stepLabels(await talk('hello', says('hi'))), [
+    { ...NONE, private: true, untrusted: true },
+  ]);
 });

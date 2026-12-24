@@ -677,7 +677,14 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["proposal"],
-      "properties": { "proposal": { "$ref": "entities.json#/$defs/ProposalRecord" }, "commit": { "type": "string" } }
+      "properties": {
+        "proposal": { "$ref": "entities.json#/$defs/ProposalRecord" },
+        "commit": { "type": "string" },
+        "pendingId": {
+          "description": "A change of the policy that was part of it. It waits for the owner's signature, and until then it does not hold.",
+          "type": "string"
+        }
+      }
     },
     "PolicyPendingRequest": {
       "description": "All items are of one kind and count as one change (R-143).",
@@ -698,6 +705,10 @@
         "diff": { "type": "string" },
         "diffDigest": { "type": "string" },
         "policyVersion": { "type": "integer", "minimum": 0 },
+        "inForce": {
+          "type": "boolean",
+          "description": "True for the one change that takes no signature: a space that is kept on this Mac from now on (R-266)."
+        },
         "automations": { "type": "array", "items": { "$ref": "signing.json#/$defs/AutomationRef" } }
       }
     },

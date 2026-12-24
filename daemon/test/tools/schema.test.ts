@@ -26,6 +26,31 @@ test('schema.for_model: one function with every field, and only the operations a
   });
 });
 
+test('schema.brief: limits are left to the check, and what is inside a field stands in one line', () => {
+  const step = {
+    type: 'object',
+    properties: { label: { ...text, maxLength: 9 }, state: { ...text, enum: ['todo', 'done'] }, note: text },
+    required: ['label', 'state'],
+    additionalProperties: false,
+  };
+  const steps = { type: 'array', maxItems: 3, items: step };
+  const schema = {
+    type: 'object',
+    properties: { steps, of: { ...text, enum: ['a', 'b'] } },
+    required: ['steps'],
+  };
+  const { properties } = modelSchema(fakeTool('x', { show: { schema } })).parameters;
+  assert.deepEqual(properties, {
+    op: {
+      ...{ type: 'string', enum: ['show'] },
+      description: 'show(steps[{label, state: todo|done, note?}], of?)',
+    },
+    steps: { type: 'array', items: { type: 'object' } },
+    of: { type: 'string', enum: ['a', 'b'] },
+  });
+  assert.match(argsFault(schema, { steps: [{ label: 'far too long', state: 'todo' }] }) ?? '', /more than 9/);
+});
+
 test('schema.two_shapes: a field that two operations give another shape takes either', () => {
   const field = (v: Json): JsonObject => ({ type: 'object', properties: { at: v } });
   const tool = fakeTool('x', {
@@ -70,5 +95,5 @@ test('order.tools: the core list first, then the others by name', () => {
     inOrder(given).map((x) => x.name),
     ['files', 'tool_call', 'apple', 'zebra'],
   );
-  assert.equal(TOOL_ORDER.length, 18);
+  assert.equal(TOOL_ORDER.length, 17);
 });

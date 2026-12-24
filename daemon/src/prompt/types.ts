@@ -11,19 +11,26 @@ export interface BotModel {
   writing?: ModelRef;
 }
 
-/** Where the parts of a prompt come from. `promptPart` replaces one, or one field of its result. */
+/**
+ * Where the parts of a prompt come from. `promptPart` replaces one, or one field of its result. The `labels` of a part
+ * say what its texts bring with them: a session has those of all its parts from its first request on.
+ */
 export interface PromptSources {
   tools(bot: string): { core: Tool[]; pinned: Tool[] };
-  owner(): Promise<{ profile: string; standing: string }>;
-  bot(slug: string): Promise<{ soul: string; voiceCard: string; model: BotModel }>;
-  memory(bot: string, space: string): Promise<{ memory: string; spaceIndex: string }>;
-  indexes(bot: string, space: string): Promise<{ skills: string; connectors: string }>;
+  owner(): Promise<{ profile: string; standing: string; labels: Labels }>;
+  bot(
+    slug: string,
+    space: string,
+  ): Promise<{ soul: string; voiceCard: string; model: BotModel; labels: Labels }>;
+  memory(bot: string, space: string): Promise<{ memory: string; spaceIndex: string; labels: Labels }>;
+  indexes(bot: string, space: string): Promise<{ skills: string; connectors: string; labels: Labels }>;
   volatile(i: {
     runId: string;
     /** Each part says whose words it holds: `saidIn` tells them apart. */
     input: readonly Entry[];
     /** `task`: the owner's rules for this job, at most `TASK_TOKENS`. A run does not begin without what its owner has. */
-  }): Promise<{ task: string; recall: string; openLoops: string; labels: Labels }>;
+    /** `skills`: which of the bot's skills the words of the owner seem to ask for, and what has become of them. */
+  }): Promise<{ task: string; skills: string; recall: string; openLoops: string; labels: Labels }>;
   /** What a new session after a quiet time starts with. `throughTseq`: the last event that the text covers. */
   opening(threadId: string): Promise<{ text: string; labels: Labels; throughTseq: number }>;
   /** What must stand first in all notes of a thread: its open rows (decisions, promises, preferences, identifiers). */

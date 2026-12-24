@@ -1,0 +1,168 @@
+import { realpathSync, statSync } from 'node:fs';
+import type { Json } from '@xinu/proto';
+import { parseSignedBody } from '@xinu/proto/signing';
+import { putNotice } from '../../engine/health.ts';
+import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import type { Clock } from '../../ports.ts';
+import { checkSigned } from '../../policy/keys.ts';
+import type { Tx } from '../../store/index.ts';
+import { isIn } from './guard.ts';
+import { folded, isSensitive } from './sensitive.ts';
+
+export interface Folder {
+  id: string;
+  space: string;
+  label: string;
+  /** The real path, as the owner signed it. */
+  path: string;
+  access: 'read' | 'write';
+}
+
+/** A folder that bears on what a run may touch. `folder` is null for one that is closed to it. */
+export interface Layer {
+  path: string;
+  label: string;
+  folder: Folder | null;
+}
+
+/**
+ * The folders of the owner, the outer ones first: the last one that holds a path decides about it. Closed are those of
+ * another space, and those for which no signature counts. The path guard and the sandbox both follow this order, so a
+ * command can never read what a file tool refuses.
+ */
+export function layered(rows: readonly { folder: Folder; counts: boolean }[], space: string): Layer[] {
+  const layers = rows.map(({ folder, counts }) => ({
+    ...{ path: folder.path, label: folder.label },
+    folder: counts && folder.space === space ? folder : null,
+  }));
+  const open = new Set(layers.flatMap((l) => (l.folder === null ? [] : [l.path])));
+  return layers
+    .filter((l) => l.folder !== null || !open.has(l.path))
+    .sort((a, b) => a.path.length - b.path.length);
+}
+
+/**
+ * The folders the owner chose (rules 2 and 4). A new one waits in `/policy/pending`, which the policy engine keeps; it
+ * comes here through `confirm` once the owner has signed it, and there is no other way in.
+ */
+export interface Folders {
+  /** Those of one space, or of all, whose signature counts now and whose path still leads where it was signed. */
+  list(space?: string): Folder[];
+  /** What is open and what is closed to the runs of this space. */
+  layers(space: string): Layer[];
+  confirm(t: Tx, item: Json): void;
+  revoke(t: Tx, folderId: string): void;
+  /** Tells the owner, once, of each folder whose path leads elsewhere now. */
+  tellMoved(t: Tx): void;
+}
+
+const MOVED = 'folder_moved';
+const SPACE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const MAX_LABEL = 80;
+
+export class StoredFolders implements Folders {
+  readonly #read: <T>(fn: (r: Reader) => T) => T;
+  readonly #clock: Clock;
+  readonly #dataRoot: string;
+
+  constructor(o: { read: <T>(fn: (r: Reader) => T) => T; clock: Clock; dataRoot: string }) {
+    this.#read = o.read;
+    this.#clock = o.clock;
+    this.#dataRoot = o.dataRoot;
+  }
+
+  list(space?: string): Folder[] {
+    return this.#read(folderRows).flatMap(({ folder: f, counts }) =>
+      counts && (space === undefined || f.space === space) && leadsTo(f.path) === f.path ? [f] : [],
+    );
+  }
+
+  layers(space: string): Layer[] {
+    const rows = this.#read(folderRows);
+    return layered(
+      rows.map(({ folder, counts }) => ({ folder, counts: counts && leadsTo(folder.path) === folder.path })),
+      space,
+    );
+  }
+
+  confirm(t: Tx, item: Json): void {
+    const { folderId, space, label, path, access, authority } = item as Partial<Confirmed>;
+    const wrong = (why: string): never => {
+      throw new XinuError('invalid_argument', why);
+    };
+    if (typeof space !== 'string' || !SPACE.test(space)) return wrong('a folder belongs to a space');
+    if (typeof label !== 'string' || label.trim() === '' || label.length > MAX_LABEL)
+      return wrong(`a folder has a label of at most ${MAX_LABEL} characters`);
+    if (folderId === undefined || path === undefined || access === undefined || authority === undefined)
+      return wrong('the folder is not whole');
+    const root = realpathSync.native(this.#dataRoot);
+    if (leadsTo(path) !== path) return wrong('the path is no folder, or a link; give the folder itself');
+    if (path === '/' || isSensitive(path) || isIn(folded(path), folded(root)))
+      throw new XinuError('policy_blocked', 'this folder is never opened to a bot');
+    const { deviceId, space: signed } = parseSignedBody(authority.body, ['folder']);
+    if (signed !== space) return wrong('another space was signed');
+    t.prepare(
+      `INSERT INTO folders (id, space, label, path, opened_by, access, device_id, body, key_id, signature, created_at)
+       VALUES (?, ?, ?, ?, 'daemon', ?, ?, ?, ?, ?, ?)`,
+    ).run([
+      ...[folderId, space, t.clean(label), path, access, deviceId],
+      ...[authority.body, authority.keyId, authority.signature, this.#clock.now()],
+    ]);
+  }
+
+  revoke(t: Tx, folderId: string): void {
+    const done = t
+      .prepare('UPDATE folders SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
+      .run([this.#clock.now(), folderId]);
+    if (done.changes === 0) throw new XinuError('not_found', 'no such folder');
+  }
+
+  tellMoved(t: Tx): void {
+    const open = t.prepare(
+      `SELECT 1 AS n FROM cards WHERE kind = 'notice' AND state = 'open'
+         AND json_extract(body, '$.code') = ? AND json_extract(body, '$.text') = ?`,
+    );
+    for (const { folder: f, counts } of folderRows(t)) {
+      if (!counts || leadsTo(f.path) === f.path) continue;
+      const text = `The folder "${f.label}" is not where it was. Bots cannot use it until you choose it again.`;
+      if (open.get([MOVED, text]) === undefined) putNotice(t, { code: MOVED, text });
+    }
+  }
+}
+
+interface Confirmed extends Omit<Folder, 'id'> {
+  folderId: string;
+  authority: { body: string; keyId: string; signature: string };
+}
+
+/** Where the folder is now; null when there is none. */
+function leadsTo(path: string): string | null {
+  try {
+    return statSync(path).isDirectory() ? realpathSync.native(path) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `counts`: the owner's signature vouches for the row at this moment. One that somebody wrote or changed opens nothing. */
+function folderRows(r: Reader): { folder: Folder; counts: boolean }[] {
+  const rows = r
+    .prepare("SELECT * FROM folders WHERE revoked_at IS NULL AND opened_by = 'daemon' ORDER BY id")
+    .all();
+  return rows.map((row) => {
+    const f = {
+      ...{ id: String(row['id']), space: String(row['space']), label: String(row['label']) },
+      ...{ path: String(row['path']), access: row['access'] as Folder['access'] },
+    };
+    try {
+      const body = parseSignedBody(String(row['body']), ['folder']);
+      const signed = { body: String(row['body']), keyId: String(row['key_id']) };
+      checkSigned(r, { ...signed, signature: String(row['signature']) }, body);
+      const same = body.folderId === f.id && body.path === f.path && body.access === f.access;
+      return { folder: f, counts: same && body.space === f.space };
+    } catch {
+      return { folder: f, counts: false };
+    }
+  });
+}

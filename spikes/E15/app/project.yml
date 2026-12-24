@@ -1,0 +1,35 @@
+# The owner's part of spike E15. Made-up values only; removed when the result is recorded.
+name: E15
+options:
+  bundleIdPrefix: dev.example.xinubot
+  deploymentTarget: { iOS: '27.0', macOS: '27.0' }
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    GENERATE_INFOPLIST_FILE: YES
+    PRODUCT_NAME: E15
+    PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.e15
+    CODE_SIGN_STYLE: Automatic
+    INFOPLIST_KEY_NSFaceIDUsageDescription: One look covers a signature and an opening in this test.
+    INFOPLIST_KEY_NSCameraUsageDescription: Reads the printed specimens of this test. No picture is kept.
+packages:
+  E15Kit: { path: ../kit }
+targets:
+  E15Phone:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    dependencies: [{ package: E15Kit, product: VaultKit }]
+    settings:
+      base: { TARGETED_DEVICE_FAMILY: '1', INFOPLIST_KEY_UILaunchScreen_Generation: YES }
+  E15Mac:
+    type: application
+    platform: macOS
+    sources: [Sources]
+    dependencies: [{ package: E15Kit, product: VaultKit }]
+    entitlements:
+      path: E15Mac.entitlements
+      properties: { keychain-access-groups: [$(AppIdentifierPrefix)dev.example.xinubot.e15] }
+schemes:
+  E15Phone: { build: { targets: { E15Phone: all } } }
+  E15Mac: { build: { targets: { E15Mac: all } } }

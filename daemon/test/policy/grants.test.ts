@@ -17,11 +17,12 @@ const DAY = 24 * 60 * 60_000;
 const SAM = 'sam@known.example';
 const LEE = 'lee@known.example';
 
-async function start(t: TestContext, wire: (h: Host) => void = () => undefined) {
+async function start(t: TestContext, wire: (h: Host) => void = () => undefined, bots?: () => BotRecord[]) {
   const devices = new FakeDevices();
   const helper = new FakeHelper({ epoch: 1 });
   const p = devices.of(
     await policyStart(t, {
+      ...(bots === undefined ? {} : { bots }),
       wire(h) {
         devices.wire(h);
         h.provide('hostTrust', helper.take);
@@ -297,10 +298,10 @@ test('grants.bots', async (t) => {
   const waits = (p: PolicyTest): number =>
     Number(p.read((r) => r.prepare("SELECT count(*) AS n FROM proposals WHERE state = 'open'").get())?.['n']);
 
-  await t.test('until somebody lists them there is the first one', async (t) => {
+  await t.test('nobody but a bot that is listed gets one', async (t) => {
     const { p } = await start(t);
     await stage(p, wanted(p, 'primary'));
-    await assert.rejects(stage(p, wanted(p, 'writer')), { code: 'not_found' });
+    await assert.rejects(stage(p, wanted(p, 'stranger')), { code: 'not_found' });
     p.tx((t) => t.prepare("UPDATE accounts SET space = 'elsewhere' WHERE id = ?").run([p.mail]));
     await assert.rejects(stage(p, wanted(p, 'primary', 'elsewhere')), { code: 'not_found' });
   });
@@ -309,7 +310,7 @@ test('grants.bots', async (t) => {
     'a grant is for a bot that is there, when it is asked for and when it is signed',
     async (t) => {
       let bots = [bot('primary', 'active', ['work']), bot('writer', 'active', ['work'])];
-      const { p } = await start(t, (h) => h.provide('botList', { list: () => bots }));
+      const { p } = await start(t, undefined, () => bots);
       await stage(p, wanted(p, 'writer'));
       const minted = waitingGrant(p);
       const confirm = () => p.route('POST /policy/confirm', { body: { grants: [signed(p, minted)] } });
@@ -332,7 +333,7 @@ test('grants.bots', async (t) => {
 
   await t.test('and when it is renewed', async (t) => {
     let bots = [bot('primary', 'active', ['work']), bot('writer', 'active', ['work'])];
-    const { p } = await start(t, (h) => h.provide('botList', { list: () => bots }));
+    const { p } = await start(t, undefined, () => bots);
     const notAfter = p.clock.now() + DAY;
     const ours = grantFor(p, send(reply(p.mail, 'th-1')), { notAfter });
     const theirs = grantFor(p, send(reply(p.mail, 'th-2')), { notAfter, bot: 'writer' });
@@ -362,7 +363,7 @@ test('grants.bots', async (t) => {
 
   await t.test('a bot that is removed takes along what waits for it', async (t) => {
     const bots = [bot('primary', 'active', ['work']), bot('writer', 'active', ['work'])];
-    const { p, helper } = await start(t, (h) => h.provide('botList', { list: () => bots }));
+    const { p, helper } = await start(t, undefined, () => bots);
     const ours = grantFor(p, send(reply(p.mail, 'th-1')));
     const theirs = grantFor(p, send(reply(p.mail, 'th-1')), { bot: 'writer' });
     const item = (kind: string, key: string, value: string | string[]): JsonObject => ({ kind, key, value });

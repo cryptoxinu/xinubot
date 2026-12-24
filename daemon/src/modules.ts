@@ -1,3 +1,4 @@
+import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
 import { engineModule } from './engine/module.ts';
 import { type Address, loopback } from './gateway/loopback.ts';
@@ -8,8 +9,11 @@ import { modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
 import type { Redactor } from './ports.ts';
 import { agentLoopModule } from './runtime/module.ts';
+import { skillsModule } from './skills/module.ts';
 import type { DataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
+import { coreToolsModule } from './tools/core-tools.ts';
+import { coreShellModule } from './tools/shell/module.ts';
 import type { Health } from './works.ts';
 
 /**
@@ -28,6 +32,10 @@ export const modules = (o: {
   { module: helperModule(o), whenPaused: true },
   { module: modelsModule() },
   { module: agentLoopModule() },
+  { module: botsModule({ dir: o.dir }), whenPaused: true },
+  { module: coreToolsModule({ folder: o.dir.root }) },
+  { module: coreShellModule({ folder: o.dir.root }) },
+  { module: skillsModule({ folder: o.dir.root }) },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },

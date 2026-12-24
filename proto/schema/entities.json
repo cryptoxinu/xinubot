@@ -341,6 +341,7 @@
         "kind": { "$ref": "#/$defs/ProposalKind" },
         "target": { "type": "string" },
         "diff": { "type": "string" },
+        "diffBlob": { "$ref": "common.json#/$defs/Sha256" },
         "origin": { "$ref": "common.json#/$defs/Origin" },
         "source": { "x-json": true },
         "tainted": { "type": "boolean" },
@@ -377,7 +378,19 @@
         "state": { "type": "string", "enum": ["active", "archived", "invalid"] },
         "primary": { "type": "boolean" },
         "spaces": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" } },
-        "look": { "x-json": true }
+        "look": { "$ref": "#/$defs/BotLook" }
+      }
+    },
+    "BotLook": {
+      "description": "By the names that the design gives them. One that a client does not know it draws as a plain shape.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shape", "colour"],
+      "properties": {
+        "shape": { "type": "string" },
+        "colour": { "type": "string" },
+        "picture": { "description": "Of the owner, cut to the shape.", "$ref": "common.json#/$defs/Sha256" },
+        "gone": { "description": "Of a bot that was removed: drawn greyed.", "type": "boolean" }
       }
     },
     "OwnerStateKey": {

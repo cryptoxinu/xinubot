@@ -155,7 +155,7 @@ struct SigningTests {
   func spelling() throws {
     let body = OwnerFolder(
       expiresAt: 1, epoch: 1, deviceId: "dev", nonce: "nonce", folderId: "folder",
-      path: "/caf\u{E9}", access: .read)
+      path: "/caf\u{E9}", access: .read, space: "work")
     let key = P256.Signing.PrivateKey()
     let text = try canonicalJson(body)
     let signature = base64url(try key.signature(for: Data(text.utf8)).rawRepresentation)
