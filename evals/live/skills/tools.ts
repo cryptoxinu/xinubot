@@ -1,4 +1,5 @@
 import { registerModelCard } from '../../../daemon/src/model-control/for-bots.ts';
+import { browserTool } from '../../../daemon/src/tools/browser/browser-tool.ts';
 import { askOwnerTool } from '../../../daemon/src/tools/cards/ask-owner.ts';
 import { registerOwnKinds } from '../../../daemon/src/tools/cards/own-kinds.ts';
 import { sendCardTool } from '../../../daemon/src/tools/cards/send-card.ts';
@@ -9,6 +10,7 @@ import { memoryTool } from '../../../daemon/src/tools/memory/index.ts';
 import { Tools } from '../../../daemon/src/tools/registry.ts';
 import { toolSearch } from '../../../daemon/src/tools/search.ts';
 import { sessionSearch } from '../../../daemon/src/tools/session-search/index.ts';
+import { signInTool } from '../../../daemon/src/tools/sign-in/sign-in-tool.ts';
 import { developerTools } from '../../../daemon/src/tools/shell/developer.ts';
 import { shellTool } from '../../../daemon/src/tools/shell/tool.ts';
 import { TOOL_ORDER } from '../../../daemon/src/tools/tool-order.ts';
@@ -51,6 +53,8 @@ const built: readonly Tool[] = [
   sessionSearch(unused<Parameters<typeof sessionSearch>[0]>({ store: unused() })),
   searchTool(unused()),
   fetchTool(unused()),
+  browserTool(unused<Parameters<typeof browserTool>[0]>({ browser: unused() })),
+  signInTool(unused<Parameters<typeof signInTool>[0]>({ browser: unused() })),
 ];
 
 const text = (description?: string): Json => ({
@@ -68,21 +72,6 @@ const PLANNED: Record<string, { about: string; operations: Record<string, Record
     operations: {
       draft: { channel: text('mail, slack or text'), to: text(), subject: text(), body: text() },
     },
-  },
-  browser: {
-    about: 'Use a page that needs clicks or a sign-in: open it, look at it, act on it.',
-    operations: {
-      open: { url: text() },
-      snapshot: {},
-      screenshot: {},
-      act: { ref: text(), action: text(), value: text() },
-      download: { ref: text() },
-      close: {},
-    },
-  },
-  sign_in: {
-    about: 'Have the owner signed in to a site in the browser. You never see the password.',
-    operations: { sign_in: { account: text() } },
   },
   task: {
     about: 'The list of open work: see it, add to it, change it, hand it to another bot.',

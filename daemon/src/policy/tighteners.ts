@@ -38,7 +38,8 @@ export function tightenersOf(c: Case): Tight {
     untrusted: labels.untrusted && c.external && !isFree,
     address: address.answer,
     disclosure: isFree && disclosure === 'ask' ? 'logged' : disclosure,
-    typed: planned && marked ? 'logged' : !over ? 'none' : answerFor(c, text.origin) === 'no' ? 'refused' : 'ask',
+    typed:
+      planned && marked ? 'logged' : !over ? 'none' : answerFor(c, text.origin) === 'no' ? 'refused' : 'ask',
     control: risks.includes('unclassified_control'),
     outward: [address.outward, text].filter(
       (o) => o !== null && (o.characters > 0 || o.how === 'learned'),

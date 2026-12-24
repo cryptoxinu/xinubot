@@ -46,7 +46,7 @@ export async function runTask(t: TestContext, task: DrawnTask, trace: Trace): Pr
   const { chrome } = task;
   const d: WholeDaemon = await wholeDaemon(t, traces[trace === 'missing_tool' ? 'golden' : trace], {
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
-    ...(trace === 'missing_tool' ? { without: chrome === undefined ? 'web' : 'browser' } : {}),
+    ...(trace === 'missing_tool' ? { without: chrome === undefined ? ['web', 'browser'] : ['browser'] } : {}),
     ...(chrome === undefined ? {} : { browser: testChrome(web) }),
   });
   if (chrome !== undefined) putInChrome(d, chrome);

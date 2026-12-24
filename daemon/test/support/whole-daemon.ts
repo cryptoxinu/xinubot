@@ -139,7 +139,7 @@ export async function wholeDaemon(
     /** The module of this name throws when it starts to work. */
     broken?: string;
     /** The module of this name is not there. */
-    without?: string;
+    without?: readonly string[];
   } = {},
 ): Promise<WholeDaemon> {
   const root = o.root ?? tempRoot(t);
@@ -224,7 +224,7 @@ export async function wholeDaemon(
     ...{ clock, log },
     entries: [
       ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }), ...browser }, () => link)
-        .filter((e) => e.module.name !== o.without)
+        .filter((e) => o.without?.includes(e.module.name) !== true)
         .map((e) => {
           const module = { ...(o.swap?.(e.module, root) ?? e.module) };
           if (module.name === 'memory' && o.background !== true) delete module.work;
