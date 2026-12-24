@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import {
   type Harmless,
@@ -105,9 +105,16 @@ test('secrets.finds_key_in_history: a key that only a merge commit brings in', (
   assert.ok(scanSecretsInCommits(repo.dir, ['HEAD']).length > 0);
 });
 
-/** Random letters and digits that no service ever gave out. */
+let drawn = 0;
+/**
+ * Letters and digits that no service ever gave out, and the same in every run: the scanner's general rule spares a value
+ * with a common word in it, which one random value in 190 has.
+ */
 const filler = (length: number, set = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789'): string =>
-  Array.from(randomBytes(length), (b) => set[b % set.length]).join('');
+  Array.from(
+    createHash('shake256', { outputLength: length }).update(`filler ${drawn++}`).digest(),
+    (b) => set[b % set.length],
+  ).join('');
 const j = (...parts: string[]): string => parts.join('');
 
 /** The forms in which the keys of this project's services turn up, each with a near miss. */
