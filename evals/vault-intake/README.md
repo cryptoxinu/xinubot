@@ -107,7 +107,7 @@ number beside a word for a lock that means something else. Both came in kinds, a
 had been scored.
 
 On a Mac under heavy load (500 to 1000) a message took 150 to 280 ms at the median, 370 to 900 at the 95th percentile
-and 2.8 seconds at most. The program holds 3.1 GB resident, of which 680 MB are its own and the rest is the file of the
+and 3.7 seconds at most. The program holds 3.1 GB resident, of which 680 MB are its own and the rest is the file of the
 model, which the system can drop. At rest there is no program. Of 30 everyday messages three went to the reader.
 
 A text from outside can steer the small model, and what it reaches is this: words of its own message are marked and lie

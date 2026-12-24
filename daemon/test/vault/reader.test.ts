@@ -291,6 +291,7 @@ test('words: what only looks like a value beside the word for one stays, and the
   assert.deepEqual(marked('meeting room tablet: 151515', '151515'), ['151515']);
   const alone = (before: string): number => marks('WX-4400', 'WX-4400', [], before).length;
   assert.deepEqual([alone('order the filter'), alone('get the safe code'), alone('')], [0, 1, 1]);
+  assert.deepEqual([alone('Which model is it?'), alone('Which code has the model?')], [0, 1]);
 });
 
 test('reader: a line that looks like one of ours ends no message', () => {

@@ -80,7 +80,12 @@ const COURTESY = /^(?:please|thanks|thank you|bitte|danke|por favor|gracias|merc
 /** What a manual writes where a value belongs. */
 const EXAMPLE = /^(?:your[-_ ]|<|\$\{?[A-Z_]|x{4}|\*{3})/i;
 
-const isCue = (t: Token): boolean => cueOf(bare(t.text)) !== undefined;
+/** What was said before the number of a thing: that it is bought, or "Which model is your machine?". */
+function isOfAThing(said: string): boolean {
+  const words = tokens(said).map((t) => bare(t.text));
+  if (words.some((w) => cueOf(w) !== undefined)) return false;
+  return ORDERS.test(said) || (said.endsWith('?') && words.some((w) => REFERENCE.has(w)));
+}
 
 /** The value belongs to the word for a secret beside it, before it rather than after it, and in its own sentence. */
 function kindOf(text: string, p: Place, list: readonly Token[]): Pick<Found, 'kind' | 'field'> {
@@ -136,7 +141,7 @@ export function marks(text: string, answer: string, found: readonly Found[], bef
     if (isAddress(value) || EXAMPLE.test(value) || /^https?:\/\/[^@]*$/.test(value)) continue;
     if (!/[\p{L}\d]/u.test(value)) continue;
     if (isMoment(value, `${before}\n${text}`) || COURTESY.test(value)) continue;
-    if (value === text.trim() && hasDigit(value) && ORDERS.test(last) && !tokens(last).some(isCue)) continue;
+    if (value === text.trim() && hasDigit(value) && isOfAThing(last)) continue;
     // "Password" is the name of what is looked for.
     if (tokens(value).length === 1 && !hasDigit(value) && cueOf(bare(value)) !== undefined) continue;
     for (const p of placesOf(text, value)) {
