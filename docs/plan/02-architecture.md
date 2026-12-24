@@ -60,7 +60,7 @@ These are the rules every lane is judged against. They come from the failures fo
 ```
                          iPhone app, Mac app (SwiftUI)           other client: xinu CLI
                               |  WebSocket events + HTTPS, device-key auth
-                              |  over the private network (Tailscale Serve -> 127.0.0.1)
+                              |  over the private network (Tailscale Serve -> 127.0.0.1); spike E22 and R-331
                               v
 +--------------------------------------------------------------------------------------------------+
 | xinud  (TypeScript on Node LTS, one process, started by the helper, inside the signed app bundle)|
@@ -195,7 +195,8 @@ These are the rules every lane is judged against. They come from the failures fo
   public keys, both screens show six digits, and the owner confirms the match on both; until then no key is active and
   the phone is told that pairing is pending. The device is then enrolled until it is revoked, which closes its live
   connections within five seconds. A Mac pairs by showing a code that the phone scans and signs, or at Xinu Host with
-  six digits when no phone is paired yet. An offer is signed with its own times and used once. Every approval key has an
+  six digits when no phone is paired yet. Any device that can approve enrols another from anywhere, and every other
+  device is told (R-333). An offer is signed with its own times and used once. Every approval key has an
   id for good, and enrolling, replacing, dropping and revoking name it (R-111).
 - **xinu CLI:** the same protocol in a terminal. It is the builders' test client and the owner's fallback. It can chat,
   read, deny, revoke a device, pause, stop and diagnose. It can never approve.
@@ -969,6 +970,9 @@ then on.
   are jobs of the scheduler, in the command sandbox with a supplied Python. Nothing of it stays up between runs. A
   step has no socket and no key: the daemon makes each request, for fixed addresses or on one signed line for each
   use. It shows itself through cards, and through pages and forms that the apps draw from data (R-280 to R-284).
+  One path leads from a wish to such a thing and names the lane of each step (R-335). A pinned base kit of packages
+  asks nothing, a step says what a sound result looks like so that an empty or old one is a failure, a job may feed
+  a system a file, and a step may run only by hand (R-336, R-337).
 - **No heartbeat.** A watcher is a script with a wake gate: it runs deterministic checks and wakes a model only when a
   condition holds. `gated_out` means the gate said no before any model call; `nothing_to_do` means a model ran and found
   nothing. Neither notifies the owner.
@@ -1076,6 +1080,11 @@ owner interventions.
   no automatic login and other workloads under another account, which may include another installation (section
   16). `xinud` lowers the priority of its own background work
   when the machine is loaded, admits fewer runs, and never assumes it has the machine to itself.
+- **Staying up and coming back** (R-332, D108). The host is a laptop with its lid closed. Xinu Host checks the
+  settings that keep it awake and bring it back after a power failure and shows each as a row of Health. On battery
+  the daemon goes on, says so under 20 percent and pauses under 10. "Restart the Mac" is the owner's signed act that
+  pauses, tells every device when the Mac is expected back, and leaves the restart to the administrator's hand. The
+  sign-ins after it are made at the Mac, or from elsewhere through a door of the system that lane L85a measures.
 - **After a reboot** such a host shows its disk-unlock screen and nothing runs until the owner logs in once. The daemon
   cannot report this itself, so the phone keeps a pending local notification. It fires 30 minutes after the next
   delivery the daemon told it to expect, or after 26 hours of silence, whichever is earlier, and says that the Mac may
@@ -1112,8 +1121,13 @@ owner interventions.
 - **Dates.** Health lists every clock that can stop something in one place: the phone build, the Mac profile, the
   developer membership, the host's private-network key, sign-ins, grants and the restore drill. Each has a notice 14
   days ahead. Another row says when macOS may restart the host by itself.
-- **Updates.** Xinu Host updates on the owner's action, from a signed and notarised build whose signature is checked at
-  install. An update check inside the app comes with the hardening work.
+- **Updates.** Xinu Host updates on the owner's signed act in either app, from anywhere, from a signed and notarised
+  build that the helper checks itself. A build that is not good after 2 minutes is left for the one before, by the
+  helper itself when the data did not change shape. App and daemon state the protocol range they speak; a side that
+  is too old says so and keeps its mirror, its outbox and Stop (R-334, lane L86, before the gate "Daily").
+- **Long work** runs in legs of 50 steps: at each boundary code writes a checkpoint and lets the run go on while its
+  budget, its deadline and its mandate allow, and otherwise makes it wait with the reason (R-338, lane L87). When no
+  route works the bot says which kind of "not yet" it is and what it can do instead (R-339).
 - **The phone build.** TestFlight carries beta builds. Continued personal use rests on a build signed for the owner's
   registered devices, which lasts a year. The daemon, not a hosted schedule, tracks when the installed build expires and
   raises a card 14 days before. If the host is down, the phone's own local notification covers it.

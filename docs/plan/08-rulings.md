@@ -2884,3 +2884,275 @@ reach of another's.
 4. Lane L31 is the container tier alone and stays on demand (R-126).
 5. If E11 fails on the picture, the input or the network, L60 is `blocked` with that reason, the owner is told that a
    second Mac is the way to a Mac of the bot's own, and nothing weaker takes the guest's place.
+
+## 24. The plan judged as one product: the owner's journeys
+
+The plan was written in many pieces. It was then read once as one product, from the owner's chair: thirty requests
+were walked from the message on the phone to the finished result, and every step was marked `works`, `vague`,
+`missing`, `forbidden` or `late` (`CHANGES.md`, entry 180). Rules R-330 to R-343 repair what did not hold. They add
+three lanes, L85 to L87, and change the order of two. Section 23 is kept for the vault. The way to the host was
+decided by the owner while this section was written: the connection is built into our apps and the daemon (iroh),
+with a relay of the owner's own and the maker's public one and a switch between them. Spike E22 measures it and
+writes the change (section 25). This section says what the journeys need from it and changes neither D22 nor R-080. Where a rule here names a brief, that brief takes the change when its slice opens
+(`CHANGES.md`, entries 182 to 185); what a lane in work must hold now is R-343.
+
+**R-330. The owner's journeys are the acceptance of the product.** `06-verification.md`, section 4.27, holds thirty
+numbered journeys, OJ1 to OJ30, each with what is done, from which device and network, and a pass limit. A phase gate
+is signed only when the journeys of that phase pass on the real host, and those marked "away" are run with the phone
+on mobile data and the Mac on a network that is not the host's. No scenario of `01-product.md` is replaced: a
+scenario says what a bot does for the owner, a journey says that the whole product still does it from elsewhere,
+after a fault, on both apps. A journey that cannot be run yet is listed as open with its reason, never as passed.
+
+**R-331. What the journeys need from the way to the host.** The owner's word of 2026-12-23: no private-network app
+and no VPN on the phone; the connection is built into our apps and is secure, reliable and free or very cheap. The
+choice is iroh in the apps and at the host, with a relay of the owner's own and the maker's public one, and a switch;
+E22 writes it. The journeys need the following from it. E22 measures each, and a need it cannot hold is said to the
+owner with the result:
+
+1. **Nothing to install or switch on.** No other app, no VPN profile and no system setting on the iPhone or the Mac.
+   It works while another VPN is on: a phone runs one VPN at a time, by the vendor's own page
+   (https://tailscale.com/kb/1105/other-vpns, read 2026-12-23), so a way that is itself a VPN fails journey OJ6.
+2. **Any network.** Mobile data, a hotel, an office: outbound TCP on port 443 alone is enough, and UDP only makes it
+   faster. After the sign-in page of a guest network is passed, the connection is back within 5 seconds with no tap in
+   our app; while the page is in the way the app says "This network wants you to sign in first".
+3. **Our key, end to end.** The app speaks only to the daemon whose key it pinned at pairing, and checks it in every
+   handshake, in every installation and not only on a shared host (D86). A relay or a maker's server sees no content
+   and cannot stand in for the daemon. An unpaired caller gets the greeting and the pairing routes and nothing else,
+   also when the daemon can be reached from the public internet; a flood of such callers cannot slow a paired device.
+4. **No date that locks the owner out.** No key, sign-in or licence of the maker runs out in a way that needs
+   somebody at the host. A date that can stop the connection is a row of "Dates" 14 days ahead (R-122) and can be
+   renewed from either app.
+5. **A relay may be down.** With one relay gone the other carries the connection within 10 seconds, with no tap. With
+   both gone a device on the host's own network still connects, and elsewhere the app says in one sentence that the
+   Mac cannot be reached. Nothing of the maker's has to answer for two paired devices to find each other through
+   the owner's relay.
+6. **Inside the daemon, once for each installation.** The host side runs in the installation's own account with no
+   root service and no machine-wide client, so two installations on one host share no listener, no identity and no
+   setting, and each is reached only by its own apps. It starts with the daemon and needs nobody signed in to the
+   maker's app.
+7. **The friend.** A hosted person needs no account at any maker beyond what pairing gives them, sees no device of
+   the operator, and reaches their own daemon only. The operator shares nothing by hand for them.
+8. **The Mac away from home** uses the same code as the phone, in a sandboxed app, with no system extension.
+9. **Figures.** From app in front to first frame: 2 seconds on mobile data, 5 after a cold start. A change between
+   Wi-Fi and mobile data loses and doubles nothing (the 200 cuts of spike E7, run again over this connection). The
+   live view keeps the figures of spike E16. A file of 100 MB arrives. An idle connection costs the phone no wake-up
+   of its own.
+10. **Cost.** Free, or at most a few dollars a month for the owner and the friend together, the owner's relay
+    included, with no price that grows with use beyond a stated ceiling.
+11. **It is not the door for an administrator.** Signing in to the host after a restart needs a way that works before
+    the daemon runs (R-332). The built-in connection starts with the daemon, so it is not that door.
+12. **The owner's relay is the first server in the design** (D22 said there was none). It passes sealed bytes and
+    nothing else: it holds no key, no account, no name of a bot and no content in any log; it serves both
+    installations without telling them apart; and losing it, or having it taken, costs reach and nothing more. The
+    switch to the public relay and back is a setting in the apps and at the host that needs nobody at the Mac. It is
+    updated and watched like any part of the product, and its bill is a row of "Dates".
+
+Until E22's change is merged, every lane keeps the transport behind one seam (R-343, point 1), and the journeys OJ5 to OJ10
+are open with these needs as their pass limits.
+
+**R-332. The host stays up, and comes back.** The host is a laptop, normally locked, with disk encryption and no
+automatic login (SEC-018). Today a restart ends everything until somebody signs in at the Mac twice, three times with
+a hosted person, and no rule keeps the Mac awake. For a product used from elsewhere that is the weakest link.
+
+1. **Readiness is checked by code.** Xinu Host reads and shows, as rows of Health with one sentence each: on mains
+   power, and the battery's level when not; sleep on mains power off; the lid's setting, with the display state the
+   measurement of point 6 found to keep the Mac awake; restart after a power failure on (`autorestart`, in Apple's
+   manual page of `pmset`); automatic installing of macOS updates off; the clock in step. A row that is wrong raises
+   one notice. Xinu Host holds the system's keep-awake assertion while the daemon runs. Nothing is changed for the
+   owner: each row names the setting and "Set up" walks them once (R-118).
+2. **The battery is the first answer to a power cut.** On battery the daemon goes on. Under 20 percent it stops new
+   background work and says so once; under 10 percent it pauses, finishes what is being dispatched, and tells every
+   paired device "The Mac is about to switch off" before macOS does.
+3. **A planned restart is one act.** "Restart the Mac" in either app is the owner's signed act: the daemon pauses,
+   waits for dispatches in flight, parks runs, tells every device when it expects to be back, and only then is the
+   restart made. It is made with the system's authenticated restart, so that the disk is open after it (Apple's
+   manual page of `fdesetup`, verb `authrestart`, read on macOS 27, 2026-12-23). That command needs an administrator
+   and the password, so it is the administrator's own hand, at the Mac or from elsewhere; no bot, tool or schedule
+   starts one. A phone that was told a time fires its quiet notice 10 minutes after it instead of after 26 hours
+   (R-122).
+4. **Signing in after a restart** is needed for each account before its installation runs (R-260). The operator signs
+   in a hosted account as well as their own, and holds its password for that (R-342). From elsewhere this works only
+   through a door of the system that runs before anybody is signed in: the system's own remote login and screen
+   sharing, for an administrator, reached over a network service that starts at boot. The vendor's table says its
+   two app variants do not run before login and its plain daemon does
+   (https://tailscale.com/kb/1065/macos-variants, read 2026-12-23). The built-in connection of R-331 starts with the
+   daemon and is no such door either. Lane L85a measures which door works on the real
+   host and SEC-341 bounds it; until it has, a restart needs a person at the Mac, and the plan says so.
+5. **After a power cut with an empty battery, or a panic,** the disk is locked before macOS starts. From macOS 26 the
+   disk can be unlocked over the system's remote login with the account's password, from a device on the host's own
+   network (Apple's manual page `apple_ssh_and_filevault`, read on macOS 27, 2026-12-23). From elsewhere that needs a
+   second device at home that is reachable, which the owner may or may not have. Without one the host waits for the
+   owner, the phone says within 10 minutes of the next expected delivery that the Mac is quiet, and the outbox keeps
+   what was written.
+6. **Measured first.** L85a runs on the host with the owner's go-ahead: lid closed on mains with no display for 24
+   hours; `authrestart` and what runs at the login window; a sign-in to each of two accounts from another network; a
+   cold start with the disk locked and the unlock over remote login; the time from restart to first answer. Its
+   result fixes the rows of point 1 and the door of point 4.
+7. **The choice that stays the owner's** is in `01-product.md`, section 7: keep disk encryption with no automatic
+   login (this rule), or let the Mac sign in by itself after any restart at the price that a stolen Mac is protected
+   by its lock screen alone. The plan builds the first and offers the second in no screen.
+
+**R-333. Two devices can approve, and either enrols a third.** A device that holds an approval key can enrol another
+device, phone or Mac, from anywhere: the new device shows a code, the approver scans or types it, both show six
+digits, and the approver signs the `PairingOffer` (R-111). The code at Xinu Host stays the way for the first device
+and for an owner who has none left. "Set up" asks for a second approver (a Mac with Touch ID, or a second phone)
+before the first real account, and Health says "Only one device can approve" until there is one. Every enrolment is a
+notice on every other device, with "This was not me", which revokes within 5 seconds. A lost phone is then one tap on
+the other device, and the new phone is enrolled from it the same day. With no approver left the owner denies, pauses
+and revokes from the CLI or at the host and enrols at the host on return; nothing else can add a device, and the
+recovery key enrols nobody from elsewhere.
+
+**R-334. Apps and daemon of different ages, and updates with a way back before daily use.**
+
+1. **Versions.** The greeting carries the protocol range each side speaks. A daemon serves apps of the two releases
+   before its own; an app speaks to a daemon one release older or newer. Outside that the app says which side to
+   update and still shows its mirror, its outbox and Stop. An older app never gets a weaker check: what it cannot
+   sign in the new form it cannot approve.
+2. **Updating from elsewhere.** The update of Xinu Host and the daemon is the owner's signed act in either app, with
+   the checks, the snapshot, the two minutes and the kept previous build of L33's rules 3 to 9. Local authentication
+   at the Mac is replaced by the approval key's signature on the `release` body (R-263), which the helper checks
+   itself. If the new build is not good in 2 minutes the helper goes back to the previous build by itself when the
+   schema did not change, and says so; across a schema change it waits and offers the way back in the app.
+3. **Order.** This is lane L86, built in Phase 3 before the gate "Daily", because a product in daily use is updated
+   many times before Phase 6. L33 keeps the drills, the soak and the hardening and runs L86's tests again.
+4. **The phone's own build** has two clocks, 90 days for a test build and a year for a registered one (R-090). Both
+   stay rows of "Dates"; the daemon also keeps serving the build before, so a bad app build is left by installing
+   the earlier one.
+
+**R-335. One path from a wish to a thing that keeps running.** "Build me a screen of the market every morning", "a
+small app for my running", "a script that renames my scans" all take the same path, and the bot says at each step
+where it is:
+
+| Step | What happens | Owner |
+|---|---|---|
+| 1. The wish | The bot settles what will be read at the end to know it works (R-178), asks once for all that is missing, and picks the form by code-read facts: a reminder (R-165), a job (R-166), a system (R-280), a skill (L27), a document (R-193) | L05, L19a |
+| 2. The project | Anything the owner may want again is a system: a folder in `home/`, a commit for each version. A run's workspace is scratch and never holds the only copy: before a run ends, code that the owner was told "is ready" has been proposed as a system or handed over as a file | L41a |
+| 3. The sandbox | The command sandbox with the supplied Python and the base kit (R-336); no socket; requests through the daemon on signed lines (R-282) | L07, L41a |
+| 4. Tests | A version exists only when its tests pass; a system with a book also passes the three checks (R-284); a step states what a sound result looks like (R-337) | L41a |
+| 5. One sheet | Free, full access or one mandate, as L41's rule 5 says; packages resolved before the owner is asked, so the owner signs once | L42 |
+| 6. It runs | As steps of the scheduler, or by hand: a step may have the trigger `manual` and run only from the chat, the screen "Systems" or a button | L19a, L41a |
+| 7. It shows | Cards from the first run; pages the apps draw, on iPhone and Mac, from Phase 4 (R-341) | L41a, L41b |
+| 8. Upkeep | Health from the run log, one repair within bounds (R-283), a new version inside the sheet with no question, Roll back | L41a |
+| 9. The end | Pause, Remove with 30 days of Undo, purge by source | L41a |
+
+Two limits stay, and the bot says them when a wish meets one. A page is data the apps draw and never HTML or script
+of a bot (R-270): the apps hold approval keys, and a page that could draw anything could draw an approval. A system
+sleeps between runs and holds no socket: something that must listen all day is a watch that runs every few minutes,
+and code from outside or code that must be compiled waits for the container (L31), which such a wish now opens
+(R-339). To make pages less narrow two blocks are added: `picture`, a PNG the step drew itself and wrote under
+`out/`, at most 2 MB, and `section`, a titled group that the app can fold. Nothing in them loads from outside.
+
+**R-336. No question for what the release vouches for, and one question for the rest.**
+
+1. **The base kit.** The release pins one environment of well-known packages for numbers, tables, charts and office
+   files, named with every wheel and digest in the reviewed file `daemon/src/systems/toolchain.json` and proved by CI
+   to meet R-281 (wheels only, each at least 7 days old at release). It is installed when the first run needs it,
+   checked by digest, read-only. Using it asks nothing, in a run's shell and in a system: it is part of the signed
+   build, as the tools are.
+2. **Packages beyond it, in a run.** The shell uses R-281's resolve: one card names every wheel the run wants, those
+   pulled in by others included, and one answer covers them all for that bot. L07's rule 17 asked once for each
+   package; for the owner's own request that was five questions where one is enough.
+3. **A request that asks.** A line of use may be `GET` with a path prefix, as before, or `POST` to one exact path with
+   the kind `query` and a body of at most 16 KB, for the many data services that take their question in a body. The
+   sheet says in words: "It sends a question to [origin and path] on each run. The site decides what that does." No
+   other method exists, and a credential still belongs to one line (R-282).
+
+**R-337. A result that is empty or old is a failure, and a job can feed a system.**
+
+1. A step may state `expects`: the oldest `asOf` it may return, the fewest rows, marks or bytes. Code checks the
+   result against it before the commit of L41's rule 14. A miss ends the occurrence `failed` with `stale_result` or
+   `empty_result`, so a source that changed its format reaches health and repair (R-283) instead of a quiet report
+   of nothing. A system with a line of use must state `expects` for the step that fetches.
+2. **Feeds.** Data that only a browser can fetch (a site with no interface) is pulled by a job of the scheduler under
+   a mandate, with the browser tools and a kept login the owner set to "Always" (R-195), at most once a day (R-166).
+   Its delivery may name a system and one of its feeds. Code then places the file in that system's `in/feeds/<name>/`
+   as `untrusted` data, at most 20 MB, the last 30 kept; a step reads it and nothing runs it. The sheet of the system
+   names each feed.
+
+**R-338. Long work goes on by itself inside its limits.** A run ended `failed` at 50 steps (L03, rule 6), so work of
+several hours stopped and asked. From now on the step limit is a figure of the run's plan and a boundary, not an end:
+
+1. A run the owner started, or one under a mandate, works in **legs** of 50 steps. At the end of a leg code writes a
+   checkpoint (what is done, what is next, the files and child tasks, from the flush turn of R-117), starts a new
+   session with it, and goes on.
+2. It goes on only while all of these hold, checked by code at every boundary: the budget of the run and the day, the
+   deadline (8 hours by default, 24 at most, the owner's word or the mandate sets it), pause and the mandate still in
+   force, and progress: the leg ended neither by `repeated_call` nor by `failure_limit`, and its checkpoint differs
+   from the one before.
+3. The owner sees one line of progress for each leg in the thread and nothing else, and can stop at any time. A run
+   that may not go on waits as `needs_owner` with `limit` and the reason; it does not fail.
+4. Children are two at a time and six for each leg; depth stays one. A leg boundary cancels no child.
+5. After a crash the run resumes in the same leg from the log (L03), and the three recoveries that make a
+   `crash_loop` are counted for each leg.
+6. A run that somebody else's message started, and a run of an automation without a mandate, keep the hard end at 50
+   steps.
+
+**R-339. "Not yet" is an answer with a reason and a next step.** When no route works the bot stops plainly (R-178)
+and says which of four it is, from a field that code sets and not from its own guess: `not_built` (with the name of
+what is missing in the owner's words), `not_allowed` (with the rule in one sentence and who can change it),
+`needs_you` (with the one thing), or `no_route` (with what was tried). It then offers the nearest thing it can do
+now, and, where a system, a job or a skill would do it, offers to build that. Every `not_built` answer is a row of
+the list "Wishes" (the request's kind, the tool that answered `unsupported`, the day; no text of the owner), which
+the owner sees in Settings. A lane that waits on demand (R-126) is opened from that list: its row is the "real task
+that failed". Nothing is promised that is not in the plan.
+
+**R-340. A bot made in conversation, with a face.** "Make me a bot that ..." in any chat starts the designer of
+scenario S9 in that chat; the screen is a second door to the same thing. The sheet the owner signs holds the name,
+the voice, the tools, the model, what it remembers and its face. A face is a symbol and a colour that code picks
+from the name, or a picture the owner sends, which the helper scales, strips and stores in the bot's folder. A drawn
+picture is offered only when the owner has connected a service that draws; it is stored the same way and loads
+nothing from outside (R-270). `BOT.yaml` gains `avatar`. The roster, the thread and a push show it on both apps.
+
+**R-341. The order of building.** What the owner asked for most, bots that build and bots made by talking, sat in
+Phase 5 behind polish. Nothing they need is built later than Phase 3. So:
+
+1. **L27, skills, self-improvement and the designer,** moves from Phase 5 to Phase 3, after L19a. Its needs (L07,
+   L11, L12, L19a) do not change. S9 passes in full at the Phase 3 gate.
+2. **L41b, pages and small apps,** moves from Phase 5 to Phase 4 and needs L41a, L09b and L35a. It no longer waits
+   for L25a and L35b: the screen "Systems" and the blocks are built in the shared packages for both apps at once.
+3. **L85, the host stays up and comes back.** L85a, the measurement, runs in Phase 0 beside E3 and E6, which are on
+   the host already. L85b is built in Phase 2, needs L08 and L09b, and is part of the Phase 2 gate: no real account
+   on a host that does not come back.
+4. **L86, updates from elsewhere,** is built in Phase 3, needs L08, L09b, L34 and L35a, and is part of the gate
+   "Daily".
+5. **L87, long work and "not yet",** is built in Phase 2, needs L03, L05, L07 and L14.
+6. **R-333 and R-334, point 1,** are taken in by L02, L09a and L35a (R-343).
+7. No must-have now waits behind an optional thing: L25c, L26, L35b, L28b and L44 need nothing above and nothing
+   above needs them.
+
+**R-342. A hosted person: the separation stays, the hiding goes.** The owner accepts that the operator could see a
+hosted person's data, and D84 already says so to the person. Everything that keeps two installations apart stays as
+ruled: the account and the volume (R-260), the registry (R-242), the pinned key (R-244, D86), one pairing in the app
+(R-245), the warden (R-246), own release folders (R-254) and the whole isolation suite (L71). Four duties existed
+mainly so that the operator need not be trusted. They are made lighter:
+
+1. **The copy off the host.** A hosted installation's nightly sets may go to a destination the operator provides,
+   sealed as now. The carried copy on the person's own device (R-252) becomes a choice: no `late` in Health, no wait
+   on a further account, no nag to "open the app on Wi-Fi". "Take a copy with me" stays, and so does leaving with it.
+2. **The recovery key** is still made on the person's phone, which costs nothing. The drill is the owner's own
+   (R-118): part of the key typed at set-up and the whole key within 7 days, and no more often than the owner does.
+3. **A new build** is placed after the installation's own backup at a quiet hour when the person has agreed once to
+   "Keep my bot current". They are told each time and may switch to being asked. Two installations then do not stay
+   on different builds because one person did not tap.
+4. **Help after a restart and a lost phone.** The operator signs in the hosted account after a restart and reads out
+   the one code for a new phone; the rehearsals of ST-175 and ST-176 may use the operator for exactly that.
+
+The notice of R-247 changes in two sentences only: "Your recovery key is made on this phone. A backup copy is kept
+where [name] keeps theirs, sealed with your key; you can take a copy of your own at any time." Lines 4 and 5 of
+R-256 are read with points 1 and 4. What the operator's command prints (R-247) and that it reads no store (R-241)
+stay: they cost nothing and keep one person's tooling out of the other's data.
+
+**R-343. What the lanes in work take in now.** Seven lanes are being built: L02, L03, L04, L05, L06, L08 and L09a.
+Each item is cheap now and dear after the lane froze. Nothing else in this section touches them.
+
+| # | Lane | Takes in |
+|---|---|---|
+| 1 | L02, L09a, L08 | **One seam for the way to the host.** The gateway takes connections from one `Listener` interface and the apps dial through one `Transport` protocol of the shared packages; nothing else knows which maker carries the bytes or asks whether a VPN is on. The daemon's key is checked end to end in every installation, not only a hosted one (R-331, point 3) |
+| 2 | L02, L09a | **Versions in the greeting.** `POST /hello` and the first frame carry `{min, max}` of the protocol; the answer `client_too_old` or `daemon_too_old` leaves the mirror, the outbox and Stop usable (R-334, point 1) |
+| 3 | L02, L09a | **Any approver signs an offer.** A `PairingOffer` names the kind of the new device and is signed by any enrolled approval key; no code assumes that a phone signs for a Mac. Each enrolment emits one event to every other device (R-333) |
+| 4 | L03 | **The step limit is a field of the run.** `runs` holds `step_limit` and `leg`, set by `RunPlanner`; the counters of rule 6 are read for the leg. The reason `step_limit` ends a run only where the plan says so. L87 builds the rest (R-338) |
+| 5 | L03, L08 | **A planned stop that says when it is back.** Pause accepts an expected time, which goes out as `nextExpectedAt` to every device before the daemon stops (R-332, point 3) |
+| 6 | L05 | **The answer "not yet" has a kind.** The harness text and the tool result `unsupported` carry one of the four kinds of R-339 as a field; the list and the offers are L87's |
+| 7 | L08 | **Health takes rows it does not know,** as "Set up" does (`CHANGES.md`, entry 85): L85b adds the readiness rows with no change to the screen |
+
+L04 and L06 take in nothing.
