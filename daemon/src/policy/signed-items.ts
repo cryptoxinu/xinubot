@@ -1,5 +1,11 @@
-import type { Json, OwnerLimit, OwnerPolicy, OwnerSigned } from '@xinu/proto';
-import { canonicalJson, parseSignedBody, sha256Hex, verifySignature } from '@xinu/proto/signing';
+import type { ActionContent, Json, OwnerLimit, OwnerSigned } from '@xinu/proto';
+import {
+  actionDigest,
+  canonicalJson,
+  parseSignedBody,
+  sha256Hex,
+  verifySignature,
+} from '@xinu/proto/signing';
 import { type Reader, epochOf, findRun, isActive } from '../engine/rows.ts';
 
 /** Accepted risk 20: the item by which a key of the Mac that runs Xinu Host counts (rule 28). */
@@ -8,6 +14,8 @@ export const HOST_APPROVAL = 'mac_approval_on_host';
 /** What `policy_items.signature` keeps: the signature, and the text whose digest was signed. */
 export interface KeptSignature extends Pick<OwnerSigned, 'body' | 'keyId' | 'signature'> {
   diff: string;
+  /** Of a bot that the owner made by approving an action: that action. Its text is `diff`. */
+  action?: ActionContent;
 }
 
 /** `false`: unsigned or altered. `lapsed`: the owner signed it, with a key or before a restore that ended it. */
@@ -88,14 +96,15 @@ function check(r: Reader, i: Stored): Checked {
   if (typeof i.signature !== 'string') return UNSIGNED;
   try {
     const kept = JSON.parse(i.signature) as KeptSignature;
-    const body = parseSignedBody(kept.body, ['policy', 'limit']);
-    const says = body.kind === 'limit' ? saysLimit(body, i) : saysChange(body, kept, i);
+    const body = parseSignedBody(kept.body, ['policy', 'limit', 'proposal', 'approval']);
+    const says = saysSo(body, kept, i);
     const signer = signerOf(r, kept, i.key);
     if (!says || signer === null || body.deviceId !== signer.deviceId) return UNSIGNED;
     return {
       trust: signer.counts && body.epoch === epochOf(r) ? 'in_force' : 'lapsed',
       // The body of a limit names no version of the policy, and no two are signed at one time.
-      revision: body.kind === 'limit' ? body.expiresAt : body.policyVersion + 1,
+      // What a bot begins with comes before every change of it.
+      revision: body.kind === 'limit' ? body.expiresAt : body.kind === 'policy' ? body.policyVersion + 1 : 0,
     };
   } catch {
     return UNSIGNED;
@@ -108,10 +117,29 @@ const saysLimit = (body: OwnerLimit, i: Stored): boolean =>
   i.kind === 'limit' &&
   limitKey(body.limit, body.runId) === i.key &&
   canonicalJson(i.value) === canonicalJson({ ceilingMicro: body.ceilingMicro });
-const saysChange = (body: OwnerPolicy, kept: KeptSignature, i: Stored): boolean =>
-  i.kind !== 'limit' &&
-  body.diffDigest === sha256Hex(kept.diff) &&
-  kept.diff.split('\n').some((line) => saysItem(line, i));
+/** How the text begins with which the owner is asked for a new bot. */
+export const newBotLine = (slug: string): string => `A new bot: ${slug}\n`;
+
+type SignedBody = ReturnType<typeof parseSignedBody<'policy' | 'limit' | 'proposal' | 'approval'>>;
+function saysSo(body: SignedBody, kept: KeptSignature, i: Stored): boolean {
+  if (body.kind === 'limit') return saysLimit(body, i);
+  if (i.kind === 'limit' || !kept.diff.split('\n').some((line) => saysItem(line, i))) return false;
+  if (body.kind === 'policy') return body.diffDigest === sha256Hex(kept.diff);
+  // The proposal of a skill whose card held its whole new text and this setting of it.
+  if (i.kind === 'thing_setting')
+    return i.key.startsWith('skill:') && body.kind === 'proposal' && body.diffDigest === sha256Hex(kept.diff);
+  // The rest is how a new bot comes: in a proposal, or in the one action that makes bots.
+  if (i.kind !== 'bot_permission' || !kept.diff.startsWith(newBotLine(i.key.split('.', 1)[0] ?? '')))
+    return false;
+  if (body.kind === 'proposal') return body.diffDigest === sha256Hex(kept.diff);
+  const { action } = kept;
+  return (
+    action?.tool === 'bot_admin' &&
+    action.operation === 'create' &&
+    action.payloadSha256 === sha256Hex(kept.diff) &&
+    body.digest === actionDigest(action)
+  );
+}
 
 const SYSTEM_LIMITS = ['day', 'month', 'unattended_day'];
 const NAMED_LIMIT = /^(?:bot_day:[\w-]{1,64}|automation:[\w-]{1,64}\/[\w-]{1,64})$/;
@@ -185,7 +213,8 @@ export function itemsInForce(r: Reader, of?: string): ItemInForce[] {
   });
 }
 
-function saysItem(line: string, i: Stored): boolean {
+/** Whether a line of a signed text puts this item in force. */
+export function saysItem(line: string, i: Pick<Stored, 'kind' | 'key' | 'value'>): boolean {
   const said = line.endsWith(LOOSENS) ? line.slice(0, -LOOSENS.length) : line;
   return said.startsWith(`${i.kind} ${i.key}: `) && said.endsWith(` -> ${shown(i.value)}`);
 }
@@ -204,7 +233,10 @@ function counting({
     if (value === false) return true;
     return value === 'allow' ? undefined : value;
   }
-  if (kind === 'bot_permission' && TOOLS_KEY.test(key)) return trust === false ? [] : value;
+  if (kind === 'bot_permission') {
+    if (botItemCounts(key, trust)) return value;
+    return trust === false && TOOLS_KEY.test(key) ? [] : undefined;
+  }
   return undefined;
 }
 export const countingItems = (r: Reader, kind: string): { key: string; value: Json }[] =>
@@ -217,7 +249,17 @@ export function countingValue(r: Reader, kind: string, key: string): Json | unde
   return item === null ? undefined : counting({ ...item, kind, value: item.value as Json });
 }
 
+/** The bot that every installation begins with. It has both spaces and may ask for any tool before anything is signed. */
+export const FIRST_BOT = 'primary';
 const TOOLS_KEY = /\.tools\.allow$/;
+const isListOfFirst = (key: string): boolean =>
+  key === `${FIRST_BOT}.tools.allow` || key === `${FIRST_BOT}.spaces`;
+/**
+ * Whether an item of a bot counts with what its signature is worth now. One whose signature has ended gives nothing. A
+ * list of the first bot only takes away from what it has without any, so that one goes on.
+ */
+export const botItemCounts = (key: string, trust: Trust): boolean =>
+  trust === 'in_force' || (trust === 'lapsed' && isListOfFirst(key));
 /** Whether an item of these kinds counts for nothing, or for less than it says, because of its signature. */
 export function isBroken(r: Reader, { kind, key, value, trust }: ItemInForce): boolean {
   if (trust === 'in_force') return false;
@@ -227,8 +269,8 @@ export function isBroken(r: Reader, { kind, key, value, trust }: ItemInForce): b
       if (key === 'undo_seconds') return typeof value === 'number' && value < DEFAULT_UNDO_SECONDS;
       return value === 'allow' || value === false;
     case 'bot_permission':
-      // So does a list of tools as long as it is the signed one.
-      return !TOOLS_KEY.test(key) || trust === false;
+      // So does a list of the first bot.
+      return !botItemCounts(key, trust) && !(Array.isArray(value) && value.length === 0);
     case 'provider_entry':
       return true;
     case 'limit': {
@@ -246,3 +288,9 @@ export const brokenItems = (r: Reader): string[] =>
   itemsInForce(r)
     .filter((i) => isBroken(r, i))
     .map(({ key }) => key);
+
+/** What the owner once signed for bots and what gives them nothing now, as its signature has ended since. */
+export const endedRights = (r: Reader): { kind: 'bot_permission'; key: string; value: Json }[] =>
+  itemsInForce(r, 'bot_permission')
+    .filter((i) => i.trust === 'lapsed' && isBroken(r, i))
+    .map(({ key, value }) => ({ kind: 'bot_permission', key, value }));

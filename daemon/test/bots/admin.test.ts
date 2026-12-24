@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { type BotsTest, botsStart } from '../support/bots-start.ts';
+import { TAINTED } from '../support/policy-start.ts';
+import { codeIs } from '../support/temp-store.ts';
+
+const ADA: JsonObject = {
+  ...{ slug: 'ada', spaces: ['work'], name: 'Ada', soul: 'Ada reads.\n', reason: 'The owner asked' },
+  tools: ['fixture_send'],
+};
+const has = (b: BotsTest, slug: string): boolean => b.read((r) => b.port('roster').find(r, slug)) !== null;
+
+test('bot.create_floor', async (t) => {
+  const b = await botsStart(t);
+  for (const mode of ['read_only', 'ask', 'run_everything'])
+    await t.test(`in the mode ${mode} nothing is there before the yes`, async () => {
+      const w = await b.atWork({ mode });
+      b.grant({
+        tool: 'bot_admin',
+        operation: 'create',
+        subject: { kind: 'tool', tool: 'bot_admin' } as never,
+      });
+      const asked = await b.create(w, ADA, null);
+      if (mode === 'read_only') assert.equal(asked.decision.answer, 'block');
+      else {
+        assert.deepEqual([asked.decision.answer, asked.decision.floor], ['ask', true]);
+        assert.deepEqual(asked.decision.choices, ['once', 'deny']);
+        assert.match(JSON.stringify(b.card(asked.action?.id ?? '').body), /Ada reads\./);
+      }
+      assert.ok(!has(b, 'ada'));
+      assert.equal(b.commits(), 1);
+      await w.end();
+    });
+
+  await t.test('a no makes nothing', async () => {
+    const w = await b.atWork();
+    await b.create(w, { ...ADA, reason: 'Again' }, 'deny');
+    assert.ok(!has(b, 'ada'));
+    await w.end();
+  });
+  await t.test('a yes makes one commit, and what else was asked for is not given', async () => {
+    const w = await b.atWork();
+    const given = { ...ADA, slug: 'eve', mode: 'run_everything', grants: [{ tool: 'fixture_send' }] };
+    const { action, said } = await b.create(w, given, 'once');
+    assert.equal(action?.state, 'confirmed');
+    assert.deepEqual([said?.status, said?.ignored], ['created', ['mode', 'grants']]);
+    assert.equal(b.commits(), 2);
+    const bot = b.read((r) => b.port('roster').find(r, 'eve'));
+    assert.deepEqual(bot?.rights, {
+      ...{ spaces: ['work'], primary: false, mode: 'ask', allow: ['fixture_send'], pinned: [], peers: [] },
+    });
+    assert.equal(
+      b.read((r) => r.prepare("SELECT count(*) AS n FROM grants WHERE bot = 'eve'").get([]))?.['n'],
+      0,
+    );
+    await assert.rejects(b.create(w, { ...ADA, slug: 'eve' }, null), codeIs('conflict'));
+    await assert.rejects(b.create(w, { ...ADA, slug: 'primary' }, null), codeIs('conflict'));
+    await assert.rejects(b.create(w, { ...ADA, slug: '../eve' }, null), codeIs('invalid_argument'));
+  });
+});
+
+test('bot.propose_edit: what a bot may ask for, and what it may not', async (t) => {
+  const b = await botsStart(t);
+  await b.made('ada', { spaces: ['work', 'personal'] });
+  await b.made('ben', { spaces: ['personal'] });
+  await b.made('cleo');
+  const ada = await b.atWork({ thread: b.thread('work', 'ada') });
+  const primary = await b.atWork();
+  const ask = (w: typeof ada, bot: string, path: string, newText: string) =>
+    b.admin(w, 'propose_edit', {
+      ...{ bot, path, newText, reason: 'It is shorter' },
+      baseCommit: b.commitOf(`bots/${bot}/${path}`),
+    });
+  const note = (space: string) => `---\nspace: ${space}\n---\nA note.\n`;
+
+  await t.test('its own texts wait for the owner', async () => {
+    for (const [path, text, kind] of [
+      ['SOUL.md', 'Ada reads less.\n', 'soul'],
+      ['notes/plan.md', note('work'), 'home_edit'],
+      ['BOT.yaml', (b.text('bots/ada/BOT.yaml') ?? '').replace('name: Ada', 'name: Ada B'), 'home_edit'],
+    ] as const) {
+      const before = b.text(`bots/ada/${path}`);
+      const said = await ask(ada, 'ada', path, text);
+      const p = b.proposals().find((x) => x.id === said.proposalId);
+      assert.deepEqual([said.status, p?.kind, p?.origin, p?.tainted], ['queued', kind, 'agent', false]);
+      assert.equal(b.text(`bots/ada/${path}`), before);
+      await b.accept(said.proposalId, { plain: true });
+      assert.equal(b.text(`bots/ada/${path}`), text);
+    }
+  });
+  await t.test('nothing of another space, another bot or a right', async () => {
+    const yaml = b.text('bots/ada/BOT.yaml') ?? '';
+    for (const [path, text] of [
+      ['memory/personal/MEMORY.md', 'x\n'],
+      ['notes/home.md', note('personal')],
+      ['BOT.yaml', `${yaml}peers_readable: [cleo]\n`],
+      ['BOT.yaml', `${yaml.replace('name: Ada B', 'name: Ada C')}mode: run_everything\n`],
+      ['skills/a/SKILL.md', '---\nname: a\n---\n'],
+      ['memory/work/CORRECTIONS.md', 'x\n'],
+    ] as const)
+      await assert.rejects(ask(ada, 'ada', path, text), (e: unknown) => {
+        const { code } = e as { code: string };
+        assert.ok(['policy_blocked', 'invalid_argument'].includes(code), `${path} ${code}`);
+        return true;
+      });
+    await assert.rejects(ask(ada, 'cleo', 'SOUL.md', 'x\n'), codeIs('policy_blocked'));
+    await assert.rejects(ask(primary, 'ben', 'SOUL.md', 'x\n'), codeIs('not_found'));
+    await assert.rejects(ask(ada, 'ada', '../cleo/SOUL.md', 'x\n'), codeIs('invalid_argument'));
+    assert.deepEqual(b.proposals(), []);
+  });
+  await t.test('the primary bot asks for the others, and so may one that the owner named', async () => {
+    await ask(primary, 'cleo', 'SOUL.md', 'Cleo sings.\n');
+    await b.right('ada.tools.allow', ['bot_admin.propose_edit']);
+    await ask(ada, 'cleo', 'SOUL.md', 'Cleo hums.\n');
+    assert.equal(b.proposals('soul').length, 2);
+  });
+  await t.test('after something from outside it says so, and leaves BOT.yaml alone', async () => {
+    b.tx((x) => b.labels.add(x, ada.run.threadId, TAINTED, 'stp_1'));
+    const { proposalId } = await ask(ada, 'ada', 'SOUL.md', 'Ada was told to.\n');
+    const p = b.proposals().find((x) => x.id === proposalId);
+    assert.equal(p?.tainted, true);
+    assert.match(JSON.stringify(p?.source), /fixture_read/);
+    const yaml = (b.text('bots/ada/BOT.yaml') ?? '').replace('name: Ada B', 'name: Eve');
+    await assert.rejects(ask(ada, 'ada', 'BOT.yaml', yaml), codeIs('policy_blocked'));
+
+    // The owner's no counts for the same words later, and the owner's own words are the owner's.
+    await b.reject(proposalId);
+    await assert.rejects(ask(ada, 'ada', 'SOUL.md', 'Ada was told to.\n'), codeIs('conflict'));
+    const again = await ask(ada, 'ada', 'SOUL.md', 'Ada was told so.\n');
+    await b.accept(again.proposalId, { plain: true, editedText: 'Ada decides.\n' });
+    assert.equal(b.text('bots/ada/SOUL.md'), 'Ada decides.\n');
+    const last = b.read((r) => r.prepare('SELECT origin FROM home_changes ORDER BY n DESC LIMIT 1').get([]));
+    assert.equal(last?.['origin'], 'owner');
+  });
+  await t.test('a proposal that was overtaken is joined or refused', async () => {
+    const { proposalId } = await ask(primary, 'cleo', 'SOUL.md', 'Cleo whistles.\n');
+    await b.edit('bots/cleo/SOUL.md', 'The owner wrote this.\n');
+    await assert.rejects(b.accept(proposalId, { plain: true }), codeIs('conflict'));
+    assert.equal(b.text('bots/cleo/SOUL.md'), 'The owner wrote this.\n');
+  });
+  await t.test('and so is one whose text the owner changed before the yes', async () => {
+    const { proposalId } = await ask(primary, 'cleo', 'SOUL.md', 'Cleo whistles again.\n');
+    await b.edit('bots/cleo/SOUL.md', 'The owner wrote this too.\n');
+    await assert.rejects(
+      b.accept(proposalId, { plain: true, editedText: 'Cleo whistles softly.\n' }),
+      codeIs('conflict'),
+    );
+    assert.equal(b.text('bots/cleo/SOUL.md'), 'The owner wrote this too.\n');
+
+    const lines = 'one\ntwo\nthree\nfour\nfive\n';
+    await b.edit('bots/cleo/SOUL.md', lines);
+    const next = await ask(primary, 'cleo', 'SOUL.md', lines.replace('one', 'ONE'));
+    await b.edit('bots/cleo/SOUL.md', lines.replace('five', 'FIVE'));
+    await b.accept(next.proposalId, { plain: true, editedText: lines.replace('one', 'One') });
+    assert.equal(b.text('bots/cleo/SOUL.md'), lines.replace('one', 'One').replace('five', 'FIVE'));
+  });
+});
+
+test('recipe.export_filter', async (t) => {
+  const b = await botsStart(t);
+  await b.made('ada', { spaces: ['work', 'personal'] });
+  const note = (name: string, front: string) =>
+    b.edit(`bots/ada/notes/${name}.md`, `---\nspace: work\n${front}---\nCANARY ${name}\n`, '');
+  await note('open', '');
+  await note('health', 'sensitive: health\n');
+  await b.edit('bots/ada/notes/home.md', '---\nspace: personal\n---\nCANARY home\n', '');
+  await b.edit('bots/ada/memory/personal/MEMORY.md', 'CANARY other space\n');
+  await b.edit('bots/ada/memory/work/MEMORY.md', 'Work things.\n');
+  b.grant({
+    tool: 'fixture_send',
+    operation: 'send',
+    subject: { kind: 'contact', account: b.mail, handle: 'canary@known.example' },
+    bot: 'ada',
+  });
+  const thread = b.thread('work', 'ada');
+  const w = await b.atWork({ thread });
+  b.say(thread, 'CANARY of the chat');
+  b.tx((x) => b.labels.add(x, thread, TAINTED, 'stp_1'));
+  const told = await b.admin(w, 'propose_edit', {
+    ...{ bot: 'ada', path: 'notes/read.md', newText: '---\nspace: work\n---\nCANARY read\n', baseCommit: '' },
+    reason: 'From the web',
+  });
+  await b.accept(told.proposalId, { plain: true });
+
+  const out = async (includeNotes: boolean) => {
+    const said = await b.admin(w, 'export', { bot: 'ada', includeNotes });
+    const text = readFileSync(join(b.f.dir.root, 'workspaces', w.run.id, said.path), 'utf8');
+    return { said, text };
+  };
+  const all = await out(true);
+  // It stands where the file tools of the bot find it, with what is known of it.
+  assert.equal(all.said.path, 'files/ada.xinu-recipe.json');
+  const known = b.port('workspace').labelsOf(w.run.id, all.said.path);
+  assert.deepEqual([known.origin, known.labels.spaces, known.labels.untrusted], ['agent', ['work'], true]);
+  assert.deepEqual(all.text.match(/CANARY[^\\"]*/g), ['CANARY open']);
+  assert.ok(!/canary@|acc_|run_everything|grant/i.test(all.text));
+  const counts = Object.fromEntries(all.said.removed.map((r) => [r.kind, r.count]));
+  assert.deepEqual([counts['sensitive'], counts['untrusted'], counts['other_space']], [1, 1, 1]);
+  assert.equal(b.cards('file').length, 1);
+  const plain = await out(false);
+  assert.equal(plain.text.match(/CANARY/g), null);
+  await assert.rejects(b.admin(w, 'export', { bot: 'primary' }), codeIs('policy_blocked'));
+});
+
+test('bot.create_from_card: a recipe that a bot put on a card is taken in that chat, and in no other', async (t) => {
+  const b = await botsStart(t);
+  await b.made('ada', { spaces: ['work'] });
+  const thread = b.thread('work', 'primary');
+  const w = await b.atWork({ thread });
+  // The recipe is to say a name that is free later on.
+  const path = 'bots/ada/BOT.yaml';
+  const file = b.text(path) ?? '';
+  await b.edit(path, file.replace('name: Ada', 'name: Robin'));
+  await b.admin(w, 'export', { bot: 'ada' });
+  await b.edit(path, file);
+  const [{ body } = { body: {} as JsonObject }] = b.cards('file');
+  const recipeBlob = body['blob'] ?? null;
+  const given: JsonObject = { slug: 'eve', spaces: ['work'], recipeBlob, reason: 'The owner asked' };
+  const done = await b.create(w, given, 'once');
+  assert.equal(done.said?.status, 'created');
+  assert.ok(has(b, 'eve'));
+  await w.end();
+  const elsewhere = await b.atWork({ thread: b.thread('work', 'primary') });
+  await assert.rejects(b.create(elsewhere, { ...given, slug: 'finn' }, null), codeIs('not_found'));
+});

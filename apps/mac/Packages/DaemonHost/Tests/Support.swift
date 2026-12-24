@@ -199,7 +199,9 @@ func finish<T: Sendable>(_ clock: TestClock, _ work: @escaping @Sendable () asyn
   }
   while !isDone.withLock({ $0 }) {
     if clock.sleepers > 0 { clock.advance(0.11) }
-    await Task.yield()
+    // A time limit is a sleeper too, and what it limits works with the real disk. Without this pause a slow computer
+    // comes to the end of the limit before the work had its turn.
+    try? await Task.sleep(for: .milliseconds(2))
   }
   return await task.value
 }

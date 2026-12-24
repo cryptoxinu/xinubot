@@ -156,6 +156,7 @@ test('profiles.retired: a model that the vendor no longer lists is reported and 
     says('two', 'main'),
   ]);
   const profile = lab.profile('one', 'anthropic', { models: [settings('gone')] });
+  lab.allow('personal', 'one', { models: ['strong', 'gone'] });
   lab.price('one', 'gone', { input: 1, output: 1 });
   await lab.ready();
   const gone = at({ provider: 'one', model: 'gone' }, profile);

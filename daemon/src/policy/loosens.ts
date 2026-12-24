@@ -1,6 +1,16 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { isLocalOnlyKey, isSetting } from './settings.ts';
+import {
+  MODES,
+  isLocalOnlyKey,
+  isSetting,
+  modeOf,
+  primaryOf,
+  spacesOf,
+  spacesUnset,
+  toolsOf,
+  toolsUnset,
+} from './settings.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL, countingItems, countingValue } from './signed-items.ts';
 
 /** `<bot>/<space>/<tool>.<operation>`, where bot and space may be `*`. */
@@ -21,7 +31,11 @@ export function loosenedBy(r: Reader, items: readonly Change[]): Set<string> {
   const settings = items.filter((i) => i.kind === 'thing_setting' && SETTING_KEY.test(i.key));
   const loose = new Set(loosenedSettings(r, settings));
   for (const i of items)
-    if (!settings.includes(i) && isLooser(i, countingValue(r, i.kind, i.key))) loose.add(i.key);
+    if (
+      !settings.includes(i) &&
+      (i.kind === 'bot_permission' ? isLooserBot(r, i) : isLooser(i, countingValue(r, i.kind, i.key)))
+    )
+      loose.add(i.key);
   return loose;
 }
 
@@ -65,14 +79,32 @@ function loosenedSettings(r: Reader, changes: readonly Change[]): string[] {
 }
 
 function isLooser({ kind, key, value: after }: Change, before: unknown): boolean {
-  if (kind === 'bot_permission' && TOOLS_KEY.test(key)) {
-    if (!Array.isArray(before)) return false;
-    return !Array.isArray(after) || after.some((x) => !before.includes(x));
-  }
   if (kind !== 'thing_setting') return true;
   if (key === HOST_APPROVAL) return after !== null;
   if (key === 'undo_seconds')
     return Number(after ?? DEFAULT_UNDO_SECONDS) < Number(before ?? DEFAULT_UNDO_SECONDS);
   if (isLocalOnlyKey(key)) return after !== true && before === true;
   return true;
+}
+
+/** Judged by what the bot has before and after, with what the first bot has of which nothing is said. */
+function isLooserBot(r: Reader, { key, value }: Change): boolean {
+  const dot = key.indexOf('.');
+  const [bot, right] = [key.slice(0, dot), key.slice(dot + 1)];
+  const isMore = (had: unknown, wanted: Json): boolean =>
+    !Array.isArray(wanted) || wanted.some((x) => !Array.isArray(had) || !had.includes(x));
+  switch (right) {
+    case 'mode':
+      return MODES.findIndex((m) => m === (value ?? 'ask')) > MODES.indexOf(modeOf(r, bot));
+    case 'tools.allow': {
+      const had = toolsOf(r, bot);
+      return had !== null && isMore(had, value ?? toolsUnset(bot));
+    }
+    case 'spaces':
+      return isMore(spacesOf(r, bot), value ?? spacesUnset(bot));
+    case 'primary':
+      return value !== null && primaryOf(r) !== bot;
+    default:
+      return value !== null && isMore(countingValue(r, 'bot_permission', key), value);
+  }
 }

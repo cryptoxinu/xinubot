@@ -16,6 +16,8 @@ const FILES = [
   ['daemon/src/store', 'migrations'],
   ['daemon/src/prompt', 'harness.md'],
   ['daemon/src/prompt', 'default-bot'],
+  ['.', 'recipes/bots'],
+  ['.', 'recipes/skills'],
 ] as const;
 
 /** The grammar of the shell and the program that runs it, out of the packages of the daemon. */
