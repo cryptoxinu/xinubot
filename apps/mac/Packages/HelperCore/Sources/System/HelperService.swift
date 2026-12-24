@@ -24,13 +24,15 @@ public final class HelperService: Sendable {
     public var dates: @Sendable () -> [DateRow]
     public var wantsEnclave: Bool
     public var handlers: [String: any NamespaceHandling]
+    /// Nil in a build that cannot be updated from elsewhere.
+    public var updates: UpdateDesk?
 
     public init(
       state: StateBox, secrets: Secrets, mac: any MacFacts, sleep: any SleepBlocking,
       notices: any Notifying, prompts: any OwnerPrompts, permissions: any Permissions,
       clock: any HostClock, appVersion: String, posture: @escaping @Sendable () -> [PostureCheck],
       dates: @escaping @Sendable () -> [DateRow], wantsEnclave: Bool,
-      handlers: [String: any NamespaceHandling] = [:]
+      handlers: [String: any NamespaceHandling] = [:], updates: UpdateDesk? = nil
     ) {
       self.state = state
       self.secrets = secrets
@@ -45,6 +47,7 @@ public final class HelperService: Sendable {
       self.dates = dates
       self.wantsEnclave = wantsEnclave
       self.handlers = handlers
+      self.updates = updates
     }
   }
 
@@ -77,8 +80,15 @@ public final class HelperService: Sendable {
       isLocked: isLocked)
   }
 
-  /// What the daemon says its epoch is. It never changes the one that is stored here.
-  public func noteEpoch(_ epoch: Int?) { namedEpoch.withLock { $0 = epoch } }
+  /// What the daemon says its epoch is. It changes the one that is stored here only after a way back to earlier data that
+  /// the owner has signed, and then once.
+  public func noteEpoch(_ epoch: Int?) {
+    namedEpoch.withLock { $0 = epoch }
+    guard let epoch, parts.state.now.returnsUntil != nil else { return }
+    let now = parts.clock.millis()
+    // When it cannot be stored the daemon stays foreign, and the next answer tries again.
+    try? parts.state.change { $0.takeReturn(epoch, now: now) }
+  }
 
   /// The daemon has named another epoch than the one this Mac holds, and Health says so. Before the first pairing this Mac
   /// holds none, which is no fault, but no signed action runs then either.
@@ -162,6 +172,11 @@ final class HelperSession: Sendable {
     let name = method.rawValue
     let namespace = String(name[..<(name.lastIndex(of: ".") ?? name.endIndex)])
     if namespace == "system" { return try await system(method, params) }
+    // No switch turns off the way back.
+    if namespace == "system.update" {
+      guard let desk = service.parts.updates else { throw PlaceFault.updaterMissing.failure }
+      return try await desk.answer(method, params)
+    }
     guard service.switches.isOn(namespace) else { throw switchedOff(namespace) }
     if namespace == "cred", hasCriticalFault() {
       throw HelperFailure(.policyBlocked, "a protection of this Mac is off")

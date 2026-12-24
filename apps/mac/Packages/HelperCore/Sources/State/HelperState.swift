@@ -50,6 +50,8 @@ public struct HelperState: Codable, Sendable, Equatable {
 
   /// Devices revoked at this Mac of which the daemon has not said that it knows.
   public var pendingRevocations: Set<String>?
+  /// Until when a higher epoch of the daemon counts, as the owner has signed a way back to earlier data.
+  public var returnsUntil: Int?
 
   public init() {}
 

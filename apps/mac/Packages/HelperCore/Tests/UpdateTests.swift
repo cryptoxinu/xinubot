@@ -1,0 +1,255 @@
+import CryptoKit
+import Foundation
+import HelperTestSupport
+import Synchronization
+import Testing
+import XinuProtocol
+import XinuSigning
+
+@testable import HelperCore
+
+private final class StubPlacer: Placing {
+  let now = Mutex(Placement(.none))
+  let staged = Mutex<[Data]>([])
+  let fails = Mutex<PlaceFault?>(nil)
+  func placement() async throws -> Placement {
+    if fails.withLock({ $0 }) == .updaterMissing { throw PlaceFault.updaterMissing }
+    return now.withLock { $0 }
+  }
+  func stage(_ release: ReleaseEntry, image: FileHandle) async throws {
+    if let why = fails.withLock({ $0 }) { throw why }
+    let bytes = try image.readToEnd() ?? Data()
+    staged.withLock { $0.append(bytes) }
+  }
+  func place(_ digest: String) async throws {}
+  func back(to version: String) async throws {}
+  func good(_ version: String) async throws {}
+  func failed(_ version: String, _ why: PlaceFault) async throws {}
+}
+
+private struct Bench {
+  let host: TestHost
+  let placer = StubPlacer()
+  let desk: UpdateDesk
+  let phone = TestDevice("A")
+  let folder: URL
+  let made = Made()
+  final class Made: Sendable { let changes = Mutex<[UpdateDesk.Change]>([]) }
+  let image = Data("a build".utf8)
+  var release: ReleaseEntry
+
+  init() throws {
+    host = try TestHost()
+    folder = FileManager.default.temporaryDirectory.appending(path: "xinu-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    release = ReleaseEntry(
+      bundleId: "org.example.host", version: "1.1.0", build: 2,
+      commit: String(repeating: "c", count: 40), sha256: sha256Hex(image), size: image.count,
+      minMacos: "27.0")
+    desk = UpdateDesk(
+      .init(
+        state: host.state, placer: placer, clock: host.clock, version: "1.0.0",
+        bundleId: "org.example.host", repository: "example/xinubot", staging: folder,
+        macos: { .init(majorVersion: 27, minorVersion: 1, patchVersion: 0) }))
+    let made = made
+    desk.changes { change in made.changes.withLock { $0.append(change) } }
+    try host.add(phone)
+    try image.write(to: folder.appending(path: release.sha256))
+  }
+  func end() { try? FileManager.default.removeItem(at: folder) }
+
+  func signed(_ body: OwnerBody, by key: P256.Signing.PrivateKey? = nil) throws -> OwnerSigned {
+    let text = try canonicalJson(body)
+    return OwnerSigned(
+      body: text, keyId: phone.approveId, signature: try signature(text, key ?? phone.approve))
+  }
+  func word(
+    _ change: (inout OwnerRelease) -> Void = { _ in }, by key: P256.Signing.PrivateKey? = nil
+  ) throws -> OwnerSigned {
+    var body = OwnerRelease(
+      expiresAt: host.clock.millis() + 60_000, epoch: 7, deviceId: phone.id,
+      nonce: UUID().uuidString, version: release.version, commit: release.commit,
+      digest: release.sha256)
+    change(&body)
+    return try signed(.release(body), by: key)
+  }
+  func backWord(_ version: String, dataFrom: Int? = nil) throws -> OwnerSigned {
+    try signed(
+      .rollback(
+        OwnerRollback(
+          expiresAt: host.clock.millis() + 60_000, epoch: 7, deviceId: phone.id,
+          nonce: UUID().uuidString, version: version, dataFrom: dataFrom)))
+  }
+
+  /// Why it was refused; nil when it was not.
+  func verify(_ authority: OwnerSigned, _ release: ReleaseEntry? = nil) async -> String? {
+    await why(
+      .systemUpdateVerify,
+      UpdateVerifyParams(authority: authority, release: release ?? self.release))
+  }
+  func why(_ method: HelperMethod, _ params: some Encodable) async -> String? {
+    do {
+      _ = try await desk.answer(method, try jsonValue(params))
+      return nil
+    } catch {
+      return (error as? HelperFailure)?.details?["reason"]?.text ?? "\(error)"
+    }
+  }
+}
+
+@Suite("update") struct UpdateTests {
+  @Test func aBuildThatTheOwnerSignedForIsHandedOverAndPlacedOnce() async throws {
+    let b = try Bench()
+    defer { b.end() }
+    #expect(await b.verify(try b.word()) == nil)
+    #expect(b.placer.staged.withLock { $0 } == [b.image])
+    #expect(
+      await b.why(.systemUpdateInstall, UpdateInstallParams(digest: b.release.sha256)) == nil)
+    #expect(b.made.changes.withLock { $0 } == [.place(digest: b.release.sha256)])
+    // One word, one install.
+    #expect(
+      await b.why(.systemUpdateInstall, UpdateInstallParams(digest: b.release.sha256))
+        == "not_signed")
+    #expect(b.made.changes.withLock { $0.count } == 1)
+  }
+
+  /// `update.signed_only`, as the helper sees it: the daemon may say what it likes.
+  @Test func withoutTheOwnersWordForThisVeryBuildNothingIsStaged() async throws {
+    let b = try Bench()
+    defer { b.end() }
+    let used = try b.word()
+    #expect(await b.verify(used) == nil)
+    b.placer.staged.withLock { $0 = [] }
+    var words: [OwnerSigned] = [
+      used, try b.word(by: b.phone.sign), try b.word({ $0.version = "1.2.0" }),
+      try b.word({ $0.commit = String(repeating: "d", count: 40) }),
+      try b.word({ $0.digest = String(repeating: "d", count: 64) }), try b.word({ $0.epoch = 6 }),
+      try b.word({ $0.expiresAt = b.host.clock.millis() }),
+      try b.word({ $0.deviceId = "dev_other" }),
+      try b.backWord("1.1.0"),
+    ]
+    var other = try b.word()
+    other.body += " "
+    words.append(other)
+    for (n, word) in words.enumerated() {
+      #expect(await b.verify(word) == "not_signed", "word \(n)")
+    }
+    var chat = b.release
+    chat.bundleId = "org.example.client"
+    #expect(await b.verify(try b.word(), chat) == "not_signed")
+    try b.host.service.enrolment.deviceRevoked(b.phone.id, keyIds: [])
+    #expect(await b.verify(try b.word()) == "not_signed")
+    #expect(b.placer.staged.withLock { $0.isEmpty })
+    #expect(
+      await b.why(.systemUpdateInstall, UpdateInstallParams(digest: b.release.sha256))
+        == "not_signed")
+    #expect(b.made.changes.withLock { $0.isEmpty })
+  }
+
+  @Test func anOlderBuildAnotherMacosAndAFileThatIsNoneAreRefused() async throws {
+    var b = try Bench()
+    defer { b.end() }
+    for (version, macos, reason) in [
+      ("1.0.0", "27.0", "not_newer"), ("0.9.0", "27.0", "not_newer"), ("1.1", "27.2", "macos_old"),
+      ("1.1", "x", "macos_old"), ("1.1-beta", "27.0", "not_newer"),
+    ] {
+      (b.release.version, b.release.minMacos) = (version, macos)
+      #expect(await b.verify(try b.word()) == reason, "\(version) \(macos)")
+    }
+    (b.release.version, b.release.minMacos) = ("1.1", "27.1")
+    b.release.sha256 = "../\(b.release.sha256)"
+    // No signed body holds such a digest.
+    #expect(await b.verify(try b.word()) == "not_signed")
+    b.release.sha256 = String(repeating: "e", count: 64)
+    #expect(await b.verify(try b.word()) == "wrong_digest")
+    try FileManager.default.createSymbolicLink(
+      at: b.folder.appending(path: b.release.sha256), withDestinationURL: b.folder)
+    #expect(await b.verify(try b.word()) == "wrong_digest")
+    #expect(b.placer.staged.withLock { $0.isEmpty })
+  }
+
+  @Test func whatTheProgramOfRootSaysIsToldAndAMacWithoutItLosesNoWord() async throws {
+    let b = try Bench()
+    defer { b.end() }
+    let word = try b.word()
+    b.placer.fails.withLock { $0 = .updaterMissing }
+    #expect(await b.verify(word) == "updater_missing")
+    let none = try await b.desk.answer(.systemUpdateState, .object([:])).fields
+    #expect(none["updater"] == .bool(false))
+    #expect(none["repository"]?.text == "example/xinubot")
+    b.placer.fails.withLock { $0 = nil }
+    #expect(await b.verify(word) == nil)
+    b.placer.fails.withLock { $0 = .badSignature }
+    #expect(await b.verify(try b.word()) == "bad_signature")
+    b.placer.now.withLock {
+      $0 = .init(.back, from: "1.0.0", to: "1.1.0", reason: .notGood, previous: "0.9.0")
+    }
+    let seen = try fromJSON(
+      UpdateSeen.self, try await b.desk.answer(.systemUpdateState, .object([:])))
+    #expect(
+      seen
+        == .init(
+          state: .back, updater: true, repository: "example/xinubot", from: "1.0.0", to: "1.1.0",
+          reason: "not_good", previous: "0.9.0"))
+  }
+
+  @Test func aSignedWayBackLeadsToTheBuildThatIsKeptAndOnlyThere() async throws {
+    let b = try Bench()
+    defer { b.end() }
+    #expect(
+      await b.why(.systemUpdateBack, UpdateBackParams(authority: try b.backWord("0.9.0")))
+        == "no_previous")
+    b.placer.now.withLock { $0 = .init(.good, from: "0.9.0", to: "1.0.0", previous: "0.9.0") }
+    #expect(
+      await b.why(.systemUpdateBack, UpdateBackParams(authority: try b.word())) == "not_signed")
+    #expect(
+      await b.why(.systemUpdateBack, UpdateBackParams(authority: try b.backWord("0.9.0"))) == nil)
+    #expect(b.made.changes.withLock { $0 } == [.back(version: "0.9.0")])
+    #expect(b.host.state.now.returnsUntil == nil)
+  }
+
+  /// The build went back by itself; the data goes the same way, under a new epoch.
+  @Test func afterAWayBackToEarlierDataOneHigherEpochCounts() async throws {
+    let b = try Bench()
+    defer { b.end() }
+    b.host.service.noteEpoch(9)
+    #expect(b.host.state.now.epoch == 7)
+    #expect(
+      await b.why(
+        .systemUpdateBack, UpdateBackParams(authority: try b.backWord("1.0.0", dataFrom: 5))) == nil
+    )
+    #expect(b.made.changes.withLock { $0.isEmpty })
+    b.host.service.noteEpoch(7)
+    b.host.service.noteEpoch(6)
+    #expect(b.host.state.now.epoch == 7)
+    b.host.service.noteEpoch(8)
+    #expect(b.host.state.now.epoch == 8)
+    #expect(!b.host.service.isEpochForeign)
+    b.host.service.noteEpoch(9)
+    #expect(b.host.state.now.epoch == 8)
+    #expect(b.host.service.isEpochForeign)
+    // It does not stand open for ever.
+    b.host.service.noteEpoch(8)
+    var word = try b.backWord("1.0.0", dataFrom: 5)
+    word = try b.signed(
+      .rollback(
+        OwnerRollback(
+          expiresAt: b.host.clock.millis() + 60_000, epoch: 8, deviceId: b.phone.id, nonce: "n",
+          version: "1.0.0", dataFrom: 5)))
+    #expect(await b.why(.systemUpdateBack, UpdateBackParams(authority: word)) == nil)
+    b.host.clock.advance(24 * 60 * 60 + 1)
+    b.host.service.noteEpoch(9)
+    #expect(b.host.state.now.epoch == 8)
+  }
+
+  @Test(arguments: [
+    ("1.2", "1.10", true), ("1.2.0", "1.2", false), ("2", "1.9.9.9", false),
+    ("0.0.0", "0.0.1", true),
+  ]) func versionsAreReadAsTheDaemonReadsThem(_ a: String, _ b: String, _ isOlder: Bool) throws {
+    let (first, second) = (try #require(ReleaseVersion(a)), try #require(ReleaseVersion(b)))
+    #expect((first < second) == isOlder)
+    for bad in ["", "1.", "1.2.3.4.5", "v1", "1.2-a", "1234567890", "１"] {
+      #expect(ReleaseVersion(bad) == nil)
+    }
+  }
+}
