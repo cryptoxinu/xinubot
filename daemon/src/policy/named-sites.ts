@@ -45,8 +45,12 @@ function isInWords(c: Case, site: string): boolean {
 }
 
 /** The sites in what the owner wrote or said. Of copied text only an address that was copied alone counts. */
-export function sitesIn(b: MessageBlock): Set<string> {
-  if (b.type !== 'text') return new Set();
+export const sitesIn = (b: MessageBlock): Set<string> =>
+  new Set(ownWords(b).flatMap((word) => siteOf(word) ?? []));
+
+/** The words that are the owner's own. */
+export function ownWords(b: MessageBlock): string[] {
+  if (b.type !== 'text') return [];
   const copied = (text: string): string[] => (/\s/.test(text.trim()) ? [] : [text.trim()]);
   const words: string[] = [];
   let own = b.text;
@@ -57,7 +61,7 @@ export function sitesIn(b: MessageBlock): Set<string> {
     own = own.slice(0, start) + ' '.repeat(own.slice(start, end).length) + own.slice(end);
   }
   words.push(...own.split(/[\s<>()[\]{}"“”„«»'’`,;|*]+/u));
-  return new Set(words.flatMap((word) => siteOf(word) ?? []));
+  return words;
 }
 
 /** Endings that make a bare name a site, beside those of countries, which have two letters. */
@@ -69,24 +73,26 @@ const SITE_ENDINGS = new Set(
 /** Endings of two letters that a name in a chat has more often as a file. */
 const FILE_ENDINGS = new Set('cc cs db gz hs js kt md ml mm ps py rb rs sh so tf ts ui vb xz'.split(' '));
 
-/** The site of one word, or null. A name without a scheme is meant as `https`. */
-function siteOf(word: string): string | null {
+const siteOf = (word: string): string | null => keyOf(addressIn(word));
+
+/** The address that one word is, or null. A name without a scheme is meant as `https`. */
+export function addressIn(word: string): string | null {
   if (word === '' || word.length > MAX_ADDRESS) return null;
   const plain = word.replace(/[.!?:…]{1,8}$/u, '');
-  if (/^https?:\/\//i.test(plain)) return keyOf(plain);
+  if (/^https?:\/\//i.test(plain)) return plain;
   const host = plain.split(/[/?#]/, 1)[0] ?? '';
   // A name has a dot and ends in letters. With a sign before it, it is somebody's mail address.
   if (!/^[^@\\]+\.\p{L}[^.@\\]*$/u.test(host)) return null;
   const isMeant = /^www\.[^.]+\./i.test(host) || plain.length > host.length;
-  return isMeant || endsAsSite(host) ? keyOf(`https://${plain}`) : null;
+  return isMeant || endsAsSite(host) ? `https://${plain}` : null;
 }
 /** `readme.md` and `e.g` are no sites, though somebody may own such a name. */
 function endsAsSite(host: string): boolean {
   const ending = /\.([a-z]+)(?::\d+)?$/i.exec(host)?.[1]?.toLowerCase() ?? '';
   return SITE_ENDINGS.has(ending) || (ending.length === 2 && !FILE_ENDINGS.has(ending));
 }
-function keyOf(address: string): string | null {
-  const origin = URL.parse(address)?.origin;
+function keyOf(address: string | null): string | null {
+  const origin = URL.parse(address ?? '')?.origin;
   return origin === undefined ? null : siteKey(origin);
 }
 

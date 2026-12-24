@@ -23,6 +23,8 @@ export interface Operation {
   /** May run in the turn before a compaction. */
   flush?: true;
   timeoutMs?: number;
+  /** How long its result may be before it is cut, when its own limits leave more than `MAX_RESULT_CHARS`. */
+  maxChars?: number;
   /**
    * Of a read: its result may have `wait`, so it runs alone. Any other read runs beside others, which would have begun
    * before it is known to wait; the executor drops its wait. What is no read runs alone anyway and need not say it.

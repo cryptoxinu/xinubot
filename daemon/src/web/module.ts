@@ -1,0 +1,178 @@
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { registerSystemJob } from '../engine/module.ts';
+import { isPaused } from '../engine/rows.ts';
+import type { DaemonModule, Host } from '../host.ts';
+import { RELEASED } from '../models/adapters/index.ts';
+import { Profiles } from '../models/profiles.ts';
+import { registerFacts } from '../policy/index.ts';
+import { signedItem } from '../policy/signed-items.ts';
+import type { Store } from '../store/index.ts';
+import type {} from '../tools/ports.ts';
+import { searchTool } from '../tools/web/search-tool.ts';
+import { type AddressRecord, StoredAddresses, registerLinks } from './address-record.ts';
+import { Breaker, type CircuitBreaker } from './breaker.ts';
+import { WebCache } from './cache.ts';
+import { Citations } from './citations.ts';
+import { currentModel } from './current-model.ts';
+import { Dialer, type GuardedDialer, type NetworkParts } from './egress/dialer.ts';
+import { EgressLog } from './egress/log.ts';
+import { type EgressProxy, Proxy } from './egress/proxy.ts';
+import { SEARCH_TOOL, Searches } from './history.ts';
+import { Http } from './http.ts';
+import { SearchLadder } from './ladder.ts';
+import { tellOnce } from './notices.ts';
+import { noteSearchPrices } from './prices.ts';
+import { tavily } from './providers/free.ts';
+import { vendorSearch } from './providers/model.ts';
+import { exa } from './providers/paid.ts';
+import type { Source, SourceParts } from './providers/source.ts';
+import { xaiSearch } from './providers/xai.ts';
+import { ServiceRung, listedIn } from './registry.ts';
+import { searchLinks } from './results.ts';
+import type { Ladder } from './types.ts';
+
+declare module '../host.ts' {
+  interface PortMap {
+    ladder: Ladder;
+    addressRecord: AddressRecord;
+    egressProxy: EgressProxy;
+    guardedDialer: GuardedDialer;
+    circuitBreaker: CircuitBreaker;
+    /** For a tool that searches an account whose service said no: the question is then asked nowhere else (rule 3). */
+    refusedSearches: Pick<Searches, 'refuse'>;
+  }
+}
+
+export interface WebOptions {
+  /** The data folder. */
+  folder: string;
+  /** For tests: their own internet, and who signed its certificates. */
+  net?: NetworkParts;
+  ca?: string;
+}
+/** The vendors whose own search is asked, each by the slug of its models. */
+const VENDORS = ['anthropic', 'openai'];
+const ORIGINS: Readonly<Record<string, string>> = {
+  ...{ tavily: 'https://api.tavily.com', exa: 'https://api.exa.ai' },
+  ...{ 'xai-search': 'https://api.grok.com' },
+  ...{ 'anthropic-search': 'https://api.anthropic.com', 'openai-search': 'https://api.openai.com' },
+};
+
+/** The way to the web: what searches, what reads pages, and the one guarded way out for both and for every child. */
+export function webModule(o: WebOptions): DaemonModule {
+  let proxy: Proxy | null = null;
+  let dialer: Dialer | null = null;
+  let log: EgressLog | null = null;
+  let unhook: (() => void) | null = null;
+  const cutAll = (): void => {
+    proxy?.cutAll();
+    dialer?.closeAll();
+  };
+  return {
+    name: 'web',
+    core: false,
+    requires: ['toolRegistry', 'labels', 'policy', 'quotas', 'budget', 'audit', 'prices', 'secretSource'],
+    wire(h) {
+      const { clock } = h;
+      const store = (): Store => h.store;
+      const blobs = () => h.port('blobs');
+      const paused = (): boolean => h.store.readTx(isPaused);
+      const egress = new EgressLog({
+        ...{ path: join(o.folder, 'logs', 'egress.jsonl'), clock },
+        room: () => h.port('quotas').assertRoom('logs'),
+      });
+      const guarded = new Dialer({
+        ...{ clock, log: egress, paused },
+        ...(o.net === undefined ? {} : { net: o.net }),
+      });
+      const way = new Proxy({
+        ...{ dialer: guarded, log: egress, paused, newId: randomUUID },
+        localEndpoint: localEndpoint(h),
+      });
+      [log, dialer, proxy] = [egress, guarded, way];
+
+      const http = new Http({ dialer: () => guarded, clock, ...(o.ca === undefined ? {} : { ca: o.ca }) });
+      const cache = new WebCache({ store, blobs, clock });
+      const breaker = new Breaker({
+        ...{ store, clock },
+        refused: (t, key) => {
+          const name = key.replace(/^\w+:/, '');
+          const text = `${name} refused its key, so it is not asked for a day, or until the key is changed.`;
+          tellOnce(t, clock, { code: 'search_key', provider: name, text }, 'open');
+        },
+      });
+      const searches = new Searches({ store, blobs, audit: () => h.port('audit') });
+      const citations = new Citations({ store, blobs });
+      const ladder = new SearchLadder({ cache, searches, clock });
+      const secret = (name: string): Promise<string | null> =>
+        h
+          .port('secretSource')
+          .get(name)
+          .then(
+            (key) => (key === '' ? null : key),
+            () => null,
+          );
+      const parts: SourceParts = { http, clock, key: (name) => secret(`provider.${name}`) };
+      const current = currentModel(store, () => h.optional('modelControl'));
+      const sources: Source[] = [
+        ...VENDORS.map((v) => vendorSearch({ ...parts, current, secret }, v)),
+        ...[tavily(parts), exa(parts), xaiSearch(parts)],
+      ];
+      const money = { store, clock, breaker, prices: () => h.port('prices'), budget: () => h.port('budget') };
+      for (const s of sources) ladder.register(new ServiceRung(s, money));
+
+      h.provide('ladder', ladder);
+      h.provide('addressRecord', new StoredAddresses({ store, blobs }));
+      h.provide('egressProxy', way);
+      h.provide('guardedDialer', guarded);
+      h.provide('circuitBreaker', breaker);
+      h.provide('refusedSearches', searches);
+      h.provide('citations', citations);
+
+      const search = searchTool({
+        ...{ store, ladder, searches, citations },
+        ...{ redactor: () => h.port('redactor'), labels: () => h.port('labels') },
+        listed: (space, kind) =>
+          sources
+            .filter((s) => s.kind === kind && listedIn(h.store, space, s.name, 'search') !== null)
+            .map(({ name }) => ({ name, origin: ORIGINS[name] ?? '' })),
+      });
+      h.extend('toolRegistry', (r) => r.register(search));
+      registerFacts(SEARCH_TOOL, '*', ['sink']);
+      registerLinks(SEARCH_TOOL, searchLinks);
+      registerSystemJob('web.upkeep', 'every@60m', () =>
+        Promise.try(() => {
+          cache.prune();
+          egress.prune();
+        }),
+      );
+    },
+    work(h) {
+      noteSearchPrices(h.store, h.clock);
+      unhook ??= h.store.onCommit((events) => {
+        if (events.some((e) => e.type === 'system.paused')) cutAll();
+      });
+      return Promise.resolve();
+    },
+    stop() {
+      unhook?.();
+      unhook = null;
+      proxy?.stop();
+      dialer?.closeAll();
+      log?.close();
+      return Promise.resolve();
+    },
+  };
+}
+
+/** The model server of a signed entry `<space>/<slug>`, when it runs on this Mac (rule 33). */
+function localEndpoint(h: Host): (entry: string) => { host: string; port: number } | null {
+  const profiles = new Profiles(() => h.store, RELEASED);
+  return (entry) => {
+    const signed = h.store.readTx((r) => signedItem(r, 'provider_entry', entry));
+    const u = URL.parse(profiles.endpoint(entry.slice(entry.indexOf('/') + 1)) ?? '');
+    if (signed === null || signed === undefined || u?.protocol !== 'http:') return null;
+    return { host: u.hostname, port: Number(u.port || 80) };
+  };
+}

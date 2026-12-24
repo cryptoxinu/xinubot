@@ -95,7 +95,7 @@ export const refusedWith = (c: Called, code: string, why: RegExp): void => {
 /** The five tools as the daemon runs them: real store, engine, policy, signatures and executor. Only the Trash is ours. */
 export async function coreTools(
   t: TestContext,
-  o: { canary?: typeof canary; wire?: (h: Host) => void } = {},
+  o: { canary?: typeof canary; wire?: (h: Host) => void; more?: (root: string) => DaemonModule[] } = {},
 ): Promise<CoreTools> {
   const got: Partial<ReturnType<typeof wireTools>> = {};
   const owner = ownerRoot(t);
@@ -118,6 +118,7 @@ export async function coreTools(
         onRealTime(
           coreShellModule({ folder: root, ...(o.canary === undefined ? {} : { canary: o.canary }) }),
         ),
+        ...(o.more?.(root) ?? []),
       ],
     },
   );

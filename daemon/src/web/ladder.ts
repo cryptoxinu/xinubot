@@ -1,0 +1,102 @@
+import type { Labels } from '@xinu/proto';
+import { NONE } from '../tools/labels.ts';
+import type { Clock } from '../ports.ts';
+import { type CacheKey, DAY_MS, NEWS_MS, type WebCache } from './cache.ts';
+import type { Searches } from './history.ts';
+import {
+  type Answer,
+  type Found,
+  type Ladder,
+  NotAsked,
+  type Question,
+  type Rung,
+  type Skip,
+  SourceFailure,
+  type Try,
+} from './types.ts';
+
+interface Kept {
+  found: Found;
+  answeredBy: string;
+}
+/** What strangers wrote. That the question was private is no matter of the answer, which only the same space gets. */
+const LABELS: Labels = { ...NONE, untrusted: true };
+
+const keyOf = (q: Question): CacheKey => {
+  const { maxResults, freshness, x } = q.opts;
+  const options = { maxResults, freshness: freshness ?? null, ...(x === undefined ? {} : { x }) };
+  const query = q.query.replace(/\s+/g, ' ').trim();
+  return { kind: 'search', space: q.space, operation: q.kind, query, options };
+};
+
+/** Asks one way after the other until one has found something (R-060). It never fails: it tells what was tried. */
+export class SearchLadder implements Ladder {
+  readonly #rungs: Rung[] = [];
+  readonly #cache: WebCache;
+  readonly #searches: Searches;
+  readonly #clock: Clock;
+
+  constructor(o: { cache: WebCache; searches: Searches; clock: Clock }) {
+    this.#cache = o.cache;
+    this.#searches = o.searches;
+    this.#clock = o.clock;
+  }
+
+  register(r: Rung): void {
+    this.#rungs.push(r);
+    this.#rungs.sort((a, b) => a.n - b.n);
+  }
+
+  async ask(q: Question): Promise<Answer> {
+    const key = keyOf(q);
+    const kept = await this.#cache.get<Kept>(key);
+    if (kept !== null) return { ...kept.value, cached: true, tries: [], retrievedAt: kept.fetchedAt };
+    let mine = false;
+    const answer = await this.#cache.shared(key, q.opts.signal, (signal) => {
+      mine = true;
+      return this.#climb({ ...q, opts: { ...q.opts, signal } }, key);
+    });
+    return mine ? answer : { ...answer, cached: true };
+  }
+
+  async #climb(q: Question, key: CacheKey): Promise<Answer> {
+    const tries: Try[] = [];
+    for (const rung of this.#rungs) {
+      q.opts.signal.throwIfAborted();
+      const { found, ...tried } = await this.#try(rung, q);
+      tries.push({ rung: rung.n, provider: rung.name, ...tried });
+      if (found === undefined || found.length === 0) continue;
+      const news = q.kind === 'x' || q.opts.freshness === 'day';
+      const value: Kept = { found, answeredBy: rung.name };
+      this.#cache.put(key, { value, labels: LABELS, ttl: news ? NEWS_MS : DAY_MS });
+      return { ...value, cached: false, tries, retrievedAt: this.#clock.now() };
+    }
+    return { found: [], answeredBy: null, cached: false, tries, retrievedAt: this.#clock.now() };
+  }
+
+  async #try(rung: Rung, q: Question): Promise<Omit<Try, 'rung' | 'provider'> & { found?: Found }> {
+    const skipped = ({ skip, until }: Skip) => ({
+      ...{ outcome: 'skipped' as const, reason: skip },
+      ...(until === undefined ? {} : { until }),
+    });
+    const offered = await rung.offers(q);
+    if (offered !== true) return skipped(offered === false ? { skip: 'not offered' } : offered);
+    let left = false;
+    const leaving = (): void => {
+      if (left) return;
+      if (!this.#searches.begin(q, rung.n, rung.name)) throw new NotAsked({ skip: 'no tries left' });
+      left = true;
+    };
+    if (!this.#searches.hasTry(q, rung.n)) return skipped({ skip: 'no tries left' });
+    try {
+      const found = await rung.attempt(q, leaving);
+      leaving();
+      return { outcome: found.length === 0 ? 'empty' : 'answered', found };
+    } catch (e) {
+      if (q.opts.signal.aborted) throw e;
+      if (e instanceof NotAsked) return skipped(e.why);
+      leaving();
+      return { outcome: 'failed', reason: e instanceof SourceFailure ? e.reason : 'it failed' };
+    }
+  }
+}

@@ -1,0 +1,157 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
+import { createServer } from 'node:https';
+import type { AddressInfo, Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { TestContext } from 'node:test';
+import { FakeNetwork, PUBLIC } from './fake-network.ts';
+
+/** How a path answers. What is left out is 200, HTML and an empty page. */
+export interface Answer {
+  status?: number;
+  type?: string;
+  headers?: Record<string, string>;
+  body?: string | Uint8Array;
+  /** `start`: no answer at all. `middle`: half of the body, and then nothing. `cut`: half, and the line is cut. */
+  stall?: 'start' | 'middle' | 'cut';
+}
+/** `n` counts how often the path was asked before, from 1, so that a page can change. */
+export type Behaviour = Answer | ((n: number, r: Asked) => Answer);
+export interface Asked {
+  host: string;
+  path: string;
+  method: string;
+  headers: IncomingHttpHeaders;
+  body: string;
+}
+export interface FixtureWeb {
+  /** Its names and addresses. Hosts of the examples are on it; `net.names` takes more. */
+  net: FakeNetwork;
+  /** The authority that signed its certificate, made for this run alone. */
+  ca: string;
+  url(host: string, path: string): string;
+  /** `/path` for every host, or `host/path` for one. */
+  set(path: string, b: Behaviour): void;
+  hits(path?: string): number;
+  asked: Asked[];
+  close(): Promise<void>;
+}
+
+const HOSTS = ['example.com', 'example.org', 'example.net'];
+const SERVICES = ['tavily.com', 'exa.ai', 'grok.com', 'jina.ai', 'anthropic.com', 'openai.com'];
+
+let made: { key: string; cert: string } | null = null;
+/** One certificate for all names of a test process. Its key is gone with the process. */
+function certificate(): { key: string; cert: string } {
+  if (made !== null) return made;
+  const folder = mkdtempSync(join(tmpdir(), 'xinu-cert-'));
+  try {
+    const names = [...HOSTS, ...SERVICES].flatMap((h) => [`DNS:${h}`, `DNS:*.${h}`]).join(',');
+    const file = (name: string): string => join(folder, name);
+    writeFileSync(
+      file('config'),
+      `[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=Fixture web\n[ext]\nbasicConstraints=critical,CA:TRUE\nsubjectAltName=${names}\n`,
+    );
+    execFileSync(
+      'openssl',
+      [
+        ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-config', file('config')],
+        ...['-keyout', file('key'), '-out', file('cert')],
+      ],
+      { stdio: 'ignore' },
+    );
+    made = { key: readFileSync(file('key'), 'utf8'), cert: readFileSync(file('cert'), 'utf8') };
+    return made;
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/** Sites of many names over HTTPS on this Mac, for whatever asks through the guarded dialer. It ends with the test. */
+export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
+  const { key, cert } = certificate();
+  const net = new FakeNetwork();
+  const names = [
+    ...HOSTS.flatMap((h) => [
+      h,
+      ...['www', 'news', 'shop', 'docs', 'blog', 'a', 'b', 'c'].map((s) => `${s}.${h}`),
+    ]),
+    ...SERVICES.flatMap((h) => [`api.${h}`, `r.${h}`]),
+  ];
+  for (const name of names) net.names.set(name, [PUBLIC.a]);
+  const behaviours = new Map<string, Behaviour>();
+  const asked: Asked[] = [];
+  const sockets = new Set<Socket>();
+
+  const server = createServer({ key, cert }, (req, res) => {
+    const parts: Buffer[] = [];
+    req.on('data', (d: Buffer) => parts.push(d));
+    req.on('end', () => {
+      const host = (req.headers.host ?? '').replace(/:\d+$/, '');
+      const path = req.url ?? '/';
+      const one: Asked = {
+        ...{ host, path, method: req.method ?? '', headers: req.headers },
+        body: Buffer.concat(parts).toString('utf8'),
+      };
+      asked.push(one);
+      const plain = path.replace(/[?#].*$/, '');
+      const b = [host + path, host + plain, path, plain]
+        .map((k) => behaviours.get(k))
+        .find((x) => x !== undefined);
+      const n = asked.filter((x) => x.host === host && x.path.replace(/[?#].*$/, '') === plain).length;
+      answer(
+        res,
+        b === undefined ? { status: 404, body: 'not here' } : typeof b === 'function' ? b(n, one) : b,
+      );
+    });
+  });
+  server.on('connection', (s) => {
+    sockets.add(s);
+    s.on('close', () => sockets.delete(s));
+    s.on('error', () => undefined);
+  });
+  await new Promise<void>((resolve) => server.listen({ host: '127.0.0.1', port: 0 }, resolve));
+  const { port } = server.address() as AddressInfo;
+  for (const address of Object.values(PUBLIC)) net.places.set(address, port);
+  let closed = false;
+  const web: FixtureWeb = {
+    ...{ net, ca: cert, asked, url: (host, path) => `https://${host}${path}` },
+    set: (path, b) => void behaviours.set(path, b),
+    hits: (path) =>
+      asked.filter((a) => {
+        const full = path?.startsWith('/') === true ? a.path : a.host + a.path;
+        return path === undefined || full === path || full.replace(/[?#].*$/, '') === path;
+      }).length,
+    async close() {
+      if (closed) return;
+      closed = true;
+      for (const s of sockets) s.destroy();
+      await new Promise((resolve) => server.close(resolve));
+    },
+  };
+  t.after(() => web.close());
+  return web;
+}
+
+function answer(res: ServerResponse, a: Answer): void {
+  if (a.stall === 'start') return;
+  const body = Buffer.from(a.body ?? '');
+  res.writeHead(a.status ?? 200, {
+    'content-type': a.type ?? 'text/html; charset=utf-8',
+    'content-length': String(body.length),
+    ...a.headers,
+  });
+  if (a.stall === undefined) return void res.end(body);
+  res.write(body.subarray(0, body.length >> 1), () => {
+    if (a.stall === 'cut') res.destroy();
+  });
+}
+
+/** A page with some words to read. */
+export const page = (title: string, ...paragraphs: string[]): string =>
+  `<!doctype html><html lang="en"><head><title>${title}</title></head><body><main><h1>${title}</h1>${paragraphs
+    .map((p) => `<p>${p}</p>`)
+    .join('')}</main></body></html>`;
+export const redirect = (to: string, status = 302): Answer => ({ status, headers: { location: to } });

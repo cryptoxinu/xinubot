@@ -73,6 +73,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           need: (module) => h.need(module),
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
           deltas: () => h.optional('deltas'),
+          citations: () => h.optional('citations'),
           resolveModels,
           newId: idMaker(clock),
         }),
