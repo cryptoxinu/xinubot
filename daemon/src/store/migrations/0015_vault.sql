@@ -64,3 +64,17 @@ CREATE TABLE vault_kept (
   source TEXT PRIMARY KEY NOT NULL,
   created_at INTEGER NOT NULL
 ) STRICT;
+
+-- Where in `home/` an item stands. A file has no ranges, so its stand-in is a text that no other item has in that file.
+CREATE TABLE vault_files (
+  -- The card that told of it, or an id of its own when there was no chat for one.
+  source TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  stand_in TEXT NOT NULL,
+  -- The sentences with the words that the owner put back, which the redactor leaves alone from then on.
+  kept TEXT CHECK (json_valid(kept)),
+  PRIMARY KEY (source, item_id)
+) STRICT;
+CREATE INDEX vault_files_by_item ON vault_files (item_id);
+CREATE INDEX vault_files_by_path ON vault_files (path);

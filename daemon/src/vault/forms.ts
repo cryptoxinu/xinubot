@@ -52,6 +52,11 @@ function luhn(raw: string): boolean {
   return sum % 10 === 0;
 }
 
+/** Groups of one length, or groups that mix letters and digits. "SUPPLY-CHAIN-DEEP" and "ACME-TEST-0300" are names. */
+const isKeyOfProduct = (groups: readonly string[]): boolean =>
+  groups.filter((g) => /\d/.test(g) && /[A-Z]/.test(g)).length >= 2 ||
+  (groups.every((g) => g.length === groups[0]!.length) && (groups.length > 3 || /\d/.test(groups.join(''))));
+
 /** Forms that prove themselves: a check digit, a prefix, a fixed layout (R-312, step 1). */
 export function forms(text: string): Found[] {
   const found: Found[] = [];
@@ -70,7 +75,7 @@ export function forms(text: string): Found[] {
     if (luhn(m[0])) add(m, 'card', 'number');
   }
   for (const m of text.matchAll(/(?<![\w-])[A-Z0-9]{4,6}(?:-[A-Z0-9]{4,6}){2,6}(?![\w-])/g)) {
-    if (!/[A-Z]/.test(m[0])) continue;
+    if (!/[A-Z]/.test(m[0]) || !isKeyOfProduct(m[0].split('-'))) continue;
     const restores = /(?:recovery|backup)[^\n.]{0,40}$/i.test(text.slice(Math.max(0, m.index - 60), m.index));
     if (restores) add(m, 'recovery', 'codes');
     else add(m, 'licence', 'key');

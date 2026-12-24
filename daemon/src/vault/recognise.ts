@@ -11,6 +11,7 @@ export type { Before, Found };
 export { contextOf };
 import { isPhone } from './phone.ts';
 import { MOST_FINDS, limited } from './limit.ts';
+import { cells, isDocument, isTold, unmarked } from './markup.ts';
 import { phrases } from './phrases.ts';
 import { NUMBER_WORDS, bare, isNumber, isOdd, isStrong, tokens } from './text.ts';
 import { company, names, pairs, words } from './words.ts';
@@ -42,7 +43,16 @@ const NET: Readonly<Record<RedactKind, Pick<Found, 'kind' | 'field'>>> = {
 };
 /** What the redactor would take out, as something to keep. */
 const net = (text: string, from = 0): Found[] =>
-  secretsIn(text).map((s) => ({ start: from + s.start, end: from + s.end, ...NET[s.kind], by: 'net' }));
+  secretsIn(text).map((s) => {
+    const { start, end } = unset(text, s);
+    return { start: from + start, end: from + end, ...NET[s.kind], by: 'net' };
+  });
+/** "**x**." and "`x`": the marks around a value are the type it is set in. */
+function unset(text: string, { start, end }: Place): Place {
+  const [, mark = '', value = ''] = /^(\*\*|`)([^*`\s]{4,})\1[.,;:!?)]*$/.exec(text.slice(start, end)) ?? [];
+  const from = start + mark.length;
+  return value === '' ? { start, end } : { start: from, end: from + value.length };
+}
 
 const RANK: Readonly<Record<FoundBy, number>> = { owner: 5, form: 4, word: 3, reader: 2, net: 1, pair: 0 };
 const PLAIN = new Set(['user', 'network', 'expiry', 'routing']);
@@ -114,20 +124,37 @@ export function leftIn(text: string, taken: readonly Place[]): Found[] {
  */
 export function recognise(text: string, before?: Before): Found[] {
   return reading(() => {
-    const said = spoken(text);
-    return text.length <= PIECE ? read(text, said, before) : inPieces(text, said);
+    const isMarked = isDocument(text);
+    const said = isMarked ? unmarked(spoken(text)) : spoken(text);
+    return text.length <= PIECE ? read(text, said, isMarked, before) : inPieces(text, said, isMarked);
   });
 }
+
+/** What a manual writes in the place of a value, and what a program reads the value from. */
+const EXAMPLE =
+  /^(?:postgres|root|admin|minioadmin|test|user|guest|string|required|optional|hashed|anything|your|my|changeme|hunter2)\w{0,12}$|^:|\$\{?[A-Za-z_]|\.\.\.|\($|\(.*\w$|(?:example|sample|dummy|placeholder|pass(?:word)?|secret|abc|xyz|token|test)[-_]?\d{0,6}\W{0,3}$|x{4}|honeypot|canary|^[\W_]*$|^0+$/i;
+/** "hashedPassword", "TokenString" */
+const IS_VARIABLE = /^[A-Za-z]*[a-z][A-Z][A-Za-z]*$/;
+/** The digits of a card as people group them. A drawing is a long run of small numbers. */
+const IS_GROUPED = /^\d{13,19}$|^\d{4}(?:[ -]\d{4}){3}$|^\d{4}[ -]\d{6}[ -]\d{5}$/;
+/** The values in a program, or in a manual for one: a word beside a number says nothing of a lock there. */
+export const recogniseProgram = (text: string): Found[] =>
+  merge([...forms(text), ...net(text)]).filter((f) => {
+    const value = text.slice(f.start, f.end);
+    if (f.kind === 'card') return IS_GROUPED.test(value) && !/^0+$/.test(value);
+    // A real key is long, and holds the letters of any of these words by chance.
+    return value.length > 60 || !(EXAMPLE.test(value) || IS_VARIABLE.test(value));
+  });
 
 /** So long that no message of a chat is longer: what stands in one sentence is read in one go. */
 const PIECE = 8_000;
 /** A long text is read piece by piece, so that the time grows with its length and not with the square of it. */
-function inPieces(text: string, said: string): Found[] {
+function inPieces(text: string, said: string, isMarked: boolean): Found[] {
   const found: Found[] = [];
   let secrets = 0;
   for (let from = 0; from < text.length && secrets <= MOST_FINDS;) {
     const to = endOfPiece(text, from);
-    for (const f of read(text.slice(from, to), said.slice(from, to))) {
+    for (const f of read(text.slice(from, to), said.slice(from, to), isMarked)) {
       found.push({ ...f, start: from + f.start, end: from + f.end });
       if (isSecretField(f.kind, f.field)) secrets++;
     }
@@ -151,18 +178,19 @@ function endOfPiece(text: string, from: number): number {
   return next < 0 ? text.length : from + PIECE + next + 1;
 }
 
-function read(text: string, said: string, before?: Before): Found[] {
+function read(text: string, said: string, isMarked: boolean, before?: Before): Found[] {
   const list = tokens(said);
   const byForm = forms(text);
   const byNet = net(text);
   const cards = [...byNet, ...byForm].filter((f) => f.kind === 'card').flatMap((c) => cardParts(text, c));
-  const byWord = [...words(said, list), ...figures(said, list), ...phrases(said, list)];
+  const named = [...words(said, list), ...figures(said, list), ...phrases(said, list)];
+  const byWord = isMarked ? [...named.filter((f) => isTold(said, list, f)), ...cells(text)] : named;
   const signed = byWord
     .filter((f) => f.kind !== 'code' || !isPhone(said, list, f))
     .map((f) => withSigns(list, f));
-  const first = [...byForm, ...signed, ...pairs(list), ...cards, ...byNet];
+  const first = [...byForm, ...signed, ...pairs(list, isMarked), ...cards, ...byNet];
   if (first.length === 0 && before !== undefined) first.push(...follows(said, before));
-  let found = merge([...first, ...company(list, first)]);
+  let found = merge([...first, ...company(list, first, isMarked)]);
   const codes = signInCodes(text);
   // A value that a code of a sign-in is only a part of is no code of a sign-in.
   found = found.filter((f) => !codes.some((c) => c.start <= f.start && f.end <= c.end));

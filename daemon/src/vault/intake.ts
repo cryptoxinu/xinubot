@@ -18,6 +18,7 @@ import { placeholder } from '../redact/patterns.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
 import { type TextRange, put, standIn } from './chip.ts';
 import { earlier } from './earlier.ts';
+import { readingOf } from './file-text.ts';
 import { type Gathered, type Place, brandOf, gather, valueOf } from './gather.ts';
 import { type Outline, type SealedItem, type Take, knownFor, shownAs, tooLate } from './items.ts';
 import { KINDS } from './kinds.ts';
@@ -40,8 +41,19 @@ export interface Taken {
   renamed: boolean;
   /** The net was asked as well. */
   net: boolean;
-  /** What the vault held of these kinds when the values were sealed. */
-  stamp: string;
+  /** What the vault held of these kinds when the values were sealed. Null: it was not asked. */
+  stamp: string | null;
+}
+/** A file under `home/`: its path stands where a message has its thread. */
+export interface FileHow {
+  path: string;
+  /** The stand-ins that are this file's own. Any other is what somebody wrote by hand. */
+  stands: ReadonlySet<string>;
+}
+interface How {
+  whole?: boolean;
+  net?: boolean;
+  file?: FileHow;
 }
 export interface TakeInput {
   blocks: readonly MessageBlock[];
@@ -88,28 +100,31 @@ export class Intake {
    * Takes what is worth keeping out of what the owner gave, and has it sealed. Nothing is stored here: the caller writes
    * the items and the blocks in one transaction, or takes the seal back with `undo`. `whole`: the owner said to keep
    * it, so without a find the whole of it is a note. `net`: what the redactor still sees is a note as well, after the
-   * store refused what this gave before.
+   * store refused what this gave before. `file`: any program could have written it, so nothing in it is compared with
+   * what the vault holds, and each value is an item of its own.
    */
-  async take(input: TakeInput, how: { whole?: boolean; net?: boolean } = {}): Promise<Taken> {
+  async take(input: TakeInput, how: How = {}): Promise<Taken> {
     const { redactor } = this.#o;
     const net = how.net === true;
-    const blocks = input.blocks.map(plain);
+    const { file } = how;
+    const blocks = input.blocks.map((b) => plain(b, file?.stands));
     const renamed = blocks.some((b, i) => isRenamed(b, input.blocks[i]));
     const texts = blocks.map((b) => (b.type === 'text' ? b.text : ''));
-    const codes = texts.map(signInCodes);
+    const codes = texts.map((text) => (file === undefined ? signInCodes(text) : []));
     const read = this.#o.recognise ?? recognise;
-    const alone = texts.map((text) => read(text));
+    const alone = texts.map((text) => (file === undefined ? read : readingOf(file.path))(text));
     // Only a message that gives nothing by itself is read with the one before it.
-    const before = alone.every((f) => f.length === 0)
-      ? this.#o.store().readTx((r) => earlier(r, input.thread, this.#o.clock.now()))
-      : undefined;
+    const before =
+      file === undefined && alone.every((f) => f.length === 0)
+        ? this.#o.store().readTx((r) => earlier(r, input.thread, this.#o.clock.now()))
+        : undefined;
     const first = texts.findIndex((text) => text !== '');
     const found = texts.map((text, i) => {
       const finds = before !== undefined && i === first ? read(text, before) : (alone[i] ?? []);
       const own = finds.filter((f) => !redactor().isKept(text, f, input.thread));
       return net ? this.#withNet(input.thread, text, own, codes[i] ?? []) : own;
     });
-    if (net) this.#count.missed += 1;
+    if (net && file === undefined) this.#count.missed += 1;
     // "No sorry, 9043" says no name: it is of the thing that the message before it named.
     let groups = gather(texts, found).map((g) =>
       g.title === '' && g.kind === before?.kind ? { ...g, title: before.title } : g,
@@ -120,8 +135,8 @@ export class Intake {
     this.#count.codes += gone.length;
     if (groups.length === 0 && gone.length === 0)
       return { blocks, items: [], codes: 0, renamed, net, stamp: '' };
-    const { sealed, stamp } = await this.#seal(input, blocks, texts, groups);
-    const written = this.#rewrite(blocks, texts, groups, sealed, gone);
+    const { sealed, stamp } = await this.#seal(input, blocks, texts, groups, file);
+    const written = this.#rewrite(blocks, texts, groups, sealed, gone, file);
     return { ...written, codes: gone.length, renamed, net, stamp };
   }
 
@@ -145,12 +160,14 @@ export class Intake {
     blocks: readonly MessageBlock[],
     texts: readonly string[],
     groups: readonly Gathered[],
-  ): Promise<{ sealed: Omit<SealedItem, 'at'>[]; stamp: string }> {
+    file?: FileHow,
+  ): Promise<{ sealed: Omit<SealedItem, 'at'>[]; stamp: string | null }> {
     if (groups.length === 0) return { sealed: [], stamp: '' };
     const newId = idMaker(this.#o.clock);
     const { outlines, known, stamp } = this.#o.store().readTx((r) => {
       const sites = { here: sitesHere(blocks, groups), before: lastSite(r, input.thread) };
       const outlines = groups.map((g) => outlineOf(g, texts, sites));
+      if (file !== undefined) return { outlines, known: [], stamp: null };
       return { outlines, ...knownFor(r, input.space, outlines) };
     });
     const parts = groups.map((g, i): VaultSealItem => sealItem(g, texts, newId('itm'), known[i] ?? []));
@@ -206,6 +223,7 @@ export class Intake {
     groups: readonly Gathered[],
     sealed: readonly Omit<SealedItem, 'at'>[],
     gone: readonly Place[],
+    file?: FileHow,
   ): { blocks: MessageBlock[]; items: SealedItem[] } {
     const names = this.#o.store().readTx((r) =>
       sealed.map((s) => {
@@ -213,6 +231,7 @@ export class Intake {
         return standIn(s.kind, title, hint);
       }),
     );
+    if (file !== undefined) names.splice(0, names.length, ...onlyOnce(names, file.stands));
     const at = new Map<string, SealedItem['at']>();
     const out = blocks.map((b, block): MessageBlock => {
       if (b.type !== 'text') return b;
@@ -303,14 +322,27 @@ const LONGEST_NAME = 255;
 const isRenamed = (now: MessageBlock, before: MessageBlock | undefined): boolean =>
   now.type === 'attachment' && before?.type === 'attachment' && now.name !== before.name;
 
+/** A file has no ranges, so each stand-in in it is a text of its own: `[vault: Code (2)]`. */
+function onlyOnce(names: readonly string[], there: ReadonlySet<string>): string[] {
+  const taken = new Set(there);
+  return names.map((name) => {
+    let own = name;
+    for (let n = 2; taken.has(own); n++) own = `${name.slice(0, -1)} (${n})]`;
+    taken.add(own);
+    return own;
+  });
+}
+
 /** What reads like a stand-in, in words that somebody wrote: `[vault: Netflix]`. */
 const LIKE_STAND_IN = /\[(\s*vault\s*:[^\][]*)\]/giu;
 /** Only the daemon says where the vault stands in a text, and no file is named by a value. */
-function plain(b: MessageBlock): MessageBlock {
+function plain(b: MessageBlock, own?: ReadonlySet<string>): MessageBlock {
   if (b.type === 'attachment') return { ...b, name: fileNameInShort(b.name, LONGEST_NAME) };
   if (b.type !== 'text') return b;
   // Other brackets, as long as before: what points into the text stays right, and the words inside are read.
-  const text = b.text.replace(LIKE_STAND_IN, '($1)');
+  const text = b.text.replace(LIKE_STAND_IN, (m: string, words: string) =>
+    own?.has(m) === true ? m : `(${words})`,
+  );
   if (b.ranges === undefined) return { ...b, text };
   const ranges = b.ranges.filter((r) => r.kind === 'pasted' || r.kind === 'quoted');
   return { ...b, text, ranges: ranges.map(({ start, end, kind }) => ({ start, end, kind })) };

@@ -2,6 +2,7 @@ import type { VaultChip, VaultEnvelope, VaultSettleItem, VaultWrap } from '@xinu
 import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
+import { keptInFiles } from './files.ts';
 import { type Rename, inForce, keptWords, rename } from './items.ts';
 
 export interface VaultPort {
@@ -108,7 +109,7 @@ export function vaultModule(): DaemonModule {
     /** What the owner has said is no secret stays none (rule 14). */
     reconcile(h) {
       const redactor = h.port('redactor');
-      for (const words of h.store.readTx(keptWords)) redactor.keep(words);
+      for (const words of h.store.readTx((r) => [...keptWords(r), ...keptInFiles(r)])) redactor.keep(words);
       return Promise.resolve();
     },
     async work(h) {

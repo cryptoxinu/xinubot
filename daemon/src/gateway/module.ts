@@ -4,6 +4,7 @@ import { Mutations } from '../routes.ts';
 import { Intake, type IntakeOptions } from '../vault/intake.ts';
 import { OwnerWords } from './accept.ts';
 import { Devices } from './devices.ts';
+import { FileIntake } from './file-intake.ts';
 import { forgetUploads } from './files.ts';
 import { HostCalls } from './host-calls.ts';
 import { Offers } from './offers.ts';
@@ -113,12 +114,14 @@ export function gatewayModule(o: {
         ...{ redactor: () => host.port('redactor'), log: () => host.log },
         ...(o.recognise === undefined ? {} : { recognise: o.recognise }),
       });
+      const files = new FileIntake({ host: h, intake });
       const words = new OwnerWords({ host: h, intake, devices });
       parts = {
-        ...{ host: h, devices, offers, owners, ownerSigned, pairing, presence, intake, words },
+        ...{ host: h, devices, offers, owners, ownerSigned, pairing, presence, intake, words, files },
         sync: new Sync({ host: h, owners }),
       };
 
+      host.provide('fileWords', files);
       host.provide('devices', devices);
       host.provide('ownerSigned', ownerSigned);
       host.provide('presence', presence);

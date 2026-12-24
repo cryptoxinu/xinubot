@@ -26,7 +26,17 @@ import {
   noteKept,
   putBack,
   readTake,
+  sourceId,
 } from '../../vault/items.ts';
+import {
+  inFile,
+  keptInFile,
+  leaveFiles,
+  noteKeptInFile,
+  saidBack,
+  withoutItem,
+  wordsBack,
+} from '../../vault/files.ts';
 import { isBlind } from '../accept.ts';
 import type { Parts } from '../parts.ts';
 import { Visibility, hidden } from '../private.ts';
@@ -87,7 +97,16 @@ export function mountVault(p: Parts): void {
   const h = p.host;
   const { intake, words } = p;
 
-  type PutBack = { runId?: string; threadId: string };
+  /** The file on the disk follows what was put back. Done twice it changes nothing more. */
+  function onDisk({ source, item }: { source: string; item: string }): void {
+    const [there, said] = h().store.readTx((r) => [inFile(r, source, item), saidBack(r, { source, item })]);
+    if (there !== undefined)
+      h()
+        .port('homeWords')
+        .onDisk(there.path, (text) => wordsBack(text, there.standIn, said)?.text ?? null);
+  }
+
+  type PutBack = { runId?: string; threadId: string; file?: { source: string; item: string } };
   /** The owner's words, and what takes back that the redactor leaves them alone. */
   type Words = { said: string[]; unkeep: (() => void)[] };
   mount<RouteInput<VaultPutBackRequest>, PutBack>('POST /vault/items/{id}/put-back', {
@@ -99,7 +118,12 @@ export function mountVault(p: Parts): void {
         return readTake(r, item, source, h().clock.now());
       });
       const said = await intake.putBack(body.clientOpId, take);
-      const back = h().store.readTx((r) => backIn(r, source, item, said, c.deviceId));
+      const back = h().store.readTx((r) => {
+        const there = inFile(r, sourceId(source), item);
+        return there === undefined
+          ? backIn(r, source, item, said, c.deviceId)
+          : keptInFile(there, h().port('homeWords').texts(r, there.path), said);
+      });
       return { said, unkeep: back.map((words) => h().port('redactor').keep(words)) };
     },
     undo(prepared) {
@@ -111,6 +135,19 @@ export function mountVault(p: Parts): void {
       const { said } = prepared as Words;
       const threadId = threadIn(t, source, c.deviceId);
       let runId: string | null = null;
+      const there = inFile(t, sourceId(source), item);
+      if (there !== undefined) {
+        const files = h().port('homeWords');
+        // Read first: afterwards the stand-in is gone.
+        noteKeptInFile(t, there, keptInFile(there, files.texts(t, there.path), said));
+        const change = (text: string): string | null => wordsBack(text, there.standIn, said)?.text ?? null;
+        if (!files.reword(t, there.path, c.deviceId, change))
+          throw new XinuError('conflict', 'The file has changed since, so this stays in the vault.');
+        putBack(t, item, source, { audit: h().port('audit'), clock: h().clock });
+        withoutChip(t, visibleCard(t, there.source, c.deviceId), item, c.deviceId);
+        p.devices.ownerActed(t, c.deviceId);
+        return { status: 200, response: { threadId, file: { source: there.source, item } } };
+      }
       if ('messageId' in source) {
         const { blocks } = ownMessage(t, source.messageId, c.deviceId);
         t.rewriteMessage(source.messageId, blocksWith(blocks, item, said));
@@ -126,6 +163,8 @@ export function mountVault(p: Parts): void {
     },
     after(r) {
       if (r.runId !== undefined) h().port('engine').notify(r.threadId);
+      const { file } = r;
+      if (file !== undefined) onDisk(file);
     },
     present: (_, { runId }): VaultPutBackAnswer & Record<string, string> =>
       runId === undefined ? {} : { runId },
@@ -136,6 +175,12 @@ export function mountVault(p: Parts): void {
       const item = params['id'] ?? '';
       const seen = new Visibility(t, c.deviceId);
       mustShow(t, item, (id) => seen.thread(id));
+      for (const { path, standIn } of leaveFiles(t, item))
+        h()
+          .port('homeWords')
+          .reword(t, path, c.deviceId, (text) =>
+            text.includes(standIn) ? withoutItem(text, standIn) : null,
+          );
       const tombstoneId = forget(t, item, {
         ...{ audit: h().port('audit'), clock: h().clock },
         // Before the ledger of L34 there is no line, and the event names line 0.
@@ -200,6 +245,14 @@ export function mountVault(p: Parts): void {
       ...(runId === undefined ? {} : { runId }),
     }),
   });
+}
+
+/** The line of a file without the item that went back. With nothing left on it, it is done. */
+function withoutChip(t: Tx, card: CardRecord, item: string, deviceId: string): void {
+  if (card.kind !== 'notice') return;
+  const chips = (card.body.chips ?? []).filter((x) => x.item !== item);
+  const body = { ...card.body, chips };
+  t.updateCard(card.id, chips.length > 0 ? { body } : { body, state: 'resolved', resolvedBy: deviceId });
 }
 
 const sourceOf = ({ messageId, cardId }: VaultPutBackRequest): Source =>

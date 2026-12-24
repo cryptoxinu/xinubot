@@ -415,7 +415,13 @@
       "properties": {
         "code": { "type": "string" },
         "text": { "type": "string" },
-        "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } }
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } },
+        "chips": {
+          "description": "What was moved into the vault. Undo is `POST /vault/items/{id}/put-back` with the id of this card.",
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/VaultChip" },
+          "maxItems": 200
+        }
       }
     }
   },

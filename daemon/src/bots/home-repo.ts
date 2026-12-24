@@ -39,7 +39,7 @@ import {
 import { type MadeByHand, keepChanges, madeByHand } from './kept-commits.ts';
 import { finishSwap, rewrite } from './rewrite.ts';
 import { packOf } from './transfer.ts';
-import { type Replaced, WorkFiles } from './work-files.ts';
+import { NoPlainFile, type Replaced, WorkFiles } from './work-files.ts';
 
 export type { CommitInfo, LoggedChange } from './home-log.ts';
 export { importInto } from './transfer.ts';
@@ -261,13 +261,14 @@ export class Home implements HomeRepo {
     const { objects } = this.#git;
     const head = headOf(t);
     const base = head === null ? null : readCommit(objects, head).tree;
+    // As it was given: what the redactor would take out is refused, and not lost without a word.
+    for (const { path, text } of c.files) if (text !== null) this.check(path, text);
     const files = c.files.map((f) => ({ ...f, text: f.text === null ? null : t.clean(f.text) }));
     if (files.length === 0 || new Set(files.map((f) => f.path)).size < files.length)
       throw new XinuError('invalid_argument', 'a change names each of its files once');
     const blobs = new Map<string, string | null>();
     for (const { path, text } of files) {
       if (text === null) requirePath(path);
-      else this.check(path, text);
       const blob = text === null ? null : objects.write('blob', Buffer.from(text));
       if (base === null ? blob !== null : blobAt(objects, base, path) !== blob) blobs.set(path, blob);
     }
@@ -495,6 +496,27 @@ export class Home implements HomeRepo {
     if (head !== null && this.#git.branch() !== head)
       this.#git.moveTo(head, readCommit(this.#git.objects, head).tree, this.#isOurs);
   }
+  /** What a file holds on the disk, null for none. Throws for what is no text. */
+  onDisk(path: string): string | null {
+    try {
+      return this.#work.oidAt(path) === null ? null : this.#work.text(path);
+    } catch (e) {
+      if (e instanceof NoPlainFile) throw new XinuError('invalid_argument', `${path} is no text`);
+      throw e;
+    }
+  }
+  /** Puts other words in the place of an edit that the last look found, unless it changed again since. */
+  reword(edit: OutsideEdit, text: string): void {
+    const held = this.#held.get(edit);
+    if (held !== undefined) this.#work.reword(held, text);
+    else if (edit.text !== null)
+      this.#work.replace(edit.path, oidOf('blob', Buffer.from(edit.text)), Buffer.from(text));
+  }
+  /** Whether the last look found it in a commit made by hand, so that the history has it. */
+  isInHistory(edit: OutsideEdit): boolean {
+    return [...this.#byHand.values()].some(({ open }) => open.get(edit.path) === edit);
+  }
+
   /** Puts one file back as it is in force, unless it changed again since the owner saw it. */
   putBack(path: string, seen: string | null): void {
     const text = this.#o.store().readTx((r) => this.view(r)?.read(path) ?? null);

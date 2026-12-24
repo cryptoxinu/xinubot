@@ -1,4 +1,5 @@
 import type { Json } from '@xinu/proto';
+import type { FileWords } from '../bots/file-words.ts';
 import type { Host } from '../host.ts';
 import type { Intake } from '../vault/intake.ts';
 import type { OwnerWords } from './accept.ts';
@@ -23,6 +24,7 @@ export interface Parts {
   presence: PresenceBook;
   intake: Intake;
   words: OwnerWords;
+  files: FileWords;
   sync: Sync;
 }
 

@@ -14,12 +14,14 @@ import type { DaemonModule, Host, Try } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { EventRow, Store, Tx } from '../store/index.ts';
+import { requireNoValue } from '../vault/file-text.ts';
 import { botAdmin, registerBotAdminFacts } from '../tools/bot-admin/index.ts';
 import { readBot } from './bot-file.ts';
 import { applierOfBots } from './bot-proposals.ts';
 import { Edits } from './edits.ts';
 import { Ends } from './ends.ts';
 import { applierOfFiles, lapseStale } from './file-proposals.ts';
+import { homeWords } from './home-words.ts';
 import { type Check, Home, type HomeFile } from './home-repo.ts';
 import { recipeImporter } from './import/recipe.ts';
 import { Imports } from './import/registry.ts';
@@ -93,6 +95,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
   const log = () => h.log;
   const blobs = () => h.port('blobs');
   const redactor = () => h.port('redactor');
+  const fileWords = () => h.optional('fileWords');
   const root = join(dir.root, 'home');
 
   const home = new Home({ store, clock, newId, root, room: () => free(dir.root) >= FREE_DISK });
@@ -101,7 +104,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
   const policy = () => h.port('policyChanges');
   const edits = new Edits({ home: repo, roster, policy });
   const queue = new ProposalQueue({
-    ...{ clock, newId, policy, blobs },
+    ...{ clock, newId, policy, blobs, redactor },
     authority: () => h.port('ownerAuthority'),
   });
   const proposals = () => h.port('proposals');
@@ -116,7 +119,10 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     isDeferred: (name) => tools().some((t) => t.name === name && t.load === 'deferred'),
     endRuns: stopRuns,
   });
-  const outside = new OutsideEdits({ store, home, roster, edits, proposals: queue });
+  const outside = new OutsideEdits({
+    ...{ store, home, roster, edits, proposals: queue, redactor, log },
+    words: fileWords,
+  });
   const imports = new Imports({ store, blobs, redactor, clock, log, newId });
   const models = modelsOf({ store, roster });
   const health = new HealthReports();
@@ -130,6 +136,18 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
   h.provide('proposals', queue);
   h.provide('importers', imports);
 
+  h.provide(
+    'homeWords',
+    homeWords({
+      ...{ store, home, proposals: queue },
+      again: (t, file, kept) => outside.askAgain(t, file, kept),
+    }),
+  );
+
+  home.addCheck('**', (path, text) => {
+    requireNoValue(redactor(), path, text);
+    return { ok: true };
+  });
   home.addCheck('bots/*/BOT.yaml', readBy(readBot));
   home.addCheck('spaces/*/sharing.yaml', readBy(readSharing));
   home.addCheck('spaces/*/providers.yaml', readBy(readProviders));
@@ -158,20 +176,30 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     ),
   );
   registerBotAdminFacts();
-  promptParts({ store, home: repo, roster, models, tools, ready: () => h.need('bots') });
-  mountBots({ store, home: repo, roster, edits, ends, models, knowledge: () => h.optional('knowledge') });
-  mountHome({ home: repo, edits, ends });
-  mountProposals({ queue });
+  promptParts({ store, home: repo, roster, models, tools, redactor, ready: () => h.need('bots') });
+  const words = fileWords;
+  mountBots({
+    store,
+    home: repo,
+    roster,
+    edits,
+    ends,
+    models,
+    words,
+    knowledge: () => h.optional('knowledge'),
+  });
+  mountHome({ home: repo, edits, ends, words });
+  mountProposals({ store, queue, words });
   mountImports({ imports });
   registerSystemJob('bots.outside_edits', 'every@1m', () =>
     Promise.try(() => {
-      if ((h.optional('presence')?.active().length ?? 0) > 0) look();
+      if ((h.optional('presence')?.active().length ?? 0) > 0) return look();
     }),
   );
 
   /** What stands on the disk and is not in force. */
-  function look(): void {
-    outside.scan();
+  async function look(): Promise<void> {
+    await outside.look();
     store().tx((t) => {
       if (home.hasRemote())
         health.report(t, 'home', 'degraded', 'home/ has a git remote. Xinu Bot sends nothing to it.');
@@ -239,7 +267,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
         policy().offerAgain(t);
       });
       home.show();
-      look();
+      await look();
       endRuns();
       await imports.resume();
     },

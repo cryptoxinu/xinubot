@@ -850,6 +850,7 @@ export interface NoticeCard {
   code: string;
   text: string;
   actions: NoticeAction[];
+  chips?: VaultChip[];
 }
 
 /** A mutation that needs no more than its id. */

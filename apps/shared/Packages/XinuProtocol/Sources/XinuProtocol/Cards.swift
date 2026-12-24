@@ -844,11 +844,13 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   public var code: String
   public var text: String
   public var actions: [NoticeAction]
+  public var chips: [VaultChip]?
 
-  public init(code: String, text: String, actions: [NoticeAction]) {
+  public init(code: String, text: String, actions: [NoticeAction], chips: [VaultChip]? = nil) {
     self.code = code
     self.text = text
     self.actions = actions
+    self.chips = chips
   }
 }
 

@@ -28,6 +28,7 @@ import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { isFromOutside, isStrangers, labelsOfText } from '../../bots/text-origin.ts';
 import type { PolicyChanges } from '../../policy/changes.ts';
+import { masked, requireNoValue } from '../../vault/file-text.ts';
 import { registerFacts } from '../../policy/index.ts';
 import { names } from '../../policy/settings.ts';
 import type { Clock, Redactor } from '../../ports.ts';
@@ -293,7 +294,12 @@ export function botAdmin(o: BotAdminParts): Tool {
       const outside = isTheirs || hasForeignLine(kindOf(path), found);
       const labels = labelsOfText({ outside, space: ctx.space });
       return answer(
-        { bot: slug, path: path.slice(root.length), commit: commitOf(path), text: found },
+        {
+          bot: slug,
+          path: path.slice(root.length),
+          commit: commitOf(path),
+          text: masked(o.redactor(), path, found),
+        },
         { labels: isSensitive(found) ? { ...labels, private: true, privateSources: ['note'] } : labels },
       );
     });
@@ -411,6 +417,7 @@ export function botAdmin(o: BotAdminParts): Tool {
         };
       const args = given as CreateArgs;
       const bot = await wanted(args, ctx);
+      for (const f of bot.files) requireNoValue(o.redactor(), f.path, f.text ?? '');
       o.store().readTx((r) => requireNew(r, o, bot));
       const shown = textOfNew(bot);
       // What is signed is what is kept, so nothing may be taken out of it later.

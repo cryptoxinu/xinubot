@@ -16,9 +16,10 @@ import type { idMaker } from '../ids.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
 import { settleCards } from '../policy/proposal-cards.ts';
 import type { OwnerAuthority } from '../policy/types.ts';
-import type { CallContext, Clock } from '../ports.ts';
+import type { CallContext, Clock, Redactor } from '../ports.ts';
 import { Registry } from '../registry.ts';
 import type { BlobStore, Row, Tx } from '../store/index.ts';
+import { requireNoValueIn } from '../vault/file-text.ts';
 import { shownDiff } from './long-diff.ts';
 import { needsKey } from './needs-proposal.ts';
 
@@ -97,6 +98,7 @@ export interface QueueParts {
   policy: () => Pick<PolicyChanges, 'decline'>;
   authority: () => OwnerAuthority;
   blobs: () => Pick<BlobStore, 'putIn' | 'addRef'>;
+  redactor: () => Pick<Redactor, 'isKept'>;
 }
 
 /** What waits for the owner's yes. One applier for each kind does what was accepted. */
@@ -115,6 +117,7 @@ export class ProposalQueue implements Proposals {
     const { kind, target, source, change } = d;
     if ([target, d.diff, JSON.stringify(source), JSON.stringify(change)].some((x) => t.clean(x) !== x))
       throw new XinuError('invalid_argument', 'a proposal holds no secret', { reason: 'secret' });
+    requireNoValueIn(this.#o.redactor(), change, target);
     const digest = sha256Hex(canonicalJson({ kind, target, change: d.same ?? change }));
     const now = this.#o.clock.now();
     const same = sameBefore(t, digest, source.threadId);

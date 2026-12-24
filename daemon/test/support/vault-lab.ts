@@ -17,6 +17,7 @@ import { FakeHelper } from './fake-helper.ts';
 import { fakeModule } from './fake-start.ts';
 import { type Paired, paired } from './paired.ts';
 import type { ScriptedDevice } from './scripted-client.ts';
+import { withTables } from './spellings.ts';
 
 /** An item as the database has it. */
 export interface StoredItem {
@@ -42,7 +43,7 @@ export interface VaultLab extends Paired {
   message(id: string): { blocks: MessageBlock[]; runId: string | null };
   /** The text of the only block of a message. */
   text(id: string): string;
-  /** What the database holds as text, in every table. */
+  /** What the database holds as text, in every table that its schema names. */
   database(): string;
   /** Sends text and gives the message. */
   say(threadId: string, text: string, by?: ScriptedDevice): Promise<{ messageId: string; runId: string }>;
@@ -100,17 +101,8 @@ export async function vaultLab(t: TestContext, o: GatewayOptions = {}): Promise<
       const [b] = lab.message(id).blocks;
       return b?.type === 'text' ? b.text : '';
     },
-    database() {
-      const tables = g
-        .rows("SELECT name FROM sqlite_schema WHERE type = 'table'")
-        .map((x) => String(x['name']));
-      return JSON.stringify(
-        tables
-          .filter((x) => x !== 'owner_state' && !x.includes('_fts_'))
-          .map((x) => g.rows(`SELECT * FROM ${x}`)),
-        (_, v: unknown) => (v instanceof Uint8Array ? Buffer.from(v).toString('latin1') : v),
-      );
-    },
+    database: () =>
+      withTables(g.dir.root, ({ tables }) => [...tables].map(([n, rows]) => `${n}: ${rows}`).join('\n')),
     async say(threadId, text, by = p.phone) {
       return (await by.send(threadId, text)) as { messageId: string; runId: string };
     },

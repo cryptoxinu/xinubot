@@ -547,18 +547,24 @@ function unnamed(t: Token): Found {
   };
 }
 
-/** A login as people write it, with nothing that names it (R-312, step 3). */
-export function pairs(list: readonly Token[]): Found[] {
+/**
+ * A login as people write it, with nothing that names it (R-312, step 3). A document writes "X / Y" of anything, so
+ * there only an address before it, or its own form, makes a value of it.
+ */
+export function pairs(list: readonly Token[], isMarked = false): Found[] {
   const found: Found[] = [];
   const take = (t: Token): void => {
     found.push(unnamed(t));
   };
   for (const [i, t] of list.entries()) {
     const next = list[i + 1];
-    if (isUnmistakable(t.text)) take(t);
+    if (isUnmistakable(t.text) && !(isMarked && isCode(t.text))) take(t);
     if (next === undefined) continue;
     // `name / value`, and `name : value` after an address.
-    if (/^[/|]$/.test(t.text) && i > 0 && isPairValue(next.text)) take(next);
+    const isPair = isMarked
+      ? isAddress(list[i - 1]?.text ?? '') && isStrong(next.text)
+      : isPairValue(next.text);
+    if (/^[/|]$/.test(t.text) && i > 0 && isPair) take(next);
     if (t.text === ':' && i > 0 && /@/.test(list[i - 1]!.text) && isOdd(next.text)) take(next);
     // An address or a name, and then a value made to be a secret.
     if (/^[\w.+-]+@[\w-]+\.[\w.]+$/.test(t.text) && isStrong(next.text)) take(next);
@@ -573,6 +579,8 @@ export function pairs(list: readonly Token[]): Found[] {
   return found;
 }
 
+/** "SystemMaxUse=2G", "scale(1→1.15)", "%2e%2e%2f": the signs of a program. */
+const isCode = (s: string): boolean => /[/\\→×–=|]|%[\da-f]{2}|&\w+;|\?\W?$/i.test(s);
 /** A name that a login can have, as far as its form goes. */
 const isName = (s: string): boolean =>
   /^[\p{L}\d._@+-]{2,64}$/u.test(s) &&
@@ -611,9 +619,14 @@ export function names(list: readonly Token[], found: readonly Found[]): Found[] 
 }
 
 /** Where one secret stands, another value that was made to be a secret is one too. */
-export function company(list: readonly Token[], found: readonly Found[]): Found[] {
+export function company(list: readonly Token[], found: readonly Found[], isMarked = false): Found[] {
   if (found.length === 0) return [];
   return list
-    .filter((t) => isStrong(t.text) && !found.some((f) => f.start < t.end && t.start < f.end))
+    .filter(
+      (t) =>
+        isStrong(t.text) &&
+        !(isMarked && isCode(t.text)) &&
+        !found.some((f) => f.start < t.end && t.start < f.end),
+    )
     .map(unnamed);
 }

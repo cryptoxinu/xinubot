@@ -215,12 +215,12 @@ export function shownAs(r: Reader, s: SealedItem): { title: string; hint: VaultH
  */
 export function writeItems(
   t: Tx,
-  o: { space: string; items: readonly SealedItem[]; stamp: string; clock: Clock; audit: AuditSink },
+  o: { space: string; items: readonly SealedItem[]; stamp: string | null; clock: Clock; audit: AuditSink },
 ): VaultChip[] {
   const { items, clock } = o;
   if (items.length === 0) return [];
   const kinds = [...new Set(items.map((s) => s.kind))];
-  if (stamp(candidates(t, o.space, kinds)) !== o.stamp) moved();
+  if (o.stamp !== null && stamp(candidates(t, o.space, kinds)) !== o.stamp) moved();
   const at = clock.now();
   for (const s of items) {
     const { title, hint, plain, places } = learnt(t, s);
@@ -283,16 +283,21 @@ function prune(t: Tx, item: string): void {
   ).run([item, KEPT_VERSIONS]);
 }
 
-/** Remembers where each item was taken from, and tells the clients. */
+/** Remembers where each item was taken from, for "Undo". */
+export function writeTakes(t: Tx, o: { source: string; items: readonly SealedItem[]; clock: Clock }): void {
+  const add = t.prepare(
+    'INSERT INTO vault_takes (source, item_id, version, how, said, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+  );
+  for (const s of o.items) add.run([o.source, s.item, s.version, s.how, s.said, o.clock.now()]);
+}
+
+/** The same for what stood in a thread, and tells the clients. */
 export function noteTakes(
   t: Tx,
   o: { source: Source; threadId: string; items: readonly SealedItem[]; clock: Clock },
 ): void {
-  const at = o.clock.now();
+  writeTakes(t, { source: sourceId(o.source), items: o.items, clock: o.clock });
   for (const s of o.items) {
-    t.prepare(
-      'INSERT INTO vault_takes (source, item_id, version, how, said, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    ).run([sourceId(o.source), s.item, s.version, s.how, s.said, at]);
     t.append({
       ...{ type: 'vault.saved', threadId: o.threadId },
       payload: {

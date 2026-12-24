@@ -9,12 +9,19 @@ import type { JsonObject, VaultEnvelope, VaultWrap } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
 import { startDaemon } from '../support/daemon-process.ts';
 import { ScriptedClients, until } from '../support/scripted-client.ts';
-import { filesIn, finds, spellings } from '../support/spellings.ts';
+import { gitIn } from '../support/real-git.ts';
+import { filesIn, finds, spellings, withTables } from '../support/spellings.ts';
 import { NO_LABELS, fake, tempRoot } from '../support/temp-store.ts';
 import { vaultLab } from '../support/vault-lab.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
-const WAYS = ['typed', 'pasted', 'spoken', 'quoted', 'save', 'card'] as const;
+const WAYS = [
+  ...(['typed', 'pasted', 'spoken', 'quoted', 'save', 'card'] as const),
+  // Beside the messages: a file under `home/`, and what is masked or stays on the device and makes no item.
+  ...(['home', 'unsent', 'title', 'name'] as const),
+] as const;
+/** Of these nothing comes into the vault. */
+const NOT_KEPT: readonly string[] = ['unsent', 'title', 'name'];
 type Way = (typeof WAYS)[number];
 
 interface Canary {
@@ -28,11 +35,14 @@ interface Canary {
 /** Numbers that their schemes publish for tests, one for each way. */
 const CARDS = [
   ...['4111 1111 1111 1111', '5555 5555 5555 4444', '3782 822463 10005', '6011 1111 1111 1117'],
-  ...['3566 0020 2036 0505', '3056 9309 0259 04'],
+  ...['3566 0020 2036 0505', '3056 9309 0259 04', '4012 8888 8888 1881', '5105 1051 0510 5100'],
+  ...['3714 496353 98431', '3852 0000 0232 37'],
 ];
 const IBANS = [
   ...['DE89 3704 0044 0532 0130 00', 'GB82 WEST 1234 5698 7654 32', 'FR14 2004 1010 0505 0001 3M02 606'],
   ...['NL91 ABNA 0417 1643 00', 'BE68 5390 0754 7034', 'ES91 2100 0418 4502 0005 1332'],
+  ...['AT61 1904 3002 3457 3201', 'CH93 0076 2011 6238 5295 7', 'IE29 AIBK 9311 5212 3456 78'],
+  'PT50 0002 0123 1234 5678 9015 4',
 ];
 const DIGITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 
@@ -42,7 +52,7 @@ function canaries(): Canary[] {
     const has = (kind: string, text: string, ...values: string[]): Canary => ({ way, kind, text, values });
     const [card, iban, password] = [CARDS[i] ?? '', IBANS[i] ?? '', `Quill#Mast${i}77x`];
     const [wifi, code, member] = [`quillMast${i}7heron`, `40718829${i}1`, `QM5071882${i}3`];
-    const licence = `QK7MX-3HTR${i + 2}-9PLDN-V4CJY-8GBFZ`;
+    const licence = `QK7MX-3HTR${'ABCDEFGHJK'[i]}-9PLDN-V4CJY-8GBFZ`;
     const key = fake('sk-' + 'ant-api03-', 95, i + 1);
     const codes = [`7k3m-9${i}xq`, `p4vd-8${i}nw`, `x9tr-5${i}hb`];
     const said = `4${i}71882953`.replaceAll(/\d/g, (d) => `${DIGITS[Number(d)]} `).trim();
@@ -94,13 +104,17 @@ test('canary.everywhere: a value of each kind, given in each way, lies in the va
     await app.sync();
     await app.connect();
   }
+  const { bytes } = await phone.raw('POST', '/blobs', new Uint8Array(Buffer.from('a picture')), {
+    headers: { 'content-type': 'image/png' },
+  });
+  const { sha256: blob } = JSON.parse(Buffer.from(bytes).toString()) as { sha256: string };
   const texts: string[] = [];
   /** One thread for each way, so that a model sees all that came before it. */
   await Promise.all(
     WAYS.map(async (way) => {
       const threadId = await d.thread();
       await d.ask(threadId, CONTROL);
-      for (const { text } of all.filter((c) => c.way === way)) {
+      for (const { kind, text } of all.filter((c) => c.way === way)) {
         let runId: unknown;
         if (way === 'save') {
           const blocks = [{ type: 'text', text, inputKind: 'typed' }];
@@ -112,6 +126,30 @@ test('canary.everywhere: a value of each kind, given in each way, lies in the va
           );
           await phone.answer(card, { text });
           continue;
+        } else if (way === 'home') {
+          const baseCommit = d.rows("SELECT value FROM meta WHERE key = 'home_commit'")[0]?.['value'];
+          const path = `spaces/personal/notes/${kind}.md`;
+          await phone.change('POST', '/home/file', {
+            path,
+            text: `${text}\n`,
+            baseCommit: String(baseCommit),
+          });
+          continue;
+        } else if (way === 'unsent') {
+          const answer = await phone.putState(`unsent:${threadId}`, { text, ranges: [], attachments: [] }, 0);
+          assert.equal(answer['localOnly'], true, kind);
+          continue;
+        } else if (way === 'title') {
+          await phone.change('POST', '/threads', { bot: 'primary', space: 'personal', title: text });
+          continue;
+        } else if (way === 'name') {
+          const name = `${text.replaceAll('/', ' ')}.png`;
+          const picture = { type: 'attachment', blob, name, mediaType: 'image/png', size: 9 };
+          const blocks = [
+            { type: 'text', text: 'look', inputKind: 'typed' },
+            { ...picture, inputKind: 'attached' },
+          ];
+          ({ runId } = await phone.send(threadId, 'look', { blocks }));
         } else {
           const block = { type: 'text', text, inputKind: way };
           ({ runId } = await phone.send(threadId, text, { blocks: [block] }));
@@ -121,6 +159,12 @@ test('canary.everywhere: a value of each kind, given in each way, lies in the va
       await d.ask(threadId, CONTROL);
     }),
   );
+  // A value alone, which only the message before it names.
+  const twice = await d.thread();
+  await d.ask(twice, 'the gate code is 55019944');
+  await d.ask(twice, 'no sorry, 55019977');
+  const second = { way: 'second', kind: 'code', text: '', values: ['55019977'] };
+
   // In the vault is every one of them.
   for (const v of d.rows('SELECT envelope, host_wrap FROM vault_versions')) {
     const fields = d.mac.vault.read(
@@ -131,7 +175,7 @@ test('canary.everywhere: a value of each kind, given in each way, lies in the va
   }
   const bare = (s: string): string => s.replaceAll(/[\s-]/g, '').toLowerCase();
   const kept = texts.map(bare).join('\n');
-  for (const { way, kind, values } of all) {
+  for (const { way, kind, values } of [...all.filter((c) => !NOT_KEPT.includes(c.way)), second]) {
     const spoken = values.length === 2 && kind === 'code' ? values.slice(1) : values;
     for (const v of spoken) assert.ok(kept.includes(bare(v)), `${kind}, ${way}`);
   }
@@ -153,8 +197,16 @@ test('canary.everywhere: a value of each kind, given in each way, lies in the va
   const wal = statSync(join(d.root, 'xinu.db-wal'));
   assert.ok(wal.size > 0, 'the write-ahead log is searched as it is');
 
+  const { tables, isIndexed, inIndex } = withTables(d.root, ({ tables, indexed }) => ({
+    ...{ tables, isIndexed: indexed(CONTROL).includes('messages_fts') },
+    inIndex: new Map([...all, second].flatMap(({ values }) => values.map((v) => [v, indexed(v)]))),
+  }));
+  assert.ok(tables.size > 60 && tables.has('table owner_state') && tables.has('table messages_fts_content'));
+  assert.ok(isIndexed, 'the index is asked in its own words');
   const places = new Map<string, Buffer | string>([
     ...filesIn(d.root),
+    ...tables,
+    ['the objects of git', gitIn(join(d.root, 'home'), 'cat-file', '--batch-all-objects', '--batch')],
     ['a copy of the database', readFileSync(backup)],
     ['the log', d.lines.join('')],
     ['the calls to Xinu Host as they are noted', JSON.stringify(d.mac.calls)],
@@ -174,8 +226,10 @@ test('canary.everywhere: a value of each kind, given in each way, lies in the va
     assert.ok(seen.includes(name), `${name}: ${[...new Set(seen)].join(', ')}`);
   assert.ok(seen.includes('a snapshot'));
   assert.ok(seen.some((s) => s?.startsWith('xinu.db')));
-  const hits = all.flatMap(({ way, kind, values }) =>
-    values.flatMap((v) => finds(v, places).map((where) => `${kind}, ${way}: ${where}`)),
+  const hits = [...all, second].flatMap(({ way, kind, values }) =>
+    values.flatMap((v) =>
+      [...finds(v, places), ...(inIndex.get(v) ?? [])].map((where) => `${kind}, ${way}: ${where}`),
+    ),
   );
   assert.deepEqual(hits, []);
 });

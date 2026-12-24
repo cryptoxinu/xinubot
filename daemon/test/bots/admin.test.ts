@@ -91,6 +91,15 @@ test('bot.propose_edit: what a bot may ask for, and what it may not', async (t) 
       assert.equal(b.text(`bots/ada/${path}`), text);
     }
   });
+  await t.test('no text with a value for the vault, and the answer does not repeat it', async () => {
+    const before = b.proposals().length;
+    for (const text of ['The wifi password is Quill#Mast77x\n', '# House\n\nThe alarm code is 447182\n'])
+      await assert.rejects(ask(ada, 'ada', 'SOUL.md', text), (e: Error) => {
+        assert.ok(codeIs('invalid_argument')(e));
+        return !/Quill|447182/.test(`${e.message}${JSON.stringify(e)}`);
+      });
+    assert.equal(b.proposals().length, before);
+  });
   await t.test('nothing of another space, another bot or a right', async () => {
     const yaml = b.text('bots/ada/BOT.yaml') ?? '';
     for (const [path, text] of [

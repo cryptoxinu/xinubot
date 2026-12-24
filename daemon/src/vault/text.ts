@@ -54,6 +54,10 @@ const hasSign = (s: string): boolean => /[!#$%^&*_+=?~-]/.test(s.slice(1));
 export const isPlain = (s: string): boolean => /^["'(]?\p{Lu}?\p{Ll}*['’]?\p{Ll}*[.,;:!?)"']*$/u.test(s);
 /** Nobody types a password as long as this. What the net knows it finds at any length. */
 const LONGEST = 1_000;
+/** "acc_01J…": the name of a row of ours. */
+const IS_OUR_ID = /^[a-z]{2,8}_[\dA-HJKMNP-TV-Z]{26}$/;
+/** "$200K+/year", "~€1.2M". */
+const IS_PRICE = /^[~<>]?[$€£]\d[\d.,]*[kmb]?(?:bn)?(?![\p{L}\d])/iu;
 /** Things that look odd and open nothing: addresses, files, ids, versions, code. */
 export const isOther = (s: string): boolean =>
   s.length > LONGEST ||
@@ -62,6 +66,8 @@ export const isOther = (s: string): boolean =>
   ) ||
   /^[\w.-]+@\d/.test(s) ||
   /^[\da-f]{8}-[\da-f]{4}-/i.test(s) ||
+  IS_OUR_ID.test(s) ||
+  IS_PRICE.test(s) ||
   /^(?:WIFI:|process\.|--|\$|#)[A-Za-z]/.test(s) ||
   /^[a-z]+(?:[-_/][a-z0-9]+)*[-/][a-z0-9-]+$/.test(s) ||
   /^v?\d+(?:\.\d+){1,3}$/.test(s) ||
@@ -74,7 +80,7 @@ export const isStrong = remembered((raw): boolean => {
     !isOther(s) &&
     /\p{L}/u.test(s) &&
     hasDigit(s) &&
-    (hasInnerCapital(s) || /[!#$%^&*+=?~]/.test(s))
+    (hasInnerCapital(s) || /[!#$%^&*+=?~]/.test(s.replace(/\?$/, '')))
   );
 });
 /** Stronger still: small and capital letters, a digit and a sign. No name of a product is written so. */
