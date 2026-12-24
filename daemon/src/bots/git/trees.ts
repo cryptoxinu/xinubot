@@ -66,6 +66,29 @@ function changed(objects: Objects, oid: string | null, changes: TreeChange): str
   return tree.size === 0 ? null : writeTree(objects, tree);
 }
 
+/**
+ * A tree of another repository written here, with every file passed through `blobFor` and all else as it is. Null leaves
+ * a file out.
+ */
+export function movedTree(
+  from: Objects,
+  to: Objects,
+  root: string,
+  blobFor: (path: string, oid: string) => string | null,
+): string {
+  const move = (oid: string, at: string): string => {
+    const tree: Tree = new Map();
+    for (const [name, e] of readTree(from, oid)) {
+      const path = at === '' ? name : `${at}/${name}`;
+      const isFile = /^(?:100|120)/.test(e.mode);
+      const made = e.mode === FOLDER ? move(e.oid, path) : isFile ? blobFor(path, e.oid) : e.oid;
+      if (made !== null) tree.set(name, { mode: e.mode, oid: made });
+    }
+    return writeTree(to, tree);
+  };
+  return move(root, '');
+}
+
 /** The blob of a file, or null when there is no such file. */
 export function blobAt(objects: Objects, root: string, path: string): string | null {
   const cut = path.lastIndexOf('/');

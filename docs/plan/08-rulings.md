@@ -3053,10 +3053,35 @@ the vault without a word from them and without a question, in every way it can a
    said where it matters: when it is about to be used, and once in a brief.
 4. **In doubt it keeps.** A wrong catch costs one tap: "Put back" on the chip writes the owner's text into the
    message again, runs the turn again with it and removes the item. For 10 minutes the helper can do that from its
-   own memory; after that the device opens the item with Face ID. A value that was put back is not taken again.
+   own memory; after that the device opens the item with Face ID. **Amended 2026-12-24:** what was put back is left
+   alone in that message at that place, and where the same sentence is said again in the same thread. Anywhere else the
+   same value is taken like any other, and no part of a note that was put back counts as put back. The net on requests
+   to a provider keeps to the same narrow exemption.
 5. **It is used unasked too.** A page that wants a login that is there gets it, a form that wants the passport number
    gets it, under the owner's choice for that item (R-316). No bot asks "do you have a login for this?" when the
    vault has one.
+6. **Two items rather than one too few** (2026-12-24). A value is a new version of an item only when the message names
+   the same site, network or user name in the owner's own words, never by a title that code made. A version that a
+   message or a card still names is not pruned. In doubt there are two items: a doubled one is a small nuisance, a lost
+   password is not.
+7. **Files under `home/`** (2026-12-24). The same rules run before every write there. What the owner writes on a route,
+   and the changed words of a proposal they accept, go through the intake: the value to the vault, the stand-in into the
+   file, one quiet line in the chat ("I moved a password from SOUL.md to the vault.") with Undo. A file that was changed
+   by hand is handled at the next look, before anybody is asked about it; where the value stands in a commit made by
+   hand, the history is written anew as a purge does it, and when that fails the line says that an older commit still
+   holds it. A text that a bot or a package brings is refused when it holds a value. A value from a file is always an item
+   of its own and is compared with none, as any program of the account can write a file and would learn from the
+   answer what the vault holds. A prompt reads such a file through the recogniser as well, so between the edit and
+   the look it holds "a password" and no value. In a skill or an automation the lines that the owner added or changed are
+   read like a message; of the rest only what proves itself by its form or its assignment counts, without the usual
+   examples. **Amended after the second audit:** the owner's own work in the git folder of `home/` is never deleted: with
+   any branch, tag, stash, worktree or staged text beside `main` and ours the history is not written anew, and one line
+   names what still holds a value. Where it is written anew, settings, hooks and the owner's own messages and names stay,
+   and the old folder goes only after the new one was read back. An edit by hand that has waited 15 minutes for the vault
+   says so once. A bot is refused only for lines that are new; the refusal names the line and says what to do: the
+   stand-in of the item, or a question to the owner.
+8. **A correction** (2026-12-24). "No sorry, 9043" in the same thread, within five minutes, is the next version of exactly
+   the item that the message before it gave, by its id, and never an item of its own.
 
 **R-312. Recognition: code first, then a reader on the host, then the model that answers.**
 
@@ -3069,18 +3094,36 @@ the vault without a word from them and without a question, in every way it can a
    like, then "is", a colon or nothing,
    then the value: a word that is no word of a sentence, digits alone or in groups, or what speech makes of them
    ("four four seven one", "capital t r zero"). A number with a unit, a time or a word such as "invoice" or
-   "employee" before it is none.
+   "employee" before it is none. **Classes added 2026-12-24:** a value of several plain words, to the end of its clause
+   and never cut in half; values around star and pound; the numbers of a dial; gift cards and programmes; set-up and
+   recovery keys; the number by which somebody gets in, though no lock is named. And their opposites: the policy or the
+   manager of a password, the year of a rule, the number of an error, a contact on a board, the telephone number of a
+   firm beside the lock it looks after. The words are known in English, German, Spanish, French, Italian, Portuguese
+   and Dutch; codes that are spoken as words in English alone.
 3. **A pair,** as people write a login: `name / value`, an address and then a value, a message that is one value.
-   Where one secret stands in a message, every other value in it that was made to be a secret is taken too.
+   Where one secret stands in a message, every other value in it that was made to be a secret is taken too. In a text
+   with the marks of Markdown the cells of a table, names in the type of a program and "X / Y" are no pairs.
+   **The message before** (2026-12-24): a message that gives nothing by itself is read with the owner's one before it,
+   in the same thread and within five minutes, when that one gave an item or left one open ("no sorry, 9043"). After a
+   question or a remark about a secret only a number without a unit or a made-up value counts, never plain words. After a
+   value one plain word counts when the message says that it corrects, and it is no day, time, person or place. Plain
+   words count after a message that ends where the value belongs ("the wifi password is"). In doubt the message goes to
+   the bot: a request that disappears is worse than a value that the reader finds later.
 4. **The reader.** A message in which code found something, or in which a word of step 2 stands beside something
    that is no word, goes to a small model on the host before anything else happens: macOS's own on-device model,
    called by the helper, which rests without memory of ours; where that model is not there, a small local model as a
-   job under R-168. It may add a part to take out and removes none. Every other message, 92 in 100 of those without
-   a secret, goes on untouched and waits for nothing.
+   job under R-168. It may add a part to take out and removes none. Every other message goes on untouched and waits for
+   nothing. **Amended 2026-12-24:** `suspect` hands over every message with a word of the vault or with a token that
+   looks like a value: mixed signs, a number of three or more digits, a number in words. When the intake read a message
+   together with the one before it, the reader is given both. At most 25 in 100 *everyday* messages go to the reader; near
+   misses are not counted.
 5. **The model that answers** sees what both missed, once. It has one tool for that, `vault_catch(message, quote)`:
    code finds the quote in the owner's message, takes it into the vault, purges it from the stored message, the
    index, the session and what memory drew from it (SEC-101), and the chip appears. The item's page says, once and
    without a warning sign, which provider saw the value and when.
+
+**A limit.** One message gives at most 200 secrets. From there on the rest of its text is taken as it stands, as notes;
+nothing above the limit is let through. A million characters of the worst kind are read in under a second.
 
 **What was measured** (each 100 secret values and each 100 messages without one; sets the rules had never seen):
 
@@ -3098,7 +3141,11 @@ spoken value of words alone, and a value that nothing beside it names. Those are
 
 **R-313. Nothing is lost and nothing leaks: the order of writes.** The gateway calls `Intake.take` for every block of
 the owner's own input before the store sees it, on every route that takes such input (a message, a card answer with
-text, a shared text, a transcript of speech). Unsent text keeps the redactor, as today, and is taken when it is sent.
+text, a shared text, a transcript of speech). Unsent text is taken when it is sent. Until then, text in which the
+recogniser finds something stays on the device where it is typed: the daemon does not store it, answers `localOnly`,
+clears what it held of that text, and the other device shows nothing (SEC-322). No item is made of unsent text. The name
+of a thread or of an attachment is no message: what is found in one is replaced by a short form ("a password") and not
+kept.
 
 1. The device keeps the message in its sealed outbox until the daemon has answered.
 2. `Intake.take` runs steps 1 to 4 of R-312 in memory and hands each value to the helper, `vault.seal`, which answers
@@ -3119,8 +3166,12 @@ the stored message and makes no second item. No state exists in which the messag
   seals such items again for the owner and drops its own way in. Nothing is lost and nothing waits for a screen.
 - **When the helper cannot be reached,** a message with a find is not stored: the device is told `unavailable`, keeps
   it and tries again. A message without a find never needs the helper.
-- **A sign-in code** is recognised as one only by the words of signing in around it, is removed as today and is not
-  kept. A door code is no sign-in code, and the test set holds that not one was dropped as one.
+- **A sign-in code** is recognised as one only by the words of a code that is good once ("verification", "one-time",
+  "texted me", "expires"), is removed as today and is not kept. With "login" or "sign in" alone it is kept (2026-12-24),
+  as the code of a copier or a kiosk stays the same. A door code is no sign-in code, and the test set holds that not one
+  was dropped as one.
+- **A stand-in that somebody wrote** is none: its brackets are changed on the way in, and what it says is read. A
+  stand-in is filled by the item's id in its range alone, never by its words (R-318).
 
 **R-314. Keys: one for the Mac, one for the owner.**
 
@@ -3138,6 +3189,12 @@ the stored message and makes no second item. No state exists in which the messag
    the item: not the daemon, not the helper, not its administrator. A use needs the owner's device, which opens the
    item's key after Face ID and wraps it for the helper's one-time key of that one action, under the same gesture
    that signs the approval.
+   **What E15 found for the host key:** its class is "after first unlock, this device only". Its stored form, 324 bytes,
+   opens for every program of the same account on that Mac, whoever signed it. So the Enclave ties the key to the
+   machine and not to our program, and the stored form is guarded like a secret: a generic password in the helper's own
+   Keychain access group, never a file, a log, an error or the database.
+   Each envelope names the installation that made it, bound into its header; the helper neither compares nor settles one
+   of another installation.
 3. **Set-up rides on the first signature after pairing** and has no screen of its own: the device makes the owner
    key, wraps it for itself, and signs `vault_setup` with the public half. A further approving device gets its wrap
    from one that has it, in the signature that enrols it (SEC-158).
@@ -3161,7 +3218,9 @@ the stored message and makes no second item. No state exists in which the messag
 1. **Memory of the two programs.** The helper holds a value in bytes that it overwrites after use, never in text that
    the runtime keeps, and writes it to no log, error or crash text. The daemon takes a value as bytes into one
    module for intake and one for use, passes it on and overwrites it; no other module may import either, which the
-   seam check holds. Text that the page protocol needs is made at the last call. Core dumps are off (SEC-117).
+   seam check holds. **What that does not reach** (2026-12-24): a value comes in JSON and goes to the helper in JSON, so
+   for that moment both programs also hold it in strings of their runtimes, which nobody can overwrite. They are free
+   once the request is done and stay in memory until the runtime uses the space again. No module keeps one. Text that the page protocol needs is made at the last call. Core dumps are off (SEC-117).
 2. **Showing** (R-320) happens in a view that is left out of screenshots, recordings and screen sharing as far as
    each system allows, which E15 measures; the app covers itself in the app switcher; a value shown goes after 60
    seconds and when the app leaves the foreground.
