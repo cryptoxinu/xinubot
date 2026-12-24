@@ -9,7 +9,7 @@ final class ReconnectUITests: DemoCase {
   private func loseNothing(seed: Int) {
     // Once everything is written nothing new gets through, and the waits between two tries grow to their longest.
     start("talks", pace: 4, ["XINU_HURRY": "100"])
-    open("quill")
+    open("post")
     send("cut \(Self.cuts) seed \(seed)")
     for number in 1...Self.messages { send("message \(number)") }
     let done = NSPredicate { [self] _, _ in (fact("cuts") ?? 0) >= Self.cuts }

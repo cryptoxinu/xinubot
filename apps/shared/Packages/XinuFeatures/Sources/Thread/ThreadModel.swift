@@ -1,4 +1,5 @@
 import Foundation
+import Look
 import Observation
 import SwiftUI
 import XinuCards
@@ -17,13 +18,17 @@ public final class ThreadModel {
   public let id: ThreadId
   let workspace: Workspace
   private(set) var content = ThreadContent()
-  private(set) var rows: [TimelineRow] = []
+  private(set) var items: [TimelineItem] = []
+  /// What the store has of this talk, so that nothing has to look through all messages while a bot writes.
+  private(set) var stored: Set<MessageId> = []
   private(set) var isLoaded = false
   private(set) var isLoadingOlder = false
   private var hasOlder = true
   private var limit = ThreadModel.page {
     didSet { if limit != oldValue { limitChanged?.finish() } }
   }
+  /// The limit that what is shown was read with. A further page waits until the last one is there.
+  private var shownLimit = ThreadModel.page
 
   // The composer.
   var text = "" {
@@ -85,14 +90,26 @@ public final class ThreadModel {
   private func follow(_ limit: Int) async {
     let contents = workspace.store.observeThread(
       id, limit: limit, notes: catalog.lineEvents, cache: cache)
-    for await content in contents { take(content) }
+    for await content in contents {
+      take(content)
+      shownLimit = limit
+    }
   }
 
   private func take(_ new: ThreadContent) {
+    let grewAbove = isLoaded && new.messages.first?.id != content.messages.first?.id
     content = new
-    let rows = Timeline.rows(new, lines: catalog.lines(new.notes))
-    // The first rows are there at once; later ones come in with a short movement.
-    if isLoaded { withAnimation(Motion.settle) { self.rows = rows } } else { self.rows = rows }
+    stored = Set(new.messages.map(\.id))
+    let items = Timeline.spaced(Timeline.rows(new, lines: catalog.lines(new.notes)))
+    // The store may tell the same twice, and the second time nothing grew.
+    if items != self.items {
+      // What is new at the end comes in with a short movement. The first rows and older ones are simply there.
+      if isLoaded, !grewAbove {
+        withAnimation(Motion.calm(Motion.move)) { self.items = items }
+      } else {
+        self.items = items
+      }
+    }
     isLoaded = true
   }
 
@@ -186,7 +203,7 @@ public final class ThreadModel {
 
   /// Another page of what was said before: from this device, then from the daemon.
   func loadOlder() async {
-    guard isLoaded, hasOlder, !isLoadingOlder else { return }
+    guard isLoaded, hasOlder, !isLoadingOlder, limit == shownLimit else { return }
     isLoadingOlder = true
     defer { isLoadingOlder = false }
     if !content.more {

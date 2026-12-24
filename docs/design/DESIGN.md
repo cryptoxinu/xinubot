@@ -228,7 +228,7 @@ beside text. The page draws its own strokes in their place; these are the names 
 | More | `ellipsis` | Open a sentence pill | `chevron.down` |
 | Add, attach | `plus` | Close | `xmark` |
 | Search | `magnifyingglass` | You | `person` |
-| Dictate | `mic` | Send | `arrow.up` |
+| Dictate, once it does | `mic` | Send | `arrow.up` |
 | Stop | `stop.fill` | Play, pause | `play.fill`, `pause.fill` |
 | Computer | `display` | Take over | `cursorarrow` |
 | Keyboard | `keyboard` | Full screen | `arrow.up.left.and.arrow.down.right` |
