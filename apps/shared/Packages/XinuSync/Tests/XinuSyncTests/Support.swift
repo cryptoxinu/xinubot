@@ -151,3 +151,24 @@ extension Workspace {
       [.text(TextBlock(text: text, inputKind: .typed))], in: thread, typed: unsent(text))
   }
 }
+
+/// The service of the system that says nothing until it is told to.
+final class SilentNotifier: Notifier {
+  private let (asked, answered) = AsyncStream<Void>.makeStream()
+  private let gone = Mutex<[String]>([])
+  var withdrawn: [String] { gone.withLock { $0 } }
+  func answer() { answered.finish() }
+
+  func register() -> PushRegistration? { nil }
+  func show(_ notice: Notice) {}
+  func schedule(_ notice: Notice, _ time: NoticeTime) {}
+  func withdraw(_ ids: [String]) { gone.withLock { $0 += ids } }
+  func delivered() async -> [String] {
+    for await _ in asked {}
+    return ["old"]
+  }
+  func pending() -> [String] { [] }
+  func setBadge(_ count: Int) {}
+  func set(categories: [NoticeCategory]) {}
+  func replies() -> AsyncStream<NoticeReply> { AsyncStream { $0.finish() } }
+}
