@@ -1254,6 +1254,17 @@
         "source": { "type": "text", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       }
+    },
+    "vault_files": {
+      "columns": {
+        "source": { "type": "text", "mark": "metadata" },
+        "item_id": { "type": "text", "mark": "metadata" },
+        "path": { "type": "text", "mark": "metadata" },
+        "stand_in": { "type": "text", "mark": "content" },
+        "kept": { "type": "json", "optional": true, "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["source", "item_id"]
     }
   },
   "fts": {

@@ -52,8 +52,11 @@ export function writeFileItems(
   const { source, path, space, items, clock, audit } = o;
   const chips = writeItems(t, { space, items, stamp: null, clock, audit });
   writeTakes(t, { source, items, clock });
-  const add = t.prepare('INSERT INTO vault_files (source, item_id, path, stand_in) VALUES (?, ?, ?, ?)');
-  for (const { item, at } of items) add.run([source, item, path, o.text.slice(at.range.start, at.range.end)]);
+  const add = t.prepare(
+    'INSERT INTO vault_files (source, item_id, path, stand_in, created_at) VALUES (?, ?, ?, ?, ?)',
+  );
+  for (const { item, at } of items)
+    add.run([source, item, path, o.text.slice(at.range.start, at.range.end), clock.now()]);
   return chips;
 }
 

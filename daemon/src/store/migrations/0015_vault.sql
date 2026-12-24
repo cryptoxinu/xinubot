@@ -74,6 +74,7 @@ CREATE TABLE vault_files (
   stand_in TEXT NOT NULL,
   -- The sentences with the words that the owner put back, which the redactor leaves alone from then on.
   kept TEXT CHECK (json_valid(kept)),
+  created_at INTEGER NOT NULL,
   PRIMARY KEY (source, item_id)
 ) STRICT;
 CREATE INDEX vault_files_by_item ON vault_files (item_id);
