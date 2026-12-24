@@ -1,0 +1,298 @@
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { withDeadline } from '../clock.ts';
+import { XinuError } from '../errors.ts';
+import type { Clock } from '../ports.ts';
+import type { Chrome, ChromeStart } from './chrome/chrome.ts';
+import type { BrowserSystem } from './chrome/system.ts';
+
+const GB = 1024 ** 3;
+/** 07, section 11: measured by spike E3 with the advertising hosts blocked. */
+export const MEMORY_LIMIT = 1.2 * GB;
+const REST_MS = 2 * 60_000;
+/** A browser that never rests is started anew when it holds so much without a tab, or after so long (R-062). */
+const EMPTY_LIMIT = 0.5 * GB;
+const OLD_MS = 12 * 3_600_000;
+const WATCH_MS = 30_000;
+const HOUR = 3_600_000;
+const MOST_STOPS = 3;
+/** The check of a version that was not started before (rule 42). */
+const CHECK_MS = [5000, 30_000] as const;
+const CALM_MS = 60_000;
+
+export interface RunningParts {
+  clock: Clock;
+  system: BrowserSystem;
+  /** The place of Chrome on this Mac, or null. */
+  app(): string | null;
+  start(o: ChromeStart): Promise<Chrome>;
+  /** Uses a page of it, and says whether it answered as it should. */
+  tryOut(c: Chrome): Promise<boolean>;
+  /** `profiles` of the data folder. */
+  profiles: string;
+  downloads: string;
+  refuses(host: string): boolean;
+  /** Which build of ours has tried which Chrome. */
+  build: string;
+  /** A tab has a place, a pin stands or the owner looks. */
+  inUse(): boolean;
+  isCalm(): boolean;
+  /** Every tab is gone, and nobody asked for it. */
+  lost(why: 'crash' | 'memory'): void;
+  tell(state: 'ok' | 'degraded' | 'critical', text: string): void;
+}
+interface Off {
+  say: string;
+  /** A version of which we know that it answers wrongly, tried again when it or our build changes. */
+  version?: string;
+  /** Tried again by itself: when the Mac is calm, or at this time. */
+  calm?: true;
+  until?: number;
+}
+
+/** The one Chrome that may be open: when it starts, when it ends, and why there is none now (rules 1, 12, 13 and 42). */
+export class Running {
+  readonly #p: RunningParts;
+  #now: { key: string; chrome: Chrome } | null = null;
+  #starting: { key: string; work: Promise<Chrome> } | null = null;
+  #off: Off | null = null;
+  #rest: { cancel(): void } | null = null;
+  #watch: { cancel(): void } | null = null;
+  #calm: { cancel(): void } | null = null;
+  #stops: number[] = [];
+  /** The version that this process has tried out. */
+  #tried: string | null = null;
+  #isStopped = false;
+
+  constructor(p: RunningParts) {
+    this.#p = p;
+  }
+
+  /** The profile that is open: a space, or `space/account`. */
+  get key(): string | null {
+    return this.#now?.key ?? null;
+  }
+  get chrome(): Chrome | null {
+    return this.#now?.chrome ?? null;
+  }
+  state(space: string): 'active' | 'grace' | 'stopped' {
+    if (this.#now?.key.split('/')[0] !== space) return 'stopped';
+    return this.#p.inUse() ? 'active' : 'grace';
+  }
+  /** Why no page can be opened at this moment. Rungs 5 and 6 are not offered then. */
+  get why(): string | null {
+    if (this.#off === null) return this.#p.app() === null ? NO_CHROME : null;
+    const { until, calm } = this.#off;
+    if (until !== undefined && until <= this.#p.clock.now()) return null;
+    return calm === true && this.#p.isCalm() ? null : this.#off.say;
+  }
+
+  /** The Chrome of this profile, started if need be. Another one that is open is closed before. */
+  async need(key: string): Promise<Chrome> {
+    this.#rest?.cancel();
+    if (this.#now?.key === key) return this.#now.chrome;
+    if (this.#starting?.key === key) return this.#starting.work;
+    await this.#starting?.work.catch(() => undefined);
+    const mine = { key, work: this.#open(key) };
+    this.#starting = mine;
+    try {
+      return await mine.work;
+    } finally {
+      if (this.#starting === mine) this.#starting = null;
+      this.used();
+    }
+  }
+
+  async #open(key: string): Promise<Chrome> {
+    await this.close();
+    const app = await this.#checked();
+    const chrome = await this.#start(app, join(this.#p.profiles, key));
+    if (this.#isStopped) {
+      await chrome.close();
+      throw new XinuError('tool_failed', 'the browser is off');
+    }
+    this.#now = { key, chrome };
+    this.#off = null;
+    this.#p.tell('ok', '');
+    this.#watch = this.#p.clock.setTimer(WATCH_MS, () => void this.#look());
+    return chrome;
+  }
+
+  #start(app: string, profile: string): Promise<Chrome> {
+    const { clock, downloads } = this.#p;
+    let mine: Chrome | null = null;
+    const begun = this.#p.start({
+      ...{ app, profile, downloads, refuses: (h: string) => this.#p.refuses(h) },
+      onFault: (what) => this.#switchOff({ say: `${what}.`, until: clock.now() + HOUR }, 'critical'),
+      onGone: () => {
+        if (mine === null || this.#now?.chrome !== mine) return;
+        this.#gone();
+        this.#p.lost('crash');
+      },
+    });
+    return begun.then((c) => (mine = c));
+  }
+
+  /** The app is there, is the vendor's, can be changed by nobody else, and this version of it answers as it should. */
+  async #checked(): Promise<string> {
+    if (this.#isStopped) throw new XinuError('tool_failed', 'the browser is off');
+    const app = this.#p.app();
+    if (app === null) throw new XinuError('unsupported', NO_CHROME);
+    const { system } = this.#p;
+    const version = await system.version(app);
+    const isOther = this.#off?.version !== undefined && this.#off.version !== version;
+    if (isOther) this.#off = null;
+    const { why } = this;
+    if (why !== null) throw new XinuError('tool_failed', why);
+    if (!(await system.isSafe(app)) || !(await system.isGenuine(app))) {
+      const say =
+        'This is not the Chrome that Google signed, or others can change it. The browser stays off.';
+      this.#switchOff({ say, version }, 'critical');
+      throw new XinuError('tool_failed', say);
+    }
+    if (this.#tried !== version) await this.#try(app, version);
+    return app;
+  }
+
+  /** On a folder of its own, before anybody gets a tab. Too slow is not broken. */
+  async #try(app: string, version: string): Promise<void> {
+    const { clock, profiles, build } = this.#p;
+    const marks = join(profiles, '.known-broken');
+    if ((await readFile(marks, 'utf8').catch(() => '')) === `${build} ${version}`)
+      return this.#broken(version);
+    for (const [n, ms] of CHECK_MS.entries()) {
+      const profile = join(profiles, `.check-${n}`);
+      let chrome: Chrome | null = null;
+      const steps = async (): Promise<boolean> => {
+        chrome = await this.#start(app, profile);
+        return this.#p.tryOut(chrome);
+      };
+      const work = steps();
+      const verdict = await withDeadline(clock, ms, work, () => new Late()).catch((e: unknown) =>
+        e instanceof Late ? 'late' : false,
+      );
+      // One that comes late is closed when it comes, and the next one has a folder of its own.
+      const end = async (): Promise<void> => {
+        await work.catch(() => undefined);
+        await (chrome)?.close();
+        await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      };
+      if (verdict === 'late') void end().catch(() => undefined);
+      else await end();
+      if (verdict === true) {
+        this.#tried = version;
+        return;
+      }
+      if (verdict === false) {
+        await mkdir(profiles, { recursive: true, mode: 0o700 });
+        await writeFile(`${marks}.new`, `${build} ${version}`, { mode: 0o600 });
+        await rename(`${marks}.new`, marks);
+        return this.#broken(version);
+      }
+    }
+    const say = `Chrome ${version} was too slow to start. I try again when the computer is calmer.`;
+    this.#switchOff({ say, calm: true }, 'degraded');
+    this.#waitForCalm();
+    throw new XinuError('tool_failed', say);
+  }
+  #broken(version: string): never {
+    const say = `Chrome updated to ${version}. The browser waits for an update of Xinu Host.`;
+    this.#switchOff({ say, version }, 'degraded');
+    throw new XinuError('tool_failed', say);
+  }
+  /** Says that all is well again without an act of the owner; the next use then tries. */
+  #waitForCalm(): void {
+    this.#calm?.cancel();
+    this.#calm = this.#p.clock.setTimer(CALM_MS, () => {
+      if (this.#off?.calm !== true) return;
+      if (!this.#p.isCalm()) return this.#waitForCalm();
+      this.#off = null;
+      this.#p.tell('ok', '');
+    });
+  }
+  #switchOff(off: Off, how: 'degraded' | 'critical'): void {
+    this.#off = off;
+    this.#p.tell(how, off.say);
+  }
+
+  /** Somebody used it just now. */
+  used(): void {
+    this.#rest?.cancel();
+    this.#rest = null;
+    if (this.#now === null || this.#p.inUse()) return;
+    this.#rest = this.#p.clock.setTimer(REST_MS, () => {
+      if (!this.#p.inUse()) void this.close();
+      else this.used();
+    });
+  }
+  /** The last tab is closed. One that is old or has grown does not wait for its two minutes. */
+  async emptied(): Promise<void> {
+    this.used();
+    const { chrome } = this;
+    if (chrome === null || this.#p.inUse()) return;
+    const isOld = this.#p.clock.elapsed() - chrome.startedAt >= OLD_MS;
+    const isLarge = !isOld && (await chrome.memory().catch(() => 0)) > EMPTY_LIMIT;
+    if ((isOld || isLarge) && this.chrome === chrome && !this.#p.inUse()) await this.close();
+  }
+
+  async #look(): Promise<void> {
+    const { chrome } = this;
+    if (chrome === null) return;
+    const bytes = await chrome.memory().catch(() => 0);
+    if (this.chrome !== chrome) return;
+    if (bytes <= MEMORY_LIMIT) {
+      this.#watch = this.#p.clock.setTimer(WATCH_MS, () => void this.#look());
+      return;
+    }
+    this.#gone();
+    const now = this.#p.clock.now();
+    this.#stops = [...this.#stops.filter((at) => now - at < HOUR), now];
+    const [first = now] = this.#stops;
+    if (this.#stops.length >= MOST_STOPS) {
+      const say = 'The browser took too much memory three times in an hour, so it stays off for a while.';
+      this.#switchOff({ say, until: first + HOUR }, 'critical');
+    }
+    this.#p.lost('memory');
+    await chrome.close({ atOnce: true });
+  }
+
+  #gone(): void {
+    this.#now = null;
+    this.#rest?.cancel();
+    this.#watch?.cancel();
+    [this.#rest, this.#watch] = [null, null];
+  }
+  /** Closes it and waits until nothing of it is left. Its profile stays. */
+  async close(): Promise<void> {
+    const { chrome } = this;
+    this.#gone();
+    await chrome?.close();
+  }
+
+  /** Forgets who is signed in there, for the purge of a space. Its accounts' folders lie in the same one. */
+  async clear(space: string): Promise<void> {
+    if (this.key?.split('/')[0] === space) await this.close();
+    await rm(join(this.#p.profiles, space), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+  /** What the tries of a daemon that ended in the middle have left. */
+  async tidy(): Promise<void> {
+    const { profiles } = this.#p;
+    for (const name of await readdir(profiles).catch(() => []))
+      if (name.startsWith('.check-')) await rm(join(profiles, name), { recursive: true, force: true });
+  }
+
+  async stop(): Promise<void> {
+    this.#isStopped = true;
+    this.#calm?.cancel();
+    await this.close();
+    await this.#starting?.work.catch(() => undefined);
+  }
+}
+
+class Late extends Error {}
+const NO_CHROME = 'Google Chrome is not on this Mac. Install it, and the browser works.';
+
+/** In the owner's own folder of apps, or in that of the Mac. */
+export function chromeIn(homes: readonly string[], exists: (path: string) => boolean): string | null {
+  return homes.map((h) => join(h, 'Google Chrome.app')).find((p) => exists(p)) ?? null;
+}
