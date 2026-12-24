@@ -6553,3 +6553,186 @@ headers and its check of totals, and no second importer.
    keeps them, each as an imported fact below his own. A sensitive line and a contradiction are ticked one by one.
    The rest waits as L15's rule 27 says.
 4. A bot keeps its signature; a task and a routine stay off until he turns each on. One tap never does these.
+
+**R-515. The wiki also learns from Slack, Telegram, texts, the calendar and what a bot found.** L38 had these under
+"Later" with no lane. They are slice L38c, built last in the phase, with one file for each kind that reads the lane
+behind it; a kind whose lane is not merged does not exist yet.
+
+1. **Which lane gives what.** L22 gives Slack and L37a Telegram: one thread, or one day of a conversation, is one
+   source. L23 gives texts: one day of a conversation with one person. L21 gives ended events, put into words by
+   code. A bot's answer is a source only by the owner's act: "add that to the wiki", a tap on the message, or a
+   rule of a task in his own words. No model adds one (R-145 holds).
+2. **Each kind is read only when he signed it.** The offer of R-512 comes once for a kind, when its lane has landed
+   and the space has such an account.
+3. **Whose words.** Every source has one writer. A line that rests on another person's words shows "according to
+   [name], [day]", drawn by code at each read. A line from a bot's answer shows "found by [bot], [day]".
+4. **What never enters:** a private thread and an "only you" message; a row or a revision of a tracker; anything
+   the vault's intake or late catch marked; words of a person who has no page; anything of the other space.
+5. **Nothing here is a fact about him.** There is no page about the owner, no line is given to memory as a fact,
+   and memory's pass reads no page and no source. What another person says about him stands, if at all, on that
+   person's page as what they said.
+6. **The price of a night does not rise.** The one allowance of R-145, 20 attempts and 0.10 dollars for both
+   spaces, covers every kind. Scanning and linking are code. More than a night carries waits for the next, oldest
+   first, and health says how long the queue is.
+7. The next meeting with a person or on a project is drawn on the page at each read from the calendar and never
+   stored.
+
+**R-516. A message that is not in English is noticed without a second grammar.** The finders' word lists are
+English, and stay the only ones: R-432's "one for each language the apps ship in" goes. This amends R-436 with a
+fourth place for a model, and adds slice L91d.
+
+1. Code decides that a message is not English from the share of common English words in it. Such a message never
+   meets the word lists.
+2. **What needs no words works as before, in any language, with no model:** a mail's structured data, birthdays,
+   clashes, changes, meetings, repeats, receipts at an even distance, the medians with a question mark, a carrier's
+   number with its check digit.
+3. **For the rest, code looks for a hook:** an amount with a currency, a day in digits or by a name of the lists
+   of weekdays and months (English, German, Spanish), a number in a known form, or, for a promise, that the message
+   is his own and goes to at most 3 people. No hook, or a sender he never wrote to: not read.
+4. **At most one reading for a message:** one `background` request, no tool, the message as quoted data, a closed
+   answer of a kind, one quoted sentence, a day and an amount. Code keeps it only when the sentence stands in the
+   message letter for letter and the day and the amount are among the hooks code found itself. The same request
+   names a promise; there is no second one.
+5. **Bounds:** 20 readings in his day, inside the away day of R-167 and none on a still day. Past the bound, and
+   with no provider, the messages are counted in "What did you hold back?" and nothing is guessed.
+6. **The set:** for German and for Spanish, 10 signals and 10 look-alikes for each of the six kinds that need
+   words (240 messages), written by the auditor and unseen by the builder. At least 8 of 10 found and at most 1
+   look-alike, for each kind and language; 0 finds with a word, a day or an amount that the message does not hold.
+7. Another language is read the same way, with days in digits only, and has no set until he says he needs it.
+
+**R-517. A tracker kept in step with a sheet he keeps himself.** `tracker.fill` (R-511) takes a list once. Lane L94
+keeps it in step, with no model request.
+
+1. **Said once:** "keep the pipeline in step with this sheet", or one tap on the answer of a `fill`. The link holds
+   the file and the columns of that `fill`.
+2. **One direction by default: the sheet fills the tracker.** A change of the file is one `fill` by code, on
+   L19b's file trigger; an online sheet of L45c the same way, by its own change source.
+3. **Who wins.** For each cell code knows the value at the last step. Changed in the sheet only: the sheet's value.
+   Changed in the tracker only: the tracker keeps it. Changed in both: the sheet wins, since it is the list he
+   keeps, the other value goes to the history, and the line says how many. A field the sheet has no column for is
+   never touched.
+4. **Rows.** A new line of the sheet is a new row. A line that is gone removes its row only if that row came from
+   the sheet. Rows the tracker gained elsewhere stay.
+5. **One Undo for each step.** It restores every row and holds the link until the file changes again.
+6. **A sheet that changed shape writes nothing:** a mapped column gone, the key column changed, or more than a
+   fifth of the rows about to go. One card says what changed.
+7. **Both ways only when he says so,** and only once the edit of a workbook (L45b) or of an online sheet (L45c)
+   is merged: then a tracker value changed here is written into its cell, as one edit with its own Undo.
+
+**R-518. Old conversations of the earlier assistant come over as history, never as facts.** L15 left them out.
+Leaving them out is worse for him: what he once worked out there could not be found again. They are slice L15b.
+
+1. Offered as one line in the list of R-514, ticked, kept by the same tap.
+2. Text files of conversations are read (JSON, JSON Lines, Markdown). A database is still never opened: it may
+   hold tokens and its layout is not ours; the report names it.
+3. Only what he and the assistant said is kept. System text, tool calls and tool results are dropped. The
+   redactor and the vault's intake see every message first.
+4. They are stored apart, in the space of the import, and found by words alone through memory's index (L12, rule
+   47): no vector, no model, no cost.
+5. **Never a fact and never by itself:** memory's pass does not read them; they are in no automatic recall, no
+   prefix and no wiki source. A bot finds them only by a search when he asks about the past, the result names
+   where it is from and its day, and reading it taints the context.
+6. One message, one conversation or all of them are forgotten or purged through memory's own routes.
+
+## 31. More briefs, read against what is built (round B)
+
+A ruling stands here only where two briefs, or a brief and the code or an earlier ruling, disagreed. What a brief
+alone had wrong is corrected in the brief and listed in `CHANGES.md`.
+
+**R-519. A further Mac finds the host without an address.** L35's rule 2 let the Mac app "ask for the host's
+address". R-352 took the address out of every code: a device dials the host's link key and nothing else. No brief
+said how a Mac, which shows a code and scans none, learns that key. Asking the owner to type it is a question code
+can answer.
+
+1. The Mac's `PairingOffer` gains `link`: the Mac's own link key and where it can be dialled, inside what `proof`
+   signs. The app asks for no address, in no field and on no sheet.
+2. A device that can approve scans the offer and posts it with the enrolment, as before. While the offer is open
+   the host lists the Mac's link key for the pairing routes only, as it lists the temporary key of R-352, point 3,
+   and `xinu-link` dials the Mac once.
+3. On that connection the Mac asks `GET /pair/status`. It pins the daemon's key and the host's `link: { id, relays }`
+   only when the daemon's signature holds and `hostTag` matches its secret. From then on it dials the host as every
+   device does, and its entry for pairing is gone.
+4. With "Our relay only" the host dials on the local network and through our relay, never through the free one. If
+   it cannot reach the Mac, the enrolment answers `unreachable` and the approving device says the one thing to do:
+   bring the Mac onto the host's network once, or choose "Automatic".
+5. With Xinu Host on the same Mac, the hand-over of L35's rule 4 gives the host's `link` directly and no relay is
+   used.
+6. A key from an offer that no approving device signed is never dialled. Nothing from a link or the clipboard
+   counts, as before.
+
+L35a builds the offer and the Mac's side; L88a the listing and the dialling (its rule 23); the route is L02's and
+changes only by the field. Tests: `OfferNoAddress` (L35a), `link.offered_mac` (L88a).
+
+**R-520. Apple's own data is reached where it lives.** Three briefs disagreed. L21 and L23 read the Mac's calendar,
+address book, Reminders and Notes through the helper on the host. R-260 gave the installation an account of its own
+that is signed in to no iCloud, so those stores hold nothing of his. L23's rule S2 then sent "Apple-only calendars,
+contacts and notes" to a node, and L30 never offers Apple data on a node. R-449 had settled Reminders alone. Settled
+for all four:
+
+1. **Calendars and address books in iCloud are a connection like any other.** A back end `dav` (CalDAV and
+   CardDAV) reads and writes them from the host, signed in with an app-specific password he makes at Apple, as an
+   IMAP account is (L36's `key`). It serves any other server that speaks the two protocols. It is slice **L21b**
+   (M; needs L21 and E5's new question Q18). Attendees and answers to invitations are not offered on it.
+2. **The Mac's own calendar and address book are not built.** The back ends `apple_calendar` and `apple_contacts`,
+   the helper's `apple.calendar.*` and `apple.contacts.*`, their permission rows and their live gate rows leave L21.
+   The eight methods leave the schema in L21's first commit.
+3. **Reminders stay as R-449 says:** through his own devices, by the apps. The tool `reminders` is L91b's, with that
+   road behind it. The helper's `apple.reminders.*` and the account `apple_reminders` leave L23.
+4. **Apple's Notes cannot be reached, and the bot says so.** They live in his iCloud account and Apple gives other
+   programs no way in. The tool `notes` answers every operation with one `notYet` row of kind `no_route` that says
+   this and what he can have: the bot keeps the note itself, or hands him the text, which the system's share sheet
+   saves in Notes with one tap. The helper's `apple.notes.*` leave the schema in L23's first commit.
+5. **Texts** are as L23's rule S2 says, and folders he gave stay with the helper.
+6. If E5 finds that iCloud lets no program in with a password he made (Q18), L21b is built for other servers
+   only, and his iCloud calendar and people come through his devices as reminders do; that is then a change request.
+
+No Apple data is offered on a node (L30, as before). Tests: `dav.*` and `daemon.dav` (L21b), `notes.says_why` (L23).
+
+**R-521. A connection can be started by a sentence, and the taps stay his.** Two sets of briefs disagreed. L20, L21,
+L22, L23 and L37 say that the owner says "connect my mail" to a bot. L36 began every connection on the screen
+Connections, and no tool could offer one: the built tool `sign_in` and the built card `sign_in` both name an account
+that exists already. Settled:
+
+1. A new slice, L36d (S, needs L36a, Phase 2), adds the deferred tool `connections`. `offer { service }` raises one
+   `notice` with the code `connect_offer` and the action `open`, which opens the sheet of that service with the
+   space of the bot chosen. `state { service? }` answers from the rows of the bot's own space.
+2. The offer creates nothing. The row, the guards and the start of the sign-in come with his tap on "Connect to
+   Work" or "Connect to Personal", as L36 rule 3 has them. An offer that nobody taps expires after 24 hours and
+   leaves nothing.
+3. A name is matched by code against the descriptors and the directory of the build. An address is refused: a server
+   by address stays L28a's two signatures and is never started from a conversation.
+4. Only a run that a message of the owner started may offer. After untrusted content was read, the card names where
+   the wish came from and is not pushed.
+5. No tool creates, pauses, resumes or removes a connection. ST-10 and L36 rule 25 stand as they are.
+
+Tests: `offer.*`, `state.own_space` and `daemon.connect_by_sentence` (L36d).
+
+**R-522. One recogniser, and it is the daemon's.** L84 sorted a scanned text into fields "on the phone by L80's step
+1", had the helper run that step on the text of a picture, and had the share extension show what it found. The built
+step 1 is `recognise` in the daemon, pure and alone (L80a). A second one in Swift, in the phone or in the helper,
+would drift from it. Settled:
+
+1. Text from a scan, a share and an attachment goes to the host, and the host's `recognise` sorts it. The app sends a
+   scan by `POST /secrets/vault` with `sort: true` and shows the sealed item through its envelope, where the owner
+   corrects a field.
+2. The helper reads the text of a picture or a file (`vault.file_text`) and answers it to the daemon, which runs the
+   built `Intake.take` on it in memory.
+3. With the host out of reach a scan or a share waits sealed in the outbox of L25 and is sorted when the host is
+   back.
+
+Tests: `scan.one_recogniser`, `scan.host_away`, `daemon.vault_ways` (L84a).
+
+**R-523. The surfaces outside the app are built, and each is on by use.** Two briefs disagreed. L25 left L25c (the
+widgets, the share extension, the Live Activity, quick capture) to a later wish of the owner, with `dropped` as its
+other end. L84a's share sheet is that share extension, and the owner's order is that nothing of the plan is skipped.
+Settled:
+
+1. L25c is built as every other slice, last in Phase 5, its share extension first. L84a needs L25a and L25c.
+2. No surface has a switch in settings. It is on from the moment he uses it (a widget placed, "Follow" tapped, a
+   thing shared), the app group holds nothing of it before, and taking it away deletes its data.
+3. The share extension stays as L25 rule 48 has it: it talks to no host and holds no key. "Put into the vault"
+   seals an envelope like any share, and the app sends it at the next unlock.
+4. The Mac has no share extension (L35, exception `optional-surfaces`). A text or a file dropped on the vault's
+   window is the same act there.
+
+Tests: `AppGroupTests`, `daemon.share` (L25c), `share.no_trace` (L84a).

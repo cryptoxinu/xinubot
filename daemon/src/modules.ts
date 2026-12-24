@@ -7,7 +7,10 @@ import { gatewayModule } from './gateway/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
+import { memoryModule } from './memory/module.ts';
+import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
+import { houseModule } from './house/module.ts';
 import { modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
 import type { Redactor } from './ports.ts';
@@ -58,8 +61,17 @@ export const modules = (o: {
     // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
     { module: claudePlanModule() },
     { module: botsModule({ dir: o.dir }), whenPaused: true },
+    // Of the copy of a daemon that waits nothing is purged: its line in the ledger would end the way back.
+    ...(o.waits === undefined
+      ? [
+          { module: purgeModule({ dir: o.dir }), whenPaused: true as const },
+          { module: memoryModule({ dir: o.dir }) },
+        ]
+      : []),
     { module: coreToolsModule({ folder: o.dir.root }) },
     { module: coreShellModule({ folder: o.dir.root }) },
+    // A switch on the wall and its tile stay in step while the bots are paused.
+    ...(o.waits === undefined ? [{ module: houseModule({ dir: o.dir }), whenPaused: true as const }] : []),
     { module: skillsModule({ folder: o.dir.root }) },
     { module: webModule({ folder: o.dir.root, ...o.web }) },
     // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
@@ -91,10 +103,10 @@ export const modules = (o: {
       }),
     },
   ];
-  /** What works during a pause, but for the part that judges. */
+  /** What works during a pause, but for the part that judges, and the house: a hub that is off undoes no update. */
   function judged(): string[] {
-    return entries.flatMap((e) =>
-      e.whenPaused === true && e.module.name !== 'update' ? [e.module.name] : [],
+    return entries.flatMap(({ whenPaused, module: { name } }) =>
+      whenPaused === true && name !== 'update' && name !== 'house' ? [name] : [],
     );
   }
   return entries;

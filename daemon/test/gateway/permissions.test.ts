@@ -156,6 +156,8 @@ const SIGNED: Record<string, JsonObject> = {
   automation: { purpose: 'enable', items: [] },
   purge: { refs: ['fct_1'] },
   resume: {},
+  house_remove: {},
+  house_no_heat: { part: 'prt_1', name: 'Kettle' },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   release: { version: '1.1.0', commit: 'ab'.repeat(20), digest: 'ab'.repeat(32) },
   rollback: { version: '1.0.0' },

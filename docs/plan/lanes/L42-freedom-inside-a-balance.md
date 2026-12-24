@@ -43,6 +43,27 @@ to a case of an earlier gate, it rewrites that case; no test keeps an answer the
   it), L08 (the helper's check of a `GrantBody`, its switch `grants.apple.messages`), L09a (the signing sheet), L09b
   ("Set up"), L13b (prepare and dispatch of a send), L20a and L20b (`sourceRef`, the envelope of a message)
 
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+This section is for L42d.
+
+| Fact | Where | What follows |
+|---|---|---|
+| L42a is merged: the free list, the two lists of reasons to ask and the tighteners | `daemon/src/policy/free-list.ts`, `tighteners.ts`, `floor.ts`, `contacts-sent.ts` | Rule 37 switches tighteners (a) and (c) off for one send by the built names; `known` of rule 36 is the built `contacts_sent` |
+| L42b, L42c, L13b and L20b are not merged | `PROGRESS.md` | L42d opens when they are. `replyEligible` is called by L13b's `send_if_allowed` and again in the dispatch transaction of the engine, which already has the undo time and the release (`daemon/src/engine/undo.ts`) |
+| One function decides when anything unasked speaks, from L91a on (R-437 to R-441) | L91's rules for the one place that speaks | Rule 41: a push under `each` is asked of that function, so quiet hours and the daily cap hold for it as for everything else |
+
+The brief is right as it stands in rules 35 to 40.
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| L42d: nothing to start. The shortcut is on with 20 a day, and "answer those four" is a sentence | | |
+| "Never send without showing me", or a number, said once | Whenever he wants less | 20 a day, each with Undo and each in "Done for you" |
+| A voice that has passed L13a's review | Before any reply leaves unshown | Every reply is a draft he sends himself |
+
 ## In scope
 
 - **L42a.** The facts each tool states. The two lists of reasons to ask. The free list, as an answer of step 5. Who has
@@ -176,7 +197,7 @@ function replyEligible(a: ProposedAction): { ok: true } | { ok: false; point: Re
 | 38 | **Attachments, links, money.** Each attachment and link comes from a source of rule 37, links unchanged, checked on the final text. An amount of money or a word of the commitment list, in the draft or in the message answered, fails `money`. |
 | 39 | **One delayed release.** An eligible reply becomes an action that waits the undo time, for attended and unattended runs alike, and is in "Done for you" at once with its text, recipients, thread, reason and Undo. A text keeps its helper term as authority. At release, in the dispatch transaction, `replyEligible` runs again on fresh facts: recipients, binding, members, a newer message or an answer by the owner in the thread, the owner's choices, the device kind of the run. Then `send.replies_per_day` is counted, once for the owner. With the undo time at 0 it goes at once. After a kill or a pause it is an ordinary draft again. |
 | 40 | **A failed point** gives one draft whose first line names it. Zero in `send.replies_per_day` fails with `off`; a signed term for the thread still sends, and "always ask" still asks. |
-| 41 | **Done for you.** `GET /activity` lists acts done unasked: what, to whom, under which rule or term, the state (waiting, sent and not confirmed, confirmed) and Undo while it lasts. A device sees an entry only if it may see the thread. The morning card has one line with the count. No push, unless the mandate's report is `each`. |
+| 41 | **Done for you.** `GET /activity` lists acts done unasked: what, to whom, under which rule or term, the state (waiting, sent and not confirmed, confirmed) and Undo while it lasts. A device sees an entry only if it may see the thread. The morning card has one line with the count. No push, unless the mandate's report is `each`; such a push is asked of L91a's one function, so quiet hours and the daily cap hold for it. "Never send without showing me" and "at most five a day", said in a chat, make the bot propose `send.replies_per_day` at 0 or at that number as a `rule` (the built proposals). It is stricter than before (`loosenedBy` names nothing), so one tap accepts it and no signature is asked; a higher number is a signed change as ever. No screen has to be opened for it. |
 
 ## Files
 
@@ -224,7 +245,7 @@ L42d  daemon/src/policy/reply.ts   daemon/src/gateway/routes/activity.ts   apps/
 | `reply.table` | integration | Every row of ST-94 |
 | `reply.four` | journey | A tidy of the mailbox, then "answer those four": four contexts, four replies sent and confirmed, no card. With a tracker figure in one, through a summary: three, and one draft that names the tracker |
 | `reply.release` | integration | A scheduled reply through the outbound dispatcher; Undo at 9.9 seconds; delay 0; two bots at the last slot of the day; a kill; a setting narrowed, and the owner's own answer arriving, while one waits; a signed thread term with the count at 0; "always ask" over it |
-| `activity.one_list` | integration | Four replies: one list, one line in the morning card, no push; a device that may not see the thread sees no entry |
+| `activity.one_list` | integration | Four replies: one list, one line in the morning card, no push; a device that may not see the thread sees no entry. With the report at `each`, inside quiet hours: no push until they end. "Never send without showing me" gives one proposal, one tap and no signature, and the next reply is a draft; "forty a day" asks for a signature |
 
 ## Gate
 

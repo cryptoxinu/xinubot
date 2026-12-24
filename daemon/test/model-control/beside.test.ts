@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { filler } from '../support/loop-lab.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
 import { BEHIND, SECOND, fails, lines, main, says, second, twoModels } from '../support/two-models.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
@@ -17,12 +18,17 @@ async function longTalk(d: WholeDaemon): Promise<string> {
   for (let n = 1; n <= 4; n++) await d.ask(id, `word ${n}: ${filler(9_500, `q${n}`)}`);
   return id;
 }
+/** Before a talk is made shorter, its bot is asked for notes of its own. */
+const noNotes = (provider: 'fake' | 'other'): Turn => says(provider, 'Nothing.');
 const four = Array.from({ length: 4 }, () => says('fake'));
 
 test('beside: who worked in the background in the place of another is told once, with the next answer', async (t) => {
   const d = await twoModels(
     t,
-    [...four, fails({ code: 'provider_quota' }, 'other'), says('fake', NOTES), says('fake'), says('fake')],
+    [
+      ...[...four, fails({ code: 'provider_quota' }, 'other'), noNotes('fake'), says('fake', NOTES)],
+      ...[says('fake'), says('fake')],
+    ],
     [BEHIND],
   );
   const id = await longTalk(d);
@@ -44,7 +50,7 @@ test('beside: who worked in the background in the place of another is told once,
 test('beside: when the same model is out for the talk and for the work beside it, one line tells both', async (t) => {
   const d = await twoModels(
     t,
-    [...four, fails({ code: 'provider_quota' }), says('other', NOTES), says('other')],
+    [...four, fails({ code: 'provider_quota' }), noNotes('other'), says('other', NOTES), says('other')],
     [{ ...SECOND, role: 'primary' }],
   );
   const id = await longTalk(d);
@@ -60,7 +66,7 @@ test('beside: when the answer fails after it, the next answer tells it', async (
     t,
     [
       ...four,
-      ...[fails({ code: 'provider_quota' }, 'other'), says('fake', NOTES)],
+      ...[fails({ code: 'provider_quota' }, 'other'), noNotes('fake'), says('fake', NOTES)],
       ...[fails({ code: 'provider_capacity', retryAfterMs: HOUR_MS }), says('fake')],
     ],
     [BEHIND],

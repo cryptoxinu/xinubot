@@ -9,7 +9,7 @@ import store from '@xinu/proto/store.json' with { type: 'json' };
  */
 const GOES: Record<string, Record<string, string>> = {
   'the rows of memory (L12)': {
-    ...{ facts: 'subject predicate value search_terms', chunks: 'path heading text' },
+    ...{ facts: 'subject predicate value reason search_terms', chunks: 'path heading text' },
     ...{ entities: 'name handles', contacts_sent: 'handle', recall_log: 'query items' },
     ...{ memory_audit: 'target before after', tombstones: 'reason', imports: 'source_blob report' },
     ...{ wiki_pages: 'title aliases', wiki_sources: 'ref title blob text', wiki_lines: 'text' },
@@ -43,6 +43,13 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ views: 'title body name', view_revs: 'body change', view_state: 'state' },
     kept_files: 'path temporary old_blob',
   },
+  'the rows of the house (L92a, `houseRows`)': {
+    ...{ house: 'name place_label lat_tenths lon_tenths tz', house_rooms: 'name', house_links: 'name' },
+    ...{ house_devices: 'maker model', house_parts: 'name runs choice_body', house_groups: 'name members' },
+    ...{ house_names: 'alias', house_seen: 'key', house_state: 'value' },
+    ...{ house_log: 'value_from value_to cause', house_days: 'counts meter_sum' },
+  },
+  'with the fact or the chunk that they were made of (L12)': { vectors: 'v' },
   'triggers of the store: with the talk or the message that it was chosen in (L40)': {
     model_changes: 'steps',
   },
@@ -51,15 +58,12 @@ const GOES: Record<string, Record<string, string>> = {
 };
 
 /** Tables that lanes under way bring along. Such a table is red until its columns stand above with who drops them. */
-const COMING: Record<string, string> = {
-  vectors: 'L12: `v`, which goes with its row by a trigger',
-  ...Object.fromEntries(
-    ['view_examples', 'view_bundles'].map((name) => [
-      name,
-      'L90a: all of it is content, purged by bot, space and source',
-    ]),
-  ),
-};
+const COMING: Record<string, string> = Object.fromEntries(
+  ['view_examples', 'view_bundles'].map((name) => [
+    name,
+    'L90a: all of it is content, purged by bot, space and source',
+  ]),
+);
 
 interface Column {
   mark: string;

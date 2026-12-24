@@ -21,7 +21,7 @@ const KINDS: Record<string, SignedKind[]> = {
   GrantBody: ['grant'],
   OwnerBody: [
     ...(['policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder', 'resolve'] as const),
-    ...(['release', 'rollback', 'device'] as const),
+    ...(['release', 'rollback', 'device', 'house_remove', 'house_no_heat'] as const),
   ],
 };
 

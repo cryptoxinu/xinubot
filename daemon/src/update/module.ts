@@ -85,7 +85,10 @@ export function updateModule(o: UpdateOptions): DaemonModule {
   };
 }
 
-/** `settled`: what the last process left has been seen to. Before that a new journal would be taken for an old one. */
+/**
+ * `settled`: what the last process left has been seen to. Before that the page would show its last word, and a new journal
+ * would be taken for an old one. While all is paused the gateway does not wait for this by itself.
+ */
 function mountUpdate(updates: () => Updates, settled: () => Promise<unknown>): void {
   const prepare = async (): Promise<void> => {
     await settled();
@@ -93,7 +96,7 @@ function mountUpdate(updates: () => Updates, settled: () => Promise<unknown>): v
   };
   mount<RouteInput, UpdateStatus>('GET /update', {
     async prepare() {
-      await updates().see();
+      await prepare();
       updates().lookSoon();
     },
     handle: (t) => ({ status: 200, response: updates().status(t) }),

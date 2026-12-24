@@ -1,0 +1,19 @@
+import type { HouseFault } from '@xinu/proto/house';
+
+type Why = NonNullable<HouseFault['why']>;
+const CODES: Readonly<Record<Why, HouseFault['code']>> = {
+  wrong_code: 'invalid_argument',
+  no_room: 'conflict',
+  no_answer: 'house_no_answer',
+  not_known: 'not_found',
+  not_allowed: 'house_refused',
+};
+
+/** Why something at the house did not happen. It carries one of these words and nothing that a device said. */
+export class HouseError extends Error {
+  readonly fault: HouseFault;
+  constructor(why: Why) {
+    super(why);
+    this.fault = { code: CODES[why], why };
+  }
+}

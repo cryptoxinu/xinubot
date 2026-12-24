@@ -20,11 +20,16 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['grants', 'denials', 'policy_items', 'policy_log', 'contacts_sent', 'credits', 'breakers'],
   ...['entities', 'facts', 'chunks', 'wiki_pages', 'wiki_sources', 'wiki_links', 'wiki_lines', 'wiki_nights'],
   ...['proposals', 'home_changes', 'home_paths', 'imports', 'commit_map', 'memory_audit', 'style_events'],
+  // Which messages are still to be read: nothing works that out again after a restore.
+  'memory_due',
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
   ...['model_choices', 'model_changes', 'views', 'view_revs', 'view_state'],
   // The envelopes go as they are: neither a set nor its test can open one.
   ...['vault_items', 'vault_versions', 'vault_takes', 'vault_kept', 'vault_files'],
+  // The names, the rooms and the choices of the owner. The keys of the devices are not in a table (`house/`).
+  ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
+  ...['house_seen', 'house_state', 'house_log', 'house_days'],
 ]);
 
 /** Their rows are deleted in the copy. `blob`: the column with a file that the row holds a reference to. */
@@ -54,6 +59,7 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },
   'previous/': { out: 'the release before this one' },
+  'house/': { out: 'the keys of the devices, which stay on this Mac: elsewhere the owner adds them again' },
   'update/': { out: 'an update under way: its journal, the image and the copy that waits for the owner' },
   'backup/': { out: 'plain copies while a run is under way' },
   'restore/': { out: 'plain copies while a restore is under way' },

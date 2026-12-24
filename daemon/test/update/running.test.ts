@@ -160,7 +160,7 @@ test('a signature that comes before a paused start has seen to what was left is 
   Object.assign(n.phone, { sign, approve, id, epoch, daemonPub });
   const signed = u.sign(n);
   // Two answers later the signature has long come too.
-  for (let i = 0; i < 2; i += 1) await n.phone.call('GET', '/update');
+  for (let i = 0; i < 2; i += 1) await n.phone.snapshot();
   turn.resolve();
   assert.deepEqual(await signed, { started: true });
   assert.deepEqual(await n.host.settled(['update']), { update: 'ready' });
