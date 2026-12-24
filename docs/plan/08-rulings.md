@@ -6163,3 +6163,116 @@ two programming languages, for sentences a model reads well.
    the others says in its line what it understood. The 30 make nothing.
 5. A second language gets tables of its own only by a change request that shows his own reminders in it. The
    word lists of the finders (L91b) are not touched by this rule.
+
+**R-498. A site the owner names is connected by naming it.** L17 says of a site connection: "The owner adds it on
+the Connections screen; a bot cannot." In the flight example he never opens that screen: he says "award seats at
+Larkwing, I sign in there myself". In S24 he says a login in passing and then asks for his plan's price. The
+writer of a task dropped a site that no list knew, and the run then had no account to raise a sign-in card for.
+
+1. **Code makes the row,** a `site` connection in the state `needs_sign_in`, in two cases. His own words name
+   the site for a task, an errand or a request, and code binds its address (point 2). Or a login of the vault has
+   the site as its place and a run that comes from him must sign in there. Never from a page, a mail, a tool
+   result or a model's proposal alone.
+2. **The address is bound in this order:** an address he typed; the place of a vault item of that name; the site
+   list of L89 or the directory inside the signed build; a connection that exists. If none of them knows the
+   name, code searches it once (L16), and the receipt carries one line, "Not sure: is Larkwing larkwing.example?",
+   with one button, "Yes". His tap binds it, as an address he typed would (R-317, point 1). A look-alike of a
+   known name gets the warning of R-317, point 3, in place of the button.
+3. **Nothing is asked when it is made:** no label, no form, no visit to Connections. It is listed there like any
+   other, with Remove. Its sign-in address is stored at his first sign-in (L18a).
+4. **A bot still cannot add one.** A model's answer gives no address: code checks that the name stands in his
+   words and takes the address from point 2.
+5. A second account at the same site is made when he names it ("my work account at Larkwing"), as R-377, point 6,
+   allows.
+
+**R-499. One way to sign in, wherever it is asked.** The line of a run card opened the bot's computer (R-378,
+point 8); the sign-in card of L17 offered the page, and with L52a the sheet; an errand sent him to "the live view"
+for every sign-in, also where a login is kept. Three surfaces, and a different number of Face IDs on each.
+
+Wherever a run needs a sign-in, for a source of a task, a page of an errand, a checkout or a plain request, code
+goes through this order:
+
+| | The state | What happens |
+|---|---|---|
+| 1 | Signed in already, as the account that was named | Nothing |
+| 2 | A login is kept | It is used under its own choice (L82a): no question on "Always" in a run that comes from him, one card on "Ask me" |
+| 3 | No login is kept, it is on "Never", or the site refused it | One sign-in card. On a run card the same thing is the line "Needs you: sign in" with the button "Sign in". Card and button open the same sheet: two fields with the system's picker, one Face ID, and the login is kept (L52a). Under the fields one line, "Sign in on the page instead", opens the view at that tab |
+| 4 | L52a and L18a are not merged yet | Card and button open the view |
+
+1. While it waits, the other sources of a run go on and an errand keeps its tab. The sheet stops nothing. A take in
+   the view stops that whole computer while it lasts (R-199).
+2. After a sign-in, code runs the identity check, and only the part that waited goes on.
+3. **The count.** A first sign-in at a site costs one Face ID on the sheet, or two when he types on the page (the
+   take, then the fill). Never a third. A later one costs what the item's choice says.
+4. A site that wants a new account, a new password or a passkey is his to do on the page (R-194); the card says
+   which of these it is.
+
+**R-500. The view shows the tab that was asked for, and its signed body is whole from the start.** The view's
+brief says that the browser shows one tab; a task works in two at once, and the line of the source that needs
+him must open "on that page". Two later lanes each wanted one more field in the body of a take.
+
+1. A subscription may name a tab (`at`, a lease). A card, a line or a button that opens the computer names its
+   tab. With none, the view shows the tab the bot acted in last, and while the owner holds control, the tab he is
+   in.
+2. There is no strip of tabs. When the run has a second tab in work, the panel carries one line, "Also working:
+   Rondo", and a tap changes the view to it.
+3. A computer has one holder. A take, and a solve while it lasts, stop the bot on that computer, as R-199 says.
+   A solve lasts as long as a puzzle; the other sources of the run wait that long, and the wait does not count
+   against their time. While a card only waits for him, nothing but its own tab is held.
+4. The body `takeover` holds from the first build `scope` (`full` or `challenge`) and `record`, each with its
+   case in the vectors. A lane that comes later changes no signed shape.
+5. **For "Show me"** (R-385): while a take with `record` lasts, the judge hands each of the owner's events that
+   it applied to one registered recorder, with what the source says of its target: the site, the path, the
+   control by role and label, the kind of act, and whether the field is secret. The browser answers that from its
+   own tree (L17). Nothing of a secret field, no frame and no other tab is handed over. L54 draws the bar and its
+   "Stop"; L89g is the recorder.
+
+**R-501. A puzzle is solved in the scope `challenge`, in every tab.** R-176 lets the session end by itself and
+the bot press within 2 seconds. L46 asks for Face ID first on a signed-in tab. L54 gives a take to a Face ID, and
+no take ever ends without the owner's own act; its narrow way without a Face ID is refused on a signed-in page.
+So on a form behind a sign-in the puzzle could not be solved as R-176 says.
+
+1. In a tab of the empty public context it is a solve: no Face ID.
+2. In a tab of a kept profile, one Face ID signs a take of the scope `challenge`.
+3. In both, the picture is cut to the challenge's frame, input reaches that frame and nothing else of the page,
+   and control goes back by itself when code sees the challenge gone and what the bot was about to send
+   unchanged. There is no "I'm done" and no privacy sheet: he could reach nothing but the puzzle. A page that
+   changes under him ends the scope, and nothing is pressed.
+4. While the card waits for him, the bot sends nothing to that tab and its other tabs go on. While he solves, the
+   bot waits on that computer (R-500, point 3).
+5. A device without an approval key can do the first and not the second.
+6. The second is a take in its signature only. It calls no privacy check, leaves the run in its wait for the
+   challenge, and can never be widened: for the whole page he takes over anew.
+
+**R-502. From a row of the comparison to a booking.** A task looks up and never books, and no file said how he
+gets from the pick to the booking.
+
+1. Every row carries "Open": its link in his own browser. The link must be of the source's own origin; a row
+   whose link is not carries no button.
+2. "Book this" on a row, and "book the Rondo car" in words, start an errand (L46) for that address. His tap or
+   his sentence is the instruction. The inputs of the run that came from his message or his answer are lines of
+   the errand with the source `owner`; a code is a line with the source `vault`. Where the page asks for
+   payment it is the checkout's (L83); until that lane is merged the errand ends as handed over, with the page
+   open in the view.
+3. Until L46 is merged, "Book this" is not drawn.
+4. No booking, purchase or submission is ever a step of a task, of learned steps or of a routine.
+
+**R-503. The flight example is proved slice by slice, and each slice names what it needs.** The gate of L89d
+asked for "S26 in full", but the codes are L89e's and the third run is L89f's, and section 5 of
+`06-verification.md` lets S26 pass in full with L89e.
+
+| Slice | What of S26 it proves | Test |
+|---|---|---|
+| L89a | Step 1 without the line "Always at ..."; the answer and the quiet line of step 4; step 8 | `journey-s26-taught` |
+| L89d | Steps 2, 3, 5 and 7 on the fake sites: the run card, a sign-in from its line, the comparison with cars at their open rate, the row that goes in step 4 with no new search, the follow-up, the hostile page | `journey-s26-sites` |
+| L89e | The line of step 1, the three codes each with its approval, the code one site dropped, Kestrel under "Not checked". S26 passes here but for its step 6 | `journey-s26-codes` |
+| L89f | Step 6: the third run with no model request, and the one repair. With it every step of S26 has passed | `journey-s26-third-run` |
+| L54 with L17 | The take of step 2, on real Chrome | The view suite |
+
+1. Each of these tests goes through the whole daemon: a paired device over HTTP, the real store, planner,
+   worker, executor and policy, with the model and the sites scripted.
+2. L89a draws its list and its note from the kit, and L89d its run card and comparison: both need L90a, which
+   the table of R-387 did not name. L46
+   fills a line whose source is the vault only once L82a is merged; until then such a line is a gap he types.
+3. Between L89d and L89e the codes are not used: the cars are read at their open rate, each such row says
+   "without your code", and no card of the vault is raised.

@@ -289,8 +289,11 @@ its line in `ACTS`; both routes need a device key, so `OPEN` gains none; `runs.o
 31. Without `keep`, and with every other result, nothing is kept and an older kept login is as it was.
 32. A login for an account that has an item is a new version of that item and of no other: the helper compares it
     with that one envelope. A login for an account without one is a new item. What choice a new version has is
-    the vault's rule.
-33. **An item that came another way,** said in a chat or brought over, has no account yet. At `sign_in`, code
+    the vault's rule: a signed choice names the version it was made for (`vault_choice.version`), so a new
+    version starts at "Ask me", and the first card after a new password carries "Always at [site]" again.
+33. **An item that came another way,** said in a chat or brought over, has no account yet, and its site may
+    have no connection. `sign_in` with that site makes the connection by code (L17's `ensureSite`, R-498): he
+    said the login once and is asked for nothing more. At `sign_in`, code
     links the one login item of the space whose place has the account's origin. With several, the task's plan
     names which (L89e); without a plan the owner is asked once, on a card with each item's hint as a button, and
     the answer is written to `config.item`. With none, the card offers the sheet and the view.

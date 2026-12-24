@@ -1190,9 +1190,9 @@ type Change = { field: string; from: JsonValue; to: JsonValue };          // der
 | L20a | interface | `MailConnector.attachments` | Message and attachment ids, name, kind, size, date and sender. It reads no body |
 | L24 | interface, field | `Answers`; `owner_only` on a template | `find`, `paired`, `value`, `learn`, `pair`. A column listed in `owner_only` is set by the owner alone (R-177). `Evidence.kind` gains `owner` and `errand` |
 | L17 | type, operations | `FormFacts`; `form`, `capture`, `showChallenge` | Fields with their frame's origin and standard word, controls with their class, `payment`, the form's last request. `ControlClass` is unchanged; `book` and `reserve` are a write on the proof of R-159 |
-| L46a | tool | `errand` | deferred, `returns_untrusted`. read: `open`, `status`. internal_write: `plan`, `ask`, `close`. external_effect with the condition `errand`: `fill`, `operate`, `step`, `submit` |
+| L46a | tool | `errand` | deferred, `returns_untrusted`. `open` takes `from?`, the row of a comparison that the owner tapped or named (R-502); refused inside a task's lookup. read: `open`, `status`. internal_write: `plan`, `ask`, `close`. external_effect with the condition `errand`: `fill`, `operate`, `step`, `submit` |
 | L46a | tables | `errands`, `errand_lines`, `errand_releases` | id prefix `ern`. `address`, `purpose`, `for`, a line's `label` and `value` are `content` |
-| L46a | card | `errand` | made by the engine; body `{errandId, step, record, gaps, releases, outcome?, proof?, earlier}`. The record at one revision is what the term of section 13.1 names by digest |
+| L46a | card | `errand` | made by the engine; body `{errandId, step, record, gaps, releases, outcome?, proof?, earlier}`. The steps `sign_in` and `view` take the place of `live`, and the action `open_computer` that of `open_live_view` (R-499). The record at one revision is what the term of section 13.1 names by digest |
 | L46a | route | `GET /errands` | The list "What I sent", by space |
 | L46a | send target | `{kind: 'site', origin, formKey}`; intent `errand:<id>:<n>` | One for each release; the final press is `errand:<id>:final` |
 | L46a | defaults | an errand | 0.50 dollars of model use and 24 hours on its record; 20 pages; 2 pinned pages at once; a follow-up 14 days after the press; "Send again" inside 180 days |
@@ -1270,7 +1270,11 @@ lanes are codes that exist.
 |---|---|---|---|
 | L54 | routes | `GET /computers`; `POST /computers/{id}/start`, `/stop`; `WS /computer/{id}` | The list; wake and sleep; the picture and the owner's control. The socket takes a paired phone or Mac only and stores nothing. `WS /live/{leaseId}` goes |
 | L54 | event, card | `computer.changed`; `screen_help` | `id`, `state`, `holder`, `gen`, `deviceId?`. The card: computer, run, the bot's question, "Open" |
-| L54 | signed body | `takeover` | `computer`, `takeId`, `gen`, `resumeHash`, `force`; used once |
+| L54 | signed body | `takeover` | `computer`, `takeId`, `gen`, `resumeHash`, `force`, `scope` (`full`, `challenge`), `record`; used once. Whole from the first build; a body that lacks `scope` or `record` is refused (R-500, R-501) |
+| L54 | socket | `want` gains `at?` (a lease of that computer); `control` gains `also?` (`at`, `name`); `record_stop` | Which tab the picture shows; the run's other tabs in work, by the site's name; the end of a recording that leaves the take (R-500) |
+| L54, L89g | interface | `registerRecorder(TakeRecorder)`; `OwnerAct` (`takeId`, `n`, `origin`, `path`, `role`, `label`, `kind`, `text?`) | One recorder at most. The judge hands it each applied event of a take with `record`, never a frame, never the text of a secret field (R-385, R-500) |
+| L17 | `ComputerSource`, more | `allowed(id, scope, e, signed)`; `target(id, at, e)` | A signed scope `challenge` reaches a pinned challenge in a tab of a kept profile; what an owner's event hit: origin, path, role, label, `secret`, `otherTab` (R-500, R-501) |
+| L17 | function, tool | `ensureSite(space, origin, by)`; `sign_in` takes `account` or `site` | A `site` connection made by code, in the state `needs_sign_in`, only for an origin from the owner's own words or the place of a kept login (R-498) |
 | L54 | run wait | `owner_takeover` | No end time; ended only by the control gate |
 | L54 | lease kind | `live_view` goes | Control is the gate's state, not a lease |
 | L54 | errors | `owner_in_control`; `stale_control` | A bot's act or look while the owner or nobody holds the computer; one that names an old `gen` |
@@ -1288,7 +1292,7 @@ interface ComputerInfo { id: ComputerId; source: string; space: string; name: st
   startsWithinMs?: number;                                // how long a start takes at most; shown while `starting`
   size?: { width: number; height: number; scale: number }; control: ControlState; work?: { bot: string; runId: string } }
 interface Viewer { deviceId: string; sessionId: string; kind: 'view' | 'small' }      // who asks, at every call
-interface StreamWant { maxEdge: number; fps: number; kbps: number }
+interface StreamWant { maxEdge: number; fps: number; kbps: number; at?: string }      // at: a lease of this computer
 interface FrameMeta { n: number; t: number; gen: number; width: number; height: number; key: boolean;
   origin?: string;                                        // read by code from the source, drawn by the app
   sensitive: boolean; secureFocus: boolean; cursor?: { x: number; y: number } }
@@ -1307,7 +1311,9 @@ interface ComputerSource {
   subscribe(id: ComputerId, v: Viewer, want: StreamWant, sink: (m: FrameMeta, data: Uint8Array) => void):
     { want(w: StreamWant): void; keyframe(): void; close(): void };   // capture runs only while one is open
   freeze(id: ComputerId, gen: number, keep: Viewer | null): Promise<void>;   // every other observer and mutator stops
-  allowed(id: ComputerId, scope: 'challenge' | 'public', e: InputEvent): boolean;   // asked before every event
+  allowed(id: ComputerId, scope: 'challenge' | 'public', e: InputEvent, signed: boolean): boolean;   // before every event
+  target?(id: ComputerId, at: string, e: InputEvent):                         // only in a take with `record`
+    { origin: string; path: string; role: string; label: string; secret: boolean; otherTab: boolean } | null;
   input(id: ComputerId, e: InputEvent): Promise<void>;
   releaseAll(id: ComputerId): Promise<void>;              // every held key and button goes up
   lookCheck(id: ComputerId): Promise<LookCheck>;
@@ -1491,9 +1497,10 @@ next. How a card is drawn is section 27 of the rulings: the rows below say what 
 | L16 | function, test support | `robots(origin, path)`; a fixture behaviour as a function of the call count | R-379, R-389 |
 | L17 | interface | `registerSiteRules`, `registerPlanned`, `locate`, `text`, `line`, `holdAccount`; `ControlFacts.form.allTypedPlanned`; `open` with `wait` | The planned search, reading by meaning, the fair line, one actor in a signed-in session (R-378) |
 | L17 | event, folder | `lease.changed` gains `line: { place }`; `profiles/<space>/<account>/` | The place in line; a second account of a site (R-377) |
-| L89d | repository files | `recipes/sites/sites.json`, `recipes/sites/search-words.json` | The site list: `origin`, `terms` (`allows`, `forbids`, `not_read`), `link`, `readOn`, `official?`, `pace?`, `searchPath?`. Changed by pull request only |
+| L89d | repository files | `recipes/sites/sites.json` (the search words are L17's `write-words.ts`) | The site list: `origin`, `terms` (`allows`, `forbids`, `not_read`), `link`, `readOn`, `official?`, `pace?`, `searchPath?`. Changed by pull request only |
 | L89d | tables | `task_offers` (`id` with prefix `ofr`, `run_id`, `source`, `account`, `seen_at`, `age`, `kind`, `fields`, `total`, `points`, `cash`, `code`, `link`, `capture`, `fresh_until`); `site_pace` (`person`, `origin`, `last_at`, `day`, `count`, `in_work`, `refusals`) | The rows of a comparison, content, 30 days with their proof; the pace of a site for a person |
-| L89d | result part | `comparison`: `groups[]` of `title` and `rows[]` (`offerId`, `pick`), `notChecked[]` (`source`, `reason`), `rules[]`, `seen: { from, to }` | What the comparison holds (R-380); every figure in it is a field of a `task_offers` row |
+| L89d | result part | `comparison`: `groups[]` of `title` and `rows[]` (`offerId`, `pick`, `open?`, `book?`), `notChecked[]` (`source`, `reason`), `rules[]`, `seen: { from, to }` | What the comparison holds (R-380); every figure in it is a field of a `task_offers` row. `open` only for a link of the source's own origin; `book` only while `errands` is on (R-502) |
+| L89d | tests | `journey-s26-taught`, `journey-s26-sites`, `journey-s26-codes`, `journey-s26-third-run` | S26 by slice, each through the whole daemon (R-503) |
 | L89d | reasons | `blocked`, `sign_in`, `by_hand`, `timed_out`, `page_changed`, `nothing_found`, `busy`, `budget`, `no_answer`, `code_refused` | The closed list of "Not checked" |
 | L80a | vault kind | `membership`: programme or company, what it is, holder, *the number or code* | R-377; its place is that company's site |
 | L89e | audit action | `task.site_terms` (`origin`, `line`, `messageId`) | The line the owner was shown for a site that forbids, and the sentence that named the site (R-379) |

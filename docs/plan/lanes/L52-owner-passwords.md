@@ -76,7 +76,9 @@ and the helper's token, and whether to keep. Keeping needs no signature of its o
 ## Behaviour
 
 ### L52a: the fill
-1. The `sign_in` card of L17 offers "Fill from Passwords" beside the view. It opens `LoginSheet` for that account.
+1. The `sign_in` card of L17, the button "Sign in" on a line of a run card and the step `sign_in` of an errand
+   open `LoginSheet` for that account: one door (R-499). Under its fields one line, "Sign in on the page instead",
+   opens the view at that tab. The card has no second button.
 2. Before the sheet takes a key, the daemon holds the tab (`hold fill`) and the helper opens a stage for this device,
    account, space, address and attempt. With no stage the sheet does not open.
 3. The fields are native fields of our app. The system's picker fills them after its own authentication; the app
@@ -142,6 +144,7 @@ apps/shared/Packages/XinuFeatures/Tests/PasswordsTests/
 | Test | Level | Proves |
 |---|---|---|
 | `sheet.fields_only` | UI, iPhone and Mac | The fields have the system's content types; the app holds no call to a credential store; a canary typed there is in no message, event, outbox row, log or file of the app (ST-124) |
+| `sheet.one_door` | UI and integration | The card, the line of a run card and an errand's step open the same sheet for the same account and tab; "Sign in on the page instead" opens the view there; a first sign-in costs one Face ID on the sheet and two on the page, never a third (R-499) |
 | `sheet.stage_first` | integration | No key is taken before the hold and the stage exist; a field sent to a durable name is refused |
 | `once.dropped` | integration | Without "Keep it" the helper holds nothing after `ok`, `rejected`, `unconfirmed`, a cancel and a crash |
 | `keep.on_by_itself` | UI and integration | Ticked at every opening; a fill that works puts the login into the vault at "Ask me"; unticked, the helper holds nothing afterwards |
