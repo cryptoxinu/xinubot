@@ -29,6 +29,8 @@ type Reader = Pick<Tx, 'prepare'>;
 export const UNATTENDED_SHARE = 60;
 const NOTICE_MARK = 80;
 const PRIORITY_MARK = { low: 80, normal: 90 } as const;
+/** Quiet work leaves this much of every limit that the owner's own answers count under. */
+const LEFT_BY_QUIET = 0.2;
 
 /** One limit as it stands for one request. */
 export interface Limit {
@@ -135,7 +137,8 @@ export class Budgets implements Budget {
         ...{ ok: false as const, limit: l.name, scope: l.scope, spent: now, ceiling: l.ceiling },
         ...(l.threadId === undefined ? {} : { threadId: l.threadId }),
       };
-      if (now + amount > l.ceiling) return refused;
+      const most = quiet && !isUnattended(l.name) ? l.ceiling * (1 - LEFT_BY_QUIET) : l.ceiling;
+      if (now + amount > most) return refused;
       if (mark !== 100 && now * 100 >= l.ceiling * mark) return { ...refused, mark };
     }
     return null;

@@ -515,3 +515,24 @@ test('budget.quiet: work behind an answer goes on when its run has ended, and co
   assert.deepEqual([no.ok, !no.ok && no.limit], [false, 'unattended_day']);
   assert.ok(quiet.reserve({ ...about, amountMicro: 160 }).ok);
 });
+
+test('budget.quiet_leaves_room: work behind the answers never takes the last fifth, which stays for the owner', async (t) => {
+  // Nothing is set for work without the owner, so only the limits of all work stand.
+  for (const limits of [{ day: 1000 }, { day: 100_000, month: 1000 }]) {
+    const x = await limited(t, limits);
+    const w = await atWork(x);
+    const quiet = w.ctx.budget.quiet();
+    let last: Refusal | null = null;
+    for (let n = 0; n < 200 && last === null; n++) {
+      const about = { runId: w.run.id, stepId: `stp_${n}`, attempt: 1, priceVersion: 1 };
+      const got = quiet.reserve({ ...about, amountMicro: 30 });
+      if (got.ok) quiet.settle(got.id, usage(30));
+      else last = got;
+    }
+    assert.ok(last !== null);
+    assert.ok(settledSum(x) > 400 && settledSum(x) <= 800, String(settledSum(x)));
+    // The owner's own answer still has the rest.
+    spend(w.ctx, 200);
+    await w.end();
+  }
+});
