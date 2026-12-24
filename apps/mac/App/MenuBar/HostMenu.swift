@@ -5,7 +5,7 @@ import ServiceManagement
 import SwiftUI
 
 enum HostWindow: String {
-  case setup, pairing, health, permissions, secrets
+  case setup, pairing, health, backup, permissions, secrets
 }
 
 struct HostMenu: View {
@@ -29,6 +29,7 @@ struct HostMenu: View {
     }
     Button("Pair a Device…") { open(.pairing) }.disabled(model.state != .serving)
     Button("Health…") { open(.health) }
+    Button("Backup…") { open(.backup) }
     Button("Permissions…") { open(.permissions) }
     Button("Keys and Passwords…") { open(.secrets) }
     Divider()
@@ -45,6 +46,8 @@ struct HostMenu: View {
       Button("Start…") { Task { await model.startAgain() } }
     } else if case .down = model.state {
       Button("Try Again") { Task { await model.tryAgain() } }
+    } else if model.backup.isAsking {
+      Button("Read What the Restore Changed…") { open(.backup) }
     } else if model.isPaused {
       Button("Resume…") { Task { await model.resume() } }
     } else {

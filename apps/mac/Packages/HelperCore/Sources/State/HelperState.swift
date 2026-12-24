@@ -50,6 +50,8 @@ public struct HelperState: Codable, Sendable, Equatable {
 
   /// Devices revoked at this Mac of which the daemon has not said that it knows.
   public var pendingRevocations: Set<String>?
+  /// The epoch of the last restore whose report the owner has read.
+  public var acceptedRestore: Int?
 
   public init() {}
 

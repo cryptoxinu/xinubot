@@ -24,7 +24,7 @@ public protocol SecretVault: Sendable {
 /// The rules of the names, above a vault. It logs nothing; who calls it may log the name only.
 public final class Secrets: Sendable {
   public static let largest = 65_536
-  private let vault: any SecretVault
+  let vault: any SecretVault
   /// An entry is read, changed and written in one step.
   private let turn = Mutex(())
 

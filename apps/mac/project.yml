@@ -21,6 +21,8 @@ packages:
     path: Packages/HelperCore
   DaemonHost:
     path: Packages/DaemonHost
+  Backup:
+    path: Packages/Backup
 targets:
   XinuHost:
     type: application
@@ -29,6 +31,7 @@ targets:
     dependencies:
       - package: HelperCore
       - package: DaemonHost
+      - package: Backup
       - package: XinuProtocol
       - target: XinuStop
         embed: true
@@ -87,4 +90,5 @@ schemes:
         - XinuHostTests
         - package: HelperCore/HelperCoreTests
         - package: DaemonHost/DaemonHostTests
+        - package: Backup/BackupTests
         - package: XinuProtocol/XinuProtocolTests

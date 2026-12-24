@@ -83,7 +83,8 @@ private struct Bench {
 
   init(
     _ launcher: any DaemonLaunching, says yes: Bool = true,
-    table: any ProcessTable = SystemProcesses()
+    table: any ProcessTable = SystemProcesses(),
+    restore: HostCore.Parts.Restoring = .init()
   ) throws {
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)
@@ -105,7 +106,7 @@ private struct Bench {
       .init(
         service: service, monitor: monitor, state: state, clock: clock, run: run,
         table: table, launchd: launchd, launcher: launcher, isOurs: { true },
-        notices: quiet, labels: ["our.job"]))
+        notices: quiet, labels: ["our.job"], restore: restore))
   }
 
   func running() async {
@@ -167,6 +168,29 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     await until { clock.waits(5) }
     clock.advance(5)
     #expect(await late.state == .silent)
+    b.kill()
+  }
+
+  /// A restore takes its time, so a daemon without an answer is not called hung meanwhile.
+  @Test func aRestoreIsNoSilence() async throws {
+    let isUnderWay = Mutex(true)
+    let b = try Bench(
+      daemon([]), restore: .init(isUnderWay: { isUnderWay.withLock { $0 } }, staysDown: { nil }))
+    let (core, clock) = (b.core, b.clock)
+    await core.begin()
+    await b.running()
+    clock.advance(HostCore.startPatience)
+    async let during = core.look()
+    await until { clock.waits(5) }
+    clock.advance(5)
+    let view = await during
+    #expect(view.state == .restoring)
+    #expect(view.rows.contains { $0.component == "daemon" && $0.weight == .notice })
+    isUnderWay.withLock { $0 = false }
+    async let after = core.look()
+    await until { clock.waits(5) }
+    clock.advance(5)
+    #expect(await after.state == .silent)
     b.kill()
   }
 

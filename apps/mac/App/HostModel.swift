@@ -1,3 +1,4 @@
+import Backup
 import DaemonHost
 import Foundation
 import HelperCore
@@ -27,13 +28,16 @@ final class HostModel {
   var fault: String? { didSet { if let fault { tell(fault) } } }
 
   @ObservationIgnored let core: HostCore
+  /// The backups, and a restore.
+  @ObservationIgnored let backup: BackupModel
   /// The namespaces that this build can do something with.
   @ObservationIgnored let available: Set<String>
   @ObservationIgnored var tell: (String) -> Void = { _ in }
   @ObservationIgnored private let looks = OneAtATime()
 
-  init(core: HostCore, available: Set<String> = []) {
+  init(core: HostCore, backup: BackupModel, available: Set<String> = []) {
     self.core = core
+    self.backup = backup
     self.available = available
     state =
       core.stopMark == .none ? .starting : core.stopMark == .stopped ? .stopped : .stopIncomplete
@@ -62,6 +66,8 @@ final class HostModel {
         SMAppService.agent(plistName: HostConfig.agentFile).status
       }.value
       await show(view, login)
+      // A restore has changed things that the owner reads before Xinu Bot goes on.
+      if view.state == .serving && view.status?.paused == true { await backup.look() }
     }
   }
 
@@ -96,6 +102,7 @@ final class HostModel {
     case .stopped: "Stopped"
     case .stopIncomplete: "Stop incomplete"
     case .starting: "Starting"
+    case .restoring: "Coming back from a backup"
     case .serving: isPaused ? "Paused" : "Running"
     case .silent: "Not answering"
     case .retrying: "Ended, starts again soon"

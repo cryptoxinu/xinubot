@@ -17,6 +17,8 @@ public enum HostState: Sendable, Equatable {
   /// A Stop was asked for, and something may still run.
   case stopIncomplete
   case starting
+  /// It puts a backup in place, which takes as long as it takes.
+  case restoring
   case serving
   /// It runs, and does not answer.
   case silent
@@ -68,12 +70,26 @@ public final class HostCore: Sendable {
     public var notices: any Notifying
     /// The jobs of launchd that a Stop turned off.
     public var labels: [String]
+    public var restore: Restoring
+
+    /// A restore that the daemon carries through, as its notes on the disk say.
+    public struct Restoring: Sendable {
+      var isUnderWay: @Sendable () -> Bool
+      var staysDown: @Sendable () -> String?
+      public init(
+        isUnderWay: @escaping @Sendable () -> Bool = { false },
+        staysDown: @escaping @Sendable () -> String? = { nil }
+      ) {
+        self.isUnderWay = isUnderWay
+        self.staysDown = staysDown
+      }
+    }
 
     public init(
       service: HelperService, monitor: HealthMonitor, state: StateBox, clock: any HostClock,
       run: RunFolder, table: any ProcessTable, launchd: any Launchd,
       launcher: any DaemonLaunching, isOurs: @escaping @Sendable () -> Bool,
-      notices: any Notifying, labels: [String]
+      notices: any Notifying, labels: [String], restore: Restoring = .init()
     ) {
       self.service = service
       self.monitor = monitor
@@ -86,6 +102,7 @@ public final class HostCore: Sendable {
       self.isOurs = isOurs
       self.notices = notices
       self.labels = labels
+      self.restore = restore
     }
   }
 
@@ -133,7 +150,8 @@ public final class HostCore: Sendable {
           let _: Done? = try? await peer.call(.daemonShutdown, Nothing())
         },
         notify: { code, text in _ = await notices.show(title: noticeTitle(code), text: text) },
-        isRecorded: { Self.writeDown(parts) }, run: parts.run, table: parts.table,
+        isRecorded: { Self.writeDown(parts) }, staysDown: parts.restore.staysDown,
+        run: parts.run, table: parts.table,
         clock: parts.clock))
   }
 
@@ -245,7 +263,9 @@ public final class HostCore: Sendable {
     case .down(let why): return .down(why)
     case .notOurs: return .notOurs
     case .greeted:
-      if let status { return status.serving ? .serving : .starting }
+      if let status, status.serving { return .serving }
+      if parts.restore.isUnderWay() { return .restoring }
+      if status != nil { return .starting }
       let isNew = line.now.withLock { now in
         guard let now else { return true }
         return !now.hasAnswered
@@ -267,6 +287,7 @@ public final class HostCore: Sendable {
       case .stopped: .stopped
       case .stopIncomplete: .stopIncomplete
       case .starting: .starting
+      case .restoring: .restoring
       case .serving: .running
       case .silent: .silent
       case .retrying: .retrying

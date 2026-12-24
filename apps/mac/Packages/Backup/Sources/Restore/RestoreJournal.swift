@@ -1,0 +1,88 @@
+import Foundation
+import HelperCore
+import XinuProtocol
+
+/// `restore/journal.json`: this app writes the first one and starts the daemon, which carries it through (rule 23). While
+/// the daemon is down this app reads from it why.
+public struct RestoreJournal: Codable, Sendable, Equatable {
+  var v = 1
+  var kind = "restore"
+  let set: String
+  let minEpoch: Int
+  let startedAt: Int
+  var step = "begun"
+  var error: String?
+
+  /// Nothing is in its place yet, so another set can be taken.
+  var isBeforePlacing: Bool { ["begun", "fetched", "verified"].contains(step) }
+}
+
+/// The files of a restore in the data folder.
+public struct RestoreFiles: Sendable {
+  let data: URL
+  public init(data: URL) { self.data = data }
+  private var folder: URL { data.appending(path: "restore") }
+
+  /// What a look at the journal gives. One that cannot be read is never taken for none.
+  public enum Look: Sendable, Equatable {
+    case none
+    case underWay(RestoreJournal)
+    case damaged
+  }
+
+  public func look() -> Look {
+    let file = folder.appending(path: "journal.json")
+    let bytes: Data
+    do {
+      bytes = try Data(contentsOf: file)
+    } catch CocoaError.fileReadNoSuchFile {
+      return .none
+    } catch { return .damaged }
+    guard let journal = try? JSONDecoder().decode(RestoreJournal.self, from: bytes) else {
+      return .damaged
+    }
+    return .underWay(journal)
+  }
+
+  /// Why the daemon was stopped in the middle of a restore. It is then not started again by itself.
+  public func reasonToStay() -> String? {
+    switch look() {
+    case .none: nil
+    case .damaged: RestoreTrouble.sentence("journal_damaged")
+    case .underWay(let journal): journal.error.map(RestoreTrouble.sentence)
+    }
+  }
+  public var isUnderWay: Bool { look() != .none }
+
+  func write(_ journal: RestoreJournal) throws {
+    try FileManager.default.createDirectory(
+      at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    try Files.write(JSONEncoder().encode(journal), to: folder.appending(path: "journal.json"))
+  }
+}
+
+enum RestoreTrouble {
+  static func sentence(_ reason: String) -> String {
+    switch reason {
+    case "destination_missing": "The disk with the backup is not connected."
+    case "destination_full", "disk_low": "This Mac has too little room for the backup."
+    case "schema_newer", "format_newer":
+      "This backup is from a newer Xinu Bot. Update Xinu Host first."
+    case "other_key", "wrong_key", "key_damaged": "This backup is under another key."
+    case "data_present": "This Mac already holds an Xinu Bot."
+    case "journal_damaged": "The notes of this restore cannot be read. Nothing was started."
+    case "host_locked": "This Mac has to be unlocked first."
+    case "blob_missing", "copy_damaged", "not_as_written", "set_damaged", "file_missing":
+      "This backup is damaged."
+    case "no_backup", "no_snapshot", "not_found": "This backup is not there any more."
+    default: "The restore stopped (\(reason.replacing("_", with: " ")))."
+    }
+  }
+  /// Another set may do where this one does not.
+  static func isOfTheSet(_ reason: String) -> Bool {
+    ![
+      "destination_missing", "destination_full", "disk_low", "data_present", "host_locked",
+      "journal_damaged", "key_damaged",
+    ].contains(reason)
+  }
+}

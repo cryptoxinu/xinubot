@@ -70,6 +70,8 @@ public actor Supervisor {
     public var notify: @Sendable (_ code: String, _ text: String) async -> Void
     /// Writes Xinu Host itself down for Stop. False when that failed; nothing is started then.
     public var isRecorded: @Sendable () -> Bool
+    /// Why the daemon is not started again after an end, when only the owner can go on from there.
+    public var staysDown: @Sendable () -> String?
     public var run: RunFolder
     public var table: any ProcessTable
     public var clock: any HostClock
@@ -79,7 +81,8 @@ public actor Supervisor {
       serve: @escaping @Sendable (LineChannel, @escaping @Sendable () -> Void) async -> Void,
       askToEnd: @escaping @Sendable () async -> Void,
       notify: @escaping @Sendable (String, String) async -> Void,
-      isRecorded: @escaping @Sendable () -> Bool, run: RunFolder,
+      isRecorded: @escaping @Sendable () -> Bool,
+      staysDown: @escaping @Sendable () -> String? = { nil }, run: RunFolder,
       table: any ProcessTable, clock: any HostClock
     ) {
       self.isOurs = isOurs
@@ -88,6 +91,7 @@ public actor Supervisor {
       self.askToEnd = askToEnd
       self.notify = notify
       self.isRecorded = isRecorded
+      self.staysDown = staysDown
       self.run = run
       self.table = table
       self.clock = clock
@@ -116,6 +120,9 @@ public actor Supervisor {
     return stream
   }
   private func forget(_ id: UUID) { watchers[id] = nil }
+
+  /// Also one that would not end.
+  public var isRunning: Bool { daemon != nil }
 
   /// Starts it, also after it stayed down: "Try again" counts from the beginning.
   public func start() {
@@ -162,6 +169,11 @@ public actor Supervisor {
       starts = starts.filter { now.timeIntervalSince($0) < Self.window } + [now]
       let ended = await runOnce()
       if isEnding { return }
+      if let why = parts.staysDown() {
+        condition = .down(why)
+        await parts.notify("daemon_down", why)
+        return
+      }
       if case .ended(let exit) = ended, exit.code == Self.busy {
         // Not a fall: nothing is wrong with the daemon.
         starts.removeLast()

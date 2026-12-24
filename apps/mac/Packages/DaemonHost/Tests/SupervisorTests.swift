@@ -10,6 +10,7 @@ private final class Box: Sendable {
   let notices = Mutex<[String]>([])
   let ours = Mutex(true)
   let isRecorded = Mutex(true)
+  let staysDown = Mutex<String?>(nil)
 }
 
 private final class Bench: Sendable {
@@ -40,7 +41,8 @@ private final class Bench: Sendable {
         },
         askToEnd: { askToEnd(launcher) },
         notify: { code, _ in box.notices.withLock { $0.append(code) } },
-        isRecorded: { box.isRecorded.withLock { $0 } }, run: run, table: launcher.table,
+        isRecorded: { box.isRecorded.withLock { $0 } },
+        staysDown: { box.staysDown.withLock { $0 } }, run: run, table: launcher.table,
         clock: clock))
   }
 
@@ -82,6 +84,31 @@ private final class Bench: Sendable {
     await until { clock.waits(1) }
     clock.advance(1)
     await until { launcher.count == 7 }
+    await b.supervisor.stop()
+  }
+
+  /// A restore that stopped waits for its owner, also where the end looks like one that is tried again.
+  @Test(arguments: [
+    DaemonExit(code: 1),
+    DaemonExit(code: 75, failure: .init(step: "a", message: "b", reason: "port_taken")),
+  ])
+  func anEndThatOnlyTheOwnerCanHelpIsTheLast(end: DaemonExit) async throws {
+    let b = try Bench()
+    await b.supervisor.start()
+    await b.reaches(.greeted)
+    #expect(await b.supervisor.isRunning)
+    b.box.staysDown.withLock { $0 = "The backup is damaged." }
+    b.launcher.last.end(end)
+    await b.reaches(.down("The backup is damaged."))
+    await until { !b.box.notices.withLock { $0.isEmpty } }
+    #expect(b.box.notices.withLock { $0 } == ["daemon_down"])
+    b.clock.advance(3600)
+    #expect(b.launcher.count == 1)
+    #expect(await !b.supervisor.isRunning)
+    // The owner has chosen, so it may start.
+    b.box.staysDown.withLock { $0 = nil }
+    await b.supervisor.start()
+    await until { b.launcher.count == 2 }
     await b.supervisor.stop()
   }
 

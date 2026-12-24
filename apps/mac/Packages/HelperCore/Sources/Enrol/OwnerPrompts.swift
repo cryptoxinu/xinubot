@@ -8,6 +8,11 @@ public enum OwnerQuestion: Sendable, Equatable {
   case start
   case switchOn(namespace: String)
   case administrators(Set<String>)
+  /// From the backup of this moment.
+  case restore(Date)
+  case acceptRestore
+  case keepBackup(Date)
+  case deleteBackup(Date)
 }
 
 /// A window that needs "Confirm" and then Touch ID, Apple Watch or the account password.

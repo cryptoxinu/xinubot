@@ -1,3 +1,4 @@
+import Backup
 import DaemonHost
 import Foundation
 import HelperCore
@@ -14,6 +15,7 @@ struct Assembly {
     var vault: any SecretVault
     var storage: any StateStorage
     var data = DataRoot.folder
+    var place: any PlaceMemory = PlaceSetting()
     var commands: any CommandRunner = SystemCommands()
     var launchd: any Launchd = SystemLaunchd()
     /// Nil for a service without a name.
@@ -55,7 +57,9 @@ struct Assembly {
       clock: clock, version: config.version, port: config.port,
       enteredName: { HostConfig.enteredName },
       profile: { try? Data(contentsOf: profile) })
-    let handlers: [String: any NamespaceHandling] = [:]
+    let handlers: [String: any NamespaceHandling] = [
+      "backup": BackupNamespace(memory: outside.place, data: data)
+    ]
     let service = HelperService(
       .init(
         state: state, secrets: Secrets(vault: outside.vault), mac: mac, sleep: SystemSleepBlock(),
@@ -67,6 +71,7 @@ struct Assembly {
       LaunchPlan(
         files: files, data: data, address: monitor.addressForStart())
     }
+    let restore = RestoreFiles(data: data)
     let core = HostCore(
       .init(
         service: service, monitor: monitor, state: state, clock: clock, run: RunFolder(data: data),
@@ -75,8 +80,14 @@ struct Assembly {
         isOurs: {
           StartGate.isDaemonOurs(
             path: path(bundle.bundleURL), files: files, config: config, code: code)
-        }, notices: notices, labels: [config.agentLabel]))
-    model = HostModel(core: core, available: Set(handlers.keys))
+        }, notices: notices, labels: [config.agentLabel],
+        restore: .init(
+          isUnderWay: { restore.isUnderWay }, staysDown: { restore.reasonToStay() })))
+    let backup = BackupModel(
+      .init(
+        service: service, memory: outside.place, control: CoreControl(core: core), clock: clock,
+        data: data))
+    model = HostModel(core: core, backup: backup, available: Set(handlers.keys))
     offers = OfferService(
       service: outside.offerService, peer: config.client.requirement,
       client: HostConfig.clientPath(beside: bundle.bundlePath),
@@ -85,4 +96,16 @@ struct Assembly {
         return await service.offers.take(offer, secret: secret, daemon: daemon)
       })
   }
+}
+
+/// The daemon in the hands of a restore.
+struct CoreControl: DaemonControl {
+  let core: HostCore
+
+  func stop() async -> Bool {
+    await core.supervisor.stop()
+    return await !core.supervisor.isRunning
+  }
+  func start() async { await core.supervisor.start() }
+  func daemon() throws -> any DaemonCalling { try core.daemon() }
 }

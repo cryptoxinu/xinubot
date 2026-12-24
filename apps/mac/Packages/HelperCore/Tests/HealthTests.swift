@@ -445,6 +445,37 @@ private func findings(
 }
 
 @Suite("health-states") struct HealthStateTests {
+  /// Every word of the daemon about its backups. The lists are those of `backup-runs`, the ledger and the restore.
+  @Test(arguments: [
+    (
+      "backup",
+      [
+        "ok": HealthRow.Weight.fine, "running": .fine, "not_configured": .notice,
+        "prune_pending": .notice, "late": .fault, "destination_missing": .fault,
+        "destination_full": .fault, "failed": .fault, "superseded": .critical,
+      ]
+    ),
+    ("ledger", ["ok": .fine, "behind": .notice, "corrupt": .critical]),
+    ("restore_test", ["ok": .fine, "never": .notice, "drill_due": .notice, "failed": .fault]),
+    (
+      "restore",
+      [
+        "none": .fine, "begun": .notice, "claimed": .notice, "awaiting_owner": .fault,
+        "failed": .critical,
+      ]
+    ),
+  ])
+  func theBackupsSpeakInSentences(component: String, states: [String: HealthRow.Weight]) {
+    for (state, weight) in states {
+      let row = row(component) { $0.reported = [.init(component: component, state: state)] }
+      #expect(row?.weight == weight && row?.state == state)
+      #expect(row?.sentence.hasSuffix(".") == true && row?.sentence.contains("_") == false)
+    }
+    // A word that this app does not know is not called fine.
+    let other = row(component) { $0.reported = [.init(component: component, state: "new_word")] }
+    #expect(component == "restore" ? other?.weight == .notice : other?.weight == .fault)
+  }
+
   private func row(_ component: String, _ change: (inout HealthInputs) -> Void) -> HealthRow? {
     var inputs = HealthInputs()
     change(&inputs)
