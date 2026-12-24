@@ -13,13 +13,18 @@ const WHILE =
 const CLOCK = /^(?:[01]?\d|2[0-3])[ .:h][0-5]\d$/;
 const OF_A_DAY =
   /(?<!\p{L})(?:today|tomorrow|tonight|morning|afternoon|evening|wake|goes off|(?:mon|tues|wednes|thurs|fri|satur|sun)day|heute|morgen|weck\p{L}*|klingelt|(?:mon|diens|donners|frei|sams|sonn)tag|mittwoch|hoy|mañana|despiérta\p{L}*|suena|lunes|martes|miércoles|jueves|viernes|sábado|domingo|demain|réveill\p{L}*|domani|svegli\p{L}*)(?!\p{L})/iu;
+/** "Set the alarm to 5 45", "pon la alarma a las 7 15" */
+const SETS_A_CLOCK =
+  /(?<!\p{L})(?:set|put|move|change|pon|ponme|stell\p{L}*|mets|mett\p{L}*|imposta)\s(?:\p{L}+\s){0,3}(?:alarms?|alarma|wecker|réveil|sveglia)(?!\p{L})/iu;
+const ORDINAL = /^(?:\d{1,2}(?:st|nd|rd|th)|\d{1,2}\.)$/i;
 const NAMES_A_CODE = /(?<!\p{L})(?:code|pin|combo|combination|kombination|código|clave|codice)(?!\p{L})/iu;
 
 /** `value` says when or how long, in the words of `said`. */
 export const isMoment = (value: string, said: string): boolean =>
   (LEADS.test(value) && !hasDigit(value)) ||
   WHILE.test(value) ||
-  (CLOCK.test(value) && OF_A_DAY.test(said) && !NAMES_A_CODE.test(said));
+  ORDINAL.test(value) ||
+  (CLOCK.test(value) && (OF_A_DAY.test(said) || SETS_A_CLOCK.test(said)) && !NAMES_A_CODE.test(said));
 /** "Alarm for tomorrow": a clock, and what comes next is a time. */
 export const isOfAClock = (text: string): boolean =>
   /(?<!\p{L})(?:alarms?|alarma|wecker|réveil|sveglia)(?!\p{L})/iu.test(text) &&

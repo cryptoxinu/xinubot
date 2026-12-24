@@ -2,7 +2,7 @@ import type { RedactKind } from '../ports.ts';
 import { secretsIn } from '../redact/pattern-redactor.ts';
 import { PLACEHOLDERS } from '../redact/patterns.ts';
 import { reading } from '../redact/remembered.ts';
-import { clauses, isRemark, isToWhom, undescribed } from './clauses.ts';
+import { clauses, isOtherTalk, isRemark, isToWhom, undescribed } from './clauses.ts';
 import { cueOf } from './cues.ts';
 import { figures, withSigns } from './figures.ts';
 import { type Before, contextOf, follows } from './followup.ts';
@@ -231,6 +231,7 @@ function read(text: string, said: string, isMarked: boolean, before?: Before): F
     ...wide
       .filter((f) => !exact.some((e) => f.start <= e.start && e.end <= f.end))
       .filter((f) => f.field !== 'password' || !isRemark(text.slice(f.start, f.end)))
+      .filter((f) => !isOtherTalk(text, f))
       .map((f) => undescribed(text, f))
       .filter((f, _, all) => !isToWhom(text, f, all)),
   ];

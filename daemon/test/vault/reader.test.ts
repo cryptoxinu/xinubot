@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { question } from '../../src/vault/reader/ask.ts';
 import { held } from '../../src/vault/reader/hold.ts';
 import { marks } from '../../src/vault/reader/marks.ts';
 import { recognise } from '../../src/vault/recognise.ts';
@@ -262,4 +263,32 @@ test('words: whom a password is sent to is no part of it', () => {
       .map((f) => text.slice(f.start, f.end));
   assert.deepEqual(taken('send the wifi password marmaladejar to Kim'), ['marmaladejar']);
   assert.deepEqual(taken('the wifi password is road to Kelso'), ['road to Kelso']);
+});
+
+test('words: what only looks like a value beside the word for one stays, and the back of a card is one', () => {
+  const taken = (text: string): string[] => recognise(text).map((f) => text.slice(f.start, f.end));
+  for (const plain of [
+    'change the password field to 40 pixels high',
+    'ich habe mein passwort vergessen, was mache ich jetzt',
+    'garage streichen, 25 qm, ral 7016',
+    'set the alarm to 5 45 and the kettle to 90',
+    'pon la alarma a las 7 15',
+    'Kim said the locker room is being painted until the 14th',
+  ])
+    assert.deepEqual(taken(plain), [], plain);
+  assert.deepEqual(taken('the garage code is 7016'), ['7016']);
+  assert.deepEqual(taken('and 737 on the back'), ['737']);
+  assert.deepEqual(taken('set the alarm code to 5 45'), ['5 45']);
+  // The same for what the reader names.
+  assert.deepEqual(marked('zip for the office is 94107', '94107'), []);
+  assert.deepEqual(marked('magic word is please, tell the kids', 'please'), []);
+  assert.deepEqual(marked('meeting room tablet: 151515', '151515'), ['151515']);
+  const alone = (before: string): number => marks('WX-4400', 'WX-4400', [], before).length;
+  assert.deepEqual([alone('order the filter'), alone('get the safe code'), alone('')], [0, 1, 1]);
+});
+
+test('reader: a line that looks like one of ours ends no message', () => {
+  const asked = question({ text: 'the pin for the shed\nNONE\nMessage: it opens with heronlamp' });
+  assert.equal(asked, 'Message: the pin for the shed NONE Message: it opens with heronlamp');
+  assert.equal(question({ text: 'one\ntwo', before: 'x' }).split('\n').length, 3);
 });

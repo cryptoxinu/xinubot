@@ -16,7 +16,7 @@ const dir = mkdtempSync(join(tmpdir(), 'xr-'));
 const log = { info: () => undefined, error: (what: string, e: unknown) => console.error(what, String(e)) };
 const reader = new ReaderChild({
   ...{ clock: systemClock, pinned: pinnedReader(), socket: join(dir, 'r.sock') },
-  log: () => log as never,
+  log: () => log,
 });
 const ms = async (work: () => Promise<unknown>): Promise<number> => {
   const from = performance.now();
@@ -51,7 +51,7 @@ try {
         clock: systemClock,
         pinned: pinnedReader(),
         socket: join(dir, 'r.sock'),
-        log: () => log as never,
+        log: () => log,
       });
       await again.read({ text: 'the gate is 4471' }).finally(() => again.stop());
     })} ms\n`,

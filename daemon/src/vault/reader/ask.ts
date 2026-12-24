@@ -52,8 +52,12 @@ The message before, only to understand this one: what was the alarm code again?
 Message: no idea, ask tom, he is back at 1130
 NONE`;
 
+/** A line of the message that begins like one of ours would be read as the end of it. */
+const inOne = (text: string): string =>
+  text.replace(/\n\s*(?=(?:message|the message before)\b[^\n]*:|none\s*(?:\n|$))/gi, ' ');
+
 /** The message as the model sees it. */
 export const question = ({ text, before }: Said): string =>
   before === undefined
-    ? `Message: ${text}`
-    : `The message before, only to understand this one: ${before}\nMessage: ${text}`;
+    ? `Message: ${inOne(text)}`
+    : `The message before, only to understand this one: ${inOne(before)}\nMessage: ${inOne(text)}`;

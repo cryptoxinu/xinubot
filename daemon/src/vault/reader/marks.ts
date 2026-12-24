@@ -49,25 +49,38 @@ const REFERENCE = wordSet(
   'uuid guid employee staff zip postal postcode plz confirmation conf booking reservation order invoice ticket case tracking parcel flight train',
   'bus tram room error errors commit branch build digest hash sha checksum reference ref version release model vehicle',
   'meeting desk seat platform page chapter lot channel promo ending ends isbn doi edition bestellung rechnung buchung personal',
-  'flug zug zimmer pedido factura reserva vuelo tren commande facture vol ordine fattura fatura encomenda bestelling',
+  'colour color farbe ral pantone flug zug zimmer pedido factura reserva vuelo tren commande facture vol ordine fattura fatura encomenda bestelling',
 );
 /** What can stand between such a word and its number. */
 const FILLS = wordSet(
   'code codes number numbers no nr num id ids is was are says reads starts begins ends ending with in on the a my our for',
   'of it its nummer número numéro numero ist es est',
 );
+const OF = /^(?:for|of|at|in|on|from)$/;
 /** "The confirmation number is XK4T9Q", "commit a0db6de". */
 export function isReference(before: readonly Token[]): boolean {
+  let [names, isNamed] = [0, false];
   for (const t of before.toReversed()) {
     if (endsClause(t)) return false;
     const word = bare(t.text);
-    if (REFERENCE.has(word)) return true;
-    if (word !== '' && !FILLS.has(word)) return false;
+    if (isNamed && OF.test(word)) isNamed = false;
+    if (REFERENCE.has(word)) return !isNamed;
+    if (word === '' || FILLS.has(word)) continue;
+    // "The zip for the office is": what the number is for. A lock is no such thing, its number is a code.
+    if (names > 0 || cueOf(word) !== undefined) return false;
+    [names, isNamed] = [1, true];
   }
   return false;
 }
+/** "Order the filter", then its number alone. */
+const ORDERS =
+  /^\W*(?:(?:can you|could you|please|pls) )?(?:re)?(?:order|buy|get|book|track|return|bestell\p{L}*|kauf\p{L}*|pide|compra|commande|achète|ordina)(?!\p{L})/iu;
+/** "The magic word is please" */
+const COURTESY = /^(?:please|thanks|thank you|bitte|danke|por favor|gracias|merci|per favore|grazie)$/i;
 /** What a manual writes where a value belongs. */
 const EXAMPLE = /^(?:your[-_ ]|<|\$\{?[A-Z_]|x{4}|\*{3})/i;
+
+const isCue = (t: Token): boolean => cueOf(bare(t.text)) !== undefined;
 
 /** The value belongs to the word for a secret beside it, before it rather than after it, and in its own sentence. */
 function kindOf(text: string, p: Place, list: readonly Token[]): Pick<Found, 'kind' | 'field'> {
@@ -114,6 +127,7 @@ export function marks(text: string, answer: string, found: readonly Found[], bef
     end: m.index + m[0].length,
   }));
   const taken: Place[] = [...found, ...closed];
+  const last = before.split('\n').at(-1) ?? '';
   const own: Place[] = [];
   const lines = answer.split('\n').slice(0, MOST_LINES);
   const values = [...new Set(lines.flatMap((l) => (/^\s*none\W*$/i.test(l) ? [] : (named(text, l) ?? []))))];
@@ -121,7 +135,8 @@ export function marks(text: string, answer: string, found: readonly Found[], bef
   for (const value of values.sort((a, b) => b.length - a.length)) {
     if (isAddress(value) || EXAMPLE.test(value) || /^https?:\/\/[^@]*$/.test(value)) continue;
     if (!/[\p{L}\d]/u.test(value)) continue;
-    if (isMoment(value, `${before}\n${text}`)) continue;
+    if (isMoment(value, `${before}\n${text}`) || COURTESY.test(value)) continue;
+    if (value === text.trim() && hasDigit(value) && ORDERS.test(last) && !tokens(last).some(isCue)) continue;
     // "Password" is the name of what is looked for.
     if (tokens(value).length === 1 && !hasDigit(value) && cueOf(bare(value)) !== undefined) continue;
     for (const p of placesOf(text, value)) {

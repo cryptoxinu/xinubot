@@ -120,13 +120,13 @@ export const OTHER_BETWEEN = wordSet(
 /** The number after one of these is its own: "in room 4471". */
 export const ANOTHER_NUMBER = wordSet(
   'room channel lot desk page row floor pier apartment flat unit line bus train year version model street zimmer kanal',
-  'raum habitación sala chambre canal stanza',
+  'raum habitación sala chambre canal stanza ral pantone',
 );
 /** The word before makes the number a reference: an employee ID, an error code. */
 export const OTHER_BEFORE = wordSet(
   'employee meeting order ticket case user tracking booking student transaction reference product model device session',
   'call event invoice area zip post postal error exit status country promo discount coupon voucher dress qr bar source',
-  'flight confirmation part po',
+  'flight confirmation part po ral pantone',
 );
 /** Where a value of words ends: here something else begins. */
 const ENDS = wordSet(
@@ -184,6 +184,6 @@ const TOPIC = wordSet(
 export const isTopic = (next: string, then: string): boolean => then !== '' && TOPIC.has(next);
 /** What makes the number a size, a sum or a time. */
 export const UNIT =
-  /^(?:mm|cm|m|km|kg|g|grams?|dollars?|euros?|eur|usd|gbp|percent|%|minutes?|mins?|hours?|days?|weeks?|people|items?|units?|pieces?|pcs|piezas|pièces|pezzi|stuks|copies|by|x|am|pm|o'clock|years?|months?|seconds?|secs?|lines?|zeilen|líneas|lignes|righe|words?|pages?|bars?|decibels?|db|mb|gb|mbps|kbps|gbps|mah|kwh|kcal|calor(?:ies|ías)|kalorien|mg|ml|l|yen|chf|pesos|watts?|volts?|meters?|metres?|feet|foot|ft|inch|inches|miles|pounds?|litres?|liters?|kilos?|models?|modell|modelo|vintage|grit|uhr|jahre?|minuten|stunden|tage|stück|años?|horas?|minutos|ans|heures?|mètres?|metros?|metri|anni|ore|hoch|breit|lang)$/;
+  /^(?:mm|cm|m|km|px|pixels?|kg|g|grams?|dollars?|euros?|eur|usd|gbp|percent|%|minutes?|mins?|hours?|days?|weeks?|people|items?|units?|pieces?|pcs|piezas|pièces|pezzi|stuks|copies|by|x|am|pm|o'clock|years?|months?|seconds?|secs?|lines?|zeilen|líneas|lignes|righe|words?|pages?|bars?|decibels?|db|mb|gb|mbps|kbps|gbps|mah|kwh|kcal|calor(?:ies|ías)|kalorien|mg|ml|l|yen|chf|pesos|watts?|volts?|meters?|metres?|feet|foot|ft|inch|inches|miles|pounds?|litres?|liters?|kilos?|models?|modell|modelo|vintage|grit|uhr|jahre?|minuten|stunden|tage|stück|años?|horas?|minutos|ans|heures?|mètres?|metros?|metri|anni|ore|hoch|breit|lang)$/;
 export const BEFORE_A_TIME =
   /^(?:for|at|by|in|around|until|till|since|before|after|um|ab|gegen|bis|seit|las|alle|às|om)$/;

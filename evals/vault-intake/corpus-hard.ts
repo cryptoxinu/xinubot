@@ -8,7 +8,7 @@ import type { Case } from './corpus.ts';
 
 type Before = string | { role: 'owner' | 'bot'; text: string };
 export interface HardCase extends Omit<Case, 'set'> {
-  set: 'hard' | 'hard-kept';
+  set: 'hard' | 'hard-kept' | 'last';
   before: Before[];
 }
 type Row = readonly [before: Before[], text: string, ...cut: string[]];

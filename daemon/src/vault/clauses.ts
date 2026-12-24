@@ -1,5 +1,5 @@
 import { ABOUT_A_VALUE } from '../redact/patterns.ts';
-import { SAID_OF_IT, isPasswordWord } from './cues.ts';
+import { SAID_OF_IT, UNIT, isPasswordWord } from './cues.ts';
 import type { Found, Kind } from './kinds.ts';
 import { CHAT, REMARK, STATE, isSite } from './phrases.ts';
 import { type Token, bare, endsMark, hasDigit, isOdd, tokens, wordSet } from './text.ts';
@@ -151,7 +151,7 @@ function itemIn(part: string, at: number): Found[] {
 /** Everything of this sort. `exact`: these say where the value begins, so they are right where another rule took more. */
 export const clauses = (text: string, list: readonly Token[]): { more: Found[]; exact: Found[] } => ({
   more: sentences(text, list),
-  exact: [...told(text), ...services(text), ...lettered(text)],
+  exact: [...told(text), ...services(text), ...lettered(text), ...onTheBack(text)],
 });
 
 const LOG_IN =
@@ -161,6 +161,15 @@ const lettered = (text: string): Found[] =>
   [...text.matchAll(/(?<![\w-])[A-Z]{1,3}-\d{4,8}(?![\w-])/g)]
     .filter((m) => LOG_IN.test(sentenceAt(text, m.index)))
     .map((m) => ({ start: m.index, end: m.index + m[0].length, kind: 'code', field: 'code', by: 'word' }));
+const ON_THE_BACK =
+  /^\W*(?:(?:and|then|plus|the|it['’]?s|und|y|et) )*(?<v>\d{3,4}) (?:is |ist |es )?(?:(?:on|from) the back|at the back of it|auf der rückseite|hinten drauf|por detrás)(?: of (?:it|the card))?\W*$/iu;
+/** "And 737 on the back", after the number of a card was sent: the whole message says nothing else. */
+function onTheBack(text: string): Found[] {
+  const v = ON_THE_BACK.exec(text)?.groups?.['v'];
+  if (v === undefined) return [];
+  const start = text.indexOf(v);
+  return [{ start, end: start + v.length, kind: 'card', field: 'code', by: 'word' }];
+}
 function sentenceAt(text: string, i: number): string {
   const lead = text.slice(Math.max(0, i - 80), i).split(/[.!?\n]/);
   return `${lead.at(-1) ?? ''}${/^[^.!?\n]{0,80}/.exec(text.slice(i))?.[0] ?? ''}`;
@@ -168,6 +177,22 @@ function sentenceAt(text: string, i: number): string {
 
 const DESCRIBED =
   /,?\s+(?:(?:in )?all (?:caps|capitals|lower ?case|upper ?case|small letters)|in (?:caps|capitals|lower ?case|upper ?case)|with an? (?:capital|big|small) \p{L}|mit großem \p{L}|con mayúscula(?: al principio)?|todo junto|(?:all )?(?:as )?one word|alles zusammen|no spaces?)$/iu;
+const A_QUESTION =
+  /^(?:what|how|where|when|why|who|which|was|wie|wo|wann|warum|wer|qué|cómo|dónde|cuándo|comment|où|quand|pourquoi|que|cosa|come|dove|quando|perché)\s+\p{L}/iu;
+const ON_A_SCREEN =
+  /(?<!\p{L})(?:field|box|input|label|button|column|font|feld|spalte|campo|champ)(?!\p{L})/iu;
+/** "Ich habe mein Passwort vergessen, was mache ich jetzt", "make the password field 40 pixels high": something else follows. */
+export function isOtherTalk(text: string, f: Found): boolean {
+  if (f.field !== 'password') return false;
+  const value = text.slice(f.start, f.end);
+  const lead = text.slice(Math.max(0, f.start - 60), f.start);
+  // "What" can be left out of what was taken.
+  const [, asked = ''] = /,\s*(\p{L}+\s+)?$/u.exec(lead) ?? [];
+  if (/,\s*(?:\p{L}+\s+)?$/u.test(lead) && A_QUESTION.test(asked + value)) return true;
+  const [, unit = ''] = /^\d+(?:[.,]\d+)?\s?(\p{L}+)(?:\s\p{L}+)?$/u.exec(value) ?? [];
+  return UNIT.test(unit.toLowerCase()) && ON_A_SCREEN.test(lead);
+}
+
 const PASSED_ON =
   /(?<!\p{L})(?:send|text|give|tell|forward|share|mail|e-?mail|pass|message|schick\p{L}*|gib|sag|mand\p{L}*|envía\p{L}*|dale|dile|pás\p{L}*|envoie|donne|manda|invia)(?!\p{L})/iu;
 const TO_WHOM =
