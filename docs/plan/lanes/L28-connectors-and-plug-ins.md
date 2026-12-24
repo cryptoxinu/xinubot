@@ -90,15 +90,15 @@ A connector is one `accounts` row and one server id in one space. The id is made
 
 The other keys use `kind = thing_setting`. All are staged with `POST /policy/pending` and are in force only after the
 signed `POST /policy/confirm`; `extension:<id>` is written when the signed `extension` proposal is accepted.
-**Secrets:** one bundle per server, named `mcp.<server id>`: JSON `{env?, headers?, oauth?, registration?}`; `oauth`
-holds L36's slots. The owner's values go through `POST /secrets/mcp.<server id>` as `{entry, value}`; tokens go through
+**Secrets:** one bundle per server, L36a's `connector.<account id>`; `oauth`
+holds L36's slots. The owner's values go through `POST /secrets/connector.<account id>` as `{entry, value}`; tokens go through
 `system.secret_store`. **Files:** `extensions/<id>/<digest>/` holds a pinned copy, marked `metadata`.
 
 ### TypeScript (`daemon/src/mcp/`)
 ```ts
 interface McpHub extends DeferredSource {        // L28a; L05's registry: search and resolve, operation always 'call'
   servers(ctx: SpaceContext): Promise<ServerLine[]>;               // for the prompt
-  stageServer(accountId: string, entry?: DirectoryEntry): Promise<{ pendingId: string; next: 'server' | 'tools' }>;
+  directory(list: () => readonly Listed[]): void;                  // L36b's list, in wire (contracts 13.24)
   stop(server: string, reason: string): Promise<void>;             // L36a calls it before a pause answers
   forget(server: string): Promise<void> }                          // L36a calls it when the row is removed
 interface ServerChild { stdin: Writable; stdout: Readable; stderr: Readable; exited: Promise<number | null>;
@@ -124,12 +124,12 @@ type TrustItem = { id: string; text: string; state: 'can_enable' | 'needs_contai
 |---|---|---|---|
 | `tool_search` (L05) | as L05 defines | adds approved tools from `McpHub`: name, server label, `localSummary`, description, schema | read; `untrusted` when a hit is of a server added by address or by a plug-in, no label for a directory entry (rule 19) |
 | `tool_call` (L05) | name `mcp:<server>:<tool>`, operation `call`, arguments | `ToolResult` | the tool's `effect`, `external_effect` until set; always `untrusted`, `private` unless `readsPrivate` is false |
-| `mcp:<server>:resources` | `op: 'list'` or `'read'`, `uri?: string` | list or content | read; the same labels. A server tool with this name is left out and named |
+| `mcp:<server>:resources` | operations `list` and `read` (`uri`) | list or content | read; the same labels. A server tool with this name is left out and named |
 
 An action has subject `{kind: 'account', account}`, the canonical arguments as payload, the account's `binding`, and as
 target an `McpTarget`: account, server, issuer, resource with its path, tool and `toolDigest`; issuer and resource are
-empty for a local server. **Descriptors** registered with L36a: `mcp_address` ("Add by address", sign-in `oauth`),
-`mcp_address_key` and `mcp_address_open` (sign-in `none`), all `accountKind: mcp`, `route: 'mcp'`. The hub gives every
+empty for a local server. **Descriptor** registered with L36a: `mcp_address` ("Add by address"), `accountKind: mcp`,
+`route: 'mcp'`; each row says by itself whether it wants a sign-in, a key or neither. The hub gives every
 descriptor of kind `mcp`, L36b's too, its `oauth`, `identity`, `proof` (the name of the account, else the server and its
 number of tools) and `health` (one tool list; for a local server the digest check). No tool installs, enables,
 configures, updates or signs in. **Module** (R-101): `{ name: 'mcp', core: false }`. It provides `mcpHub`, gives the
@@ -166,7 +166,7 @@ refers to a variable; an undefined name is an error.
    called only once its row is confirmed. A server's "read-only" claim is a hint and sets nothing. **One signature
    instead of two** only for a directory entry with `recorded` less than 180 days ago on the host's clock (a date in the
    future counts as old), the same origin and issuer, after sign-in. Until then the hub does only discovery, consent,
-   identity and one tool list, and `tool_search` and `tool_call` do not know the server. `stageServer` stages one diff:
+   identity and one tool list, and `tool_search` and `tool_call` do not know the server. One diff is offered:
    the server, its bots and, by name and digest, every tool of the live list. A tool whose digest equals the entry gets
    the entry's effect; every other one is in the diff as `block`. What is confirmed is that exact set: a tool that
    appears between the list and the signature is `block` too. If the owner declines, nothing stays (L36 rule 34). An
@@ -272,7 +272,8 @@ A  daemon/src/mcp/{hub,client,local,remote,discovery,tools,config,env-policy,res
 B  daemon/src/mcp/extensions/{inspect,archive,git,manifest,trust,catalogue}.ts   daemon/src/skills/sources/installed.ts
    apps/shared/Packages/XinuFeatures/Sources/Extensions/   daemon/test/extensions/   security/corpus/extensions/
 ```
-Each screen is one line in `Registry/Registrations.swift`, for iPhone and Mac, with no exception in the parity test.
+L28a's screens are pages of the one sheet of Connections (CHANGES 529); its card part is one line in
+`Registry/Registrations.swift`. Both apps have them, with no exception in the parity test.
 
 ## Tests to write first
 **Table A, slice L28a**

@@ -334,7 +334,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /imports`, `GET /imports/{id}` | Import a bot recipe, an exported folder, an extension, samples of the owner's writing or the list of people the owner writes to most (L13a); read its report. A recipe is `{slug, spaces}` with `recipe` or the `blob` of a file sent before. An import is data and arrives as proposals; imported code runs only in the container tier, except a local MCP server the owner installed and approved (R-005, R-067) |
 | `GET /extensions`, `DELETE /extensions/{id}` | List or remove extensions |
 | `GET /proposals`, `POST /proposals/{id}/resolve` | Review queue. Accepting needs **K** for the kinds `rule`, `automation`, `bot`, `recipe` and `extension`, and for a `skill` or `home_edit` that holds a script or changes one of these, or that removes `SOUL.md`, `BOT.yaml` or `CARD.md`. The signature of a changed bot also names the new digest of each of its automations (R-120). An `exemplar` batch takes `drop[]`. `confirmReplace` is required when the proposal, edited or not, contradicts a fact in force (`contradicts`); without it the answer is `conflict` (R-116) |
-| `GET /policy`, `POST /policy/pending`, `POST /policy/pending/{id}/decline`, `POST /policy/confirm` **K** | Read policy; stage a change; put one away; confirm a diff. `pending` takes `items[]`, 1 to 20 of one kind, which are one change: one id, one diff, one signature, one rise of the policy version, all or nothing (R-143). A change that only sets `local_only.<space>` to true holds at once without a signature, and the answer says `inForce: true`. **K** applies to `confirm`. `confirm` also takes the signed `GrantBody` of a grant the owner adds in Settings, one subject at a time, or of every grant on a `grant_renewal` card, at most 50, and the `folder` body of a folder the owner adds. An item of kind `denial` with the value `null` takes one "Never" back. The edits of one rules file on the disk are one change with up to 20 `lines[]`; `decline` takes `lines[]`, their keys, or puts the whole change away, and needs no signature; its `confirm` also carries the signed `GrantBody` of each new grant beside `authority` |
+| `GET /policy`, `POST /policy/pending`, `POST /policy/pending/{id}/decline`, `POST /policy/confirm` **K** | Read policy; stage a change; put one away; confirm a diff. `GET` also lists `folders[]`, those that `xinud` opens: `{folderId, space, label, path, access}`. `pending` takes `items[]`, 1 to 20 of one kind, or up to 250 of one connector with the bots that get it, which are one change: one id, one diff, one signature, one rise of the policy version, all or nothing (R-143). A change that only sets `local_only.<space>` to true holds at once without a signature, and the answer says `inForce: true`. **K** applies to `confirm`. `confirm` also takes the signed `GrantBody` of a grant the owner adds in Settings, one subject at a time, or of every grant on a `grant_renewal` card, at most 50, and the `folder` body of a folder the owner adds. An item of kind `denial` with the value `null` takes one "Never" back. The edits of one rules file on the disk are one change with up to 20 `lines[]`; `decline` takes `lines[]`, their keys, or puts the whole change away, and needs no signature; its `confirm` also carries the signed `GrantBody` of each new grant beside `authority` |
 | `GET /memory/search`, `POST /memory/forget`, `POST /memory/purge` **K** | Owner memory tools. `search` with `places=1&refs=` answers what a purge card shows: the items, the other places found, and what cannot be searched. `forget` takes `refs[]`, or `undo` with a tombstone id. **K** applies to `purge`. Without `q`, `search` lists what one bot knows, newest first, by day, each thing with its source and who knows it |
 | `GET /entities?space=&q=` | People, organisations and places of one space |
 | `POST /entities/{id}/merge`, `/split`, `/voice` | Join or separate people records; pin a voice to a person |
@@ -789,6 +789,9 @@ interface ConnectionView { id: string; service: string; space: string; label: st
   next?: 'guide' | 'sign_in' | 'key' | 'code' | 'mac' | 'live_view' | 'signature' | 'choose' | 'resume';
   deadlines: { kind: 'choice' | 'consent' | 'code' | 'sign_in' | 'grant'; at: number }[];
   lastSync?: number; bots: string[]; can: { reads: string[]; asks: string[] }; canAdd?: string[];
+  pendingId?: string;      // the change of the rules that waits for the owner's signature, a connector's (L28a)
+  settings?: string;       // the key of its rules in GET /policy, such as mcp:tasks
+  own?: ServiceView;       // what this row is, when no service of the list describes it
   parts?: { id: string; service: string; name: string; words: string; paused: boolean; reason?: string }[] }
 // browser/   one Chrome for each space, chosen from the run. 'public' is an empty context without the space's cookies;
 //            an account id opens the profile, after that account's permission and identity check (R-121)
@@ -1783,6 +1786,19 @@ before its slice is merged.
 | `learn.offer` | L27b | One row of the week look for a bot, at three findings; its "No" is a `tombstones` row of 90 days |
 | `ImportRequest.defaultZone?` | L15 | Optional. Left out, the daemon fills the owner's zone (R-514) |
 | `GET /imports/{id}/list`, `POST /imports/{id}/keep` | L15 | The list to tick, and the one tap: `{clientOpId, proposalIds[]}`, each accepted as L12 accepts a memory proposal; a sensitive or contradicting id in it answers `conflict` and keeps none of the call |
+
+### 13.24 L28a, connectors, as built (CHANGES 525 to 529)
+
+| Name | Where | What |
+|---|---|---|
+| `McpHub` | port `mcpHub` | `search`, `resolve`, `precheck` (L05's `DeferredSource`), `servers({bot, space})`, `directory(list)`, and what L36a's registry calls: `begin`, `prove`, `health`, `catchUp`, `stop`, `forget`, `revoke` |
+| `McpHub.directory(() => readonly Listed[])` | L36b, in `wire` | The services of our own list. `Listed` is `{entry, group, signIn: 'oauth' or 'key', server, aliases?, note?, can?, keyPage?, removeBy?, signInLasts?}`; the service id of the row is the id of the entry. An issuer that differs from the entry's is `issuer_changed`, and no other address is tried |
+| `ConnectionSource.begin(definition, {service, space, label?})` | L36a | What was pasted, read before the row is made; null for a service of our own list. Gives `config`, `made(t, a)` and `undo()` |
+| `ConnectionDescriptor.waits(r, a)`, `settings(a)`, `revoke(a, c, own)` | L36a | The change that waits; the key of the rules; the end of an access, with `own: {registration?, refresh?}` |
+| `PolicyChanges.offer(t, about, items)`, `offered(r, about)` | L06 | One change for each thing, renewed when what it says changes and taken away with an empty list. "Not now" holds for a day |
+| `ChangeRule.words(r, item, all)` | L06 | Lines that stand indented below the item, in the text that is signed |
+| `ToolWait {needs: 'sign_in', accountId}` | L05 | A call that waits for the sign-in of one account and goes on with it |
+| `connector_changed.<server>`, `connector_stopped.<server>`, `connector_files_changed.<server>` | cards of kind `notice` | The app finds the connector by the code. One is open at a time, and at most one a day is made |
 
 ## 14. Installations on one host
 
