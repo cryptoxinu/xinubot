@@ -60,6 +60,14 @@ export type AccountId = string;
 
 export type FolderId = string;
 
+export type RoomId = string;
+
+export type HouseLinkId = string;
+
+export type PartId = string;
+
+export type HouseGroupId = string;
+
 /** One thing in the vault. */
 export type ItemId = string;
 
@@ -104,7 +112,7 @@ export interface ProtocolRange {
   max: number;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "client_too_old" | "daemon_too_old" | "vault_unavailable" | "intake_missed" | "needs_device";
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "vault_unavailable" | "intake_missed" | "needs_device";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -333,6 +341,27 @@ export interface OwnerPurge {
   refs: string[];
 }
 
+export interface OwnerHouseRemove {
+  v: 1;
+  kind: "house_remove";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+}
+
+/** What the thing runs does not heat, so it goes on without a signature again. name is what the owner read: the daemon refuses it when the thing has another name by then. */
+export interface OwnerHouseNoHeat {
+  v: 1;
+  kind: "house_no_heat";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  part: string;
+  name: string;
+}
+
 export interface OwnerResume {
   v: 1;
   kind: "resume";
@@ -398,7 +427,7 @@ export interface OwnerDevice {
   hostInstalled: boolean;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerDevice;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerDevice | OwnerHouseRemove | OwnerHouseNoHeat;
 
 export interface PairingOffer {
   v: 1;
@@ -1393,6 +1422,129 @@ export interface AutomationHold {
   since: Millis;
 }
 
+export type HouseAbility = "power" | "level" | "colour" | "white" | "target" | "mode" | "lock" | "cover" | "sensor" | "media" | "vacuum" | "energy" | "camera";
+
+export type HouseKind = "light" | "plug" | "switch" | "lock" | "garage" | "gate" | "thermostat" | "blind" | "speaker" | "fan" | "vacuum" | "sensor" | "camera" | "alarm" | "valve" | "cooker" | "heater" | "siren" | "other";
+
+export type HouseClass = "open" | "safer" | "guarded";
+
+export type HouseReach = "ok" | "no_answer" | "sleeping" | "away" | "unconfirmed";
+
+/** The form of value goes by the ability (contracts, section 7). */
+export interface HouseState {
+  ability: HouseAbility;
+  value: Json;
+  at: Millis;
+  source: "told" | "read" | "set" | "assumed";
+}
+
+/** min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. */
+export interface HouseLimits {
+  min?: number;
+  max?: number;
+  heats?: boolean;
+  modes?: string[];
+  tellsOnly?: HouseAbility[];
+}
+
+/** since is when the reach began. A name can come from the device: it is shown as text and never read as a command. asked, for a thing that is safer when it is done (a lock, a door, an alarm, what heats): what is being asked of it now, while state stays the last word of the thing itself. */
+export interface HousePart {
+  id: PartId;
+  device: DeviceId;
+  name: string;
+  nameBy: "device" | "owner";
+  kind: HouseKind;
+  icon: string;
+  abilities: HouseAbility[];
+  state: HouseState[];
+  reach: HouseReach;
+  since: Millis;
+  class: HouseClass;
+  choice: "always" | "ask" | "never";
+  limits: HouseLimits;
+  leaveAlone: boolean;
+  order: number;
+  room?: RoomId;
+  link?: HouseLinkId;
+  runs?: string;
+  asked?: HouseSetting;
+}
+
+export interface HouseRoom {
+  id: RoomId;
+  name: string;
+  order: number;
+}
+
+export interface HouseGroup {
+  id: HouseGroupId;
+  name: string;
+  kind: "group" | "scene";
+  members: HouseMember[];
+}
+
+/** set, of a scene only: what the part is put to. */
+export interface HouseMember {
+  part: PartId;
+  set?: HouseSetting[];
+}
+
+export interface HouseSetting {
+  ability: HouseAbility;
+  value: Json;
+}
+
+export interface HouseLink {
+  id: HouseLinkId;
+  driver: string;
+  kind: "bridge" | "hub" | "fabric";
+  name: string;
+  reach: HouseReach;
+  since: Millis;
+  devices: number;
+}
+
+/** shown is what it says of itself, as a quotation. says is ours: what it is and how it can be added. */
+export interface HouseCandidate {
+  key: string;
+  driver: string;
+  sign: string;
+  shown: string;
+  way: "code" | "nothing" | "none";
+  says: string;
+  isNew: boolean;
+  kind?: HouseKind;
+  maker?: string;
+}
+
+export interface HouseCounts {
+  on: number;
+  noAnswer: number;
+  candidates: number;
+  hubs: number;
+  speakers: number;
+}
+
+/** names: what the owner also calls a part or a group. */
+export interface HouseView {
+  asOf: Millis;
+  place: "here" | "away" | "unknown";
+  line: string;
+  rooms: HouseRoom[];
+  parts: HousePart[];
+  groups: HouseGroup[];
+  links: HouseLink[];
+  candidates: HouseCandidate[];
+  names: HouseName[];
+  counts: HouseCounts;
+}
+
+export interface HouseName {
+  alias: string;
+  part?: PartId;
+  group?: HouseGroupId;
+}
+
 export interface EventFields {
   seq: number;
   threadId?: ThreadId;
@@ -1532,6 +1684,14 @@ export interface PurgeApplied {
   proof?: Proof;
 }
 
+/** What was kept from a message of the owner: ids only. With undone, it is gone again. */
+export interface MemoryKept {
+  threadId: ThreadId;
+  messageId: MessageId;
+  refs: string[];
+  undone?: boolean;
+}
+
 export interface LeaseChanged {
   lease: LeaseRecord;
 }
@@ -1612,7 +1772,32 @@ export interface PausedOrResumed {
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
 export type Withheld = Record<string, never>;
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "view";
+/** What parts are now, whole: one without asked is asked nothing any more. line and on are those of GET /house. again: more than values is another; the client reads GET /house. */
+export interface HouseNow {
+  parts: HousePartNow[];
+  line: string;
+  on: number;
+  again?: boolean;
+}
+
+export interface HousePartNow {
+  id: PartId;
+  reach: HouseReach;
+  since: Millis;
+  state: HouseState[];
+  asked?: HouseSetting;
+}
+
+/** Ids only, never a value. For what the owner or a bot did, for a part that came or went, and for on or off, open or closed, locked, somebody there and an alarm. A reading is no event: it is in house.now alone. */
+export interface HouseChanged {
+  parts?: PartId[];
+  rooms?: RoomId[];
+  groups?: HouseGroupId[];
+  links?: HouseLinkId[];
+  candidates?: string[];
+}
+
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "house" | "view";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -1877,6 +2062,53 @@ export interface ModelPickerCard {
   actions: ModelPickerAction[];
   wish?: ModelRef;
   change?: ModelPickerChange;
+}
+
+/** state is what the card did to it. */
+export interface HouseCardPart {
+  id: PartId;
+  name: string;
+  kind: HouseKind;
+  icon: string;
+  room?: string;
+  state?: HouseSetting;
+}
+
+export interface HouseUndo {
+  until: Millis;
+  before: HouseBefore[];
+}
+
+export interface HouseBefore {
+  part: PartId;
+  ability: HouseAbility;
+  value: Json;
+}
+
+/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set. */
+export interface HouseAsk {
+  kind: "which" | "do";
+  parts: PartId[];
+  set: HouseSetting[];
+  words?: string;
+  steps?: HouseAskStep[];
+}
+
+/** A scene, or its parts and what each of them is put to. */
+export interface HouseAskStep {
+  scene?: HouseGroupId;
+  parts: PartId[];
+  set: HouseSetting[];
+}
+
+/** Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}. */
+export interface HouseCard {
+  line: string;
+  parts: HouseCardPart[];
+  more?: number;
+  undo?: HouseUndo;
+  ask?: HouseAsk;
+  taintSource?: string;
 }
 
 /** A view that a bot made (R-401). The view itself is read with GET /views/{id}. */
@@ -2401,6 +2633,7 @@ export interface MemorySearchQuery {
   q?: string;
   space?: Slug;
   bot?: Slug;
+  before?: string;
   places?: number;
   refs?: string;
 }
@@ -2411,6 +2644,33 @@ export interface ForgetRequest {
   refs?: string[];
   reason?: string;
   undo?: TombstoneId;
+}
+
+/** Either refs with to, or undo with an audit id. For to = bot, that bot alone. */
+export interface AudienceRequest {
+  clientOpId: ClientOpId;
+  refs?: FactId[];
+  to?: "bot" | "all";
+  bot?: Slug;
+  undo?: string;
+}
+
+export interface AudienceAnswer {
+  auditId: string;
+}
+
+/** What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it. */
+export interface AddFactRequest {
+  clientOpId: ClientOpId;
+  space: Slug;
+  bot: Slug;
+  text: string;
+  to?: "bot" | "all";
+}
+
+export interface AddFactAnswer {
+  status: "applied" | "queued" | "duplicate";
+  id: string;
 }
 
 export interface PurgeRequest {
@@ -2870,6 +3130,114 @@ export interface DropApprovalRequest {
   clientOpId: ClientOpId;
   keyId: string;
   hostInstalled?: boolean;
+}
+
+/** tTap is the time of the tap by the clock of the phone. */
+export interface HouseActRequest {
+  clientOpId: ClientOpId;
+  ability: HouseAbility;
+  value: Json;
+  part?: PartId;
+  group?: HouseGroupId;
+  tTap?: Millis;
+}
+
+/** confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first. failed: it tried and says that it did not get there, as a lock that jams. */
+export interface HouseActOutcome {
+  part: PartId;
+  result: "confirmed" | "sent" | "no_answer" | "refused" | "away" | "replaced" | "failed";
+  at: Millis;
+  words?: string;
+}
+
+/** code when nothing of it was done. */
+export interface HouseActAnswer {
+  outcomes: HouseActOutcome[];
+  code?: ErrorCode;
+  words?: string;
+}
+
+export interface HouseReadRequest {
+  clientOpId: ClientOpId;
+  part: PartId;
+}
+
+export interface HouseReadAnswer {
+  part: HousePart;
+}
+
+export interface HouseFindAnswer {
+  until: Millis;
+}
+
+/** The code on the device, or the one another home app shows. Empty where none is needed. */
+export interface HouseProof {
+  code?: string;
+}
+
+/** Without a candidate the code says which device it is. */
+export interface HousePairRequest {
+  clientOpId: ClientOpId;
+  proof: HouseProof;
+  candidate?: string;
+}
+
+export interface HousePairAnswer {
+  state: "pairing" | "added" | "wrong_code" | "no_room" | "no_answer" | "failed";
+  words: string;
+}
+
+export interface HouseRemoveAnswer {
+  removed: DeviceId[];
+  answered: boolean;
+  words?: string;
+}
+
+export interface HousePartPatch {
+  clientOpId: ClientOpId;
+  name?: string;
+  room?: RoomId | null;
+  newRoom?: string;
+  runs?: string;
+  heats?: boolean;
+  notCalled?: string;
+  leaveAlone?: boolean;
+  order?: number;
+}
+
+export interface HouseRoomPatch {
+  clientOpId: ClientOpId;
+  name?: string;
+  order?: number;
+}
+
+export interface HouseGroupPatch {
+  clientOpId: ClientOpId;
+  name?: string;
+  members?: HouseMember[];
+}
+
+/** Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew. */
+export interface HouseSceneRequest {
+  clientOpId: ClientOpId;
+  name: string;
+  parts?: PartId[];
+}
+
+export interface HouseSceneAnswer {
+  group: HouseGroup;
+  words: string;
+}
+
+/** unanswered: so many bridges and devices did not answer and may still list Xinu Bot. */
+export interface HouseGoneAnswer {
+  unanswered: number;
+  words?: string;
+}
+
+export interface HouseCandidatePatch {
+  clientOpId: ClientOpId;
+  notMine: boolean;
 }
 
 export type Nothing = Record<string, never>;
@@ -3727,6 +4095,7 @@ export type EventFrame =
   | (EventFields & { type: "home.changed"; payload: HomeChanged })
   | (EventFields & { type: "proposal.created"; payload: ProposalChanged })
   | (EventFields & { type: "proposal.resolved"; payload: ProposalChanged })
+  | (EventFields & { type: "memory.kept"; payload: MemoryKept })
   | (EventFields & { type: "purge.applied"; payload: PurgeApplied })
   | (EventFields & { type: "lease.changed"; payload: LeaseChanged })
   | (EventFields & { type: "health.changed"; payload: HealthChanged })
@@ -3738,14 +4107,16 @@ export type EventFrame =
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
   | (EventFields & { type: "system.resumed"; payload: PausedOrResumed })
+  | (EventFields & { type: "withheld"; payload: Withheld })
+  | (EventFields & { type: "house.changed"; payload: HouseChanged })
   | (EventFields & { type: "vault.saved"; payload: VaultSaved })
   | (EventFields & { type: "vault.changed"; payload: VaultChanged })
-  | (EventFields & { type: "vault.removed"; payload: VaultRemoved })
-  | (EventFields & { type: "withheld"; payload: Withheld });
+  | (EventFields & { type: "vault.removed"; payload: VaultRemoved });
 
 export type LiveFrame =
   | (LiveFields & { type: "message.delta"; payload: MessageDelta })
-  | (LiveFields & { type: "state.changed"; payload: OwnerStateEntry });
+  | (LiveFields & { type: "state.changed"; payload: OwnerStateEntry })
+  | (LiveFields & { type: "house.now"; payload: HouseNow });
 
 export type CardRecord =
   | (CardFields & { kind: "text"; body: TextCard })
@@ -3763,6 +4134,7 @@ export type CardRecord =
   | (CardFields & { kind: "grant_renewal"; body: GrantRenewalCard })
   | (CardFields & { kind: "notice"; body: NoticeCard })
   | (CardFields & { kind: "model_picker"; body: ModelPickerCard })
+  | (CardFields & { kind: "house"; body: HouseCard })
   | (CardFields & { kind: "view"; body: ViewCard });
 
 /** The events that are stored in `events`. */
@@ -3791,6 +4163,7 @@ export interface EventPayloads {
   "home.changed": HomeChanged;
   "proposal.created": ProposalChanged;
   "proposal.resolved": ProposalChanged;
+  "memory.kept": MemoryKept;
   "purge.applied": PurgeApplied;
   "lease.changed": LeaseChanged;
   "health.changed": HealthChanged;
@@ -3802,10 +4175,11 @@ export interface EventPayloads {
   "view.changed": ViewChanged;
   "system.paused": PausedOrResumed;
   "system.resumed": PausedOrResumed;
+  "withheld": Withheld;
+  "house.changed": HouseChanged;
   "vault.saved": VaultSaved;
   "vault.changed": VaultChanged;
   "vault.removed": VaultRemoved;
-  "withheld": Withheld;
 }
 
 /** Sent live, without a `seq`, and never stored. */
@@ -3813,18 +4187,19 @@ export type LiveEventType = keyof LiveEventPayloads;
 export interface LiveEventPayloads {
   "message.delta": MessageDelta;
   "state.changed": OwnerStateEntry;
+  "house.now": HouseNow;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","vault.saved","vault.changed","vault.removed","withheld"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
-export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","client_too_old","daemon_too_old","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
+export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
 
 export type SignedBody = ApprovalBody | GrantBody | OwnerBody;
 export type SignedKind = SignedBody['kind'];
 
 export type RouteId = keyof typeof ROUTES;
 export interface RouteInfo {
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'WS';
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'WS';
   path: string;
   auth: 'device' | 'none' | 'node';
   /** The kinds of signed body the route takes; null when it needs no approval key. */
@@ -3894,6 +4269,8 @@ export const ROUTES = {
   "POST /policy/confirm": {"method":"POST","path":"/policy/confirm","auth":"device","approvalKey":["policy","grant","folder"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /memory/search": {"method":"GET","path":"/memory/search","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /memory/forget": {"method":"POST","path":"/memory/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /memory/audience": {"method":"POST","path":"/memory/audience","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /memory/facts": {"method":"POST","path":"/memory/facts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /memory/purge": {"method":"POST","path":"/memory/purge","auth":"device","approvalKey":["purge"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /entities": {"method":"GET","path":"/entities","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /entities/{id}/merge": {"method":"POST","path":"/entities/{id}/merge","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -3946,6 +4323,19 @@ export const ROUTES = {
   "POST /devices/enrol": {"method":"POST","path":"/devices/enrol","auth":"device","approvalKey":["device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /devices/{id}/revoke": {"method":"POST","path":"/devices/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /devices/{id}/drop-approval": {"method":"POST","path":"/devices/{id}/drop-approval","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /house": {"method":"GET","path":"/house","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /house/act": {"method":"POST","path":"/house/act","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /house/read": {"method":"POST","path":"/house/read","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /house/find": {"method":"POST","path":"/house/find","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /house/pair": {"method":"POST","path":"/house/pair","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
+  "DELETE /house/devices/{id}": {"method":"DELETE","path":"/house/devices/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /house/scenes": {"method":"POST","path":"/house/scenes","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /house/remove": {"method":"POST","path":"/house/remove","auth":"device","approvalKey":["house_remove"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /house/parts/{id}/no-heat": {"method":"POST","path":"/house/parts/{id}/no-heat","auth":"device","approvalKey":["house_no_heat"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "PATCH /house/parts/{id}": {"method":"PATCH","path":"/house/parts/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "PATCH /house/rooms/{id}": {"method":"PATCH","path":"/house/rooms/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "PATCH /house/groups/{id}": {"method":"PATCH","path":"/house/groups/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "PATCH /house/candidates/{id}": {"method":"PATCH","path":"/house/candidates/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
 } as const satisfies Record<string, RouteInfo>;
 
 export type HelperMethod = keyof HelperParams;

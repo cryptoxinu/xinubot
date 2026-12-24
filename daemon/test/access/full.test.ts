@@ -102,6 +102,9 @@ test('manifest.local_wins: what the owner set, and what is closed at the Mac, ho
 
 test('manifest.never: each row that full access never turns on still asks, is blocked, or is the owner’s own act', async (t) => {
   const risk = (r: string): Partial<Call> => ({ risks: [r] as unknown as Call['risks'] });
+  const atHome = (operation: string): Call => other({ operation, target: { path: '/lamp' } });
+  const turnedOn = (operation: string): boolean =>
+    PRESENT.on.some((r) => r.kind === 'operation' && r.tool === 'house' && r.operation === operation);
   const cases: Record<string, (x: Full) => Promise<string>> = {
     money: ({ answer, call }) => answer(call(risk('purchase'))),
     vault: ({ answer, call }) => answer(call(risk('credential_release'))),
@@ -110,6 +113,8 @@ test('manifest.never: each row that full access never turns on still asks, is bl
     other_space: ({ answer, call }) => answer(call(), { ...NO_LABELS, spaces: ['personal'] }),
     // No tool of the house is on the list, so each of them asks as without full access.
     house_guarded: ({ answer }) => answer(other({ operation: 'unlock', target: { path: '/door' } })),
+    'house.act': async ({ answer }) => (assert.equal(turnedOn('act'), false), answer(atHome('act'))),
+    'house.scene': async ({ answer }) => (assert.equal(turnedOn('scene'), false), answer(atHome('scene'))),
     outside_text: ({ answer, call }) => answer(call(), { ...NO_LABELS, untrusted: true }),
     async earlier_copy({ p, w }) {
       const to = send(mail(p.mail), 'Hello', { draftHolds: true });

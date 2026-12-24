@@ -32,6 +32,25 @@ in hand and replies are spoken there, so no audio ever leaves it.
   `AVAudioApplication` and `AVSpeechSynthesizer`. Check names, signatures and platforms there before writing code:
   `AVAudioSession` does not exist on macOS.
 
+## What is there already
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| `inputKind: spoken` is in the protocol, and the daemon reads a spoken block as the owner's own typed words | `proto/schema/common.json`, `daemon/src/runtime/input.ts` | Rule 10 is right as it stands, and this lane changes nothing in the daemon |
+| The stop words are one list in the daemon, and the engine decides what stops | `daemon/src/engine/stop-words.ts`, `XinuProtocol/StopWords.swift` | Rule 37 is right as it stands. The app's copy is generated from that list already, and `pnpm codegen:check` keeps the two equal |
+| The redactor finds a secret in any text of the owner, and the vault takes it out of a message before it is stored | `daemon/src/redact/`, `daemon/src/vault/intake.ts` | Rule 13 needs no code of its own on the host: a spoken secret arrives as text and is taken as a typed one is |
+| The shared packages are built; there is no package for speech and no Mac target yet | `apps/shared/Packages/`, `apps/mac-client/` | `XinuSpeech` is new with this lane. The Mac's part waits for L35a |
+| The composer, its unsent text and its revision are built in the first app | `XinuFeatures`, `XinuStore` | Rules 9 and 38 use them and add no store |
+
+The brief is right as it stands in rules 1 to 38. Rule 39 is new: the settings had a page and no sentence.
+
+## What only the owner can give
+| What | When | Without it |
+|---|---|---|
+| His own voice on a real iPhone and a real Mac, for the local rows of the gate | Gate | The lane is checked on simulators with recorded speech, and the gate says what was not heard |
+| Nothing else. No account, no key, and no choice before the first press: the one question of rule 39 is asked when it matters | | |
+
 ## In scope
 - Push-to-talk in the thread composer: hold to talk, or tap to start and tap to stop. A voice memo is the same thing.
 - On-device transcription with live partial text, and download of the speech model for a language.
@@ -198,6 +217,17 @@ On a Mac a call in another app changes nothing unless the input device is lost, 
     when the words were added. On `conflict` the app fetches the newer text and adds the words after it, so neither is
     lost. Send names the `composerRev` it was made from; only that revision is cleared, and words added on the other
     device meanwhile stay. A message sent by `sendOnRelease` from an empty composer names none.
+39. **The settings are asked once and said, not looked for.** Under the reply to his first spoken turn on a device
+    one line asks once: "Read answers aloud when you speak to me?" with "With headphones", "Always" and "No".
+    After that a whole message, spoken or typed, that equals an entry of `shared/grammar/talk.<language>.json`
+    ("read your answers aloud", "stop reading aloud", "only with headphones", "send when I let go", "ask me
+    before sending", "speak slower", "speak faster") sets that setting on this device, answers with one line and
+    "Undo", and is not sent to a bot. A sentence that holds more than the entry is an ordinary message. These
+    change only how this device listens and speaks; none approves, sends or loosens anything, so rule 12 stands.
+    `speechLocale` is never asked: it is the device's language, and when his last three typed messages in the
+    thread were in another language that the device can transcribe, the button offers that language once in one
+    line. The settings are also one sentence with pills under "Talking" (DESIGN.md section 9), not a list of
+    switches.
 
 ## Files
 | Path | Holds |
@@ -235,6 +265,8 @@ real name, number or address.
 | `CardSilenceTests` | unit | for each of the 14 card kinds the spoken line has none of the card's canary values |
 | `RouteChangeTests` | unit | unplugging headphones stops speech and never uses the loudspeaker; an unknown route counts as a loudspeaker |
 | `PermissionTests` | integration | denied microphone, missing model, unsupported language: typing works and the reason is shown |
+| `SaidSettingsTests`, `AskedOnceTests` | unit, UI | Rule 39: each entry of the table as a whole message sets its setting, shows "Undo" and sends nothing; the same words inside a longer sentence are sent as a message; the question appears once on a device and never again after any answer; a thread in another language offers that language once |
+| `daemon.spoken` | whole daemon | The daemon as `modules.ts` starts it, with the client package as the caller and the fake provider: one sentence sent as `spoken` and as `typed` gives the same request to the provider and a run of the owner that is attended; "stop" as a whole spoken message cancels the running run and "stop at the bakery" does not; a spoken "approve" beside an open approval card decides nothing; a spoken card number is in no stored message and in no request |
 | `TalkAccessibilityTests` | integration | start, stop, cancel and send work with VoiceOver, Voice Control and the largest text, and on a Mac with the keyboard alone |
 
 ## Gate

@@ -270,6 +270,123 @@
       "reach": "own",
       "effect": "internal_write",
       "lane": "L11"
+    },
+    {
+      "rowId": "memory.search",
+      "kind": "operation",
+      "tool": "memory",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L12"
+    },
+    {
+      "rowId": "memory.save",
+      "kind": "operation",
+      "tool": "memory",
+      "operation": "save",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L12"
+    },
+    {
+      "rowId": "memory.forget",
+      "kind": "operation",
+      "tool": "memory",
+      "operation": "forget_request",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L12"
+    },
+    {
+      "rowId": "memory.chats",
+      "kind": "operation",
+      "tool": "session_search",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L12"
+    },
+    {
+      "rowId": "memory.chat",
+      "kind": "operation",
+      "tool": "session_search",
+      "operation": "around",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L12"
+    },
+    {
+      "rowId": "house.find",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "find",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L92a"
+    },
+    {
+      "rowId": "house.read",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "read",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L92a"
+    },
+    {
+      "rowId": "house.explain",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "explain",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L92a"
+    },
+    {
+      "rowId": "house.name",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "name",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L92a"
+    },
+    {
+      "rowId": "house.room",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "room",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L92a"
+    },
+    {
+      "rowId": "house.group",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "group",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L92a"
+    },
+    {
+      "rowId": "house.runs",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "runs",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L92a"
+    },
+    {
+      "rowId": "house.save",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "save",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L92a"
     }
   ],
   "never": [
@@ -295,7 +412,15 @@
     },
     {
       "what": "house_guarded",
-      "rule": "R-474"
+      "rule": "R-477"
+    },
+    {
+      "what": "house.act",
+      "rule": "R-477"
+    },
+    {
+      "what": "house.scene",
+      "rule": "R-477"
     },
     {
       "what": "outside_text",

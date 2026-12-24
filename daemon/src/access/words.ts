@@ -6,6 +6,9 @@ const TOOLS = 'Look up its own tools and skills, and use them';
 const FILES = 'Read, list and search the folders you opened';
 const CHANGE = 'Write, change, rename and move files in the folders you opened for writing';
 const WEB = 'Search the web and read pages';
+const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
+const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
+const ACTS = 'Setting lamps, blinds, scenes and other things at home';
 const BOTS = 'Read and export your bots, and suggest changes to them';
 
 /**
@@ -43,6 +46,19 @@ const ROWS: Readonly<Record<string, string>> = {
   'bots.read': BOTS,
   'bots.propose': BOTS,
   'bots.export': BOTS,
+  'memory.search': MEMORY,
+  'memory.save': MEMORY,
+  'memory.forget': MEMORY,
+  'memory.chats': MEMORY,
+  'memory.chat': MEMORY,
+  'house.find': HOME,
+  'house.read': HOME,
+  'house.explain': HOME,
+  'house.name': HOME,
+  'house.room': HOME,
+  'house.group': HOME,
+  'house.runs': HOME,
+  'house.save': HOME,
 };
 
 const NEVER: Readonly<Record<string, string>> = {
@@ -52,6 +68,8 @@ const NEVER: Readonly<Record<string, string>> = {
   delete_for_good: 'Deleting anything for good',
   other_space: 'Taking something from one space to another',
   house_guarded: 'Locks, garage doors, alarms, valves and heating at home',
+  'house.act': ACTS,
+  'house.scene': ACTS,
   outside_text:
     'What text from outside leads to, such as a web page or a mail, unless it stays with you and can be undone',
   earlier_copy: 'Sending again when an earlier copy may have gone',

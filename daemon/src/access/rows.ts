@@ -47,6 +47,19 @@ const ON: OnRow[] = [
   op('bots.read', 'bot_admin.read', 'read', 'L11'),
   op('bots.propose', 'bot_admin.propose_edit', 'internal_write', 'L11'),
   op('bots.export', 'bot_admin.export', 'internal_write', 'L11'),
+  op('memory.search', 'memory.search', 'read', 'L12'),
+  op('memory.save', 'memory.save', 'internal_write', 'L12'),
+  op('memory.forget', 'memory.forget_request', 'internal_write', 'L12'),
+  op('memory.chats', 'session_search.search', 'read', 'L12'),
+  op('memory.chat', 'session_search.around', 'read', 'L12'),
+  op('house.find', 'house.find', 'read', 'L92a'),
+  op('house.read', 'house.read', 'read', 'L92a'),
+  op('house.explain', 'house.explain', 'read', 'L92a'),
+  op('house.name', 'house.name', 'internal_write', 'L92a'),
+  op('house.room', 'house.room', 'internal_write', 'L92a'),
+  op('house.group', 'house.group', 'internal_write', 'L92a'),
+  op('house.runs', 'house.runs', 'internal_write', 'L92a'),
+  op('house.save', 'house.save', 'internal_write', 'L92a'),
 ];
 
 const NEVER: NeverRow[] = [
@@ -56,7 +69,10 @@ const NEVER: NeverRow[] = [
   { what: 'connect', rule: 'R-154' },
   { what: 'delete_for_good', rule: 'R-154' },
   { what: 'other_space', rule: 'R-154' },
-  { what: 'house_guarded', rule: 'R-474' },
+  { what: 'house_guarded', rule: 'R-477' },
+  // They go by the mode of the bot. A lane of the house moves them to `on` once they state whose the parts are.
+  { what: 'house.act', rule: 'R-477' },
+  { what: 'house.scene', rule: 'R-477' },
   { what: 'outside_text', rule: 'R-163' },
   { what: 'earlier_copy', rule: 'R-154' },
   { what: 'failed_check', rule: 'R-154' },

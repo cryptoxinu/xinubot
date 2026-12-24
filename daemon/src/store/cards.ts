@@ -59,6 +59,7 @@ const BODIES: Readonly<Record<CardKind, Check>> = {
   grant_renewal: valid.validateGrantRenewalCard,
   notice: valid.validateNoticeCard,
   model_picker: valid.validateModelPickerCard,
+  house: valid.validateHouseCard,
   view: valid.validateViewCard,
 };
 

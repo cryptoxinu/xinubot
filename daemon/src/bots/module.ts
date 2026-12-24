@@ -164,7 +164,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     }
   });
   rights.register();
-  for (const kind of ['soul', 'home_edit', 'skill', 'automation'] as const)
+  for (const kind of ['soul', 'memory_file', 'home_edit', 'skill', 'automation'] as const)
     queue.addApplier(applierOfFiles(kind, { home: repo, edits }));
   for (const kind of ['bot', 'recipe'] as const) queue.addApplier(applierOfBots(kind, makers));
   imports.register(recipeImporter({ ...makers, store, blobs, repo: home, proposals }));

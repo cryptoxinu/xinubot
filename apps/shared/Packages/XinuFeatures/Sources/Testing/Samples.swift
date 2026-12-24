@@ -249,6 +249,8 @@
       • Run commands in a closed workspace of its own. A package it has not used before still asks
       • Search the web and read pages
       • Read and export your bots, and suggest changes to them
+      • Remember things for you, and look up what it knows and your earlier chats
+      • See how things are at home, and keep the names, rooms and scenes you say
       What stays off, or still asks:
       • Spending real money
       • Using a login, card or paper in your vault that is set to "Ask me" or "Never"
@@ -256,6 +258,7 @@
       • Deleting anything for good
       • Taking something from one space to another
       • Locks, garage doors, alarms, valves and heating at home
+      • Setting lamps, blinds, scenes and other things at home
       • What text from outside leads to, such as a web page or a mail, unless it stays with you and can be undone
       • Sending again when an earlier copy may have gone
       • Sending a draft that failed its check twice

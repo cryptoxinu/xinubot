@@ -74,7 +74,8 @@ test('manifest.sheet: every row has its sentence, and each sentence stands there
   const { on, off } = m.sheet();
   assert.ok(on.length > 5 && on.length < PRESENT.on.length);
   assert.equal(new Set(on).size, on.length);
-  assert.equal(off.length, PRESENT.never.length);
+  assert.ok(off.length > 5 && off.length <= PRESENT.never.length);
+  assert.equal(new Set(off).size, off.length);
   for (const line of [...on, ...off]) assert.doesNotMatch(line, /[\n_]|\u2014/, 'plain words on one line');
   const [first] = PRESENT.on;
   assert.ok(first !== undefined);

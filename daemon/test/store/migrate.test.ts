@@ -7,7 +7,7 @@ import { shippedMigrations } from '../../src/store/migrate.ts';
 import { codeIs, tempStore } from '../support/temp-store.ts';
 
 interface Column {
-  type: 'text' | 'integer' | 'json' | 'flag' | 'real';
+  type: 'text' | 'integer' | 'json' | 'flag' | 'real' | 'blob';
   optional?: boolean;
   values?: (string | number)[];
 }
@@ -16,7 +16,7 @@ interface Table {
   primaryKey?: string[];
   unique?: string[][];
 }
-const TYPES = { text: 'TEXT', json: 'TEXT', integer: 'INTEGER', flag: 'INTEGER', real: 'REAL' };
+const TYPES = { text: 'TEXT', json: 'TEXT', integer: 'INTEGER', flag: 'INTEGER', real: 'REAL', blob: 'BLOB' };
 
 /** The values that a CHECK of this table allows in a column. */
 function allowed(sql: string, column: string): (string | number)[] | undefined {
@@ -38,7 +38,8 @@ test('migrate.contract: the migrated database is what store.json says, column by
       )
       .all()
       .map((r) => String(r['name']))
-      .filter((n) => !n.startsWith('sqlite_'));
+      // A list of the words in an index holds nothing of its own.
+      .filter((n) => !n.startsWith('sqlite_') && !sqlOf(n).includes('fts5vocab'));
     assert.deepEqual(there, [...Object.keys(contract.tables), ...Object.keys(contract.fts)].sort());
 
     for (const [name, table] of Object.entries(contract.tables) as [string, Table][]) {
@@ -203,6 +204,29 @@ test('migrate.written_to: an address that the owner had approved a send to stays
       db.prepare('SELECT * FROM contacts_sent').get() ?? {};
     assert.deepEqual([binding, owner_send_at, sent_import_at, bot_send_at, count], [3, 5, null, null, 2]);
   });
+});
+
+test('migrate.made_anew: a table that a later migration makes anew keeps every index and trigger that it had', (t) => {
+  const shipped = shippedMigrations();
+  const made = (n: number): Set<string> =>
+    tempStore(t, { migrations: shipped.slice(0, n) }).raw(
+      (db) =>
+        new Set(
+          db
+            .prepare("SELECT type || ' ' || name AS x FROM sqlite_schema WHERE type IN ('index', 'trigger')")
+            .all()
+            .map((r) => String(r['x'])),
+        ),
+    );
+  for (const [n, m] of shipped.entries()) {
+    if (n === 0 || !/ALTER TABLE \w+ RENAME TO/.test(m.sql)) continue;
+    const [before, after] = [made(n), made(n + 1)];
+    assert.deepEqual(
+      [...before].filter((x) => !after.has(x)),
+      [],
+      m.name,
+    );
+  }
 });
 
 test('migrate.tampered_or_newer: a changed migration or a newer database stops the start and changes nothing', (t) => {
