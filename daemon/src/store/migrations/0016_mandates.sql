@@ -115,12 +115,13 @@ CREATE TABLE cards_next (
   run_id TEXT,
   kind TEXT NOT NULL CHECK (kind IN (
     'text', 'question', 'draft', 'approval', 'file', 'progress', 'table', 'trip', 'digest', 'challenge',
-    'sign_in', 'proposal', 'grant_renewal', 'notice', 'model_picker', 'view', 'mandate')),
+    'sign_in', 'proposal', 'grant_renewal', 'notice', 'model_picker', 'view', 'house', 'mandate')),
   state TEXT NOT NULL CHECK (state IN ('open', 'resolved', 'expired', 'superseded', 'dismissed', 'lost')),
   body TEXT NOT NULL CHECK (json_valid(body)),
   created_by TEXT NOT NULL CHECK (created_by IN ('bot', 'engine')),
   action_id TEXT,
   labels TEXT NOT NULL CHECK (json_valid(labels)),
+  -- The body in words, made by code, for an app that does not know the kind yet.
   fallback TEXT,
   resolved_by TEXT,
   resolved_at INTEGER,

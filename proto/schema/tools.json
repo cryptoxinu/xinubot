@@ -318,6 +318,24 @@
       "labels": ["untrusted"],
       "operations": {},
       "privateWhen": "set by the owner"
+    },
+    "house": {
+      "load": "deferred",
+      "lane": "L92a",
+      "labels": ["per_result"],
+      "operations": {
+        "find": { "effect": "read" },
+        "read": { "effect": "read" },
+        "explain": { "effect": "read" },
+        "act": { "effect": "by_parts" },
+        "scene": { "effect": "external_effect" },
+        "name": { "effect": "internal_write" },
+        "room": { "effect": "internal_write" },
+        "group": { "effect": "internal_write" },
+        "runs": { "effect": "internal_write" },
+        "save": { "effect": "internal_write" },
+        "rule": { "effect": "internal_write" }
+      }
     }
   }
 }

@@ -18,6 +18,8 @@ export interface When {
   /** The first time may lie further ahead than the rule alone says. */
   from?: number;
   expiresAt?: number;
+  /** The zone that was named for a single time; the trigger holds only the instant. */
+  zone?: string;
 }
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -57,7 +59,7 @@ export function whenOf(asked: WhenAsked, owner: string, now: number): When {
   const end = until === undefined ? {} : { expiresAt: endOf(until, zone) };
   if (every === undefined) {
     if (until !== undefined) wrong('only something that repeats has an end', 'until');
-    return { trigger: onceOf(asked.at, tz, zone, now) };
+    return { trigger: onceOf(asked.at, tz, zone, now), ...(tz === 'owner' ? {} : { zone }) };
   }
   const { expr, from } = cronOf(every.trim(), asked.at?.trim(), zone);
   parseCron(expr);

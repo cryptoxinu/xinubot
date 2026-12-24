@@ -12,14 +12,22 @@ export interface Scope {
 }
 
 export const ALL: Scope = { where: '1', params: [] };
-export const UNATTENDED: Scope = { where: 'r.attended = 0', params: [] };
+/** How the step ids of quiet work begin (`Budget.quiet`). */
+export const QUIET = 'quiet:';
+export const UNATTENDED: Scope = {
+  where: `(r.attended = 0 OR u.step_id GLOB '${QUIET}*')`,
+  params: [],
+};
 export const ofBot = (bot: string): Scope => ({ where: 'r.bot = ?', params: [bot] });
 export const ofAutomation = (bot: string, slug: string): Scope => ({
-  where: 'a.bot = ? AND a.automation = ?',
+  where: `u.step_id NOT GLOB '${QUIET}*' AND a.bot = ? AND a.automation = ?`,
   params: [bot, slug],
 });
 /** What work bound to this mandate spends, by whichever run of it. */
-export const ofMandate = (id: string): Scope => ({ where: 'r.mandate = ?', params: [id] });
+export const ofMandate = (id: string): Scope => ({
+  where: `u.step_id NOT GLOB '${QUIET}*' AND r.mandate = ?`,
+  params: [id],
+});
 /** Without the threads that are private to another device. */
 export const shownTo = (deviceId: string): Scope => ({
   where: 'r.thread_id IN (SELECT id FROM threads WHERE private_to IS NULL OR private_to = ?)',
@@ -27,7 +35,7 @@ export const shownTo = (deviceId: string): Scope => ({
 });
 /** A run with everything below it. */
 export const ofTree = (runId: string): Scope => ({
-  where: `r.id IN (WITH RECURSIVE below (id) AS (
+  where: `u.step_id NOT GLOB '${QUIET}*' AND r.id IN (WITH RECURSIVE below (id) AS (
       VALUES (?) UNION SELECT runs.id FROM runs JOIN below ON runs.parent_id = below.id) SELECT id FROM below)`,
   params: [runId],
 });
@@ -67,7 +75,8 @@ export function stretch(r: Reader, kind: Stretch['kind'], s: Scope): Stretch[] {
     kind === 'usage'
       ? `SELECT u.attended AS attended, u.mandate AS mandate, sum(u.cost_micro) AS cost FROM usage u ${FROM}
          WHERE ${s.where}${during(s.period)} GROUP BY 1, 2`
-      : `SELECT iif(r.attended = 1, 'yes', 'no') AS attended, r.mandate AS mandate, sum(u.amount_micro) AS cost
+      : `SELECT iif(r.attended = 1 AND u.step_id NOT GLOB '${QUIET}*', 'yes', 'no') AS attended,
+           iif(u.step_id GLOB '${QUIET}*', NULL, r.mandate) AS mandate, sum(u.amount_micro) AS cost
          FROM reservations u ${FROM} WHERE u.state = 'held' AND ${s.where}${during(s.period)} GROUP BY 1, 2`;
   return r
     .prepare(sql)

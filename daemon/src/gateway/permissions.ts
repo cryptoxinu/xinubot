@@ -74,6 +74,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /policy/confirm': 'key',
   'GET /memory/search': 'read',
   'POST /memory/forget': 'write',
+  'POST /memory/audience': 'write',
+  'POST /memory/facts': 'write',
   'POST /memory/purge': 'key',
   'GET /entities': 'read',
   'POST /entities/{id}/merge': 'write',
@@ -132,6 +134,19 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /devices/enrol': 'key',
   'POST /devices/{id}/revoke': 'less',
   'POST /devices/{id}/drop-approval': 'less',
+  'GET /house': 'read',
+  'POST /house/act': 'write',
+  'POST /house/read': 'write',
+  'POST /house/find': 'write',
+  'POST /house/pair': 'write',
+  'DELETE /house/devices/{id}': 'write',
+  'POST /house/scenes': 'write',
+  'POST /house/remove': 'key',
+  'POST /house/parts/{id}/no-heat': 'key',
+  'PATCH /house/parts/{id}': 'write',
+  'PATCH /house/rooms/{id}': 'write',
+  'PATCH /house/groups/{id}': 'write',
+  'PATCH /house/candidates/{id}': 'write',
 };
 
 /**

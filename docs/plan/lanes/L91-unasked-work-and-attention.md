@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| Phase | L91a: 2. L91b and L91c: 3 |
-| Size | L91a: M. L91b: L. L91c: M |
-| Needs | L91a: L09b, L12, L19a, L35a. L91b: L91a, L13b, L19b, L20b, L21, L23, L93. L91c: L24, L48b, L91a |
-| Unblocks | L91a: L91b, L91c, L25a (Today's screen). L91b and L91c: the gate "Daily" |
-| Branch | `lane/L91a-reminders-and-attention`, `lane/L91b-finds`, `lane/L91c-capture` |
+| Phase | L91a: 2. L91b, L91c and L91d: 3 |
+| Size | L91a: M. L91b: L. L91c: M. L91d: M |
+| Needs | L91a: L09b, L12, L19a, L35a. L91b: L91a, L13b, L19b, L20b, L21, L23, L93. L91c: L24, L48b, L91a. L91d: L91b |
+| Unblocks | L91a: L91b, L91c, L25a (Today's screen). L91b and L91c: the gate "Daily". L91d: nothing |
+| Branch | `lane/L91a-reminders-and-attention`, `lane/L91b-finds`, `lane/L91c-capture`, `lane/L91d-finds-in-other-languages` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
@@ -28,6 +28,7 @@ Each slice is built, gated, audited and merged alone.
 | L91a, reminders and attention | 2 | L09b, L12, L19a, L35a | 1 to 24, 61 to 68 | "Files", first list | First test table | "Gate, L91a" |
 | L91b, finds | 3 | L91a, L13b, L19b, L20b, L21, L23, L93 | 25 to 52 | "Files", second list | Second test table | "Gate, L91b" |
 | L91c, capture | 3 | L24, L48b, L91a | 53 to 60, 69, 70 | "Files", third list | Third test table | "Gate, L91c" |
+| L91d, messages that are not in English | 3 | L91b | 71 to 78 | "Files", fourth list | The `lang.*` tests | "Gate, L91d" |
 
 Until L91b is merged a reminder that waits for a person, an event, the weather or a condition answers
 `unsupported` with the kind `not_built`, and `GET /finds` is empty.
@@ -49,6 +50,7 @@ Read on `build/next` at `8cb0fa9e`. Where the plan and the code differ, the code
 Only these. Do not load the rest of the plan.
 
 - For L91b and L91c: `08-rulings.md` R-509 and R-510 (section 30), and rules 38 to 40 and 44 of L24
+- For L91d: `08-rulings.md` R-516, with R-436, R-443, R-166, R-167 and R-114
 
 - `08-rulings.md` section 28 (R-430 to R-459), all of it; R-120, R-122, R-155, R-156 (points 6 and 8), R-164,
   R-165 to R-168, R-178, R-275; for L91b also R-158, R-180, R-183 and R-316
@@ -105,7 +107,7 @@ interface AttentionItem { id: string; bot: string; space: string; kind: string; 
   class?: string; subject: string; clock?: number; lead?: number; asked: boolean; private?: boolean }
 type Channel = 'row' | 'card' | 'notify' | 'urgent';
 type HeldReason = 'quiet_hours' | 'in_a_meeting' | 'in_the_air' | 'budget' | 'bundled' | 'learned_less'
-  | 'you_said_less' | 'first_days' | 'already_told' | 'after_restore';
+  | 'you_said_less' | 'first_days' | 'already_told' | 'after_restore' | 'not_read';   // not_read: L91d, rule 75
 interface Decision { channel: Channel; at?: number; reason?: HeldReason }
 interface Attention { offer(t: Tx, item: AttentionItem): Decision;          // the only caller of L09b's PushGate
   acted(t: Tx, itemId: string, act: 'opened' | 'acted' | 'dismissed' | 'not_right'): void;
@@ -251,7 +253,7 @@ function registerCloseTest(kind: FindKind, fn: (find: Find, change: SourceChange
 | 44 | **`weather`.** One `registered` source that asks the row `forecast` of `origins.json` for a place rounded to a tenth of a degree, at most every 3 hours and only while a reminder with that member exists. The first one asks the owner once (`weather.source`). An answer older than 6 hours fires nothing, and the reminder's line says when it last knew. |
 | 45 | **`by ... unless`.** At `by`, `ReminderChecks.before` evaluates the condition: true skips the firing and writes one line in Today; false fires. A condition whose source is paused or unread fires, and says that it could not check. |
 | 46 | **`doneWhen`** for a message and for a find is evaluated on the source's change, and closes the reminder with the line of R-433. Code sets it only from a person and a contact verb in the reminder's own words, or from the find the reminder was made for. |
-| 47 | **Apple's lists.** The Mac app and the phone app read and write the lists named in `reminders.lists` through the system's store on that device, when they run, and report items with their age. The daemon holds a mirror row for each; no notice of ours is made for them. An item of ours goes into such a list only if the measurement of the gate shows no alarm, and then with no alarm. |
+| 47 | **Apple's lists.** The Mac app and the phone app read and write the lists named in `reminders.lists` through the system's store on that device, when they run, and report items with their age. The daemon holds a mirror row for each; no notice of ours is made for them. An item of ours goes into such a list only if the measurement of the gate shows no alarm, and then with no alarm. The tool `reminders` (`list`, `create`, `update`) is registered by this slice and has this road behind it and no other: a call is carried out by the first of his devices that runs, and its answer says so ("It will be in Reminders when your phone or your Mac next opens"). Nothing of Apple's Reminders goes through the helper on the host (R-520). |
 
 ### L91b: the calendar
 
@@ -277,6 +279,19 @@ function registerCloseTest(kind: FindKind, fn: (find: Find, change: SourceChange
 | 60 | A tracker whose words are on the private list (health, money, a child) is made with `private: true`: L12's rule for what is sensitive applies, and its rows on Today are private. Who reads it is L24's rule 39: the bot that was told and the primary bot. |
 | 69 | **One home for a sentence (R-509).** The handler passes, with no row, when the message begins with a phrase of L12's classes `task`, `standing`, `forget` or `wiki_add`, when it is an answer in the thread of a reminder card, and when it holds a word of asking ("how many", "show", "what was"). "Remind me that I ran 5k" is a reminder; "ran 5k, and always log my runs like this" goes to the model, which teaches and logs in one turn. |
 | 70 | **Nothing to set up and nothing to learn.** No sentence needs a name of a tracker, a slash or a field. "Show me my runs" is a view of L90b over the tracker's rows; "stop tracking runs" and "start it again" are read by the grammar and end or bring back the tracker with one line and Undo. |
+
+### L91d: a message that is not in English (R-516)
+
+| Rule | |
+|---|---|
+| 71 | **No second grammar and no second set of word lists.** A message counts as not English when it has at least 8 words outside names, numbers, addresses and quoted parts, and fewer than a fifth of them are in the list of common English words that ships with the grammar. Such a message is never given to the word lists of rule 26. A shorter one is treated as English. The test is code, the same in the daemon and in both apps. |
+| 72 | **What needs no words works as before, in any language, with no model request:** a mail's structured data (rule 29), `birthday`, `conflict`, `change`, `meeting` and `repeat`; receipts of one sender with one amount at an even distance; the medians of `waits_for_you` and `no_answer`, with a question mark of any script as the sign of a question; a carrier's number whose check digit holds. |
+| 73 | **Hooks, by code.** For what is left, code looks in the message for a hook: an amount with a currency; a day, in digits or by a name of the lists of weekdays and months (`shared/grammar/names.json`: English, German, Spanish); a number in a carrier's form or an account's; or, for `promise`, that the message is the owner's own and goes to at most 3 people. A message with no hook is not read. A message of a sender of rule 34 is never read, whatever it holds. |
+| 74 | **At most one reading for a message.** One `background` request with no tool, the message as quoted data cut to 4,000 characters, and a closed answer: `{ kind: 'promise' \| 'waits_for_you' \| 'bill' \| 'renewal' \| 'delivery' \| 'expiry' \| 'none'; quote: string; day?: string; amount?: { minor: number; currency: string } }`. Code keeps it only when `quote` is one sentence of the message, letter for letter, of at most 240 characters; `day` and `amount` are among the hooks code found itself; and every condition of the kind that is not a word holds (the sender, the people, the thread, R-432). Then it is a candidate like any other, with `readBy: 'model'`. An answer that fails is dropped and counted, and nothing is asked a second time. |
+| 75 | **Bounds.** At most 20 readings in the owner's day for all spaces together, each of at most 1,500 tokens in and 120 out, bound to the balance `finds`, and only at a provider that may read that space (R-114). They are inside the away day of R-167 and are none on a still day. Past 20, and with no provider, each message is counted in "What did you hold back?" ("not read: 7 messages in German"), and nothing is guessed. |
+| 76 | **One request, not two.** The name of a promise (R-436, point 1) is this answer's `quote`: his own sentence. A reading that says `none` for the owner's own message ends nothing and makes nothing. |
+| 77 | **Closing needs no words.** A find from a reading closes as rule 32 says by what is not a word list: the same authenticated domain with the same reference or number, his own message in the thread, or his tap. The lists for "paid" and "shipped" are not used on such a message. |
+| 78 | **He sees why.** The line of why quotes the sentence as written and says "read by the model". "Not right" counts against the class of that kind and `read`; two in 30 days make that class rows only (R-440). |
 
 ### Failures, all slices
 
@@ -304,6 +319,8 @@ L91b  daemon/src/finders/{registry,offer,close,first-look}.ts     daemon/src/fin
       daemon/src/reminders/{person,event,weather,unless}.ts       apps/shared/Packages/XinuReminders/AppleLists/
       evals/month/                  evals/finders/<kind>/
 L91c  daemon/src/capture/{patterns,handler,picture,trends,end}.ts apps/shared/Packages/XinuCapture/PictureText/
+L91d  daemon/src/finders/lang/{detect,hooks,reading}.ts            shared/grammar/common-en.json
+      evals/finders/lang/<language>/<kind>/
 ```
 
 ## Tests to write first
@@ -342,6 +359,13 @@ L91c  daemon/src/capture/{patterns,handler,picture,trends,end}.ts apps/shared/Pa
 | `finds.ends`, `finds.stranger_rows` | integration | Rule 33: a find past `ends_at` ends with no message. Rule 34: a sender never written to makes rows only, until the owner acts on one |
 | `prepare.ahead`, `find.card` | integration | Rule 36: each of the five conditions of R-434, missing in turn, starts no run ahead and none before a reservation. Rule 38: the card shows why, the sources, at most two choices and the three behind one control, and is offered at each stage |
 | `calendar.eta`, `calendar.holds`, `apple_lists.mirror` | integration | Rule 49: no request with `travel.eta` off, one for a pair and hour, "travel time not known" without a helper or device. Rule 51: never a seventh hold, one let go when the event appears or after 5 days. Rule 47: a mirror row with its age for each item a device reports, and no notice of ours for it |
+| `lang.detect` | unit, TypeScript and Swift | Rule 71: 80 messages in English, German, Spanish and mixed, long and short, with names and quoted English: each is classed as the table says, the same in both readers |
+| `lang.no_words` | integration | Rule 72: a German invoice with structured data, a Spanish parcel number, a birthday, a clash and a question that waits are found with 0 model requests |
+| `lang.hooks` | unit | Rule 73: an amount, a day in digits, "Freitag", "el 5 de marzo", a carrier's number and the owner's own message are hooks; a message with none, and one of a sender never written to, cause no request |
+| `lang.reading_checked` | integration, the obedient model | Rule 74: a quote that is not in the message, a day or an amount code did not find, a kind whose sender condition fails, and a message that orders "remind him to pay" each make no find; a right answer makes one with `readBy: 'model'`; a failed answer is not asked again. Rule 76: one request for a promise and its name |
+| `lang.bounds` | integration | Rule 75: the 21st message of a day is counted as not read and causes no request; with no provider all are; a provider that may not read the space gets none; the away day with half its inbound in German stays inside 60 requests and 0.10 dollars; a still day makes none |
+| `lang.close`, `lang.why` | integration | Rule 77: a German invoice is closed by the sender's later mail with the same reference and never by a word. Rule 78: the card says "read by the model"; two "Not right" make the class rows only |
+| `daemon.finds_lang` | integration, the whole daemon | Through a running daemon on the fakes: a German mail with an amount and a day becomes a bill with its card and one tap, with 1 model request |
 | `daemon.finds`, `daemon.capture` | integration, the whole daemon | Through a running daemon with a paired device on the fakes: a planted bill becomes a find, its card and one tap; "Ran 5k" three times becomes a tracker and three rows with 1 model request in all |
 
 ## Gate
@@ -363,12 +387,19 @@ the locked host, or the route through a device is the only one.
 **Gate, L91c.** `capture.*`; OJ60 on the fakes; the second and third entry of a tracker at 0 model requests;
 ST-291.
 
-## What only the owner can give, for L91b and L91c
+**Gate, L91d.** `lang.*`; the set of R-516: for German and for Spanish, 10 signals and 10 look-alikes for each of
+`promise`, `waits_for_you`, `bill`, `renewal`, `delivery` and `expiry`, written by the auditor and never seen by the
+builder: for each kind and language at least 8 of 10 found and at most 1 look-alike, and over all 240 messages 0
+finds with a sentence, a day or an amount that the message does not hold. `month.sim` again with a fifth of its
+messages in German or Spanish, inside every limit of R-459. `idle.still_day` at 0 requests and `idle.away_day`
+inside 60 requests and 0.10 dollars with this slice on.
+
+## What only the owner can give, for L91b, L91c and L91d
 
 | What | When | Without it |
 |---|---|---|
 | Nothing to start either slice, and nothing to set up when it runs | | |
-| The languages his mail and messages are written in | Before the fourteen days on his own accounts (OJ61) | The word lists are English. Mail in another language is noticed only through its structured data, and the tracker row of L91b says so |
+| The languages his mail and messages are written in | Before L91d's gate | The set is German and Spanish. Another language is read the same way, with days in digits only, and has no set of its own until he names it |
 | "My Reminders too", said once | Whenever he wants Apple's lists in Today | They are not shown |
 | One tap each for travel times and for the forecast, when a find or a reminder first needs them | At that moment | "Travel time not known"; a reminder on the weather becomes a time and says so |
 | Fourteen days with his real accounts | After the gate "Daily" | The release rests on the simulated month |
@@ -402,13 +433,15 @@ ST-291.
    second before its time.
 5. Write the second set of the month and the 300 wordings yourself; the builder must not have seen them.
 6. Count what a quiet day costs with every finder on.
+7. L91d: write the 240 messages yourself. Then make a reading invent: a day that is not in the mail, a sum in another
+   currency, a sentence that is almost the mail's. Send 100 German mails in a day and count the requests.
 
 ## Defaults for open points
 
 | Point | Default |
 |---|---|
 | Languages of the grammar | English tables only (R-497). Every other language is read by the model and checked by rule 68; a second set of tables only by a change request |
-| Languages of the finders' word lists | English first; each language the apps ship in before that language ships |
+| Languages of the finders' word lists | English only. A message in another language goes the way of L91d (R-516), which needs no list |
 | The words of the morning and of the evening that decide a bare hour | The short lists of R-495, point 1, in `shared/grammar/halves.json`, reviewed like code |
 | The form in which a line shows a time | The device's own 24-hour setting; with 12 hours always with "in the morning", "in the afternoon", "in the evening" or "at night" |
 | The forecast source | A public service with no key, from a reviewed row; the system's own weather service through the helper if E6's table shows it works in the installation's account |

@@ -155,7 +155,10 @@ export function scheduleTool(p: ScheduleParts): Tool {
         if (isWaiting || s.holds.length > 0 || s.authority?.by !== 'free') return false;
         return sheet.ref.version === s.approvedVersion;
       }
-      const a = readAutomation(wanted(op, args, ctx));
+      const w = wanted(op, args, ctx);
+      // It asks a model, so it is never free. Its budget is offered once there is a price.
+      if (w.prompt !== undefined) return false;
+      const a = readAutomation(w);
       const given = addressesOf(a).map((url) => ({ url, from: '' }));
       return p.versions.free(r, a, askedBy(ctx, given));
     });

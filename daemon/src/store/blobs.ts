@@ -39,6 +39,9 @@ export interface BlobStore {
   addRef(t: Tx, sha256: string): void;
   dropRef(t: Tx, sha256: string): void;
   sweep(olderThanMs: number): Promise<number>;
+  erase(t: Tx, goes: (sha256: string) => boolean): void;
+  /** A crash between the file and its row, or between the row and the file, leaves a file that no row names. */
+  dropOrphans(before?: number): number;
 }
 
 const NAME = /^[0-9a-f]{64}$/;
@@ -174,6 +177,7 @@ export class FileBlobStore implements BlobStore {
   }
 
   async *open(sha256: string): AsyncGenerator<Uint8Array> {
+    if (sha256.startsWith('purged:')) fail('not_found', 'the file was purged');
     if (!NAME.test(sha256)) fail('invalid_argument', 'not the name of a file');
     this.#finish(sha256);
     let file;
@@ -216,6 +220,15 @@ export class FileBlobStore implements BlobStore {
     dropRef(openOf(t).db, sha256);
   }
 
+  /** Deletes files whoever refers to them and whatever their age, also one whose row a crash took alone (L12). */
+  erase(t: Tx, goes: (sha256: string) => boolean): void {
+    for (const sha256 of this.#unnamed.keys()) if (goes(sha256)) this.#finish(sha256);
+    const { db, afterCommit } = openOf(t);
+    const names = readdirSync(this.#dir).filter((name) => NAME.test(name) && goes(name));
+    for (const name of names) db.prepare('DELETE FROM blobs WHERE sha256 = ?').run([name]);
+    afterCommit.push(() => names.forEach((name) => rmSync(this.#path(name), { force: true })));
+  }
+
   /**
    * At start, before anything reads or purges: a file whose transaction had committed gets its name, and every other
    * temporary file goes.
@@ -255,14 +268,13 @@ export class FileBlobStore implements BlobStore {
       afterCommit.push(() => gone.forEach((name) => rmSync(this.#path(name), { force: true })));
       return gone;
     });
-    // A crash between the file and its row, or between the row and the file, leaves a file that no row names.
-    let orphans = 0;
-    for (const name of readdirSync(this.#dir)) {
-      if (!NAME.test(name) || this.#has(name)) continue;
-      if (statSync(this.#path(name)).mtimeMs >= before) continue;
-      rmSync(this.#path(name));
-      orphans += 1;
-    }
-    return Promise.resolve(names.length + orphans);
+    return Promise.resolve(names.length + this.dropOrphans(before));
+  }
+  dropOrphans(before = Infinity): number {
+    const orphans = readdirSync(this.#dir).filter(
+      (name) => NAME.test(name) && !this.#has(name) && statSync(this.#path(name)).mtimeMs < before,
+    );
+    for (const name of orphans) rmSync(this.#path(name));
+    return orphans.length;
   }
 }

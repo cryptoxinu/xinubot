@@ -78,12 +78,12 @@ const OFTEN = /\b(?:every|each|daily|weekly|monthly|weekdays|(?:sun|mon|tues|wed
 const local = (at: number, zone: string): Temporal.ZonedDateTime =>
   Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone);
 
-function saysWhen(m: OwnMessage, { trigger: t, expiresAt }: When, owner: string): boolean {
+function saysWhen(m: OwnMessage, { trigger: t, expiresAt, zone: named }: When, owner: string): boolean {
   const said = m.text.normalize('NFKC').toLowerCase();
-  const zone = zoneOf(t, owner);
+  const zone = named ?? zoneOf(t, owner);
   if (zone !== owner && !said.includes(placeOf(zone).toLowerCase())) return false;
   if (expiresAt !== undefined && !saysDay(said, local(expiresAt - 1, zone), local(m.at, zone))) return false;
-  return t.kind === 'cron' ? saysOften(said, t) : saysOnce(said, t, m.at, owner);
+  return t.kind === 'cron' ? saysOften(said, t) : saysOnce(said, t, m.at, zone);
 }
 
 function saysOnce(said: string, t: TimeTrigger & { kind: 'once' }, sentAt: number, zone: string): boolean {

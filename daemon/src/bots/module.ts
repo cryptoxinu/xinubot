@@ -164,7 +164,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     }
   });
   rights.register();
-  for (const kind of ['soul', 'home_edit', 'skill'] as const)
+  for (const kind of ['soul', 'memory_file', 'home_edit', 'skill'] as const)
     queue.addApplier(applierOfFiles(kind, { home: repo, edits }));
   const files = applierOfFiles('automation', { home: repo, edits });
   queue.addApplier({

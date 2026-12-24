@@ -93,7 +93,7 @@ test('remind.tool: from the owner’s own words, with one line that has Undo, no
   const [line, ...more] = notices('reminder_made');
   assert.deepEqual(more, []);
   assert.match(String(line?.['body']), /Reminder set for /);
-  assert.equal(((await x.phone.call('GET', '/inbox'))['badge'] as number) ?? -1, 0, 'nothing waits for them');
+  assert.deepEqual((await x.phone.call('GET', '/inbox'))['counts'], {}, 'nothing waits for them');
   x.later(20 * 60_000);
   // The timer of the scheduler goes by the real clock. Whatever the owner does wakes it, too.
   await x.phone.change('POST', '/reminders', { bot: 'primary', text: 'Next week', at: '9d' });
