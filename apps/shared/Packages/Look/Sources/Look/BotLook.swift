@@ -1,25 +1,15 @@
 import SwiftUI
 import XinuProtocol
 
-/// Name and avatar of a bot, as its own files give them.
+/// Name and avatar of a bot, as its own files give them. The contract has a `BotLook` too: the bare names of both.
 public struct BotLook: Sendable, Equatable {
   public let slug: Slug
   public let name: String
   public let shape: AvatarShape
   public let colour: AvatarColour
 
-  private struct Look: Decodable {
-    var shape: String?
-    var colour: String?
-  }
-
   public init(_ bot: BotRecord) {
-    let look: Look? = bot.look.flatMap { value in
-      (try? JSONEncoder().encode(value)).flatMap {
-        try? JSONDecoder().decode(Look.self, from: $0)
-      }
-    }
-    self.init(slug: bot.slug, name: bot.name, shape: look?.shape, colour: look?.colour)
+    self.init(slug: bot.slug, name: bot.name, shape: bot.look?.shape, colour: bot.look?.colour)
   }
 
   /// Names that are not known, and those that are missing, give the look that the slug stands for.

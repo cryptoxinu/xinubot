@@ -33,7 +33,7 @@
     ) -> BotRecord {
       BotRecord(
         slug: slug, name: name, state: state, primary: primary, spaces: spaces,
-        look: .object(["shape": .string(shape), "colour": .string(colour)]))
+        look: XinuProtocol.BotLook(shape: shape, colour: colour))
     }
 
     func fill(_ scene: String) async {
