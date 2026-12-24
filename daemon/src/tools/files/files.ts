@@ -19,7 +19,7 @@ import {
   textAt,
 } from './parts.ts';
 import { type ReadArgs, isDigest, readFileTool } from './read.ts';
-import { search, walk } from './search.ts';
+import { MOST_ENTRIES, search, walk } from './search.ts';
 
 interface ListArgs {
   path: string;
@@ -81,6 +81,7 @@ export function filesTool(p: FileParts): Tool {
     let truncated = false;
     for await (const e of walk(at.real, {
       ...{ depth, mayEnter: mayEnter(ctx.runId, at), signal: ctx.signal },
+      leftOut: (what) => (truncated ||= what === 'rest'),
     })) {
       if (entries.length === limit) {
         truncated = true;
@@ -111,7 +112,7 @@ export function filesTool(p: FileParts): Tool {
   async function find(args: SearchArgs, ctx: ToolContext): Promise<ToolResult> {
     const at = await look(args, ctx);
     folderAt(at.real, args.path);
-    const { matches, skipped, truncated } = await search(
+    const { matches, skipped, skippedFolders, isCut, truncated } = await search(
       at.real,
       {
         ...{
@@ -125,7 +126,14 @@ export function filesTool(p: FileParts): Tool {
       { clock: ctx.clock, mayEnter: mayEnter(ctx.runId, at), signal: ctx.signal },
     );
     const named = matches.map((m) => ({ ...m, path: nameIn(at, m.path) }));
-    return { ...knownIn(at, ctx.runId), content: facts({ matches: named, skipped, truncated }) };
+    const note = `Only the first ${MOST_ENTRIES} files and folders were looked at. Search a folder inside`;
+    return {
+      ...knownIn(at, ctx.runId),
+      content: facts({
+        ...{ matches: named, skipped, skippedFolders, truncated },
+        ...(isCut ? { note } : {}),
+      }),
+    };
   }
 
   /** A read that failed has changed nothing, also one that the owner had to allow. */

@@ -14,10 +14,12 @@ import { XinuError } from '../errors.ts';
 import { proposalRecord } from '../gateway/records.ts';
 import type { idMaker } from '../ids.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
+import { settleCards } from '../policy/proposal-cards.ts';
 import type { OwnerAuthority } from '../policy/types.ts';
 import type { CallContext, Clock } from '../ports.ts';
 import { Registry } from '../registry.ts';
-import type { Row, Tx } from '../store/index.ts';
+import type { BlobStore, Row, Tx } from '../store/index.ts';
+import { shownDiff } from './long-diff.ts';
 import { needsKey } from './needs-proposal.ts';
 
 /** Something that holds only when the owner says so. Code made all of it; `source` says where the words are from. */
@@ -26,6 +28,10 @@ export interface ProposalDraft {
   target: string;
   /** What the owner reads. It holds everything that accepting puts in force. */
   diff: string;
+  /** Shown in its place when it is long, with the name of the file that then holds it. */
+  short?: string;
+  /** Only chats of these spaces may show it; null or absent: any chat. In none it waits in the list alone. */
+  spaces?: readonly string[] | null;
   origin: Origin;
   /** Sent to the owner's devices beside the diff. With `threadId`, only to those that may see that thread. */
   source: JsonObject & { threadId?: string; runId?: string; bot?: string };
@@ -55,7 +61,12 @@ export interface Accepted {
 /** Puts one kind in force, in the transaction in which the owner accepts. What it throws leaves the proposal open. */
 export interface ProposalApplier {
   kind: ProposalKind;
-  apply(t: Tx, p: Proposal, o: Accepted): { commit?: string };
+  apply(t: Tx, p: Proposal, o: Accepted): Taken;
+}
+/** `pendingId`: what gives a bot more was split off, and does not hold before the owner signs that change too. */
+export interface Taken {
+  commit?: string;
+  pendingId?: string;
 }
 export type Resolve = Omit<Accepted, 'deviceId'> & { decision: 'accept' | 'reject' };
 
@@ -85,6 +96,7 @@ export interface QueueParts {
   newId: ReturnType<typeof idMaker>;
   policy: () => Pick<PolicyChanges, 'decline'>;
   authority: () => OwnerAuthority;
+  blobs: () => Pick<BlobStore, 'putIn' | 'addRef'>;
 }
 
 /** What waits for the owner's yes. One applier for each kind does what was accepted. */
@@ -100,16 +112,12 @@ export class ProposalQueue implements Proposals {
   }
 
   queue(t: Tx, d: ProposalDraft): string {
-    const { kind, target, diff, source, change } = d;
-    if ([target, diff, JSON.stringify(source), JSON.stringify(change)].some((x) => t.clean(x) !== x))
+    const { kind, target, source, change } = d;
+    if ([target, d.diff, JSON.stringify(source), JSON.stringify(change)].some((x) => t.clean(x) !== x))
       throw new XinuError('invalid_argument', 'a proposal holds no secret', { reason: 'secret' });
     const digest = sha256Hex(canonicalJson({ kind, target, change: d.same ?? change }));
     const now = this.#o.clock.now();
-    const same = t
-      .prepare(
-        "SELECT id, state FROM proposals WHERE digest = ? AND state IN ('open', 'rejected') ORDER BY state LIMIT 1",
-      )
-      .get([digest]);
+    const same = sameBefore(t, digest, source.threadId);
     if (same?.['state'] === 'rejected')
       throw new XinuError('conflict', 'the owner did not want this before', { reason: 'rejected_before' });
     if (same !== undefined) {
@@ -121,22 +129,27 @@ export class ProposalQueue implements Proposals {
       return id;
     }
     const id = this.#o.newId('prp');
+    const labels = labelsOf(d);
+    const { diff, file } = shownDiff(d.diff, d.short ?? `A change of ${target}\n`);
+    const diffBlob = file === null ? null : this.#o.blobs().putIn(t, file, { ...DIFF, labels }).sha256;
+    if (diffBlob !== null) this.#o.blobs().addRef(t, diffBlob);
     t.prepare(
-      `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, contradicts, wanted_count, state, change,
-         digest, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'open', ?, ?, ?)`,
+      `INSERT INTO proposals (id, kind, target, diff, diff_blob, origin, source, tainted, contradicts, wanted_count,
+         state, change, digest, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'open', ?, ?, ?)`,
     ).run([
-      ...[id, kind, target, diff, d.origin, JSON.stringify(source), d.tainted ? 1 : 0],
+      ...[id, kind, target, diff, diffBlob, d.origin, JSON.stringify(source), d.tainted ? 1 : 0],
       ...[d.contradicts ?? null, JSON.stringify(change), digest, now],
     ]);
     tell(t, 'proposal.created', id);
-    const threadId = source.threadId ?? noticeThread(t);
+    const threadId = threadFor(t, d);
     if (threadId !== null)
       t.putCard({
-        ...{ kind: 'proposal', threadId, createdBy: 'engine', labels: d.labels ?? NO_LABELS },
+        ...{ kind: 'proposal', threadId, createdBy: 'engine', labels },
         ...(source.runId === undefined ? {} : { runId: source.runId }),
         body: {
           ...{ proposalId: id, diff },
+          ...(diffBlob === null ? {} : { diffBlob }),
           ...(d.contradicts === undefined ? {} : { contradicts: d.contradicts }),
           ...(d.oneLine === undefined ? {} : { oneLine: d.oneLine }),
         },
@@ -153,6 +166,18 @@ export class ProposalQueue implements Proposals {
     return r
       .prepare("SELECT * FROM proposals WHERE state = 'open' AND kind = ? ORDER BY id")
       .all([kind])
+      .map(proposalOf);
+  }
+
+  /** Those that wait and change one of these files. */
+  openOn(r: Reader, paths: readonly string[]): Proposal[] {
+    return r
+      .prepare(
+        `SELECT * FROM proposals WHERE state = 'open' AND kind <> 'rule' AND EXISTS (
+           SELECT 1 FROM json_each(change, '$.files') WHERE json_extract(value, '$.path') IN (
+             SELECT value FROM json_each(?))) ORDER BY id`,
+      )
+      .all([JSON.stringify(paths)])
       .map(proposalOf);
   }
 
@@ -184,7 +209,7 @@ export class ProposalQueue implements Proposals {
   }
 
   /** The answer of the owner, from the queue or from the card. */
-  resolve(t: Tx, id: string, q: Resolve, c: CallContext): { proposal: ProposalRecord; commit?: string } {
+  resolve(t: Tx, id: string, q: Resolve, c: CallContext): { proposal: ProposalRecord } & Taken {
     const p = this.find(t, id);
     if (p === null) throw new XinuError('not_found', 'no such proposal');
     if (p.state !== 'open')
@@ -220,7 +245,7 @@ export class ProposalQueue implements Proposals {
       ...(authority === undefined ? {} : { authority }),
     });
     this.#settle(t, id, 'accepted', c.deviceId);
-    return { proposal: this.#record(t, id), ...(done.commit === undefined ? {} : { commit: done.commit }) };
+    return { ...done, proposal: this.#record(t, id) };
   }
 
   lapse(t: Tx, id: string): void {
@@ -244,17 +269,53 @@ export class ProposalQueue implements Proposals {
   #settle(t: Tx, id: string, state: 'accepted' | 'rejected' | 'lapsed', by: string | null): void {
     t.prepare('UPDATE proposals SET state = ?, decided_by = ? WHERE id = ?').run([state, by, id]);
     tell(t, 'proposal.resolved', id);
-    const cards = t
-      .prepare(
-        "SELECT id FROM cards WHERE kind = 'proposal' AND state = 'open' AND json_extract(body, '$.proposalId') = ?",
-      )
-      .all([id]);
-    for (const card of cards)
-      t.updateCard(
-        String(card['id']),
-        state === 'lapsed' ? { state: 'superseded' } : { state: 'resolved', resolvedBy: by },
-      );
+    settleCards(t, id, state, by);
   }
+}
+
+/**
+ * The same wish, open or rejected, as far as the chat that asks now may know of it: what was asked in the other space, or
+ * in a chat that is private to a device, is news to every other one.
+ */
+function sameBefore(t: Tx, digest: string, threadId: string | undefined): Row | undefined {
+  const chat = t.prepare('SELECT space, private_to FROM threads WHERE id = ?');
+  const asks = threadId === undefined ? undefined : chat.get([threadId]);
+  return t
+    .prepare(
+      `SELECT id, state, json_extract(source, '$.threadId') AS chat FROM proposals
+       WHERE digest = ? AND state IN ('open', 'rejected') ORDER BY state, id`,
+    )
+    .all([digest])
+    .find(({ chat: id }) => {
+      if (id === null || id === threadId) return true;
+      const there = chat.get([String(id)]);
+      const isPrivate = typeof there?.['private_to'] === 'string';
+      if (there === undefined || (isPrivate && there['private_to'] !== asks?.['private_to'])) return false;
+      return asks === undefined || asks['space'] === there['space'];
+    });
+}
+
+const DIFF = { mediaType: 'text/plain', origin: 'system' } as const;
+
+/** Text of one space keeps that label wherever its card is read. */
+function labelsOf({ labels = NO_LABELS, spaces }: ProposalDraft): Labels {
+  const [space, ...others] = spaces ?? [];
+  return space === undefined || others.length > 0
+    ? labels
+    : { ...labels, spaces: [...new Set([...labels.spaces, space])] };
+}
+
+/**
+ * The chat for the card: the one that asked, when it may show the text, else the one for what no run caused. What a
+ * chat asked that is private to one device goes into no other.
+ */
+function threadFor(t: Tx, { source: { threadId }, spaces }: ProposalDraft): string | null {
+  const row =
+    threadId === undefined
+      ? undefined
+      : t.prepare('SELECT space, private_to FROM threads WHERE id = ?').get([threadId]);
+  if (threadId !== undefined && (spaces?.includes(String(row?.['space'])) ?? true)) return threadId;
+  return typeof row?.['private_to'] === 'string' ? null : noticeThread(t, spaces ?? undefined);
 }
 
 const proposalOf = (row: Row): Proposal => ({

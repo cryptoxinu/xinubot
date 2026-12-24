@@ -31,6 +31,7 @@ export const proposalRecord = (r: Row): ProposalRecord => ({
   ...{ diff: String(r['diff']), origin: r['origin'] as ProposalRecord['origin'] },
   ...{ source: parsed(r['source']) as Json, tainted: r['tainted'] === 1 },
   ...{ state: r['state'] as ProposalRecord['state'], createdAt: Number(r['created_at']) },
+  ...maybe('diffBlob', r['diff_blob']),
   ...maybe('contradicts', r['contradicts']),
   ...maybe('decidedBy', r['decided_by']),
 });

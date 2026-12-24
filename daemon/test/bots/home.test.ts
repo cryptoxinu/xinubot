@@ -235,9 +235,10 @@ test('home.outside_edits', async (t) => {
   gitIn(h.root, 'commit', '--quiet', '-a', '-m', 'mine');
   writeFileSync(join(h.root, NOTE), 'note\n');
   const hand = h.home.outside();
-  assert.deepEqual(hand.edits, [{ path: NOTE, text: 'by hand\n' }]);
+  assert.deepEqual(hand.edits, [{ path: NOTE, text: 'by hand\n', kept: true }]);
   assert.equal(await h.home.read(NOTE), 'note\n');
   h.home.takeBranch();
+  h.home.forget(hand.edits);
   assert.deepEqual(h.home.outside(), { edits: [], unusable: [], branch: null });
   assert.equal(gitIn(h.root, 'status', '--porcelain'), '');
   gitIn(h.root, 'remote', 'add', 'origin', 'https://git.example/x');

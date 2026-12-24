@@ -304,6 +304,7 @@ export interface ProposalRecord {
   kind: ProposalKind;
   target: string;
   diff: string;
+  diffBlob?: Sha256;
   origin: Origin;
   source: Json;
   tainted: boolean;
@@ -332,7 +333,15 @@ export interface BotRecord {
   state: "active" | "archived" | "invalid" | "unknown";
   primary: boolean;
   spaces: Slug[];
-  look?: Json;
+  look?: BotLook;
+}
+
+/** By the names that the design gives them. One that a client does not know it draws as a plain shape. */
+export interface BotLook {
+  shape: string;
+  colour: string;
+  picture?: Sha256;
+  gone?: boolean;
 }
 
 /** read:<threadId>, unsent:<threadId> or roster. */
@@ -775,6 +784,7 @@ export interface SignInCard {
 export interface ProposalCard {
   proposalId: ProposalId;
   diff: string;
+  diffBlob?: Sha256;
   contradicts?: string;
   oneLine?: string;
 }
@@ -1229,6 +1239,7 @@ export interface ProposalResolveRequest {
 export interface ProposalResolveAnswer {
   proposal: ProposalRecord;
   commit?: string;
+  pendingId?: string;
 }
 
 /** All items are of one kind and count as one change (R-143). */
@@ -2298,8 +2309,8 @@ export interface RecipeVoice {
 }
 
 export interface RecipeLook {
+  shape: string;
   colour: string;
-  symbol: string;
 }
 
 export interface RecipeProfile {
@@ -2525,6 +2536,7 @@ export interface ReceivedTypes {
   "ProposalRecord": ProposalRecord;
   "DeviceRecord": DeviceRecord;
   "BotRecord": BotRecord;
+  "BotLook": BotLook;
   "OwnerStateKey": OwnerStateKey;
   "OwnerStateEntry": OwnerStateEntry;
   "ReadMark": ReadMark;

@@ -1,3 +1,5 @@
+import type { JsonObject } from '@xinu/proto';
+
 /** What to put in the place of the lines `from` to `to` (not included) of the old text. */
 export interface Hunk {
   from: number;
@@ -85,16 +87,28 @@ export function merged(base: string, mine: string, theirs: string): string | nul
   const out: string[] = [];
   let from = 0;
   for (const h of all) {
-    out.push(...lines.slice(from, h.from), ...h.lines);
+    out.push(lines.slice(from, h.from).join(''), h.lines.join(''));
     from = h.to;
   }
-  return [...out, ...lines.slice(from)].join('');
+  return out.join('') + lines.slice(from).join('');
 }
 const isSame = (a: Hunk, b: Hunk): boolean =>
   a.from === b.from &&
   a.to === b.to &&
   a.lines.length === b.lines.length &&
   a.lines.every((l, i) => l === b.lines[i]);
+
+/** What a change does, wherever its lines stand by now: the lines it takes, those it puts there, and their neighbours. */
+export function wishOf(before: string | null, after: string | null): JsonObject {
+  const [a, b] = [linesOf(before ?? ''), linesOf(after ?? '')];
+  return {
+    ...{ isNew: before === null, isGone: after === null },
+    hunks: hunksOf(a, b).map((h) => ({
+      ...{ after: a[h.from - 1] ?? null, takes: a.slice(h.from, h.to) },
+      ...{ puts: [...h.lines], before: a[h.to] ?? null },
+    })),
+  };
+}
 
 const CONTEXT = 3;
 /** Follows a line that ends its file without a line break. */
@@ -111,18 +125,23 @@ export function diffOf(path: string, before: string | null, after: string | null
     const from = Math.max(0, first.from - CONTEXT);
     const to = Math.min(a.length, last.to + CONTEXT);
     const body: string[] = [];
+    // One by one, as a file may have more lines than a call takes arguments.
+    const put = (sign: string, some: readonly string[]): void => {
+      for (const line of some) body.push(shown(sign, line));
+    };
     let at = from;
     let added = 0;
     for (const h of group) {
-      body.push(...a.slice(at, h.from).map((l) => shown(' ', l)));
-      body.push(...a.slice(h.from, h.to).map((l) => shown('-', l)), ...h.lines.map((l) => shown('+', l)));
+      put(' ', a.slice(at, h.from));
+      put('-', a.slice(h.from, h.to));
+      put('+', h.lines);
       added += h.lines.length - (h.to - h.from);
       at = h.to;
     }
-    body.push(...a.slice(at, to).map((l) => shown(' ', l)));
+    put(' ', a.slice(at, to));
     const count = to - from;
     const place = (start: number, n: number): string => `${n === 0 ? start : start + 1},${n}`;
-    out.push(`@@ -${place(from, count)} +${place(from + shift, count + added)} @@`, ...body);
+    out.push(`@@ -${place(from, count)} +${place(from + shift, count + added)} @@`, body.join('\n'));
     shift += added;
   }
   return `${out.join('\n')}\n`;

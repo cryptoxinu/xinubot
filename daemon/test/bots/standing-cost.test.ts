@@ -15,8 +15,10 @@ import { fakeTool } from '../support/tool-start.ts';
 test('prefix.starters: each starter bot is under the cap of a prefix', async (t) => {
   const b = await botsStart(t);
   for (const slug of starters())
-    await b.made(`the-${slug}`, { spaces: ['work', 'personal'], recipe: starter(slug) });
-  const index = b.read((r) => spaceIndex(r, b.port('roster'), 'personal'));
+    await b.made(`the-${slug}`, {
+      ...{ spaces: ['work', 'personal'], recipe: starter(slug), name: `The ${slug}` },
+    });
+  const index = b.read((r) => spaceIndex(r, b.port('homeRepo'), b.port('roster'), 'personal'));
   const core = TOOL_ORDER.map((name) => fakeTool(name, { do: {} }));
   for (const slug of starters()) {
     const { prefix, over } = assemble({

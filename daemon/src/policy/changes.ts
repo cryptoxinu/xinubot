@@ -1,23 +1,30 @@
-import type { AutomationRef, Json, OwnerSigned, PolicyPendingAnswer, SignedAuthority } from '@xinu/proto';
+import type {
+  AutomationRef,
+  Json,
+  Labels,
+  OwnerSigned,
+  PolicyPendingAnswer,
+  SignedAuthority,
+} from '@xinu/proto';
 import { isLocalOnlyKey } from './settings.ts';
 import { canonicalJson, parseSignedBody, sha256Hex } from '@xinu/proto/signing';
-import { type Reader, meta } from '../engine/rows.ts';
+import { type Reader, epochOf, meta } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Row, Tx } from '../store/index.ts';
 import type { Bots } from './bots.ts';
 import { sameJson } from './case.ts';
+import { settleCards } from './proposal-cards.ts';
 import { type RulesFile, settleEntries } from './file-state.ts';
 import type { LedgerPort } from '../gateway/ports.ts';
 import { proposalRecord } from '../gateway/records.ts';
 import { checkSigned } from './keys.ts';
 import { checkMinted, putGrant } from './minting.ts';
 import { type ChangeRule, applierOf, changeRulesOf } from './registries.ts';
-import { HOST_APPROVAL, type KeptSignature, hostMayApprove } from './signed-items.ts';
+import { HOST_APPROVAL, type KeptSignature, endedRights, hostMayApprove } from './signed-items.ts';
 import {
   type SettingItem,
-  diffOf,
   folderDiff,
   folderItem,
   grantText,
@@ -28,12 +35,14 @@ import {
 } from './staging.ts';
 import type { AutomationDigests, Grants, OwnerBodyOf } from './types.ts';
 import {
+  type Asked,
   type FileChange,
   type FileLine,
   type Waiting,
   fileText,
   grantsOf,
   itemsOf,
+  itemsText,
   shownLines,
   targetOf,
 } from './waiting.ts';
@@ -76,18 +85,50 @@ export class PolicyChanges {
     }
     const items = settingItems(given).map((i) => wholeEntry(t, i));
     checkItems(t, items);
-    const waiting: Waiting = { of: 'items', items, policyVersion: policyVersion(t) };
+    const waiting = { of: 'items' as const, items, policyVersion: policyVersion(t) };
     if (items.every(keepsHere)) return this.#keepHere(t, waiting, items, deviceId);
     const automations = this.#affected(t, items);
     return {
-      ...this.#keep(t, waiting, diffOf(t, items)),
+      ...this.#keep(t, waiting, itemsText(t, waiting)),
       ...(automations.length === 0 ? {} : { automations }),
     };
   }
 
+  /**
+   * What a bot asks for in a talk. It waits as if the owner had begun it, with a card in that talk that leads to the
+   * sheet, and holds only when the owner signs it. The same wish of a talk is there once.
+   */
+  stageFor(t: Tx, given: readonly Json[], asked: Asked, labels: Labels): string {
+    const items = settingItems(given).map((i) => wholeEntry(t, i));
+    checkItems(t, items);
+    const isSame = (w: Waiting): boolean =>
+      w.of === 'items' && w.threadId === asked.threadId && sameJson(w.items, items);
+    const open = this.#waitingRows(t).find(({ w }) => isSame(w));
+    if (open !== undefined) return open.id;
+    const declined = t
+      .prepare(
+        `SELECT source FROM proposals WHERE kind = 'rule' AND state = 'rejected' AND json_extract(source, '$.runId') = ?`,
+      )
+      .all([asked.runId]);
+    if (declined.some((x) => isSame(JSON.parse(String(x['source'])) as Waiting)))
+      throw new XinuError('conflict', 'the owner did not want this', { reason: 'rejected_before' });
+    const waiting = { of: 'items' as const, items, policyVersion: policyVersion(t), ...asked };
+    const { pendingId, diff } = this.#keep(t, waiting, itemsText(t, waiting));
+    t.putCard({
+      ...{ kind: 'proposal', threadId: asked.threadId, runId: asked.runId, createdBy: 'engine', labels },
+      body: { proposalId: pendingId, diff, oneLine: asked.reason },
+    });
+    return pendingId;
+  }
+
   /** A space that is kept on this Mac gives nobody more, so it holds at once (R-266). Off again is signed. */
-  #keepHere(t: Tx, waiting: Waiting, items: readonly SettingItem[], deviceId: string): PolicyPendingAnswer {
-    const { pendingId, diff, diffDigest } = this.#keep(t, waiting, diffOf(t, items));
+  #keepHere(
+    t: Tx,
+    waiting: Extract<Waiting, { of: 'items' }>,
+    items: readonly SettingItem[],
+    deviceId: string,
+  ): PolicyPendingAnswer {
+    const { pendingId, diff, diffDigest } = this.#keep(t, waiting, itemsText(t, waiting));
     for (const item of items) this.#apply(t, item, deviceId, null);
     const version = policyVersion(t) + 1;
     this.#bump(t, version);
@@ -104,6 +145,38 @@ export class PolicyChanges {
   #lapseShown(t: Tx): void {
     for (const { id, w } of this.#waitingRows(t))
       if ('policyVersion' in w) this.#settle(t, id, 'lapsed', null);
+    this.offerAgain(t);
+  }
+
+  /**
+   * After a restore, or when a key has ended: what bots had by signatures that no longer count, all of them in one change
+   * that is signed once. It is asked for until the owner signs or declines it.
+   */
+  offerAgain(t: Tx): void {
+    const [epoch, version] = [epochOf(t), policyVersion(t)];
+    const ended = endedRights(t);
+    const items = ended.flatMap((i) => stillFit(t, i, ended));
+    let isAsked = false;
+    for (const { id, w } of this.#waitingRows(t)) {
+      if (w.of !== 'items' || w.again === undefined) continue;
+      const stands = w.policyVersion === version && w.again.epoch === epoch && sameJson(w.items, items);
+      if (stands) isAsked = true;
+      else this.#settle(t, id, 'lapsed', null);
+    }
+    if (isAsked || items.length === 0 || this.#wasDeclined(t, items, epoch)) return;
+    const waiting = { of: 'items' as const, items, policyVersion: version, again: { epoch } };
+    this.#keep(t, waiting, itemsText(t, waiting));
+  }
+  #wasDeclined(t: Tx, items: readonly SettingItem[], epoch: number): boolean {
+    const declined = t
+      .prepare(
+        `SELECT source FROM proposals WHERE kind = 'rule' AND state = 'rejected'
+           AND json_extract(source, '$.again.epoch') = ?`,
+      )
+      .all([epoch])
+      .map((x) => JSON.parse(String(x['source'])) as Waiting)
+      .flatMap(itemsOf);
+    return items.every((i) => declined.some((d) => sameJson(d, i)));
   }
 
   /** What a file on the disk asks for now, in the place of what it asked for before. */
@@ -147,7 +220,10 @@ export class PolicyChanges {
     if (t.clean(diff) !== diff || t.clean(source) !== source)
       throw new XinuError('invalid_argument', 'a rule holds no secret');
     // What was changed on the disk could have been changed by any program.
-    const [origin, tainted] = waiting.of === 'file' ? ['untrusted', 1] : ['owner', 0];
+    const [origin, tainted] =
+      waiting.of === 'file'
+        ? ['untrusted', 1]
+        : ['again' in waiting ? 'system' : 'runId' in waiting ? 'agent' : 'owner', 0];
     t.prepare(
       `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, wanted_count, state, created_at)
        VALUES (?, 'rule', ?, ?, ?, ?, ?, 0, 'open', ?)`,
@@ -176,7 +252,7 @@ export class PolicyChanges {
         policyVersion: version,
       });
     const diff = String(row['diff']);
-    const text = waiting.of === 'file' ? fileText(t, waiting) : diffOf(t, waiting.items);
+    const text = waiting.of === 'file' ? fileText(t, waiting) : itemsText(t, waiting);
     if (body.diffDigest !== sha256Hex(diff) || diff !== text)
       throw new XinuError('approval_mismatch', 'the change is not the one that was shown');
     const items = itemsOf(waiting);
@@ -260,7 +336,10 @@ export class PolicyChanges {
       .prepare("SELECT id FROM proposals WHERE kind = 'rule' AND state = 'open' AND target = ?")
       .get([`folder:${body.folderId}`]);
     const { waiting } = this.#open(t, String(row?.['id'] ?? ''));
-    if (waiting.of !== 'folder' || waiting.item.path !== body.path || waiting.item.access !== body.access)
+    const same = (['path', 'access', 'space'] as const).every(
+      (k) => waiting.of === 'folder' && waiting.item[k] === body[k],
+    );
+    if (waiting.of !== 'folder' || !same)
       throw new XinuError('approval_mismatch', 'another folder was signed');
     const applier = applierOf('folder', '');
     if (applier === undefined) throw new XinuError('unsupported', 'no part of this version reads folders');
@@ -270,7 +349,8 @@ export class PolicyChanges {
     this.#o.audit.append(t, {
       kind: 'policy',
       body: {
-        ...{ folderId: body.folderId, access: body.access, deviceId: body.deviceId, keyId: signed.keyId },
+        ...{ folderId: body.folderId, access: body.access, space: body.space },
+        ...{ deviceId: body.deviceId, keyId: signed.keyId },
         policyVersion: policyVersion(t),
       },
     });
@@ -294,9 +374,10 @@ export class PolicyChanges {
     return true;
   }
 
-  /** Those that wait, for `GET /policy`. */
-  waiting(r: Reader): Json[] {
-    return this.#waitingRows(r).map(({ id, w, diff, createdAt }) => {
+  /** Those that wait, for `GET /policy`. `sees`: whether this device may be told of it. */
+  waiting(r: Reader, sees: (id: string) => boolean): Json[] {
+    const rows = this.#waitingRows(r).filter(({ id }) => sees(id));
+    return rows.map(({ id, w, diff, createdAt }) => {
       const automations = this.#affected(r, itemsOf(w));
       return {
         ...{ pendingId: id, diff, diffDigest: sha256Hex(diff), createdAt, fromDisk: w.of === 'file' },
@@ -309,11 +390,11 @@ export class PolicyChanges {
     });
   }
 
-  /** What nobody has confirmed for a week is asked for again when it is still wanted. An edited file still stands. */
+  /** What nobody has confirmed for a week is asked for again when it is still wanted. Some of it still stands. */
   sweep(t: Tx): void {
     const old = this.#o.clock.now() - KEEP_MS;
     for (const { id, w, createdAt } of this.#waitingRows(t))
-      if (w.of !== 'file' && createdAt <= old) this.#settle(t, id, 'lapsed', null);
+      if (w.of !== 'file' && !('again' in w) && createdAt <= old) this.#settle(t, id, 'lapsed', null);
   }
 
   #waitingRows(r: Reader): { id: string; w: Waiting; diff: string; createdAt: number }[] {
@@ -387,6 +468,7 @@ export class PolicyChanges {
   #settle(t: Tx, id: string, state: 'accepted' | 'rejected' | 'lapsed', by: string | null): void {
     t.prepare('UPDATE proposals SET state = ?, decided_by = ? WHERE id = ?').run([state, by, id]);
     this.#tell(t, 'proposal.resolved', id);
+    settleCards(t, id, state, by);
   }
 
   #tell(t: Tx, type: 'proposal.created' | 'proposal.resolved', id: string): void {
@@ -401,6 +483,24 @@ const keepsHere = ({ kind, key, value }: SettingItem): boolean =>
 
 function checkItems(t: Tx, items: readonly SettingItem[]): void {
   for (const i of items) for (const rule of changeRulesOf(i.kind, i.key)) rule.check?.(t, i, items);
+}
+/** The item as it can be asked for now: a list without what is gone meanwhile, and nothing when nothing is left. */
+function stillFit(t: Tx, item: SettingItem, all: readonly SettingItem[]): SettingItem[] {
+  if (isStillFit(t, item, all)) return [item];
+  if (!Array.isArray(item.value)) return [];
+  const value = item.value.filter((x) => isStillFit(t, { ...item, value: [x] }, all));
+  const left = { ...item, value };
+  return value.length > 0 && isStillFit(t, left, all) ? [left] : [];
+}
+/** What it names may be gone since, and then nobody can sign it. */
+function isStillFit(t: Tx, item: SettingItem, all: readonly SettingItem[]): boolean {
+  try {
+    for (const rule of changeRulesOf(item.kind, item.key)) rule.check?.(t, item, all);
+    return true;
+  } catch (e) {
+    if (e instanceof XinuError) return false;
+    throw e;
+  }
 }
 
 function grantIdOf(s: SignedAuthority): string {

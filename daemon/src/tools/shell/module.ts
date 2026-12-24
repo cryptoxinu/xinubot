@@ -1,14 +1,17 @@
-import { readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { XinuError } from '../../errors.ts';
 import { putNotice } from '../../engine/health.ts';
-import type { DaemonModule } from '../../host.ts';
+import type { DaemonModule, Host } from '../../host.ts';
+import type { Clock } from '../../ports.ts';
 import { registerFacts, registerSubjectRule } from '../../policy/index.ts';
+import type { Tx } from '../../store/index.ts';
 import type {} from '../core-tools.ts';
 import type { FileParts } from '../files/parts.ts';
 import { canary } from './canary.ts';
 import { developerTools } from './developer.ts';
 import { type ShellParser, shellParser } from './parse.ts';
+import { ownRuntime } from './runtime.ts';
+import type { KeeperParts } from './keeper-link.ts';
 import { MacSandbox, type SandboxRunner, endLeftovers } from './runner.ts';
 import { commandSubjects, shellTool } from './tool.ts';
 
@@ -18,24 +21,81 @@ declare module '../../host.ts' {
   }
 }
 
-/** For tests: what the start tries, in the place of the real one. */
-type Canary = typeof canary;
+/** For tests: other parts in the place of the real ones. */
+export interface ShellTestParts {
+  /** What the start tries. */
+  canary?: typeof canary;
+  keeper?: KeeperParts['keeper'];
+  /** Between two looks for something that could not be ended. */
+  againMs?: number;
+}
 
 /**
  * The tool `shell`. It has a module of its own, so that a sandbox that cannot be tried or does not hold takes commands
  * away and nothing else (rule 20).
  */
-export function coreShellModule(o: { folder: string; canary?: Canary }): DaemonModule {
+export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonModule {
   let sandbox: MacSandbox | null = null;
   let parse: ShellParser | null = null;
   const developer = developerTools();
   const workspaces = join(o.folder, 'workspaces');
+  const kept = {
+    records: join(o.folder, 'run', 'processes'),
+    ...(o.keeper === undefined ? {} : { keeper: o.keeper }),
+  };
+  /** The jobs that the look for what others left behind must not touch. */
+  const atWork = new Set<string>();
+  /** Counts the finds, so that a look which was under way at one does not open the shell again. */
+  let finds = 0;
+  /** One notice for one event, also when the owner has put it away. */
+  let isTold = false;
+  let next: ReturnType<Clock['setTimer']> | null = null;
+
+  /** Ends what is left of earlier jobs, and lets commands run when nothing is left and the sandbox holds. */
+  async function look(h: Host, mac: MacSandbox, signal: AbortSignal): Promise<void> {
+    const before = finds;
+    const alive = await endLeftovers(workspaces, { clock: h.clock, log: h.log, ...kept, atWork });
+    if (signal.aborted || finds !== before) return;
+    const files = h.port('workspace');
+    for (const runId of alive) files.hold(runId);
+    if (alive.length > 0) return later(h, mac, signal);
+    files.releaseAll();
+    const worked = await (o.canary ?? canary)(mac, join(workspaces, '.canary', 'jobs', 'one'), signal);
+    if (signal.aborted || finds !== before) return;
+    // The job that left it has not come to its end yet. When it does, `onAlive` holds its workspace.
+    if (mac.hasAlive) return later(h, mac, signal);
+    mac.holds(worked.length === 0);
+    isTold = false;
+    h.store.tx((tx) => {
+      settle(tx, STILL_ALIVE.code);
+      if (worked.length > 0) tell(tx, NOT_HOLDING);
+      else settle(tx, NOT_HOLDING.code);
+    });
+    if (worked.length > 0)
+      h.log.error('shell.canary', new XinuError('sandbox_unavailable', 'the sandbox does not hold'), {
+        worked: worked.join(' '),
+      });
+  }
+  /** Something could not be ended: no commands until a later look finds nothing of it. */
+  function later(h: Host, mac: MacSandbox, signal: AbortSignal): void {
+    finds += 1;
+    mac.holds(false);
+    if (!isTold) isTold = h.store.tx((tx) => tell(tx, STILL_ALIVE));
+    next?.cancel();
+    next = h.clock.setTimer(o.againMs ?? AGAIN_MS, () => {
+      look(h, mac, signal).catch((e: unknown) => {
+        h.log.error('shell.look', e);
+        if (!signal.aborted) later(h, mac, signal);
+      });
+    });
+  }
+  const stopping = new AbortController();
   return {
     name: 'core-shell',
     core: false,
     requires: ['toolRegistry', 'fileParts'],
     wire(h) {
-      const mac = new MacSandbox({ clock: h.clock, log: h.log, developer });
+      const mac = new MacSandbox({ clock: h.clock, log: h.log, developer, runtime: ownRuntime(), ...kept });
       sandbox = mac;
       h.provide('sandbox', mac);
       let parts: FileParts | null = null;
@@ -46,7 +106,13 @@ export function coreShellModule(o: { folder: string; canary?: Canary }): DaemonM
         r.register(
           shellTool({
             ...{ ...parts, sandbox: mac, developer },
-            ...{ parser: () => parse, redactor: () => h.port('redactor') },
+            ...{ parser: () => parse, redactor: () => h.port('redactor'), data: o.folder },
+            atWork,
+            onAlive(runId, folder) {
+              mac.takeOver(folder);
+              h.port('workspace').hold(runId);
+              later(h, mac, stopping.signal);
+            },
           }),
         );
       });
@@ -61,45 +127,37 @@ export function coreShellModule(o: { folder: string; canary?: Canary }): DaemonM
       parse = loaded;
       // Elsewhere there is no sandbox, and the tool says so.
       if (process.platform !== 'darwin') return;
-      await endLeftovers(workspaces, h.log);
-      dropOutputs(workspaces);
-      const worked = await (o.canary ?? canary)(mac, join(workspaces, '.canary'), t.signal);
-      if (!t.live()) return;
-      mac.holds(worked.length === 0);
-      if (worked.length === 0) return;
-      h.log.error('shell.canary', new XinuError('sandbox_unavailable', 'the sandbox does not hold'), {
-        worked: worked.join(' '),
-      });
-      h.store.tx((tx) => {
-        const open = tx
-          .prepare(
-            "SELECT 1 AS n FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ?",
-          )
-          .get([NOTICE.code]);
-        if (open === undefined) putNotice(tx, NOTICE);
-      });
+      await look(h, mac, AbortSignal.any([t.signal, stopping.signal]));
     },
     async stop() {
+      stopping.abort();
+      next?.cancel();
       await sandbox?.stop();
     },
   };
 }
 
-const NOTICE = {
+const AGAIN_MS = 60_000;
+const NOT_HOLDING = {
   code: 'sandbox_off',
-  text: 'Bots run no commands for now: a test at the start showed that the sandbox of this Mac does not hold. Everything else works.',
+  text: 'Bots run no commands for now: a test showed that the sandbox of this Mac does not hold. Everything else works.',
+};
+const STILL_ALIVE = {
+  code: 'job_alive',
+  text: 'Bots run no commands for now: a program that one of them started could not be ended. It has no network and can no longer write files in its workspace. Commands come back by themselves once it is gone; a restart of the Mac ends it for certain.',
 };
 
-/** What a job had written when the daemon died was not looked through for secrets, so it goes. */
-function dropOutputs(folder: string): void {
-  const names = (path: string): string[] => {
-    try {
-      return readdirSync(path);
-    } catch {
-      return [];
-    }
-  };
-  for (const run of names(folder))
-    for (const job of names(join(folder, run, 'jobs')))
-      rmSync(join(folder, run, 'jobs', job, 'output'), { force: true });
+const openNotices = (t: Tx, code: string): string[] =>
+  t
+    .prepare(
+      "SELECT id FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ?",
+    )
+    .all([code])
+    .map((row) => String(row['id']));
+/** Once, however often it is found. False when there is no place for a notice yet. */
+function tell(t: Tx, notice: { code: string; text: string }): boolean {
+  return openNotices(t, notice.code).length > 0 || putNotice(t, notice) !== null;
+}
+function settle(t: Tx, code: string): void {
+  for (const id of openNotices(t, code)) t.updateCard(id, { state: 'resolved', resolvedBy: null });
 }

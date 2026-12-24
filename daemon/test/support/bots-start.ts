@@ -1,6 +1,6 @@
-import fs, { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type {
   ApprovalDecision,
@@ -8,6 +8,7 @@ import type {
   FileEditAnswer,
   Json,
   JsonObject,
+  Labels,
   PolicyPendingAnswer,
   ProposalRecord,
 } from '@xinu/proto';
@@ -39,6 +40,7 @@ interface Said {
 interface Report {
   proposalId: string;
   error?: string;
+  details?: JsonObject;
 }
 
 export interface BotsTest extends PolicyTest {
@@ -60,11 +62,23 @@ export interface BotsTest extends PolicyTest {
   accept(id: string, o?: JsonObject & { plain?: true }): Promise<JsonObject>;
   reject(id: string): Promise<JsonObject>;
   /** Hands a recipe over and waits for the report. */
-  bring(recipe: unknown, slug: string, spaces?: string[]): Promise<{ state: string; report: Report }>;
-  /** A bot from a recipe that the owner signed. */
-  made(slug: string, o?: { spaces?: string[]; recipe?: Partial<BotRecipe> }): Promise<void>;
+  bring(
+    recipe: unknown,
+    slug: string,
+    spaces?: string[],
+    name?: string,
+  ): Promise<{ state: string; report: Report }>;
+  /** A bot from a recipe that the owner signed. Unless its recipe has a profile, it is called as its short name. */
+  made(slug: string, o?: { spaces?: string[]; recipe?: Partial<BotRecipe>; name?: string }): Promise<void>;
   /** A call of `bot_admin`, as the executor makes it for this run. */
   admin(w: AtWork, op: string, args: JsonObject): Promise<Said>;
+  /** The same with the labels of the result. */
+  result(
+    w: AtWork,
+    op: string,
+    args: JsonObject,
+    more?: Partial<ToolContext>,
+  ): Promise<{ said: Json; labels: Labels | undefined }>;
   /** Asks for a bot and answers. Nothing is sent when `decision` is null. */
   create(w: AtWork, args: JsonObject, decision: ApprovalDecision | null): Promise<Done & { said?: Said }>;
   /** How many commits there are. */
@@ -135,7 +149,10 @@ export async function botsStart(
   const b: BotsTest = Object.assign(p, {
     root,
     onDisk: (path: string) => (existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null),
-    write: (path: string, text: string) => writeFileSync(join(root, path), text),
+    write: (path: string, text: string) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    },
     text: (path: string) => p.read((r) => home().view(r)?.read(path) ?? null),
     commitOf: (path: string) => p.read((r) => home().lastChange(r, path)?.commit ?? ''),
     edit: (path: string, text: string | null, baseCommit = b.commitOf(path)) =>
@@ -173,9 +190,13 @@ export async function botsStart(
       p.route('POST /proposals/{id}/resolve', {
         ...{ params: { id }, body: { decision: 'reject', clientOpId: 'op' } },
       }),
-    async bring(recipe: unknown, slug: string, spaces = ['work']) {
+    async bring(recipe: unknown, slug: string, spaces = ['work'], name?: string) {
       const { importId } = await p.route<{ importId: string }>('POST /imports', {
-        body: { kind: 'recipe', input: { slug, spaces, recipe }, clientOpId: 'op' },
+        body: {
+          kind: 'recipe',
+          input: { slug, spaces, recipe, ...(name === undefined ? {} : { name }) },
+          clientOpId: 'op',
+        },
       });
       for (;;) {
         await rest();
@@ -185,12 +206,18 @@ export async function botsStart(
         if (row.state !== 'reading') return row;
       }
     },
-    async made(slug: string, o: { spaces?: string[]; recipe?: Partial<BotRecipe> } = {}) {
-      const { report } = await b.bring({ ...RECIPE, ...o.recipe }, slug, o.spaces);
+    async made(slug: string, o: { spaces?: string[]; recipe?: Partial<BotRecipe>; name?: string } = {}) {
+      const called = slug.charAt(0).toUpperCase() + slug.slice(1).replaceAll('-', ' ');
+      const name = o.name ?? (o.recipe?.profile === undefined ? called : undefined);
+      const { report } = await b.bring({ ...RECIPE, ...o.recipe }, slug, o.spaces, name);
       await b.accept(report.proposalId);
     },
     admin: async (w: AtWork, op: string, args: JsonObject) =>
       saidIn(await tool().run(op, args, contextOf(w.ctx))),
+    async result(w: AtWork, op: string, args: JsonObject, more?: Partial<ToolContext>) {
+      const r = await tool().run(op, args, contextOf(w.ctx, more));
+      return { said: saidIn(r) as unknown as Json, labels: r.labels };
+    },
     async create(w: AtWork, args: JsonObject, decision: ApprovalDecision | null) {
       const facts = await tool().facts?.('create', args, contextOf(w.ctx));
       if (facts === undefined) throw new Error('no facts');

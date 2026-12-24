@@ -92,6 +92,16 @@ export const originsOf = (r: Reader, path: string): Origin[] =>
     .all([path])
     .map((x) => x['origin'] as Origin);
 
+/** The changes of a file with words of these origins, the newest first. */
+export const changesFrom = (r: Reader, path: string, origins: readonly Origin[], limit: number): string[] =>
+  r
+    .prepare(
+      `SELECT c.change_id FROM home_paths AS p JOIN home_changes AS c ON c.n = p.n
+       WHERE p.path = ? AND c.origin IN (SELECT value FROM json_each(?)) ORDER BY c.n DESC LIMIT ?`,
+    )
+    .all([path, JSON.stringify(origins), limit])
+    .map((x) => String(x['change_id']));
+
 const MAX_REWRITES = 1000;
 /** By change id or commit id. A commit from before a purge leads to its successor. */
 export function findChange(r: Reader, id: string): LoggedChange | null {

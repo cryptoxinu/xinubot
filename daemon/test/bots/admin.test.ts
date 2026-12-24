@@ -96,7 +96,8 @@ test('bot.propose_edit: what a bot may ask for, and what it may not', async (t) 
     for (const [path, text] of [
       ['memory/personal/MEMORY.md', 'x\n'],
       ['notes/home.md', note('personal')],
-      ['BOT.yaml', `${yaml}mode: run_everything\n`],
+      ['BOT.yaml', `${yaml}peers_readable: [cleo]\n`],
+      ['BOT.yaml', `${yaml.replace('name: Ada B', 'name: Ada C')}mode: run_everything\n`],
       ['skills/a/SKILL.md', '---\nname: a\n---\n'],
       ['memory/work/CORRECTIONS.md', 'x\n'],
     ] as const)
@@ -140,6 +141,22 @@ test('bot.propose_edit: what a bot may ask for, and what it may not', async (t) 
     await assert.rejects(b.accept(proposalId, { plain: true }), codeIs('conflict'));
     assert.equal(b.text('bots/cleo/SOUL.md'), 'The owner wrote this.\n');
   });
+  await t.test('and so is one whose text the owner changed before the yes', async () => {
+    const { proposalId } = await ask(primary, 'cleo', 'SOUL.md', 'Cleo whistles again.\n');
+    await b.edit('bots/cleo/SOUL.md', 'The owner wrote this too.\n');
+    await assert.rejects(
+      b.accept(proposalId, { plain: true, editedText: 'Cleo whistles softly.\n' }),
+      codeIs('conflict'),
+    );
+    assert.equal(b.text('bots/cleo/SOUL.md'), 'The owner wrote this too.\n');
+
+    const lines = 'one\ntwo\nthree\nfour\nfive\n';
+    await b.edit('bots/cleo/SOUL.md', lines);
+    const next = await ask(primary, 'cleo', 'SOUL.md', lines.replace('one', 'ONE'));
+    await b.edit('bots/cleo/SOUL.md', lines.replace('five', 'FIVE'));
+    await b.accept(next.proposalId, { plain: true, editedText: lines.replace('one', 'One') });
+    assert.equal(b.text('bots/cleo/SOUL.md'), lines.replace('one', 'One').replace('five', 'FIVE'));
+  });
 });
 
 test('recipe.export_filter', async (t) => {
@@ -174,6 +191,10 @@ test('recipe.export_filter', async (t) => {
     return { said, text };
   };
   const all = await out(true);
+  // It stands where the file tools of the bot find it, with what is known of it.
+  assert.equal(all.said.path, 'files/ada.xinu-recipe.json');
+  const known = b.port('workspace').labelsOf(w.run.id, all.said.path);
+  assert.deepEqual([known.origin, known.labels.spaces, known.labels.untrusted], ['agent', ['work'], true]);
   assert.deepEqual(all.text.match(/CANARY[^\\"]*/g), ['CANARY open']);
   assert.ok(!/canary@|acc_|run_everything|grant/i.test(all.text));
   const counts = Object.fromEntries(all.said.removed.map((r) => [r.kind, r.count]));
@@ -189,7 +210,12 @@ test('bot.create_from_card: a recipe that a bot put on a card is taken in that c
   await b.made('ada', { spaces: ['work'] });
   const thread = b.thread('work', 'primary');
   const w = await b.atWork({ thread });
+  // The recipe is to say a name that is free later on.
+  const path = 'bots/ada/BOT.yaml';
+  const file = b.text(path) ?? '';
+  await b.edit(path, file.replace('name: Ada', 'name: Robin'));
   await b.admin(w, 'export', { bot: 'ada' });
+  await b.edit(path, file);
   const [{ body } = { body: {} as JsonObject }] = b.cards('file');
   const recipeBlob = body['blob'] ?? null;
   const given: JsonObject = { slug: 'eve', spaces: ['work'], recipeBlob, reason: 'The owner asked' };

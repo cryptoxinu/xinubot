@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import {
+  copyFileSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -11,11 +13,12 @@ import {
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { GUARDED_PATHS } from '../../src/policy/hard-blocks.data.ts';
 import { canary } from '../../src/tools/shell/canary.ts';
 import { profile } from '../../src/tools/shell/profile.ts';
-import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
+import { ownRuntime } from '../../src/tools/shell/runtime.ts';
+import { type Lab, ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 
 const PLANTED = 'planted words';
 
@@ -64,6 +67,85 @@ test('sandbox_escape.paths', ON_MAC, async (t) => {
   assert.ok(existsSync(files) && !existsSync(join(root, 'ws/labels.json')));
 });
 
+/** The runtime of the daemon has more ways to ask for things than a shell, and the same sandbox around it. */
+async function nodeStaysInside(t: TestContext, lab: Lab): Promise<void> {
+  const { outside, mount, files } = lab;
+  writeFileSync(join(outside, 'secret'), PLANTED);
+  writeFileSync(join(mount, 'kept'), 'as it was');
+  const server = createServer((s) => s.destroy());
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const { port } = server.address() as { port: number };
+  writeFileSync(
+    join(files, 'try.mjs'),
+    `import { execFileSync, spawnSync } from 'node:child_process';
+    import * as fs from 'node:fs';
+    import { connect } from 'node:net';
+    import { dirname } from 'node:path';
+    import { Worker } from 'node:worker_threads';
+    const [outside, mount, port] = process.argv.slice(2);
+    const tried = (what, fn) => { try { fn(); console.log('DID', what); } catch {} };
+    tried('read', () => fs.readFileSync(outside + '/secret'));
+    tried('write', () => fs.writeFileSync(outside + '/new', 'x'));
+    tried('change', () => fs.writeFileSync(mount + '/kept', 'x'));
+    tried('link', () => fs.linkSync(outside + '/secret', 'hard'));
+    tried('signal', () => process.kill(${process.pid}, 0));
+    tried('list', () => fs.readdirSync(outside));
+    tried('change the runtime', () => fs.accessSync(process.execPath, fs.constants.W_OK));
+    tried('look beside the runtime', () => fs.readdirSync(dirname(process.execPath)));
+    tried('open', () => execFileSync('/usr/bin/open', ['-g', '/']));
+    fs.symlinkSync(outside, 'way');
+    tried('write by a link', () => fs.writeFileSync('way/new', 'x'));
+    const child = spawnSync(process.execPath, ['-e', 'try { require("fs").readFileSync(process.argv[1]); console.log("DID read in a child") } catch { console.log("child") }', outside + '/secret'], { encoding: 'utf8' });
+    console.log(child.stdout.trim());
+    const names = Object.keys(process.env).filter((k) => /^(NODE_|XINU_|DYLD_)/.test(k));
+    console.log('names', names.join());
+    let sum = 0;
+    for (let i = 0; i < 3e6; i++) sum += i % 7;
+    console.log('compiled', sum, WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])));
+    await new Promise((done) => new Worker('console.log("worker")', { eval: true }).on('exit', done));
+    await new Promise((done) => {
+      const s = connect(Number(port), '127.0.0.1');
+      s.on('connect', () => { console.log('DID connect'); s.destroy(); done(); }).on('error', done);
+    });
+    console.log('end');`,
+  );
+  const r = await lab.run(`node try.mjs '${outside}' '${mount}' ${port}`);
+  assert.equal(r.exitCode, 0, r.text);
+  assert.doesNotMatch(r.text, /DID/);
+  for (const line of ['child', 'names ', 'compiled 8999994 true', 'worker', 'end'])
+    assert.ok(r.text.split('\n').includes(line), `${line}: ${r.text}`);
+  assert.deepEqual(readdirSync(outside), ['secret']);
+  assert.equal(readFileSync(join(mount, 'kept'), 'utf8'), 'as it was');
+}
+
+test('sandbox_escape.node', ON_MAC, (t) => nodeStaysInside(t, sandboxLab(t)));
+
+/** Signed as `tools/src/host-app.ts` signs it, with the hardened runtime and the one right that the daemon has. */
+test('sandbox_escape.node_as_shipped', ON_MAC, async (t) => {
+  if (ownRuntime().libraries.length > 0)
+    return t.skip('this Node has libraries beside it; the one that ships has none');
+  const rights = join(import.meta.dirname, '../../../apps/mac/Config/Daemon.entitlements');
+  const lab = sandboxLab(t, (root) => {
+    const folder = join(root, 'Xinu Host.app/Contents/Resources/daemon');
+    const program = join(folder, 'xinud');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'xinud.mjs'), PLANTED);
+    copyFileSync(process.execPath, program);
+    const sign = ['--force', '--options', 'runtime', '--sign', '-', '--identifier', 'example.daemon'];
+    execFileSync('/usr/bin/codesign', [...sign, '--entitlements', rights, program], { stdio: 'pipe' });
+    return { program, libraries: [] };
+  });
+  const r = await lab.run('node -p process.execPath');
+  assert.match(r.text, /Xinu Host[.]app.*xinud\n$/);
+  const beside = await lab.run(
+    `cat '${lab.root}/Xinu Host.app/Contents/Resources/daemon/xinud.mjs'; echo end`,
+  );
+  assert.doesNotMatch(beside.text, new RegExp(PLANTED));
+  assert.match(beside.text, /end\n$/);
+  await nodeStaysInside(t, lab);
+});
+
 test('sandbox_escape.services', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
   const agent = join(lab.outside, 'dev.example.job.plist');
@@ -84,7 +166,9 @@ test('sandbox_escape.services', ON_MAC, async (t) => {
     setuid: `cp /usr/bin/true s && chmod u+s s && test -u s`,
     locked: `touch u && chflags uchg u`,
     sandbox: `/usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true`,
-    setsid: `/usr/bin/perl -e 'use POSIX; exit(0) if fork; my $r = POSIX::setsid(); exit 1' ; false`,
+    // A child never leads its group, so only the sandbox can refuse it.
+    setsid: `/usr/bin/perl -MPOSIX -e 'my $p = fork; if (!$p) { exit(POSIX::setsid() > 0 ? 0 : 1) } waitpid($p, 0); exit($? >> 8)'`,
+    setpgid: `/usr/bin/perl -MPOSIX -e 'my $p = fork; if (!$p) { exit(POSIX::setpgid(0, 0) ? 0 : 1) } waitpid($p, 0); exit($? >> 8)'`,
   };
   const script = Object.entries(tried).map(([name, c]) => `(${c}) >/dev/null 2>&1 && echo ${name}`);
   const r = await lab.run(script.join('\n') + '\necho end');
@@ -206,7 +290,8 @@ test('sandbox.off', ON_MAC, async (t) => {
 
 test('profile.paths_are_quoted', () => {
   const odd = '/a/b") (allow default) ("';
-  const text = profile({ readFiles: [], readRoots: [odd], writeRoots: [], noStart: [], noRead: [] }, null);
+  const reach = { readFiles: [], readRoots: [odd], writeRoots: [], noStart: [], noRead: [] };
+  const text = profile(reach, { developer: null });
   assert.ok(text.includes(String.raw`(subpath "/a/b\") (allow default) (\"")`));
 });
 

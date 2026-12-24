@@ -3,6 +3,7 @@ import * as valid from '@xinu/proto/validators';
 import { XinuError } from '../errors.ts';
 import { isToolName, writeBot } from './bot-file.ts';
 import { withFront } from './front-matter.ts';
+import { TakenNames } from './home-paths.ts';
 import type { HomeFile } from './home-repo.ts';
 import type { NewBot } from './new-bot.ts';
 
@@ -118,6 +119,8 @@ export function folderOf(
   recipe: BotRecipe,
   o: {
     slug: string;
+    /** In the place of the one that the recipe says. */
+    name?: string;
     /** The first takes the memory. */
     spaces: string[];
     /** Throws for a text that cannot stand at this path. */
@@ -129,6 +132,7 @@ export function folderOf(
   const root = `bots/${slug}`;
   const skipped: Skipped[] = [];
   const files = new Map<string, string>();
+  const names = new TakenNames();
   const { profile, memory } = recipe;
   const voices = (profile.voices ?? []).filter((v) => spaces.includes(v.space));
   if (voices.length < (profile.voices ?? []).length)
@@ -136,9 +140,13 @@ export function folderOf(
 
   const must = (path: string, text: string): void => {
     check(path, text);
+    names.add(path);
     files.set(path, text);
   };
-  must(`${root}/BOT.yaml`, botText(profile, voices, spaces, recipe.tools ?? []));
+  must(
+    `${root}/BOT.yaml`,
+    botText({ ...profile, name: o.name ?? profile.name }, voices, spaces, recipe.tools ?? []),
+  );
   must(`${root}/SOUL.md`, profile.soul);
   for (const s of spaces) must(`${root}/memory/${s}/MEMORY.md`, s === space ? memory.core : '');
 
@@ -148,8 +156,16 @@ export function folderOf(
       const made = make().map(({ path, text }) => ({ path, text: text ?? '' }));
       if (new Set([...files.keys(), ...made.map((f) => f.path)]).size < files.size + made.length)
         throw new XinuError('conflict', 'the name is there twice');
-      for (const f of made) check(f.path, f.text);
-      for (const f of made) files.set(f.path, f.text);
+      const own = new TakenNames();
+      for (const f of made) {
+        check(f.path, f.text);
+        names.requireFree(f.path);
+        own.add(f.path);
+      }
+      for (const f of made) {
+        names.take(f.path);
+        files.set(f.path, f.text);
+      }
     } catch (e) {
       skipped.push({ what, why: e instanceof XinuError ? e.message : 'it cannot be read' });
     }

@@ -13,6 +13,7 @@ export type NewEvent = {
  * its JSON. So a page, a part of a snapshot and a frame stay about this small.
  */
 export const MAX_ITEM_BYTES = 1024 * 1024;
+const COUNTED: ReadonlySet<string> = new Set(['thread.updated', 'proposal.created', 'proposal.resolved']);
 /** What stands around the content of an item. */
 const ENVELOPE_BYTES = 1024;
 
@@ -58,8 +59,8 @@ export function append(o: Open, e: NewEvent): EventRow {
     )
     .run([seq, row.threadId ?? null, row.tseq ?? null, row.type, words, at, at]);
   o.events.push(row);
-  // A thread that is archived or comes back changes what the inbox counts.
-  if (e.type === 'thread.updated') o.inboxTouched = true;
+  // Others than cards and messages that change what the inbox counts: a thread that is archived or comes back.
+  if (COUNTED.has(e.type)) o.inboxTouched = true;
   return row;
 }
 

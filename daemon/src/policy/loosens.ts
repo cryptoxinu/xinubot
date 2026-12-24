@@ -1,6 +1,16 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { FIRST_BOT, isLocalOnlyKey, isSetting, MODES } from './settings.ts';
+import {
+  MODES,
+  isLocalOnlyKey,
+  isSetting,
+  modeOf,
+  primaryOf,
+  spacesOf,
+  spacesUnset,
+  toolsOf,
+  toolsUnset,
+} from './settings.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL, countingItems, countingValue } from './signed-items.ts';
 
 /** `<bot>/<space>/<tool>.<operation>`, where bot and space may be `*`. */
@@ -21,7 +31,11 @@ export function loosenedBy(r: Reader, items: readonly Change[]): Set<string> {
   const settings = items.filter((i) => i.kind === 'thing_setting' && SETTING_KEY.test(i.key));
   const loose = new Set(loosenedSettings(r, settings));
   for (const i of items)
-    if (!settings.includes(i) && isLooser(i, countingValue(r, i.kind, i.key))) loose.add(i.key);
+    if (
+      !settings.includes(i) &&
+      (i.kind === 'bot_permission' ? isLooserBot(r, i) : isLooser(i, countingValue(r, i.kind, i.key)))
+    )
+      loose.add(i.key);
   return loose;
 }
 
@@ -65,7 +79,6 @@ function loosenedSettings(r: Reader, changes: readonly Change[]): string[] {
 }
 
 function isLooser({ kind, key, value: after }: Change, before: unknown): boolean {
-  if (kind === 'bot_permission') return isLooserBot(key, before, after);
   if (kind !== 'thing_setting') return true;
   if (key === HOST_APPROVAL) return after !== null;
   if (key === 'undo_seconds')
@@ -74,15 +87,24 @@ function isLooser({ kind, key, value: after }: Change, before: unknown): boolean
   return true;
 }
 
-const modeRank = (mode: unknown): number => (MODES as readonly unknown[]).indexOf(mode ?? 'ask');
-/** Unset, a mode is `ask` and a list is empty, but for the first bot, which may ask for the use of any tool. */
-function isLooserBot(key: string, before: unknown, after: Json): boolean {
-  if (key.endsWith('.mode')) return modeRank(after) > modeRank(before);
-  if (key === `${FIRST_BOT}.tools.allow`) {
-    if (!Array.isArray(before)) return false;
-    if (!Array.isArray(after)) return true;
+/** Judged by what the bot has before and after, with what the first bot has of which nothing is said. */
+function isLooserBot(r: Reader, { key, value }: Change): boolean {
+  const dot = key.indexOf('.');
+  const [bot, right] = [key.slice(0, dot), key.slice(dot + 1)];
+  const isMore = (had: unknown, wanted: Json): boolean =>
+    !Array.isArray(wanted) || wanted.some((x) => !Array.isArray(had) || !had.includes(x));
+  switch (right) {
+    case 'mode':
+      return MODES.findIndex((m) => m === (value ?? 'ask')) > MODES.indexOf(modeOf(r, bot));
+    case 'tools.allow': {
+      const had = toolsOf(r, bot);
+      return had !== null && isMore(had, value ?? toolsUnset(bot));
+    }
+    case 'spaces':
+      return isMore(spacesOf(r, bot), value ?? spacesUnset(bot));
+    case 'primary':
+      return value !== null && primaryOf(r) !== bot;
+    default:
+      return value !== null && isMore(countingValue(r, 'bot_permission', key), value);
   }
-  if (after === null) return false;
-  const had: unknown[] = Array.isArray(before) ? before : [];
-  return !Array.isArray(after) || after.some((x) => !had.includes(x));
 }

@@ -5,14 +5,16 @@ import { filesWriteTool } from '../../../daemon/src/tools/files/files-write.ts';
 import { filesTool } from '../../../daemon/src/tools/files/files.ts';
 import { Tools } from '../../../daemon/src/tools/registry.ts';
 import { toolSearch } from '../../../daemon/src/tools/search.ts';
+import { developerTools } from '../../../daemon/src/tools/shell/developer.ts';
 import { shellTool } from '../../../daemon/src/tools/shell/tool.ts';
 import { TOOL_ORDER } from '../../../daemon/src/tools/tool-order.ts';
 import type { Tool } from '../../../daemon/src/tools/types.ts';
 
 /** Nothing here is run: a model is shown the tools, and what it calls is only looked at. */
-const unused = <T extends object>(): T =>
-  new Proxy({} as T, {
-    get() {
+const unused = <T extends object>(has: Partial<T> = {}): T =>
+  new Proxy(has as T, {
+    get(_, key) {
+      if (key in has) return has[key as keyof T];
       throw new Error('a tool of this set is only shown');
     },
   });
@@ -21,10 +23,10 @@ type Json = Tool['operations'][string]['schema'][string];
 
 const built: readonly Tool[] = [
   askOwnerTool(unused()),
-  sendCardTool(unused()),
+  sendCardTool(),
   filesTool(unused()),
   filesWriteTool(unused()),
-  shellTool(unused()),
+  shellTool(unused<Parameters<typeof shellTool>[0]>({ developer: developerTools() })),
   toolSearch(unused<{ tools: Tools } & Parameters<typeof toolSearch>[0]>()),
   toolCall,
 ];

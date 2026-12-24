@@ -235,7 +235,7 @@ function counting({
   }
   if (kind === 'bot_permission') {
     if (botItemCounts(key, trust)) return value;
-    return TOOLS_KEY.test(key) ? [] : undefined;
+    return trust === false && TOOLS_KEY.test(key) ? [] : undefined;
   }
   return undefined;
 }
@@ -249,12 +249,17 @@ export function countingValue(r: Reader, kind: string, key: string): Json | unde
   return item === null ? undefined : counting({ ...item, kind, value: item.value as Json });
 }
 
+/** The bot that every installation begins with. It has both spaces and may ask for any tool before anything is signed. */
+export const FIRST_BOT = 'primary';
 const TOOLS_KEY = /\.tools\.allow$/;
-/** What a bot is made of. It goes on as the owner signed it when the key or the data has changed since. */
-const KEPT_KEY = /\.(?:tools\.allow|spaces|primary)$/;
-/** Whether an item of a bot counts with what its signature is worth now. */
+const isListOfFirst = (key: string): boolean =>
+  key === `${FIRST_BOT}.tools.allow` || key === `${FIRST_BOT}.spaces`;
+/**
+ * Whether an item of a bot counts with what its signature is worth now. One whose signature has ended gives nothing. A
+ * list of the first bot only takes away from what it has without any, so that one goes on.
+ */
 export const botItemCounts = (key: string, trust: Trust): boolean =>
-  trust === 'in_force' || (trust === 'lapsed' && KEPT_KEY.test(key));
+  trust === 'in_force' || (trust === 'lapsed' && isListOfFirst(key));
 /** Whether an item of these kinds counts for nothing, or for less than it says, because of its signature. */
 export function isBroken(r: Reader, { kind, key, value, trust }: ItemInForce): boolean {
   if (trust === 'in_force') return false;
@@ -264,7 +269,7 @@ export function isBroken(r: Reader, { kind, key, value, trust }: ItemInForce): b
       if (key === 'undo_seconds') return typeof value === 'number' && value < DEFAULT_UNDO_SECONDS;
       return value === 'allow' || value === false;
     case 'bot_permission':
-      // So does a list of tools as long as it is the signed one.
+      // So does a list of the first bot.
       return !botItemCounts(key, trust) && !(Array.isArray(value) && value.length === 0);
     case 'provider_entry':
       return true;
@@ -283,3 +288,9 @@ export const brokenItems = (r: Reader): string[] =>
   itemsInForce(r)
     .filter((i) => isBroken(r, i))
     .map(({ key }) => key);
+
+/** What the owner once signed for bots and what gives them nothing now, as its signature has ended since. */
+export const endedRights = (r: Reader): { kind: 'bot_permission'; key: string; value: Json }[] =>
+  itemsInForce(r, 'bot_permission')
+    .filter((i) => i.trust === 'lapsed' && isBroken(r, i))
+    .map(({ key, value }) => ({ kind: 'bot_permission', key, value }));

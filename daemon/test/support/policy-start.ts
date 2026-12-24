@@ -19,6 +19,7 @@ import type { Engine } from '../../src/engine/engine.ts';
 import { engineModule, registerEffect } from '../../src/engine/module.ts';
 import { type Reader, epochOf, readAction, readRun } from '../../src/engine/rows.ts';
 import type { Action, Run, RunContext } from '../../src/engine/types.ts';
+import { RunWorkspaces } from '../../src/engine/workspace.ts';
 import type { DaemonModule, Host, ModuleEntry, PortMap, Running } from '../../src/host.ts';
 import { idMaker } from '../../src/ids.ts';
 import { offerOf } from '../../src/policy/approvals.ts';
@@ -190,6 +191,13 @@ export async function policyStart(
   const { clock } = f;
   let host: Host | null = null;
   let running: Running | null = null;
+  /** Of the core tools the real bots want no more than this, where the real ones are not there. */
+  const workspaces = fakeModule('workspaces', {
+    wire: (h) => {
+      const parts = { blobs: () => h.port('blobs'), store: () => h.store };
+      h.provide('workspace', new RunWorkspaces({ dataRoot: f.dir.root, ...parts }));
+    },
+  });
   const fakes = fakeModule('fakes', {
     core: true,
     wire(h) {
@@ -225,6 +233,7 @@ export async function policyStart(
       { module: policyModule({ dir: f.dir }), whenPaused: true },
       { module: engineModule({ folder: f.dir.root }), whenPaused: true },
       ...(o.bots === 'real' ? [{ module: botsModule({ dir: f.dir }), whenPaused: true as const }] : []),
+      ...(o.bots === 'real' && o.tools === undefined ? [{ module: workspaces }] : []),
       ...(o.more ?? []),
       ...(o.tools?.(f.dir) ?? []),
     ]);

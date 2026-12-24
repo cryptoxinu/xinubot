@@ -34,6 +34,13 @@ export * from './index.ts';
 
 const TRUST_EVENTS: ReadonlySet<string> = new Set(['device.changed', 'grant.changed']);
 
+const MOST_NAMED = 5;
+/** Of a right of a bot the bot, as it has several and all of them end together. */
+const nameOf = (key: string): string => {
+  const bot = /^([\w-]+)\.(?:spaces|primary|mode|tools\.\w+|peers_readable)$/.exec(key)?.[1];
+  return bot === undefined ? key : `the bot ${bot}`;
+};
+
 /** Everything between a bot and an effect outside: the policy, the approvals, the grants and the audit log. */
 export function policyModule(o: { dir: DataDir }): DaemonModule {
   let parts: ReturnType<typeof build> | null = null;
@@ -159,6 +166,7 @@ function build(h: Host, dir: DataDir) {
   registerSystemJob('policy.audit_chain', 'daily@04:10', () => whenBroken(auditLog.verify()));
   registerSystemJob('policy.upkeep', 'every@10m', async () => {
     upkeep();
+    offerAgain();
     await attachHost();
   });
 
@@ -185,11 +193,17 @@ function build(h: Host, dir: DataDir) {
   /** An item without a good signature is as if it were not there, and the owner hears of it (SH-14). */
   function checkItems(): void {
     store().tx((t) => {
-      const broken = brokenItems(t);
-      const detail = `not signed as they stand, so they do not count: ${broken.slice(0, 5).join(', ')}`;
+      const broken = [...new Set(brokenItems(t).map(nameOf))];
+      const more = broken.length > MOST_NAMED ? ` and ${broken.length - MOST_NAMED} more` : '';
+      const detail = `not signed as they stand, so they do not count: ${broken.slice(0, MOST_NAMED).join(', ')}${more}`;
       if (broken.length === 0) health.report(t, 'policy', 'ok');
       else health.report(t, 'policy', 'degraded', detail);
     });
+  }
+
+  /** Not before the bots are read, whose lane calls it at a start: a right of a bot that is gone is not asked for. */
+  function offerAgain(): void {
+    store().tx((t) => changes.offerAgain(t));
   }
 
   async function attachHost(): Promise<void> {
@@ -258,6 +272,7 @@ function build(h: Host, dir: DataDir) {
       safely('policy.renewal', () => store().tx((t) => renewal.refresh(t)));
     if (has((e) => e.type === 'grant.changed')) files.sync();
     if (has((e) => TRUST_EVENTS.has(e.type))) trust.changed();
+    if (has((e) => e.type === 'device.changed')) safely('policy.offer_again', offerAgain);
   }
 
   return { auditLog, approvals, grants, trust, saw, upkeep, attachHost, whenBroken };

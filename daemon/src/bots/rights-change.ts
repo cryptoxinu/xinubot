@@ -3,7 +3,7 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { dropItem, primaryKeys } from '../policy/bot-items.ts';
 import { type ChangedItem, onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
-import { FIRST_BOT, MODES } from '../policy/settings.ts';
+import { FIRST_BOT, MODES, toolsUnset } from '../policy/settings.ts';
 import type { Tx } from '../store/index.ts';
 import { isToolName, withRights } from './bot-file.ts';
 import type { Actor, HomeFile, HomeRepo } from './home-repo.ts';
@@ -19,6 +19,8 @@ export interface RightsParts {
   roster: Roster;
   /** Whether this is a tool of ours that is looked up when it is asked for. */
   isDeferred: (tool: string) => boolean;
+  /** Ends the runs that a bot has no right to any more. */
+  endRuns: (t: Tx) => void;
 }
 
 const wrong = (field: string, why: string): never => {
@@ -43,7 +45,7 @@ export class RightsChange {
   register(): void {
     const after = (t: Tx, items: readonly ChangedItem[], deviceId: string): void =>
       this.#after(t, items, deviceId);
-    onPolicyChange('bot_permission', { check: (t, i) => this.#check(t, i), after });
+    onPolicyChange('bot_permission', { check: (t, i, all) => this.#check(t, i, all), after });
     onPolicyChange('provider_entry', {
       after: (t, _, deviceId) => void this.copy(t, { kind: 'owner', deviceId }),
     });
@@ -52,7 +54,7 @@ export class RightsChange {
     );
   }
 
-  #check(t: Tx, { key, value }: ChangedItem): void {
+  #check(t: Tx, { key, value }: ChangedItem, all: readonly ChangedItem[]): void {
     const at = rightAt(key);
     if (at === null) return wrong('key', 'names no right of a bot');
     const { bot, right } = at;
@@ -60,7 +62,9 @@ export class RightsChange {
     if (there === null) throw new XinuError('not_found', 'there is no such bot', { bot });
     if (right === 'primary') {
       if (value !== true) wrong('primary', 'moves when another bot is made the primary one');
-      if (there.state !== 'active') throw new XinuError('conflict', 'this bot is not at work', { bot });
+      const getsSpace = all.some((i) => i.key === rightKey(bot, 'spaces') && i.value !== null);
+      if (there.state !== 'active' && !(there.file?.archived === false && getsSpace))
+        throw new XinuError('conflict', 'this bot is not at work', { bot });
       return;
     }
     if (value === null) {
@@ -92,6 +96,7 @@ export class RightsChange {
           "UPDATE runs SET mode = ? WHERE bot = ? AND state IN ('queued', 'running', 'needs_owner')",
         ).run([rightsOf(t, at.bot).mode, at.bot]);
     }
+    this.#o.endRuns(t);
     this.copy(t, { kind: 'owner', deviceId });
   }
 
@@ -136,9 +141,10 @@ function toolsAfter(
   const at = rightAt(key);
   if (at === null || (at.right !== 'allow' && at.right !== 'mode')) return null;
   const now = rightsOf(r, at.bot);
-  const next = <K extends keyof Rights>(right: K): Rights[K] => {
+  /** With what the bot has of which nothing is said, when the change takes the item away. */
+  const next = <K extends keyof Rights>(right: K, unset: Rights[K]): Rights[K] => {
     const item = all.find((i) => i.key === rightKey(at.bot, right));
-    return item === undefined ? now[right] : (item.value as Rights[K]);
+    return item === undefined ? now[right] : ((item.value ?? unset) as Rights[K]);
   };
-  return { bot: at.bot, tools: next('allow') ?? ['*'], mode: next('mode') ?? 'ask' };
+  return { bot: at.bot, tools: next('allow', toolsUnset(at.bot)) ?? ['*'], mode: next('mode', 'ask') };
 }

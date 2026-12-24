@@ -91,15 +91,15 @@ interface Deps {
 export function builtInSources(d: Deps): PromptSources {
   const own: PromptSources = {
     tools: () => ({ core: d.tools.all().filter((t) => t.load === 'always'), pinned: [] }),
-    owner: () => Promise.resolve({ profile: '', standing: '' }),
+    owner: () => Promise.resolve({ profile: '', standing: '', labels: NONE }),
     bot: (_, space) => {
       const model = modelsInForce(d.store(), space);
       if (model === null)
         return Promise.reject(new XinuError('provider_not_allowed', 'no model is set up to talk with'));
-      return Promise.resolve({ soul: d.texts.soul, voiceCard: d.texts.voiceCard, model });
+      return Promise.resolve({ soul: d.texts.soul, voiceCard: d.texts.voiceCard, model, labels: NONE });
     },
-    memory: () => Promise.resolve({ memory: '', spaceIndex: '' }),
-    indexes: () => Promise.resolve({ skills: '', connectors: '' }),
+    memory: () => Promise.resolve({ memory: '', spaceIndex: '', labels: NONE }),
+    indexes: () => Promise.resolve({ skills: '', connectors: '', labels: NONE }),
     volatile: () => Promise.resolve({ task: '', skills: '', recall: '', openLoops: '', labels: NONE }),
     opening: () => Promise.resolve({ text: '', labels: NONE, throughTseq: -1 }),
     kept: () => Promise.resolve({ text: '', labels: NONE }),

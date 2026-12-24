@@ -90,6 +90,23 @@ test('home.outside_edit', async (t) => {
     assert.equal(gitIn(b.root, 'status', '--porcelain'), '');
   });
 
+  await t.test('a commit by hand whose file was put back waits until it has its answer', async () => {
+    b.write(SOUL, 'By hand again.\n');
+    gitIn(b.root, 'add', SOUL);
+    gitIn(b.root, '-c', 'user.name=x', '-c', 'user.email=x@x.example', 'commit', '-qm', 'again');
+    b.write(SOUL, 'By hand.\n');
+    await look();
+    const [first] = b.proposals();
+    await look();
+    await b.crash();
+    await look();
+    const [p, ...others] = b.proposals();
+    assert.deepEqual([p?.id, others.length], [first?.id, 0]);
+    assert.equal(b.text(SOUL), 'By hand.\n');
+    await b.accept(p?.id ?? '', { plain: true });
+    assert.equal(b.onDisk(SOUL), 'By hand again.\n');
+  });
+
   await t.test('what cannot be used is told once and stays without effect', async () => {
     b.write('bots/primary/BOT.yaml', 'name: A\nname: B\n');
     await look();

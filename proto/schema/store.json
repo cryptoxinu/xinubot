@@ -804,6 +804,7 @@
         "contradicts": { "type": "text", "optional": true, "mark": "metadata" },
         "wanted_count": { "type": "integer", "mark": "metadata" },
         "last_wanted_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "diff_blob": { "type": "text", "optional": true, "mark": "metadata" },
         "state": { "type": "text", "values": ["open", "accepted", "rejected", "lapsed"], "mark": "metadata" },
         "decided_by": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },

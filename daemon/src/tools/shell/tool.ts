@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Effect, Json, JsonObject, Labels, Subject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
@@ -8,7 +8,7 @@ import { type FileParts, bytes, facts, joined, labelsOutside, provably } from '.
 import { NONE } from '../labels.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 import { classify } from './classify.ts';
-import { jobEnvironment } from './developer.ts';
+import { interpreters, jobEnvironment } from './developer.ts';
 import { takeOutput } from './output.ts';
 import type { ShellParser } from './parse.ts';
 import { type JobPlan, type RunArgs, planJob } from './plan.ts';
@@ -26,6 +26,12 @@ export interface ShellParts extends FileParts {
   parser: () => ShellParser | null;
   redactor: () => Redactor;
   developer: string | null;
+  /** The data folder of the daemon. */
+  data: string;
+  /** Closes what a job had that could not be ended, and tells the owner. */
+  onAlive: (runId: string, folder: string) => void;
+  /** The steps whose job is at work here, from before its folder is there until it is gone. */
+  atWork: Set<string>;
 }
 
 const LIMIT_WORDS: Readonly<Record<StoppedBy, string>> = {
@@ -86,6 +92,22 @@ export function shellTool(p: ShellParts): Tool {
 
     const root = await p.workspaces.open(ctx.runId);
     const folder = join(root, 'jobs', ctx.stepId);
+    p.atWork.add(ctx.stepId);
+    try {
+      return await inFolder({ plan, args, root, folder, reads }, ctx);
+    } finally {
+      p.atWork.delete(ctx.stepId);
+      // The command and its output can hold secrets, so nothing of them stays, however it ended.
+      if (p.sandbox.isAlive(folder)) p.onAlive(ctx.runId, folder);
+      else rmSync(folder, { recursive: true, force: true });
+    }
+  }
+
+  async function inFolder(
+    o: { plan: JobPlan; args: RunArgs; root: string; folder: string; reads: boolean },
+    ctx: ToolContext,
+  ): Promise<ToolResult> {
+    const { plan, args, root, folder, reads } = o;
     // What only reads has a folder of its own for what programs drop, so that several can run at once.
     const own = join(folder, 'tmp');
     mkdirSync(own, { recursive: true, mode: 0o700 });
@@ -95,15 +117,23 @@ export function shellTool(p: ShellParts): Tool {
     const { opaque } = plan.report;
     const reach = {
       readFiles: [],
-      readRoots: [...plan.mounts.map((f) => f.path), ...(reads ? [files, tmp] : [])],
+      readRoots: reads ? [files, tmp] : [],
       writeRoots: reads ? [own] : [files, tmp],
       noStart: plan.strange,
       noRead: opaque ? plan.strange : [],
+      owner: {
+        layers: p.folders
+          .layers(ctx.space)
+          .filter((l) => l.folder === null || plan.mounts.some((f) => f.id === l.folder?.id)),
+        data: realpathSync.native(p.data),
+      },
     };
     const mounted = plan.mounts.map((f) => labelsOutside({ folderId: f.id }));
     // A folder of the owner, or a file from outside that it could read, may be in all that it has written.
     const strange = mounted.length > 0 || (!opaque && plan.strange.length > 0);
     const before = reads ? null : p.workspaces.look(ctx.runId);
+    // What it could read, it could write into any file, and print.
+    const read = joined([p.workspaces.labelsIn(ctx.runId), ...mounted, { ...NONE, untrusted: true }]);
     let result: JobResult;
     let changed: string[] = [];
     try {
@@ -122,12 +152,11 @@ export function shellTool(p: ShellParts): Tool {
       if (before !== null)
         changed = await p.workspaces.noteChanged(ctx.runId, before, {
           origin: strange ? 'untrusted' : 'agent',
-          labels: joined([p.labels(ctx.threadId), ...mounted, { ...NONE, untrusted: true }]),
+          labels: joined([p.labels(ctx.threadId), read]),
         });
       rmSync(own, { recursive: true, force: true });
     }
-    // What it could read, it could print.
-    const labels = joined([p.workspaces.labelsIn(ctx.runId), ...mounted, { ...NONE, untrusted: true }]);
+    const labels = joined([p.workspaces.labelsIn(ctx.runId), read]);
     const output = await takeOutput(result.output, {
       ...{ redactor: p.redactor(), workspaces: p.workspaces, runId: ctx.runId },
       ...{ name: `output-${ctx.stepId.slice(-8)}.txt`, as: { origin: 'untrusted', labels } },
@@ -137,8 +166,7 @@ export function shellTool(p: ShellParts): Tool {
 
   return {
     name: 'shell',
-    description:
-      'Run a bash command. It reads and writes your workspace, reads the `folders` you name by id, and has no network.',
+    description: `Run a bash command (with ${interpreters(p.developer)}). It reads and writes your workspace, reads \`folders\` named by id, and has no network.`,
     load: 'always',
     operations: {
       run: {

@@ -1,9 +1,8 @@
 import type { Json, Mode } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { primaryKeys } from '../policy/bot-items.ts';
-import { FIRST_BOT, modeOf, toolsOf } from '../policy/settings.ts';
-import { botItemCounts, findItem } from '../policy/signed-items.ts';
-import { SPACES, isSlug, isSpace } from './names.ts';
+import { modeOf, primaryOf, spacesOf, toolsOf } from '../policy/settings.ts';
+import { signedItem } from '../policy/signed-items.ts';
+import { isSlug } from './names.ts';
 
 /** What the owner has signed that a bot may do. */
 export interface Rights {
@@ -35,33 +34,21 @@ export function rightAt(key: string): { bot: string; right: keyof Rights } | nul
   return right === undefined || !isSlug(bot) ? null : { bot, right };
 }
 
-/** The value of an item that counts; undefined for none. */
-function counting(r: Reader, bot: string, right: keyof Rights): unknown {
-  const item = findItem(r, 'bot_permission', rightKey(bot, right));
-  if (item === null) return undefined;
-  return botItemCounts(item.key, item.trust) ? item.value : null;
-}
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+const listOf = (r: Reader, bot: string, right: keyof Rights): string[] => {
+  const v = signedItem(r, 'bot_permission', rightKey(bot, right));
+  return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+};
 
 /** Read at each use, with its signature: a row that somebody wrote into the database gives nothing (SEC-293). */
 export function rightsOf(r: Reader, bot: string): Rights {
-  const spaces = counting(r, bot, 'spaces');
   return {
-    spaces: spaces === undefined && bot === FIRST_BOT ? [...SPACES] : strings(spaces).filter(isSpace),
+    spaces: spacesOf(r, bot),
     primary: primaryOf(r) === bot,
     mode: modeOf(r, bot),
     allow: toolsOf(r, bot),
-    pinned: strings(counting(r, bot, 'pinned')),
-    peers: strings(counting(r, bot, 'peers')),
+    pinned: listOf(r, bot, 'pinned'),
+    peers: listOf(r, bot, 'peers'),
   };
-}
-
-/** The one bot that is there for everything: the last that the owner made so, else the first. */
-export function primaryOf(r: Reader): string {
-  const signed = primaryKeys(r)
-    .map((key) => rightAt(key)?.bot)
-    .find((b) => b !== undefined && counting(r, b, 'primary') === true);
-  return signed ?? FIRST_BOT;
 }
 
 /** The items of a change that turns the first into the second. */

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
@@ -277,6 +277,79 @@ test('output-redaction: a secret that a command prints is kept nowhere', ON_MAC,
     assert.ok(!readFileSync(file).includes(planted), `it is in ${file}`);
   assert.ok(!x.p.f.lines.join('').includes(planted));
 });
+
+test(
+  'planted-links: what a job puts in the way leads nothing of ours out of the workspace',
+  ON_MAC,
+  async (t) => {
+    const x = await coreTools(t);
+    const outside = join(x.owner, 'others');
+    const victim = x.put('others/private-name.txt', 'as it was');
+    const untouched = (what: string): void => {
+      assert.equal(readFileSync(victim, 'utf8'), 'as it was', what);
+      assert.deepEqual(readdirSync(outside), ['private-name.txt'], what);
+    };
+    const long = 'seq 1 9000';
+    for (const [what, command] of [
+      ['a link under the name of its long output', `ln -s '${victim}' "../tmp/output-\${id: -8}.txt"`],
+      [
+        'a link under the name of its half-written output',
+        `ln -s '${victim}' "../tmp/output-\${id: -8}.txt.new"`,
+      ],
+      ['a link in the place of tmp', `mv ../tmp ../files/old && ln -s '${outside}' ../tmp`],
+      ['a link in the place of files', `mv ../files ../tmp/old && ln -s '${outside}' ../files`],
+    ] as const)
+      await t.test(what, async () => {
+        const w = await x.p.atWork();
+        const r = await run(x, w, `id=$(basename "$(dirname "$0")"); ${command} && ${long}`);
+        assert.equal(said(r)['exitCode'], 0, words(r));
+        untouched(what);
+        assert.doesNotMatch(words(r), /private-name/);
+        const path = textAt(said(r), 'outputPath');
+        assert.match(below(await x.call(w, 'files', { op: 'read', path, limit: 1 })), /^1$/);
+        await w.end();
+      });
+    await t.test('a link in the place of the folder for attachments', async () => {
+      const w = await x.p.atWork();
+      await write(x, w, 'in/a.txt', 'a');
+      await run(x, w, `rm -r in && ln -s '${outside}' in`);
+      await x.placed(w, 'b.txt', 'b');
+      mkdirSync(join(x.p.f.dir.root, 'quarantine'), { recursive: true });
+      writeFileSync(join(x.p.f.dir.root, 'quarantine/got'), 'from the net');
+      const path = await x.p.port('workspace').place(w.run.id, { quarantine: 'got' }, 'x.plist');
+      untouched('place');
+      assert.equal(readFileSync(x.ws(w, path.slice('files/'.length)), 'utf8'), 'from the net');
+      await w.end();
+    });
+  },
+);
+
+test(
+  'interpreters: those that the tool names are there, and no other way to get programs',
+  ON_MAC,
+  async (t) => {
+    const x = await coreTools(t);
+    const w = await x.p.atWork();
+    const { description } = (await x.tools.find('shell', {} as never)) ?? assert.fail();
+    const named = /\(with ([^)]*)\)/.exec(description)?.[1]?.split(', ') ?? [];
+    assert.ok(named.includes('node'), description);
+    for (const name of named) {
+      const r = await run(x, w, `command -v ${name} && ${name} --version`);
+      assert.equal(said(r)['exitCode'], 0, words(r));
+    }
+    await write(x, w, 'lib/sum.mjs', 'export const sum = (all) => all.reduce((a, b) => a + b, 0);\n');
+    const count =
+      "import { readFileSync } from 'node:fs';\nimport { sum } from './lib/sum.mjs';\nconst [, , file] = process.argv;\nconsole.log(sum(readFileSync(file, 'utf8').trim().split('\\n').map(Number)));\n";
+    await write(x, w, 'count.mjs', count);
+    await write(x, w, 'numbers.txt', '1\n2\n3\n');
+    const r = await run(x, w, 'node count.mjs numbers.txt');
+    assert.deepEqual([said(r)['exitCode'], below(r)], [0, '6\n'], words(r));
+    assert.deepEqual(said(r)['runs'], [{ path: 'files/count.mjs', sha256: sha256(Buffer.from(count)) }]);
+    const none = await run(x, w, 'command -v npm; command -v npx; command -v corepack; echo looked');
+    assert.equal(below(none), 'looked\n');
+    assert.equal(x.p.cards('approval').length, 0);
+  },
+);
 
 test('disk_low: nothing is written on a full disk, and reading goes on', ON_MAC, async (t) => {
   const x = await coreTools(t);

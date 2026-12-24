@@ -3,12 +3,11 @@ import { XinuError } from '../errors.ts';
 import { Visibility, hidden } from '../gateway/private.ts';
 import type { ModelRef, Prices, TokenUsage } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
-import type { BotModel, Prefix, PromptSources } from '../prompt/types.ts';
+import type { BotModel, PromptSources } from '../prompt/types.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Store, Tx } from '../store/index.ts';
-import { NONE } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
-import { type Sessions, threadUpdated } from './session.ts';
+import { type BuiltPrefix, type Sessions, threadUpdated } from './session.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
 const DAYS = 7;
@@ -106,9 +105,9 @@ export function mountRoutes(p: Parts): void {
       const threadId = params['id'] ?? '';
       threadOf(t, threadId, c.deviceId);
       assertAtRest(t, threadId);
-      p.labels.startSession(t, threadId, NONE);
-      const prefix = prepared as Prefix;
-      const { no } = p.sessions.open(t, { threadId, reason: 'reset', prefix, labels: NONE });
+      const { prefix, labels } = prepared as BuiltPrefix;
+      p.labels.startSession(t, threadId, labels);
+      const { no } = p.sessions.open(t, { threadId, reason: 'reset', prefix, labels });
       return { status: 200, response: { sessionNo: no } };
     },
   });

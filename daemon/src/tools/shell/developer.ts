@@ -2,7 +2,7 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /** Where git, Python and the compilers of Apple are, the smaller installation first. */
-const PLACES = ['/Library/Developer/CommandLineTools', '/Applications/Xcode.app/Contents/Developer'];
+export const PLACES = ['/Library/Developer/CommandLineTools', '/Applications/Xcode.app/Contents/Developer'];
 /** The group of the administrators, who may change `/Applications` (SEC-017). */
 const ADMIN = 80;
 
@@ -28,6 +28,10 @@ export function developerTools(places: readonly string[] = PLACES): string | nul
     }) ?? null
   );
 }
+
+/** What a script can be written in besides bash, for the model. Python comes with the tools of Apple; the rest is there. */
+export const interpreters = (developer: string | null): string =>
+  ['node', ...(developer === null ? [] : ['python3']), 'perl'].join(', ');
 
 /** The whole environment of a job (rule 22). Nothing of the daemon's own is in it. */
 export function jobEnvironment(home: string, developer: string | null): Record<string, string> {

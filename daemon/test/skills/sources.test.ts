@@ -113,7 +113,7 @@ test('proposals: a skill that a bot proposed is on when the owner takes it; word
     x.tx((t) =>
       x.port('proposals').queue(t, {
         ...{ kind: 'skill', origin: 'agent', tainted, source: { bot: 'ada' } },
-        ...draftOfFiles(t, x.port('homeRepo'), [
+        ...draftOfFiles(t, { home: x.port('homeRepo'), roster: x.port('roster') }, [
           { path: `bots/ada/skills/${name}/SKILL.md`, text: skillText(name) },
         ]),
       }),

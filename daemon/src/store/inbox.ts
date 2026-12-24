@@ -26,7 +26,15 @@ export interface InboxCounts {
 /** Leaves out the threads that are private to another device than the first parameter; null: leaves out none. */
 const SHOWN = '(?1 IS NULL OR threads.private_to IS NULL OR threads.private_to = ?1)';
 
-/** Open cards that offer the owner an action, by kind, and the number every client shows, or that one device shows. */
+/** In a query on `proposals`: the thread that asked, or that of the run that did. Null: nobody's thread. */
+export const THREAD_OF_PROPOSAL = `ifnull(json_extract(proposals.source, '$.threadId'),
+  (SELECT thread_id FROM runs WHERE id = json_extract(proposals.source, '$.runId')))`;
+/** A change of the rules that the owner began waits on the sheet of the phone that began it. */
+const UNCARDED = `SELECT count(*) AS n FROM proposals LEFT JOIN threads ON threads.id = ${THREAD_OF_PROPOSAL}
+  WHERE proposals.state = 'open' AND NOT (proposals.kind = 'rule' AND proposals.origin = 'owner') AND ${SHOWN}
+    AND proposals.id NOT IN (SELECT json_extract(body, '$.proposalId') FROM cards WHERE state = 'open' AND kind = 'proposal')`;
+
+/** Open cards that offer the owner an action and proposals that no chat shows, by kind, and the number every client shows, or that one device shows. */
 export function countInbox(db: SqlDriver, deviceId: string | null): InboxCounts {
   const cards = db
     .prepare(
@@ -46,6 +54,8 @@ export function countInbox(db: SqlDriver, deviceId: string | null): InboxCounts 
     )
     .get([deviceId]);
   const counts = Object.fromEntries(cards.map((r) => [text(r, 'kind'), num(r, 'n')]));
+  const uncarded = num(db.prepare(UNCARDED).get([deviceId]) ?? { n: 0 }, 'n');
+  if (uncarded > 0) counts['proposal'] = (counts['proposal'] ?? 0) + uncarded;
   const open = Object.values(counts).reduce((a, b) => a + b, 0);
   return { counts, badge: open + num(unread ?? { n: 0 }, 'n') };
 }

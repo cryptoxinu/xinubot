@@ -11,8 +11,7 @@ import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import type { Executor } from '../../src/tools/executor.ts';
 import type { ThreadLabels } from '../../src/tools/labels.ts';
 import type { Tools } from '../../src/tools/registry.ts';
-import type { canary } from '../../src/tools/shell/canary.ts';
-import { coreShellModule } from '../../src/tools/shell/module.ts';
+import { type ShellTestParts, coreShellModule } from '../../src/tools/shell/module.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { wireTools } from '../../src/tools/wire.ts';
 import type { AtWork } from './engine-start.ts';
@@ -95,7 +94,7 @@ export const refusedWith = (c: Called, code: string, why: RegExp): void => {
 /** The five tools as the daemon runs them: real store, engine, policy, signatures and executor. Only the Trash is ours. */
 export async function coreTools(
   t: TestContext,
-  o: { canary?: typeof canary; wire?: (h: Host) => void } = {},
+  { wire, ...shell }: ShellTestParts & { wire?: (h: Host) => void } = {},
 ): Promise<CoreTools> {
   const got: Partial<ReturnType<typeof wireTools>> = {};
   const owner = ownerRoot(t);
@@ -110,14 +109,12 @@ export async function coreTools(
     t,
     (h) => {
       Object.assign(got, wireTools(h));
-      o.wire?.(h);
+      wire?.(h);
     },
     {
       tools: ({ root }) => [
         coreToolsModule({ folder: root, toTrash }),
-        onRealTime(
-          coreShellModule({ folder: root, ...(o.canary === undefined ? {} : { canary: o.canary }) }),
-        ),
+        onRealTime(coreShellModule({ folder: root, ...shell })),
       ],
     },
   );

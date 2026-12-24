@@ -1,7 +1,7 @@
 import type { Json } from '@xinu/proto';
 import { draftOfFiles } from '../bots/file-proposals.ts';
 import type { HomeFile, HomeRepo, HomeView } from '../bots/home-repo.ts';
-import type { ProposalDraft } from '../bots/proposals.ts';
+import type { Roster } from '../bots/roster.ts';
 import type { Reader } from '../engine/rows.ts';
 import { itemLine, saysItem } from '../policy/signed-items.ts';
 import { listed } from './listed.ts';
@@ -49,18 +49,19 @@ export function filesAt(view: HomeView | null, folder: string, over: readonly Ho
 
 /**
  * The draft of a change of one skill. Its text ends with the setting that the owner puts in force by signing it: from
- * then on the words count as theirs. Accepted without a signature, the words stay whose they were.
+ * then on the words count as theirs. Accepted without a signature, the words stay whose they were. A change that is too
+ * long for its card is signed by its digest: the owner has not seen it there, so it says nothing of whose words they are.
  */
 export function draftOfSkill(
   r: Reader,
-  home: HomeRepo,
+  o: { home: HomeRepo; roster: Roster },
   files: readonly HomeFile[],
-): Pick<ProposalDraft, 'target' | 'diff' | 'change' | 'same'> {
-  const draft = draftOfFiles(r, home, files);
+): ReturnType<typeof draftOfFiles> {
+  const draft = draftOfFiles(r, o, files);
   const [skill] = skillFolders(files.map((f) => f.path));
   if (skill === undefined) return draft;
   const settings = settingsOf(r);
-  const value = vouching(skill, filesAt(home.view(r), skill.folder, files), settings);
+  const value = vouching(skill, filesAt(o.home.view(r), skill.folder, files), settings);
   if (value === null) return draft;
   const before = settings.get(skill.key)?.value as unknown as Json | undefined;
   const line = itemLine('thing_setting', skill.key, before, value, false);

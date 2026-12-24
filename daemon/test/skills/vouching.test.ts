@@ -22,7 +22,7 @@ const propose = (x: SkillsTest, text: string): string =>
   x.tx((t) =>
     x.port('proposals').queue(t, {
       ...{ kind: 'skill', origin: 'agent', tainted: true, source: { bot: 'ada' } },
-      ...draftOfSkill(t, x.port('homeRepo'), [{ path: PATH, text }]),
+      ...draftOfSkill(t, { home: x.port('homeRepo'), roster: x.port('roster') }, [{ path: PATH, text }]),
     }),
   );
 async function withOwn(x: SkillsTest): Promise<void> {
@@ -108,6 +108,22 @@ test('own-again: the owner who writes the whole text anew has a skill of their o
   assert.deepEqual([(await trips(x))?.trusted, (await trips(x))?.line], [true, 'All mine.']);
   await x.port('homeRepo').revert(x.commitOf(PATH), { kind: 'owner', deviceId: x.phone.deviceId });
   assert.equal((await trips(x))?.trusted, false);
+});
+
+test('spaces: a proposal of a skill is shown only in the chats of the spaces that the skill is for', async (t) => {
+  const x = await skillsStart(t);
+  await x.made('ada', { spaces: ['work', 'personal'] });
+  const o = { home: x.port('homeRepo'), roster: x.port('roster') };
+  const spaces = (path: string, text: string) => x.read((r) => draftOfSkill(r, o, [{ path, text }]).spaces);
+  const plain = skillText('trips');
+  const ofWork = plain.replace(/\n---\n/, '\nmetadata:\n  xinu-spaces: work\n---\n');
+  assert.notEqual(ofWork, plain);
+  assert.deepEqual(spaces(PATH, plain), ['work', 'personal']);
+  assert.deepEqual(spaces(PATH, ofWork), ['work']);
+  assert.deepEqual(spaces('skills/trips/SKILL.md', ofWork), ['work']);
+  await x.edit(PATH, ofWork);
+  assert.deepEqual(spaces(PATH, plain), ['work'], 'the card shows the old text too');
+  assert.deepEqual(spaces('bots/ada/skills/trips/more.md', 'More.\n'), ['work']);
 });
 
 function itemOf(x: SkillsTest): string | null {

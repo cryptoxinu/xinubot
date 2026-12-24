@@ -10,6 +10,7 @@ import { countInside, moveTo } from './move.ts';
 import { isOffice, isPage, officeLoads, withoutOutward } from './outward.ts';
 import { type FileParts, facts, knownOf, nameOf, writable } from './parts.ts';
 import { textOf } from './read.ts';
+import { treeDigest } from './tree.ts';
 
 export interface MoveArgs {
   from: string;
@@ -29,14 +30,19 @@ function movable(p: FileParts, input: string, ctx: ToolContext): Resolved {
   if (isRoot) throw new XinuError('policy_blocked', `${input} is a whole folder that stays where it is`);
   if (lstatSync(at.real, { throwIfNoEntry: false }) === undefined)
     throw new XinuError('not_found', `there is nothing at ${input}`);
+  if (p.guard.holdsClosed(at.real, ctx.runId))
+    throw new XinuError(
+      'policy_blocked',
+      `${input} holds a folder that is closed to you; take its parts one by one`,
+    );
   return at;
 }
 
 export interface Move {
   from: Resolved;
   to: Resolved;
-  /** Of a file; for a folder it is null, and the number of its files counts. */
-  sha256: string | null;
+  /** The digest of everything in it (`tree.ts`). */
+  tree: string;
   files: number;
 }
 
@@ -55,8 +61,7 @@ export async function planMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
     throw new XinuError('invalid_argument', 'a folder cannot be moved into itself');
   const files = countInside(from.real);
   if (from.inWorkspace !== undefined && to.inWorkspace === undefined) await requireQuiet(p, from, ctx);
-  const isFile = lstatSync(from.real).isFile();
-  return { from, to, files, sha256: isFile ? sha256((await readWhole(from.real)).data) : null };
+  return { from, to, files, tree: await treeDigest(from.real) };
 }
 
 /** The plain files at or under a real path. */
@@ -91,7 +96,7 @@ export function refuseLoads(name: string, data: Buffer): void {
 }
 
 export const targetOfMove = (m: Move): JsonObject => ({
-  ...{ from: m.from.real, to: m.to.real, sha256: m.sha256, files: m.files },
+  ...{ from: m.from.real, to: m.to.real, tree: m.tree, files: m.files },
   folderIds: folderIdsOf([m.from, m.to]),
 });
 export const folderIdsOf = (all: readonly Resolved[]): string[] => [
@@ -150,17 +155,22 @@ export interface Trashing {
   all: Resolved[];
   /** Everything in them, folder contents counted. */
   files: number;
+  /** The digest of each. */
+  trees: string[];
 }
-export function planTrash(p: FileParts, args: TrashArgs, ctx: ToolContext): Trashing {
+export async function planTrash(p: FileParts, args: TrashArgs, ctx: ToolContext): Promise<Trashing> {
   const all = [...new Map(args.paths.map((x) => [x, movable(p, x, ctx)])).values()];
-  return { all, files: all.reduce((n, r) => n + countInside(r.real), 0) };
+  const files = all.reduce((n, r) => n + countInside(r.real), 0);
+  const trees: string[] = [];
+  for (const r of all) trees.push(await treeDigest(r.real));
+  return { all, files, trees };
 }
-export const targetOfTrash = ({ all, files }: Trashing): JsonObject => ({
-  ...{ paths: all.map((r) => r.real), files, folderIds: folderIdsOf(all) },
+export const targetOfTrash = ({ all, files, trees }: Trashing): JsonObject => ({
+  ...{ paths: all.map((r) => r.real), files, trees, folderIds: folderIdsOf(all) },
 });
 
 export async function makeTrash(p: FileParts, args: TrashArgs, ctx: ToolContext): Promise<ToolResult> {
-  const plan = planTrash(p, args, ctx);
+  const plan = await planTrash(p, args, ctx);
   requireAllowed(ctx, plan.all, targetOfTrash(plan));
   const [trashed, failed]: [string[], string[]] = [[], []];
   for (const at of plan.all) {

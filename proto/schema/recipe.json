@@ -17,10 +17,10 @@
     "RecipeLook": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["colour", "symbol"],
+      "required": ["shape", "colour"],
       "properties": {
-        "colour": { "type": "string", "maxLength": 7 },
-        "symbol": { "type": "string", "maxLength": 64 }
+        "shape": { "description": "By the name that the design gives it.", "type": "string", "maxLength": 40 },
+        "colour": { "type": "string", "maxLength": 40 }
       }
     },
     "RecipeProfile": {

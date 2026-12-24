@@ -83,7 +83,9 @@ for (const [what, broken] of [
 test('starter-prefix: each starter bot with the skills that ship is under the cap', async (t) => {
   const x = await skillsStart(t, { shipped: 'real' });
   for (const slug of starters())
-    await x.made(`the-${slug}`, { spaces: ['work', 'personal'], recipe: starter(slug) });
+    await x.made(`the-${slug}`, {
+      ...{ spaces: ['work', 'personal'], recipe: starter(slug), name: `The ${slug}` },
+    });
   const real = new Map(
     x
       .port('toolRegistry')
@@ -100,7 +102,7 @@ test('starter-prefix: each starter bot with the skills that ship is under the ca
         ...{ ...shippedTexts(), profile: '', standing: '', connectors: '', skills },
         soul: x.text(`bots/the-${slug}/SOUL.md`) ?? '',
         memory: x.text(`bots/the-${slug}/memory/personal/MEMORY.md`) ?? '',
-        spaceIndex: x.read((r) => spaceIndex(r, x.port('roster'), 'personal')),
+        spaceIndex: x.read((r) => spaceIndex(r, x.port('homeRepo'), x.port('roster'), 'personal')),
       },
     });
     const total = PREFIX_PARTS.reduce((n, k) => n + prefix.tokens[k], 0);

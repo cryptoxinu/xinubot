@@ -57,7 +57,7 @@ export async function importInto(dir: string, pack: Uint8Array, commit: string):
   for await (const { oid } of reachable(coming.objects, commit)) void oid;
   const { tree } = readCommit(coming.objects, commit);
   showOnDisk(new WorkFiles(dir), treeDiff(coming.objects, null, tree), (o) => coming.objects.body(o, 'blob'));
-  coming.moveTo(commit, tree);
+  coming.moveTo(commit, tree, () => true);
   renameSync(join(dir, COMING), place);
   flushFolder(dir);
 }
