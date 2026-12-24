@@ -10,7 +10,7 @@ import { type Failure, classify, movesOn, retryable } from './errors.ts';
 import type { Health } from './health.ts';
 import { type Clean, placeMarks, redactRequest, sealState, targetOf, toWire } from './outbound.ts';
 import { IMAGE_TOKENS, PLAIN_RATIO, type PriceBook } from './prices.ts';
-import type { Profile } from './profiles.ts';
+import type { EndpointProfile, Profile } from './profiles.ts';
 import { quietLog } from './quiet-log.ts';
 import { type ShapeCheck, isPlain, shapeCheck } from './schema.ts';
 import { Changed, type Made, Passed, type Ticket, TicketDesk, Unsettled } from './ticket.ts';
@@ -170,6 +170,8 @@ export class FallbackClient implements ModelClient {
     const job: Job = { req, clean, check, pictures: new Map(), signal };
     const { refs, left } = this.#ordered(req);
     const passed: Skipped[] = [];
+    /** Those that were left because a limit was reached, before this request and in it. */
+    const limited = this.#o.chain.limited([...(req.left ?? []), ...left.map((s) => s.ref)]);
     const codes = new Map<Skipped, ErrorCode>();
     const asked = new Set<string>();
     let attempt = 0;
@@ -201,9 +203,14 @@ export class FallbackClient implements ModelClient {
           passed.push(target);
           break;
         }
+        const barred = first ? this.#o.chain.barred(limited, target) : null;
+        if (barred !== null) {
+          passed.push(barred);
+          break;
+        }
         const { ref, profile } = target;
         wanted = ref;
-        const out = yield* this.#attempt(target, job, attempt + 1);
+        const out = yield* this.#attempt(target, job, attempt + 1, passed);
         if (out.kind === 'changed' && ++builds < BUILDS) continue;
         attempt += 1;
         if (out.kind === 'done' || out.kind === 'gone') return;
@@ -242,6 +249,7 @@ export class FallbackClient implements ModelClient {
         this.#o.log().info('models.wait', { provider: ref.provider, profile: profile.profile, ms: wait });
         await this.#pause(wait, signal);
       }
+      limited.push(...this.#o.chain.limited(passed.slice(-1).map((s) => s.ref)));
     }
     const { code, detail, ...rest } = this.#o.chain.exhausted([...passed, ...left], codes, req);
     yield failed(code, detail, rest);
@@ -305,7 +313,7 @@ export class FallbackClient implements ModelClient {
   }
 
   /** What was sent counts in full, unless its cost is known, or its end is free or taken to be. */
-  #bill(p: Profile, transport: Transport, finish: Finish | null, { quote, held }: Ticket): Bill {
+  #bill(p: EndpointProfile, transport: Transport, finish: Finish | null, { quote, held }: Ticket): Bill {
     const usage = finish?.usage ?? NOTHING;
     const end = {
       ...{ status: transport.failure?.status ?? null },
@@ -325,7 +333,12 @@ export class FallbackClient implements ModelClient {
   }
 
   /** One request to one model. Whatever happens, its ticket is settled once and its connection is closed. */
-  async *#attempt(t: Target, job: Job, attempt: number): AsyncGenerator<ModelEvent, Outcome> {
+  async *#attempt(
+    t: Target,
+    job: Job,
+    attempt: number,
+    passed: readonly Skipped[],
+  ): AsyncGenerator<ModelEvent, Outcome> {
     const { clock, breakers, catalogue } = this.#o;
     const { req, check, signal } = job;
     const { ref, profile, entry } = t;
@@ -433,7 +446,10 @@ export class FallbackClient implements ModelClient {
         held.push({ type: 'text', index: 0, text, done: true });
       }
       yield* held;
-      yield { type: 'stop', ref, reason: reason as 'end' | 'tool_calls' | 'length' | 'refused' };
+      yield {
+        ...{ type: 'stop', ref, reason: reason as 'end' | 'tool_calls' | 'length' | 'refused' },
+        ...(passed.length === 0 ? {} : { skipped: this.#o.chain.explained(passed) }),
+      };
       return { kind: 'done' };
     } finally {
       watching.abort();
@@ -464,7 +480,7 @@ export class FallbackClient implements ModelClient {
     catalogue.confirm(p, model, before.denial);
   }
 
-  #failureOf(transport: Transport, e: unknown, p: Profile): Failure {
+  #failureOf(transport: Transport, e: unknown, p: EndpointProfile): Failure {
     if (transport.refused !== null) {
       const { refused } = transport;
       if (!(refused instanceof XinuError)) this.#o.log().error('models.gate', refused);

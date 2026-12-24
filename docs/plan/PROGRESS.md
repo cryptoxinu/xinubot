@@ -36,7 +36,7 @@ L00 first. The five spikes gate this phase. The other two spikes, E4 and E2, are
 | L00 | Scaffold and CI | in_audit | | lane/L00-scaffold-and-ci | | | Local gate passed on a clean clone, 2026-12-23 | | | The four stub workflows and the check from a fork are due before the Phase 1 gate |
 | L85a | The host stays up and comes back: measured on the host | todo | | | | | | n/a | | On the host, with the owner's go-ahead for each step, beside E3 and E6. Its result fixes the rows and the door of R-332 |
 | E1 | Provider contract | todo | | | | | | n/a | | Needs model API keys and a spending ceiling |
-| E3 | Browser on the locked host | todo | | | | | | n/a | | Needs the owner's go-ahead for the host |
+| E3 | Browser on the locked host | done | | | | | `spike-results/E3.md`, 2026-12-24 | n/a | | D14 stands; the rulings are CHANGES 210 to 212. Open, and who takes it: packet capture and Q11 (L71, on the host); a reboot (L08's host test); a signed-in mail page, and locked with the lid open (L17's gate); the view on a phone (E16); days of churn (the soak, L33) |
 | E5 | Connector sign-in | todo | | | | | | n/a | | Needs test accounts, the owner's accounts (read-only) and the list of critical ones; decides whether L17 moves to Phase 3 and how often the Google set-up is done |
 | E6 | Packaging and Apple capability table | todo | | | | | | n/a | | Needs the signing identity and the host; ends with one sentence on what texting will be on this host |
 | E7 | Phone path and both distribution routes | todo | | | | | | n/a | | Needs the developer account and push key |
@@ -53,6 +53,7 @@ Trial data only. No real account is connected.
 | L04 | Model layer | done | | | | | | | | |
 | L05 | Native agent loop | done | | | | | | | | |
 | L06 | Policy engine | done | | | | | | | | |
+| L39 | Claude on the owner's subscription | changes_requested | | | | | Needs L03-L06; terms read 2026-12-23; CLI spike informs the design but proves no parity row (L39-A11); Part-2 rewrite wires the real loop/executor/budget/store/session, so rows 2-9 and L1-L2 now met at the adapter boundary (tested), rows 1/3-parity/10 stay end-to-end/owner-present | | | Attended owner turns only on the plan; unattended stays native-only as a Xinu rule; drives unmodified Claude Code via the Agent SDK behind AgentRuntime; round-A fixes landed, round-B trace + owner-present eval pending |
 | L07 | Core tools | done | | | | | | | | |
 | L08 | Mac app shell | done | | | | | | | | |
 | L09a | Phone app, first version: chat and approvals | done | | | | | | | | |
@@ -71,6 +72,7 @@ Trial data only. No real account is connected.
 |---|---|---|---|---|---|---|---|---|---|---|
 | L35a | Mac app: the app | todo | | | | | | | | Needs a Mac with Touch ID for the live check |
 | L11 | Bots and spaces | done | | | | | | | | |
+| L40 | Model control | done | | | | | Tests of the lane through the whole daemon, 2026-12-24 | | | Choice for a message, talk, bot, space and everyone, in the talk and by the routes; one line when another model answers; use by sign-in and bot. Open: the caller of `askForWriting` (L14), a choice for an automation (L19), the screens (L25a) |
 | L12 | Memory | todo | | | | | | | | |
 | L16 | Search and fetch | done | | | | | | | | In Phase 2 since R-387 and R-458, before L19a: it needs only L07. Holds the reviewed file of fixed addresses (`CHANGES.md`, entry 318) |
 | L27a | Skills: the loader | done | | | | | | | | Needs only L07 and L11 (R-387). Registers the name `skill.teach`, which L89a fills |

@@ -144,7 +144,8 @@
             "sign_in",
             "proposal",
             "grant_renewal",
-            "notice"
+            "notice",
+            "model_picker"
           ],
           "mark": "metadata"
         },
@@ -332,6 +333,7 @@
         "leg": { "type": "integer", "optional": true, "mark": "metadata" },
         "waiting_since": { "type": "integer", "optional": true, "mark": "metadata" },
         "handled_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "stand_ins": { "type": "json", "optional": true, "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "archived_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
@@ -1265,6 +1267,45 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["source", "item_id"]
+    },
+    "model_choices": {
+      "columns": {
+        "scope_kind": { "type": "text", "values": ["message", "thread", "everyone"], "mark": "metadata" },
+        "scope_id": { "type": "text", "mark": "metadata" },
+        "role": {
+          "type": "text",
+          "values": ["talk", "write_out", "background", "vision"],
+          "mark": "metadata"
+        },
+        "choice": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "updated_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["scope_kind", "scope_id", "role"]
+    },
+    "model_changes": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "state": { "type": "text", "values": ["shown", "applied", "undone"], "mark": "metadata" },
+        "scope_kind": {
+          "type": "text",
+          "values": ["message", "thread", "bot", "everyone"],
+          "mark": "metadata"
+        },
+        "scope_id": { "type": "text", "mark": "metadata" },
+        "role": {
+          "type": "text",
+          "values": ["talk", "write_out", "background", "vision"],
+          "mark": "metadata"
+        },
+        "asked": { "type": "json", "mark": "metadata" },
+        "digest": { "type": "text", "optional": true, "mark": "metadata" },
+        "steps": { "type": "json", "mark": "content" },
+        "thread_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "card_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "updated_at": { "type": "integer", "mark": "metadata" }
+      }
     }
   },
   "fts": {

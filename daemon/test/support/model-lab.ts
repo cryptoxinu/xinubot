@@ -247,8 +247,11 @@ export async function modelLab(
       for await (const e of lab.stream(r, signal)) events.push(e);
       return events;
     },
-    async route(id, q) {
-      const h = routes.get(id) as RouteHandler<JsonObject, JsonObject> | undefined;
+    async route(id, given) {
+      // Where the gateway puts it.
+      const read = id.startsWith('GET ');
+      const q = { params: {}, query: read ? given : {}, body: read ? null : given };
+      const h = routes.get(id) as RouteHandler<unknown, JsonObject> | undefined;
       assert.ok(h !== undefined, id);
       const c = { deviceId: 'dev_1', kind: 'mac', epoch: 1 } as const;
       const prepared = await h.prepare?.(q, c);

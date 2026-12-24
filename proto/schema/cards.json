@@ -18,7 +18,8 @@
         "sign_in",
         "proposal",
         "grant_renewal",
-        "notice"
+        "notice",
+        "model_picker"
       ]
     },
     "CardState": {
@@ -427,6 +428,58 @@
           "maxItems": 200
         }
       }
+    },
+    "ModelRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "model"],
+      "properties": {
+        "provider": { "type": "string", "maxLength": 64 },
+        "model": { "type": "string", "maxLength": 128 },
+        "profile": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "PickerOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "label"],
+      "properties": {
+        "ref": { "$ref": "#/$defs/ModelRef" },
+        "label": { "type": "string" }
+      }
+    },
+    "ModelPickerAction": { "type": "string", "enum": ["set", "change_for_everyone"] },
+    "ModelPickerChange": {
+      "description": "A change for everyone that waits for a yes: its preview, and what it changes, a line for each bot.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "digest", "lines"],
+      "properties": {
+        "id": { "type": "string" },
+        "digest": { "$ref": "common.json#/$defs/Sha256" },
+        "lines": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "ModelPickerCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "scope", "title", "current", "options", "actions"],
+      "properties": {
+        "role": { "type": "string", "enum": ["talk", "write_out", "background", "vision"] },
+        "scope": {
+          "type": "string",
+          "enum": ["message", "thread", "automation", "bot", "space", "everyone"]
+        },
+        "title": { "type": "string" },
+        "current": { "type": "string" },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/PickerOption" } },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/ModelPickerAction" } },
+        "wish": {
+          "description": "The one of the options that the owner has named, shown as chosen. Nothing holds before their tap.",
+          "$ref": "#/$defs/ModelRef"
+        },
+        "change": { "$ref": "#/$defs/ModelPickerChange" }
+      }
     }
   },
   "cards": {
@@ -443,6 +496,7 @@
     "sign_in": { "$ref": "#/$defs/SignInCard" },
     "proposal": { "$ref": "#/$defs/ProposalCard" },
     "grant_renewal": { "$ref": "#/$defs/GrantRenewalCard" },
-    "notice": { "$ref": "#/$defs/NoticeCard" }
+    "notice": { "$ref": "#/$defs/NoticeCard" },
+    "model_picker": { "$ref": "#/$defs/ModelPickerCard" }
   }
 }

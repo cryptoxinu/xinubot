@@ -85,7 +85,7 @@ are gates in Arch 13. The style target is R-052. The others are set here.
 | Unreliable | 100 forced stops mid-run give zero duplicated effects and zero lost accepted messages (13) | Fault test that compares the event log with the test services |
 | Forgets things | At least 45 of 50 seeded facts recalled; no replaced fact given as current | Seed the facts over 30 dated sessions, change 10 of them, then ask 50 fixed questions |
 | Noisy automations | Zero notifications from runs with nothing to report | Compare `occurrences` with the notification log |
-| Heavy on the host | Daemon at or under 150 MB idle (13); no agent Chrome process 10 minutes after the last lease ends | A script on the host samples resident memory and the process list |
+| Heavy on the host | Daemon at or under 150 MB idle (13); no agent Chrome process 3 minutes after its last use | A script on the host samples resident memory and the process list |
 | Loss of control | Every send, credential use, refusal and blocked purchase has an audit entry; nothing is dispatched when the entry cannot be written | Compare `actions` and `approvals` with the table `audit_log` |
 | Too many questions | A realistic morning (digest, follow-up searches, one reply under a grant) raises no prompt. With full access signed at set-up, a scripted day asks at most twice beside the drafts read in week 1, and at most 6 times in all in week 6, sends included (R-161) | Counts in three scripted runs (`06-verification.md`, section 4.3) |
 | A hard first evening | The first answer comes before any account is connected; the taps and minutes of S11 are met | Taps counted by the test of S11; minutes taken once with the owner at the Phase 2 gate |
@@ -330,7 +330,7 @@ provider gets no second request during its cooling period. The log has no agent 
 no approval prompt; the CAPTCHA card is its only request to the owner. Every claim shown as confirmed has a source that
 opens and supports it. The claim without a source is shown as unconfirmed, with the rungs that failed; no rung was tried
 more than twice, and one of its tries was in the browser. A rung refused by policy is not tried another way. The run
-never holds more than three tabs, and Chrome has exited 10 minutes later.
+never holds more than three tabs, and Chrome has exited 3 minutes later.
 
 ### S7. A watcher that stays silent when nothing changed
 
