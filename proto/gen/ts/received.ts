@@ -1501,7 +1501,7 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "keep" | "raise" | "open" | "unknown";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "unknown";
 
 export interface NoticeCard {
   code: string;
@@ -2576,6 +2576,25 @@ export interface SessionState {
   locked: boolean;
   displayOn: boolean;
   lidClosed?: boolean;
+}
+
+/** path need not exist yet: the nearest folder that does answers for it. */
+export interface FilePlaceParams {
+  path: string;
+}
+
+/** copiedBy: the service that copies it, as the system knows it. shared: with other people, through that service. othersRead: other accounts of this Mac can. */
+export interface FilePlace {
+  copiedBy?: string;
+  shared: boolean;
+  othersRead: boolean;
+}
+
+/** Both paths are files of one folder. replaces: the two change places in one step, and temporary holds what stood at path. Without it, temporary gets the name path, which nothing may have. */
+export interface FilePublishParams {
+  path: string;
+  temporary: string;
+  replaces: boolean;
 }
 
 export interface KeepAwakeParams {
@@ -3841,6 +3860,9 @@ export interface ReceivedTypes {
   "HealthParams": HealthParams;
   "HealthResult": HealthResult;
   "SessionState": SessionState;
+  "FilePlaceParams": FilePlaceParams;
+  "FilePlace": FilePlace;
+  "FilePublishParams": FilePublishParams;
   "KeepAwakeParams": KeepAwakeParams;
   "KeepAwakeResult": KeepAwakeResult;
   "NotifyParams": NotifyParams;

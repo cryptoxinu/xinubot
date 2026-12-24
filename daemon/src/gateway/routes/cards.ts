@@ -35,9 +35,13 @@ const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !==
 /** The two answers that an expired card still takes, once (R-129). */
 const AFTER_EXPIRY: Partial<Record<CardRecord['kind'], string>> = { draft: 'reopen', approval: 'ask_again' };
 
-/** Whether the card takes this answer no more. */
+/** Whether the card takes this answer no more. A button that a notice keeps works after its "OK" too (R-155). */
 function isSettled(card: CardRecord, answer: Json): boolean {
   if (card.state === 'open') return false;
+  if (card.kind === 'notice' && noticeActs.get(card.body.code)?.alsoSettled === true) {
+    const said = noticeAction(card, answer);
+    if (said !== undefined && said !== 'ack') return false;
+  }
   const action = isObject(answer) ? answer['action'] : undefined;
   return card.state !== 'expired' || action === undefined || action !== AFTER_EXPIRY[card.kind];
 }
@@ -102,10 +106,10 @@ function answerNotice(t: Tx, card: CardRecord, answer: Json, c: CallContext): 'f
   if (card.kind !== 'notice' || action === undefined) return wrongForm();
   if (action === 'ack' || action === 'keep') return 'final';
   if (action === 'open') return 'stays';
-  const act = noticeActs.get(card.body.code);
-  if (act === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
-  act(t, card, action, c);
-  return 'final';
+  const does = noticeActs.get(card.body.code);
+  if (does === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
+  const became = does.act(t, card, action, c) ?? 'final';
+  return card.state === 'open' ? became : 'stays';
 }
 
 type Settled = Record<string, { by: string; at: number }>;
@@ -134,7 +138,7 @@ export function mountCards(p: Parts): void {
     await p.owners.need(cardAnswers.moduleOf(card.kind));
     const action = noticeAction(card, answer);
     if (card.kind !== 'notice' || action === undefined || action === 'open') return;
-    if (action === 'undo' || action === 'raise') await p.owners.need(noticeActs.moduleOf(card.body.code));
+    if (action !== 'ack' && action !== 'keep') await p.owners.need(noticeActs.moduleOf(card.body.code));
     await p.owners.need(acknowledged.moduleOf(card.body.code));
   }
 
