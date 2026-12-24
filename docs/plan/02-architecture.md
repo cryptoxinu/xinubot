@@ -24,7 +24,7 @@ Data does leave the host. These are all the outside parties that receive some:
 | Connected accounts and visited sites | Mail, messages, calendar changes, form entries and connector calls made for the owner |
 | The push service | Encrypted previews and the time of each alert |
 | The backup destination, if the owner picks a remote one | Encrypted backup sets and an encrypted copy of the ledger of section 4.1 |
-| The private-network coordination service | Which devices exist and when they connect, never content |
+| Whoever runs a relay: the owner's platform (Railway), or iroh's maker for the free one | Addresses of the devices and the host, their public keys, times and amounts, never content (R-357) |
 
 ## 2. Design rules
 
@@ -60,7 +60,7 @@ These are the rules every lane is judged against. They come from the failures fo
 ```
                          iPhone app, Mac app (SwiftUI)           other client: xinu CLI
                               |  WebSocket events + HTTPS, device-key auth
-                              |  over the private network (Tailscale Serve -> 127.0.0.1); spike E22 and R-331
+                              |  over the link: iroh, direct or through a relay (R-350) -> xinu-link
                               v
 +--------------------------------------------------------------------------------------------------+
 | xinud  (TypeScript on Node LTS, one process, started by the helper, inside the signed app bundle)|
@@ -171,6 +171,10 @@ These are the rules every lane is judged against. They come from the failures fo
 
 ### 3.4 Clients
 
+- **The way to the host** is built into both apps (R-350 to R-362): an encrypted connection between two pinned keys, direct
+  when the networks allow it, else through the owner's relay or the maker's free one. On the host the sandboxed program
+  `xinu-link` takes it and hands each request to the daemon's Unix socket. "Connection" in both apps and in Xinu Host's menu
+  shows the way in use and holds the switch between the relays.
 - **Two native apps, one set of packages.** Xinu Bot for iPhone (SwiftUI, iOS 27) and Xinu Bot for Mac (SwiftUI, macOS
   27) are built from `apps/shared/Packages/`: protocol, store, sync, cards and every screen. Each app adds its shell and
   its side of five seams: keys, the store's location, notices, link opening and the session lock. Both show the roster,
@@ -618,7 +622,7 @@ The answer is built in steps. A block is final, and a grant can only turn an ord
 
 | Step | Input | Effect on the answer |
 |---|---|---|
-| 1 | **Hard blocks in code**: payments and purchases, secret fields, password managers, the assistant's own app, data and config (the run's workspace apart), System Settings privacy panes, the sites that control the assistant (its private-network console, repository settings, provider and developer consoles, Apple Account), destructive key chords, private network addresses, the sensitive path list | Block |
+| 1 | **Hard blocks in code**: payments and purchases, secret fields, password managers, the assistant's own app, data and config (the run's workspace apart), System Settings privacy panes, the sites that control the assistant (its relay's platform, repository settings, provider and developer consoles, Apple Account), destructive key chords, private network addresses, the sensitive path list | Block |
 | 2 | **Remembered refusals**: "never" answers the owner gave, per action and subject | Block |
 | 3 | The per-thing setting is "block", or the mode is `read_only` and the effect is a write | Block |
 | 4 | **The floor**: any condition in the list below, and any that a lane registers in code for its own operation (R-104) | At least ask. Only a signed approval of this exact action satisfies it. No grant and no mode does |
@@ -740,7 +744,7 @@ monthly ceiling. No paid request is made before the owner has set the two ceilin
 runs, closes the browser and locks the broker; it survives restarts, and resuming needs Face ID or local authentication
 at the Mac. The run engine enforces it inside the dispatch transaction. **Stop**, one fixed local command owned by the
 supervisor of Xinu Host, so it works when the daemon is hung: it unloads the daemon and the helper, kills the browser
-and all children, and prevents a restart. **Isolate**: remove the Mac from the private network; this cuts access only,
+and all children, and prevents a restart. **Isolate**: switch the connection off in Xinu Host's menu; this cuts access only,
 so stop comes first. Separately, after 72 hours without a sign of the owner, unattended runs lose the right to any
 external effect. A message, a card answer, a card seen or a decision on a paired device resets that clock; a background
 sync or a delivered push does not.
@@ -885,7 +889,7 @@ controls a desktop at a time. One `computer` tool schema serves all three, with 
 second.
 
 **Nodes.** A node is a paired device with the role `node`, for example the same helper on a second Mac. It dials in to
-xinud over the private network on a connection of its own, declares the namespaces it offers, and never receives the
+xinud over the link (R-350) on a connection of its own, declares the namespaces it offers, and never receives the
 event stream. Using the phone as a node, with its camera, microphone and location, is "Later" and has no lane.
 
 **The bot's own computer** (R-220 to R-226, D70 to D72). A bot has two computers that the owner can open, watch and
@@ -1089,7 +1093,7 @@ owner interventions.
   cannot report this itself, so the phone keeps a pending local notification. It fires 30 minutes after the next
   delivery the daemon told it to expect, or after 26 hours of silence, whichever is earlier, and says that the Mac may
   be waiting for a login (R-122). Every contact pushes it forward. The app always shows when the host was last seen, and
-  says so when the private network is off on the device itself.
+  says so when the device itself has no network, or no way answers (R-359).
 - **While locked** the daemon, the connectors, the scheduler and the browser are meant to work; spikes E3 and E6 prove
   it. Anything that needs an unlocked session is routed to a node or reported as unavailable, from the capability table
   of section 10.
@@ -1119,7 +1123,7 @@ owner interventions.
   the assistant filling a machine it shares. Below the floor a question of the owner is still answered while 500 MB are
   free, without new files or a browser.
 - **Dates.** Health lists every clock that can stop something in one place: the phone build, the Mac profile, the
-  developer membership, the host's private-network key, sign-ins, grants and the restore drill. Each has a notice 14
+  developer membership, the relay's bill, sign-ins, grants and the restore drill. Each has a notice 14
   days ahead. Another row says when macOS may restart the host by itself.
 - **Updates.** Xinu Host updates on the owner's signed act in either app, from anywhere, from a signed and notarised
   build that the helper checks itself. A build that is not good after 2 minutes is left for the one before, by the
@@ -1173,12 +1177,10 @@ the host
   the whole hosted account, and after the third stop in a day it stays off. The operator's own installation is never
   slowed or stopped by any of this. The one thing of ours that both installations touch is an empty lock file for
   heavy jobs, which says taken or free and nothing else (R-246).
-- **Reach.** The operator publishes the hosted daemon's port on the private network as a plain TCP forward and shares
-  the machine with the person's own network, with a rule for that one port. Each daemon on such a host ends TLS
-  itself with a key of its own. The app pins that key from the pairing code or the invitation and checks it in every
-  connection's handshake, so no byte of a request reaches a daemon it did not pair with, also after a port changed
-  hands (R-244, D86).
-- **Joining.** The operator's command checks the forward and prints an invitation. The person's app shows the notice
+- **Reach.** Each installation has a link of its own: its own `xinu-link`, key and socket, in its own account (R-360). The
+  person's app dials the key from the invitation and checks it in every handshake, so no byte of a request reaches a
+  daemon it did not pair with. The person needs no network of their own and shares none with the operator.
+- **Joining.** The operator's command prints an invitation. The person's app shows the notice
   first, pairs only with the daemon the invitation names, and only if it is hosted and has no owner. After pairing
   the person signs the notice; until then the gateway answers `notice_pending` to everything off a short list
   (R-247, R-255).
@@ -1197,12 +1199,12 @@ the host
   refuses them and the helper refuses them again (R-250).
 - **After a restart** nothing runs until the disk is unlocked and each account is signed in. The reminder of section
   15 works for each installation by itself.
-- **Leaving.** The person makes and carries a last copy and signs; the operator's command then ends the forward,
+- **Leaving.** The person makes and carries a last copy and signs; the operator's command then ends the link,
   lets the installation end its connections, deletes what the plan lists and writes a receipt of what was removed
   and what stays with others (R-249).
 
 Two installations share the machine, macOS, the app's identity with the permissions macOS gives for the whole
-machine, Chrome's program files and the private-network client, and nothing else (R-243). What the operator could
+machine, Chrome's program files, and nothing else (R-243). What the operator could
 read of a hosted installation is everything, and its owner is told so before they pair (D84). On a Mac of their own
 nobody but the person could look in. The contracts are in `07-contracts.md`, section 14, and the proof is the
 isolation suite of `06-verification.md`, section 4.25.

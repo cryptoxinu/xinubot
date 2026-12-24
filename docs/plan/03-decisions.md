@@ -38,7 +38,7 @@ no automatic login and other workloads under another account. Where an entry say
 | D19 | Texting: read the local message store, send through the Messages app, every text asks at launch | disagreed, amended after the audit |
 | D20 | Mail, calendar and Slack are first-party connectors on official APIs; the rest is MCP | new |
 | D21 | A credential broker in stages; Apple Passwords is never automated | agreed |
-| D22 | Private network plus device pairing; direct push with encrypted bodies; no relay | agreed in part |
+| D22 | Our apps and the host connect by themselves, over iroh, with two relays that nobody has to trust; device pairing; direct push with encrypted bodies | amended by the owner's word and spike E22 |
 | D23 | SwiftUI phone app; TestFlight for betas, a registered-device build for continued use | agreed in part, amended after the audit |
 | D24 | No heartbeat; triggers, script wake gates, one occurrence per firing | agreed |
 | D25 | Bots are git-versioned folders in open formats | agreed |
@@ -74,7 +74,7 @@ no automatic login and other workloads under another account. Where an entry say
 | D72 | Two guests on a Mac are counted for everybody, and a hosted person gets none | the licence text |
 | D80 | One owner for each installation; a second person gets an installation, never a place in a daemon | new |
 | D81 | The boundary of a hosted installation is the account and volume of D90, with a size limit | new |
-| D82 | A hosted person reaches one port of one shared machine, from a private network of their own | new |
+| D82 | A hosted person reaches one port of one shared machine, from a private network of their own | replaced by D22 and R-360 |
 | D83 | One app for everybody, paired to one bot; each installation sends its own pushes | new |
 | D84 | The operator can read a hosted installation, and the person is told so first | new |
 | D85 | Every sign-in is in the person's own name; who pays is a separate choice | new |
@@ -642,13 +642,35 @@ chosen logins into the agent's vault once.
 credential the owner has behind one prompt injection. The broker gives the outcome (the bot can sign in) without that
 exposure.
 
-## D22. Private network plus device pairing
+## D22. A link built into our apps, plus device pairing
 
-**Decision (amended, R-080).** `xinud` binds to loopback and is published to the owner's devices with Tailscale Serve.
+**Decision (rewritten after spike E22; R-350 to R-362).** The apps reach the host over iroh, a library inside our own
+programs: end-to-end encrypted between two keys that each side pinned at pairing, directly when the networks allow it and
+through a relay when they do not. There are two relays: one of the owner's own, a small container on Railway, and the
+maker's free public ones. The owner can switch between them from any app and never loses the connection by it. On the
+host a small sandboxed program, `xinu-link`, takes the connections and hands them to `xinud` over a Unix socket; `xinud`
+itself listens on no port. No VPN, no other app, no account at the maker.
 On top of that each device pairs once with a QR code, and the owner confirms a six-digit match on both screens (R-111).
 The device holds keys in the Secure Enclave and every request is signed. Approvals, grants, limits and purges are signed
 by a separate approval key behind Face ID. A revocation closes that device's connections within five seconds. Push goes
-straight from the daemon to Apple with a provider token. There is no relay server and no public endpoint.
+straight from the daemon to Apple with a provider token.
+
+**Why it changed.** The private network needed a VPN app on every device, an account for each person and a key that runs out,
+and a phone runs one VPN at a time (D107). The owner wants none of it, end-to-end encryption, and a cost of a few dollars at
+most.
+
+**Why iroh.** It is the only candidate that runs inside an iPhone app from a released package, needs no account, pins keys by
+its nature, and lets us run the relay ourselves. Measured in E22: a request takes 2 ms directly, about 0.2 s through a relay
+over a phone hotspot; a lost relay is replaced in 2 to 8 seconds with nothing lost or doubled; 12 MB in the app.
+
+**Rejected.** Tailscale inside the app, Tailscale Funnel, Cloudflare Tunnel, a relay on the host itself: one line each under
+R-362. The free relays alone: the maker offers them for tests and hobby use without a promise. Our relay alone: one server
+would then be the only way in.
+
+**What it costs.** About 1 dollar a month of Railway's usage, inside the 5 that a paid plan includes. The first server in the
+design. A network library that takes packets from the internet, kept in a process of its own (accepted risk 88).
+
+**Revisit when.** The maker ends the library or the free relays, or a fault in it stays open for more than 14 days.
 
 **Positions.** Track A: generic alert text only, never an approval inside a push. Track F (W6): encrypted bodies with
 approve and deny actions.
@@ -839,7 +861,7 @@ section 7.1). The rulings below include the changes made after the audit and the
 | GAP-24 purge | Accepted. Forget hides; purge removes and is signed. The audit chain still checks after a purge (R-014, R-042). |
 | GAP-25 restore epoch | Accepted. A ledger outside the snapshot is applied before the daemon accepts a connection (R-043, R-044). |
 | GAP-26 kill switch | Accepted. Its parts have named owners from Phase 1 (R-005). |
-| GAP-27 webhooks | Accepted. Private network only. |
+| GAP-27 webhooks | Accepted. Loopback, or a way in that the owner runs (R-351). |
 | GAP-28 owner-tab channel | Accepted. Native messaging, if the owner's tab is ever built. It has no lane (R-005). |
 | GAP-29 updates | Accepted. Signature checks at install are Phase 1; the in-app update check is Phase 6 (R-091). |
 | GAP-30 leak prevention | Accepted. A local pre-push hook plus the CI scan. |
@@ -1358,6 +1380,10 @@ Apple engineer's answer that the framework enforces it for Mac guests and has no
 
 ## D82. A hosted person reaches one port of one shared machine, from a private network of their own
 
+**Replaced on 2026-12-23** by D22 as rewritten and R-360: each installation has its own link, and the person needs no network
+of their own. A relay that both installations use sees keys, addresses, times and sizes, and holds nothing. Kept as the
+record.
+
 **Decision.** The hosted person makes a private network of their own, which is free for personal use. The operator
 shares the host with them as one machine, and a rule in the operator's network lets that person's devices reach their
 installation's published port there and nothing else (R-244). The port is a plain forward to the daemon, which ends TLS
@@ -1511,6 +1537,9 @@ notice on rate limits for apps outside its marketplace.
 
 ## D86. On a shared host each daemon ends TLS itself under a key its apps pinned
 
+**Replaced on 2026-12-23** by R-352 and R-360, which hold what it was for: the pinned key is checked in the handshake of every
+connection, now in every installation. Kept as the record.
+
 **Decision.** On a host that carries a hosted installation, the private network forwards plain TCP from each
 installation's published port to its loopback port, and the daemon ends TLS with a key of its own. An app pins that
 key at pairing and accepts no other in the handshake of any connection (R-244). This replaces D91 on such a host; an
@@ -1637,6 +1666,8 @@ show that capture, a visible Chrome, the Keychain and Messages work behind anoth
 phone. **Revisit** when E14, E3 or E6 gives a no.
 
 ## D91. No second TLS up to the daemon, for now
+
+**Replaced on 2026-12-23** by R-351: the last hop is a Unix socket in the installation's own folder. Kept as the record.
 
 **Decision.** The private network's client ends HTTPS on the host and hands requests to the daemon on loopback in clear.
 This stays. Every request, reply and stream is signed and bound to a fresh challenge, so the last hop cannot be forged
@@ -2033,7 +2064,7 @@ change later were judged, each on evidence and none for taste.
 **Rejected.** A rewrite of the store or the loop for a neater shape: no journey failed on either. A second,
 unsandboxed path for "the owner's own code": the journeys were made short with one sheet instead.
 
-**Revisit when.** E22's change is merged; then the first row is closed by its own decision.
+**Closed.** The first row is D22 as rewritten after spike E22, with R-350 to R-362.
 
 ## D108. Disk encryption and no automatic login stay; a restart is planned, said and measured
 

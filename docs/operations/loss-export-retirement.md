@@ -12,11 +12,10 @@ works from another device alone. The rules behind it are SEC-125 and R-276 in `d
 
 ## 1. A phone or a Mac you use is lost
 
-1. From another paired device: remove the lost one in Xinu Bot. Do this first.
-2. Remove it from your private network.
-3. Look at what happened since you last held it: approvals, sends, grants.
-4. Lock or erase it through its maker's "find my device" service.
-5. Pair the replacement. It gets new keys.
+1. From another paired device: remove the lost one in Xinu Bot. Do this first. It ends its connection within seconds.
+2. Look at what happened since you last held it: approvals, sends, grants.
+3. Lock or erase it through its maker's "find my device" service.
+4. Pair the replacement. It gets new keys.
 
 A device that is switched off hears nothing. It clears its copy when it next connects, and after 30 days offline by
 itself.
@@ -25,7 +24,7 @@ itself.
 
 1. If you can still reach it: **Stop** first, from the phone. Cutting it off the network alone does not stop work that
    is already running on it.
-2. Remove it from your private network.
+2. If you have a relay of your own, take this Mac's key out of its settings (`relay/README.md`).
 3. End every session and key on the printed list, in its order: mail and calendar accounts, Slack, Telegram, other
    connected services, model providers, search providers, the push key, web sign-ins. Change the passwords of sites
    Xinu Bot was signed in to.

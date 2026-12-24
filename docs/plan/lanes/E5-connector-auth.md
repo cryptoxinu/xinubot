@@ -261,7 +261,7 @@ output, and `spikes/E5/` once L36a, L20a and L22 have taken the fake providers.
 | SEC-117, SEC-142 | Output is counts; the result has no account, domain or id |
 | SEC-149 | PKCE and `state` as the product will use them. Consent in the apps and Keychain storage are L36a's |
 | SEC-150 | Rules 2, 4 to 6, 8 and 19; ST-64 |
-| SEC-152, SEC-153 | Rules 13, 14 and 23: a stable identity; app scheme or loopback only, never a private-network address |
+| SEC-152, SEC-153 | Rules 13, 14 and 23: a stable identity; app scheme or loopback only, never an address of a network |
 
 ## Audit notes
 
