@@ -1,0 +1,95 @@
+import type { ActionState, JsonObject, Labels, Mode, Needs, Receipt, RunState } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
+import type { Decision, StoredFacts } from '../policy/types.ts';
+import type { Row, SqlDriver, Tx } from '../store/index.ts';
+import type { Action, Run } from './types.ts';
+
+/** A transaction, or a read alone. */
+export type Reader = Pick<SqlDriver, 'prepare'> | Pick<Tx, 'prepare'>;
+
+export const ACTIVE: readonly RunState[] = ['queued', 'running', 'needs_owner'];
+export const isActive = (s: RunState): boolean => ACTIVE.includes(s);
+
+/** Only the columns that hold something, under the names of the type. */
+const some = (r: Row, names: Readonly<Record<string, string>>): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(names).flatMap(([name, column]) => (r[column] === null ? [] : [[name, r[column]]])),
+  );
+const parsed = <T>(r: Row, column: string): T => JSON.parse(String(r[column])) as T;
+
+export function runOf(r: Row): Run {
+  return {
+    ...(some(r, {
+      ...{ parentId: 'parent_id', automation: 'automation', occurrenceId: 'occurrence_id' },
+      ...{ stateReason: 'state_reason', waitRef: 'wait_ref', waitUntil: 'wait_until' },
+      deadlineAt: 'deadline_at',
+    }) as Partial<Run>),
+    ...(r['needs'] === null ? {} : { needs: r['needs'] as Needs }),
+    ...{ id: String(r['id']), rootId: String(r['root_id']), threadId: String(r['thread_id']) },
+    ...{ bot: String(r['bot']), space: String(r['space']), source: String(r['source']) },
+    ...{ mode: r['mode'] as Mode, attended: r['attended'] === 1, state: r['state'] as RunState },
+    ...{ model: String(r['model']), lane: r['lane'] as Run['lane'] },
+    ...{ budgetMicro: Number(r['budget_micro']), spentMicro: Number(r['spent_micro']) },
+    ...{ generation: Number(r['generation']), recoveries: Number(r['recoveries']) },
+    ...{ inputSeq: Number(r['input_seq']), createdAt: Number(r['created_at']) },
+  };
+}
+
+export function actionOf(r: Row): Action {
+  return {
+    ...(some(r, {
+      ...{ intentId: 'intent_id', account: 'account', targetKey: 'target_key', textDigest: 'text_digest' },
+      ...{ stateReason: 'state_reason', authorisedBy: 'authorised_by', undoUntil: 'undo_until' },
+      ...{ idempotencyKey: 'idempotency_key', receiptLevel: 'receipt_level' },
+    }) as Partial<Action>),
+    ...(r['receipt'] === null ? {} : { receipt: parsed<Receipt>(r, 'receipt') }),
+    ...{ id: String(r['id']), runId: String(r['run_id']), stepId: String(r['step_id']) },
+    ...{ bot: String(r['bot']), space: String(r['space']), machine: String(r['machine']) },
+    ...{ tool: String(r['tool']), operation: String(r['operation']), binding: Number(r['binding']) },
+    ...{ target: parsed<JsonObject>(r, 'target'), payloadBlob: String(r['payload_blob']) },
+    ...{ digest: String(r['digest']), labels: parsed<Labels>(r, 'labels') },
+    ...{ facts: parsed<StoredFacts>(r, 'facts'), decision: parsed<Decision>(r, 'decision') },
+    ...{ policyVersion: Number(r['policy_version']), epoch: Number(r['epoch']) },
+    ...{ state: r['state'] as ActionState, expiresAt: Number(r['expires_at']) },
+    createdAt: Number(r['created_at']),
+  };
+}
+
+export function findRun(r: Reader, id: string): Run | null {
+  const row = r.prepare('SELECT * FROM runs WHERE id = ?').get([id]);
+  return row === undefined ? null : runOf(row);
+}
+export function readRun(r: Reader, id: string): Run {
+  const run = findRun(r, id);
+  if (run === null) throw new XinuError('not_found', 'no such run');
+  return run;
+}
+export function readAction(r: Reader, id: string): Action {
+  const row = r.prepare('SELECT * FROM actions WHERE id = ?').get([id]);
+  if (row === undefined) throw new XinuError('not_found', 'no such action');
+  return actionOf(row);
+}
+export const actionsWhere = (r: Reader, where: string, p: readonly (string | number)[] = []): Action[] =>
+  r.prepare(`SELECT * FROM actions WHERE ${where} ORDER BY id`).all(p).map(actionOf);
+export const runsWhere = (r: Reader, where: string, p: readonly (string | number)[] = []): Run[] =>
+  r.prepare(`SELECT * FROM runs WHERE ${where} ORDER BY id`).all(p).map(runOf);
+
+export function meta(r: Reader, key: string): string | null {
+  const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([key]);
+  return row === undefined ? null : String(row['value']);
+}
+export const epochOf = (r: Reader): number => Number(meta(r, 'epoch'));
+export const isPaused = (r: Reader): boolean => meta(r, 'paused') !== '0';
+
+/** The value of a policy item in force. */
+export function policyItem(r: Reader, kind: string, key: string): unknown {
+  const row = r
+    .prepare(
+      `SELECT value FROM policy_items WHERE kind = ? AND key = ? AND state = 'in_force'
+       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+    )
+    .get([kind, key]);
+  return row === undefined ? undefined : JSON.parse(String(row['value']));
+}
+/** A purge took the content of this action and left a marker. */
+export const isBlanked = (a: Action): boolean => 'purged' in a.target;

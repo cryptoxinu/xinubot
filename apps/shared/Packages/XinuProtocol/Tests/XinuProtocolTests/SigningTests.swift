@@ -32,6 +32,20 @@ private struct TagInput: Decodable {
   let offerId: String
 }
 
+/// The keys by which the daemon finds another copy of a send.
+private struct SendKeys: Decodable {
+  struct Case: Decodable {
+    let name: String
+    let target: JSONValue
+    let destination: String
+    let words: String
+    let targetDigest: String
+    let textDigest: String
+  }
+  let key: String
+  let cases: [Case]
+}
+
 private let ownerKinds = SignedKind.allCases.filter { $0 != .approval && $0 != .grant }
 
 /// Swift calls two spellings of one character equal, so texts are compared by their bytes.
@@ -88,6 +102,27 @@ struct SigningTests {
       #expect(same(try canonical(v), v.canonical), "\(v.name)")
       #expect(sha256Hex(v.canonical) == v.sha256, "\(v.name)")
       #expect(try verdict(v) == v.valid, "\(v.name)")
+    }
+  }
+
+  @Test("the keys of every send are those of its canonical destination and its words")
+  func sendKeys() throws {
+    let file = try protoFile("vectors/send-keys-v1.json", as: SendKeys.self)
+    let key = SymmetricKey(data: try #require(bytes(ofBase64url: file.key)))
+    let digest = { (what: String, words: String) in
+      HMAC<SHA256>.authenticationCode(for: Data("\(what)\n\(words)".utf8), using: key)
+        .map { String(format: "%02x", $0) }.joined()
+    }
+    #expect(file.cases.count >= 10)
+    for c in file.cases {
+      let destination = try JSONDecoder().decode(JSONValue.self, from: Data(c.destination.utf8))
+      #expect(same(try canonicalJson(destination), c.destination), "\(c.name)")
+      #expect(digest("target", c.destination) == c.targetDigest, "\(c.name)")
+      #expect(digest("text", c.words) == c.textDigest, "\(c.name)")
+      // The exact target is what an owner signs, so both languages must read it.
+      #expect(
+        try JSONDecoder().decode(JSONValue.self, from: Data(canonicalJson(c.target).utf8))
+          == c.target)
     }
   }
 

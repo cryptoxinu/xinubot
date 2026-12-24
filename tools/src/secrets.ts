@@ -97,8 +97,34 @@ const namePiece = (path: string, commit?: string): Piece => ({
   lines: false,
 });
 
+/** A find in a published file version that somebody read and found to be no secret. */
+export interface Harmless {
+  /** The full id of the content. So an entry lifts nothing in any other version, nor in the file as it is now. */
+  blob: string;
+  rule: string;
+  reason: string;
+}
+
+/** For commits that must keep their id. In a file that can still change, change the file. */
+export const HARMLESS: readonly Harmless[] = [
+  {
+    blob: '684beaf575300d062a517bdcc0ae1f93445e237f',
+    rule: 'generic-api-key',
+    reason: 'send-keys-v1.json: digests of made-up targets under a made-up key, in a field named targetKey',
+  },
+  {
+    blob: '751437a991fdca5f75e939417094dc2c87b880b1',
+    rule: 'generic-api-key',
+    reason: 'signing-v1.json: the SHA-256 of the word "form", in a field named formKey',
+  },
+];
+
 /** Scans every file version, name and message of these commits, merges included. */
-export function scanSecretsInCommits(repo: string, revs: readonly string[]): Finding[] {
+export function scanSecretsInCommits(
+  repo: string,
+  revs: readonly string[],
+  harmless: readonly Harmless[] = HARMLESS,
+): Finding[] {
   const list = versions(repo, revs);
   const blobs = readBlobs(
     repo,
@@ -107,6 +133,12 @@ export function scanSecretsInCommits(repo: string, revs: readonly string[]): Fin
   // One finding for each content; under a second name it is the same secret.
   const first = new Map(list.toReversed().map((v) => [v.blob, v]));
   const names = new Map(list.toReversed().map((v) => [v.path, v]));
+  const lifted = new Set(
+    harmless.flatMap(({ blob, rule }) => {
+      const v = first.get(blob);
+      return v === undefined ? [] : [JSON.stringify([rule, v.path, v.commit])];
+    }),
+  );
   return scanPieces([
     ...[...first.values()].map((v) => ({
       content: blobs.get(v.blob) ?? '',
@@ -114,7 +146,7 @@ export function scanSecretsInCommits(repo: string, revs: readonly string[]): Fin
     })),
     ...[...names.values()].map((v) => namePiece(v.path, v.commit)),
     ...messagePieces(commits(repo, revs)),
-  ]);
+  ]).filter((f) => f.note !== undefined || !lifted.has(JSON.stringify([f.rule, f.file, f.commit])));
 }
 
 export function scanSecretsInTree(repo: string): Finding[] {

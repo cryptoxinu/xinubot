@@ -1,0 +1,434 @@
+import type {
+  ActionState,
+  Json,
+  JsonObject,
+  Labels,
+  LeaseRecord,
+  MessageBlock,
+  Mode,
+  Needs,
+  Receipt,
+  RunState,
+  SendTarget,
+} from '@xinu/proto';
+import type { AccountKind, Decision, DispatchGate, StoredFacts } from '../policy/types.ts';
+import type { Tx } from '../store/index.ts';
+
+export type { DispatchGate };
+
+/** A row of `runs`. */
+export interface Run {
+  id: string;
+  rootId: string;
+  parentId?: string;
+  threadId: string;
+  bot: string;
+  space: string;
+  source: string;
+  automation?: string;
+  occurrenceId?: string;
+  mode: Mode;
+  attended: boolean;
+  state: RunState;
+  stateReason?: string;
+  needs?: Needs;
+  waitRef?: string;
+  waitUntil?: number;
+  model: string;
+  lane: 'native' | 'runtime';
+  deadlineAt?: number;
+  budgetMicro: number;
+  spentMicro: number;
+  generation: number;
+  recoveries: number;
+  inputSeq: number;
+  createdAt: number;
+}
+
+/** A row of `steps`. */
+export interface Step {
+  id: string;
+  runId: string;
+  n: number;
+  kind: 'model' | 'tool';
+  tool?: string;
+  operation?: string;
+}
+
+/** A row of `actions`. */
+export interface Action {
+  id: string;
+  runId: string;
+  stepId: string;
+  intentId?: string;
+  bot: string;
+  space: string;
+  tool: string;
+  operation: string;
+  account?: string;
+  binding: number;
+  target: JsonObject;
+  targetKey?: string;
+  machine: string;
+  payloadBlob: string;
+  textDigest?: string;
+  digest: string;
+  labels: Labels;
+  facts: StoredFacts;
+  policyVersion: number;
+  decision: Decision;
+  epoch: number;
+  state: ActionState;
+  stateReason?: string;
+  authorisedBy?: string;
+  undoUntil?: number;
+  idempotencyKey?: string;
+  receipt?: Receipt;
+  receiptLevel?: Receipt['level'];
+  expiresAt: number;
+  createdAt: number;
+}
+
+export interface NewAction {
+  runId: string;
+  stepId: string;
+  tool: string;
+  operation: string;
+  machine: string;
+  target: JsonObject;
+  /** The bytes that go out: the text of a message, or the canonical JSON of the arguments. */
+  payload: Uint8Array;
+  facts: StoredFacts;
+  labels: Labels;
+  decision: Decision;
+  expiresAt: number;
+  /** `accounts.binding` and `meta.epoch` as read BEFORE the target and the facts were; 0 without an account. */
+  binding: number;
+  epoch: number;
+  /**
+   * Required for a send: `occ:<occurrence>` or `msg:<message>` from `intentOf`, or, for a release of an errand,
+   * `errand:<id>:<n>` and `errand:<id>:final`. The engine compares it whole and reads nothing in it.
+   */
+  intentId?: string;
+}
+/** Kept in memory only, so that a prepare that loses leaves no copy on the disk (R-140). */
+export interface Frozen {
+  readonly action: NewAction;
+  readonly digest: string;
+  readonly targetKey?: string;
+  readonly textDigest?: string;
+}
+
+export type LookedUp = 'applied' | 'not_applied' | 'unknown';
+
+/** What the engine must know of an operation that has an effect outside. */
+export interface EffectSpec {
+  /** Both may end in `*`; the longest match wins. */
+  tool: string;
+  operation: string;
+  timeoutMs: number;
+  /** `engine`: a send of the owner, whose draft card is where it is approved, undone and held. */
+  by: 'run' | 'engine';
+  /** The target is a SendTarget or a SiteTarget. It has an intent and send keys, and is never tried twice. */
+  send?: true;
+  /** Reads the live target again. Throws `approval_mismatch`, `host_locked` and the like. */
+  precheck?(a: Action): Promise<void>;
+  /** `payload`: the bytes that were approved, checked against the digest. */
+  run?(a: Action, key: string, signal: AbortSignal, payload: Uint8Array): Promise<Receipt>;
+  /** Reads only. */
+  lookup?(a: Action): Promise<LookedUp>;
+  costMicro?(a: Action): number;
+}
+
+/** Thrown by an effect only when it is proved that nothing happened outside. */
+export class EffectNotApplied extends Error {
+  constructor(message = 'the effect did not happen') {
+    super(message);
+    this.name = 'EffectNotApplied';
+  }
+}
+
+/** The run went on without this worker. It stops and writes nothing more. */
+export class LeaseLost extends Error {
+  constructor() {
+    super('this worker no longer holds the run');
+    this.name = 'LeaseLost';
+  }
+}
+
+/** What a caller of `dispatch` does with the outside. `signal` ends at the timeout and when the run is cancelled. */
+export type EffectCall = (
+  key: string,
+  signal: AbortSignal,
+  action: Action,
+  payload: Uint8Array,
+) => Promise<Receipt>;
+
+/** The only path to an external effect. */
+export interface Effects {
+  freeze(a: NewAction): Promise<Frozen>;
+  insert(t: Tx, f: Frozen): Action;
+  propose(a: NewAction): Promise<Action>;
+  dispatch(actionId: string, fn: EffectCall): Promise<Action>;
+  reconcile(actionId: string): Promise<Action>;
+}
+
+/** The lease behind a transition, if any. With `runId` it is good for the actions of that run alone. */
+export type Gen = { run: number; runId?: string } | { actionLease: string } | null;
+
+/** The only writer of `actions.state`. Any other transition throws `conflict`. */
+export interface ActionStates {
+  approve(t: Tx, id: string, by: 'policy' | `grant:${string}` | `approval:${string}`, gen: Gen): void;
+  refuse(t: Tx, id: string, reason: string, gen: Gen): void;
+  expire(t: Tx, id: string): void;
+  supersede(t: Tx, id: string, reason: string): void;
+  dispatch(t: Tx, id: string, key: string, gen: NonNullable<Gen>): void;
+  confirm(t: Tx, id: string, r: Receipt, gen: Gen): void;
+  unconfirm(t: Tx, id: string, reason: string, gen: Gen): void;
+  fail(t: Tx, id: string, reason: string, gen: Gen): void;
+  resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner'): void;
+}
+
+export interface ActionPurge {
+  /** Works in every state and does not wait for the outside. `unresolved`: the action may have taken effect. */
+  blank(t: Tx, actionId: string, tombstoneId: string): { unresolved: boolean };
+}
+
+export interface ReviewEnd {
+  /** The draft. */
+  ref: string;
+  state: 'sent' | 'discarded' | 'expired';
+  actionId?: string;
+}
+
+/** What other lanes tell the engine. */
+export interface EngineSignals {
+  /** After the commit of a decision. */
+  decided(actionId: string): void;
+  /** For "Send now": an approved send that is held. Throws for any other. */
+  sendNow(actionId: string): void;
+  /** In the transaction that ends the draft. */
+  reviewEnded(t: Tx, e: ReviewEnd): void;
+  /** In the transaction that raises `accounts.binding`. */
+  bindingChanged(t: Tx, account: string): void;
+  /** After the commit of a changed limit. */
+  limitChanged(): void;
+  /**
+   * In the transaction in which the owner gives a computer back. Nothing else ends the wait `owner_takeover` of that run,
+   * except a cancel or a stop. It may come before the run waits.
+   */
+  handedBack(t: Tx, runId: string): void;
+}
+
+export interface RunPlan {
+  mode: Mode;
+  model: string;
+  lane: 'native' | 'runtime';
+  budgetMicro: number;
+}
+export interface RunPlanner {
+  plan(run: Run): RunPlan;
+}
+
+export type InputEvent =
+  | { kind: 'owner_message'; messageId: string }
+  | { kind: 'child'; runId: string; state: RunState }
+  | { kind: 'decision'; actionId: string; result: string }
+  | { kind: 'action_result'; actionId: string; state: string }
+  | ({ kind: 'draft' } & ReviewEnd);
+
+export type RunOutcome =
+  | { state: 'succeeded' | 'nothing_to_do' }
+  | { state: 'failed'; reason: string }
+  /** `until: null`: no time ends the wait. That is always so for `owner_takeover`. */
+  | { state: 'needs_owner'; needs: Needs; ref: string; until: number | null }
+  | { state: 'out_of_budget'; limit: LimitName };
+
+export type ResumedBy =
+  'answer' | 'decision' | 'owner_message' | 'child' | 'draft' | 'limit' | 'expired' | 'crash';
+
+export interface RunContext {
+  run: Run;
+  /** Fires when the run is cancelled, paused, past its deadline or taken from this worker. */
+  signal: AbortSignal;
+  effects: Effects;
+  states: ActionStates;
+  budget: Budget;
+  /** The disk is below its floor: no new files and no browser. */
+  lowDisk: boolean;
+  resumed?: { ref: string; by: ResumedBy };
+  /** Marks them read. Call it inside `commit`. */
+  takeInputs(t: Tx): InputEvent[];
+  onSteer(fn: () => void): void;
+  beginStep(s: { kind: 'model' | 'tool'; tool?: string; operation?: string; argsDigest?: string }): Step;
+  endStep(id: string, r: { status: 'done' | 'failed'; resultBlob?: string }, also?: (t: Tx) => void): void;
+  /** Throws LeaseLost when the run went on without this worker. */
+  commit(fn: (t: Tx) => void): void;
+}
+/** Implemented by the native agent loop (L05). */
+export interface RunWorker {
+  execute(ctx: RunContext): Promise<RunOutcome>;
+}
+
+export type LimitName =
+  'run' | 'automation' | 'bot_day' | 'day' | 'month' | 'unattended_day' | 'unattended_month';
+
+export interface NewUsage {
+  provider: string;
+  model: string;
+  /** Uncached input tokens only. */
+  input: number;
+  cachedRead: number;
+  cacheWrite: number;
+  output: number;
+  /** Billable units by name. */
+  units: Record<string, number>;
+  requestBytes: number;
+  costMicro: number;
+  estimated: boolean;
+  /**
+   * What a request that was refused before any answer would have cost. It is taken as free, so `costMicro` is 0 and no
+   * limit counts it; the report names the sum.
+   */
+  assumedFreeMicro?: number;
+}
+export interface Reservation {
+  runId: string;
+  stepId: string;
+  attempt: number;
+  amountMicro: number;
+  /** With provider and model it names the price that was quoted. */
+  priceVersion: number;
+  /** Whom the request asks, as `usage` names it. A hold that a crash leaves over is counted there. */
+  provider?: string;
+  model?: string;
+  /** The sign-in it goes through, an id of `accounts`. Its usage row names it too. */
+  profile?: string;
+  requestBytes?: number;
+}
+export interface Refusal {
+  ok: false;
+  limit: LimitName;
+  spent: number;
+  ceiling: number;
+  /** Set when the priority of the automation, and not the ceiling, was the cause. */
+  mark?: 80 | 90;
+}
+export interface Budget {
+  reserve(r: Reservation): { ok: true; id: string } | Refusal;
+  /**
+   * `null`: nothing was sent, so the reservation is released. That is taken also from a worker whose run went on or ended
+   * without it, and it takes back what the engine had to count in full by then.
+   */
+  settle(id: string, usage: NewUsage | null): void;
+  /** The highest number of input tokens for each byte of a request seen for this model; null with no history. */
+  ratio(provider: string, model: string): number | null;
+  /**
+   * What `GET /usage` answers. For a device, the lines by bot, automation and provider leave out the threads that are
+   * private to another one (R-127); the days, the limits and the credits stay the owner's whole spending.
+   */
+  report(deviceId?: string): UsageReport;
+}
+
+export interface UsageReport {
+  /** The owner's time zone, which days and months follow. */
+  zone: string;
+  /** The last 31 days, oldest first. */
+  byDay: { day: string; costMicro: number }[];
+  /** Of the present month, dearest first. */
+  byBot: { bot: string; costMicro: number }[];
+  byAutomation: { bot: string; automation: string; costMicro: number }[];
+  byProvider: { provider: string; costMicro: number }[];
+  limits: {
+    limit: LimitName;
+    /** The bot or `<bot>/<automation>`, for a limit of one. */
+    scope?: string;
+    spentMicro: number;
+    heldMicro: number;
+    ceilingMicro: number;
+    leftMicro: number;
+    /** The day on which it is reached at the mean of the last 7 days; absent when not before it starts afresh. */
+    reachedOn?: string;
+  }[];
+  credits: { provider: string; loadedMicro: number; leftMicro: number }[];
+  /** Of the present month: requests that were refused before any answer and are taken as free. */
+  assumedFree: { count: number; wouldCostMicro: number };
+  /** By how much the calls in flight can pass their reservations. */
+  possibleOverrunMicro: number;
+}
+
+/**
+ * Pause and resume in parts, for a caller whose own rows must commit with the switch. `EngineControl.pause` and `resume`
+ * are the sum of the three.
+ */
+export interface PauseSwitch {
+  /** Before the transaction of a pause: from here on nothing goes out. A resume has no need of it. */
+  begin(): void;
+  /**
+   * In the caller's transaction: the switch, what a pause holds back, the audit row and the event. It does nothing when
+   * the switch stands so already. The barrier falls after the commit of a resume, or when a pause is rolled back.
+   */
+  write(t: Tx, on: boolean, by: string): void;
+  /**
+   * After the commit, after each repeat and after a transaction that failed. It reads the switch as it is committed: when
+   * it is on, what runs has ended within two seconds of `begin`.
+   */
+  after(): Promise<void>;
+}
+
+export type LeaseKind = LeaseRecord['kind'];
+export type Lease = LeaseRecord;
+export interface ResourceLeases {
+  acquire(l: { kind: LeaseKind; runId?: string; resource: string; ttlMs: number }): Lease;
+  touch(id: string): void;
+  /** Keeps it until then, whatever becomes of its run. */
+  pin(id: string, untilMs: number): void;
+  release(id: string): void;
+  onExpire(kind: LeaseKind, fn: (l: Lease) => Promise<void>): void;
+}
+
+export interface HostProbe {
+  sample(): Promise<{ loadPerCore: number; freeDiskBytes: number }>;
+}
+/** `engine`: step results and prefixes. `files`: other blobs. */
+export type RoomKind = 'engine' | 'files' | 'browser' | 'logs';
+export interface Quotas {
+  /** Throws `disk_low` when there is no room for this kind. */
+  assertRoom(kind: RoomKind): void;
+  /** What this kind holds now. */
+  report(kind: RoomKind, bytes: number): void;
+}
+
+/** What `tool.facts` states for a commit on a desktop (07 section 7). */
+export interface DesktopCommit {
+  app: string;
+  nodeId: string;
+  account?: string;
+  recipients: string[];
+  text?: string;
+  attachments: string[];
+  deletes: string[];
+  control: string;
+}
+export interface DesktopDestination {
+  channel: 'desktop';
+  app: string;
+  account?: string;
+  recipients: string[];
+}
+/** A form on a web page that sends when a control is pressed (L46a). No connected account is behind it. */
+export interface SiteTarget {
+  kind: 'site';
+  origin: string;
+  formKey: string;
+}
+/** The columns of `accounts` that say which service a desktop account belongs to. */
+export interface AccountRef {
+  id: string;
+  kind: AccountKind;
+  space: string;
+  binding: number;
+}
+export type DesktopTarget = (account: AccountRef, recipients: string[]) => Promise<SendTarget | null>;
+
+export type { Json, Labels, MessageBlock, Receipt };

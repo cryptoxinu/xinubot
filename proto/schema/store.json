@@ -324,6 +324,12 @@
         "generation": { "type": "integer", "mark": "metadata" },
         "lease_owner": { "type": "text", "optional": true, "mark": "metadata" },
         "lease_until": { "type": "integer", "optional": true, "mark": "metadata" },
+        "input_seq": { "type": "integer", "mark": "metadata" },
+        "inputs": { "type": "json", "mark": "metadata" },
+        "recoveries": { "type": "integer", "mark": "metadata" },
+        "waiting_since": { "type": "integer", "optional": true, "mark": "metadata" },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "archived_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -406,6 +412,7 @@
         "receipt": { "type": "json", "optional": true, "mark": "content" },
         "receipt_level": { "type": "text", "optional": true, "values": ["submitted", "read_back"], "mark": "metadata" },
         "expires_at": { "type": "integer", "mark": "metadata" },
+        "state_reason": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -520,6 +527,7 @@
         "automation": { "type": "text", "optional": true, "mark": "metadata" },
         "provider": { "type": "text", "mark": "metadata" },
         "model": { "type": "text", "mark": "metadata" },
+        "profile": { "type": "text", "optional": true, "mark": "metadata" },
         "input": { "type": "integer", "mark": "metadata" },
         "cached_read": { "type": "integer", "mark": "metadata" },
         "cache_write": { "type": "integer", "mark": "metadata" },
@@ -528,6 +536,7 @@
         "request_bytes": { "type": "integer", "mark": "metadata" },
         "cost_micro": { "type": "integer", "mark": "metadata" },
         "estimated": { "type": "flag", "mark": "metadata" },
+        "assumed_free_micro": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -541,6 +550,10 @@
         "limits": { "type": "json", "mark": "metadata" },
         "amount_micro": { "type": "integer", "mark": "metadata" },
         "price_version": { "type": "integer", "mark": "metadata" },
+        "provider": { "type": "text", "optional": true, "mark": "metadata" },
+        "model": { "type": "text", "optional": true, "mark": "metadata" },
+        "profile": { "type": "text", "optional": true, "mark": "metadata" },
+        "request_bytes": { "type": "integer", "optional": true, "mark": "metadata" },
         "state": { "type": "text", "values": ["held", "settled", "released"], "mark": "metadata" },
         "settled_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }

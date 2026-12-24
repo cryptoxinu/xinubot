@@ -1,0 +1,27 @@
+import type { Tx } from '../store/index.ts';
+import type { Engine } from './engine.ts';
+import { isBlanked, readAction } from './rows.ts';
+import type { ActionPurge } from './types.ts';
+
+/** Takes the content of an action and leaves what still stops a second send (R-113). */
+export class Purges implements ActionPurge {
+  readonly #e: Engine;
+
+  constructor(e: Engine) {
+    this.#e = e;
+  }
+
+  blank(t: Tx, actionId: string, tombstoneId: string): { unresolved: boolean } {
+    const a = readAction(t, actionId);
+    const unresolved = a.state === 'dispatched' || a.state === 'unconfirmed';
+    if (isBlanked(a)) return { unresolved };
+    if (a.state === 'proposed' || a.state === 'approved') this.#e.states.supersede(t, actionId, 'purged');
+    const marker = JSON.stringify({ purged: tombstoneId });
+    t.prepare(
+      `UPDATE actions SET target = ?, facts = ?, payload_blob = ?, receipt = CASE WHEN receipt IS NULL THEN NULL ELSE ? END
+       WHERE id = ?`,
+    ).run([marker, marker, `purged:${tombstoneId}`, marker, actionId]);
+    this.#e.blobs.dropRef(t, a.payloadBlob);
+    return { unresolved };
+  }
+}
