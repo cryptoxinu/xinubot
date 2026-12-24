@@ -18,6 +18,8 @@ export const ofAutomation = (bot: string, slug: string): Scope => ({
   where: 'a.bot = ? AND a.automation = ?',
   params: [bot, slug],
 });
+/** What work bound to this mandate spends, by whichever run of it. */
+export const ofMandate = (id: string): Scope => ({ where: 'r.mandate = ?', params: [id] });
 /** Without the threads that are private to another device. */
 export const shownTo = (deviceId: string): Scope => ({
   where: 'r.thread_id IN (SELECT id FROM threads WHERE private_to IS NULL OR private_to = ?)',
@@ -52,6 +54,29 @@ export function held(r: Reader, s: Scope): number {
   return Number(row?.['n']);
 }
 export const spent = (r: Reader, s: Scope): number => settled(r, s) + held(r, s);
+
+export interface Stretch {
+  kind: 'usage' | 'held';
+  attended: 'yes' | 'no' | 'unknown';
+  mandate: string | null;
+  costMicro: number;
+}
+/** What was settled, or is held, by who was there and by mandate. A settled row keeps both as they were. */
+export function stretch(r: Reader, kind: Stretch['kind'], s: Scope): Stretch[] {
+  const sql =
+    kind === 'usage'
+      ? `SELECT u.attended AS attended, u.mandate AS mandate, sum(u.cost_micro) AS cost FROM usage u ${FROM}
+         WHERE ${s.where}${during(s.period)} GROUP BY 1, 2`
+      : `SELECT iif(r.attended = 1, 'yes', 'no') AS attended, r.mandate AS mandate, sum(u.amount_micro) AS cost
+         FROM reservations u ${FROM} WHERE u.state = 'held' AND ${s.where}${during(s.period)} GROUP BY 1, 2`;
+  return r
+    .prepare(sql)
+    .all([...s.params, ...times(s.period)])
+    .map((x) => ({
+      ...{ kind, attended: String(x['attended']) as Stretch['attended'], costMicro: Number(x['cost']) },
+      mandate: x['mandate'] === null ? null : String(x['mandate']),
+    }));
+}
 
 /** Requests that were refused before any answer: how many, and what they would have cost. */
 export function assumedFree(r: Reader, s: Scope): { count: number; wouldCostMicro: number } {

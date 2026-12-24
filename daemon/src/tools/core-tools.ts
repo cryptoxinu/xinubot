@@ -25,6 +25,7 @@ import { type FileParts, textAt } from './files/parts.ts';
 import { accessAt, placeFinder } from './files/place.ts';
 import { type ToTrash, macTrash } from './files/trash.ts';
 import { type Folders, StoredFolders } from './paths/folders.ts';
+import { mandateTool } from './mandate/mandate.ts';
 import { FileGuard, type PathGuard } from './paths/guard.ts';
 
 export { registerDigestGaps } from './cards/digest.ts';
@@ -98,7 +99,13 @@ export function coreToolsModule(o: {
       h.provide('folders', folders);
       h.provide('fileParts', parts);
 
-      const tools = [askOwnerTool({ store: () => h.store }), filesTool(parts), filesWriteTool(parts)];
+      const tools = [
+        askOwnerTool({ store: () => h.store }),
+        ...[filesTool(parts), filesWriteTool(parts)],
+        mandateTool({
+          ...{ store: () => h.store, mandates: () => h.port('mandates'), labels: () => h.port('labels') },
+        }),
+      ];
       registerOwnKinds(parts);
       h.extend('toolRegistry', (r) => {
         tools.forEach((t) => r.register(t));

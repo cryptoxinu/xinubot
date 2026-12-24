@@ -9,6 +9,7 @@ import { type Call, mail, mcp, post, reply, send, typeInto } from '../fakes/fixt
 import { rest } from '../support/engine-start.ts';
 import { BOTH, type PolicyTest, TAINTED, policyStart } from '../support/policy-start.ts';
 import { reasonOf, settled } from '../support/race.ts';
+import { signSheet } from '../support/mandates.ts';
 import { newNonce } from '../support/signer.ts';
 
 const KNOWN = ['ann', 'ben', 'cy', 'di', 'ed', 'flo'].map((x) => `${x}@known.example`);
@@ -285,12 +286,23 @@ test('approval.unchanged_offer', async (t) => {
   const { ctx } = await p.atWork();
   const id = (await p.propose(ctx, send(reply(p.mail)))).action?.id ?? '';
   const offer = () => p.tx((t) => p.port('policy').offer(t, id));
-  const { grant } = offer();
+  const { grant, selection } = offer();
   await p.clock.advance(60_000);
   // Another device looked again meanwhile, and what this one shows is still what was offered.
-  assert.deepEqual(offer().grant, grant);
-  p.decide(id, 'always', {
-    grant: { ...grant, deviceId: p.phone.deviceId, nonce: newNonce(), issuedAt: p.clock.now() },
+  const again = offer();
+  assert.deepEqual([again.grant, again.selection], [grant, selection]);
+  assert.ok(selection !== undefined);
+  const { deviceId } = p.phone;
+  const sheet = signSheet(p.phone, selection, { now: p.clock.now() });
+  const { digest, epoch, expiresAt, policyVersion } = p.action(id);
+  const authority = p.phone.authority('approval', {
+    ...{ v: 1, kind: 'approval', actionId: id, digest, decision: 'always', epoch, expiresAt },
+    ...{ policyVersion, deviceId, nonce: newNonce() },
   });
-  assert.equal(p.grantRow(grant?.grantId ?? '').state, 'in_force');
+  p.tx((t) =>
+    p.port('decision').decide(t, {
+      ...{ deviceId, actionId: id, decision: 'always', authority, selection: sheet },
+    }),
+  );
+  assert.equal(p.grantRow(selection.terms[0]?.grant.grantId ?? '').state, 'in_force');
 });

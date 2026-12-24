@@ -23,12 +23,15 @@ export function mint(o: {
   epoch: number;
   notAfter: number;
   codeSource?: string;
+  /** Of a term, with what only a term has. */
+  term?: Pick<GrantBody, 'mandateId' | 'covers' | 'perDay' | 'sameText' | 'errand' | 'maxUses'>;
 }): GrantBody {
-  const { runId, codeSource, ...rest } = o;
+  const { runId, codeSource, term = {}, ...rest } = o;
   return {
     ...{ v: 1, kind: 'grant', ...rest, coversTainted: false, coversDisclosure: false },
     ...(runId === undefined ? { scope: 'standing' } : { scope: 'task', runId }),
     ...(codeSource === undefined ? {} : { codeSource }),
+    ...term,
     ...{ issuedAt: 0, deviceId: '', nonce: '' },
   };
 }
@@ -38,8 +41,8 @@ const mismatch = (what: string): never => {
 };
 
 /**
- * Checks a signed grant against the one that was minted for it: equal, or narrower by an earlier end, a number of uses
- * or a switch left off. `switches`: those that the surface showed.
+ * Checks a signed grant against the one that was minted for it: equal, or narrower by an earlier end, a lower number or a
+ * switch left off. `switches`: those that the surface showed.
  */
 export function checkMinted(
   r: Reader,
@@ -67,8 +70,10 @@ export function checkMinted(
     ...{ deviceId: minted.deviceId, nonce: minted.nonce, issuedAt: minted.issuedAt },
     ...{ notAfter: minted.notAfter, coversTainted: false, coversDisclosure: false },
   };
-  if (minted.maxUses === undefined) delete asMinted.maxUses;
-  else asMinted.maxUses = minted.maxUses;
+  for (const k of ['maxUses', 'perDay', 'sameText'] as const) {
+    if (minted[k] === undefined) delete asMinted[k];
+    else asMinted[k] = minted[k];
+  }
   if (!sameJson(asMinted, minted)) mismatch('its content');
   if (body.coversTainted && !switches.tainted) mismatch('a switch that was not shown');
   if (body.coversDisclosure && !switches.disclosure) mismatch('a switch that was not shown');
@@ -76,6 +81,9 @@ export function checkMinted(
   if (body.maxUses !== undefined && (body.maxUses < 1 || body.maxUses > (minted.maxUses ?? Infinity)))
     mismatch('the number of uses');
   if (minted.maxUses !== undefined && body.maxUses === undefined) mismatch('the number of uses');
+  for (const k of ['perDay', 'sameText'] as const)
+    if (minted[k] !== undefined && !(body[k] !== undefined && body[k] >= 1 && body[k] <= minted[k]))
+      mismatch('a count of the term');
   if (Math.abs(body.issuedAt - now) > CLOCK_SKEW_MS) mismatch('the time of signing');
   if (body.nonce.length < MIN_NONCE) mismatch('its nonce');
   if (bindingOf(r, body.subject) !== body.binding)
@@ -103,10 +111,18 @@ export function putGrant(
   signed: SignedAuthority,
   body: GrantBody,
   now: number,
+  /** Of a term that is signed again: what it was used until now, and under which its uses are counted. */
+  before: { uses: number; line: string } | null = null,
 ): void {
   const row = {
-    ...grantColumns(body),
-    ...{ state: 'in_force', uses: 0, body: signed.body, key_id: signed.keyId, signature: signed.signature },
+    ...{ ...grantColumns(body), line: before?.line ?? null },
+    ...{
+      state: 'in_force',
+      uses: before?.uses ?? 0,
+      body: signed.body,
+      key_id: signed.keyId,
+      signature: signed.signature,
+    },
     created_at: now,
   };
   const columns = Object.keys(row);
@@ -129,6 +145,7 @@ export function putGrant(
         coversDisclosure: body.coversDisclosure,
         deviceId: body.deviceId,
       },
+      ...(body.mandateId === undefined ? {} : { mandateId: body.mandateId, covers: body.covers ?? [] }),
       ...{ keyId: signed.keyId },
     },
   });

@@ -1,0 +1,135 @@
+import type { MandateBody, MandateChanged, MandateState, OwnerSigned } from '@xinu/proto';
+import { parseSignedBody, sha256Hex } from '@xinu/proto/signing';
+import { countingTime } from '../../engine/periods.ts';
+import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import type { Row, Tx } from '../../store/index.ts';
+import { sameJson } from '../case.ts';
+import { checkSigned } from '../keys.ts';
+
+type Shown = 'bot' | 'space' | 'everyday' | 'purpose' | 'purposeBy' | 'source' | 'report';
+/** A mandate as it holds now: what the owner signed, or less. */
+export interface Mandate extends Pick<
+  MandateBody,
+  Shown | 'version' | 'reach' | 'balance' | 'awayDays' | 'notAfter'
+> {
+  id: string;
+  revision: number;
+  state: MandateState;
+  why?: string;
+  issuedAt: number;
+  stoppedAt?: number;
+  signed: OwnerSigned;
+}
+
+const parsed = <T>(v: unknown): T => JSON.parse(String(v)) as T;
+
+export function mandateOf(row: Row): Mandate {
+  const [source, why, stopped] = [row['source'], row['state_reason'], row['stopped_at']];
+  return {
+    ...{ id: String(row['id']), version: Number(row['version']), revision: Number(row['revision']) },
+    ...{ bot: String(row['bot']), space: String(row['space']), everyday: row['everyday'] === 1 },
+    ...{ purpose: String(row['purpose']), purposeBy: row['purpose_by'] as Mandate['purposeBy'] },
+    ...(source === null ? {} : { source: String(source) }),
+    ...{ reach: parsed<Mandate['reach']>(row['reach']), balance: parsed<Mandate['balance']>(row['balance']) },
+    ...{ report: row['report'] as Mandate['report'], awayDays: Number(row['away_days']) },
+    ...{ state: row['state'] as MandateState, issuedAt: Number(row['issued_at']) },
+    ...{ notAfter: Number(row['not_after']) },
+    ...(why === null ? {} : { why: String(why) }),
+    ...(stopped === null ? {} : { stoppedAt: Number(stopped) }),
+    signed: {
+      ...{ body: String(row['body']), keyId: String(row['key_id']), signature: String(row['signature']) },
+    },
+  };
+}
+
+export function findMandate(r: Reader, id: string): Mandate | null {
+  const row = r.prepare('SELECT * FROM mandates WHERE id = ?').get([id]);
+  return row === undefined ? null : mandateOf(row);
+}
+export function readMandate(r: Reader, id: string): Mandate {
+  const m = findMandate(r, id);
+  if (m === null) throw new XinuError('not_found', 'no such mandate');
+  return m;
+}
+/** What "From now on" adds to: the one everyday mandate of a bot in a space that has not ended. */
+export function everydayOf(r: Reader, bot: string, space: string): Mandate | null {
+  const row = r
+    .prepare(
+      `SELECT * FROM mandates WHERE bot = ? AND space = ? AND everyday = 1 AND state IN ('in_force', 'suspended')`,
+    )
+    .get([bot, space]);
+  return row === undefined ? null : mandateOf(row);
+}
+
+const isWithin = (now: Mandate, signed: MandateBody): boolean =>
+  (['bot', 'space', 'everyday', 'purpose', 'purposeBy', 'report', 'version'] as const).every(
+    (k) => now[k] === signed[k],
+  ) &&
+  now.id === signed.mandateId &&
+  now.source === signed.source &&
+  now.revision > signed.baseRevision &&
+  now.awayDays <= signed.awayDays &&
+  now.notAfter <= signed.notAfter &&
+  now.balance.modelDayMicro <= signed.balance.modelDayMicro &&
+  now.balance.modelMonthMicro <= signed.balance.modelMonthMicro &&
+  sameJson(now.reach, signed.reach);
+
+/** The signed sheet of a mandate that counts at this moment. Throws for any other, and for a row that says more. */
+export function checkMandate(r: Reader, m: Mandate, at: number): MandateBody {
+  if (m.state !== 'in_force') throw new XinuError('superseded', `the mandate is ${m.state}`);
+  const body = parseSignedBody(m.signed.body, ['mandate']);
+  checkSigned(r, m.signed, body);
+  if (!isWithin(m, body)) throw new XinuError('bad_signature', 'the mandate is not as it was signed');
+  if (m.notAfter <= at) throw new XinuError('approval_expired', 'the mandate has ended');
+  return body;
+}
+/** Why it does not count, or null when it does. */
+export function whyNot(r: Reader, m: Mandate, at: number): string | null {
+  try {
+    checkMandate(r, m, at);
+    return null;
+  } catch (e) {
+    return e instanceof XinuError ? e.code : 'bad_signature';
+  }
+}
+export function inForce(r: Reader, id: string, at: number): boolean {
+  try {
+    const m = findMandate(r, id);
+    return m !== null && whyNot(r, m, at) === null;
+  } catch {
+    return false; // one that nobody can read allows nothing
+  }
+}
+
+/**
+ * Whether what an act stands on is over: the mandate of its run does not count, or the one whose term allowed it was
+ * stopped or has ended. A term that alone is gone is no end: the act is judged again, and the owner is asked.
+ */
+export function isOver(r: Reader, a: { runId: string; authorisedBy?: string }, now: number): boolean {
+  const [by, id = ''] = (a.authorisedBy ?? '').split(':', 2);
+  const row = r
+    .prepare(
+      `SELECT (SELECT mandate FROM runs WHERE id = ?) AS run, (SELECT m.state FROM mandates m
+         JOIN grants g ON g.mandate_id = m.id WHERE g.id = ?) AS term`,
+    )
+    .get([a.runId, by === 'grant' ? id : '']);
+  const [run, term] = [row?.['run'], row?.['term']];
+  if (term === 'stopped' || term === 'ended') return true;
+  return typeof run === 'string' && !inForce(r, run, countingTime(r, now));
+}
+
+/** The rows of its terms, in the order in which they stand on the sheet. */
+export const termRows = (r: Reader, id: string, state = 'in_force'): Row[] =>
+  r.prepare('SELECT * FROM grants WHERE mandate_id = ? AND state = ? ORDER BY rowid').all([id, state]);
+export const digestOf = (row: Row): string => sha256Hex(String(row['body']));
+
+/** `mandate.changed`, from the row. */
+export function tellMandate(t: Tx, id: string): void {
+  const m = readMandate(t, id);
+  const payload: MandateChanged = {
+    ...{ mandateId: id, bot: m.bot, space: m.space, revision: m.revision, state: m.state },
+    notAfter: m.notAfter,
+  };
+  t.append({ type: 'mandate.changed', payload });
+}

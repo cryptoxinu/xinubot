@@ -147,21 +147,18 @@ test('dispatch.judged_again', async (t) => {
     assert.deepEqual(body.covers, ['tainted', 'disclosure']);
     const next = p.action(body.actionId);
     assert.deepEqual([next.labels.privateSources, next.labels.untrusted], [['mail:box'], true]);
+    const { mandateId } = p.read((r) => r.prepare('SELECT mandate_id AS mandateId FROM grants').get()) ?? {};
+    const rule = `mandate.${String(mandateId)}.${grant}`;
     // The judgement that stopped it is written down with the action that waits now.
     const log = p.read((r) =>
       r.prepare('SELECT rule_id, answer FROM policy_log WHERE action_id = ?').all([next.id]),
     );
     assert.deepEqual(
       log.map((x) => `${String(x['rule_id'])} ${String(x['answer'])}`),
-      ['mode.ask ask', `grant.${grant} allow`, 'tight.untrusted ask', 'tight.disclosure ask'],
+      ['mode.ask ask', `${rule} allow`, 'tight.untrusted ask', 'tight.disclosure ask'],
     );
     const row = p.auditRows('decision').find((x) => x.body['actionId'] === next.id && 'effect' in x.body);
-    assert.deepEqual(row?.body['rules'], [
-      'mode.ask',
-      `grant.${grant}`,
-      'tight.untrusted',
-      'tight.disclosure',
-    ]);
+    assert.deepEqual(row?.body['rules'], ['mode.ask', rule, 'tight.untrusted', 'tight.disclosure']);
   });
 
   await t.test('a refusal leaves its rule with the action itself', async (t) => {

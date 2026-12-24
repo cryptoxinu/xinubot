@@ -8,6 +8,7 @@ import type {
   GrantSwitch,
   JsonObject,
   Labels,
+  MandateOffer,
   Mode,
   OwnerBody,
   OwnerSigned,
@@ -128,8 +129,10 @@ export interface ApprovalOffer {
   covers: GrantSwitch[];
   /** What `ApprovalBody.despite` must name. */
   earlier: EarlierCopy[];
-  /** With `deviceId` and `nonce` empty and `issuedAt` 0: the device sets these three when it signs. */
+  /** For "This task". With `deviceId` and `nonce` empty and `issuedAt` 0: the device sets these three when it signs. */
   grant?: GrantBody;
+  /** For "From now on": the everyday sheet with this act as one term more. Without the choice, the sheet that is full. */
+  selection?: MandateOffer;
 }
 
 /** What a judgement at dispatch leaves for the transaction that ends the action, since its own is taken back. */

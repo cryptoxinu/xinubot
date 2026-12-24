@@ -11,6 +11,7 @@ import { policyModule } from './policy/module.ts';
 import type { Redactor } from './ports.ts';
 import { agentLoopModule } from './runtime/module.ts';
 import { claudePlanModule } from './runtime/claude-plan/index.ts';
+import { schedulerModule } from './scheduler/module.ts';
 import { skillsModule } from './skills/module.ts';
 import type { DataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
@@ -48,6 +49,7 @@ export const modules = (o: {
   { module: webModule({ folder: o.dir.root, ...o.web }) },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
+  { module: schedulerModule() },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },
   { module: gatewayModule({ listener: loopback(o.address), release: BUILD_KIND === 'release' }) },
 ];

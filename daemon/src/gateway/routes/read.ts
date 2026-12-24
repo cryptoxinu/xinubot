@@ -8,6 +8,7 @@ import type {
   SnapshotQuery,
   StatePut,
   ThreadEventsPage,
+  UsageQuery,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { type RouteInput, mount } from '../../routes.ts';
@@ -109,14 +110,14 @@ export function mountReads(p: Parts): void {
     },
   });
 
-  mount<RouteInput, Json>('GET /usage', {
+  mount<RouteInput<null, UsageQuery>, Json>('GET /usage', {
     async prepare() {
       const module = h().moduleOf('port', 'budget');
       if (module === null) throw new XinuError('unsupported', 'nothing counts the cost yet');
       await p.owners.forRead(module);
       return h().port('budget');
     },
-    handle: (_t, _q, c, budget) => ok(asJson((budget as Budget).report(c.deviceId))),
+    handle: (_t, { query }, c, budget) => ok(asJson((budget as Budget).report(c.deviceId, query))),
   });
 
   mount<RouteInput, HealthAnswer>('GET /health', {

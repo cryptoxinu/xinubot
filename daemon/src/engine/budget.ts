@@ -1,6 +1,7 @@
-import type { NoticeAction } from '@xinu/proto';
+import type { MandateLeft, NoticeAction, UsageQuery } from '@xinu/proto';
 import { randomUUID } from 'node:crypto';
 import { XinuError } from '../errors.ts';
+import { inForce, readMandate } from '../policy/mandates/rows.ts';
 import { ceilingOf } from '../policy/signed-items.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
@@ -14,14 +15,18 @@ import {
   type Scope,
   UNATTENDED,
   ofAutomation,
+  held,
   ofBot,
+  ofMandate,
   ofTree,
   ratioOf,
   settled,
   spent,
 } from './usage.ts';
 import { usageReport } from './report.ts';
-import { type Period, dayOf, monthOf, ownerZone } from './zone.ts';
+import { limitHooks } from './registry.ts';
+import { type StoredPeriod, countingTime, openPeriods, periodAt } from './periods.ts';
+import type { Period } from './zone.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
 
@@ -36,6 +41,8 @@ export interface Limit {
   scope: string;
   money: Scope;
   ceiling: number;
+  /** Nobody knows what was spent in its time (after a restore), so it counts as used up. */
+  unsure?: true;
   /** Of a limit of one run: what is told of it stays with those who may see that thread (R-127). */
   threadId?: string;
 }
@@ -56,6 +63,54 @@ export function systemLimits(r: Reader, day: Period, month: Period): Limit[] {
   ];
 }
 
+/** The balance of a mandate: a limit of its own, inside those of the system and never above them (R-157). */
+export function mandateLimits(r: Reader, id: string, day: StoredPeriod, month: StoredPeriod): Limit[] {
+  const { modelDayMicro, modelMonthMicro } = readMandate(r, id).balance;
+  const of = (name: LimitName, period: StoredPeriod, ceiling: number): Limit => ({
+    ...{ name, scope: `${name}:${id}:${period.name}`, money: { ...ofMandate(id), period }, ceiling },
+    ...(period.unsure ? { unsure: true as const } : {}),
+  });
+  return [of('mandate_day', day, modelDayMicro), of('mandate_month', month, modelMonthMicro)];
+}
+
+/** What is left under a mandate: less what is settled and held, under whichever limit is the tightest (rule 28). */
+export function mandateLeft(r: Reader, id: string, now: number): MandateLeft & { decides: LimitName } {
+  const at = countingTime(r, now);
+  const [day, month] = [periodAt(r, 'day', at), periodAt(r, 'month', at)];
+  const { bot, everyday } = readMandate(r, id);
+  const own = mandateLimits(r, id, day, month);
+  const all = [
+    ...own,
+    ...botLimit(r, bot, day),
+    // What the owner began in a talk is no work without them, and only that stands under the everyday one.
+    ...systemLimits(r, day, month).filter((l) => !everyday || !isUnattended(l.name)),
+  ];
+  const left = (l: Limit): number => Math.max(0, l.ceiling - usedOf(r, l));
+  const least = (from: readonly Limit[]): Limit | undefined =>
+    from.reduce<Limit | undefined>((a, l) => (a === undefined || left(l) < left(a) ? l : a), undefined);
+  const isDay = (l: Limit): boolean => l.name === 'bot_day' || l.name.endsWith('day');
+  const [days, months] = [least(all.filter(isDay)), least(all.filter((l) => !isDay(l)))];
+  // Until the owner has set both limits of the system, nothing that costs money goes out.
+  const isSet = ceilingOf(r, 'day') !== null && ceilingOf(r, 'month') !== null;
+  const monthMicro = !isSet || months === undefined ? 0 : left(months);
+  return {
+    ...{ dayMicro: !isSet || days === undefined ? 0 : Math.min(left(days), monthMicro), monthMicro },
+    heldMicro: held(r, ofMandate(id)),
+    decides: isSet ? (least(all)?.name ?? 'day') : ceilingOf(r, 'day') === null ? 'day' : 'month',
+  };
+}
+const usedOf = (r: Reader, l: Limit): number => (l.unsure === true ? l.ceiling : spent(r, l.money));
+const botLimit = (r: Reader, bot: string, day: Period): Limit[] => {
+  const ceiling = ceilingOf(r, `bot_day:${bot}`);
+  if (ceiling === null) return [];
+  return [
+    {
+      ...{ name: 'bot_day', scope: `bot_day:${bot}:${day.name}`, ceiling },
+      money: { ...ofBot(bot), period: day },
+    },
+  ];
+};
+
 /**
  * Money (R-070, R-071). The worst case of a request is held before it goes out, in one transaction against every limit
  * it counts under, so that what is spent and what is held together never pass one.
@@ -70,9 +125,12 @@ export class Budgets implements Budget {
     this.#e = e;
   }
 
-  #periods(r: Reader, at: number): { day: Period; month: Period } {
-    const zone = ownerZone(r);
-    return { day: dayOf(at, zone), month: monthOf(at, zone) };
+  #periods(r: Reader, at: number): { day: StoredPeriod; month: StoredPeriod } {
+    return { day: periodAt(r, 'day', at), month: periodAt(r, 'month', at) };
+  }
+  /** The time by which money counts: that of the clock, unless it was set back. */
+  #now(r: Reader): number {
+    return countingTime(r, this.#e.clock.now());
   }
 
   /** Every limit that a request of this run at that time counts under, the narrowest first. */
@@ -98,12 +156,8 @@ export class Budgets implements Budget {
       if (ceiling !== null)
         found.push({ name: 'automation', scope: `automation:${name}:${day.name}`, money, ceiling });
     }
-    const bots = ceilingOf(r, `bot_day:${run.bot}`);
-    if (bots !== null)
-      found.push({
-        ...{ name: 'bot_day', scope: `bot_day:${run.bot}:${day.name}`, ceiling: bots },
-        money: { ...ofBot(run.bot), period: day },
-      });
+    if (run.mandate !== undefined) found.push(...mandateLimits(r, run.mandate, day, month));
+    found.push(...botLimit(r, run.bot, day));
     return [...found, ...systemLimits(r, day, month).filter((l) => !run.attended || !isUnattended(l.name))];
   }
 
@@ -120,25 +174,28 @@ export class Budgets implements Budget {
 
   /** Why a request of this size may not go out at that time; null when it may. */
   #refusal(r: Reader, run: Run, amount: number, at: number): Refused | null {
+    // Work of a mandate that was stopped, or has ended, asks nobody for anything more, free or not.
+    if (run.mandate !== undefined && !inForce(r, run.mandate, at))
+      return { ok: false, limit: 'mandate_day', scope: `${OVER}:${run.mandate}`, spent: 0, ceiling: 0 };
     if (amount === 0) return null;
     // Until the owner has set both, nothing that costs money goes out.
     for (const name of ['day', 'month'] as const)
       if (ceilingOf(r, name) === null) return { ok: false, limit: name, scope: name, spent: 0, ceiling: 0 };
     const mark = this.#mark(r, run);
     for (const l of this.#limits(r, run, at)) {
-      const now = spent(r, l.money);
+      const now = usedOf(r, l);
       const refused = {
         ...{ ok: false as const, limit: l.name, scope: l.scope, spent: now, ceiling: l.ceiling },
         ...(l.threadId === undefined ? {} : { threadId: l.threadId }),
       };
-      if (now + amount > l.ceiling) return refused;
+      if (l.unsure === true || now + amount > l.ceiling) return refused;
       if (mark !== 100 && now * 100 >= l.ceiling * mark) return { ...refused, mark };
     }
     return null;
   }
 
   hasRoom(r: Reader, runId: string, amount: number): boolean {
-    return this.#refusal(r, readRun(r, runId), amount, this.#e.clock.now()) === null;
+    return this.#refusal(r, readRun(r, runId), amount, this.#now(r)) === null;
   }
 
   /** As a run's `state_reason`: only a refusal after a request has gone out counts as reaching a budget (L19a). */
@@ -162,7 +219,7 @@ export class Budgets implements Budget {
           if (usage !== null) this.#e.fence.run(t, runId, gen, { ending: true });
         }),
       ratio: (p, m) => this.ratio(p, m),
-      report: (deviceId) => this.report(deviceId),
+      report: (deviceId, asked) => this.report(deviceId, asked),
     };
   }
 
@@ -191,7 +248,7 @@ export class Budgets implements Budget {
     if (!isAmount(q.amountMicro) || !Number.isInteger(q.priceVersion))
       throw new XinuError('price_unknown', 'a request without a price is not made');
     const run = readRun(t, q.runId);
-    const now = this.#e.clock.now();
+    const { at: now } = openPeriods(t, this.#e.clock.now());
     const no = this.#refusal(t, run, q.amountMicro, now);
     if (no !== null) {
       this.#reached(t, run, no);
@@ -248,11 +305,13 @@ export class Budgets implements Budget {
     ]);
     if (usage === null) return;
     const run = readRun(t, String(row['run_id']));
+    // Counted where the request began, whenever its answer came.
+    const { day, month } = this.#periods(t, Number(row['created_at']));
     t.prepare(
       `INSERT INTO usage (id, run_id, step_id, attempt, reservation_id, bot, space, source, automation, provider, model,
          profile, input, cached_read, cache_write, output, units, request_bytes, cost_micro, estimated,
-         assumed_free_micro, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         assumed_free_micro, created_at, mandate, attended, period_day, period_month)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run([
       ...[`use_${randomUUID()}`, run.id, String(row['step_id']), Number(row['attempt']), id],
       ...[run.bot, run.space, run.source, run.automation ?? null, usage.provider, usage.model],
@@ -266,6 +325,7 @@ export class Budgets implements Budget {
       ],
       ...[usage.requestBytes, usage.costMicro, usage.estimated ? 1 : 0],
       ...[usage.assumedFreeMicro ?? null, Number(row['created_at'])],
+      ...[run.mandate ?? null, run.attended ? 'yes' : 'no', day.name, month.name],
     ]);
     t.prepare('UPDATE runs SET spent_micro = spent_micro + ? WHERE id = ?').run([usage.costMicro, run.id]);
     this.#ratios.delete(`${usage.provider} ${usage.model}`);
@@ -290,7 +350,7 @@ export class Budgets implements Budget {
   }
 
   #recorded(t: Tx, run: Run, costMicro: number): void {
-    const { day, month } = this.#periods(t, this.#e.clock.now());
+    const { day, month } = this.#periods(t, this.#now(t));
     t.append({
       ...{ type: 'usage.recorded', threadId: run.threadId },
       payload: {
@@ -334,13 +394,13 @@ export class Budgets implements Budget {
     return found;
   }
 
-  report(deviceId?: string): UsageReport {
-    return this.#e.store.readTx((r) => usageReport(r, this.#e.clock.now(), deviceId));
+  report(deviceId?: string, asked: UsageQuery = {}): UsageReport {
+    return this.#e.store.readTx((r) => usageReport(r, this.#now(r), { deviceId, asked }));
   }
 
   #warn(t: Tx, run: Run): void {
-    for (const l of this.#limits(t, run, this.#e.clock.now())) {
-      const now = spent(t, l.money);
+    for (const l of this.#limits(t, run, this.#now(t))) {
+      const now = usedOf(t, l);
       if (l.ceiling === 0 || now * 100 < l.ceiling * NOTICE_MARK) continue;
       this.#tell(t, 'budget.warning', { ...l, limit: l.name, spent: now });
     }
@@ -349,11 +409,15 @@ export class Budgets implements Budget {
   #reached(t: Tx, run: Run, no: Refused): void {
     if (!this.#tell(t, 'budget.reached', no)) return;
     const what = WORDS[no.limit];
-    const actions: NoticeAction[] = ['raise', 'ack'];
+    const ofMandate = no.limit === 'mandate_day' || no.limit === 'mandate_month';
+    // More of a mandate is a sheet to sign, which comes with this (rule 28).
+    if (ofMandate && run.mandate !== undefined) for (const fn of limitHooks()) fn(t, run.mandate, no.limit);
+    const actions: NoticeAction[] = ofMandate ? ['ack'] : ['raise', 'ack'];
     putNotice(t, {
       ...{ code: 'budget_reached', threadId: run.threadId, runId: run.id, actions },
-      text:
-        no.ceiling === 0 && no.scope === no.limit
+      text: no.scope.startsWith(OVER)
+        ? 'The mandate of this work does not count any more, so the work has stopped.'
+        : no.ceiling === 0 && no.scope === no.limit
           ? 'Set a daily and a monthly spending limit first. Until then nothing that costs money is done.'
           : no.mark === undefined
             ? `${what} is reached: ${dollars(no.spent)} of ${dollars(no.ceiling)}.`
@@ -419,11 +483,15 @@ export function credit(
 
 type Refused = Refusal & Pick<Limit, 'scope' | 'threadId'>;
 const isAmount = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
+/** What a refusal is about when the mandate itself no longer holds. */
+const OVER = 'mandate_over';
 const isUnattended = (l: LimitName): boolean => l === 'unattended_day' || l === 'unattended_month';
 const dollars = (micro: number): string => `$${(micro / 1_000_000).toFixed(2)}`;
 const WORDS: Readonly<Record<LimitName, string>> = {
   run: 'The spending limit of this task',
   automation: 'The daily limit of this automation',
+  mandate_day: 'The daily balance of this mandate',
+  mandate_month: 'The monthly balance of this mandate',
   bot_day: 'The daily limit of this bot',
   day: 'The daily spending limit',
   month: 'The monthly spending limit',

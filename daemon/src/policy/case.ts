@@ -110,6 +110,10 @@ export function findAccount(r: Reader, id: string): AccountRow | null {
   };
 }
 
+/** The same without these fields. */
+export const omit = <T extends object, K extends keyof T>(x: T, ...fields: K[]): Omit<T, K> =>
+  Object.fromEntries(Object.entries(x).filter(([k]) => !fields.includes(k as K))) as Omit<T, K>;
+
 export const sameJson = (a: unknown, b: unknown): boolean =>
   canonicalJson(a as JsonObject) === canonicalJson(b as JsonObject);
 

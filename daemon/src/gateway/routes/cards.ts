@@ -223,7 +223,7 @@ export function mountCards(p: Parts): void {
       if (row !== undefined && row['state'] === 'resolved') refuseSettled(cardRecord(row));
       const port = h().optional('decision');
       if (port === null) throw new XinuError('unsupported', 'nothing can be decided yet');
-      const { decision, authority, grant } = body;
+      const { decision, authority, grant, selection } = body;
       const d = { deviceId: c.deviceId, actionId };
       let decided;
       if (decision === 'deny') decided = port.deny(t, d);
@@ -233,7 +233,11 @@ export function mountCards(p: Parts): void {
         if (signed.actionId !== actionId || signed.decision !== decision) {
           throw new XinuError('approval_mismatch', 'another decision was signed');
         }
-        decided = port.decide(t, { ...d, decision, authority, ...(grant === undefined ? {} : { grant }) });
+        decided = port.decide(t, {
+          ...{ ...d, decision, authority },
+          ...(grant === undefined ? {} : { grant }),
+          ...(selection === undefined ? {} : { selection }),
+        });
       }
       p.devices.ownerActed(t, c.deviceId);
       const { undoUntil } = decided;

@@ -137,3 +137,6 @@ CREATE INDEX cards_open ON cards (state) WHERE state = 'open';
 CREATE INDEX cards_by_action ON cards (action_id) WHERE action_id IS NOT NULL;
 CREATE INDEX cards_by_kind ON cards (kind, created_at);
 CREATE INDEX cards_by_run ON cards (run_id) WHERE run_id IS NOT NULL;
+
+-- What a term was used for today is counted from what went out.
+CREATE INDEX actions_by_authority ON actions (authorised_by, dispatched_at) WHERE authorised_by LIKE 'grant:%';

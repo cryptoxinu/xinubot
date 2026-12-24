@@ -59,8 +59,8 @@ export class CardAnswers {
     return wrongForm();
   }
 
-  /** "Not now": the grants end when their time is over, and their actions ask again. */
-  renewal(answer: Json): 'final' {
+  /** "Not now" on a sheet, or on an older card that renewed grants. A sheet is signed on a route of its own. */
+  dismissed(answer: Json): 'final' {
     return actionOf(answer) === 'dismiss' ? 'final' : wrongForm();
   }
 

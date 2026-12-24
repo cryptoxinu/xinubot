@@ -10,6 +10,7 @@ import type {
   JsonObject,
   SignedAuthority,
   Labels,
+  MandateBody,
   MessageBlock,
   OwnerBody,
   RouteId,
@@ -22,7 +23,11 @@ import type { Action, Run, RunContext } from '../../src/engine/types.ts';
 import { RunWorkspaces } from '../../src/engine/workspace.ts';
 import type { DaemonModule, Host, ModuleEntry, PortMap, Running } from '../../src/host.ts';
 import { idMaker } from '../../src/ids.ts';
+import { OwnerSignedBodies } from '../../src/gateway/owner-signed.ts';
 import { offerOf } from '../../src/policy/approvals.ts';
+import { putMandate } from '../../src/policy/mandates/commit.ts';
+import { MANDATE_MS } from '../../src/policy/mandates/draw.ts';
+import { digestOf, everydayOf, termRows } from '../../src/policy/mandates/rows.ts';
 import { mint, putGrant } from '../../src/policy/minting.ts';
 import { policyModule } from '../../src/policy/module.ts';
 import {
@@ -44,6 +49,7 @@ import { Counting } from './counting.ts';
 import { type AtWork, type EngineTest, GB, atWork, rest } from './engine-start.ts';
 import type { FakeClock } from './fake-clock.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
+import { signSheet } from './mandates.ts';
 import { ScriptedWorker } from './scripted-worker.ts';
 import { type Signer, enrol, newNonce, newSigner, putItem, signItem } from './signer.ts';
 import { NO_LABELS, typed } from './temp-store.ts';
@@ -81,8 +87,10 @@ interface Decide {
   by?: Signer;
   /** Changes of the body before it is signed. */
   body?: Partial<ApprovalBody>;
-  /** Changes of the grant that is signed with it; null sends none. */
+  /** Changes of the grant, or of the new term, that is signed with it; null sends none. */
   grant?: Partial<GrantBody> | null;
+  /** Changes of the sheet that "From now on" signs. */
+  sheet?: Partial<MandateBody>;
   deviceId?: string;
 }
 
@@ -208,6 +216,8 @@ export async function policyStart(
       for (const spec of fixtureSpecs(service, () => clock.now())) registerEffect(spec);
       fixtureSubjects();
       o.wire?.(h);
+      const hostApproval = () => h.optional('hostApproval');
+      h.provide('ownerSigned', new OwnerSignedBodies({ clock, hostApproval }));
       if (o.bots === 'real') {
         if (o.tools === undefined) h.provide('toolRegistry', new Tools());
       } else h.provide('botList', { list: o.bots ?? (() => BOTS) });
@@ -399,18 +409,27 @@ export async function policyStart(
         ...((offer?.earlier.length ?? 0) === 0 ? {} : { despite: offer?.earlier.map((e) => e.id) ?? [] }),
         ...d.body,
       };
-      const wanted =
-        (decision === 'task' || decision === 'always') && d.grant !== null && offer?.grant !== undefined;
-      const grant = wanted && {
-        ...offer.grant,
-        ...(decision === 'task' ? { scope: 'task' as const, runId: a.runId } : {}),
-        ...{ deviceId: by.deviceId, nonce: newNonce(), issuedAt: now },
-        ...d.grant,
-      };
+      const isSigned = d.grant !== null && offer !== null;
+      const grant = isSigned &&
+        decision === 'task' &&
+        offer.grant !== undefined && {
+          ...offer.grant,
+          ...{ scope: 'task' as const, runId: a.runId },
+          ...{ deviceId: by.deviceId, nonce: newNonce(), issuedAt: now },
+          ...d.grant,
+        };
+      const sheet = isSigned && decision === 'always' && offer.selection;
       tx((t) =>
         port('decision').decide(t, {
           ...{ deviceId, actionId, decision, authority: by.authority('approval', body) },
           ...(grant === false ? {} : { grant: by.authority('grant', grant) }),
+          ...(sheet === false || sheet === undefined
+            ? {}
+            : {
+                selection: signSheet(by, sheet, {
+                  ...{ now, term: d.grant ?? {}, sheet: d.sheet ?? {} },
+                }),
+              }),
         }),
       );
     },
@@ -441,15 +460,52 @@ export async function policyStart(
         .map((e) => e.payload as JsonObject),
     grant({ tool, operation, subject, ...more }, by = p.phone) {
       const now = clock.now();
+      const { bot = 'primary', space = 'work', scope } = more;
+      const mandate = read((r) => everydayOf(r, bot, space));
+      const mandateId = mandate?.id ?? newId('mnd');
       const body: GrantBody = {
         ...mint({
           ...{ grantId: newId('grt'), tool, operation, subject, bot: 'primary', space: 'work' },
           ...{ binding: 'account' in subject ? 1 : 0, epoch: read(epochOf), notAfter: now + 10 * 24 * HOUR },
         }),
         ...{ deviceId: by.deviceId, nonce: newNonce(), issuedAt: now },
+        ...(scope === 'task' ? {} : { mandateId }),
         ...more,
       };
-      tx((t) => putGrant(t, port('audit'), by.authority('grant', body), body, now));
+      tx((t) => {
+        putGrant(t, port('audit'), by.authority('grant', body), body, now);
+        if (scope === 'task') return;
+        // The sheet on which it stands, with what stood there before.
+        const [revision, most] = [mandate?.revision ?? 0, 1_000_000_000_000];
+        const sheet: MandateBody = {
+          ...{
+            v: 1,
+            kind: 'mandate',
+            pendingId: newId('prp'),
+            mandateId,
+            version: (mandate?.version ?? 0) + 1,
+          },
+          ...{
+            baseRevision: revision,
+            bot,
+            space,
+            everyday: true,
+            purpose: 'What a test allows.',
+            purposeBy: 'owner',
+          },
+          ...{ reach: { uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0 } },
+          ...{ balance: { modelDayMicro: most, modelMonthMicro: most }, report: 'brief', awayDays: 3 },
+          ...{ grants: termRows(t, mandateId).map(digestOf), notAfter: now + MANDATE_MS, epoch: epochOf(t) },
+          ...{ expiresAt: now + HOUR, deviceId: p.phone.deviceId, nonce: newNonce() },
+        };
+        putMandate(
+          t,
+          { pendingId: sheet.pendingId, sheet: p.phone.sign(sheet), terms: [] },
+          sheet,
+          revision,
+          now,
+        );
+      });
       return body.grantId;
     },
     grantRow(id) {

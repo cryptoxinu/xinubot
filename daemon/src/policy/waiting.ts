@@ -1,29 +1,17 @@
-import type { GrantBody, Json } from '@xinu/proto';
+import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { RulesFile } from './file-state.ts';
 import { readGrant } from './grants.ts';
-import {
-  type FolderItem,
-  type SettingItem,
-  endedGrantText,
-  grantText,
-  itemTexts,
-  textOf,
-} from './staging.ts';
+import { type FolderItem, type SettingItem, endedGrantText, itemTexts, textOf } from './staging.ts';
 
-export interface NewGrant {
-  body: GrantBody;
-  switches: { tainted: boolean; disclosure: boolean };
-}
-/** One edit in a file on the disk. A grant that was altered ends, and a new one takes its place. */
+/** One edit in a file on the disk. A grant can only be taken out there: one that comes is a term of a mandate. */
 export interface FileLine {
   /** Which entry of the file, and what it says there. The owner takes or declines exactly that. */
   key: string;
   digest: string;
   item?: SettingItem;
   ends?: string;
-  grant?: NewGrant;
 }
 /** Everything that waits of one file is one change, however often the file or the rules move on (rule 21). */
 export interface FileChange {
@@ -54,12 +42,10 @@ export const itemsText = (r: Reader, w: Extract<Waiting, { of: 'items' }>): stri
 export type Waiting =
   | ({ of: 'items'; items: SettingItem[]; policyVersion: number; again?: Again } & Partial<Asked>)
   | { of: 'folder'; item: FolderItem }
-  | ({ of: 'grant' } & NewGrant)
   | FileChange;
 
 /** By which a signed folder or grant finds its change. */
 export function targetOf(w: Waiting): string {
-  if (w.of === 'grant') return `grant:${w.body.grantId}`;
   if (w.of === 'file') return `file:rules/${w.file}`;
   return w.of === 'folder' ? `folder:${w.item.folderId}` : 'policy';
 }
@@ -67,20 +53,11 @@ export function itemsOf(w: Waiting): SettingItem[] {
   if (w.of === 'items') return w.items;
   return w.of === 'file' ? w.lines.flatMap((l) => l.item ?? []) : [];
 }
-export function grantsOf(w: Waiting): NewGrant[] {
-  if (w.of === 'grant') return [w];
-  return w.of === 'file' ? w.lines.flatMap((l) => l.grant ?? []) : [];
-}
 /** The words of each line of an edited file, in order. */
 function lineTexts(r: Reader, w: FileChange): string[][] {
   const ofItems = itemTexts(r, itemsOf(w));
-  return w.lines.map(({ item, ends, grant }) =>
-    item !== undefined
-      ? (ofItems.shift() ?? [])
-      : [
-          ...(ends === undefined ? [] : [endedText(r, ends)]),
-          ...(grant === undefined ? [] : grantText(grant.body, grant.switches)),
-        ],
+  return w.lines.map(({ item, ends }) =>
+    item !== undefined ? (ofItems.shift() ?? []) : [...(ends === undefined ? [] : [endedText(r, ends)])],
   );
 }
 export const fileText = (r: Reader, w: FileChange): string =>
@@ -103,10 +80,9 @@ export function shownLines(r: Reader, w: FileChange): Json[] {
   } catch {
     // A grant that ended a moment ago: the change is about to be drawn again.
   }
-  return w.lines.map(({ key, item, ends, grant }, i) => ({
+  return w.lines.map(({ key, item, ends }, i) => ({
     ...{ key, text: (texts[i] ?? []).join('\n') },
     ...(item === undefined ? {} : { item }),
     ...(ends === undefined ? {} : { ends }),
-    ...(grant === undefined ? {} : { grant: grant.body, switches: grant.switches }),
-  })) as unknown as Json[];
+  }));
 }

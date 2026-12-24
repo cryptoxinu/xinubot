@@ -1,8 +1,16 @@
-import type { ApprovalDecision, GrantSwitch } from '@xinu/proto';
+import type { ApprovalDecision, Condition, GrantSwitch } from '@xinu/proto';
 import type { Case } from './case.ts';
-import { signedAheadCovers } from './floor.data.ts';
+import { asksOf } from './asks.ts';
 import { floorOf } from './floor.ts';
-import { type Match, type Which, coversDisclosureTo, matchGrant } from './grants.ts';
+import {
+  type GrantRow,
+  type Match,
+  type Need,
+  type Which,
+  coversDisclosureTo,
+  matchGrant,
+} from './grants.ts';
+import { canCover } from './mandates/terms.ts';
 import type { Outward } from './composed.ts';
 import { type Fired, blockOf, isFromCli, startOf } from './steps.ts';
 import { tightenersOf } from './tighteners.ts';
@@ -53,16 +61,22 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
     ...start.rules.map((r) => ({ ...r, answer: start.answer })),
   ];
 
-  const onFloor = floor.rules.some((r) => !signedAheadCovers(r.ruleId));
+  const asks = asksOf(floor.rules);
+  const onFloor = asks.some((a) => a.list === 'signature');
+  const conditions = asks.flatMap((a) => (a.list === 'term' ? [a.condition] : []));
   // What a server may be told is covered by a grant of its own, which covers nothing else.
   const told = tight.disclosure === 'ask' && !onFloor && !fromCli && coversDisclosureTo(c);
-  const need = { tainted: tight.untrusted, disclosure: tight.disclosure === 'ask' && !told };
+  const need: Need = {
+    tainted: tight.untrusted,
+    disclosure: tight.disclosure === 'ask' && !told,
+    conditions,
+  };
   const uncovered = tight.typed === 'ask' || tight.control || fromCli;
-  const wanted = start.answer === 'ask' || need.tainted || need.disclosure;
+  const wanted = start.answer === 'ask' || need.tainted || need.disclosure || conditions.length > 0;
   const match: Match =
     onFloor || uncovered || !wanted ? { grant: null, limited: null } : matchGrant(c, need, o.grant);
   const body = match.grant?.body;
-  if (match.grant !== null) log.push({ step: 6, ruleId: `grant.${match.grant.id}`, answer: 'allow' });
+  if (match.grant !== null) log.push({ step: 6, ruleId: grantRule(match.grant), answer: 'allow' });
   if (match.limited !== null) log.push({ step: 6, ruleId: 'grant.limit', answer: 'ask' });
 
   const left = {
@@ -80,7 +94,8 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
     if (asks || noted) log.push({ step: 7, ruleId, answer: asks ? 'ask' : 'allow' });
 
   const tightened = step7.some(([, asks]) => asks);
-  const allowed = !onFloor && !tightened && (start.answer === 'allow' || match.grant !== null);
+  const isFree = start.answer === 'allow' && conditions.length === 0;
+  const allowed = !onFloor && !tightened && (isFree || match.grant !== null);
   const covers: GrantSwitch[] = [
     ...(need.tainted ? (['tainted'] as const) : []),
     ...(need.disclosure ? (['disclosure'] as const) : []),
@@ -95,7 +110,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
       covers: allowed || onFloor ? [] : covers,
       earlier: floor.copies.map((x) => x.id),
       ...(allowed && match.grant !== null ? { grantId: match.grant.id } : {}),
-      choices: allowed ? [] : choicesOf(c, { onFloor, uncovered }),
+      choices: allowed ? [] : choicesOf(c, { onFloor, uncovered, conditions }),
       ...(c.a.store === undefined ? {} : { store: c.a.store }),
     },
     log,
@@ -105,12 +120,23 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
 }
 
 /** What the owner can answer (rule 11). What cannot be shown whole can only be refused. */
-function choicesOf(c: Case, o: { onFloor: boolean; uncovered: boolean }): ApprovalDecision[] {
+function choicesOf(
+  c: Case,
+  o: { onFloor: boolean; uncovered: boolean; conditions: readonly Condition[] },
+): ApprovalDecision[] {
   if (shownText(c.a.payload) === null) return ['deny'];
   if (o.onFloor) return ['once', 'deny'];
-  const more = o.uncovered || !mayBeGranted(c) ? [] : (['task', 'always'] as const);
-  return ['once', ...more, 'never', 'deny'];
+  const [subject] = c.subjects;
+  const isTerm = !o.uncovered && mayBeGranted(c) && subject !== undefined && canCover(subject, o.conditions);
+  const more = isTerm ? (['always'] as const) : [];
+  // Only a term answers a reason of step 4, and work of a mandate is answered by its sheet alone.
+  if (o.conditions.length > 0) return ['once', ...more, 'deny'];
+  const task = isTerm && c.run.mandate === undefined ? (['task'] as const) : [];
+  return ['once', ...task, ...more, 'never', 'deny'];
 }
+
+const grantRule = ({ id, body }: GrantRow): string =>
+  body.mandateId === undefined ? `grant.${id}` : `mandate.${body.mandateId}.${id}`;
 
 /** From a card the owner grants one named thing; a whole mail contact, a site and a host only in Settings. */
 function mayBeGranted(c: Case): boolean {
@@ -128,8 +154,8 @@ function mayBeGranted(c: Case): boolean {
       return true;
     case 'contact':
       return c.where.kind === 'apple_messages';
-    case 'site':
     // Classes are for a sheet, where the owner sees who is meant.
+    case 'site':
     case 'people':
     case 'domain':
     case 'contacts_group':

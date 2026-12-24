@@ -133,6 +133,7 @@ export const LASTING: ReadonlySet<RouteId> = new Set<RouteId>([
   'POST /tasks/{id}/cancel',
   'POST /actions/{id}/decision',
   'POST /grants/{id}/revoke',
+  'POST /mandates/{id}/stop',
   'POST /accounts/{id}/pause',
   'POST /pause',
   'POST /devices/{id}/revoke',

@@ -1,0 +1,140 @@
+import { countingTime } from '../../engine/periods.ts';
+import { type Reader, findRun, meta } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import type { Tx } from '../../store/index.ts';
+import type { MandateParts } from './parts.ts';
+import { type Mandate, inForce, mandateOf, readMandate } from './rows.ts';
+
+/** A piece of work that a mandate can carry: a job of a bot, or one run. */
+export interface Work {
+  automation?: { bot: string; slug: string };
+  runId?: string;
+}
+
+const CHOICES = 'mandate_choices';
+/** Questions that wait: which of these sheets this work stands under. */
+type Choices = Record<string, { work: Work; options: Record<string, string> }>;
+
+const isOther = (what: string): never => {
+  throw new XinuError('conflict', `${what} has its mandate already`);
+};
+
+/** Rule 27: the link is written when the work is accepted, and never replaced. */
+export function bind(p: MandateParts, t: Tx, work: Work, id: string): void {
+  const m = readMandate(t, id);
+  if (!inForce(t, id, countingTime(t, p.clock.now())))
+    throw new XinuError('superseded', 'the mandate does not count now', { state: m.state });
+  const { automation, runId } = work;
+  if (automation !== undefined) {
+    if (automation.bot !== m.bot) throw new XinuError('invalid_argument', 'the mandate is of another bot');
+    const row = t
+      .prepare('SELECT mandate_id FROM automations WHERE bot = ? AND slug = ?')
+      .get([automation.bot, automation.slug]);
+    if (row === undefined) throw new XinuError('not_found', 'no such automation');
+    const there = row['mandate_id'];
+    if (there !== null && there !== id) isOther('the automation');
+    t.prepare('UPDATE automations SET mandate_id = ? WHERE bot = ? AND slug = ?').run([
+      ...[id, automation.bot, automation.slug],
+    ]);
+  }
+  if (runId === undefined) return;
+  const run = findRun(t, runId);
+  if (run === null) throw new XinuError('not_found', 'no such run');
+  if (run.mandate !== undefined && run.mandate !== id) isOther('the run');
+  if (run.space !== m.space || (run.parentId === undefined && run.bot !== m.bot))
+    throw new XinuError('invalid_argument', 'the mandate is of another bot or space');
+  // What was already asked for or spent stands under no sheet, so the link comes first or not at all.
+  const began = t.prepare('SELECT EXISTS (SELECT 1 FROM reservations WHERE run_id = ?) AS n').get([runId])?.[
+    'n'
+  ];
+  if (run.mandate === undefined && began === 1)
+    throw new XinuError('conflict', 'the run has begun without a mandate');
+  t.prepare('UPDATE runs SET mandate = ? WHERE id = ?').run([id, runId]);
+}
+
+/** The mandates in force that name this job. The everyday one is for what the owner asks in a talk. */
+export function fitting(r: Reader, o: { bot: string; space: string; job: string }, now: number): Mandate[] {
+  const at = countingTime(r, now);
+  return r
+    .prepare(
+      `SELECT * FROM mandates m WHERE bot = ? AND space = ? AND everyday = 0 AND state = 'in_force' AND EXISTS (
+         SELECT 1 FROM grants g WHERE g.mandate_id = m.id AND g.state = 'in_force'
+           AND json_extract(g.subject, '$.kind') = 'job' AND json_extract(g.subject, '$.bot') = m.bot
+           AND json_extract(g.subject, '$.name') = ?) ORDER BY id`,
+    )
+    .all([o.bot, o.space, o.job])
+    .map(mandateOf)
+    .filter((m) => inForce(r, m.id, at));
+}
+
+/**
+ * Which mandate a new piece of work stands under, before it costs anything. One that fits is taken; of several the owner
+ * is asked once, on a card. `null`: none fits, and the work has no mandate.
+ */
+export function choose(
+  p: MandateParts,
+  t: Tx,
+  work: Work,
+  o: { bot: string; space: string; job: string; threadId: string },
+): { mandateId: string } | { cardId: string } | null {
+  const fits = fitting(t, o, p.clock.now());
+  const [only, ...more] = fits;
+  if (only === undefined) return null;
+  if (more.length === 0) {
+    bind(p, t, work, only.id);
+    return { mandateId: only.id };
+  }
+  const all = read(t);
+  const asked = Object.entries(all).find(([, c]) => JSON.stringify(c.work) === JSON.stringify(work));
+  if (asked !== undefined) return { cardId: asked[0] };
+  const options: Record<string, string> = {};
+  for (const m of fits) {
+    const until = new Date(m.notAfter).toISOString().slice(0, 10);
+    const name = `${m.purpose} (until ${until})`;
+    options[Object.hasOwn(options, name) ? `${name}, ${m.id.slice(-4)}` : name] = m.id;
+  }
+  const cardId = t.putCard({
+    ...{ kind: 'question', threadId: o.threadId, createdBy: 'engine' },
+    labels: { spaces: [], private: false, untrusted: false, privateSources: [] },
+    body: {
+      prompt: `Several mandates allow "${o.job}". Which one shall it use, and spend from?`,
+      ...{ options: Object.keys(options), allowFreeText: false },
+    },
+  });
+  write(t, { ...all, [cardId]: { work, options } }, p.clock.now());
+  return { cardId };
+}
+
+/** Binds what the owner has chosen since. After any commit that settled a question, and at a start. */
+export function settleChoices(p: MandateParts, t: Tx): Work[] {
+  const all = read(t);
+  const done: Work[] = [];
+  const left: Choices = {};
+  for (const [cardId, choice] of Object.entries(all)) {
+    const row = t.prepare('SELECT state, body FROM cards WHERE id = ?').get([cardId]);
+    if (row?.['state'] === 'open') {
+      left[cardId] = choice;
+      continue;
+    }
+    const { answer = '' } = JSON.parse(String(row?.['body'] ?? '{}')) as { answer?: string };
+    const id = choice.options[answer];
+    try {
+      if (id !== undefined) t.savepoint(() => bind(p, t, choice.work, id));
+    } catch (e) {
+      // It ended meanwhile, so the work still has none and asks again when it is due.
+      if (!(e instanceof XinuError)) throw e;
+    }
+    done.push(choice.work);
+  }
+  if (done.length > 0) write(t, left, p.clock.now());
+  return done;
+}
+
+const read = (r: Reader): Choices => JSON.parse(meta(r, CHOICES) ?? '{}') as Choices;
+const write = (t: Tx, c: Choices, now: number): void =>
+  void t
+    .prepare(
+      `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    )
+    .run([CHOICES, JSON.stringify(c), now]);

@@ -1,11 +1,13 @@
 import { sha256Hex, canonicalJson } from '@xinu/proto/signing';
 import type { JsonObject } from '@xinu/proto';
+import { countingTime } from '../engine/periods.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { Case } from './case.ts';
 import { sinkOf } from './disclosure.ts';
 import { freeRule, sharedRule } from './free-list.ts';
 import { hardBlock } from './hard-blocks.ts';
+import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
 import { isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
 import type { Decision } from './types.ts';
@@ -85,7 +87,7 @@ function mayUse(c: Case, bot: string): boolean {
 /** Rule 27: nobody is there, and the owner has been silent for too long. */
 function silence(c: Case): Fired | null {
   if (!c.external || c.run.attended) return null;
-  return unattendedGate()(c.run) ? null : fired(3, 'silence_limit');
+  return unattendedGate()(c.run, c.t) ? null : fired(3, 'silence_limit');
 }
 
 /**
@@ -126,6 +128,7 @@ export function startOf(c: Case, fromCli: boolean): { answer: 'allow' | 'ask'; r
   if (!external && c.account !== null && c.account.space !== run.space && mcpServer(a.tool) === null)
     return { answer: 'ask', rules: [fired(5, 'other_space')] };
   if (!external) return { answer: 'allow', rules: [fired(5, `mode.${run.mode}`)] };
+  if (run.mandate !== undefined) return ofMandate(c, run.mandate);
   const free = freeRule(c);
   if (free !== null) return { answer: 'allow', rules: [fired(5, free)] };
   if (run.mode === 'run_everything') {
@@ -134,6 +137,28 @@ export function startOf(c: Case, fromCli: boolean): { answer: 'allow' | 'ask'; r
     return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'unattended_cap')] };
   }
   return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'mode.ask')] };
+}
+
+/**
+ * Work of a mandate does outside what its sheet names, and nothing by its mode or because it is free: a change of the
+ * owner's own things goes where the sheet says that it may write, and all else needs a term (R-153, point 5).
+ */
+function ofMandate(c: Case, mandate: string): { answer: 'allow' | 'ask'; rules: Fired[] } {
+  const free = freeRule(c);
+  const isNamed = free !== null && mayWrite(c, mandate);
+  return isNamed
+    ? { answer: 'allow', rules: [fired(5, free)] }
+    : { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'mandate.sheet')] };
+}
+function mayWrite(c: Case, mandate: string): boolean {
+  const m = findMandate(c.t, mandate);
+  if (m?.space !== c.run.space || !inForce(c.t, mandate, countingTime(c.t, c.now))) return false;
+  const places = [
+    ...(c.a.store === undefined ? [] : [c.a.store.ref]),
+    ...(c.account === null ? [] : [`account:${c.account.id}`]),
+    ...c.subjects.flatMap((s) => (s.kind === 'folder' ? [`folder:${s.folderId}`] : [])),
+  ];
+  return places.some((p) => m.reach.writes.includes(p));
 }
 
 /**

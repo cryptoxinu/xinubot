@@ -22,7 +22,7 @@ export function runOf(r: Row): Run {
     ...(some(r, {
       ...{ parentId: 'parent_id', automation: 'automation', occurrenceId: 'occurrence_id' },
       ...{ stateReason: 'state_reason', waitRef: 'wait_ref', waitUntil: 'wait_until' },
-      ...{ deadlineAt: 'deadline_at', leg: 'leg' },
+      ...{ deadlineAt: 'deadline_at', leg: 'leg', mandate: 'mandate' },
     }) as Partial<Run>),
     ...(r['needs'] === null ? {} : { needs: r['needs'] as Needs }),
     ...{ id: String(r['id']), rootId: String(r['root_id']), threadId: String(r['thread_id']) },

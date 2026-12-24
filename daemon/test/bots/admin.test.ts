@@ -26,7 +26,7 @@ test('bot.create_floor', async (t) => {
       const asked = await b.create(w, ADA, null);
       if (mode === 'read_only') assert.equal(asked.decision.answer, 'block');
       else {
-        assert.deepEqual([asked.decision.answer, asked.decision.floor], ['ask', true]);
+        assert.deepEqual([asked.decision.answer, asked.decision.floor], ['ask', false]);
         assert.deepEqual(asked.decision.choices, ['once', 'deny']);
         assert.match(JSON.stringify(b.card(asked.action?.id ?? '').body), /Ada reads\./);
       }

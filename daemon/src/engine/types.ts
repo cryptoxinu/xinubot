@@ -10,6 +10,7 @@ import type {
   Receipt,
   RunState,
   SendTarget,
+  UsageQuery,
 } from '@xinu/proto';
 import type { AccountKind, Decision, DispatchGate, StoredFacts } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
@@ -47,6 +48,8 @@ export interface Run {
   leg?: number;
   inputSeq: number;
   createdAt: number;
+  /** The mandate it works for (R-153): its terms and its balance alone count. */
+  mandate?: string;
 }
 
 /** A row of `steps`. */
@@ -306,7 +309,15 @@ export interface RunWorker {
 }
 
 export type LimitName =
-  'run' | 'automation' | 'bot_day' | 'day' | 'month' | 'unattended_day' | 'unattended_month';
+  | 'run'
+  | 'automation'
+  | 'mandate_day'
+  | 'mandate_month'
+  | 'bot_day'
+  | 'day'
+  | 'month'
+  | 'unattended_day'
+  | 'unattended_month';
 
 export interface NewUsage {
   provider: string;
@@ -362,7 +373,7 @@ export interface Budget {
    * What `GET /usage` answers. For a device, the lines by bot, automation and provider leave out the threads that are
    * private to another one (R-127); the days, the limits and the credits stay the owner's whole spending.
    */
-  report(deviceId?: string): UsageReport;
+  report(deviceId?: string, asked?: UsageQuery): UsageReport;
 }
 
 export interface UsageReport {
@@ -390,6 +401,22 @@ export interface UsageReport {
   assumedFree: { count: number; wouldCostMicro: number };
   /** By how much the calls in flight can pass their reservations. */
   possibleOverrunMicro: number;
+  /**
+   * What was asked for, in the stretch [from, to): each request at the time at which it was made (R-157). Without the threads
+   * that are private to another device.
+   */
+  selection: UsageSelection;
+}
+export interface UsageSelection {
+  from: number;
+  to: number;
+  settledMicro: number;
+  /** Reserved for requests that no answer has settled yet. */
+  heldMicro: number;
+  /** `unknown`: rows from before this was kept, whose run is gone. */
+  byAttended: { attended: 'yes' | 'no' | 'unknown'; settledMicro: number; heldMicro: number }[];
+  /** Work under no mandate has none of these lines. */
+  byMandate: { mandateId: string; settledMicro: number; heldMicro: number }[];
 }
 
 /**

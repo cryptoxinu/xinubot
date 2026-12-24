@@ -14,6 +14,7 @@ import { tellGrant } from './grants.ts';
 import { type Judged, blockedBy, judge } from './judge.ts';
 import { joinLabels, labelsAround } from './labels.ts';
 import { checkSigned } from './keys.ts';
+import { isOver } from './mandates/rows.ts';
 import { readPayload } from './payload.ts';
 import { claimsOwn } from './free-list.ts';
 import { blockOf } from './steps.ts';
@@ -71,6 +72,8 @@ function verify(t: Tx, a: Action, o: VerifyParts, fresh: StoreAccess | undefined
     throw new XinuError('superseded', 'the account is another one since');
   if (actionDigest(actionContent(a)) !== a.digest)
     throw new XinuError('approval_mismatch', 'the action is not the one that was approved');
+  // Also what the owner approved: work that they stopped, or whose time is over, does nothing more (R-160).
+  if (isOver(t, a, now)) throw new XinuError('superseded', 'the mandate of this work is not in force');
   const payload = readPayload(o.blobs, a.payloadBlob);
 
   const send = sendIdOf(a);

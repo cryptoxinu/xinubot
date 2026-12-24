@@ -11,6 +11,7 @@ import type {
   HealthComponent,
   HealthResult,
   Json,
+  MandateSelection,
   MissedEntry,
   OwnerBody,
   OwnerSigned,
@@ -96,6 +97,8 @@ export interface DecisionPort {
       decision: ApprovalBody['decision'];
       authority: SignedAuthority;
       grant?: SignedAuthority;
+      /** Of `always`: the everyday mandate with the new term (R-162). */
+      selection?: MandateSelection;
     },
   ): DecidedAction;
   deny(t: Tx, d: { deviceId: string; actionId: string }): DecidedAction;
@@ -125,6 +128,9 @@ export interface LedgerPort {
   /** The lines after one up to another in their order: the first `limit` of them, and no more are loaded. */
   since(after: number, upTo: number, limit: number): MissedEntry[];
   proof(id: string): Proof | null;
+  /** L42c, in the transaction that stops a mandate or makes it less: a line that survives a restore (rule 32). */
+  mandateStopped?(t: Tx, mandateId: string): void;
+  mandateReduced?(t: Tx, mandateId: string, revision: number): void;
 }
 
 export type OnRevoked = (t: Tx, deviceId: string, o: { approvalOnly: boolean; keyIds: string[] }) => void;

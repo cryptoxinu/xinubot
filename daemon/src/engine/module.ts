@@ -8,6 +8,7 @@ import type { DispatchGate } from '../policy/types.ts';
 import { dataDir } from '../store/datadir.ts';
 import type { Tx } from '../store/index.ts';
 import { registerArchive } from './archive.ts';
+import { cancelMandate } from './cancel.ts';
 import { Engine } from './engine.ts';
 import { defineFaultPoints } from './fault.ts';
 import { intentIn } from './intent.ts';
@@ -33,7 +34,7 @@ import type {
 export { actionContent } from './freeze.ts';
 export { expectedBackAt } from './rows.ts';
 export { onActionState, onArchive, registerDesktopTarget, registerEffect } from './registry.ts';
-export { registerSystemJob, setAutomationGate } from './registry.ts';
+export { onMandateLimit, registerSystemJob, setAutomationGate } from './registry.ts';
 export * from './types.ts';
 
 declare module '../host.ts' {
@@ -117,6 +118,7 @@ export function engineModule(o: { folder: string }): DaemonModule {
       h.provide('leases', e.leases);
       h.provide('quotas', e.quotas);
       h.provide('actionPurge', e.purge);
+      h.extend('mandates', (m) => m.onStop((t, id) => cancelMandate(e, t, id)));
       registerArchive(() => e);
     },
     reconcile() {
