@@ -115,12 +115,17 @@ private let values = [
   /// The store tells of the list that was just read; that is no reason to ask for it again.
   @Test func oneConnectionReadsTheListOnce() async throws {
     let (_, workspace) = try await open()
-    try await eventually("the list is read") { workspace.secrets.content.isRead }
-    try await workspace.say("after it")
-    try await eventually("the Mac has it") {
-      await daemon.seen.contains { $0.path.hasSuffix("/messages") }
-    }
-    #expect(await daemon.seen.count { $0.path == "/vault/items" } == 1)
+    func messages() async -> Int { await daemon.seen.count { $0.path.hasSuffix("/messages") } }
+    func reads() async -> Int { await daemon.seen.count { $0.path == "/vault/items" } }
+    // The first connection also brings the event of the item, which is a reason.
+    try await workspace.say("after the first connection")
+    try await eventually("the Mac has it") { await messages() == 1 }
+    let before = await reads()
+    await daemon.turn { $0.cut(TransportError.closed(4409)) }
+    try await eventually("the list is read") { await reads() > before }
+    try await workspace.say("after the second one")
+    try await eventually("the Mac has this too") { await messages() == 2 }
+    #expect(await reads() == before + 1)
     await workspace.close()
   }
 
