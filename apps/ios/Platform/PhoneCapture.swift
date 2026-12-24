@@ -112,7 +112,7 @@ private struct PaperScanner: UIViewControllerRepresentable {
   }
   func updateUIViewController(_ scanner: VNDocumentCameraViewController, context: Context) {}
 
-  final class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate {
+  @MainActor final class Coordinator: NSObject, @MainActor VNDocumentCameraViewControllerDelegate {
     private let hand: @MainActor ([PickedItem]) -> Void
     init(_ hand: @escaping @MainActor ([PickedItem]) -> Void) { self.hand = hand }
 
