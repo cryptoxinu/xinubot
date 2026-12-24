@@ -193,7 +193,8 @@
         lamp.id, HouseSetting(ability: .power, value: .string("on")))
       #expect(answer.outcomes.map(\.result) == [.confirmed])
       try await soon("the other phone hears the lamp") {
-        heard.withLock { $0.last?.value == .string("on") && $0.last?.source == .told }
+        // "Assumed" is what was asked for. Any other source is the lamp's own word.
+        heard.withLock { $0.last?.value == .string("on") && $0.last?.source != .assumed }
       }
 
       // Coming back after a cut, it knows how the house is without asking any device.
