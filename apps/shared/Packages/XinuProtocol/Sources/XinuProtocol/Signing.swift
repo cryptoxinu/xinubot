@@ -179,7 +179,7 @@ public struct AppSubject: Codable, Sendable, Equatable {
   }
 }
 
-public enum Subject: Codable, Sendable, Equatable {
+public indirect enum Subject: Codable, Sendable, Equatable {
   case contact(ContactSubject)
   case conversation(ConversationSubject)
   case site(SiteSubject)
@@ -389,7 +389,7 @@ public struct TextTarget: Codable, Sendable, Equatable {
   }
 }
 
-public enum SendTarget: Codable, Sendable, Equatable {
+public indirect enum SendTarget: Codable, Sendable, Equatable {
   case mail(MailTarget)
   case slack(SlackTarget)
   case text(TextTarget)
@@ -1350,7 +1350,7 @@ public struct CommandPlace: Codable, Sendable, Equatable {
 }
 
 /// Where an item of the vault may go (R-317).
-public enum VaultPlace: Codable, Sendable, Equatable {
+public indirect enum VaultPlace: Codable, Sendable, Equatable {
   case site(SitePlace)
   case person(PersonPlace)
   case service(ServicePlace)
@@ -1662,7 +1662,7 @@ public struct OwnerVaultRekey: Codable, Sendable, Equatable {
   }
 }
 
-public enum OwnerBody: Codable, Sendable, Equatable {
+public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case policy(OwnerPolicy)
   case limit(OwnerLimit)
   case proposal(OwnerProposal)

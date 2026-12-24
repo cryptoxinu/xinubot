@@ -8,8 +8,11 @@ export interface SealedFile {
   text: string;
   /** Whether something was taken out of it. */
   holds: boolean;
-  /** Another version of the same file, without the values that this one held. */
-  cleaned(text: string): string;
+  /**
+   * Another version of the same file, without the values that this one held, and without any other that is recognised.
+   * `own`: it stands in a commit of the owner's, so another value stays in it, as the vault does not have that one.
+   */
+  cleaned(text: string, own?: boolean): string;
 }
 /** What the gateway does for the files of the owner: the vault's intake, as for a message (R-311). */
 export interface FileWords {

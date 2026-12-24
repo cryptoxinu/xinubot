@@ -1,0 +1,126 @@
+{
+  "example": 6,
+  "name": "A tier list",
+  "wish": "Rank the pizza places we tried this year.",
+  "bot": "mara",
+  "now": "2026-12-12T20:15",
+  "view": {
+    "v": 1,
+    "id": "vw_01JZ0000000000000000000006",
+    "rev": 1,
+    "title": "Pizza in town",
+    "aside": { "rule": "count", "of": { "block": "tiers" }, "unit": "places", "result": 9 },
+    "asOf": 1797106500000,
+    "lead": "tiers",
+    "blocks": [
+      {
+        "type": "board",
+        "id": "tiers",
+        "lanes": [
+          {
+            "id": "s",
+            "title": "S",
+            "letter": "S",
+            "tokens": [
+              { "id": "forno_example", "title": "Forno Example", "emoji": "🔥", "cells": { "visits": 4 } },
+              { "id": "lupa", "title": "Lupa", "emoji": "🍕", "cells": { "visits": 6 } }
+            ]
+          },
+          {
+            "id": "a",
+            "title": "A",
+            "letter": "A",
+            "tokens": [
+              { "id": "dough_and_co", "title": "Dough and Co", "emoji": "🌿", "cells": { "visits": 1 } },
+              { "id": "nonna_s_corner", "title": "Nonna’s Corner", "emoji": "🧄", "cells": { "visits": 1 } },
+              { "id": "red_oven", "title": "Red Oven", "emoji": "🧀", "cells": { "visits": 2 } }
+            ]
+          },
+          {
+            "id": "b",
+            "title": "B",
+            "letter": "B",
+            "tokens": [
+              { "id": "slice_yard", "title": "Slice Yard", "emoji": "🍅", "cells": { "visits": 1 } },
+              { "id": "mila", "title": "Mila", "emoji": "🫒", "cells": { "visits": 1 } },
+              { "id": "crust", "title": "Crust", "emoji": "🌶️", "cells": { "visits": 1 } }
+            ]
+          },
+          {
+            "id": "c",
+            "title": "C",
+            "letter": "C",
+            "tokens": [{ "id": "pronto_24", "title": "Pronto 24", "emoji": "🥫", "cells": { "visits": 5 } }]
+          }
+        ]
+      },
+      {
+        "type": "choice",
+        "id": "untried",
+        "kind": "chips",
+        "label": "Not tried yet",
+        "options": [
+          { "id": "u1", "title": "Tavola Nord" },
+          { "id": "u2", "title": "Il Forno Due" },
+          { "id": "u3", "title": "Pizza Lab" }
+        ]
+      },
+      {
+        "type": "list",
+        "id": "said",
+        "title": "What you said",
+        "lead": "emoji",
+        "rows": [
+          {
+            "id": "s1",
+            "emoji": "🔥",
+            "title": "Forno Example",
+            "detail": "“Best crust in town.”",
+            "end": "May"
+          },
+          {
+            "id": "s2",
+            "emoji": "🍕",
+            "title": "Lupa",
+            "detail": "“Always the same, always good.”",
+            "end": "August"
+          },
+          {
+            "id": "s3",
+            "emoji": "🧀",
+            "title": "Red Oven",
+            "detail": "“Much better with the new oven.”",
+            "end": "October"
+          },
+          {
+            "id": "s4",
+            "emoji": "🥫",
+            "title": "Pronto 24",
+            "detail": "“Only when everything else is shut.”",
+            "end": "March"
+          }
+        ]
+      },
+      { "type": "columns", "id": "sums", "blocks": ["visits", "most"] },
+      {
+        "type": "stat",
+        "id": "visits",
+        "label": "Visits this year",
+        "value": { "rule": "sum", "of": { "block": "tiers", "field": "visits" }, "result": 22 }
+      },
+      {
+        "type": "stat",
+        "id": "most",
+        "label": "Most often",
+        "value": {
+          "rule": "max",
+          "of": { "block": "tiers", "field": "visits" },
+          "show": "title",
+          "result": "Lupa"
+        },
+        "note": { "rule": "max", "of": { "block": "tiers", "field": "visits" }, "unit": "times", "result": 6 }
+      }
+    ],
+    "actions": [{ "id": "open", "label": "Open", "role": "soft", "does": { "local": { "op": "open" } } }]
+  }
+}

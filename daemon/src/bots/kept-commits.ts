@@ -1,7 +1,6 @@
 import { XinuError } from '../errors.ts';
-import { byHand } from './git/beside.ts';
 import type { Repository } from './git/branch.ts';
-import { history, moveCommit, readCommit, writeCommit } from './git/commits.ts';
+import { history, moveCommit, parentsOf, readCommit, writeCommit } from './git/commits.ts';
 import type { Objects } from './git/objects.ts';
 import { blobAt, changedTree, movedTree, treeDiff } from './git/trees.ts';
 
@@ -67,26 +66,46 @@ export function carryKept(
   },
 ): void {
   old.keepHeads(o.isOurs);
-  const there = fresh.kept();
   const moved = new Map<string, string>();
-  for (const [name, commit] of old.kept()) {
-    if (there.has(name)) continue;
-    let tip: string | null = null;
-    for (const oid of [...byHand(old.objects, commit, o.isOurs)].reverse()) {
-      const { tree, parent: from } = readCommit(old.objects, oid);
-      const parent = from === null ? null : (moved.get(from) ?? o.newOf(from));
-      // A text that may not stay is no wish to take the file away.
-      const instead = (path: string): string | null =>
-        parent === null ? null : blobAt(fresh.objects, readCommit(fresh.objects, parent).tree, path);
-      const made = movedTree(
-        old.objects,
-        fresh.objects,
-        tree,
-        (path, blob) => o.blobFor(path, blob) ?? instead(path),
-      );
-      tip = moveCommit(old.objects, fresh.objects, oid, { tree: made, parent, message: o.message });
-      moved.set(oid, tip);
+  const newOf = (oid: string): string | null => (o.isOurs(oid) ? o.newOf(oid) : (moved.get(oid) ?? null));
+  const move = (oid: string): string => {
+    const parents = parentsOf(old.objects, oid).flatMap((p) => newOf(p) ?? []);
+    // A text that may not stay is no wish to take the file away.
+    const [parent] = parents;
+    const instead = (path: string): string | null =>
+      parent === undefined ? null : blobAt(fresh.objects, readCommit(fresh.objects, parent).tree, path);
+    const { tree: was } = readCommit(old.objects, oid);
+    const tree = movedTree(
+      old.objects,
+      fresh.objects,
+      was,
+      (path, blob) => o.blobFor(path, blob) ?? instead(path),
+    );
+    return moveCommit(old.objects, fresh.objects, oid, { tree, parents, message: o.message });
+  };
+  const carry = (tip: string): string | null => {
+    // Each after those before it, as a merge has two of them.
+    for (const left = [tip]; left.length > 0;) {
+      const oid = left.at(-1) ?? tip;
+      const first = o.isOurs(oid)
+        ? []
+        : parentsOf(old.objects, oid).filter((p) => !o.isOurs(p) && !moved.has(p));
+      if (first.length > 0) {
+        left.push(...first);
+        continue;
+      }
+      if (!o.isOurs(oid) && !moved.has(oid)) moved.set(oid, move(oid));
+      left.pop();
     }
+    return newOf(tip);
+  };
+  const [kept, done] = [fresh.kept(), fresh.done()];
+  for (const [name, commit] of old.kept()) {
+    const tip = kept.has(name) ? null : carry(commit);
     if (tip !== null) fresh.keep(name, tip);
+  }
+  for (const [name, commit] of old.done()) {
+    const tip = done.has(name) ? null : carry(commit);
+    if (tip !== null) fresh.keepDone(name, tip);
   }
 }

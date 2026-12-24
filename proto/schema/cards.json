@@ -20,7 +20,8 @@
         "grant_renewal",
         "notice",
         "model_picker",
-        "secret_form"
+        "secret_form",
+        "view"
       ]
     },
     "CardState": {
@@ -495,6 +496,17 @@
         },
         "change": { "$ref": "#/$defs/ModelPickerChange" }
       }
+    },
+    "ViewCard": {
+      "description": "A view that a bot made (R-401). The view itself is read with GET /views/{id}.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["viewId", "rev"],
+      "properties": {
+        "viewId": { "$ref": "common.json#/$defs/ViewId" },
+        "rev": { "type": "integer", "minimum": 1 },
+        "page": { "description": "There is more behind the card than it shows.", "type": "boolean" }
+      }
     }
   },
   "cards": {
@@ -513,6 +525,7 @@
     "grant_renewal": { "$ref": "#/$defs/GrantRenewalCard" },
     "notice": { "$ref": "#/$defs/NoticeCard" },
     "model_picker": { "$ref": "#/$defs/ModelPickerCard" },
-    "secret_form": { "$ref": "#/$defs/SecretFormCard" }
+    "secret_form": { "$ref": "#/$defs/SecretFormCard" },
+    "view": { "$ref": "#/$defs/ViewCard" }
   }
 }

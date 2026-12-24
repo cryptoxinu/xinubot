@@ -34,7 +34,7 @@ export function setMeta(t: Tx, key: string, value: string | null, now: number): 
 }
 
 /** Commits made by hand of which something is known: the newest of them. */
-type CommitList = 'home_left' | 'home_told';
+type CommitList = 'home_left' | 'home_told' | 'home_sealed';
 const MOST_LISTED = 2000;
 export const listed = (r: Reader, key: CommitList): Set<string> =>
   new Set(JSON.parse(meta(r, key) ?? '[]') as string[]);

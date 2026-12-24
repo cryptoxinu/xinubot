@@ -82,6 +82,63 @@ test('intake.pairs: a number without a unit, a made-up value, and what the messa
   }
 });
 
+/** Where something is, or what it is called: each has figures in it and is no value. */
+const POINTERS = [
+  'https://help.shop.example/reset?id=4471',
+  'https://example.com/articles/2026/12/reset-your-password',
+  'http://192.0.2.7:8080/setup1',
+  'www.example.org/help/page2',
+  'support.example.com/kb/88213',
+  'kim1990@example.org',
+  'report-2026.pdf',
+  'IMG_4471.jpeg',
+  '~/notes/draft2.md',
+];
+const NUMBERED = ['@kim_1990', 'BA2490', 'RTX4090', '1Z999AA10123456784', 'RR123456785GB'];
+
+test('intake.pointers: a link, a file, an address and the number of a thing are no value after a word of a password', () => {
+  const taken = (befores: readonly string[], texts: readonly string[]): string[] =>
+    befores.flatMap((before) =>
+      texts.flatMap((text) => secretsAfter(text, before).map(() => `${before} | ${text}`)),
+    );
+  const asked = [
+    'how do I reset my password?',
+    'what was the wifi password again?',
+    'i forgot my password',
+    'code for the lockbox?',
+    'the wifi password is marmaladejar',
+  ];
+  assert.deepEqual(taken(asked, [...POINTERS, ...NUMBERED]), []);
+  assert.deepEqual(taken(['the wifi password at the cabin is', 'no sorry, I meant'], POINTERS), []);
+});
+
+/** Invented, and put together here so that no line of this file looks like a real one. */
+const [TOKEN, WORD] = [['Zq81', 'LmPx', '92Rt'].join(''), ['Trout', '77x9'].join('')];
+test('intake.pointers: a link that carries a value is taken, and so is a value that looks a little like one', () => {
+  for (const [before, text, value] of [
+    ['how do I reset my password?', `https://shop.example/reset?token=${TOKEN}`, TOKEN],
+    ['i forgot my password', `https://sam:${WORD}@files.example/home`, WORD],
+    ['what was the wifi password again?', 'Trout.77/x', 'Trout.77/x'],
+    ['the code for the lockbox is', 'BA2490', 'BA2490'],
+  ] as const) {
+    const said = [undefined, before].map((b) => secretsAfter(text, b).map((f) => text.slice(f.start, f.end)));
+    assert.ok(
+      said[1]?.some((s) => s.includes(value)),
+      `${before} | ${text}: ${said.join(' / ')}`,
+    );
+  }
+});
+
+test('intake.pointers: a link after a question about a password reaches the bot', async (t) => {
+  const x = await vaultLab(t);
+  const thread = x.g.thread();
+  await x.say(thread, 'how do I reset my password?');
+  const [link = ''] = POINTERS;
+  const { messageId } = await x.say(thread, link);
+  assert.equal(x.text(messageId), link);
+  assert.deepEqual(x.items(), []);
+});
+
 test('intake.pairs: a request after a remark about a password reaches the bot as it was typed', async (t) => {
   const x = await vaultLab(t);
   const thread = x.g.thread();

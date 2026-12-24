@@ -10,19 +10,21 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { type HomeLab, PASSWORD, SEALED, SOUL, TELLS, homeLab, nowhere } from '../support/home-lab.ts';
+import {
+  type HomeLab,
+  PASSWORD,
+  SEALED,
+  SOUL,
+  TELLS,
+  commitByHand as commit,
+  homeLab,
+  nowhere,
+} from '../support/home-lab.ts';
 import { gitIn } from '../support/real-git.ts';
 
 const OLD = ' An older commit in the history of home/ still holds it.';
 const MOVED = 'I moved a password from SOUL.md to the vault.';
 
-/** The owner writes a file and commits it. */
-function commit(x: HomeLab, text: string, message = 'mine', path = SOUL): string {
-  x.write(text, path);
-  gitIn(x.home, 'add', '--', path);
-  gitIn(x.home, 'commit', '-qm', message);
-  return gitIn(x.home, 'rev-parse', 'HEAD');
-}
 const objects = (x: HomeLab): string => gitIn(x.home, 'cat-file', '--batch-all-objects', '--batch');
 
 /** What the owner has in `home/.git` beside `main`, and how it is found again. */
@@ -114,7 +116,7 @@ test('home.owners_work: what the owner has set in git stays as it was, and so do
   assert.match(objects(x), /^First\.\nBrief\.\nThe wifi password is \[vault: /m);
 });
 
-test('home.owners_work: a merge is no line, so its history stays', async (t) => {
+test('home.owners_work: a merge goes along with both of its sides', async (t) => {
   const x = await homeLab(t);
   gitIn(x.home, 'checkout', '-qb', 'idea');
   commit(x, 'An idea.\n', 'idea', 'bots/primary/notes/idea.md');
@@ -122,10 +124,12 @@ test('home.owners_work: a merge is no line, so its history stays', async (t) => 
   commit(x, TELLS);
   gitIn(x.home, 'merge', '-qm', 'both', 'idea');
   gitIn(x.home, 'branch', '-qD', 'idea');
-  const both = gitIn(x.home, 'rev-parse', 'HEAD');
   await x.look();
-  assert.equal(gitIn(x.home, 'rev-parse', `${both}^2^{commit}`).length, 40);
-  assert.equal(x.lines_()[0]?.body.text, MOVED + OLD);
+  assert.equal(x.lines_()[0]?.body.text, MOVED);
+  nowhere(x, PASSWORD);
+  const both = gitIn(x.home, 'log', '--all', '--format=%H', '--grep=^both$');
+  assert.equal(gitIn(x.home, 'log', '-1', '--format=%s', `${both}^1`), 'mine');
+  assert.equal(gitIn(x.home, 'show', `${both}^2:bots/primary/notes/idea.md`), 'An idea.');
 });
 
 const named = (oid: string): string =>
@@ -140,6 +144,20 @@ test('home.still_in_git: a value that went again in a second commit is told once
   assert.deepEqual([x.values(), x.lines_()], [[], []]);
   assert.deepEqual(x.notices('vault_in_git'), [named(first)]);
   assert.ok(!x.lines.join('').includes(PASSWORD));
+});
+
+test('home.still_in_git: the line about more than one names each of them, and a tag that says one is told', async (t) => {
+  const x = await homeLab(t);
+  const first = commit(x, TELLS);
+  const second = commit(x, `Longer.\n${TELLS}`, 'again');
+  commit(x, 'Brief.\n', 'without it');
+  await x.look();
+  assert.deepEqual(x.notices('vault_in_git'), [
+    `The commits ${second.slice(0, 10)}, ${first.slice(0, 10)} in the git history of home/ still hold a password. I leave your own commits as they are, so it stays until you remove it with git.`,
+  ]);
+  gitIn(x.home, 'tag', '-am', `the wifi password is ${PASSWORD}`, 'spring', 'main');
+  await x.look();
+  assert.deepEqual(x.notices('vault_in_git')[1], named(gitIn(x.home, 'rev-parse', 'spring')));
 });
 
 test('home.still_in_git: also on a branch, in a stash, in a message and in what is staged', async (t) => {
@@ -177,6 +195,25 @@ test('home.still_in_git: also on a branch, in a stash, in a message and in what 
       return 'What is staged in git in home/ still holds a password. It stays there until you stage the file again.';
     }),
   );
+});
+
+test('home.still_in_git: a password of plain words goes from the message of its commit too', async (t) => {
+  const x = await homeLab(t);
+  commit(x, 'Brief.\nThe wifi password is marmaladejar\n', 'the wifi password is marmaladejar');
+  await x.look();
+  assert.equal(x.lines_()[0]?.body.text, MOVED);
+  nowhere(x, 'marmaladejar');
+});
+
+test('home.still_in_git: a file outside the folders of home/, committed beside one of ours, is told too', async (t) => {
+  const x = await homeLab(t);
+  x.write(TELLS, 'mine.md');
+  gitIn(x.home, 'add', '--', 'mine.md');
+  const both = commit(x, 'Shorter.\n');
+  await x.look();
+  await x.look();
+  assert.deepEqual(x.notices('vault_in_git'), [named(both)]);
+  assert.equal(readFileSync(join(x.home, 'mine.md'), 'utf8'), TELLS);
 });
 
 test('home.still_in_git: ordinary work in git is nobody told of', async (t) => {

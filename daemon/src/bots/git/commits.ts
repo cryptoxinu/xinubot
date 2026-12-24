@@ -50,21 +50,21 @@ export function commitAt(objects: Objects, oid: string): string | null {
 }
 
 /**
- * The same commit on another tree and another parent: who made it, when, and every word of it stay. A signature goes,
+ * The same commit on another tree and other parents: who made it, when, and every word of it stay. A signature goes,
  * as it would be wrong.
  */
 export function moveCommit(
   from: Objects,
   to: Objects,
   oid: string,
-  c: { tree: string; parent: string | null; message: (text: string) => string },
+  c: { tree: string; parents: readonly string[]; message: (text: string) => string },
 ): string {
   const body = from.body(oid, 'commit');
   const cut = body.indexOf('\n\n');
   const [head, message] = cut < 0 ? [body, Buffer.alloc(0)] : [body.subarray(0, cut), body.subarray(cut + 2)];
   const rows = head
     .toString('latin1')
-    .replace(/^gpgsig(?:-sha256)? .*(?:\n .*)*\n?/gm, '')
+    .replace(/^(?:gpgsig(?:-sha256)?|mergetag) .*(?:\n .*)*\n?/gm, '')
     .split('\n')
     .filter((row) => row !== '' && !/^(?:tree|parent) /.test(row));
   const said = message.toString('utf8');
@@ -73,7 +73,7 @@ export function moveCommit(
     'commit',
     Buffer.concat([
       Buffer.from(
-        [`tree ${c.tree}`, ...(c.parent === null ? [] : [`parent ${c.parent}`]), ...rows, '', ''].join('\n'),
+        [`tree ${c.tree}`, ...c.parents.map((p) => `parent ${p}`), ...rows, '', ''].join('\n'),
         'latin1',
       ),
       says === said ? message : Buffer.from(says),

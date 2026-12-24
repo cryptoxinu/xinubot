@@ -577,7 +577,7 @@ function* inCalls(parts: readonly VaultSealItem[]): Generator<VaultSealItem[]> {
 /** The site that the owner named last in this thread. */
 function lastSite(r: Pick<SqlDriver, 'prepare'>, thread: string): string | undefined {
   for (const m of r
-    .prepare("SELECT blocks FROM messages WHERE thread_id = ? AND role = 'owner' ORDER BY id DESC LIMIT ?")
+    .prepare("SELECT blocks FROM messages WHERE thread_id = ? AND source = 'owner' ORDER BY id DESC LIMIT ?")
     .all([thread, MESSAGES_BACK])) {
     const sites = (JSON.parse(String(m['blocks'])) as MessageBlock[]).flatMap((b) => [...sitesIn(b)]);
     const last = sites.at(-1);

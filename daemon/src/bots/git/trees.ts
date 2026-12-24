@@ -2,6 +2,8 @@ import { type Objects, damaged } from './objects.ts';
 
 const FILE = '100644';
 const FOLDER = '40000';
+/** A repository of its own inside this one: its name is a commit there, and no object of ours. */
+const LINK = '160000';
 interface Entry {
   mode: string;
   oid: string;
@@ -113,7 +115,7 @@ export function filesUnder(objects: Objects, root: string, prefix = ''): Map<str
     for (const [name, e] of readTree(objects, oid)) {
       const path = at === '' ? name : `${at}/${name}`;
       if (e.mode === FOLDER) walk(e.oid, path);
-      else files.set(path, e.oid);
+      else if (e.mode !== LINK) files.set(path, e.oid);
     }
   };
   const start = prefix === '' ? root : folderAt(objects, root, prefix);
@@ -139,7 +141,7 @@ export function treeDiff(
       const path = at === '' ? name : `${at}/${name}`;
       const folder = (e: Entry | undefined): string | null => (e?.mode === FOLDER ? e.oid : null);
       const file = (e: Entry | undefined): string | null =>
-        e === undefined || e.mode === FOLDER ? null : e.oid;
+        e === undefined || e.mode === FOLDER || e.mode === LINK ? null : e.oid;
       if (folder(x) !== null || folder(y) !== null) walk(folder(x), folder(y), path);
       if (file(x) !== file(y)) found.set(path, { before: file(x), after: file(y) });
     }
