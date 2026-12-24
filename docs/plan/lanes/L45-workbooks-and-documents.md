@@ -45,7 +45,8 @@ and proposed corrections as a copy, and no edit of an existing workbook.
 - **L45b.** Literal values set in existing cells of a workbook, proved against the change manifest, published in
   place where that is safe and as a copy elsewhere; versions and undo; new workbooks, CSV, Word files, decks and PDF
   files; text replaced and marks filled in a copy of a Word file; PDF forms and pages. The interface `Formats` that
-  the apps design calls. Journey S13.
+  the apps design calls. Journey S13. `lookup.source` in a `query`: a second file read in the same process, so that
+  two exports can be compared (task K02; `CHANGES.md` entry 444). Rule 1 then allows that process both files.
 - **L45c.** Writes to Google Sheets and Excel online.
 
 ## Out of scope
@@ -144,7 +145,7 @@ answer `tool_failed`. Helper operation `files.swap` (L45b): an atomic exchange o
 
 | # | Rule |
 |---|---|
-| 1 | **One parser process.** A file is parsed in a child process of its own, started through L07's sandbox with no network and read access to that one file and a scratch folder. The parent streams the result and enforces the budget: 30 seconds of wall time, 20 of processor time, 512 MB of resident memory measured from outside every 250 ms, 1 GB of scratch. Over any of them the process is killed, the call ends `too_large` or `timeout` with the number, and the scratch folder is removed. One parse runs at a time on the host; a second waits. |
+| 1 | **One parser process.** A file is parsed in a child process of its own, started through L07's sandbox with no network and read access to that one file and a scratch folder. The parent streams the result and enforces the budget: 30 seconds of wall time, 20 of processor time, 512 MB of resident memory measured from outside every 250 ms, 1 GB of scratch. Over any of them the process is killed, the call ends `too_large` or `timeout` with the number, and the scratch folder is removed. One parse runs at a time on the host; a second waits. **A jump between two looks:** the heap ends itself at 440 MB (`--max-old-space-size`); for memory outside it (a buffer, an unpacked stream of a PDF) nothing acts before the next look, so the real peak can pass 512 MB for up to 250 ms, and a parser that is done before that look is not ended. |
 | 2 | **Limits before allocation.** A file of at most 50 MB through a transfer and 100 MB read in place; at most 2,000 parts; 400 MB unpacked, counted as bytes come out; for an edit at most 100 MB unpacked, else `too_large`, because its memory grows with that size; a ratio of 200 for a part; XML nesting of 64; a string of 1 MB; a range expanded to at most 2 million cells; a PDF page of at most 50 megapixels. Two parts whose names are equal after normalising, a relation that leaves the package, a document type definition and an entity are `invalid_file`. Nothing outside the package is followed. |
 | 3 | **What is read.** Workbooks: sheets, cells with value and format, formulas with their stored value, merges, hidden rows, columns and sheets, filters, named tables, names, the date system, the calculation mode, protection, a signature. A macro is never run and never read as text. Word: paragraphs with heading level, tables, comments, headers, footers, footnotes, tracked changes as inserted or deleted. Slides: title, text and notes. PDF: the text of each page; a page without text is listed in `scanned`. A file with a password, and `.xls`, `.doc`, `.ppt`, `.numbers`, `.pages`, `.key`, are `unsupported`, with the advice to save an open copy. |
 | 4 | **Never the whole file in the prompt.** No operation returns more than 4,000 tokens; each says `total` and how to read on. A map that does not fit ends with `next`. |
@@ -211,7 +212,7 @@ answer `tool_failed`. Helper operation `files.swap` (L45b): an atomic exchange o
 
 ## Tasks this lane brings
 
-L45a: K02, K04, K14, K16, K18, K20. L45b: K15, K19. L45c: K17. Each is written before its slice, with its five wrong traces (L10 rules 37 to 42); the list is
+L45a: K04, K14, K16, K18, K20. L45b: K02 (it needs `lookup.source`), K15, K19. L45c: K17. Each is written before its slice, with its five wrong traces (L10 rules 37 to 42); the list is
 `06-verification.md`, section 4.19.
 
 ## Files
@@ -248,9 +249,9 @@ The fixtures are those of E20, made by a script from invented data; `spikes/E20/
 
 | Slice | Command or check | Passes when |
 |---|---|---|
-| Read | `pnpm test:area documents -- read`; `pnpm check` | Green. 0 daemon exits and 0 budgets passed in `open.hostile`; 18 of 20 sheets in `tables.find`, each miss corrected by a range |
+| Read | `pnpm test:area documents`; `pnpm check` | Green. 0 daemon exits and 0 budgets passed in `open.hostile`; 18 of 20 sheets in `tables.find`, each miss corrected by a range |
 | Read | `query.exact`, `query.status` | 0 wrong sums in 1,000 random tables; 0 cells left out without being listed; 0 exact results with an unresolved input |
-| Read | Rule 11, cold, with a second owner request running | 3 seconds, 2 seconds, health under 200 ms; peak memory of the parser under 512 MB |
+| Read | Rule 11, cold, with a second owner request running (`pnpm test:area documents-long`, on a Mac) | 3 seconds, 2 seconds, health under 200 ms; peak memory of the parser under 512 MB |
 | Edit | E20 | Passed, with its result in `docs/plan/spike-results/E20.md` |
 | Edit | `pnpm test:area documents -- edit` | Green. 0 bytes outside the manifest over E20's files; 4 of 4 crossed saves end with the other program's bytes at the path |
 | Edit | `pnpm evals --journey S13` | Passes in full |
