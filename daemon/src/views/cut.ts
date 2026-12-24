@@ -70,7 +70,7 @@ function moreOf(hidden: readonly Seen[]): More | null {
   if (hidden.length === 0) return null;
   const say = (s: Seen): string => {
     if (s.time !== null) return `${s.name} at ${s.time}`;
-    return hidden.length === 1 && s.value !== null
+    return hidden.length === 1 && s.value !== null && s.value.unit !== ''
       ? `${s.name}, ${sayAmount(s.value.n, s.value.unit)}`
       : s.name;
   };
