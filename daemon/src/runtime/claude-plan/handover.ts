@@ -92,6 +92,12 @@ function lastExchanges(history: readonly Entry[], n: number): Entry[] {
 /**
  * The handover text, or null when there is nothing to hand over (a fresh thread). `maxChars` bounds it; the most recent
  * is kept and older parts are dropped with a note, so a long conversation never overflows the child's first prompt.
+ *
+ * N25 (deferred, not done): this is a bounded char-cut, not the native runtime's summarizing compaction. The native
+ * Compactor is wired into Session/ask/fit and summarizes dropped turns with a model call; it does not fit this lane's
+ * design without substantial work, and it would add a model call on the subscription on every overflow. The char-cut
+ * keeps the child's prompt within budget safely (newest kept, older dropped with an explicit OMITTED note); it loses
+ * the detail of old turns that a summary would keep. Tracked open in the L39 parity table.
  */
 export function buildHandover(
   history: readonly Entry[],
