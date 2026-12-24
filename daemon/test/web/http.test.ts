@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { Worker } from 'node:worker_threads';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -6,7 +8,7 @@ import { Dialer } from '../../src/web/egress/dialer.ts';
 import { EgressLog } from '../../src/web/egress/log.ts';
 import { type Ask, Http } from '../../src/web/http.ts';
 import { FakeClock } from '../support/fake-clock.ts';
-import { scratch } from '../support/fake-network.ts';
+import { PUBLIC, scratch } from '../support/fake-network.ts';
 import { page, startFixtureWeb } from '../support/fixture-web.ts';
 import { strays } from '../support/no-network.ts';
 
@@ -37,6 +39,28 @@ test('http.one_way_out: every request goes over the connection that the guarded 
   const [sent] = web.asked;
   for (const name of ['cookie', 'authorization', 'referer', 'from'])
     assert.equal(sent?.headers[name], undefined);
+});
+
+test('http.quick_site: one that answers before the request has begun is read all the same', async (t) => {
+  const { web, ask } = await lab(t);
+  // On a thread of its own, because this one is held up in the middle of the request.
+  const site = new Worker(
+    `const { parentPort, workerData } = require('node:worker_threads');
+     const server = require('node:https').createServer(workerData, (_, res) => res.end('quick'));
+     server.listen(0, '127.0.0.1', () => parentPort.postMessage(server.address().port));`,
+    { eval: true, workerData: web.identity },
+  );
+  t.after(() => site.terminate());
+  const [port] = (await once(site, 'message')) as [number];
+  web.net.places.set(PUBLIC.a, port);
+  const headers = {
+    get accept() {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+      return 'text/html';
+    },
+  };
+  const got = await ask(web.url('example.com', '/'), { headers });
+  assert.equal(got.body.toString(), 'quick');
 });
 
 test('http.bounds: a bomb, an unknown packing, a cut and a silent site end alone', async (t) => {

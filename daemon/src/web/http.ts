@@ -2,7 +2,7 @@ import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import { request } from 'node:https';
 import type { Socket } from 'node:net';
 import { connect as secure } from 'node:tls';
-import { type Transform, pipeline } from 'node:stream';
+import { Duplex, type Transform, pipeline } from 'node:stream';
 import { createBrotliDecompress, createInflate, createUnzip, createZstdDecompress } from 'node:zlib';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
@@ -103,9 +103,15 @@ export class Http {
     socket.on('close', () => answers || reject(broken()));
     signal.addEventListener('abort', () => reject(broken()), { once: true });
     const body = a.body === undefined ? undefined : Buffer.from(a.body);
+    // Node takes a connection for a used one, and ends it, when something can be read before the request has begun: a
+    // site that is quicker than this process would fail. It does not look behind a plain stream.
+    const line = Duplex.from({ readable: tls, writable: tls } as unknown as Parameters<
+      typeof Duplex.from
+    >[0]);
+    line.on('error', reject);
     // Without an `agent`: with one, `false` included, Node makes a connection of its own that nobody has checked.
     const req = request(a.url, {
-      ...{ method: a.method ?? 'GET', createConnection: () => tls },
+      ...{ method: a.method ?? 'GET', createConnection: () => line },
       headers: {
         'user-agent': USER_AGENT,
         'accept-encoding': 'gzip, deflate, br, zstd',
@@ -116,7 +122,7 @@ export class Http {
     });
     req.on('error', reject);
     req.on('socket', (used) => {
-      if (used !== tls) req.destroy(new XinuError('tool_failed', 'a request left the guarded way'));
+      if (used !== line) req.destroy(new XinuError('tool_failed', 'a request left the guarded way'));
     });
     req.on('response', (res) => {
       answers = true;

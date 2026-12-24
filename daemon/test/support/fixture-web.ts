@@ -31,6 +31,8 @@ export interface FixtureWeb {
   net: FakeNetwork;
   /** The authority that signed its certificate, made for this run alone. */
   ca: string;
+  /** For a site of a test's own, under the same authority. */
+  identity: { key: string; cert: string };
   url(host: string, path: string): string;
   /** `/path` for every host, or `host/path` for one. */
   set(path: string, b: Behaviour): void;
@@ -120,6 +122,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
   for (const address of Object.values(PUBLIC)) net.places.set(address, port);
   let closed = false;
   const web: FixtureWeb = {
+    identity: { key, cert },
     ...{ net, ca: cert, asked, url: (host, path) => `https://${host}${path}` },
     answered: (one) => statuses.get(one),
     set: (path, b) => void behaviours.set(path, b),
