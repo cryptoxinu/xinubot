@@ -17,6 +17,8 @@ export interface SignIn {
   capabilities?: Capability[];
   /** What the owner set the model up for, in its space. */
   role?: 'primary' | 'writing' | 'background';
+  /** Its price is the one of the daemon's own list, and not the one of the tests. */
+  listed?: true;
   /** Personal without it. */
   space?: string;
   /** A second model of the same sign-in, for the role `background`. */
@@ -56,6 +58,7 @@ export function putSignIn(tx: Tx, o: SignIn & { store: () => Store; clock: Clock
     profiles: Object.fromEntries(others.map((x) => [String(x['id']), true])),
   };
   signed(tx, { kind: 'provider_entry', key: `${space}/${slug}`, value, at: clock.now() });
+  if (o.listed === true) return account;
   for (const { model } of models)
     new PriceBook(o.store, clock).put(tx, {
       ...NO_PRICE,

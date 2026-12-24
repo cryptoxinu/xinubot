@@ -97,6 +97,8 @@ export interface WholeDaemon {
   asProcess(env?: NodeJS.ProcessEnv): Promise<DaemonProcess>;
 }
 
+/** Without an address its models are those of the script. */
+type MoreSignIn = Omit<SignIn, 'baseUrl' | 'keyName'> & { baseUrl?: string };
 /** The model for the role `background`, when a test wants one. */
 export const BACKGROUND = 'background';
 
@@ -113,6 +115,10 @@ export async function wholeDaemon(
   o: {
     /** The data folder that an earlier daemon has left. Its phones are not known here, so a new one is paired. */
     root?: string;
+    /** There is nothing in `root` yet, and it stays when the daemon ends. */
+    isNew?: boolean;
+    /** The most that a day and a month may cost, in millionths of a dollar. */
+    ceilingMicro?: number;
     /** The spaces that may use the model; `personal` alone without it. */
     spaces?: string[];
     /**
@@ -127,7 +133,7 @@ export async function wholeDaemon(
     /** Puts another module in the place of one that ships. */
     swap?: (m: DaemonModule, root: string) => DaemonModule;
     /** More sign-ins than the one of `fake`, whose model is `main`. */
-    signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
+    signIns?: MoreSignIn[];
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     secrets?: Record<string, string>;
@@ -140,6 +146,7 @@ export async function wholeDaemon(
   } = {},
 ): Promise<WholeDaemon> {
   const root = o.root ?? tempRoot(t);
+  const hasSetUp = o.root !== undefined && o.isNew !== true;
   const dir = dataDir(root);
   const redactor = new PatternRedactor();
   const lines: string[] = [];
@@ -184,16 +191,21 @@ export async function wholeDaemon(
 
   /** What the owner has set up: a key and a model for each space, the other sign-ins, and the limits. */
   const setUp = (tx: Tx): void => {
-    const first = (o.spaces ?? ['personal']).map((space, n): Omit<SignIn, 'baseUrl' | 'keyName'> => ({
+    const first = (o.spaces ?? ['personal']).map((space, n): MoreSignIn => ({
       ...{ id: n === 0 ? '' : String(n), space, label: 'A key', slug: 'fake', wire: 'anthropic' },
       ...{ model: 'main', role: 'primary', ...(o.background === true ? { background: BACKGROUND } : {}) },
     }));
     for (const s of [...first, ...more]) {
       const keyName = first.includes(s) ? KEY : keyOf(s.id);
-      putSignIn(tx, { ...s, baseUrl: server.baseUrl(s.wire), keyName, store: () => store, clock });
+      putSignIn(tx, { baseUrl: server.baseUrl(s.wire), ...s, keyName, store: () => store, clock });
     }
     for (const key of ['day', 'month'])
-      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at: clock.now() });
+      signed(tx, {
+        kind: 'limit',
+        key,
+        value: { ceilingMicro: o.ceilingMicro ?? 100_000_000 },
+        at: clock.now(),
+      });
   };
 
   let store!: OpenedStore;
@@ -242,7 +254,7 @@ export async function wholeDaemon(
       store: () => {
         store = quickStore({ dir, clock, redactor, log });
         // The model of this test is elsewhere than the one of the test before.
-        if (o.root !== undefined)
+        if (hasSetUp)
           store.tx((tx) =>
             tx
               .prepare(
@@ -260,7 +272,7 @@ export async function wholeDaemon(
   let process: DaemonProcess | null = null;
   const stop = (): Promise<void> => (stopped ??= running.stop());
   onEnd(t, stop);
-  if (o.root === undefined) store.tx(setUp);
+  if (!hasSetUp) store.tx(setUp);
 
   const phone = await new ScriptedClients(t, { port, clock })
     .device('phone')
