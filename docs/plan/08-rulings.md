@@ -4490,10 +4490,41 @@ something that looks drawn:
 booked as five and one, a count of two on the phone and three on the Mac, a dot that does not match its day. So a
 count, a sum, a share, a mean, a change, the hours booked, "free from", the nights and days of a range, the progress
 of a list and the dots of a calendar are never typed by the bot. It names the rule and the rows (`Value` in R-401);
-code works the number out, once, at the host, and the same number stands in every place. A number that a bot types
-into a text beside the rows it could be counted from is found by code (a number in a sentence that equals or nearly
-equals a countable value of the view) and replaced by the worked-out one, or the sentence is refused (R-406).
-Numbers that are facts of the world, a price or a temperature, are rows with their source and time.
+code works the number out, once, at the host, and the same number stands in every place. What a bot writes in free
+words stays as it wrote it (below, "Changed"). Numbers that are facts of the world, a price or a temperature, are rows
+with their source and time.
+
+*Extended on 2026-12-24.* Three worked values join these, as many screens need a difference, a quotient or the days to
+a date: `left` (a minus b), `per` (a by b, with the unit "x per y") and `until` (the days from today to a date, worked
+out again on each day it is drawn). Their operands are a worked value, a cell, a constant of the view or a slider. At
+most two steps stand inside each other; there are no other operators and no formula as text. A figure that the bot typed
+although code could have worked it out is marked in the record of the run. A slider that no value, no column and no `ask`
+reads is a fault. No number may be without end or larger than 1e15 in size, neither typed nor worked out.
+
+*Changed on 2026-12-24.* Code used to look for a number in a sentence, a title or a stat, hold it against the rows and
+replace it or refuse the sentence. Two audits showed that this fails both ways: it changed right numbers, refused true
+sentences and still let wrong ones pass, as the rows of a view are seldom the whole truth. So code stops guessing:
+
+1. Code never changes, cuts or removes a number, a sentence or a warning that the bot wrote, not for rounding either.
+2. Code vouches for the typed figures only: `total`, `foot`, `left`, `per`, `until` and the change of a chart. It works
+   them out and draws its own value; where the bot sent another one, the reply says both (`typed`).
+3. A literal number is questioned in one case: a stat, a foot or a total cell whose label is a word for a total, beside
+   exactly one complete list or column of the same unit (no `more`, no row unread, nothing left out). The view goes back
+   once, with both numbers and the form that settles it. Sent again as it was, it stands and is drawn.
+4. A sentence, a note or a warning is never sent back for a number. At most the reply holds one line, `look`, with both
+   numbers, and the view is drawn.
+5. A cell with a figure that code cannot read is no missing one: a sum over it has no value, and the bot is told which
+   cell it was (`unclear_number`).
+6. Code knows an order only from dates with a year, or from months, weekdays or quarters in even steps: forwards, or
+   backwards all the way through. Plain numbers, clocks, weeks and days without a year have none. Without a known order
+   there is no first and last, no change is said (`no_dates`), and a chart is drawn as the bot gave it.
+7. A row that is a total of others is no row to any rule: a total, a subtotal, a tax or a net sum between them is out
+   before a sum, a share, a change, a filter's count or "and 4 more" is made. A row is one when it has the name of a
+   total and the rows above it make its number (all of them, those since the last such row, or the last such rows
+   together), or when the bot marks it with `isTotal`. One with the name and another number is asked about once. Sent
+   again it counts as an ordinary row, and code vouches for no sum, mean, share, least or most over that list
+   (`unclear_total`). Such a row becomes the foot of a table only when it holds nothing but its name and sums that agree
+   exactly.
 
 **R-406. A view is checked by code before he sees it, mended where the answer is certain, and else not shown.**
 In this order, at the host, on every view and every change of one:

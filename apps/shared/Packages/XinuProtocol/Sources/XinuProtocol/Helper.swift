@@ -405,7 +405,7 @@ public struct BackupKeepPurpose: Codable, Sendable, Equatable {
   }
 }
 
-public enum LocalAuthPurpose: Codable, Sendable, Equatable {
+public indirect enum LocalAuthPurpose: Codable, Sendable, Equatable {
   case pair(PairPurpose)
   case resume(ResumePurpose)
   case start(StartPurpose)
@@ -800,7 +800,7 @@ public struct AllDayEvent: Codable, Sendable, Equatable {
   }
 }
 
-public enum EventTime: Codable, Sendable, Equatable {
+public indirect enum EventTime: Codable, Sendable, Equatable {
   case timed(TimedEvent)
   case allDay(AllDayEvent)
   case unknown(String, JSONValue)
