@@ -99,8 +99,10 @@
   "plugins": [],
   "gettingStarted": "Tell me what you pay for every month or year, and the appointments you tend to forget. With your personal mail\nconnected I find most of it myself.\n",
   "tools": [
+    "browser",
     "calendar",
     "draft_message",
+    "files_write",
     "mail",
     "reminders"
   ]

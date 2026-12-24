@@ -134,7 +134,8 @@ export function finishSwap(store: Store, root: string, work: WorkFiles, now: num
       );
       showOnDisk(work, new Map(changes), (oid) => fresh.objects.body(oid, 'blob'));
       FAULT: fault('rewrite_files');
-      // What was committed by hand since the new history was written.
+      // What was committed by hand since the new history was written, and nothing more comes after it.
+      before.close();
       const same = applied === null ? new Map<string, string>() : pairs(before, applied, fresh, swap);
       carryKept(before, fresh, {
         isOurs: (oid) => same.has(oid),
