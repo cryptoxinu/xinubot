@@ -36,6 +36,7 @@ public final class ThreadModel {
 
   @ObservationIgnored private var isTakingOver = false
   @ObservationIgnored private var seen: Set<CardId> = []
+  @ObservationIgnored private var reading: Task<Void, Never>?
 
   public init(_ id: ThreadId, workspace: Workspace) {
     self.id = id
@@ -55,9 +56,17 @@ public final class ThreadModel {
   private func followContent() async {
     while !Task.isCancelled {
       let limit = limit
-      for await content in workspace.store.observeThread(id, limit: limit) {
-        take(content)
-        if self.limit != limit { break }
+      let reading = Task {
+        for await content in workspace.store.observeThread(id, limit: limit) {
+          guard !Task.isCancelled else { return }
+          take(content)
+        }
+      }
+      self.reading = reading
+      await withTaskCancellationHandler {
+        await reading.value
+      } onCancel: {
+        reading.cancel()
       }
       // The stream also ends when the store closes. Then this view goes away.
       if self.limit == limit { return }
@@ -107,6 +116,8 @@ public final class ThreadModel {
       hasOlder = (try? await workspace.older(id, before: first)) ?? false
     }
     limit += Self.page
+    // In a quiet talk nothing else would make the store read again.
+    reading?.cancel()
   }
 
   // MARK: Typing
