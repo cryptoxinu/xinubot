@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { cpSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { build } from 'esbuild';
 import type { BuildKind } from '../../daemon/src/build-info.ts';
 import { ROOT, isMain } from './lib.ts';
@@ -9,6 +9,8 @@ import { ROOT, isMain } from './lib.ts';
 const PROGRAMS = [
   { entry: 'daemon/src/main.ts', out: 'xinud.mjs' },
   { entry: 'cli/src/main.ts', out: 'xinu.mjs' },
+  // Reads web pages in a thread of its own.
+  { entry: 'daemon/src/web/fetch/extract-worker.ts', out: 'extract-worker.mjs' },
 ];
 
 const FILES = [
@@ -22,6 +24,8 @@ const fromDaemon = createRequire(join(ROOT, 'daemon/package.json'));
 const WASM = ['web-tree-sitter/web-tree-sitter.wasm', 'tree-sitter-bash/tree-sitter-bash.wasm'].map((path) =>
   fromDaemon.resolve(path),
 );
+/** How PDF files number the letters of some scripts. */
+const CMAPS = join(dirname(fromDaemon.resolve('pdfjs-dist/package.json')), 'cmaps');
 
 /** A package written as CommonJS asks for Node's own modules with `require`, which a module file does not have. */
 const REQUIRE = `import { createRequire as xinuRequire } from 'node:module';
@@ -51,6 +55,8 @@ export async function buildBundles(o: { kind: BuildKind; outDir: string }): Prom
         target: 'node26',
         logLevel: 'warning',
         banner: { js: REQUIRE },
+        // Only for drawing pages of a PDF, which nobody does here.
+        external: ['@napi-rs/canvas'],
         // The named places where a test stops the process are not in what the owner runs.
         dropLabels: o.kind === 'release' ? ['FAULT'] : [],
         define: { __XINU_BUILD_KIND__: JSON.stringify(o.kind), __XINU_COMMIT__: JSON.stringify(commit) },
@@ -61,6 +67,7 @@ export async function buildBundles(o: { kind: BuildKind; outDir: string }): Prom
   const files = [
     ...FILES.map(([from, name]) => ({ from: join(ROOT, from, name), name })),
     ...WASM.map((from) => ({ from, name: basename(from) })),
+    { from: CMAPS, name: 'cmaps' },
   ];
   for (const { from, name } of files) {
     const to = join(o.outDir, name);

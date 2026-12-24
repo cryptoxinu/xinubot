@@ -22,6 +22,8 @@ export class FakeNetwork implements NetworkParts {
   readonly opened: string[] = [];
   readonly asked: string[] = [];
   near: OwnNetwork[] = [];
+  /** Told of each connection that begins, with 1, and that ends, with -1. */
+  onOpen: (change: 1 | -1) => void = () => undefined;
 
   resolve(host: string): Promise<string[]> {
     this.asked.push(host);
@@ -34,7 +36,8 @@ export class FakeNetwork implements NetworkParts {
     this.opened.push(`${address}:${port}`);
     const at = this.places.get(`${address}:${port}`) ?? this.places.get(address);
     // Port 1 of this Mac: nobody listens there, so it is refused at once.
-    return connect({ host: '127.0.0.1', port: at ?? 1 });
+    this.onOpen(1);
+    return connect({ host: '127.0.0.1', port: at ?? 1 }).on('close', () => this.onOpen(-1));
   }
   own(): OwnNetwork[] {
     return this.near;

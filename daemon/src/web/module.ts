@@ -9,6 +9,7 @@ import { registerFacts } from '../policy/index.ts';
 import { signedItem } from '../policy/signed-items.ts';
 import type { Store } from '../store/index.ts';
 import type {} from '../tools/ports.ts';
+import { FETCH_TOOL, type FetchPage, fetchTool, pageForOwner } from '../tools/web/fetch-tool.ts';
 import { searchTool } from '../tools/web/search-tool.ts';
 import { type AddressRecord, StoredAddresses, registerLinks } from './address-record.ts';
 import { Breaker, type CircuitBreaker } from './breaker.ts';
@@ -18,6 +19,9 @@ import { currentModel } from './current-model.ts';
 import { Dialer, type GuardedDialer, type NetworkParts } from './egress/dialer.ts';
 import { EgressLog } from './egress/log.ts';
 import { type EgressProxy, Proxy } from './egress/proxy.ts';
+import { Extractor } from './fetch/extractor.ts';
+import { PageFetcher } from './fetch/pipeline.ts';
+import { READER, askReader } from './fetch/reader.ts';
 import { SEARCH_TOOL, Searches } from './history.ts';
 import { Http } from './http.ts';
 import { SearchLadder } from './ladder.ts';
@@ -29,7 +33,7 @@ import { exa } from './providers/paid.ts';
 import type { Source, SourceParts } from './providers/source.ts';
 import { xaiSearch } from './providers/xai.ts';
 import { ServiceRung, listedIn } from './registry.ts';
-import { searchLinks } from './results.ts';
+import { pageLinks, searchLinks } from './results.ts';
 import type { Ladder } from './types.ts';
 
 declare module '../host.ts' {
@@ -41,6 +45,8 @@ declare module '../host.ts' {
     circuitBreaker: CircuitBreaker;
     /** For a tool that searches an account whose service said no: the question is then asked nowhere else (rule 3). */
     refusedSearches: Pick<Searches, 'refuse'>;
+    /** One address that the owner gave outside a run (L38b). */
+    fetchPage: FetchPage;
   }
 }
 
@@ -65,6 +71,7 @@ export function webModule(o: WebOptions): DaemonModule {
   let dialer: Dialer | null = null;
   let log: EgressLog | null = null;
   let unhook: (() => void) | null = null;
+  let extractor: Extractor | null = null;
   const cutAll = (): void => {
     proxy?.cutAll();
     dialer?.closeAll();
@@ -123,7 +130,8 @@ export function webModule(o: WebOptions): DaemonModule {
       for (const s of sources) ladder.register(new ServiceRung(s, money));
 
       h.provide('ladder', ladder);
-      h.provide('addressRecord', new StoredAddresses({ store, blobs }));
+      const addresses = new StoredAddresses({ store, blobs });
+      h.provide('addressRecord', addresses);
       h.provide('egressProxy', way);
       h.provide('guardedDialer', guarded);
       h.provide('circuitBreaker', breaker);
@@ -138,7 +146,26 @@ export function webModule(o: WebOptions): DaemonModule {
             .filter((s) => s.kind === kind && listedIn(h.store, space, s.name, 'search') !== null)
             .map(({ name }) => ({ name, origin: ORIGINS[name] ?? '' })),
       });
-      h.extend('toolRegistry', (r) => r.register(search));
+      extractor = new Extractor(clock);
+      const pages = new PageFetcher({ http, cache, clock, extractor });
+      const fetching = {
+        ...{ store, citations, pages, addresses },
+        ...{ labels: () => h.port('labels'), policy: () => h.port('policy') },
+        reader: (space: string, runId?: string) =>
+          listedIn(h.store, space, READER, 'reader') === null
+            ? undefined
+            : (url: string, signal: AbortSignal) =>
+                askReader({ ...parts, breaker }, url, { signal, ...(runId === undefined ? {} : { runId }) }),
+        hasBrowser: () => ladder.hasBrowser(),
+      };
+      h.provide('fetchPage', pageForOwner(fetching));
+      const fetch = fetchTool(fetching);
+      h.extend('toolRegistry', (r) => {
+        r.register(search);
+        r.register(fetch);
+      });
+      registerFacts(FETCH_TOOL, 'fetch', ['address']);
+      registerLinks(FETCH_TOOL, pageLinks);
       registerFacts(SEARCH_TOOL, '*', ['sink']);
       registerLinks(SEARCH_TOOL, searchLinks);
       registerSystemJob('web.upkeep', 'every@60m', () =>
@@ -155,13 +182,13 @@ export function webModule(o: WebOptions): DaemonModule {
       });
       return Promise.resolve();
     },
-    stop() {
+    async stop() {
       unhook?.();
       unhook = null;
       proxy?.stop();
       dialer?.closeAll();
+      await extractor?.stop();
       log?.close();
-      return Promise.resolve();
     },
   };
 }

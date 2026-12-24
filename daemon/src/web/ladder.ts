@@ -22,6 +22,8 @@ interface Kept {
 /** What strangers wrote. That the question was private is no matter of the answer, which only the same space gets. */
 const LABELS: Labels = { ...NONE, untrusted: true };
 
+const BROWSER: Try['rung'] = 5;
+
 const keyOf = (q: Question): CacheKey => {
   const { maxResults, freshness, x } = q.opts;
   const options = { maxResults, freshness: freshness ?? null, ...(x === undefined ? {} : { x }) };
@@ -45,6 +47,11 @@ export class SearchLadder implements Ladder {
   register(r: Rung): void {
     this.#rungs.push(r);
     this.#rungs.sort((a, b) => a.n - b.n);
+  }
+
+  /** Whether something opens pages as a person would: the first of those rungs is L17's. */
+  hasBrowser(): boolean {
+    return this.#rungs.some((r) => r.n === BROWSER);
   }
 
   async ask(q: Question): Promise<Answer> {

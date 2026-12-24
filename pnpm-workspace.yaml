@@ -22,3 +22,7 @@ allowBuilds:
   esbuild: false
   # It would build a native module. Only the grammar as WebAssembly is used, which the package brings.
   tree-sitter-bash: false
+
+# A drawing library with native code. Text is taken out of a PDF without it.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'
