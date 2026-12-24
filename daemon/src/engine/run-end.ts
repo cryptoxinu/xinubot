@@ -1,6 +1,6 @@
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
-import { sentByEngine } from './registry.ts';
+import { byOwner, sentByEngine } from './registry.ts';
 import { actionsWhere, findRun } from './rows.ts';
 import { type EndState, moveRun, pushInput } from './run-states.ts';
 import type { Action, Run } from './types.ts';
@@ -13,8 +13,7 @@ export interface End {
 }
 
 /** Allowed without the owner, so only the run that asked may send it. */
-export const byPolicy = (a: Action): boolean =>
-  a.state === 'approved' && a.authorisedBy?.startsWith('approval:') !== true;
+export const byPolicy = (a: Action): boolean => a.state === 'approved' && !byOwner(a);
 
 /** Ends a run with everything that hangs on it, in one transaction. */
 export function endRun(e: Engine, t: Tx, run: Run, end: End): Run {
