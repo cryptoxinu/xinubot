@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { buildBundles } from '../../../tools/src/build.ts';
 import { faultPoints } from '../../src/engine/fault.ts';
 import '../../src/restore/journal.ts';
 import { openSet, plainFiles, setsIn } from '../support/backup-lab.ts';
@@ -93,4 +94,45 @@ test('restore.crash_matrix: killed before and after each step and between any tw
   });
   assert.equal(kills, cases.length);
   t.diagnostic(`${kills} kills`);
+});
+
+test('restore.crash_matrix: killed inside and between the migrations of a newer build, it ends in the same state', async (t) => {
+  const release = join(dirname(tempRoot(t)), 'release');
+  const [{ key, disk, set }] = await Promise.all([
+    usedDaemon(t),
+    buildBundles({ kind: 'development', outDir: release }),
+  ]);
+  const was = readdirSync(join(release, 'migrations')).length;
+  for (const [n, name] of ['one', 'two'].entries())
+    writeFileSync(
+      join(release, 'migrations', `${String(was + n + 1).padStart(4, '0')}_${name}.sql`),
+      `ALTER TABLE threads ADD COLUMN of_${name} TEXT; UPDATE threads SET of_${name} = title;`,
+    );
+  const main = join(release, 'xinud.mjs');
+  const first = newMac(t, { disk, key, set });
+  const parent = join(dirname(tempRoot(t)), 'cases');
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const ended = async (mac: NewMac, what: string): Promise<Record<string, unknown>> => {
+    const { status, lines } = await tryRestore(t, mac, {}, main);
+    assert.ok(status !== null, `${what}: ${lines.slice(-4).join('\n')}`);
+    const db = new DatabaseSync(join(mac.root, 'xinu.db'), { readOnly: true });
+    try {
+      const version = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
+      assert.equal(version?.['value'], String(was + 2), what);
+      const thread = db.prepare('SELECT count(*) AS n FROM threads WHERE of_two = title').get();
+      assert.equal(thread?.['n'], 1, what);
+    } finally {
+      db.close();
+    }
+    return endOf(mac, status.report);
+  };
+  const wanted = await ended(copyOf(first, disk, join(parent, 'whole')).mac, 'whole');
+  const cases = ['migration_run:1', 'migration_done:1', 'migration_run:2', 'migration_done:2'];
+  await inLanes(2, cases, async (fault) => {
+    const { mac } = copyOf(first, disk, join(parent, fault.replace(':', '-')));
+    const killed = await tryRestore(t, mac, { XINU_FAULT: fault }, main);
+    assert.equal(killed.signal, 'SIGKILL', fault);
+    assert.ok(!killed.lines.some((l) => l.includes('"step":"serve"')), fault);
+    assert.deepEqual(await ended(mac, fault), wanted, fault);
+  });
 });

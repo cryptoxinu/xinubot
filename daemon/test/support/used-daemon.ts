@@ -127,8 +127,14 @@ export const resume = (phone: ScriptedDevice): Promise<JsonObject> =>
   phone.change('POST', '/resume', { authority: phone.own({ kind: 'resume' }) as unknown as JsonObject });
 
 /** Starts the real program in the folder of a new Mac: until it is killed, or the restore has ended or been refused. */
-export async function tryRestore(t: TestContext, mac: NewMac, env: NodeJS.ProcessEnv = {}): Promise<Tried> {
+export async function tryRestore(
+  t: TestContext,
+  mac: NewMac,
+  env: NodeJS.ProcessEnv = {},
+  main?: string,
+): Promise<Tried> {
   const run = await startDaemon(t, {
+    ...(main === undefined ? {} : { main }),
     ...{ data: mac.root, helper: { fixtures: {}, secrets: mac.secrets, backup: mac.backup } },
     env: { NODE_COMPILE_CACHE: join(dirname(mac.root), '..', '..', 'compiled'), ...env },
   });
