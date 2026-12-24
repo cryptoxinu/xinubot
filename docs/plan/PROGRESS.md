@@ -70,6 +70,9 @@ Trial data only. No real account is connected.
 | L35a | Mac app: the app | todo | | | | | | | | Needs a Mac with Touch ID for the live check |
 | L11 | Bots and spaces | todo | | | | | | | | |
 | L12 | Memory | todo | | | | | | | | |
+| L16 | Search and fetch | todo | | | | | | | | Moved here from Phase 3 (R-387): it needs only L07 |
+| L27a | Skills: the loader | todo | | | | | | | | Needs only L07 and L11 (R-387). Registers the name `skill.teach`, which L89a fills |
+| L89a | Tasks: teach and save | todo | | | | | | | | After L27a and L12. Its gate uses a set of 200 sentences that the auditor writes and the builder never sees (R-374) |
 | L13a | Voices | todo | | | | | | | | The owner's 30-draft review is at the phase gate, not here |
 | L14 | Bots working together | todo | | | | | | | | |
 | L34 | Backup, restore and the revocation ledger | todo | | | | | | | | Its gate holds one full restore on a clean account before any real data |
@@ -84,6 +87,7 @@ Trial data only. No real account is connected.
 | L48a | Files and pictures: in the apps | todo | | | | | | | |  |
 | L48b | Files and pictures: reading | todo | | | | | | | |  |
 | L87 | Long work, and "not yet" | todo | | | | | | | | After L03, L05, L07 and L14 (R-338, R-339) |
+| L89b | Tasks: run by the plan | todo | | | | | | | | After L89a, L14 and L87. The rule block is the field `task` that L05 holds for it (R-388) |
 | L85b | The host stays up and comes back: the build | todo | | | | | | | | Needs L85a. Part of the Phase 2 gate: no real account on a host that does not come back |
 | E21 | Spotlight from the sandboxed Mac app | todo | | | | | | n/a | | Half a day, when L35a exists; decides whether L47b is built |
 | E13 | A hosted installation beside the operator's own | todo | | | | | | n/a | | Needs the owner as administrator of the host for about an hour and one restart, and real test devices on another network. Invented data. An open question is a no |
@@ -102,10 +106,9 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
-| L16 | Search and fetch | todo | | | | | | | | |
 | L13b | The outbound path | todo | | | | | | | | The first code that can send anything |
 | L19a | Scheduler | todo | | | | | | | | |
-| L27 | Skills and self-improvement | todo | | | | | | | | After L19a, in Phase 3 (R-341). The scheduled learn loop is built last in the lane |
+| L27b | Skills: proposals from elsewhere, the designer, the learn loop | todo | | | | | | | | After L27a and L19a (R-341, R-387). The scheduled learn loop is built last in the slice |
 | L19b | Triggers | todo | | | | | | | | |
 | L20b | Mail: send and watch | todo | | | | | | | | |
 | L21 | Calendar and contacts | todo | | | | | | | | |
@@ -116,6 +119,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L50a | File jobs: the frame and a checked new PDF | todo | | | | | |  | | After L45b, which is designed apart |
 | L50b | File jobs: blacking out, drafts and the hand-off | todo | | | | | |  | | The rows for vendor apps stay switched off (R-192) |
 | L41a | Systems a bot builds | todo | | | | | | | | After L19a and L42c. The auditor reads the brief first |
+| L89c | Tasks: routines, a tool, sharing | todo | | | | | | | | After L89b, L19a and L41a. When a routine speaks is section 28 of the rulings |
 | L28a | Connectors (MCP) | todo | | | | | | | | |
 | L36b | Connections: directory | todo | | | | | | | | |
 | L37a | Telegram: the connected bot | todo | | | | | | | | |
@@ -139,6 +143,7 @@ E16 must be `done` before L54, and E12 before L52a. L54 and L17 are built and ga
 | E16 | The view, measured on real Chrome | todo | | | | | | n/a | | Phase 4 prerequisite: must be `done` before L54. May run as soon as E3 is done. Needs the host, an iPhone and a Mac for about an hour |
 | L54 | The view of a bot's computer | todo | | | | | |  | | First in the phase, built and gated together with L17. Moves to Phase 3 with it if the E5 condition holds |
 | L17 | Browser service | todo | | | | | | | | Moves to Phase 3 if the E5 condition holds. The browser is the first computer of the view; this lane builds no view of its own |
+| L89d | Tasks: sites | todo | | | | | | | | After L17. Does not open before the owner answered question 56 of `01-product.md` and a person read the terms of the sites he names (R-387) |
 | L18a | Credential broker: a signed fill and "Ask me" | todo | | | | | | | | Ships only after its audit. Its brief is revised as a whole before it opens; a kept login lies in the vault (R-194, R-195) |
 | E12 | The system's doors to Apple Passwords | todo | | | | | | n/a | | Phase 4 prerequisite: must be `done` before L52a. Needs the owner for 30 minutes with an iPhone and a Mac, and logins made for the test |
 | L52a | The owner's passwords: fill, keep, repair | todo | | | | | | | | No file is ever read. Keeping needs the vault's lane that takes an item in |
@@ -150,6 +155,8 @@ E16 must be `done` before L54, and E12 before L52a. L54 and L17 are built and ga
 | L46b | Web errands: long forms | todo | | | | | | | | Days B and D of 06, section 4.16, pass here |
 | L41b | Pages and small apps of a system | todo | | | | | | | | After L41a, on L09b and L35a (R-341) |
 | L82a | The vault: the release, the card, a page, the log | todo | | | | | | | | Built against L18a as amended; ST-207 runs on a signed build |
+| L89e | Tasks: accounts and codes | todo | | | | | | | | After L89d, L18a and L82a. ST-247 runs here |
+| L89f | Tasks: learned steps | todo | | | | | | | | After L89d |
 | L82b | The vault: a service, a command, a person, a file; scrubbing | todo | | | | | | | | |
 | L83 | Paying with a card | todo | | | | | | | | Replaces L43c. One real purchase with the owner at its gate |
 | E11 | A Mac of its own on the host | todo | | | | | | n/a | | On the host, with the owner's go-ahead for each step. Part of no gate; must be `done` before L60a |
@@ -169,6 +176,7 @@ Ends with the milestone "Extended".
 | L51b | Documents: Word templates, decks, forms, the returned signed file | todo | | | | | |  | |  |
 | L84a | The vault: camera, pictures and files, share sheet, import | todo | | | | | | | | |
 | L84b | The vault: "Keep" for a received secret, a bot that may read, dates | todo | | | | | | | | |
+| L89g | Tasks: show me once | todo | | | | | | | | After L89f and L54 (R-385) |
 | L43b | Money: orders | todo | | | | | | | | A provider spike, a second audit of the brief and the owner's go come first |
 | L60a | The bot's Mac: the machine | todo | | | | | | | | Needs E11. Not on demand (R-226). If E11 fails: `blocked`, and a second Mac is the way |
 
@@ -243,6 +251,8 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 | 89 | The owner's journeys of `06-verification.md`, section 4.27, run at each gate; those marked "away" with the phone on mobile data and the Mac on another network | Every phase gate from 1 on |
 | 63 | About 40 minutes with the host and the iPhone for spike E15; one small real purchase at L83's gate (questions 50 to 54 of `01-product.md` are decided) | E15, L80, L81, L83 |
 | 90 | Our relay on Railway by the steps of `relay/README.md`, on the plan the owner has: one project, one domain, the host's public key as its setting, an e-mail alert for its usage and no hard limit; the day of its bill. Until then the free relay carries what cannot go directly | L88b |
+| 92 | The answer to question 56 of `01-product.md`: for a site whose terms forbid automated use, whether a bot may still search there for the owner's own request, slowly, or opens it by hand; per site. And the names of the sites of his first tasks, so that a person reads their terms | L89d |
+| 93 | The answer to question 57: whether to pay for an award-search interface, and its key kept in the vault; ten minutes on the real sites of his travel task before the gates of L89d and L89e, counts only | L89c, L89d, L89e |
 | 91 | An hour with the phone on mobile data and once on a guest Wi-Fi with a sign-in page; the yes to "Local Network" on the phone and the Mac; the answer on encryption in App Store Connect ("standard encryption outside the system's own") | E7, L88a |
 
 ## Notes for the next session
@@ -253,6 +263,11 @@ builds it after they are merged, and lane L43 holds everything about money. The 
 brief.
 
 The plan was then judged as one product (R-330 to R-343, D107 to D111): thirty journeys of the owner are the
-acceptance table of `06-verification.md`, section 4.27. L85 to L87 are new, L27 is in Phase 3 and L41b in Phase 4.
+acceptance table of `06-verification.md`, section 4.27, and six more for taught tasks are section 4.28. L85 to L87 are new, L27 is in Phase 3 and L41b in Phase 4.
 What the lanes in work take in now is `CHANGES.md`, entry 181. and entry 191. The way to the host is built into the apps and the host, as the owner chose (R-350 to R-362, D22): spike
 E22 measured it, L88 builds it in Phase 1, and the journeys OJ5 to OJ10 run at its gate.
+
+Tasks the owner teaches (R-370 to R-389): lane L89 in seven slices, L27 cut into L27a (Phase 2) and L27b (Phase 3),
+L16 in Phase 2. What L02, L05, L07, L09a, L11, L12, L16 and L17 take in now is R-388 and `CHANGES.md`, entry 224.
+Section 27 of the rulings (screens that bots make) owns how the run card and the comparison are drawn; section 28
+(proactive days) owns when a routine or a watch speaks.
