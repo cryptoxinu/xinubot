@@ -6,10 +6,10 @@ import XinuCompat
 import XinuDemo
 import XinuProtocol
 import XinuStore
-import XinuSync
 import XinuVaultBox
 
 @testable import XinuFeatures
+@testable import XinuSync
 
 private func name(_ slug: Slug) -> String { slug.capitalized }
 private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https://\(host)")) }

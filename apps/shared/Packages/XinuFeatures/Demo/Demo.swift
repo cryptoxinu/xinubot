@@ -99,8 +99,8 @@
       let daemon = FakeDaemon()
       self.daemon = daemon
       vault = SoftwareVault(biometry: biometry)
+      let keys = KeyRef(with: daemon.publicKey)
       if scenario != .unpaired {
-        let keys = KeyRef(with: daemon.publicKey)
         let signer = vault.makeDeviceKey(keys)
         let approval = try vault.makeApprovalKey(keys)
         await daemon.enrol(Self.device, signPub: signer.publicKey, approvePub: approval.publicKey)
@@ -124,8 +124,7 @@
       case .cards(let kind): await DemoTalks(daemon).show(kind, all: true)
       }
       if scenario != .unpaired {
-        let vaultPub = try vault.vaultKey(KeyRef(with: daemon.publicKey))
-        try await daemon.setUpVault(for: Self.device, vaultPub: vaultPub)
+        try await daemon.setUpVault(for: Self.device, vaultPub: vault.vaultKey(keys))
       }
       if scenario != .empty, scenario != .scene("one") { try await DemoVault(daemon).fill() }
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }

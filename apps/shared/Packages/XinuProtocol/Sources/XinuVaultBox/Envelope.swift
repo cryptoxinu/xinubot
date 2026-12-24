@@ -120,14 +120,16 @@ public enum VaultBox {
   private static func saidHeader(_ header: Data) -> Data {
     pack([Data("xinu-vault-said/1".utf8), header])
   }
-  public static func sealSaid(_ said: [SecretBytes], _ key: SymmetricKey, _ header: Data) throws -> String
+  public static func sealSaid(_ said: [SecretBytes], _ key: SymmetricKey, _ header: Data) throws
+    -> String
   {
     var plain = pack(said.map(\.bytes))
     defer { plain.wipe() }
     return base64url(
       try AES.GCM.seal(plain, using: key, authenticating: saidHeader(header)).combined!)
   }
-  public static func openSaid(_ said: String, _ key: SymmetricKey, _ header: Data) throws -> [SecretBytes]
+  public static func openSaid(_ said: String, _ key: SymmetricKey, _ header: Data) throws
+    -> [SecretBytes]
   {
     try unseal(said, key, saidHeader(header))
   }
@@ -144,7 +146,9 @@ public enum VaultBox {
 
   // MARK: The key of a version, for one recipient
 
-  public static func wrap(_ key: SymmetricKey, to recipient: P256.KeyAgreement.PublicKey, _ header: Data)
+  public static func wrap(
+    _ key: SymmetricKey, to recipient: P256.KeyAgreement.PublicKey, _ header: Data
+  )
     throws -> VaultWrap
   {
     var sender = try HPKE.Sender(recipientKey: recipient, ciphersuite: suite, info: wrapInfo)
@@ -161,14 +165,17 @@ public enum VaultBox {
     (try? P256.KeyAgreement.PublicKey(x963Representation: encapsulated)) != nil
   }
 
-  public static func unwrap(_ wrap: VaultWrap, with holder: some VaultKeyHolder, _ header: Data) throws
+  public static func unwrap(_ wrap: VaultWrap, with holder: some VaultKeyHolder, _ header: Data)
+    throws
     -> SymmetricKey
   {
     guard let encapsulated = bytes(ofBase64url: wrap.encapsulated),
       let sealed = bytes(ofBase64url: wrap.sealed), isPoint(encapsulated)
     else { throw VaultBroken() }
     var recipient = try holder.recipient(encapsulated: encapsulated, info: wrapInfo)
-    guard var plain = try? recipient.open(sealed, authenticating: header) else { throw VaultBroken() }
+    guard var plain = try? recipient.open(sealed, authenticating: header) else {
+      throw VaultBroken()
+    }
     defer { plain.wipe() }
     return SymmetricKey(data: plain)
   }

@@ -136,7 +136,9 @@ private let mara = VaultScope(
     #expect(sealed.hostWrap == nil)
     return (b, try #require(sealed.envelope))
   }
-  private func always(_ b: Bench, _ e: VaultEnvelope, _ scope: VaultScope = mara, nonce: String = "n-1")
+  private func always(
+    _ b: Bench, _ e: VaultEnvelope, _ scope: VaultScope = mara, nonce: String = "n-1"
+  )
     async throws -> VaultWrap
   {
     let wrap = try b.owner.hostWrap(of: e, for: b.hostPub)
@@ -153,7 +155,8 @@ private let mara = VaultScope(
     // The daemon says something wider than the owner signed.
     let wide = VaultScope(places: mara.places, everyBot: true, bots: [])
     #expect(
-      await lateCode { try await b.choose(.always, wide, signed, envelope: e) } == .approvalMismatch)
+      await lateCode { try await b.choose(.always, wide, signed, envelope: e) } == .approvalMismatch
+    )
     // A wrap of another item, and another version.
     var next = e
     next.version = 2
@@ -179,7 +182,8 @@ private let mara = VaultScope(
     let (b, e) = try await ready()
     let wrap = try await always(b, e)
     let said = try VaultBox.sealSaid(
-      [SecretBytes(copying: "its words".utf8)], VaultBox.unwrap(wrap, with: b.host, VaultBox.header(e)),
+      [SecretBytes(copying: "its words".utf8)],
+      VaultBox.unwrap(wrap, with: b.host, VaultBox.header(e)),
       VaultBox.header(e))
     let open = VaultSettleItem(envelope: e, hostWrap: wrap, said: [said])
     let answer = try await b.choose(.ask, mara, open: [open])

@@ -58,7 +58,8 @@ extension VaultSealer {
       let isNarrower =
         p.choice.rank < old.choice.rank
         || (p.choice == old.choice
-          && (p.choice != .always || p.scope.isWithin(old.scope ?? .init(places: [], everyBot: false, bots: []))))
+          && (p.choice != .always
+            || p.scope.isWithin(old.scope ?? .init(places: [], everyBot: false, bots: []))))
       guard isNarrower else {
         throw HelperFailure(.needsApproval, "this lets a bot do more, so the owner signs it")
       }

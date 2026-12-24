@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import type { JsonObject, SecretFormCard, VaultEnvelope, VaultWrap } from '@xinu/proto';
+import type { JsonObject, SecretFormCard, VaultEnvelope, VaultKind, VaultWrap } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
 import { startDaemon } from '../support/daemon-process.ts';
 import { ScriptedClients, until } from '../support/scripted-client.ts';
@@ -76,8 +76,8 @@ function canaries(): Canary[] {
 }
 
 /** What the owner puts into the vault by hand, by each way: under the lock, on a bot's form, and with "Add". */
-const TYPED = (['lock', 'form', 'add'] as const).flatMap((way, i) =>
-  [
+const TYPED = (['lock', 'form', 'add'] as const).flatMap((way, i) => {
+  const things: { kind: VaultKind; field: string; value: string }[] = [
     { kind: 'login', field: 'password', value: `Tern!Mast${i}42z` },
     {
       kind: 'card',
@@ -93,8 +93,9 @@ const TYPED = (['lock', 'form', 'add'] as const).flatMap((way, i) =>
       field: 'text',
       value: `under the ${['fourth', 'fifth', 'sixth'][i] ?? ''} blue rowing boat`,
     },
-  ].map((x) => ({ ...x, way, values: [x.value] })),
-);
+  ];
+  return things.map((x) => ({ ...x, way, values: [x.value] }));
+});
 
 const CONTROL = 'a plain word about herons';
 
@@ -193,11 +194,15 @@ test('canary.everywhere: a value of each kind, given in each way, lies in the va
     const item: JsonObject = { kind, fields: [{ name: field, value }] };
     if (way === 'add') item['space'] = 'personal';
     else {
-      const body = { itemKind: kind, fields: [{ name: field, secret: true }], why: 'To go on.' } as const;
+      const body: SecretFormCard = {
+        itemKind: kind,
+        fields: [{ name: field, secret: true }],
+        why: 'To go on.',
+      };
       item['cardId'] = store.tx((tx) =>
         tx.putCard({
           ...{ threadId: typing, createdBy: 'bot', labels: NO_LABELS, kind: 'secret_form' },
-          body: body as SecretFormCard,
+          body,
         }),
       );
     }

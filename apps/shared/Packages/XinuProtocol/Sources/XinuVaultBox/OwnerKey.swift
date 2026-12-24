@@ -81,7 +81,9 @@ struct Sealed {
 
   func open(with holder: some VaultKeyHolder, info: Data, _ bound: Data) throws -> Data {
     var recipient = try holder.recipient(encapsulated: encapsulated, info: info)
-    guard let plain = try? recipient.open(sealed, authenticating: bound) else { throw VaultBroken() }
+    guard let plain = try? recipient.open(sealed, authenticating: bound) else {
+      throw VaultBroken()
+    }
     return plain
   }
 }

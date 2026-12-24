@@ -20,21 +20,8 @@ public struct VaultContent: Sendable, Equatable {
 }
 
 extension Store {
-  public func observeVault() -> AsyncStream<VaultContent> { stream { try vault($0) } }
-  public func vault() async throws -> VaultContent { try await db.read { try vault($0) } }
-
-  private func vault(_ db: Database) throws -> VaultContent {
-    var content = VaultContent()
-    content.items = try rows(db, "SELECT json FROM vault_items ORDER BY position")
-    content.kept = Set(try String.fetchAll(db, sql: "SELECT id FROM vault_kept"))
-    if let row = try Row.fetchOne(db, sql: "SELECT * FROM vault_state") {
-      content.isRead = row["is_read"]
-      content.isSetUp = row["set_up"]
-      content.opens = row["opens"]
-      content.changes = row["changes"]
-    }
-    return content
-  }
+  public func observeVault() -> AsyncStream<VaultContent> { stream { try vaultContent($0) } }
+  public func vault() async throws -> VaultContent { try await db.read { try vaultContent($0) } }
 
   /// The whole list. The sealed form of an older version, or of an item that is gone, goes with it.
   public func replaceVault(_ answer: VaultItemsAnswer) async throws {
@@ -113,4 +100,17 @@ func dropFromVault(_ item: String, _ db: Database) throws {
 func dropVault(_ db: Database) throws {
   for table in ["vault_items", "vault_kept"] { try db.execute(sql: "DELETE FROM \(table)") }
   try db.execute(sql: "UPDATE vault_state SET is_read = 0, set_up = 0, opens = 0, changes = 0")
+}
+
+private func vaultContent(_ db: Database) throws -> VaultContent {
+  var content = VaultContent()
+  content.items = try rows(db, "SELECT json FROM vault_items ORDER BY position")
+  content.kept = Set(try String.fetchAll(db, sql: "SELECT id FROM vault_kept"))
+  if let row = try Row.fetchOne(db, sql: "SELECT * FROM vault_state") {
+    content.isRead = row["is_read"]
+    content.isSetUp = row["set_up"]
+    content.opens = row["opens"]
+    content.changes = row["changes"]
+  }
+  return content
 }

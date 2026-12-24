@@ -241,9 +241,10 @@ enum VaultWords {
   }
 
   static func money(_ amount: Int, _ currency: String) -> String {
-    let whole = amount % unit(currency) == 0
-    return (Decimal(amount) / Decimal(unit(currency))).formatted(
-      .currency(code: currency).precision(whole ? .fractionLength(0) : .automatic))
+    let value = Decimal(amount) / Decimal(unit(currency))
+    let style = Decimal.FormatStyle.Currency(code: currency)
+    let isWhole = amount % unit(currency) == 0
+    return value.formatted(isWhole ? style.precision(.fractionLength(0)) : style)
   }
 
   /// How many of the smallest unit make one.
