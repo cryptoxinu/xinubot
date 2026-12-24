@@ -36,7 +36,7 @@ import { IDLE_MS } from './pass/turns.ts';
 import { predicateOf } from './predicates.ts';
 import { HybridRetriever, LIMITS } from './retrieve/retriever.ts';
 import { ShortVectors } from './retrieve/vectors.ts';
-import { type ReviewParts, offerSharing, review } from './review.ts';
+import { type ReviewParts, note, offerSharing, review } from './review.ts';
 import { keepRound } from './rounds.ts';
 import { type Listeners, Memory, type MemoryService } from './service.ts';
 import { sheet } from './sheet.ts';
@@ -209,6 +209,7 @@ function build(h: Host, o: MemoryOptions) {
           return readSharing(text)[kind] === 'all';
         },
         forget: (refs, reason, threadId) => forgetter.forget(refs, reason, threadId),
+        note: (t, fact, pages, deviceId) => note(t, home(), fact, pages, deviceId),
         unread: (why) =>
           report('reader', why === null || why === 'failed' ? null : `nothing reads what you say: ${why}`),
       }),
@@ -309,7 +310,7 @@ function build(h: Host, o: MemoryOptions) {
   mountMemory({
     ...{ clock, ledger, forgetter, hasBot, purger: () => h.port('purger') },
     sheet: (t, q) => sheet(t, { stems: retriever.stems, clock }, q),
-    steered: (t) => offerSharing(t, reviewed(), spaceName),
+    steered: (t) => offerSharing(t, reviewed()),
     async read(given) {
       const { bot, space, text } = given;
       const run = store().readTx((r) => {
@@ -366,7 +367,7 @@ function build(h: Host, o: MemoryOptions) {
     void capture()
       .run(runId)
       .then(() => {
-        store().tx((t) => offerSharing(t, reviewed(), spaceName));
+        store().tx((t) => offerSharing(t, reviewed()));
       })
       .catch(failed('capture'))
       .finally(() => later(String(run['thread_id'])));
@@ -447,7 +448,6 @@ function build(h: Host, o: MemoryOptions) {
     },
   };
 }
-const spaceName = (space: string): string => space.charAt(0).toUpperCase() + space.slice(1);
 const NOTHING: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
 function once<T>(make: () => T): () => T {
   let made: { value: T } | null = null;

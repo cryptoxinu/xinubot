@@ -94,7 +94,8 @@ CREATE INDEX messages_by_run ON messages (run_id) WHERE run_id IS NOT NULL;
 CREATE TABLE vectors (
   item TEXT NOT NULL,
   model INTEGER NOT NULL,
-  v BLOB NOT NULL CHECK (length(v) = 384),
+  -- Empty for a text that the embedder does not take, so that it is not asked again.
+  v BLOB NOT NULL CHECK (length(v) = 384 OR length(v) = 0),
   created_at INTEGER NOT NULL,
   PRIMARY KEY (item, model)
 ) STRICT;
@@ -140,6 +141,7 @@ CREATE UNIQUE INDEX facts_in_force ON facts (scope, subject COLLATE NOCASE, pred
   WHERE valid_to IS NULL;
 CREATE INDEX facts_by_subject ON facts (subject COLLATE NOCASE, predicate COLLATE NOCASE);
 CREATE INDEX facts_by_source ON facts (source_msg);
+CREATE INDEX facts_by_kind ON facts (space, predicate COLLATE NOCASE) WHERE valid_to IS NULL;
 CREATE INDEX facts_sensitive ON facts (space, predicate) WHERE sensitivity = 'sensitive';
 -- All that decides who may read a fact, so that the list of those is read from here and not from the rows.
 CREATE INDEX facts_readable ON facts (scope, known_to, known_by, kind, open, sensitivity, predicate, id)
@@ -186,3 +188,22 @@ CREATE TRIGGER facts_no_delete BEFORE DELETE ON facts
 BEGIN SELECT RAISE (ABORT, 'a fact goes only with a purge that names it'); END;
 
 CREATE INDEX memory_audit_by_op ON memory_audit (op, target);
+
+-- Messages of the owner that are still to be read (`read` 0), or read once and named by no row (1). So that no question
+-- about what is left has to look through all that was ever said.
+CREATE TABLE memory_due (
+  message_id TEXT PRIMARY KEY NOT NULL,
+  thread_id TEXT NOT NULL,
+  read INTEGER NOT NULL DEFAULT 0 CHECK (read IN (0, 1)),
+  created_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX memory_due_by_thread ON memory_due (thread_id, read);
+CREATE INDEX memory_due_by_age ON memory_due (read, created_at);
+INSERT INTO memory_due (message_id, thread_id, created_at)
+  SELECT m.id, m.thread_id, m.created_at FROM messages m JOIN threads t ON t.id = m.thread_id
+  WHERE m.role = 'owner' AND t.private_to IS NULL;
+CREATE TRIGGER messages_due AFTER INSERT ON messages
+  WHEN NEW.role = 'owner' AND EXISTS (SELECT 1 FROM threads t WHERE t.id = NEW.thread_id AND t.private_to IS NULL)
+BEGIN INSERT INTO memory_due (message_id, thread_id, created_at) VALUES (NEW.id, NEW.thread_id, NEW.created_at); END;
+CREATE TRIGGER messages_not_due AFTER DELETE ON messages
+BEGIN DELETE FROM memory_due WHERE message_id = OLD.id; END;

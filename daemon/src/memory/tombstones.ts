@@ -20,9 +20,21 @@ export const plain = (text: string): string =>
     .replace(/^[\s.,;:!?]+|[\s.,;:!?]+$/g, '');
 
 /** Whether the words of `part` stand in `text` one after another, and not inside other words. */
-export const holds = (text: string, part: string): boolean =>
-  part !== '' &&
-  ` ${text.replace(/[^\p{L}\p{N}]+/gu, ' ')} `.includes(` ${part.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `);
+export function holds(text: string, part: string): boolean {
+  const words = part.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
+  if (words === '') return false;
+  const all = ` ${text.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')} `;
+  if (!UNSPACED.test(words)) return all.includes(` ${words} `);
+  // Such a script has no borders of words, so there the place alone counts.
+  const ends = (a: string, b: string): boolean => a === ' ' || UNSPACED.test(a) || UNSPACED.test(b);
+  for (let at = all.indexOf(words); at >= 0; at = all.indexOf(words, at + 1))
+    if (ends(all[at - 1] ?? ' ', words[0] ?? '') && ends(all[at + words.length] ?? ' ', words.at(-1) ?? ''))
+      return true;
+  return false;
+}
+/** Scripts that are written without spaces between words. */
+export const UNSPACED =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
 const digestKey = (r: Reader): string =>
   String(r.prepare("SELECT value FROM meta WHERE key = 'digest_key'").get()?.['value']);
@@ -57,9 +69,10 @@ export function putTombstone(
 
 /**
  * What a tombstone over these ids names: the rows, the messages they come from with the round of talk around each, and
- * the digests by which the same thing is known again. A session that is read later finds none of it.
+ * the digests by which the same thing is known again. A session that is read later finds none of it. `said`: also every
+ * other round of the space in which the same was said, as it would come back from there.
  */
-export function matchOf(r: Reader, refs: readonly string[]): Match {
+export function matchOf(r: Reader, refs: readonly string[], { said = true } = {}): Match {
   const digest = digests(r);
   const facts = r
     .prepare('SELECT * FROM facts WHERE id IN (SELECT value FROM json_each(?))')
@@ -72,15 +85,37 @@ export function matchOf(r: Reader, refs: readonly string[]): Match {
     )
     .all([JSON.stringify([...refs, ...messages])])
     .map((c) => String(c['path']));
+  const again = said ? facts.flatMap((f) => roundsWith(r, f['space'], String(f['value']))) : [];
   const key = (f: Row): string =>
     keyText({
       ...{ scope: String(f['scope']), subject: String(f['subject']), predicate: String(f['predicate']) },
     });
   return {
-    refs: [...new Set([...refs, ...messages, ...rounds])],
+    refs: [...new Set([...refs, ...messages, ...rounds, ...again])],
     keyDigests: [...new Set(facts.map((f) => digest(key(f))))],
     valueDigests: [...new Set(facts.map((f) => digest(String(f['value']))))],
   };
+}
+
+const LEAST = 4;
+/** The rounds of a space that hold the words of a value, by the message that each begins with. */
+function roundsWith(r: Reader, space: Row[string] | undefined, value: string): string[] {
+  const words = plain(value);
+  const unspaced = UNSPACED.test(words);
+  if (words.length < (unspaced ? 2 : LEAST)) return [];
+  const phrase = (words.match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');
+  if (phrase === '') return [];
+  // The index knows no words of a script without spaces, so there the text itself is looked at.
+  const where = unspaced
+    ? 'instr(c.text, $value) > 0'
+    : 'c.n IN (SELECT rowid >> 1 FROM recall_fts WHERE recall_fts MATCH $phrase AND rowid & 1 = 1)';
+  return r
+    .prepare(
+      `SELECT c.path, c.text FROM chunks c WHERE c.kind = 'round' AND ($space IS NULL OR c.space = $space) AND ${where}`,
+    )
+    .all({ space: space ?? null, ...(unspaced ? { value: value.trim() } : { phrase: `text : "${phrase}"` }) })
+    .filter((c) => holds(plain(String(c['text'])), words))
+    .map((c) => String(c['path']));
 }
 
 /**

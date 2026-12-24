@@ -37,7 +37,8 @@ export function justKept(
 
 const FILLER = new Set(
   `that this it them what i said told you about from your memory please just the a an and to of is was my me be have all
-  no yes ok okay know should you can could may would like keep us between for also`.split(/\s+/),
+  no yes ok okay know should you can could may would like keep us between for also forget erase delete remove
+  tell everyone everybody others only`.split(/\s+/),
 );
 
 /**
@@ -65,6 +66,23 @@ export function pointedAt(
   return best === 0 ? [] : scored.filter((s) => s.n === best).map((s) => s.f);
 }
 
+/**
+ * The same of rows that the bot of this chat may not know: the owner sees that there is one, and not what it says, as
+ * the card stands in the chat.
+ */
+export function choicesOf(rows: readonly Fact[], bot: string): Record<string, string> {
+  const mine = rows.filter((f) => f.knownTo === null || f.knownTo.includes(bot));
+  const others = rows.filter((f) => !mine.includes(f));
+  return {
+    ...namesOf(mine),
+    ...Object.fromEntries(
+      others.map((f, i) => [
+        `${spoken(f.predicate)}, known to another bot${others.length > 1 ? ` (${i + 1})` : ''}`,
+        f.id,
+      ]),
+    ),
+  };
+}
 /** A row in a few words, as an option on a card. Two that read the same get their day. */
 export function namesOf(rows: readonly Fact[]): Record<string, string> {
   const out: Record<string, string> = {};

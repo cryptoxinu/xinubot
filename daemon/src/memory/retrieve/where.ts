@@ -76,10 +76,14 @@ export function statements(q: Reach): {
         WHEN 0 THEN EXISTS (SELECT 1 FROM facts f WHERE f.n = recall_fts.rowid >> 1 AND ${fact})
         ELSE EXISTS (SELECT 1 FROM chunks c WHERE c.n = recall_fts.rowid >> 1 AND ${chunk}) END
       ORDER BY bm25(recall_fts), recall_fts.rowid DESC LIMIT $limit`,
-    /** The same rows without words, for the vectors: one text for all, as so many rows of a result are slow. */
-    allowed: `SELECT group_concat(code) AS codes, group_concat(CASE WHEN kept THEN code END) AS kept FROM (
-      SELECT f.n * 2 AS code, f.kind <> 'fact' AS kept FROM facts f WHERE ${fact}
-      UNION ALL SELECT c.n * 2 + 1, 0 FROM chunks c WHERE ${chunk} AND c.kind <> 'document')`,
+    /**
+     * The same rows without words, for the vectors and to count in: one text for all, as so many rows of a result are
+     * slow. Documents have no vectors and stand apart.
+     */
+    allowed: `SELECT group_concat(CASE WHEN what < 2 THEN code END) AS codes,
+      group_concat(CASE what WHEN 1 THEN code END) AS kept, group_concat(CASE what WHEN 2 THEN code END) AS documents FROM (
+      SELECT f.n * 2 AS code, f.kind <> 'fact' AS what FROM facts f WHERE ${fact}
+      UNION ALL SELECT c.n * 2 + 1, iif(c.kind = 'document', 2, 0) FROM chunks c WHERE ${chunk})`,
     /** Facts of these subjects and predicates. */
     asked: `SELECT f.n * 2 AS code FROM json_each($subjects) s JOIN facts f ON f.subject = s.value COLLATE NOCASE
       WHERE substr(f.predicate, 1, instr(f.predicate || '/', '/') - 1) IN ${IN('predicates')} AND ${fact}

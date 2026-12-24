@@ -132,6 +132,7 @@ export interface RecallLab extends LedgerLab {
     heading?: string;
     path?: string;
     at?: number;
+    space?: string;
   }): string;
   find(text: string, q?: Partial<RecallQuery>): ReturnType<HybridRetriever['find']>;
 }
@@ -162,16 +163,40 @@ export function recallLab(t: TestContext): RecallLab {
       vectors.drop();
       await settled(lab.clock, vectors.load(embedder.model));
     },
-    chunk(c: { text: string; kind?: string; scope?: string; heading?: string; path?: string; at?: number }) {
+    chunk(c: {
+      text: string;
+      kind?: string;
+      scope?: string;
+      heading?: string;
+      path?: string;
+      at?: number;
+      space?: string;
+    }) {
       const id = lab.newId('chk');
-      const { kind = 'note', scope = 'space:work', heading = '', path = `notes/${++chunks}.md` } = c;
+      const {
+        kind = 'note',
+        scope = 'space:work',
+        heading = '',
+        path = `notes/${++chunks}.md`,
+        space = 'work',
+      } = c;
       lab.store.tx((tx) =>
         tx
           .prepare(
             `INSERT INTO chunks (id, kind, scope, space, path, heading, text, origin, labels, file_sha, created_at)
-             VALUES (?, ?, ?, 'work', ?, ?, ?, 'agent', ?, 'x', ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'agent', ?, 'x', ?)`,
           )
-          .run([id, kind, scope, path, heading, c.text, JSON.stringify(NO_LABELS), c.at ?? lab.clock.now()]),
+          .run([
+            id,
+            kind,
+            scope,
+            space,
+            path,
+            heading,
+            c.text,
+            JSON.stringify(NO_LABELS),
+            c.at ?? lab.clock.now(),
+          ]),
       );
       return id;
     },

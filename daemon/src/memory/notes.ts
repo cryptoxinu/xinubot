@@ -6,6 +6,7 @@ import type { HomeView } from '../bots/home-repo.ts';
 import type { IdPrefix } from '../ids.ts';
 import { NotPlain } from '../plain-yaml.ts';
 import type { Tx } from '../store/index.ts';
+import { masked } from './secrets.ts';
 
 const MOST = 1_200;
 
@@ -116,7 +117,8 @@ export function indexFile(t: Tx, p: IndexParts, path: string, text: string | nul
   const known = new Map(there.map((c) => [keyOf(c['scope'], c['heading'], c['text']), String(c['id'])]));
   const kind = kindOf(path) === 'journal' ? 'journal' : 'note';
   for (const w of wanted)
-    for (const x of w.pieces) {
+    for (const piece of w.pieces) {
+      const x = { ...piece, heading: masked(piece.heading), text: masked(piece.text) };
       const from = x.origin ?? origin;
       const key = keyOf(w.scope, x.heading, x.text);
       const id = known.get(key);

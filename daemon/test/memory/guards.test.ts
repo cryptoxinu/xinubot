@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { holdsSecret, masked } from '../../src/memory/secrets.ts';
 import { tempStore } from '../support/temp-store.ts';
 
 const id = (prefix: string, n: number | string): string => `${prefix}_${String(n).padStart(26, '0')}`;
@@ -138,4 +139,23 @@ test('index.mirror: the index of words and the vectors follow every row', (t) =>
     assert.deepEqual([found('brandt'), found('percent')], [[], []]);
     assert.deepEqual(db.prepare('SELECT * FROM vectors').all(), []);
   });
+});
+
+test('secret.words: what opens something is one in any words, and a number that opens nothing is none', () => {
+  const secrets = [
+    ...['The door code is 4821', 'garage door code 4821', 'The code for the back gate is 48-21-07'],
+    ...["the alarm's code: 482913#", 'The PIN for my old phone is 4821', 'wifi: Sommer2024!'],
+  ];
+  for (const text of secrets) {
+    assert.ok(holdsSecret(text), text);
+    const out = masked(text);
+    assert.equal(out.length, text.length);
+    assert.ok(!/\d{2}/.test(out) && holdsSecret(out), out);
+  }
+  const plain = [
+    ...['The building code is 200 pages long', 'The lease is 4471 euros.'],
+    ...['The office code review is on 2026-12-23', "Ilse's room is 4471", 'I take 5 mg Quokkaril daily'],
+    ...['Harbour Clinic is on +44 20 7946 0123', 'The invoice number is AB-20417', 'My passport is X1234567'],
+  ];
+  for (const text of plain) assert.equal(masked(text), text);
 });

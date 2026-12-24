@@ -1,20 +1,39 @@
-import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { NONE } from '../../tools/labels.ts';
-import { dayIn } from '../dates.ts';
+import { withIsoDays } from '../dates.ts';
 import type { Ledger } from '../ledger.ts';
+import { withAmount } from '../predicates.ts';
+import { holdsSecret } from '../secrets.ts';
 import type { Stems } from '../retrieve/stems.ts';
-import type { Audience, Fact, Reader } from '../types.ts';
-import { type Group, type Pending, REPLACE, type Result, type Said, apply, question } from './apply.ts';
+import type { Audience, Fact, NewFact, Reader } from '../types.ts';
+import {
+  type Group,
+  type Pending,
+  REPLACE,
+  type Result,
+  SOMETHING_NEW,
+  type Said,
+  apply,
+  question,
+} from './apply.ts';
 import { type AskParts, readTurn } from './ask.ts';
-import { type Decision, type Turn, byCode, decide, wordIn } from './decide.ts';
+import { type Decision, type Turn, byCode, decide } from './decide.ts';
 import { isAcknowledgement, ownWords, sentencesOf } from './own-words.ts';
 import { type Phrase, phrasesIn } from './phrases.ts';
-import { AGAIN, type Message, UNREAD, groupOf, lastOfBot, promisesOf, sessionDue } from './turns.ts';
-import { justKept, namesOf, pointedAt, recalled } from './pointed.ts';
+import { choicesOf, justKept, pointedAt, recalled } from './pointed.ts';
+import {
+  type Message,
+  UNREAD,
+  groupOf,
+  isUnread,
+  lastOfBot,
+  markRead,
+  promisesOf,
+  sessionDue,
+} from './turns.ts';
 
 /** What L89a hears of a message: the places of words that say how things are to be done, and none of the words. */
 export interface Teaching {
@@ -52,6 +71,8 @@ export interface CaptureParts {
   sinks: Sinks;
   shared: (space: string, predicate: string) => boolean;
   forget: (refs: string[], reason: string, threadId: string) => Promise<unknown>;
+  /** Writes a preference on pages that a bot begins with, as the owner has just wanted. */
+  note: (t: Tx, fact: Fact, pages: string[], deviceId: string) => void;
   /** The reason why no model reads, for the health of the module; null when one does. */
   unread: (why: string | null) => void;
 }
@@ -104,14 +125,16 @@ export class Capture {
 
   /** The words of the owner that a run answers and that nobody has read. */
   run(runId: string): Promise<Result[]> {
-    return this.#next(() => this.#read(this.#unreadOf('m.run_id = ?', [runId])));
+    return this.#next(() =>
+      this.#read(this.#unreadOf('d.message_id IN (SELECT id FROM messages WHERE run_id = ?)', [runId])),
+    );
   }
   /** The same while the run waits: what lies in the thread now. */
   waiting(threadId: string, runId: string): Promise<Result[]> {
     return this.#next(() =>
       this.#read(
         this.#unreadOf(
-          `m.thread_id = ? AND (m.run_id IS NULL OR m.run_id IN (SELECT id FROM runs WHERE thread_id = m.thread_id
+          `d.thread_id = ? AND (m.run_id IS NULL OR m.run_id IN (SELECT id FROM runs WHERE thread_id = m.thread_id
              AND state IN ('queued', 'running', 'needs_owner')))`,
           [threadId],
           runId,
@@ -121,7 +144,7 @@ export class Capture {
   }
   /** Words of the owner, as they typed them in the memory sheet. */
   async message(messageId: string): Promise<Result[]> {
-    return this.#next(() => this.#read(this.#unreadOf('m.id = ?', [messageId])));
+    return this.#next(() => this.#read(this.#unreadOf('d.message_id = ?', [messageId])));
   }
 
   /**
@@ -131,20 +154,20 @@ export class Capture {
   async byHand(o: ByHand): Promise<(t: Tx) => Result[]> {
     const { store, stems, ledger } = this.#p;
     const words = ownWords([{ type: 'text', text: o.text, inputKind: 'typed' }]);
+    if (holdsSecret(words))
+      throw new XinuError('invalid_argument', 'memory keeps no password, code or key', { field: 'text' });
     const [first, ...others] = sentencesOf(words);
     if (first === undefined) throw new XinuError('invalid_argument', 'there is nothing to keep');
-    const told: Phrase[] =
-      o.to === undefined
-        ? []
-        : [{ class: o.to === 'bot' ? 'only_you' : 'everyone', sentence: first, rest: first.text }];
     const group: Group = {
       ...{ threadId: o.run?.threadId ?? '', bot: o.bot, space: o.space, previousId: null, labels: NONE },
       messages: [{ id: o.source, runId: '', words, at: o.at }],
     };
     const turn: Turn = {
       ...{ ctx: group, words, previous: '', shown: o.near },
-      phrases: [...phrasesIn(words, { answersBot: false }), ...told],
+      phrases: phrasesIn(words, { answersBot: false }),
+      ...(o.to === undefined ? {} : { told: o.to === 'bot' ? ('only_you' as const) : ('everyone' as const) }),
       ...{ today: store().readTx((r) => ledger.today(r)), shared: (p) => this.#p.shared(o.space, p) },
+      known: (kind) => store().readTx((r) => ledger.ofKind(r, group, kind)),
     };
     // What it costs is booked on the last run of that bot.
     const read = o.run === null ? { items: null } : await this.#ask(group, turn, 'turn', o.run.id);
@@ -152,8 +175,10 @@ export class Capture {
       (read.items ?? []).map((i) => (i.about === 'work' ? { ...i, about: 'person' as const } : i)),
       turn,
     ).decisions.filter((d) => d.do !== 'teach');
-    const whole: Phrase[] = [first, ...others].map((s) => ({ class: 'fact', sentence: s, rest: s.text }));
-    const asItStands = byCode({ ...turn, phrases: [...whole, ...told] }, (s) => stems.predicates(s));
+    const whole = [first, ...others].map((s): Phrase => ({
+      ...{ class: 'fact', sentence: s, about: [s], rest: s.text, said: '' },
+    }));
+    const asItStands = byCode({ ...turn, phrases: whole }, (s) => stems.predicates(s));
     return (t) => {
       const kept = apply(t, ledger, group, found).results;
       return kept.length > 0 ? kept : apply(t, ledger, group, asItStands).results;
@@ -162,53 +187,46 @@ export class Capture {
 
   /** What a stop left: messages whose run has ended and that nobody has read. */
   async redo(): Promise<void> {
-    const runs = this.#p
-      .store()
-      .readTx((r) =>
-        r
-          .prepare(
-            `SELECT DISTINCT m.run_id AS id FROM messages m JOIN runs r ON r.id = m.run_id AND r.ended_at IS NOT NULL
-             WHERE m.role = 'owner' AND m.created_at > ? AND ${UNREAD} ORDER BY m.n`,
-          )
-          .all([this.#p.clock.now() - REDO_MS]),
-      )
-      .map((x) => String(x['id']));
-    for (const id of runs) await this.run(id);
+    const runs = this.#p.store().tx((t) => {
+      t.prepare('DELETE FROM memory_due WHERE created_at < ?').run([this.#p.clock.now() - REDO_MS]);
+      return t
+        .prepare(
+          `SELECT DISTINCT m.run_id AS id FROM memory_due d CROSS JOIN messages m ON m.id = d.message_id
+             JOIN runs r ON r.id = m.run_id AND r.ended_at IS NOT NULL WHERE d.read = 0 ORDER BY m.n`,
+        )
+        .all();
+    });
+    for (const { id } of runs) await this.run(String(id));
   }
 
-  #unreadOf(where: string, args: string[], runId = ''): { group: Group; messages: Message[] } | null {
-    return this.#p.store().readTx((r) => {
-      const rows = r
-        .prepare(
-          `SELECT m.id, m.thread_id, m.run_id, m.blocks, m.created_at, t.bot, t.space, t.labels FROM messages m
-             JOIN threads t ON t.id = m.thread_id
-           WHERE m.role = 'owner' AND t.private_to IS NULL AND ${where} AND ${UNREAD} ORDER BY m.n`,
-        )
-        .all(args);
-      return groupOf(r, rows, runId);
+  /** What nobody has read, in one part for each day on which it was said, as "tomorrow" hangs on it. */
+  #unreadOf(where: string, args: string[], runId = ''): { group: Group; messages: Message[] }[] {
+    const { store, ledger } = this.#p;
+    return store().readTx((r) => {
+      const rows = r.prepare(`${UNREAD} AND ${where} ORDER BY m.n`).all(args);
+      const days = Map.groupBy(rows, (m) => ledger.dayOf(r, Number(m['created_at'])));
+      return [...days.values()].flatMap((of) => groupOf(r, of, runId) ?? []);
     });
   }
 
-  async #read(of: { group: Group; messages: Message[] } | null): Promise<Result[]> {
-    if (of === null) return [];
-    const { group, messages } = of;
+  async #read(parts: readonly { group: Group; messages: Message[] }[]): Promise<Result[]> {
+    const results: Result[] = [];
+    for (const part of parts) results.push(...(await this.#readOne(part)));
+    return results;
+  }
+  async #readOne({ group, messages }: { group: Group; messages: Message[] }): Promise<Result[]> {
     const { store, ledger, stems } = this.#p;
     const turn = store().readTx((r) => this.#turn(r, group));
-    const nothing = isAcknowledgement(turn.words);
-    // What is to be forgotten is not read as news.
-    const words = turn.phrases
-      .filter((p) => p.class === 'forget')
-      .reduce((s, { sentence: { start, end } }) => blank(s, start, end), turn.words);
-    const read =
-      nothing || words.trim() === '' ? { items: [] } : await this.#ask(group, { ...turn, words }, 'turn');
+    const nothing = isAcknowledgement(turn.words) || turn.words.trim() === '';
+    const read = nothing ? { items: [] } : await this.#ask(group, turn, 'turn');
     const { decisions, dropped } =
       read.items !== null
-        ? decide(read.items, { ...turn, words })
-        : { decisions: byCode({ ...turn, words }, (s) => stems.predicates(s)), dropped: 0 };
+        ? decide(read.items, turn)
+        : { decisions: byCode(turn, (s) => stems.predicates(s)), dropped: 0 };
     const results = store().tx((t) => {
       // Another start, or the turn that was held, may have been faster.
-      const there = messages.filter((m) => isUnread(t, m.id));
-      if (there.length < messages.length) return [];
+      if (!messages.every((m) => isUnread(t, m.id))) return [];
+      const steered = decisions.some((d) => d.do === 'forget' || d.do === 'audience');
       const done = apply(t, ledger, group, decisions);
       for (const m of messages) {
         const mine = done.results.filter((x) => x.messageId === m.id);
@@ -219,19 +237,20 @@ export class Capture {
             ...{ refs: mine.map((x) => x.id), dropped: dropped + done.dropped },
           }),
         });
+        markRead(t, m, mine.length > 0 || steered);
         this.#tell(t, group, m, mine);
         this.#hand(t, group, m, decisions, turn.phrases);
       }
       this.#promised(t, group, done.results);
       return done.results;
     });
-    await this.#steer(group, turn.phrases, results);
+    await this.#steer(group, turn.phrases, read.items === null ? null : decisions, results);
     return results;
   }
 
   async #ask(
     g: Group,
-    turn: Turn,
+    turn: Turn & { heard?: string },
     what: 'turn' | 'session',
     runId = g.messages.at(-1)?.runId ?? '',
   ): ReturnType<typeof readTurn> {
@@ -241,7 +260,7 @@ export class Capture {
       {
         ...{ runId, key: `${what}:${last?.id ?? ''}`, labels: g.labels },
         ...{ bot: g.bot, space: g.space, threadId: g.threadId, today: turn.today },
-        ...{ previous: turn.previous, words: turn.words, shown: turn.shown },
+        ...{ previous: turn.previous, words: turn.heard ?? turn.words, shown: turn.shown },
       },
       this.#stop.signal,
     ).catch((e: unknown): { items: null; why: string } => {
@@ -254,12 +273,16 @@ export class Capture {
     return read;
   }
 
-  #turn(r: Reader, g: Group): Turn {
+  #turn(r: Reader, g: Group): Turn & { heard?: string } {
     const { ledger } = this.#p;
     const words = g.messages.map((m) => m.words).join('\n');
     const first = g.messages[0];
     const previous = first === undefined ? null : lastOfBot(r, g.threadId, first.at);
     const at = first?.at ?? this.#p.clock.now();
+    const days = g.messages.map((m) => ledger.dayOf(r, m.at));
+    const dayAt = (spot: { start: number }): string =>
+      days[g.messages.findLastIndex((m) => offsetOf(g, m) <= spot.start)] ?? today;
+    const today = days.at(-1) ?? ledger.today(r);
     const shown = [...recalled(r, ledger, g.threadId, 2), ...justKept(r, g.threadId, at, 2, ledger)];
     return {
       ctx: g,
@@ -267,8 +290,15 @@ export class Capture {
       previous: previous?.text ?? '',
       phrases: phrasesIn(words, { answersBot: previous !== null }),
       shown: [...new Map(shown.map((f) => [f.id, f])).values()].slice(0, SHOWN),
-      today: dayIn(at, ownerZone(r)),
-      shared: (predicate) => this.#p.shared(g.space, predicate),
+      ...{ today, shared: (predicate) => this.#p.shared(g.space, predicate) },
+      known: (kind) => this.#p.store().readTx((x) => ledger.ofKind(x, g, kind)),
+      ...(new Set(days).size < 2
+        ? {}
+        : {
+            dated: g.messages.map((m, i) => withIsoDays(m.words, days[i] ?? today)).join('\n'),
+            heard: g.messages.map((m, i) => `(said on ${days[i] ?? today})\n${m.words}`).join('\n'),
+            dayAt,
+          }),
     };
   }
 
@@ -314,39 +344,63 @@ export class Capture {
     if (kept.length > 0) sinks.promises(t, g, kept);
   }
 
-  /** "Only you", "tell everyone" and "forget that", when they are about something said before. */
-  async #steer(g: Group, phrases: readonly Phrase[], results: readonly Result[]): Promise<void> {
+  /**
+   * "Only you", "tell everyone" and "forget that", when they are about something said before. The reading has agreed to
+   * each. When nothing read it (`decided` null), the words alone do no more than ask, except to keep a thing with one bot.
+   */
+  async #steer(
+    g: Group,
+    phrases: readonly Phrase[],
+    decided: readonly Decision[] | null,
+    results: readonly Result[],
+  ): Promise<void> {
     const { store, ledger } = this.#p;
     const last = g.messages.at(-1);
     if (last === undefined) return;
-    const find = (p: Phrase): Fact[] =>
-      store().readTx((r) => pointedAt(r, ledger, { threadId: g.threadId, at: last.at, rest: p.rest }));
-    const word = wordIn(phrases);
-    const said = phrases.find((p) => p.class === word);
+    const find = (d: { ref: string | null; words: string }): Fact[] =>
+      store().readTx((r) => {
+        const row = d.ref === null ? null : ledger.read(r, d.ref);
+        return row === null
+          ? pointedAt(r, ledger, { threadId: g.threadId, at: last.at, rest: d.words })
+          : [row].filter((f) => f.validTo === null);
+      });
+    const saying = (name: Phrase['class']): { ref: null; words: string }[] =>
+      phrases.filter((p) => p.class === name).map((p) => ({ ref: null, words: p.rest }));
+    const agreed = (decided ?? []).flatMap((d) => (d.do === 'audience' ? [d] : []));
     // A row kept from this message has who knows it from the start.
-    if (word !== undefined && said !== undefined && results.length === 0) {
-      const to = word === 'only_you' ? { to: 'bot' as const, bot: g.bot } : { to: 'all' as const };
-      const rows = find(said).filter(
+    const alone =
+      results.length > 0 || agreed.length > 0
+        ? []
+        : [
+            ...saying('only_you').map((s) => ({ ...s, word: 'only_you' as const })),
+            ...(decided === null ? saying('everyone').map((s) => ({ ...s, word: 'everyone' as const })) : []),
+          ];
+    for (const d of [...agreed, ...alone]) {
+      const to = d.word === 'only_you' ? { to: 'bot' as const, bot: g.bot } : { to: 'all' as const };
+      const rows = find(d).filter(
         (f) => f.scope.startsWith('space:') || (f.scope === 'owner' && to.to === 'bot'),
       );
+      const sure = rows.length === 1 && (decided !== null || to.to === 'bot');
       store().tx((t) => {
-        if (rows.length === 1) this.#told(t, rows[0]?.id ?? '', to, { space: g.space, ...last });
-        else if (rows.length > 1)
+        if (sure) this.#told(t, rows[0]?.id ?? '', to, { space: g.space, ...last });
+        else if (rows.length > 0)
           this.#which(t, g, 'Which of these do you mean?', rows, (options) => ({
             ...{ do: 'audience', options, to, messageId: last.id },
           }));
       });
     }
-    const forget = phrases.find((p) => p.class === 'forget');
-    if (forget === undefined) return;
-    const rows = find(forget);
-    if (rows.length === 1) await this.#p.forget([rows[0]?.id ?? ''], SAID_SO, g.threadId);
-    else if (rows.length > 1)
-      store().tx((t) =>
-        this.#which(t, g, 'Which of these should I forget?', rows, (options) => ({
-          ...{ do: 'forget', options, messageId: last.id },
-        })),
-      );
+    const refs = new Set<string>();
+    for (const d of decided?.flatMap((x) => (x.do === 'forget' ? [x] : [])) ?? saying('forget')) {
+      const rows = find(d);
+      if (rows.length === 1 && decided !== null) refs.add(rows[0]?.id ?? '');
+      else if (rows.length > 0)
+        store().tx((t) =>
+          this.#which(t, g, 'Which of these should I forget?', rows, (options) => ({
+            ...{ do: 'forget', options, messageId: last.id },
+          })),
+        );
+    }
+    if (refs.size > 0) await this.#p.forget([...refs], SAID_SO, g.threadId);
   }
   #told(t: Tx, ref: string, to: Audience, m: { space: string; id: string; at: number }): void {
     const { ledger } = this.#p;
@@ -362,7 +416,7 @@ export class Capture {
     rows: readonly Fact[],
     pending: (options: Record<string, string>) => Pending,
   ): void {
-    const options = namesOf(rows.slice(0, 6));
+    const options = choicesOf(rows.slice(0, 6), g.bot);
     question(t, this.#p.ledger, g, prompt, [...Object.keys(options), NONE_OF_THEM], pending(options));
   }
 
@@ -372,7 +426,7 @@ export class Capture {
     let threadId = '';
     const refs = store().tx((t): string[] => {
       const card = t
-        .prepare("SELECT body, thread_id FROM cards WHERE id = ? AND state = 'resolved'")
+        .prepare("SELECT body, thread_id, resolved_by FROM cards WHERE id = ? AND state = 'resolved'")
         .get([cardId]);
       const asked = t
         .prepare(
@@ -394,7 +448,24 @@ export class Capture {
         });
         return [];
       }
+      if (p.do === 'sheet') {
+        const fact = ledger.read(t, p.ref);
+        const pages = p.options[answer] ?? [];
+        if (fact !== null && fact.validTo === null && !ledger.isHidden(t, fact.id) && pages.length > 0)
+          this.#p.note(t, fact, pages, String(card['resolved_by']));
+        return [];
+      }
       const ref = p.options[answer];
+      if (p.do === 'amend') {
+        const row = ref === undefined ? null : ledger.read(t, ref);
+        if (row === null && answer !== SOMETHING_NEW) return [];
+        const kept = ledger.write(t, row === null ? p.fact : amended(row, p.fact));
+        t.append({
+          ...{ type: 'memory.kept', threadId },
+          payload: { threadId, messageId: p.messageId, refs: [kept.id] },
+        });
+        return [];
+      }
       if (ref === undefined) return [];
       if (p.do === 'forget') return [ref];
       const space = t.prepare('SELECT space FROM threads WHERE id = ?').get([threadId])?.['space'];
@@ -441,6 +512,9 @@ export class Capture {
         )
           return [];
         const done = apply(t, ledger, group, decisions);
+        t.prepare('DELETE FROM memory_due WHERE thread_id = ? AND read = 1 AND message_id <= ?').run([
+          ...[threadId, to],
+        ]);
         const after = { to, refs: done.results.map((x) => x.id), dropped: dropped + done.dropped };
         ledger.audit(t, { op: 'digest', target: key, after: JSON.stringify(after), origin: 'system' });
         for (const m of group.messages)
@@ -459,10 +533,8 @@ export class Capture {
   unfinished(): string[] {
     return this.#p.store().readTx((r) =>
       r
-        .prepare(
-          `SELECT DISTINCT m.thread_id AS id FROM messages m WHERE m.role = 'owner' AND m.created_at > ? AND ${AGAIN}`,
-        )
-        .all([this.#p.clock.now() - REDO_MS])
+        .prepare('SELECT DISTINCT thread_id AS id FROM memory_due WHERE read = 1')
+        .all()
         .map((x) => String(x['id'])),
     );
   }
@@ -471,11 +543,15 @@ export class Capture {
 const SAID_SO = 'the owner said so';
 const NONE_OF_THEM = 'None of them';
 
-const isUnread = (r: Reader, id: string): boolean =>
-  r.prepare(`SELECT 1 AS n FROM messages m WHERE m.id = ? AND ${UNREAD}`).get([id]) !== undefined;
+/** The new amount in the row that the owner chose. */
+const amended = (row: Fact, f: NewFact): NewFact => ({
+  ...f,
+  ...{ kind: row.kind, scope: row.scope, space: row.space, subject: row.subject, predicate: row.predicate },
+  ...{ value: withAmount(row.value, f.value) ?? f.value, sensitive: row.sensitive },
+  ...(row.due === null ? {} : { due: row.due }),
+  knownTo: row.scope.startsWith('space:') ? f.knownTo : null,
+});
 
-const blank = (s: string, start: number, end: number): string =>
-  s.slice(0, start) + s.slice(start, end).replace(/[^\n]/g, ' ') + s.slice(end);
 /** Where the words of a message begin among those of its group. */
 const offsetOf = (g: Group, m: Said): number =>
   g.messages

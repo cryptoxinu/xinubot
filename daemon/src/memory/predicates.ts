@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
@@ -46,14 +47,17 @@ const BY_SLUG = new Map(PREDICATES.map((p) => [p.slug, p]));
 
 /** The predicate of a key: `allergic_to/peanuts` is `allergic_to` with a qualifier. */
 export const predicateOf = (key: string): Predicate | undefined => BY_SLUG.get(key.split('/')[0] ?? '');
-/** Before a second part that only tells one value from another: it says nothing, and stays when the value changes. */
+/**
+ * Before a second part that only tells one value from another. It is a digest: a value has no place in a key, where it
+ * would outlive the row. It says nothing, and stays when the value changes.
+ */
 const VALUE = '~';
+const digest = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16);
+export const valueKey = (text: string): string => `${VALUE}${digest(slug(text))}`;
+/** A key without a part that is only a digest. */
+export const shownKey = (key: string): string => key.replace(new RegExp(`/${VALUE}.*`), '');
 /** The words of a predicate as people write them. */
-export const spoken = (key: string): string =>
-  key
-    .replace(new RegExp(`/${VALUE}.*`), '')
-    .replaceAll('_', ' ')
-    .replaceAll('/', ' ');
+export const spoken = (key: string): string => shownKey(key).replaceAll('_', ' ').replaceAll('/', ' ');
 
 /**
  * A predicate as it is kept: lower case, words joined, one qualifier at most. Two things that can both be so must never
@@ -65,9 +69,43 @@ export function predicateKey(given: string, value: string): string {
   const one = PREDICATES.find((p) => among(p.one));
   const known = one ?? BY_SLUG.get(head) ?? PREDICATES.find((p) => among(p.same));
   const said = [...(one === undefined ? [] : [head]), ...rest].join('_');
-  const qualifier = said === '' && known?.many === true ? `${VALUE}${slug(value)}` : said;
-  const key = known?.slug ?? head;
-  return qualifier === '' ? key : `${key}/${qualifier.slice(0, 60)}`;
+  const key = known?.slug ?? short(head);
+  // An amount changes, and what it is the amount of tells one from another.
+  const thing = known?.many === true ? nameOf(value) : value;
+  const inValue = said !== '' && one === undefined && `_${slug(value)}_`.includes(`_${said}_`);
+  const qualifier =
+    said === '' ? (known?.many === true ? valueKey(thing) : '') : inValue ? valueKey(said) : said;
+  return qualifier === '' ? key : `${key}/${short(qualifier)}`;
+}
+
+const UNIT = `(?:mg|mcg|µg|g|ml|iu|units?|tablets?|pills?|drops?|k|m|thousand|million|percent|usd|eur|gbp|chf|dollars?|euros?|pounds?|francs?)(?![\\p{L}\\p{N}])|[%$€£¥]`;
+const NUMBER = `\\d+(?:[.,]\\d+)*`;
+const AMOUNT = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:[$€£¥]\\s?${NUMBER}(?:\\s?(?:${UNIT}))?|${NUMBER}\\s?(?:${UNIT}))`,
+  'giu',
+);
+const HOW_OFTEN =
+  /(?<!\p{L})(?:once|twice|daily|weekly|(?:a|per|each|every|in the|at) (?:day|week|month|morning|evening|night)|now|instead|only)(?!\p{L})/giu;
+/** The amounts of money and medicine in a value: "5 mg", "€300". */
+export const amountsIn = (value: string): string[] => value.match(AMOUNT) ?? [];
+const besideAmounts = (value: string): string =>
+  value
+    .replace(AMOUNT, ' ')
+    .replace(HOW_OFTEN, ' ')
+    .replace(/(?<!\p{L})(?:of|the|a|an)(?!\p{L})/giu, ' ')
+    .replace(/[\s,;.]+/g, ' ')
+    .trim();
+/** What a value is the amount of: "5 mg Quokkaril daily" is about Quokkaril. All of it when that says nothing. */
+export function nameOf(value: string): string {
+  const left = amountsIn(value).length === 0 ? '' : besideAmounts(value);
+  return /\p{L}{3}/u.test(left) ? left : value;
+}
+/** A new amount alone, in the place of the one that a value has: the rest of it stays. Null when the two do not fit. */
+export function withAmount(old: string, now: string): string | null {
+  const [was, ...others] = amountsIn(old);
+  const [is, ...more] = amountsIn(now);
+  if (was === undefined || is === undefined || others.length + more.length > 0) return null;
+  return /\p{L}{3}/u.test(besideAmounts(now)) ? null : old.replace(was, () => is);
 }
 export const slug = (text: string): string =>
   text
@@ -75,5 +113,8 @@ export const slug = (text: string): string =>
     .replace(/\p{M}/gu, '')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 60);
+    .replace(/^_+|_+$/g, '');
+const LONGEST = 60;
+/** Two long texts with the same beginning stay two. */
+export const short = (key: string): string =>
+  key.length <= LONGEST ? key : `${key.slice(0, LONGEST - 17)}_${digest(key)}`;

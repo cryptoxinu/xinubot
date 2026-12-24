@@ -9,21 +9,26 @@ import { journalText } from './notes.ts';
 import { STATES } from './pass/decide.ts';
 import { withoutNames } from './pass/own-words.ts';
 import { predicateOf, spoken } from './predicates.ts';
+import { holdsSecret } from './secrets.ts';
+import { UNSPACED } from './tombstones.ts';
 import type { Stems } from './retrieve/stems.ts';
 import type { Fact, Reader } from './types.ts';
 
 const LEAST = 4;
 
 /** The value as people write it, whatever its case and spaces, and not inside another word. */
-const written = (value: string): RegExp =>
-  new RegExp(
-    `(?<![\\p{L}\\p{N}])${value
-      .trim()
+const written = (value: string): RegExp => {
+  const border = (c: string | undefined, sign: string): string =>
+    UNSPACED.test(c ?? '') ? '' : `(?${sign}[\\p{L}\\p{N}])`;
+  const text = value.trim();
+  return new RegExp(
+    `${border(text[0], '<!')}${text
       .split(/\s+/)
       .map((w) => w.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&'))
-      .join('\\s+')}(?![\\p{L}\\p{N}])`,
+      .join('\\s+')}${border(text.at(-1), '!')}`,
     'giu',
   );
+};
 
 /**
  * A file that a bot begins with and that holds the old value word for word gets the new one in the same step (rule 10),
@@ -79,6 +84,7 @@ export function checkSensitive(r: Reader, stems: Stems, text: string): Checked {
     .map((f) => String(f['value']))
     .filter((v) => v.length >= LEAST && v !== NONE_VALUE);
   for (const line of text.split('\n')) {
+    if (holdsSecret(line)) return { ok: false, reason: 'a line holds a password, a code or a key' };
     if (line.trim() === '' || line.startsWith('#')) continue;
     const named = stems
       .predicates(withoutNames(line))

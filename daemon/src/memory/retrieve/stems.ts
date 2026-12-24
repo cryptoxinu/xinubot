@@ -50,6 +50,11 @@ export class Stems {
     return of.map(([slug, texts]) => ({ slug, phrases: stems.splice(0, texts.length) }));
   }
 
+  /** Whether one of these single words, given by their stems, stands in a text. */
+  has(text: string, stems: ReadonlySet<string>): boolean {
+    return (this.of([text])[0] ?? []).some((s) => stems.has(s));
+  }
+
   close(): void {
     this.#db?.close();
     this.#db = null;

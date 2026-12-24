@@ -3,6 +3,7 @@ import type { IdPrefix } from '../ids.ts';
 import type { Tx } from '../store/index.ts';
 import { ownWords } from './pass/own-words.ts';
 import { textOf } from './pass/turns.ts';
+import { masked } from './secrets.ts';
 import { HIDDEN } from './tombstones.ts';
 import type { Reader } from './types.ts';
 
@@ -76,7 +77,7 @@ export function keepRound(
   const said = answer === undefined ? '' : textOf(answer.blocks);
   if (first === undefined || asked === '' || said === '') return null;
   const own = cut(asked, said.length > MOST - OWNERS ? OWNERS : Math.max(OWNERS, MOST - said.length));
-  const text = `${own}\n${cut(said, MOST - own.length)}`;
+  const text = masked(`${own}\n${cut(said, MOST - own.length)}`);
   const there = t.prepare("SELECT 1 AS n FROM chunks WHERE kind = 'round' AND path = ?").get([first.id]);
   if (there !== undefined) return null;
   const id = o.newId('chk');

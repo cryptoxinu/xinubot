@@ -224,6 +224,66 @@ test('embedder.busy_host and vectors.swap: the catch-up waits for a busy host an
   assert.equal(vectors.size, 0);
 });
 
+test('vectors.missing: a row that a question interrupted is taken up again, and one refused text holds up no other', async (t) => {
+  const x = ledgerLab(t);
+  const embedder = new FakeEmbedder();
+  const vectors = new ShortVectors({ store: () => x.store, clock: x.clock });
+  const keeper = new VectorKeeper({
+    ...{ clock: x.clock, log: () => x.log, store: () => x.store, embedder: () => embedder, vectors },
+    host: () => null,
+  });
+  const has = (subject: string): number | null =>
+    x.store.readTx(
+      (r) =>
+        r
+          .prepare('SELECT length(v.v) AS n FROM facts f JOIN vectors v ON v.item = f.id WHERE f.subject = ?')
+          .get([subject])?.['n'] ?? null,
+    ) as number | null;
+  const add = (subject: string): void => {
+    x.keep({ subject, value: `clerk at ${subject}` });
+    keeper.arrived(x.facts(`subject = '${subject}'`)[0]?.id ?? '');
+  };
+  const woken = keeper.woken();
+  await x.clock.advance(1);
+  await woken;
+  await keeper.idle();
+
+  const { answer } = embedder;
+  embedder.answer = (_, signal) =>
+    new Promise((_go, no) => signal.addEventListener('abort', () => no(signal.reason as Error)));
+  add('Mill');
+  await x.clock.advance(1);
+  keeper.asked();
+  embedder.answer = answer;
+  await x.clock.advance(100);
+  assert.equal(has('Mill'), null);
+  await x.clock.advance(5_000);
+  await keeper.idle();
+  assert.equal(has('Mill'), 384, 'it did not have to wait for the next start of the embedder');
+
+  embedder.answer = (texts, signal) =>
+    texts.some((s) => s.includes('Bad')) ? Promise.reject(new Error('too long')) : answer(texts, signal);
+  for (const name of ['Alder', 'Bad Harbour', 'Cedar']) add(name);
+  await x.clock.advance(10);
+  await keeper.idle();
+  assert.deepEqual(['Alder', 'Bad Harbour', 'Cedar'].map(has), [384, 0, 384]);
+  // It is not tried again, and stands in no comparison.
+  embedder.asked = [];
+  keeper.slept();
+  const again = keeper.woken();
+  await x.clock.advance(1);
+  await again;
+  await x.clock.advance(5_000);
+  await keeper.idle();
+  assert.deepEqual([embedder.asked, vectors.size], [[], 3]);
+  // An embedder that takes nothing marks nothing.
+  embedder.answer = () => Promise.reject(new Error('gone'));
+  add('Dune');
+  await x.clock.advance(10);
+  await keeper.idle();
+  assert.equal(has('Dune'), null);
+});
+
 test('vectors.swap: while the vectors are of another model, a question is answered by words', async (t) => {
   const x = recallLab(t);
   x.keep({ subject: 'Orla Quist', value: 'baker' });

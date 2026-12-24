@@ -92,7 +92,7 @@ export class ShortVectors {
         r
           .prepare(
             `SELECT v.rowid AS at, ${CODE} AS code, substr(v.v, 1, ${SHORT}) AS front FROM vectors v
-             WHERE v.rowid > ? AND v.model = ? ORDER BY v.rowid LIMIT ${PAGE}`,
+             WHERE v.rowid > ? AND v.model = ? AND length(v.v) > 0 ORDER BY v.rowid LIMIT ${PAGE}`,
           )
           .all([after, model]),
       );
@@ -154,7 +154,7 @@ export class ShortVectors {
   #whole(r: Pick<Tx, 'prepare'>, question: Int8Array, codes: readonly number[]): Hit[] {
     return r
       .prepare(
-        `SELECT j.value AS code, v.v FROM json_each($codes) j JOIN vectors v ON v.model = $model AND v.item =
+        `SELECT j.value AS code, v.v FROM json_each($codes) j JOIN vectors v ON v.model = $model AND length(v.v) > 0 AND v.item =
            CASE j.value & 1 WHEN 0 THEN (SELECT id FROM facts WHERE n = j.value >> 1)
              ELSE (SELECT id FROM chunks WHERE n = j.value >> 1) END`,
       )

@@ -13,6 +13,7 @@ const PROGRAMS = [
 const FILES = [
   ['daemon/src/store', 'migrations'],
   ['daemon/src/memory', 'predicates.yaml'],
+  ['daemon/src/memory/retrieve', 'care.yaml'],
   ['daemon/src/memory/pass', 'triggers.yaml'],
   ['daemon/src/memory/pass', 'prompt.md'],
   ['daemon/src/prompt', 'harness.md'],

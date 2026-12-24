@@ -184,7 +184,7 @@ export class DataPurger implements Purger {
       const rows = this.#mine().flatMap((p) => rowsOf(r, p, refs, digest));
       return [
         rows.map((x) => x.item),
-        matchOf(r, refs),
+        matchOf(r, refs, { said: false }),
         rows.flatMap((x) => (x.said === null ? [] : [x.said])),
       ];
     });

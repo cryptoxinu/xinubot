@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { parse } from 'yaml';
 import { item } from '../support/capture-lab.ts';
 import { memoryStart } from '../support/memory-start.ts';
+import { DEVICE } from '../support/temp-store.ts';
 
 const PEANUTS = { predicate: 'allergic_to', value: 'peanuts', sensitive: true };
 
@@ -42,7 +44,10 @@ test('audience.teaches: three words of the owner about one kind become a rule th
   const x = await memoryStart(t);
   x.bot('ada');
   const things = ['peanuts', 'shellfish', 'strawberries', 'celery'];
-  x.writer = (said) => things.filter((v) => said.includes(v)).map((value) => item({ ...PEANUTS, value }));
+  x.writer = (said) =>
+    things
+      .filter((v) => said.includes(v))
+      .map((value) => item({ ...PEANUTS, value, who: said.includes('everyone') ? 'everyone' : null }));
   const thread = x.chat();
   for (const v of things.slice(0, 3)) await x.tell(thread, `I am allergic to ${v}. Tell everyone.`);
   assert.deepEqual(
@@ -100,4 +105,50 @@ test('share.scope: what only a bot that goes knew, the bots of that space know, 
   await x.tell(thread, 'What does Orla Quist do, and what am I allergic to?');
   assert.match(x.recalled(), /"baker"/);
   assert.doesNotMatch(x.recalled(), /potter|peanuts/);
+});
+
+test('sheet.where: a preference of one space is offered for that space first, and the card says who reads the other page', async (t) => {
+  const x = await memoryStart(t);
+  x.bot('ada', ['work', 'personal']);
+  const profile = x.file('owner/PROFILE.md');
+  const page = (bot: string, space: string): string => x.file(`bots/${bot}/memory/${space}/MEMORY.md`);
+  const wants = async (value: string): Promise<{ id: string; body: JsonObject }> => {
+    x.writer = (said) =>
+      said.includes(value) ? [item({ kind: 'preference', predicate: 'prefers', value })] : [];
+    await x.tell(x.chat({ space: 'personal' }), `I prefer ${value}.`);
+    const id = x.rows(`value = '${value}'`)[0]?.id ?? '';
+    // Five sessions of two bots had it before them.
+    for (let i = 0; i < 6; i++) {
+      const chat = x.chat({ space: 'personal', bot: i % 2 === 0 ? 'ada' : 'primary' });
+      await x.tell(chat, `Do I prefer ${value}?`);
+      assert.match(x.recalled(), new RegExp(value));
+    }
+    assert.notEqual(id, '');
+    await x.away(8 * 86_400_000);
+    const [card, ...others] = x.openCards('question');
+    assert.deepEqual([others.length, x.openCards('proposal').length], [0, 0]);
+    return card ?? { id: '', body: {} };
+  };
+  const tap = async (card: { id: string; body: JsonObject }, answer: string): Promise<void> => {
+    x.tx((tx) =>
+      tx.updateCard(card.id, {
+        ...{ state: 'resolved', resolvedBy: DEVICE },
+        body: { ...card.body, answer } as never,
+      }),
+    );
+    await x.wait(1);
+  };
+  const quiet = await wants('window seats');
+  assert.deepEqual(quiet.body['options'], ['Only in Personal', 'In every space', 'Leave it as it is']);
+  assert.match(
+    quiet.body['prompt'] as string,
+    /which you said in Personal: "window seats".*read in every space/,
+  );
+  await tap(quiet, 'Only in Personal');
+  assert.match(page('ada', 'personal'), /- window seats\n$/);
+  assert.match(page('primary', 'personal'), /- window seats\n$/);
+  assert.deepEqual([x.file('owner/PROFILE.md'), page('ada', 'work')], [profile, '']);
+  await tap(await wants('oat biscuits'), 'In every space');
+  assert.match(x.file('owner/PROFILE.md'), /- oat biscuits\n$/);
+  assert.doesNotMatch(page('ada', 'personal'), /oat biscuits/);
 });

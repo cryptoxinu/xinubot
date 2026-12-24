@@ -8,7 +8,9 @@ import { PLACEHOLDERS } from '../redact/patterns.ts';
 import type { Tx } from '../store/index.ts';
 import type { Row } from '../store/driver.ts';
 import { unionLabels } from '../store/tx.ts';
-import { type Day, dayIn, whenWords, withIsoDays } from './dates.ts';
+import { type Day, dayIn, startOf, whenWords, withIsoDays } from './dates.ts';
+import { holdsSecret } from './secrets.ts';
+import { spoken } from './predicates.ts';
 import { HIDDEN, isTombstoned, plain } from './tombstones.ts';
 import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from './types.ts';
 
@@ -74,6 +76,35 @@ export class Ledger {
   today(r: Reader): Day {
     return dayIn(this.#p.clock.now(), this.#p.zone(r));
   }
+  /** The day on which something was said, and the moment at which a day begins, both where the owner is. */
+  dayOf(r: Reader, at: number): Day {
+    return dayIn(at, this.#p.zone(r));
+  }
+  startOf(r: Reader, day: Day): number {
+    return startOf(day, this.#p.zone(r));
+  }
+  /** When the owner said it. What is read later was not said later. */
+  saidAt(r: Reader, f: Fact): number {
+    const said = r.prepare('SELECT created_at FROM messages WHERE id = ?').get([f.source ?? ''])?.[
+      'created_at'
+    ];
+    return typeof said === 'number' ? said : f.createdAt;
+  }
+  /** What is in force of one kind where a bot works, whoever knows it: for the place of a new value, never to be told. */
+  ofKind(r: Reader, ctx: { bot: string; space: string; threadId: string }, kind: string): Fact[] {
+    return r
+      .prepare(
+        `SELECT * FROM facts WHERE valid_to IS NULL AND space IS ? AND predicate >= ? COLLATE NOCASE
+           AND predicate < ? COLLATE NOCASE AND scope IN (?, ?, ?) AND id NOT IN (${HIDDEN}) ORDER BY n`,
+      )
+      .all([
+        ...[ctx.space, kind, `${kind}0`],
+        ...[`space:${ctx.space}`, `bot:${ctx.bot}@${ctx.space}`, `thread:${ctx.threadId}`],
+      ])
+      .map(factOf)
+      .filter((f) => f.predicate.toLowerCase() === kind || f.predicate.toLowerCase().startsWith(`${kind}/`));
+  }
+
   /** Whether two values say the same, whatever their case, spaces and way to write a day. */
   same(r: Reader, a: string, b: string): boolean {
     const day = this.today(r);
@@ -87,19 +118,28 @@ export class Ledger {
 
   /**
    * Keeps one fact. What the owner said replaces whatever is in force under its key. Anything of a lesser origin that
-   * would stand in the place of a fact, or beside one of the owner's, waits as a proposal and names it.
+   * would stand in the place of a fact, or beside one of the owner's, waits as a proposal and names it. What was said
+   * later wins, whenever it is read: older words are history.
    */
   write(t: Tx, f: NewFact): Kept {
     const clean = this.#cleaned(f);
     const owner = clean.origin === 'owner';
-    if (isTombstoned(t, clean, owner ? clean.validFrom : 0))
+    const saidAt = clean.saidAt ?? clean.validFrom;
+    if (isTombstoned(t, clean, owner ? saidAt : 0))
       throw new XinuError('conflict', 'the owner had this forgotten');
     const there = this.inForce(t, clean);
+    const older = owner && there?.origin === 'owner' && saidAt < this.saidAt(t, there);
     if (there !== null && clean.validTo === undefined && this.same(t, there.value, clean.value)) {
       // Said again by the owner, a forgotten thing is back, as a row that no tombstone names.
       if (owner && this.isHidden(t, there.id)) return this.#replace(t, there, clean);
-      if (owner || there.origin !== 'owner') return this.#again(t, there, clean);
-      return { status: 'duplicate', id: there.id };
+      if (!owner && there.origin === 'owner') return { status: 'duplicate', id: there.id };
+      return !older && hasNews(there, clean)
+        ? this.#replace(t, there, renewed(there, clean))
+        : this.#again(t, there, clean);
+    }
+    if (older && clean.validTo === undefined) {
+      const until = Math.max(clean.validFrom, there.validFrom);
+      return { status: 'applied', id: this.#insert(t, clean, until, there.id) };
     }
     if (owner) return this.#replace(t, there, clean);
     const against = there ?? this.#ofOwner(t, clean);
@@ -118,7 +158,7 @@ export class Ledger {
     const clean = (text: string): string => {
       const { text: left, hits } = this.#p.redactor().redact(text, 'store');
       // A secret has its place in the vault, and what is left of such a sentence says nothing (R-304).
-      if (hits.length > 0 || left.search(PLACEHOLDERS) >= 0)
+      if (hits.length > 0 || left.search(PLACEHOLDERS) >= 0 || holdsSecret(left))
         throw new XinuError('invalid_argument', 'a secret is not kept as a fact');
       return left.trim();
     };
@@ -126,12 +166,13 @@ export class Ledger {
     if (value === '' || value.length > MOST_VALUE)
       throw new XinuError('invalid_argument', 'the value of a fact is empty or too long');
     // Also in one name together, where neither half looks like a secret.
-    clean(`${f.subject} ${f.predicate.replaceAll('_', ' ')} is ${f.value}`);
+    clean(`${f.subject} ${spoken(f.predicate)} is ${f.value}`);
+    clean(spoken(f.predicate));
     if (f.sensitive && f.scope === 'owner')
       throw new XinuError('invalid_argument', 'a sensitive fact belongs to one space');
     return {
       ...f,
-      ...{ value, subject: clean(f.subject), predicate: clean(f.predicate) },
+      ...{ value, subject: clean(f.subject), predicate: f.predicate.trim() },
       ...(f.reason === undefined ? {} : { reason: clean(f.reason) }),
     };
   }
@@ -170,13 +211,15 @@ export class Ledger {
       : there.knownBy === 'owner' || !f.sensitive
         ? { ...f, knownTo: there.knownTo === null ? null : knownTo, knownBy: there.knownBy }
         : { ...f, knownTo: there.knownTo === null ? f.knownTo : knownTo };
-    const at = Math.max(f.validFrom, there.validFrom);
-    const id = this.#insert(t, { ...next, validFrom: at }, at);
+    // Since when it is so may lie before the day on which the old one was heard of.
+    const from = f.saidAt === undefined ? Math.max(f.validFrom, there.validFrom) : f.validFrom;
+    const at = Math.max(from, there.validFrom);
+    const id = this.#insert(t, { ...next, validFrom: from }, at);
     t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([at, id, there.id]);
     t.prepare('UPDATE facts SET valid_to = NULL WHERE id = ?').run([id]);
     this.audit(t, { op: 'replace', target: there.id, after: id, origin: f.origin, runId: f.runId });
     const now = this.read(t, id);
-    if (now !== null) this.#p.replaced?.(t, there, now);
+    if (now !== null && !this.same(t, there.value, now.value)) this.#p.replaced?.(t, there, now);
     return { status: 'applied', id, replaced: there.id };
   }
 
@@ -194,16 +237,16 @@ export class Ledger {
     return [...new Set(names), whenWords(day)].join(' ');
   }
 
-  #insert(t: Tx, f: NewFact, validTo: number | null): string {
+  #insert(t: Tx, f: NewFact, validTo: number | null, supersededBy: string | null = null): string {
     const id = this.#p.newId('fct');
     t.prepare(
       `INSERT INTO facts (id, kind, scope, space, subject, predicate, value, reason, due, open, valid_from, valid_to,
-         origin, labels, sensitivity, known_to, known_by, unsure, vault_ref, source_msg, confidence, search_terms,
+         superseded_by, origin, labels, sensitivity, known_to, known_by, unsure, vault_ref, source_msg, confidence, search_terms,
          created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run([
       ...[id, f.kind, f.scope, f.space, f.subject, f.predicate, f.value, f.reason ?? null, f.due ?? null],
-      ...[f.kind === 'promise' ? 1 : null, f.validFrom, validTo, f.origin],
+      ...[f.kind === 'promise' ? 1 : null, f.validFrom, validTo, supersededBy, f.origin],
       JSON.stringify(f.space === null ? f.labels : unionLabels(f.labels, spaceLabel(f.space))),
       f.sensitive ? 'sensitive' : 'normal',
       f.knownTo === null || !f.scope.startsWith('space:') ? null : JSON.stringify(f.knownTo),
@@ -406,6 +449,29 @@ export function note(t: Tx, a: Noted, now: number): string {
 }
 export const noted = (r: Reader, op: string, target: string): boolean =>
   r.prepare('SELECT 1 AS n FROM memory_audit WHERE op = ? AND target = ?').get([op, target]) !== undefined;
+
+/** Whether the same value comes with something new: another day, a reason, a promise that stands again, a guess now sure. */
+const hasNews = (there: Fact, f: NewFact): boolean =>
+  (f.due !== undefined && f.due !== there.due) ||
+  (f.reason !== undefined && plain(f.reason) !== plain(there.reason ?? '')) ||
+  (f.kind === 'promise' && there.open === false) ||
+  (there.unsure && !f.unsure);
+/** The new saying of it, with what the old one knew beside. */
+function renewed(there: Fact, f: NewFact): NewFact {
+  const reason = f.reason ?? there.reason;
+  // The day of a promise that was kept is over with it.
+  const due = f.due ?? (there.open === false ? null : there.due);
+  return {
+    ...f,
+    ...(there.kind === 'promise' ? { kind: 'promise' } : {}),
+    ...(reason === null ? {} : { reason }),
+    ...(due === null ? {} : { due }),
+    ...{
+      sensitive: f.sensitive || (there.sensitive && f.scope !== 'owner'),
+      unsure: f.unsure && there.unsure,
+    },
+  };
+}
 
 type Known = { knownTo: string[] | null; by: Fact['knownBy'] };
 const only = (bots: readonly string[]): Audience => ({ to: 'bot', bot: bots[0] ?? '' });

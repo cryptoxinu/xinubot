@@ -50,8 +50,12 @@ export class VectorKeeper {
   /** A new row, told inside its transaction. While the embedder sleeps nothing happens; its next start finds the row. */
   arrived(id: string): void {
     if (!this.#p.vectors.ready) return;
-    this.#fresh.push(id);
-    if (this.#fresh.length === 1) this.#p.clock.setTimer(0, () => void this.#next(() => this.#news()));
+    this.#later([id], 0);
+  }
+  #later(ids: readonly string[], ms: number): void {
+    const waits = this.#fresh.length > 0;
+    this.#fresh.push(...ids);
+    if (!waits && ids.length > 0) this.#p.clock.setTimer(ms, () => void this.#next(() => this.#news()));
   }
 
   /** A question may come soon: whatever is being made stops for it. */
@@ -93,7 +97,13 @@ export class VectorKeeper {
           without(r, id.startsWith('fct_') ? FACTS : CHUNKS, 'x.id = ?', id, this.#p.embedder().model),
         ),
       );
-    for (let i = 0; i < rows.length; i += BATCH) await this.#make(rows.slice(i, i + BATCH));
+    for (let i = 0; i < rows.length; i += BATCH)
+      if (!(await this.#make(rows.slice(i, i + BATCH)))) {
+        // A question came first: these go on when it has been quiet again.
+        const left = rows.slice(i).map((x) => x.id);
+        if (this.#p.vectors.ready) this.#later(left, Math.max(1, this.#from - this.#p.clock.elapsed()));
+        return;
+      }
   }
 
   async #missing(mine: number): Promise<void> {
@@ -116,33 +126,36 @@ export class VectorKeeper {
     return new Promise((go) => this.#p.clock.setTimer(ms, go));
   }
 
-  /** False when a question came first. */
+  /**
+   * False when a question came first. A text that the embedder refuses is marked and passed over; when it refuses any
+   * text, it is the embedder that fails, and nothing is marked.
+   */
   async #make(rows: readonly Item[]): Promise<boolean> {
     if (rows.length === 0) return true;
-    const { embedder, store, vectors, clock } = this.#p;
-    const { model } = embedder();
+    try {
+      return await this.#embedded(rows);
+    } catch {
+      if (!(await this.#embedded([]))) return false;
+      if (rows.length === 1)
+        try {
+          return await this.#embedded(rows);
+        } catch (e) {
+          this.#p.log().error('memory.refused_text', e, { item: rows[0]?.id });
+          this.#put(rows, [NO_VECTOR]);
+          return true;
+        }
+      for (const row of rows) if (!(await this.#make([row]))) return false;
+      return true;
+    }
+  }
+  /** Without rows it only tries whether the embedder takes a text at all. */
+  async #embedded(rows: readonly Item[]): Promise<boolean> {
+    const { embedder } = this.#p;
     const stop = new AbortController();
     this.#current = stop;
     try {
-      const made = await embedder().embed(
-        rows.map((x) => x.text),
-        stop.signal,
-      );
-      store().tx((t) => {
-        // A row that was purged meanwhile gets none.
-        const there = t.prepare(
-          'SELECT 1 AS n FROM (SELECT id FROM facts UNION ALL SELECT id FROM chunks) WHERE id = ?',
-        );
-        const put = t.prepare(
-          'INSERT OR REPLACE INTO vectors (item, model, v, created_at) VALUES (?, ?, ?, ?)',
-        );
-        for (const [i, x] of rows.entries()) {
-          const v = made[i];
-          if (v === undefined || there.get([x.id]) === undefined) continue;
-          put.run([x.id, model, new Uint8Array(v.buffer, v.byteOffset, v.byteLength), clock.now()]);
-          vectors.set(x.code, v);
-        }
-      });
+      const made = await embedder().embed(rows.length === 0 ? [TRIAL] : rows.map((x) => x.text), stop.signal);
+      this.#put(rows, made);
       return true;
     } catch (e) {
       if (stop.signal.aborted) return false;
@@ -151,7 +164,28 @@ export class VectorKeeper {
       if (this.#current === stop) this.#current = null;
     }
   }
+  #put(rows: readonly Item[], made: readonly Int8Array[]): void {
+    const { embedder, store, vectors, clock } = this.#p;
+    const { model } = embedder();
+    store().tx((t) => {
+      // A row that was purged meanwhile gets none.
+      const there = t.prepare(
+        'SELECT 1 AS n FROM (SELECT id FROM facts UNION ALL SELECT id FROM chunks) WHERE id = ?',
+      );
+      const put = t.prepare(
+        'INSERT OR REPLACE INTO vectors (item, model, v, created_at) VALUES (?, ?, ?, ?)',
+      );
+      for (const [i, x] of rows.entries()) {
+        const v = made[i];
+        if (v === undefined || there.get([x.id]) === undefined) continue;
+        put.run([x.id, model, new Uint8Array(v.buffer, v.byteOffset, v.byteLength), clock.now()]);
+        if (v.length > 0) vectors.set(x.code, v);
+      }
+    });
+  }
 }
+const NO_VECTOR = new Int8Array(0);
+const TRIAL = 'a word';
 
 const FACTS = `SELECT x.id, x.n * 2 AS code, x.n, x.subject, x.predicate, x.value,
   x.value || coalesce(' because ' || x.reason, '') AS text,

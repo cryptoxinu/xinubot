@@ -1,13 +1,17 @@
 import { stringify } from 'yaml';
 import { draftOfFiles } from '../bots/file-proposals.ts';
-import type { HomeRepo } from '../bots/home-repo.ts';
+import type { HomeFile, HomeRepo } from '../bots/home-repo.ts';
 import type { Proposals } from '../bots/proposals.ts';
 import type { Roster } from '../bots/roster.ts';
 import { readSharing } from '../bots/space-files.ts';
+import { noticeThread } from '../engine/health.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
 import type { Ledger } from './ledger.ts';
+import { question } from './pass/apply.ts';
 import { type SensitiveKind, predicateOf } from './predicates.ts';
+import type { Fact } from './types.ts';
 
 const DAY = 86_400_000;
 /** Contracts, section 11, and R-274. */
@@ -43,7 +47,7 @@ function offerPreference(t: Tx, p: ReviewParts, now: number): void {
   if (before !== undefined) return;
   const row = t
     .prepare(
-      `SELECT f.id, f.value FROM recall_log l JOIN runs r ON r.id = l.run_id, json_each(l.items) i
+      `SELECT f.id, f.value, f.scope, f.space, json_group_array(DISTINCT r.bot) AS bots FROM recall_log l JOIN runs r ON r.id = l.run_id, json_each(l.items) i
          JOIN facts f ON f.id = i.value ->> 'ref'
        WHERE l.created_at > ? AND f.kind = 'preference' AND f.valid_to IS NULL AND f.sensitivity = 'normal'
          AND f.origin = 'owner' AND f.known_to IS NULL
@@ -56,20 +60,61 @@ function offerPreference(t: Tx, p: ReviewParts, now: number): void {
   if (row === undefined) return;
   const [id, value] = [String(row['id']), String(row['value'])];
   p.ledger.audit(t, { op: 'sheet_offer', target: id, origin: 'system' });
-  const path = 'owner/PROFILE.md';
-  const text = p.home.view(t)?.read(path) ?? '';
-  const files = [{ path, text: `${text.trimEnd()}${text.trim() === '' ? '' : '\n'}- ${value}\n` }];
+  if (row['scope'] !== 'owner') {
+    const bots = JSON.parse(String(row['bots'])) as string[];
+    askWhere(t, p, { id, value, space: String(row['space']), bots });
+    return;
+  }
+  const files = [withLine(t, p, PROFILE, value)];
   propose(t, p, {
     ...{ ...draftOfFiles(t, p, files), kind: 'memory_file', source: { factId: id } },
     oneLine: `Several bots needed this: "${value}". Put it on your sheet, which every bot reads first?`,
   });
 }
 
+const PROFILE = 'owner/PROFILE.md';
+const withLine = (t: Tx, p: Pick<ReviewParts, 'home'>, path: string, line: string): HomeFile => {
+  const text = p.home.view(t)?.read(path) ?? '';
+  return { path, text: `${text.trimEnd()}${text.trim() === '' ? '' : '\n'}- ${line}\n` };
+};
+
+/** It was said in one space, and the owner's sheet is read in all of them: that is for the owner to say, and comes second. */
+function askWhere(
+  t: Tx,
+  p: ReviewParts,
+  f: { id: string; value: string; space: string; bots: string[] },
+): void {
+  const threadId = noticeThread(t, [f.space]);
+  if (threadId === null) return;
+  const name = spaceName(f.space);
+  const options = {
+    [`Only in ${name}`]: f.bots.map((b) => `bots/${b}/memory/${f.space}/MEMORY.md`),
+    'In every space': [PROFILE],
+  };
+  question(
+    t,
+    p.ledger,
+    { threadId, labels: { ...NONE, spaces: [f.space] } },
+    `Several bots needed this, which you said in ${name}: "${f.value}". Should they always have it in mind? Your own sheet is read in every space.`,
+    [...Object.keys(options), 'Leave it as it is'],
+    { do: 'sheet', options, ref: f.id },
+  );
+}
+/** What the owner has just wanted on pages that a bot begins with. */
+export function note(t: Tx, home: HomeRepo, f: Fact, pages: string[], deviceId: string): void {
+  const view = home.view(t);
+  const files = pages
+    .filter((path) => path === PROFILE || view?.read(path.replace(/memory\/.*$/, 'BOT.yaml')) != null)
+    .map((path) => withLine(t, { home }, path, f.value));
+  if (files.length > 0)
+    home.commitIn(t, { verb: 'edit', actor: { kind: 'owner', deviceId }, origin: 'owner', files });
+}
+
 /**
  * When the owner has let all bots know three things of one sensitive kind in one space, or kept three from them, the
  * rule behind it is offered once (rule 37). It holds for new things only.
  */
-export function offerSharing(t: Tx, p: ReviewParts, spaceName: (space: string) => string): void {
+export function offerSharing(t: Tx, p: ReviewParts): void {
   const rows = t
     .prepare(
       `SELECT space, predicate, known_to IS NULL AS wide FROM facts
@@ -112,6 +157,8 @@ const KINDS: Readonly<Record<SensitiveKind, string>> = {
   ...{ health: 'health matters', money: 'money matters', identity: 'papers and numbers of yours' },
   ...{ address: 'addresses', other_people: 'private details of other people' },
 };
+
+const spaceName = (space: string): string => space.charAt(0).toUpperCase() + space.slice(1);
 
 type Offered = Omit<Parameters<Proposals['queue']>[1], 'origin' | 'tainted'>;
 function propose(t: Tx, p: ReviewParts, d: Offered): void {

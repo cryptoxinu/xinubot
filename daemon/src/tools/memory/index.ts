@@ -11,7 +11,8 @@ import { forgetDraft } from '../../memory/fact-proposals.ts';
 import { checkSensitive } from '../../memory/files.ts';
 import type { Ledger } from '../../memory/ledger.ts';
 import { placeOf } from '../../memory/place.ts';
-import { predicateKey, predicateOf, slug, spoken } from '../../memory/predicates.ts';
+import { holdsSecret } from '../../memory/secrets.ts';
+import { predicateKey, predicateOf, short, slug, spoken } from '../../memory/predicates.ts';
 import type { HybridRetriever } from '../../memory/retrieve/retriever.ts';
 import { staysInside } from '../../memory/rounds.ts';
 import type { RecallItem, RecallKind, SpaceContext } from '../../memory/types.ts';
@@ -146,11 +147,13 @@ export function memoryTool(o: MemoryToolParts): Tool {
   function saveNote(a: SaveArgs, ctx: ToolContext): JsonObject {
     const { bot, space, threadId, runId } = ctx;
     const title = (a.subject ?? '').replace(/\s+/g, ' ').trim();
-    const name = slug(title).replaceAll('_', '-');
+    const name = short(slug(title)).replaceAll('_', '-');
     if (name === '') throw new XinuError('invalid_argument', 'a note needs a subject', { field: 'subject' });
     const { labels } = o.labels().read(threadId);
     return store().tx((t) => {
       // Other bots may read a note, and what is sensitive stays with the bot that was told.
+      if (holdsSecret(`${title}\n${a.value}`))
+        throw new XinuError('invalid_argument', 'memory keeps no password, code or key', { field: 'value' });
       if (!checkSensitive(t, o.retriever.stems, `${title}\n${a.value}`).ok)
         throw new XinuError('invalid_argument', 'something sensitive is saved with the kind fact');
       if (t.clean(`${title}\n${a.value}`) !== `${title}\n${a.value}`)

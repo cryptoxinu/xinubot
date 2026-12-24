@@ -962,6 +962,15 @@
       },
       "primaryKey": ["id"]
     },
+    "memory_due": {
+      "columns": {
+        "message_id": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "read": { "type": "flag", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["message_id"]
+    },
     "recall_log": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },

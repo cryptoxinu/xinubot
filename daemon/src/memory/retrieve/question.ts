@@ -1,5 +1,6 @@
 import { type Day, type Range, absolute, rangeIn } from '../dates.ts';
 import { PREDICATES, spoken } from '../predicates.ts';
+import { UNSPACED } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { type Stems, isStop, wordsOf } from './stems.ts';
 
@@ -23,6 +24,8 @@ export interface Question {
   subjects: string[];
   predicates: string[];
   range: Range | null;
+  /** The owner asks or wants something of what is theirs. */
+  own: boolean;
 }
 
 /** One phrase of the index: whatever stands in it, it is words and never an operator. */
@@ -30,6 +33,8 @@ export const quoted = (text: string): string => `"${wordsOf(text).join(' ')}"`;
 const anyOf = (texts: readonly string[]): string => texts.map(quoted).join(' OR ');
 
 const MOST_WORDS_READ = 400;
+/** Of a script without spaces between words: how long a name may be that is looked for in it. */
+const LONGEST_RUN = 6;
 /** Runs of one to four words, for looking up names. */
 function phrases(text: string): string[] {
   const words = text
@@ -42,6 +47,9 @@ function phrases(text: string): string[] {
   const out = new Set<string>();
   for (let i = 0; i < words.length; i++)
     for (let k = 1; k <= 4 && i + k <= words.length; k++) out.add(words.slice(i, i + k).join(' '));
+  for (const run of words.filter((w) => UNSPACED.test(w)))
+    for (let i = 0; i < run.length; i++)
+      for (let k = 1; k <= LONGEST_RUN && i + k <= run.length; k++) out.add(run.slice(i, i + k));
   return [...out].filter((p) => !isStop(p));
 }
 
@@ -83,22 +91,75 @@ export function namesIn(
   };
 }
 
-/** The words of a text that the index holds, the rarest first, one for each stem, with the number of rows of each. */
-function rarest(r: Reader, stems: Stems, text: string): { word: string; rows: number }[] {
+/** The rows that the asking run may see, by their code. What others have written changes nothing of what it finds. */
+export class Visible {
+  readonly #there: Uint8Array;
+  readonly size: number;
+  constructor(...lists: readonly Int32Array[]) {
+    this.#there = new Uint8Array(lists.reduce((most, l) => l.reduce((a, b) => Math.max(a, b), most), 0) + 1);
+    for (const l of lists) for (const code of l) this.#there[code] = 1;
+    this.size = lists.reduce((n, l) => n + l.length, 0);
+  }
+  has(code: number): boolean {
+    return this.#there[code] === 1;
+  }
+}
+const PAGE = 4_096;
+/** How many of the visible rows hold a word. Above `most` it is a common one, and nobody has to know how common. */
+function rowsWith(r: Reader, word: string, seen: Visible, most: number): number {
+  const page = r.prepare(
+    `SELECT group_concat(code) AS codes, max(code) AS last, count(*) AS n FROM (
+       SELECT rowid AS code FROM recall_fts WHERE recall_fts MATCH ? AND rowid > ? ORDER BY rowid LIMIT ${PAGE})`,
+  );
+  let rows = 0;
+  for (let after = 0; rows <= most;) {
+    const p = page.get([quoted(word), after]);
+    for (const code of numbersIn(p?.['codes'])) if (seen.has(code)) rows++;
+    if (Number(p?.['n'] ?? 0) < PAGE) break;
+    after = Number(p?.['last']);
+  }
+  return Math.min(rows, most + 1);
+}
+
+/** `12,7,40` as numbers. There may be a hundred thousand of them, so no list of strings is made on the way. */
+export function numbersIn(text: unknown): Int32Array {
+  if (typeof text !== 'string') return new Int32Array(0);
+  const out = new Int32Array(Math.ceil(text.length / 2) + 1);
+  let [count, n] = [0, 0];
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 44) {
+      out[count++] = n;
+      n = 0;
+    } else n = n * 10 + c - 48;
+  }
+  out[count++] = n;
+  return out.subarray(0, count);
+}
+
+const MOST_COUNTED = 64;
+/**
+ * The words of a text that rows in sight hold, the rarest first, one for each stem, with the number of rows of each.
+ * Common ones keep the order of the text.
+ */
+function rarest(r: Reader, stems: Stems, text: string, seen: Visible): { word: string; rows: number }[] {
   const words = [...new Set(wordsOf(text))].filter((w) => !isStop(w)).slice(0, MOST_WORDS_READ);
   if (words.length === 0) return [];
-  const counts = new Map(
+  const there = new Set(
     r
-      .prepare('SELECT term, doc FROM recall_terms WHERE term IN (SELECT value FROM json_each(?))')
+      .prepare('SELECT term FROM recall_terms WHERE term IN (SELECT value FROM json_each(?))')
       .all([JSON.stringify([...new Set(stems.of(words).flat())])])
-      .map((t) => [String(t['term']), Number(t['doc'])]),
+      .map((t) => String(t['term'])),
   );
-  const seen = new Set<string>();
+  const had = new Set<string>();
+  const most = Math.max(FEW, Math.floor(seen.size / TOGETHER));
   return stems
     .of(words)
     .map((of, i) => ({ word: words[i] ?? '', stem: of[0] ?? '' }))
-    .filter(({ stem }) => counts.has(stem) && !seen.has(stem) && seen.add(stem))
-    .map(({ word, stem }) => ({ word, rows: counts.get(stem) ?? 0 }))
+    .filter(({ stem }) => there.has(stem) && !had.has(stem) && had.add(stem))
+    .slice(0, MOST_COUNTED)
+    .map(({ word }) => ({ word, rows: rowsWith(r, word, seen, most) }))
+    .filter(({ rows }) => rows > 0)
     .sort((a, b) => a.rows - b.rows);
 }
 
@@ -108,25 +169,25 @@ const ALONE = 250;
 /** With another one of the six rarest it does when this share of the rows holds it at most. */
 const PAIRED = 6;
 const TOGETHER = 10;
-const rowsIn = (r: Reader): number =>
-  Number(
-    r
-      .prepare(
-        'SELECT (SELECT coalesce(max(n), 0) FROM facts) + (SELECT coalesce(max(n), 0) FROM chunks) AS n',
-      )
-      .get()?.['n'],
-  );
 const ISO = /\b\d{4}-\d{2}-\d{2}\b/g;
 
 export function questionOf(
   r: Reader,
   stems: Stems,
-  q: { text: string; previous?: string; space: string; today: Day; more?: readonly string[] },
+  q: {
+    text: string;
+    previous?: string;
+    space: string;
+    today: Day;
+    more?: readonly string[];
+    seen: Visible;
+    own?: boolean;
+  },
 ): Question {
   const text = absolute(q.text, q.today);
   const read = `${text} ${(q.previous ?? '').slice(-PREVIOUS_CHARS)}`;
-  const terms = rarest(r, stems, read.replace(ISO, ' ')).slice(0, MOST_TERMS);
-  const all = rowsIn(r);
+  const terms = rarest(r, stems, read.replace(ISO, ' '), q.seen).slice(0, MOST_TERMS);
+  const all = q.seen.size;
   const held = (share: number): string[] =>
     terms.filter((t) => t.rows <= Math.max(FEW, all / share)).map((t) => t.word);
   return {
@@ -134,6 +195,7 @@ export function questionOf(
     ...{ telling: held(ALONE), paired: held(TOGETHER).slice(0, PAIRED) },
     days: [...new Set(text.match(ISO) ?? [])],
     ...{ predicates: stems.predicates(q.text, q.more), range: rangeIn(q.text, q.today) },
+    own: q.own === true,
   };
 }
 

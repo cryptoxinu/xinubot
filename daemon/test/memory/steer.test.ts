@@ -3,9 +3,10 @@ import { test } from 'node:test';
 import { type About, placeOf } from '../../src/memory/place.ts';
 import { ownWords } from '../../src/memory/pass/own-words.ts';
 import { phrasesIn } from '../../src/memory/pass/phrases.ts';
-import { predicateOf } from '../../src/memory/predicates.ts';
-import { type CaptureLab, captureLab, item } from '../support/capture-lab.ts';
+import { predicateOf, valueKey } from '../../src/memory/predicates.ts';
+import { type CaptureLab, captureLab, forget, item } from '../support/capture-lab.ts';
 
+const PEANUTS = valueKey('peanuts');
 const knows = (s: CaptureLab): unknown[] =>
   s.facts('valid_to IS NULL').map((f) => [f.predicate, f.knownTo, f.knownBy]);
 
@@ -54,7 +55,7 @@ test('phrases: they count at the edge of a word, in the sentence they stand in, 
   const classes = (text: string, answersBot = false): string[] =>
     phrasesIn(text, { answersBot }).map((p) => p.class);
   assert.deepEqual(classes('Remember that I park on level 3.'), ['fact']);
-  assert.deepEqual(classes("Don’t forget: it's Friday now"), ['fact', 'correction']);
+  assert.deepEqual(classes("Don’t forget: it's Friday now"), ['fact', 'correction', 'newer']);
   assert.deepEqual(classes('I nevertheless went'), []);
   assert.deepEqual(classes('No, the other one', true), ['correction']);
   assert.deepEqual(classes('No, the other one'), []);
@@ -72,7 +73,8 @@ test('audience.word: "only you" and "tell everyone" in the same breath, and abou
   s.writer = () => [item({ predicate: 'nickname', value: 'Bee' })];
   await s.say(chat, 'My sister calls me Bee. Only you.');
   assert.deepEqual(knows(s), [['nickname', ['one'], 'owner']]);
-  s.writer = () => [];
+  const [bee] = s.facts();
+  s.writer = () => [item({ value: 'Bee', who: 'everyone', updates: bee?.id ?? '', span: 'that' })];
   await s.say(chat, 'You can tell everyone about that');
   assert.deepEqual(knows(s), [['nickname', null, 'owner']]);
   s.writer = () => [
@@ -112,9 +114,9 @@ test('audience.moves: a sensitive thing stays with the bot that was told, until 
   const s = captureLab(t);
   s.writer = () => [item({ predicate: 'allergic_to', value: 'peanuts', sensitive: true })];
   await s.say(s.chat({ bot: 'one' }), 'I am allergic to peanuts');
-  assert.deepEqual(knows(s), [['allergic_to/~peanuts', ['one'], 'rule']]);
+  assert.deepEqual(knows(s), [['allergic_to/' + PEANUTS, ['one'], 'rule']]);
   await s.say(s.chat({ bot: 'two' }), 'I am allergic to peanuts');
-  assert.deepEqual(knows(s), [['allergic_to/~peanuts', ['one', 'two'], 'told_again']]);
+  assert.deepEqual(knows(s), [['allergic_to/' + PEANUTS, ['one', 'two'], 'told_again']]);
   assert.equal(s.facts().length, 1);
   const personal = s.chat({ bot: 'one', space: 'personal' });
   s.writer = () => [item({ predicate: 'allergic_to', value: 'peanuts', sensitive: true })];
@@ -134,16 +136,16 @@ test('forget.word: "forget that" takes the one thing it is about, asks among sev
   s.writer = () => [item({ predicate: 'vet', value: 'Dr Moss' })];
   await s.say(chat, 'My vet is Dr Moss');
   const [vet] = s.facts();
-  s.writer = () => [item({ predicate: 'vet', value: 'Dr Moss' })];
+  s.writer = () => [forget('Forget that', vet?.id), item({ predicate: 'vet', value: 'Dr Moss' })];
   await s.say(chat, 'Forget that');
   assert.deepEqual(s.forgotten, [[vet?.id]]);
-  assert.equal(s.requests.length, 1, 'there was nothing left to read');
+  assert.equal(s.facts().length, 1);
   s.writer = () => [
     item({ predicate: 'drives', value: 'a van' }),
     item({ predicate: 'dentist', value: 'Dr Orr' }),
   ];
   await s.say(chat, 'I drive a van and my dentist is Dr Orr');
-  s.writer = () => [];
+  s.writer = () => [forget('forget about the van')];
   await s.say(chat, 'forget about the van');
   assert.equal(s.forgotten.length, 2);
   s.writer = () => [
@@ -153,6 +155,7 @@ test('forget.word: "forget that" takes the one thing it is about, asks among sev
   await s.say(chat, 'I drive a van again and my hobby is chess');
   const vans = s.facts("value = 'a van'");
   assert.equal(vans[0]?.supersededBy, vans[1]?.id, 'the owner said it again, so it is back');
+  s.writer = () => [forget('Forget that')];
   await s.say(chat, 'Forget that');
   const [card] = s.cards();
   assert.equal(card?.body['prompt'], 'Which of these should I forget?');
@@ -194,7 +197,7 @@ test('digest.second_reading: it does not bring back what the owner had forgotten
   await s.say(chat, 'My vet is Dr Moss, by the way');
   s.writer = () => [item({ predicate: 'vet', value: 'Dr Moss' })];
   await s.say(chat, 'And again: my vet is Dr Moss');
-  s.writer = () => [];
+  s.writer = () => [forget('Forget that')];
   await s.say(chat, 'Forget that');
   s.clock.set(15 * 60_000);
   s.writer = () => [item({ predicate: 'vet', value: 'Dr Moss' })];

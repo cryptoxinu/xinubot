@@ -4,12 +4,13 @@ import type { Clock } from '../../ports.ts';
 import type { Row } from '../../store/driver.ts';
 import type { Store } from '../../store/index.ts';
 import { type Range, dayIn, startOf } from '../dates.ts';
-import { factOf } from '../ledger.ts';
+import { NONE_VALUE, factOf } from '../ledger.ts';
 import { predicateOf } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Embedder, Fact, Reader, RecallItem, RecallQuery, Retriever } from '../types.ts';
 import { fitting } from './block.ts';
-import { type Question, namesIn, questionOf, searches } from './question.ts';
+import { careWords, caredFor } from './care.ts';
+import { type Question, Visible, namesIn, numbersIn, questionOf, searches } from './question.ts';
 import { Stems } from './stems.ts';
 import { type Hit, type ShortVectors, isVector } from './vectors.ts';
 import { KEPT, type Reach, codeOf, statements, valuesOf } from './where.ts';
@@ -20,6 +21,12 @@ const BY_WORDS = 60;
 const BY_VECTORS = 100;
 /** How near a row has to be that no word of the question found (`recall.floor`). */
 const FLOOR = 0.4;
+/**
+ * The same for the first three when the owner asks or wants something of what is theirs: "who can check this contract for me?" shares no
+ * word with "our lawyer", and the row is among the nearest all the same. A wrong one costs a line.
+ */
+const OWN_FLOOR = 0.3;
+const OWN_MOST = 3;
 const NONE: ReadonlySet<number> = new Set();
 /** A row that only words found, and no name, has to be at least so near when its vector is there. */
 const WORD_FLOOR = 0.25;
@@ -132,22 +139,27 @@ export class HybridRetriever implements Retriever {
       .all([space])
       .map((f) => String(f['predicate']));
     const own = [...new Set(sensitive.filter((p) => predicateOf(p) === undefined))];
-    const question = questionOf(r, this.stems, {
-      ...{ text: q.text, space, today, more: own },
-      ...(q.previous === undefined ? {} : { previous: q.previous }),
-    });
     const names = (predicates: readonly string[]): string[] =>
       sensitive.filter((p) => predicates.includes(p) || predicates.includes(p.split('/')[0] ?? ''));
     const reach: Reach = {
-      ...{ ctx: q.ctx, auto, named: names(question.predicates) },
+      ...{ ctx: q.ctx, auto, named: names(this.stems.predicates(q.text, own)) },
       need: auto && q.ownWords !== undefined ? names(this.stems.predicates(q.ownWords.text, own)) : [],
       ...(q.onBehalfOf === undefined ? {} : { onBehalfOf: q.onBehalfOf }),
       ...(q.kinds === undefined ? {} : { kinds: q.kinds }),
       ...(q.asOf === undefined ? {} : { asOf: q.asOf }),
       rounds: rounds ?? { threads: [threadId], before: sessionStart(r, threadId) },
     };
+    const mine = this.#rows(r, reach);
+    const question = questionOf(r, this.stems, {
+      ...{ text: q.text, space, today, more: own, seen: new Visible(mine.codes, mine.documents) },
+      ...(q.previous === undefined ? {} : { previous: q.previous }),
+      own: asksOfOwner(q.text) || (SELF.test(q.text) && WANTS.test(q.text)),
+    });
     const search = (over: Reach): { ranked: Candidate[]; kept: Candidate[] } => {
-      const near = vector === null ? null : this.#near(r, over, vector, keepsPlaces);
+      const near =
+        vector === null
+          ? null
+          : this.#near(r, over === reach ? mine : this.#rows(r, over), vector, keepsPlaces);
       return {
         ranked: this.#ranked(r, question, over, near?.all ?? [], vector),
         kept: keepsPlaces
@@ -161,8 +173,10 @@ export class HybridRetriever implements Retriever {
     const kept = all.slice(0, LIMITS.kept);
     const first = q.asOf === undefined ? this.#asked(r, q, question, reach) : [];
 
+    const care = auto && q.kinds === undefined ? this.#care(r, q, reach, sensitive) : [];
+
     const context = { r, q, reach, question };
-    const chosen = this.#settled(context, [...kept, ...first, ...ranked], kept.length);
+    const chosen = this.#settled(context, [...care, ...kept, ...first, ...ranked], care.length + kept.length);
     const asked = chosen.filter((c) => !c.knows);
     const untrusted = q.ownWords?.untrusted === true;
     const items = fitting(
@@ -202,8 +216,11 @@ export class HybridRetriever implements Retriever {
     for (const list of [byWords, near.map((h) => h.code)])
       for (const [n, code] of list.entries()) score.set(code, (score.get(code) ?? 0) + 1 / (RANK + n + 1));
     const now = this.#p.clock.now();
+    const close = new Set(near.slice(0, question.own ? OWN_MOST : 0).map((h) => h.code));
+    const isNear = (code: number): boolean =>
+      (cosines.get(code) ?? 0) >= (close.has(code) ? OWN_FLOOR : FLOOR);
     return this.#read(r, reach, [...score.keys()])
-      .filter((c) => words.has(c.code) || (cosines.get(c.code) ?? 0) >= FLOOR)
+      .filter((c) => words.has(c.code) || isNear(c.code))
       .map((c) => {
         const { item } = c;
         const age = Math.max(0, now - item.validFrom);
@@ -214,11 +231,46 @@ export class HybridRetriever implements Retriever {
       .sort(better);
   }
   /** The nearest of all that may be read, and of those that have places of their own. */
-  #near(r: Reader, reach: Reach, vector: Int8Array, kept: boolean): { all: Hit[]; kept: Hit[] } {
+  #near(r: Reader, rows: Rows, vector: Int8Array, kept: boolean): { all: Hit[]; kept: Hit[] } {
+    const nearest = (codes: Int32Array): Hit[] => this.#p.vectors.nearest(r, vector, codes, BY_VECTORS);
+    return { all: nearest(rows.codes), kept: kept ? nearest(rows.kept) : [] };
+  }
+  /** All that may be read, by its code. */
+  #rows(r: Reader, reach: Reach): Rows {
     const { allowed } = statements(reach);
     const lists = r.prepare(allowed).get(valuesOf(reach)(allowed));
-    const nearest = (codes: unknown): Hit[] => this.#p.vectors.nearest(r, vector, numbers(codes), BY_VECTORS);
-    return { all: nearest(lists?.['codes']), kept: kept ? nearest(lists?.['kept']) : [] };
+    return {
+      ...{ codes: numbersIn(lists?.['codes']), kept: numbersIn(lists?.['kept']) },
+      documents: numbersIn(lists?.['documents']),
+    };
+  }
+
+  /**
+   * What the person whom the owner names must not eat or takes, when the owner speaks of food, drink, medicine or travel:
+   * that comes without a question for it. Only what this bot may see, and only of that very person.
+   */
+  #care(r: Reader, q: RecallQuery, reach: Reach, sensitive: readonly string[]): Candidate[] {
+    const own = q.ownWords?.text;
+    if (own === undefined) return [];
+    const of = [...namesIn(r, own, q.ctx.space).subjects, ...(SELF.test(own) ? ['owner'] : [])];
+    if (of.length === 0) return [];
+    const { predicates, stems } = careWords(this.stems);
+    const named = sensitive.filter((p) => predicates.includes(p.split('/')[0] ?? ''));
+    const wide = { ...reach, named, need: [] };
+    const { asked } = statements(wide);
+    const codes = r
+      .prepare(asked)
+      .all(
+        valuesOf(wide)(asked, {
+          ...{ subjects: JSON.stringify(of), predicates: JSON.stringify(predicates), limit: LIMITS.items },
+        }),
+      )
+      .map(codeOf);
+    const about = this.stems.has(own, stems);
+    return this.#read(r, wide, codes)
+      .filter(({ item }) => item.value !== NONE_VALUE && (about || caredFor(this.stems, own, item.value)))
+      .slice(0, LIMITS.kept)
+      .map((c) => ({ ...c, item: { ...c.item, score: 1 } }));
   }
 
   /** The fact in force for the subject and predicate that the message asks about. */
@@ -308,6 +360,12 @@ export class HybridRetriever implements Retriever {
     return there === undefined ? null : { ...there, item: { ...there.item, score: item.score } };
   }
 }
+/** Codes of rows: all but documents, those of them that are kept in places of their own, and documents. */
+interface Rows {
+  codes: Int32Array;
+  kept: Int32Array;
+  documents: Int32Array;
+}
 interface Context {
   r: Reader;
   q: RecallQuery;
@@ -318,6 +376,9 @@ interface Context {
 const SELF = /(?<!\p{L})(?:my|mine|i|me|i['’](?:m|ve|ll|d)|our|we|us)(?!\p{L})/iu;
 const ASKS =
   /\?|^\W*(?:what|when|where|who|whom|whose|which|why|how|do|does|did|is|are|am|was|were|can|could|will|would|should|remind|tell|give|show|find|look up)(?!\p{L})/iu;
+/** "Book me a table", "I need a new one". */
+const WANTS =
+  /(?<!\p{L})i (?:need|want|have to|must|should)(?!\p{L})|^\W*(?:please )?(?:order|book|buy|get|plan|write|draft|suggest|recommend|pick|choose|make|help|call|send|check|add)(?!\p{L})/iu;
 export const asksOfOwner = (text: string): boolean => SELF.test(text) && ASKS.test(text);
 
 const better = (a: Candidate, b: Candidate): number =>
@@ -384,20 +445,4 @@ function within(reach: Reach, range: Range, zone: string): Reach {
       month: sameMonth ? `*[0-9]-${range.from.slice(5, 7)}-[0-9]*` : null,
     },
   };
-}
-
-/** `12,7,40` as numbers. There may be a hundred thousand of them, so no list of strings is made on the way. */
-function numbers(text: unknown): Int32Array {
-  if (typeof text !== 'string') return new Int32Array(0);
-  const out = new Int32Array(Math.ceil(text.length / 2) + 1);
-  let [count, n] = [0, 0];
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    if (c === 44) {
-      out[count++] = n;
-      n = 0;
-    } else n = n * 10 + c - 48;
-  }
-  out[count++] = n;
-  return out.subarray(0, count);
 }

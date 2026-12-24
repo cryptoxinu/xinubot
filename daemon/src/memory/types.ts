@@ -46,6 +46,8 @@ export interface NewFact extends Key {
   reason?: string;
   due?: string;
   validFrom: number;
+  /** When the owner said it, where they gave another day as the one since which it is so. */
+  saidAt?: number;
   /** Stated as over already: history, which leaves the row in force alone. */
   validTo?: number;
   origin: Origin;

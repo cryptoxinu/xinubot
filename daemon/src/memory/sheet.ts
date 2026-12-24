@@ -5,7 +5,7 @@ import { dayIn } from './dates.ts';
 import { knownLines } from './known-lines.ts';
 import { factOf } from './ledger.ts';
 import { spoken } from './predicates.ts';
-import { questionOf, searches } from './retrieve/question.ts';
+import { Visible, numbersIn, questionOf, searches } from './retrieve/question.ts';
 import type { Stems } from './retrieve/stems.ts';
 import { HIDDEN } from './tombstones.ts';
 import type { Fact, Reader } from './types.ts';
@@ -29,7 +29,15 @@ export function sheet(r: Reader, p: { stems: Stems; clock: Clock }, q: SheetQuer
   const words = (q.q ?? '').trim();
   if (words === '') return page(r, q);
   const today = dayIn(p.clock.now(), ownerZone(r));
-  const asked = searches(questionOf(r, p.stems, { text: words, space: q.space, today }));
+  const rows = r
+    .prepare(
+      `SELECT group_concat(code) AS codes FROM (
+         SELECT n * 2 AS code FROM facts WHERE space = $space OR space IS NULL
+         UNION ALL SELECT n * 2 + 1 FROM chunks WHERE space = $space AND kind = 'round')`,
+    )
+    .get({ space: q.space });
+  const seen = new Visible(numbersIn(rows?.['codes']));
+  const asked = searches(questionOf(r, p.stems, { text: words, space: q.space, today, seen }));
   const known = new Map<string, JsonObject>();
   const said = new Map<string, JsonObject>();
   for (const { match } of asked) {

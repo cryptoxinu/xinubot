@@ -1,5 +1,7 @@
-# Phrases of the owner that change what happens to a sentence. Nothing has to be said for a thing to be kept: the pass
-# reads every turn. `*` stands for one to six words. `after_bot`: only at the start of a message that answers the bot.
+# Phrases of the owner that say how a clause may be meant. They are hints: none of them alone deletes a thing, shares it
+# or lets it reach further; the reading of the turn has to say the same. Nothing has to be said for a thing to be kept.
+# `*` stands for one to six words. `after_bot`: only at the start of a message that answers the bot. `newer`: words of a
+# correction that are also common words, so they count only for a row that says the same kind of thing.
 fact:
   [
     remember that,
@@ -8,11 +10,25 @@ fact:
     'remember:',
     don't forget,
     do not forget,
+    don't ever forget,
+    never forget,
+    don't let me forget,
     keep in mind,
     note that,
     for future reference,
   ]
-correction: [changed to, is no longer, "it's * now", 'is * now', not * but, no longer true]
+correction:
+  [
+    changed to,
+    'changed it to',
+    'changed * to',
+    is no longer,
+    "it's * now",
+    'is * now',
+    not * but,
+    no longer true,
+  ]
+newer: [now, instead, nowadays, these days, from today]
 after_bot: [no, that's wrong, that is wrong, that's not right, actually, I meant, I said]
 standing: [from now on, going forward, always, never, stop doing, every time you, by default]
 task:

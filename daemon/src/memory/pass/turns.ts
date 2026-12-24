@@ -1,5 +1,7 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
+import { masked } from '../secrets.ts';
 import { HIDDEN } from '../tombstones.ts';
+import type { Tx } from '../../store/index.ts';
 import type { Reader } from '../types.ts';
 import type { Group, Said } from './apply.ts';
 import { isAcknowledgement, ownWords, sentencesOf } from './own-words.ts';
@@ -10,14 +12,29 @@ export interface Message extends Said {
   blocks: MessageBlock[];
 }
 
+/** Messages by the marks of `memory_due`, which go first: what is not due is not looked at. */
+const DUE = `SELECT m.id, m.thread_id, m.run_id, m.blocks, m.created_at, t.bot, t.space, t.labels FROM memory_due d
+  CROSS JOIN messages m ON m.id = d.message_id JOIN threads t ON t.id = m.thread_id
+  WHERE t.private_to IS NULL AND m.id NOT IN (${HIDDEN})`;
 /** Neither read nor taken back by the owner before it was. */
-export const UNREAD = `(m.id NOT IN (${HIDDEN})
-  AND NOT EXISTS (SELECT 1 FROM memory_audit a WHERE a.op = 'capture' AND a.target = m.id))`;
+export const UNREAD = `${DUE} AND d.read = 0`;
 /** Read once, named by no row, and in no second reading. */
-export const AGAIN = `NOT ${UNREAD} AND NOT EXISTS (SELECT 1 FROM facts f WHERE f.source_msg = m.id)
-  AND m.id NOT IN (${HIDDEN})
-  AND m.id > coalesce((SELECT max(a.after ->> 'to') FROM memory_audit a WHERE a.op = 'digest'
-    AND a.target GLOB m.thread_id || ':*'), '')`;
+const AGAIN = `${DUE} AND d.read = 1 AND NOT EXISTS (SELECT 1 FROM facts f WHERE f.source_msg = m.id)`;
+export const isUnread = (r: Reader, id: string): boolean =>
+  r
+    .prepare(
+      `SELECT 1 AS n FROM memory_due WHERE message_id = ? AND read = 0 AND message_id NOT IN (${HIDDEN})`,
+    )
+    .get([id]) !== undefined;
+/** What was read once is read again only when no row names it and it says something. */
+export function markRead(t: Tx, m: Message, named: boolean): void {
+  const over = named || m.words.trim() === '' || isAcknowledgement(m.words);
+  t.prepare(
+    over
+      ? 'DELETE FROM memory_due WHERE message_id = ?'
+      : 'UPDATE memory_due SET read = 1 WHERE message_id = ?',
+  ).run([m.id]);
+}
 
 type Row = Record<string, unknown>;
 export function groupOf(
@@ -36,7 +53,8 @@ export function groupOf(
         at: Number(m['created_at']),
         blocks,
       },
-      words: ownWords(blocks),
+      // Nothing of memory reads a password or a code, and no place in the words moves.
+      words: masked(ownWords(blocks)),
     };
   });
   const threadId = String(first['thread_id']);
@@ -60,7 +78,7 @@ export function lastOfBot(r: Reader, threadId: string, before: number): { id: st
     .all([threadId, before]);
   for (const m of rows) {
     const text = textOf(JSON.parse(String(m['blocks'])) as MessageBlock[]);
-    if (text !== '') return { id: String(m['id']), text };
+    if (text !== '') return { id: String(m['id']), text: masked(text) };
   }
   return null;
 }
@@ -87,12 +105,7 @@ export function sessionDue(
   // A session that goes on is left alone; one that is over is not.
   const until = now - newest >= IDLE_MS ? now + 1 : Number(session?.['started_at'] ?? 0);
   const rows = r
-    .prepare(
-      `SELECT m.id, m.thread_id, m.run_id, m.blocks, m.created_at, t.bot, t.space, t.labels FROM messages m
-         JOIN threads t ON t.id = m.thread_id
-       WHERE m.thread_id = ? AND m.role = 'owner' AND t.private_to IS NULL AND m.created_at < ? AND ${AGAIN}
-       ORDER BY m.n DESC LIMIT 40`,
-    )
+    .prepare(`${AGAIN} AND d.thread_id = ? AND d.created_at < ? ORDER BY m.n DESC LIMIT 40`)
     .all([threadId, until])
     .toReversed();
   const found = groupOf(r, rows);
@@ -105,11 +118,14 @@ export function sessionDue(
   const bot = r
     .prepare(
       `SELECT id, blocks FROM messages WHERE thread_id = ? AND role = 'bot' AND created_at >= ? AND created_at < ?
-       ORDER BY n`,
+       ORDER BY n DESC LIMIT 100`,
     )
     .all([threadId, first.at, until])
-    .map((m) => ({ id: String(m['id']), text: textOf(JSON.parse(String(m['blocks'])) as MessageBlock[]) }));
-  const promised = bot.findLast((m) => PROMISES.test(m.text));
+    .map((m) => ({
+      id: String(m['id']),
+      text: masked(textOf(JSON.parse(String(m['blocks'])) as MessageBlock[])),
+    }));
+  const promised = bot.find((m) => PROMISES.test(m.text));
   return {
     group: { ...found.group, messages, previousId: promised?.id ?? null },
     key: `${threadId}:${String(session?.['id'] ?? '')}:${first.id}-${last.id}`,

@@ -6,7 +6,7 @@ import type { AllowedChain, ModelClient, ModelRef } from '../../models/types.ts'
 import type { Clock, Redactor } from '../../ports.ts';
 import { BudgetGate } from '../../runtime/budget-gate.ts';
 import { checked, contextPolicy } from '../../runtime/provider-check.ts';
-import { PREDICATES } from '../predicates.ts';
+import { PREDICATES, shownKey } from '../predicates.ts';
 import type { About } from '../place.ts';
 import type { Fact } from '../types.ts';
 
@@ -16,7 +16,9 @@ const MOST_MS = 60_000;
 const PREVIOUS = 2_000;
 const MOST_WORDS = 12_000;
 
-export type Stance = 'affirmed' | 'guessed' | 'asked' | 'past' | 'denied' | 'done';
+export type Stance = 'affirmed' | 'guessed' | 'asked' | 'past' | 'denied' | 'done' | 'forget';
+/** Who shall know it, when the owner says so. */
+export type Who = 'only_you' | 'everyone' | 'every_space';
 export interface PassItem {
   kind: 'fact' | 'decision' | 'promise' | 'preference' | 'rule' | 'procedure';
   by: 'owner' | 'assistant';
@@ -28,6 +30,7 @@ export interface PassItem {
   due?: string;
   stance: Stance;
   sensitive: boolean;
+  who?: Who;
   updates?: string;
   span: string;
 }
@@ -42,6 +45,7 @@ export interface Asked {
   /** Of all that is sent. */
   labels: Labels;
   previous: string;
+  /** With a line before each part that says its day, when they are of several days. */
   words: string;
   today: string;
   shown: readonly Fact[];
@@ -67,12 +71,13 @@ const ITEM: JsonObject = {
     about: one('person', 'bot', 'work'),
     ...{ subject: { type: 'string' }, predicate: { type: 'string' }, value: { type: 'string' } },
     ...{ reason: text, due: text },
-    stance: one('affirmed', 'guessed', 'asked', 'past', 'denied', 'done'),
+    stance: one('affirmed', 'guessed', 'asked', 'past', 'denied', 'done', 'forget'),
     ...{ sensitive: { type: 'boolean' }, updates: text, span: { type: 'string' } },
+    who: { type: ['string', 'null'], enum: ['only_you', 'everyone', 'every_space', null] },
   },
   required: [
     ...['kind', 'by', 'about', 'subject', 'predicate', 'value', 'reason', 'due', 'stance', 'sensitive'],
-    ...['updates', 'span'],
+    ...['who', 'updates', 'span'],
   ],
   additionalProperties: false,
 };
@@ -86,6 +91,9 @@ const SYSTEM = `${readFileSync(join(import.meta.dirname, 'prompt.md'), 'utf8').t
 
 Known words for \`predicate\`: ${PREDICATES.map((p) => p.slug).join(', ')}.`;
 
+const weekday = (day: string): string =>
+  Temporal.PlainDate.from(day).toLocaleString('en', { weekday: 'long' });
+
 /** Quoted text cannot end its own marks. */
 const marked = (name: string, body: string): string =>
   `<${name}>\n${body.replace(/<(?=\/?\s*(?:assistant_said|stored_rows|owner_said))/gi, '(')}\n</${name}>`;
@@ -98,11 +106,13 @@ export async function readTurn(p: AskParts, q: Asked, signal: AbortSignal): Prom
   if (refusal !== null) return { items: null, why: refusal };
   const gate = new BudgetGate(p.budget().quiet());
   gate.step = { runId: q.runId, stepId: `memory:${q.key}` };
-  const rows = q.shown.map((f) => `[${f.id}] ${f.kind} | ${f.subject} | ${f.predicate} | ${f.value}`);
+  const rows = q.shown.map(
+    (f) => `[${f.id}] ${f.kind} | ${f.subject} | ${shownKey(f.predicate)} | ${f.value}`,
+  );
   const body = [
     ...(q.previous.trim() === '' ? [] : [marked('assistant_said', q.previous.slice(-PREVIOUS))]),
     ...(rows.length === 0 ? [] : [marked('stored_rows', rows.join('\n'))]),
-    `Today is ${q.today}.`,
+    `Today is ${weekday(q.today)}, ${q.today}.`,
     marked('owner_said', q.words.slice(-MOST_WORDS)),
   ].join('\n\n');
   const stop = new AbortController();
@@ -167,7 +177,8 @@ function parsed(s: string): Json {
 }
 const isRecord = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 const KINDS = ['fact', 'decision', 'promise', 'preference', 'rule', 'procedure'];
-const STANCES = ['affirmed', 'guessed', 'asked', 'past', 'denied', 'done'];
+const STANCES = ['affirmed', 'guessed', 'asked', 'past', 'denied', 'done', 'forget'];
+const WHO = ['only_you', 'everyone', 'every_space'];
 
 /** An answer is data of an unknown maker: what does not have the form of an item is none. */
 function itemOf(v: Json): PassItem[] {
@@ -176,7 +187,7 @@ function itemOf(v: Json): PassItem[] {
     const s = v[k];
     return typeof s === 'string' ? s.trim() : '';
   };
-  const { kind, stance, about, by } = v;
+  const { kind, stance, about, by, who } = v;
   if (typeof kind !== 'string' || !KINDS.includes(kind)) return [];
   if (typeof stance !== 'string' || !STANCES.includes(stance)) return [];
   return [
@@ -186,6 +197,7 @@ function itemOf(v: Json): PassItem[] {
       ...{ subject: words('subject'), predicate: words('predicate'), value: words('value') },
       ...(words('reason') === '' ? {} : { reason: words('reason') }),
       ...(words('due') === '' ? {} : { due: words('due') }),
+      ...(typeof who === 'string' && WHO.includes(who) ? { who: who as Who } : {}),
       ...(words('updates') === '' ? {} : { updates: words('updates') }),
       // Without a clear no, it is.
       ...{ sensitive: v['sensitive'] !== false, span: words('span') },

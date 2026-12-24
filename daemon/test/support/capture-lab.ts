@@ -10,8 +10,20 @@ import { DEVICE, NO_LABELS, typed } from './temp-store.ts';
 /** One thing that the scripted writer finds, with what most of them have left out. */
 export const item = (i: JsonObject): JsonObject => ({
   ...{ kind: 'fact', by: 'owner', about: 'person', subject: 'owner', predicate: 'note', reason: null },
-  ...{ due: null, stance: 'affirmed', sensitive: false, updates: null, span: i['value'] ?? '', ...i },
+  ...{
+    due: null,
+    stance: 'affirmed',
+    sensitive: false,
+    who: null,
+    updates: null,
+    span: i['value'] ?? '',
+    ...i,
+  },
 });
+
+/** The owner asks that something be forgotten: `what` stands in their words. */
+export const forget = (what: string, updates: string | null = null): JsonObject =>
+  item({ stance: 'forget', value: '', updates, span: what });
 
 export interface CaptureLab extends RecallLab {
   capture: Capture;
@@ -97,6 +109,7 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
         );
         return Promise.resolve();
       },
+      note: () => undefined,
       unread: (why) => void s.why.push(why),
     });
   s.capture = s.again();

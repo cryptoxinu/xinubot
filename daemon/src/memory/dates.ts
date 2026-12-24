@@ -58,8 +58,10 @@ export function absolute(text: string, today: Day): string {
     const which = (g['which'] ?? '').toLowerCase();
     const wanted = DAYS.indexOf((g['day'] ?? '').toLowerCase()) + 1;
     const now = Temporal.PlainDate.from(today).dayOfWeek;
-    const ahead = (wanted - now + 7) % 7 || 7;
-    const day = plus(today, which === 'last' ? ahead - 7 || -7 : ahead);
+    const ahead = (wanted - now + 7) % 7;
+    // "This Friday" said on a Friday is that very day; the next one and the last one are not.
+    const days = which === 'last' ? ahead - 7 : which === 'next' ? ahead || 7 : ahead;
+    const day = plus(today, days);
     return which === 'on' || which === 'by' ? `${said.slice(0, 2)} ${day}` : day;
   });
 }
@@ -79,6 +81,36 @@ export function withIsoDays(text: string, today: Day, year = true): string {
     const next = made(now, month, day);
     return (next !== null && next >= today ? next : (made(now + 1, month, day) ?? next)) ?? said;
   });
+}
+
+const AT = `(?:(?<y>\\d{4})-(?<mo>\\d{2})(?:-(?<d>\\d{2}))?|(?:(?<d2>\\d{1,2})(?:st|nd|rd|th)? )?(?<m2>${MONTH})\\b\\.?(?:,? (?<y2>\\d{4}))?|(?<y3>(?:19|20)\\d{2}))(?![\\d-])`;
+const SINCE = new RegExp(`\\b(?:in|on|since|from|as of|back in) (?:early |late |mid-?)?${AT}`, 'iu');
+const UNTIL = new RegExp(`\\b(?:until|till|up to|through) (?:early |late |mid-?)?${AT}`, 'iu');
+const PAST = /(?<!\p{L})(?:was|were|had|did|went|ran|used to|\p{L}{2,}ed)(?!\p{L})/iu;
+const PRESENT = /(?<!\p{L})(?:is|are|am|will|stays?|works?|lives?)(?!\p{L})|['’](?:s|re|m|ll)(?!\p{L})/iu;
+/**
+ * Since when something is so, and until when it was, as far as the words say: only days that lie behind us, as anything
+ * else is a plan. A month begins with its first day. "She is away until August" speaks of the next one.
+ */
+export function statedTimes(text: string, today: Day): { from?: Day; to?: Day } {
+  const isOver = PAST.test(text) && !PRESENT.test(text);
+  const read = (what: RegExp): Day | undefined => {
+    const g = what.exec(text)?.groups;
+    if (g === undefined) return undefined;
+    const named = g['m2'];
+    const month = named === undefined ? Number(g['mo'] ?? 1) : monthNo(named);
+    const day = Number(g['d'] ?? g['d2'] ?? 1);
+    const given = g['y'] ?? g['y2'] ?? g['y3'];
+    const now = Number(today.slice(0, 4));
+    const of = (year: number): Day | null => made(year, month, day);
+    if (given === undefined && what === UNTIL && !isOver) return undefined;
+    // A month without a year is the last one that there was.
+    const last =
+      given === undefined ? [of(now), of(now - 1)].find((d) => d !== null && d <= today) : of(Number(given));
+    return last === null || last === undefined || last > today ? undefined : last;
+  };
+  const [from, to] = [read(SINCE), read(UNTIL)];
+  return { ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) };
 }
 
 /** The first day that a text names. */

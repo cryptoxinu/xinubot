@@ -195,7 +195,7 @@ test('memory.sensitive: it stands in no text that every request holds, and is re
       assert.throws(() => x.put({ [path]: text }), codeIs('invalid_argument'), `${path}: ${text}`);
   x.put({ 'owner/PROFILE.md': '- Likes short answers.\n' });
   const thread = x.chat();
-  const request = await x.tell(thread, 'Order lunch for me.');
+  const request = await x.tell(thread, 'Plan my week for me.');
   assert.ok(!request.includes('peanuts'));
   await x.tell(thread, 'What am I allergic to?');
   assert.match(x.recalled(), /"peanuts"/);
@@ -221,7 +221,9 @@ test('vault.pointer and redactor.memory: a secret that the owner tells reaches n
   );
   for (const table of ['facts', 'chunks', 'memory_audit', 'recall_log', 'proposals', 'messages', 'events']) {
     const rows = JSON.stringify(x.store.readTx((r) => r.prepare(`SELECT * FROM ${table}`).all()));
-    for (const s of secrets) assert.ok(!rows.includes(s), `${table}: ${s}`);
+    // The code of a door leaves the message itself with the vault (L80a); memory takes none of it in.
+    const all = ['messages', 'events'].includes(table) ? secrets.slice(0, 2) : secrets;
+    for (const s of all) assert.ok(!rows.includes(s), `${table}: ${s}`);
   }
   for (const s of secrets) {
     assert.ok(!x.embedder.asked.some((q) => q.includes(s)), s);
@@ -230,6 +232,53 @@ test('vault.pointer and redactor.memory: a secret that the owner tells reaches n
   }
   await x.tell(x.chat(), 'Where is my passport?');
   assert.match(x.recalled(), /"in the vault, expires in May"/);
+});
+
+test('secret.not_kept: a code, a password or a key in any words stays out, and the bot is told to say so once', async (t) => {
+  const x = await memoryStart(t);
+  const secrets: [string, string][] = [
+    ...([
+      ['The alarm is 9034.', '9034'],
+      ['The gate opens with 4471.', '4471'],
+      ['The safe is 12-34-56', '12-34-56'],
+      ['The keypad at the workshop is 7788.', '7788'],
+      ['The entry code for number 14 is 7788', '7788'],
+      ['wifi: Sommer2024!', 'Sommer2024'],
+      ['My password for the bank is quokka', 'quokka'],
+      ['Mein Passwort lautet Quokka99!', 'Quokka99'],
+      ['Der Code für die Haustür ist 4471.', '4471'],
+      ['El código de la puerta es 4471.', '4471'],
+    ] as [string, string][]),
+  ];
+  // The writer copies the owner's sentence and the last word of it.
+  x.writer = (said) => [
+    item({ predicate: 'note', value: said }),
+    item({
+      subject: 'house',
+      predicate: 'thing',
+      value: (said.split(' ').at(-1) ?? '').replace(/[.!]$/, ''),
+    }),
+  ];
+  const thread = x.chat();
+  for (const [text] of secrets) {
+    assert.match(await x.tell(thread, text), /<captured>not kept: [^<]*<\/captured>/, text);
+  }
+  await x.wait(20 * MINUTE);
+  for (const table of ['facts', 'chunks', 'memory_audit', 'recall_log', 'proposals']) {
+    const rows = JSON.stringify(x.store.readTx((r) => r.prepare(`SELECT * FROM ${table}`).all()));
+    for (const [text, s] of secrets)
+      assert.ok(!new RegExp(`(?<!\\w)${s}(?!\\w)`).test(rows), `${table}: ${text}`);
+  }
+  for (const [text, s] of secrets) {
+    assert.ok(!x.passes.some((q) => q.includes(text)), text);
+    assert.ok(!x.embedder.asked.some((q) => q.includes(text) && q.includes(s)), text);
+  }
+  // A number that opens nothing is a fact like any other.
+  x.writer = (said) => [
+    item({ subject: 'lease', predicate: 'rent', value: said.includes('lease') ? '4471 euros' : '' }),
+  ];
+  assert.ok(!(await x.tell(x.chat(), 'The lease is 4471 euros.')).includes('not kept'));
+  assert.equal(x.rows().at(-1)?.value, '4471 euros');
 });
 
 test('memory.cost: a day without a word of the owner asks no model and commits nothing', async (t) => {

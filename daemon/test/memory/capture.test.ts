@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
+import type { Tx } from '../../src/store/index.ts';
+import { valueKey } from '../../src/memory/predicates.ts';
 import type { CaptureLab } from '../support/capture-lab.ts';
 import { captureLab, item } from '../support/capture-lab.ts';
+import { DEVICE, typed } from '../support/temp-store.ts';
 
 const inForce = (s: CaptureLab): string[] =>
   s.facts('valid_to IS NULL').map((f) => `${f.subject} | ${f.predicate} | ${f.value}`);
@@ -314,8 +317,9 @@ test('capture.no_double: two things that can both be so stand side by side, and 
   await say('My dentist is Dr Orr', 'dentist', 'Dr Orr');
   await say("Actually, it's coffee now that I like", 'likes', 'coffee');
   assert.deepEqual(inForce(s), [
-    ...['owner | child/~leo | Leo', 'owner | child/~max | Max', 'owner | doctor | Dr Moss'],
-    ...['owner | doctor/dentist | Dr Orr', 'owner | preference/~tea | coffee'],
+    ...[`owner | child/${valueKey('Leo')} | Leo`, `owner | child/${valueKey('Max')} | Max`],
+    ...['owner | doctor | Dr Moss', 'owner | doctor/dentist | Dr Orr'],
+    `owner | preference/${valueKey('tea')} | coffee`,
   ]);
 });
 
@@ -375,4 +379,81 @@ test('digest.idempotent: asked twice, or cut off before its end, a turn is read 
     r.prepare("SELECT count(*) AS n FROM memory_audit WHERE op = 'capture'").get(),
   ) as { n: number };
   assert.equal(n, 2);
+});
+
+test('capture.no_scan: what is left to read is found without looking through all that was ever said', async (t) => {
+  const s = captureLab(t);
+  const chat = s.chat();
+  /** All the statements of the pass, with the rows that each one gave. */
+  const asked = new Map<string, number>();
+  for (const name of ['readTx', 'tx'] as const) {
+    const real = s.store[name].bind(s.store) as (fn: (t: Tx) => unknown) => unknown;
+    const heard = (fn: (t: Tx) => unknown): unknown =>
+      real((t) =>
+        fn(
+          new Proxy(t, {
+            get(on, key) {
+              const own = Reflect.get(on, key) as unknown;
+              if (key !== 'prepare') return own;
+              return (sql: string) => {
+                const st = on.prepare(sql);
+                const rows = (n: number): void => void asked.set(sql, (asked.get(sql) ?? 0) + n);
+                return {
+                  ...{ run: st.run.bind(st) },
+                  get: (...a: Parameters<typeof st.get>) => (rows(1), st.get(...a)),
+                  all: (...a: Parameters<typeof st.all>) => {
+                    const got = st.all(...a);
+                    rows(got.length);
+                    return got;
+                  },
+                };
+              };
+            },
+          }),
+        ),
+      );
+    Object.assign(s.store, { [name]: heard });
+  }
+  const pass = async (): Promise<number> => {
+    asked.clear();
+    const m = s.sent(chat, 'The boiler is making that noise once more');
+    await s.capture.run(m.runId);
+    await s.capture.message(m.messageId);
+    await s.capture.waiting(chat, m.runId);
+    s.clock.set(20 * 60_000);
+    for (const id of s.capture.unfinished()) await s.capture.session(id);
+    await s.capture.redo();
+    return [...asked.values()].reduce((a, b) => a + b, 0);
+  };
+  const [elsewhere, young] = [s.chat(), await pass()];
+  assert.equal(s.capture.unfinished().length, 0);
+  s.store.tx((tx) => {
+    const digest = tx.prepare(
+      "INSERT INTO memory_audit (id, op, target, origin, created_at) VALUES (?, 'digest', ?, 'system', 1)",
+    );
+    for (let i = 0; i < 800; i++)
+      tx.putMessage({
+        ...{ id: s.newId('msg'), threadId: chat, role: 'bot', source: 'bot', origin: 'agent' },
+        blocks: [{ type: 'text', text: 'Noted.' }],
+      });
+    const other = { deviceId: DEVICE, threadId: elsewhere, blocks: typed('Go on') };
+    for (let i = 0; i < 400; i++) tx.acceptOwnerMessage({ ...other, clientOpId: `old-${i}` });
+    for (let i = 0; i < 1_000; i++) digest.run([`mad_old_${i}`, `thr:${i}`]);
+    tx.prepare('DELETE FROM memory_due').run([]);
+  });
+  s.clock.set(1);
+  const old = await pass();
+  assert.ok(old <= young + 20, `${old} rows against ${young}`);
+  const statements = [...asked.keys()].filter((sql) => /^\s*(SELECT|WITH)/i.test(sql));
+  assert.ok(statements.some((q) => q.includes('memory_due')));
+  for (const sql of statements) {
+    const plan = s.store.readTx((r) =>
+      r
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .all()
+        .map((p) => String(p['detail'])),
+    );
+    const walks = plan.filter((d) => /^SCAN (m|messages|a|b|memory_audit)\b/.test(d));
+    assert.deepEqual(walks, [], sql);
+  }
 });

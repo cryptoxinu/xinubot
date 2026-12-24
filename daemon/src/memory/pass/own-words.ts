@@ -66,6 +66,23 @@ export function sentencesOf(text: string): Sentence[] {
   return out;
 }
 
+/** The clauses of a sentence, with their places in it. */
+export function clausesOf(sentence: string): { start: number; end: number }[] {
+  const ends = [
+    ...[...sentence.matchAll(/[;:,–—](?=\s|$)|\s-\s/gu)].map((m) => m.index + m[0].length),
+    ...[
+      ...sentence.matchAll(/\s(?=(?:but|because|although|though|while|whereas|so|and|aber|pero|mais)\s)/giu),
+    ].map((m) => m.index),
+    sentence.length,
+  ].sort((a, b) => a - b);
+  let start = 0;
+  return ends.flatMap((end) => {
+    const part = { start, end };
+    start = end;
+    return sentence.slice(part.start, end).trim() === '' ? [] : [part];
+  });
+}
+
 const ACKNOWLEDGEMENTS = new Set(
   `ok okay k yes yep yeah yup sure no nope nah thanks thank you thx ty great good perfect nice cool fine done got it
   sounds right correct exactly agreed alright please go ahead do that awesome lovely wonderful super excellent bye

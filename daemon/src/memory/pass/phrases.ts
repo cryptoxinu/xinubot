@@ -1,16 +1,25 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
-import { type Sentence, sentencesOf } from './own-words.ts';
+import { type Sentence, clausesOf, sentencesOf } from './own-words.ts';
 
 export type PhraseClass =
-  'fact' | 'correction' | 'standing' | 'task' | 'forget' | 'only_you' | 'everyone' | 'both_spaces';
+  'fact' | 'correction' | 'newer' | 'standing' | 'task' | 'forget' | 'only_you' | 'everyone' | 'both_spaces';
 export interface Phrase {
   class: PhraseClass;
   /** The sentence in which it stands. */
   sentence: Sentence;
+  /** Where in the words what it is said of may stand: its clause, or what that clause points to when it says nothing itself. */
+  about: readonly Place[];
   /** What the sentence says beside it. */
   rest: string;
+  /** The phrase itself, in small letters. */
+  said: string;
+}
+
+export interface Place {
+  start: number;
+  end: number;
 }
 
 const plainQuotes = (s: string): string => s.replace(/[’‘]/g, "'");
@@ -35,19 +44,74 @@ const ANYWHERE = Object.entries(anywhere).map(([name, phrases]) => ({
 }));
 const AFTER_BOT = afterBot.map((p) => pattern(p, true));
 
-/** The phrases in the owner's own words, sentence by sentence. */
+const NOT =
+  /(?<![\p{L}\p{N}])(?:not|never|no|nobody|without|cannot|stop|\p{L}+n['’]?t|nicht|nie|kein\p{L}*|nunca|jamás|ne)(?![\p{L}\p{N}])/iu;
+/** What a phrase means when the words before it, in its own clause, say the contrary. */
+const DENIED: Partial<Record<PhraseClass, PhraseClass | null>> = {
+  ...{ forget: 'fact', everyone: 'only_you', only_you: null, both_spaces: null },
+};
+const LITTLE = new Set(
+  `that this it them these those what i you we they he she me us said told tell about from your memory please just the a
+  an and but or so if to of is are was be have has all can could may should must will would like want let do does ok okay
+  yes no don doesn didn isn won know sure keep between for also too by way as with now`.split(/\s+/),
+);
+/** Whether words say something themselves, or only point to what stands beside them. */
+export const saysLittle = (words: string): boolean =>
+  (words.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !LITTLE.has(w) && w.length > 1)
+    .length === 0;
+
+/** The phrases in the owner's own words, clause by clause. */
 export function phrasesIn(words: string, o: { answersBot: boolean }): Phrase[] {
-  return sentencesOf(words).flatMap((sentence, n) => {
+  const sentences = sentencesOf(words);
+  return sentences.flatMap((sentence, n) => {
     const text = plainQuotes(sentence.text);
+    const clauses = clausesOf(text);
+    /** Of a phrase at a place of the sentence: what it is said of. */
+    const aboutOf = (at: number, hit: RegExp): readonly Place[] => {
+      const whole = { start: sentence.start, end: sentence.end };
+      const clause = clauses.find((c) => at >= c.start && at < c.end);
+      if (clause === undefined) return [whole];
+      if (!saysLittle(text.slice(clause.start, clause.end).replace(hit, ' ')))
+        return [{ start: sentence.start + clause.start, end: sentence.start + clause.end }];
+      if (!saysLittle(text.replace(hit, ' '))) return [whole];
+      const beside = sentences[n - 1] ?? sentences[n + 1];
+      return beside === undefined ? [whole] : [whole, { start: beside.start, end: beside.end }];
+    };
     const found = (patterns: readonly RegExp[], name: PhraseClass): Phrase[] => {
-      const hit = patterns.find((p) => p.test(text));
-      return hit === undefined ? [] : [{ class: name, sentence, rest: text.replace(hit, ' ').trim() }];
+      for (const p of patterns) {
+        const at = text.search(p);
+        if (at < 0) continue;
+        const clause = clauses.find((c) => at >= c.start && at < c.end);
+        const denied = name in DENIED && NOT.test(text.slice(clause?.start ?? 0, at));
+        const meant = denied ? DENIED[name] : name;
+        if (meant === null || meant === undefined) return [];
+        const rest = (denied ? text.slice(0, at).replace(NOT, ' ') + text.slice(at) : text)
+          .replace(p, ' ')
+          .trim();
+        const said = (p.exec(text)?.[0] ?? '').toLowerCase();
+        return [{ class: meant, sentence, about: aboutOf(at, p), rest, said }];
+      }
+      return [];
     };
     const all = ANYWHERE.flatMap((c) => found(c.patterns, c.class));
     const answers =
       n === 0 && o.answersBot && !all.some((p) => p.class === 'correction')
         ? found(AFTER_BOT, 'correction')
         : [];
-    return [...all, ...answers];
+    // "Never forget" is one phrase, and "never" in it asks for nothing else.
+    const kept = all.some((p) => p.class === 'fact');
+    return [...all, ...answers].filter((p) => !kept || (p.class !== 'forget' && p.class !== 'standing'));
   });
 }
+
+/** Whether a phrase of this class is said of what stands at a place. Where that is unknown, `inDoubt`. */
+export const isSaidOf = (
+  phrases: readonly Phrase[],
+  name: PhraseClass,
+  at: Place | null,
+  inDoubt: boolean,
+): boolean =>
+  phrases.some(
+    (p) =>
+      p.class === name && (at === null ? inDoubt : p.about.some((a) => at.start < a.end && a.start < at.end)),
+  );

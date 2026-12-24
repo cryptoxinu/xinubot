@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { item } from '../support/capture-lab.ts';
+import { forget, item } from '../support/capture-lab.ts';
 import type { MemoryLedgerEntry } from '../../src/ports.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 
@@ -12,7 +12,9 @@ async function told(x: MemoryTest): Promise<string> {
   x.writer = (said) =>
     said.includes('baker')
       ? [item({ subject: 'Orla Quist', predicate: 'role', value: 'baker in Lund' })]
-      : [];
+      : said.startsWith('Forget')
+        ? [forget('Forget that')]
+        : [];
   await x.tell(x.chat(), 'Orla Quist is a baker in Lund.');
   return x.rows()[0]?.id ?? '';
 }
