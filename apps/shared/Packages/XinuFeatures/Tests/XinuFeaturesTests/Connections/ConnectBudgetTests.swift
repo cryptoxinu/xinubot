@@ -56,7 +56,7 @@ import XinuProtocol
     scene.demo.connections.turn { $0.services[0] = DemoConnections.google(.once) }
     await scene.model.load()
     var withSetup = 0
-    for service in scene.model.groups.flatMap(\.services) where service.setup == .once {
+    for service in scene.model.services where service.setup == .once {
       withSetup += 1
       let words = try #require(ConnectionWords.setup(service))
       #expect(words.contains("\(service.minutes ?? 0) minutes"))

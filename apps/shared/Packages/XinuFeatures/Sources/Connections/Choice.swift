@@ -51,7 +51,8 @@ extension ConnectionWords {
   /// What the owner sends to whoever runs their organisation (rule 16).
   static func request(_ service: ServiceView?, name: String) -> String {
     if let own = service?.guide?.steps.first(where: { $0.kind == .admin })?.text { return own }
-    let reads = service?.can.map { " It will \(list($0.reads))." } ?? ""
+    let reads =
+      service?.can.map { " It reads \(things($0.reads).replacing("your ", with: "my "))." } ?? ""
     return
       "Please allow the app “Xinu Bot” for my \(name) account.\(reads) It runs on my own Mac, and it asks me before it sends or changes anything."
   }

@@ -1,7 +1,7 @@
 # Letting Xinu Bot ask Google and Microsoft
 
 For the owner. Done once, before the first Google or Microsoft 365 account is connected. About 15 minutes for Google
-and 10 for Microsoft; do only the one you use. Every step is also in the app, one sentence and one button at a time:
+and 10 for Microsoft; do only the one you use. Every step is also in the app, one at a time:
 Connections, Google, "Connect to Personal". This page is there to read first, or to do the steps at a big screen.
 
 ## Why it is needed
@@ -13,21 +13,25 @@ Work or Personal, uses the same one.
 
 ## Google
 
-You need a Google account of your own to own the registration. It does not have to be one that you connect.
+You need a Google account of your own to own the registration. It does not have to be one that you connect. The app
+opens each page for you; the addresses stand here for those who do it at another screen.
 
-1. Open <https://console.cloud.google.com/projectcreate>. Call the project **Xinu Bot**. Press **Create**.
-2. In the app press **Open Google** at step 2. The page switches on Gmail, Calendar and Drive in one go: choose the project
-   Xinu Bot, press **Next**, then **Enable**.
-3. Open <https://console.cloud.google.com/auth/overview>. Press **Get started**. Call the app **Xinu Bot**, choose
-   **External**, and give your own address both times it asks.
-4. Open <https://console.cloud.google.com/auth/audience>. Press **Publish app** and confirm. If you skip this, Google
-   signs you out every seven days.
-5. Open <https://console.cloud.google.com/auth/clients/create>. Choose **Desktop app**, press **Create**, then
-   **Download JSON**.
-6. In the app press **Choose file** and pick that download. Delete the download afterwards.
+1. Open <https://console.cloud.google.com/projectcreate>. You see a form for a new project, which is only a name at
+   Google. Write Xinu Bot in the box "Project name" and press "Create".
+2. In the app press "Open Google". You see the question which project this is for. Choose Xinu Bot and press "Next".
+3. You see the names of Gmail, Calendar and Drive. Press "Enable".
+4. Open <https://console.cloud.google.com/auth/overview>. You see that nothing is set up here yet. Press "Get started".
+5. You see a short form in four parts. Call the app Xinu Bot, choose "External", and give your own address both times.
+   At its end press "Create".
+6. Open <https://console.cloud.google.com/auth/audience>. You see the word "Testing". Press "Publish app" and confirm
+   it, or Google signs you out every seven days.
+7. Open <https://console.cloud.google.com/auth/clients/create>. You see a list called "Application type". Choose
+   "Desktop app" in it and press "Create".
+8. You see a window that says the client was created. Press "Download JSON".
+9. A small file is in your downloads now. In the app press "Choose file" and pick it. Delete the download afterwards.
 
 When you sign in later, Google shows **"Google hasn't verified this app"**. That is your own registration: Google checks
-only programs that are offered to the public. Press **Advanced**, then **Go to Xinu Bot**. Google asks this once for
+only programs that are offered to the public. Press "Advanced", then "Go to Xinu Bot". Google asks this once for
 each account. Up to 100 accounts can use one registration.
 
 An account of a company or a school can refuse programs that its administrator has not allowed. Xinu Bot then says so
@@ -38,10 +42,13 @@ and gives you a text to send to the administrator.
 You need a Microsoft account that can open Microsoft's page for app registrations. A work account can usually do it. A
 purely personal one is asked to open a free Azure account first.
 
-1. Open <https://entra.microsoft.com>, then **App registrations**, **New registration**. Call it **Xinu Bot**. Choose
-   the widest kind of account: any organisation and personal accounts.
-2. On the same page, under **Redirect URI**, choose **Public client** and paste `http://localhost`. Press **Register**.
-3. Copy the **Application (client) ID** from the page that opens, and paste it in the app.
+1. Open <https://entra.microsoft.com> and there "App registrations"; the app opens this page directly. You see a list of
+   apps, and it may be empty. Press "New registration".
+2. You see a form. Write Xinu Bot in the box "Name". Then, of the kinds of account, choose the one that names any
+   organisation and personal accounts.
+3. Lower in the same form you see "Redirect URI". Choose "Public client" in the list, paste `http://localhost` beside it
+   and press "Register".
+4. You see the page of your new app. Copy what stands beside "Application (client) ID" and paste it in the app.
 
 There is no password to copy. If the page offers a client secret, you do not need one.
 
@@ -52,20 +59,22 @@ account is touched and nothing is run in a terminal. If something is missing it 
 
 | What the app says | What is wrong | What to do |
 |---|---|---|
-| This is not the file of a Desktop app. | Another file, or a client of another kind | Step 5 of Google again, with **Desktop app** |
-| Google does not know this file any more. | The client or the project was deleted | Step 5 of Google again |
-| This is not an Application (client) ID. | Another number of the page was copied | Step 3 of Microsoft again |
-| Microsoft does not know this ID. | The directory's or object's number was copied, or the registration is gone | Step 3 of Microsoft again |
-| Under Redirect URI the kind Web was chosen. | The address stands under Web | Authentication, **Add a platform**, **Mobile and desktop**, `http://localhost` |
-| The address http://localhost is missing. | Step 2 was skipped | The same place |
+| This is another file. | Another file, or one of another type of app | Steps 7 to 9 of Google again, with "Desktop app" |
+| Google does not know this file any more. | The app or the project was deleted there | Steps 7 to 9 of Google again |
+| This is something else. | Another number of the page was copied | Step 4 of Microsoft again |
+| Microsoft does not know this ID. | The directory's or object's number was copied, or the registration is gone | Step 4 of Microsoft again |
+| Under "Redirect URI" the kind "Web" was chosen. | The address stands under "Web" | "Authentication", "Add a platform", "Mobile and desktop", `http://localhost` |
+| The address http://localhost is missing. | Step 3 was skipped | The same place |
 
-Two things the check cannot see, because Google tells them only at a sign-in. If the app was not published (step 4), the
-sign-in is lost after seven days. If one of the three services was not switched on (step 2), its part stays off after
-the sign-in. In both cases do the step, then press **Sign in** on the connection.
+Two things the check cannot see, because Google tells them only at a sign-in. If the app was not published (step 6), the
+sign-in is lost after seven days. If one of the three services was not switched on (step 3), its part stays off after
+the sign-in. In both cases do the step, then press "Sign in" on the connection.
 
 ## Afterwards
 
 - Connect an account: choose Google or Microsoft 365, choose Personal or Work, sign in on their page.
 - The registration cannot read anything by itself. Taking it away ends every sign-in made with it.
+- When you remove an account, what your bots read there stays. The last page offers "Also forget what it read"; that
+  deletes it for good, also what bots wrote from it, and needs your Face ID or Touch ID.
 - Removing an account in Connections also ends its access at Google. Microsoft has no way for a program to do that, so
   the app shows you the page where you can end it yourself.

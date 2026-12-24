@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { AccountsAnswer, ConnectionView, JsonObject, OAuthStart, SignInAnswer } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
-import { registerConnectGuard } from '../../src/connections/registry.ts';
+import { googleGuide } from '../../src/connections/guides/google.ts';
+import { registerConnectGuard, sourceRef } from '../../src/connections/registry.ts';
 import type { Connections } from '../../src/connections/service.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { GOOGLE_CLIENT } from '../support/connections-start.ts';
@@ -40,7 +41,11 @@ const app = (phone: ScriptedDevice) => ({
   enter: (id: string, entry: string, value: string) =>
     phone.change('POST', `/secrets/connector.${id}`, { entry, value }),
   async setUp(id: string): Promise<void> {
-    for (let i = 0; i < 5; i += 1) await this.check(id);
+    // Up to the step that asks for the file.
+    for (const { kind } of googleGuide.steps) {
+      if (kind === 'enter') break;
+      await this.check(id);
+    }
     await this.enter(id, 'client_id', GOOGLE_CLIENT);
     await this.enter(id, 'client_secret', SECRET);
     assert.deepEqual(await this.check(id), { status: 'ready' });
@@ -66,7 +71,15 @@ const reads = (port: () => Connections, account: () => string): Tool => ({
       const { body } = await port().ask({ url, headers: { authorization: `Bearer ${await c.token()}` } });
       return (body as { newest: string }).newest;
     });
-    return { content: [{ type: 'text', text }], origin: 'untrusted' };
+    const labels = {
+      ...{
+        spaces: [ctx.space],
+        private: true,
+        untrusted: true,
+        privateSources: [sourceRef(account(), 'inbox')],
+      },
+    };
+    return { content: [{ type: 'text', text }], origin: 'untrusted', labels };
   },
 });
 
@@ -182,6 +195,68 @@ test('daemon.connections: a phone connects two kinds of service, a bot of that s
   assert.equal(google.alive(samAtWork).length, 1);
   for (const secret of [...google.secrets(), 'a-pasted-key', sam.newest ?? ''])
     assert.ok(!written(d).includes(secret), secret);
+});
+
+test('daemon.connections_forgotten: after a removal the owner has everything forgotten that was read there, and nothing finds it again', async (t) => {
+  let mail = '';
+  const call = (name: string, args: JsonObject): Turn => ({
+    events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
+  });
+  const search: Turn = {
+    events: [
+      { tool_call: { name: 'memory', args: { op: 'search', query: 'When is dinner?' } } },
+      { tool_call: { name: 'session_search', args: { op: 'search', query: 'dinner' } } },
+      { stop: 'tool_calls' },
+    ],
+  };
+  const save = { op: 'save', kind: 'fact', subject: 'Dinner', predicate: 'day', value: 'on Friday with Ada' };
+  const turns = [
+    ...[READ, call('memory', save), says('Dinner is on Friday, with Ada.')],
+    ...[search, says('It is on Friday.'), search, says('I do not know.')],
+  ];
+  const { d, google } = await journey(t, turns, () => mail);
+  const a = app(d.phone);
+  const { id } = await a.add('google', 'personal');
+  await a.setUp(id);
+  await a.finish(id, google.consent((await a.open(id)).url, { as: sam }));
+  const parts = ((await a.view(id))?.parts ?? []).map((p) => p.id);
+  mail = parts[0] ?? '';
+  const ask = async (words: string): Promise<string> => {
+    assert.equal(await d.ask(await d.thread(), words), 'succeeded', d.lines.slice(-8).join(''));
+    return textOf(d.script.seen.at(-1));
+  };
+  const known = async (): Promise<string> =>
+    JSON.stringify(await d.phone.call('GET', '/memory/search?space=personal&q=dinner'));
+  assert.match(await ask('What is new?'), /Dinner on Friday/);
+  // What a bot worked out from a mail is asked about first, and the owner says yes.
+  const [asks] = d.rows("SELECT id FROM proposals WHERE state = 'open'");
+  await d.phone.change('POST', `/proposals/${String(asks?.['id'])}/resolve`, { decision: 'accept' });
+  assert.match(await ask('What do you know?'), /with Ada/);
+  assert.match(await known(), /with Ada/);
+
+  await d.phone.change('DELETE', `/accounts/${id}`);
+  await until('the row is gone', () => d.rows('SELECT id FROM accounts WHERE id = ?', id).length === 0);
+  assert.match(await known(), /with Ada/, 'a removal alone forgets nothing');
+
+  const refs = [id, ...parts].map((x) => `from:${x}`);
+  await assert.rejects(d.phone.change('POST', '/memory/purge', { refs }), /invalid_argument|approval/);
+  const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
+  await d.phone.change('POST', '/memory/purge', { refs, authority });
+  await d.host.port('purger').idle();
+  assert.doesNotMatch(await known(), /Friday|Ada/);
+  const asked = await ask('What do you know now?');
+  assert.doesNotMatch(asked, /Friday|Ada/);
+  for (const table of [
+    'facts',
+    'chunks',
+    'messages',
+    'recall_log',
+    'events',
+    'cards',
+    'recall_fts',
+    'messages_fts',
+  ])
+    assert.doesNotMatch(JSON.stringify(d.rows(`SELECT * FROM ${table}`)), /with Ada|Dinner on/, table);
 });
 
 test('daemon.connections_killed: a daemon that dies in a sign-in or a removal goes on when it starts', async (t) => {

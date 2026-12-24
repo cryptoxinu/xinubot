@@ -36,8 +36,8 @@ export interface HubPart {
 }
 
 const can = {
-  reads: ['What its tools read for you'],
-  asks: ['Whatever its tools do for you, each as you signed it'],
+  reads: ['what its tools bring'],
+  asks: ['changes anything with a tool, unless you allowed that tool'],
 };
 const REMOVE_BY = 'On the page of the service, under connected apps or API keys';
 

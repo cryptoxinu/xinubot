@@ -87,7 +87,7 @@ export function registerFakes(ask: AskService, { told, waits }: { told: Told[]; 
     return {
       ...common(suite, id, ask, scope),
       ...{ id, name, suite, group: 'mail', accountKind: kind, signIn: 'oauth', redirect: 'loopback' },
-      can: { reads: [`Read and search ${name.toLowerCase()}`], asks: [`Change ${name.toLowerCase()}`] },
+      can: { reads: [`your ${name.toLowerCase()}`], asks: [`changes your ${name.toLowerCase()}`] },
       oauth: (_a, use) => ({
         scopes: [scope, ...(use === 'read_write' ? [`${name.toLowerCase()}.write`] : [])],
       }),
@@ -114,7 +114,7 @@ export function registerFakes(ask: AskService, { told, waits }: { told: Told[]; 
       route: 'mcp',
       signIn: 'oauth',
     },
-    ...{ redirect: 'app_scheme', can: { reads: ['Read your notes'], asks: ['Change a note'] } },
+    ...{ redirect: 'app_scheme', can: { reads: ['your notes'], asks: ['changes a note'] } },
     ...{ removeBy: 'open its settings.', ...(own ? { registration: 'own_app' } : {}) },
     oauth: () => ({
       ...{ issuer: at, issAdvertised: true, appCallback: APP_CALLBACK, scopes: ['notes'] },
@@ -146,7 +146,7 @@ export function registerFakes(ask: AskService, { told, waits }: { told: Told[]; 
     return {
       ...common('key', more.id, ask),
       ...{ group: 'chat', accountKind: 'mcp', signIn: 'key', keyPage: 'https://key.example.com/keys' },
-      ...{ can: { reads: ['Read your lists'], asks: ['Add to a list'] }, removeBy: 'delete the key there.' },
+      ...{ can: { reads: ['your lists'], asks: ['adds to a list'] }, removeBy: 'delete the key there.' },
       async identity(_a, c) {
         const { id, email } = await me(c);
         return { service: more.id, principal: id, shown: email };
@@ -184,7 +184,7 @@ export function registerFakes(ask: AskService, { told, waits }: { told: Told[]; 
     ...{ id: 'slack', name: 'Slack', group: 'chat', accountKind: 'slack', signIn: 'oauth' },
     ...{ redirect: 'loopback', registration: 'slack', removeBy: 'open your apps in Slack.' },
     signInLasts: { days: SLACK_LASTS_DAYS, counted: 'from_last_renewal' },
-    can: { reads: ['Read your channels'], asks: ['Post a message'] },
+    can: { reads: ['your channels'], asks: ['posts a message'] },
     oauth: () => slackRequest(['channels:history']),
     async identity(_a, c) {
       const { id, email } = await reading(ask, c, 'slack');

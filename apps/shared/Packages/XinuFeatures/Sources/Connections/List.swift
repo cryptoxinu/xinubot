@@ -104,7 +104,7 @@ struct ConnectionsList: View {
 
   @ViewBuilder private var rows: some View {
     if model.connected.isEmpty, model.unfinished.isEmpty {
-      let canStart = !model.groups.isEmpty
+      let canStart = !model.services.isEmpty
       Hero(
         .app, state: canStart ? .idle : .asleep, size: Size.Avatar.pin,
         title: Text("Nothing connected yet"),
@@ -123,9 +123,9 @@ struct ConnectionsList: View {
       GroupLabel("Not finished")
       ForEach(model.unfinished, id: \.id) { ConnectedRow(row: $0, model: model, open: open) }
     }
-    ForEach(model.groups, id: \.id) { group in
-      GroupLabel(LocalizedStringKey(ConnectionWords.group(group.id)))
-      ForEach(group.services, id: \.id) { service in
+    if !model.services.isEmpty {
+      GroupLabel("Add")
+      ForEach(model.services, id: \.id) { service in
         Button {
           open(.service(service.id), nil, false)
         } label: {
@@ -146,7 +146,7 @@ struct ConnectionsList: View {
   private func line(_ service: ServiceView) -> Text? {
     let words =
       service.parts.map { ConnectionWords.list($0.map(\.name)) } ?? service.note
-      ?? service.can.map { ConnectionWords.list($0.reads) }
+      ?? service.can.map { ConnectionWords.things($0.reads) }
     return words.map { Text(verbatim: $0.prefix(1).uppercased() + $0.dropFirst()) }
   }
 }

@@ -70,8 +70,13 @@ final class ConnectionsUITests: DemoCase {
     comesToRest("connection.remove_now")
     shot("remove")
     tap("connection.remove_now")
+    comesToRest("connection.forget")
+    shot("removed")
+    tap("connection.forget")
+    // The signature comes on a sheet of its own.
     isGone("connection.sheet")
-    shot("removing")
+    comesToRest("signing.approve")
+    shot("forget")
   }
 
   func testAKeyAndASetUp() {

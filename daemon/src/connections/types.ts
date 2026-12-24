@@ -49,7 +49,7 @@ export interface ConnectionState {
   shown?: string;
   guide?: string;
   setupStep?: number;
-  /** Since when it is in this state. */
+  /** Since when it is in this state; of a try that nobody finished: when somebody last went on with it. */
   since: number;
   deadlines: { kind: 'sign_in' | 'grant'; at: number }[];
   lastSync?: number;
@@ -145,7 +145,10 @@ export interface ConnectionDescriptor {
   redirect?: Redirect['kind'];
   /** The id of its guide. */
   registration?: string;
-  /** In the owner's words: 'Read and search mail', 'Send mail'. */
+  /**
+   * Pieces of one sentence: "Xinu Bot reads `reads`. It asks you before it `asks`." So `reads` are things ("your mail")
+   * and `asks` are what it does ("sends mail").
+   */
   can: { reads: string[]; asks: string[] };
   signInLasts?: SignInLasts;
   keyPage?: string;
@@ -189,16 +192,18 @@ export interface Suite {
   revoke?(a: Account, c: Credentials): Promise<void>;
 }
 
-export type SetupStep = { say: string } & (
-  | { kind: 'open'; url: string; run?: never }
-  /** The descriptor's `ownStep` makes the address. */
-  | { kind: 'open'; run: 'own'; url?: never }
-  | { kind: 'copy'; value: string }
-  | { kind: 'enter'; entry: string; secret: boolean; fromFile?: 'google_client_json' }
-  | { kind: 'check'; run: 'registration' | 'reachable' | 'own' }
-  | { kind: 'sign'; key: string }
-  | { kind: 'admin'; request: string }
-);
+export type SetupStep = { say: string } &
+  /** Without an address the owner goes on at the page of the step before. */
+  (
+    | { kind: 'open'; url?: string; run?: never }
+    /** The descriptor's `ownStep` makes the address. */
+    | { kind: 'open'; run: 'own'; url?: never }
+    | { kind: 'copy'; value: string }
+    | { kind: 'enter'; entry: string; secret: boolean; fromFile?: 'google_client_json' }
+    | { kind: 'check'; run: 'registration' | 'reachable' | 'own' }
+    | { kind: 'sign'; key: string }
+    | { kind: 'admin'; request: string }
+  );
 export interface SetupGuide {
   id: string;
   name: string;

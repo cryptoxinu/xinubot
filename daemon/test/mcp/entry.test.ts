@@ -40,7 +40,7 @@ async function lab(t: TestContext, o: { days?: number; more?: Partial<DirectoryE
   let list: Listed[] = [
     {
       ...{ entry, group: 'tasks' as Listed['group'], signIn: 'oauth', server: { url: s.url } },
-      ...{ can: { reads: ['Your tasks'], asks: ['Make a task'] }, removeBy: 'Under Apps' },
+      ...{ can: { reads: ['your tasks'], asks: ['makes a task'] }, removeBy: 'Under Apps' },
     },
   ];
   x.hub.directory(() => list);
@@ -150,7 +150,7 @@ test('entry.gone: a service that left our list works as it was signed, says so, 
   await assert.rejects(add());
   assert.match(words(await x.call(await x.atWork(), 'mcp:example-tasks:find_tasks', { q: 'a' })), /is done/);
   assert.equal(JSON.stringify(x.mcp(id).entry), before);
-  assert.deepEqual((await x.view(id)).can.reads, ['Your tasks']);
+  assert.deepEqual((await x.view(id)).can.reads, ['your tasks']);
   // The sign-in, a pause and the removal go on from what is in the row.
   const { url } = await x.transient<{ url: string }>('POST /accounts/{id}/reauth', id, {
     ...{ mode: 'oauth', redirect: { kind: 'loopback', port: 49391 } },

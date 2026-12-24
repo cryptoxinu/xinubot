@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { connectionsStart, over, refused } from '../support/connections-start.ts';
+import { GOOGLE_CLIENT, connectionsStart, over, refused } from '../support/connections-start.ts';
 import { alex, sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import type { Person } from '../support/fake-auth/server.ts';
 
@@ -196,6 +196,51 @@ test('flow.half, flow.app_closed: what nobody finished says so, goes on, and is 
   await x.port('connections').tidy();
   assert.deepEqual((await x.list()).accounts, []);
   assert.equal(x.keychain.bundle(id), null);
+});
+
+test('flow.one_try: a second start goes on with the try that nobody finished, one for each service and space', async (t) => {
+  const x = await connectionsStart(t);
+  const first = await x.add('google');
+  assert.equal(first.next, 'guide');
+  const work = await x.add('google', { space: 'work' });
+  const again = await x.add('google', { parts: ['google_mail'], label: 'Post' });
+  assert.deepEqual([again.id, again.next, again.label], [first.id, 'guide', 'Post']);
+  assert.deepEqual(
+    again.parts?.map((p) => p.name),
+    ['Mail'],
+  );
+  const mail = again.parts?.[0]?.id;
+  const whole = await x.add('google');
+  assert.deepEqual([whole.id, whole.parts?.length, whole.parts?.[0]?.id], [first.id, 3, mail]);
+  assert.deepEqual((await x.list()).accounts.map((v) => v.id).sort(), [first.id, work.id].sort());
+
+  // Google was set up for the other one meanwhile, so this one needs no guide any more.
+  const client = { client_id: GOOGLE_CLIENT, client_secret: 'the-secret-of-the-program' };
+  await x.setUp(work.id, client);
+  await x.signIn(work.id, x.auth.google, samAtWork);
+  assert.equal((await x.add('google')).next, 'sign_in');
+  await x.signIn(first.id, x.auth.google, sam);
+  // What works is no try: a second account of the same service is a row of its own.
+  assert.notEqual((await x.add('google')).id, first.id);
+});
+
+test('flow.one_try: a try leaves a week after somebody last went on with it, and not in part', async (t) => {
+  const DAY = 24 * 60 * 60_000;
+  const x = await connectionsStart(t);
+  const tidied = async (): Promise<string[]> => {
+    await x.port('connections').tidy();
+    return (await x.list()).accounts.map((v) => v.id);
+  };
+  const google = await x.add('google');
+  const lists = await x.add('lists');
+  await x.clock.jump(5 * DAY);
+  await x.add('google');
+  await x.enter(lists.id, { key: 'typed' });
+  await x.clock.jump(5 * DAY);
+  assert.deepEqual((await tidied()).sort(), [google.id, lists.id].sort());
+  assert.equal((await x.view(google.id)).parts?.length, 3);
+  await x.clock.jump(2 * DAY + 60_000);
+  assert.deepEqual(await tidied(), []);
 });
 
 test('flow.two_devices: the later start wins, the first finish wins, and the other device is told', async (t) => {

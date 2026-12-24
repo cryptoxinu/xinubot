@@ -96,7 +96,8 @@
       id: "mcp_address", name: "Add by address", aliases: ["mcp"], group: "other", route: "mcp",
       setup: .none, available: true, signIn: .oauth, redirect: .loopback, can: toolsCan)
     private static let toolsCan = ConnectionCan(
-      reads: ["What its tools read for you"], asks: ["Whatever its tools do for you"])
+      reads: ["what its tools bring"],
+      asks: ["changes anything with a tool, unless you allowed that tool"])
 
     /// Asks for a signature, as `POST /policy/pending` does.
     @discardableResult

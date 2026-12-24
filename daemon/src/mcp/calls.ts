@@ -1,5 +1,6 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { ConnectionError } from '../connections/oauth.ts';
+import { sourceRef } from '../connections/registry.ts';
 import type { Connections } from '../connections/service.ts';
 import type { Credentials } from '../connections/types.ts';
 import type { Action } from '../engine/types.ts';
@@ -479,7 +480,7 @@ function unknownEnd(e: unknown): XinuError {
 /** Whatever a server says comes from outside, and is private unless the owner signed that its tool reads nothing private. */
 const labelsOf = (s: Server, isPrivate: boolean): Labels => ({
   ...{ spaces: [s.space], private: isPrivate, untrusted: true },
-  privateSources: isPrivate ? [`mcp:${s.server}`] : [],
+  privateSources: isPrivate ? [sourceRef(s.id, s.server)] : [],
 });
 const ours = (text: string, s: Server): ToolResult => ({
   ...{ content: [{ type: 'text', text }], origin: 'system' },

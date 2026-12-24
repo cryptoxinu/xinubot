@@ -38,6 +38,15 @@ export class Guides {
     });
   }
 
+  /** Another account of the same service was set up meanwhile. A guide that repairs something stays. */
+  drop(rootId: string): void {
+    this.#p.store().tx((t) => {
+      const a = findRow(t, rootId);
+      if (a === null || openGuide(a) === null || stateOf(a).reason !== undefined) return;
+      changeRow(t, this.#p.clock, rootId, { connection: { guide: undefined, setupStep: undefined } });
+    });
+  }
+
   /**
    * The owner says that the step before them is done. Steps that need nobody run by themselves then, and the answer is
    * where the guide stands.

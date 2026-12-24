@@ -30,7 +30,7 @@ struct DetailPage: View {
 
   @ViewBuilder private func facts(_ row: ConnectionView) -> some View {
     VStack(spacing: Space.xs) {
-      Say(ConnectionWords.reads(row.can), font: Letters.second)
+      Say(ConnectionWords.reads(row.can, works: row.words == .working), font: Letters.second)
       Say(ConnectionWords.bots(row.bots.map { flow.model.bots[$0] ?? $0 }), font: Letters.second)
     }
     if let parts = row.parts, row.words != .notFinished {

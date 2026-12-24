@@ -21,6 +21,7 @@ import {
   findRow,
   insertRow,
   isRoot,
+  isUnfinished,
   partRows,
   rootOf,
   rowOf,
@@ -195,19 +196,32 @@ export class Connections {
       const d = descriptorNamed(service);
       if (d === undefined || d.suite !== undefined)
         throw new XinuError('not_found', 'there is no such service', { reason: 'not_supported' });
-      return [this.#begin(t, d.accountKind, d.name, q, { service }, d).id];
+      return [(this.#unfinished(t, q) ?? this.#begin(t, d.accountKind, d.name, q, { service }, d)).id];
     }
     const all = partsOf(service);
     const wanted = parts === undefined ? all : all.filter((d) => parts.includes(d.id));
     if (wanted.length === 0 || (parts !== undefined && wanted.length !== new Set(parts).size))
       throw new XinuError('invalid_argument', 'this service has no such part', { field: 'parts' });
-    const root = this.#begin(t, 'suite', whole.name, q, { service });
-    return [
-      root.id,
-      ...wanted.map(
-        (d) => this.#begin(t, d.accountKind, d.name, { space }, { service: d.id, suite: root.id }, d).id,
-      ),
-    ];
+    const open = this.#unfinished(t, q);
+    const root = open ?? this.#begin(t, 'suite', whole.name, q, { service });
+    // What is asked for now counts, and not what was asked for in the try before.
+    const before = new Map(partRows(t, root.id).map((x) => [stateOf(x).service, x]));
+    for (const [id, x] of before) if (!wanted.some((d) => d.id === id)) deleteRow(t, x);
+    const made = wanted.map(
+      (d) =>
+        before.get(d.id) ??
+        this.#begin(t, d.accountKind, d.name, { space }, { service: d.id, suite: root.id }, d),
+    );
+    return [root.id, ...made.map((x) => x.id)];
+  }
+  /** One try for each service and space: whoever starts again goes on with the one that nobody finished (rule 26). */
+  #unfinished(t: Tx, { service, space, label }: AccountRequest): Account | null {
+    const open = allRows(t).find(
+      (a) => a.connection?.service === service && a.space === space && isRoot(a) && isUnfinished(a),
+    );
+    if (open === undefined) return null;
+    const named = label === undefined ? {} : { label, connection: { named: true as const } };
+    return changeRow(t, this.#p.clock, open.id, named);
   }
   #addPart(t: Tx, root: Account, service: string, space: string): string[] {
     const d = partsOf(stateOf(root).service).find((x) => x.id === service);
@@ -243,6 +257,7 @@ export class Connections {
   async begun([first = '']: readonly string[]): Promise<void> {
     const guide = await this.#o.flow.needsGuide(first);
     if (guide !== null) this.#o.guides.begin(first, guide);
+    else this.#o.guides.drop(first);
   }
   /** Of a suite its own row, in which its parts stand. */
   show(r: Reader, ids: readonly string[], deviceId: string): AccountAnswer {
@@ -333,6 +348,10 @@ export class Connections {
     if (name === undefined || !known.includes(name))
       throw new XinuError('invalid_argument', 'this connection asks for no such value', { field: 'entry' });
     await this.#o.bundles.enter(id, name, value.trim());
+    this.#p.store().tx((t) => {
+      const now = findRow(t, id);
+      if (now !== null && isUnfinished(now)) changeRow(t, this.#p.clock, id, {});
+    });
   }
 
   // At a start, and every hour.
@@ -359,10 +378,10 @@ export class Connections {
     const old = this.#p.store().tx((t) => {
       settleCards(t, clock);
       const isOld = (a: Account): boolean =>
-        a.connection !== null &&
-        a.state === 'needs_sign_in' &&
-        a.connection.inForce === 0 &&
-        clock.now() - a.connection.since >= UNFINISHED_MS;
+        isUnfinished(a) &&
+        clock.now() - stateOf(a).since >= UNFINISHED_MS &&
+        // The parts of a try leave with it, and not before it.
+        (isRoot(a) || stateOf(rootOf(t, a)).inForce > 0);
       return allRows(t).filter(isOld);
     });
     for (const a of old) {

@@ -37,21 +37,27 @@ export const slackGuide = (scopes: readonly string[]): SetupGuide => ({
     {
       kind: 'open',
       url: `https://api.slack.com/apps?new_app=1&manifest_json=${encodeURIComponent(slackManifest(scopes))}`,
-      say: 'Choose your workspace, then press Next and Create. Everything is filled in already.',
+      say: 'You see the question which workspace this is for. Choose yours and press “Next”.',
     },
+    { kind: 'open', say: 'You see what the app may do, all filled in already. Press “Create”.' },
     {
       ...{ kind: 'enter', entry: 'client_id', secret: false },
-      say: 'Copy the Client ID from the page and paste it here.',
+      say: 'You see the page of your new app. Copy what stands beside “Client ID” and paste it here.',
     },
-    { kind: 'check', run: 'registration', say: 'Xinu Bot asks Slack whether it knows this ID.' },
+    {
+      ...{ kind: 'check', run: 'registration' },
+      say: 'That was all. Press “Check”, and Xinu Bot asks Slack whether it knows the ID.',
+    },
   ],
   check(entered, at) {
     if (!/^\d+\.\d+$/.test(entered['client_id'] ?? ''))
-      return Promise.resolve('This is not a Client ID. It is two numbers with a dot between them.');
+      return Promise.resolve(
+        'This is something else. The “Client ID” is two numbers with a dot between them.',
+      );
     return tryRegistration(at, slackRequest([...scopes]), entered, [
       [
         /invalid_client_id|bad_client_secret|invalid_client/,
-        'Slack does not know this ID. Copy the Client ID again.',
+        'Slack does not know this ID. Copy the “Client ID” again.',
       ],
     ]);
   },

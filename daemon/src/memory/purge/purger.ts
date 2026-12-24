@@ -26,6 +26,7 @@ import { linesGone } from '../forget.ts';
 import { note, noted } from '../ledger.ts';
 import { type Match, digests, matchOf, putTombstone } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
+import { accountsIn, cameFrom, letGoOfThreads, runsOf, writtenBy } from './accounts.ts';
 import {
   BLOBS,
   FOLDERS,
@@ -35,6 +36,7 @@ import {
   blobRef,
   blobsWith,
   conversations,
+  filesOfRuns,
   homeRef,
   removeBlobs,
   removeFiles,
@@ -61,6 +63,8 @@ FAULT: defineFaultPoints('purge', [...POINTS.map((p) => `purge_after_${p}`), 'pu
 const RETRY_MS = 60_000;
 /** Tables whose rows are what the owner knows. Rows elsewhere may be copies of them. */
 const SOURCES: ReadonlySet<string> = new Set(['facts', 'messages', 'actions', 'cards', 'drafts', 'records']);
+/** Those of which files that the bots begin with may repeat a row. */
+const KNOWN: ReadonlySet<string> = new Set(['facts', 'chunks']);
 /** So many sends of an unknown outcome are named on the card. */
 const SHOWN = 3;
 
@@ -172,7 +176,9 @@ export class DataPurger implements Purger {
     const digest = read(digests);
     const others = new Set<string>();
     const theirs = new Map<string, PlaceItem>();
-    let refs = [...new Set(given)];
+    const accounts = accountsIn(given);
+    const runs = read((r) => runsOf(r, accounts));
+    let refs = [...new Set([...given, ...filesOfRuns(root, runs, digest)])];
     for (let size = 0; size !== refs.length;) {
       size = refs.length;
       const more = new Set([...refs, ...read((r) => this.#with(r, refs))]);
@@ -183,14 +189,19 @@ export class DataPurger implements Purger {
       }
       refs = [...more, ...[...theirs.keys()].filter((x) => !more.has(x))];
     }
-    const [mine, base, texts] = read((r) => {
-      const rows = this.#mine().flatMap((p) => rowsOf(r, p, refs, digest));
+    const [mine, base, texts, known] = read((r) => {
+      const rows = this.#mine().flatMap((p) => rowsOf(r, p, refs, digest).map((x) => ({ ...x, p })));
+      const said = (of: typeof rows): string[] => of.flatMap((x) => (x.said === null ? [] : [x.said]));
       return [
         rows.map((x) => x.item),
         matchOf(r, refs, { said: false }),
-        rows.flatMap((x) => (x.said === null ? [] : [x.said])),
+        said(rows),
+        said(rows.filter((x) => KNOWN.has(x.p.table))),
       ];
     });
+    // It is there to be named, also when its row has gone already or nothing was read.
+    for (const id of accounts)
+      theirs.set(`from:${id}`, { ref: `from:${id}`, kind: 'account', at: 0, preview: '' });
     for (const p of this.#given)
       for (const { item, text } of (await p.read?.(refs)) ?? []) {
         theirs.set(item.ref, item);
@@ -199,13 +210,15 @@ export class DataPurger implements Purger {
     // What another place says goes with it has no other text than what it shows.
     texts.push(...[...theirs.values()].map((x) => x.preview));
 
-    const find = finderOf(texts);
+    // What came from an account is known by where it came from. The same words elsewhere are somebody else's.
+    const find = finderOf(accounts.length > 0 ? [] : texts);
     const found: (PlaceItem & { place: string })[] = [];
     const add = (place: string, items: readonly PlaceItem[]): void =>
       void found.push(...items.map((i) => ({ ...i, place })));
     for (const p of this.#mine()) add(p.table, await searchRows(read, p, find, digest, breath));
     for (const p of this.#given)
-      for (const text of new Set(texts)) add(p.name, p.clearOnly === true ? [] : await p.find(text));
+      for (const text of new Set(accounts.length > 0 ? [] : texts))
+        add(p.name, p.clearOnly === true ? [] : await p.find(text));
     const files = await searchBlobs(read, blobs(), find, digest);
     add(
       'blobs/',
@@ -216,16 +229,20 @@ export class DataPurger implements Purger {
       const hit = find(s.value);
       if (hit !== null) add('unsent', [{ ref: s.ref, kind: 'unsent', at: s.at, preview: hit }]);
     }
+    const written = await writtenBy(read, home(), runs, digest);
+    const sought = accounts.length > 0 ? known : texts;
     const lines = await searchHome(
       home(),
-      texts.flatMap((x) => x.split('\n')),
-      find,
+      sought.flatMap((x) => x.split('\n')),
+      finderOf(sought),
       digest,
     );
-    add(
-      'home/',
-      lines.map((h) => ({ ref: h.ref, kind: 'file', at: 0, preview: h.preview })),
-    );
+    if (accounts.length === 0)
+      add(
+        'home/',
+        lines.map((h) => ({ ref: h.ref, kind: 'file', at: 0, preview: h.preview })),
+      );
+    lines.push(...written);
 
     // A session is written again without them, and so are the files that the bots begin with, with their notes here.
     const notes = found.flatMap((i) => (i.place === 'chunks' ? [i.ref] : []));
@@ -234,7 +251,14 @@ export class DataPurger implements Purger {
       const paths = view === null ? [] : linesGone(r, view, refs).map((f) => f.path);
       return [...paths.map((path) => homeRef(digest, path)), ...notesOf(r, paths, notes)];
     });
-    refs = [...new Set([...refs, ...files.flatMap((f) => (f.session ? [f.item.ref] : [])), ...inFiles])];
+    refs = [
+      ...new Set([
+        ...refs,
+        ...files.flatMap((f) => (f.session ? [f.item.ref] : [])),
+        ...inFiles,
+        ...written.map((h) => h.ref),
+      ]),
+    ];
     const all = new Set(refs);
     const later = new Set(read((r) => this.#later(r, refs, digest)));
     const items = [...new Map([...mine, ...theirs.values()].map((i) => [i.ref, i])).values()];
@@ -268,10 +292,13 @@ export class DataPurger implements Purger {
   /** Rows of ours that go with these, without the events, which are found when all is known. */
   #with(r: Reader, refs: readonly string[]): string[] {
     const ids = JSON.stringify(refs);
-    return this.#mine()
-      .filter((p) => p.goes !== undefined && p.table !== 'events')
-      .flatMap((p) => r.prepare(p.goes ?? '').all([ids]))
-      .map((x) => String(x['ref']));
+    return [
+      ...this.#mine()
+        .filter((p) => p.goes !== undefined && p.table !== 'events')
+        .flatMap((p) => r.prepare(p.goes ?? '').all([ids]))
+        .map((x) => String(x['ref'])),
+      ...cameFrom(r, accountsIn(refs), { places: this.#mine(), digest: digests(r) }),
+    ];
   }
   /** Events and files that go with these. */
   #later(r: Reader, refs: readonly string[], digest: Digest): string[] {
@@ -444,15 +471,18 @@ export class DataPurger implements Purger {
   async #removeAll(id: string): Promise<void> {
     const { store, blobs, engine, root, clock } = this.#p;
     const { match } = this.#read(id);
-    for (const threadId of store().readTx((r) => conversations(r, match.refs).map((c) => c.threadId)))
-      for (const run of store().readTx((r) =>
-        r
-          .prepare(
-            "SELECT id FROM runs WHERE thread_id = ? AND state IN ('queued', 'running', 'needs_owner')",
-          )
-          .all([threadId]),
-      ))
-        engine()?.cancel(String(run['id']), 'purge');
+    const active = store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT id FROM runs WHERE state IN ('queued', 'running', 'needs_owner')
+             AND (thread_id IN (SELECT value FROM json_each(?)) OR id IN (SELECT value FROM json_each(?)))`,
+        )
+        .all([
+          JSON.stringify(conversations(r, match.refs).map((c) => c.threadId)),
+          JSON.stringify(runsOf(r, accountsIn(match.refs))),
+        ]),
+    );
+    for (const run of active) engine()?.cancel(String(run['id']), 'purge');
     for (const p of this.#given) await p.remove(match.refs, id, [...match.others, ...asDigests(match)]);
     const digest = store().readTx(digests);
     for (const f of FOLDERS) removeFiles(root, f, match.refs, digest);
@@ -479,6 +509,7 @@ export class DataPurger implements Purger {
       );
       for (const p of events) removeRows(t, p, { ...about, refs: seqs });
       this.#withoutTarget(t, refs);
+      letGoOfThreads(t, accountsIn(refs));
       clearState(t, refs);
       const proof = this.#p.revocations()?.proof(id) as Proof | undefined;
       t.append({
