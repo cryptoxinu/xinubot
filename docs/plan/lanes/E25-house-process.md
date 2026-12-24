@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Phase | 1, before L92a |
+| Phase | 1, before L92j |
 | Size | M |
 | Needs | L08; a development Mac; the host for Q1 to Q4, with the owner's go-ahead |
-| Unblocks | L92a |
+| Unblocks | L92j. L92a and L92i do not wait for it |
 | Branch, code, result | `spikes/E25/`, `spike-results/E25.md` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -14,7 +14,9 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 
 R-462 puts everything that touches the home network into one child of Xinu Host's helper, and R-461 rests the
 `matter` driver on one library. This spike proves on real machines that macOS lets such a child work the way the
-rule needs, and measures what the library costs, before a line of L92a is written. No real device is paired: the
+rule needs, and measures on the host what the library costs, before L92j puts the real network behind the
+ports of L92a. L92a itself is built meanwhile against the library's simulated devices and holds the same
+figures in its own gate. No real device is paired: the
 devices are the library's own simulated ones, on the development Mac.
 
 ## Questions
@@ -34,10 +36,10 @@ devices are the library's own simulated ones, on the development Mac.
 
 ## What a no changes
 
-- Q10: a profile under which the network works and nothing else does is a condition of L92a. If kept
+- Q10: a profile under which the network works and nothing else does is a condition of L92j. If kept
   responsibility and the profile do not hold together, the arrangement below is tried with the same profile.
 - Q1 or Q2: the process is started by launchd as an agent of its own with the app's bundle identifier named in
-  its property list, and the spike repeats Q1 to Q3 for that arrangement. If that fails too, L92a does not open
+  its property list, and the spike repeats Q1 to Q3 for that arrangement. If that fails too, L92j does not open
   and the designer is asked.
 - Q6: the driver `matter` holds a limit of nodes that is told to him, or runs in a process of its own.
 - Q5: a kind that fails is reached through its maker's bridge or `hass`, and R-463 says so.

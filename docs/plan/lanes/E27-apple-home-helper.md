@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Phase | On the owner's word only; not before L92a |
+| Phase | On the owner's word only; not before L92j |
 | Size | M |
-| Needs | L92a; the owner's Apple Account signed in at the host, by him |
+| Needs | L92j; the owner's Apple Account signed in at the host, by him |
 | Unblocks | A change request for one more driver, or nothing |
 | Branch, code, result | `spikes/E27/`, `spike-results/E27.md` |
 

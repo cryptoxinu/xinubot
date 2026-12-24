@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Phase | 1, at any time; before L92a |
+| Phase | 1, at any time; before L92j |
 | Size | S |
 | Needs | The owner's go-ahead, and the host standing in his home network |
-| Unblocks | L92a: the order of its drivers and the words of its first screen |
+| Unblocks | L92j: which driver is added before it opens, and the words of his first screen. L92a and L92i do not wait for it |
 | Branch, code, result | `spikes/E24/`, `spike-results/E24.md` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -15,7 +15,10 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 Section 29 of the rulings ships four drivers and expects that Matter reaches most of what he owns. This spike
 finds out, by listening only, what his home really holds: how many devices announce themselves, by which signs,
 which of them are ready for Matter, whether a Thread border router and a Home Assistant are there. Its answer
-orders the drivers of L92a and says honestly how much of his house the first slice will show.
+says which driver comes next and how much of his house the first evening will show. L92a builds `matter`
+against simulated devices meanwhile and does not wait.
+
+**Run on 2026-12-24.** The result is `spike-results/E24.md`: `matter` alone is the driver of the first slice.
 
 ## Rules of the spike
 
@@ -36,14 +39,13 @@ orders the drivers of L92a and says honestly how much of his house the first sli
 |---|---|---|
 | Q1 | How many devices announce themselves, by sign? | Whether finding by listening is enough |
 | Q2 | How many are Matter devices already on some controller (`_matter._tcp`), and how many accessories of Apple Home (`_hap._tcp`) say they are paired? | How much is shared by a pairing code, and how long his first evening is (20 seconds a device) |
-| Q3 | Is there a bridge that `hue` reaches, and how many relays that `shelly` reaches? | Whether those two drivers stand in L92a, L92c, or wait |
+| Q3 | Is there a bridge that `hue` reaches, and how many relays that `shelly` reaches? | Whether `shelly` is moved forward from L92d |
 | Q4 | Is a Thread border router announced (`_meshcop._udp`)? | Whether devices on Thread can be reached at all |
-| Q5 | Is a Home Assistant announced? | Whether `hass` moves into L92a |
+| Q5 | Is a Home Assistant announced? | Whether `hass` is moved forward from L92d |
 | Q6 | Which maker families appear that the list of R-463 gives only a cloud or no route? | What the helped way must do first, and what is said to him before he starts |
 | Q7 | How many accessories of Apple Home are of kinds that have no Matter (by their announced category)? | Whether E27 is worth asking him about |
 
 ## Pass
 
 The result file answers Q1 to Q7 with counts. There is no fail: an empty house is an answer. If more than a third
-of what announces itself has no route in L92a, the designer proposes a change of the slice's drivers before it
-opens.
+of what announces itself has no route in L92a, the designer names the driver that is added before L92j opens.

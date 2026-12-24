@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 4, before L92f |
 | Size | M |
-| Needs | L92a; a real iPhone; two Matter test devices, one on Wi-Fi and one on Thread; a border router |
+| Needs | L92j; a real iPhone; two Matter test devices, one on Wi-Fi and one on Thread; a border router |
 | Unblocks | L92f, or drops it |
 | Branch, code, result | `spikes/E26/`, `spike-results/E26.md` |
 

@@ -1289,10 +1289,15 @@ Section 29 of the rulings (R-460 to R-489); lane L92; the names in `07-contracts
 - **One process meets the house.** `xinu-house` is a second child of Xinu Host's helper. It is the only program
   that dials an address of the home network, it has no way to the internet, and it holds no content of the owner
   but the state of his devices. `xinud` speaks to it over one channel and still dials no private address itself.
-  macOS asks "Local Network" once, for Xinu Host (R-462).
-- **One interface, four drivers that ship.** `HouseDriver` has `matter` (our own controller on the library
-  `matter.js`, joined to a device beside Apple Home as one more controller), `hue`, `shelly` and `hass` for a Home
-  Assistant that is already in the house. A maker without one of these gets a connector described as data, or one
+  macOS asks "Local Network" once, for Xinu Host (R-462). The program reaches the world only through three
+  ports (the helper, what was heard, the one dialer), so the whole of it is built and tested against simulated
+  devices on the loopback interface before it meets his network (lane L92a, then L92j).
+- **One interface; one driver first.** `HouseDriver` has `matter` (our own controller on the library
+  `matter.js`, joined to a device beside Apple Home or the Alexa app as one more controller, by the code that
+  app shows). It is the only driver of the first slice, because that is what his home holds (E24). `hue`,
+  `shelly` and `hass`, for a Home Assistant that is already in a house, are built when a house needs them. A
+  bridge is a row of the house; where it has a key of its own, the key goes from its button into the helper's
+  secret store: no account and no form. A maker without one of these gets a connector described as data, or one
   the bot builds as a system of L41. The host carries no radio of its own: a device on Thread, Zigbee or Z-Wave is
   reached through a border router or bridge that is there (R-461, R-467, R-468).
 - **The home network is known.** It is asked once on a signed sheet and held as a mark that names no network. On
@@ -1300,13 +1305,15 @@ Section 29 of the rulings (R-460 to R-489); lane L92; the names in `07-contracts
 - **Finding is listening.** The process hears what announces itself and scans nothing. A new device is one card,
   offered through `Attention.offer` (R-465).
 - **The model of things.** Rooms, devices, parts, groups and scenes, with a closed list of abilities. A tile is a
-  part. Every value carries its time and its source: told, read, set or assumed (R-469, R-471).
+  part. Every value carries its time and its source: told, read, set or assumed (R-469, R-471). Rooms is drawn
+  by the apps from this typed data, and by no kit for bot-made screens (lane L92i).
 - **A tap** goes from the app to `POST /house/act`, through the policy engine, to the process and the device, and
   comes back as `house.changed`. The measure is 300 ms at home and 700 ms away at the 95th percentile, with no
   model and no new process on the way (R-472, R-473).
 - **Three classes of acts,** set by code: `open`, `safer` and `guarded`. A guarded act carries the owner's
-  signature to the last hop, and the process checks it again. Words from outside never move a lock (R-476 to
-  R-478).
+  signature to the last hop, and the process checks it again. A run that holds text from outside can neither
+  move a lock nor ask to: the operation refuses by the labels the daemon recorded, before the policy asks, with
+  no card and no notice. A proposal exists only for the owner's own words (R-476 to R-478).
 - **An automation of the house is an automation of section 11.** It has a job in code with the runner `house` and
   a trigger of the kind `house`. A model writes the typed rule once; code writes its sentence, replays it against
   the log and runs it. History and "why" are answered from the log (R-479 to R-483).
