@@ -20,19 +20,23 @@ export interface ReadStep {
 }
 export type LinksOf = (s: ReadStep) => Link[];
 
-const readers = new Registry<string, LinksOf>('reader of links');
+const readers = new Registry<string, { linksOf: LinksOf; opens: boolean }>('reader of links');
 /**
  * In `wire`: how the addresses in the results of a tool are found again. Code that read the source says where they
  * stood, never the page or the model. A tool of which nobody says so gives none: what a shell prints or a file of the
- * bot holds can be text that the model wrote itself.
+ * bot holds can be text that the model wrote itself. With `opens: false` its addresses may stand in a document, and no
+ * page is opened for them.
  */
-export const registerLinks = (tool: string, fn: LinksOf): void => readers.add(tool, fn);
+export const registerLinks = (tool: string, linksOf: LinksOf, { opens = true } = {}): void =>
+  readers.add(tool, { linksOf, opens });
 
 export interface AddressRecord {
   /** What the policy must know of an address in this thread (rules 25 to 27). */
   facts(threadId: string, url: string): Promise<AddressFacts>;
   /** The names on X, in small letters, that the owner wrote or a source linked to in this thread. */
   handles(threadId: string): Promise<ReadonlySet<string>>;
+  /** Every address, as it stood, that the owner wrote or a tool has read in this thread. */
+  addresses(threadId: string): Promise<ReadonlySet<string>>;
 }
 
 const MAX_URL = 2048;
@@ -138,8 +142,12 @@ export class StoredAddresses implements AddressRecord {
     return new Set([...typed, ...linked]);
   }
 
+  async addresses(threadId: string): Promise<ReadonlySet<string>> {
+    return new Set((await this.#given(threadId, { all: true })).map((l) => l.url));
+  }
+
   /** What stood in this thread since it was last emptied, and in those that gave it its task. */
-  async #given(threadId: string): Promise<Link[]> {
+  async #given(threadId: string, { all = false } = {}): Promise<Link[]> {
     const { messages, steps } = this.#store().readTx((r) => {
       const threads = threadsAbove(r, threadId);
       return {
@@ -149,7 +157,7 @@ export class StoredAddresses implements AddressRecord {
     });
     const said = await Promise.all(messages.map(async (m) => this.#inMessage(m)));
     const read: Link[][] = [];
-    for (const s of steps) read.push(await this.#inStep(s));
+    for (const s of steps) if (all || readers.get(s.tool)?.opens === true) read.push(await this.#inStep(s));
     return [...said, ...read].flat();
   }
 
@@ -179,7 +187,7 @@ export class StoredAddresses implements AddressRecord {
   }
 
   async #inStep(s: { id: string; tool: string; blob: string }): Promise<Link[]> {
-    const linksOf = readers.get(s.tool);
+    const linksOf = readers.get(s.tool)?.linksOf;
     if (linksOf === undefined) return [];
     return this.#once(`${s.id} ${s.blob}`, async () => {
       const { call, result } = await readJson<StoredCall>(this.#blobs(), s.blob);

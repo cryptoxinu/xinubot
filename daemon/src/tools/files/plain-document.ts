@@ -7,6 +7,7 @@ import { gainsLoads } from './note-loads.ts';
 /** A document that is read by people, and that nothing on the Mac runs or takes as instructions. */
 const DOCUMENTS = new Set(['.txt', '.md', '.csv', '.tsv']);
 const TABLES = new Set(['.csv', '.tsv']);
+export const isTableAt = (path: string): boolean => TABLES.has(extname(folded(path)));
 /** Kinds that count for a new file alone, which replaces nothing: no program runs or obeys them. */
 const NEW = new Set(['.log', '.srt', '.vtt', '.bib']);
 /** Too, but only from the owner's own words: a page can load, and a program can read data as its settings. */
