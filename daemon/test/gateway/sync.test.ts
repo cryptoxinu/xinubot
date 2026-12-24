@@ -164,6 +164,39 @@ test('snapshot.purged_ids: what a client missed by far is in its snapshot, with 
   );
 });
 
+test('snapshot.bounded: of a long ledger and a long list of bots no part reads more than it hands out', async (t) => {
+  const BOTS = 256 * 1024;
+  const bots = Array.from({ length: 5000 }, (_, i) => ({
+    ...{ slug: `bot-${i}`, name: 'b'.repeat(100), state: 'active' as const },
+    ...{ primary: i === 0, spaces: [] },
+  }));
+  const { g, phone } = await paired(t, {
+    ledger: true,
+    wire: (h) => h.provide('botList', { list: () => bots }),
+  });
+  for (let i = 0; i < 6000; i++) g.ledger.add('key', `key_${i}`, [phone.id]);
+  const first = (await phone.call('GET', '/snapshot?ledger=0')) as unknown as Snapshot;
+  assert.ok(first.next !== null);
+  assert.ok(g.ledger.handed <= first.missed.length + 100, `${g.ledger.handed} for ${first.missed.length}`);
+  g.ledger.handed = 0;
+  // One line comes after the cut and is not in it.
+  const whole = phone.snapshot(0);
+  await until(() => g.ledger.handed > 0);
+  g.ledger.add('key', 'too-late', []);
+  const s = await whole;
+  assert.deepEqual([s.ledgerN, s.missed.length, s.missed.at(-1)?.id], [6000, 6000, 'key_5999']);
+  assert.ok(g.ledger.handed <= 6000 + 300, `${g.ledger.handed} in all`);
+  g.ledger.handed = 0;
+  assert.deepEqual((await phone.snapshot(6000)).missed.length, 1);
+  assert.equal(g.ledger.handed, 1);
+
+  // The bots alone stay in memory, so they have a size.
+  assert.ok(Buffer.byteLength(JSON.stringify(s.bots)) <= BOTS);
+  assert.deepEqual(s.bots, bots.slice(0, s.bots.length));
+  assert.ok(Buffer.byteLength(JSON.stringify(bots.slice(0, s.bots.length + 1))) > BOTS);
+  assert.ok(g.f.lines.some((l) => l.includes('gateway.too_many_bots')));
+});
+
 test('sync.next_expected: the time of the port, or null', async (t) => {
   let at: number | null = 1_800_000_500_000;
   const { phone } = await paired(t, { wire: (h) => h.provide('nextDelivery', { at: () => at }) });

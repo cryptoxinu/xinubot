@@ -24,29 +24,34 @@ const ROWS = ['thread', 'message', 'card', 'task', 'proposal', 'lease'] as const
 
 /**
  * The one place that decides what a device may see of a thread that is private to another one (rule 34). Built for one
- * read or one commit: which threads are private never changes after they were made.
+ * read or one commit: which threads are private never changes after they were made. It asks about each thread when it
+ * is named and holds no list of them.
  */
 export class Visibility {
   readonly #r: Reader;
-  readonly #hidden: ReadonlySet<string>;
+  readonly #deviceId: string;
+  #all: boolean | null = null;
 
   constructor(r: Reader, deviceId: string) {
     this.#r = r;
-    this.#hidden = new Set(
-      r
-        .prepare('SELECT id FROM threads WHERE private_to IS NOT NULL AND private_to <> ?')
-        .all([deviceId])
-        .map((row) => String(row['id'])),
-    );
+    this.#deviceId = deviceId;
   }
 
   /** True when nothing is private to another device, which is nearly always. */
   get all(): boolean {
-    return this.#hidden.size === 0;
+    this.#all ??=
+      this.#r
+        .prepare('SELECT 1 FROM threads WHERE private_to IS NOT NULL AND private_to <> ? LIMIT 1')
+        .get([this.#deviceId]) === undefined;
+    return this.#all;
   }
 
   thread(id: string): boolean {
-    return !this.#hidden.has(id);
+    if (this.all) return true;
+    const row = this.#r
+      .prepare('SELECT 1 FROM threads WHERE id = ? AND private_to IS NOT NULL AND private_to <> ?')
+      .get([id, this.#deviceId]);
+    return row === undefined;
   }
 
   threadOf(ref: Ref, id: string): string | null {

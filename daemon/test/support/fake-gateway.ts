@@ -180,6 +180,8 @@ export class FakeLedger implements LedgerPort {
   readonly lines: MissedEntry[] = [];
   readonly waits = new Set<string>();
   readonly applied: ClientEntry[] = [];
+  /** How many lines were handed out, all calls together. */
+  handed = 0;
   readonly #h: () => Host;
 
   constructor(host: () => Host) {
@@ -218,8 +220,14 @@ export class FakeLedger implements LedgerPort {
     return { applied: entries.map((e) => e.id), open: [] };
   }
 
-  since(n: number): { ledgerN: number; missed: MissedEntry[] } {
-    return { ledgerN: this.lines.length, missed: this.lines.filter((l) => l.n > n) };
+  head(): number {
+    return this.lines.length;
+  }
+
+  since(after: number, upTo: number, limit: number): MissedEntry[] {
+    const lines = this.lines.filter((l) => l.n > after && l.n <= upTo).slice(0, limit);
+    this.handed += lines.length;
+    return lines;
   }
 
   proof(id: string): Proof | null {

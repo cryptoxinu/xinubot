@@ -5,6 +5,16 @@ import type { Clock } from '../ports.ts';
 /** A cut that nobody asks for any more is let go after this long. */
 const KEEP_MS = 2 * 60_000;
 
+/** The bots are the one list that a cut holds in memory, so they have a size: this much as JSON. */
+export const MAX_BOTS_BYTES = 256 * 1024;
+
+/** The first bots of the list that fit. */
+export function fittingBots(bots: Snapshot['bots']): Snapshot['bots'] {
+  let size = 1;
+  const end = bots.findIndex((b) => (size += Buffer.byteLength(JSON.stringify(b)) + 1) > MAX_BOTS_BYTES);
+  return end === -1 ? bots : bots.slice(0, end);
+}
+
 /** In the order in which a client gets them: first what was purged, last what is largest. */
 export const LISTS = ['missed', 'threads', 'bots', 'cards', 'state', 'messages'] as const;
 type ListName = (typeof LISTS)[number];

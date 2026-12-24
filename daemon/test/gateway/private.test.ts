@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ROUTES, type JsonObject, type RouteId } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { Visibility } from '../../src/gateway/private.ts';
 import { routes } from '../../src/routes.ts';
+import type { Statement } from '../../src/store/driver.ts';
 import { putAction, putCard, question } from '../support/cards.ts';
 import { paired } from '../support/paired.ts';
 import { until } from '../support/scripted-client.ts';
@@ -106,4 +108,30 @@ test('thread.private_to: no other device gets a word of it, and none may answer'
   await mac.change('POST', `/devices/${phone.id}/revoke`);
   const anew = await add('phone');
   await assert.rejects(anew.call('GET', `/threads/${thread}/events`), { code: 'not_found' });
+});
+
+test('thread.private_to: what a device may see is asked for each row, never from a list of all that is hidden', async (t) => {
+  const { g, phone, add } = await paired(t);
+  const mac = await add('mac');
+  for (let i = 0; i < 300; i++) g.thread({ privateTo: phone.id });
+  const hidden = g.thread({ privateTo: phone.id });
+  const open = g.thread();
+  let loaded = 0;
+  g.host.store.readTx((r) => {
+    const counted = {
+      prepare(sql: string): Statement {
+        const s = r.prepare(sql);
+        const count = <T>(rows: T, n: number): T => ((loaded += n), rows);
+        return {
+          run: (p) => s.run(p),
+          get: (p) => count(s.get(p), 1),
+          all: (p) => ((rows) => count(rows, rows.length))(s.all(p)),
+        };
+      },
+    };
+    const seen = new Visibility(counted, mac.id);
+    assert.deepEqual([seen.all, seen.thread(hidden), seen.thread(open)], [false, false, true]);
+    assert.equal(new Visibility(counted, phone.id).thread(hidden), true);
+  });
+  assert.ok(loaded <= 5, `${loaded} rows`);
 });

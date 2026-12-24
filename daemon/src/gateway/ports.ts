@@ -97,7 +97,10 @@ export interface LedgerPort {
   /** L06, when `mac_approval_on_host` goes out of force. */
   hostApprovalOff(t: Tx, itemId: string): void;
   apply(t: Tx, deviceId: string, entries: ClientEntry[]): { applied: string[]; open: string[] };
-  since(n: number): { ledgerN: number; missed: MissedEntry[] };
+  /** The number of the newest line, 0 without one. It loads no line. */
+  head(): number;
+  /** The lines after one up to another in their order: the first `limit` of them, and no more are loaded. */
+  since(after: number, upTo: number, limit: number): MissedEntry[];
   proof(id: string): Proof | null;
 }
 
@@ -151,6 +154,7 @@ export interface UsageReporter {
   report(deviceId: string): object;
 }
 /** The lane that keeps the bots: those of a snapshot, read in its transaction. */
+/** Of which a snapshot holds `MAX_BOTS_BYTES`, so who keeps the bots refuses one that would go beyond. */
 export interface BotList {
   list(t: Tx): BotRecord[];
 }

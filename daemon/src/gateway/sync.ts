@@ -11,7 +11,7 @@ import type {
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import { type OwnerStateRow, type Row, type Tx, cardRecord } from '../store/index.ts';
-import { type Cut, Cuts, type Entry, LISTS, type Place, START, partOf } from './cuts.ts';
+import { type Cut, Cuts, type Entry, LISTS, type Place, START, fittingBots, partOf } from './cuts.ts';
 import type { Owners } from './owners.ts';
 import { Visibility, frameFor } from './private.ts';
 import { messageRecord, threadRecord } from './records.ts';
@@ -23,6 +23,8 @@ export const PAGE_BYTES = 1024 * 1024;
 /** A client that lacks more events than this starts from a snapshot. */
 export const MOST_MISSING = 5000;
 const MESSAGES_PER_THREAD = 50;
+/** How many lines of the ledger are loaded at a time. */
+const LEDGER_LINES = 100;
 
 /** Why a cursor cannot be read on from, as the answer that says so; null when it can (rule 16). */
 export function needsSnapshot(
@@ -90,15 +92,23 @@ export class Sync {
   }
 
   /** Begins a cut through everything and gives its first part; `next` leads through the others. */
-  snapshot(t: Tx, deviceId: string, ledger: number, bots: Snapshot['bots']): Snapshot {
-    const { store } = this.#h();
+  snapshot(t: Tx, deviceId: string, ledger: number, all: Snapshot['bots']): Snapshot {
+    const { store, log } = this.#h();
+    const bots = fittingBots(all);
+    if (bots.length < all.length)
+      log.error('gateway.too_many_bots', new Error('some are left out'), { left: all.length - bots.length });
     const { epoch, seq } = store.head();
     // Rows are numbered in the order they came, and the database is never given a VACUUM, which might change that.
     const newest = (table: 'threads' | 'cards' | 'messages'): number =>
       Number(t.prepare(`SELECT ifnull(max(rowid), 0) AS n FROM ${table}`).get()?.['n']);
     const cut: Cut = {
       numbers: {
-        ...{ epoch, seq, stateSeq: store.stateHead(), ledgerN: this.#missed(ledger).ledgerN },
+        ...{
+          epoch,
+          seq,
+          stateSeq: store.stateHead(),
+          ledgerN: this.#h().optional('ledgerPort')?.head() ?? 0,
+        },
         ...{ nextExpectedAt: this.#next(), inbox: store.inbox(deviceId) },
       },
       ...{ bots, ledger },
@@ -122,8 +132,15 @@ export class Sync {
     return { ...cut.numbers, ...part, next: part.next === null ? null : `${id}.${part.next}` };
   }
 
-  #missed(after: number): { ledgerN: number; missed: MissedEntry[] } {
-    return this.#h().optional('ledgerPort')?.since(after) ?? { ledgerN: 0, missed: [] };
+  /** The lines of the ledger after one up to another, a few at a time. */
+  *#missed(after: number, upTo: number): Generator<MissedEntry> {
+    const port = this.#h().optional('ledgerPort');
+    while (port !== null && after < upTo) {
+      const lines = port.since(after, upTo, LEDGER_LINES);
+      yield* lines;
+      if (lines.length < LEDGER_LINES) return;
+      after = lines.at(-1)?.n ?? upTo;
+    }
   }
 
   /**
@@ -141,8 +158,8 @@ export class Sync {
       const behind = (n: number): Place => ({ list, after: n, skip: 0 });
       switch (name) {
         case 'missed':
-          for (const m of this.#missed(Math.max(after, cut.ledger)).missed)
-            if (m.n <= numbers.ledgerN) yield { list: 'missed', entry: withSeqs(t, m), next: behind(m.n) };
+          for (const m of this.#missed(Math.max(after, cut.ledger), numbers.ledgerN))
+            yield { list: 'missed', entry: withSeqs(t, m), next: behind(m.n) };
           break;
         case 'threads':
           for (const [n, row] of rows(t, 'SELECT rowid AS n, * FROM threads WHERE', after, newest.threads)) {
@@ -151,7 +168,8 @@ export class Sync {
           }
           break;
         case 'bots':
-          for (const entry of cut.bots.slice(after)) yield { list: 'bots', entry, next: behind(++after) };
+          for (let entry = cut.bots[after]; entry !== undefined; entry = cut.bots[after])
+            yield { list: 'bots', entry, next: behind(++after) };
           break;
         case 'cards': {
           const open = "SELECT rowid AS n, * FROM cards WHERE state = 'open' AND";
