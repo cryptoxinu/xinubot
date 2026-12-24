@@ -125,9 +125,10 @@ public struct ThreadScreen: View {
         length: geometry.contentSize.height)
     } action: { old, edges in
       isAtEnd = edges.isAtEnd
-      if isScrolling {
+      // The bar at the side and the keys of a Mac scroll without a gesture; then only the place changes.
+      if isScrolling || old.room == edges.room && old.length == edges.length {
         follows = edges.isAtEnd
-      } else if follows, old.room != edges.room || old.length != edges.length {
+      } else if follows {
         position.scrollTo(edge: .bottom)
       }
       if edges.isAtStart, !edges.isAtEnd { Task { await model.loadOlder() } }
