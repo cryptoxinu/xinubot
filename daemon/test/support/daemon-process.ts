@@ -7,6 +7,7 @@ import { killOnEnd } from './on-end.ts';
 import { freePort } from './program.ts';
 
 const MAIN = join(import.meta.dirname, '..', '..', 'src', 'main.ts');
+const VENDOR_HERE = new URL('./vendor-here.ts', import.meta.url).href;
 
 export interface DaemonProcess {
   child: ChildProcess;
@@ -31,7 +32,8 @@ export async function startDaemon(
   },
 ): Promise<DaemonProcess> {
   const port = o.port ?? (await freePort());
-  const child = spawn(process.execPath, [o.main ?? MAIN, '--data', o.data, '--port', String(port)], {
+  const args = ['--import', VENDOR_HERE, o.main ?? MAIN, '--data', o.data, '--port', String(port)];
+  const child = spawn(process.execPath, args, {
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
     env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'], ...o.env },
   });
