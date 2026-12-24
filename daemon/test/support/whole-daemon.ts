@@ -120,8 +120,8 @@ export async function wholeDaemon(
     fixtures?: FixtureMap;
     /** The module of this name throws when it starts to work. */
     broken?: string;
-    /** The module of this name is not there. */
-    without?: string;
+    /** The modules of these names are not there. */
+    without?: string[];
   } = {},
 ): Promise<WholeDaemon> {
   const root = tempRoot(t);
@@ -186,7 +186,7 @@ export async function wholeDaemon(
     ...{ clock, log },
     entries: [
       ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link)
-        .filter((e) => e.module.name !== o.without)
+        .filter((e) => !(o.without ?? []).includes(e.module.name))
         .map((e) => ({ ...e, module: o.swap?.(e.module, root) ?? e.module }))
         .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e)),
       { module: extra },
