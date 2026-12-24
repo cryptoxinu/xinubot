@@ -117,10 +117,19 @@ export const OTHER_AFTER = wordSet(
 export const OTHER_BETWEEN = wordSet(
   'hotline phone service support telefon teléfono téléphone telefono error erreur errore fehler discount descuento réduction sconto promo',
 );
+/** What has a PIN of its own, once a word says what the PIN is for: "the PIN for my old phone". */
+export const HAS_A_PIN = wordSet('phone telefon teléfono téléphone telefono');
+/** "The PIN for", "el PIN de": the words up to the "is" say what it is for, however many they are. */
+export const PURPOSE =
+  /^(?:for|of|on|to|from|in|at|für|von|vom|der|des|zu|zum|zur|am|auf|im|para|de|del|pour|du|des|sur|per|di|della|do|da|voor|van)$/;
+/** The year after one of these is one: "from the 1948 games". */
+export const BEFORE_A_YEAR = wordSet(
+  'from the since in of around aus von seit dem den de del desde los las depuis des dal dei',
+);
 /** The number after one of these is its own: "in room 4471". */
 export const ANOTHER_NUMBER = wordSet(
   'room channel lot desk page row floor pier apartment flat unit line bus train year version model street zimmer kanal',
-  'raum habitación sala chambre canal stanza ral pantone',
+  'raum habitación sala chambre canal stanza ral pantone zeile seite línea página ligne riga pagina regel',
 );
 /** The word before makes the number a reference: an employee ID, an error code. */
 export const OTHER_BEFORE = wordSet(

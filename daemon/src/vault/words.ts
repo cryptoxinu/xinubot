@@ -1,11 +1,14 @@
 import { ABOUT_A_VALUE } from '../redact/patterns.ts';
 import {
   type Cue,
+  BEFORE_A_YEAR,
   BY_MEANS_OF,
+  HAS_A_PIN,
   LINK,
   OTHER_AFTER,
   OTHER_BEFORE,
   OTHER_BETWEEN,
+  PURPOSE,
   SAID_OF_IT,
   STILL,
   cueOf,
@@ -14,6 +17,7 @@ import {
 } from './cues.ts';
 import type { Found, Kind } from './kinds.ts';
 import {
+  COSTS,
   asks,
   before,
   dialAt,
@@ -88,6 +92,14 @@ function digitsAt(list: readonly Token[], i: number, cue: Cue): Token | null | u
   return undefined;
 }
 
+/** So many words stand between the name of a secret and its value, and so many when they say what it is for. */
+const [MOST_BETWEEN, MOST_WITH_PURPOSE] = [9, 20];
+/** "From the 1948 games". "Changed from 1998 to 2004" gives two codes. */
+const isYear = (list: readonly Token[], i: number): boolean =>
+  /^(?:1[89]|20)\d\d\W*$/.test(list[i]!.text) &&
+  BEFORE_A_YEAR.has(bare(list[i - 1]?.text ?? '')) &&
+  !isNumber(list[i + 2]?.text ?? '');
+
 /** Reads the value that follows the word at `at`. */
 function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: boolean): Token | undefined {
   const [name, next] = [list[at]!, list[at + 1]];
@@ -101,7 +113,9 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
     !/^(?:senha|palavra)/.test(bare(name.text)) &&
     /^(?:a|an|ein|eine|una?|une|um|uma|een)$/.test(bare(list[at - 1]?.text ?? ''));
   let soft = isEmphasis;
-  for (let i = at + 1; i < list.length && i <= at + 9; i++) {
+  const hasPurpose = cue.want === 'number' && cue.place !== true && PURPOSE.test(bare(next?.text ?? ''));
+  const most = hasPurpose ? MOST_WITH_PURPOSE : MOST_BETWEEN;
+  for (let i = at + 1; i < list.length && i <= at + most; i++) {
     const t = list[i]!;
     const word = bare(t.text);
     if (/[:=]$/.test(list[i - 1]!.text)) [linked, soft] = [true, false];
@@ -151,7 +165,11 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
         linked = true;
         continue;
       }
-      if (OTHER_BETWEEN.has(word) || isClockOrSize(t.text)) return undefined;
+      const isOther = OTHER_BETWEEN.has(word) && !(hasPurpose && HAS_A_PIN.has(word));
+      if (isOther || isClockOrSize(t.text) || (hasPurpose && COSTS.test(word))) return undefined;
+      // So far from the name only an "is" leads on to its value.
+      if (i > at + MOST_BETWEEN && !linked) continue;
+      if (isYear(list, i)) continue;
       if (cue.place === true && linked && saysWhere(list, i)) return undefined;
       if (hasDigit(t.text) && isNumberOfAnother(list, i)) continue;
       const dial = linked && cue.kind === 'code' ? dialAt(list, i) : undefined;

@@ -8,6 +8,7 @@ import { leftIn, recognise, signInCodes } from '../../src/vault/recognise.ts';
 import { suspect } from '../../src/vault/suspect.ts';
 import { secretsAfter } from '../support/vault-read.ts';
 import { BY_CLASS, KNOWN_GAPS, NOTHING_BY_CLASS } from './classes.ts';
+import { NO_PIN, PIN_SENTENCES } from './pin-sentences.ts';
 import { GIVES, GIVES_NOTHING } from './sentences.ts';
 
 const j = (...parts: string[]): string => parts.join('');
@@ -384,4 +385,17 @@ test('intake.limit: above 200 finds the rest is taken as it stands, and nothing 
 test('a message with a word of step 2 beside something that is no word is one for the reader', () => {
   assert.equal(suspect('the key thing is xk77-foo'), true);
   assert.equal(suspect('Book the car service for next week.'), false);
+});
+
+test('pin.purpose: what a PIN is for can stand between its name and its value, in as many words as it takes', () => {
+  for (const said of PIN_SENTENCES) {
+    const text = said.replace(/[«»]/g, '');
+    const value = /«(.*)»/.exec(said)?.[1] ?? 'four eight two one';
+    assert.deepEqual(
+      recognise(text).map((f) => text.slice(f.start, f.end)),
+      [value],
+      text,
+    );
+  }
+  for (const text of NO_PIN) assert.deepEqual(recognise(text), [], text);
 });
