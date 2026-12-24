@@ -1,12 +1,9 @@
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
 import type { BotRecipe, JsonObject, Labels } from '@xinu/proto';
 import { readBot, writeBot } from '../../bots/bot-file.ts';
 import type { Edits } from '../../bots/edits.ts';
 import { draftOfFiles } from '../../bots/file-proposals.ts';
 import { spacesOfFiles } from '../../bots/file-spaces.ts';
 import { frontOf } from '../../bots/front-matter.ts';
-import { putFile } from '../../bots/git/objects.ts';
 import { originsOf } from '../../bots/home-log.ts';
 import { type HomeKind, kindOf, requirePath } from '../../bots/home-paths.ts';
 import type { Home } from '../../bots/home-repo.ts';
@@ -26,6 +23,7 @@ import { starter, starters } from '../../bots/starters.ts';
 import { actionContent } from '../../engine/freeze.ts';
 import { type Reader, readAction } from '../../engine/rows.ts';
 import type { Action } from '../../engine/types.ts';
+import type { Workspace } from '../../engine/workspace.ts';
 import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { isFromOutside, labelsOfText } from '../../bots/text-origin.ts';
@@ -35,6 +33,7 @@ import { names } from '../../policy/settings.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
 import type { LabelStore, Tool, ToolContext, ToolResult } from '../types.ts';
+import { correctionsIn, hasForeignLine } from './corrections.ts';
 
 const NAME = 'bot_admin';
 /** An approval shows no more than this (`readPayload`), so a larger bot comes as an import. */
@@ -52,8 +51,7 @@ export interface BotAdminParts extends Makers {
   proposals: () => Proposals;
   policy: () => Pick<PolicyChanges, 'stageFor'>;
   clock: Clock;
-  /** The folder of the workspaces. */
-  workspaces: string;
+  workspace: () => Pick<Workspace, 'write'>;
 }
 
 const text = (maxLength: number) => ({ type: 'string', minLength: 1, maxLength });
@@ -257,13 +255,20 @@ export function botAdmin(o: BotAdminParts): Tool {
   function read(args: { bot?: string; path?: string }, ctx: ToolContext): ToolResult {
     const slug = args.bot ?? ctx.bot;
     return o.store().readTx((r) => {
-      botHere(r, slug, ctx);
-      if (slug !== ctx.bot && !forOthers(r, ctx.bot, 'read')) blocked('a bot reads only its own files');
+      const { rights } = botHere(r, slug, ctx);
+      const isOwn = slug === ctx.bot;
+      if (!isOwn && !forOthers(r, ctx.bot, 'read')) blocked('a bot reads only its own files');
+      const isAll = isOwn || o.roster.find(r, ctx.bot)?.rights.primary === true;
       const view = o.repo.view(r);
       const root = `bots/${slug}/`;
-      const files = (view?.list(`bots/${slug}`) ?? []).filter((path) =>
-        isReadIn(r, o, path, view?.read(path) ?? '', ctx.space),
-      );
+      const textIn = (path: string): string | null => {
+        const kind = kindOf(path);
+        const now = view?.read(path) ?? '';
+        if (kind === null || (!isAll && !OF_ANOTHER.includes(kind))) return null;
+        if (kind === 'corrections') return correctionsIn(r, now, { space: ctx.space, works: rights.spaces });
+        return isReadIn(r, o, path, now, ctx.space) ? now : null;
+      };
+      const files = (view?.list(root) ?? []).filter((path) => textIn(path) !== null);
       const commitOf = (path: string): string => o.repo.lastChange(r, path)?.commit ?? '';
       if (args.path === undefined) {
         // The name of a file may be the words of whoever sent the bot.
@@ -277,10 +282,11 @@ export function botAdmin(o: BotAdminParts): Tool {
         );
       }
       const path = args.path.startsWith(root) ? args.path : root + args.path;
-      const found = files.includes(path) ? (view?.read(path) ?? null) : null;
+      const found = files.includes(path) ? textIn(path) : null;
       if (found === null)
         throw new XinuError('not_found', 'there is no such file for this chat', { field: 'path' });
-      const labels = labelsOfText({ outside: isFromOutside(r, o.repo, path, found), space: ctx.space });
+      const outside = isFromOutside(r, o.repo, path, found) || hasForeignLine(kindOf(path), found);
+      const labels = labelsOfText({ outside, space: ctx.space });
       return answer(
         { bot: slug, path: path.slice(root.length), commit: commitOf(path), text: found },
         { labels: isSensitive(found) ? { ...labels, private: true, privateSources: ['note'] } : labels },
@@ -347,7 +353,10 @@ export function botAdmin(o: BotAdminParts): Tool {
       blocked(`a note names its space in its first lines, here: space: ${space}`);
   }
 
-  function exported(args: { bot: string; includeNotes?: boolean }, ctx: ToolContext): ToolResult {
+  async function exported(
+    args: { bot: string; includeNotes?: boolean },
+    ctx: ToolContext,
+  ): Promise<ToolResult> {
     const { recipe, removed } = o.store().readTx((r) => {
       const bot = botHere(r, args.bot, ctx);
       if (args.bot !== ctx.bot && !forOthers(r, ctx.bot, 'export')) blocked('a bot gives only itself away');
@@ -362,26 +371,25 @@ export function botAdmin(o: BotAdminParts): Tool {
     const data = new TextEncoder().encode(recipeText(recipe));
     if (data.byteLength > MAX_RECIPE_BYTES)
       throw new XinuError('invalid_argument', 'the bot is too large for one file');
-    const folder = join(o.workspaces, ctx.runId);
-    mkdirSync(folder, { recursive: true, mode: 0o700 });
-    putFile(join(folder, name), data, false);
     const labels: Labels = {
       ...o.labels().read(ctx.threadId).labels,
       spaces: [ctx.space],
     };
+    const relPath = `files/${name}`;
+    await o.workspace().write(ctx.runId, data, { relPath, origin: 'agent', labels });
     const { sha256: blob } = o
       .store()
       .tx((t) => o.blobs().putIn(t, data, { mediaType: 'application/json', origin: 'agent', labels }));
     // The owner sees the file before it goes anywhere (rule 27).
     const cardId = ctx.cards.create('file', { blob, name });
-    return answer({ path: name, cardId, removed: removed.map((r) => ({ ...r })) });
+    return answer({ path: relPath, cardId, removed: removed.map((r) => ({ ...r })) });
   }
 
   return {
     name: NAME,
     load: 'deferred',
     description:
-      'Make a new bot, read the texts of a bot (its soul, memory, notes and settings) and propose a change of one, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; another mode in BOT.yaml waits for a signature.',
+      'Make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; another mode in BOT.yaml waits for a signature.',
     localSummary: 'Make a bot, read and propose changes of a bot’s texts, save a bot as a file.',
     operations: {
       create: { schema: CREATE, effect: 'external_effect', labels: NONE },
@@ -440,6 +448,9 @@ function isReadIn(r: Reader, o: BotAdminParts, path: string, now: string, space:
   const spaces = spacesOfFiles(r, { home: o.repo, roster: o.roster }, [{ path, text: now }]);
   return spaces?.length === 1 && spaces[0] === space;
 }
+/** What a bot that improves the others reads of them: who each is, what it is for, and what the owner corrected. */
+const OF_ANOTHER: readonly HomeKind[] = ['soul', 'bot', 'corrections'];
+
 const isSensitive = (note: string): boolean => {
   const said = fieldOf(note, 'sensitive');
   return said !== undefined && said !== false;

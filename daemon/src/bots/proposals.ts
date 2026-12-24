@@ -117,11 +117,7 @@ export class ProposalQueue implements Proposals {
       throw new XinuError('invalid_argument', 'a proposal holds no secret', { reason: 'secret' });
     const digest = sha256Hex(canonicalJson({ kind, target, change: d.same ?? change }));
     const now = this.#o.clock.now();
-    const same = t
-      .prepare(
-        "SELECT id, state FROM proposals WHERE digest = ? AND state IN ('open', 'rejected') ORDER BY state LIMIT 1",
-      )
-      .get([digest]);
+    const same = sameBefore(t, digest, source.threadId);
     if (same?.['state'] === 'rejected')
       throw new XinuError('conflict', 'the owner did not want this before', { reason: 'rejected_before' });
     if (same !== undefined) {
@@ -170,6 +166,18 @@ export class ProposalQueue implements Proposals {
     return r
       .prepare("SELECT * FROM proposals WHERE state = 'open' AND kind = ? ORDER BY id")
       .all([kind])
+      .map(proposalOf);
+  }
+
+  /** Those that wait and change one of these files. */
+  openOn(r: Reader, paths: readonly string[]): Proposal[] {
+    return r
+      .prepare(
+        `SELECT * FROM proposals WHERE state = 'open' AND kind <> 'rule' AND EXISTS (
+           SELECT 1 FROM json_each(change, '$.files') WHERE json_extract(value, '$.path') IN (
+             SELECT value FROM json_each(?))) ORDER BY id`,
+      )
+      .all([JSON.stringify(paths)])
       .map(proposalOf);
   }
 
@@ -263,6 +271,28 @@ export class ProposalQueue implements Proposals {
     tell(t, 'proposal.resolved', id);
     settleCards(t, id, state, by);
   }
+}
+
+/**
+ * The same wish, open or rejected, as far as the chat that asks now may know of it: what was asked in the other space, or
+ * in a chat that is private to a device, is news to every other one.
+ */
+function sameBefore(t: Tx, digest: string, threadId: string | undefined): Row | undefined {
+  const chat = t.prepare('SELECT space, private_to FROM threads WHERE id = ?');
+  const asks = threadId === undefined ? undefined : chat.get([threadId]);
+  return t
+    .prepare(
+      `SELECT id, state, json_extract(source, '$.threadId') AS chat FROM proposals
+       WHERE digest = ? AND state IN ('open', 'rejected') ORDER BY state, id`,
+    )
+    .all([digest])
+    .find(({ chat: id }) => {
+      if (id === null || id === threadId) return true;
+      const there = chat.get([String(id)]);
+      const isPrivate = typeof there?.['private_to'] === 'string';
+      if (there === undefined || (isPrivate && there['private_to'] !== asks?.['private_to'])) return false;
+      return asks === undefined || asks['space'] === there['space'];
+    });
 }
 
 const DIFF = { mediaType: 'text/plain', origin: 'system' } as const;

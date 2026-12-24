@@ -60,12 +60,14 @@ export function putNotice(
     threadId?: string;
     runId?: string;
     actionId?: string;
+    /** Of a text with something of one space in it. */
+    labels?: Labels;
   },
 ): string | null {
   const threadId = n.threadId ?? noticeThread(t);
   if (threadId === null) return null;
   return t.putCard({
-    ...{ kind: 'notice', threadId, createdBy: 'engine', labels: NO_LABELS },
+    ...{ kind: 'notice', threadId, createdBy: 'engine', labels: n.labels ?? NO_LABELS },
     body: { code: n.code, text: n.text, actions: n.actions ?? ['ack'] },
     ...(n.runId === undefined ? {} : { runId: n.runId }),
     ...(n.actionId === undefined ? {} : { actionId: n.actionId }),

@@ -155,7 +155,7 @@ export class PolicyChanges {
   offerAgain(t: Tx): void {
     const [epoch, version] = [epochOf(t), policyVersion(t)];
     const ended = endedRights(t);
-    const items = ended.filter((i) => isStillFit(t, i, ended));
+    const items = ended.flatMap((i) => stillFit(t, i, ended));
     let isAsked = false;
     for (const { id, w } of this.#waitingRows(t)) {
       if (w.of !== 'items' || w.again === undefined) continue;
@@ -334,7 +334,10 @@ export class PolicyChanges {
       .prepare("SELECT id FROM proposals WHERE kind = 'rule' AND state = 'open' AND target = ?")
       .get([`folder:${body.folderId}`]);
     const { waiting } = this.#open(t, String(row?.['id'] ?? ''));
-    if (waiting.of !== 'folder' || waiting.item.path !== body.path || waiting.item.access !== body.access)
+    const same = (['path', 'access', 'space'] as const).every(
+      (k) => waiting.of === 'folder' && waiting.item[k] === body[k],
+    );
+    if (waiting.of !== 'folder' || !same)
       throw new XinuError('approval_mismatch', 'another folder was signed');
     const applier = applierOf('folder', '');
     if (applier === undefined) throw new XinuError('unsupported', 'no part of this version reads folders');
@@ -344,7 +347,8 @@ export class PolicyChanges {
     this.#o.audit.append(t, {
       kind: 'policy',
       body: {
-        ...{ folderId: body.folderId, access: body.access, deviceId: body.deviceId, keyId: signed.keyId },
+        ...{ folderId: body.folderId, access: body.access, space: body.space },
+        ...{ deviceId: body.deviceId, keyId: signed.keyId },
         policyVersion: policyVersion(t),
       },
     });
@@ -477,6 +481,14 @@ const keepsHere = ({ kind, key, value }: SettingItem): boolean =>
 
 function checkItems(t: Tx, items: readonly SettingItem[]): void {
   for (const i of items) changeRuleOf(i.kind)?.check?.(t, i, items);
+}
+/** The item as it can be asked for now: a list without what is gone meanwhile, and nothing when nothing is left. */
+function stillFit(t: Tx, item: SettingItem, all: readonly SettingItem[]): SettingItem[] {
+  if (isStillFit(t, item, all)) return [item];
+  if (!Array.isArray(item.value)) return [];
+  const value = item.value.filter((x) => isStillFit(t, { ...item, value: [x] }, all));
+  const left = { ...item, value };
+  return value.length > 0 && isStillFit(t, left, all) ? [left] : [];
 }
 /** What it names may be gone since, and then nobody can sign it. */
 function isStillFit(t: Tx, item: SettingItem, all: readonly SettingItem[]): boolean {

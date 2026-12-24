@@ -79,6 +79,7 @@
   "gettingStarted": "Tell me about something you do every week and would like to hand over. We make a bot for it together.\n",
   "tools": [
     "bot_admin.create",
-    "bot_admin.propose_edit"
+    "bot_admin.propose_edit",
+    "bot_admin.read"
   ]
 }

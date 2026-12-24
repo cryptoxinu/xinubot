@@ -346,6 +346,7 @@ export interface OwnerFolder {
   folderId: string;
   path: string;
   access: "read" | "write";
+  space: string;
 }
 
 export interface OwnerResolve {
@@ -938,7 +939,14 @@ export interface QuestionCard {
   prompt: string;
   options?: string[];
   allowFreeText: boolean;
+  missing?: MissingThing[];
   answer?: string;
+}
+
+/** What the bot would have needed (R-178). */
+export interface MissingThing {
+  kind: "connection" | "permission" | "file" | "fact" | "decision" | "tool" | "machine" | "refused";
+  name: string;
 }
 
 export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft";
@@ -1019,7 +1027,15 @@ export interface FileCard {
 
 export interface ProgressStep {
   label: string;
-  state: "todo" | "doing" | "done" | "failed";
+  state: "todo" | "waiting" | "doing" | "done" | "failed" | "skipped";
+  note?: string;
+  action?: StepAction;
+}
+
+/** The one button of a step (R-378). Each is made by the app itself; url stands with open_link only, and the app shows where it leads (SEC-109). */
+export interface StepAction {
+  kind: "sign_in" | "open_computer" | "open_link";
+  url?: string;
 }
 
 export interface ProgressCard {

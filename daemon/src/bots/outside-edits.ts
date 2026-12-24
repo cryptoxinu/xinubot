@@ -1,10 +1,13 @@
+import type { Labels } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
-import { putNotice } from '../engine/health.ts';
+import { noticeThread, putNotice } from '../engine/health.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Edits } from './edits.ts';
 import { draftOfFiles, filesIn, isFromDisk, isKept } from './file-proposals.ts';
+import { spacesOfName } from './file-spaces.ts';
 import { botOf } from './home-paths.ts';
-import type { Home, OutsideEdit } from './home-repo.ts';
+import type { Home, HomeFile, OutsideEdit } from './home-repo.ts';
+import { SPACES } from './names.ts';
 import type { Proposal, ProposalQueue } from './proposals.ts';
 import type { Roster } from './roster.ts';
 
@@ -18,6 +21,16 @@ export interface OutsideParts {
   roster: Roster;
   edits: Edits;
   proposals: ProposalQueue;
+}
+
+/** What is told of these files, and whether there are more of which this chat hears no name. */
+function noticeOf(paths: readonly string[], isMoreElsewhere: boolean): string {
+  const shown = paths.slice(0, 5).map((p) => p.slice(0, 100));
+  const more = paths.length > shown.length ? ` and ${paths.length - shown.length} more` : '';
+  const end = 'changed on the disk to something that cannot be used, so the last good text stays';
+  if (paths.length === 0) return `Something of another space was ${end}.`;
+  const also = isMoreElsewhere ? ' So was something of another space.' : '';
+  return `These files were ${end}: ${shown.join(', ')}${more}.${also}`;
 }
 
 /**
@@ -35,7 +48,7 @@ export class OutsideEdits {
   scan(): void {
     const { store, home } = this.#o;
     const { edits, unusable, branch } = home.outside();
-    const { settled, back, isWhole } = store().tx((t) => {
+    const { settled, back } = store().tx((t) => {
       const wrong = [...unusable];
       const wanted = new Set(edits);
       const settled: OutsideEdit[] = [];
@@ -43,6 +56,11 @@ export class OutsideEdits {
       for (const p of this.#open(t)) {
         const { path, text } = filesIn(p)[0] ?? { path: p.target, text: null };
         const same = [...wanted].filter((e) => e.path === path && e.text === text);
+        // The file held it until now, and this proposal goes when the file says something else. A commit asks for good.
+        if (!isKept(p) && same.some((e) => e.kept === true)) {
+          this.#o.proposals.lapse(t, p.id);
+          continue;
+        }
         for (const e of same) wanted.delete(e);
         settled.push(...same);
         // A text that only the proposal holds is wanted until it is in force. Any other was changed again, or put back.
@@ -59,16 +77,21 @@ export class OutsideEdits {
         if (outcome === 'rejected') back.push(edit);
       }
       this.#tell(t, [...new Set(wrong)].sort());
-      return { settled, back, isWhole: inOrder.length <= room };
+      return { settled, back };
     });
     for (const { path, text } of back) home.putBack(path, text);
+    // What a commit by hand changed is kept beside it, so the branch may show what is in force. It goes from there last.
+    if (branch !== null) home.takeBranch();
     home.forget(settled);
-    // What a commit by hand changed is asked for now, so the branch may show again what is in force.
-    if (branch !== null && isWhole) home.takeBranch();
   }
 
   #open(t: Tx): Proposal[] {
     return this.#o.proposals.open(t, 'home_edit').filter(isFromDisk);
+  }
+
+  /** The proposal that alone held this text cannot be accepted any more. */
+  askAgain(t: Tx, { path, text }: HomeFile): void {
+    this.#ask(t, { path, text, kept: true });
   }
 
   #ask(t: Tx, edit: OutsideEdit): 'asked' | 'rejected' | 'unusable' {
@@ -97,34 +120,52 @@ export class OutsideEdits {
     }
   }
 
-  /** One card for all of them, written anew only when they are others. */
+  /**
+   * One card for all of them, written anew only when they are others. A name that belongs to the other space is told in
+   * a chat of that space, and here no more than that there is something.
+   */
   #tell(t: Tx, paths: readonly string[]): void {
-    const open = t
+    const files = paths.map((path) => ({ path, spaces: spacesOfName(t, this.#o, path) }));
+    const texts = new Map<string, { text: string; labels: Labels }>();
+    const first = noticeThread(t);
+    for (const threadId of new Set([first, ...SPACES.map((s) => noticeThread(t, [s]))])) {
+      if (threadId === null || files.length === 0) continue;
+      const space = String(t.prepare('SELECT space FROM threads WHERE id = ?').get([threadId])?.['space']);
+      const here = files.filter((f) => f.spaces?.includes(space) ?? true);
+      const isElsewhere = (f: (typeof files)[number]): boolean => f.spaces?.includes(space) === false;
+      // Each is told once: here, or where the chat of before may not name it.
+      if (threadId !== first && !here.some((f) => !this.#isShownIn(t, first, f.spaces))) continue;
+      const isOfSpace = here.some((f) => f.spaces?.length === 1);
+      texts.set(threadId, {
+        text: noticeOf(
+          here.map((f) => f.path),
+          files.some(isElsewhere),
+        ),
+        labels: {
+          ...{ spaces: isOfSpace ? [space] : [], private: false },
+          ...{ untrusted: false, privateSources: [] },
+        },
+      });
+    }
+    const all = t
       .prepare(
-        "SELECT id, body FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ?",
+        `SELECT id, thread_id, state, json_extract(body, '$.text') AS text FROM cards
+         WHERE kind = 'notice' AND json_extract(body, '$.code') = ? ORDER BY created_at DESC, id DESC`,
       )
       .all([CODE]);
-    const shown = paths.slice(0, 5).map((p) => p.slice(0, 100));
-    const more = paths.length > shown.length ? ` and ${paths.length - shown.length} more` : '';
-    const text = `These files were changed on the disk to something that cannot be used, so the last good text stays: ${shown.join(', ')}${more}.`;
-    if (
-      paths.length > 0 &&
-      open.some((c) => (JSON.parse(String(c['body'])) as { text: string }).text === text)
-    )
-      return;
-    for (const c of open) t.updateCard(String(c['id']), { state: 'superseded' });
-    if (paths.length > 0 && !this.#toldBefore(t, text)) putNotice(t, { code: CODE, text });
+    for (const [threadId, { text }] of texts) {
+      // An open one stands, and one that the owner has read, leaving the files as they are, is not told again.
+      const last = all.find((c) => c['thread_id'] === threadId);
+      if (last?.['text'] === text) texts.delete(threadId);
+      if (last?.['text'] === text && last['state'] === 'open') all.splice(all.indexOf(last), 1);
+    }
+    for (const c of all) if (c['state'] === 'open') t.updateCard(String(c['id']), { state: 'superseded' });
+    for (const [threadId, { text, labels }] of texts) putNotice(t, { code: CODE, text, threadId, labels });
   }
-
-  /** The owner has read this and left the files as they are. */
-  #toldBefore(t: Tx, text: string): boolean {
-    const last = t
-      .prepare(
-        `SELECT body FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = ?
-         ORDER BY created_at DESC, id DESC LIMIT 1`,
-      )
-      .get([CODE]);
-    return last !== undefined && (JSON.parse(String(last['body'])) as { text: string }).text === text;
+  #isShownIn(t: Tx, threadId: string | null, spaces: readonly string[] | null): boolean {
+    const row =
+      threadId === null ? undefined : t.prepare('SELECT space FROM threads WHERE id = ?').get([threadId]);
+    return row !== undefined && (spaces?.includes(String(row['space'])) ?? true);
   }
 
   /** The owner does not want it: the file says again what is in force, unless it changed once more. */

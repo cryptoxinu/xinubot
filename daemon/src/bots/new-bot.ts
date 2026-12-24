@@ -11,7 +11,7 @@ import { requireSeeded } from './edits.ts';
 import { diffOf } from './git/lines.ts';
 import { filesOf } from './folder-text.ts';
 import { linesOfFiles } from './long-diff.ts';
-import { requireOwnName } from './like-names.ts';
+import { requireOwnName, requireOwnSlug } from './like-names.ts';
 import type { Actor, CommitInfo, HomeFile, HomeRepo } from './home-repo.ts';
 import { type Rights, rightKey } from './rights.ts';
 import { type Roster, recordOf } from './roster.ts';
@@ -97,6 +97,7 @@ export function requireNew(t: Pick<Tx, 'prepare'>, o: Makers, { slug, files }: N
     throw new XinuError('invalid_argument', 'a new bot begins in the mode ask and with nothing else', {
       field: 'mode',
     });
+  requireOwnSlug(t, o.roster, slug);
   requireOwnName(t, o.roster, slug, file.name);
   o.roster.requireRoom(t, recordOf({ slug, file, rights, state: 'active' }));
 }
