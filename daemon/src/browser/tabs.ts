@@ -1,0 +1,323 @@
+import { XinuError } from '../errors.ts';
+import type { ResourceLeases } from '../engine/types.ts';
+import type { Clock } from '../ports.ts';
+import { type Keeps, Line, type Want } from './line.ts';
+import type { Tab } from './page/tab.ts';
+import type { HoldReason, PinReason, TabAs, TabLease } from './types.ts';
+
+/** 07, section 11: a tab that nobody uses closes after this. */
+export const IDLE_MS = 2 * 60_000;
+/** A lease that waits in the line has no tab yet and no idle time. The line itself ends the wait after 15 minutes. */
+const IN_LINE_MS = 20 * 60_000;
+/** Of tabs that wait for the owner to pass a check, or in the middle of an errand (rule 11). */
+const MOST_PINNED = 2;
+const COUNTED: ReadonlySet<PinReason> = new Set<PinReason>(['challenge', 'errand']);
+const KEPT_ENDS = 300;
+
+export type PageView = Pick<Tab, keyof Tab>;
+/** Where pages come from: the one Chrome, or what a test puts in its place. */
+export interface Pages {
+  /** A page of its own in the Chrome of this tab, which is started if need be. */
+  make(o: OpenTab): Promise<PageView>;
+  close(v: PageView): Promise<void>;
+  /** The last public tab of this run is closed: nothing of what it did there stays. */
+  endPublic(runId: string | null): Promise<void>;
+  /** The last tab of all is closed. */
+  emptied(): Promise<void>;
+  /** Somebody used it just now. */
+  used(): void;
+}
+
+/** One tab under its lease. Its page can go while the lease stands, and is then opened again at its address. */
+export interface OpenTab {
+  readonly id: string;
+  readonly runId: string | null;
+  readonly space: string;
+  readonly as: TabAs;
+  /** The profile folder that it needs. */
+  readonly chrome: string;
+  page: PageView | null;
+  /** Where it stands, or stood when its page went. Empty: it was never anywhere. */
+  address: string;
+  title: string;
+  pin: { why: PinReason; until: number } | null;
+  hold: HoldReason | null;
+  /** Its page was opened anew, and whoever reads it next is told so. */
+  reopened: boolean;
+  /** What became of the windows that its page opened, since somebody last asked. */
+  opened: string[];
+  closed: number;
+  usedAt: number;
+  /** One thing at a time in one page. */
+  queue: Promise<unknown>;
+}
+
+export interface TabsParts {
+  clock: Clock;
+  leases(): ResourceLeases;
+  pages: Pages;
+  /** How many there may be at this moment. */
+  most(): number;
+  /** The owner looks at the browser or has taken it over. */
+  isWatched(): boolean;
+  /** Goes to this address in the page of the tab, after everything that has to be known before it is known. */
+  go(o: OpenTab, page: PageView, url: string): Promise<void>;
+  /** A tab lost its page while it waited for the owner. */
+  lost(o: OpenTab): void;
+  ended(o: OpenTab): void;
+}
+
+/** Every tab of a person: under a lease, in the one line, and closed with the end of its lease (rules 8 to 12). */
+export class Tabs {
+  readonly #p: TabsParts;
+  readonly line: Line;
+  readonly #all = new Map<string, OpenTab>();
+  /** Where the tabs were that are closed, for the answer to whoever still names one. */
+  readonly #ends = new Map<string, { runId: string | null; address: string }>();
+  readonly #closing = new Set<Promise<void>>();
+  /** Pages under way, by the tab: a place is given on only when its page is there and closed again. */
+  readonly #making = new Map<OpenTab, Promise<PageView>>();
+
+  constructor(p: TabsParts) {
+    this.#p = p;
+    this.line = new Line({
+      ...{ clock: p.clock, tabs: () => p.most(), keeps: () => this.#keeps() },
+      onTurn: (lost) => this.#without(lost.map((w) => w.id)),
+      onPlace: (id, place) => p.leases().note(id, { place }),
+    });
+  }
+
+  #keeps(): Keeps | null {
+    if (this.#p.isWatched()) return 'owner';
+    return this.all.some((o) => o.pin?.why === 'challenge' || o.pin?.why === 'sign_in') ? 'challenge' : null;
+  }
+  get all(): readonly OpenTab[] {
+    return [...this.#all.values()];
+  }
+  /** Something needs the open Chrome: a tab has a place, or somebody waits in one. */
+  get inUse(): boolean {
+    return this.line.held.length > 0 || this.#p.isWatched();
+  }
+  ofRun(runId: string | null): OpenTab[] {
+    return this.all.filter((o) => o.runId === runId);
+  }
+
+  /** Waits in the line and answers when the tab may open. */
+  async lease(
+    w: { runId: string | null; space: string; as: TabAs; chrome: string },
+    o: { wait: boolean; signal: AbortSignal },
+  ): Promise<OpenTab> {
+    const { runId } = w;
+    const { id } = this.#p.leases().acquire({
+      ...{ kind: 'tab', resource: 'about:blank', ttlMs: IN_LINE_MS },
+      ...(runId === null ? {} : { runId }),
+    });
+    const mine: OpenTab = {
+      ...{ ...w, id, page: null, address: '', title: '', pin: null, hold: null, reopened: false },
+      ...{ opened: [], closed: 0, usedAt: this.#p.clock.now(), queue: Promise.resolve() },
+    };
+    this.#all.set(id, mine);
+    try {
+      await this.line.enter(wantOf(mine), o);
+    } catch (e) {
+      this.#all.delete(id);
+      this.#p.leases().release(id);
+      if (e instanceof XinuError && e.code === 'lease_limit' && e.details === undefined) {
+        const open = this.ofRun(runId).map((x) => ({ tab: x.id, url: x.address }));
+        const which = open.length === 0 ? '' : `: ${open.map((x) => x.tab).join(', ')}`;
+        throw new XinuError(e.code, `${e.message}${which}`, { open });
+      }
+      throw e;
+    }
+    this.#p.leases().unpin(id, IDLE_MS);
+    return mine;
+  }
+
+  /** The tab with this id. `runId`: only if it is of this run; nobody hears whether another one has it. */
+  get(id: string, runId?: string | null): OpenTab {
+    const o = this.#all.get(id);
+    if (o !== undefined && (runId === undefined || o.runId === runId)) return o;
+    const end = this.#ends.get(id);
+    const mine = end !== undefined && (runId === undefined || end.runId === runId) ? end : undefined;
+    throw new XinuError(
+      'not_found',
+      mine === undefined
+        ? 'there is no such tab: open the address again'
+        : `this tab is closed; it was at ${mine.address === '' ? 'no page' : mine.address}`,
+      mine === undefined ? undefined : { address: mine.address },
+    );
+  }
+  view(o: OpenTab): TabLease {
+    const { id, runId, space, as, title, pin } = o;
+    const expiresAt = pin?.until ?? o.usedAt + IDLE_MS;
+    return {
+      ...{ id, runId, space, as, url: o.page?.url ?? o.address, title },
+      ...{ pinned: pin !== null, expiresAt },
+    };
+  }
+
+  /**
+   * Does something in the page of a tab, one after the other. A tab whose page went gets a new one at its address,
+   * unless `opens` says that it goes somewhere else anyway. `holder`: whoever holds it may still use it.
+   */
+  use<T>(
+    o: OpenTab,
+    act: (page: PageView) => Promise<T>,
+    { opens = false, holder = false, signal = new AbortController().signal } = {},
+  ): Promise<T> {
+    const work = o.queue.then(async () => {
+      signal.throwIfAborted();
+      if (this.#all.get(o.id) !== o) this.get(o.id);
+      if (o.hold !== null && !holder)
+        throw new XinuError('lease_limit', 'something else works in this tab now', { reason: o.hold });
+      if (!this.line.holds(o.id)) await this.line.enter(wantOf(o), { wait: true, signal });
+      return this.line.during(o.id, async () => {
+        this.#touch(o);
+        try {
+          const page = await this.#pageOf(o, opens);
+          return await act(page);
+        } catch (e) {
+          if (o.page?.page.isClosed() === true) o.page = null;
+          throw e;
+        } finally {
+          this.#note(o);
+          this.#touch(o);
+          this.#p.pages.used();
+        }
+      });
+    });
+    o.queue = work.catch(() => undefined);
+    return work;
+  }
+
+  async #pageOf(o: OpenTab, opens: boolean): Promise<PageView> {
+    if (o.page !== null && !o.page.page.isClosed()) return o.page;
+    const { address } = o;
+    const making = this.#p.pages.make(o);
+    this.#making.set(o, making);
+    let page: PageView;
+    try {
+      page = await making;
+    } finally {
+      this.#making.delete(o);
+    }
+    // It was closed while its page was being made, and whoever closed it closes that too.
+    if (this.#all.get(o.id) !== o) return this.#gone(o);
+    o.page = page;
+    if (address === '' || opens) return page;
+    o.reopened = true;
+    await this.#p.go(o, page, address);
+    return page;
+  }
+  #gone(o: OpenTab): never {
+    this.get(o.id);
+    throw new XinuError('not_found', 'this tab is closed');
+  }
+  #touch(o: OpenTab): void {
+    o.usedAt = this.#p.clock.now();
+    if (this.#all.get(o.id) === o && o.pin === null) this.#p.leases().touch(o.id);
+  }
+  #note(o: OpenTab): void {
+    const url = o.page?.url;
+    if (url === undefined || url === 'about:blank' || url === o.address || url.startsWith('chrome-error:'))
+      return;
+    o.address = url;
+    if (this.#all.get(o.id) === o) this.#p.leases().note(o.id, { resource: url.slice(0, 2048) });
+  }
+
+  /**
+   * A window that the page of `from` has opened (rule 9). Within the limits it gets a lease of its own; else it is
+   * closed and counted. `make` looks at the page and throws when it may not stay.
+   */
+  async adopt(from: OpenTab, make: (o: OpenTab) => Promise<PageView>): Promise<boolean> {
+    const { runId, space, as, chrome } = from;
+    let mine: OpenTab | null = null;
+    try {
+      const signal = new AbortController().signal;
+      mine = await this.lease({ runId, space, as, chrome }, { wait: false, signal });
+      mine.page = await make(mine);
+      this.#note(mine);
+      from.opened.push(mine.id);
+      return true;
+    } catch {
+      from.closed += 1;
+      if (mine !== null) await this.release(mine.id);
+      return false;
+    }
+  }
+
+  /** Keeps it until then, whatever becomes of its run (rule 11). */
+  pin(id: string, until: number, why: PinReason): void {
+    const o = this.get(id);
+    const others = this.all.filter((x) => x !== o && x.pin !== null && COUNTED.has(x.pin.why));
+    if (COUNTED.has(why) && others.length >= MOST_PINNED)
+      throw new XinuError('lease_limit', 'two tabs wait for the owner already', { reason: 'pin_limit' });
+    this.#p.leases().pin(id, until);
+    o.pin = { why, until };
+  }
+  unpin(id: string): void {
+    const o = this.#all.get(id);
+    if (o?.pin == null) return;
+    o.pin = null;
+    o.usedAt = this.#p.clock.now();
+    this.#p.leases().unpin(id, IDLE_MS);
+    this.line.pass();
+  }
+
+  async release(id: string): Promise<void> {
+    await this.close(id);
+    this.#p.leases().release(id);
+  }
+  /** Its lease has ended, or ends right after. */
+  close(id: string): Promise<void> {
+    const o = this.#all.get(id);
+    if (o === undefined) return Promise.resolve();
+    this.#all.delete(id);
+    if (this.#ends.size >= KEPT_ENDS) this.#ends.delete([...this.#ends.keys()][0] ?? '');
+    this.#ends.set(id, { runId: o.runId, address: o.address });
+    const work = this.#close(o).finally(() => this.#closing.delete(work));
+    this.#closing.add(work);
+    return work;
+  }
+  async #close(o: OpenTab): Promise<void> {
+    this.#p.ended(o);
+    try {
+      const page = o.page ?? (await this.#making.get(o)?.catch(() => null)) ?? null;
+      if (page !== null) await this.#p.pages.close(page);
+      const rest = this.all.some((x) => x.as === 'public' && x.runId === o.runId);
+      if (o.as === 'public' && !rest) await this.#p.pages.endPublic(o.runId);
+    } finally {
+      // The page is closed before the next one gets its place.
+      this.line.leave(o.id);
+      if (this.line.held.length === 0) await this.#p.pages.emptied();
+    }
+  }
+
+  /** Chrome is gone, and nobody asked for it: the leases stand, and what waited for the owner has ended (rule 15). */
+  lostAll(): void {
+    const had = this.all.map((o) => o.id);
+    this.#without(had);
+    this.line.emptied();
+  }
+  #without(ids: readonly string[]): void {
+    for (const id of ids) {
+      const o = this.#all.get(id);
+      if (o === undefined) continue;
+      o.page = null;
+      if (o.pin !== null || o.hold !== null) this.#p.lost(o);
+    }
+  }
+
+  /** Every tab and every wish is over: a pause, or the end of the daemon. */
+  async endAll(): Promise<void> {
+    this.line.stop();
+    const all = this.all;
+    this.#without(all.map((o) => o.id));
+    await Promise.all(all.map((o) => this.release(o.id).catch(() => undefined)));
+    await Promise.all(this.#closing);
+  }
+}
+
+const wantOf = ({ id, runId, chrome, as }: OpenTab): Want => ({
+  ...{ id, runId, chrome, account: as === 'public' ? null : as.account },
+});

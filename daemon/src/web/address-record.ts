@@ -98,6 +98,19 @@ export function differing(given: string, now: string): number {
   return Math.max(1, now.length - start - end);
 }
 
+/** Whether the owner wrote this very address in this thread or in the one that gave it its task. */
+export function isGivenByOwner(r: Reader, threadId: string, url: string): boolean {
+  const asked = plainAddress(url)?.href;
+  const blocks = threadsAbove(r, threadId).flatMap((id) =>
+    messagesIn(r, id).flatMap((m) => (m.own ? m.blocks : [])),
+  );
+  const own = blocks.flatMap((b) => [
+    ...ownWords(b).flatMap((w) => [addressIn(w) ?? [], addressesIn(w)].flat()),
+    ...ownParts(b).flatMap(addressesIn),
+  ]);
+  return asked !== undefined && own.some((u) => plainAddress(u)?.href === asked);
+}
+
 const rankOf = (from: string): number => (from === 'owner' ? 0 : from === 'search' ? 1 : 2);
 
 export class StoredAddresses implements AddressRecord {

@@ -72,6 +72,10 @@ export class Running {
   get key(): string | null {
     return this.#now?.key ?? null;
   }
+  /** The version that answered as it should. */
+  get version(): string | null {
+    return this.#tried;
+  }
   get chrome(): Chrome | null {
     return this.#now?.chrome ?? null;
   }
@@ -174,7 +178,7 @@ export class Running {
       // One that comes late is closed when it comes, and the next one has a folder of its own.
       const end = async (): Promise<void> => {
         await work.catch(() => undefined);
-        await (chrome)?.close();
+        await chrome?.close();
         await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       };
       if (verdict === 'late') void end().catch(() => undefined);
@@ -263,10 +267,10 @@ export class Running {
     [this.#rest, this.#watch] = [null, null];
   }
   /** Closes it and waits until nothing of it is left. Its profile stays. */
-  async close(): Promise<void> {
+  async close(o: { atOnce?: true } = {}): Promise<void> {
     const { chrome } = this;
     this.#gone();
-    await chrome?.close();
+    await chrome?.close(o);
   }
 
   /** Forgets who is signed in there, for the purge of a space. Its accounts' folders lie in the same one. */

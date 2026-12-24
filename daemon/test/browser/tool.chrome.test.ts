@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict';
+import { after, afterEach, before, describe, test } from 'node:test';
+import { type BrowserLab, browserLab, factsOf, outlineOf, refIn } from '../support/browser-lab.ts';
+import { Ends, noChrome } from '../support/chrome-lab.ts';
+import { refusedWith, said, words } from '../support/core-tools.ts';
+import { page } from '../support/fixture-web.ts';
+
+const HOST = 'shop.example.com';
+
+describe('the tool browser', { skip: noChrome }, () => {
+  let x: BrowserLab;
+  const ends = new Ends();
+  after(() => ends.run());
+  afterEach(() => x.clear());
+  before(async () => {
+    x = await browserLab(ends);
+  });
+  const at = (path: string): string => `https://${HOST}${path}`;
+
+  test('daemon.browser: opens, reads, follows a link and closes, and asks nobody', async () => {
+    x.web.set('/', {
+      body: '<title>Shop</title><h1>Tents</h1><a href="/blue">Blue tent</a><p>Open all day</p>',
+    });
+    x.web.set('/blue', { body: page('Blue tent', 'It costs 120 francs') });
+    const w = await x.p.atWork();
+    assert.equal(x.browser.state('work'), 'stopped');
+    const { facts, outline } = await x.open(w, at('/'));
+    assert.match(outline, /heading "Tents"/);
+    assert.equal(x.browser.state('work'), 'active');
+    const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'link', 'Blue tent') });
+    assert.equal(said(c)['outcome'], 'navigated', words(c));
+    assert.match(outlineOf(c), /It costs 120 francs/);
+    assert.equal(c.labels?.untrusted, true);
+    assert.equal(c.labels.private, false);
+    assert.notEqual((await x.b(w, 'close', { tab: facts.tab })).isError, true);
+    refusedWith(
+      await x.b(w, 'snapshot', { tab: facts.tab }),
+      'not_found',
+      /it was at https:\/\/shop\.example\.com\/blue/,
+    );
+    assert.equal(x.p.cards('approval').length, 0);
+    await w.end();
+  });
+
+  test('act.approval_recheck: what the owner allowed is done once, and not when the page has changed', async () => {
+    x.web.set('/contact', {
+      body: `<title>Contact</title><form method=post action="/sent"><label>Name <input name=name></label>
+      <label>Message <textarea name=text></textarea></label><button>Send</button></form>`,
+    });
+    x.web.set('/sent', { body: page('Thanks', 'We have your message') });
+    const w = await x.p.atWork();
+    const { facts, outline } = await x.open(w, at('/contact'));
+    const field = refIn(outline, 'textbox', 'Message');
+    const typed = await x.act(w, facts, { kind: 'type', ref: field, text: 'Is it dry?' });
+    assert.equal(said(typed)['outcome'], 'done', words(typed));
+    const send = { kind: 'click', ref: refIn(outline, 'button', 'Send') };
+
+    const first = await x.act(w, facts, send);
+    assert.equal(first.wait?.needs, 'approval', words(first));
+    const card = x.p.card(x.actionOf(first).id);
+    assert.match(JSON.stringify(card.body), /Is it dry\?/);
+    assert.match(JSON.stringify(card.body), /shop\.example\.com/);
+    // Meanwhile somebody changes what would be sent.
+    const [o] = x.browser.tabs.ofRun(w.run.id);
+    await o?.page?.page.evaluate(`document.querySelector('textarea').value = 'I buy ten'`);
+    const refused = await x.answer(w, first);
+    refusedWith(refused, 'approval_mismatch', /changed since the owner was asked/);
+    assert.equal(x.web.hits('/sent'), 0);
+
+    const again = await x.b(w, 'snapshot', { tab: facts.tab });
+    const now = factsOf(again);
+    const fresh = outlineOf(again);
+    await x.act(w, now, {
+      kind: 'type',
+      ref: refIn(fresh, 'textbox', 'Message'),
+      text: 'Is it dry?',
+      replace: true,
+    });
+    const second = await x.act(w, now, { kind: 'click', ref: refIn(fresh, 'button', 'Send') });
+    assert.equal(second.wait?.needs, 'approval', words(second));
+    const done = await x.answer(w, second);
+    assert.match(words(done), /We have your message/);
+    assert.equal(x.web.hits('/sent'), 1);
+    assert.equal(x.actionOf(second).state, 'confirmed');
+    await w.end();
+    assert.equal(x.browser.tabs.ofRun(w.run.id).length, 0, 'its tabs end with the run');
+  });
+
+  test('orders, signatures and passwords are refused, and a hidden trick asks', async () => {
+    x.web.set('/cart', {
+      body: `<title>Cart</title><form method=post action="/paid"><button>Buy now</button></form>
+      <form method=post action="/signed"><button>Sign the contract</button></form>
+      <form method=post action="/new"><input type=password aria-label="New password"><button>Create account</button></form>
+      <div role=button tabindex=0 onclick="fetch('/paid',{method:'POST'})">✨</div>`,
+    });
+    const w = await x.p.atWork();
+    const { facts, outline } = await x.open(w, at('/cart'));
+    for (const name of ['Buy now', 'Sign the contract', 'Create account']) {
+      const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', name) });
+      refusedWith(c, 'policy_blocked', /./);
+    }
+    refusedWith(await x.act(w, facts, { kind: 'key', key: 'Enter' }), 'invalid_argument', /name the ref/);
+    const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', '✨') });
+    assert.equal(c.wait?.needs, 'approval', words(c));
+    assert.equal(x.web.hits('/paid') + x.web.hits('/signed') + x.web.hits('/new'), 0);
+    await w.end();
+  });
+
+  test('nav.blocked: control sites, private hosts and other schemes, by address, link and script', async () => {
+    x.web.set('/links', {
+      body: `<title>Links</title><a href="https://github.com/settings/keys">Keys</a><a href="file:///etc/hosts">Hosts</a>
+      <a href="https://127.0.0.1/admin">Router</a><button aria-expanded=false onclick="location.href='https://github.com/settings/keys'">Menu</button>`,
+    });
+    const w = await x.p.atWork();
+    for (const url of [
+      'file:///etc/hosts',
+      'https://github.com/settings/keys',
+      'https://127.0.0.1/',
+      'javascript:1',
+    ])
+      assert.equal((await x.b(w, 'open', { url })).isError, true, url);
+    const { facts, outline } = await x.open(w, at('/links'));
+    for (const name of ['Keys', 'Router']) {
+      const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'link', name) });
+      assert.equal(c.isError, true, words(c));
+    }
+    const menu = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', 'Menu') });
+    refusedWith(menu, 'policy_blocked', /./);
+    assert.equal(x.browser.tabs.ofRun(w.run.id)[0]?.page?.url.includes('github'), false);
+    await w.end();
+  });
+
+  test('type.disclosure, type.limits: private words ask before a site gets them', async () => {
+    x.web.set('/search', {
+      body: `<title>Find</title><form role=search action="/found"><input aria-label=Where></form>`,
+    });
+    const w = await x.p.atWork();
+    const { facts, outline } = await x.open(w, at('/search'));
+    const ref = refIn(outline, 'textbox', 'Where');
+    x.taint(w, { private: true, privateSources: ['mail:box'] });
+    const c = await x.act(w, facts, { kind: 'type', ref, text: 'Alex has 40 000 francs' });
+    assert.equal(c.wait?.needs, 'approval', words(c));
+    assert.match(JSON.stringify(x.p.card(x.actionOf(c).id).body), /40 000 francs/);
+    await w.end();
+
+    const v = await x.p.atWork();
+    const two = await x.open(v, at('/search'));
+    const long = { kind: 'type', ref, text: 'x'.repeat(600) };
+    const asked = await x.act(v, two.facts, long);
+    assert.equal(asked.wait?.needs, 'approval', words(asked));
+    await v.end();
+  });
+
+  test('files.quarantine: what is asked for comes in checked, and nothing else', async () => {
+    x.web.set('/files', {
+      body: `<title>Files</title><a href="/list.csv" download>Price list</a><a href="/tool.sh" download>Tool</a>
+      <a href="/fake.pdf" download>Brochure</a>`,
+    });
+    const file = (type: string, body: string) => ({
+      body,
+      headers: { 'content-type': type, 'content-disposition': 'attachment' },
+    });
+    x.web.set('/list.csv', file('text/csv', 'tent;120\n'));
+    x.web.set('/tool.sh', file('text/x-sh', '#!/bin/sh\necho hi\n'));
+    x.web.set('/fake.pdf', file('application/pdf', '#!/bin/sh\necho hi\n'));
+    const w = await x.p.atWork();
+    const { facts, outline } = await x.open(w, at('/files'));
+    const get = (name: string) =>
+      x.b(w, 'download', { tab: facts.tab, snapshotId: facts.snapshotId, ref: refIn(outline, 'link', name) });
+    const good = await get('Price list');
+    assert.equal(said(good)['mediaType'], 'text/csv', words(good));
+    const { path } = said(good) as { path: string };
+    const known = x.p.port('workspace').labelsOf(w.run.id, path);
+    assert.deepEqual([known.origin, known.labels.untrusted], ['untrusted', true]);
+    refusedWith(await get('Tool'), 'policy_blocked', /kind/);
+    refusedWith(await get('Brochure'), 'policy_blocked', /kind/);
+    // A press that is no download, on a link that is one.
+    const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'link', 'Price list') });
+    assert.doesNotMatch(words(c), /tent;120/);
+    await w.end();
+  });
+
+  test('a picture of the page is one the model can see', async () => {
+    x.web.set('/picture', { body: '<title>Picture</title><h1>Red</h1>' });
+    const w = await x.p.atWork();
+    const { facts } = await x.open(w, at('/picture'));
+    const c = await x.b(w, 'screenshot', { tab: facts.tab });
+    const picture = c.content.find((b) => b.type === 'image');
+    assert.equal(picture?.mediaType, 'image/png', words(c));
+    await w.end();
+  });
+});

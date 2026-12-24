@@ -6,7 +6,7 @@ import type { Dom, DomDocument } from './dom.ts';
  * name and its form say, and no address or origin that a rule hangs on is taken from here (`tab.ts`).
  */
 
-export interface RawField {
+export interface RawValue {
   label: string;
   /** `null`: a secret. Then only `isFilled` is told. */
   value: string | null;
@@ -24,7 +24,7 @@ export interface RawForm {
   hasTypedSecret: boolean;
   submits: string[];
   passwordFields: number;
-  fields: RawField[];
+  fields: RawValue[];
 }
 export interface RawControl {
   tag: string;
@@ -194,6 +194,76 @@ export function readControl(el: Dom): RawControl {
     value: secret(pressed) ? '' : filled.slice(0, 2000),
     isChecked: pressed.checked === true || el.getAttribute('aria-checked') === 'true',
     form,
+  };
+}
+
+export interface RawField {
+  label: string;
+  help: string;
+  tag: string;
+  inputType: string;
+  token: string;
+  required: boolean;
+  visible: boolean;
+  options: { value: string; text: string }[] | null;
+  maxLength: number;
+  pattern: string;
+  accept: string;
+  /** Its name or its place in the form, by which it is found again on the next visit. */
+  key: string;
+}
+/** What a person who fills it in can see of one field, beside its value. */
+export function readField(el: Dom): RawField {
+  const cut = (s: unknown, n: number): string =>
+    typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n) : '';
+  const list = (x: ArrayLike<Dom>): Dom[] => Array.prototype.slice.call(x) as Dom[];
+  const by = (name: string): string =>
+    (el.getAttribute(name) ?? '')
+      .split(/\s+/)
+      .map((id) => (id === '' ? '' : (el.ownerDocument.getElementById(id)?.innerText ?? '')))
+      .join(' ');
+  const labels = el.labels == null ? [] : list(el.labels).map((l) => l.innerText ?? '');
+  const group = el.type === 'radio' ? (el.closest('fieldset')?.querySelectorAll('legend')[0] ?? null) : null;
+  const names = [el.getAttribute('aria-label'), by('aria-labelledby'), labels.join(' ')];
+  const label = [...names, el.getAttribute('placeholder'), el.name]
+    .map((x) => cut(x, 200))
+    .find((x) => x !== '');
+  const box = el.getBoundingClientRect();
+  const place = list(el.ownerDocument.querySelectorAll('input, select, textarea, [contenteditable]')).indexOf(
+    el,
+  );
+  const legend = cut(group?.innerText, 200);
+  return {
+    label: legend === '' ? (label ?? '') : `${legend}: ${label ?? ''}`,
+    help: cut(by('aria-describedby'), 500),
+    tag: el.tagName.toLowerCase(),
+    inputType: el.tagName.toLowerCase() === 'input' ? (el.type ?? '') : '',
+    token: cut(el.getAttribute('autocomplete'), 80),
+    required: el.required === true || el.getAttribute('aria-required') === 'true',
+    visible: box.width > 0 && box.height > 0,
+    options:
+      el.options === undefined
+        ? null
+        : (Array.prototype.slice.call(el.options) as { value?: string; text: string }[])
+            .slice(0, 300)
+            .map((x) => ({ value: (x.value ?? '').slice(0, 200), text: cut(x.text, 200) })),
+    maxLength: el.maxLength ?? -1,
+    pattern: el.pattern ?? '',
+    accept: el.accept ?? '',
+    key: `${el.form?.id ?? ''}/${el.name ?? ''}/${el.id}/${place}`,
+  };
+}
+/** The step that a form of several pages says it is at, and what else runs in its document. */
+export function readAround(): { step: string; scripts: string[]; hasFields: boolean } {
+  const list = (s: string): Dom[] => Array.prototype.slice.call(document.querySelectorAll(s)) as Dom[];
+  const step = list('[aria-current=step], [class*=step i][class*=active i], [role=progressbar]')[0];
+  const text = step?.innerText ?? step?.getAttribute('aria-valuetext') ?? '';
+  const own = document.location.origin;
+  const from = list('script[src]').map((x) => /^https?:\/\/[^/]+/.exec(x.src ?? '')?.[0] ?? '');
+  return {
+    step: text.replace(/\s+/g, ' ').trim().slice(0, 200),
+    scripts: from.filter((o, i) => o !== '' && o !== own && from.indexOf(o) === i),
+    hasFields: list('input:not([type=hidden]), select, textarea').length > 0,
   };
 }
 

@@ -18,7 +18,7 @@ export const CHROME_APP = [
   '/Applications/Google Chrome.app',
 ].find((p) => existsSync(p));
 /** On the machines of GitHub a window is in nobody's way; here none may appear. */
-const HEADLESS = process.env['CI'] === undefined;
+export const HEADLESS = process.env['CI'] === undefined;
 export const noChrome = CHROME_APP === undefined ? 'no Chrome on this machine' : false;
 
 export interface ChromeLab {
@@ -92,7 +92,8 @@ export async function chromeLab(
   };
 }
 
-function spki(cert: string): string[] {
+/** The certificate of the invented sites is good for this browser alone. */
+export function spki(cert: string): string[] {
   const der = new X509Certificate(cert).publicKey.export({ type: 'spki', format: 'der' });
   return [`--ignore-certificate-errors-spki-list=${createHash('sha256').update(der).digest('base64')}`];
 }

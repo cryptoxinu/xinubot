@@ -1,0 +1,64 @@
+import type { JsonObject } from '@xinu/proto';
+import type { BrowserAct, ControlClass } from '../../browser/classify.ts';
+import type { Judged } from '../../browser/page/tab.ts';
+import type { Risk } from '../../policy/types.ts';
+
+/** What the owner allows of one act: which control, where, and everything that would be sent with it (rule 23). */
+export interface Shown {
+  act: BrowserAct;
+  now: Judged;
+  /** The address of the page. */
+  url: string;
+  files: readonly { name: string; size: number; sha256: string }[];
+  /** The tool downloads what comes. */
+  downloads: boolean;
+}
+
+const one = (s: string): string => s.replace(/\s+/g, ' ').trim();
+const VERBS: Readonly<Record<BrowserAct['kind'], string>> = {
+  ...{ click: 'Press', hover: 'Point at', type: 'Type into', select: 'Choose in', key: 'Press a key in' },
+  ...{ scroll: 'Scroll', upload: 'Upload to' },
+};
+
+/** Words of ours around those of the page, each in marks of its own. Made anew before the act, it must be the same. */
+export function shownAct({ act, now, url, files, downloads }: Shown): Uint8Array {
+  const { line, facts, raw } = now;
+  const name = one(line?.name ?? '');
+  const seen = one(facts?.visibleText ?? '');
+  const lines = [
+    `${downloads ? 'Download with' : VERBS[act.kind]} ${line?.role ?? 'the page'} “${name}” on ${now.origin}`,
+    `Page: ${url}`,
+  ];
+  if (seen !== '' && seen !== name) lines.push(`It reads: “${seen}”`);
+  if (act.kind === 'key') lines.push(`Key: ${act.key}`);
+  if (act.kind === 'type') lines.push(`Text: ${act.text}`);
+  if (act.kind === 'select') lines.push(`Choice: ${act.values.join(', ')}`);
+  if (now.url !== null) lines.push(`Leads to: ${now.url}`);
+  const form = facts?.form;
+  if (form !== undefined && raw?.form != null) {
+    if (form.actionOrigin !== now.origin) lines.push(`Sends to another site: ${form.actionOrigin}`);
+    for (const f of raw.form.fields) {
+      const value = f.value === null ? (f.isFilled ? '(a secret, filled)' : '(a secret, empty)') : f.value;
+      if (f.isFilled || f.value === null) lines.push(`${one(f.label)}: ${value}`);
+    }
+  }
+  for (const f of files) lines.push(`File: ${f.name}, ${f.size} bytes, ${f.sha256}`);
+  return new TextEncoder().encode(lines.join('\n'));
+}
+
+const RISKS: Readonly<Record<ControlClass, readonly Risk[]>> = {
+  ...{ read: [], write: [], order: ['purchase'], sign: ['sign'], password_change: ['password_change'] },
+  unclassified: ['unclassified_control'],
+};
+export const risksOf = (act: BrowserAct, c: ControlClass): Risk[] => [
+  ...RISKS[c],
+  // A file that leaves is always looked at by the owner.
+  ...(act.kind === 'upload' && c !== 'unclassified' ? (['unclassified_control'] as const) : []),
+];
+
+/** What is signed beside the payload. */
+export const targetOf = (now: Judged, o: { account: string | null; url: string }): JsonObject => ({
+  ...{ origin: now.origin, url: o.url, control: one(now.line?.name ?? '').slice(0, 200) },
+  ...{ role: now.line?.role ?? '', class: now.class },
+  ...(o.account === null ? {} : { account: o.account }),
+});

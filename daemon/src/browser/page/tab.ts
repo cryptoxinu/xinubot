@@ -14,10 +14,18 @@ import {
   classify,
   paymentFacts,
 } from '../classify.ts';
-import type { ChallengeSeen } from '../types.ts';
+import type { ChallengeSeen, FormFacts, FormField } from '../types.ts';
 import { WALL_STATUS, isChallengeFrame } from './challenge-signs.ts';
 import { Guard, type GuardRules } from './guard.ts';
-import { type RawControl, type RawMoney, readControl, readMoney } from './in-page.ts';
+import {
+  type RawControl,
+  type RawField,
+  type RawMoney,
+  readAround,
+  readControl,
+  readField,
+  readMoney,
+} from './in-page.ts';
 import { FIELDS, type Line, isControl, parseOutline, pieceOfOutline, pruned, shown } from './outline.ts';
 
 /** 4,000 tokens, at three characters to one, which is less than a page of names and references needs. */
@@ -31,6 +39,8 @@ const OPEN_MS = 30_000;
 const ACT_MS = 15_000;
 /** Until then what a page loads by itself after it has opened counts to it. */
 const SETTLE_MS = 5000;
+/** On the longest side of a picture. The window has fewer. */
+const MOST_PIXELS = 1280;
 const TYPED_LIKE_A_PERSON = 200;
 
 /** An address, a mark of the last answer to it, and what it began with. */
@@ -151,6 +161,17 @@ export class Tab {
   }
   forget(): void {
     this.#look = null;
+  }
+  /** A check of a known service stands somewhere in the page, as far as can be told without reading it. */
+  get mayAsk(): boolean {
+    return this.page.frames().some((f) => isChallengeFrame(f.url()));
+  }
+  /** Whether a check in the page still waits for its answer. No reference of the last snapshot goes stale. */
+  async isUnsolved(): Promise<boolean> {
+    if (!this.mayAsk) return false;
+    const { said } = await this.#documentsOf();
+    const answers = sum(said.map((d) => d.answers));
+    return answers === 0 || sum(said.map((d) => d.solved)) < answers;
   }
   title(): Promise<string> {
     return withDeadline(this.#p.clock, TELL_MS, this.page.title(), stale).then(
@@ -547,7 +568,12 @@ export class Tab {
     if (at !== undefined) this.#at(at.snapshotId, at.ref);
     await this.#soon(this.page.evaluate(TWO_FRAMES));
     const o = { type: 'png' as const, scale: 'css' as const, timeout: ACT_MS };
-    return target === null ? this.page.screenshot(o) : target.screenshot(o);
+    if (target === null) return this.page.screenshot(o);
+    await target.scrollIntoViewIfNeeded({ timeout: ACT_MS }).catch(() => undefined);
+    const box = await target.boundingBox({ timeout: TELL_MS }).catch(() => null);
+    if (box === null || box.width < 1 || box.height < 1) throw stale();
+    const [width, height] = [Math.min(box.width, MOST_PIXELS), Math.min(box.height, MOST_PIXELS)];
+    return this.page.screenshot({ ...o, fullPage: false, clip: { ...box, width, height } });
   }
 
   /** The elements of the last snapshot with this role and name, by code. */
@@ -577,11 +603,99 @@ export class Tab {
     return text.replace(/\s+/g, ' ').trim().slice(0, 2000);
   }
 
+  /** The text of the one element that the owner has pointed at. Null: it is not there, or there are several. */
+  async one(selector: string): Promise<string | null> {
+    const at = this.page.locator(selector);
+    if ((await this.#soon(at.count())) !== 1) return null;
+    const text = await this.#soon(at.innerText({ timeout: TELL_MS }));
+    return text === null ? null : text.replace(/\s+/g, ' ').trim().slice(0, 500);
+  }
+  /** A field for a password that somebody can see, in whatever frame: a page to sign in at. */
+  async asksForPassword(): Promise<boolean> {
+    const seen = await Promise.all(
+      this.page.frames().map((f) => this.#soon(f.locator('input[type=password]:visible').count())),
+    );
+    return seen.some((n) => (n ?? 0) > 0);
+  }
+
+  /** A password stands in the page now, whoever put it there. */
+  holdsPassword(): Promise<boolean> {
+    return this.#anywhere(
+      `[...document.querySelectorAll('input[type=password]')].some((e) => e.value !== '')`,
+    );
+  }
+  /** Something stands in a field that the page did not put there. */
+  hasTyped(): Promise<boolean> {
+    return this.#anywhere(
+      `[...document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea')].some((e) => e.value !== '' && e.value !== e.defaultValue)`,
+    );
+  }
+  async #anywhere(expression: string): Promise<boolean> {
+    const all = await Promise.all(this.page.frames().map((f) => this.#soon(f.evaluate(expression))));
+    return all.includes(true);
+  }
+
+  /** Every field that a person can fill in on this page, and every control that could send it (L46). */
+  async form(): Promise<FormFacts> {
+    const look = await this.#lookNow();
+    const fn = readField as unknown as (e: unknown) => RawField;
+    const [fields, around] = await Promise.all([
+      Promise.all(
+        [...look.known].map(async ([ref, k]): Promise<FormField[]> => {
+          const { raw, facts, line } = k;
+          if (raw === null || facts === null || look.guarded.has(line.frame ?? '')) return [];
+          if (!['input', 'select', 'textarea'].includes(raw.tag) && !FIELDS.has(line.role)) return [];
+          if (['submit', 'button', 'image', 'reset', 'hidden'].includes(raw.inputType)) return [];
+          const f = await this.#soon(this.page.getByRef(ref).evaluate(fn, undefined, { timeout: TELL_MS }));
+          return f === null ? [] : [fieldOf(ref, facts.origin, f, raw)];
+        }),
+      ),
+      Promise.all(this.page.frames().map((f) => this.#soon(f.evaluate(readAround)).then((x) => ({ f, x })))),
+    ]);
+    const with_ = around.filter(({ f, x }) => x?.hasFields === true && !isChallengeFrame(f.url()));
+    const step = around.map(({ x }) => x?.step ?? '').find((s) => s !== '');
+    const known = [...look.known].filter(([, k]) => !look.guarded.has(k.line.frame ?? ''));
+    const forms = known.flatMap(([, k]) => k.facts?.form ?? []);
+    const { lastRequest } = this;
+    return {
+      ...{ url: this.url, origin: this.origin, fields: fields.flat() },
+      sendsTo: unique(forms.map((f) => f.actionOrigin)),
+      ...(step === undefined ? {} : { stepText: step }),
+      documents: unique(with_.map(({ f }) => originOf(f.url()))),
+      scripts: unique(with_.flatMap(({ x }) => x?.scripts ?? [])),
+      controls: known.flatMap(([ref, k]) =>
+        k.facts === null || FIELDS.has(k.line.role) || k.line.role === 'link'
+          ? []
+          : [{ ref, name: k.line.name, class: this.#classOf(ref, k), submits: k.facts.submits === true }],
+      ),
+      payment: look.money,
+      ...(lastRequest === null ? {} : { lastRequest }),
+    };
+  }
+  #classOf(ref: string, k: Known): ControlClass {
+    return this.#judge(k, { kind: 'click', ref }).class;
+  }
+
+  /** The whole page as it stands, for the owner's records. */
+  async print(): Promise<{ bytes: Uint8Array; mediaType: string }> {
+    await this.#soon(this.page.evaluate(TWO_FRAMES));
+    const { session } = this.#guard;
+    const pdf = await withDeadline(
+      this.#p.clock,
+      ACT_MS,
+      session?.send('Page.printToPDF', { printBackground: true }) ?? Promise.reject(stale()),
+      stale,
+    ).catch(() => null);
+    if (pdf !== null) return { bytes: Buffer.from(pdf.data, 'base64'), mediaType: 'application/pdf' };
+    const bytes = await this.page.screenshot({ type: 'png', scale: 'css', fullPage: true, timeout: ACT_MS });
+    return { bytes, mediaType: 'image/png' };
+  }
+
   /** What code knows of every control of the last snapshot, for a caller that fills a form. */
   controls(): { ref: string; known: Known; class: ControlClass }[] {
     return [...(this.#look?.known ?? [])].map(([ref, known]) => ({
       ...{ ref, known },
-      class: this.#judge(known, { kind: 'click', ref }).class,
+      class: this.#classOf(ref, known),
     }));
   }
   get payment(): PaymentFacts | null {
@@ -593,6 +707,26 @@ export class Tab {
   get guard(): Guard {
     return this.#guard;
   }
+}
+
+const unique = (all: readonly string[]): string[] => [...new Set(all)];
+function fieldOf(ref: string, frameOrigin: string, f: RawField, raw: RawControl): FormField {
+  const value = raw.isSecret
+    ? ''
+    : ['checkbox', 'radio'].includes(f.inputType)
+      ? String(raw.isChecked)
+      : raw.value;
+  return {
+    ...{ ref, key: `${frameOrigin}/${f.key}`, frameOrigin, label: f.label, tag: f.tag },
+    ...{ required: f.required, visible: f.visible, value },
+    ...(f.help === '' ? {} : { help: f.help }),
+    ...(f.inputType === '' ? {} : { inputType: f.inputType }),
+    ...(f.token === '' ? {} : { token: f.token }),
+    ...(f.options === null ? {} : { options: f.options }),
+    ...(f.maxLength < 0 ? {} : { maxLength: f.maxLength }),
+    ...(f.pattern === '' ? {} : { pattern: f.pattern }),
+    ...(f.accept === '' ? {} : { accept: f.accept.split(',').map((a) => a.trim()) }),
+  };
 }
 
 const withoutFocus = (outline: string): string => outline.replaceAll(' [active]', '');

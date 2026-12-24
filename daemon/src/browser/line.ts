@@ -64,6 +64,9 @@ export class Line {
   #look: { cancel(): void } | null = null;
   #passing = false;
   #again = false;
+  /** Accounts that a run keeps for itself, also while it has no tab there. */
+  readonly #kept = new Map<string, string>();
+  #keepers: { account: string; runId: string; granted: () => void; refused: (e: Error) => void }[] = [];
 
   constructor(p: LineParts) {
     this.#p = p;
@@ -97,8 +100,47 @@ export class Line {
     o.signal.addEventListener('abort', stopped, { once: true });
     this.#waiting.push(mine);
     this.pass();
-    if (!o.wait) leave(new XinuError('lease_limit', 'no tab is free now'));
+    if (!o.wait)
+      leave(
+        new XinuError('lease_limit', 'no tab is free now: close one, or open the address in one of yours'),
+      );
     return promise;
+  }
+
+  /** One run at a time acts in the session of an account. Another waits here, as for a tab. */
+  async keepAccount(account: string, runId: string): Promise<{ release(): Promise<void> }> {
+    if (this.#kept.get(account) !== runId) {
+      const { promise, resolve, reject } = Promise.withResolvers<void>();
+      const mine = { account, runId, granted: resolve, refused: reject };
+      this.#keepers.push(mine);
+      const timer = this.#p.clock.setTimer(LONGEST_WAIT_MS, () => {
+        this.#keepers = this.#keepers.filter((k) => k !== mine);
+        reject(busy());
+      });
+      this.pass();
+      await promise.finally(() => timer.cancel());
+    }
+    return {
+      release: () => {
+        if (this.#kept.get(account) === runId) this.#kept.delete(account);
+        this.pass();
+        return Promise.resolve();
+      },
+    };
+  }
+  #isTaken(account: string, run: string): boolean {
+    const by = this.#kept.get(account);
+    return (
+      (by !== undefined && by !== run) || this.held.some((h) => h.account === account && runOf(h) !== run)
+    );
+  }
+  #giveAccounts(): void {
+    for (const k of [...this.#keepers]) {
+      if (this.#isTaken(k.account, k.runId)) continue;
+      this.#keepers = this.#keepers.filter((x) => x !== k);
+      this.#kept.set(k.account, k.runId);
+      k.granted();
+    }
   }
 
   /** The tab is closed, or whoever waited for it has gone. */
@@ -125,6 +167,11 @@ export class Line {
   }
   ofRun(runId: string): string[] {
     return this.held.filter((h) => h.runId === runId).map((h) => h.id);
+  }
+  /** There is no room left, and all of it is with this run. */
+  isFullOf(runId: string): boolean {
+    const mine = this.ofRun(runId).length;
+    return mine === this.#held.size && mine >= Math.min(this.#p.tabs(), TABS_A_RUN);
   }
   of(runId: string): { place: number; since: number } | null {
     const first = this.#waiting.find((w) => w.runId === runId);
@@ -154,6 +201,7 @@ export class Line {
     try {
       while (this.#again) {
         this.#again = false;
+        this.#giveAccounts();
         for (let w = this.#next(); w !== null; w = this.#next()) this.#grant(w);
         if (this.#turn()) this.#again = true;
       }
@@ -201,7 +249,7 @@ export class Line {
       const mine = held.filter((h) => runOf(h) === runOf(w)).length;
       const others = this.#waiting.some((x) => runOf(x) !== runOf(w));
       if (mine >= (others ? TABS_WHILE_OTHERS_WAIT : TABS_A_RUN)) continue;
-      if (w.account !== null && held.some((h) => h.account === w.account && runOf(h) !== runOf(w))) continue;
+      if (w.account !== null && this.#isTaken(w.account, runOf(w))) continue;
       return w;
     }
     return null;
@@ -256,6 +304,9 @@ export class Line {
     this.#look?.cancel();
     this.#look = null;
     for (const w of [...this.#waiting]) w.refused(new XinuError('tool_failed', 'the browser is off'));
+    for (const k of this.#keepers) k.refused(new XinuError('tool_failed', 'the browser is off'));
+    this.#keepers = [];
+    this.#kept.clear();
     this.#held.clear();
   }
 }

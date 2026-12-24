@@ -1,4 +1,5 @@
 import { botsModule } from './bots/module.ts';
+import { type BrowserOptions, browserModule } from './browser/module.ts';
 import { BUILD_KIND } from './build-info.ts';
 import { engineModule } from './engine/module.ts';
 import { type Address, loopback } from './gateway/loopback.ts';
@@ -33,6 +34,8 @@ export const modules = (o: {
   parts: () => Health[];
   /** Only a test gives it: an internet of its own. */
   web?: Pick<WebOptions, 'net' | 'ca'>;
+  /** Only a test gives it: a Chrome without a window. */
+  browser?: Omit<BrowserOptions, 'folder'>;
 }): ModuleEntry[] => [
   { module: storeModule(o) },
   { module: helperModule(o), whenPaused: true },
@@ -47,6 +50,8 @@ export const modules = (o: {
   { module: coreShellModule({ folder: o.dir.root }) },
   { module: skillsModule({ folder: o.dir.root }) },
   { module: webModule({ folder: o.dir.root, ...o.web }) },
+  // A real Chrome for what plain requests cannot do (L17). It starts at the first use and rests after two minutes.
+  { module: browserModule({ folder: o.dir.root, ...o.browser }) },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },

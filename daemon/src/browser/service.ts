@@ -1,0 +1,738 @@
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import type { Labels } from '@xinu/proto';
+import { ACTIVE, type Reader, isPaused } from '../engine/rows.ts';
+import type { Quotas, ResourceLeases } from '../engine/types.ts';
+import { XinuError } from '../errors.ts';
+import type { Helper } from '../helper/client.ts';
+import type { Clock } from '../ports.ts';
+import type { BlobStore, EventRow, Store } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
+import type { Http } from '../web/http.ts';
+import { AdList } from './ad-list.ts';
+import { Challenges } from './challenges.ts';
+import type { ChromeStart, Chrome } from './chrome/chrome.ts';
+import type { BrowserSystem } from './chrome/system.ts';
+import { ChromePages } from './chrome-pages.ts';
+import type { BrowserAct, SiteRule } from './classify.ts';
+import { TabFiles } from './files.ts';
+import type { Judged } from './page/tab.ts';
+import { Running } from './running.ts';
+import { type Site, type SiteConnections, Sites, ownRule } from './sites.ts';
+import { type OpenTab, type PageView, Tabs } from './tabs.ts';
+import type {
+  ActResult,
+  BlobRef,
+  BrowserService,
+  ChallengeEnd,
+  FormFacts,
+  HoldReason,
+  PinReason,
+  QuarantinedFile,
+  RefAt,
+  Snapshot,
+  TabAs,
+  TabLease,
+} from './types.ts';
+
+/**
+ * Whether the browser may work while another account of the Mac is at the screen. Nobody has measured yet that it draws
+ * there (question Q11 of spike E3), so until then it answers `host_locked`.
+ */
+const BROWSER_BEHIND_OTHER_SESSION: boolean = false;
+const MOST_TABS = 3;
+/** Without a good list of advertising hosts three tabs need more memory than there is for them. */
+const WITHOUT_LIST = 1;
+/** An approval ends after an hour, and its tab a little later. */
+const APPROVAL_MS = 65 * 60_000;
+const DAY_MS = 24 * 3_600_000;
+const AWAKE_S = 180;
+const AWAKE_AGAIN_MS = 60_000;
+const MOST_LOAD = 1.5;
+const MOST_PICTURE = 20 * 1024 ** 2;
+const NEVER = new AbortController().signal;
+
+export interface BrowserParts {
+  clock: Clock;
+  /** The data folder. */
+  folder: string;
+  system: BrowserSystem;
+  build: string;
+  app(): string | null;
+  start(o: ChromeStart): Promise<Chrome>;
+  store(): Store;
+  leases(): ResourceLeases;
+  quotas(): Quotas;
+  blobs(): BlobStore;
+  http(): Pick<Http, 'ask'>;
+  helper(): Pick<Helper, 'call'> | null;
+  connections(): SiteConnections | null;
+  /** The load of this Mac for each of its cores. */
+  load(): number;
+  tell(state: 'ok' | 'degraded' | 'critical', text: string): void;
+  failed(what: string, e: unknown): void;
+}
+interface Who {
+  bot: string;
+  space: string;
+}
+/** An act as it is asked for, and what has to hold right before it is done. */
+export interface Order {
+  id: string;
+  act: BrowserAct;
+  files?: readonly { name: string; data: Uint8Array }[];
+  /** Called with what the control is at this moment. It throws when that is not what was allowed. */
+  check(now: Judged, page: PageView): void;
+}
+
+/** Everything that the browser does for a run, for the owner and for other lanes (07, section 7). */
+export class Browser implements BrowserService {
+  readonly #p: BrowserParts;
+  readonly ads: AdList;
+  readonly sites: Sites;
+  readonly tabs: Tabs;
+  readonly running: Running;
+  readonly challenges: Challenges;
+  readonly files: TabFiles;
+  readonly #pages: ChromePages;
+  /** Tabs at a site whose advertising the owner lets through. */
+  readonly #withAds = new Set<string>();
+  /** Origins without encryption that the owner has allowed, for each tab. */
+  readonly #plain = new Map<string, Set<string>>();
+  #rules: ((runId: string, origin: string) => SiteRule | null) | null = null;
+  #planned: ((runId: string, origin: string, text: string) => boolean) | null = null;
+  #isReady = false;
+  /** When somebody last did something in a tab. */
+  usedAt = -Infinity;
+  #awakeAt = -Infinity;
+  #watchers = 0;
+  /** Spaces whose browser the owner has taken over: nobody else reads or does anything there. */
+  readonly #frozen = new Set<string>();
+  /** Which tab was acted on last in a space, for whoever looks (rule 43). */
+  readonly #last = new Map<string, string>();
+  readonly #listeners = new Set<() => void>();
+  readonly #stop = new AbortController();
+
+  constructor(p: BrowserParts) {
+    this.#p = p;
+    const { clock, folder } = p;
+    const store = (): Store => p.store();
+    this.ads = new AdList({
+      ...{ file: join(folder, 'browser', 'ad-hosts.txt'), clock, http: () => p.http() },
+      room: () => p.quotas().assertRoom('browser'),
+    });
+    this.sites = new Sites({ clock, store, connections: () => p.connections() });
+    this.files = new TabFiles({
+      ...{ clock, quarantine: join(folder, 'quarantine'), scratch: join(folder, 'run', 'browser') },
+      room: () => p.quotas().assertRoom('browser'),
+    });
+    this.running = new Running({
+      ...{ clock, system: p.system, build: p.build, app: () => p.app(), start: (o) => p.start(o) },
+      ...{ profiles: join(folder, 'profiles'), downloads: this.files.downloads, tryOut },
+      refuses: (host) => this.#withAds.size === 0 && this.ads.has(host),
+      inUse: () => this.tabs.inUse,
+      isCalm: () => p.load() < MOST_LOAD,
+      lost: () => this.#lost(),
+      tell: (state, text) => p.tell(state, text),
+    });
+    this.#pages = new ChromePages({
+      ...{ clock, running: this.running },
+      why: (o, url) => this.#why(o, url),
+      isPlanned: (o, origin, text) => this.isPlanned(o, origin, text),
+      siteRule: (o, origin) => this.#ruleOf(o, origin),
+      adopt: (from, make) => this.tabs.adopt(from, make),
+      lost: () => this.#lost(),
+      born: (page) => this.files.watch(page),
+    });
+    this.tabs = new Tabs({
+      ...{ clock, leases: () => p.leases(), pages: this.#pages },
+      most: () => (this.ads.state.good && this.#withAds.size === 0 ? MOST_TABS : WITHOUT_LIST),
+      isWatched: () => this.#watchers > 0,
+      go: (o, page, url) => this.#go(o, page, url),
+      lost: (o) => this.challenges.lost(o.id),
+      ended: (o) => {
+        this.challenges.lost(o.id, 'superseded');
+        this.#withAds.delete(o.id);
+        this.#plain.delete(o.id);
+        void this.files.ended(o.id).catch((e: unknown) => p.failed('browser.files', e));
+        this.#changed();
+      },
+    });
+    this.challenges = new Challenges({
+      ...{ clock, store },
+      pin: (id, until, why) => this.tabs.pin(id, until, why),
+      unpin: (id) => this.tabs.unpin(id),
+      isOver: (o, kind, asked) => (kind === 'challenge' ? this.#isPassed(o) : this.#isSignedIn(o, asked)),
+    });
+  }
+
+  // What must hold before anything opens.
+
+  #read<T>(fn: (r: Reader) => T): T {
+    return this.#p.store().readTx(fn);
+  }
+  whoIs(runId: string): Who {
+    const row = this.#read((r) =>
+      r
+        .prepare(
+          'SELECT t.bot, t.space, r.state FROM runs r JOIN threads t ON t.id = r.thread_id WHERE r.id = ?',
+        )
+        .get([runId]),
+    );
+    if (row === undefined) throw new XinuError('not_found', 'there is no such run');
+    return { bot: String(row['bot']), space: String(row['space']) };
+  }
+  /** The signed-in site of this tab, when its bot may still use it. Null: a public tab. */
+  siteOf(o: OpenTab): Site | null {
+    if (o.as === 'public') return null;
+    const bot = o.runId === null ? null : this.whoIs(o.runId).bot;
+    const isSigningIn = o.hold === 'owner_sign_in';
+    return this.sites.need(o.as.account, {
+      bot,
+      space: o.space,
+      ...(isSigningIn ? { signingIn: true } : {}),
+    });
+  }
+  async #mayWork(): Promise<void> {
+    if (this.#read(isPaused)) throw new XinuError('paused', 'Xinu Bot is paused');
+    const { why } = this.running;
+    if (why !== null) throw new XinuError('tool_failed', why);
+    this.#p.quotas().assertRoom('browser');
+    if (!this.#isReady) {
+      this.#isReady = true;
+      this.ads.load();
+    }
+    void this.ads.refresh(this.#stop.signal);
+    if (BROWSER_BEHIND_OTHER_SESSION) return;
+    // One that cannot say it is asked again the next time; nothing hangs on its answer but this.
+    const s = await this.#p
+      .helper()
+      ?.call('system.session_state', {})
+      .catch(() => null);
+    if (s != null && !s.onConsole)
+      throw new XinuError('host_locked', 'another account is at the screen of the Mac, so the browser waits');
+  }
+  #why(o: OpenTab, url: URL): string | null {
+    let site: Site | null;
+    try {
+      site = this.siteOf(o);
+    } catch (e) {
+      return e instanceof XinuError ? e.message : 'this site may not be used now';
+    }
+    const why = this.sites.why(url, site);
+    if (why !== null || url.protocol !== 'http:') return why;
+    return this.#plain.get(o.id)?.has(url.origin) === true
+      ? null
+      : 'it is not encrypted; the owner can allow it';
+  }
+  #ruleOf(o: OpenTab, origin: string): SiteRule {
+    const own = this.#read((r) => ownRule(r, origin));
+    const given = o.runId === null ? null : (this.#rules?.(o.runId, origin) ?? null);
+    const allow = [...(own.allow ?? []), ...(given?.allow ?? [])];
+    return {
+      ...(own.alwaysAsk === true || given?.alwaysAsk === true ? { alwaysAsk: true } : {}),
+      ...(allow.length === 0 ? {} : { allow }),
+    };
+  }
+
+  /** Code fixed this text for this site before any page was read (R-378). */
+  isPlanned(o: OpenTab, origin: string, text: string): boolean {
+    return o.runId !== null && this.#planned?.(o.runId, origin, text) === true;
+  }
+
+  // Tabs.
+
+  async take(
+    w: { runId: string | null; space: string; as: TabAs; signingIn?: true },
+    o: { wait?: boolean; signal?: AbortSignal } = {},
+  ): Promise<OpenTab> {
+    const { runId, space, as } = w;
+    let chrome = space;
+    if (as !== 'public') {
+      const bot = runId === null ? null : this.whoIs(runId).bot;
+      const site = this.sites.need(as.account, { bot, space, ...(w.signingIn ? { signingIn: true } : {}) });
+      chrome = this.sites.profileOf(site);
+    }
+    await this.#mayWork();
+    const { signal = NEVER } = o;
+    // Whoever has every tab itself would wait for itself.
+    const wait = o.wait !== false && !(runId !== null && this.tabs.line.isFullOf(runId));
+    const tab = await this.tabs.lease({ runId, space, as, chrome }, { wait, signal });
+    this.#changed();
+    return tab;
+  }
+
+  /** Does something in a tab, after what has to hold for it. An account is looked at again after an hour (rule 40). */
+  #in<T>(o: OpenTab, act: (page: PageView) => Promise<T>, more: InTab = {}): Promise<T> {
+    this.#stayAwake(o);
+    this.usedAt = this.#p.clock.now();
+    return this.tabs.use(
+      o,
+      async (page) => {
+        if (this.#frozen.has(o.space) && more.asOwner !== true)
+          throw new XinuError('conflict', 'the owner has the browser now', { reason: 'owner_in_control' });
+        if (o.runId !== null) this.#last.set(o.space, o.id);
+        const site = this.siteOf(o);
+        if (site !== null && more.opens !== true && more.asOwner !== true && !this.sites.isKnown(site)) {
+          const { url } = page;
+          await this.#identify(o, site, page);
+          if (site.identity !== null) {
+            await this.#go(o, page, url);
+            o.reopened = true;
+          }
+        }
+        return act(page);
+      },
+      { signal: this.#stop.signal, ...more },
+    );
+  }
+  async #identify(o: OpenTab, site: Site, page: PageView): Promise<void> {
+    try {
+      await this.sites.identify(site, page);
+    } catch (e) {
+      // Of somebody else's session nothing is left to be read.
+      if (!(e instanceof XinuError && e.code === 'challenge')) {
+        await page.page.goto('about:blank').catch(() => undefined);
+        o.address = '';
+      }
+      throw e;
+    }
+  }
+  /** Opens an address in the page, with whatever has to be known before (rules 24, 25 and 40). */
+  async #go(o: OpenTab, page: PageView, url: string): Promise<void> {
+    const to = URL.parse(url);
+    if (to === null) throw new XinuError('invalid_argument', 'this is no address');
+    const why = this.#why(o, to);
+    if (why !== null)
+      throw new XinuError('policy_blocked', `not opened: ${why}`, { address: url.slice(0, 500) });
+    const site = this.siteOf(o);
+    const isSigningIn = o.hold === 'owner_sign_in';
+    if (site !== null && !isSigningIn) await this.#identify(o, site, page);
+    if (this.#read((r) => ownRule(r, to.origin)).ads) this.#withAds.add(o.id);
+    else this.#withAds.delete(o.id);
+    try {
+      await page.open(url);
+    } catch (e) {
+      // It leads away from the site of the account, as it does when the session is over.
+      const isAway = e instanceof XinuError && e.code === 'policy_blocked' && e.details?.['address'] !== url;
+      if (site === null || isSigningIn || !isAway) throw e;
+      this.sites.forget(site.account);
+      throw new XinuError(
+        'needs_sign_in',
+        `${site.label} leads to another address: it may want a new sign-in`,
+        {
+          ...e.details,
+        },
+      );
+    }
+    if (site !== null && !isSigningIn && (await page.asksForPassword())) {
+      this.sites.forget(site.account);
+      throw new XinuError('needs_sign_in', `${site.label} asks for a password: use sign_in`);
+    }
+    o.title = await page.title();
+  }
+
+  /** Opens an address in this tab and reads it. */
+  visit(o: OpenTab, url: string, more: { signal?: AbortSignal; plain?: true } = {}): Promise<Snapshot> {
+    const origin = URL.parse(url)?.origin;
+    if (more.plain === true && origin !== undefined)
+      this.#plain.set(o.id, new Set([...(this.#plain.get(o.id) ?? []), origin]));
+    const host = URL.parse(url)?.host ?? '';
+    if (this.challenges.isTooMany(o.runId, host))
+      throw new XinuError('challenge', 'this site asked for a person three times, so it is not opened again');
+    return this.#in(
+      o,
+      async (page) => {
+        await this.#go(o, page, url);
+        return this.#seen(o, page);
+      },
+      { opens: true, ...(more.signal === undefined ? {} : { signal: more.signal }) },
+    );
+  }
+  async #seen(o: OpenTab, page: PageView, at: { scope?: string; offset?: number } = {}): Promise<Snapshot> {
+    const seen = await page.snapshot(at);
+    o.title = seen.title;
+    const { reopened } = o;
+    o.reopened = false;
+    this.#changed();
+    return { ...seen, tab: o.id, ...(reopened ? { reopened: true } : {}) };
+  }
+  look(o: OpenTab, at: { scope?: string; offset?: number; signal?: AbortSignal } = {}): Promise<Snapshot> {
+    const { signal } = at;
+    const where = {
+      ...(at.scope === undefined ? {} : { scope: at.scope }),
+      ...(at.offset === undefined ? {} : { offset: at.offset }),
+    };
+    return this.#in(o, (page) => this.#seen(o, page, where), signal === undefined ? {} : { signal });
+  }
+
+  /** What the act is by the snapshot it names, at once and without a question to the page. */
+  judged(o: OpenTab, id: string, act: BrowserAct): Judged {
+    if (o.page === null) throw new XinuError('stale_reference', 'the page is gone: take a new snapshot');
+    return o.page.judged(id, act);
+  }
+  judge(o: OpenTab, id: string, act: BrowserAct, signal: AbortSignal): Promise<Judged> {
+    return this.#in(o, (page) => page.judgedNow(id, act), { signal });
+  }
+  /** A check in the page stands before what this act would send (rule 30). */
+  standsBefore(o: OpenTab, id: string, act: BrowserAct): boolean {
+    const { page } = o;
+    if (page?.challenge?.kind !== 'embedded' || page.challenge.solved) return false;
+    const { facts } = page.judged(id, act);
+    return (
+      facts?.submits === true || (act.kind === 'key' && act.key === 'Enter' && facts?.form !== undefined)
+    );
+  }
+  isStillUnsolved(o: OpenTab): Promise<boolean> {
+    return this.#in(o, (page) => page.isUnsolved());
+  }
+
+  /** Judges it anew, asks whoever allowed it, and does it. Nothing comes between the three. */
+  carry(o: OpenTab, order: Order, signal: AbortSignal = NEVER): Promise<ActResult & { seen?: Snapshot }> {
+    const { id, act, files = [] } = order;
+    return this.#in(
+      o,
+      async (page) => {
+        order.check(await page.judgedNow(id, act), page);
+        const paths = files.length === 0 ? [] : await this.files.lay(o.id, files);
+        [o.opened, o.closed] = [[], 0];
+        const done = await page.act(id, act, paths);
+        if (this.siteOf(o) !== null && done.outcome === 'navigated' && (await page.asksForPassword()))
+          this.#endedSession(o);
+        const seen = done.outcome === 'navigated' || page.mayAsk ? { seen: await this.#seen(o, page) } : {};
+        o.title = await page.title();
+        return {
+          ...{ ...done, url: page.url, title: o.title, ...seen },
+          ...(o.opened.length === 0 ? {} : { popups: [...o.opened] }),
+          ...(o.closed === 0 ? {} : { closedPopups: o.closed }),
+        };
+      },
+      { signal },
+    );
+  }
+  #endedSession(o: OpenTab): never {
+    if (o.as !== 'public') this.sites.forget(o.as.account);
+    throw new XinuError('needs_sign_in', 'the site asks for a password now: use sign_in');
+  }
+  fetch(o: OpenTab, order: Order, signal: AbortSignal = NEVER): Promise<QuarantinedFile> {
+    return this.#in(
+      o,
+      async (page) => {
+        order.check(await page.judgedNow(order.id, order.act), page);
+        return this.files.take(page, o.runId ?? 'owner', () => page.act(order.id, order.act));
+      },
+      { signal },
+    );
+  }
+  shoot(o: OpenTab, at?: RefAt, signal: AbortSignal = NEVER): Promise<BlobRef> {
+    return this.#in(o, async (page) => this.#kept(o, await page.picture(at), 'image/png'), { signal });
+  }
+  async #kept(o: OpenTab, bytes: Uint8Array, mediaType: string): Promise<BlobRef> {
+    const about = { mediaType, origin: 'untrusted' as const, labels: this.labelsOf(o) };
+    const { sha256, size } = await this.#p
+      .blobs()
+      .put(Readable.from([bytes]), { ...about, maxBytes: MOST_PICTURE });
+    return { sha256, size, mediaType };
+  }
+  /** Of whatever comes from this tab: strangers wrote it, and a signed-in site shows what is the owner's. */
+  labelsOf({ as, space }: OpenTab): Labels {
+    const mine = as === 'public' ? {} : { private: true, privateSources: [`account:${as.account}`] };
+    return { ...NONE, spaces: [space], untrusted: true, ...mine };
+  }
+  async drop(o: OpenTab): Promise<void> {
+    await this.tabs.release(o.id);
+  }
+
+  // The owner's part.
+
+  async #isPassed(o: OpenTab): Promise<boolean> {
+    return this.#in(
+      o,
+      async (page) => {
+        const seen = await page.snapshot();
+        return seen.challenge === undefined || seen.challenge.solved;
+      },
+      { holder: true, asOwner: true },
+    );
+  }
+  async #isSignedIn(o: OpenTab, asked: boolean): Promise<boolean> {
+    if (!asked) return false;
+    return this.#in(
+      o,
+      async (page) => {
+        const site = this.siteOf(o);
+        if (site === null || (await this.sites.claim(site, page))) return true;
+        await page.open(site.signInUrl);
+        return false;
+      },
+      { holder: true, asOwner: true },
+    );
+  }
+  /** Opens the page to sign in at, for the owner alone: nobody reads it (rules 32 and 33). */
+  async bySignIn(o: OpenTab, site: Site, signal: AbortSignal): Promise<{ cardId: string; until: number }> {
+    o.hold = 'owner_sign_in';
+    await this.#in(o, (page) => page.open(site.signInUrl), {
+      opens: true,
+      holder: true,
+      asOwner: true,
+      signal,
+    });
+    await this.#toFront(o);
+    const { cardId, until } = this.challenges.signIn(o, site.account);
+    return { cardId, until };
+  }
+  async signedIn(o: OpenTab): Promise<void> {
+    o.hold = null;
+    await this.#in(o, () => Promise.resolve());
+  }
+  /** Whether the right person is signed in there already. Nothing of the page is told. */
+  async isSignedIn(o: OpenTab, site: Site, signal: AbortSignal): Promise<boolean> {
+    if (!site.isSignedIn || site.identity === null) return false;
+    try {
+      await this.#in(o, (page) => this.#identify(o, site, page), { opens: true, signal });
+      return true;
+    } catch (e) {
+      if (e instanceof XinuError && e.code === 'needs_sign_in') return false;
+      throw e;
+    }
+  }
+  /** One card for the check on this page; the bot sends nothing to it until it is over. */
+  async byOwner(o: OpenTab): Promise<{ cardId: string; until: number }> {
+    const { cardId, until } = this.challenges.ask(o);
+    await this.#toFront(o);
+    return { cardId, until };
+  }
+  /** Of the tabs in its window. The window itself stays where it is (rule 43). */
+  async #toFront(o: OpenTab): Promise<void> {
+    this.#last.set(o.space, o.id);
+    await o.page?.page.bringToFront().catch(() => undefined);
+    this.#changed();
+  }
+
+  // What happens beside a run.
+
+  #lost(): void {
+    this.sites.forget();
+    this.tabs.lostAll();
+    this.#changed();
+  }
+  /** The daemon calls it with what was committed. */
+  saw(events: readonly EventRow[]): void {
+    for (const e of events) {
+      if (e.type === 'system.paused')
+        void this.pause().catch((x: unknown) => this.#p.failed('browser.pause', x));
+      if (e.type !== 'run.state') continue;
+      const { runId, state, needs } = e.payload as { runId: string; state: string; needs?: string };
+      const mine = this.tabs.ofRun(runId);
+      if (mine.length === 0 && ACTIVE.includes(state as never)) continue;
+      // After the transaction whose events these are.
+      queueMicrotask(() => this.#follow(runId, state, needs));
+    }
+  }
+  #follow(runId: string, state: string, needs: string | undefined): void {
+    try {
+      const isActive = ACTIVE.includes(state as never);
+      if (!isActive) this.files.forget(runId);
+      for (const o of this.tabs.ofRun(runId)) {
+        if (!isActive) void this.drop(o).catch((e: unknown) => this.#p.failed('browser.close', e));
+        else if (needs === 'approval' && o.pin === null)
+          this.tabs.pin(o.id, this.#p.clock.now() + APPROVAL_MS, 'approval');
+        else if (needs !== 'approval' && o.pin?.why === 'approval') this.tabs.unpin(o.id);
+      }
+    } catch (e) {
+      this.#p.failed('browser.follow', e);
+    }
+  }
+  /** Within two seconds nothing of it is left (rule 16). */
+  async pause(): Promise<void> {
+    const closing = this.running.close({ atOnce: true });
+    await this.tabs.endAll();
+    await closing;
+    this.sites.forget();
+    this.#changed();
+  }
+  #stayAwake(o: OpenTab): void {
+    const now = this.#p.clock.elapsed();
+    if (o.runId === null || now - this.#awakeAt < AWAKE_AGAIN_MS) return;
+    this.#awakeAt = now;
+    void this.#p
+      .helper()
+      ?.call('system.keep_awake', { on: true, reason: 'run', ttlSeconds: AWAKE_S })
+      .catch(() => undefined);
+  }
+  async begin(): Promise<void> {
+    this.challenges.begin();
+    // Pinned ones of a process that is gone: their pages went with it.
+    const left = this.#read((r) => r.prepare("SELECT id FROM leases WHERE kind = 'tab'").all());
+    for (const { id } of left) this.#p.leases().release(String(id));
+    await Promise.all([this.running.tidy(), this.files.tidy(this.#p.clock.now(), true)]);
+  }
+  async stop(): Promise<void> {
+    this.#stop.abort(new XinuError('tool_failed', 'the browser is off'));
+    this.challenges.stop();
+    await this.running.stop();
+    await this.tabs.endAll();
+  }
+
+  // The view of L54: which tab, and whether somebody looks.
+
+  onChange(fn: () => void): () => void {
+    this.#listeners.add(fn);
+    return () => this.#listeners.delete(fn);
+  }
+  #changed(): void {
+    for (const fn of this.#listeners) fn();
+  }
+  /** The tab that the owner sees of this space (rule 43). */
+  shown(space: string): OpenTab | null {
+    const all = this.tabs.all.filter((o) => o.space === space && this.tabs.line.holds(o.id));
+    return all.find((o) => o.id === this.#last.get(space)) ?? all.at(-1) ?? null;
+  }
+  /** The owner takes over, or gives back. The tabs of its runs stay for as long as that lasts. */
+  freeze(space: string, on: boolean): void {
+    if (on) this.#frozen.add(space);
+    else this.#frozen.delete(space);
+    for (const o of this.tabs.all.filter((x) => x.space === space)) {
+      if (on && o.pin === null) this.tabs.pin(o.id, this.#p.clock.now() + DAY_MS, 'owner');
+      if (!on && o.pin?.why === 'owner') this.tabs.unpin(o.id);
+    }
+  }
+  /** While somebody looks nothing is closed for rest. */
+  watch(): () => void {
+    let isOver = false;
+    this.#watchers += 1;
+    return () => {
+      if (isOver) return;
+      isOver = true;
+      this.#watchers -= 1;
+      this.tabs.line.pass();
+      this.running.used();
+    };
+  }
+
+  // The contract, by leases.
+
+  #of(l: TabLease): OpenTab {
+    return this.tabs.get(l.id);
+  }
+  async lease(
+    runId: string,
+    as: TabAs,
+    { space, ...o }: { wait?: boolean; signal?: AbortSignal; space?: string } = {},
+  ): Promise<TabLease> {
+    const own = this.whoIs(runId).space;
+    if (space !== undefined && space !== own)
+      throw new XinuError('policy_blocked', 'a run opens tabs in its own space');
+    return this.tabs.view(await this.take({ runId, space: own, as }, o));
+  }
+  async release(id: string): Promise<void> {
+    await this.tabs.release(id);
+  }
+  open(l: TabLease, url: string): Promise<Snapshot> {
+    return this.visit(this.#of(l), url);
+  }
+  snapshot(l: TabLease, o?: { scope?: string; offset?: number }): Promise<Snapshot> {
+    return this.look(this.#of(l), o);
+  }
+  /** For code of ours that has the owner's word for it already. An order, a signature and a password stay refused. */
+  act(l: TabLease, id: string, act: BrowserAct): Promise<ActResult> {
+    return this.carry(this.#of(l), { id, act, check: notOwnersAlone });
+  }
+  screenshot(l: TabLease, at?: RefAt): Promise<BlobRef> {
+    return this.shoot(this.#of(l), at);
+  }
+  download(l: TabLease, at: RefAt): Promise<QuarantinedFile> {
+    const act: BrowserAct = { kind: 'click', ref: at.ref };
+    return this.fetch(this.#of(l), { id: at.snapshotId, act, check: notOwnersAlone });
+  }
+  state(space: string): 'active' | 'grace' | 'stopped' {
+    return this.running.state(space);
+  }
+  pin(id: string, until: number, why: PinReason): void {
+    this.tabs.pin(id, until, why);
+  }
+  unpin(id: string): void {
+    this.tabs.unpin(id);
+  }
+  /** Reads something of a page by code of ours, for the search pages of the ladder. */
+  readBy<T>(o: OpenTab, fn: (page: PageView) => Promise<T>, signal: AbortSignal): Promise<T> {
+    return this.#in(o, fn, { signal });
+  }
+  form(l: TabLease): Promise<FormFacts> {
+    return this.#in(this.#of(l), (page) => page.form());
+  }
+  capture(l: TabLease): Promise<BlobRef> {
+    const o = this.#of(l);
+    return this.#in(o, async (page) => {
+      const { bytes, mediaType } = await page.print();
+      return this.#kept(o, bytes, mediaType);
+    });
+  }
+  async showChallenge(l: TabLease, o: { cardId?: string; until: number }): Promise<ChallengeEnd> {
+    const tab = this.#of(l);
+    const { end } = this.challenges.ask(tab, o);
+    await this.#toFront(tab);
+    return end.promise;
+  }
+  hold(id: string, why: HoldReason): Promise<{ release(): Promise<void> }> {
+    const o = this.tabs.get(id);
+    if (o.hold !== null) throw new XinuError('lease_limit', 'somebody holds this tab', { reason: o.hold });
+    o.hold = why;
+    return Promise.resolve({
+      release: () => {
+        o.hold = null;
+        return Promise.resolve();
+      },
+    });
+  }
+  async clearProfile(space: string): Promise<void> {
+    await Promise.all(this.tabs.all.filter((o) => o.space === space).map((o) => this.drop(o)));
+    this.sites.forget();
+    await this.running.clear(space);
+  }
+  registerSiteRules(fn: (runId: string, origin: string) => SiteRule | null): void {
+    if (this.#rules !== null) throw new XinuError('conflict', 'somebody gives the rules of sites already');
+    this.#rules = fn;
+  }
+  registerPlanned(fn: (runId: string, origin: string, text: string) => boolean): void {
+    if (this.#planned !== null) throw new XinuError('conflict', 'somebody knows the planned texts already');
+    this.#planned = fn;
+  }
+  async locate(l: TabLease, by: { role: string; name: string; within?: string }): Promise<RefAt[]> {
+    return this.#in(this.#of(l), (page) => Promise.resolve(page.locate(by)));
+  }
+  async text(l: TabLease, at: RefAt): Promise<{ text: string; labels: Labels }> {
+    const o = this.#of(l);
+    return { text: await this.#in(o, (page) => page.text(at)), labels: this.labelsOf(o) };
+  }
+  line(runId: string): { place: number; since: number } | null {
+    return this.tabs.line.of(runId);
+  }
+  holdAccount(account: string, runId: string): Promise<{ release(): Promise<void> }> {
+    return this.tabs.line.keepAccount(account, runId);
+  }
+}
+interface InTab {
+  opens?: boolean;
+  holder?: boolean;
+  /** For the owner alone: nothing of the page goes to anybody. */
+  asOwner?: boolean;
+  signal?: AbortSignal;
+}
+
+function notOwnersAlone(now: Judged): void {
+  if (['order', 'sign', 'password_change'].includes(now.class))
+    throw new XinuError('policy_blocked', `the owner does this by hand: ${now.reason}`);
+}
+
+/** A page of ours without the network, read as every other page is (rule 42). */
+async function tryOut(chrome: Chrome): Promise<boolean> {
+  const page = await chrome.profile.newPage();
+  try {
+    await page.setContent('<title>Check</title><button>Ready</button>');
+    const outline = await page.ariaSnapshot({ mode: 'ai' });
+    return /button "Ready" \[ref=e\d+\]/.test(outline) && (await page.title()) === 'Check';
+  } finally {
+    await page.close().catch(() => undefined);
+  }
+}

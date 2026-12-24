@@ -99,7 +99,8 @@ export interface FormFacts {
   lastRequest?: { status: number; method: string };
 }
 export type HoldReason = 'fill' | 'owner_sign_in' | 'owner';
-export type PinReason = 'challenge' | 'approval' | 'sign_in' | 'errand';
+/** `owner`: the owner has taken the browser over. */
+export type PinReason = 'challenge' | 'approval' | 'sign_in' | 'errand' | 'owner';
 export type ChallengeEnd = 'solved' | 'lost' | 'expired';
 
 /** What other lanes ask of the browser. */

@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import { after, afterEach, before, describe, test } from 'node:test';
+import { type BrowserLab, browserLab, factsOf, outlineOf, refIn } from '../support/browser-lab.ts';
+import { Ends, noChrome } from '../support/chrome-lab.ts';
+import { refusedWith, said, words } from '../support/core-tools.ts';
+import { page } from '../support/fixture-web.ts';
+import { codeIs, randomFrom } from '../support/temp-store.ts';
+
+const CHECK = 'challenges.cloudflare.com';
+const url = (path: string): string => `https://shop.example.com${path}`;
+
+/** A site that asks whether somebody is a person. No real one is asked, and nothing here answers for the owner. */
+describe('a site asks for a person', { skip: noChrome }, () => {
+  let x: BrowserLab;
+  let isPassed = false;
+  let touched = 0;
+  const ends = new Ends();
+  after(() => ends.run());
+  afterEach(() => x.clear());
+  before(async () => {
+    x = await browserLab(ends);
+    x.web.net.names.set(CHECK, ['45.20.0.1']);
+    x.web.set(`${CHECK}/turnstile/x`, {
+      headers: { 'content-type': 'text/html', 'access-control-allow-origin': '*' },
+      body: `<input type=checkbox aria-label="I am a person">
+        <script>for (const e of ['pointerdown','keydown','focus','input','mousemove','wheel'])
+          addEventListener(e, () => fetch('/touched'), true)</script>`,
+    });
+    x.web.set(`${CHECK}/touched`, () => {
+      touched += 1;
+      return { body: '' };
+    });
+    x.web.set('/guarded', () =>
+      isPassed
+        ? { body: page('Tents', 'The blue tent costs 120 francs') }
+        : {
+            ...{ status: 403, headers: { 'content-type': 'text/html', 'cf-mitigated': 'challenge' } },
+            body: `<title>Just a moment</title><h1>Are you a person?</h1><iframe src="https://${CHECK}/turnstile/x"></iframe>`,
+          },
+    );
+    x.web.set('/form', {
+      body: `<title>Ask</title><form method=post action="/sent"><label>Name <input name=name></label>
+        <label>Town <input name=town></label><iframe title=Check src="https://${CHECK}/turnstile/x"></iframe>
+        <input type=hidden name=cf-turnstile-response><button>Send</button></form>`,
+    });
+    x.web.set('/sent', { body: page('Thanks', 'We have it') });
+  });
+  const open = () => x.p.cards('challenge').filter((c) => c.state === 'open');
+
+  test('challenge.resume: one card, nothing is sent to the page, and the run goes on after the owner', async () => {
+    isPassed = false;
+    const w = await x.p.atWork();
+    const c = await x.b(w, 'open', { url: url('/guarded') });
+    assert.equal(c.wait?.needs, 'challenge', words(c));
+    const { tab } = said(c) as { tab: string };
+    const [card, ...more] = open();
+    assert.ok(card !== undefined && more.length === 0);
+    assert.deepEqual(
+      [(card.body as { site?: string }).site, (card.body as { leaseId?: string }).leaseId],
+      ['shop.example.com', tab],
+    );
+    assert.equal(x.p.cards('approval').length, 0);
+    assert.equal(await x.browser.challenges.look(tab, { asked: true }), false, 'it still stands there');
+    const o = x.browser.tabs.get(tab);
+    assert.ok((o.pin?.until ?? 0) - Date.now() > 23 * 3_600_000);
+
+    isPassed = true;
+    await o.page?.page.reload();
+    await x.browser.challenges.look(tab, { asked: true });
+    const done = await x.goOn(w, c, 'answer');
+    assert.equal(said(done)['check'], 'passed', words(done));
+    assert.match(outlineOf(done), /The blue tent costs 120 francs/);
+    assert.equal(open().length, 0);
+    assert.equal(touched, 0, 'the bot sent nothing to the check');
+    await w.end();
+  });
+
+  test('the owner says no, or a page is lost: the run hears which, and the card is closed', async () => {
+    isPassed = false;
+    const w = await x.p.atWork();
+    const c = await x.b(w, 'open', { url: url('/guarded') });
+    const [card] = open();
+    x.browser.challenges.giveUp(card?.id ?? '');
+    await new Promise((resolve) => setImmediate(resolve));
+    const no = await x.goOn(w, c, 'answer');
+    refusedWith(no, 'challenge', /did not pass/);
+    assert.equal(x.browser.tabs.ofRun(w.run.id).length, 0);
+    await w.end();
+
+    const v = await x.p.atWork();
+    const d = await x.b(v, 'open', { url: url('/guarded') });
+    await x.browser.running.close({ atOnce: true });
+    x.browser.tabs.lostAll();
+    refusedWith(await x.goOn(v, d, 'answer'), 'challenge_lost', /nothing was sent/);
+    assert.equal(open().length, 0);
+    await v.end();
+  });
+
+  test('a site that asks for a person again and again is not opened a fourth time', async () => {
+    isPassed = false;
+    const w = await x.p.atWork();
+    for (let i = 0; i < 3; i++) {
+      const c = await x.b(w, 'open', { url: url('/guarded') });
+      const { tab } = said(c) as { tab: string };
+      isPassed = true;
+      await x.browser.tabs.get(tab).page?.page.reload();
+      await x.browser.challenges.look(tab, { asked: true });
+      await x.goOn(w, c, 'answer');
+      await x.b(w, 'close', { tab });
+      isPassed = false;
+    }
+    refusedWith(await x.b(w, 'open', { url: url('/guarded') }), 'challenge', /three times/);
+    await w.end();
+  });
+
+  test('challenge.embedded: the other fields take input, the check none, and sending waits for the owner', async () => {
+    touched = 0;
+    const w = await x.p.atWork();
+    const { facts, outline } = await x.open(w, url('/form'));
+    assert.equal(open().length, 0, 'no card before something would be sent');
+    const o = x.browser.tabs.get(facts.tab);
+    const fields = ['Name', 'Town'].map((n) => refIn(outline, 'textbox', n));
+    const refs = [...outline.matchAll(/\[ref=([^\]]+)\]/g)].map((m) => m[1] ?? '');
+    const send = refIn(outline, 'button', 'Send');
+    const others = [...refs.filter((r) => ![...fields, send].includes(r)), 'f1e1', 'f1e2', 'f2e1', 'f2e2'];
+    const pick = randomFrom(7);
+    let done = 0;
+    await x.browser.tabs.use(o, async (p) => {
+      for (let i = 0; i < 1000; i++) {
+        const isField = i % 50 === 0;
+        const from = isField ? fields : others;
+        const ref = from[pick(from.length)] ?? '';
+        const act =
+          pick(2) === 0 ? { kind: 'click' as const, ref } : { kind: 'type' as const, ref, text: `t${i}` };
+        try {
+          await p.act(facts.snapshotId, act);
+          if (isField) done += 1;
+        } catch (e) {
+          assert.ok(
+            codeIs('challenge')(e) || codeIs('stale_reference')(e) || codeIs('not_found')(e),
+            String(e),
+          );
+        }
+      }
+    });
+    assert.ok(done > 0);
+    assert.equal(touched, 0, 'no input came to the frame of the check');
+
+    const now = await x.b(w, 'snapshot', { tab: facts.tab });
+    const press = { kind: 'click', ref: refIn(outlineOf(now), 'button', 'Send') };
+    const c = await x.act(w, factsOf(now), press);
+    assert.equal(c.wait?.needs, 'challenge', words(c));
+    assert.equal(open().length, 1);
+    // The owner passes the check; its frame says so to the page.
+    await o.page?.page.evaluate(`document.querySelector('[name=cf-turnstile-response]').value = 'passed'`);
+    await x.browser.challenges.look(facts.tab, { asked: true });
+    const passed = await x.goOn(w, c, 'answer');
+    assert.equal(said(passed)['check'], 'passed', words(passed));
+    const sends = await x.act(w, factsOf(passed), {
+      kind: 'click',
+      ref: refIn(outlineOf(passed), 'button', 'Send'),
+    });
+    assert.equal(sends.wait?.needs, 'approval', words(sends));
+    assert.match(words(await x.answer(w, sends)), /We have it/);
+    assert.equal(x.web.hits('/sent'), 1);
+    await w.end();
+  });
+});

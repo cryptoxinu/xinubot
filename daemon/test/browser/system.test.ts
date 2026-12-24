@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { familyOf, faultsIn, footprintIn, processesIn, socketsIn } from '../../src/browser/chrome/system.ts';
+
+test('the processes of one profile and no other', () => {
+  const ps = processesIn(
+    [
+      '  100     1 Thu Dec 24 09:15:02 2026 /Apps/Chrome --user-data-dir=/d/profiles/work --headless',
+      '  101   100 Thu Dec 24 09:15:03 2026 /Apps/Chrome Helper (Renderer) --type=renderer',
+      '  102   101 Thu Dec 24 09:15:03 2026 /Apps/Chrome Helper',
+      '  200     1 Thu Dec  3 09:15:02 2026 /Apps/Chrome --user-data-dir=/d/profiles/work2',
+      '  201     1 Thu Dec  3 09:15:02 2026 /Apps/Chrome --user-data-dir=/d/profiles/work/acc_1 --x',
+      '  300     1 Thu Dec 24 09:15:02 2026 /bin/daemon --profile=/d/profiles/work',
+      'not a line of ps',
+    ].join('\n'),
+  );
+  assert.equal(ps.length, 6);
+  assert.deepEqual(
+    familyOf('/d/profiles/work', ps, 300).map((p) => p.pid),
+    [100, 101, 102],
+  );
+});
+
+test('launch.memory_sum: the memory of these processes and no others', () => {
+  const text = 'PID    MEM\n100    120M+\n101*   1.5G\n102    512K\n999    8G\n';
+  assert.equal(footprintIn(text, [100, 101, 102]), 120 * 1024 ** 2 + 1.5 * 1024 ** 3 + 512 * 1024);
+});
+
+test('chrome.proxy_only: what listens, goes past the proxy or can be steered is a fault', () => {
+  const tcp = socketsIn(
+    'p100\nf30\nPTCP\nn127.0.0.1:50000->127.0.0.1:4100\nTST=ESTABLISHED\nf31\nPTCP\nn198.51.100.5:50001->93.184.216.34:443\nTST=ESTABLISHED\n' +
+      'f32\nPTCP\nn127.0.0.1:9222\nTST=LISTEN\nf33\nPUDP\nn*:5353\nf34\nPUDP\nn*:61000\n',
+    false,
+  );
+  assert.equal(tcp.length, 5);
+  assert.deepEqual(faultsIn(tcp, 4100), [
+    'it has a connection beside the proxy',
+    'it listens on 127.0.0.1:9222',
+    'it uses UDP beside the proxy',
+  ]);
+  const unix = socketsIn('p100\nf40\nn/d/SingletonSocket\nf41\nn/d/devtools.sock\n', true);
+  assert.deepEqual(faultsIn(unix, 4100), ['it has a debugging socket']);
+});
