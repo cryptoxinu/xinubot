@@ -19,6 +19,16 @@ const cpuMs = (fn: () => void): number => {
   const { user, system } = process.cpuUsage(begin);
   return (user + system) / 1000;
 };
+/**
+ * 5 MB read once take a fraction of a second, and read again from each place they take hours. So the limit is far from
+ * both, and a slow moment of a shared machine gets two more tries.
+ */
+const MOST_MS = 1500;
+const isReadOnce = (what: string, fn: () => void): void => {
+  let ms = cpuMs(fn);
+  for (let more = 2; ms >= MOST_MS && more > 0; more--) ms = Math.min(ms, cpuMs(fn));
+  assert.ok(ms < MOST_MS, `${what}: ${ms} ms`);
+};
 
 test('plain.names: no name of a build or an agent, in the file or in a folder above it (F2)', () => {
   for (const path of [
@@ -208,9 +218,7 @@ test('plain.big_table: a table is read once from end to end, whatever its quotes
   for (const [what, made] of Object.entries(tables)) {
     // As it comes from a file: in one piece.
     const table = Buffer.from(made).toString('utf8');
-    // It reads two tables of 5 MB, the old one and the new one: 200 ms for each.
-    const ms = cpuMs(() => void assert.equal(gainsFormula(table, table), false, what));
-    assert.ok(ms < 400, `${what}: ${ms} ms`);
+    isReadOnce(what, () => void assert.equal(gainsFormula(table, table), false, what));
   }
   const big = 'a,1\n'.repeat(300_000);
   assert.equal(isKept('/p/a.csv', big), false, 'above 1 MB the owner is asked');
@@ -243,8 +251,6 @@ test('plain.big_note: a note is read once too', () => {
     },
     ...{ brackets: '['.repeat(5e6), quotes: '`$'.repeat(2_500_000), equals: 'src='.repeat(1_250_000) },
   };
-  for (const [what, note] of Object.entries(notes)) {
-    const ms = cpuMs(() => void isKept('/p/a.md', note, { was: note }));
-    assert.ok(ms < 1000, `${what}: ${ms} ms`);
-  }
+  for (const [what, note] of Object.entries(notes))
+    isReadOnce(what, () => void isKept('/p/a.md', note, { was: note }));
 });
