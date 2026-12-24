@@ -304,6 +304,40 @@ test('admission.load', async (t) => {
   });
 });
 
+test('host.late_probe', async (t) => {
+  const x = await engineStart(t);
+  let asked = 0;
+  const hangs = (): Promise<never> => {
+    asked += 1;
+    return new Promise(() => undefined);
+  };
+  x.sample = hangs;
+  const started = x.crash();
+  for (let i = 0; i < 4; i++) {
+    await rest();
+    await x.clock.advance(500);
+  }
+  await started;
+  assert.equal(asked, 1);
+  // Nobody waits for it a second time, neither now nor while it is asked again.
+  const answered = async (): Promise<string> => {
+    const run = x.say(x.thread(), 'Are you there?');
+    await rest();
+    return x.run(run).state;
+  };
+  assert.deepEqual([await answered(), asked], ['succeeded', 1]);
+  await x.clock.advance(60_000);
+  assert.deepEqual([await answered(), asked], ['succeeded', 2]);
+  // It is trusted again as soon as it answers.
+  x.host.freeDiskBytes = 1 * GB;
+  x.sample = () => Promise.resolve({ ...x.host });
+  await x.clock.advance(62_000);
+  assert.equal(x.e.host.room, 'low');
+  x.host.freeDiskBytes = 100 * GB;
+  assert.equal(await answered(), 'succeeded');
+  assert.equal(x.e.host.room, 'enough');
+});
+
 /** Counts what goes to the database. */
 function counted(x: EngineTest): { statements: number } {
   const c = { statements: 0 };

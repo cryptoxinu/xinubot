@@ -12,6 +12,7 @@ import {
   engineModule,
   registerEffect,
 } from '../../src/engine/module.ts';
+import type { HostProbe } from '../../src/engine/types.ts';
 import { findRun, readAction, runsWhere } from '../../src/engine/rows.ts';
 import type { DaemonModule, Host, ModuleEntry, Running } from '../../src/host.ts';
 import type { OpenedStore, Tx } from '../../src/store/index.ts';
@@ -58,6 +59,8 @@ export interface EngineTest {
   worker: ScriptedWorker;
   service: Counting;
   host: { loadPerCore: number; freeDiskBytes: number };
+  /** Answers what the host has free: `host`, unless the test says otherwise. */
+  sample: HostProbe['sample'];
   cost: number;
   precheck: ((a: Action) => Promise<void>) | null;
   /** The account that the sends go through. */
@@ -128,6 +131,7 @@ export async function engineStart(t: TestContext, o: EngineOptions = {}): Promis
     ...{
       service: new Counting(),
       host: { loadPerCore: 0, freeDiskBytes: 100 * GB },
+      sample: () => Promise.resolve({ ...x.host }),
       cost: 0,
       precheck: null,
     },
@@ -152,7 +156,7 @@ export async function engineStart(t: TestContext, o: EngineOptions = {}): Promis
       });
       h.provide('audit', x.audit);
       h.provide('worker', x.worker);
-      h.provide('hostProbe', { sample: () => Promise.resolve({ ...x.host }) });
+      h.provide('hostProbe', { sample: () => x.sample() });
       const o2 = { cost: () => x.cost, precheck: (a: Action) => x.precheck?.(a) ?? Promise.resolve() };
       for (const spec of fixtureEffects(x.service, () => f.clock.now(), o2)) registerEffect(spec);
       o.wire?.(h);

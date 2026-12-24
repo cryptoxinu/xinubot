@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { XinuError } from '../../src/errors.ts';
 import type { Action } from '../../src/engine/module.ts';
 import {
   type AtWork,
@@ -205,4 +206,24 @@ test('race.stricter_kill', async (t) => {
       assert.equal(b.state, 'superseded');
       assert.deepEqual([x.service.done, x.cards('approval')], [[], []]);
     });
+  await t.test('after_reask_commit, and its run has ended', async (t) => {
+    const x = await engineStart(t);
+    const w = await atWork(x);
+    await w.end();
+    const a = await x.e.effects.propose(x.draft(w, {}));
+    x.gate.refuse = () => {
+      throw new XinuError('duplicate_unresolved', 'an earlier copy', { earlier: [a.id] });
+    };
+    await race(
+      'after_reask_commit',
+      async () => {
+        x.approve(a.id);
+        await rest(40);
+      },
+      () => x.crash(),
+    );
+    const b = newest(x, w.run.id);
+    assert.deepEqual([x.state(a.id), b.id === a.id, b.state], ['superseded', false, 'superseded']);
+    assert.deepEqual([x.service.done, x.cards('approval')], [[], []]);
+  });
 });
