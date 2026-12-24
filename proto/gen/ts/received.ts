@@ -126,7 +126,7 @@ export type BlockId = string;
 /** The name of an action inside its view. */
 export type ViewActionId = string;
 
-/** The name of a row inside its block. */
+/** The name of a row. It stands once in the whole view. */
 export type RowId = string;
 
 /** What a cell of a row holds. */

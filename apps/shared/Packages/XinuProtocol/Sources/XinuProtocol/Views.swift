@@ -7,7 +7,7 @@ public typealias BlockId = String
 /// The name of an action inside its view.
 public typealias ViewActionId = String
 
-/// The name of a row inside its block.
+/// The name of a row. It stands once in the whole view.
 public typealias RowId = String
 
 /// What a cell of a row holds.
