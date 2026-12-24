@@ -1,0 +1,206 @@
+import type {
+  Action,
+  JsonObject,
+  View,
+  ViewActAnswer,
+  ViewActRequest,
+  ViewAnswer,
+  ViewHeld,
+  ViewQuery,
+} from '@xinu/proto';
+import { XinuError } from '../errors.ts';
+import type { CardAnswer } from '../gateway/ports.ts';
+import { Visibility, hidden } from '../gateway/private.ts';
+import type { Host } from '../host.ts';
+import type { CallContext } from '../ports.ts';
+import { type RouteInput, mount } from '../routes.ts';
+import type { Tx } from '../store/index.ts';
+import { isObject } from './form.ts';
+import { shown } from './compose.ts';
+import { fallbackOf } from './fallback.ts';
+import { nameOf, rowsIn } from './one-row.ts';
+import { type State, textOf } from './rows.ts';
+import { controlsOf, stateFrom, withoutCardParts } from './state.ts';
+import {
+  type StoredView,
+  type ViewRows,
+  askedAsPage,
+  cardOf,
+  readRevision,
+  readState,
+  readView,
+} from './store.ts';
+import { shortened } from './words.ts';
+
+/** What an app does with a view: it reads one, and it brings a tap that asks the bot (rules 18, 19 and 21). */
+
+const TAPS_AN_HOUR = 30;
+const HOUR = 3_600_000;
+
+type Reader = Pick<Tx, 'prepare'>;
+type Acted = ViewActAnswer & { threadId: string };
+
+function visible(r: Reader, id: string, c: CallContext): StoredView {
+  const view = readView(r, id);
+  if (view === null || !new Visibility(r, c.deviceId).thread(view.threadId)) return hidden('view');
+  return view;
+}
+
+export function mountViews(p: { host: () => Host; rows: () => ViewRows }): void {
+  const h = p.host;
+
+  mount<RouteInput<unknown, ViewQuery>, ViewAnswer>('GET /views/{id}', {
+    handle(t, { params, query }, c) {
+      const view = visible(t, params['id'] ?? '', c);
+      const at = readRevision(t, view.id, query.rev ?? view.rev);
+      if (at === null) return hidden('revision');
+      const now = shown(at.whole);
+      const state = keptState(t, now);
+      const byBot = at.by === 'bot' && at.rev === view.rev && at.rev > 1;
+      return {
+        status: 200,
+        response: {
+          ...{ view: now, cardId: view.cardId },
+          ...(state === null ? {} : { state }),
+          ...(byBot ? { changed: { at: at.at, line: at.change } } : {}),
+        },
+      };
+    },
+  });
+
+  mount<RouteInput<ViewActRequest>, Acted>('POST /views/{id}/act', {
+    handle(t, { params, body }, c) {
+      const view = visible(t, params['id'] ?? '', c);
+      const { threadId } = view;
+      const now = shown(view.whole);
+      if (body.rev !== view.rev)
+        throw new XinuError('conflict', 'the view has changed since', { rev: view.rev });
+      const ask = askOf(now, body);
+      const row = rowOf(now, body);
+      const state = stateIn(t, now, body);
+      const { clock } = h();
+      const held = heldBack(t, view, clock.now());
+      if (held !== undefined) return { status: 200, response: { held, threadId } };
+      const { value, hits } = h().port('redactor').redactJson(state, 'store');
+      const kept = withoutCardParts(value as State, hits);
+      p.rows().saveState(t, view, kept);
+      const { messageId, runId, seq } = t.acceptViewTap({
+        ...{ deviceId: c.deviceId, clientOpId: body.clientOpId, threadId, untrusted: view.untrusted },
+        block: {
+          ...{ type: 'view_action', view: view.id, rev: view.rev, action: ask.id, label: ask.label },
+          ...{
+            ask: ask.does.ask ?? '',
+            ...row,
+            about: aboutOf(now),
+            values: controlsOf(now, kept),
+            device: c.deviceId,
+          },
+        },
+      });
+      t.prepare('UPDATE devices SET last_owner_act_at = ? WHERE id = ?').run([clock.now(), c.deviceId]);
+      return { status: 202, response: { messageId, runId, seq, threadId } };
+    },
+    after(r) {
+      if (r.messageId !== undefined) h().port('engine').notify(r.threadId);
+    },
+    present: (_, { messageId, runId, seq, held }) =>
+      held !== undefined
+        ? { held: { ...held } }
+        : { messageId: messageId ?? '', runId: runId ?? '', seq: seq ?? 0 },
+  });
+}
+
+/** As much of the title and the lead in words as `about` of the block takes. */
+const aboutOf = (view: View): string => shortened(fallbackOf(view), 600);
+
+/** What stood in the controls when a tap last came, as far as the view still has them. */
+function keptState(r: Reader, view: View): JsonObject | null {
+  const state = readState(r, view.id);
+  if (state === null) return null;
+  return stateFrom(view, state);
+}
+
+/** The action as the stored view has it: nothing of it is taken from the tap. */
+function askOf(view: View, { action: id }: ViewActRequest): Action {
+  const action = view.actions?.find((a) => a.id === id);
+  if (action === undefined) throw new XinuError('not_found', 'the view has no such action');
+  const { does } = action;
+  if (does.ask !== undefined) return action;
+  // A view of a bot has none until systems declare them (L41).
+  if (does.step !== undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
+  throw new XinuError('invalid_argument', 'this action does not go this way');
+}
+
+function stateIn(r: Reader, view: View, { values }: ViewActRequest): State {
+  if (values === undefined) return keptState(r, view) ?? {};
+  if (!isObject(values))
+    throw new XinuError('invalid_argument', '`values` names each control with its value');
+  return stateFrom(view, values);
+}
+
+/** The row that was tapped, as the stored view has it: its id and what it is called. */
+function rowOf(
+  view: View,
+  { row: id, action }: ViewActRequest,
+): { row: string; rowTitle: string } | undefined {
+  if (id === undefined) return undefined;
+  const found = view.blocks.flatMap((b) =>
+    rowsIn(b).flatMap((r) => (r['id'] === id && r['action'] === action ? [nameOf(b, r)] : [])),
+  );
+  const [name, ...others] = found;
+  // A view that is older than the rule of one id for one row: a guess would act on the wrong bill.
+  if (others.length > 0) throw new XinuError('conflict', 'two rows have this id', { rev: view.rev });
+  if (found.length === 0) throw new XinuError('not_found', 'the view has no such row with this action');
+  return { row: id, rowTitle: textOf(name).slice(0, 200) };
+}
+
+/** One that waits for an approval is at work: what it was asked for is not done yet, and must not be asked for twice. */
+const AT_WORK: ReadonlySet<unknown> = new Set(['queued', 'running', 'needs_owner']);
+
+/** A tap while the run of an earlier one is at work, and one more than an hour takes, start nothing and are not kept. */
+function heldBack(r: Reader, view: StoredView, now: number): ViewHeld | undefined {
+  const taps = r
+    .prepare(
+      `SELECT m.created_at AS at, r.state AS state FROM messages m LEFT JOIN runs r ON r.id = m.run_id
+       WHERE m.thread_id = ? AND m.role = 'owner' AND m.source = 'system' AND m.created_at > ?
+         AND json_extract(m.blocks, '$[0].view') = ? ORDER BY m.id DESC LIMIT ?`,
+    )
+    .all([view.threadId, now - HOUR, view.id, TAPS_AN_HOUR]);
+  const [last] = taps;
+  if (last !== undefined) {
+    const { state } = last;
+    if (AT_WORK.has(state)) return { why: 'at_work' };
+    // Not read yet: a run will take it in, unless the owner has stopped that one.
+    if (state === null && waits(r, view.threadId)) return { why: 'at_work' };
+  }
+  const oldest = taps.length < TAPS_AN_HOUR ? undefined : taps.at(-1);
+  return oldest === undefined ? undefined : { why: 'too_many', until: Number(oldest['at']) + HOUR };
+}
+const waits = (r: Reader, threadId: string): boolean =>
+  r
+    .prepare(
+      "SELECT 1 FROM runs WHERE thread_id = ? AND state IN ('queued', 'running', 'needs_owner') LIMIT 1",
+    )
+    .get([threadId]) !== undefined;
+
+/** "Undo" under a card that the bot has changed: the revision before it is the newest again, by the owner. */
+export function answerView(p: { rows: () => ViewRows }): CardAnswer {
+  return (t, card, answer) => {
+    if (card.kind !== 'view' || !isObject(answer) || typeof answer['action'] !== 'string')
+      throw new XinuError('invalid_argument', 'the answer does not fit the card');
+    const view = readView(t, card.body.viewId);
+    if (view === null) return hidden('view');
+    // Keeping comes with L90b.
+    if (answer['action'] !== 'undo_change')
+      throw new XinuError('unsupported', 'no part of this version does this yet');
+    const last = readRevision(t, view.id, view.rev);
+    const before = readRevision(t, view.id, view.rev - 1);
+    if (answer['rev'] !== view.rev || last?.by !== 'bot' || before === null)
+      throw new XinuError('conflict', 'there is no change to undo', { rev: view.rev });
+    const whole = { ...before.whole, rev: view.rev + 1 };
+    t.updateCard(card.id, cardOf(whole, askedAsPage(card.body, view.whole)));
+    const { labels, untrusted } = view;
+    p.rows().next(t, view, whole, { by: 'owner', labels, untrusted });
+    return 'stays';
+  };
+}

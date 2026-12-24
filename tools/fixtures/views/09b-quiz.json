@@ -1,0 +1,53 @@
+{
+  "example": 9,
+  "name": "A quiz",
+  "wish": "Teach me five things to say in Lisbon.",
+  "bot": "atlas",
+  "now": "2027-03-10T21:10",
+  "view": {
+    "v": 1,
+    "id": "vw_01JZ0000000000000000000010",
+    "rev": 1,
+    "title": "Portuguese for the trip",
+    "asOf": 1804713000000,
+    "lead": "ask",
+    "blocks": [
+      {
+        "type": "choice",
+        "id": "ask",
+        "kind": "quiz",
+        "questions": [
+          {
+            "title": "How do you say thank you, as a man?",
+            "options": ["Obrigado", "Desculpe", "Bom dia"],
+            "right": "Obrigado",
+            "why": "A woman says obrigada."
+          },
+          {
+            "title": "How do you say good morning?",
+            "options": ["Boa noite", "Bom dia", "Até logo"],
+            "right": "Bom dia"
+          },
+          {
+            "title": "How do you ask for the bill?",
+            "options": ["A conta, por favor", "Uma mesa, por favor", "Onde fica a estação?"],
+            "right": "A conta, por favor"
+          },
+          {
+            "title": "How do you ask where the station is?",
+            "options": ["Quanto custa?", "Onde fica a estação?", "A conta, por favor"],
+            "right": "Onde fica a estação?"
+          },
+          {
+            "title": "How do you ask what it costs?",
+            "options": ["Quanto custa?", "Com licença", "Uma mesa, por favor"],
+            "right": "Quanto custa?"
+          }
+        ]
+      }
+    ],
+    "actions": [
+      { "id": "next", "label": "Next", "role": "soft", "does": { "local": { "op": "next", "block": "ask" } } }
+    ]
+  }
+}

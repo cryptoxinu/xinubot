@@ -12,7 +12,14 @@ import { type EventQuery, type NewEvent, append, readEvents } from './events.ts'
 import { compact } from './fts.ts';
 import { type InboxCounts, countInbox, noteInbox } from './inbox.ts';
 export { THREAD_OF_PROPOSAL } from './inbox.ts';
-import { type NewMessage, type OwnerMessage, acceptOwnerMessage, putMessage } from './messages.ts';
+import {
+  type NewMessage,
+  type OwnerMessage,
+  type ViewTap,
+  acceptOwnerMessage,
+  acceptViewTap,
+  putMessage,
+} from './messages.ts';
 import { type Migration, migrate, shippedMigrations } from './migrate.ts';
 import { type ClientOp, type OpAnswer, type TransientOp, claimOp, findOp, setOp, storeOp } from './ops.ts';
 import { type StateQuery, asStored, putState, readStates, stateHead, unsentWith } from './owner-state.ts';
@@ -38,7 +45,7 @@ export type { DataDir } from './datadir.ts';
 export type { Row, SqlDriver, SqlParams, SqlValue, Statement } from './driver.ts';
 export type { NewEvent } from './events.ts';
 export type { InboxCounts } from './inbox.ts';
-export type { NewMessage, OwnerMessage } from './messages.ts';
+export type { NewMessage, OwnerMessage, ViewTap } from './messages.ts';
 export type { OwnTable } from './purge.ts';
 export type { ClientOp, OpAnswer, TransientOp } from './ops.ts';
 export type { EventRow, OwnerStateRow } from './tx.ts';
@@ -50,6 +57,8 @@ export interface Tx {
   clean(text: string): string;
   append(e: NewEvent): EventRow;
   acceptOwnerMessage(m: OwnerMessage): { messageId: string; runId: string; seq: number };
+  /** A tap on a view that asks the bot: the word of a program, and a run that the owner has started. */
+  acceptViewTap(m: ViewTap): { messageId: string; runId: string; seq: number };
   putMessage(m: NewMessage): void;
   putCard(c: NewCard): string;
   updateCard(id: string, patch: CardPatch): void;
@@ -198,6 +207,7 @@ function txOf(o: Open): Tx {
     clean: (words) => o.redactor.redact(words, 'store').text,
     append: live(append),
     acceptOwnerMessage: operation(acceptOwnerMessage),
+    acceptViewTap: operation(acceptViewTap),
     putMessage: operation(putMessage),
     putCard: operation(putCard),
     updateCard: operation(updateCard),

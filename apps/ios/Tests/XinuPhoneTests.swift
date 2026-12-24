@@ -1,4 +1,5 @@
 import Testing
+import UIKit
 import XinuPlatform
 
 @testable import XinuPhone
@@ -14,4 +15,20 @@ import XinuPlatform
       Notice(id: "one", title: "", body: ""),
       .region(latitude: 0, longitude: 0, radius: 100, entering: true))
   }
+}
+
+/// The cover goes away with "active". If that overtook the "inactive" before it, the app would stay covered.
+@Test @MainActor func whatTheSystemSaysKeepsItsOrder() async {
+  let session = PhoneSession()
+  let rounds = 200
+  for _ in 0..<rounds {
+    NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+    NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+  }
+  var heard: [SessionEvent] = []
+  for await event in session.events {
+    heard.append(event)
+    if heard.count == 2 * rounds { break }
+  }
+  #expect(heard == (0..<rounds).flatMap { _ in [SessionEvent.inactive, .active] })
 }

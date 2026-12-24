@@ -72,12 +72,22 @@ const HEADER = String.raw`(?<![\w-])(?:Proxy-)?Authorization${QUOTE}\s{0,3}(?:=>
 const CREDENTIAL = String.raw`[\w.~+/:-]{4,}={0,2}`;
 const COOKIE = String.raw`[\w!#$%&*+.^|~-]{1,100}=`;
 
+/** A blank between digits, a hard one too, or a hyphen. */
+const GAP = String.raw`[ \u00a0\u202f\u2007-]`;
 /** A random id begins with sixteen digits now and then, and one in ten of those would pass as a card. */
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}(?![\w-])/i;
+
+/** Thirteen digits are far more often a barcode than one of the cards of old, so a word has to say it. */
+const CARD_WORD = /card|karte|visa|kredit|credit|debit|carte|carta|cart[aã]o|tarjeta|kort|kaart/i;
 
 function isCard(text: string, { input, index }: RegExpExecArray): boolean {
   if (UUID.test(input.slice(index, index + 37))) return false;
   const digits = text.replace(/\D/g, '');
+  const beside = [
+    input.slice(Math.max(0, index - 40), index),
+    input.slice(index).slice(text.length, text.length + 20),
+  ];
+  if (digits.length === 13 && !beside.some((words) => CARD_WORD.test(words))) return false;
   const known =
     /^(4(\d{12}|\d{15}|\d{18})|(5[1-5]\d{2}|222[1-9]|22[3-9]\d|2[3-6]\d{2}|27[01]\d|2720)\d{12}|3[47]\d{13}|3(0[0-5]|[689]\d)\d{11}|(6011|65\d{2}|64[4-9]\d)\d{12}|35(2[89]|[3-8]\d)\d{12}|62\d{14,17})$/;
   if (!known.test(digits)) return false;
@@ -250,11 +260,18 @@ export const PATTERNS: readonly Pattern[] = [
     accept: isValue,
   })),
 
-  { kind: 'card_number', find: /(?<![\w.,-])\d(?:[ -]?\d){12,18}(?![\w]|[.,-]\d)/g, accept: isCard },
-  // In the grouping of its scheme, or in one piece, a number of its own may follow: the date or the code on the back.
+  // In groups or in one piece, with the date and the code of the card behind it. A dot stands only between groups.
   {
     kind: 'card_number',
-    find: /(?<![\w.,-])(?:3[47]\d{2}[ -]\d{6}[ -]\d{5}|\d{4}(?:[ -]\d{4}){3}|\d{13,19})(?=[ -]\d{1,4}(?!\d)|$)/g,
+    find: new RegExp(
+      String.raw`(?<![\w.,-])(?:\d{4}(${GAP}|\.)\d{4}\1\d{4}\1\d{4}|\d{4}(${GAP}|\.)\d{6}\2\d{5}|\d{13,19}(?=${GAP}\d))(?!\w)`,
+      'g',
+    ),
+    accept: isCard,
+  },
+  {
+    kind: 'card_number',
+    find: new RegExp(String.raw`(?<![\w.,-])\d(?:${GAP}?\d){12,18}(?![\w]|[.,-]\d)`, 'g'),
     accept: isCard,
   },
 

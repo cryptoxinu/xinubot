@@ -47,6 +47,7 @@ import {
   type Digest,
   type Others,
   type RowPlace,
+  filesNamed,
   removeRows,
   rowPlaces,
   rowsOf,
@@ -283,9 +284,9 @@ export class DataPurger implements Purger {
   }
   #files(r: Reader, refs: readonly string[], digest: Digest): string[] {
     const ofRows = this.#mine().flatMap((p) =>
-      (p.blobs ?? []).length === 0
+      p.blobs === undefined && p.within === undefined
         ? []
-        : rowsOf(r, p, refs, digest).flatMap(({ row }) => (p.blobs ?? []).map((c) => String(row[c]))),
+        : rowsOf(r, p, refs, digest).flatMap(({ row }) => filesNamed(p, row)),
     );
     return blobsWith(r, refs, ofRows);
   }
