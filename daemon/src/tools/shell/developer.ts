@@ -2,7 +2,7 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /** Where git, Python and the compilers of Apple are, the smaller installation first. */
-const PLACES = ['/Library/Developer/CommandLineTools', '/Applications/Xcode.app/Contents/Developer'];
+export const PLACES = ['/Library/Developer/CommandLineTools', '/Applications/Xcode.app/Contents/Developer'];
 /** The group of the administrators, who may change `/Applications` (SEC-017). */
 const ADMIN = 80;
 
