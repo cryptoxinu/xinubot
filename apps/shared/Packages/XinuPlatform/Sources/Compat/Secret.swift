@@ -98,7 +98,7 @@ private struct KeptOutOfPictures: ViewModifier {
   private struct SecureCanvas<Content: View>: UIViewRepresentable {
     @ViewBuilder let content: () -> Content
 
-    final class Keeper {
+    @MainActor final class Keeper {
       let field = UITextField()
       var host: UIHostingController<Content>?
     }
