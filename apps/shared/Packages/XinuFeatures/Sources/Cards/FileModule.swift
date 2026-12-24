@@ -1,3 +1,4 @@
+import Look
 import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
@@ -14,18 +15,38 @@ public enum FileModule: CardModule {
 
   public static func actions(_ model: FileCard, _ status: CardStatus) -> [CardAction] { [] }
 
+  /// It draws its own shape, for a first page stands on another ground than a row alone.
+  public static let look = CardLook.bare
+
   public static func row(_ model: FileCard, _ context: CardContext) -> some View {
-    VStack(alignment: .leading, spacing: Space.m) {
-      FileRow(file: ShownFile(model), stage: context.stage)
-      if let preview = model.preview, !preview.isEmpty {
-        Text(MarkedText.attributed(preview)).font(Letters.codeSmall)
-          .foregroundStyle(Tint.quiet).lineLimit(6)
-      }
-    }
+    FileView(file: ShownFile(model), stage: context.stage)
   }
 
   public static func detail(_ model: FileCard, _ context: CardContext) -> some View {
     row(model, context)
+  }
+}
+
+/// A document in a talk: its first page with the file below it, or the file alone.
+struct FileView: View {
+  let file: ShownFile
+  let stage: Stage
+  @State private var page: Image?
+  @Environment(\.displayScale) private var displayScale
+
+  var body: some View {
+    Group {
+      if let page {
+        PagePreview(page: page) { FileRow(file: file, stage: stage) }
+      } else {
+        FileRow(file: file, stage: stage).padding(Space.card)
+          .frame(maxWidth: .infinity, alignment: .leading).ground(.card)
+      }
+    }
+    // It comes only over a verified link, so it is asked for again when there is one.
+    .task(id: "\(file.blob) \(stage.host.link.isLive)") {
+      if page == nil { page = await FirstPage.draw(file, stage: stage, scale: displayScale) }
+    }
   }
 }
 
@@ -36,6 +57,8 @@ struct ShownFile: Sendable, Equatable {
   let fullName: String
   let blob: Sha256
   var size: Int?
+  /// What the bot says about it: "3 pages".
+  var note: String?
   /// The owner signs it: nothing of its name is cut, and a missing size is said.
   var isSigned = false
 
@@ -48,7 +71,10 @@ struct ShownFile: Sendable, Equatable {
     self.size = size
   }
 
-  init(_ card: FileCard) { self.init(name: card.name, blob: card.blob) }
+  init(_ card: FileCard) {
+    self.init(name: card.name, blob: card.blob)
+    note = card.preview
+  }
   init(_ block: AttachmentBlock) { self.init(name: block.name, blob: block.blob, size: block.size) }
   /// Only what is signed is shown. What a download holds is no word about what the owner agrees to.
   init(_ signed: SignedAttachment) {
@@ -58,25 +84,37 @@ struct ShownFile: Sendable, Equatable {
 
   private var type: UTType? { UTType(filenameExtension: (name as NSString).pathExtension) }
 
-  var kindWords: String { type?.localizedDescription ?? "File" }
-
-  /// Its kind and size, in one line.
-  var facts: String {
-    let size = size.map { Int64($0).formatted(.byteCount(style: .file)) }
-    return [kindWords, size ?? (isSigned ? "Size unknown" : nil)].compactMap(\.self)
-      .joined(separator: " · ")
+  var kindWords: String {
+    guard let type else { return "File" }
+    if type.conforms(to: .pdf) { return "PDF" }
+    if type.conforms(to: .image) { return "Picture" }
+    if type.conforms(to: .spreadsheet) || type.conforms(to: .commaSeparatedText) {
+      return "Spreadsheet"
+    }
+    return type.localizedDescription ?? "File"
   }
 
-  var symbol: String {
-    guard let type else { return "doc" }
-    if type.conforms(to: .image) { return "photo" }
-    if type.conforms(to: .movie) { return "film" }
-    if type.conforms(to: .audio) { return "waveform" }
-    if type.conforms(to: .spreadsheet) || type.conforms(to: .commaSeparatedText) {
-      return "tablecells"
-    }
-    if type.conforms(to: .archive) { return "doc.zipper" }
-    return "doc.text"
+  /// Its kind, and what the bot says about it or how large it is, in one line. What is signed says its size and no word
+  /// of a bot.
+  var facts: String {
+    let bytes = size.map { Int64($0).formatted(.byteCount(style: .file)) }
+    let more = isSigned ? bytes ?? "Size unknown" : note ?? bytes
+    return [kindWords, more].compactMap(\.self).joined(separator: " · ")
+  }
+
+  /// The ending of a file that the system can show stands on its tile already. What is signed is read as it was given.
+  var title: String {
+    if isSigned { return fullName }
+    return canBeViewed ? (name as NSString).deletingPathExtension : name
+  }
+
+  var isPicture: Bool { type?.conforms(to: .image) == true && canBeViewed }
+
+  /// Its first page says more than its name.
+  var hasPages: Bool {
+    guard let type, canBeViewed else { return false }
+    return [UTType.pdf, .presentation, .rtf, .image].contains { type.conforms(to: $0) }
+      || ["doc", "docx", "pages"].contains(type.preferredFilenameExtension)
   }
 
   /// What the system viewer may open. It runs nothing and loads nothing from the network, so a page or a script shows
@@ -101,16 +139,9 @@ struct FileRow: View {
 
   var body: some View {
     HStack(spacing: Space.m) {
-      Image(systemName: file.symbol).font(Letters.fileSymbol).foregroundStyle(Tint.accent)
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: Space.hair) {
-        Text(MarkedText.attributed(file.isSigned ? file.fullName : file.name)).font(Letters.name)
-          .lineLimit(file.isSigned ? nil : 2).truncationMode(.middle)
-          .fixedSize(horizontal: false, vertical: file.isSigned)
-        Text(file.facts).font(Letters.label).foregroundStyle(Tint.quiet)
-      }
-      .accessibilityElement(children: .combine)
-      Spacer(minLength: 0)
+      FileWords(
+        MarkedText.attributed(file.title), name: file.name, line: file.facts,
+        isWhole: file.isSigned)
       if isLoading {
         ProgressView().frame(minWidth: Size.touch, minHeight: Size.touch)
       } else {
@@ -124,9 +155,12 @@ struct FileRow: View {
             load { saved = SavedFile(data: $0) }
           }
         } label: {
-          Label("Open or save", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
-            .frame(minWidth: Size.touch, minHeight: Size.touch)
+          Label("Open or save", systemImage: "ellipsis").labelStyle(.iconOnly)
+            .foregroundStyle(Tint.text2)
+            .frame(minWidth: Size.touch, minHeight: Size.touch).contentShape(.rect)
         }
+        .buttonStyle(.plain)
+        .padding(.vertical, -Space.s).padding(.trailing, -Space.s)
         .accessibilityIdentifier("file.menu")
       }
     }

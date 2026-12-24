@@ -109,6 +109,7 @@
     public var missed: [MissedEntry] = []
     public private(set) var threads: [ThreadRecord] = []
     public private(set) var messages: [MessageRecord] = []
+    private var messageIds: Set<MessageId> = []
     public private(set) var cards: [CardRecord] = []
     public var bots: [BotRecord] = []
     public private(set) var state: [OwnerStateKey: OwnerStateEntry] = [:]
@@ -240,7 +241,7 @@
     public func blob(_ sha: Sha256) -> Data? { blobs[sha] }
 
     public func add(message: MessageRecord) {
-      messages.removeAll { $0.id == message.id }
+      if !messageIds.insert(message.id).inserted { messages.removeAll { $0.id == message.id } }
       messages.append(message)
       append(.messageCreated(MessageCreated(message: message)), in: message.threadId)
     }
