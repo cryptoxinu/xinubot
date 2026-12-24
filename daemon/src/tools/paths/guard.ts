@@ -1,0 +1,106 @@
+import { lstatSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, join, normalize, relative } from 'node:path';
+import { XinuError } from '../../errors.ts';
+import type { Folder } from './folders.ts';
+import { pathError } from './open.ts';
+import { folded, isSensitive } from './sensitive.ts';
+
+/** First match wins, in this order: `sensitive`, `workspace`, the folders, `outside` (rule 2). */
+export type PathZone = 'workspace' | 'folder_read' | 'folder_write' | 'outside' | 'sensitive';
+export interface Resolved {
+  /** Every link followed. The last parts may not exist yet. */
+  real: string;
+  zone: PathZone;
+  folderId?: string;
+  /** In the workspace: the path from its root, as `files/notes.txt`. */
+  inWorkspace?: string;
+}
+export interface PathGuard {
+  /** Relative paths begin at the run's `files/`. */
+  resolve(input: string, runId: string): Resolved;
+  /** The zone of a path that is real already, as one that a listing of a real folder gave. */
+  zoneOf(real: string, runId: string): Resolved;
+}
+
+const MAX_PATH = 4096;
+/** The other name that macOS gives to everything on its data volume. */
+const DATA_VOLUME = '/System/Volumes/Data';
+
+/** Whether `path` is `root` or lies in it. Both are real paths, so letters must match: a disk may tell `A` from `a`. */
+export const isIn = (path: string, root: string): boolean =>
+  path === root || path.startsWith(root.endsWith('/') ? root : `${root}/`);
+
+export class FileGuard implements PathGuard {
+  readonly #root: string;
+  readonly #spaceOf: (runId: string) => string;
+  readonly #folders: () => Folder[];
+
+  /** `folders`: those of every space whose signature counts. */
+  constructor(o: { dataRoot: string; spaceOf: (runId: string) => string; folders: () => Folder[] }) {
+    this.#root = o.dataRoot;
+    this.#spaceOf = o.spaceOf;
+    this.#folders = o.folders;
+  }
+
+  resolve(input: string, runId: string): Resolved {
+    const root = realpathSync.native(this.#root);
+    const own = join(root, 'workspaces', runId);
+    return this.zoneOf(realPath(isAbsolute(input) ? input : join(own, 'files', input), input), runId);
+  }
+
+  zoneOf(real: string, runId: string): Resolved {
+    const root = realpathSync.native(this.#root);
+    const own = join(root, 'workspaces', runId);
+    if (isIn(real, join(own, 'files')) || isIn(real, join(own, 'tmp'))) {
+      const inWorkspace = relative(own, real);
+      return isSensitive(`/${inWorkspace}`)
+        ? { real, zone: 'sensitive' }
+        : { real, zone: 'workspace', inWorkspace };
+    }
+    if (isSensitive(real) || isIn(folded(real), folded(root))) return { real, zone: 'sensitive' };
+
+    const found = this.#folders()
+      .filter((f) => isIn(real, f.path))
+      .sort((a, b) => b.path.length - a.path.length)[0];
+    if (found === undefined) return { real, zone: 'outside' };
+    if (found.space !== this.#spaceOf(runId))
+      throw new XinuError('policy_blocked', `the folder ${found.label} belongs to another space`);
+    return { real, zone: found.access === 'write' ? 'folder_write' : 'folder_read', folderId: found.id };
+  }
+}
+
+/** The real path of something that may not exist yet: links are followed as far as there is anything. */
+function realPath(path: string, input: string): string {
+  if (input === '' || input.includes('\0') || path.length > MAX_PATH)
+    throw new XinuError('invalid_argument', 'this is not a path');
+  if (/^~|^\$/.test(input))
+    throw new XinuError(
+      'invalid_argument',
+      '~ and variables are not expanded in a path; write the whole path, or one relative to the workspace',
+    );
+  const whole = normalize(path).replace(/(.)\/+$/, '$1');
+  const missing: string[] = [];
+  for (let at = whole; ; at = dirname(at)) {
+    try {
+      return join(oneName(realpathSync.native(at)), ...missing);
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'ENOENT') throw pathError(e, input);
+      // Something is there after all: a link whose end is missing. To write through it would make a file elsewhere.
+      if (lstatSync(at, { throwIfNoEntry: false }) !== undefined)
+        throw new XinuError('invalid_argument', `${input} is a link that leads nowhere`);
+      missing.unshift(at.slice(dirname(at).length).replace(/^\//, ''));
+    }
+  }
+}
+
+/** A path under the second name of the data volume is given its first one, by which everything else knows it. */
+function oneName(real: string): string {
+  if (!folded(real).startsWith(folded(`${DATA_VOLUME}/`))) return real;
+  try {
+    const short = realpathSync.native(real.slice(DATA_VOLUME.length));
+    const [a, b] = [lstatSync(real), lstatSync(short)];
+    return a.ino === b.ino && a.dev === b.dev ? short : real;
+  } catch {
+    return real;
+  }
+}

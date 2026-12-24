@@ -36,6 +36,41 @@ export function withoutProse(schema: JSONSchema): JSONSchema {
   return Object.fromEntries(entries);
 }
 
+/** Keywords that only narrow a value. They stay in the check, whose words name the limit to whoever passes it. */
+const BOUNDS = new Set([
+  ...['minLength', 'maxLength', 'minItems', 'maxItems', 'uniqueItems', 'pattern', 'minimum', 'maximum'],
+  ...['properties', 'required', 'additionalProperties'],
+]);
+/** A field without its limits and without what `shapeOf` tells of it: each request pays for every word. */
+const brief = (field: Json): Json =>
+  isObject(field)
+    ? Object.fromEntries(
+        Object.entries(field)
+          .filter(([k]) => !BOUNDS.has(k))
+          .map(([k, v]) => [k, k === 'items' ? brief(v) : v]),
+      )
+    : field;
+
+/** What is inside a field, in one line: `{from, to}`, `[{label, state: todo|done}]`, or nothing for a plain one. */
+function shapeOf(field: Json, inside = false): string {
+  if (!isObject(field)) return '';
+  if (field['type'] === 'object' && 'properties' in field) {
+    const required = requiredOf(field);
+    const parts = Object.entries(childrenOf(field)).map(
+      ([name, f]) => `${name}${required.includes(name) ? '' : '?'}${shapeOf(f, true)}`,
+    );
+    return `{${parts.join(', ')}}`;
+  }
+  if (field['type'] === 'array') {
+    const each = shapeOf(field['items'] ?? null, inside).replace(/^: /, '');
+    return each === '' ? '' : `[${each}]`;
+  }
+  // One of the outermost fields has its choices in the schema.
+  return inside && Array.isArray(field['enum'])
+    ? `: ${field['enum'].map((x) => JSON.stringify(x).replaceAll('"', '')).join('|')}`
+    : '';
+}
+
 /**
  * One function for each tool: a required `op`, and the fields of every operation as optional ones. The exact shape is
  * checked in code, as models follow a flat schema better than a choice between several.
@@ -47,10 +82,11 @@ export function modelSchema(tool: Tool): ToolSchema {
   const uses = ops.map((op) => {
     const schema = tool.operations[op]?.schema ?? {};
     const required = requiredOf(schema);
-    const names = Object.entries(childrenOf(schema)).map(([name, field]) => {
+    const names = Object.entries(childrenOf(schema)).map(([name, whole]) => {
+      const field = outside ? whole : brief(whole);
       const seen = (fields[name] ??= []);
       if (!seen.some((s) => canonicalJson(s) === canonicalJson(field))) seen.push(field);
-      return required.includes(name) ? name : `${name}?`;
+      return `${name}${required.includes(name) ? '' : '?'}${outside ? '' : shapeOf(whole)}`;
     });
     return `${op}(${names.join(', ')})`;
   });

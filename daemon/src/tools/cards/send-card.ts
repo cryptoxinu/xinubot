@@ -1,0 +1,228 @@
+import { basename, extname } from 'node:path';
+import type { Json, ProgressStep } from '@xinu/proto';
+import { XinuError } from '../../errors.ts';
+import type { JSONSchema } from '../../models/types.ts';
+import { placeAttachments } from '../files/attachments.ts';
+import { readWhole, sha256 } from '../files/hash.ts';
+import { pictureType } from '../files/kinds.ts';
+import { isPage, withoutOutward } from '../files/outward.ts';
+import { type FileParts, facts, isFree, knownOf, readable, wordsOnly } from '../files/parts.ts';
+import { previewOf } from '../files/previews.ts';
+import { textOf } from '../files/read.ts';
+import { refuseLoads } from '../files/relocate.ts';
+import type { Tool, ToolContext, ToolResult } from '../types.ts';
+import { type DigestArgs, digestCard } from './digest.ts';
+
+const MAX_FILE_BYTES = 50 * 1024 * 1024;
+
+const text = (maxLength: number, minLength = 1): Json => ({ type: 'string', minLength, maxLength });
+const list = (items: Json, minItems: number, maxItems: number): Json => ({
+  ...{ type: 'array', items, minItems, maxItems },
+});
+const object = (properties: Record<string, Json>, required: string[]): JSONSchema => ({
+  ...{ type: 'object', properties, required, additionalProperties: false },
+});
+const time: Json = { type: 'integer', minimum: 0 };
+const cardId: Json = { type: 'string', pattern: '^crd_[0-9A-Z]{26}$' };
+
+const SCHEMAS: Record<string, JSONSchema> = {
+  text: object({ markdown: text(20_000) }, ['markdown']),
+  file: object({ path: text(4096), name: text(200) }, ['path']),
+  progress: object(
+    {
+      title: text(200),
+      steps: list(
+        object(
+          {
+            ...{ label: text(200), note: text(80) },
+            state: { type: 'string', enum: ['todo', 'waiting', 'doing', 'done', 'failed', 'skipped'] },
+            action: object(
+              {
+                kind: { type: 'string', enum: ['sign_in', 'open_computer', 'open_link'] },
+                url: text(2000),
+              },
+              ['kind'],
+            ),
+          },
+          ['label', 'state'],
+        ),
+        1,
+        20,
+      ),
+      cardId,
+    },
+    ['title', 'steps'],
+  ),
+  table: object(
+    {
+      title: text(200),
+      columns: list(text(200), 1, 12),
+      rows: list(list(text(2000, 0), 1, 12), 0, 200),
+      tracker: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}$' },
+    },
+    ['columns', 'rows'],
+  ),
+  trip: object({ trip: text(200) }, ['trip']),
+  digest: object(
+    {
+      title: text(200),
+      range: object({ from: time, to: time }, ['from', 'to']),
+      leftOut: time,
+      items: list(
+        object(
+          {
+            ...{ title: text(120), summary: text(600) },
+            source: object({ kind: text(40), ref: text(500) }, ['kind', 'ref']),
+            asksOwner: { type: 'boolean' },
+            actions: {
+              ...{ type: 'array', uniqueItems: true },
+              items: { type: 'string', enum: ['draft_reply', 'open', 'dismiss'] },
+            },
+          },
+          ['title', 'summary', 'source', 'asksOwner', 'actions'],
+        ),
+        1,
+        50,
+      ),
+    },
+    ['title', 'range', 'leftOut', 'items'],
+  ),
+};
+
+const TYPES: Readonly<Record<string, string>> = {
+  ...{ '.pdf': 'application/pdf', '.json': 'application/json', '.csv': 'text/csv', '.html': 'text/html' },
+  ...{ '.htm': 'text/html', '.svg': 'image/svg+xml', '.md': 'text/markdown', '.txt': 'text/plain' },
+};
+
+/**
+ * The button of a step opens a page of the web and nothing else: no app by its scheme, and no address that says another
+ * place than the one it leads to (SEC-109).
+ */
+function withPlainLink(step: ProgressStep): ProgressStep {
+  const { action } = step;
+  if (action === undefined) return step;
+  const { kind, url } = action;
+  if (kind !== 'open_link') {
+    if (url !== undefined) throw new XinuError('invalid_argument', `the action ${kind} takes no url`);
+    return step;
+  }
+  const at = URL.parse(url ?? '');
+  if (at === null || !/^https?:$/.test(at.protocol) || at.username !== '' || at.password !== '')
+    throw new XinuError(
+      'invalid_argument',
+      'open_link needs a whole web address, as https://…, without a name or password in it',
+    );
+  return { ...step, action: { kind, url: at.href } };
+}
+
+/** Shows something in this conversation. The card is the bot's, in its thread and with its labels (rule 27). */
+export function sendCardTool(p: FileParts): Tool {
+  const made = (id: string, more: Record<string, Json> = {}): ToolResult => ({
+    ...{ origin: 'system', content: facts({ cardId: id, ...more }) },
+  });
+
+  async function file(args: { path: string; name?: string }, ctx: ToolContext): Promise<ToolResult> {
+    await placeAttachments(p, ctx);
+    const at = readable(p, args.path, ctx.runId);
+    if (!isFree(at))
+      throw new XinuError('policy_blocked', `${args.path} is in no folder that the owner has opened to you`);
+    const { data } = await readWhole(at.real, MAX_FILE_BYTES);
+    const known = knownOf(p, at, sha256(data), ctx.runId);
+    const name = basename(args.name ?? at.real);
+    let shown: Buffer = data;
+    let removed = 0;
+    if (known.labels.untrusted) {
+      const page = textOf(data);
+      if (page !== null && isPage(name, page)) {
+        const cleaned = withoutOutward(page);
+        removed = cleaned.removed;
+        shown = Buffer.from(cleaned.text);
+      } else refuseLoads(at.real, data);
+    }
+    const preview = await previewOf(extname(name))?.({ name, data: shown });
+    // eslint-disable-next-line @typescript-eslint/require-await -- the store takes a stream
+    const stream = (async function* () {
+      yield shown;
+    })();
+    const mediaType =
+      pictureType(shown) ??
+      TYPES[extname(name).toLowerCase()] ??
+      (textOf(shown) === null ? 'application/octet-stream' : 'text/plain');
+    const { sha256: blob } = await ctx.blobs.put(stream, {
+      ...{ maxBytes: MAX_FILE_BYTES, mediaType },
+      ...known,
+    });
+    const id = ctx.cards.create('file', { blob, name, ...(typeof preview === 'string' ? { preview } : {}) });
+    return made(id, { blob, ...(removed === 0 ? {} : { removed }) });
+  }
+
+  function progress(
+    { title, steps, cardId: id }: { title: string; steps: ProgressStep[]; cardId?: string },
+    ctx: ToolContext,
+  ): ToolResult {
+    const body = { title, steps: steps.map(withPlainLink) as unknown as Json };
+    if (id === undefined) return made(ctx.cards.create('progress', body));
+    ctx.cards.update(id, body);
+    return made(id);
+  }
+
+  function table(args: { columns: string[]; rows: string[][] }, ctx: ToolContext): ToolResult {
+    const wrong = args.rows.findIndex((r) => r.length !== args.columns.length);
+    if (wrong !== -1)
+      throw new XinuError(
+        'invalid_argument',
+        `row ${wrong + 1} has ${args.rows[wrong]?.length} cells for ${args.columns.length} columns`,
+      );
+    return made(ctx.cards.create('table', args));
+  }
+
+  async function digest(args: DigestArgs, ctx: ToolContext): Promise<ToolResult> {
+    const card = await digestCard(args, { store: p.store(), blobs: ctx.blobs, runId: ctx.runId });
+    const { gaps } = card.range;
+    return made(ctx.cards.create('digest', card as unknown as Json), {
+      itemIds: card.items.map((i) => i.id),
+      ...(gaps.length === 0
+        ? {}
+        : {
+            gaps: gaps as unknown as Json,
+            note: 'The card says that a part of this time is missing. Do not call it complete.',
+          }),
+    });
+  }
+
+  return {
+    name: 'send_card',
+    description:
+      'Show a card in this conversation: a file you made, the progress of long work (give its cardId to update it), and so on.',
+    load: 'always',
+    operations: Object.fromEntries(
+      Object.entries(SCHEMAS).map(([op, schema]) => [
+        op,
+        {
+          ...{ schema, effect: 'internal_write' as const },
+          labels: { readsPrivate: false, returnsUntrusted: false },
+          ...(op === 'trip' ? { notYet: 'trip' } : {}),
+        },
+      ]),
+    ),
+    notYet: {
+      trip: { kind: 'not_built', what: 'Xinu Bot has no trips yet. A table can show the plan.', lane: 'L24' },
+    },
+    async run(op, args, ctx) {
+      switch (op) {
+        case 'file':
+          return file(args as { path: string; name?: string }, ctx);
+        case 'progress':
+          return progress(args as { title: string; steps: ProgressStep[]; cardId?: string }, ctx);
+        case 'table':
+          return table(args as { columns: string[]; rows: string[][] }, ctx);
+        case 'digest':
+          return digest(args as DigestArgs, ctx);
+        default:
+          return made(ctx.cards.create('text', { markdown: (args as { markdown: string }).markdown }));
+      }
+    },
+    facts: (_, args) => Promise.resolve(wordsOnly(args)),
+    summary: () => 'Showing you a card',
+  };
+}

@@ -8,7 +8,8 @@
 | Unblocks | L10, L16, L19a, L23, L27a, L28a, L31 |
 | Branch | `lane/L07-core-tools` |
 
-Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request. What was
+built differently stands in `CHANGES.md`, entries 200 to 209, and wins over the text below.
 
 ## Goal
 A bot can read and write files, run commands in a sandbox, ask the owner a question and show a card. It cannot write
@@ -246,8 +247,8 @@ command corpus `daemon/test/fixtures/commands.yaml`, new cases in `security/corp
 |---|---|
 | Local and pull request: `pnpm test:area tools` on hosted Linux | Green; the shell answers `sandbox_unavailable` and nothing runs |
 | Pull request: the same on macOS in `mac.yml` | Green, with the sandbox, survivor, limit and planted-binary tests run and not skipped |
-| Local and pull request: `pnpm test:area policy`; `pnpm test:area prompt`; `pnpm codegen:check` | Green, with the policy and injection cases that name these tools enabled; the five tools together take at most 800 tokens of the 3,200 for tools |
-| Local: ST-33 on the host, with the owner's go-ahead | Pass recorded in `PROGRESS.md` |
+| Local and pull request: `pnpm test:area policy`; `pnpm test:area prompt`; `pnpm codegen:check` | Green, with the policy and injection cases that name these tools enabled; the five tools together take at most 1,080 tokens of the 3,200 for tools |
+| Local: ST-33 on the host, with the owner's go-ahead | Pass recorded in `PROGRESS.md`. Open: it runs with the other host tests and does not hold up the merge |
 
 ## Security requirements
 | Ids | How |

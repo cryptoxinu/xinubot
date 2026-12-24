@@ -1,0 +1,89 @@
+import { onArchive, registerSystemJob } from '../engine/module.ts';
+import { ACTIVE, type Reader, readRun } from '../engine/rows.ts';
+import { RunWorkspaces, type Workspace } from '../engine/workspace.ts';
+import type { DaemonModule } from '../host.ts';
+import { onPolicyConfirm, registerFacts, registerSubjectRule } from '../policy/index.ts';
+import { askOwnerTool, closeQuestions } from './cards/ask-owner.ts';
+import { sendCardTool } from './cards/send-card.ts';
+import { filesWriteTool, folderSubjects } from './files/files-write.ts';
+import { filesTool } from './files/files.ts';
+import type { FileParts } from './files/parts.ts';
+import { type ToTrash, macTrash } from './files/trash.ts';
+import { type Folders, StoredFolders } from './paths/folders.ts';
+import { FileGuard, type PathGuard } from './paths/guard.ts';
+
+export { registerDigestGaps } from './cards/digest.ts';
+export { registerFilePreview } from './files/previews.ts';
+
+declare module '../host.ts' {
+  interface PortMap {
+    workspace: Workspace;
+    pathGuard: PathGuard;
+    folders: Folders;
+    /** What the file tools have in common, for the shell. */
+    fileParts: FileParts;
+  }
+}
+
+const AGE_MS = 7 * 24 * 60 * 60_000;
+
+/** Files, cards and questions: what every bot can do without leaving its conversation. The shell is a module of its own. */
+export function coreToolsModule(o: { folder: string; toTrash?: ToTrash }): DaemonModule {
+  return {
+    name: 'core-tools',
+    core: false,
+    requires: ['toolRegistry', 'labels', 'quotas', 'policy'],
+    wire(h) {
+      const read = <T>(fn: (r: Reader) => T): T => h.store.readTx(fn);
+      const folders = new StoredFolders({ read, clock: h.clock, dataRoot: o.folder });
+      const workspaces = new RunWorkspaces({
+        ...{ dataRoot: o.folder, blobs: () => h.port('blobs'), store: () => h.store },
+      });
+      const guard = new FileGuard({
+        ...{ dataRoot: o.folder, folders: () => folders.list() },
+        spaceOf: (runId) => read((r) => readRun(r, runId).space),
+      });
+      const parts: FileParts = {
+        ...{ guard, folders, workspaces, toTrash: o.toTrash ?? macTrash(), store: () => h.store },
+        labels: (threadId) => h.port('labels').read(threadId).labels,
+        room: () => h.port('quotas').assertRoom('files'),
+      };
+      h.provide('workspace', workspaces);
+      h.provide('pathGuard', guard);
+      h.provide('folders', folders);
+      h.provide('fileParts', parts);
+
+      const tools = [
+        askOwnerTool({ store: () => h.store }),
+        sendCardTool(parts),
+        filesTool(parts),
+        filesWriteTool(parts),
+      ];
+      h.extend('toolRegistry', (r) => tools.forEach((t) => r.register(t)));
+      for (const { name } of tools) registerFacts(name, '*', []);
+
+      registerSubjectRule('files_write', '*', null, folderSubjects);
+      onPolicyConfirm('folder', '', (t, item) => folders.confirm(t, item));
+      onArchive((runId) => workspaces.remove(runId));
+      registerSystemJob('workspace-sweep', 'daily@04:20', () =>
+        workspaces.sweep((id) => isKept(read, h.clock.now(), id)),
+      );
+      registerSystemJob('core-tools.upkeep', 'every@10m', () =>
+        Promise.try(() =>
+          h.store.tx((t) => {
+            closeQuestions(t);
+            folders.tellMoved(t);
+          }),
+        ),
+      );
+    },
+  };
+}
+
+/** A run that may still go on keeps its workspace, however long it waits. A folder that no run names is left over. */
+function isKept(read: <T>(fn: (r: Reader) => T) => T, now: number, runId: string): boolean {
+  const row = read((r) => r.prepare('SELECT state, ended_at FROM runs WHERE id = ?').get([runId]));
+  if (row === undefined) return false;
+  if ((ACTIVE as readonly string[]).includes(String(row['state']))) return true;
+  return Number(row['ended_at'] ?? now) > now - AGE_MS;
+}

@@ -33,6 +33,7 @@ import {
 } from '../../src/policy/types.ts';
 import type { CallContext } from '../../src/ports.ts';
 import { routes } from '../../src/routes.ts';
+import type { DataDir } from '../../src/store/datadir.ts';
 import type { OpenedStore, SqlValue, Tx } from '../../src/store/index.ts';
 import { unionLabels } from '../../src/store/tx.ts';
 import { Tools } from '../../src/tools/registry.ts';
@@ -178,6 +179,8 @@ export async function policyStart(
     more?: (DaemonModule | ModuleEntry)[];
     /** `real`: the module of the bots with its files, in place of a list. */
     bots?: (() => BotRecord[]) | 'real';
+    /** The real tools: `wire` provides the labels, and these modules bring what it calls. */
+    tools?: (dir: DataDir) => DaemonModule[];
   } = {},
 ): Promise<PolicyTest> {
   const f = fakeStart(t);
@@ -191,7 +194,7 @@ export async function policyStart(
     core: true,
     wire(h) {
       host = h;
-      h.provide('labels', labels);
+      if (o.tools === undefined) h.provide('labels', labels);
       h.provide('worker', worker);
       h.provide('hostProbe', { sample: () => Promise.resolve({ loadPerCore: 0, freeDiskBytes: 100 * GB }) });
       for (const spec of fixtureSpecs(service, () => clock.now())) registerEffect(spec);
@@ -222,6 +225,7 @@ export async function policyStart(
       { module: engineModule({ folder: f.dir.root }), whenPaused: true },
       ...(o.bots === 'real' ? [{ module: botsModule({ dir: f.dir }), whenPaused: true as const }] : []),
       ...(o.more ?? []),
+      ...(o.tools?.(f.dir) ?? []),
     ]);
     await rest();
   };
