@@ -1,6 +1,7 @@
 import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { verifySignature } from '@xinu/proto/signing';
+import { heardFrom } from './host-view.ts';
 import { hostMayApprove } from './signed-items.ts';
 
 /**
@@ -12,6 +13,9 @@ export function checkSigned(
   s: { body: string; keyId: string; signature: string },
   body: { deviceId: string; epoch: number },
 ): void {
+  // Which keys have ended is asked of Xinu Host at each start, as this database could be an old copy.
+  if (heardFrom(r) === null)
+    throw new XinuError('policy_blocked', 'Xinu Host has not said yet which keys have ended');
   const row = r
     .prepare(
       `SELECT k.pub, k.state, d.id, d.state AS device, d.host_installed FROM approval_keys k

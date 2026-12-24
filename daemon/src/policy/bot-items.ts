@@ -1,7 +1,7 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
-import type { KeptSignature } from './signed-items.ts';
+import { type KeptSignature, noteSigned } from './signed-items.ts';
 
 /** The keys of the items that name a primary bot, the last one first. */
 export const primaryKeys = (r: Reader): string[] =>
@@ -28,6 +28,7 @@ export function putBotItems(
       ...[o.newId(), key, JSON.stringify(value), o.deviceId],
       ...[o.signed === null ? null : JSON.stringify(o.signed), o.at],
     ]);
+    if (o.signed !== null) noteSigned(t, { kind: 'bot_permission', key, value }, o.signed.body);
   }
 }
 /** Takes one item of a bot out of force. */

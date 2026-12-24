@@ -1,6 +1,6 @@
 import type { Json } from '@xinu/proto';
 import type { Tx } from '../store/index.ts';
-import type { KeptSignature } from './signed-items.ts';
+import { type KeptSignature, noteSigned } from './signed-items.ts';
 
 /**
  * Puts the setting of a skill in force that stood on the card of a proposal which the owner has signed. Whether it did
@@ -18,4 +18,5 @@ export function putSkillSetting(
     `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
      VALUES (?, 'thing_setting', ?, ?, 'in_force', ?, ?, ?)`,
   ).run([o.id, item.key, JSON.stringify(item.value), o.deviceId, JSON.stringify(o.signed), o.at]);
+  noteSigned(t, { kind: 'thing_setting', ...item }, o.signed.body);
 }

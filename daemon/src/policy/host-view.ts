@@ -1,0 +1,101 @@
+import type { Json } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import type { Row } from '../store/index.ts';
+
+/** `<bot>/<space>/<tool>.<operation>`, where bot and space may be `*`. */
+export const SETTING_KEY = /^(\*|[\w-]{1,64})\/(\*|[\w-]{1,64})\/([\w:.-]{1,256}\.[\w-]{1,128})$/;
+export const isLocalOnlyKey = (key: string): boolean => /^local_only\.[\w-]{1,64}$/.test(key);
+export const NAMED_LIMIT = /^(?:bot_day:[\w-]{1,64}|automation:[\w-]{1,64}\/[\w-]{1,64})$/;
+export const MAX_UNDO_SECONDS = 30;
+/** The bot that every installation begins with. It has both spaces and may ask for any tool before anything is signed. */
+export const FIRST_BOT = 'primary';
+export const isListOfFirst = (key: string): boolean =>
+  key === `${FIRST_BOT}.tools.allow` || key === `${FIRST_BOT}.spaces`;
+
+/** The newest that Xinu Host has seen the owner sign for one kind and key. */
+export interface HostRule {
+  epoch: number;
+  revision: number;
+  /** The digest of the signed body. */
+  digest: string;
+  removed: boolean;
+  /** Xinu Host itself has said so. */
+  told: boolean;
+}
+const ruleOf = (x: Row): HostRule => ({
+  ...{ epoch: Number(x['epoch']), revision: Number(x['revision']) },
+  ...{ digest: String(x['digest']), removed: x['removed'] === 1 },
+  told: x['told'] === 1,
+});
+
+export function hostRule(r: Reader, kind: string, key: string): HostRule | null {
+  const row = r.prepare('SELECT * FROM host_rules WHERE kind = ? AND key = ?').get([kind, key]);
+  return row === undefined ? null : ruleOf(row);
+}
+
+/**
+ * Who answers for the newest of each rule in this process. `host`: Xinu Host has. `nobody`: a test runs without one, and
+ * only a test writes that. Null: it has not answered yet, and until then nothing that lets more happen counts.
+ */
+export function heardFrom(r: Reader): 'host' | 'nobody' | null {
+  const by = r.prepare('SELECT by FROM host_heard').get()?.['by'];
+  return by === 'host' || by === 'nobody' ? by : null;
+}
+
+/** Whether something was signed in this process of which Xinu Host has not heard. */
+export const isUntold = (r: Reader): boolean =>
+  r.prepare('SELECT 1 AS n FROM host_rules WHERE told = 0 LIMIT 1').get() !== undefined;
+
+/**
+ * What stands in the place of a rule that the owner signed and that is not in the database as it was signed: the value
+ * that lets the least happen. Undefined where a rule that is not there gives nothing anyway.
+ */
+export function closedValue(kind: string, key: string): Json | undefined {
+  switch (kind) {
+    case 'thing_setting':
+      if (SETTING_KEY.test(key)) return 'block';
+      if (isLocalOnlyKey(key)) return true;
+      if (key === 'undo_seconds') return MAX_UNDO_SECONDS;
+      // No setting of a skill, which counts as switched off.
+      return key.startsWith('skill:') ? false : undefined;
+    case 'bot_permission':
+      if (key.endsWith('.mode')) return 'read_only';
+      return isListOfFirst(key) ? [] : undefined;
+    case 'limit':
+      return key === 'run' || key === 'unattended_day' || NAMED_LIMIT.test(key)
+        ? { ceilingMicro: 0 }
+        : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/** The rules that Xinu Host knows to be in force, that are not in the database, and that somebody must miss there. */
+export function missingRules(
+  r: Reader,
+  of?: { kind: string; key?: string },
+): { kind: string; key: string }[] {
+  return r
+    .prepare(
+      `SELECT h.kind, h.key FROM host_rules h
+       WHERE h.removed = 0 AND h.kind = ifnull(?, h.kind) AND h.key = ifnull(?, h.key) AND NOT EXISTS (
+         SELECT 1 FROM policy_items i WHERE i.kind = h.kind AND i.key = h.key AND i.state = 'in_force')
+       ORDER BY h.kind, h.key`,
+    )
+    .all([of?.kind ?? null, of?.key ?? null])
+    .map((x) => ({ kind: String(x['kind']), key: String(x['key']) }))
+    .filter(({ kind, key }) => closedValue(kind, key) !== undefined && isWanted(r, kind, key));
+}
+
+/** What was signed for a bot goes with the bot, all of it at once. Only the first one has something when nothing is there. */
+function isWanted(r: Reader, kind: string, key: string): boolean {
+  if (kind !== 'bot_permission' || isListOfFirst(key)) return true;
+  const bot = key.slice(0, key.indexOf('.'));
+  const signed = r
+    .prepare(
+      `SELECT 1 AS n FROM policy_items WHERE kind = 'bot_permission' AND substr(key, 1, ?) = ? AND state = 'in_force'
+         AND signature IS NOT NULL LIMIT 1`,
+    )
+    .get([bot.length + 1, `${bot}.`]);
+  return signed !== undefined;
+}

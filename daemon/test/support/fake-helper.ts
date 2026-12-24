@@ -9,10 +9,12 @@ import {
   type Json,
   type JsonObject,
   PROTOCOL_VERSION,
+  type PolicyRule,
   type SessionState,
 } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import { helperMethods, validateErrorBody } from '@xinu/proto/validators';
+import { HostMemory } from './host-memory.ts';
 import { type HelperTransport, streamTransport } from '../../src/helper/transport.ts';
 
 type Fixture = Json | { error: ErrorCode; details?: JsonObject } | ((params: Json) => Json | Promise<Json>);
@@ -26,6 +28,8 @@ export interface FakeHelperOptions {
   permissions?: PermissionMap;
   session?: Partial<SessionState>;
   secrets?: Record<string, string>;
+  /** What this Mac remembers from an earlier daemon. */
+  memory?: HostMemory;
   /** How long each answer waits. */
   delayMs?: number;
   /** The end of the helper; without it the fake makes a pair and `transport` holds the other one. */
@@ -67,6 +71,8 @@ export class FakeHelper {
   readonly calls: { method: string; params: Json }[] = [];
   readonly secrets: Map<string, string>;
   readonly transport: HelperTransport;
+  /** The keys, grants and rules that Xinu Host knows. */
+  readonly memory: HostMemory;
   /** The owner says yes at the Mac only when this is over. */
   ownerThinks: Promise<void> = Promise.resolve();
   readonly #o: FakeHelperOptions;
@@ -80,6 +86,7 @@ export class FakeHelper {
 
   constructor(o: FakeHelperOptions) {
     this.#o = o;
+    this.memory = o.memory ?? new HostMemory();
     const [ours, theirs] = o.stream === undefined ? duplexPair() : [o.stream, null];
     this.#stream = ours;
     this.transport = streamTransport(() => {
@@ -230,13 +237,21 @@ export class FakeHelper {
       case 'system.pairing_cancel':
         return { ok: true };
       case 'system.device_revoked':
+        this.memory.hear(method, p);
         return { removed: true };
       case 'system.key_retired':
+        this.memory.hear(method, p);
         return { retired: true };
       case 'system.grant_revoked':
+        this.memory.hear(method, p);
         return { recorded: true };
       case 'system.device_enrol':
+        this.memory.hear(method, p);
         return { stored: true };
+      case 'system.policy_known':
+        return this.memory.known() as unknown as Json;
+      case 'system.policy_seen':
+        return { verdict: this.memory.seen(p as unknown as PolicyRule) };
       default:
         throw new Refusal('unsupported', `${method} is not in this build`);
     }
@@ -250,7 +265,12 @@ export class FakeHelper {
     const { approvePub } = JSON.parse(body) as { approvePub?: string };
     const pairingId = str(purpose['pairingId']);
     const keyId = approvePub === undefined ? {} : { keyId: keyIdOf(approvePub) };
+    const { epoch } = await this.call('daemon.status', {});
     const { state } = await this.call('daemon.pairing_confirm', { pairingId, ...keyId });
+    if (state === 'active' && approvePub !== undefined) {
+      const deviceId = str(purpose['deviceId']);
+      this.memory.trust({ keyId: keyIdOf(approvePub), pub: approvePub, deviceId }, epoch);
+    }
     return state === 'active';
   }
 
@@ -270,7 +290,8 @@ export class FakeHelper {
   #health(): Json {
     const { switches = {}, permissions = {} } = this.#o;
     return {
-      ...{ schemaVersion: PROTOCOL_VERSION, appVersion: '0.0.0', macosBuild: 'fake', bootTime: 0, epoch: 0 },
+      ...{ schemaVersion: PROTOCOL_VERSION, appVersion: '0.0.0', macosBuild: 'fake', bootTime: 0 },
+      epoch: this.memory.epoch ?? 0,
       namespaces: NAMESPACES.map((name) => ({
         ...{ name, switchOn: switches[name] === true },
         permission: permissions[name] ?? 'not_asked',

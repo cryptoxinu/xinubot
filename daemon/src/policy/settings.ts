@@ -2,10 +2,11 @@ import type { Mode } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { SPACES, isSpace } from '../bots/names.ts';
 import { primaryKeys } from './bot-items.ts';
-import { FIRST_BOT, botItemCounts, findItem, signedItem } from './signed-items.ts';
+import { FIRST_BOT, isLocalOnlyKey } from './host-view.ts';
+import { botItemCounts, findItem, signedItem } from './signed-items.ts';
 import type { Setting } from './types.ts';
 
-export { FIRST_BOT };
+export { FIRST_BOT, isLocalOnlyKey };
 
 const SETTINGS: readonly string[] = ['allow', 'always_ask', 'block'];
 export const isSetting = (v: unknown): v is Setting => typeof v === 'string' && SETTINGS.includes(v);
@@ -73,7 +74,6 @@ export function mcpServer(tool: string): string | null {
 }
 
 const LOCAL_ONLY = 'local_only.';
-export const isLocalOnlyKey = (key: string): boolean => /^local_only\.[\w-]{1,64}$/.test(key);
 /**
  * Whether the text of this space stays on this Mac (R-266). Switching it on needs no signature, so it holds as it
  * stands. Off is what widens: it counts only as the owner signed it.

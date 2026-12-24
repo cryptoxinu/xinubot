@@ -13,9 +13,10 @@ import { createLogger } from '../../../src/log.ts';
 import { NO_PRICE, PriceBook } from '../../../src/models/prices.ts';
 import { PatternRedactor } from '../../../src/redact/pattern-redactor.ts';
 import { type DataDir, dataDir, openDataDir } from '../../../src/store/datadir.ts';
-import { signed } from '../../support/engine-start.ts';
+import { owner, signed } from '../../support/engine-start.ts';
 import { FakeClock } from '../../support/fake-clock.ts';
 import { FakeHelper } from '../../support/fake-helper.ts';
+import { HostMemory } from '../../support/host-memory.ts';
 import { PUBLIC } from '../../support/fake-network.ts';
 import { type FixtureWeb, startFixtureWeb } from '../../support/fixture-web.ts';
 import { freePort } from '../../support/program.ts';
@@ -70,6 +71,7 @@ export class Installation {
   readonly #waiting = new Set<() => void>();
   /** The helper keeps its secrets when the daemon goes, and so do its calls stay readable here. */
   #secrets: Record<string, string> = {};
+  readonly #memory = new HostMemory();
   /** Where its own mark was found after it had been planted. */
   readonly seeded: Place[] = [];
   /** The things of this owner that the other one asks for by name. */
@@ -142,6 +144,7 @@ export class Installation {
     } finally {
       store.close();
     }
+    this.#memory.trust(owner);
     seedRows(this);
   }
 
@@ -195,6 +198,7 @@ export class Installation {
     const helper = new FakeHelper({
       ...{ fixtures: {}, stream: p.stdio[3] as Duplex },
       secrets: { ...this.#secrets, ...Object.fromEntries(this.helper?.secrets ?? []) },
+      memory: this.#memory,
     });
     this.helperCalls.push(helper.calls);
     createInterface(p.stdout as Readable).on('line', (l) => {

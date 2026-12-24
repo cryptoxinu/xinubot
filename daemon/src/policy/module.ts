@@ -20,6 +20,8 @@ import { StoredPolicy } from './engine.ts';
 import { CODE as FLOOD, release } from './flood.ts';
 import { acknowledged, cardAnswers } from '../gateway/ports.ts';
 import { StoredGrants } from './grants.ts';
+import { HostRules } from './host-rules.ts';
+import { isUntold } from './host-view.ts';
 import { registerFacts } from './registries.ts';
 import { SignedByOwner } from './owner-authority.ts';
 import { Renewal } from './renewal.ts';
@@ -73,6 +75,7 @@ export function policyModule(o: { dir: DataDir }): DaemonModule {
     },
     stop() {
       parts?.trust.close();
+      parts?.hostRules.stop();
       return Promise.resolve();
     },
   };
@@ -104,6 +107,10 @@ function build(h: Host, dir: DataDir) {
   const health = new HealthReports();
   const authority = new SignedByOwner(() => h.optional('ownerSigned'));
   const trust = new StoredTrustFeed({ store, clock, log });
+  const hostRules = new HostRules({
+    ...{ store, clock, log, audit, changes: () => changes, grants: () => grants },
+    ...{ host: () => h.optional('policyHost'), devices: () => h.optional('devices') },
+  });
   const answers = new CardAnswers({ ...checks, store, approvals, effects: () => h.port('effects'), states });
   const files = new RulesFiles({
     ...{ store, clock, log, changes, bots, newId, folder: join(dir.root, 'home', 'rules') },
@@ -120,6 +127,7 @@ function build(h: Host, dir: DataDir) {
   h.provide('policyChanges', changes);
   h.provide('contactsSent', new StoredContactsSent(store));
   h.provide('trust', trust);
+  h.provide('hostRules', hostRules);
 
   /** The keys of a Mac beside Xinu Host stop counting with the item, and then they go (rule 28). */
   function dropHostKeys(): void {
@@ -148,7 +156,8 @@ function build(h: Host, dir: DataDir) {
   mountPolicy({
     ...{ clock, audit, auditLog, authority, changes, grants, renewal, states },
     signals: () => h.port('signals'),
-    confirmed() {
+    async confirmed() {
+      await hostRules.ask();
       dropHostKeys();
       files.sync();
       checkItems();
@@ -272,8 +281,9 @@ function build(h: Host, dir: DataDir) {
       safely('policy.renewal', () => store().tx((t) => renewal.refresh(t)));
     if (has((e) => e.type === 'grant.changed')) files.sync();
     if (has((e) => TRUST_EVENTS.has(e.type))) trust.changed();
+    if (store().readTx(isUntold)) void hostRules.ask();
     if (has((e) => e.type === 'device.changed')) safely('policy.offer_again', offerAgain);
   }
 
-  return { auditLog, approvals, grants, trust, saw, upkeep, attachHost, whenBroken };
+  return { auditLog, approvals, grants, trust, hostRules, saw, upkeep, attachHost, whenBroken };
 }

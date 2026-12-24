@@ -31,6 +31,7 @@ import { fakeModule } from './fake-start.ts';
 import { Mortal } from './mortal.ts';
 import { endWithParent } from './orphan.ts';
 import { quickStore } from './quick-store.ts';
+import { withoutHost } from './without-host.ts';
 import { DEVICE, NO_LABELS, typed } from './temp-store.ts';
 import { factsOf, fakeTool, words } from './tool-start.ts';
 import { refusalOf } from './wire-check.ts';
@@ -415,7 +416,7 @@ const daemon = await start({
       return () => lock.release();
     },
     store() {
-      store = quickStore({ dir, clock, redactor, log, openDriver: mortal.open });
+      store = withoutHost(quickStore({ dir, clock, redactor, log, openDriver: mortal.open }));
       store.tx(prepare);
       mortal.armed = true;
       return store;

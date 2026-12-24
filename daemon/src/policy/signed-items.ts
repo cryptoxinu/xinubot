@@ -7,6 +7,19 @@ import {
   verifySignature,
 } from '@xinu/proto/signing';
 import { type Reader, epochOf, findRun, isActive } from '../engine/rows.ts';
+import type { Tx } from '../store/index.ts';
+import {
+  FIRST_BOT,
+  MAX_UNDO_SECONDS,
+  NAMED_LIMIT,
+  closedValue,
+  heardFrom,
+  hostRule,
+  isListOfFirst,
+  missingRules,
+} from './host-view.ts';
+
+export { FIRST_BOT, MAX_UNDO_SECONDS };
 
 /** Accepted risk 20: the item by which a key of the Mac that runs Xinu Host counts (rule 28). */
 export const HOST_APPROVAL = 'mac_approval_on_host';
@@ -18,8 +31,12 @@ export interface KeptSignature extends Pick<OwnerSigned, 'body' | 'keyId' | 'sig
   action?: ActionContent;
 }
 
-/** `false`: unsigned or altered. `lapsed`: the owner signed it, with a key or before a restore that ended it. */
-export type Trust = 'in_force' | 'lapsed' | false;
+/**
+ * `false`: unsigned or altered. `lapsed`: the owner signed it, with a key or before a restore that ended it. `unheard`:
+ * signed, and Xinu Host has not said that it is the newest. `old`: Xinu Host knows another as the newest, so the value is
+ * not that of the row but the one that lets the least happen.
+ */
+export type Trust = 'in_force' | 'lapsed' | 'unheard' | 'old' | false;
 export interface PolicyItem {
   key: string;
   value: unknown;
@@ -41,10 +58,17 @@ export function findItem(r: Reader, kind: string, key: string): PolicyItem | nul
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     )
     .get([kind, key]);
-  if (row === undefined) return null;
+  if (row === undefined)
+    return missingRules(r, { kind, key }).length === 0
+      ? null
+      : { key, value: closedValue(kind, key), trust: 'old' };
   const value = JSON.parse(String(row['value'])) as Json;
-  return { key, value, trust: trustOf(r, { kind, key, value, signature: row['signature'] }) };
+  const { trust } = check(r, { kind, key, value, signature: row['signature'] });
+  return { key, value: standing({ kind, key, value }, trust), trust };
 }
+/** What of an item can stand at all: of one whose place a newer one has, only what lets the least happen. */
+const standing = (i: Omit<Stored, 'signature'>, trust: Trust): Json =>
+  trust === 'old' ? (closedValue(i.kind, i.key) ?? i.value) : i.value;
 
 /**
  * For an item that lets a bot do more than without it: its value, and undefined unless the owner's signature on
@@ -90,27 +114,48 @@ interface Checked {
   /** Grows with every change that the owner signs for one kind and key. Null without a genuine signature. */
   revision: number | null;
 }
+interface Genuine extends Checked {
+  digest: string;
+}
 const UNSIGNED: Checked = { trust: false, revision: null };
 
+/** The signature, and whether Xinu Host, which keeps the newest of each rule for itself, knows this one as that. */
 function check(r: Reader, i: Stored): Checked {
+  const own = checkSignature(r, i);
+  const by = heardFrom(r);
+  if (by === 'nobody') return own;
+  const { trust, revision } = own;
+  const newest = hostRule(r, i.kind, i.key);
+  const genuine = 'digest' in own ? own : null;
+  if (newest !== null && genuine?.digest !== newest.digest) {
+    // Nobody is robbed of anything by an unsigned row that lets the least happen, or that stands where nothing is signed.
+    const isHarmless =
+      genuine === null &&
+      (newest.removed || canonicalJson(i.value) === canonicalJson(closedValue(i.kind, i.key) ?? null));
+    if (!isHarmless) return { trust: 'old', revision };
+  }
+  if (trust !== 'in_force') return { trust, revision };
+  const isKnown = by === 'host' && genuine !== null && genuine.digest === newest?.digest;
+  return { trust: isKnown ? 'in_force' : 'unheard', revision };
+}
+
+function checkSignature(r: Reader, i: Stored): Checked | Genuine {
   if (typeof i.signature !== 'string') return UNSIGNED;
   try {
     const kept = JSON.parse(i.signature) as KeptSignature;
-    const body = parseSignedBody(kept.body, ['policy', 'limit', 'proposal', 'approval']);
+    const body = parseSignedBody(kept.body, SIGNS_RULES);
     const says = saysSo(body, kept, i);
     const signer = signerOf(r, kept, i.key);
     if (!says || signer === null || body.deviceId !== signer.deviceId) return UNSIGNED;
     return {
       trust: signer.counts && body.epoch === epochOf(r) ? 'in_force' : 'lapsed',
-      // The body of a limit names no version of the policy, and no two are signed at one time.
-      // What a bot begins with comes before every change of it.
-      revision: body.kind === 'limit' ? body.expiresAt : body.kind === 'policy' ? body.policyVersion + 1 : 0,
+      revision: revisionOf(body),
+      digest: sha256Hex(kept.body),
     };
   } catch {
     return UNSIGNED;
   }
 }
-const trustOf = (r: Reader, i: Stored): Trust => check(r, i).trust;
 
 /** A limit is signed by itself and not as a line of a change. */
 const saysLimit = (body: OwnerLimit, i: Stored): boolean =>
@@ -120,7 +165,14 @@ const saysLimit = (body: OwnerLimit, i: Stored): boolean =>
 /** How the text begins with which the owner is asked for a new bot. */
 export const newBotLine = (slug: string): string => `A new bot: ${slug}\n`;
 
-type SignedBody = ReturnType<typeof parseSignedBody<'policy' | 'limit' | 'proposal' | 'approval'>>;
+const SIGNS_RULES = ['policy', 'limit', 'proposal', 'approval'] as const;
+type SignedBody = ReturnType<typeof parseSignedBody<(typeof SIGNS_RULES)[number]>>;
+/**
+ * The body of a limit names no version of the policy, and no two are signed at one time. What a bot begins with comes
+ * before every change of it.
+ */
+const revisionOf = (b: SignedBody): number =>
+  b.kind === 'limit' ? b.expiresAt : b.kind === 'policy' ? b.policyVersion + 1 : 0;
 function saysSo(body: SignedBody, kept: KeptSignature, i: Stored): boolean {
   if (body.kind === 'limit') return saysLimit(body, i);
   if (i.kind === 'limit' || !kept.diff.split('\n').some((line) => saysItem(line, i))) return false;
@@ -141,8 +193,21 @@ function saysSo(body: SignedBody, kept: KeptSignature, i: Stored): boolean {
   );
 }
 
+/**
+ * In the transaction that puts a rule in force, or takes it away, by a signature that the owner has given just now: from
+ * here on it is the newest in this process. Xinu Host is told after the commit, and what it says then takes its place.
+ */
+export function noteSigned(t: Tx, i: { kind: string; key: string; value: Json }, body: string): void {
+  const signed = parseSignedBody(body, SIGNS_RULES);
+  t.prepare(
+    `INSERT INTO host_rules (kind, key, epoch, revision, digest, removed, told) VALUES (?, ?, ?, ?, ?, ?, 0)
+     ON CONFLICT (kind, key) DO UPDATE SET epoch = excluded.epoch, digest = excluded.digest,
+       removed = excluded.removed, told = 0,
+       revision = iif(epoch = excluded.epoch, max(revision, excluded.revision), excluded.revision)`,
+  ).run([i.kind, i.key, signed.epoch, revisionOf(signed), sha256Hex(body), i.value === null ? 1 : 0]);
+}
+
 const SYSTEM_LIMITS = ['day', 'month', 'unattended_day'];
-const NAMED_LIMIT = /^(?:bot_day:[\w-]{1,64}|automation:[\w-]{1,64}\/[\w-]{1,64})$/;
 /** The key under which the budget reads a limit, or null when there is none like it. A raise for one run names it. */
 export function limitKey(limit: string, runId: string | undefined): string | null {
   if (limit === 'run') return runId === undefined ? limit : `run:${runId}`;
@@ -177,7 +242,6 @@ export const narrowLimits = (r: Reader): string[] =>
     .map((i) => i.key);
 
 export const DEFAULT_UNDO_SECONDS = 10;
-export const MAX_UNDO_SECONDS = 30;
 /** How long a send waits for "Undo". A time that the owner did not sign can only be longer than the usual one. */
 export function undoSeconds(r: Reader): number {
   const item = findItem(r, 'thing_setting', 'undo_seconds');
@@ -203,14 +267,22 @@ export function itemsInForce(r: Reader, of?: string): ItemInForce[] {
     )
     .all([of ?? null]);
   const newest = new Map(rows.map((x) => [`${String(x['kind'])} ${String(x['key'])}`, x]));
-  return [...newest.values()].map((x) => {
+  const there = [...newest.values()].map((x): ItemInForce => {
     const [kind, key] = [String(x['kind']), String(x['key'])];
     const value = JSON.parse(String(x['value'])) as Json;
+    const checked = check(r, { kind, key, value, signature: x['signature'] });
     return {
-      ...{ id: String(x['id']), kind, key, value, since: Number(x['created_at']) },
-      ...check(r, { kind, key, value, signature: x['signature'] }),
+      ...{ id: String(x['id']), kind, key, since: Number(x['created_at']) },
+      ...{ value: standing({ kind, key, value }, checked.trust), ...checked },
     };
   });
+  const missing = missingRules(r, of === undefined ? undefined : { kind: of }).map(
+    ({ kind, key }): ItemInForce => ({
+      ...{ id: `${kind}:${key}`, kind, key, value: closedValue(kind, key) ?? null, since: 0 },
+      ...{ trust: 'old', revision: null },
+    }),
+  );
+  return [...there, ...missing];
 }
 
 /** Whether a line of a signed text puts this item in force. */
@@ -227,6 +299,7 @@ function counting({
   trust,
 }: Pick<ItemInForce, 'kind' | 'key' | 'value' | 'trust'>): Json | undefined {
   if (trust === 'in_force') return value;
+  if (trust === 'old') return closedValue(kind, key);
   if (kind === 'thing_setting') {
     if (key === 'undo_seconds') return Math.max(Number(value) || 0, DEFAULT_UNDO_SECONDS);
     // "This Mac only" switched off by nobody is still on.
@@ -249,20 +322,17 @@ export function countingValue(r: Reader, kind: string, key: string): Json | unde
   return item === null ? undefined : counting({ ...item, kind, value: item.value as Json });
 }
 
-/** The bot that every installation begins with. It has both spaces and may ask for any tool before anything is signed. */
-export const FIRST_BOT = 'primary';
 const TOOLS_KEY = /\.tools\.allow$/;
-const isListOfFirst = (key: string): boolean =>
-  key === `${FIRST_BOT}.tools.allow` || key === `${FIRST_BOT}.spaces`;
 /**
  * Whether an item of a bot counts with what its signature is worth now. One whose signature has ended gives nothing. A
  * list of the first bot only takes away from what it has without any, so that one goes on.
  */
 export const botItemCounts = (key: string, trust: Trust): boolean =>
-  trust === 'in_force' || (trust === 'lapsed' && isListOfFirst(key));
+  trust === 'in_force' || ((trust === 'lapsed' || trust === 'unheard') && isListOfFirst(key));
 /** Whether an item of these kinds counts for nothing, or for less than it says, because of its signature. */
 export function isBroken(r: Reader, { kind, key, value, trust }: ItemInForce): boolean {
   if (trust === 'in_force') return false;
+  if (trust === 'old' && kind !== 'limit') return true;
   switch (kind) {
     case 'thing_setting':
       // A block or a question only takes away, and so does a longer time to undo.
@@ -277,7 +347,7 @@ export function isBroken(r: Reader, { kind, key, value, trust }: ItemInForce): b
       // A raise for one run ends with the run.
       const run = key.startsWith('run:') ? findRun(r, key.slice('run:'.length)) : undefined;
       if (run === null || (run !== undefined && !isActive(run.state))) return false;
-      return isWidening(key) || trust === false;
+      return isWidening(key) || trust === false || trust === 'old';
     }
     default:
       return false;

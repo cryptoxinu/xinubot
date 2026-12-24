@@ -12,7 +12,7 @@ import { dataDir, openDataDir } from '../../src/store/datadir.ts';
 import type { OpenedStore } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import type { Tool } from '../../src/tools/types.ts';
-import { signed } from './engine-start.ts';
+import { owner, signed } from './engine-start.ts';
 import { FakeHelper } from './fake-helper.ts';
 import { fakeModule } from './fake-start.ts';
 import type { FixtureWeb } from './fixture-web.ts';
@@ -71,6 +71,8 @@ export interface WholeDaemon {
   server: WireServer;
   /** The log. */
   lines: string[];
+  /** The Xinu Host that started it. */
+  mac: FakeHelper;
   /** A phone that is paired, and holds an approval key. */
   phone: ScriptedDevice;
   rows(sql: string, ...params: (string | number)[]): Record<string, unknown>[];
@@ -206,13 +208,15 @@ export async function wholeDaemon(
     for (const key of ['day', 'month'])
       signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at });
   });
+  mac.memory.trust(owner);
+  await host.port('hostRules').ask();
 
   const phone = await new ScriptedClients(t, { port, clock })
     .device('phone')
     .pair(host.port('pairing').begin().qr);
   const rows: WholeDaemon['rows'] = (sql, ...params) => store.readTx((r) => r.prepare(sql).all(params));
   const x: WholeDaemon = {
-    ...{ root, host, store, port, script, server, lines, phone, rows },
+    ...{ root, host, store, port, script, server, lines, mac, phone, rows },
     later: (ms) => void (passed += ms),
     async thread() {
       const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });

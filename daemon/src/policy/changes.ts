@@ -22,7 +22,13 @@ import { proposalRecord } from '../gateway/records.ts';
 import { checkSigned } from './keys.ts';
 import { checkMinted, putGrant } from './minting.ts';
 import { type ChangeRule, applierOf, changeRulesOf } from './registries.ts';
-import { HOST_APPROVAL, type KeptSignature, endedRights, hostMayApprove } from './signed-items.ts';
+import {
+  HOST_APPROVAL,
+  type KeptSignature,
+  endedRights,
+  hostMayApprove,
+  noteSigned,
+} from './signed-items.ts';
 import {
   type SettingItem,
   folderDiff,
@@ -424,16 +430,33 @@ export class PolicyChanges {
       return;
     }
     t.prepare("DELETE FROM policy_items WHERE kind = ? AND key = ? AND state = 'in_force'").run([kind, key]);
-    if (value !== null)
+    if (signed !== null) {
+      t.prepare("DELETE FROM policy_items WHERE kind = ? AND key = ? AND state = 'pending'").run([kind, key]);
+      noteSigned(t, item, signed.body);
+    }
+    // What was signed away waits as `pending` until Xinu Host has heard of it, so that a crash does not lose that.
+    if (value !== null || signed !== null)
       t.prepare(
         `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
-         VALUES (?, ?, ?, ?, 'in_force', ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run([
-        ...[`${this.#o.newId('prp')}`, kind, key, JSON.stringify(value), deviceId],
+        ...[`${this.#o.newId('prp')}`, kind, key, JSON.stringify(value)],
+        ...[value === null ? 'pending' : 'in_force', deviceId],
         signed === null ? null : JSON.stringify(signed),
         this.#o.clock.now(),
       ]);
     applierOf(kind, key)?.fn(t, { ...item });
+  }
+
+  /**
+   * Xinu Host has seen a later version than this database, which is an old copy then. What the owner signs next has to
+   * come after everything that was signed before, so the count goes on from there.
+   */
+  goOnFrom(t: Tx, version: number): void {
+    if (version <= policyVersion(t)) return;
+    this.#bump(t, version);
+    for (const { id, w } of this.#waitingRows(t))
+      if ('policyVersion' in w) this.#settle(t, id, 'lapsed', null);
   }
 
   #bump(t: Tx, version: number): void {

@@ -23,7 +23,8 @@ import type { Row, Tx } from '../store/index.ts';
 import { type PolicyChanges, policyVersion } from './changes.ts';
 import { checkGrant, readGrant } from './grants.ts';
 import type { Renewal } from './renewal.ts';
-import { hostMayApprove, isBroken, itemsInForce, limitKey } from './signed-items.ts';
+import { hostRule } from './host-view.ts';
+import { hostMayApprove, isBroken, itemsInForce, limitKey, noteSigned } from './signed-items.ts';
 import type { Grants, OwnerAuthority } from './types.ts';
 
 const AUDIT_PAGE = 200;
@@ -38,8 +39,8 @@ export interface RouteParts {
   renewal: Renewal;
   states: () => ActionStates;
   signals: () => EngineSignals;
-  /** After a confirmed change is stored: the files, and the keys that no longer count. */
-  confirmed: () => void;
+  /** After a confirmed change is stored: the files, and the keys that no longer count, and Xinu Host. */
+  confirmed: () => Promise<void>;
 }
 
 type Answer = Record<string, Json>;
@@ -56,7 +57,9 @@ export function mountPolicy(o: RouteParts): void {
 
   mount<RouteInput<PolicyPendingRequest>, PolicyPendingAnswer>('POST /policy/pending', {
     handle: (t, { body }, c) => ok(o.changes.stage(t, body.items, c.deviceId)),
-    after: ({ inForce }) => (inForce === true ? o.confirmed() : undefined),
+    after: async ({ inForce }) => {
+      if (inForce === true) await o.confirmed();
+    },
   });
 
   mount<RouteInput<PolicyDeclineRequest>, Answer>('POST /policy/pending/{id}/decline', {
@@ -92,6 +95,12 @@ export function mountPolicy(o: RouteParts): void {
       const { limit, runId, ceilingMicro } = o.authority.require(c, 'limit', {});
       const key = keyOfLimit(t, limit, runId);
       const now = o.clock.now();
+      const newest = hostRule(t, 'limit', key);
+      const { epoch, expiresAt } = parseSignedBody(body.authority.body, ['limit']);
+      // Limits go by the time of their signature, so one from a slow clock would lie before the one it replaces.
+      if (newest !== null && newest.epoch === epoch && newest.revision > expiresAt)
+        throw new XinuError('conflict', 'a newer limit was signed already; try it again in a moment');
+      noteSigned(t, { kind: 'limit', key, value: { ceilingMicro } }, body.authority.body);
       t.prepare("DELETE FROM policy_items WHERE kind = 'limit' AND key = ? AND state = 'in_force'").run([
         key,
       ]);
@@ -112,7 +121,10 @@ export function mountPolicy(o: RouteParts): void {
       });
       return ok({ limit: key, ceilingMicro });
     },
-    after: () => o.signals().limitChanged(),
+    async after() {
+      await o.confirmed();
+      o.signals().limitChanged();
+    },
   });
 
   mount<RouteInput<SignedOperation>, Answer>('POST /actions/{id}/resolve', {
@@ -205,11 +217,15 @@ function countsNow(r: Reader, row: Row, now: number): { counts: boolean; why?: s
   }
 }
 
+/** Why an item does not count, where it is not that its signer or a restore ended it. */
+const WHY: Readonly<Record<string, string>> = {
+  ...{ false: 'unsigned', old: 'not_the_newest', unheard: 'not_confirmed' },
+};
 /** What is in force and what waits, for the screen "Rules and grants". */
 function policyOf(r: Reader, changes: PolicyChanges, now: number, sees: (id: string) => boolean): Json {
   const items = itemsInForce(r).map((i) => {
     const { id, kind, key, value, since, revision, trust } = i;
-    const why = trust === false ? 'unsigned' : 'signer_or_restore';
+    const why = WHY[String(trust)] ?? 'signer_or_restore';
     return {
       id,
       kind,
