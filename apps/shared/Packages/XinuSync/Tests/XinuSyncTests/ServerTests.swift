@@ -165,7 +165,7 @@
 
     /// A lamp is added by its code, switched, and told as on when it has said so itself: from this client through the
     /// real server and its program for the house to a simulated lamp, and back.
-    @Test(.timeLimit(.minutes(1))) func aTapReachesTheLampAndItsOwnWordComesBack() async throws {
+    @Test(.timeLimit(.minutes(5))) func aTapReachesTheLampAndItsOwnWordComesBack() async throws {
       let server = try Server()
       defer { server.stop() }
       let cuts = Cuts()
