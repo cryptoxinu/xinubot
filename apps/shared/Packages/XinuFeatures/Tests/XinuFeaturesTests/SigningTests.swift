@@ -1,4 +1,5 @@
 import Foundation
+import Look
 import Synchronization
 import Testing
 import XinuDemo
@@ -93,8 +94,8 @@ import XinuVerify
     let shown = try #require(model.grant)
     #expect(shown.scope == .task && shown.runId == Samples.run)
     #expect(
-      GrantWords.lines(shown, bot: nil, now: Date(), saysCovers: false).contains {
-        $0.hasPrefix("For this task only")
+      GrantWords.fields(shown, bot: nil, now: Date(), saysCovers: false).contains {
+        $0.value.hasPrefix("For this task only")
       })
     model.end(of: model.reading, isVisible: true)
     await model.sign()
@@ -224,10 +225,10 @@ import XinuVerify
         ConversationSubject(
           account: "me@example.com", conversation: "C0123", recipients: ["mara", "tom"])))
     func lines() -> [String] {
-      GrantWords.lines(grant, bot: "Sage", now: samples.now, saysCovers: true)
+      GrantWords.fields(grant, bot: "Sage", now: samples.now, saysCovers: true).map(\.value)
     }
     let narrow = lines()
-    #expect(narrow[0].contains("C0123") && narrow[0].contains("mara, tom"))
+    #expect(narrow.contains { $0.contains("C0123") && $0.contains("mara, tom") })
     #expect(narrow.contains { $0.hasPrefix("Not when the bot has read") })
     #expect(narrow.contains { $0.hasPrefix("Not when private") })
     grant.coversTainted = true
@@ -315,12 +316,8 @@ import XinuVerify
   @Test func aChangeOfTheRulesIsDroppedWithoutAFace() async throws {
     let (demo, workspace) = try await open(.empty)
     var isClosed = false
-    let body = OwnerBody.policy(
-      OwnerPolicy(
-        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: "prp_1",
-        diffDigest: sha256Hex(Samples.diff), policyVersion: 3))
     let model = SigningModel(
-      SigningItem(request: .owner(body), card: nil), workspace: workspace
+      SigningItem(request: .owner(Samples.rules), card: nil), workspace: workspace
     ) { isClosed = true }
     await model.load()
     await model.decline()
@@ -333,7 +330,7 @@ import XinuVerify
   @Test func automationsAreNamedWithTheirDigests() {
     let items = [
       AutomationRef(
-        bot: "sage", slug: "morning", version: 4, digest: String(repeating: "a", count: 64))
+        bot: "poppy", slug: "morning", version: 4, digest: String(repeating: "a", count: 64))
     ]
     let body = OwnerBody.automation(
       OwnerAutomation(
