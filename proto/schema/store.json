@@ -144,7 +144,8 @@
             "sign_in",
             "proposal",
             "grant_renewal",
-            "notice"
+            "notice",
+            "house"
           ],
           "mark": "metadata"
         },

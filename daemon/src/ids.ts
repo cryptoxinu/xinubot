@@ -9,6 +9,7 @@ export const ID_PREFIXES = [
   ...(['rm', 'hl', 'prt', 'grp'] as const),
 ] as const;
 export type IdPrefix = (typeof ID_PREFIXES)[number];
+export type NewId = (p: IdPrefix) => string;
 
 const DIGITS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const RANDOM_BITS = 80n;

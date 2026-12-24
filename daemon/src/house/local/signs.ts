@@ -1,5 +1,6 @@
 import {
   DnsCodec,
+  type DnsMessage,
   DnsMessageType,
   DnsRecordClass,
   DnsRecordType,
@@ -91,8 +92,8 @@ class Listener {
     const query = DnsCodec.encode({
       ...{ messageType: DnsMessageType.Query },
       queries: names.map((name) => ({ name, recordType, recordClass: DnsRecordClass.IN })),
-    });
-    void this.#sockets?.mdns.send(query as Uint8Array).catch(() => undefined);
+    }) as Uint8Array;
+    void this.#sockets?.mdns.send(query).catch(() => undefined);
   }
 
   #heard(data: Uint8Array, address: string): void {

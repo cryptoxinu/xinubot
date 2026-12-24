@@ -1,0 +1,279 @@
+import { duplexPair } from 'node:stream';
+import type { TestContext } from 'node:test';
+import type { DeviceId, HouseKind, HouseLinkId, HouseState, PartId } from '@xinu/proto';
+import type { Candidate, PairProof, Paired, PairedPart, Reach, State } from '@xinu/proto/house';
+import { House } from '../../../src/house/house.ts';
+import { HouseError } from '../../../src/house/local/fault.ts';
+import { HouseProgram } from '../../../src/house/local/program.ts';
+import { ABILITIES, type Ability, type Value, asTold } from '../../../src/house/model.ts';
+import type {
+  ActResult,
+  Channel,
+  HostSide,
+  HouseDriver,
+  LocalDialer,
+  Mark,
+  Sign,
+} from '../../../src/house/ports.ts';
+import { idMaker } from '../../../src/ids.ts';
+import { FakeClock } from '../../support/fake-clock.ts';
+import { tempStore } from '../../support/temp-store.ts';
+import { lines } from './program.ts';
+
+const pad = (n: number): string => String(n).padStart(26, '0');
+export const prt = (n: number): PartId => `prt_${pad(n)}`;
+export const dev = (n: number): DeviceId => `dev_${pad(n)}`;
+export const FABRIC: HouseLinkId = `hl_${pad(1)}`;
+export const BRIDGE: HouseLinkId = `hl_${pad(2)}`;
+
+export interface FakePart {
+  name: string;
+  kind: HouseKind;
+  told: Partial<Record<Ability, Value>>;
+  tells?: boolean;
+  room?: string;
+  limits?: PairedPart['limits'];
+}
+
+/** A driver whose devices are numbers in a table. A test says what each of them answers, and what it tells by itself. */
+export class FakeDriver implements HouseDriver {
+  readonly name = 'matter';
+  readonly abilities = ABILITIES;
+  readonly #clock: FakeClock;
+  readonly parts = new Map<string, FakePart & { device: DeviceId }>();
+  readonly links = new Map<string, { link: Paired['link']; devices: Set<DeviceId> }>();
+  /** Every request that got here, by its name. */
+  readonly asked: string[] = [];
+  /** What a part answers to an act. Without a word it does as it is told. */
+  readonly answers = new Map<string, () => Promise<ActResult['result']>>();
+  /** What is added by a code. */
+  readonly codes = new Map<string, () => Paired>();
+  leaves = true;
+  #tell: ((s: State, by?: 'switch' | 'maker') => void) | null = null;
+  #reach: ((r: Reach) => void) | null = null;
+  #paired: ((p: Paired) => void) | null = null;
+
+  constructor(clock: FakeClock) {
+    this.#clock = clock;
+  }
+
+  /** Puts a device of one part into the house, or as many as are given. */
+  has(n: number, part: FakePart, link: Paired['link'] = MATTER): this {
+    this.parts.set(prt(n), { ...part, device: dev(n) });
+    const at = this.links.get(link.id) ?? { link, devices: new Set() };
+    at.devices.add(dev(n));
+    this.links.set(link.id, at);
+    return this;
+  }
+  loses(n: number): void {
+    this.parts.delete(prt(n));
+    for (const { devices } of this.links.values()) devices.delete(dev(n));
+  }
+
+  #state = (part: string, ability: Ability, value: Value, source: HouseState['source']): State => ({
+    ...{ part, ability, value, at: this.#clock.now(), source },
+  });
+  tells(n: number, ability: Ability, value: Value, by?: 'switch' | 'maker'): void {
+    const part = this.parts.get(prt(n));
+    if (part !== undefined) part.told[ability] = value;
+    this.#tell?.(this.#state(prt(n), ability, value, 'told'), by);
+  }
+  isNow(n: number, state: Reach['state']): void {
+    this.#reach?.({ device: dev(n), state, since: this.#clock.now() });
+  }
+  says(link: string): void {
+    const p = this.of(link);
+    if (p !== undefined) this.#paired?.(p);
+  }
+
+  of(link: string): Paired | undefined {
+    const at = this.links.get(link);
+    if (at === undefined) return undefined;
+    return {
+      link: at.link,
+      devices: [...at.devices].map((id) => {
+        const own = [...this.parts].filter(([, p]) => p.device === id);
+        const [, first] = own[0] ?? [];
+        return {
+          ...{ id, kind: first?.kind ?? 'other', maker: 'Fake' },
+          ...(first?.room === undefined ? {} : { room: first.room }),
+          parts: own.map(([part, p]) => ({
+            ...{ id: part, name: p.name, kind: p.kind, tells: p.tells ?? true },
+            abilities: Object.keys(p.told) as Ability[],
+            ...(p.limits === undefined ? {} : { limits: p.limits }),
+          })),
+        };
+      }),
+    };
+  }
+
+  find = (signs: readonly Sign[]): Candidate[] =>
+    signs.map((s) => ({
+      ...{ key: `matter:${s.host}`, sign: s.type, driver: 'matter', shown: '', known: false, way: 'code' },
+    }));
+  knows = (): boolean => true;
+  paired = (): Paired[] => [...this.links.keys()].flatMap((l) => this.of(l) ?? []);
+  states = (): State[] =>
+    [...this.parts].flatMap(([id, p]) =>
+      (Object.entries(p.told) as [Ability, Value][]).map(([a, v]) => this.#state(id, a, v, 'told')),
+    );
+  reaches = (): Reach[] =>
+    [...this.links.values()].flatMap((l) =>
+      [...l.devices].map((device) => ({ device, state: 'ok' as const, since: this.#clock.now() })),
+    );
+
+  pair(_: Candidate | null, proof: PairProof): Promise<Paired> {
+    this.asked.push('pair');
+    const made = 'code' in proof ? this.codes.get(proof.code) : undefined;
+    return made === undefined ? Promise.reject(new HouseError('wrong_code')) : Promise.try(made);
+  }
+  unpair(ref: string): Promise<boolean> {
+    this.asked.push('unpair');
+    for (const [id, { devices }] of this.links)
+      for (const d of [...devices])
+        if (id === ref || d === ref) {
+          devices.delete(d);
+          for (const [part, p] of [...this.parts]) if (p.device === d) this.parts.delete(part);
+        }
+    for (const [id, { devices }] of [...this.links]) if (devices.size === 0) this.links.delete(id);
+    return Promise.resolve(this.leaves);
+  }
+  async act(part: string, ability: Ability, value: Value): Promise<ActResult> {
+    this.asked.push(`act ${ability} ${JSON.stringify(value)}`);
+    const result = (await this.answers.get(part)?.()) ?? 'confirmed';
+    const p = this.parts.get(part);
+    if (result === 'confirmed' && p !== undefined) p.told[ability] = asTold(ability, value, p.told[ability]);
+    return { result, at: this.#clock.now() };
+  }
+  read(part: string): Promise<State[]> {
+    this.asked.push('read');
+    const told = Object.entries(this.parts.get(part)?.told ?? {}) as [Ability, Value][];
+    return Promise.resolve(told.map(([a, v]) => this.#state(part, a, v, 'read')));
+  }
+  watch(
+    tell: (s: State, by?: 'switch' | 'maker') => void,
+    reach: (r: Reach) => void,
+    paired: (p: Paired) => void,
+  ): () => void {
+    [this.#tell, this.#reach, this.#paired] = [tell, reach, paired];
+    return () => {
+      this.#tell = null;
+      this.#reach = null;
+      this.#paired = null;
+    };
+  }
+  start = (): Promise<void> => Promise.resolve();
+  stop = (): Promise<void> => Promise.resolve();
+}
+export const MATTER: Paired['link'] = { id: FABRIC, driver: 'matter', kind: 'fabric', name: 'Matter' };
+export const HUB: Paired['link'] = { id: BRIDGE, driver: 'matter', kind: 'bridge', name: 'Hall bridge' };
+
+/** The host's side, with the program in this process. It counts how often it was started. */
+export class FakeHost implements HostSide {
+  readonly #make: (channel: Channel) => HouseProgram;
+  #mark: Mark | null;
+  #moved: ((m: Mark | null) => void) | null = null;
+  #end: (() => void) | null = null;
+  starts = 0;
+  stops = 0;
+  /** Set by a test: the program does not start. */
+  isBroken = false;
+
+  constructor(mark: string | null, make: (channel: Channel) => HouseProgram) {
+    this.#mark = asMark(mark);
+    this.#make = make;
+  }
+  mark = (): Promise<Mark | null> => Promise.resolve(this.#mark);
+  onMark(fn: (m: Mark | null) => void): void {
+    this.#moved = fn;
+  }
+  moves(to: string | null): void {
+    this.#mark = asMark(to);
+    this.#moved?.(this.#mark);
+  }
+  async start(): Promise<Channel> {
+    this.starts += 1;
+    if (this.isBroken) throw new Error('it does not start');
+    const [mine, theirs] = duplexPair();
+    const ends: (() => void)[] = [];
+    const channel = { stream: mine, onEnd: (fn: () => void) => void ends.push(fn) };
+    const program = this.#make({ stream: theirs, onEnd: () => undefined });
+    this.#end = () => {
+      this.#end = null;
+      void program.stop();
+      mine.destroy();
+      for (const fn of ends) fn();
+    };
+    // It says that it is ready once somebody listens.
+    queueMicrotask(() => void program.start());
+    return Promise.resolve(channel);
+  }
+  stop(): Promise<void> {
+    this.stops += 1;
+    this.#end?.();
+    return Promise.resolve();
+  }
+  /** The program ends by itself. */
+  dies(): void {
+    this.#end?.();
+  }
+}
+const asMark = (mark: string | null): Mark | null =>
+  mark === null ? null : { mark, link: 'wifi', since: 0 };
+
+const NO_DIALER: LocalDialer = {
+  connect: () => Promise.reject(new Error('nothing is dialled here')),
+  udp: () => Promise.reject(new Error('nothing is dialled here')),
+  own: () => [],
+};
+
+/** The house of `xinud` over a fake driver, on a clock that a test moves. */
+export async function fakeHouse(
+  t: TestContext,
+  o: { mark?: string | null; confirmed?: boolean; has?: (d: FakeDriver) => void } = {},
+) {
+  let end = (): Promise<void> => Promise.resolve();
+  // Before the store is closed, as in the daemon.
+  t.after(() => end());
+  const { store, clock } = tempStore(t);
+  const log = lines();
+  const driver = new FakeDriver(clock);
+  o.has?.(driver);
+  let hear: ((s: Sign) => void) | null = null;
+  const signs = {
+    open: (_: unknown, tell: (s: Sign) => void) => {
+      hear = tell;
+      return () => (hear = null);
+    },
+    ask: () => undefined,
+  };
+  const host = new FakeHost(
+    o.mark === undefined ? 'home' : o.mark,
+    ({ stream }) => new HouseProgram({ stream, dialer: NO_DIALER, signs, drivers: [driver], clock, log }),
+  );
+  const newId = idMaker(clock);
+  const make = (): House => new House({ host, clock, log: () => log, store: () => store, newId });
+  const house = make();
+  if (o.confirmed !== false) store.tx((x) => house.confirm(x, 'home'));
+  await house.begin();
+  // What is there from the start was added before.
+  if (driver.parts.size > 0) {
+    await house.find();
+    await clock.advance(31_000);
+  }
+  end = house.end;
+  return {
+    ...{ house, host, driver, clock, store, log, make },
+    hears: (s: Partial<Sign> & { host: string }) =>
+      hear?.({ type: 'matter_new', name: s.host, address: '127.0.0.1', port: 1, text: {}, ...s }),
+    view: () => store.readTx((r) => house.view(r)),
+    part: (n: number) => store.readTx((r) => house.view(r)).parts.find((p) => p.id === prt(n)),
+    log_: () => store.readTx((r) => r.prepare('SELECT * FROM house_log ORDER BY id').all([])),
+    act: (
+      n: number,
+      ability: Ability,
+      value: Value,
+      cause: `you:${string}` | `bot:${string}` = 'you:dev_1',
+    ) => store.tx((x) => house.start(x, [{ part: prt(n), ability, value }], cause, clock.now() - 20)),
+  };
+}
