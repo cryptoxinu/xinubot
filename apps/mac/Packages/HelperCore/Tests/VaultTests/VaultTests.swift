@@ -375,6 +375,29 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
     b.vault.isLocked.withLock { $0 = true }
     #expect(await lateCode { try await b.sealer.handle(.vaultSettle, params) } == .hostLocked)
   }
+
+  @Test func aWrapWithAKeyOfAnotherLengthFailsAlone() async throws {
+    let b = Bench()
+    let good = try await b.seal(login)
+    try b.setUp()
+    for bytes in [Data(), Data(count: 12), Data(count: 64), Data(count: 65), Data(count: 200)] {
+      var wrap = try #require(good.hostWrap)
+      wrap.encapsulated = base64url(bytes)
+      let items = try [wrap, try #require(good.hostWrap)].map {
+        JSONValue.object([
+          "envelope": try jsonValue(good.envelope!), "hostWrap": try jsonValue($0),
+          "said": .array([]),
+        ])
+      }
+      let answer = try fromJSON(
+        VaultSettleResult.self,
+        try await b.sealer.handle(.vaultSettle, .object(["items": .array(items)])))
+      #expect(answer.items.map { $0.envelope == nil } == [true, false])
+      // Nor does it keep the owner from saving something else, when it is sent along as known.
+      let known = VaultKnown(envelope: good.envelope!, hostWrap: wrap, newest: 1, named: false)
+      #expect(try await b.seal(login, item: 2, known: [known]).how == .new)
+    }
+  }
 }
 
 @Suite("vault.channel") struct VaultChannelTests {

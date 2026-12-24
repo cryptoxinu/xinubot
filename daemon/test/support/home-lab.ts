@@ -95,6 +95,13 @@ export async function homeLab(t: TestContext, turns: Turn[] = []): Promise<HomeL
   };
   return x;
 }
+/** The owner writes a file and commits it. */
+export function commitByHand(x: HomeLab, text: string, message = 'mine', path = SOUL): string {
+  x.write(text, path);
+  gitIn(x.home, 'add', '--', path);
+  gitIn(x.home, 'commit', '-qm', message);
+  return gitIn(x.home, 'rev-parse', 'HEAD');
+}
 export const chipOf = (line: Shown | undefined): VaultChip => {
   const [chip] = line?.body.chips ?? [];
   assert.ok(chip !== undefined);

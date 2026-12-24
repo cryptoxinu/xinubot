@@ -10,8 +10,11 @@ import { recognise, recogniseProgram } from './recognise.ts';
  * of a message stands in none of them (R-311). Only reading is here; the gateway seals.
  */
 
-/** Files of words. In any other, and in a skill, a word beside a number is a line of a program or of its manual. */
-const WORDS = /^(?!(?:.*\/)?(?:skills|automations)\/).*\.(?:md|markdown|txt|ya?ml|json)$/i;
+/**
+ * Files of words, and the message of a commit. In any other, and in a skill, a word beside a number is a line of a
+ * program or of its manual.
+ */
+const WORDS = /^(?!(?:.*\/)?(?:skills|automations)\/)(?:.*\.(?:md|markdown|txt|ya?ml|json)|COMMIT_EDITMSG)$/i;
 
 /** A skill or an automation is a program around the owner's words: an automation about coming home names the alarm code. */
 const MIXED = /^(?:.*\/)?(?:skills|automations)\/.*\.(?:md|markdown|txt|ya?ml|json)$/i;
@@ -67,9 +70,9 @@ export const valuesIn = (redactor: Kept, path: string, text: string, inForce?: s
     inForce,
   )(text).filter((f) => isSecretField(f.kind, f.field) && !redactor.isKept(text, f, path));
 
-/** The text as a prompt may hold it: each value is named and not said. */
-export function masked(redactor: Kept, path: string, text: string): string {
-  const found = valuesIn(redactor, path, text);
+/** The text as a prompt may hold it: each value is named and not said. `inForce`: see `readingOf`. */
+export function masked(redactor: Kept, path: string, text: string, inForce?: string | null): string {
+  const found = valuesIn(redactor, path, text, inForce);
   if (found.length === 0) return text;
   return put(
     text,

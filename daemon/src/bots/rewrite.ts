@@ -5,7 +5,7 @@ import { fault } from '../engine/fault.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
-import { hasMore } from './git/beside.ts';
+import { hasMore, unreadable } from './git/beside.ts';
 import { Repository } from './git/branch.ts';
 import { type Commit, history, readCommit, writeCommit } from './git/commits.ts';
 import { flushFolder } from './git/objects.ts';
@@ -42,8 +42,10 @@ export async function rewrite(o: {
     const now = store.readTx(headOf);
     if (!hasMore(old, { isOurs, onDisk: blobOnDisk(o.work), ours: now === null ? [] : [now] })) return;
     rmSync(join(root, NEW), { recursive: true, force: true });
+    const commit = unreadable(old, isOurs);
     throw new XinuError('conflict', 'home/.git holds work of the owner beside the history', {
       reason: 'owners_work',
+      ...(commit === null ? {} : { commit }),
     });
   };
   requireAlone();
@@ -52,13 +54,13 @@ export async function rewrite(o: {
   const commits = new Map<string, string>();
   const blobs = new Map<string, string | null>();
   const removed = new Set<string>();
-  const blobFor = (path: string, oid: string): string | null => {
-    const key = `${oid} ${path}`;
+  const blobFor = (path: string, oid: string, byHand = false): string | null => {
+    const key = `${Number(byHand)} ${oid} ${path}`;
     const known = blobs.get(key);
     if (known !== undefined) return known;
     const body = old.objects.body(oid, 'blob');
     const text = body.toString('utf8');
-    const edited = edit(path, oid, text);
+    const edited = edit(path, oid, text, byHand);
     if (edited !== text) removed.add(oid);
     const made =
       edited === null ? null : fresh.objects.write('blob', edited === text ? body : Buffer.from(edited));
@@ -104,8 +106,9 @@ export async function rewrite(o: {
   const head = [...commits.values()].at(-1) ?? last;
   requireAlone();
   carryKept(old, fresh, {
-    ...{ isOurs: (oid) => commits.has(oid), newOf: (oid) => commits.get(oid) ?? null, blobFor },
-    message: (text) => edit(MESSAGE, '', text) ?? 'made by hand\n',
+    ...{ isOurs: (oid) => commits.has(oid), newOf: (oid) => commits.get(oid) ?? null },
+    blobFor: (path, oid) => blobFor(path, oid, true),
+    message: (text) => edit(MESSAGE, '', text, true) ?? 'made by hand\n',
   });
   FAULT: fault('rewrite_objects');
   const result: Rewritten = {
@@ -205,9 +208,9 @@ function joinIn(old: Repository, fresh: Repository, head: string, isOurs: (oid: 
     const { type, body } = fresh.objects.read(oid);
     old.objects.write(type, body);
   }
-  const kept = fresh.kept();
   old.moveTo(head, readCommit(old.objects, head).tree, isOurs);
-  for (const [name, commit] of kept) old.keep(name, commit);
+  for (const [name, commit] of fresh.kept()) old.keep(name, commit);
+  for (const [name, commit] of fresh.done()) old.keepDone(name, commit);
 }
 
 /** Throws unless the new history has every commit, ours and those made by hand, and every object of it can be read. */
@@ -217,13 +220,14 @@ function requireWhole(
   o: { head: string; applied: string | null; same: ReadonlyMap<string, string>; isRead: boolean },
 ): void {
   const { head, applied, same, isRead } = o;
-  const kept = fresh.kept();
+  const [kept, done] = [fresh.kept(), fresh.done()];
   const lacks =
     (applied !== null && [...history(old.objects, applied)].some((c) => !same.has(c.oid))) ||
-    [...old.kept()].some(([name, commit]) => !kept.has(name) && !same.has(commit));
+    [...old.kept()].some(([name, commit]) => !kept.has(name) && !same.has(commit)) ||
+    [...old.done()].some(([name, commit]) => !done.has(name) && !same.has(commit));
   if (lacks) throw new XinuError('tool_failed', 'the new history of home/ lacks a commit');
   if (isRead) return;
-  for (const tip of [head, ...kept.values()])
+  for (const tip of [head, ...kept.values(), ...done.values()])
     for (const { tree } of history(fresh.objects, tip))
       for (const oid of filesUnder(fresh.objects, tree).values()) fresh.objects.read(oid);
 }

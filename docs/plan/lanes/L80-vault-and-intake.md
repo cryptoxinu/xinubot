@@ -104,7 +104,8 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     what the redactor names as a `note` and writes again.
 11a. **Files under `home/`** go through the same intake (R-311, point 7): the owner's edits on a route and in a proposal
     before the write, an edit by hand at the next look, with a line and Undo. A value that anybody else writes is refused,
-    for new lines only and by the number of the line. The owner's own work in the git folder is never deleted.
+    for new lines only and by the number of the line. The owner's own work in the git folder is never deleted: commits and
+    staged texts keep a name of ours and go along into a new history.
 
 ### L80a: the chip and its taps
 12. The event of the message carries the chip's data: item, kind, title, hint.
@@ -246,3 +247,15 @@ L82 and L84 each add their ways in and out to the same test.
 | A plain field the owner gives in passing, such as an address | Kept as an `address` item when the sentence says it is the owner's own; the text stays in the message |
 | The longest value | 64 KB of text for a field; a file up to the blob limit of L01 |
 | The 10 minutes of "Put back" | Ends early when the helper restarts |
+
+## Owed
+
+What L80a leaves to others, each with the lane that takes it.
+
+| What | Lane |
+|---|---|
+| A HEAD on a branch that is not born yet goes back to `main` at the next look. No text is lost | L11 |
+| After a kill right after the database was written, with a stash or a tag made before the next start, the old history stays with the value in it, and it is not proved that a line follows | L11 |
+| A clock of the Mac set forward an hour empties the count of comparisons (`vault.guesses`): count by the time since the start as well, or accept it, as whoever sets the clock is an administrator | L81 |
+| What the owner types into a field of a composed screen (`POST /views/{id}/act`) passes the redactor alone. It goes through `Intake.take` before it is stored or sent | L90b |
+| "send Kim the wifi password marmaladejar" is missed by the code, and "send the wifi password marmaladejar to Kim" takes "to Kim" along. `suspect` hands both to the reader | L80b |

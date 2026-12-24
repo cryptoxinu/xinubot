@@ -2,7 +2,7 @@ import { UNIT } from './cues.ts';
 import { isClockOrSize } from './locks.ts';
 import { hasPhoneForm } from './phone.ts';
 import { CHAT, REMARK, STATE, isSite } from './phrases.ts';
-import { bare, hasDigit, trim, wordSet } from './text.ts';
+import { bare, hasDigit, isAddress, trim, wordSet } from './text.ts';
 
 /*
  * What people write in a chat all day. The second of two messages has no word that says what it is, so such a one goes
@@ -118,6 +118,29 @@ export function isMadeUp(raw: string): boolean {
     !isClockOrSize(s)
   );
 }
+
+const FILE_NAME =
+  /[^/]\.(?:pdf|docx?|xlsx?|pptx?|pages|numbers|csv|tsv|txt|rtf|md|json|ya?ml|xml|html?|epub|ics|eml|jpe?g|png|gif|heic|webp|svg|tiff?|mp[34]|m4[av]|mov|wav|zip|gz|dmg|pkg|apk|exe|py|js|ts|swift|sh|log|db)$/i;
+const HOST =
+  /^(?:[\p{L}\d-]+\.)+(?:com|org|net|edu|gov|info|app|dev|shop|store|online|example|test|[a-z]{2})(?:[/?#:]|$)/iu;
+/**
+ * A link, an address, a file or its path: it says where something is. A link with a value in it, as one to sign in, is
+ * found by what it holds, and never by the message before it.
+ */
+export function isPointer(raw: string): boolean {
+  const s = trim(raw).replace(/[!?]+$/, '');
+  return (
+    /^(?:[a-z][a-z\d+.-]*:\/\/|www\.|~?\/[^/]+\/)/i.test(s) ||
+    HOST.test(s) ||
+    isAddress(s) ||
+    FILE_NAME.test(s)
+  );
+}
+/** "@kim_1990", "BA2490", "RTX4090", a number of a parcel: names of things that have figures in them. */
+export const isNumbered = (raw: string): boolean =>
+  /^(?:[@#][\w.]+|[A-Z]{2,4}-?\d{1,4}[A-Z]?|1Z[A-Z\d]{16}|[A-Z]{2}\d{9}[A-Z]{2})$/.test(
+    trim(raw).replace(/[!?]+$/, ''),
+  );
 
 /** A year of our time, or whole hundreds. */
 export const isRound = (said: string): boolean => /^(?:19|20)\d\d$|^\d{1,2}00$/.test(said);

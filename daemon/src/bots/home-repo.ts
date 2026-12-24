@@ -9,10 +9,10 @@ import type { Clock } from '../ports.ts';
 import type { KeptSignature } from '../policy/signed-items.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { Repository } from './git/branch.ts';
-import { byHand, staged } from './git/beside.ts';
+import { byHand } from './git/beside.ts';
 import { commitAt, history, parentsOf, readCommit, writeCommit } from './git/commits.ts';
 import { merged } from './git/lines.ts';
-import { oidOf } from './git/objects.ts';
+import { OID, oidOf } from './git/objects.ts';
 import { blobAt, changedTree, filesUnder, treeDiff } from './git/trees.ts';
 import { showOnDisk } from './home-disk.ts';
 import {
@@ -88,7 +88,8 @@ export interface Rewritten {
   map: { oldCommit: string; newCommit: string }[];
   removedBlobs: string[];
 }
-export type EditVersion = (path: string, blobId: string, text: string) => string | null;
+/** `byHand`: the version stands in a commit of the owner's, and not in one of ours. */
+export type EditVersion = (path: string, blobId: string, text: string, byHand: boolean) => string | null;
 
 export interface HomeRepo {
   read(path: string): Promise<string | null>;
@@ -160,13 +161,6 @@ interface ByHand extends MadeByHand {
 const STAGED = 'staged ';
 /** A larger file is no text that somebody wrote. */
 const MOST_READ = 2_000_000;
-function stagedIn(dir: string): { path: string; oid: string }[] {
-  try {
-    return staged(dir);
-  } catch {
-    return [];
-  }
-}
 const isInFolders = (path: string): boolean => HOME_FOLDERS.some((folder) => path.startsWith(`${folder}/`));
 
 /** What takes room away is always done. */
@@ -338,7 +332,7 @@ export class Home implements HomeRepo {
     const [before, after] = [applied === null ? null : treeAt(applied), treeAt(head)];
     showOnDisk(this.#work, treeDiff(git.objects, before, after), (oid) => git.objects.body(oid, 'blob'));
     FAULT: fault('home_files');
-    git.moveTo(head, after, this.#isDone());
+    if (!git.isAtWork()) git.moveTo(head, after, this.#isDone());
     FAULT: fault('home_branch');
     store.tx((t) => setMeta(t, 'home_applied', head, this.#o.clock.now()));
   }
@@ -495,7 +489,7 @@ export class Home implements HomeRepo {
       throw e;
     }
   }
-  /** These are kept as proposals now, so what held them may go. What is left over of a commit stays kept. */
+  /** These are kept as proposals now, so nobody has to be asked of them again. What is left over of a commit is. */
   forget(edits: readonly OutsideEdit[]): void {
     for (const [name, { base, changes, open }] of this.#byHand) {
       const isLeft = (path: string): boolean => {
@@ -504,6 +498,8 @@ export class Home implements HomeRepo {
       };
       const left = new Map([...changes].filter(([path]) => isLeft(path)));
       if (left.size === changes.size) continue;
+      // The commit itself stays, with a name of ours, whatever is asked of it from here on.
+      this.#git.putAside(name);
       this.#byHand.set(name, { base, changes: left, open });
       if (left.size === 0) this.#git.forgetKept(name);
       else keepChanges(this.#git, name, base, new Map([...left].map(([path, { after }]) => [path, after])));
@@ -514,10 +510,10 @@ export class Home implements HomeRepo {
       this.#held.delete(edit);
     }
   }
-  /** Puts the branch back on the commit in force. A commit made by hand stays kept until it is asked for. */
+  /** Puts the branch back on the commit in force, once git has ended what it is in the middle of. */
   takeBranch(): void {
     const head = this.#o.store().readTx(headOf);
-    if (head !== null && this.#git.branch() !== head)
+    if (head !== null && this.#git.branch() !== head && !this.#git.isAtWork())
       this.#git.moveTo(head, readCommit(this.#git.objects, head).tree, this.#isDone());
   }
   /** What a file holds on the disk, null for none. Throws for what is no text. */
@@ -550,10 +546,15 @@ export class Home implements HomeRepo {
   /** What somebody else put into git, by a name for each: a commit that something leads to, or a file that is staged. */
   *others(): Generator<string> {
     const git = this.#git;
-    const names = [...git.heads(), ...git.kept().keys(), ...git.others().values()];
+    const done = git.done();
+    // What is left over of a commit is ours, and the commit itself is among those that are done with.
+    const kept = [...git.kept()].flatMap(([name, commit]) => (done.has(name) ? [] : [commit]));
+    const names = [...git.heads(), ...kept, ...done.values(), ...git.others().values()];
     const seen = new Set<string>();
     for (const name of [...names, git.before() ?? '']) {
       try {
+        // A tag can say something of its own.
+        if (OID.test(name) && git.objects.read(name).type === 'tag') yield name;
         const tip = commitAt(git.objects, name);
         if (tip === null) continue;
         for (const commit of byHand(git.objects, tip, (c) => seen.has(c) || this.#isOurs(c))) {
@@ -567,11 +568,13 @@ export class Home implements HomeRepo {
     }
     const head = this.#o.store().readTx(headOf);
     const files = head === null ? new Map() : filesUnder(git.objects, readCommit(git.objects, head).tree);
-    for (const { path, oid } of stagedIn(git.dir))
-      if (files.get(path) !== oid) yield `${STAGED}${oid} ${path}`;
+    for (const { path, oid } of git.staged()) if (files.get(path) !== oid) yield `${STAGED}${oid} ${path}`;
   }
-  /** The texts that one of these brought, each with the one before it. Null when it is there no more. */
-  broughtBy(name: string): { path: string; text: string; before: string | null }[] | null {
+  /**
+   * The texts that one of these brought, each with the one before it. Null when it is there no more. `ever`: also a text
+   * that was staged once.
+   */
+  broughtBy(name: string, ever = false): { path: string; text: string; before: string | null }[] | null {
     const { objects } = this.#git;
     const textOf = (oid: string | null): string | null => {
       if (oid === null || !objects.has(oid)) return null;
@@ -581,11 +584,16 @@ export class Home implements HomeRepo {
     };
     if (name.startsWith(STAGED)) {
       const [oid = '', path = ''] = name.slice(STAGED.length).split(/ (.*)/s);
-      const isThere = stagedIn(this.#git.dir).some((s) => s.oid === oid && s.path === path);
+      const isThere = ever || this.#git.staged().some((s) => s.oid === oid && s.path === path);
       const text = isThere ? textOf(oid) : null;
       return text === null ? null : [{ path, text, before: this.#inForce(path) }];
     }
     if (!objects.has(name)) return null;
+    const { type, body } = objects.read(name);
+    if (type === 'tag') {
+      const said = body.toString('utf8');
+      return [{ path: MESSAGE, text: said.slice(said.indexOf('\n\n') + 2), before: null }];
+    }
     const { tree, message } = readCommit(objects, name);
     const [parent] = parentsOf(objects, name);
     const from = parent === undefined || !objects.has(parent) ? null : readCommit(objects, parent).tree;

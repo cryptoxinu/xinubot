@@ -48,18 +48,18 @@ export class FileIntake implements FileWords {
     const said = new Set(values.map((f) => text.slice(f.start, f.end)));
     return {
       ...{ path, text: clean, holds: taken.items.length > 0, taken, space },
-      cleaned: (other) => (other === text ? clean : this.#named(path, other, said)),
+      cleaned: (other, own = false) => (other === text ? clean : this.#named(path, other, said, own)),
     };
   }
 
   /**
    * Another version of the file: its values are named by their kind alone. A line of it is read as the owner's words only
-   * for what was sealed just now, because nobody says which lines of an old skill are the owner's.
+   * for what was sealed just now, because nobody says which lines of an old skill are the owner's. `own`: that alone.
    */
-  #named(path: string, text: string, said: ReadonlySet<string>): string {
+  #named(path: string, text: string, said: ReadonlySet<string>, own: boolean): string {
     const redactor = this.#h().port('redactor');
     const isWord = (f: { start: number; end: number }): boolean => said.has(text.slice(f.start, f.end));
-    const plain = valuesIn(redactor, path, text);
+    const plain = valuesIn(redactor, path, text).filter((f) => !own || isWord(f));
     const mine = valuesIn(redactor, path, text, null).filter(
       (f) => isWord(f) && !plain.some((p) => p.start < f.end && f.start < p.end),
     );
