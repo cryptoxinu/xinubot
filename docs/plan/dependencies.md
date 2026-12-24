@@ -7,10 +7,10 @@ with the manifests. A version must be at least seven days old; an exception name
 
 | Tool | Version | Note |
 |---|---|---|
-| Node | 26.15.0 | LTS. Pinned in `.node-version` and `engines`. |
+| Node | 26.15.0 | LTS. Pinned in `.node-version` and `engines`. The same version is the runtime inside Xinu Host: the official build for Apple silicon, pinned by digest in `tools/pinned-tools.json`, fetched by `tools/src/host-app.ts` only. |
 | pnpm | 11.29.1 | Pinned in `packageManager`. Not 12: it ships as a native program that an older pnpm cannot switch to, so a clean clone would need a manual step. |
 | TypeScript | 6.0.3 | Not 7: `typescript-eslint` 8.76.0 accepts versions below 6.1 only. |
-| Runner image | `ubuntu-24.04`, `xcode-27` | Hosted. `xcode-27` runs macOS 27.0.1. |
+| Runner image | `ubuntu-24.04`, `xcode-27`, `macos-26` | Hosted. `xcode-27` runs macOS 27.0.1. `macos-26` runs only the daemon's tests of a lane, because machines with `xcode-27` are few. |
 | Image version | 20261216.0451.1 | The `xcode-27` image when this was written. Hosted images move on by themselves; each run prints its own. |
 | Xcode | 27.2 | `/Applications/Xcode_27.2.app`, the newest on the image that is not a release candidate. Simulator: iPhone 17, iOS 27.2. |
 | Swift | 6.4 | Comes with Xcode; also `swift-format`. |
@@ -27,15 +27,28 @@ with the manifests. A version must be at least seven days old; an exception name
 | `@ai-sdk/openai-compatible` | 3.0.106 | Apache-2.0 | `ModelClient`, in `daemon/src/models/adapters/` | yes | L04 | 2026-12-23 |
 | `@ai-sdk/provider` | 4.0.41 | Apache-2.0 | the types of the four above | yes | L04 | 2026-12-23 |
 | `@eslint/js` | 10.0.1 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
+| `@mozilla/readability` | 0.6.0 | Apache-2.0 | `daemon/src/web/fetch/readable.ts`, in the process that reads pages: finds the article of a page | yes | L16 | 2026-12-24 |
 | `@types/node` | 26.6.12 | MIT | `pnpm typecheck` | no | L00 | 2026-12-23 |
+| `@types/ws` | 8.18.1 | MIT | `pnpm typecheck` | no | L02 | 2026-12-23 |
 | `ajv` | 8.20.0 | MIT | `pnpm codegen`, for the validators in `proto/gen/ts/`; in the daemon, the shape of a model's structured answer (L04) | yes | L01 | 2026-12-23 |
 | `esbuild` | 0.28.2 | MIT | `pnpm build` | no | L00 | 2026-12-23 |
 | `eslint` | 10.17.0 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
+| `linkedom` | 0.18.15 | ISC | `daemon/src/web/fetch/readable.ts`: reads HTML into a tree without a browser. It runs no script. Its parser is given `domutils` 4.1.2 by an override in `pnpm-workspace.yaml`, because its own range takes one with two high advisories; the override goes when the parser takes a repaired one itself | yes | L16 | 2026-12-24 |
+| `pdfjs-dist` | 6.5.438 | Apache-2.0 | `daemon/src/web/fetch/pdf.ts`, in the same process: the text of a PDF. Without its optional `@napi-rs/canvas`, which is native code for drawing | yes | L16 | 2026-12-24 |
 | `prettier` | 3.10.3 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
+| `tree-sitter-bash` | 0.25.1 | MIT | `ShellParser` in `daemon/src/tools/shell/parse.ts`: the grammar of bash. Only its WebAssembly file is used and copied beside the bundle; its native build is not run | yes | L07 | 2026-12-23 |
 | `typescript` | 6.0.3 | Apache-2.0 | `pnpm typecheck` | no | L00 | 2026-12-23 |
 | `typescript-eslint` | 8.76.0 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
+| `web-tree-sitter` | 0.27.3 | MIT | `ShellParser` in `daemon/src/tools/shell/parse.ts`: reads a command before it runs, without a native module | yes | L07 | 2026-12-23 |
+| `ws` | 8.23.2 | MIT | `daemon/src/gateway/upgrade.ts` and `cli/src/stream.ts`. Not 8.23.4, which is younger than seven days | yes | L02 | 2026-12-23 |
 | `yaml` | 2.9.1 | ISC | the checks in `tools/src/`; in the daemon `policy/rules-files.ts` and `policy/rules-text.ts`, for `rules.yaml` and `grants.yaml` (plain data only: no alias, no tag, no key twice) | yes | L00, L06 | 2026-12-23 |
 | `zod` | 4.6.7 | MIT | a peer of the `@ai-sdk` packages; nothing of ours imports it | yes | L04 | 2026-12-23 |
+
+## Swift packages
+
+| Package | Version | Licence | Interface it sits behind | Shipped | Lane | Date |
+|---|---|---|---|---|---|---|
+| `GRDB.swift` | 7.12.1 | MIT | `XinuStore` | yes | L09a | 2026-12-23 |
 
 ## Native programs and model files
 
@@ -54,3 +67,18 @@ they are pinned.
 
 Both models are fetched by digest when a release is built and copied into our own release, so that a file withdrawn at
 its source changes nothing. `check:licences` gains these rows with L12.
+
+## Services
+
+Search services and page readers, chosen by L16. Terms and prices were read on 2026-12-23 at the pages of each service.
+None is asked without a key or an entry that the owner listed. Prices live in the price book, dated.
+
+| Service | Behind | Price | Terms that matter |
+|---|---|---|---|
+| Tavily | `daemon/src/web/providers/free.ts` | 1,000 searches a month free | it may train on what it is sent; the guide for its key has to tell the owner |
+| Exa | `daemon/src/web/providers/paid.ts` | 7 dollars for 1,000 searches | none found that forbids keeping results |
+| xAI, X search | `daemon/src/web/providers/xai.ts` | 5 dollars for 1,000 posts, 10 for 1,000 profiles, and tokens | no cap of its own; at most 20 names; without `store: false` it keeps an answer for 30 days. Address `https://api.grok.com/v1`, model `grok-4.7`; read again on 2026-12-24 at docs.grok.com: `/docs/api-reference`, `/developers/tools/x-search`, `/docs/models` |
+| Anthropic and OpenAI, their own search | `daemon/src/web/providers/model.ts` | 10 dollars for 1,000 searches, and tokens | as for their models |
+| Jina Reader | `daemon/src/web/fetch/reader.ts` | free without a key, 20 requests a minute | off until the owner lists it as a `reader`; no key is sent until it has a price and a reservation |
+| HaGeZi's Multi LIGHT, names of advertising hosts | L17, rule H11 | free | GPL-3.0: fetched by each installation, in no release of ours. His page has a disclaimer that whoever downloads accepts; the guide for the browser names it. Read 2026-12-24 |
+| Brave Search | not taken | | forbids keeping its results |

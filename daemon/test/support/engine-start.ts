@@ -1,4 +1,3 @@
-import { stat } from 'node:fs/promises';
 import type { TestContext } from 'node:test';
 import type { ActionState, Json, JsonObject, TextTarget } from '@xinu/proto';
 import { Engine } from '../../src/engine/engine.ts';
@@ -22,6 +21,7 @@ import { DevAuditSink } from './dev-audit.ts';
 import type { FakeClock } from './fake-clock.ts';
 import { FakeGate, decision } from './fake-gate.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
+import { quiet } from './outside.ts';
 import { ScriptedWorker } from './scripted-worker.ts';
 import { type Signer, enrol, newSigner, putItem, signItem, signLimit } from './signer.ts';
 import { CARD, DEVICE, NO_LABELS, typed } from './temp-store.ts';
@@ -90,6 +90,9 @@ export interface EngineTest {
   start(): Promise<void>;
 }
 
+/** Real time, only for what hangs. */
+const SOON_MS = 60_000;
+
 /** Waits, without a timer, until something is so. */
 export async function until(what: string, fn: () => boolean): Promise<void> {
   const began = performance.now();
@@ -98,13 +101,21 @@ export async function until(what: string, fn: () => boolean): Promise<void> {
     await new Promise((resolve) => setImmediate(resolve));
   }
 }
-/** Lets everything end that needs no timer, the reading of files too. */
-export async function rest(turns = 12): Promise<void> {
-  for (let i = 0; i < turns; i++) {
-    await stat('/');
-    await new Promise((resolve) => setImmediate(resolve));
+/**
+ * Lets time go on in small steps until something is so. The steps are not counted: how many it takes depends on what works
+ * outside the thread meanwhile.
+ */
+export async function soon(x: EngineTest, what: string, fn: () => boolean, step = 100): Promise<void> {
+  const began = performance.now();
+  while (!fn()) {
+    if (performance.now() - began > SOON_MS)
+      throw new Error(`it never happened: ${what} ${x.f.lines.slice(-6).join('')}`);
+    await x.clock.advance(step);
   }
 }
+
+/** Lets everything end that needs no timer, the reading of files too: however long a slow disk takes for one. */
+export const rest = (turns = 12): Promise<void> => quiet(turns, true);
 
 /** Lets `fn` call the step `reconcile` of the next start. */
 export function aroundReconcile(x: EngineTest, fn: (reconcile: () => void) => void): void {
@@ -120,6 +131,8 @@ export interface EngineOptions {
   /** Registered in `wire` beside the fixtures. */
   wire?: (h: Host) => void;
   more?: (DaemonModule | ModuleEntry)[];
+  /** The real policy engine, with its gate and its audit log, in place of the fakes. */
+  policy?: (dir: DataDir) => DaemonModule;
   /** Before the first start, on the empty database of a start without the engine. */
   prepare?: (t: Tx) => void;
 }
@@ -150,12 +163,16 @@ export async function engineStart(t: TestContext, o: EngineOptions = {}): Promis
     wire(h) {
       const mine = ++processes;
       // What a process that is gone still asks for reaches nobody.
-      h.provide('gate', {
-        verifyAndConsume: (t, id) => x.gate.verifyAndConsume(t, id),
-        requestApproval: (p) =>
-          mine === processes ? x.gate.requestApproval(p) : Promise.reject(new Error('this process is gone')),
-      });
-      h.provide('audit', x.audit);
+      if (o.policy === undefined) {
+        h.provide('gate', {
+          verifyAndConsume: (t, id) => x.gate.verifyAndConsume(t, id),
+          requestApproval: (p) =>
+            mine === processes
+              ? x.gate.requestApproval(p)
+              : Promise.reject(new Error('this process is gone')),
+        });
+        h.provide('audit', x.audit);
+      }
       h.provide('worker', x.worker);
       h.provide('hostProbe', { sample: () => x.sample() });
       const o2 = { cost: () => x.cost, precheck: (a: Action) => x.precheck?.(a) ?? Promise.resolve() };
@@ -177,6 +194,7 @@ export async function engineStart(t: TestContext, o: EngineOptions = {}): Promis
   };
   const list = (): (DaemonModule | ModuleEntry)[] => [
     fakes,
+    ...(o.policy === undefined ? [] : [{ module: o.policy(f.dir), whenPaused: true as const }]),
     { module: catching, whenPaused: true },
     ...(o.more ?? []),
   ];
@@ -312,6 +330,7 @@ function hostWith(h: Host, provide: Host['provide']): Host {
     extend: (k, fn) => h.extend(k, fn),
     settled: (m) => h.settled(m),
     need: (m) => h.need(m),
+    ready: (m) => h.ready(m),
     health: () => h.health(),
     moduleOf: (w, k) => h.moduleOf(w, k),
   };
@@ -391,10 +410,17 @@ export async function draftSend(
 }
 
 export function setPolicy(x: EngineTest, key: string, value: unknown): void {
-  x.tx((t) => {
-    const item = { kind: 'thing_setting', key, value: value as Json, at: 0 };
-    putItem(t, { ...item, signature: signItem(ownerOf(t), { ...item, epoch: epochOf(t) }) });
-  });
+  x.tx((t) => signed(t, { kind: 'thing_setting', key, value: value as Json, at: 0 }));
+}
+/** A policy item in force as the owner confirmed it: their signature on exactly this. A limit is signed by itself. */
+export function signed(t: Tx, item: { kind: string; key: string; value: Json; at: number }): void {
+  const { kind, key, value, at } = item;
+  const epoch = epochOf(t);
+  const signature =
+    kind === 'limit'
+      ? signLimit(ownerOf(t), { key, ...(value as { ceilingMicro: number }), epoch, at })
+      : signItem(ownerOf(t), { ...item, epoch });
+  putItem(t, { ...item, signature });
 }
 
 /** The device that signs what the owner sets, and that the database has enrolled. */

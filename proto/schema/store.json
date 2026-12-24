@@ -144,7 +144,8 @@
             "sign_in",
             "proposal",
             "grant_renewal",
-            "notice"
+            "notice",
+            "model_picker"
           ],
           "mark": "metadata"
         },
@@ -250,7 +251,8 @@
         "compacted_from": { "type": "text", "optional": true, "mark": "metadata" },
         "observation_blob": { "type": "text", "optional": true, "mark": "content" },
         "labels": { "type": "json", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "from_seq": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
@@ -330,6 +332,8 @@
         "step_limit": { "type": "integer", "mark": "metadata" },
         "leg": { "type": "integer", "optional": true, "mark": "metadata" },
         "waiting_since": { "type": "integer", "optional": true, "mark": "metadata" },
+        "handled_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "stand_ins": { "type": "json", "optional": true, "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "archived_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
@@ -351,7 +355,8 @@
         "leg": { "type": "integer", "mark": "metadata" },
         "started_at": { "type": "integer", "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "session_id": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
@@ -801,11 +806,45 @@
         "contradicts": { "type": "text", "optional": true, "mark": "metadata" },
         "wanted_count": { "type": "integer", "mark": "metadata" },
         "last_wanted_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "diff_blob": { "type": "text", "optional": true, "mark": "metadata" },
         "state": { "type": "text", "values": ["open", "accepted", "rejected", "lapsed"], "mark": "metadata" },
         "decided_by": { "type": "text", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "change": { "type": "json", "optional": true, "mark": "content" },
+        "digest": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
+    },
+    "home_changes": {
+      "columns": {
+        "n": { "type": "integer", "mark": "metadata" },
+        "change_id": { "type": "text", "mark": "metadata" },
+        "commit_id": { "type": "text", "mark": "metadata" },
+        "verb": {
+          "type": "text",
+          "values": ["create", "edit", "remove", "accept", "revert", "import", "forget"],
+          "mark": "metadata"
+        },
+        "actor": { "type": "text", "mark": "metadata" },
+        "origin": {
+          "type": "text",
+          "values": ["owner", "agent", "untrusted", "imported", "system"],
+          "mark": "metadata"
+        },
+        "proposal_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "run_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "reverts": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["n"]
+    },
+    "home_paths": {
+      "columns": {
+        "path": { "type": "text", "mark": "content" },
+        "n": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["path", "n"]
     },
     "imports": {
       "columns": {
@@ -1146,6 +1185,45 @@
         "until": { "type": "integer", "mark": "metadata" },
         "reason": { "type": "text", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
+      }
+    },
+    "model_choices": {
+      "columns": {
+        "scope_kind": { "type": "text", "values": ["message", "thread", "everyone"], "mark": "metadata" },
+        "scope_id": { "type": "text", "mark": "metadata" },
+        "role": {
+          "type": "text",
+          "values": ["talk", "write_out", "background", "vision"],
+          "mark": "metadata"
+        },
+        "choice": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "updated_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["scope_kind", "scope_id", "role"]
+    },
+    "model_changes": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "state": { "type": "text", "values": ["shown", "applied", "undone"], "mark": "metadata" },
+        "scope_kind": {
+          "type": "text",
+          "values": ["message", "thread", "bot", "everyone"],
+          "mark": "metadata"
+        },
+        "scope_id": { "type": "text", "mark": "metadata" },
+        "role": {
+          "type": "text",
+          "values": ["talk", "write_out", "background", "vision"],
+          "mark": "metadata"
+        },
+        "asked": { "type": "json", "mark": "metadata" },
+        "digest": { "type": "text", "optional": true, "mark": "metadata" },
+        "steps": { "type": "json", "mark": "content" },
+        "thread_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "card_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "updated_at": { "type": "integer", "mark": "metadata" }
       }
     }
   },

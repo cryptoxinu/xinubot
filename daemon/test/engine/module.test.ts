@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { modules } from '../../src/modules.ts';
-import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { rest } from '../support/engine-start.ts';
 import { fakeEngine } from '../support/fake-engine.ts';
 import { type FakeStart, fakeStart } from '../support/fake-start.ts';
+import { shippedWithHost } from '../support/shipped.ts';
 import { DEVICE, NO_LABELS, typed } from '../support/temp-store.ts';
 
 const events = (f: FakeStart): string[] =>
@@ -13,7 +12,7 @@ const events = (f: FakeStart): string[] =>
 test('module.reachable', async (t) => {
   const f = fakeStart(t);
   // The list that `main.ts` starts; `fakeStart` brings the store, which is its first line, by itself.
-  const [first, ...others] = modules({ dir: f.dir, redactor: new PatternRedactor() });
+  const [first, ...others] = (await shippedWithHost(f)).entries;
   assert.equal(first?.module.name, 'store');
   const daemon = await f.start(others);
   const { host, store } = f;
@@ -29,7 +28,7 @@ test('module.reachable', async (t) => {
   host.port('engine').notify(threadId);
   await rest();
   const run = store.readTx((r) => r.prepare('SELECT state, generation FROM runs WHERE id = ?').get([runId]));
-  // The engine took it. Until L05 brings the worker, a stand-in refuses the work itself.
+  // The engine took it. The work fails, as no provider is set up here.
   assert.deepEqual({ ...run }, { state: 'failed', generation: 1 });
   assert.equal(await daemon.need('engine'), 'ready');
 });

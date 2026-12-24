@@ -30,7 +30,9 @@ export type FolderItem = {
   folderId: string;
   path: string;
   access: 'read' | 'write';
+  space: string;
 } & JsonObject;
+const SPACE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export interface GrantItem {
   kind: 'grant';
   tool: string;
@@ -76,11 +78,15 @@ export function wholeEntry(r: Reader, i: SettingItem): SettingItem {
   if (i.kind !== 'provider_entry' || !isObject(i.value)) return i;
   // What the owner did not sign is not carried over into what they sign next.
   const before = signedItem(r, i.kind, i.key);
-  const said = isObject(before) ? before['profiles'] : undefined;
-  if (!isObject(said)) return i;
+  if (!isObject(before)) return i;
+  // Nor does a suggestion that says nothing of what the owner chose for this space take that away.
+  const chosen = i.value['chosen'] ?? before['chosen'];
+  const value = { ...i.value, ...(chosen === undefined ? {} : { chosen }) };
+  const said = before['profiles'];
+  if (!isObject(said)) return { ...i, value };
   const { profiles = {} } = i.value;
   if (!isObject(profiles)) return wrong('an entry names each sign-in');
-  return { ...i, value: { ...i.value, profiles: { ...said, ...profiles } } };
+  return { ...i, value: { ...value, profiles: { ...said, ...profiles } } };
 }
 
 function checkValue(kind: SettingItem['kind'], key: string, value: Json): void {
@@ -123,11 +129,12 @@ export function folderItem(given: readonly Json[], newId: () => string): FolderI
   if (given.length !== 1 || !isObject(v)) return wrong('one folder is one change');
   if (applierOf('folder', '') === undefined)
     throw new XinuError('unsupported', 'no part of this version reads folders');
-  const { path, access } = v;
+  const { path, access, space } = v;
+  if (typeof space !== 'string' || !SPACE.test(space)) return wrong('a folder belongs to a space');
   if (typeof path !== 'string' || !path.startsWith('/') || path.length > 4096)
     return wrong('a folder has a path');
   if (access !== 'read' && access !== 'write') return wrong('a folder is for reading or writing');
-  return { ...v, kind: 'folder', folderId: newId(), path, access };
+  return { ...v, kind: 'folder', folderId: newId(), path, access, space };
 }
 
 const GRANT_FIELDS = new Set([
@@ -196,8 +203,6 @@ export function itemTexts(r: Reader, items: readonly SettingItem[]): string[][] 
         ],
   );
 }
-/** The change as a whole: this is what the owner signs, by its digest. */
-export const diffOf = (r: Reader, items: readonly SettingItem[]): string => textOf(itemTexts(r, items));
 
 function takenBack(r: Reader, id: string): string {
   const row = r.prepare('SELECT tool, operation, subject, bot FROM denials WHERE id = ?').get([id]);
@@ -207,7 +212,9 @@ function takenBack(r: Reader, id: string): string {
 }
 
 export function folderDiff(f: FolderItem): string {
-  return textOf([[`A bot may ${f.access === 'read' ? 'read' : 'read and write'} the folder ${f.path}`]]);
+  const space = f.space.slice(0, 1).toUpperCase() + f.space.slice(1);
+  const how = f.access === 'read' ? 'to read' : 'to read and to write';
+  return textOf([[`${space} may use the folder ${f.path}, ${how}`]]);
 }
 
 const doing = (b: GrantBody): string =>

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { loadedAdapters } from '../../src/models/adapters/index.ts';
-import { FileSecretSource, isSubscriptionToken } from '../../src/models/secrets.ts';
+import { isSubscriptionToken } from '../../src/models/secrets.ts';
 import type { CanonicalMessage, ModelRequest } from '../../src/models/types.ts';
 import { WIRES, dayPrice, errorOf, modelLab, textOf, until, user } from '../support/model-lab.ts';
 import { SECRETS } from '../support/secrets.ts';
-import { codeIs, fake, tempRoot } from '../support/temp-store.ts';
+import { fake } from '../support/temp-store.ts';
 import { ONE, TWO, fails, says, settings, twoProviders } from '../support/two-providers.ts';
 
 const SRC = join(import.meta.dirname, '..', '..', 'src');
@@ -274,23 +274,6 @@ test('keys.not_in_environment: a key is in no variable, argument, log line, erro
   assert.equal(errorOf(await lab.ask({ chain }))?.code, 'provider_auth');
 });
 
-test('keys.file: the development file is private, outside every repository, and names what it lacks', async (t) => {
-  const root = tempRoot(t);
-  mkdirSync(root, { recursive: true });
-  const path = join(root, 'keys.json');
-  assert.throws(() => new FileSecretSource(path), codeIs('permission_missing'));
-  writeFileSync(path, '{"provider.one":"k"}', { mode: 0o600 });
-  const source = new FileSecretSource(path);
-  assert.equal(await source.get('provider.one'), 'k');
-  await assert.rejects(source.get('provider.two'), codeIs('provider_auth'));
-  chmodSync(path, 0o644);
-  await assert.rejects(source.get('provider.one'), codeIs('permission_missing'));
-  chmodSync(path, 0o600);
-  mkdirSync(join(root, '.git'));
-  assert.throws(() => new FileSecretSource(path), codeIs('permission_missing'));
-  await assert.rejects(new FileSecretSource(undefined).get('provider.one'), codeIs('provider_auth'));
-});
-
 test('transport.address: only https, or http on this machine; a redirect is not followed', async (t) => {
   const lab = await twoProviders(t, []);
   const bad = lab.profile('far', 'openai_compatible', { baseUrl: 'http://example.com/v1' });
@@ -301,7 +284,7 @@ test('transport.address: only https, or http on this machine; a redirect is not 
       .health()
       .some((h) => h.component === bad && h.state === 'misconfigured'),
   );
-  lab.allow('personal', 'far');
+  lab.allow('personal', 'far', { models: ['x'] });
   assert.equal(errorOf(await lab.ask({ chain: [{ provider: 'far', model: 'x' }] }))?.code, 'provider_auth');
   lab.script.add(fails({ code: 'provider_error', status: 307 }));
   lab.server.headers = { location: `${lab.server.baseUrl('openai')}/elsewhere` };

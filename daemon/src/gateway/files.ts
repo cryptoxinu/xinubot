@@ -1,0 +1,110 @@
+import type { SqlDriver, Store, Tx } from '../store/index.ts';
+import { SWEEP_AGE_MS } from '../store/blobs.ts';
+import { readMeta, writeMeta } from './meta.ts';
+import { Visibility } from './private.ts';
+
+type Reader = Pick<SqlDriver, 'prepare'>;
+/** Why a device has a file: its media type is that of the upload or the attachment, null when neither says one. */
+export interface Held {
+  mediaType: string | null;
+}
+
+export const UNKNOWN_TYPE = 'application/octet-stream';
+const MEDIA_TYPE = /^[a-z0-9.+-]{1,64}\/[a-z0-9.+-]{1,64}$/;
+export const mediaTypeOf = (given: string): string => {
+  const type = given.toLowerCase();
+  return MEDIA_TYPE.test(type) ? type : UNKNOWN_TYPE;
+};
+
+const ATTACHED = `SELECT m.thread_id AS id, json_extract(b.value, '$.mediaType') AS media_type, m.rowid AS n
+  FROM messages m, json_each(m.blocks) b
+  WHERE instr(m.blocks, ?1) > 0 AND json_extract(b.value, '$.blob') = ?1`;
+/** The other rows that show a file, each of which belongs to a thread. A lane that adds one adds it here. */
+const SHOWN = [
+  "SELECT c.thread_id AS id FROM cards c WHERE c.kind = 'file' AND json_extract(c.body, '$.blob') = ?1",
+  'SELECT d.thread_id AS id FROM drafts d WHERE d.text_blob = ?1',
+  'SELECT r.thread_id AS id FROM steps s JOIN runs r ON r.id = s.run_id WHERE s.result_blob = ?1',
+  'SELECT r.thread_id AS id FROM actions a JOIN runs r ON r.id = a.run_id WHERE a.payload_blob = ?1',
+  'SELECT n.thread_id AS id FROM sessions n WHERE n.prefix_blob = ?1 OR n.observation_blob = ?1',
+].join(' UNION ALL ');
+
+/**
+ * What gives a device a file: its own upload of the last day, or a place that shows the file in a thread it sees. That
+ * the host holds the same bytes for somebody else is never told: they are answered like bytes nobody has (rule 37).
+ */
+export class Files {
+  readonly #store: Store;
+  readonly #r: Reader;
+  readonly #seen: Visibility;
+  readonly #deviceId: string;
+  readonly #now: number;
+
+  constructor(o: { store: Store; r: Reader; deviceId: string; now: number }) {
+    this.#store = o.store;
+    this.#r = o.r;
+    this.#seen = new Visibility(o.r, o.deviceId);
+    this.#deviceId = o.deviceId;
+    this.#now = o.now;
+  }
+
+  /** To read it. */
+  held(sha: string): Held | null {
+    return (
+      this.#uploaded(sha) ?? this.#shown(sha, (id) => this.#seen.thread(id), null) ?? this.#proposed(sha)
+    );
+  }
+
+  /** To name it in a thread: another thread that shows it does not count, as its labels stay there. */
+  mayName(sha: string, threadId: string): boolean {
+    return (this.#uploaded(sha) ?? this.#shown(sha, (id) => id === threadId, threadId)) !== null;
+  }
+
+  /** The whole text of a change that waits for the owner, or did. It may stand in no thread. */
+  #proposed(sha: string): Held | null {
+    const all = this.#r.prepare('SELECT id FROM proposals WHERE diff_blob = ?').all([sha]);
+    return all.some((p) => this.#seen.shows('proposalId', String(p['id'])))
+      ? { mediaType: 'text/plain' }
+      : null;
+  }
+
+  #uploaded(sha: string): Held | null {
+    const u = readMeta<Upload | null>(this.#r, uploadKey(this.#deviceId, sha), null);
+    return u !== null && this.#now - u.at < SWEEP_AGE_MS ? { mediaType: u.mediaType } : null;
+  }
+
+  #shown(sha: string, counts: (threadId: string) => boolean, only: string | null): Held | null {
+    const unsent = this.#store.unsentWith(sha).find((u) => counts(u.threadId));
+    if (unsent !== undefined) return { mediaType: mediaTypeOf(unsent.mediaType) };
+    // Asked for what this device sees in the query itself, so that no list of places is ever held.
+    const inThread = only === null ? '' : 'AND t.id = ?3';
+    const first = (places: string, order = ''): Held | null => {
+      const row = this.#r
+        .prepare(
+          `SELECT p.* FROM (${places}) p JOIN threads t ON t.id = p.id
+           WHERE (t.private_to IS NULL OR t.private_to = ?2) ${inThread} ${order} LIMIT 1`,
+        )
+        .get([sha, this.#deviceId, ...(only === null ? [] : [only])]);
+      if (row === undefined) return null;
+      const type = row['media_type'];
+      return { mediaType: typeof type === 'string' ? mediaTypeOf(type) : null };
+    };
+    // The newest first, as that is what is looked at.
+    return first(ATTACHED, 'ORDER BY p.n DESC') ?? first(SHOWN);
+  }
+}
+
+type Upload = { mediaType: string; at: number };
+const uploadKey = (deviceId: string, sha: string): `blob_upload:${string}` =>
+  `blob_upload:${deviceId}:${sha}`;
+
+/** Remembers whose upload it was, for as long as an unused file is kept. */
+export function noteUpload(t: Tx, u: { deviceId: string; sha256: string } & Upload): void {
+  forgetUploads(t, u.at);
+  writeMeta(t, uploadKey(u.deviceId, u.sha256), { mediaType: u.mediaType, at: u.at }, u.at);
+}
+
+export function forgetUploads(t: Tx, now: number): void {
+  t.prepare("DELETE FROM meta WHERE key GLOB 'blob_upload:*' AND json_extract(value, '$.at') <= ?").run([
+    now - SWEEP_AGE_MS,
+  ]);
+}

@@ -1,0 +1,416 @@
+import type { ClientEntry, DeviceChanged, DeviceKind, DeviceRecord, ProofBody } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
+import type { Host } from '../host.ts';
+import type { Row, SqlDriver, Tx } from '../store/index.ts';
+import { signProof } from './identity.ts';
+import type { DeviceService, OnRevoked } from './ports.ts';
+import type { HostCalls } from './host-calls.ts';
+import type { PresenceBook } from './presence.ts';
+
+type Reader = Pick<SqlDriver, 'prepare'>;
+
+export interface Device {
+  id: string;
+  name: string;
+  kind: DeviceKind;
+  hostInstalled: boolean;
+  revoked: boolean;
+  revokedAt: number | null;
+  signPub: string;
+  signKeyId: string;
+  hostTag: string | null;
+  lastSeenAt: number;
+  createdAt: number;
+}
+
+const toDevice = (r: Row): Device => ({
+  id: String(r['id']),
+  name: String(r['name']),
+  kind: r['kind'] as DeviceKind,
+  hostInstalled: r['host_installed'] === 1,
+  revoked: r['state'] === 'revoked',
+  revokedAt: r['revoked_at'] as number | null,
+  signPub: String(r['sign_pub']),
+  signKeyId: String(r['sign_key_id']),
+  hostTag: r['host_tag'] as string | null,
+  lastSeenAt: Number(r['last_seen_at']),
+  createdAt: Number(r['created_at']),
+});
+
+/** How long an approval key of an offer waits for its device's first signed request (rule 30). */
+export const PENDING_KEY_MS = 5 * 60_000;
+/** The time of the last contact goes to the disk at most this often; until then it is in memory. */
+const SEEN_EVERY_MS = 60_000;
+/** After a write that failed. */
+const RETRY_LATE_MS = 30_000;
+
+export interface NewDevice {
+  id: string;
+  name: string;
+  kind: DeviceKind;
+  signPub: string;
+  signKeyId: string;
+  hostInstalled: boolean;
+  hostTag?: string;
+}
+
+/** The rows of `devices` and `approval_keys`: who is paired, which keys are in force, and how trust ends. */
+export class Devices implements DeviceService {
+  readonly #h: () => Host;
+  readonly #presence: PresenceBook;
+  readonly #calls: HostCalls;
+  readonly #hooks: OnRevoked[] = [];
+  readonly #seen = new Map<string, number>();
+  #late: { cancel(): void } | null = null;
+
+  constructor(o: { host: () => Host; presence: PresenceBook; calls: HostCalls }) {
+    this.#h = o.host;
+    this.#presence = o.presence;
+    this.#calls = o.calls;
+  }
+
+  onRevoked(fn: OnRevoked): void {
+    this.#hooks.push(fn);
+  }
+
+  find(r: Reader, id: string): Device | null {
+    const row = r.prepare('SELECT * FROM devices WHERE id = ?').get([id]);
+    return row === undefined ? null : toDevice(row);
+  }
+
+  /** The enrolled device with this signing key; else a revoked one; else null. */
+  bySignKey(r: Reader, keyId: string): Device | null {
+    const row = r
+      .prepare(
+        "SELECT * FROM devices WHERE sign_key_id = ? ORDER BY state = 'enrolled' DESC, created_at DESC, id DESC LIMIT 1",
+      )
+      .get([keyId]);
+    return row === undefined ? null : toDevice(row);
+  }
+
+  /** The approval key in force that this device may use, or null. */
+  approvalKey(r: Reader, d: Device): string | null {
+    if (d.revoked || (d.hostInstalled && this.#h().optional('hostApproval')?.allowed() !== true)) return null;
+    const row = r
+      .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND state = 'active'")
+      .get([d.id]);
+    return row === undefined ? null : String(row['key_id']);
+  }
+
+  spokeTo(r: Reader, runId: string): DeviceKind[] {
+    return r
+      .prepare(
+        `SELECT DISTINCT d.kind FROM messages m JOIN devices d ON d.id = m.device_id
+         WHERE m.role = 'owner' AND m.run_id IN
+           (SELECT id FROM runs WHERE root_id = (SELECT root_id FROM runs WHERE id = ?)) ORDER BY d.kind`,
+      )
+      .all([runId])
+      .map((row) => row['kind'] as DeviceKind);
+  }
+
+  someoneCanApprove(r: Reader): boolean {
+    const rows = r.prepare("SELECT * FROM devices WHERE state = 'enrolled'").all();
+    return rows.some((row) => this.approvalKey(r, toDevice(row)) !== null);
+  }
+
+  /** Whether an approval key id is in the table or in the ledger. Such an id never comes back (R-111). */
+  keyIsSpent(r: Reader, deviceId: string, keyId: string): boolean {
+    const row = r.prepare('SELECT 1 FROM approval_keys WHERE key_id = ?').get([keyId]);
+    return row !== undefined || this.#h().optional('ledgerPort')?.revoked(deviceId, keyId) === true;
+  }
+
+  record(r: Reader, d: Device): DeviceRecord {
+    const key = this.approvalKey(r, d);
+    return {
+      ...{ id: d.id, name: d.name, kind: d.kind, state: d.revoked ? 'revoked' : 'enrolled' },
+      ...(d.revokedAt === null ? {} : { revokedAt: d.revokedAt }),
+      lastSeenAt: Math.max(d.lastSeenAt, this.#seen.get(d.id) ?? 0),
+      canApprove: key !== null,
+      ...(key === null ? {} : { approvalKeyId: key }),
+      hostInstalled: d.hostInstalled,
+      presence: d.revoked ? 'offline' : this.#presence.of(d.id),
+    };
+  }
+
+  list(): DeviceRecord[] {
+    return this.#h().store.readTx((r) => this.listIn(r));
+  }
+
+  listIn(r: Reader): DeviceRecord[] {
+    return r
+      .prepare('SELECT * FROM devices ORDER BY created_at, id')
+      .all()
+      .map((row) => this.record(r, toDevice(row)));
+  }
+
+  /** Writes a device that both answers have enrolled, or gives an enrolled one the name and tag of its new offer. */
+  enrol(t: Tx, d: NewDevice): void {
+    const now = this.#h().clock.now();
+    t.prepare(
+      `INSERT INTO devices (id, name, kind, host_installed, host_tag, state, sign_pub, sign_key_id, namespaces,
+         capabilities, last_seen_at, created_at) VALUES (?, ?, ?, ?, ?, 'enrolled', ?, ?, '[]', '[]', ?, ?)
+       ON CONFLICT (id) DO UPDATE SET name = excluded.name, host_tag = excluded.host_tag,
+         host_installed = max(host_installed, excluded.host_installed)`,
+    ).run([
+      ...[d.id, t.clean(d.name), d.kind, d.hostInstalled ? 1 : 0, d.hostTag ?? null],
+      ...[d.signPub, d.signKeyId, now, now],
+    ]);
+  }
+
+  /** Appends `device.changed`, with the line of the ledger when trust was taken away, and the audit entry. */
+  tell(
+    t: Tx,
+    id: string,
+    change: DeviceChanged['change'],
+    audit: { kind: string; by: string; entry?: ClientEntry },
+  ): void {
+    const d = this.find(t, id);
+    if (d === null) throw new XinuError('not_found', 'no such device');
+    const { entry, by, kind } = audit;
+    const payload: DeviceChanged = {
+      device: this.record(t, d),
+      change,
+      ...(entry === undefined ? {} : { proof: entry.proof, entry }),
+    };
+    t.append({ type: 'device.changed', payload });
+    this.#h()
+      .port('audit')
+      .append(t, { kind, body: { change, deviceId: id, by } });
+  }
+
+  /** Each enrolment, a new key of a known device included: every other device can say that it was not the owner. */
+  tellEnrolled(t: Tx, id: string, { by, signedBy }: { by: string; signedBy?: string }): void {
+    this.tell(t, id, 'paired', { kind: 'pairing', by });
+    const d = this.find(t, id);
+    if (d === null) throw new XinuError('not_found', 'no such device');
+    const payload = { device: this.record(t, d), ...(signedBy === undefined ? {} : { signedBy }) };
+    t.append({ type: 'device.enrolled', payload });
+  }
+
+  revoke(deviceId: string, by: string): void {
+    this.#h().store.tx((t) => this.revokeIn(t, deviceId, by));
+  }
+
+  /** Rule 14, in one transaction. The sockets are closed when it has committed. A repeat changes nothing. */
+  revokeIn(t: Tx, deviceId: string, by: string): void {
+    const d = this.find(t, deviceId);
+    if (d === null) throw new XinuError('not_found', 'no such device');
+    if (d.revoked) return;
+    const now = this.#h().clock.now();
+    const rows = t
+      .prepare('SELECT key_id, state FROM approval_keys WHERE device_id = ? ORDER BY created_at')
+      .all([deviceId]);
+    const keyIds = rows.filter((r) => r['state'] !== 'retired').map((r) => String(r['key_id']));
+    t.prepare("UPDATE devices SET state = 'revoked', revoked_at = ?, host_tag = NULL WHERE id = ?").run([
+      now,
+      deviceId,
+    ]);
+    t.prepare('DELETE FROM push_tokens WHERE device_id = ?').run([deviceId]);
+    t.prepare(
+      "UPDATE approval_keys SET state = 'retired', retired_at = ?, retired_why = 'revoked' WHERE device_id = ? AND state <> 'retired'",
+    ).run([now, deviceId]);
+    this.#h().optional('ledgerPort')?.deviceRevoked(t, deviceId, keyIds);
+    for (const fn of this.#hooks) fn(t, deviceId, { approvalOnly: false, keyIds });
+    const entry = this.#entry({ kind: 'device', id: deviceId, refs: keyIds });
+    this.tell(t, deviceId, 'revoked', { kind: 'revoke', by, entry });
+    this.#calls.add(t, { op: 'forget', deviceId, keyIds });
+  }
+
+  dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void {
+    this.#h().store.tx((t) =>
+      this.dropIn(t, { deviceId, keyId, by, ...(hostInstalled ? { hostInstalled } : {}) }),
+    );
+  }
+
+  /** Rule 31: ends an approval key for good and keeps the device. */
+  dropIn(t: Tx, o: { deviceId: string; keyId: string; by: string; hostInstalled?: true }): void {
+    const { deviceId, keyId, by } = o;
+    const row = t
+      .prepare('SELECT state FROM approval_keys WHERE key_id = ? AND device_id = ?')
+      .get([keyId, deviceId]);
+    if (row === undefined) throw new XinuError('not_found', 'no such approval key on this device');
+    if (o.hostInstalled === true) {
+      if (by !== deviceId)
+        throw new XinuError('policy_blocked', 'only the Mac itself says that Xinu Host is on it');
+      t.prepare('UPDATE devices SET host_installed = 1 WHERE id = ?').run([deviceId]);
+    }
+    if (row['state'] === 'retired') return;
+    this.#retire(t, deviceId, keyId, 'dropped');
+    this.tell(t, deviceId, 'approval_key_dropped', {
+      kind: 'revoke',
+      by,
+      entry: this.#keyEntry(deviceId, keyId),
+    });
+    this.#calls.add(t, { op: 'retire', keyId });
+  }
+
+  #retire(t: Tx, deviceId: string, keyId: string, why: 'dropped' | 'replaced'): void {
+    t.prepare(
+      "UPDATE approval_keys SET state = 'retired', retired_at = ?, retired_why = ? WHERE key_id = ?",
+    ).run([...[this.#h().clock.now(), why, keyId]]);
+    this.#h().optional('ledgerPort')?.keyRetired(t, deviceId, keyId, why);
+    for (const fn of this.#hooks) fn(t, deviceId, { approvalOnly: true, keyIds: [keyId] });
+  }
+
+  /** The line names the key as `id` and its device as `refs`. */
+  #keyEntry(deviceId: string, keyId: string): ClientEntry {
+    return this.#entry({ kind: 'key', id: keyId, refs: [deviceId] });
+  }
+
+  /** A line with the proof that the ledger holds, or one signed now while there is no ledger. */
+  #entry(line: Omit<ProofBody, 'v'>): ClientEntry {
+    const proof = this.#h().optional('ledgerPort')?.proof(line.id);
+    return { ...line, proof: proof ?? signProof(this.#h().port('identity'), { v: 1, ...line }) };
+  }
+
+  /**
+   * Called for every verified request, before it is served. The first one after an enrolment clears the tag and makes
+   * the waiting approval key active, and only then retires the one it replaces (rule 30).
+   */
+  contact(d: Device): void {
+    const { clock, store } = this.#h();
+    const now = clock.now();
+    const waits = store.readTx(
+      (r) =>
+        r.prepare("SELECT 1 FROM approval_keys WHERE device_id = ? AND state = 'pending'").get([d.id]) !==
+        undefined,
+    );
+    const seen = Math.max(d.lastSeenAt, this.#seen.get(d.id) ?? 0);
+    this.#seen.set(d.id, Math.max(now, seen));
+    if (d.hostTag === null && !waits && now - d.lastSeenAt < SEEN_EVERY_MS) return;
+    store.tx((t) => {
+      t.prepare('UPDATE devices SET last_seen_at = max(last_seen_at, ?), host_tag = NULL WHERE id = ?').run([
+        now,
+        d.id,
+      ]);
+      if (waits) this.#activate(t, d.id, now);
+    });
+  }
+
+  #activate(t: Tx, deviceId: string, now: number): void {
+    const key = t
+      .prepare(
+        "SELECT key_id, replaces, created_at FROM approval_keys WHERE device_id = ? AND state = 'pending'",
+      )
+      .get([deviceId]);
+    if (key === undefined || now - Number(key['created_at']) > PENDING_KEY_MS) return;
+    const keyId = String(key['key_id']);
+    const old = t
+      .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND state = 'active'")
+      .get([deviceId]);
+    if (old !== undefined) this.#retire(t, deviceId, String(old['key_id']), 'replaced');
+    t.prepare("UPDATE approval_keys SET state = 'active', activated_at = ? WHERE key_id = ?").run([
+      now,
+      keyId,
+    ]);
+    if (key['replaces'] === null) {
+      this.tell(t, deviceId, 'paired', { kind: 'pairing', by: deviceId });
+      return;
+    }
+    // Sent also when the old key was dropped meanwhile: it alone makes the new one active at the helper (R-142).
+    const replaced = String(key['replaces']);
+    const entry = this.#keyEntry(deviceId, replaced);
+    this.tell(t, deviceId, 'approval_key_replaced', { kind: 'pairing', by: deviceId, entry });
+    this.#calls.add(t, { op: 'retire', keyId: replaced, activates: keyId });
+  }
+
+  addApprovalKey(
+    t: Tx,
+    k: {
+      deviceId: string;
+      keyId: string;
+      pub: string;
+      state: 'active' | 'pending';
+      owner?: string;
+      offer?: string;
+    },
+  ): void {
+    const now = this.#h().clock.now();
+    const old = t
+      .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND state = 'active'")
+      .get([k.deviceId]);
+    // A second offer before the first one was used: only the newest key can still become active.
+    const waiting = t
+      .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND state = 'pending'")
+      .all([k.deviceId]);
+    for (const w of waiting) {
+      this.#retire(t, k.deviceId, String(w['key_id']), 'dropped');
+      this.#calls.add(t, { op: 'retire', keyId: String(w['key_id']) });
+    }
+    t.prepare(
+      `INSERT INTO approval_keys (key_id, device_id, pub, state, owner, offer, replaces, activated_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run([
+      ...[k.keyId, k.deviceId, k.pub, k.state, k.owner ?? null, k.offer ?? null],
+      ...[old === undefined ? null : String(old['key_id']), k.state === 'active' ? now : null, now],
+    ]);
+  }
+
+  /** A key that waited too long is dropped; a device that came with it, and never called, goes with it (rule 30). */
+  dropLate(): number | null {
+    const { clock, store } = this.#h();
+    const oldest = clock.now() - PENDING_KEY_MS;
+    return store.tx((t) => {
+      const rows = t
+        .prepare(
+          "SELECT key_id, device_id, created_at FROM approval_keys WHERE state = 'pending' ORDER BY created_at",
+        )
+        .all();
+      let next: number | null = null;
+      for (const r of rows) {
+        const [keyId, deviceId, at] = [String(r['key_id']), String(r['device_id']), Number(r['created_at'])];
+        if (at > oldest) {
+          next ??= at - oldest;
+          continue;
+        }
+        // Written in one transaction with its device: the device is as old as the key.
+        const isNew = this.find(t, deviceId)?.createdAt === at;
+        if (isNew) this.revokeIn(t, deviceId, 'host');
+        else this.dropIn(t, { deviceId, keyId, by: 'host' });
+      }
+      return next;
+    });
+  }
+
+  /** Drops what is late, and comes back when the next key will be. */
+  watchLate(): void {
+    this.#late?.cancel();
+    this.#late = null;
+    let next: number | null = RETRY_LATE_MS;
+    try {
+      next = this.dropLate();
+    } catch (e) {
+      this.#h().log.error('gateway.late_keys', e);
+    }
+    if (next !== null) this.#late = this.#h().clock.setTimer(next + 1, () => this.watchLate());
+  }
+
+  close(): void {
+    this.#late?.cancel();
+  }
+
+  /** A failed replacement never touches the device or its old key; a device that was never enrolled is forgotten. */
+  undoAtHost(t: Tx, n: { deviceId: string; keyId: string | null; existed: boolean }): void {
+    if (!n.existed)
+      this.#calls.add(t, { op: 'forget', deviceId: n.deviceId, keyIds: n.keyId === null ? [] : [n.keyId] });
+    else if (n.keyId !== null) this.#calls.add(t, { op: 'retire', keyId: n.keyId });
+  }
+
+  sendHostCalls(): void {
+    void this.#calls.send();
+  }
+
+  ownerActed(t: Tx, deviceId: string): void {
+    t.prepare('UPDATE devices SET last_owner_act_at = ? WHERE id = ?').run([this.#h().clock.now(), deviceId]);
+  }
+
+  setTimeZone(deviceId: string, zone: string): void {
+    this.#h().store.tx((t) => {
+      t.prepare('UPDATE devices SET time_zone = ? WHERE id = ? AND time_zone IS NOT ?').run([
+        zone,
+        deviceId,
+        zone,
+      ]);
+    });
+  }
+}

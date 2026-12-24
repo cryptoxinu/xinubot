@@ -292,7 +292,7 @@ good('owner, resume', 'OwnerBody', owner('resume'));
 good(
   'owner, folder',
   'OwnerBody',
-  owner('folder', { folderId: 'folder-1', path: '/work/Größe/日本語', access: 'read' }),
+  owner('folder', { folderId: 'folder-1', path: '/work/Größe/日本語', access: 'read', space: 'work' }),
 );
 good('owner, resolve', 'OwnerBody', owner('resolve', { actionId: id('act'), outcome: 'confirmed' }));
 good(
@@ -331,6 +331,8 @@ const unsigned: PairingOffer = {
 const proof = signed(offerProofText(unsigned));
 const offers: [string, Partial<PairingOffer>, string?][] = [
   ['offer', {}],
+  // The kind is under the proof: a phone cannot be added as a Mac.
+  ['offer, another kind', { kind: 'phone' }, 'kind was changed after the proof'],
   ['offer, a later end', { expiresAt: NOW + 301 }, 'expiresAt was changed after the proof'],
 ];
 for (const [name, change, why] of offers) {
@@ -348,6 +350,33 @@ for (const [name, change, why] of offers) {
     ...(why === undefined ? {} : { why }),
   });
 }
+
+const pairing = (extra: JsonObject = {}): JsonObject => ({
+  v: 1,
+  kind: 'pairing',
+  code: Buffer.alloc(16, 5).toString('base64url'),
+  daemonKeyHash: '0a'.repeat(32),
+  name: 'Kitchen phone 👩‍🚀',
+  deviceKind: 'phone',
+  signPub: publicKey,
+  ...extra,
+});
+const matched: JsonObject = {
+  v: 1,
+  kind: 'pairing_answer',
+  deviceId: id('dev'),
+  daemonKeyHash: '0a'.repeat(32),
+  match: true,
+};
+good('pairing, a phone', 'PairingBody', pairing({ approvePub: otherKey, approveKeyKind: 'enclave' }));
+good('pairing, a command line', 'PairingBody', pairing({ deviceKind: 'cli' }));
+good(
+  'pairing, again after a restore',
+  'PairingBody',
+  pairing({ approvePub: otherKey, rePair: { deviceId: id('dev', 1), epoch: NOW } }),
+);
+good('pairing answer, yes', 'PairingAnswer', matched);
+good('pairing answer, no', 'PairingAnswer', { ...matched, match: false });
 
 const secret = Buffer.alloc(32, 7);
 const tagged = { daemonKeyHash: '0a'.repeat(32), offerId: 'offer-1' };
@@ -410,6 +439,29 @@ bad(
   'ApprovalBody',
   plain.replace('"policyVersion":7', '"policyVersion":7e0'),
   'not the canonical text',
+);
+
+bad(
+  'refused, a pairing of an unknown device kind',
+  'PairingBody',
+  pairing({ deviceKind: 'watch' }),
+  'a kind that is not known',
+);
+bad('refused, a pairing answer for a pairing', 'PairingBody', matched, 'another kind of body');
+bad('refused, a pairing for a pairing answer', 'PairingAnswer', pairing(), 'another kind of body');
+bad(
+  'refused, a pairing with another approval key',
+  'PairingBody',
+  pairing({ approvePub: publicKey }),
+  'not what was signed',
+  canonicalJson(pairing({ approvePub: otherKey })),
+);
+bad(
+  'refused, a pairing answer turned round',
+  'PairingAnswer',
+  matched,
+  'not what was signed',
+  canonicalJson({ ...matched, match: false }),
 );
 
 // Marks that change the direction of text are written as escapes, so that the file reads as it is.

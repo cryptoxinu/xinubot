@@ -93,7 +93,13 @@ export interface Attachment {
   sha256: string;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported";
+/** The versions of the protocol that one side speaks, both ends included (R-334). */
+export interface ProtocolRange {
+  min: number;
+  max: number;
+}
+
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "client_too_old" | "daemon_too_old";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -155,6 +161,7 @@ export type Subject = ContactSubject | ConversationSubject | SiteSubject | Folde
 export interface SignedAttachment {
   name: string;
   sha256: string;
+  size?: number;
 }
 
 export interface MailReplyTo {
@@ -340,6 +347,7 @@ export interface OwnerFolder {
   folderId: string;
   path: string;
   access: "read" | "write";
+  space: string;
 }
 
 export interface OwnerResolve {
@@ -388,13 +396,42 @@ export interface PairingOffer {
   v: 1;
   offerId: string;
   name: string;
-  kind: "mac";
+  kind: "phone" | "mac";
   signPub: string;
   approvePub?: string;
   hostInstalled: boolean;
   issuedAt: number;
   expiresAt: number;
   proof: string;
+}
+
+/** After a restore: the id the device had and the epoch it last knew (R-044). */
+export interface RePair {
+  deviceId: string;
+  epoch: number;
+}
+
+/** Claims a pairing code. Signed by the key that signPub names. */
+export interface PairingBody {
+  v: 1;
+  kind: "pairing";
+  code: string;
+  daemonKeyHash: string;
+  name: string;
+  deviceKind: "phone" | "mac" | "cli" | "node";
+  signPub: string;
+  approvePub?: string;
+  approveKeyKind?: "enclave" | "software";
+  rePair?: RePair;
+}
+
+/** The answer of the new device's owner to the six digits. Signed by the claimed or offered key. */
+export interface PairingAnswer {
+  v: 1;
+  kind: "pairing_answer";
+  deviceId: string;
+  daemonKeyHash: string;
+  match: boolean;
 }
 
 export interface ProofBody {
@@ -602,6 +639,7 @@ export interface ProposalRecord {
   kind: ProposalKind;
   target: string;
   diff: string;
+  diffBlob?: Sha256;
   origin: Origin;
   source: Json;
   tainted: boolean;
@@ -616,6 +654,7 @@ export interface DeviceRecord {
   name: string;
   kind: DeviceKind;
   state: "enrolled" | "revoked";
+  revokedAt?: Millis;
   lastSeenAt?: Millis;
   canApprove: boolean;
   approvalKeyId?: string;
@@ -629,7 +668,15 @@ export interface BotRecord {
   state: "active" | "archived" | "invalid";
   primary: boolean;
   spaces: Slug[];
-  look?: Json;
+  look?: BotLook;
+}
+
+/** By the names that the design gives them. One that a client does not know it draws as a plain shape. */
+export interface BotLook {
+  shape: string;
+  colour: string;
+  picture?: Sha256;
+  gone?: boolean;
 }
 
 /** read:<threadId>, unsent:<threadId> or roster. */
@@ -826,6 +873,13 @@ export interface DeviceChanged {
   device: DeviceRecord;
   change: "paired" | "revoked" | "renamed" | "approval_key_replaced" | "approval_key_dropped";
   proof?: Proof;
+  entry?: ClientEntry;
+}
+
+/** To every device but the new one. signedBy: the approval key that let it in; absent when it was let in at Xinu Host. */
+export interface DeviceEnrolled {
+  device: DeviceRecord;
+  signedBy?: string;
 }
 
 export interface ConnectionChanged {
@@ -857,7 +911,7 @@ export interface PausedOrResumed {
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
 export type Withheld = Record<string, never>;
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -869,6 +923,7 @@ export interface CardFields {
   createdBy: "bot" | "engine";
   resolvedBy?: DeviceId;
   resolvedAt?: Millis;
+  fallback?: string;
 }
 
 export interface TextCard {
@@ -879,6 +934,14 @@ export interface QuestionCard {
   prompt: string;
   options?: string[];
   allowFreeText: boolean;
+  missing?: MissingThing[];
+  answer?: string;
+}
+
+/** What the bot would have needed (R-178). */
+export interface MissingThing {
+  kind: "connection" | "permission" | "file" | "fact" | "decision" | "tool" | "machine" | "refused";
+  name: string;
 }
 
 export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft";
@@ -959,7 +1022,15 @@ export interface FileCard {
 
 export interface ProgressStep {
   label: string;
-  state: "todo" | "doing" | "done" | "failed";
+  state: "todo" | "waiting" | "doing" | "done" | "failed" | "skipped";
+  note?: string;
+  action?: StepAction;
+}
+
+/** The one button of a step (R-378). Each is made by the app itself; url stands with open_link only, and the app shows where it leads (SEC-109). */
+export interface StepAction {
+  kind: "sign_in" | "open_computer" | "open_link";
+  url?: string;
 }
 
 export interface ProgressCard {
@@ -1050,6 +1121,7 @@ export interface SignInCard {
 export interface ProposalCard {
   proposalId: ProposalId;
   diff: string;
+  diffBlob?: Sha256;
   contradicts?: string;
   oneLine?: string;
 }
@@ -1071,6 +1143,36 @@ export interface NoticeCard {
   code: string;
   text: string;
   actions: NoticeAction[];
+}
+
+export interface ModelRef {
+  provider: string;
+  model: string;
+  profile?: string;
+}
+
+export interface PickerOption {
+  ref: ModelRef;
+  label: string;
+}
+
+export type ModelPickerAction = "set" | "change_for_everyone";
+
+/** A change for everyone that waits for a yes: its preview, and what it changes, a line for each bot. */
+export interface ModelPickerChange {
+  id: string;
+  digest: Sha256;
+  lines: string[];
+}
+
+export interface ModelPickerCard {
+  role: "talk" | "write_out" | "background" | "vision";
+  scope: "message" | "thread" | "automation" | "bot" | "space" | "everyone";
+  title: string;
+  current: string;
+  options: PickerOption[];
+  actions: ModelPickerAction[];
+  change?: ModelPickerChange;
 }
 
 /** A mutation that needs no more than its id. */
@@ -1104,12 +1206,17 @@ export interface PairStatus {
   hostTag?: string;
 }
 
+/** Its form never changes, so that sides of any age can read it (R-334). */
 export interface HelloRequest {
   nonce: string;
+  protocol: ProtocolRange;
 }
 
+/** refused: the ranges share no version. Deny, pause and stop still work on this connection. */
 export interface HelloAnswer {
   daemonPub: string;
+  protocol: ProtocolRange;
+  refused?: "client_too_old" | "daemon_too_old";
   signature: string;
 }
 
@@ -1125,6 +1232,14 @@ export interface MissedEntry {
 
 export interface SnapshotQuery {
   ledger?: number;
+  part?: string;
+}
+
+/** A run that has not ended, as run.state tells it. */
+export interface SnapshotRun {
+  threadId: ThreadId;
+  startedAt: Millis;
+  run: RunStateChanged;
 }
 
 export interface Snapshot {
@@ -1139,7 +1254,9 @@ export interface Snapshot {
   bots: BotRecord[];
   inbox: InboxChanged;
   cards: CardRecord[];
+  runs: SnapshotRun[];
   state: OwnerStateEntry[];
+  next: string | null;
 }
 
 export interface SyncQuery {
@@ -1171,6 +1288,7 @@ export interface StateQuery {
 export interface StatePage {
   stateSeq: number;
   entries: OwnerStateEntry[];
+  more: boolean;
 }
 
 export interface StatePut {
@@ -1212,9 +1330,11 @@ export interface StreamChallenge {
   challenge: string;
 }
 
+/** The first frame of every socket. Its form never changes, as that of HelloRequest. */
 export interface StreamHello {
   epoch: number;
   after: number;
+  protocol: ProtocolRange;
   signature: string;
 }
 
@@ -1494,6 +1614,7 @@ export interface ProposalResolveRequest {
 export interface ProposalResolveAnswer {
   proposal: ProposalRecord;
   commit?: string;
+  pendingId?: string;
 }
 
 /** All items are of one kind and count as one change (R-143). */
@@ -1507,6 +1628,7 @@ export interface PolicyPendingAnswer {
   diff: string;
   diffDigest: string;
   policyVersion: number;
+  inForce?: boolean;
   automations?: AutomationRef[];
 }
 
@@ -1835,6 +1957,54 @@ export interface ModelsQuery {
   profile?: AccountId;
 }
 
+export type ModelRole = "talk" | "write_out" | "background" | "vision";
+
+export type ModelScope = "message" | "thread" | "automation" | "bot" | "space" | "everyone";
+
+/** An ordered chain of refs and the switching mode for it (L40). An absent choice means clear. */
+export interface Selection {
+  refs: ModelRef[];
+  mode: "fixed" | "balanced";
+  headroomPct?: number;
+}
+
+export interface ModelChoiceQuery {
+  role: ModelRole;
+  scope: ModelScope;
+  id?: string;
+  space?: string;
+}
+
+/** Set a scoped model choice, or clear it by leaving `choice` out. One for everyone is shown first (`EveryonePreviewRequest`). */
+export interface ModelChoiceRequest {
+  clientOpId: ClientOpId;
+  role: ModelRole;
+  scope: ModelScope;
+  id?: string;
+  choice?: Selection;
+}
+
+/** What a choice for every bot would do, or what taking it away would do when `choice` is left out. */
+export interface EveryonePreviewRequest {
+  clientOpId: ClientOpId;
+  role: ModelRole;
+  choice?: Selection;
+  keepPerBot: boolean;
+}
+
+/** Puts a change in force as the preview with this id showed it; `conflict` when something of it has changed. */
+export interface EveryoneApplyRequest {
+  clientOpId: ClientOpId;
+  id: string;
+  digest: Sha256;
+}
+
+/** Takes back the change with this id, once. The daemon holds what was there before. */
+export interface EveryoneUndoRequest {
+  clientOpId: ClientOpId;
+  id: string;
+}
+
 export interface ModelInfo {
   provider: string;
   model: string;
@@ -1863,6 +2033,7 @@ export interface PriceRequest {
 
 export interface HealthComponent {
   component: string;
+  title?: string;
   state: string;
   detail?: string;
 }
@@ -2006,8 +2177,12 @@ export interface DeletedResult {
   deleted: boolean;
 }
 
+/** Names one attempt to pair, by a code or by an offer. A device can have several. */
+export type PairingId = string;
+
 export interface PairPurpose {
   kind: "pair";
+  pairingId: PairingId;
   request: SignedPairing;
   deviceId: DeviceId;
   daemonPub: string;
@@ -2460,18 +2635,23 @@ export interface NodeCapabilities {
 }
 
 export interface PairingBegun {
+  pairingId: PairingId;
   code: string;
   qr: string;
   expiresAt: Millis;
 }
 
+export interface PauseParams {
+  expectedBackAt?: Millis;
+}
+
 export interface PairingCancelParams {
-  deviceId?: DeviceId;
+  pairingId: PairingId;
 }
 
 /** For an offer, no hostTag means that the owner declined. */
 export interface PairingConfirmParams {
-  deviceId: DeviceId;
+  pairingId: PairingId;
   keyId?: string;
   hostTag?: string;
 }
@@ -2485,6 +2665,7 @@ export interface PairingOfferParams {
 }
 
 export interface PairingOpened {
+  pairingId: PairingId;
   deviceId: DeviceId;
   daemonPub: string;
   sixDigits: string;
@@ -2513,6 +2694,7 @@ export interface DaemonStatus {
   paused: boolean;
   epoch: number;
   counts: JsonObject;
+  components?: HealthComponent[];
 }
 
 export interface DeviceParams {
@@ -2539,6 +2721,73 @@ export interface BackupConfigureParams {
 export interface BackupKeepParams {
   set: string;
   keep: boolean;
+}
+
+/** A voice for messages to an audience; a channel of * is any. */
+export interface RecipeVoice {
+  space: string;
+  channel: string;
+  audience: string;
+  voice: string;
+}
+
+export interface RecipeLook {
+  shape: string;
+  colour: string;
+}
+
+export interface RecipeProfile {
+  name: string;
+  role?: string;
+  look?: RecipeLook;
+  soul: string;
+  voices?: RecipeVoice[];
+}
+
+export interface RecipeNote {
+  name: string;
+  text: string;
+}
+
+export interface RecipeMemory {
+  core: string;
+  notes: RecipeNote[];
+}
+
+export interface RecipeFile {
+  path: string;
+  text: string;
+}
+
+export interface RecipeSkill {
+  name: string;
+  files: RecipeFile[];
+}
+
+export interface RecipeAutomation {
+  slug: string;
+  automation: JsonObject;
+  files?: RecipeFile[];
+}
+
+/** Where the owner can find it. An import fetches nothing. */
+export interface RecipePlugin {
+  name: string;
+  source: string;
+  commit?: string;
+}
+
+/** A bot as one file, without a secret, an account or a permission. */
+export interface BotRecipe {
+  schemaVersion: number;
+  exportedAt?: number;
+  profile: RecipeProfile;
+  memory: RecipeMemory;
+  skills: RecipeSkill[];
+  automations: RecipeAutomation[];
+  plugins: RecipePlugin[];
+  gettingStarted: string;
+  tools?: string[];
 }
 
 export type EventFrame =
@@ -2569,6 +2818,7 @@ export type EventFrame =
   | (EventFields & { type: "lease.changed"; payload: LeaseChanged })
   | (EventFields & { type: "health.changed"; payload: HealthChanged })
   | (EventFields & { type: "device.changed"; payload: DeviceChanged })
+  | (EventFields & { type: "device.enrolled"; payload: DeviceEnrolled })
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
@@ -2594,7 +2844,8 @@ export type CardRecord =
   | (CardFields & { kind: "sign_in"; body: SignInCard })
   | (CardFields & { kind: "proposal"; body: ProposalCard })
   | (CardFields & { kind: "grant_renewal"; body: GrantRenewalCard })
-  | (CardFields & { kind: "notice"; body: NoticeCard });
+  | (CardFields & { kind: "notice"; body: NoticeCard })
+  | (CardFields & { kind: "model_picker"; body: ModelPickerCard });
 
 /** The events that are stored in `events`. */
 export type EventType = keyof EventPayloads;
@@ -2626,6 +2877,7 @@ export interface EventPayloads {
   "lease.changed": LeaseChanged;
   "health.changed": HealthChanged;
   "device.changed": DeviceChanged;
+  "device.enrolled": DeviceEnrolled;
   "connection.changed": ConnectionChanged;
   "automation.changed": AutomationChanged;
   "record.changed": RecordChanged;
@@ -2641,9 +2893,9 @@ export interface LiveEventPayloads {
   "state.changed": OwnerStateEntry;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","purge.applied","lease.changed","health.changed","device.changed","connection.changed","automation.changed","record.changed","system.paused","system.resumed","withheld"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","system.paused","system.resumed","withheld"] as const satisfies EventType[];
 
-export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported"] as const satisfies ErrorCode[];
+export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","client_too_old","daemon_too_old"] as const satisfies ErrorCode[];
 
 export type SignedBody = ApprovalBody | GrantBody | OwnerBody;
 export type SignedKind = SignedBody['kind'];
@@ -2749,13 +3001,19 @@ export const ROUTES = {
   "GET /models": {"method":"GET","path":"/models","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /prices": {"method":"GET","path":"/prices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /prices": {"method":"POST","path":"/prices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /models/choice": {"method":"GET","path":"/models/choice","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /models/choice": {"method":"POST","path":"/models/choice","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /models/everyone/preview": {"method":"POST","path":"/models/everyone/preview","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /models/everyone/apply": {"method":"POST","path":"/models/everyone/apply","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /models/everyone/undo": {"method":"POST","path":"/models/everyone/undo","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /models/usage": {"method":"GET","path":"/models/usage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /health": {"method":"GET","path":"/health","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /pause": {"method":"POST","path":"/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /resume": {"method":"POST","path":"/resume","auth":"device","approvalKey":["resume"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /blobs": {"method":"POST","path":"/blobs","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /blobs/{sha}": {"method":"GET","path":"/blobs/{sha}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /push/register": {"method":"POST","path":"/push/register","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
-  "WS /live/{leaseId}": {"method":"WS","path":"/live/{leaseId}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "WS /computer/{id}": {"method":"WS","path":"/computer/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /devices": {"method":"GET","path":"/devices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/enrol": {"method":"POST","path":"/devices/enrol","auth":"device","approvalKey":["device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
@@ -2774,6 +3032,7 @@ export interface HelperParams {
   "system.secret_store": SecretStoreParams;
   "system.secret_delete": SecretName;
   "system.local_auth": LocalAuthParams;
+  "system.pairing_cancel": PairingCancelParams;
   "system.device_revoked": DeviceRevokedParams;
   "system.key_retired": KeyRetiredParams;
   "system.grant_revoked": GrantRevokedParams;
@@ -2830,7 +3089,7 @@ export interface HelperParams {
   "daemon.pairing_offer": PairingOfferParams;
   "daemon.oauth_start": HostOAuthStartParams;
   "daemon.oauth_finish": HostOAuthFinishParams;
-  "daemon.pause": Nothing;
+  "daemon.pause": PauseParams;
   "daemon.resume": Nothing;
   "daemon.device_list": Nothing;
   "daemon.device_revoke": DeviceParams;
@@ -2852,6 +3111,7 @@ export interface HelperResults {
   "system.secret_store": StoredResult;
   "system.secret_delete": DeletedResult;
   "system.local_auth": Done;
+  "system.pairing_cancel": Done;
   "system.device_revoked": DeviceRevokedResult;
   "system.key_retired": KeyRetiredResult;
   "system.grant_revoked": GrantRevokedResult;

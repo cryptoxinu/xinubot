@@ -1,23 +1,53 @@
+import { botsModule } from './bots/module.ts';
+import { BUILD_KIND } from './build-info.ts';
 import { engineModule } from './engine/module.ts';
+import { type Address, loopback } from './gateway/loopback.ts';
+import { gatewayModule } from './gateway/module.ts';
+import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { ModuleEntry } from './host.ts';
+import { modelControlModule } from './model-control/module.ts';
 import { modelsModule } from './models/module.ts';
-import { fileSecretsModule } from './models/secrets.ts';
 import { policyModule } from './policy/module.ts';
-import { agentStandIns } from './policy/stand-ins.ts';
 import type { Redactor } from './ports.ts';
+import { agentLoopModule } from './runtime/module.ts';
+import { claudePlanModule } from './runtime/claude-plan/index.ts';
+import { skillsModule } from './skills/module.ts';
 import type { DataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
+import { coreToolsModule } from './tools/core-tools.ts';
+import { coreShellModule } from './tools/shell/module.ts';
+import { type WebOptions, webModule } from './web/module.ts';
+import type { Health } from './works.ts';
 
 /**
  * Every part of the daemon, in the order they start; they stop in reverse. A lane adds one line. A part that is not
  * here does not exist (R-101).
  */
-export const modules = (o: { dir: DataDir; redactor: Redactor; keys?: string }): ModuleEntry[] => [
+export const modules = (o: {
+  dir: DataDir;
+  redactor: Redactor;
+  address: Address;
+  link: () => HelperLink;
+  shutdown: () => void;
+  parts: () => Health[];
+  /** Only a test gives it: an internet of its own. */
+  web?: Pick<WebOptions, 'net' | 'ca'>;
+}): ModuleEntry[] => [
   { module: storeModule(o) },
-  { module: fileSecretsModule(o.keys) }, // L08: the helper takes its place
+  { module: helperModule(o), whenPaused: true },
   { module: modelsModule() },
-  { module: agentStandIns }, // until L05 brings the agent loop
+  // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04.
+  { module: modelControlModule() },
+  { module: agentLoopModule() },
+  // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
+  { module: claudePlanModule() },
+  { module: botsModule({ dir: o.dir }), whenPaused: true },
+  { module: coreToolsModule({ folder: o.dir.root }) },
+  { module: coreShellModule({ folder: o.dir.root }) },
+  { module: skillsModule({ folder: o.dir.root }) },
+  { module: webModule({ folder: o.dir.root, ...o.web }) },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },
+  { module: gatewayModule({ listener: loopback(o.address), release: BUILD_KIND === 'release' }) },
 ];

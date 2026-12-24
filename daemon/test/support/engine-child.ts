@@ -19,7 +19,7 @@ import { type Host, start } from '../../src/host.ts';
 import { createLogger } from '../../src/log.ts';
 import type { Clock } from '../../src/ports.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
-import { Mutations, mount } from '../../src/routes.ts';
+import { Mutations, type RouteInput, mount } from '../../src/routes.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
 import { type OpenedStore, type Tx, openStore } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
@@ -46,6 +46,7 @@ const HOUR = 60 * 60_000;
 const ACCOUNT = 'acc_0000000000000000000000TEST';
 const clock: Clock = {
   now: () => Number(began) + Math.floor((Date.now() - Number(began)) * SPEED),
+  elapsed: () => performance.now() * SPEED,
   setTimer(ms, fn) {
     const timer = setTimeout(fn, Math.min(ms / SPEED, 2 ** 31 - 1));
     return { cancel: () => clearTimeout(timer) };
@@ -260,8 +261,8 @@ const fakes = fakeModule('fakes', {
       t.prepare("UPDATE drafts SET state = 'sent' WHERE id = ?").run([String(id)]);
       h.port('signals').reviewEnded(t, { ref: String(id), state: 'sent', actionId: a.id });
     });
-    mount<{ text: string }, { runId: string }>('POST /threads/{id}/messages', {
-      handle(t, { text }) {
+    mount<RouteInput<{ text: string }>, { runId: string }>('POST /threads/{id}/messages', {
+      handle(t, { body: { text } }) {
         const { runId } = t.acceptOwnerMessage({
           ...{ deviceId: DEVICE, clientOpId: text, threadId: threadId(text), blocks: typed(text) },
         });
@@ -280,7 +281,11 @@ async function write(m: Mutations, text: string): Promise<void> {
     route: 'POST /threads/{id}/messages',
     bodyDigest: 'd',
   } as const;
-  const answer = await m.answer(op, { text }, { deviceId: DEVICE, kind: 'phone', epoch: 1 });
+  const answer = await m.answer(
+    op,
+    { params: {}, query: {}, body: { text } },
+    { deviceId: DEVICE, kind: 'phone', epoch: 1 },
+  );
   say(`accepted ${text} ${(answer.response as { runId: string }).runId}`);
   host.port('engine').notify(threadId(text));
 }

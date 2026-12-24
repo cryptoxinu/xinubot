@@ -1,0 +1,35 @@
+import type { Address } from '../../src/gateway/loopback.ts';
+import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
+import type { ModuleEntry } from '../../src/host.ts';
+import type { Logger } from '../../src/log.ts';
+import { modules } from '../../src/modules.ts';
+import type { Clock, Redactor } from '../../src/ports.ts';
+import type { DataDir } from '../../src/store/datadir.ts';
+import type { WebOptions } from '../../src/web/module.ts';
+import { FakeHelper } from './fake-helper.ts';
+
+interface Options {
+  dir: DataDir;
+  redactor: Redactor;
+  address?: Address;
+  web?: Pick<WebOptions, 'net' | 'ca'>;
+}
+
+/** The list that `main.ts` starts. Without `link` it can be read, and its helper cannot be wired. */
+export const shipped = (o: Options, link?: () => HelperLink): ModuleEntry[] =>
+  modules({
+    ...{ address: { port: 0 }, shutdown: () => undefined, parts: () => [], ...o },
+    link() {
+      if (link === undefined) throw new Error('no Xinu Host in this test');
+      return link();
+    },
+  });
+
+/** The same list, with the channel to a Xinu Host open as after step `helper`. */
+export async function shippedWithHost(
+  o: Options & { clock: Clock; log: Logger },
+): Promise<{ helper: FakeHelper; entries: ModuleEntry[] }> {
+  const helper = new FakeHelper({ fixtures: {} });
+  const link = await connectHelper({ transport: helper.transport, clock: o.clock, log: o.log });
+  return { helper, entries: shipped(o, () => link) };
+}

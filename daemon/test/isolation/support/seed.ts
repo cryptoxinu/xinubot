@@ -1,0 +1,198 @@
+import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+import { markedRows, tablesIn } from './database.ts';
+import type { Installation } from './installation.ts';
+import { type Mark, count, formOf, halves } from './marks.ts';
+import { type Inventory, type Place, inventory, pathOf } from './places.ts';
+
+/**
+ * What a row needs beside its marks, where the first value that the schema allows would set the daemon to work on it: a
+ * seeded row is a thing of the past. A lane whose table the general rule below cannot fill adds its line here.
+ */
+const SETTLED: Record<string, Record<string, string | number | null>> = {
+  runs: { state: 'succeeded', mode: 'ask', step_limit: 50, inputs: '[]', recoveries: 0, budget_micro: 0 },
+  cards: { state: 'open', kind: 'text' },
+  steps: { leg: 1, status: 'done' },
+  leases: { kind: 'tab', expires_at: 8e15 },
+  drafts: { state: 'discarded' },
+  actions: { state: 'confirmed', expires_at: 8e15 },
+  grants: { state: 'revoked' },
+  policy_items: { state: 'pending', kind: 'text_rule' },
+  outward_text: { how: 'learned' },
+  facts: { scope: 'owner' },
+  // Text is kept of what was said, and a file of what was added: each has a row.
+  wiki_sources: { kind: 'said', blob: null },
+  tasks: { state: 'done' },
+  cache: { ttl: 8e14 },
+  accounts: { kind: 'mail' },
+  model_changes: { state: 'undone' },
+};
+/** The one column that is marked as content and holds none: 16 random bytes that `audit_log` itself makes. */
+const RANDOM = ['audit_log.salt'];
+/** Filled by the daemon's own code: the log through its chain, the rest by what the owner does (`seedRoutes`). */
+const BY_PRODUCT = ['audit_log', 'events', 'messages', 'client_ops', 'owner_state'];
+
+export const seedable = (i: Inventory): Inventory => ({
+  ...i,
+  tables: Object.fromEntries(
+    Object.entries(i.tables).map(([t, columns]) => [
+      t,
+      Object.fromEntries(Object.entries(columns).filter(([c]) => !RANDOM.includes(`${t}.${c}`))),
+    ]),
+  ),
+});
+
+/** Puts a mark into every column that holds content, straight into the file, while no daemon runs. */
+export function seedRows(i: Installation, inv = inventory()): void {
+  const db = new DatabaseSync(i.dir.database);
+  try {
+    fill(db, i.mark, inv);
+  } finally {
+    db.close();
+  }
+  // Some of it goes when a daemon starts, such as the leases of the one before. It was there for that start to read.
+  i.seeded.push(...found(i, i.mark, inv).values());
+}
+
+type Cell = string | number | Uint8Array | null;
+interface Reference {
+  table: string;
+  from: string;
+  /** Null when the key names no column: then it is the place `seq` in the primary key. */
+  to: string | null;
+  seq: number;
+}
+
+export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
+  const there = new Set(tablesIn(db));
+  const first = new Map<string, Record<string, Cell>>();
+  let n = 0;
+  /** What a column holds that points to a row: the cell of the first row there, so a key of two columns fits too. */
+  const pointedAt = ({ table, to, seq }: Reference): Cell => {
+    const row = first.get(table) ?? add(table);
+    const keys = db.prepare('SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk').all(table);
+    return row[to ?? String(keys[seq]?.['name'])] ?? null;
+  };
+  /** One row, and before it the rows that it points to. Gives the row as the store keeps it. */
+  const add = (table: string, more: Record<string, string | null> = {}): Record<string, Cell> => {
+    const columns = inv.tables[table] ?? {};
+    const sql = String(
+      (db.prepare('SELECT sql FROM sqlite_schema WHERE name = ?').get(table) as { sql: string }).sql,
+    );
+    const refs = db.prepare(`PRAGMA foreign_key_list("${table}")`).all() as unknown as Reference[];
+    const row: Record<string, Cell> = Object.fromEntries(
+      Object.entries(columns).flatMap(([name, c]) => {
+        const set = more[name] ?? SETTLED[table]?.[name];
+        if (set !== undefined || Object.hasOwn(more, name)) return [[name, set ?? null]];
+        const ref = refs.find((r) => r.from === name);
+        if (ref !== undefined) return [[name, pointedAt(ref)]];
+        const text = formOf(mark, n++);
+        if (c.type === 'blob') return [[name, Buffer.from(text)]];
+        if (c.mark === 'content')
+          return [[name, c.type === 'json' ? JSON.stringify({ first: text, then: halves(mark) }) : text]];
+        if (c.optional === true) return [];
+        if (c.values !== undefined) return [[name, c.values[0] ?? null]];
+        if (name === 'id' && c.type === 'text') {
+          const kind = /id GLOB '(\w+)_\*'/.exec(sql)?.[1] ?? table;
+          return [[name, `${kind}_${String(n).padStart(26, '0')}`]];
+        }
+        if (name === 'labels')
+          return [[name, '{"spaces":[],"private":false,"untrusted":false,"privateSources":[]}']];
+        if (c.type === 'json') return [[name, '[]']];
+        return [[name, c.type === 'text' ? `${table}-${n++}` : c.type === 'integer' ? n++ : 0]];
+      }),
+    );
+    const names = Object.keys(row);
+    const kept = db
+      .prepare(
+        `INSERT INTO "${table}" (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')}) RETURNING *`,
+      )
+      .get(...Object.values(row)) as Record<string, Cell>;
+    if (!first.has(table)) first.set(table, kept);
+    return kept;
+  };
+  for (const [table, columns] of Object.entries(inv.tables)) {
+    const holds = Object.values(columns).some((c) => c.mark === 'content');
+    if (holds && there.has(table) && !BY_PRODUCT.includes(table) && !first.has(table)) add(table);
+  }
+  add('wiki_sources', { kind: 'added', text: null, blob: formOf(mark, 0) });
+  // No code writes these mirrors yet, except the one of the messages.
+  for (const [mirror, { source, columns }] of Object.entries(inv.mirrors)) {
+    if (mirror === 'messages_fts' || !there.has(mirror)) continue;
+    db.exec(
+      `INSERT INTO "${mirror}" (rowid, ${columns.join(', ')}) SELECT rowid, ${columns.join(', ')} FROM "${source}"`,
+    );
+  }
+}
+
+/** A mark in every folder that holds content, written as the daemon writes: for its own account alone. */
+export function seedFiles(i: Installation, inv = inventory()): void {
+  for (const [path, mark] of Object.entries(inv.paths)) {
+    if (mark !== 'content') continue;
+    const folder = join(i.dir.root, pathOf(path));
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    // `blobs/` takes only names of its own; a message of the owner puts a file there.
+    if (path !== 'blobs/')
+      writeFileSync(join(folder, `${i.mark.text}.txt`), formOf(i.mark, 1), { mode: 0o600 });
+  }
+}
+
+/** What the owner fills by using it: everything the product has a route for goes in through that route. */
+export async function seedRoutes(i: Installation): Promise<void> {
+  const { phone, mark } = i;
+  const threadId = await i.thread(formOf(mark, 0));
+  const file = new TextEncoder().encode(formOf(mark, 3));
+  const { sha256 } = await phone.call('POST', '/blobs', file);
+  i.model.script.add({ events: [{ text: `I noted ${formOf(mark, 2)}` }, { stop: 'end' }] });
+  const { runId } = await phone.send(threadId, formOf(mark, 1), {
+    blocks: [
+      { type: 'text', text: formOf(mark, 1), inputKind: 'typed' },
+      {
+        ...{ type: 'attachment', inputKind: 'attached', blob: sha256 ?? '', name: `${mark.text}.txt` },
+        ...{ mediaType: 'text/plain', size: file.length },
+      },
+    ],
+  });
+  await i.settled(runId as string);
+  const unsent = { text: formOf(mark, 0), ranges: [], attachments: [] };
+  await phone.putState(`unsent:${threadId}`, unsent);
+  await phone.change('POST', '/secrets/provider.other', { value: `${mark.text}` });
+  i.ids = { threadId, sha: sha256 as string, runId: runId as string, cardId: '', deviceId: phone.id };
+  const [card] = i.rows("SELECT id FROM cards WHERE state = 'open' LIMIT 1");
+  i.ids.cardId = String(card?.['id']);
+  i.seeded.push(...found(i, mark).values());
+}
+
+/** Every file below a folder, links and sockets included. */
+export function filesIn(folder: string): string[] {
+  return readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((f) => !f.isDirectory())
+    .map((f) => join(f.parentPath, f.name));
+}
+
+/** Where a mark really is: read from the disk, so that no list of what was meant to be seeded can be wrong. */
+export function found(
+  i: Installation,
+  mark: Mark,
+  inv = inventory(),
+): Map<string, Place & { marks: number }> {
+  const places = new Map<string, Place & { marks: number }>();
+  const add = (kind: string, name: string, marks: number): void => {
+    const key = `${kind} ${name}`;
+    places.set(key, { kind, name, marks: (places.get(key)?.marks ?? 0) + marks });
+  };
+  for (const row of i.read((db) => markedRows(db, mark))) {
+    for (const [column, n] of Object.entries(row.in)) add('table', `${row.table}.${column}`, n);
+    if (Object.hasOwn(inv.mirrors, row.table)) add('table', row.table, 1);
+  }
+  for (const path of filesIn(i.dir.root)) {
+    const name = relative(i.dir.root, path);
+    const place = Object.keys(inv.paths).find((p) => name === pathOf(p) || name.startsWith(`${pathOf(p)}/`));
+    const held = lstatSync(path).isFile() ? readFileSync(path) : '';
+    const marks = count(held, mark) + count(name, mark);
+    if (marks > 0) add('file', place ?? name, marks);
+  }
+  return places;
+}

@@ -1,3 +1,4 @@
+import { XinuError } from '../errors.ts';
 import type { DataDir } from './datadir.ts';
 import { touchPrivate } from './datadir.ts';
 import { openDatabase } from './driver-node-sqlite.ts';
@@ -19,6 +20,9 @@ export function takeWriterLock(dir: DataDir): { release(): void } {
     db.exec('BEGIN EXCLUSIVE');
   } catch (e) {
     db.close();
+    // Xinu Host reads the reason and waits for the other one, as for a port that is taken.
+    if (e instanceof XinuError && e.code === 'conflict')
+      throw new XinuError(e.code, e.message, { reason: 'writer_taken' });
     throw e;
   }
   return { release: () => db.close() };

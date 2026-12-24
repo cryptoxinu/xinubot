@@ -17,9 +17,18 @@
     "@ai-sdk/openai": "4.0.136",
     "@ai-sdk/openai-compatible": "3.0.106",
     "@ai-sdk/provider": "4.0.41",
+    "@mozilla/readability": "0.6.0",
     "@xinu/proto": "workspace:*",
     "ajv": "8.20.0",
+    "linkedom": "0.18.15",
+    "pdfjs-dist": "6.5.438",
+    "tree-sitter-bash": "0.25.1",
+    "web-tree-sitter": "0.27.3",
+    "ws": "8.23.2",
     "yaml": "2.9.1",
     "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.1"
   }
 }

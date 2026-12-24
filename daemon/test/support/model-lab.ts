@@ -101,6 +101,8 @@ interface Entry {
   /** Which profiles the space may use. In a space that needs it said, all that were added so far. */
   profiles: Record<string, boolean>;
   dataClasses: string[];
+  /** All that the script knows, unless others are named. */
+  models: string[];
   trains: string;
   /** The day the owner read the terms. */
   checkedAt?: string;
@@ -205,12 +207,14 @@ export async function modelLab(
         trains = 'no',
         at = clock.now(),
         dataClasses = ['public', 'personal', 'work'],
+        models = script.models.map((m) => m.model),
         checkedAt,
         profiles = Object.fromEntries([...slugOf].filter(([, s]) => s === slug).map(([id]) => [id, true])),
       } = e;
       store.tx((tx) => {
         const value: JsonObject = {
-          ...{ slug, kind, dataClasses, trains, models: [], profiles },
+          ...{ slug, kind, dataClasses, trains, profiles },
+          models: models.map((model) => ({ model, role: 'primary' })),
           ...(checkedAt === undefined ? {} : { checkedAt }),
         };
         const item = { kind: 'provider_entry', key: `${space}/${slug}`, value, at };
@@ -243,8 +247,11 @@ export async function modelLab(
       for await (const e of lab.stream(r, signal)) events.push(e);
       return events;
     },
-    async route(id, q) {
-      const h = routes.get(id) as RouteHandler<JsonObject, JsonObject> | undefined;
+    async route(id, given) {
+      // Where the gateway puts it.
+      const read = id.startsWith('GET ');
+      const q = { params: {}, query: read ? given : {}, body: read ? null : given };
+      const h = routes.get(id) as RouteHandler<unknown, JsonObject> | undefined;
       assert.ok(h !== undefined, id);
       const c = { deviceId: 'dev_1', kind: 'mac', epoch: 1 } as const;
       const prepared = await h.prepare?.(q, c);

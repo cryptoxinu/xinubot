@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { CardRecord } from '@xinu/proto';
 import type { RunContext } from '../../src/engine/types.ts';
-import { cardAnswers } from '../../src/policy/gateway-ports.ts';
+import { cardAnswers } from '../../src/gateway/ports.ts';
 import { type Call, mail, post, reply, send } from '../fakes/fixture-tools.ts';
 import { rest, until } from '../support/engine-start.ts';
 import { type PolicyTest, policyStart } from '../support/policy-start.ts';
@@ -76,6 +76,7 @@ test('duplicate.table', async (t) => {
     await t.test(`after ${source}`, async (t) => {
       const p = await start(t);
       // Another run, of another bot, in another thread.
+      p.item('bot_permission', 'other.tools.allow', ['fixture_send']);
       const old = await p.atWork({ thread: p.thread('work', 'other') });
       const { action } = await p.propose(old.ctx, first(p));
       const a = p.action(action?.id ?? '');

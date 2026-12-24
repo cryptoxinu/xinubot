@@ -263,6 +263,22 @@ route for local apps that is different from reusing another product's login. The
 **Consequence.** Unattended jobs always run on API keys or local models, so each has a budget (D24). The provider
 library's own option to accept a subscription token is disabled in configuration and covered by a test.
 
+**Amended 2026-12-23 (L39, R-147).** Anthropic's own help article "Use the Claude Agent SDK with your Claude plan"
+(`support.claude.com/en/articles/15036540`, read 2026-12-23, notes dated 2026-10-07 and 2026-06-15) documents that the
+Claude Agent SDK and `claude -p`, signed in with a Claude plan, draw from the plan's subscription limits. This is the
+first-party route the audit position anticipated. The conservative core of D07 stands - **no proxy that imitates the
+API, no rewriting of billing, client-identity or user-agent headers, no reading, copying, storing or refreshing of the
+login token, no direct API call on a subscription login** - but one case is added: **Claude's own unmodified Claude Code,
+driven through the Agent SDK, may be the engine behind a bot in an attended, owner-initiated turn** (lane L39, behind the
+same `AgentRuntime` interface as the run's `runtime` lane, built-ins off, Xinu's tools through an in-process MCP server,
+every call through the policy engine). It draws from the plan and is refused if it would draw from a key (`apiKeySource` other than
+"none"). It is **not** used for unattended work: the Consumer Terms (`anthropic.com/legal/consumer-terms`, eff.
+2025-10-08) still bar automated "bot, script" access outside the explicit carve-out, and nothing read blesses unattended
+agent workloads on a subscription; those stay on API keys or the plan's monthly API credit (D24). This makes L39 a
+Phase-1 native-lane provider, distinct from L32's on-demand ACP runtime lane, which keeps Codex and Antigravity.
+Automatic switching **between two Claude plan logins** is refused (it edges onto the AUP bar on bypassing limits); a
+plan→plan move is a one-tap owner card (R-147, R-148).
+
 ## D08. A frozen, cached prompt prefix
 
 **Decision.** The request is laid out as tools, harness rules, owner profile, bot identity and voice card, bot memory,
@@ -332,8 +348,9 @@ are taken out again; or a store passes 500,000 rows.
 **Decision.** Every memory row has an origin set by the pipeline: `owner`, `agent`, `untrusted`, `imported` or `system`.
 A fact applies at once only when the owner affirmed it in their own words and the words support its subject, value and
 scope; it then supersedes an agent inference. A question, a denial or a guess is a proposal (R-116). Untrusted text
-supersedes nothing. Background consolidation writes proposals, and a standing rule always needs the owner's confirmation
-(R-041). A proposal is shown where it is wanted: in the answer whose recall it matches, and at most ten on Monday.
+supersedes nothing. Background consolidation writes proposals. A standing rule that the owner states in typed or spoken words of their own
+is in force at once, with a quiet line and Undo; one from any other source is a proposal (R-041 as amended by R-372;
+it always needed the owner's confirmation). A proposal is shown where it is wanted: in the answer whose recall it matches, and at most ten on Monday.
 Nothing is deleted by a job.
 
 **Forget and purge (amended, R-042, R-043).** **Forget** takes an item out of recall at once and out of the frozen
@@ -458,31 +475,34 @@ that review is partly a model's judgement. Here the model has no authority to lo
 
 ## D14. Real Chrome, visible, one profile per space, driven in process over a pipe
 
-**Decision (amended, R-061 to R-063).** The browser is the installed Google Chrome, started with a visible window and
+**Decision (amended, R-061 to R-063, spike E3).** The browser is the installed Google Chrome with a visible window,
 controlled by the automation library (Playwright) inside `xinud` over a CDP pipe. Pages are read as accessibility
-snapshots with element references produced by our own thin layer. Each space has one persistent profile folder and one
-Chrome instance, both owned by the agent. An instance starts on demand and stops ten minutes after its last lease. The
-tab limits are global across both. At launch a site has one account per space.
+snapshots with element references that our own thin layer checks. One profile folder for each space, owned by the agent,
+and one open Chrome for each installation. It starts on demand and stops two minutes after its last use, which also
+frees what public pages leave behind. The tab limits are global.
 
 **Positions.** Track F (W3): use a separate agent-browser command-line tool for its compact snapshots. Track A and
 lane R3: drive the automation library directly.
 
-**Audit position.** Accepts driving the library directly, on conditions: rendering while the host is locked is still
-E3's to prove, signed-in profiles are kept apart, and only the instances in use stay alive.
+**Audit position.** Accepts driving the library directly, on conditions: rendering while the host is locked was
+E3's to prove, and is proven, signed-in profiles are kept apart, and only the instances in use stay alive.
 
 **Verdict.** Direct, with the audit's conditions built in as above. It needs no extra daemon and no TCP debugging port,
 and a TCP port is unacceptable on a host with other accounts. The compact reference-snapshot idea is kept. A visible
 real browser with a long-lived profile also behaves as an ordinary browser does. It does not promise to get past a site
 that refuses automated access.
 
-**One way out.** Chrome starts with the daemon's filtering proxy as its only route, with QUIC off and WebRTC limited to
-the proxy. Spike E3 and the security tests prove that a page cannot reach the network any other way.
+**One way out.** The daemon's filtering proxy is the only route. The library's defaults do not ensure that: WebRTC, and
+the local names it looks up, went past the proxy until the flags of `spike-results/E3.md` were set. ST-60 runs the
+hostile page against every new version of Chrome or of the library.
 
-**Checked 2026-12-23 (V1).** The automation library drives a persistent Chrome profile over a pipe, and its
-accessibility snapshot gives element references that are valid for that snapshot.
+**Nothing hides the automation.** `navigator.webdriver` stays `true`.
 
-**Revisit when.** Spike E3 shows that the pipe transport, locked rendering or the egress proof does not hold on the
-host. There is no fallback to a TCP debugging port; that case is a change request.
+**Shown by E3 (2026-12-24).** On the host, locked and with its lid closed, pages render, can be driven and can be
+streamed, with no debugging socket. Three tabs stay under 1.2 GB only while advertising hosts are blocked.
+
+**Revisit when** ST-60 finds a route, the pipe is withdrawn, or Chrome in the installation's own account (Q11 of E3)
+behaves otherwise. There is no fallback to a TCP debugging port; that case is a change request.
 
 ## D15. The owner solves challenges
 
@@ -913,7 +933,7 @@ disagrees with a rule, the rule wins.
 - **Fail-over at any step boundary.** A provider can fail in the middle of a long run. The canonical history is complete
   after each step, so the run continues on another allowed provider and does not start again.
 - **System jobs registered with the run engine before the scheduler exists.** Memory, voices and backup need regular
-  jobs in Phase 2, and the scheduler arrives in Phase 3. They register with L03, and L19a adopts that registry (R-005).
+  jobs in Phase 2, and the scheduler arrives after them (L19a, at the end of Phase 2 since R-458). They register with L03, and L19a adopts that registry (R-005).
 - **Tasks owned by one lane.** L14 holds all task code and L07 has none, so the task board has one writer and one set of
   rules (R-005).
 - **Lane L34 for backup and restore in Phase 2.** Restore must be proven before the first real account is connected, so
@@ -2104,7 +2124,9 @@ finds one) and visible (the notice within 10 minutes).
 ## D109. A page of a system stays data; the blocks grow, HTML does not come
 
 **Decision.** R-270 and L41b's rule 37 stand: a page is typed blocks that the apps draw. Two blocks are added,
-`picture` and `section` (R-335), and L41b moves to Phase 4.
+`picture` and `section` (R-335), and L41b moves to Phase 4. Since R-427 the blocks are those of the kit of section
+27 of the rulings and L41b is in Phase 3; the one exception to "HTML does not come" is the free page of R-421,
+which is no page of a system.
 
 **Why.** The owner asked for small apps and dashboards. The same apps hold the approval keys and draw the approval
 cards. A page that could draw anything could draw a card that looks like ours, and a script in it would run beside

@@ -1,5 +1,5 @@
 import { BlockList, isIP } from 'node:net';
-import { homedir } from 'node:os';
+import { userInfo } from 'node:os';
 import { posix } from 'node:path';
 import type { Json } from '@xinu/proto';
 import type { Case } from './case.ts';
@@ -91,8 +91,9 @@ function namesOpenPane(texts: readonly { key: string; value: string }[]): boolea
   return !isGuarded && texts.some((t) => PANE_KEYS.has(t.key) && t.value.trim() !== '');
 }
 
-const networks = new BlockList();
-for (const [net, prefix, family] of PRIVATE_NETWORKS) networks.addSubnet(net, prefix, family);
+/** One list for each kind of address: in a common one the range of IPv4 inside IPv6 would hold every IPv4 address. */
+const networks = { ipv4: new BlockList(), ipv6: new BlockList() };
+for (const [net, prefix, family] of PRIVATE_NETWORKS) networks[family].addSubnet(net, prefix, family);
 
 export function isPrivateHost(name: string): boolean {
   const host = name
@@ -100,7 +101,8 @@ export function isPrivateHost(name: string): boolean {
     .replace(/^\[|\]$/g, '')
     .replace(/\.$/, '');
   const family = isIP(host);
-  if (family !== 0) return networks.check(host, family === 4 ? 'ipv4' : 'ipv6');
+  if (family === 4) return networks.ipv4.check(host, 'ipv4');
+  if (family === 6) return networks.ipv6.check(host, 'ipv6');
   return !host.includes('.') || PRIVATE_NAMES.test(host);
 }
 
@@ -143,7 +145,8 @@ function decoded(text: string): string {
 
 /** Looks for guarded paths in a path, and in a command line that holds some. */
 function pathBlock(value: string, o: { root: string; runId: string }): string | null {
-  const home = homedir();
+  // The account's own. `HOME` of the daemon lies in the data folder, which would block every path under `~`.
+  const home = userInfo().homedir;
   const plain = decoded(value.replace(/^file:\/\/(?:localhost)?/i, ''))
     .normalize('NFC')
     .replaceAll(/\\(.)/g, '$1')

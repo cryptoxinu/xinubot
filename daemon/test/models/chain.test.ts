@@ -145,7 +145,7 @@ test('chain.unreachable: a local server that is not there counts as out of capac
   lab.profile('local', 'openai_compatible', {
     ...{ baseUrl: `http://127.0.0.1:${port}/v1`, auth: 'none', models: [settings('own')] },
   });
-  lab.allow('personal', 'local');
+  lab.allow('personal', 'local', { models: ['own'] });
   lab.price('local', 'own', { input: 0, output: 0 });
   const own = { provider: 'local', model: 'own' };
   assert.equal(textOf(await lab.ask({ chain: [own, TWO] })), 'two');

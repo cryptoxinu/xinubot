@@ -8,7 +8,7 @@ type Plain = Record<string, unknown>;
 const pointer = (name: string): string => `#/$defs/${name}`;
 
 /** One of our nodes as ordinary JSON Schema. */
-function plain(schema: Schema, n: Node): Plain {
+export function plain(schema: Schema, n: Node): Plain {
   if (n['x-nullable'] === true) {
     return { anyOf: [plain(schema, { ...n, 'x-nullable': false }), { type: 'null' }] };
   }
@@ -65,6 +65,28 @@ function plainEnvelope(schema: Schema, e: Envelope): Plain {
   return { type: 'object', required: [e.tag], discriminator: { propertyName: e.tag }, oneOf: members };
 }
 
+/** Who calls each helper operation, whether it changes something, and the checks of what goes and what comes back. */
+function helperMethods(schema: Schema): string {
+  const check = (n: Node): string =>
+    n.$ref === undefined ? 'validator(() => true)' : `validate${refName(n.$ref)}`;
+  const rows = Object.entries(schema.methods).map(
+    ([name, m]) =>
+      `  '${name}': { from: '${m.from}', changes: ${String(m.changes)}, params: ${check(m.params)}, result: ${check(m.result)} },`,
+  );
+  return `
+export const helperMethods: {
+  [M in T.HelperMethod]: {
+    from: 'daemon' | 'helper' | 'node';
+    changes: boolean;
+    params: Validator<T.HelperParams[M]>;
+    result: Validator<T.HelperResults[M]>;
+  };
+} = {
+${rows.join('\n')}
+};
+`;
+}
+
 /** `validators.ts`: one compiled function for each type. Nothing is compiled when the daemon runs. */
 export function generateValidators(schema: Schema): string {
   const $defs: Plain = {};
@@ -106,6 +128,35 @@ export function generateValidators(schema: Schema): string {
     "import { type Validator, sizeOf, validator } from '../../src/validator.ts';\n",
     `${compiled}\n`,
     ...names.map((n) => `export const validate${n}: Validator<T.${n}> = validator(check${n});`),
-    '',
+    helperMethods(schema),
+  ].join('\n');
+}
+
+/** `checks.ts`: how each route checks what comes in. Query fields arrive as text; `whole` names the whole numbers. */
+export function generateChecks(schema: Schema): string {
+  const used = new Set<string>();
+  const check = (n: Node | undefined): string => {
+    if (n?.$ref === undefined) return 'null';
+    used.add(`validate${refName(n.$ref)}`);
+    return `validate${refName(n.$ref)}`;
+  };
+  const isWhole = (n: Node): boolean =>
+    (n.$ref === undefined ? n : getDef(schema, refName(n.$ref)).node).type === 'integer';
+  const rows = Object.entries(schema.routes).map(([id, r]) => {
+    const ref = r.query?.$ref;
+    const fields = ref === undefined ? {} : (getDef(schema, refName(ref)).node.properties ?? {});
+    const whole = Object.entries(fields).flatMap(([k, n]) => (isWhole(n) ? [k] : []));
+    return `  ${JSON.stringify(id)}: { body: ${check(r.request)}, query: ${check(r.query)}, whole: ${JSON.stringify(whole)} },`;
+  });
+  return [
+    HEADER,
+    "import type { RouteId } from './index.ts';",
+    "import type { Validator } from '../../src/validator.ts';",
+    `import { ${[...used].sort().join(', ')} } from './validators.ts';\n`,
+    'export interface RouteCheck {',
+    '  /** Null: no body, bytes, or JSON of any form. */\n  body: Validator<unknown> | null;',
+    '  query: Validator<unknown> | null;',
+    '  /** The query fields that are whole numbers. */\n  whole: readonly string[];\n}\n',
+    `export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {\n${rows.join('\n')}\n};\n`,
   ].join('\n');
 }

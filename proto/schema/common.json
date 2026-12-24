@@ -200,6 +200,16 @@
         "sha256": { "type": "string", "maxLength": 64 }
       }
     },
+    "ProtocolRange": {
+      "description": "The versions of the protocol that one side speaks, both ends included (R-334).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "max"],
+      "properties": {
+        "min": { "type": "integer", "minimum": 0 },
+        "max": { "type": "integer", "minimum": 0 }
+      }
+    },
     "ErrorCode": {
       "type": "string",
       "enum": [
@@ -245,7 +255,9 @@
         "paused",
         "disk_low",
         "sandbox_unavailable",
-        "unsupported"
+        "unsupported",
+        "client_too_old",
+        "daemon_too_old"
       ]
     },
     "ErrorBody": {

@@ -17,7 +17,8 @@ import type {
   Wire,
 } from '../../../daemon/src/models/types.ts';
 import type { Clock } from '../../../daemon/src/ports.ts';
-import { type RouteHandler, routes } from '../../../daemon/src/routes.ts';
+import { type RouteHandler, type RouteInput, routes } from '../../../daemon/src/routes.ts';
+import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { fakeModule, fakeStart } from '../../../daemon/test/support/fake-start.ts';
 import { NO_LABELS } from '../../../daemon/test/support/temp-store.ts';
 import type { Ledger } from './ledger.ts';
@@ -122,12 +123,7 @@ export async function liveLab(
   };
   profile(own, 0);
   const book = new PriceBook(() => store, clock);
-  const entry = { slug, kind: 'model', dataClasses: ['public'], trains: 'unknown', models: [] };
   store.tx((tx) => {
-    tx.prepare(
-      `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
-       VALUES (?, 'provider_entry', ?, ?, 'in_force', 'dev_1', 'sig', ?)`,
-    ).run([newId('act'), `personal/${slug}`, JSON.stringify(entry), clock.now()]);
     for (const [model, [input, output]] of Object.entries(spec.prices ?? {})) {
       const micro = { input: Math.round(input * 1_000_000), output: Math.round(output * 1_000_000) };
       const free = input === 0 ? { cached: 0, write: 0 } : {};
@@ -142,10 +138,10 @@ export async function liveLab(
 
   // The product's own way to a first entry: it reads the catalogue and names a model for each role (rule 29).
   const route = routes.get('GET /models') as RouteHandler<
-    { provider: string; spaces: string },
+    RouteInput<null, { provider: string; spaces: string }>,
     { models: ModelInfo[]; suggested: { entry: { models: { model: string; role?: string }[] } }[] }
   >;
-  const q = { provider: slug, spaces: 'personal' };
+  const q = { params: {}, query: { provider: slug, spaces: 'personal' }, body: null };
   const caller = { deviceId: 'dev_1', kind: 'mac', epoch: 1 } as const;
   const prepared = await route.prepare?.(q, caller);
   const { models, suggested } = store.tx((tx) => route.handle(tx, q, caller, prepared)).response;
@@ -162,6 +158,14 @@ export async function liveLab(
     else if (spec.roles?.[role] !== undefined)
       throw new XinuError('not_found', `${slug} does not list the model ${spec.roles[role]} for ${role}`);
   }
+  // An entry allows the models that it names. A probe may ask for any that the provider lists.
+  const entry = {
+    ...{ slug, kind: 'model', dataClasses: ['public'], trains: 'unknown' },
+    models: models.map((m) => ({ model: m.model, role: 'fallback' })),
+  };
+  store.tx((tx) => {
+    signed(tx, { kind: 'provider_entry', key: `personal/${slug}`, value: entry, at: clock.now() });
+  });
   profile(strange, 1);
 
   const under = new Map<string, { bytes: number; model: string }>();

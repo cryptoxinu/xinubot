@@ -59,21 +59,53 @@ public struct PairStatus: Codable, Sendable, Equatable {
   }
 }
 
+/// Its form never changes, so that sides of any age can read it (R-334).
 public struct HelloRequest: Codable, Sendable, Equatable {
   public var nonce: String
+  public var `protocol`: ProtocolRange
 
-  public init(nonce: String) {
+  public init(nonce: String, `protocol`: ProtocolRange) {
     self.nonce = nonce
+    self.`protocol` = `protocol`
   }
 }
 
+/// refused: the ranges share no version. Deny, pause and stop still work on this connection.
 public struct HelloAnswer: Codable, Sendable, Equatable {
   public var daemonPub: String
+  public var `protocol`: ProtocolRange
+  public var refused: Refused?
   public var signature: String
 
-  public init(daemonPub: String, signature: String) {
+  public init(daemonPub: String, `protocol`: ProtocolRange, refused: Refused? = nil, signature: String) {
     self.daemonPub = daemonPub
+    self.`protocol` = `protocol`
+    self.refused = refused
     self.signature = signature
+  }
+
+  public enum Refused: OpenEnum {
+    case clientTooOld
+    case daemonTooOld
+    case unknown(String)
+
+    public static let known: [Self] = [.clientTooOld, .daemonTooOld]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "client_too_old": self = .clientTooOld
+      case "daemon_too_old": self = .daemonTooOld
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .clientTooOld: "client_too_old"
+      case .daemonTooOld: "daemon_too_old"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -125,9 +157,24 @@ public struct MissedEntry: Codable, Sendable, Equatable {
 
 public struct SnapshotQuery: Codable, Sendable, Equatable {
   public var ledger: Int?
+  public var part: String?
 
-  public init(ledger: Int? = nil) {
+  public init(ledger: Int? = nil, part: String? = nil) {
     self.ledger = ledger
+    self.part = part
+  }
+}
+
+/// A run that has not ended, as run.state tells it.
+public struct SnapshotRun: Codable, Sendable, Equatable {
+  public var threadId: ThreadId
+  public var startedAt: Millis
+  public var run: RunStateChanged
+
+  public init(threadId: ThreadId, startedAt: Millis, run: RunStateChanged) {
+    self.threadId = threadId
+    self.startedAt = startedAt
+    self.run = run
   }
 }
 
@@ -143,9 +190,11 @@ public struct Snapshot: Codable, Sendable, Equatable {
   public var bots: [BotRecord]
   public var inbox: InboxChanged
   public var cards: [CardRecord]
+  public var runs: [SnapshotRun]
   public var state: [OwnerStateEntry]
+  public var next: Nullable<String>
 
-  public init(epoch: Int, seq: Int, stateSeq: Int, ledgerN: Int, missed: [MissedEntry], nextExpectedAt: Nullable<Millis>, threads: [ThreadRecord], messages: [MessageRecord], bots: [BotRecord], inbox: InboxChanged, cards: [CardRecord], state: [OwnerStateEntry]) {
+  public init(epoch: Int, seq: Int, stateSeq: Int, ledgerN: Int, missed: [MissedEntry], nextExpectedAt: Nullable<Millis>, threads: [ThreadRecord], messages: [MessageRecord], bots: [BotRecord], inbox: InboxChanged, cards: [CardRecord], runs: [SnapshotRun], state: [OwnerStateEntry], next: Nullable<String>) {
     self.epoch = epoch
     self.seq = seq
     self.stateSeq = stateSeq
@@ -157,7 +206,9 @@ public struct Snapshot: Codable, Sendable, Equatable {
     self.bots = bots
     self.inbox = inbox
     self.cards = cards
+    self.runs = runs
     self.state = state
+    self.next = next
   }
 }
 
@@ -216,10 +267,12 @@ public struct StateQuery: Codable, Sendable, Equatable {
 public struct StatePage: Codable, Sendable, Equatable {
   public var stateSeq: Int
   public var entries: [OwnerStateEntry]
+  public var more: Bool
 
-  public init(stateSeq: Int, entries: [OwnerStateEntry]) {
+  public init(stateSeq: Int, entries: [OwnerStateEntry], more: Bool) {
     self.stateSeq = stateSeq
     self.entries = entries
+    self.more = more
   }
 }
 
@@ -325,14 +378,17 @@ public struct StreamChallenge: Codable, Sendable, Equatable {
   }
 }
 
+/// The first frame of every socket. Its form never changes, as that of HelloRequest.
 public struct StreamHello: Codable, Sendable, Equatable {
   public var epoch: Int
   public var after: Int
+  public var `protocol`: ProtocolRange
   public var signature: String
 
-  public init(epoch: Int, after: Int, signature: String) {
+  public init(epoch: Int, after: Int, `protocol`: ProtocolRange, signature: String) {
     self.epoch = epoch
     self.after = after
+    self.`protocol` = `protocol`
     self.signature = signature
   }
 }
@@ -1074,10 +1130,12 @@ public struct ProposalResolveRequest: Codable, Sendable, Equatable {
 public struct ProposalResolveAnswer: Codable, Sendable, Equatable {
   public var proposal: ProposalRecord
   public var commit: String?
+  public var pendingId: String?
 
-  public init(proposal: ProposalRecord, commit: String? = nil) {
+  public init(proposal: ProposalRecord, commit: String? = nil, pendingId: String? = nil) {
     self.proposal = proposal
     self.commit = commit
+    self.pendingId = pendingId
   }
 }
 
@@ -1097,13 +1155,15 @@ public struct PolicyPendingAnswer: Codable, Sendable, Equatable {
   public var diff: String
   public var diffDigest: String
   public var policyVersion: Int
+  public var inForce: Bool?
   public var automations: [AutomationRef]?
 
-  public init(pendingId: String, diff: String, diffDigest: String, policyVersion: Int, automations: [AutomationRef]? = nil) {
+  public init(pendingId: String, diff: String, diffDigest: String, policyVersion: Int, inForce: Bool? = nil, automations: [AutomationRef]? = nil) {
     self.pendingId = pendingId
     self.diff = diff
     self.diffDigest = diffDigest
     self.policyVersion = policyVersion
+    self.inForce = inForce
     self.automations = automations
   }
 }
@@ -2283,6 +2343,179 @@ public struct ModelsQuery: Codable, Sendable, Equatable {
   }
 }
 
+public enum ModelRole: OpenEnum {
+  case talk
+  case writeOut
+  case background
+  case vision
+  case unknown(String)
+
+  public static let known: [Self] = [.talk, .writeOut, .background, .vision]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "talk": self = .talk
+    case "write_out": self = .writeOut
+    case "background": self = .background
+    case "vision": self = .vision
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .talk: "talk"
+    case .writeOut: "write_out"
+    case .background: "background"
+    case .vision: "vision"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public enum ModelScope: OpenEnum {
+  case message
+  case thread
+  case automation
+  case bot
+  case space
+  case everyone
+  case unknown(String)
+
+  public static let known: [Self] = [.message, .thread, .automation, .bot, .space, .everyone]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "message": self = .message
+    case "thread": self = .thread
+    case "automation": self = .automation
+    case "bot": self = .bot
+    case "space": self = .space
+    case "everyone": self = .everyone
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .message: "message"
+    case .thread: "thread"
+    case .automation: "automation"
+    case .bot: "bot"
+    case .space: "space"
+    case .everyone: "everyone"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// An ordered chain of refs and the switching mode for it (L40). An absent choice means clear.
+public struct Selection: Codable, Sendable, Equatable {
+  public var refs: [ModelRef]
+  public var mode: Mode
+  public var headroomPct: Int?
+
+  public init(refs: [ModelRef], mode: Mode, headroomPct: Int? = nil) {
+    self.refs = refs
+    self.mode = mode
+    self.headroomPct = headroomPct
+  }
+
+  public enum Mode: OpenEnum {
+    case fixed
+    case balanced
+    case unknown(String)
+
+    public static let known: [Self] = [.fixed, .balanced]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "fixed": self = .fixed
+      case "balanced": self = .balanced
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .fixed: "fixed"
+      case .balanced: "balanced"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ModelChoiceQuery: Codable, Sendable, Equatable {
+  public var role: ModelRole
+  public var scope: ModelScope
+  public var id: String?
+  public var space: String?
+
+  public init(role: ModelRole, scope: ModelScope, id: String? = nil, space: String? = nil) {
+    self.role = role
+    self.scope = scope
+    self.id = id
+    self.space = space
+  }
+}
+
+/// Set a scoped model choice, or clear it by leaving `choice` out. One for everyone is shown first (`EveryonePreviewRequest`).
+public struct ModelChoiceRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var role: ModelRole
+  public var scope: ModelScope
+  public var id: String?
+  public var choice: Selection?
+
+  public init(clientOpId: ClientOpId, role: ModelRole, scope: ModelScope, id: String? = nil, choice: Selection? = nil) {
+    self.clientOpId = clientOpId
+    self.role = role
+    self.scope = scope
+    self.id = id
+    self.choice = choice
+  }
+}
+
+/// What a choice for every bot would do, or what taking it away would do when `choice` is left out.
+public struct EveryonePreviewRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var role: ModelRole
+  public var choice: Selection?
+  public var keepPerBot: Bool
+
+  public init(clientOpId: ClientOpId, role: ModelRole, choice: Selection? = nil, keepPerBot: Bool) {
+    self.clientOpId = clientOpId
+    self.role = role
+    self.choice = choice
+    self.keepPerBot = keepPerBot
+  }
+}
+
+/// Puts a change in force as the preview with this id showed it; `conflict` when something of it has changed.
+public struct EveryoneApplyRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var id: String
+  public var digest: Sha256
+
+  public init(clientOpId: ClientOpId, id: String, digest: Sha256) {
+    self.clientOpId = clientOpId
+    self.id = id
+    self.digest = digest
+  }
+}
+
+/// Takes back the change with this id, once. The daemon holds what was there before.
+public struct EveryoneUndoRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var id: String
+
+  public init(clientOpId: ClientOpId, id: String) {
+    self.clientOpId = clientOpId
+    self.id = id
+  }
+}
+
 public struct ModelInfo: Codable, Sendable, Equatable {
   public var provider: String
   public var model: String
@@ -2372,11 +2605,13 @@ public struct PriceRequest: Codable, Sendable, Equatable {
 
 public struct HealthComponent: Codable, Sendable, Equatable {
   public var component: String
+  public var title: String?
   public var state: String
   public var detail: String?
 
-  public init(component: String, state: String, detail: String? = nil) {
+  public init(component: String, title: String? = nil, state: String, detail: String? = nil) {
     self.component = component
+    self.title = title
     self.state = state
     self.detail = detail
   }
@@ -2604,13 +2839,19 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/models", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/prices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/prices", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/models/choice", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/models/choice", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/models/everyone/preview", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/models/everyone/apply", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/models/everyone/undo", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/models/usage", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/health", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/resume", auth: .device, approvalKey: ["resume"], mutation: true, transient: false),
     Route(method: "POST", path: "/blobs", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
-    Route(method: "WS", path: "/live/{leaseId}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "WS", path: "/computer/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/secrets/{name}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/devices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),

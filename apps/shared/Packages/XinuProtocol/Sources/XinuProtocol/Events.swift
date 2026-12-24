@@ -301,11 +301,13 @@ public struct DeviceChanged: Codable, Sendable, Equatable {
   public var device: DeviceRecord
   public var change: Change
   public var proof: Proof?
+  public var entry: ClientEntry?
 
-  public init(device: DeviceRecord, change: Change, proof: Proof? = nil) {
+  public init(device: DeviceRecord, change: Change, proof: Proof? = nil, entry: ClientEntry? = nil) {
     self.device = device
     self.change = change
     self.proof = proof
+    self.entry = entry
   }
 
   public enum Change: OpenEnum {
@@ -339,6 +341,17 @@ public struct DeviceChanged: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+/// To every device but the new one. signedBy: the approval key that let it in; absent when it was let in at Xinu Host.
+public struct DeviceEnrolled: Codable, Sendable, Equatable {
+  public var device: DeviceRecord
+  public var signedBy: String?
+
+  public init(device: DeviceRecord, signedBy: String? = nil) {
+    self.device = device
+    self.signedBy = signedBy
   }
 }
 
@@ -439,6 +452,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case leaseChanged(LeaseChanged)
     case healthChanged(HealthChanged)
     case deviceChanged(DeviceChanged)
+    case deviceEnrolled(DeviceEnrolled)
     case connectionChanged(ConnectionChanged)
     case automationChanged(AutomationChanged)
     case recordChanged(RecordChanged)
@@ -476,6 +490,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .leaseChanged: "lease.changed"
       case .healthChanged: "health.changed"
       case .deviceChanged: "device.changed"
+      case .deviceEnrolled: "device.enrolled"
       case .connectionChanged: "connection.changed"
       case .automationChanged: "automation.changed"
       case .recordChanged: "record.changed"
@@ -534,6 +549,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "lease.changed": self.payload = .leaseChanged(try values.decode(LeaseChanged.self, forKey: .payload))
     case "health.changed": self.payload = .healthChanged(try values.decode(HealthChanged.self, forKey: .payload))
     case "device.changed": self.payload = .deviceChanged(try values.decode(DeviceChanged.self, forKey: .payload))
+    case "device.enrolled": self.payload = .deviceEnrolled(try values.decode(DeviceEnrolled.self, forKey: .payload))
     case "connection.changed": self.payload = .connectionChanged(try values.decode(ConnectionChanged.self, forKey: .payload))
     case "automation.changed": self.payload = .automationChanged(try values.decode(AutomationChanged.self, forKey: .payload))
     case "record.changed": self.payload = .recordChanged(try values.decode(RecordChanged.self, forKey: .payload))
@@ -579,6 +595,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .leaseChanged(let value): try values.encode(value, forKey: .payload)
     case .healthChanged(let value): try values.encode(value, forKey: .payload)
     case .deviceChanged(let value): try values.encode(value, forKey: .payload)
+    case .deviceEnrolled(let value): try values.encode(value, forKey: .payload)
     case .connectionChanged(let value): try values.encode(value, forKey: .payload)
     case .automationChanged(let value): try values.encode(value, forKey: .payload)
     case .recordChanged(let value): try values.encode(value, forKey: .payload)

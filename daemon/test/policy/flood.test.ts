@@ -3,7 +3,7 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { CardKind, CardRecord, Json } from '@xinu/proto';
-import { acknowledged, cardAnswers } from '../../src/policy/gateway-ports.ts';
+import { type CardAnswer, acknowledged, cardAnswers } from '../../src/gateway/ports.ts';
 import { reply, send } from '../fakes/fixture-tools.ts';
 import { type AtWork, rest } from '../support/engine-start.ts';
 import { type PolicyTest, policyStart } from '../support/policy-start.ts';
@@ -14,7 +14,7 @@ import { NO_LABELS } from '../support/temp-store.ts';
 const HOUR = 60 * 60_000;
 
 /** The owner taps something on a card, as the gateway passes it on. */
-function tap(p: PolicyTest, cardId: string, answer: Json): 'final' | 'stays' {
+function tap(p: PolicyTest, cardId: string, answer: Json): ReturnType<CardAnswer> {
   return p.tx((t) => {
     const row = t.prepare('SELECT * FROM cards WHERE id = ?').get([cardId]);
     assert.ok(row !== undefined);

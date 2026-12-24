@@ -51,16 +51,26 @@
       }
     },
     "HelloRequest": {
+      "description": "Its form never changes, so that sides of any age can read it (R-334).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["nonce"],
-      "properties": { "nonce": { "type": "string", "maxLength": 64 } }
+      "required": ["nonce", "protocol"],
+      "properties": {
+        "nonce": { "type": "string", "maxLength": 64 },
+        "protocol": { "$ref": "common.json#/$defs/ProtocolRange" }
+      }
     },
     "HelloAnswer": {
+      "description": "refused: the ranges share no version. Deny, pause and stop still work on this connection.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["daemonPub", "signature"],
-      "properties": { "daemonPub": { "type": "string" }, "signature": { "type": "string" } }
+      "required": ["daemonPub", "protocol", "signature"],
+      "properties": {
+        "daemonPub": { "type": "string" },
+        "protocol": { "$ref": "common.json#/$defs/ProtocolRange" },
+        "refused": { "type": "string", "enum": ["client_too_old", "daemon_too_old"] },
+        "signature": { "type": "string" }
+      }
     },
     "MissedEntry": {
       "description": "A ClientEntry with its ledger line n; seqs as in purge.applied.",
@@ -79,7 +89,21 @@
     "SnapshotQuery": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "ledger": { "type": "integer", "minimum": 0 } }
+      "properties": {
+        "ledger": { "type": "integer", "minimum": 0 },
+        "part": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "SnapshotRun": {
+      "description": "A run that has not ended, as run.state tells it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "startedAt", "run"],
+      "properties": {
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "startedAt": { "$ref": "common.json#/$defs/Millis" },
+        "run": { "$ref": "events.json#/$defs/RunStateChanged" }
+      }
     },
     "Snapshot": {
       "type": "object",
@@ -96,7 +120,9 @@
         "bots",
         "inbox",
         "cards",
-        "state"
+        "runs",
+        "state",
+        "next"
       ],
       "properties": {
         "epoch": { "type": "integer", "minimum": 0 },
@@ -110,7 +136,9 @@
         "bots": { "type": "array", "items": { "$ref": "entities.json#/$defs/BotRecord" } },
         "inbox": { "$ref": "events.json#/$defs/InboxChanged" },
         "cards": { "type": "array", "items": { "$ref": "cards.json#/$defs/CardRecord" } },
-        "state": { "type": "array", "items": { "$ref": "entities.json#/$defs/OwnerStateEntry" } }
+        "runs": { "type": "array", "items": { "$ref": "#/$defs/SnapshotRun" } },
+        "state": { "type": "array", "items": { "$ref": "entities.json#/$defs/OwnerStateEntry" } },
+        "next": { "type": "string", "x-nullable": true }
       }
     },
     "SyncQuery": {
@@ -157,10 +185,11 @@
     "StatePage": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["stateSeq", "entries"],
+      "required": ["stateSeq", "entries", "more"],
       "properties": {
         "stateSeq": { "type": "integer", "minimum": 0 },
-        "entries": { "type": "array", "items": { "$ref": "entities.json#/$defs/OwnerStateEntry" } }
+        "entries": { "type": "array", "items": { "$ref": "entities.json#/$defs/OwnerStateEntry" } },
+        "more": { "type": "boolean" }
       }
     },
     "StatePut": {
@@ -222,12 +251,14 @@
       "properties": { "challenge": { "type": "string" } }
     },
     "StreamHello": {
+      "description": "The first frame of every socket. Its form never changes, as that of HelloRequest.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["epoch", "after", "signature"],
+      "required": ["epoch", "after", "protocol", "signature"],
       "properties": {
         "epoch": { "type": "integer", "minimum": 0 },
         "after": { "type": "integer", "minimum": 0 },
+        "protocol": { "$ref": "common.json#/$defs/ProtocolRange" },
         "signature": { "type": "string", "maxLength": 128 }
       }
     },
@@ -659,7 +690,14 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["proposal"],
-      "properties": { "proposal": { "$ref": "entities.json#/$defs/ProposalRecord" }, "commit": { "type": "string" } }
+      "properties": {
+        "proposal": { "$ref": "entities.json#/$defs/ProposalRecord" },
+        "commit": { "type": "string" },
+        "pendingId": {
+          "description": "A change of the policy that was part of it. It waits for the owner's signature, and until then it does not hold.",
+          "type": "string"
+        }
+      }
     },
     "PolicyPendingRequest": {
       "description": "All items are of one kind and count as one change (R-143).",
@@ -680,6 +718,10 @@
         "diff": { "type": "string" },
         "diffDigest": { "type": "string" },
         "policyVersion": { "type": "integer", "minimum": 0 },
+        "inForce": {
+          "type": "boolean",
+          "description": "True for the one change that takes no signature: a space that is kept on this Mac from now on (R-266)."
+        },
         "automations": { "type": "array", "items": { "$ref": "signing.json#/$defs/AutomationRef" } }
       }
     },
@@ -1171,6 +1213,79 @@
         "profile": { "$ref": "common.json#/$defs/AccountId" }
       }
     },
+    "ModelRole": { "type": "string", "enum": ["talk", "write_out", "background", "vision"] },
+    "ModelScope": {
+      "type": "string",
+      "enum": ["message", "thread", "automation", "bot", "space", "everyone"]
+    },
+    "Selection": {
+      "description": "An ordered chain of refs and the switching mode for it (L40). An absent choice means clear.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["refs", "mode"],
+      "properties": {
+        "refs": { "type": "array", "items": { "$ref": "cards.json#/$defs/ModelRef" }, "maxItems": 20 },
+        "mode": { "type": "string", "enum": ["fixed", "balanced"] },
+        "headroomPct": { "type": "integer", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "ModelChoiceQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "scope"],
+      "properties": {
+        "role": { "$ref": "#/$defs/ModelRole" },
+        "scope": { "$ref": "#/$defs/ModelScope" },
+        "id": { "type": "string", "maxLength": 128 },
+        "space": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "ModelChoiceRequest": {
+      "description": "Set a scoped model choice, or clear it by leaving `choice` out. One for everyone is shown first (`EveryonePreviewRequest`).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "role", "scope"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "role": { "$ref": "#/$defs/ModelRole" },
+        "scope": { "$ref": "#/$defs/ModelScope" },
+        "id": { "type": "string", "maxLength": 128 },
+        "choice": { "$ref": "#/$defs/Selection" }
+      }
+    },
+    "EveryonePreviewRequest": {
+      "description": "What a choice for every bot would do, or what taking it away would do when `choice` is left out.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "role", "keepPerBot"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "role": { "$ref": "#/$defs/ModelRole" },
+        "choice": { "$ref": "#/$defs/Selection" },
+        "keepPerBot": { "type": "boolean" }
+      }
+    },
+    "EveryoneApplyRequest": {
+      "description": "Puts a change in force as the preview with this id showed it; `conflict` when something of it has changed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "id", "digest"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "id": { "type": "string", "maxLength": 64 },
+        "digest": { "$ref": "common.json#/$defs/Sha256" }
+      }
+    },
+    "EveryoneUndoRequest": {
+      "description": "Takes back the change with this id, once. The daemon holds what was there before.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "id"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "id": { "type": "string", "maxLength": 64 }
+      }
+    },
     "ModelInfo": {
       "type": "object",
       "additionalProperties": false,
@@ -1219,8 +1334,9 @@
       "required": ["component", "state"],
       "properties": {
         "component": { "type": "string" },
+        "title": { "type": "string", "description": "Its name for the owner, for a component that the app may not know." },
         "state": { "type": "string" },
-        "detail": { "type": "string" }
+        "detail": { "type": "string", "description": "One sentence for the owner." }
       }
     },
     "HealthAnswer": {
@@ -1377,7 +1493,7 @@
       "auth": "node",
       "mutation": false,
       "clientFrames": [{ "$ref": "#/$defs/StreamHello" }],
-      "serverFrames": [{ "$ref": "#/$defs/StreamChallenge" }]
+      "serverFrames": [{ "$ref": "#/$defs/StreamChallenge" }, { "$ref": "common.json#/$defs/ErrorBody" }]
     },
     "POST /threads": {
       "auth": "device",
@@ -1764,6 +1880,37 @@
       "request": { "$ref": "#/$defs/PriceRequest" },
       "response": { "x-json": true }
     },
+    "GET /models/choice": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/ModelChoiceQuery" },
+      "response": { "x-json": true }
+    },
+    "POST /models/choice": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ModelChoiceRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /models/everyone/preview": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/EveryonePreviewRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /models/everyone/apply": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/EveryoneApplyRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /models/everyone/undo": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/EveryoneUndoRequest" },
+      "response": { "x-json": true }
+    },
+    "GET /models/usage": { "auth": "device", "mutation": false, "response": { "x-json": true } },
     "GET /health": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/HealthAnswer" } },
     "POST /pause": {
       "auth": "device",
@@ -1791,7 +1938,7 @@
       "request": { "$ref": "#/$defs/PushRequest" },
       "response": { "x-json": true }
     },
-    "WS /live/{leaseId}": { "auth": "device", "mutation": false },
+    "WS /computer/{id}": { "auth": "device", "mutation": false },
     "POST /secrets/{name}": {
       "auth": "device",
       "mutation": true,

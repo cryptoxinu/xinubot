@@ -1,8 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** The files of `proto/schema/`. The first seven hold types; the last two hold lists. */
-export const TYPE_FILES = ['common', 'signing', 'entities', 'events', 'cards', 'routes', 'helper'] as const;
+/** The files of `proto/schema/`. The first eight hold types; the last two hold lists. */
+export const TYPE_FILES = [
+  'common',
+  'signing',
+  'entities',
+  'events',
+  'cards',
+  'routes',
+  'helper',
+  'recipe',
+] as const;
 export const FILES = [...TYPE_FILES, 'tools', 'store'] as const;
 export type TypeFile = (typeof TYPE_FILES)[number];
 
@@ -64,6 +73,8 @@ export interface Route {
 
 export interface Method {
   from: 'daemon' | 'helper' | 'node';
+  /** After such a call without an answer nobody knows whether it was carried out, and nobody repeats it. */
+  changes: boolean;
   params: Node;
   result: Node;
 }

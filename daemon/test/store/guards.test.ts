@@ -4,7 +4,8 @@ import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
 import { FileBlobStore } from '../../src/store/blobs.ts';
-import type { EventRow, OwnerStateRow, Tx } from '../../src/store/index.ts';
+import { XinuError } from '../../src/errors.ts';
+import type { EventRow, NewCard, OwnerStateRow, Tx } from '../../src/store/index.ts';
 import { DEVICE, NO_LABELS, type TempStore, codeIs, tempStore, typed } from '../support/temp-store.ts';
 
 const MAX_TEXT = 100_000;
@@ -234,4 +235,36 @@ test('events.commit_order: an edit inside the transaction does not reach a liste
   });
   assert.deepEqual(heard, [{ by: 'owner' }, { text: 'words' }]);
   assert.deepEqual(s.store.readEvents({ after: 0, limit: 1 })[0]?.payload, { by: 'owner' });
+});
+
+test('item.size: a message, a card, a state or an event above a megabyte is refused, whatever its letters', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const refused = (fn: (tx: Tx) => unknown): void =>
+    assert.throws(
+      () => s.store.tx(fn),
+      (e) =>
+        e instanceof XinuError && e.code === 'invalid_argument' && e.details?.['maxBytes'] === 1024 * 1024,
+    );
+  // Three bytes for each letter: four such blocks fit and hold less than a million letters.
+  const blocks = (n: number): MessageBlock[] =>
+    Array.from({ length: n }, () => ({ type: 'text', text: '€'.repeat(80_000) }));
+  const about = { threadId, role: 'bot', source: 'bot', origin: 'agent' } as const;
+  s.store.tx((tx) => tx.putMessage({ ...about, blocks: blocks(4) }));
+  refused((tx) => tx.putMessage({ ...about, blocks: blocks(5) }));
+  const card = (text: string): NewCard => ({
+    ...{ threadId, createdBy: 'engine', labels: NO_LABELS, kind: 'question' },
+    body: { prompt: text, allowFreeText: true },
+  });
+  // A card has room left for its answer.
+  refused((tx) => tx.putCard(card('x'.repeat(1024 * 1024 - 1000))));
+  const id = s.store.tx((tx) => tx.putCard(card('x'.repeat(1024 * 1024 - 5000))));
+  s.store.tx((tx) => tx.updateCard(id, { state: 'resolved', resolvedBy: DEVICE }));
+  const attachments = Array.from({ length: 5 }, () => 'x'.repeat(250_000));
+  refused((tx) => tx.putState({ key: 'roster', value: { attachments }, deviceId: DEVICE }));
+  refused((tx) => tx.append({ type: 'system.resumed', payload: { by: '€'.repeat(400_000) } }));
+  assert.equal(
+    s.store.readEvents({ after: 0, limit: 10 }).filter((e) => e.type === 'message.created').length,
+    1,
+  );
 });

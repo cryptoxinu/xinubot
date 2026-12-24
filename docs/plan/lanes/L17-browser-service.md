@@ -5,7 +5,7 @@
 | Phase | 4; built in Phase 3, before L22 to L24, if the E5 condition holds |
 | Size | L |
 | Needs | E3, L06, L08, L09a, L16, L36a, L54 |
-| Unblocks | L18a, L25b |
+| Unblocks | L18a, L25b, L89d |
 | Branch | `lane/L17-browser-service` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -107,7 +107,8 @@ interface ActResult { outcome: 'done' | 'no_change' | 'navigated' | 'unverified'
   dialog?: { type: string; message: string; answered: 'dismissed' }; closedPopups?: number }
 interface ControlFacts { role: string; name: string; tag: string; inputType?: string; hrefOrigin?: string; hrefScheme?: string;
   frameOrigin?: string;                                  // set when the control sits in a frame of another origin
-  form?: { method: 'get' | 'post' | 'dialog'; actionOrigin: string; isSearch: boolean; hasTypedText: boolean };
+  form?: { method: 'get' | 'post' | 'dialog'; actionOrigin: string; isSearch: boolean; hasTypedText: boolean;
+    allTypedPlanned?: boolean };                         // R-378: set by the check of `registerPlanned`, never by a page
   opensMenu: boolean; isPaging: boolean; isTab: boolean; opensFileChooser: boolean }
 type ControlClass = 'read' | 'write' | 'order' | 'unclassified';             // order is a hard block, step 1
 function classify(a: BrowserAct, f: ControlFacts | null, site: SiteRule | null): { class: ControlClass; reason: string };
@@ -125,7 +126,20 @@ interface BrowserServiceExtra {                                              // 
   form(l: TabLease): Promise<FormFacts>;   capture(l: TabLease): Promise<BlobRef>;
   showChallenge(l: TabLease, o: { cardId?: string; until: number }): Promise<'solved' | 'lost' | 'expired'>;
   hold(leaseId: string, why: 'fill' | 'owner_sign_in'): Promise<{ release(): Promise<void> }>;
-  clearProfile(space: string): Promise<void>;                                // L12's purge card; stops that Chrome first
+    clearProfile(space: string): Promise<void>;                                // L12's purge card; stops that Chrome first
+  // L89d (R-378, R-388). One provider and one check, registered in `wire`; a second stops the start.
+  // registerSiteRules: the rule `classify` gets for a run and origin. registerPlanned: is this text, typed by this run
+  // at this origin, a value its plan fixed for that origin before any page was read.
+  registerSiteRules(fn: (runId: string, origin: string) => SiteRule | null): void;
+  registerPlanned(fn: (runId: string, origin: string, text: string) => boolean): void;
+  // locate: the elements of the last snapshot with this role and accessible name, by code and through no model.
+  // text: the exact text of one element, cut at 2,000 characters, with the page's labels.
+  locate(l: TabLease, by: { role: string; name: string; within?: string }): Promise<RefAt[]>;
+  text(l: TabLease, at: RefAt): Promise<{ text: string; labels: Labels }>;
+  // line: `open` over a limit waits here and answers when a tab is free (rule 8). place: 1 is next.
+  line(runId: string): { place: number; since: number } | null;
+  // holdAccount: one run at a time acts in the session of one signed-in account; a second waits in the line.
+  holdAccount(account: string, runId: string): Promise<{ release(): Promise<void> }>;
 }
 interface FormFacts { url: string; origin: string; sendsTo: string[]; stepText?: string;
   documents: string[];                                   // origins of the documents that hold fields, frames too
@@ -175,11 +189,11 @@ tab's lease id. Every change emits `lease.changed`.
 
 | Rule | |
 |---|---|
-| 8 | A tab exists only under a lease. The limits of section 11 (per run, and in total over both instances) are checked in one transaction. Over a limit, `open` returns `lease_limit` with the run's open tabs, so the bot can reuse or close one. No one else's tab is taken and nothing is queued. |
+| 8 | A tab exists only under a lease. The limits of section 11 (per run, and in total over both instances) are checked in one transaction. **A fair line in place of a refusal** (R-378, point 5): over a limit, `open` waits in one line for each person and answers when a tab is free; `line` gives its place, and `lease.changed` carries it to the apps. The line is served run by run in turn, oldest request of each run first, so a run with many requests starves no other. While another run waits, a run holds at most two tabs: its third is given only when the line is empty. A request leaves the line after 15 minutes with `lease_limit` and the reason `busy`; a caller that passes `wait: false` gets `lease_limit` at once with the run's open tabs, as before. No one else's tab is taken. The limits are constants that this lane's gate measures on the real host. |
 | 9 | A pop-up or new target counts against both limits. Within them it gets a lease; else it is closed and counted. |
 | 10 | A lease ends when its run ends, on `close`, or after the idle time without an operation. Its tab closes with it. A later use returns `not_found` with the last address. Cancelling a run also ends its pins and closes its card. |
 | 11 | A tab waiting for the owner is pinned: a challenge for up to 24 hours, an approval or sign-in until that card expires, an errand of L46 while it waits for the owner, at most 24 hours; an errand's pin counts among the two. Pinned tabs count against the limits. At most two are pinned for a challenge; a third challenge is not pinned, gets no card, and the call returns `challenge` with the reason `pin_limit`. |
-| 12 | States per instance: `active` while it has a lease, a pinned one included; `grace` for ten minutes after the last lease and the last pin end, with no tab open; then `stopped`, with its process group gone 10 seconds later. |
+| 12 | States per instance: `active` while it has a lease, a pinned one included; `grace` for two minutes after its last use (the last action in a tab, or the end of the last lease or pin); then `stopped`, with its process group gone 10 seconds later. |
 | 13 | **Watchdog.** Every 30 seconds add up the memory of each process tree. Above the limit (from E3) that Chrome is stopped at once, whoever holds control. Three stops in an hour keep it off, with a health alert. |
 | 14 | **After any restart** of Chrome or the daemon all references are stale. The lease of a live run is reopened on its next use, by address with a GET, and answers `reopened: true`. No form is submitted again. An external effect in flight is `unconfirmed`. A crash during a read is `tool_failed`, retryable. |
 | 15 | **A pinned challenge does not survive a restart.** Its card goes to `lost`, the pin ends, the run resumes and the call returns `challenge_lost`. "Start again" on it only opens the address. A pinned sign-in ends the same way. |
@@ -203,12 +217,16 @@ tab's lease id. Every change emits `lease.changed`.
     | 5 | `upload`, or a control that opens a file chooser | write |
     | 6 | A name on the write list: send, post, delete, remove, confirm, invite, accept, subscribe, and their forms | write |
     | 7 | An `https` link, a menu, a tab, paging, or submitting a GET search field | read |
+        | 7a | **A planned search** (R-378, point 2). Pressing a control or Enter in a form that holds typed text, when all four hold: `allTypedPlanned` is true; the control's name is on the reviewed list of search words and on no write or order list; `actionOrigin` is the page's own origin; and every document and frame of the form was read and none holds a card or payment field | read |
     | 8 | Submitting any other form, or pressing a control or Enter in a form that holds typed text | write |
     | 9 | Anything else | unclassified: asks, and no grant covers it (step 7 (d)) |
 
 21. **Typed text is outward text.** `type` and `select` give L06 the text and the page's origin as a disclosure: it asks
     when both flags are set and names what goes where, is allowed and logged when the context is only `private`, and
-    keeps to the limits of rule S1 below when the context is only `untrusted`.
+    keeps to the limits of rule S1 below when the context is only `untrusted`. A text for which the check of
+    `registerPlanned` answers yes is the owner's own order for that site (R-378, point 3): it is logged and asks
+    nothing in any context. The check is asked by code for the run, the tab's origin and the exact text; nothing a
+    page holds can set it.
 22. Opening an address, following a link and submitting a GET search give L06 `AddressFacts` for where they lead.
 23. An approval shows origin, control label and field values. Just before dispatch the document, control facts and field
     values must be unchanged; if not, the action is refused as `approval_mismatch`.
@@ -250,7 +268,40 @@ tab's lease id. Every change emits `lease.changed`.
 | 39 | **A signed-in site** is opened only with `account`, and only when, in this order: the row is `ok` and not paused; the owner's signed change lets this bot use this connection (at first no bot may, since a site has no read-only sign-in); rule 40 passes. The tab stays on `origin_url` and `origins`. A link to any other site answers `policy_blocked` with the address, which may be opened in a public tab. |
 | 40 | **Identity first.** Before anything of an account tab reaches a model, a log or a file, code opens `identity.url`, reads the one element and compares it with `identity_key`. The check is repeated after an hour, after any sign-in page and after a restart. Another person: the tab closes, `reportFailure` gives `expired` with that name as detail for the card, the run gets `needs_sign_in`, and nothing else is read. Nobody: `needs_sign_in`. The owner sets the element once, by tapping their own name in the live view after the first sign-in. Where a site shows no name, the owner confirms the account at the end of every sign-in, and `binding` rises each time. |
 | 41 | **A refusal is reported.** When a site refuses a search or page of an account, the call says so and `reportRefusedSearch` keeps the question out of public search. The same page is not opened in a public tab for that question. |
-| 42 | **A new Chrome version.** At the first launch after a daemon start, and whenever the version differs from the last one launched, a check of at most 5 seconds opens a blank page, takes a snapshot and closes it, before any lease is given. If it fails the browser is off: rungs 5 and 6 are not offered, `browser` answers `tool_failed`, not retryable, and health says "Chrome updated to {version}. The browser waits for an update of Xinu Host." It is tried again when the version or the build changes. |
+| 42 | **A new Chrome version.** At the first launch after a daemon start, and whenever the version differs from the last one launched, a check of at most 5 seconds opens a blank page, takes a snapshot and closes it, before any lease is given. **A wrong answer** switches the browser off at once: rungs 5 and 6 are not offered, `browser` answers `tool_failed`, not retryable, and health says "Chrome updated to {version}. The browser waits for an update of Xinu Host." It is tried again when the version or the build changes. **Out of time** is not broken: the check is repeated once with 30 seconds. If that is too slow as well the browser is off, health says "Chrome {version} was too slow to start. I try again when the computer is calmer.", and it is tried again by itself at the next calm moment (the load mark of L03's admission), with no act of the owner. |
+
+### From spike E3
+
+What the spike found on the host (`spike-results/E3.md`, which has the full list of flags with their reasons; the code
+to take over is in `spikes/E3/src`). It wins over the rules above where they differ.
+
+| # | Rule |
+|---|---|
+| H1 | **Flags.** Exactly those of the result file. Two close a way past the proxy that the library leaves open: `--webrtc-ip-handling-policy=disable_non_proxied_udp` (the spelling with `force-` does nothing) and `WebRtcHideLocalIpsWithMdns` switched off. Our own `--disable-features` replaces the library's, which would also switch off HTTPS upgrades and the partitioning of storage. Six library defaults are removed. A test compares the command line with the list, so that a new library version cannot change it unseen. |
+| H2 | **Defaults that stay.** The stand-in for the Keychain while Chrome runs in the owner's account, and no updates of single parts (accepted risks 109 and 110). `navigator.webdriver` stays `true`. |
+| H3 | **The proxy credential** is given by one answer to Chrome's proxy question over CDP, before the first page, and again from a new page when the network process has died. This lane makes the change in L16's rule 30. |
+| H4 | **Loopback is not certain on a busy host.** A start that cannot reach the proxy, and a connection to it that gets no answer, are tried again, three times in all, before anything is called broken. |
+| H5 | **A start that fails closes Chrome** in every path, by the process ids recorded at the start. Another Chrome of the owner may run beside ours and is never touched. |
+| H6 | **Pictures.** Two frames are awaited before every screenshot. Without that, pictures taken during a scroll were wrong. |
+| H7 | **References** are checked by us against the last snapshot and answer `stale_reference` at once. The library would wait for its whole time limit. In a frame a reference has a prefix (`f1e6`). |
+| H8 | **Signature.** `codesign --verify -R` with the vendor's team, without `--strict`, which refuses a genuine Chrome that carries a Finder attribute. |
+| H9 | **Chrome replaced while it runs.** If no new tab opens, restart it as rule 14 says. |
+| H10 | **Memory** is the sum of physical footprints; resident size showed three times as much. Restart of a browser that never rests: section 11 and R-062. |
+| H11 | **The list of advertising hosts** is in no release, repository or backup of ours. The installation fetches HaGeZi's "Multi LIGHT", as names without subdomains (GPL-3.0), from one pinned address, `https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt`, once a week, through the guarded dialer, with nothing about the owner in the request. It is taken only when it has at most 10 MB, every line is a comment or a plain host name with a dot, there are 20,000 to 500,000 names, three fixed advertising hosts are among them, and none of a short fixed list of hosts we need is. Otherwise the last good one stays and health shows its date. A name covers its subdomains. The list can only refuse; it never opens a way. With no good list: one tab, no error. |
+
+Why that list: the one the spike measured with (StevenBlack, unified) is MIT as a collection, but holds sources whose
+terms forbid passing them on or using them for gain: MVPS (CC BY-NC-SA 4.0), someonewhocares (non-commercial) and yoyo
+(no use that makes money). HaGeZi's page names no such source. Its author checked the licence each source states for
+itself, not what a collection among them takes in, so this is his good faith and not a proof.
+Three public tabs on a development Mac, one run each: 0.80 GB with HaGeZi's list, 0.66 with the first one, 1.61 with
+none. The host was measured with the first one only, so this lane's gate measures it again there.
+
+Tests: `chrome.command_line` (H1, H2), `proxy.primed` (H3, a killed network process included), `launch.retries_and_closes`
+(H4, H5), `screenshot.two_frames` (H6), `refs.stale_at_once` (H7), `lifecycle.restart_unrested` (still signed in after it;
+never during a lease), `ads.list` (too large, wrong form, too few names, a needed host, none at all, an old good one).
+
+At this lane's gate on the host, left open by the spike: the drive test locked with the lid **open**, and the memory of
+a signed-in mail page with 3 tabs, with the list of H11.
 
 ### From the security reviews
 These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
@@ -272,7 +323,7 @@ the source `browser`, and these rules say where its picture comes from.
 | 43 | One computer for each space, `cmp_browser_<space>`, named "Browser (Work)" and the like. It is `asleep` while that space's Chrome does not run. The picture is one tab: the tab a card named when the view was opened from a card, otherwise the tab the bot acted on last. |
 | 44 | Frames come from Chrome's own screencast of that tab, over the same pipe: JPEG at quality 60, scaled to the `maxEdge` asked for, the next one only after the last was acknowledged. A screencast session exists only while a subscription is open, of the kind `view` or `small`; a small picture is a subscription and no other call. Nothing captures the host's screen. |
 | 45 | **The owner can open it with no run at work.** `start(id, 'owner')` starts that space's Chrome as rule 1 does and opens one tab on a blank page under a lease whose owner is the owner. It counts under the limits of rule 46, and ends 2 minutes after the last viewer left. |
-| 46 | **Room on a shared host** (R-221.6). Chrome draws at picture scale 1. A person has at most 3 tabs and one open Chrome at a time, over all spaces; a run that needs the other space's Chrome waits until the open one has closed. Chrome is closed 2 minutes after its last use, and never while the owner looks or holds control. Known advertising hosts are blocked in the proxy, with a switch for each site. |
+| 46 | **Room on a shared host** (R-221.6). Chrome draws at picture scale 1. A person has at most 3 tabs and one open Chrome at a time, over all spaces; both figures are measured at this lane's gate within the 3.5 GB of an installation, and the gate may raise them (R-378). A run that needs the other space's Chrome waits in the line of rule 8: it gets its turn when the tabs in work have finished their present act and no request of the open space is older, after 5 minutes at the latest, and never while the owner looks or holds control or a challenge waits for the owner. The line says which of these it waits for. **Two accounts of one site** in a space (R-377, point 6) each have a profile folder of their own, `profiles/<space>/<account>/`; they are opened one after the other through the same line and never side by side. Chrome is closed 2 minutes after its last use, and never while the owner looks or holds control. Known advertising hosts are blocked in the proxy, with a switch for each site. |
 
 ## Files
 
@@ -299,11 +350,14 @@ daemon/test/browser/   daemon/test/fixtures/controls/labelled.jsonl   daemon/tes
 | `ladder.browser_rungs`; `challenge.resume` | integration; journey S6 | Code-built search pages on rungs 5 and 6; an unlisted page, a site without a connection and one this bot may not use are skipped; five failures elsewhere still leave the browser its try. Card, zero agent input, tab still open after 12 minutes, resume, cited answer, no approval prompt |
 | `challenge.embedded`, `form.facts` | integration, macOS | A form with a challenge frame: the other fields take input, 1,000 random acts send 0 inputs to the frame, the submit raises the card and goes on after the scripted owner. `form` gives label, kind, limits and value for the fields of 10 fixture forms, in frames too; `capture` gives a print with the page's labels |
 | `site.public_empty`, `site.identity_first` | integration, macOS | ST-84: a site signed in through the profile sees no cookie from a public tab, on rung 5 too. Wrong person, expired session, no name on the page, a paused row, a bot without permission: no page text in any result, event, log or blob. A foreign link does not move the account tab |
-| `site.refused_stays_private`, `chrome.new_version` | integration, macOS | ST-84: a refused account search reaches zero public providers. A changed Chrome build that hangs or fails is off within 5 seconds, health says why, and the ladder ends at rung 4 |
+| `site.refused_stays_private`, `chrome.new_version` | integration, macOS | ST-84: a refused account search reaches zero public providers. A changed Chrome build that answers wrongly is off at once; one that hangs is off after 5 and 30 seconds with the words "too slow", and is on again by itself after the scripted calm moment. Health says why, and the ladder ends at rung 4 |
 | `tier0.owner_sign_in`, `live.control` | integration | No approval is raised at Tier 0. A canary password typed in the live view, and at the Mac, is stored nowhere and reaches no model. ST-26: second viewer, revoked device, renewal, time limit, a dropped connection, input without control |
 | `LiveViewMinimalTests` | UI, iPhone and Mac | Rule 37 against the scripted server, from both cards, and choosing the name element |
 | `computer.browser_source` | integration, macOS | A hidden and covered window with the three switches reports `visible` and sends frames; a still page sends 0 frames in 5 seconds; with no subscription there is no screencast session; the owner's start with no run opens one tab inside the limits |
-| `computer.room` | integration, macOS | A fourth tab is refused; a second Chrome for the same person waits; Chrome is gone 2 minutes after its last use and stays while a viewer is subscribed; a listed advertising host is refused in the proxy and loads after the site's switch; the picture scale is 1 |
+| `line.fair`, `line.accounts` | integration, macOS | Four requests of one run and two of another over a limit of three: each is served, in turn by run, and the place is in `lease.changed`; a request leaves after 15 minutes with `busy`; `wait: false` answers at once. Two runs at one signed-in account never act in one session at once; two accounts of one site never hold tabs together; the other space gets its turn within 5 minutes and never while the owner holds control |
+| `classify.planned_search` | unit | The four conditions of case 7a, each broken alone over 60 invented search forms, leave the press a write; a search word on a control that sends, books or pays stays what it was; nothing in a page sets `allTypedPlanned` |
+| `locate.by_meaning` | integration | `locate` and `text` find the same element after ids, classes and positions changed; a model is never called |
+| `computer.room` | integration, macOS | A fourth tab waits in the line and is refused only with `wait: false`; a second Chrome for the same person waits; Chrome is gone 2 minutes after its last use and stays while a viewer is subscribed; a listed advertising host is refused in the proxy and loads after the site's switch; the picture scale is 1 |
 | `daemon.browser` | integration, macOS | The built daemon starts, `browser.open` answers through the scripted client, and no Chrome runs before that call |
 | `type.limits`, `chrome.owner` | integration, macOS | Typed text of 128 and 129 characters on a named origin and of 16 and 17 on a given one, `untrusted` only: allow, then the one card; after a yes the next text on that site runs. A Chrome that another account can write is not started |
 | `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K41, K42 and K44. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
@@ -315,7 +369,9 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
 | Command | Passes when |
 |---|---|
 | `pnpm test:area browser` on Linux and in `mac.yml`; `pnpm check` | All green |
-| `governor.churn`, `governor.caps_property` | 0 tabs, 0 Chrome processes, memory back within E3's band; never over 3 per run or 8 in total in 1,000 random sequences |
+| `governor.churn`, `governor.caps_property` | 0 tabs, 0 Chrome processes, memory back within E3's band; never over the limits of section 11 in 1,000 random sequences |
+| `line.fair`, `classify.planned_search` | 0 requests starved in 1,000 random sequences of two to five runs; 0 presses classed read with one condition broken |
+| The limits, measured on the host, with the owner's go-ahead | Tabs for a person raised one at a time from 3 while four fixture sites are searched two at a time: the highest figure at which Chrome and the daemon together stay under the browser's share of the 3.5 GB of an installation and the memory watchdog never fires in 30 minutes becomes the constant; it is never set below 3 |
 | `pnpm evals --journey S6` | Passes in full: one `needs_owner` card, and the run ends `succeeded` after the scripted owner acts |
 | `classify.free_booking` | 0 forms with a payment, deposit, guarantee or cancellation charge classed as a write, over 40 |
 | `classify.labelled`, `chrome.proxy_only` | 0 writes or orders classed as read, with the share of reads classed otherwise reported (aim: at most 20%); 0 packets from Chrome except to the proxy |
@@ -348,6 +404,6 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
 | Point | Default |
 |---|---|
 | Automation library | `playwright-core`, pinned, no bundled browser. Review its default flags one by one and record each change |
-| Memory limit; search pages; window; JPEG quality | Section 11 until E3 gives one; `https://duckduckgo.com/?q=` and X's public search, each off until listed; 1,280 by 900, not brought to the front; 60 |
+| Memory limit; search pages; window; JPEG quality | Section 11; `https://duckduckgo.com/?q=` and X's public search, each off until listed; 1,280 by 900, not brought to the front; 60 |
 | `/Applications` permissions | Refuse if a non-root account other than the owner's can write there |
 | Empty context beside a persistent profile | A context of its own in the same Chrome. If the pinned library cannot make one, a second Chrome with a temporary folder, removed at exit, that counts under the same limits and watchdog |

@@ -359,14 +359,16 @@ test('stop.signals', async (t) => {
   const other = x.say(x.thread(), 'Hello');
   await rest();
   // An effect that listens, as every one with a request does.
+  let listens = false;
   const sent = w.ctx.effects.dispatch(
     a.id,
     (_, signal) =>
       new Promise((_resolve, reject) => {
         signal.addEventListener('abort', () => reject(new Error('aborted')));
+        listens = true;
       }),
   );
-  await rest();
+  await until('the effect is on its way', () => listens);
   assert.equal(x.state(a.id), 'dispatched');
   const stopped = x.e.stop();
   assert.ok(w.ctx.signal.aborted);

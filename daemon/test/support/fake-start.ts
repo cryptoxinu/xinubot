@@ -17,6 +17,7 @@ import { type OpenedStore, openStore } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import { storeModule } from '../../src/store/module.ts';
 import { FakeClock } from './fake-clock.ts';
+import { onEnd } from './on-end.ts';
 import { tempRoot } from './temp-store.ts';
 
 /** A module that does nothing but what a test gives it. */
@@ -30,6 +31,8 @@ export interface FakeStart {
   clock: FakeClock;
   log: Logger;
   lines: string[];
+  /** The one that every text passes on its way to the disk. */
+  redactor: PatternRedactor;
   /** What happened, in order: the steps, and whatever a test adds. */
   told: string[];
   /** Whether something listens. */
@@ -53,7 +56,7 @@ export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart
   const running: Running[] = [];
   let unlock = (): void => undefined;
   const f: FakeStart = {
-    ...{ dir, clock, log, lines, told: [], serving: false, host: null, store: null },
+    ...{ dir, clock, log, lines, redactor, told: [], serving: false, host: null, store: null },
     abandon() {
       f.store?.close();
       unlock();
@@ -103,7 +106,7 @@ export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart
       return daemon;
     },
   };
-  t.after(async () => {
+  onEnd(t, async () => {
     for (const daemon of running) {
       const stopped = daemon.stop();
       await clock.advance(10_000);

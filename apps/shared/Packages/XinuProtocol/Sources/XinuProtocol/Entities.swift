@@ -975,6 +975,7 @@ public struct ProposalRecord: Codable, Sendable, Equatable {
   public var kind: ProposalKind
   public var target: String
   public var diff: String
+  public var diffBlob: Sha256?
   public var origin: Origin
   public var source: JSONValue
   public var tainted: Bool
@@ -983,11 +984,12 @@ public struct ProposalRecord: Codable, Sendable, Equatable {
   public var decidedBy: String?
   public var createdAt: Millis
 
-  public init(id: ProposalId, kind: ProposalKind, target: String, diff: String, origin: Origin, source: JSONValue, tainted: Bool, contradicts: FactId? = nil, state: State, decidedBy: String? = nil, createdAt: Millis) {
+  public init(id: ProposalId, kind: ProposalKind, target: String, diff: String, diffBlob: Sha256? = nil, origin: Origin, source: JSONValue, tainted: Bool, contradicts: FactId? = nil, state: State, decidedBy: String? = nil, createdAt: Millis) {
     self.id = id
     self.kind = kind
     self.target = target
     self.diff = diff
+    self.diffBlob = diffBlob
     self.origin = origin
     self.source = source
     self.tainted = tainted
@@ -1033,17 +1035,19 @@ public struct DeviceRecord: Codable, Sendable, Equatable {
   public var name: String
   public var kind: DeviceKind
   public var state: State
+  public var revokedAt: Millis?
   public var lastSeenAt: Millis?
   public var canApprove: Bool
   public var approvalKeyId: String?
   public var hostInstalled: Bool
   public var presence: Presence
 
-  public init(id: DeviceId, name: String, kind: DeviceKind, state: State, lastSeenAt: Millis? = nil, canApprove: Bool, approvalKeyId: String? = nil, hostInstalled: Bool, presence: Presence) {
+  public init(id: DeviceId, name: String, kind: DeviceKind, state: State, revokedAt: Millis? = nil, lastSeenAt: Millis? = nil, canApprove: Bool, approvalKeyId: String? = nil, hostInstalled: Bool, presence: Presence) {
     self.id = id
     self.name = name
     self.kind = kind
     self.state = state
+    self.revokedAt = revokedAt
     self.lastSeenAt = lastSeenAt
     self.canApprove = canApprove
     self.approvalKeyId = approvalKeyId
@@ -1109,9 +1113,9 @@ public struct BotRecord: Codable, Sendable, Equatable {
   public var state: State
   public var primary: Bool
   public var spaces: [Slug]
-  public var look: JSONValue?
+  public var look: BotLook?
 
-  public init(slug: Slug, name: String, state: State, primary: Bool, spaces: [Slug], look: JSONValue? = nil) {
+  public init(slug: Slug, name: String, state: State, primary: Bool, spaces: [Slug], look: BotLook? = nil) {
     self.slug = slug
     self.name = name
     self.state = state
@@ -1145,6 +1149,21 @@ public struct BotRecord: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+/// By the names that the design gives them. One that a client does not know it draws as a plain shape.
+public struct BotLook: Codable, Sendable, Equatable {
+  public var shape: String
+  public var colour: String
+  public var picture: Sha256?
+  public var gone: Bool?
+
+  public init(shape: String, colour: String, picture: Sha256? = nil, gone: Bool? = nil) {
+    self.shape = shape
+    self.colour = colour
+    self.picture = picture
+    self.gone = gone
   }
 }
 

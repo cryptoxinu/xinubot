@@ -1,0 +1,33 @@
+import Foundation
+
+public enum SessionEvent: Sendable, Equatable {
+  case locked, unlocked, inactive, active, sleep, wake
+  /// The owner touched the app or typed in it. How often it is told does not matter.
+  case input
+}
+
+public protocol SessionGuard: Sendable {
+  var events: AsyncStream<SessionEvent> { get }
+  /// Opens the app after some time away. It never stands in for an approval.
+  func authenticateOwner(reason: String) async -> Bool
+}
+
+/// Everything the shared code needs from the platform.
+public struct Platform: Sendable {
+  public let keys: any KeyVault
+  public let mirror: any MirrorVault
+  public let notifier: any Notifier
+  public let links: any LinkOpener
+  public let session: any SessionGuard
+
+  public init(
+    keys: any KeyVault, mirror: any MirrorVault, notifier: any Notifier, links: any LinkOpener,
+    session: any SessionGuard
+  ) {
+    self.keys = keys
+    self.mirror = mirror
+    self.notifier = notifier
+    self.links = links
+    self.session = session
+  }
+}

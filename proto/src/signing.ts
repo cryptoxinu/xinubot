@@ -3,11 +3,19 @@ import type {
   ActionContent,
   Json,
   JsonObject,
+  PairingAnswer,
+  PairingBody,
   PairingOffer,
   SignedBody,
   SignedKind,
 } from '../gen/ts/index.ts';
-import { validateApprovalBody, validateGrantBody, validateOwnerBody } from '../gen/ts/validators.ts';
+import {
+  validateApprovalBody,
+  validateGrantBody,
+  validateOwnerBody,
+  validatePairingAnswer,
+  validatePairingBody,
+} from '../gen/ts/validators.ts';
 import { MAX_DEPTH } from './validator.ts';
 
 /** RFC 8785. Numbers are whole and safe; everything else throws. */
@@ -78,14 +86,26 @@ export function hostTag(secret: Uint8Array, daemonKeyHash: string, offerId: stri
   return createHmac('sha256', secret).update(canonicalJson({ daemonKeyHash, offerId })).digest('base64url');
 }
 
+function parseCanonical(body: string): Json {
+  const value = JSON.parse(body) as Json;
+  // This also refuses a key given twice, an escape that is not needed and any space outside a string.
+  if (canonicalJson(value) !== body) throw new TypeError('not in canonical form');
+  return value;
+}
+
+/** What `POST /pair/complete` takes. Throws as `parseSignedBody` does. */
+export function parsePairing(body: string): PairingBody | PairingAnswer {
+  const value = parseCanonical(body);
+  if (validatePairingBody(value) || validatePairingAnswer(value)) return value;
+  throw new TypeError('not a pairing body');
+}
+
 /** Throws for text that is not its own canonical form, an unknown field, and a kind that is not in `expected`. */
 export function parseSignedBody<K extends SignedKind>(
   body: string,
   expected: readonly K[],
 ): Extract<SignedBody, { kind: K }> {
-  const value = JSON.parse(body) as Json;
-  // This also refuses a key given twice, an escape that is not needed and any space outside a string.
-  if (canonicalJson(value) !== body) throw new TypeError('not in canonical form');
+  const value = parseCanonical(body);
   const signed = [validateApprovalBody, validateGrantBody, validateOwnerBody].some((is) => is(value));
   if (!signed) throw new TypeError('not a signed body');
   const typed = value as unknown as SignedBody;

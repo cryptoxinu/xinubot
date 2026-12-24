@@ -6,6 +6,9 @@ has taken the drive test and the hostile page.
 Everything is written to `data/` (ignored by git): new profiles, readings as JSON lines, nothing else on the machine.
 Needs the installed Google Chrome and the Node version of the repository. It starts visible windows.
 
+**Not part of `pnpm test` or of any workflow:** the tests need the installed Chrome and a signed-in Mac. This folder is no
+package of the workspace, so only the commands below, from inside it, start them.
+
 ```
 pnpm install --frozen-lockfile
 pnpm test                        # planted faults first: listener, debugging port, old reference, proxy refusals
