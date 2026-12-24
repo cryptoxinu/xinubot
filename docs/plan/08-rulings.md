@@ -1352,6 +1352,90 @@ real Slack workspace: L22 is built against the fake and a test workspace, journe
 for a real workspace, and its samples in the second draft review are pasted ones. Slack is not a critical account in the
 sense of spike E5 until a workspace is connected.
 
+**R-147. Claude on the owner's subscription (L39).** A bot may run attended, owner-initiated turns on Anthropic's own
+unmodified Claude Code, signed in with the owner's own Claude plan, driven through the official Claude Agent SDK (or
+`claude -p`) behind the `AgentRuntime` interface, as the run's `runtime` lane. Anthropic documents this path for its own tool
+(`support.claude.com/en/articles/15036540`, read 2026-12-23: the SDK and `claude -p` on a plan "draw from your
+subscription limits"); it is the Consumer Terms' "where we otherwise explicitly permit it" carve-out. The fixed limits
+of D07 hold: no proxy that imitates the API, no rewriting of billing, client-identity or user-agent headers, no reading,
+copying, storing or refreshing of the login token, no direct API call on a subscription login, the program unmodified,
+one owner. Every built-in tool, setting source, hook, sub-agent, skill, plug-in and project instruction file of Claude
+Code is off (`settingSources: []`, `strictMcpConfig`, the gate below); Xinu's 18 always-loaded tools and the bot's pins
+reach it through one in-process MCP server; a `canUseTool` gate denies every other tool and routes each Xinu call
+through the one tool executor, so policy, labels, step limits and audit are the native lane's; a tool-list check on
+`initialize` and on every reported change stops the session when any non-Xinu tool appears (flags alone do not remove
+Claude Code's built-ins - measured). The child env carries no `ANTHROPIC_API_KEY`, so the turn draws from the plan; a
+reported `apiKeySource` other than "none" is refused, and a paid-credit continuation is declined. But that key-source
+check alone does not certify plan-only billing with overage off, so the lane also refuses to start a billable turn
+unless plan-only use with paid overage disabled is confirmed (L39-A7); per-turn use is the delta of the cumulative
+figures, not each cumulative total. The price row is 0, source `owner`, booking `plan_turn` units, not dollars
+(R-117e). **Unattended work is not on this lane as a conservative rule of Xinu** (not a claim about the vendor's terms):
+automations, watchers, digests, children and unattended sends stay native-only (D24, R-126). Anthropic's own scheduled
+tasks do draw subscription usage the same way interactive sessions do, so this is Xinu's caution for its own external
+scheduler, pending clarification, not a prohibition the terms state; a separate API key is not universally required to
+schedule. Where the owner runs native API jobs, the plan's monthly API credit can cover them through a linked Console
+key, subject to eligibility, remaining credit and the owner's spend settings - never an inferred budget or an automatic
+paid fallback. Steering is cancel-and-prompt-again, the run token is the module's
+binding not the child's, and "nothing private to a provider that may train" (R-114) is checked before every prompt,
+resume, handover and each tool result. This is a Phase-1 native-lane provider (`claude-plan`), distinct from L32's
+on-demand ACP runtime lane (which keeps Codex and Antigravity). There is no separate network endpoint: the daemon calls
+the runtime in its own process, which gives a bot what the owner's proxy gave it without another door to guard (the
+round-A audit removed the earlier optional loopback endpoint, L39-A10).
+
+**R-148. Model control: profiles, one resolver, switching the owner's own sign-ins (L40).** Model access is organised as
+**profiles**: a profile is one way in to a provider - an API key, an official plan sign-in, or a custom
+OpenAI-compatible address - stored as an `accounts` row of kind `provider`, with a name, the spaces it may serve, on/off,
+limits and health. Several profiles per provider. The shared reference is `ModelRef { provider; model; profile? }`
+(L04 owns `daemon/src/models/` and makes cooling, quota, keys and usage per profile; a missing `profile` means the
+provider's first enabled one). Choice is resolved in **one place** from narrow to wide - message/thread, automation
+(once L19 keeps a choice), bot, space, everyone - for the roles **talking, writing to other people, background, vision**; every bot and thread can
+answer "which model, through which profile, and why". "Change for everyone" previews the bots it changes, keeps or
+clears per-bot choices as the owner says, and has undo. **Switching** is an ordered list per role, editable for everyone
+and per bot, in two modes kept from the owner's earlier server: **Fixed** (stay, move only on failure) and **Balanced**
+(prefer the profile with the most room, move before a limit at a set percentage). Triggers: plan limit, rate limit,
+spending limit, sign-in lost, outage, model retired. It returns to the first choice when its reset time passes, without
+flapping, and always leaves a short visible notice of what changed and why; it never drops silently to a weaker model
+for a message to other people unless the owner allowed it. Provider policy per space (R-029) filters before any of this.
+No model id is ever copied or hard-coded: the daily catalogue check (R-073) proposes a replacement for a retired id, and
+a retired id in a schedule or background role is caught by one resolver, not patched in place. Effort levels, vision and
+context size are read per model from L04 and honoured (no effort a model lacks; no image to a model that cannot see; the
+right context size per model; an answer empty because reasoning spent the budget is not a success; a health check must
+not itself spend quota; a second hop on the same exhausted account is useless and refused).
+
+**Switching between the owner's own sign-ins is allowed, in an order the owner sets, but a reached usage limit is never
+a reason to move to another sign-in of the same vendor, nor to a profile that shares the same allowance** (read
+2026-12-23; this refines the earlier "no automatic rotation between accounts" limit). The matrix returns one of three
+results for a hop, and turns on *why* the current profile is being left:
+
+- A **limit** (quota or spend exhausted): a hop to another subscription login of the same vendor, or to any profile
+  that shares the same allowance (two API keys of one organisation are one allowance, not extra capacity), is
+  **`not_allowed`**. The AUP and the SIWC terms forbid rotating accounts to bypass usage limits, and an owner tap
+  cannot override that. The owner is offered instead a wait with the reset time, or the next allowed entry of the
+  chain: another vendor, or an owner-approved API profile with its own budget. That next-entry switch may be automatic
+  when the owner set the order up so.
+- An **outage** (the vendor is down): ordinary availability failover, kept apart from limit avoidance. A hop to a
+  different allowance is automatic; a hop to another of the owner's subscription accounts of the same vendor is at most
+  a one-tap card, never silent.
+
+Choosing which account a bot uses is a **setting** the owner makes on the Models screen, applied at the next turn, not
+a remedy for a limit; no limit card points to it.
+
+| Profile kind | At a reached limit | For an outage, or the owner's deliberate choice | Basis (read 2026-12-23) |
+|---|---|---|---|
+| Any **API key** (Claude, OpenAI, Gemini, Ambient) | **automatic** to a different allowance; **`not_allowed`** to a key of the same organisation allowance | **automatic** | API is the authorized automated channel; OpenAI, Google and Ambient terms bar configuring around usage limits, so two keys of one organisation are load to balance, not extra capacity |
+| **Claude plan** (L39) to another Claude plan | **`not_allowed`** (wait, or the next allowed entry) | **one-tap card** | AUP (`anthropic.com/legal/aup`, eff. 2026-12-08) bars bypassing "restrictions … or guardrails"; Consumer Terms bar making the account available to others |
+| Claude plan to Claude API, or to another provider | **automatic** (a different allowance, owner-approved budget) | **automatic** | moving to a different authorized channel is not account rotation |
+| **OpenAI "Sign in with ChatGPT"** to another ChatGPT plan | **`not_allowed`** | **one-tap card** | SIWC Terms (`openai.com/policies/sign-in-with-chatgpt-terms`, eff. 2026-11-04) §3.1: must not enable "Creating multiple accounts, splitting usage, rotating accounts, or otherwise bypassing usage limits"; express consent before background use; the user's plan only for the app connected |
+| **Gemini** API key | **automatic** to a different allowance; **`not_allowed`** if it shares the project allowance | **automatic** | per-project limits apply across keys; **the Gemini direct API is enabled only for a space the owner marks professional, and is off for Personal** (Additional Terms eff. 2026-03-23: "professional or business purposes, not for consumer use") |
+| **Antigravity** plan | **not a profile here; runtime-only, one-tap** | **one-tap** (through L32) | its terms (clause 6) permit driving the unmodified harness via its own CLI/ACP but forbid using its OAuth tokens "outside the official Antigravity runtime", so it is reachable only through L32, never as a key/token this lane holds |
+| **Ambient** (key + custom OpenAI-compatible address) | **automatic** to a different allowance; **`not_allowed`** if it shares the allowance | **automatic** | the owner's own endpoint and key; Ambient §§5 and 10 (eff. 2025-12-15) bar bypassing rate limits or access controls |
+
+OpenAI SIWC is used only for the app the owner connected, from the owner's local runtime, with express consent before
+any background use (its Terms), so an SIWC profile is attended-only like a Claude plan profile. A second hop to the same
+exhausted account, or to one that shares its allowance, is `not_allowed`, not merely useless. The `not_allowed` and
+one-tap cases, with their exact clause text and address, are reported to the owner on the Models screen.
+
+
 ## 16. Rules for a second person on the same host
 
 A second person can have a bot of their own on a host that already carries one, with nothing mixed between the two.

@@ -44,21 +44,29 @@ export function control(o: {
     profiles() {
       const credits = o.prices.credits();
       return o.profiles.read().profiles.map((p): ProfileState => {
-        const credit = (profile: string | null): number | undefined =>
-          credits.find((c) => c.provider === p.provider && c.profile === profile)?.leftMicro;
+        const credit = (profile: string | null) =>
+          credits.find((c) => c.provider === p.provider && c.profile === profile);
         const [own, shared] = [credit(p.profile), credit(null)];
         const quota = inForce(client.quota.get(profileKey(p)), o.clock.now());
         return {
-          ...{ provider: p.provider, profile: p.profile, ...stateOf(p) },
+          ...{ provider: p.provider, profile: p.profile, kind: p.kind, ...stateOf(p) },
+          ...(p.kind === 'plan_login' ? { runtime: p.runtime } : {}),
+          ...(p.allowance === null ? {} : { allowance: p.allowance }),
           ...(quota === null ? {} : { quota }),
-          ...(own === undefined ? {} : { creditLeftMicro: own }),
-          ...(shared === undefined ? {} : { sharedCreditLeftMicro: shared }),
+          ...(own === undefined ? {} : { creditLeftMicro: own.leftMicro, creditMicro: own.loadedMicro }),
+          ...(shared === undefined
+            ? {}
+            : { sharedCreditLeftMicro: shared.leftMicro, sharedCreditMicro: shared.loadedMicro }),
         };
       });
     },
     models(profile) {
       const p = o.profiles.read().profiles.find((x) => x.profile === profile);
       return p === undefined ? [] : o.catalogue.modelsOf(p);
+    },
+    runtimeOf(ref) {
+      const p = o.profiles.find(ref);
+      return p?.kind === 'plan_login' ? p.runtime : null;
     },
     choices: (chain, policy) => o.chain.choices(chain, policy),
     health: () => o.health.list(),

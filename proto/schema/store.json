@@ -145,6 +145,7 @@
             "proposal",
             "grant_renewal",
             "notice",
+            "model_picker",
             "house"
           ],
           "mark": "metadata"
@@ -333,6 +334,7 @@
         "leg": { "type": "integer", "optional": true, "mark": "metadata" },
         "waiting_since": { "type": "integer", "optional": true, "mark": "metadata" },
         "handled_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "stand_ins": { "type": "json", "optional": true, "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "archived_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
@@ -417,7 +419,12 @@
         "undo_until": { "type": "integer", "optional": true, "mark": "metadata" },
         "idempotency_key": { "type": "text", "optional": true, "mark": "metadata" },
         "receipt": { "type": "json", "optional": true, "mark": "content" },
-        "receipt_level": { "type": "text", "optional": true, "values": ["submitted", "read_back"], "mark": "metadata" },
+        "receipt_level": {
+          "type": "text",
+          "optional": true,
+          "values": ["submitted", "read_back"],
+          "mark": "metadata"
+        },
         "expires_at": { "type": "integer", "mark": "metadata" },
         "state_reason": { "type": "text", "optional": true, "mark": "metadata" },
         "dispatched_at": { "type": "integer", "optional": true, "mark": "metadata" },
@@ -431,7 +438,11 @@
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
         "action_id": { "type": "text", "mark": "metadata" },
-        "decision": { "type": "text", "values": ["once", "task", "always", "never", "deny"], "mark": "metadata" },
+        "decision": {
+          "type": "text",
+          "values": ["once", "task", "always", "never", "deny"],
+          "mark": "metadata"
+        },
         "device_id": { "type": "text", "mark": "metadata" },
         "body": { "type": "json", "optional": true, "mark": "metadata" },
         "key_id": { "type": "text", "optional": true, "mark": "metadata" },
@@ -615,7 +626,11 @@
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
-        "kind": { "type": "text", "values": ["person", "org", "place", "channel", "other"], "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["person", "org", "place", "channel", "other"],
+          "mark": "metadata"
+        },
         "name": { "type": "text", "mark": "content" },
         "handles": { "type": "json", "mark": "content" },
         "audience": { "type": "text", "optional": true, "mark": "metadata" },
@@ -984,7 +999,11 @@
         "approved_digest": { "type": "text", "optional": true, "mark": "metadata" },
         "enabled": { "type": "flag", "mark": "metadata" },
         "priority": { "type": "text", "values": ["low", "normal", "high"], "mark": "metadata" },
-        "provenance": { "type": "text", "values": ["user", "bot", "template", "imported"], "mark": "metadata" },
+        "provenance": {
+          "type": "text",
+          "values": ["user", "bot", "template", "imported"],
+          "mark": "metadata"
+        },
         "unread_count": { "type": "integer", "mark": "metadata" },
         "failure_count": { "type": "integer", "mark": "metadata" },
         "budget_hits": { "type": "integer", "mark": "metadata" },
@@ -1002,7 +1021,16 @@
         "due_at": { "type": "integer", "mark": "metadata" },
         "state": {
           "type": "text",
-          "values": ["due", "gated_out", "running", "done", "nothing_to_do", "failed", "skipped", "coalesced"],
+          "values": [
+            "due",
+            "gated_out",
+            "running",
+            "done",
+            "nothing_to_do",
+            "failed",
+            "skipped",
+            "coalesced"
+          ],
           "mark": "metadata"
         },
         "folded_into": { "type": "text", "optional": true, "mark": "metadata" },
@@ -1184,6 +1212,45 @@
         "until": { "type": "integer", "mark": "metadata" },
         "reason": { "type": "text", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
+      }
+    },
+    "model_choices": {
+      "columns": {
+        "scope_kind": { "type": "text", "values": ["message", "thread", "everyone"], "mark": "metadata" },
+        "scope_id": { "type": "text", "mark": "metadata" },
+        "role": {
+          "type": "text",
+          "values": ["talk", "write_out", "background", "vision"],
+          "mark": "metadata"
+        },
+        "choice": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "updated_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["scope_kind", "scope_id", "role"]
+    },
+    "model_changes": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "state": { "type": "text", "values": ["shown", "applied", "undone"], "mark": "metadata" },
+        "scope_kind": {
+          "type": "text",
+          "values": ["message", "thread", "bot", "everyone"],
+          "mark": "metadata"
+        },
+        "scope_id": { "type": "text", "mark": "metadata" },
+        "role": {
+          "type": "text",
+          "values": ["talk", "write_out", "background", "vision"],
+          "mark": "metadata"
+        },
+        "asked": { "type": "json", "mark": "metadata" },
+        "digest": { "type": "text", "optional": true, "mark": "metadata" },
+        "steps": { "type": "json", "mark": "content" },
+        "thread_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "card_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "updated_at": { "type": "integer", "mark": "metadata" }
       }
     },
     "house": {

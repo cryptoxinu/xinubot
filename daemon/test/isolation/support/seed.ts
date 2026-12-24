@@ -27,6 +27,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   tasks: { state: 'done' },
   cache: { ttl: 8e14 },
   accounts: { kind: 'mail' },
+  model_changes: { state: 'undone' },
   // One row for an installation; a name belongs to a part or to a group; and without a home nothing is within reach.
   house: { id: 1 },
   house_names: { group_id: null },
