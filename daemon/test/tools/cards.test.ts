@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { CardKind, DigestCard, JsonObject, Labels, MessageBlock, QuestionCard } from '@xinu/proto';
+import type { DigestCard, JsonObject, Labels, MessageBlock, QuestionCard } from '@xinu/proto';
 import { jobs } from '../../src/engine/registry.ts';
 import { policyModule } from '../../src/policy/module.ts';
 import type { Tx } from '../../src/store/index.ts';
@@ -350,8 +350,8 @@ test('card-kinds: another module adds one, and rule 27 holds for it', async (t) 
     ...{ type: 'object', properties: { words: { type: 'string', maxLength: 20 } } },
     ...{ required: ['words'], additionalProperties: false },
   };
-  // No device knows this kind yet, so the store has no place for it.
-  const view = 'view' as CardKind;
+  // The module of the views is not in this daemon, so the kind has no maker.
+  const view = 'view';
   const x = await coreTools(t, {
     wire() {
       registerCardKind<{ words: string }>('view', {
