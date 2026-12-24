@@ -108,6 +108,10 @@ export interface RecallItem {
   predicate?: string;
   value: string;
   reason?: string;
+  /** The day a promise is for. */
+  due?: string;
+  /** Of a note or a document. */
+  heading?: string;
   scope: string;
   validFrom: number;
   validTo?: number;

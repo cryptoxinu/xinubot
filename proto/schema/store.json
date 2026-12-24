@@ -685,6 +685,11 @@
       "columns": {
         "n": { "type": "integer", "mark": "metadata" },
         "id": { "type": "text", "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["note", "journal", "round", "document", "pending"],
+          "mark": "metadata"
+        },
         "scope": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "optional": true, "mark": "metadata" },
         "path": { "type": "text", "mark": "content" },
@@ -697,6 +702,7 @@
         },
         "labels": { "type": "json", "mark": "metadata" },
         "file_sha": { "type": "text", "mark": "metadata" },
+        "partial": { "type": "flag", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["n"],
@@ -1179,7 +1185,7 @@
   },
   "fts": {
     "messages_fts": { "source": "messages", "columns": ["blocks"] },
-    "recall_fts": { "source": ["facts", "chunks", "messages"], "columns": ["head", "text"] },
+    "recall_fts": { "source": ["facts", "chunks"], "columns": ["head", "text"] },
     "telegram_messages_fts": { "source": "telegram_messages", "columns": ["sender", "chat_title", "text"] }
   },
   "paths": {

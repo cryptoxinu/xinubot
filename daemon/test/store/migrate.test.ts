@@ -38,7 +38,8 @@ test('migrate.contract: the migrated database is what store.json says, column by
       )
       .all()
       .map((r) => String(r['name']))
-      .filter((n) => !n.startsWith('sqlite_'));
+      // A list of the words in an index holds nothing of its own.
+      .filter((n) => !n.startsWith('sqlite_') && !sqlOf(n).includes('fts5vocab'));
     assert.deepEqual(there, [...Object.keys(contract.tables), ...Object.keys(contract.fts)].sort());
 
     for (const [name, table] of Object.entries(contract.tables) as [string, Table][]) {

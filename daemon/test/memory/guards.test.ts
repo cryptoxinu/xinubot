@@ -123,14 +123,14 @@ test('index.mirror: the index of words and the vectors follow every row', (t) =>
         .map((r) => Number(r['n']));
     put(db, 1, { n: 5, reason: 'it was agreed' });
     db.exec(
-      `INSERT INTO chunks VALUES (7, '${id('chk', 1)}', 'space:work', 'work', 'a.md', 'Fees', 'cap of 15 percent', 'agent', '{}', 'x', 1)`,
+      `INSERT INTO chunks VALUES (7, '${id('chk', 1)}', 'note', 'space:work', 'work', 'a.md', 'Fees', 'cap of 15 percent', 'agent', '{}', 'x', 0, 1)`,
     );
     const blob = new Uint8Array(384);
     for (const item of [id('fct', 1), id('chk', 1)])
       db.prepare('INSERT INTO vectors VALUES (?, 1, ?, 1)').run(item, blob);
-    assert.deepEqual([found('brandt'), found('agreed'), found('percent')], [[20], [20], [29]]);
+    assert.deepEqual([found('brandt'), found('agreed'), found('percent')], [[10], [10], [15]]);
     db.exec("UPDATE facts SET search_terms = 'occupation'");
-    assert.deepEqual([found('title'), found('occupation')], [[], [20]]);
+    assert.deepEqual([found('title'), found('occupation')], [[], [10]]);
     assert.throws(() => db.exec("UPDATE chunks SET text = 'other'"), /another chunk/);
     db.exec(`DELETE FROM chunks;
       INSERT INTO tombstones VALUES ('${id('tmb', 1)}', 'purge', '{"refs":["${id('fct', 1)}"]}', '', 'purge', NULL, 1);

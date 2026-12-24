@@ -1,10 +1,21 @@
 import type { TestContext } from 'node:test';
 import { Ledger } from '../../src/memory/ledger.ts';
 import { predicateOf } from '../../src/memory/predicates.ts';
-import type { Fact, NewFact, SpaceContext } from '../../src/memory/types.ts';
+import { HybridRetriever } from '../../src/memory/retrieve/retriever.ts';
+import { isStop, wordsOf } from '../../src/memory/retrieve/stems.ts';
+import { ShortVectors } from '../../src/memory/retrieve/vectors.ts';
+import {
+  type Embedder,
+  type Fact,
+  DIMENSIONS,
+  type NewFact,
+  type RecallQuery,
+  type SpaceContext,
+} from '../../src/memory/types.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import type { StoreOptions } from '../../src/store/index.ts';
-import { NO_LABELS, type TempStore, tempStore } from './temp-store.ts';
+import type { FakeClock } from './fake-clock.ts';
+import { NO_LABELS, type TempStore, randomFrom, tempStore } from './temp-store.ts';
 
 export interface LedgerLab extends TempStore {
   ledger: Ledger;
@@ -70,3 +81,112 @@ export const contextOf = (
     ],
   };
 };
+
+/** Words that mean the same to the embedder of the tests. */
+const ALIKE: readonly (readonly string[])[] = [
+  ['vet', 'veterinarian', 'animal', 'dog', 'biscuit'],
+  ['fee', 'cost', 'price', 'charge'],
+  ['holiday', 'vacation', 'trip', 'lisbon'],
+  ['boiler', 'heating', 'warm', 'plumber'],
+];
+/** Gives texts that share words, or words that mean the same, vectors that lie near each other. It never leaves the test. */
+export class FakeEmbedder implements Embedder {
+  model = 1;
+  /** Texts it was asked for. */
+  asked: string[] = [];
+  woken = 0;
+  answer: (texts: string[], signal: AbortSignal) => Promise<Int8Array[]> = (texts) =>
+    Promise.resolve(texts.map((t) => this.of(t)));
+
+  wake(): void {
+    this.woken++;
+  }
+  embed(texts: string[], signal: AbortSignal): Promise<Int8Array[]> {
+    this.asked.push(...texts);
+    return this.answer(texts, signal);
+  }
+  of(text: string): Int8Array {
+    const sum = new Float64Array(DIMENSIONS);
+    for (const w of wordsOf(text).filter((x) => !isStop(x))) {
+      const meaning = ALIKE.findIndex((a) => a.includes(w));
+      const random = randomFrom(seedOf(`${this.model} ${meaning < 0 ? w : `#${meaning}`}`));
+      for (let i = 0; i < DIMENSIONS; i++) sum[i] = (sum[i] ?? 0) + random(2001) / 1000 - 1;
+    }
+    const length = Math.hypot(...sum) || 1;
+    return Int8Array.from(sum, (x) => Math.round((x / length) * 400));
+  }
+}
+const seedOf = (text: string): number =>
+  [...text].reduce((h, c) => (Math.imul(h, 31) + (c.codePointAt(0) ?? 0)) >>> 0, 7);
+
+export interface RecallLab extends LedgerLab {
+  embedder: FakeEmbedder;
+  vectors: ShortVectors;
+  retriever: HybridRetriever;
+  /** Makes the vectors of all rows and holds them ready. */
+  embedAll(): Promise<void>;
+  chunk(c: {
+    text: string;
+    kind?: string;
+    scope?: string;
+    heading?: string;
+    path?: string;
+    at?: number;
+  }): string;
+  find(text: string, q?: Partial<RecallQuery>): ReturnType<HybridRetriever['find']>;
+}
+export function recallLab(t: TestContext): RecallLab {
+  const lab = ledgerLab(t) as RecallLab;
+  const embedder = new FakeEmbedder();
+  const vectors = new ShortVectors({ store: () => lab.store, clock: lab.clock });
+  const retriever = new HybridRetriever({
+    ...{ store: () => lab.store, clock: lab.clock, embedder: () => embedder, vectors },
+    nameOf: (bot) => `Bot ${bot}`,
+  });
+  t.after(() => retriever.stems.close());
+  let chunks = 0;
+  Object.assign(lab, {
+    ...{ embedder, vectors, retriever },
+    async embedAll() {
+      lab.store.tx((tx) => {
+        const rows = tx
+          .prepare(
+            "SELECT id, subject || ' ' || replace(predicate, '_', ' ') || ': ' || value AS x FROM facts UNION ALL SELECT id, text FROM chunks",
+          )
+          .all();
+        for (const r of rows)
+          tx.prepare('INSERT OR REPLACE INTO vectors (item, model, v, created_at) VALUES (?, ?, ?, 1)').run([
+            ...[r['id'] ?? null, embedder.model, new Uint8Array(embedder.of(String(r['x'])).buffer)],
+          ]);
+      });
+      vectors.drop();
+      await settled(lab.clock, vectors.load(embedder.model));
+    },
+    chunk(c: { text: string; kind?: string; scope?: string; heading?: string; path?: string; at?: number }) {
+      const id = lab.newId('chk');
+      const { kind = 'note', scope = 'space:work', heading = '', path = `notes/${++chunks}.md` } = c;
+      lab.store.tx((tx) =>
+        tx
+          .prepare(
+            `INSERT INTO chunks (id, kind, scope, space, path, heading, text, origin, labels, file_sha, created_at)
+             VALUES (?, ?, ?, 'work', ?, ?, ?, 'agent', ?, 'x', ?)`,
+          )
+          .run([id, kind, scope, path, heading, c.text, JSON.stringify(NO_LABELS), c.at ?? lab.clock.now()]),
+      );
+      return id;
+    },
+    find: (text: string, q: Partial<RecallQuery> = {}) =>
+      settled(
+        lab.clock,
+        retriever.find({ ctx: contextOf(), text, limit: 10, maxTokens: 900, purpose: 'auto', ...q }),
+      ),
+  });
+  return lab;
+}
+/** Lets the clock run until a promise has settled. */
+export async function settled<T>(clock: FakeClock, work: Promise<T>): Promise<T> {
+  let done = false;
+  void work.finally(() => (done = true)).catch(() => undefined);
+  for (let i = 0; i < 1_000 && !done; i++) await clock.advance(1);
+  return work;
+}

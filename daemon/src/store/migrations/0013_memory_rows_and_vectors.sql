@@ -48,6 +48,7 @@ ALTER TABLE chunks RENAME TO chunks_before;
 CREATE TABLE chunks (
   n INTEGER PRIMARY KEY NOT NULL,
   id TEXT NOT NULL UNIQUE CHECK (id GLOB 'chk_*' AND length(id) = 30),
+  kind TEXT NOT NULL CHECK (kind IN ('note', 'journal', 'round', 'document', 'pending')),
   scope TEXT NOT NULL,
   space TEXT,
   path TEXT NOT NULL,
@@ -56,11 +57,15 @@ CREATE TABLE chunks (
   origin TEXT NOT NULL CHECK (origin IN ('owner', 'agent', 'untrusted', 'imported', 'system')),
   labels TEXT NOT NULL CHECK (json_valid(labels)),
   file_sha TEXT NOT NULL,
+  partial INTEGER NOT NULL DEFAULT 0 CHECK (partial IN (0, 1)),
   created_at INTEGER NOT NULL
 ) STRICT;
-INSERT INTO chunks SELECT rowid, * FROM chunks_before;
+INSERT INTO chunks (n, id, kind, scope, space, path, heading, text, origin, labels, file_sha, created_at)
+  SELECT rowid, id, 'note', scope, space, path, heading, text, origin, labels, file_sha, created_at FROM chunks_before;
 DROP TABLE chunks_before;
 CREATE INDEX chunks_by_path ON chunks (path);
+CREATE INDEX chunks_by_scope ON chunks (scope, kind);
+CREATE INDEX chunks_by_version ON chunks (file_sha) WHERE kind IN ('document', 'pending');
 
 -- The mirror messages_fts has the row ids of messages, so they are taken over as they are.
 ALTER TABLE messages RENAME TO messages_before;
@@ -84,7 +89,7 @@ CREATE INDEX messages_by_thread ON messages (thread_id, created_at);
 CREATE INDEX messages_unread ON messages (thread_id) WHERE run_id IS NULL AND role = 'owner';
 CREATE INDEX messages_by_run ON messages (run_id) WHERE run_id IS NOT NULL;
 
--- 384 whole numbers for a fact, a chunk or the owner's message that begins a round. `model`: the number of the pinned
+-- 384 whole numbers for a fact or a chunk. `model`: the number of the pinned
 -- file that made them; those of another are never compared.
 CREATE TABLE vectors (
   item TEXT NOT NULL,
@@ -94,35 +99,37 @@ CREATE TABLE vectors (
   PRIMARY KEY (item, model)
 ) STRICT;
 
--- One index over facts, chunks and rounds, so that their ranks compare (R-290). The row id is four times the number of
--- the row it mirrors, plus 0 for a fact, 1 for a chunk and 2 for the owner's message that begins a round.
+-- One index over facts, chunks and rounds, so that their ranks compare (R-290). The row id is twice the number of the
+-- row it mirrors, plus 1 for a chunk.
 CREATE VIRTUAL TABLE recall_fts USING fts5 (head, text, tokenize = 'porter unicode61 remove_diacritics 2');
 INSERT INTO recall_fts (recall_fts, rank) VALUES ('secure-delete', 1);
+-- How often each word stands in the index. It holds nothing of its own.
+CREATE VIRTUAL TABLE recall_terms USING fts5vocab (recall_fts, row);
 INSERT INTO recall_fts (rowid, head, text)
-  SELECT n * 4, subject || ' | ' || replace (predicate, '_', ' ') || ' ' || search_terms, value FROM facts;
-INSERT INTO recall_fts (rowid, head, text) SELECT n * 4 + 1, heading, text FROM chunks;
+  SELECT n * 2, subject || ' | ' || replace (predicate, '_', ' ') || ' ' || search_terms, value FROM facts;
+INSERT INTO recall_fts (rowid, head, text) SELECT n * 2 + 1, heading, text FROM chunks;
 
 CREATE TRIGGER facts_indexed AFTER INSERT ON facts
 BEGIN
   INSERT INTO recall_fts (rowid, head, text) VALUES (
-    NEW.n * 4, NEW.subject || ' | ' || replace (NEW.predicate, '_', ' ') || ' ' || NEW.search_terms,
+    NEW.n * 2, NEW.subject || ' | ' || replace (NEW.predicate, '_', ' ') || ' ' || NEW.search_terms,
     NEW.value || CASE WHEN NEW.reason IS NULL THEN '' ELSE ' because ' || NEW.reason END);
 END;
 CREATE TRIGGER facts_reindexed AFTER UPDATE OF search_terms ON facts
 BEGIN
   UPDATE recall_fts SET head = NEW.subject || ' | ' || replace (NEW.predicate, '_', ' ') || ' ' || NEW.search_terms
-    WHERE rowid = NEW.n * 4;
+    WHERE rowid = NEW.n * 2;
 END;
 CREATE TRIGGER facts_unindexed AFTER DELETE ON facts
 BEGIN
-  DELETE FROM recall_fts WHERE rowid = OLD.n * 4;
+  DELETE FROM recall_fts WHERE rowid = OLD.n * 2;
   DELETE FROM vectors WHERE item = OLD.id;
 END;
 CREATE TRIGGER chunks_indexed AFTER INSERT ON chunks
-BEGIN INSERT INTO recall_fts (rowid, head, text) VALUES (NEW.n * 4 + 1, NEW.heading, NEW.text); END;
+BEGIN INSERT INTO recall_fts (rowid, head, text) VALUES (NEW.n * 2 + 1, NEW.heading, NEW.text); END;
 CREATE TRIGGER chunks_unindexed AFTER DELETE ON chunks
 BEGIN
-  DELETE FROM recall_fts WHERE rowid = OLD.n * 4 + 1;
+  DELETE FROM recall_fts WHERE rowid = OLD.n * 2 + 1;
   DELETE FROM vectors WHERE item = OLD.id;
 END;
 CREATE TRIGGER chunks_fixed BEFORE UPDATE ON chunks WHEN NEW.text <> OLD.text OR NEW.heading <> OLD.heading
@@ -131,7 +138,7 @@ BEGIN SELECT RAISE (ABORT, 'a changed chunk is another chunk'); END;
 -- Guards. A fact is in force while valid_to is empty.
 CREATE UNIQUE INDEX facts_in_force ON facts (scope, subject COLLATE NOCASE, predicate COLLATE NOCASE)
   WHERE valid_to IS NULL;
-CREATE INDEX facts_by_subject ON facts (space, subject COLLATE NOCASE, predicate COLLATE NOCASE);
+CREATE INDEX facts_by_subject ON facts (subject COLLATE NOCASE, predicate COLLATE NOCASE);
 CREATE INDEX facts_by_source ON facts (source_msg);
 
 CREATE TRIGGER facts_no_shadow_insert BEFORE INSERT ON facts WHEN NEW.valid_to IS NULL AND NEW.origin <> 'owner'

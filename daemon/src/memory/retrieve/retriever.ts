@@ -1,0 +1,365 @@
+import type { Labels, Origin } from '@xinu/proto';
+import { ownerZone } from '../../engine/zone.ts';
+import type { Clock } from '../../ports.ts';
+import type { Row } from '../../store/driver.ts';
+import type { Store } from '../../store/index.ts';
+import { type Day, dayIn, startOf } from '../dates.ts';
+import { factOf } from '../ledger.ts';
+import { predicateOf } from '../predicates.ts';
+import { plain } from '../tombstones.ts';
+import type { Embedder, Fact, Reader, RecallItem, RecallKind, RecallQuery, Retriever } from '../types.ts';
+import { fitting } from './block.ts';
+import { type Question, namesIn, questionOf, searches } from './question.ts';
+import { Stems } from './stems.ts';
+import { type Hit, type ShortVectors, isVector } from './vectors.ts';
+import { ALLOWED, ASKED, CHUNKS, FACTS, MATCH, type Reach, codeOf, valuesOf } from './where.ts';
+
+/** Contracts, section 11. */
+export const LIMITS = { items: 10, kept: 5, tokens: 900, vectorsMs: 120 } as const;
+const BY_WORDS = 60;
+const BY_VECTORS = 100;
+/** How near a row has to be that no word of the question found (`recall.floor`). */
+const FLOOR = 0.4;
+const RANK = 60;
+const YEAR = 365 * 86_400_000;
+const KEPT: readonly RecallKind[] = ['decision', 'promise', 'preference'];
+/** What a row is worth by where it comes from: down to 0.92 of its score. */
+const TRUST: Readonly<Record<Origin, number>> = {
+  owner: 1,
+  system: 1,
+  imported: 0.98,
+  agent: 0.96,
+  untrusted: 0.92,
+};
+const MOST_DOCUMENTS = 2;
+
+export interface Found {
+  items: RecallItem[];
+  by: 'hybrid' | 'words';
+  /** Rows of another bot that the owner has just asked this one for (rule 34). */
+  asked: string[];
+}
+interface Candidate {
+  code: number;
+  item: RecallItem;
+  /** The bot may read it as it is. */
+  knows: boolean;
+}
+
+interface Parts {
+  store: () => Store;
+  clock: Clock;
+  embedder: () => Embedder;
+  vectors: ShortVectors;
+  /** What a bot is called. */
+  nameOf: (bot: string) => string;
+}
+
+/** Recall by words and by vectors. The words never wait: when no vector of the question comes in time, they are all. */
+export class HybridRetriever implements Retriever {
+  readonly #p: Parts;
+  readonly stems = new Stems();
+  /** The rule of the two rarest words (R-303); a gate measures recall without it. */
+  rareWords = true;
+
+  constructor(p: Parts) {
+    this.#p = p;
+  }
+
+  async search(q: RecallQuery): Promise<RecallItem[]> {
+    return (await this.find(q)).items;
+  }
+
+  async find(q: RecallQuery, rounds?: Reach['rounds']): Promise<Found> {
+    const vector = await this.#vectorOf(q.text);
+    return this.#p.store().readTx((r) => this.#find(r, q, vector, rounds));
+  }
+
+  /** The vector of a question, or null when it does not come in its time. */
+  async #vectorOf(text: string): Promise<Int8Array | null> {
+    const { vectors, clock } = this.#p;
+    if (!vectors.ready || text.trim() === '') return null;
+    const stop = new AbortController();
+    let timer: { cancel(): void } | undefined;
+    const late = new Promise<null>((done) => {
+      timer = clock.setTimer(LIMITS.vectorsMs, () => done(null));
+    });
+    const asked = Promise.resolve()
+      .then(() => this.#p.embedder().embed([text], stop.signal))
+      .then(([v]) => (isVector(v) ? v : null))
+      .catch(() => null);
+    try {
+      return await Promise.race([asked, late]);
+    } finally {
+      timer?.cancel();
+      stop.abort();
+    }
+  }
+
+  #find(r: Reader, q: RecallQuery, vector: Int8Array | null, rounds?: Reach['rounds']): Found {
+    const zone = ownerZone(r);
+    const today = dayIn(this.#p.clock.now(), zone);
+    const auto = q.purpose === 'auto';
+    const { space, threadId } = q.ctx;
+    const sensitive = r
+      .prepare("SELECT DISTINCT predicate FROM facts WHERE sensitivity = 'sensitive' AND space = ?")
+      .all([space])
+      .map((f) => String(f['predicate']));
+    const own = [...new Set(sensitive.filter((p) => predicateOf(p) === undefined))];
+    const question = questionOf(r, this.stems, {
+      ...{ text: q.text, space, today, more: own },
+      ...(q.previous === undefined ? {} : { previous: q.previous }),
+    });
+    const names = (predicates: readonly string[]): string[] =>
+      sensitive.filter((p) => predicates.includes(p) || predicates.includes(p.split('/')[0] ?? ''));
+    const reach: Reach = {
+      ...{ ctx: q.ctx, auto, named: names(question.predicates) },
+      need: auto && q.ownWords !== undefined ? names(this.stems.predicates(q.ownWords.text, own)) : [],
+      ...(q.onBehalfOf === undefined ? {} : { onBehalfOf: q.onBehalfOf }),
+      ...(q.kinds === undefined ? {} : { kinds: q.kinds }),
+      ...(q.asOf === undefined ? {} : { asOf: q.asOf }),
+      rounds: rounds ?? { threads: [threadId], before: sessionStart(r, threadId) },
+    };
+    const search = (over: Reach): Candidate[] => {
+      const inside =
+        question.range === null ? null : this.#ranked(r, question, within(over, question, zone), vector);
+      return inside !== null && inside.length > 0 ? inside : this.#ranked(r, question, over, vector);
+    };
+    const first = q.asOf === undefined ? this.#asked(r, q, question, reach) : [];
+    const ranked = search(reach);
+    const kept = auto && q.kinds === undefined ? search({ ...reach, kinds: KEPT }).slice(0, LIMITS.kept) : [];
+
+    const context = { r, q, reach, question };
+    const chosen = this.#settled(context, [...kept, ...first, ...ranked], kept.length);
+    const asked = chosen.filter((c) => !c.knows);
+    const untrusted = q.ownWords?.untrusted === true;
+    const items = fitting(
+      chosen.map((c) => (c.knows || !untrusted ? c.item : held(c.item, this.#p.nameOf))),
+      { limit: q.limit, maxTokens: q.maxTokens, zone },
+    );
+    const shown = new Set(items.map((i) => i.ref));
+    return {
+      ...{ items, by: vector === null ? ('words' as const) : ('hybrid' as const) },
+      asked: untrusted ? [] : asked.map((c) => c.item.ref).filter((ref) => shown.has(ref)),
+    };
+  }
+
+  /** Rules 14 to 16 over the rows in reach. */
+  #ranked(r: Reader, question: Question, reach: Reach, vector: Int8Array | null): Candidate[] {
+    const values = valuesOf(reach);
+    const words = new Set<number>();
+    for (const match of searches(question, this.rareWords)) {
+      if (words.size >= BY_WORDS) break;
+      for (const row of r.prepare(MATCH).all(values(MATCH, { match, limit: BY_WORDS })))
+        words.add(codeOf(row));
+    }
+    const byWords = [...words].slice(0, BY_WORDS);
+    const near = vector === null ? [] : this.#near(r, values, vector);
+    const cosines = new Map(near.map((h) => [h.code, h.score]));
+    const score = new Map<number, number>();
+    for (const list of [byWords, near.map((h) => h.code)])
+      for (const [n, code] of list.entries()) score.set(code, (score.get(code) ?? 0) + 1 / (RANK + n + 1));
+    const now = this.#p.clock.now();
+    return this.#read(r, reach, [...score.keys()])
+      .filter((c) => words.has(c.code) || (cosines.get(c.code) ?? 0) >= FLOOR)
+      .map((c) => {
+        const { item } = c;
+        const age = Math.max(0, now - item.validFrom);
+        const trust = Math.min(TRUST[item.origin], item.unsure === true ? TRUST.untrusted : 1);
+        const s = (score.get(c.code) ?? 0) * (1 + 0.1 * 0.5 ** (age / YEAR)) * trust;
+        return { ...c, item: { ...item, score: s } };
+      })
+      .sort(better);
+  }
+  #near(r: Reader, values: ReturnType<typeof valuesOf>, vector: Int8Array): Hit[] {
+    const codes = r.prepare(ALLOWED).get(values(ALLOWED))?.['codes'];
+    return this.#p.vectors.nearest(r, vector, numbers(codes), BY_VECTORS);
+  }
+
+  /** The fact in force for the subject and predicate that the message asks about. */
+  #asked(r: Reader, q: RecallQuery, question: Question, reach: Reach): Candidate[] {
+    const subjects = [...question.subjects, ...(asksOfOwner(q.text) ? ['owner'] : [])];
+    if (subjects.length === 0 || question.predicates.length === 0) return [];
+    const values = valuesOf(reach);
+    const rows = r.prepare(ASKED).all(
+      values(ASKED, {
+        ...{ subjects: JSON.stringify(subjects), limit: q.limit },
+        predicates: JSON.stringify(question.predicates.map((p) => p.split('/')[0])),
+      }),
+    );
+    const codes = rows.map(codeOf);
+    const found = new Map(this.#read(r, reach, codes).map((c) => [c.code, c]));
+    return codes.flatMap((c) => found.get(c) ?? []).map((c) => ({ ...c, item: { ...c.item, score: 1 } }));
+  }
+
+  #read(r: Reader, reach: Reach, codes: readonly number[]): Candidate[] {
+    const values = valuesOf(reach);
+    const list = JSON.stringify(codes);
+    return [
+      ...r
+        .prepare(FACTS)
+        .all(values(FACTS, { codes: list }))
+        .map((row) => ({ code: codeOf(row), item: itemOf(factOf(row)), knows: row['knows'] === 1 })),
+      ...r
+        .prepare(CHUNKS)
+        .all(values(CHUNKS, { codes: list }))
+        .map((row) => ({ code: codeOf(row), item: chunkItem(row), knows: true })),
+    ];
+  }
+
+  /**
+   * One of each thing, in order. A text that states a closed value gives way to the fact in force, and one that only
+   * repeats a chosen row goes. What another bot was told comes only for the very person or thing that was named.
+   */
+  #settled(c: Context, all: readonly Candidate[], first: number): Candidate[] {
+    const out = new Map<string, Candidate>();
+    let documents = 0;
+    for (const [n, one] of all.entries()) {
+      if (!one.knows && !this.#isMeant(c, one.item)) continue;
+      const now = this.#current(c, one);
+      if (now === null || out.has(now.item.ref)) continue;
+      const { item } = now;
+      if (item.subject === undefined && [...out.values()].some((o) => repeats(item, o.item))) continue;
+      if (item.kind === 'document' && c.q.kinds === undefined && ++documents > MOST_DOCUMENTS) continue;
+      // Of the kept places, none is for what is not a decision, a promise or a preference.
+      if (n < first && item.subject === undefined) continue;
+      out.set(item.ref, now);
+      if (out.size >= c.q.limit * 2) break;
+    }
+    return [...out.values()];
+  }
+  #isMeant({ r, q, reach }: Context, i: RecallItem): boolean {
+    if (i.subject === undefined || i.predicate === undefined || q.ownWords === undefined) return false;
+    if (!reach.need.includes(i.predicate)) return false;
+    const own = q.ownWords.text;
+    if (i.subject === 'owner') return SELF.test(own);
+    return namesIn(r, own, q.ctx.space).subjects.some((s) => plain(s) === plain(i.subject ?? ''));
+  }
+
+  #current({ r, q, reach }: Context, one: Candidate): Candidate | null {
+    const { item } = one;
+    if (item.subject !== undefined || q.asOf !== undefined) return one;
+    const text = plain(item.value);
+    const values = valuesOf({ ...reach, need: [] });
+    const { subjects } = namesIn(r, item.value, q.ctx.space);
+    const closed = r
+      .prepare(
+        `SELECT f.scope, f.subject, f.predicate, f.value FROM json_each($subjects) s JOIN facts f ON
+           f.subject = s.value COLLATE NOCASE WHERE f.valid_to IS NOT NULL AND f.superseded_by IS NOT NULL
+           AND (f.space IS NULL OR f.space = $space) ORDER BY f.valid_to DESC LIMIT 200`,
+      )
+      .all({ subjects: JSON.stringify([...subjects, 'owner']), space: q.ctx.space })
+      .find((f) => plain(String(f['value'])).length >= 3 && holds(text, plain(String(f['value']))));
+    if (closed === undefined) return one;
+    const next = r
+      .prepare(
+        `SELECT n * 2 AS code, value FROM facts WHERE scope = ? AND subject = ? COLLATE NOCASE
+           AND predicate = ? COLLATE NOCASE AND valid_to IS NULL`,
+      )
+      .get([closed['scope'] ?? null, closed['subject'] ?? null, closed['predicate'] ?? null]);
+    // It tells of the change itself, so it is right as it stands.
+    if (next === undefined || holds(text, plain(String(next['value'])))) return one;
+    const row = r.prepare(FACTS).get(values(FACTS, { codes: JSON.stringify([next['code']]) }));
+    if (row === undefined) return null;
+    return { code: codeOf(row), item: { ...itemOf(factOf(row)), score: item.score }, knows: true };
+  }
+}
+interface Context {
+  r: Reader;
+  q: RecallQuery;
+  reach: Reach;
+  question: Question;
+}
+
+const SELF = /(?<!\p{L})(?:my|mine|i|me|i['’](?:m|ve|ll|d)|our|we|us)(?!\p{L})/iu;
+const ASKS =
+  /\?|^\W*(?:what|when|where|who|whom|whose|which|why|how|do|does|did|is|are|am|was|were|can|could|will|would|should|remind|tell|give|show|find|look up)(?!\p{L})/iu;
+export const asksOfOwner = (text: string): boolean => SELF.test(text) && ASKS.test(text);
+
+const better = (a: Candidate, b: Candidate): number =>
+  b.item.score - a.item.score ||
+  b.item.validFrom - a.item.validFrom ||
+  (a.item.ref < b.item.ref ? -1 : a.item.ref > b.item.ref ? 1 : 0);
+
+/** Whether the words of `part` stand in `text` one after another, and not inside other words. */
+export const holds = (text: string, part: string): boolean =>
+  part !== '' &&
+  ` ${text.replace(/[^\p{L}\p{N}]+/gu, ' ')} `.includes(` ${part.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `);
+
+/** A text that says little more than a row that is there already. */
+const repeats = (text: RecallItem, row: RecallItem): boolean =>
+  row.subject !== undefined &&
+  holds(plain(text.value), plain(row.value)) &&
+  plain(row.value).length * 3 >= plain(text.value).length;
+
+const held = (i: RecallItem, nameOf: (bot: string) => string): RecallItem => {
+  const { ref, kind, subject = '', predicate = '', scope, validFrom, origin, labels, score } = i;
+  const heldBy = nameOf(i.knownTo?.[0] ?? '');
+  const about = { ref, kind, subject, predicate, scope, validFrom, origin, labels, score, heldBy };
+  return { ...about, value: '', sensitivity: i.sensitivity, sourceId: i.sourceId, knownTo: i.knownTo };
+};
+
+export const itemOf = (f: Fact): RecallItem => ({
+  ...{ ref: f.id, kind: f.kind, subject: f.subject, predicate: f.predicate, value: f.value, scope: f.scope },
+  ...(f.reason === null ? {} : { reason: f.reason }),
+  ...(f.due === null ? {} : { due: f.due }),
+  validFrom: f.validFrom,
+  ...(f.validTo === null ? {} : { validTo: f.validTo }),
+  ...{ origin: f.origin, labels: labelled(f.labels, f.space, f.sensitive), score: 0 },
+  ...{ sensitivity: f.sensitive ? 'sensitive' : 'normal', sourceId: f.source ?? f.id, knownTo: f.knownTo },
+  ...(f.unsure ? { unsure: true } : {}),
+  ...(f.vaultRef === null ? {} : { vaultRef: f.vaultRef }),
+});
+const chunkItem = (r: Row): RecallItem => {
+  const kind = r['kind'] as 'note' | 'journal' | 'round' | 'document';
+  const path = String(r['path']);
+  const heading = String(r['heading']);
+  return {
+    ref: kind === 'note' || kind === 'journal' ? String(r['id']) : path,
+    ...{ kind, value: String(r['text']), scope: String(r['scope']), validFrom: Number(r['created_at']) },
+    ...(heading === '' || kind === 'round' ? {} : { heading }),
+    ...{ origin: r['origin'] as Origin, score: 0, sensitivity: 'normal', sourceId: path, knownTo: null },
+    labels: labelled(JSON.parse(String(r['labels'])) as Labels, r['space'] as string | null, false),
+    ...(r['partial'] === 1 ? { partial: true } : {}),
+  };
+};
+/** Whatever is recalled is private, and names memory as where it comes from (R-023). */
+const labelled = (l: Labels, space: string | null, sensitive: boolean): Labels => {
+  const source = `memory:${space ?? 'owner'}${sensitive ? ':sensitive' : ''}`;
+  return { ...l, private: true, privateSources: [...new Set([...l.privateSources, source])].sort() };
+};
+
+const sessionStart = (r: Reader, threadId: string): number =>
+  Number(
+    r.prepare('SELECT max(started_at) AS at FROM sessions WHERE thread_id = ?').get([threadId])?.['at'] ??
+      Number.MAX_SAFE_INTEGER,
+  );
+
+function within(reach: Reach, q: Question, zone: string): Reach {
+  const range = q.range as { from: Day; to: Day };
+  const end = startOf(range.to, zone) + 86_400_000 - 1;
+  const sameMonth = range.from.slice(0, 7) === range.to.slice(0, 7);
+  return {
+    ...reach,
+    within: {
+      ...{ from: startOf(range.from, zone), to: end },
+      month: sameMonth ? `*[0-9]-${range.from.slice(5, 7)}-[0-9]*` : null,
+    },
+  };
+}
+
+/** `12,7,40` as numbers. There may be a hundred thousand of them, so no list of strings is made on the way. */
+function numbers(text: unknown): Int32Array {
+  if (typeof text !== 'string') return new Int32Array(0);
+  const out = new Int32Array(Math.ceil(text.length / 2) + 1);
+  let [count, n] = [0, 0];
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 44) {
+      out[count++] = n;
+      n = 0;
+    } else n = n * 10 + c - 48;
+  }
+  out[count++] = n;
+  return out.subarray(0, count);
+}
