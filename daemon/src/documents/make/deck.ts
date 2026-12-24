@@ -1,9 +1,10 @@
 import { wrong } from '../limits.ts';
 import { escaped, writeZip } from '../patch/zip.ts';
 import { XML, inTag, relsOf, typesOf } from './book.ts';
+import { areFigures, checkLetters, isFromRight, linesIn } from './letters.ts';
 import { type Piece, piecesOf, textOf } from './markdown.ts';
 import { MOST_SLIDES, type NewSlide } from './spec.ts';
-import { checkLetters, coreOf, shares, withCore } from './word.ts';
+import { coreOf, shares, withCore } from './word.ts';
 
 const NAMES =
   'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
@@ -46,8 +47,16 @@ const runs = (pieces: readonly Piece[], more = ''): string =>
         `${p.breaks ? '<a:br/>' : ''}<a:r><a:rPr lang="en-US"${p.bold === true ? ' b="1"' : ''}${p.italic === true ? ' i="1"' : ''}${more} dirty="0"/><a:t>${escaped(p.text)}</a:t></a:r>`,
     )
     .join('');
-const line = (text: string, level = 0): string =>
-  `<a:p>${level === 0 ? '' : `<a:pPr lvl="${level}"/>`}${runs(piecesOf(text))}</a:p>`;
+/** A text whose first letter is written from right to left stands on that side. */
+const wayOf = (text: string): string => (isFromRight(text) ? ' algn="r" rtl="1"' : '');
+const line = (text: string, o: { level?: number; size?: number; before?: number } = {}): string => {
+  const { level = 0, size, before } = o;
+  const attributes = `${level === 0 ? '' : ` lvl="${level}"`}${wayOf(text)}`;
+  const room =
+    before === undefined ? '' : `<a:spcBef><a:spcPts val="${Math.round(before * 100)}"/></a:spcBef>`;
+  const looks = size === undefined ? '' : ` sz="${Math.round(size * 100)}"`;
+  return `<a:p>${attributes === '' && room === '' ? '' : `<a:pPr${attributes}>${room}</a:pPr>`}${runs(piecesOf(text), looks)}</a:p>`;
+};
 const tree = (tag: string, inner: string, after = '', more = ''): string =>
   `${XML}<p:${tag} ${NAMES}${more}><p:cSld>${inner}</p:cSld>${after}</p:${tag}>`;
 const OWN_COLORS = '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>';
@@ -106,20 +115,98 @@ const layouts = (): string[] => [
   ).replace('<p:cSld>', '<p:cSld name="Title Only">'),
 ];
 
-const FIGURE = /^[-+−(]?\s?(?:\p{Sc}\s?)?\d[\d.,' \u00a0]*\)?\s?(?:%|\p{Sc}|[A-Z]{3})?$/u;
-function tableOf(rows: readonly (readonly string[])[], id: number, box: Box): string {
+/** The sizes of letters that are tried in turn, in points: the largest that fits is taken, and nothing smaller. */
+const TITLES = [32, 28, 24];
+const OPENINGS = [44, 36, 30];
+const SUBTITLES = [22, 18];
+const TABLES = [16, 14, 13, 12];
+/** What a box keeps free on each side, and a line of letters with the room around it, in points and in sizes. */
+const [ASIDE, ABOVE, LEAD] = [7.2, 3.6, 1.16];
+/** Lines of a slide: how large the letters of the three levels are, the room before each line, and where it begins. */
+const LEVELS = [
+  { size: 22, before: 10, from: 18 },
+  { size: 19, before: 5, from: 45 },
+  { size: 17, before: 5, from: 72 },
+] as const;
+const SCALES = [
+  { letters: 1, before: 1 },
+  { letters: 0.9, before: 0.8 },
+  { letters: 0.82, before: 0.6 },
+] as const;
+type Scale = (typeof SCALES)[number];
+
+const levelOf = (b: string): 0 | 1 | 2 => Math.min(2, (/^ */.exec(b)?.[0].length ?? 0) >> 1) as 0 | 1 | 2;
+const bare = (b: string): string => b.trim().replace(/^[-*•]\s+/, '');
+const plainOf = (text: string): string => textOf(piecesOf(text));
+const heightOfLines = (bullets: readonly string[], { letters, before }: Scale): number =>
+  bullets.reduce((sum, b, i) => {
+    const level = LEVELS[levelOf(b)];
+    const size = level.size * letters;
+    const lines = linesIn(plainOf(bare(b)), size, INSIDE / POINT - 2 * ASIDE - level.from);
+    return sum + lines * size * LEAD + (i === 0 ? 0 : level.before * before);
+  }, 2 * ABOVE);
+
+interface TableSize {
+  size: number;
+  /** Of each row, in points. */
+  heights: number[];
+}
+/** The largest letters at which the table fits into so many points of height. */
+function sizeOfTable(rows: readonly (readonly string[])[], room: number): TableSize | null {
+  const widths = shares(rows, INSIDE);
+  for (const size of TABLES)
+    for (const airy of [2.1, 1.7]) {
+      const heights = rows.map((r, n) => {
+        const most = Math.max(
+          ...r.map((c, i) => linesIn(plainOf(c), size, (widths[i] ?? 0) / POINT - 2 * ASIDE, n === 0)),
+        );
+        return Math.max(most * size * LEAD + 2 * ABOVE, size * airy);
+      });
+      if (heights.reduce((a, b) => a + b, 0) <= room) return { size, heights };
+    }
+  return null;
+}
+/** The largest of these sizes at which a text stands in its box. */
+const sizeIn = (text: string, sizes: readonly number[], box: Box, isBold: boolean): number | null =>
+  sizes.find(
+    (size) =>
+      linesIn(plainOf(text), size, box.w / POINT - 2 * ASIDE, isBold) * size * LEAD * (isBold ? 0.9 : 1) +
+        2 * ABOVE <=
+      box.h / POINT,
+  ) ?? null;
+
+interface Fit {
+  scale: Scale;
+  /** The room that the lines take, in points. */
+  lines: number;
+  table: TableSize | null;
+}
+/** How the lines and the table of a slide stand together. Null: not at a size that can be read. */
+function fitOf(bullets: readonly string[], table: readonly (readonly string[])[]): Fit | null {
+  const room = BODY.h / POINT;
+  for (const scale of SCALES) {
+    const lines = bullets.length === 0 ? 0 : heightOfLines(bullets, scale);
+    if (table.length === 0) {
+      if (lines <= room) return { scale, lines, table: null };
+      continue;
+    }
+    const under = lines === 0 ? 0 : lines + 12;
+    const size = sizeOfTable(table, room - under);
+    if (size !== null) return { scale, lines: under, table: size };
+  }
+  return null;
+}
+
+function tableOf(rows: readonly (readonly string[])[], id: number, box: Box, fit: TableSize): string {
   const widths = shares(rows, box.w);
-  const size = rows.length > 9 || (rows[0]?.length ?? 0) > 6 ? 1300 : 1600;
-  const height = size * 2.1 * 127;
-  const right = widths.map((_, i) => {
-    const filled = rows.slice(1).flatMap((r) => (r[i] === undefined || r[i] === '' ? [] : [r[i]]));
-    return filled.length > 0 && filled.every((c) => FIGURE.test(c));
-  });
+  const size = fit.size * 100;
+  const heights = fit.heights.map((h) => Math.round(h * POINT));
+  const right = widths.map((_, i) => areFigures(rows.slice(1).map((r) => r[i] ?? '')));
   const edge = (side: string, on: string | null): string =>
     on === null ? `<a:${side} w="0"><a:noFill/></a:${side}>` : `<a:${side} w="9525">${fill(on)}</a:${side}>`;
   const cell = (text: string, i: number, isHeader: boolean): string =>
-    `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr${right[i] === true ? ' algn="r"' : ''}/>${runs(isHeader ? piecesOf(text).map((p) => ({ ...p, bold: true as const })) : piecesOf(text), ` sz="${size}"`)}</a:p></a:txBody><a:tcPr anchor="ctr">${edge('lnL', null)}${edge('lnR', null)}${edge('lnT', null)}${edge('lnB', isHeader ? 'accent5' : 'bg2')}${isHeader ? fill('bg2') : '<a:noFill/>'}</a:tcPr></a:tc>`;
-  return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="Table"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${box.x}" y="${box.y}"/><a:ext cx="${box.w}" cy="${Math.round(height * rows.length)}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1"/><a:tblGrid>${widths.map((w) => `<a:gridCol w="${w}"/>`).join('')}</a:tblGrid>${rows.map((r, n) => `<a:tr h="${Math.round(height)}">${r.map((c, i) => cell(c, i, n === 0)).join('')}</a:tr>`).join('')}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+    `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr${right[i] === true ? ' algn="r"' : wayOf(text)}/>${runs(isHeader ? piecesOf(text).map((p) => ({ ...p, bold: true as const })) : piecesOf(text), ` sz="${size}"`)}</a:p></a:txBody><a:tcPr anchor="ctr">${edge('lnL', null)}${edge('lnR', null)}${edge('lnT', null)}${edge('lnB', isHeader ? 'accent5' : 'bg2')}${isHeader ? fill('bg2') : '<a:noFill/>'}</a:tcPr></a:tc>`;
+  return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="Table"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${box.x}" y="${box.y}"/><a:ext cx="${box.w}" cy="${heights.reduce((a, b) => a + b, 0)}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1"${isFromRight((rows[0] ?? []).join(' ')) ? ' rtl="1"' : ''}/><a:tblGrid>${widths.map((w) => `<a:gridCol w="${w}"/>`).join('')}</a:tblGrid>${rows.map((r, n) => `<a:tr h="${heights[n]}">${r.map((c, i) => cell(c, i, n === 0)).join('')}</a:tr>`).join('')}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
 }
 
 /** What does not fit on a slide would run over its edge, so it is refused with the advice to part it. */
@@ -139,45 +226,63 @@ function check(s: NewSlide, n: number): void {
     throw wrong(
       `${at}: its table has more than ${MOST_ROWS} rows or ${MOST_COLUMNS} columns. Show the lines that count, or part it`,
     );
-  if (table.length > 0 && linesOf(bullets) > 4)
-    throw wrong(`${at} has a table and more than 4 lines, which do not fit together. Part it into two`);
   if (s.subtitle !== undefined && (bullets.length > 0 || table.length > 0))
     throw wrong(`${at}: subtitle is for a slide that opens a part, and has no bullets or table beside it`);
+  const [titles, box] = isOpening(s) ? [OPENINGS, OPENS.title] : [TITLES, TITLE];
+  if (sizeIn(s.title, titles, box, true) === null)
+    throw wrong(`${at}: its title is too long for two lines. Say it shorter`);
+  if (s.subtitle !== undefined && sizeIn(s.subtitle, SUBTITLES, OPENS.sub, false) === null)
+    throw wrong(`${at}: its subtitle does not fit under the title. Say it shorter`);
+  if (fitOf(bullets, table) === null)
+    throw wrong(
+      `${at}: what it holds is higher than the slide at a size that can be read. Say it shorter, or part it into two`,
+    );
 }
-
-/** The lines that these texts take on the wide form. */
-const linesOf = (bullets: readonly string[]): number =>
-  bullets.reduce((n, b) => n + Math.max(1, Math.ceil(b.trim().length / 72)), 0);
+const isOpening = ({ bullets = [], table = [] }: NewSlide): boolean =>
+  bullets.length === 0 && table.length === 0;
 
 function slideOf(s: NewSlide, index: number): { xml: string; layout: 1 | 2 | 3 } {
   const { bullets = [], table = [] } = s;
   const count = number(4, numberText(String(index + 1)));
   const slide = (inner: string): string => tree('sld', `<p:spTree>${GROUP}${inner}</p:spTree>`, OWN_COLORS);
-  if (bullets.length === 0 && table.length === 0)
+  /** The size is stated only where it is not that of the master, which the owner can change. */
+  const fitted = (text: string, sizes: readonly number[], box: Box, isBold: boolean): string => {
+    const size = sizeIn(text, sizes, box, isBold) ?? sizes[0];
+    return line(text, size === undefined || size === sizes[0] ? {} : { size });
+  };
+  if (isOpening(s))
     return {
       layout: 1,
       xml: slide(
-        shape(2, 'Title', 'type="ctrTitle"', { text: line(s.title) }) +
+        shape(2, 'Title', 'type="ctrTitle"', { text: fitted(s.title, OPENINGS, OPENS.title, true) }) +
           (s.subtitle === undefined
             ? ''
-            : shape(3, 'Subtitle', 'type="subTitle" idx="1"', { text: line(s.subtitle) })),
+            : shape(3, 'Subtitle', 'type="subTitle" idx="1"', {
+                text: fitted(s.subtitle, SUBTITLES, OPENS.sub, false),
+              })),
       ),
     };
-  const title = shape(2, 'Title', 'type="title"', { text: line(s.title) });
+  const title = shape(2, 'Title', 'type="title"', { text: fitted(s.title, TITLES, TITLE, true) });
+  const fit = fitOf(bullets, table);
+  if (fit === null) throw wrong(`slide ${index + 1} holds more than fits`);
+  const { scale } = fit;
   const lines = bullets
-    .map((b) =>
-      line(b.trim().replace(/^[-*•]\s+/, ''), Math.min(2, Math.floor(/^ */.exec(b)?.[0].length ?? 0) >> 1)),
-    )
+    .map((b) => {
+      const level = levelOf(b);
+      const { size, before } = LEVELS[level];
+      const own = scale === SCALES[0] ? {} : { size: size * scale.letters, before: before * scale.before };
+      return line(bare(b), { level, ...own });
+    })
     .join('');
-  if (table.length === 0)
+  if (fit.table === null)
     return { layout: 2, xml: slide(`${title}${shape(3, 'Text', 'idx="1"', { text: lines })}${count}`) };
   // The lines stand over the table and take the room that they need.
-  const room = bullets.length === 0 ? 0 : linesOf(bullets) * 32 * POINT + 12 * POINT;
+  const room = Math.round(fit.lines * POINT);
   const text = room === 0 ? '' : shape(3, 'Text', 'idx="1"', { box: { ...BODY, h: room }, text: lines });
   return {
     layout: room === 0 ? 3 : 2,
     xml: slide(
-      `${title}${text}${tableOf(table, 5, { ...BODY, y: BODY.y + room, h: BODY.h - room })}${count}`,
+      `${title}${text}${tableOf(table, 5, { ...BODY, y: BODY.y + room, h: BODY.h - room }, fit.table)}${count}`,
     ),
   };
 }

@@ -1,6 +1,7 @@
 import { wrong } from '../limits.ts';
 import { escaped, writeZip } from '../patch/zip.ts';
 import { XML, inTag, relsOf, typesOf } from './book.ts';
+import { checkLetters, isFromRight, waysOf } from './letters.ts';
 import { type Block, type Piece, blocksOf, textOf } from './markdown.ts';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -12,16 +13,11 @@ const [INK, ACCENT, SOFT, LINE] = ['1F2933', '243B53', '52606D', 'BCCCDC'];
 /** Above so many signs a text is likely to go over a page, and then the pages have numbers. */
 const LONG = 3_000;
 
-// eslint-disable-next-line no-control-regex -- signs that no XML can hold
-const NO_XML = /[\0-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/;
-export function checkLetters(text: string): void {
-  if (NO_XML.test(text) || !text.isWellFormed()) throw wrong('the text has signs that no document can hold');
-}
-
-const runs = (pieces: readonly Piece[], more = ''): string =>
+const runs = (pieces: readonly Piece[], isRight = isFromRight(textOf(pieces))): string =>
   pieces
+    .flatMap((p) => waysOf(p.text, isRight).map((way) => ({ ...p, ...way })))
     .map((p) => {
-      const looks = `${p.code === true ? '<w:rStyle w:val="CodeText"/>' : ''}${p.bold === true ? '<w:b/><w:bCs/>' : ''}${p.italic === true ? '<w:i/><w:iCs/>' : ''}${more}`;
+      const looks = `${p.code === true ? '<w:rStyle w:val="CodeText"/>' : ''}${p.bold === true ? '<w:b/><w:bCs/>' : ''}${p.italic === true ? '<w:i/><w:iCs/>' : ''}${p.isRight ? '<w:rtl/>' : ''}`;
       const text = p.text
         .split('\n')
         .map((t) => `<w:t xml:space="preserve">${escaped(t)}</w:t>`)
@@ -31,6 +27,16 @@ const runs = (pieces: readonly Piece[], more = ''): string =>
     .join('');
 const para = (style: string, inner: string, more = ''): string =>
   `<w:p><w:pPr>${style === '' ? '' : `<w:pStyle w:val="${style}"/>`}${more}</w:pPr>${inner}</w:p>`;
+
+/** A paragraph of a text, which runs from right to left where its first letter does. */
+const said = (style: string, pieces: readonly Piece[], more = ''): string => {
+  if (!isFromRight(textOf(pieces))) return para(style, runs(pieces), more);
+  // The schema has it before the room around the paragraph and its side.
+  const at = more.search(/<w:(?:spacing|ind|contextualSpacing|jc)\b/);
+  const [first, rest] = at < 0 ? [more, ''] : [more.slice(0, at), more.slice(at)];
+  // Such a paragraph turns its side round: the side it begins on is the right one, where figures stand too.
+  return para(style, runs(pieces), `${first}<w:bidi/>${rest.replace('<w:jc w:val="right"/>', '')}`);
+};
 
 /** Named in the style of every paragraph too, since simple readers pass over the defaults of a document. */
 const FONT = '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial" w:cs="Arial"/>';
@@ -99,10 +105,10 @@ function tableOf(b: Extract<Block, { is: 'table' }>): string {
     INSIDE,
   );
   const cell = (pieces: readonly Piece[], i: number, isHeader: boolean): string =>
-    `<w:tc><w:tcPr><w:tcW w:w="${widths[i]}" w:type="dxa"/>${isHeader ? '<w:shd w:val="clear" w:color="auto" w:fill="E8EDF3"/><w:vAlign w:val="bottom"/>' : ''}</w:tcPr>${para('TableText', runs(isHeader ? pieces.map((p) => ({ ...p, bold: true as const })) : pieces), `${isHeader ? '<w:keepNext/>' : ''}${b.right[i] === true ? '<w:jc w:val="right"/>' : ''}`)}</w:tc>`;
+    `<w:tc><w:tcPr><w:tcW w:w="${widths[i]}" w:type="dxa"/>${isHeader ? '<w:shd w:val="clear" w:color="auto" w:fill="E8EDF3"/><w:vAlign w:val="bottom"/>' : ''}</w:tcPr>${said('TableText', isHeader ? pieces.map((p) => ({ ...p, bold: true as const })) : pieces, `${isHeader ? '<w:keepNext/>' : ''}${b.right[i] === true ? '<w:jc w:val="right"/>' : ''}`)}</w:tc>`;
   const row = (cells: readonly (readonly Piece[])[], isHeader: boolean): string =>
     `<w:tr><w:trPr><w:cantSplit/>${isHeader ? '<w:tblHeader/>' : ''}</w:trPr>${cells.map((c, i) => cell(c, i, isHeader)).join('')}</w:tr>`;
-  return `<w:tbl><w:tblPr><w:tblStyle w:val="PlainTable"/><w:tblW w:w="${INSIDE}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblLook w:val="0420" w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${row(b.header, true)}${b.rows.map((r) => row(r, false)).join('')}</w:tbl>${para('', '', '<w:spacing w:after="60" w:line="120" w:lineRule="exact"/>')}`;
+  return `<w:tbl><w:tblPr><w:tblStyle w:val="PlainTable"/>${isFromRight(b.header.map(textOf).join(' ')) ? '<w:bidiVisual/>' : ''}<w:tblW w:w="${INSIDE}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblLook w:val="0420" w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${row(b.header, true)}${b.rows.map((r) => row(r, false)).join('')}</w:tbl>${para('', '', '<w:spacing w:after="60" w:line="120" w:lineRule="exact"/>')}`;
 }
 
 /** Whether the first line is the title of the whole text: the only heading of the highest level. */
@@ -125,10 +131,10 @@ export function makeWord(markdown: string): Buffer {
       case 'heading': {
         // Under a title the parts begin at the first level.
         const level = Math.min(4, Math.max(1, isTitled ? b.level - 1 : b.level));
-        return para(isTitled && i === 0 ? 'Title' : `Heading${level}`, runs(b.pieces));
+        return said(isTitled && i === 0 ? 'Title' : `Heading${level}`, b.pieces);
       }
       case 'paragraph':
-        return para('', runs(b.pieces));
+        return said('', b.pieces);
       case 'item': {
         if (
           b.number !== null &&
@@ -137,16 +143,16 @@ export function makeWord(markdown: string): Buffer {
           list = starts.push(b.number) + 1;
         const id = b.number === null ? 1 : list === 0 ? (list = starts.push(b.number) + 1) : list;
         const isLast = blocks[i + 1]?.is !== 'item';
-        return para(
+        return said(
           'ListParagraph',
-          runs(b.pieces),
+          b.pieces,
           `<w:numPr><w:ilvl w:val="${b.level}"/><w:numId w:val="${id}"/></w:numPr>${isLast ? '<w:spacing w:after="140"/><w:contextualSpacing w:val="0"/>' : ''}`,
         );
       }
       case 'table':
         return tableOf(b);
       case 'quote':
-        return para('Quote', runs(b.pieces));
+        return said('Quote', b.pieces);
       case 'code':
         return (
           b.lines.map((l) => para('Code', runs([{ text: l }]))).join('') +

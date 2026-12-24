@@ -5,6 +5,7 @@ import { Package } from '../package.ts';
 import { refOf } from '../refs.ts';
 import type { Doc } from '../text.ts';
 import type { Book } from '../xlsx/workbook.ts';
+import { drawnAlone } from './letters.ts';
 import { blocksOf, piecesOf, textOf, textsOf } from './markdown.ts';
 import type { NewCell, NewFile, NewSheet, NewSlide } from './spec.ts';
 
@@ -82,7 +83,10 @@ const textsIn = (slides: readonly NewSlide[]): string[] =>
       ...[...(s.table ?? []).flat(), ...(s.notes ?? '').split('\n')],
     ].map((t) => textOf(piecesOf(t))),
   );
-const words = (text: string): string => text.replaceAll(/[\s\u00a0|]+/g, '').normalize('NFKC');
+const words = (text: string): string =>
+  drawnAlone(text)
+    .replaceAll(/[\s\u00a0|]+/g, '')
+    .normalize('NFKC');
 /** Each text stands in the file, in the order in which it was given. */
 async function checkText(doc: Doc, texts: readonly string[]): Promise<void> {
   let all = '';

@@ -1,8 +1,9 @@
 import type { PDFDocument, PDFFont, PDFPage } from '@cantoo/pdf-lib';
 import { wrong } from '../limits.ts';
 import { FACES, type Face, fontFile } from './fonts.ts';
+import { checkLetters, drawnAlone, hasFromRight } from './letters.ts';
 import { type Block, type Piece, blocksOf, textOf, textsOf } from './markdown.ts';
-import { checkLetters, hasTitle, shares } from './word.ts';
+import { hasTitle, shares } from './word.ts';
 
 type Reader = Parameters<PDFDocument['registerFontkit']>[0];
 type Font = Extract<Awaited<ReturnType<Reader['create']>>, { createSubset: unknown }>;
@@ -46,6 +47,8 @@ const HEADINGS = [
   { size: 11.5, before: 12, after: 4 },
 ] as const;
 
+/** What stands without a blank inside, in one or more faces: a line never ends within it unless it is too long. */
+type Unit = { text: string; face: Face }[];
 interface Word {
   text: string;
   face: Face;
@@ -56,10 +59,34 @@ interface Word {
 const faceOf = (p: Piece): Face =>
   p.bold === true ? (p.italic === true ? 'both' : 'bold') : p.italic === true ? 'italic' : 'regular';
 
+/** Null for the end of a line that the text states. */
+function unitsOf(pieces: readonly Piece[]): (Unit | null)[] {
+  const units: (Unit | null)[] = [];
+  let isOpen = false;
+  for (const p of pieces)
+    for (const text of p.text.split(/(\s+)/)) {
+      if (text === '') continue;
+      if (/^\s+$/.test(text)) {
+        isOpen = false;
+        for (let n = text.split('\n').length - 1; n > 0; n--) units.push(null);
+        continue;
+      }
+      const last = units.at(-1);
+      if (isOpen && last != null) last.push({ text, face: faceOf(p) });
+      else units.push([{ text, face: faceOf(p) }]);
+      isOpen = true;
+    }
+  return units;
+}
+
 /** A PDF of headings, texts, lists and tables, with the letters inside the file (L45, rule 24). */
 export async function makePdf(markdown: string): Promise<Buffer> {
   checkLetters(markdown);
-  const blocks = blocksOf(markdown);
+  if (hasFromRight(markdown))
+    throw wrong(
+      'a text that runs from right to left, as Hebrew and Arabic do, is not written into a PDF here. It can be made as a Word file (.docx), where it stands as it should',
+    );
+  const blocks = blocksOf(drawnAlone(markdown));
   if (blocks.length === 0) throw wrong('there is no text to write');
   const { PDFDocument, rgb } = await import('@cantoo/pdf-lib');
   const pdf = await PDFDocument.create({ updateMetadata: false });
@@ -85,48 +112,52 @@ export async function makePdf(markdown: string): Promise<Buffer> {
   };
   const isFresh = (): boolean => y === PAGE.height - PAGE.edge;
 
-  /** The words of a text in lines of a width. A word that is wider than a line is cut. */
+  /** The words of a text in lines of a width. One that is wider than a line is cut, behind a sign of an address if it can. */
   const linesOf = (pieces: readonly Piece[], size: number, width: number): Word[][] => {
+    const wide = (text: string, face: Face): number => fonts[face].widthOfTextAtSize(text, size);
     const lines: Word[][] = [[]];
     let used = 0;
-    let apart = false;
-    const put = (text: string, face: Face): void => {
-      const w = fonts[face].widthOfTextAtSize(text, size);
-      const blank = apart && used > 0 ? fonts[face].widthOfTextAtSize(' ', size) : 0;
-      if (w > width && text.length > 1) {
-        let n = text.length - 1;
-        while (
-          n > 1 &&
-          fonts[face].widthOfTextAtSize(text.slice(0, n), size) > width - (used > 0 ? used + blank : 0)
-        )
-          n--;
-        if (n > 1 || used === 0) {
-          put(text.slice(0, n), face);
-          apart = false;
-          lines.push([]);
-          used = 0;
-          return put(text.slice(n), face);
-        }
-      }
-      // Pieces of one word stay together where the line begins with it.
-      if (used + blank + w > width + 0.01 && used > 0) {
-        lines.push([]);
-        used = 0;
-      }
-      const isApart = used > 0 && apart;
-      lines.at(-1)?.push({ text, face, width: w, apart: isApart });
-      used += w + (isApart ? blank : 0);
-      apart = false;
+    const turnLine = (): void => {
+      lines.push([]);
+      used = 0;
     };
-    for (const p of pieces)
-      for (const part of p.text.split(/(\s+)/)) {
-        if (part === '') continue;
-        if (!/^\s+$/.test(part)) put(part, faceOf(p));
-        else if (part.includes('\n')) {
-          for (let n = part.split('\n').length - 1; n > 0; n--) lines.push([]);
-          [used, apart] = [0, false];
-        } else apart = true;
+    const put = (text: string, face: Face, apart: boolean): void => {
+      const own = wide(text, face);
+      const blank = apart && used > 0 ? wide(' ', face) : 0;
+      lines.at(-1)?.push({ text, face, width: own, apart: blank > 0 });
+      used += blank + own;
+    };
+    /** Puts as much of it into this line as fits, and gives the rest. */
+    const cut = (text: string, face: Face, apart: boolean): string => {
+      const room = width - used - (apart && used > 0 ? wide(' ', face) : 0);
+      const signs = [...text];
+      let n = signs.length;
+      while (n > 0 && wide(signs.slice(0, n).join(''), face) > room) n--;
+      if (n === signs.length) {
+        put(text, face, apart);
+        return '';
       }
+      const nice = signs.slice(0, n).findLastIndex((c) => '/?&=-_.,#'.includes(c)) + 1;
+      if (nice > n / 2) n = nice;
+      if (n === 0 && used === 0) n = 1;
+      if (n > 0) put(signs.slice(0, n).join(''), face, apart);
+      return signs.slice(n).join('');
+    };
+    for (const unit of unitsOf(pieces)) {
+      if (unit === null) {
+        turnLine();
+        continue;
+      }
+      const own = unit.reduce((n, p) => n + wide(p.text, p.face), 0);
+      const blank = used > 0 ? wide(' ', unit[0]?.face ?? 'regular') : 0;
+      const isTooLong = own > width;
+      // A long one begins in the line where it stands only when a good part of it fits there.
+      if (used > 0 && used + blank + own > width + 0.01 && (!isTooLong || used > width / 2)) turnLine();
+      unit.forEach(({ text, face }, i) => {
+        if (!isTooLong) return put(text, face, i === 0);
+        for (let rest = cut(text, face, i === 0); rest !== ''; rest = cut(rest, face, false)) turnLine();
+      });
+    }
     return lines;
   };
   const widthOf = (line: readonly Word[], size: number): number =>

@@ -1,3 +1,5 @@
+import { areFigures, withoutUnseen } from './letters.ts';
+
 /** A piece of a line with its looks. */
 export interface Piece {
   text: string;
@@ -68,7 +70,7 @@ export function piecesOf(line: string): Piece[] {
       rest = after.slice(end + mark.length);
     }
   };
-  walk(withoutLinks(line), {});
+  walk(withoutLinks(withoutUnseen(line)), {});
   return out;
 }
 /** Where the partner of a mark stands: not after a blank, and no part of a longer mark. */
@@ -99,13 +101,11 @@ const cellsOf = (line: string): string[] =>
     );
 const isRuler = (line: string | undefined): boolean =>
   line !== undefined && line.includes('-') && /^\s*\|?(?:\s*:?-+:?\s*\|)*\s*:?-+:?\s*\|?\s*$/.test(line);
-/** A figure with its unit or sign: such a column stands to the right. */
-const FIGURE = /^[-+−(]?\s?(?:\p{Sc}\s?|[A-Z]{3}\s)?\d[\d.,' \u00a0]*\)?\s?(?:%|\p{Sc}|[A-Z]{3})?$/u;
 const ITEM = /^(\s*)(?:([-*+•])|(\d{1,4})[.)])\s+(.*)$/;
 
 /** The blocks of a text in Markdown. What it does not know stays as the text that it is; nothing is dropped. */
 export function blocksOf(markdown: string): Block[] {
-  const lines = markdown.replaceAll('\r\n', '\n').replaceAll('\t', '    ').split('\n');
+  const lines = withoutUnseen(markdown).replaceAll('\r\n', '\n').replaceAll('\t', '    ').split('\n');
   const blocks: Block[] = [];
   let open: string[] = [];
   const close = (): void => {
@@ -155,12 +155,9 @@ export function blocksOf(markdown: string): Block[] {
         rows.push(cellsOf(lines[++i] ?? ''));
       const width = Math.max(header.length, ...rows.map((r) => r.length));
       const full = (r: readonly string[]): string[] => Array.from({ length: width }, (_, k) => r[k] ?? '');
-      const right = full(marks).map((m, k) => {
-        const filled = rows.map((r) => r[k] ?? '').filter((c) => c !== '');
-        return /-:$/.test(m)
-          ? !m.startsWith(':')
-          : filled.length > 0 && filled.every((c) => FIGURE.test(c.replaceAll('*', '')));
-      });
+      const right = full(marks).map((m, k) =>
+        /-:$/.test(m) ? !m.startsWith(':') : areFigures(rows.map((r) => r[k] ?? '')),
+      );
       blocks.push({
         is: 'table',
         header: full(header).map(piecesOf),
