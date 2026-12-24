@@ -3,13 +3,14 @@ import { XinuError } from '../errors.ts';
 import type { AccountKind } from '../policy/types.ts';
 import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
-import type { Action, DesktopTarget, EffectSpec, LimitName, Run } from './types.ts';
+import type { Reader } from './rows.ts';
+import type { Action, AutomationWork, DesktopTarget, EffectSpec, LimitName, Run } from './types.ts';
 
 /** What other modules hand the engine in `wire`. Every one of these lists closes with it. */
 const specs = new Registry<string, EffectSpec>('effect');
 const hooks = new Registry<string, Hook>('action hook');
 const sweepers = new Registry<string, (runId: string) => Promise<void>>('archive hook');
-const gates = new Registry<'automation', { fn: AutomationGate; accounts?: (run: Run) => string[] }>('gate');
+const gates = new Registry<'automation', { fn: AutomationGate } & AutomationParts>('gate');
 const desktopTargets = new Registry<AccountKind, DesktopTarget>('desktop target');
 const mandateLimits = new Registry<string, OnMandateLimit>('hook of a balance');
 export const jobs = new Registry<string, Job>('job');
@@ -23,6 +24,13 @@ interface Hook {
 /** A balance of a mandate is reached, in the transaction that refuses a request for it. */
 export type OnMandateLimit = (t: Tx, mandateId: string, limit: LimitName) => void;
 export type AutomationGate = (t: Tx, run: Run) => string | null;
+type AutomationRun = Pick<Run, 'bot' | 'automation' | 'occurrenceId'>;
+export interface AutomationParts {
+  /** The accounts that an automation names: its runs wait for the first try of their modules. */
+  accounts?: (run: Run) => string[];
+  /** Null when there is no such automation any more: its runs then have nothing. */
+  work?: (r: Reader, run: AutomationRun) => AutomationWork | null;
+}
 export interface Job {
   schedule: string;
   fn: () => Promise<void>;
@@ -104,13 +112,21 @@ export const limitHooks = (): OnMandateLimit[] =>
   mandateLimits.keys().flatMap((k) => mandateLimits.get(k) ?? []);
 
 /** Answers null, or why a run of this automation may not start. */
-export function setAutomationGate(fn: AutomationGate, accounts?: (run: Run) => string[]): void {
-  gates.add('automation', { fn, ...(accounts === undefined ? {} : { accounts }) });
+export function setAutomationGate(fn: AutomationGate, parts: AutomationParts = {}): void {
+  gates.add('automation', { fn, ...parts });
 }
 export const automationGate = (): AutomationGate | undefined => gates.get('automation')?.fn;
-/** The accounts that an automation names: its runs wait for the first try of their modules. */
-export const automationAccounts = (): ((run: Run) => string[]) | undefined =>
-  gates.get('automation')?.accounts;
+export const automationAccounts = (): AutomationParts['accounts'] => gates.get('automation')?.accounts;
+const NO_WORK: AutomationWork = {
+  ...{ tools: [], perRunMicro: 0, model: 'background', models: [] },
+  labels: { spaces: [], private: false, untrusted: false, privateSources: [] },
+};
+/** Null for a run that no automation began. */
+export function automationWork(r: Reader, run: AutomationRun): AutomationWork | null {
+  if (run.automation === undefined) return null;
+  const { work } = gates.get('automation') ?? {};
+  return work === undefined ? NO_WORK : (work(r, run) ?? NO_WORK);
+}
 export const automationGateOwner = (): string | null => gates.moduleOf('automation');
 
 /** The one destination that these recipients have at an account of this kind; null when none or several fit. */

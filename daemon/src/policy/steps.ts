@@ -1,6 +1,7 @@
 import { sha256Hex, canonicalJson } from '@xinu/proto/signing';
 import type { JsonObject } from '@xinu/proto';
 import { countingTime } from '../engine/periods.ts';
+import { automationWork } from '../engine/registry.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { Case } from './case.ts';
@@ -17,6 +18,8 @@ const fired = (step: Fired['step'], ruleId: string): Fired => ({ step, ruleId })
 
 /** Writes that only speak to the owner, and so go on in `read_only`. */
 const TO_OWNER = new Set(['ask_owner', 'send_card']);
+/** Looking for a tool gives none. */
+const ALWAYS_THERE = new Set([...TO_OWNER, 'tool_search']);
 
 /** A refusal of an action that has no subject names its exact target. */
 export const exactTarget = (target: JsonObject): JsonObject => ({
@@ -62,6 +65,7 @@ function settingBlock(c: Case): Fired | null {
     return fired(3, 'mode.read_only');
   if (c.account !== null && (c.account.paused || c.account.removing)) return fired(3, 'account.paused');
   if (!mayUse(c, run.bot)) return fired(3, 'bot_permission');
+  if (!inAutomation(c)) return fired(3, 'automation_tools');
   // A child has no more than each of those that asked for it.
   for (let up = run.parentId; up !== undefined;) {
     const parent = findRun(t, up);
@@ -76,6 +80,14 @@ function settingBlock(c: Case): Fired | null {
 /** Whether anything in this context belongs to a space whose text goes to no search and no page reader (R-266). */
 const staysHere = (c: Case): boolean =>
   [c.run.space, ...c.a.labels.spaces].some((space) => isLocalOnly(c.t, space));
+
+/** What an automation began has the tools that its version names and what tells the owner, and so has all below it. */
+function inAutomation(c: Case): boolean {
+  const { a, t, run } = c;
+  const root = run.rootId === run.id ? run : findRun(t, run.rootId);
+  const work = root === null ? null : automationWork(t, root);
+  return work === null || ALWAYS_THERE.has(a.tool) || names(work.tools, a.tool, a.operation);
+}
 
 /** A server's tools are the bot's only when it may use the server, reads included (L28a). */
 function mayUse(c: Case, bot: string): boolean {

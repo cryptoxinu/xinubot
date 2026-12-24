@@ -2,6 +2,7 @@ import type { HomeRepo } from '../bots/home-repo.ts';
 import type { Roster } from '../bots/roster.ts';
 import type { idMaker } from '../ids.ts';
 import type { Logger } from '../log.ts';
+import type { ModelControl } from '../models/types.ts';
 import type { Mandates } from '../policy/mandates/index.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Store } from '../store/index.ts';
@@ -20,6 +21,7 @@ export interface Parts {
   roster: () => Pick<Roster, 'find'>;
   mandates: () => Mandates;
   blobs: () => BlobStore;
+  modelControl: () => Pick<ModelControl, 'profiles' | 'choices'> | null;
   /** L89c. */
   taskForm: () => TaskForm | null;
 }

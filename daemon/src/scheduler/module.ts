@@ -2,7 +2,8 @@ import { join } from 'node:path';
 import { idMaker } from '../ids.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { setAutomationGate } from '../engine/module.ts';
-import type { Run } from '../engine/types.ts';
+import type { Reader } from '../engine/rows.ts';
+import type { AutomationWork, Run } from '../engine/types.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { Tx } from '../store/index.ts';
 import { developerTools } from '../tools/shell/developer.ts';
@@ -10,7 +11,7 @@ import { type AutomationId, accountsOf } from './automation.ts';
 import { AutomationFiles } from './digest.ts';
 import type { TaskForm } from './forms.ts';
 import { type Holds, StoredHolds, inForce } from './holds.ts';
-import { type Fired, type Firing, fire } from './occurrences.ts';
+import { type Fired, type Firing, fire, foldedIn, labelsOfAll } from './occurrences.ts';
 import { Outcomes } from './outcomes.ts';
 import { judge } from './right.ts';
 import { findAutomation, readOccurrence } from './rows.ts';
@@ -38,12 +39,14 @@ export interface SchedulerOptions {
 /** Work that begins by itself: reminders, jobs and prompts, at their time or when something happens. */
 export function schedulerModule(o: SchedulerOptions): DaemonModule {
   let scheduler: Scheduler | null = null;
+  let bots = (): Promise<unknown> => Promise.resolve();
   const pulse = (): void => scheduler?.pulse();
   return {
     name: 'scheduler',
     core: false,
     requires: ['engine', 'homeRepo', 'roster', 'proposals', 'mandates', 'blobs', 'hostSample'],
     wire(h) {
+      bots = () => h.need('bots');
       const p = partsOf(h, o);
       const holds = new StoredHolds(p, pulse);
       const versions = new Versions(p, { proposals: () => h.port('proposals'), holds });
@@ -54,7 +57,12 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       h.provide('automationApplier', versions);
       h.provide('automationDigests', versions);
       h.provide('holds', holds);
-      h.provide('fire', (t, id, f) => fire(p, t, id, f));
+      h.provide('fire', (t, id, f) => {
+        const how = fire(p, t, id, f);
+        // It looks after this transaction, and finds nothing when that is rolled back.
+        pulse();
+        return how;
+      });
       h.extend('homeRepo', (home) => home.onChange((t, c, info) => versions.fileChanged(t, c, info)));
       h.extend('mandates', (m) => {
         m.onStop((t, id) => {
@@ -62,15 +70,17 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           for (const r of rows) holds.add(t, { bot: String(r['bot']), slug: String(r['slug']) }, 'mandate');
         });
       });
-      setAutomationGate(
-        (t, run) => whyNot(p, t, run),
-        (run) => accountsIn(p, run),
-      );
+      setAutomationGate((t, run) => whyNot(p, t, run), {
+        accounts: (run) => accountsIn(p, run),
+        work: (r, run) => workOf(p, r, run),
+      });
     },
-    work(_, attempt) {
+    async work(_, attempt) {
+      // Before it the bots are not there, and their work would look as if it were nobody's.
+      await bots();
+      if (attempt.signal.aborted) return;
       scheduler?.begin();
       attempt.signal.addEventListener('abort', () => void scheduler?.close(), { once: true });
-      return Promise.resolve();
     },
     stop: () => scheduler?.close() ?? Promise.resolve(),
   };
@@ -88,6 +98,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts {
     ...{ store: () => h.store, clock: h.clock, log: () => h.log, newId: idMaker(h.clock) },
     ...{ home: () => h.port('homeRepo'), files: new AutomationFiles(join(o.dir.root, 'home')) },
     ...{ roster: () => h.port('roster'), mandates: () => h.port('mandates'), blobs: () => h.port('blobs') },
+    modelControl: () => h.optional('modelControl'),
     ...{ taskForm: () => h.optional('taskForm'), runTask: () => h.optional('taskRunner') },
     ...{ scripts: () => scripts, fetchPage: () => h.optional('fetchPage') },
     ...{ probe: () => h.port('hostSample'), notify: (threadId) => h.port('engine').notify(threadId) },
@@ -109,3 +120,18 @@ const accountsIn = (p: SchedulerParts, run: Run): string[] => {
   const a = p.store().readTx((r) => inForce(p, r, { bot: run.bot, slug }));
   return a === null ? [] : accountsOf(a);
 };
+
+function workOf(
+  p: SchedulerParts,
+  r: Reader,
+  { bot, automation: slug, occurrenceId }: Pick<Run, 'bot' | 'automation' | 'occurrenceId'>,
+): AutomationWork | null {
+  const s = slug === undefined ? null : findAutomation(r, { bot, slug });
+  const a = s === null ? null : inForce(p, r, s);
+  if (s === null || a === null) return null;
+  const o = occurrenceId === undefined ? [] : foldedIn(r, readOccurrence(r, occurrenceId));
+  return {
+    ...{ tools: a.tools, perRunMicro: a.budget.perRunMicro, model: a.model, models: a.models ?? [] },
+    labels: labelsOfAll(o, s.labels),
+  };
+}

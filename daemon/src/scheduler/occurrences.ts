@@ -6,7 +6,7 @@ import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { jsonBlob } from '../tools/stored.ts';
 import type { Automation, AutomationId } from './automation.ts';
-import { isTimed } from './automation.ts';
+import { followsOwner, isTimed } from './automation.ts';
 import { type Firing as DueTime, decide } from './missed.ts';
 import type { Parts } from './parts.ts';
 import {
@@ -140,10 +140,9 @@ export function advance(p: Parts, t: Tx, s: Stored, a: Automation, owner: string
 
 /** Writes when the clock starts it next. One that goes with its owner keeps the zone in which that was worked out. */
 export function setNext(t: Tx, id: AutomationId, a: Automation, next: DueTime | null): void {
-  const follows = a.trigger.kind === 'cron' && a.trigger.tz === 'owner';
   patchStored(t, id, {
     ...{ nextDueAt: next?.at ?? null, nextKey: next?.key ?? null },
-    zone: next !== null && follows ? next.zone : null,
+    zone: next !== null && followsOwner(a.trigger) ? next.zone : null,
   });
 }
 

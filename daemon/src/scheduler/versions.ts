@@ -26,6 +26,7 @@ import { type CostLine, costLine } from './cost-line.ts';
 import { refOf } from './digest.ts';
 import { formOf, requireForm } from './forms.ts';
 import { type StoredHolds, inForce } from './holds.ts';
+import { lostModels } from './models.ts';
 import { nextFiring, nextTimes } from './missed.ts';
 import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
@@ -136,6 +137,9 @@ export class Versions implements Automations, AutomationDigests {
     }
     // A reminder may come at any minute (rule 53).
     if (findJob(a.job?.runner ?? '')?.onTime !== true) requireForm(a, formOf(a, bot, this.#p.taskForm()));
+    const [lost] = lostModels(this.#p, a);
+    if (lost !== undefined)
+      refuse(`no work without the owner can use ${lost.provider}/${lost.model}`, 'models');
     if (a.expiresAt !== undefined && a.expiresAt <= this.#p.clock.now())
       refuse('it would be over before it begins', 'expiresAt');
     for (const id of accountsOf(a)) {

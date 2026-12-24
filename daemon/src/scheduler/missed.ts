@@ -1,4 +1,4 @@
-import type { Automation, TimeTrigger } from './automation.ts';
+import { type Automation, type TimeTrigger, followsOwner } from './automation.ts';
 import { hasFixedHours, nextCron, wallAt } from './cron.ts';
 
 const MINUTE = 60_000;
@@ -35,7 +35,12 @@ export function nextFiring(
   last: string | null = null,
 ): Firing | null {
   const zone = zoneOf(t, owner);
-  if (t.kind === 'once') return t.at > after ? { at: t.at, key: `t:${t.at}`, zone } : null;
+  if (t.kind === 'once') {
+    const { wall } = t;
+    const due = wall === undefined ? t.at : wallAt(wall, owner);
+    const is = { at: due, key: wall === undefined ? `t:${due}` : `l:${wall}`, zone };
+    return due > after && is.key !== last ? is : null;
+  }
   const named = t.tz === 'owner' && hasFixedHours(t.expr);
   const before = named ? wallOf(last) : null;
   for (let from = after; ;) {
@@ -54,7 +59,7 @@ export function moved(
   owner: string,
   now: number,
 ): Firing | null {
-  if (t.kind === 'once' || t.tz !== 'owner') return { ...waits, zone: zoneOf(t, owner) };
+  if (!followsOwner(t)) return { ...waits, zone: zoneOf(t, owner) };
   const wall = wallOf(waits.key);
   if (wall !== null) return { at: wallAt(wall, owner), key: waits.key, zone: owner };
   // What was due in the old zone already is still to be done.

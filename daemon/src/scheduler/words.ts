@@ -1,6 +1,6 @@
 import type { Trigger } from './automation.ts';
 import { oftenWords } from './cost-line.ts';
-import { parseCron } from './cron.ts';
+import { parseCron, wallAt } from './cron.ts';
 import { zoneOf } from './missed.ts';
 import { triggerOf } from './registries.ts';
 
@@ -47,7 +47,8 @@ const ordinal = (n: number): string => {
 
 /** When it runs, for a sheet and a list row. */
 export function whenWords(t: Trigger, owner: string): string {
-  if (t.kind === 'once') return `once, on ${timeWords(t.at, owner)}`;
+  if (t.kind === 'once')
+    return `once, on ${timeWords(t.wall === undefined ? t.at : wallAt(t.wall, owner), owner)}`;
   if (t.kind !== 'cron') return triggerOf(t.kind).describe(t);
   const zone = zoneOf(t, owner);
   const where = t.tz === 'owner' ? 'where you are' : `${placeOf(zone)} time`;

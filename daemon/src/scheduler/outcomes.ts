@@ -7,6 +7,7 @@ import type { Automation } from './automation.ts';
 import { dollars } from './cost-line.ts';
 import { count, deliver, deliveredBy } from './delivery.ts';
 import { type StoredHolds, inForce, tellIn } from './holds.ts';
+import { lostModels } from './models.ts';
 import { foldedIn, move, saveState, stateAccount } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { findJob, isOnTime } from './registries.ts';
@@ -18,7 +19,7 @@ import {
   patchStored,
   readOccurrence,
 } from './rows.ts';
-import { type Ended, queueRun, takePending } from './runs.ts';
+import { type Ended, type Wanted, queueRun, takePending } from './runs.ts';
 import type { Versions } from './versions.ts';
 import type { Found } from './works.ts';
 
@@ -64,14 +65,23 @@ export class Outcomes {
         return null;
       }
       const context = found.context === undefined ? {} : { context: found.context };
-      return queueRun(this.#p, t, f, { task: f.a.prompt ?? '', ...context, ...state });
+      return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...state });
     }
     if (found.wake !== undefined)
-      return queueRun(this.#p, t, f, { task: JUDGE, context: found.wake.context, ...state });
+      return this.#ask(t, f, { task: JUDGE, context: found.wake.context, ...state });
     const cards = found.result === 'nothing' ? [] : cardsOf(found);
     const ids = deliver(this.#p, t, f, cards);
     this.#well(t, f, ids.length === 0 ? 'nothing_to_do' : 'done', ids.length, found.state);
     findJob(f.a.job?.runner ?? '')?.ended?.(t, o, f.a.job?.params ?? {}, ids[0] ?? null);
+    return null;
+  }
+
+  /** One whose own model is gone asks no other in its place: it says so and stands still. */
+  #ask(t: Tx, f: Fired, w: Wanted): string | null {
+    const [o] = f.all;
+    if (o === undefined || lostModels(this.#p, f.a).length === 0) return queueRun(this.#p, t, f, w);
+    move(this.#p, t, o.id, 'skipped', { reason: 'model' });
+    this.#holds.add(t, f.s, 'model');
     return null;
   }
 

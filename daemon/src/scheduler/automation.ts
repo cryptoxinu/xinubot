@@ -1,7 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { XinuError } from '../errors.ts';
-import type { JSONSchema } from '../models/types.ts';
+import type { JSONSchema, ModelRef } from '../models/types.ts';
 import { argsFault } from '../tools/schema.ts';
 import { parseCron } from './cron.ts';
 
@@ -32,6 +32,8 @@ export interface Automation {
   tools: string[];
   budget: { perRunMicro: number; perDayMicro: number };
   model: 'background' | 'primary';
+  /** Its own choice, in the order in which they are asked. When none of them is there any more, it stands still. */
+  models?: ModelRef[];
   missed: 'run_once' | 'skip';
   priority: Priority;
   stopAfterResults?: number;
@@ -65,7 +67,8 @@ type Extract =
 type Filter = { field: string; op: 'contains' | 'equals' | 'above' | 'below'; value: string | number }[];
 export type Trigger =
   | { kind: 'cron'; expr: string; tz: string; window?: number }
-  | { kind: 'once'; at: number }
+  /** `local`: `2027-01-19T09:00`, for a time on the clock of the owner that goes with them. */
+  | { kind: 'once'; at: number; wall?: string }
   | { kind: 'webhook'; hook: string }
   | { kind: 'file'; path: InFolder }
   | { kind: 'tracker'; space: string; collection: string; when: When }
@@ -84,6 +87,9 @@ export type Trigger =
 export type TriggerKind = Trigger['kind'];
 export type TimeTrigger = Trigger & { kind: 'cron' | 'once' };
 export const isTimed = (t: Trigger): t is TimeTrigger => t.kind === 'cron' || t.kind === 'once';
+/** Whether its times are those on the clock of the owner, wherever they are. */
+export const followsOwner = (t: Trigger): boolean =>
+  t.kind === 'cron' ? t.tz === 'owner' : t.kind === 'once' && t.wall !== undefined;
 export const isScript = (g: Script | Builtin | undefined): g is Script => g !== undefined && 'source' in g;
 
 const text = (maxLength: number, minLength = 1): JSONSchema => ({ type: 'string', minLength, maxLength });
@@ -122,7 +128,7 @@ const YES: JSONSchema = { const: true };
 /** One shape for each kind, so that what is wrong is told of the kind that was meant. */
 const TRIGGERS: Readonly<Record<TriggerKind, JSONSchema>> = {
   cron: only({ kind: text(20), expr: text(200), tz: text(64), window: int(1, MINUTES_A_YEAR) }, 'window'),
-  once: only({ kind: text(20), at: int(0) }),
+  once: only({ kind: text(20), at: int(0), wall: text(16) }, 'wall'),
   webhook: only({ kind: text(20), hook: slug }),
   file: only({ kind: text(20), path: inFolder }),
   tracker: only({
@@ -182,12 +188,18 @@ export const AUTOMATION: JSONSchema = only(
     brief: YES,
     tools: { type: 'array', items: text(128), maxItems: 100, uniqueItems: true },
     budget: only({ perRunMicro: int(0, MICRO_MAX), perDayMicro: int(0, MICRO_MAX) }),
-    ...{ model: oneOf('background', 'primary'), missed: oneOf('run_once', 'skip') },
+    model: oneOf('background', 'primary'),
+    models: {
+      ...{ type: 'array', minItems: 1, maxItems: 5 },
+      description: 'Only when the owner names a model for this work. Otherwise leave it out.',
+      items: only({ provider: text(64), model: text(200), profile: text(64) }, 'profile'),
+    },
+    missed: oneOf('run_once', 'skip'),
     priority: oneOf('low', 'normal', 'high'),
     ...{ stopAfterResults: int(1, 10_000), expiresAt: int(0) },
     provenance: oneOf('user', 'bot', 'template', 'imported', 'system'),
   },
-  ...['prompt', 'script', 'job', 'task', 'why', 'gate', 'brief', 'stopAfterResults', 'expiresAt'],
+  ...['prompt', 'script', 'job', 'task', 'why', 'gate', 'brief', 'stopAfterResults', 'expiresAt', 'models'],
 );
 const GATE_BUILTIN = only({ builtin: text(64), params: free });
 
@@ -210,6 +222,8 @@ function checkTrigger(v: unknown, field: string, inGroup = false): void {
   if (t.kind === 'cron') {
     parseCron(t.expr);
     requireZone(t.tz);
+  } else if (t.kind === 'once') {
+    if (t.wall !== undefined) requireWall(t.wall);
   } else if (t.kind === 'group') {
     if (inGroup) refuse('a group holds no other group', field);
     t.any.forEach((member, i) => checkTrigger(member, `${field}.any[${i}]`, true));
@@ -217,6 +231,14 @@ function checkTrigger(v: unknown, field: string, inGroup = false): void {
     fits(named(SOURCES, (t.source as { type?: unknown }).type), t.source, `${field}.source`);
     fits(named(EXTRACTS, (t.extract as { type?: unknown }).type), t.extract, `${field}.extract`);
   }
+}
+function requireWall(wall: string): void {
+  try {
+    if (Temporal.PlainDateTime.from(wall).toString({ smallestUnit: 'minute' }) === wall) return;
+  } catch {
+    // It is refused below.
+  }
+  refuse(`"${wall}" is no local time such as 2027-01-19T09:00`, 'trigger.wall');
 }
 export function requireZone(tz: string): void {
   if (tz === 'owner') return;
@@ -245,6 +267,7 @@ export function readAutomation(v: unknown): Automation {
     refuse('the morning card has a prompt and is pushed', 'brief');
   if (a.budget.perRunMicro > a.budget.perDayMicro) refuse('one run may not cost more than a day', 'budget');
   if (a.prompt !== undefined && a.budget.perRunMicro === 0) refuse('a prompt needs a budget', 'budget');
+  if (a.prompt === undefined && a.models !== undefined) refuse('only a prompt has a model', 'models');
   if (a.prompt === undefined && a.task === undefined && a.tools.length > 0)
     refuse('only a prompt or a task has tools', 'tools');
   try {

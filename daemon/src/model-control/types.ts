@@ -4,7 +4,7 @@ import type { ModelRef, Skipped } from '../models/types.ts';
 export const ROLES = ['talk', 'write_out', 'background', 'vision'] as const;
 export type Role = (typeof ROLES)[number];
 
-/** Whose choice it is, narrow to wide (R-148). An automation has no place for a choice of its own yet. */
+/** Whose choice it is, narrow to wide (R-148). That of an automation is in its file, and signed with it. */
 export const SCOPES = ['message', 'thread', 'bot', 'space', 'everyone'] as const;
 export type Scope = (typeof SCOPES)[number];
 

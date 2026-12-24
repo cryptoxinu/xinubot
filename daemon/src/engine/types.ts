@@ -52,6 +52,18 @@ export interface Run {
   mandate?: string;
 }
 
+/** What the version in force of an automation gives its runs (L19, rules 19 to 22). */
+export interface AutomationWork {
+  /** `<tool>`, `<tool>.<operation>` or `mcp:<server>`. Its runs have no others, beside those that tell the owner. */
+  tools: string[];
+  perRunMicro: number;
+  model: 'background' | 'primary';
+  /** Its own choice of models, in their order. Empty: that of its bot. */
+  models: { provider: string; model: string; profile?: string }[];
+  /** What a run begins with, since its session knows nothing of the one before. */
+  labels: Labels;
+}
+
 /** A row of `steps`. */
 export interface Step {
   id: string;

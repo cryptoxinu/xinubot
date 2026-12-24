@@ -29,10 +29,10 @@ const ownHits = (t: Tool): FoundTool[] =>
     parameters: t.operations[operation]?.schema ?? {},
   }));
 
-/** `mayUse`: whether this bot may use that operation of that tool. */
+/** `mayUse`: whether this run may use that operation of that tool. */
 export function toolSearch(o: {
   tools: Tools;
-  mayUse: (bot: string, tool: string, operation: string) => boolean;
+  mayUse: (ctx: Pick<ToolContext, 'bot' | 'runId'>, tool: string, operation: string) => boolean;
   log: () => Logger;
 }): Tool {
   async function search(query: string, limit: number, ctx: ToolContext): Promise<ToolResult> {
@@ -51,7 +51,7 @@ export function toolSearch(o: {
       }),
     );
     const found = [...own, ...others.flat()]
-      .filter((f) => o.mayUse(ctx.bot, f.name, f.operation))
+      .filter((f) => o.mayUse(ctx, f.name, f.operation))
       .map((f) => ({ f, n: score(query, f) }))
       .filter(({ n }) => n > 0)
       .sort((a, b) => b.n - a.n || (a.f.name + a.f.operation < b.f.name + b.f.operation ? -1 : 1))

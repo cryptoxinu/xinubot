@@ -1,5 +1,6 @@
 import type { ErrorBody, Labels } from '@xinu/proto';
-import type { ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
+import { automationWork } from '../engine/module.ts';
+import type { AutomationWork, ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
 import { LeaseLost, LegEnded, type LimitName } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError, errorFields } from '../errors.ts';
@@ -86,7 +87,8 @@ export class Worker implements RunWorker {
       ?.load(run.id)
       .catch((e: unknown) => log().error('runtime.citations', e));
 
-    let session = await this.#session(ctx);
+    const work = this.#p.store().readTx((r) => (run.parentId === undefined ? automationWork(r, run) : null));
+    let session = await this.#session(ctx, work);
     const history = await contexts.load(session, run.id).catch(async (e: unknown) => {
       if (!isGone(e)) throw e;
       session = await this.#open(ctx, 'purge', null);
@@ -102,7 +104,9 @@ export class Worker implements RunWorker {
     const runtime = make();
     const interrupt = (): void => runtime.interrupt();
     ctx.signal.addEventListener('abort', interrupt, { once: true });
-    const tail = await contexts.tail(run.threadId);
+    const last = await contexts.tail(run.threadId);
+    // The firing before it is no conversation that this one goes on with.
+    const tail = work !== null && last?.runId !== run.id ? null : last;
     const reader = new Inbox(this.#p, ctx, runtime, { tail, from: session.fromSeq });
     ctx.onSteer(() => reader.look());
     try {
@@ -224,7 +228,8 @@ export class Worker implements RunWorker {
 
   // -- Which session
 
-  async #session(ctx: RunContext): Promise<Session> {
+  async #session(ctx: RunContext, work: AutomationWork | null): Promise<Session> {
+    if (work !== null && !this.#hasBegun(ctx.run)) return this.#open(ctx, 'reset', null, work);
     let current: Session | null;
     try {
       current = await this.#p.sessions.current(ctx.run.threadId);
@@ -234,6 +239,11 @@ export class Worker implements RunWorker {
     }
     if (current === null) return this.#open(ctx, 'new', null);
     return this.#wasQuiet(ctx.run, current) ? this.#open(ctx, 'idle', current) : current;
+  }
+
+  #hasBegun({ id }: Run): boolean {
+    const step = 'SELECT 1 AS n FROM steps WHERE run_id = ? LIMIT 1';
+    return this.#p.store().readTx((r) => r.prepare(step).get([id])) !== undefined;
   }
 
   /** The owner writes again after a quiet time, and nothing else is under way in the thread. */
@@ -256,20 +266,26 @@ export class Worker implements RunWorker {
     });
   }
 
-  async #open(ctx: RunContext, reason: SessionReason, before: Session | null): Promise<Session> {
+  /** `work`: a firing of an automation knows nothing of the one before but what was saved, and has no label of it. */
+  async #open(
+    ctx: RunContext,
+    reason: SessionReason,
+    before: Session | null,
+    work: AutomationWork | null = null,
+  ): Promise<Session> {
     const { sessions, labels } = this.#p;
     const { id: runId, threadId, bot, space } = ctx.run;
     // The blobs of the old one can go at any time before the new one stands.
-    const old = reason === 'new' ? null : await this.#before(ctx.run, before);
+    const old = reason === 'new' || work !== null ? null : await this.#before(ctx.run, before);
     const { prefix, labels: fixed } = await sessions.build(bot, space);
     const opening = old === null ? null : await openingAfter(this.#p, { threadId, runId, ...old });
     const carried = unionLabels(
-      opening === null ? labels.read(threadId).labels : labelsOf(opening.entries),
+      work?.labels ?? (opening === null ? labels.read(threadId).labels : labelsOf(opening.entries)),
       fixed,
     );
     let session: Session | null = null;
     ctx.commit((t) => {
-      if (opening !== null) labels.startSession(t, threadId, carried);
+      if (opening !== null || work !== null) labels.startSession(t, threadId, carried);
       labels.add(t, threadId, fixed, '');
       session = sessions.open(t, {
         ...{ threadId, reason: old?.gone === true ? 'purge' : reason, prefix, labels: carried },
