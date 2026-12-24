@@ -144,7 +144,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
   h.extend('toolRegistry', (r) =>
     r.register(
       botAdmin({
-        ...{ ...makers, store, blobs, redactor, repo: home, edits, proposals },
+        ...{ ...makers, store, blobs, redactor, repo: home, edits, proposals, policy },
         ...{ labels: () => h.port('labels'), workspaces: join(dir.root, 'workspaces') },
       }),
     ),

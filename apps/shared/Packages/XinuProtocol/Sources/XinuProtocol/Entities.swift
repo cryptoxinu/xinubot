@@ -1113,9 +1113,9 @@ public struct BotRecord: Codable, Sendable, Equatable {
   public var state: State
   public var primary: Bool
   public var spaces: [Slug]
-  public var look: JSONValue?
+  public var look: BotLook?
 
-  public init(slug: Slug, name: String, state: State, primary: Bool, spaces: [Slug], look: JSONValue? = nil) {
+  public init(slug: Slug, name: String, state: State, primary: Bool, spaces: [Slug], look: BotLook? = nil) {
     self.slug = slug
     self.name = name
     self.state = state
@@ -1149,6 +1149,21 @@ public struct BotRecord: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+/// By the names that the design gives them. One that a client does not know it draws as a plain shape.
+public struct BotLook: Codable, Sendable, Equatable {
+  public var shape: String
+  public var colour: String
+  public var picture: Sha256?
+  public var gone: Bool?
+
+  public init(shape: String, colour: String, picture: Sha256? = nil, gone: Bool? = nil) {
+    self.shape = shape
+    self.colour = colour
+    self.picture = picture
+    self.gone = gone
   }
 }
 

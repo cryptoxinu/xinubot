@@ -83,6 +83,39 @@ export const spaceOf = (path: string): string | null => /^spaces\/([^/]+)\//.exe
 export const foldedName = (name: string): string =>
   name.normalize('NFKC').toUpperCase().toLowerCase().normalize('NFKC');
 
+/** The names of files and of their folders, each in the one form in which two of them are the same. */
+export class TakenNames {
+  readonly #names = new Map<string, { name: string; isFile: boolean }>();
+
+  take(path: string): void {
+    for (const [key, name] of namesOf(path)) if (!this.#names.has(key)) this.#names.set(key, name);
+  }
+  /** Throws for a path that differs from one that is there in the form of its letters alone, or would be both kinds. */
+  requireFree(path: string): void {
+    for (const [key, { name, isFile }] of namesOf(path)) {
+      const known = this.#names.get(key);
+      if (known === undefined) continue;
+      if (known.name !== name)
+        throw new XinuError('conflict', 'a file with this name is there in other letters', {
+          path: known.name,
+        });
+      if (known.isFile !== isFile)
+        throw new XinuError('conflict', 'a file and a folder cannot have the same name', { path: name });
+    }
+  }
+  add(path: string): void {
+    this.requireFree(path);
+    this.take(path);
+  }
+}
+function namesOf(path: string): [string, { name: string; isFile: boolean }][] {
+  const parts = path.split('/');
+  return parts.map((_, i) => {
+    const name = parts.slice(0, i + 1).join('/');
+    return [foldedName(name), { name, isFile: i === parts.length - 1 }];
+  });
+}
+
 /** The folder that holds them all, or the one file. */
 export function commonPath(paths: readonly string[]): string {
   const [first = '', ...rest] = paths;

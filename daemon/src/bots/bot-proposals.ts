@@ -1,6 +1,7 @@
 import type { Json, Labels } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
+import { readBot } from './bot-file.ts';
 import { spacesOfFiles } from './file-spaces.ts';
 import { shownDiff } from './long-diff.ts';
 import { type Makers, type NewBot, makeBot, newFrom, requireNew, shortOfNew, textOfNew } from './new-bot.ts';
@@ -18,12 +19,13 @@ export function queueRecipe(
     ...{ spaces: [], private: false, untrusted: true, privateSources: [] },
   };
   const text = textOfNew(r.bot);
+  const { name } = readBot(r.bot.files.find((f) => f.path.endsWith('/BOT.yaml'))?.text ?? '').file;
   return o.proposals().queue(t, {
     ...{ kind: 'recipe', target: `bots/${r.bot.slug}`, diff: text, short: shortOfNew(r.bot) },
     ...{ origin: 'imported', tainted: true, labels, change: { recipeBlob: r.blob, text }, same: text },
     spaces: spacesOfFiles(t, { home: o.home(), roster: o.roster }, r.bot.files, r.spaces),
     source: { import: 'recipe', recipeBlob: r.blob, leftOut: r.skipped as unknown as Json },
-    oneLine: `A new bot from a file: ${r.bot.slug}`,
+    oneLine: `A new bot from a file: ${r.bot.slug}, with the name ${name}`,
   });
 }
 

@@ -11,6 +11,7 @@ import { requireSeeded } from './edits.ts';
 import { diffOf } from './git/lines.ts';
 import { filesOf } from './folder-text.ts';
 import { linesOfFiles } from './long-diff.ts';
+import { requireOwnName } from './like-names.ts';
 import type { Actor, CommitInfo, HomeFile, HomeRepo } from './home-repo.ts';
 import { type Rights, rightKey } from './rights.ts';
 import { type Roster, recordOf } from './roster.ts';
@@ -39,9 +40,10 @@ const diffsOf = ({ files }: NewBot): { path: string; diff: string }[] =>
     .sort((a, b) => (a.path < b.path ? -1 : 1))
     .map((f) => ({ path: f.path, diff: diffOf(f.path, null, f.text) }));
 function headOfNew({ slug, files }: NewBot): string {
-  const { says } = readBot(files.find((f) => f.path === `bots/${slug}/BOT.yaml`)?.text ?? '');
+  const { file, says } = readBot(files.find((f) => f.path === `bots/${slug}/BOT.yaml`)?.text ?? '');
   return [
     newBotLine(slug),
+    `Its name: ${file.name}\n`,
     ...itemsOf(slug, says).map(
       ({ key, value }) => `${itemLine('bot_permission', key, undefined, value, value.length > 0)}\n`,
     ),
@@ -95,6 +97,7 @@ export function requireNew(t: Pick<Tx, 'prepare'>, o: Makers, { slug, files }: N
     throw new XinuError('invalid_argument', 'a new bot begins in the mode ask and with nothing else', {
       field: 'mode',
     });
+  requireOwnName(t, o.roster, slug, file.name);
   o.roster.requireRoom(t, recordOf({ slug, file, rights, state: 'active' }));
 }
 

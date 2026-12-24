@@ -1,4 +1,11 @@
-import type { AutomationRef, Json, OwnerSigned, PolicyPendingAnswer, SignedAuthority } from '@xinu/proto';
+import type {
+  AutomationRef,
+  Json,
+  Labels,
+  OwnerSigned,
+  PolicyPendingAnswer,
+  SignedAuthority,
+} from '@xinu/proto';
 import { isLocalOnlyKey } from './settings.ts';
 import { canonicalJson, parseSignedBody, sha256Hex } from '@xinu/proto/signing';
 import { type Reader, epochOf, meta } from '../engine/rows.ts';
@@ -8,6 +15,7 @@ import type { AuditSink, Clock } from '../ports.ts';
 import type { Row, Tx } from '../store/index.ts';
 import type { Bots } from './bots.ts';
 import { sameJson } from './case.ts';
+import { settleCards } from './proposal-cards.ts';
 import { type RulesFile, settleEntries } from './file-state.ts';
 import type { LedgerPort } from '../gateway/ports.ts';
 import { proposalRecord } from '../gateway/records.ts';
@@ -27,6 +35,7 @@ import {
 } from './staging.ts';
 import type { AutomationDigests, Grants, OwnerBodyOf } from './types.ts';
 import {
+  type Asked,
   type FileChange,
   type FileLine,
   type Waiting,
@@ -83,6 +92,33 @@ export class PolicyChanges {
       ...this.#keep(t, waiting, itemsText(t, waiting)),
       ...(automations.length === 0 ? {} : { automations }),
     };
+  }
+
+  /**
+   * What a bot asks for in a talk. It waits as if the owner had begun it, with a card in that talk that leads to the
+   * sheet, and holds only when the owner signs it. The same wish of a talk is there once.
+   */
+  stageFor(t: Tx, given: readonly Json[], asked: Asked, labels: Labels): string {
+    const items = settingItems(given).map((i) => wholeEntry(t, i));
+    checkItems(t, items);
+    const isSame = (w: Waiting): boolean =>
+      w.of === 'items' && w.threadId === asked.threadId && sameJson(w.items, items);
+    const open = this.#waitingRows(t).find(({ w }) => isSame(w));
+    if (open !== undefined) return open.id;
+    const declined = t
+      .prepare(
+        `SELECT source FROM proposals WHERE kind = 'rule' AND state = 'rejected' AND json_extract(source, '$.runId') = ?`,
+      )
+      .all([asked.runId]);
+    if (declined.some((x) => isSame(JSON.parse(String(x['source'])) as Waiting)))
+      throw new XinuError('conflict', 'the owner did not want this', { reason: 'rejected_before' });
+    const waiting = { of: 'items' as const, items, policyVersion: policyVersion(t), ...asked };
+    const { pendingId, diff } = this.#keep(t, waiting, itemsText(t, waiting));
+    t.putCard({
+      ...{ kind: 'proposal', threadId: asked.threadId, runId: asked.runId, createdBy: 'engine', labels },
+      body: { proposalId: pendingId, diff, oneLine: asked.reason },
+    });
+    return pendingId;
   }
 
   /** A space that is kept on this Mac gives nobody more, so it holds at once (R-266). Off again is signed. */
@@ -185,7 +221,9 @@ export class PolicyChanges {
       throw new XinuError('invalid_argument', 'a rule holds no secret');
     // What was changed on the disk could have been changed by any program.
     const [origin, tainted] =
-      waiting.of === 'file' ? ['untrusted', 1] : ['again' in waiting ? 'system' : 'owner', 0];
+      waiting.of === 'file'
+        ? ['untrusted', 1]
+        : ['again' in waiting ? 'system' : 'runId' in waiting ? 'agent' : 'owner', 0];
     t.prepare(
       `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, wanted_count, state, created_at)
        VALUES (?, 'rule', ?, ?, ?, ?, ?, 0, 'open', ?)`,
@@ -330,9 +368,10 @@ export class PolicyChanges {
     return true;
   }
 
-  /** Those that wait, for `GET /policy`. */
-  waiting(r: Reader): Json[] {
-    return this.#waitingRows(r).map(({ id, w, diff, createdAt }) => {
+  /** Those that wait, for `GET /policy`. `sees`: whether this device may be told of it. */
+  waiting(r: Reader, sees: (id: string) => boolean): Json[] {
+    const rows = this.#waitingRows(r).filter(({ id }) => sees(id));
+    return rows.map(({ id, w, diff, createdAt }) => {
       const automations = this.#affected(r, itemsOf(w));
       return {
         ...{ pendingId: id, diff, diffDigest: sha256Hex(diff), createdAt, fromDisk: w.of === 'file' },
@@ -423,6 +462,7 @@ export class PolicyChanges {
   #settle(t: Tx, id: string, state: 'accepted' | 'rejected' | 'lapsed', by: string | null): void {
     t.prepare('UPDATE proposals SET state = ?, decided_by = ? WHERE id = ?').run([state, by, id]);
     this.#tell(t, 'proposal.resolved', id);
+    settleCards(t, id, state, by);
   }
 
   #tell(t: Tx, type: 'proposal.created' | 'proposal.resolved', id: string): void {

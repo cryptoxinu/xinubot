@@ -666,7 +666,15 @@ export interface BotRecord {
   state: "active" | "archived" | "invalid";
   primary: boolean;
   spaces: Slug[];
-  look?: Json;
+  look?: BotLook;
+}
+
+/** By the names that the design gives them. One that a client does not know it draws as a plain shape. */
+export interface BotLook {
+  shape: string;
+  colour: string;
+  picture?: Sha256;
+  gone?: boolean;
 }
 
 /** read:<threadId>, unsent:<threadId> or roster. */
@@ -2619,8 +2627,8 @@ export interface RecipeVoice {
 }
 
 export interface RecipeLook {
+  shape: string;
   colour: string;
-  symbol: string;
 }
 
 export interface RecipeProfile {

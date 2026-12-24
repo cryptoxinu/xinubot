@@ -48,7 +48,10 @@ const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, 
 /** The routes of the policy (rule 20). The gateway has checked who asks and, where one is needed, the signature. */
 export function mountPolicy(o: RouteParts): void {
   mount<RouteInput, Json>('GET /policy', {
-    handle: (t) => ok(policyOf(t, o.changes, o.clock.now())),
+    handle(t, _, c) {
+      const seen = new Visibility(t, c.deviceId);
+      return ok(policyOf(t, o.changes, o.clock.now(), (id) => seen.shows('proposalId', id)));
+    },
   });
 
   mount<RouteInput<PolicyPendingRequest>, PolicyPendingAnswer>('POST /policy/pending', {
@@ -203,7 +206,7 @@ function countsNow(r: Reader, row: Row, now: number): { counts: boolean; why?: s
 }
 
 /** What is in force and what waits, for the screen "Rules and grants". */
-function policyOf(r: Reader, changes: PolicyChanges, now: number): Json {
+function policyOf(r: Reader, changes: PolicyChanges, now: number, sees: (id: string) => boolean): Json {
   const items = itemsInForce(r).map((i) => {
     const { id, kind, key, value, since, revision, trust } = i;
     const why = trust === false ? 'unsigned' : 'signer_or_restore';
@@ -241,7 +244,7 @@ function policyOf(r: Reader, changes: PolicyChanges, now: number): Json {
     }));
   const all = {
     ...{ policyVersion: policyVersion(r), epoch: epochOf(r), hostApproval: hostMayApprove(r) },
-    ...{ items, grants, denials, pending: changes.waiting(r) },
+    ...{ items, grants, denials, pending: changes.waiting(r, sees) },
   };
   return JSON.parse(canonicalJson(all)) as Json;
 }

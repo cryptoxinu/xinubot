@@ -165,7 +165,8 @@ interface PurgePlace { name: string;                     // as in proto/INVENTOR
   derived?(refs: string[]): Promise<{ items: { ref: string; kind: string; at: number; preview: string }[];
     digests: string[] }>;
   hide?(t: Tx, refs: string[], tombstoneId: string, undone: boolean): void;
-  dropDeleted?(e: ServiceDeleteEntry): Promise<void> }   // the lane that owns the channel's table
+  dropDeleted?(e: ServiceDeleteEntry): Promise<void>;    // the lane that owns the channel's table
+  ofBot?(r: Reader, bot: string, space: string): string[] }   // what a bot has here in a space, purged with them (entry 300)
 ```
 L34 calls `reapply` for each line of these kinds, in ledger order, before the daemon listens, and with bare `refs`,
 meaning a purge, for ids an app brings through `/sync/ledger`, once L34 has checked their `proof`. No owner signature is

@@ -25,7 +25,7 @@ import {
   logChange,
   setMeta,
 } from './home-log.ts';
-import { botOf, commonPath, foldedName, requireLength, requirePath, spaceOf } from './home-paths.ts';
+import { TakenNames, botOf, commonPath, requireLength, requirePath, spaceOf } from './home-paths.ts';
 import { finishSwap, rewrite } from './rewrite.ts';
 import { packOf } from './transfer.ts';
 import { type Replaced, WorkFiles } from './work-files.ts';
@@ -508,22 +508,7 @@ function messageOf(c: HomeChange, paths: readonly string[], changeId: string): s
  * folder. A name that this change takes away still counts, as the files follow the change one by one.
  */
 function refuseTwins(there: Iterable<string>, changed: ReadonlyMap<string, string | null>): void {
-  const names = new Map<string, { name: string; isFile: boolean }>();
-  const add = (path: string, isAdded: boolean): void => {
-    const parts = path.split('/');
-    for (let i = 1; i <= parts.length; i++) {
-      const [name, isFile] = [parts.slice(0, i).join('/'), i === parts.length];
-      const key = foldedName(name);
-      const known = names.get(key);
-      if (known === undefined) names.set(key, { name, isFile });
-      else if (isAdded && known.name !== name)
-        throw new XinuError('conflict', 'a file with this name is there in other letters', {
-          path: known.name,
-        });
-      else if (isAdded && known.isFile !== isFile)
-        throw new XinuError('conflict', 'a file and a folder cannot have the same name', { path: name });
-    }
-  };
-  for (const path of there) add(path, false);
-  for (const [path, blob] of changed) if (blob !== null) add(path, true);
+  const names = new TakenNames();
+  for (const path of there) names.take(path);
+  for (const [path, blob] of changed) if (blob !== null) names.add(path);
 }

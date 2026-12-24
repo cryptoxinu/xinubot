@@ -140,7 +140,8 @@ interface ImportJob { importId: string; deviceId: string;                // the 
 | Operation | Parameters | Effect | Result |
 |---|---|---|---|
 | `create` | `slug`, `spaces[]`, and one of `starter` (a recipe slug), `recipeBlob` (SHA-256), or `name`, `soul`, `memory?`, `tools?[]`, `look?`, `model?`; `reason` (at most 300) | `external_effect`, floor | `{ status: 'created', slug, commit }` |
-| `propose_edit` | `bot`, `path`, `newText`, `baseCommit`, `reason` | `internal_write` | `{ status: 'queued', proposalId }` |
+| `read` | `bot?` (itself), `path?` | `read`, labels per result | without `path`: `{ bot, files: { path, commit }[] }`; with it: `{ bot, path, commit, text }` |
+| `propose_edit` | `bot`, `path`, `newText`, `baseCommit`, `reason` | `internal_write` | `{ status: 'queued', proposalId }`; for another `mode` alone `{ status: 'pending', pendingId }` |
 | `export` | `bot`, `includeNotes?` (default false) | `internal_write`, to the workspace | `{ path, cardId, removed: { kind, count }[] }` |
 
 **Recipe** (`<slug>.xinu-recipe.json`, UTF-8 JSON, at most 2 MB, schema in `proto/`). `schemaVersion: 1` and the parts
@@ -181,12 +182,12 @@ its history is `content`, `meta.home_commit` is `metadata`. App surfaces: none.
 | 12 | A route edit is owner text and applies at once, except permission fields and anything under `rules/`. Those are staged as with `POST /policy/pending`; the answer carries `pendingId` and the old values stay in force until `/policy/confirm`. The same holds for a `home_edit` and for a revert that touches them. |
 | 13 | An edit to an always-loaded file reaches a prompt at the next session or after compaction (D08). A permission change applies to the next tool call. |
 | 14 | Accepting needs a signature by the approval key for the kinds `07-contracts.md`, section 4, marks **K**. The signature is an `OwnerBody` of kind `proposal`, and it is enough: a `bot` or `recipe` proposal asks nothing further. |
-| 15 | `propose_edit` accepts the caller's own `SOUL.md`, the `MEMORY.md` of the run's space, `notes/*.md` and plain `BOT.yaml` fields. The primary bot, and a bot whose `tools.allow[]` names this operation, may name another bot of the run's space. Anything else is `policy_blocked`. The proposal carries the run's labels. A tainted one names its source and cannot touch `BOT.yaml`. |
+| 15 | `propose_edit` accepts the caller's own `SOUL.md`, the `MEMORY.md` of the run's space, `notes/*.md` and plain `BOT.yaml` fields. The primary bot, and a bot whose `tools.allow[]` names this operation, may name another bot of the run's space. Anything else is `policy_blocked`. The proposal carries the run's labels. A tainted one names its source and cannot touch `BOT.yaml`. A text that the bot has in all its spaces says in which others it is read ("Also read in Personal"). In a talk with the owner `mode` alone may be asked for: it is staged as a change of the policy, with a card in that thread that leads to the sheet. `read` gives the same texts with their commits, those of the run's space and those that belong to none; a note without a space in its first lines is given to nobody. |
 | 16 | A proposal whose digest the owner rejected before returns `conflict` and is not queued again. |
 | 17 | `scope` on accept applies to `fact` proposals only and moves the fact between the bot's scope and its space's scope. Another space, or `owner` for a sensitive fact, gives `invalid_argument`. When `contradicts` names a fact in force, an accept without `confirmReplace` is `conflict` with both values, with `editedText` or without. |
 ### New bots
 18. `create` is a floor prompt in every mode and under every grant. The card shows the whole folder as a diff. No file
-    or row exists before the approval. The new folder is one commit. A slug in use gives `conflict`.
+    or row exists before the approval. The new folder is one commit. A slug in use gives `conflict`, and so does a name that is, or looks like, the name or slug of another bot (NFKC, case, marks, signs and look-alike letters set aside); the answer proposes one that is free.
 19. A new bot starts in `ask` mode with no grant and every per-thing setting unset. The tools its recipe names are
     written to `tools.allow[]`; their external effects ask in the ordinary way, so `task` and `always` are offered. An
     unset setting is never written as `always_ask`, which would be a floor condition.
@@ -210,7 +211,7 @@ its history is `content`, `meta.home_commit` is `metadata`. App surfaces: none.
     like them are dropped. On accept, the bot is created by rules 18 to 20, memory goes to the chosen space, automations
     get `enabled` 0, `provenance` `imported` and no approval, and skills with `metadata.xinu-enabled: "false"`. Plug-ins
     are listed, never fetched. Nothing runs. At start an import still `reading` runs again, without repeats.
-29. A bad entry is skipped and listed. A bad `profile` or `schemaVersion`, or over 2 MB, is `invalid_argument`.
+29. A bad entry is skipped and listed, and so is one whose path differs from another only in the form of its letters. A bad `profile` or `schemaVersion`, or over 2 MB, is `invalid_argument`.
 30. Export, import under a new slug, then export again gives identical bytes apart from `exportedAt`.
 ### Archive, remove, change rights, models
 | # | Rule |

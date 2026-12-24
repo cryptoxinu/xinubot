@@ -4,12 +4,16 @@ import type { BotRecipe, JsonObject, Labels } from '@xinu/proto';
 import { readBot, writeBot } from '../../bots/bot-file.ts';
 import type { Edits } from '../../bots/edits.ts';
 import { draftOfFiles } from '../../bots/file-proposals.ts';
+import { spacesOfFiles } from '../../bots/file-spaces.ts';
 import { frontOf } from '../../bots/front-matter.ts';
 import { putFile } from '../../bots/git/objects.ts';
-import { type HomeKind, requirePath } from '../../bots/home-paths.ts';
+import { originsOf } from '../../bots/home-log.ts';
+import { type HomeKind, kindOf, requirePath } from '../../bots/home-paths.ts';
 import type { Home } from '../../bots/home-repo.ts';
 import { parsed } from '../../bots/import/recipe.ts';
 import { textOf } from '../../bots/import/registry.ts';
+import { requireOwnName } from '../../bots/like-names.ts';
+import { COLOURS, SHAPES } from '../../bots/look.ts';
 import { isSlug, isSpace } from '../../bots/names.ts';
 import { wayOf } from '../../bots/needs-proposal.ts';
 import { type Makers, type NewBot, makeBot, requireNew, textOfNew } from '../../bots/new-bot.ts';
@@ -17,12 +21,15 @@ import type { ProposalDraft, Proposals } from '../../bots/proposals.ts';
 import { recipeOf, recipeText } from '../../bots/recipe-export.ts';
 import { MAX_RECIPE_BYTES, RECIPE_FORM, folderOf, readRecipe } from '../../bots/recipe.ts';
 import type { Bot, Roster } from '../../bots/roster.ts';
+import { rightAt } from '../../bots/rights.ts';
 import { starter, starters } from '../../bots/starters.ts';
 import { actionContent } from '../../engine/freeze.ts';
 import { type Reader, readAction } from '../../engine/rows.ts';
 import type { Action } from '../../engine/types.ts';
 import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
+import { isFromOutside, labelsOfText } from '../../bots/text-origin.ts';
+import type { PolicyChanges } from '../../policy/changes.ts';
 import { registerFacts } from '../../policy/index.ts';
 import { names } from '../../policy/settings.ts';
 import type { Clock, Redactor } from '../../ports.ts';
@@ -43,6 +50,7 @@ export interface BotAdminParts extends Makers {
   roster: Roster;
   edits: Edits;
   proposals: () => Proposals;
+  policy: () => Pick<PolicyChanges, 'stageFor'>;
   clock: Clock;
   /** The folder of the workspaces. */
   workspaces: string;
@@ -64,8 +72,8 @@ const CREATE = {
     tools: { type: 'array', items: text(128), maxItems: 100 },
     look: {
       type: 'object',
-      properties: { colour: text(7), symbol: text(64) },
-      required: ['colour', 'symbol'],
+      properties: { shape: { type: 'string', enum: SHAPES }, colour: { type: 'string', enum: COLOURS } },
+      required: ['shape', 'colour'],
       additionalProperties: false,
     },
     model: {
@@ -96,6 +104,17 @@ const EDIT = {
   required: ['bot', 'path', 'newText', 'baseCommit', 'reason'],
   additionalProperties: false,
 };
+const READ = {
+  type: 'object',
+  properties: {
+    bot: { ...text(64), description: 'Yourself, unless another one is named' },
+    path: {
+      ...text(400),
+      description: 'In the folder of the bot, such as SOUL.md. Without it: which files there are',
+    },
+  },
+  additionalProperties: false,
+};
 const EXPORT = {
   type: 'object',
   properties: { bot: text(64), includeNotes: { type: 'boolean' } },
@@ -113,7 +132,7 @@ interface CreateArgs {
   soul?: string;
   memory?: string;
   tools?: string[];
-  look?: { colour: string; symbol: string };
+  look?: { shape: string; colour: string };
   model?: Record<string, string>;
 }
 interface EditArgs {
@@ -135,7 +154,7 @@ const answer = (value: JsonObject, more: Partial<ToolResult> = {}): ToolResult =
   ...more,
 });
 
-/** With what a bot makes another one, asks for a change of its own texts, and gives a bot away as a file. */
+/** With what a bot makes another one, reads its own texts, asks for a change of them, and gives a bot away as a file. */
 export function botAdmin(o: BotAdminParts): Tool {
   /** The folder that a call asks for, and whether it came from a file of somebody else. */
   async function wanted(args: CreateArgs, ctx: ToolContext): Promise<NewBot> {
@@ -234,10 +253,45 @@ export function botAdmin(o: BotAdminParts): Tool {
     return own !== undefined && (own.primary || names(own.allow ?? [], NAME, operation));
   };
 
+  /** The texts of a bot with the commit that `propose_edit` wants, as far as they are read in this space. */
+  function read(args: { bot?: string; path?: string }, ctx: ToolContext): ToolResult {
+    const slug = args.bot ?? ctx.bot;
+    return o.store().readTx((r) => {
+      botHere(r, slug, ctx);
+      if (slug !== ctx.bot && !forOthers(r, ctx.bot, 'read')) blocked('a bot reads only its own files');
+      const view = o.repo.view(r);
+      const root = `bots/${slug}/`;
+      const files = (view?.list(`bots/${slug}`) ?? []).filter((path) =>
+        isReadIn(r, o, path, view?.read(path) ?? '', ctx.space),
+      );
+      const commitOf = (path: string): string => o.repo.lastChange(r, path)?.commit ?? '';
+      if (args.path === undefined) {
+        // The name of a file may be the words of whoever sent the bot.
+        const outside = files.some((path) => originsOf(r, path).some((x) => x !== 'owner' && x !== 'agent'));
+        return answer(
+          {
+            bot: slug,
+            files: files.map((path) => ({ path: path.slice(root.length), commit: commitOf(path) })),
+          },
+          { labels: labelsOfText({ outside, space: ctx.space }) },
+        );
+      }
+      const path = args.path.startsWith(root) ? args.path : root + args.path;
+      const found = files.includes(path) ? (view?.read(path) ?? null) : null;
+      if (found === null)
+        throw new XinuError('not_found', 'there is no such file for this chat', { field: 'path' });
+      const labels = labelsOfText({ outside: isFromOutside(r, o.repo, path, found), space: ctx.space });
+      return answer(
+        { bot: slug, path: path.slice(root.length), commit: commitOf(path), text: found },
+        { labels: isSensitive(found) ? { ...labels, private: true, privateSources: ['note'] } : labels },
+      );
+    });
+  }
+
   function proposeEdit(args: EditArgs, ctx: ToolContext): ToolResult {
     const root = `bots/${args.bot}/`;
     const path = args.path.startsWith(root) ? args.path : root + args.path;
-    const proposalId = o.store().tx((t) => {
+    const said = o.store().tx((t): JsonObject => {
       const target = botHere(t, args.bot, ctx);
       const kind = requirePath(path);
       const { labels, sources } = o.labels().read(ctx.threadId);
@@ -250,14 +304,26 @@ export function botAdmin(o: BotAdminParts): Tool {
       o.edits.requireBase(t, path, args.baseCommit);
       o.repo.check(path, args.newText);
       const { files, items } = o.edits.sort(t, [{ path, text: args.newText }]);
-      if (items.length > 0) blocked('only the owner changes what a bot may do');
+      const reason = args.reason.replaceAll(/\s+/g, ' ').trim();
+      if (items.length > 0) {
+        const isMode = items.every((i) => rightAt(i.key)?.right === 'mode') && files.length === 0;
+        if (!isMode || !ctx.attended)
+          blocked(
+            'only the owner changes what a bot may do; in a talk you may ask for another mode, by itself',
+          );
+        const asked = { threadId: ctx.threadId, runId: ctx.runId, bot: target.slug, by: ctx.bot, reason };
+        return { status: 'pending', pendingId: o.policy().stageFor(t, items, asked, labels) };
+      }
       if (files.length === 0)
         throw new XinuError('conflict', 'nothing would change', { reason: 'unchanged' });
+      if (kind === 'bot') {
+        const { name } = readBot(args.newText).file;
+        if (name !== target.file?.name) requireOwnName(t, o.roster, target.slug, name);
+      }
       const elsewhere =
         kind === 'memory' || kind === 'note' ? [] : target.rights.spaces.filter((s) => s !== ctx.space);
       const also = elsewhere.map((s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`).join(' and ');
-      const reason = args.reason.replaceAll(/\s+/g, ' ');
-      return o.proposals().queue(t, {
+      const proposalId = o.proposals().queue(t, {
         ...{ kind: KIND_OF[kind] ?? 'home_edit', origin: 'agent', tainted: labels.untrusted, labels },
         ...draftOfFiles(t, { home: o.repo, roster: o.roster }, files),
         source: {
@@ -267,8 +333,9 @@ export function botAdmin(o: BotAdminParts): Tool {
         },
         oneLine: `${also === '' ? '' : `Also read in ${also}. `}${reason}`.slice(0, 200),
       });
+      return { status: 'queued', proposalId };
     });
-    return answer({ status: 'queued', proposalId });
+    return answer(said);
   }
   /** What is written of one space stays there, though the folder of the bot has files of both. */
   function requireSpace(r: Reader, path: string, kind: HomeKind, newText: string, space: string): void {
@@ -314,14 +381,21 @@ export function botAdmin(o: BotAdminParts): Tool {
     name: NAME,
     load: 'deferred',
     description:
-      'Make a new bot, propose a change of the texts of a bot (its soul, memory, notes and plain settings), or save a bot as a recipe file. The owner confirms a new bot and each proposed change.',
-    localSummary: 'Make a bot, propose a change of a bot’s texts, save a bot as a file.',
+      'Make a new bot, read the texts of a bot (its soul, memory, notes and settings) and propose a change of one, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; another mode in BOT.yaml waits for a signature.',
+    localSummary: 'Make a bot, read and propose changes of a bot’s texts, save a bot as a file.',
     operations: {
       create: { schema: CREATE, effect: 'external_effect', labels: NONE },
+      read: { schema: READ, effect: 'read', labels: 'per_result' },
       propose_edit: { schema: EDIT, effect: 'internal_write', labels: NONE },
       export: { schema: EXPORT, effect: 'internal_write', labels: NONE },
     },
-    async facts(_, given, ctx) {
+    async facts(op, given, ctx) {
+      // Nothing else that it does leaves this Mac or needs a yes before it runs.
+      if (op !== 'create')
+        return {
+          ...{ subject: null, risks: [], target: {}, account: null, machine: 'host' },
+          payload: new TextEncoder().encode(JSON.stringify(given)),
+        };
       const args = given as CreateArgs;
       const bot = await wanted(args, ctx);
       o.store().readTx((r) => requireNew(r, o, bot));
@@ -340,21 +414,41 @@ export function botAdmin(o: BotAdminParts): Tool {
     run: (op, args, ctx) =>
       Promise.try(() => {
         if (op === 'create') return create(args as CreateArgs & JsonObject, ctx);
+        if (op === 'read') return read(args as { bot?: string; path?: string }, ctx);
         if (op === 'propose_edit') return proposeEdit(args as EditArgs, ctx);
         return exported(args as { bot: string; includeNotes?: boolean }, ctx);
       }),
     lookup: (_, action) =>
       Promise.try(() => (o.store().readTx((r) => wasMade(r, action)) ? 'applied' : 'not_applied')),
-    summary: (op) =>
-      op === 'create' ? 'Making a bot' : op === 'export' ? 'Saving a bot as a file' : 'Proposing a change',
+    summary: (op) => SUMMARY[op] ?? 'Proposing a change',
   };
 }
 
+const SUMMARY: Partial<Record<string, string>> = {
+  ...{ create: 'Making a bot', read: 'Reading the texts of a bot', export: 'Saving a bot as a file' },
+};
+/**
+ * Whether a file of a bot is read in this space. One that belongs to a space says so by its path or in its first lines;
+ * what says nothing of it, though it could be of either, is read in none.
+ */
+function isReadIn(r: Reader, o: BotAdminParts, path: string, now: string, space: string): boolean {
+  const kind = kindOf(path);
+  if (kind === 'soul' || kind === 'bot' || kind === 'skill') return true;
+  if (kind === 'memory') return path.endsWith(`/memory/${space}/MEMORY.md`);
+  const spaces = spacesOfFiles(r, { home: o.repo, roster: o.roster }, [{ path, text: now }]);
+  return spaces?.length === 1 && spaces[0] === space;
+}
+const isSensitive = (note: string): boolean => {
+  const said = fieldOf(note, 'sensitive');
+  return said !== undefined && said !== false;
+};
+
 const KIND_OF: Partial<Record<HomeKind, ProposalDraft['kind']>> = { soul: 'soul', memory: 'memory_file' };
 
-function spaceOfNote(note: string): unknown {
+const spaceOfNote = (note: string): unknown => fieldOf(note, 'space');
+function fieldOf(note: string, name: string): unknown {
   try {
-    return frontOf(note)['space'];
+    return frontOf(note)[name];
   } catch {
     return undefined;
   }

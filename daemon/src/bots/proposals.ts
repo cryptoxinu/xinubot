@@ -14,6 +14,7 @@ import { XinuError } from '../errors.ts';
 import { proposalRecord } from '../gateway/records.ts';
 import type { idMaker } from '../ids.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
+import { settleCards } from '../policy/proposal-cards.ts';
 import type { OwnerAuthority } from '../policy/types.ts';
 import type { CallContext, Clock } from '../ports.ts';
 import { Registry } from '../registry.ts';
@@ -260,16 +261,7 @@ export class ProposalQueue implements Proposals {
   #settle(t: Tx, id: string, state: 'accepted' | 'rejected' | 'lapsed', by: string | null): void {
     t.prepare('UPDATE proposals SET state = ?, decided_by = ? WHERE id = ?').run([state, by, id]);
     tell(t, 'proposal.resolved', id);
-    const cards = t
-      .prepare(
-        "SELECT id FROM cards WHERE kind = 'proposal' AND state = 'open' AND json_extract(body, '$.proposalId') = ?",
-      )
-      .all([id]);
-    for (const card of cards)
-      t.updateCard(
-        String(card['id']),
-        state === 'lapsed' ? { state: 'superseded' } : { state: 'resolved', resolvedBy: by },
-      );
+    settleCards(t, id, state, by);
   }
 }
 

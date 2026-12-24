@@ -96,7 +96,8 @@ test('bot.propose_edit: what a bot may ask for, and what it may not', async (t) 
     for (const [path, text] of [
       ['memory/personal/MEMORY.md', 'x\n'],
       ['notes/home.md', note('personal')],
-      ['BOT.yaml', `${yaml}mode: run_everything\n`],
+      ['BOT.yaml', `${yaml}peers_readable: [cleo]\n`],
+      ['BOT.yaml', `${yaml.replace('name: Ada B', 'name: Ada C')}mode: run_everything\n`],
       ['skills/a/SKILL.md', '---\nname: a\n---\n'],
       ['memory/work/CORRECTIONS.md', 'x\n'],
     ] as const)

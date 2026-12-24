@@ -37,6 +37,14 @@ export interface FileChange {
 export interface Again {
   epoch: number;
 }
+/** The run that asked in a talk with the owner. What it says of itself is only shown. */
+export interface Asked {
+  threadId: string;
+  runId: string;
+  bot: string;
+  by: string;
+  reason: string;
+}
 const AGAIN =
   'These bots had this before. Its signatures have ended, so it does not count: sign once to give it back.';
 export const itemsText = (r: Reader, w: Extract<Waiting, { of: 'items' }>): string =>
@@ -44,7 +52,7 @@ export const itemsText = (r: Reader, w: Extract<Waiting, { of: 'items' }>): stri
 
 /** A change that waits, as its `proposals` row of kind `rule` keeps it in `source`. */
 export type Waiting =
-  | { of: 'items'; items: SettingItem[]; policyVersion: number; again?: Again }
+  | ({ of: 'items'; items: SettingItem[]; policyVersion: number; again?: Again } & Partial<Asked>)
   | { of: 'folder'; item: FolderItem }
   | ({ of: 'grant' } & NewGrant)
   | FileChange;

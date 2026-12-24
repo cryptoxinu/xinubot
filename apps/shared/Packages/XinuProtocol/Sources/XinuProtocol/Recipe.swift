@@ -17,12 +17,12 @@ public struct RecipeVoice: Codable, Sendable, Equatable {
 }
 
 public struct RecipeLook: Codable, Sendable, Equatable {
+  public var shape: String
   public var colour: String
-  public var symbol: String
 
-  public init(colour: String, symbol: String) {
+  public init(shape: String, colour: String) {
+    self.shape = shape
     self.colour = colour
-    self.symbol = symbol
   }
 }
 
