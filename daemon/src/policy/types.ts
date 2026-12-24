@@ -15,6 +15,7 @@ import type {
   SignedAuthority,
   Subject,
 } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
 import type { AuditSink, CallContext } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 
@@ -25,7 +26,7 @@ export type AccountKind = string;
 /** What `Tool.facts` states in code. All but the first and the last are a floor (L06). */
 export type Risk =
   | 'purchase'
-  | 'credential_tier1'
+  | 'credential_release'
   | 'automation_change'
   | 'new_bot'
   | 'enable_script'
@@ -42,10 +43,16 @@ export interface AddressFacts {
   unchanged: boolean;
   /** This very host stood in what the owner, a search or a page gave, so no part of it is made up. */
   siteGiven: boolean;
-  /** The characters that the tool counted. The policy counts too, and the larger number stands. */
-  queryLength: number;
+  /** The characters of sub-domain, path, query and fragment that differ from the nearest given address. */
+  composedLength: number;
+  /** What the tool found of who named the site. The policy looks for itself and never relies on it. */
+  ownerNamed: boolean;
+  /** How many unchanged addresses of this origin the run has opened, for the record. The policy counts for itself. */
+  learnedFrom: number;
   masked: boolean;
 }
+/** The facts without which an operation cannot be judged (rule 32). A missing one counts as the strictest. */
+export type NeededFact = 'address' | 'typed' | 'sink';
 export type Sink =
   | { kind: 'send' | 'own_account_read' | 'listed_reader' | 'other'; names: string }
   | { kind: 'listed_search'; names: string; query: string };
@@ -67,6 +74,8 @@ export interface StoredFacts {
   ownRecords?: string[];
   /** The bundle ids touched: the target, the window under the pointer and the key window. */
   apps?: string[];
+  /** Only an exact `false` says that nothing in the app shares or sends (R-271). */
+  canShare?: boolean;
   /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
   effect?: Effect | 'unknown';
 }
@@ -114,14 +123,39 @@ export interface ApprovalOffer {
   grant?: GrantBody;
 }
 
+/** What a judgement at dispatch leaves for the transaction that ends the action, since its own is taken back. */
+export interface Trace {
+  /** Those of then and those of now, for the action that takes the place of this one. */
+  labels: Labels;
+  /**
+   * Writes down which rules fired, and that a limit was reached. `actionId`: the action that takes its place, or the
+   * same one when nothing does; then call it before the action ends, so that whoever hears of the end finds the rule.
+   */
+  note: (t: Tx, actionId: string) => void;
+}
+
 /** Thrown by `verifyAndConsume` when the answer of now is stricter than the stored one (R-103). */
 export class StricterAnswer extends Error {
   readonly decision: Decision;
+  readonly trace: Trace | null;
 
-  constructor(decision: Decision) {
+  constructor(decision: Decision, trace: Trace | null = null) {
     super('the policy now gives a stricter answer');
     this.name = 'StricterAnswer';
     this.decision = decision;
+    this.trace = trace;
+  }
+}
+
+/** Thrown by `verifyAndConsume` for an earlier copy that may have gone, and for a block under a signed approval. */
+export class RefusedNow extends XinuError {
+  readonly decision: Decision;
+  readonly trace: Trace;
+
+  constructor(code: 'duplicate_unresolved' | 'stale_policy', why: string, decision: Decision, trace: Trace) {
+    super(code, why, decision.earlier.length === 0 ? {} : { earlier: decision.earlier });
+    this.decision = decision;
+    this.trace = trace;
   }
 }
 
@@ -138,6 +172,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.destination === undefined ? {} : { destination: p.destination }),
     ...(p.ownRecords === undefined ? {} : { ownRecords: p.ownRecords }),
     ...(p.apps === undefined ? {} : { apps: p.apps }),
+    ...(p.canShare === undefined ? {} : { canShare: p.canShare }),
   };
 }
 

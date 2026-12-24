@@ -71,7 +71,7 @@ L03's `RefuseAllGate` and L05's `BlockAllPolicy`. Every `register`, `set` and `o
 
 ```ts
 type Mode = 'read_only' | 'ask' | 'run_everything';   type Setting = 'allow' | 'always_ask' | 'block';
-type Risk = 'purchase' | 'credential_tier1' | 'automation_change' | 'new_bot' | 'enable_script' | 'install_extension'
+type Risk = 'purchase' | 'credential_release' | 'automation_change' | 'new_bot' | 'enable_script' | 'install_extension'
   | 'bulk_or_permanent_delete' | 'shell_floor' | 'lint_failed_twice' | 'desktop_commit'
   | 'unclassified_control';                              // set by Tool.facts in code; all but first and last: floor
 interface AddressFacts { url: string; unchanged: boolean; siteGiven: boolean; queryLength: number; masked: boolean }

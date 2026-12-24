@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises';
 import type { TestContext } from 'node:test';
-import type { ActionState, JsonObject, TextTarget } from '@xinu/proto';
+import type { ActionState, Json, JsonObject, TextTarget } from '@xinu/proto';
 import { Engine } from '../../src/engine/engine.ts';
 import {
   type Action,
@@ -12,7 +12,7 @@ import {
   engineModule,
   registerEffect,
 } from '../../src/engine/module.ts';
-import { findRun, readAction, runsWhere } from '../../src/engine/rows.ts';
+import { epochOf, findRun, readAction, runsWhere } from '../../src/engine/rows.ts';
 import type { DaemonModule, Host, ModuleEntry, Running } from '../../src/host.ts';
 import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
@@ -22,6 +22,7 @@ import type { FakeClock } from './fake-clock.ts';
 import { FakeGate, decision } from './fake-gate.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
 import { ScriptedWorker } from './scripted-worker.ts';
+import { type Signer, enrol, newSigner, putItem, signItem, signLimit } from './signer.ts';
 import { NO_LABELS, typed } from './temp-store.ts';
 
 export const GB = 1024 ** 3;
@@ -270,15 +271,15 @@ export async function engineStart(t: TestContext, o: EngineOptions = {}): Promis
       .map((e) => e.payload as JsonObject);
   x.limit = (key, dollars) => {
     x.tx((tx) => {
-      tx.prepare("DELETE FROM policy_items WHERE kind = 'limit' AND key = ?").run([key]);
-      tx.prepare(
-        `INSERT INTO policy_items (id, kind, key, value, state, created_at) VALUES (?, 'limit', ?, ?, 'in_force', ?)`,
-      ).run([
-        `limit-${key}`,
+      const value = { ceilingMicro: Math.round(dollars * 1_000_000) };
+      const [at, epoch] = [f.clock.now(), epochOf(tx)];
+      putItem(tx, {
+        kind: 'limit',
         key,
-        JSON.stringify({ ceilingMicro: Math.round(dollars * 1_000_000) }),
-        f.clock.now(),
-      ]);
+        value,
+        at,
+        signature: signLimit(ownerOf(tx), { key, ...value, epoch, at }),
+      });
     });
     x.e.signals.limitChanged();
   };
@@ -387,11 +388,17 @@ export async function draftSend(
 
 export function setPolicy(x: EngineTest, key: string, value: unknown): void {
   x.tx((t) => {
-    t.prepare('DELETE FROM policy_items WHERE key = ?').run([key]);
-    t.prepare(
-      `INSERT INTO policy_items (id, kind, key, value, state, created_at) VALUES (?, 'thing_setting', ?, ?, 'in_force', 0)`,
-    ).run([`set-${key}`, key, JSON.stringify(value)]);
+    const item = { kind: 'thing_setting', key, value: value as Json, at: 0 };
+    putItem(t, { ...item, signature: signItem(ownerOf(t), { ...item, epoch: epochOf(t) }) });
   });
+}
+
+/** The device that signs what the owner sets, and that the database has enrolled. */
+const owner = newSigner('dev_00000000000000000000000000');
+export function ownerOf(t: Tx): Signer {
+  const there = t.prepare('SELECT 1 AS n FROM approval_keys WHERE key_id = ?').get([owner.keyId]);
+  if (there === undefined) enrol(t, owner, { at: 0 });
+  return owner;
 }
 
 interface NewRun {

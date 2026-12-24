@@ -7,7 +7,7 @@ export const FLOOR_CONDITIONS = {
   'floor.first_contact': 'Nothing was ever sent to this address before.',
   'floor.same_text': 'This text would reach a fifth person within a day.',
   'floor.crosses_spaces': 'This would take something from one space to another.',
-  'floor.credential_tier1': 'This releases a stored sign-in.',
+  'floor.credential_release': 'This releases a stored sign-in.',
   'floor.automation_change': 'This makes or changes an automation.',
   'floor.new_bot': 'This makes a new bot.',
   'floor.enable_script': 'This lets a script run.',

@@ -23,7 +23,7 @@ function grantFor(p: PolicyTest, call: Call): string {
 
 test('policy.floor', async (t) => {
   const risks: [Risk, string][] = [
-    ['credential_tier1', 'floor.credential_tier1'],
+    ['credential_release', 'floor.credential_release'],
     ['automation_change', 'floor.automation_change'],
     ['new_bot', 'floor.new_bot'],
     ['enable_script', 'floor.enable_script'],
@@ -305,5 +305,5 @@ test('policy.log', async (t) => {
       ['mode.ask', 'ask'],
     ],
   );
-  assert.deepEqual(p.port('policy').askedMost(0), { ruleId: 'floor.first_contact', count: 1 });
+  assert.equal(p.port('policy').askedMost(0), null, 'nobody was asked');
 });

@@ -12,7 +12,6 @@ import type {
   OwnerBody,
   RouteId,
 } from '@xinu/proto';
-import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { Engine } from '../../src/engine/engine.ts';
 import { engineModule, registerEffect } from '../../src/engine/module.ts';
 import { type Reader, epochOf, readAction, readRun } from '../../src/engine/rows.ts';
@@ -40,7 +39,7 @@ import { type AtWork, type EngineTest, GB, atWork, rest } from './engine-start.t
 import type { FakeClock } from './fake-clock.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
 import { ScriptedWorker } from './scripted-worker.ts';
-import { type Signer, enrol, newNonce, newSigner } from './signer.ts';
+import { type Signer, enrol, newNonce, newSigner, putItem, signItem } from './signer.ts';
 import { NO_LABELS, typed } from './temp-store.ts';
 
 const HOUR = 60 * 60_000;
@@ -106,6 +105,8 @@ export interface PolicyTest {
   say(threadId: string, text: string | MessageBlock[], by?: Signer): string;
   run(id: string): Run;
   action(id: string): Action;
+  /** A run that this one asked for, in a thread of its own. */
+  child(of: string): string;
   /** A run whose worker does what the test does. Its columns are set before it starts. */
   atWork(o?: { thread?: string } & Record<string, SqlValue>): Promise<AtWork>;
   device(name: string, o?: Partial<Parameters<typeof enrol>[2]>): Signer;
@@ -252,6 +253,19 @@ export async function policyStart(
     },
     run: (id) => read((r) => readRun(r, id)),
     action: (id) => read((r) => readAction(r, id)),
+    child(of) {
+      const [parent, id, thread] = [p.run(of), newId('run'), p.thread()];
+      tx((t) =>
+        t
+          .prepare(
+            `INSERT INTO runs (id, root_id, parent_id, thread_id, bot, space, source, mode, attended, state, model, lane,
+               budget_micro, spent_micro, generation, created_at)
+             VALUES (?, ?, ?, ?, 'primary', 'work', 'owner', 'run_everything', 1, 'needs_owner', '', 'native', 0, 0, 0, 0)`,
+          )
+          .run([id, parent.rootId, of, thread]),
+      );
+      return id;
+    },
     async atWork(runOf = {}) {
       const { thread = p.thread(), mode, ...set } = runOf;
       const w = await atWork(p as unknown as EngineTest, () => {
@@ -419,22 +433,18 @@ export async function policyStart(
       };
     },
     item(kind, key, value, by = p.phone) {
-      const diff = `${kind} ${key}: not set -> ${canonicalJson(value)} (loosens)`;
-      const signed = by.sign({
-        ...{ v: 1, kind: 'policy', pendingId: newId('prp'), diffDigest: sha256Hex(diff), policyVersion: 0 },
-        ...{ expiresAt: clock.now() + 60_000, epoch: read(epochOf) },
-        ...{ deviceId: by.deviceId, nonce: newNonce() },
-      });
+      const [at, epoch] = [clock.now(), read(epochOf)];
       tx((t) => {
-        t.prepare('DELETE FROM policy_items WHERE kind = ? AND key = ?').run([kind, key]);
-        if (value === null) return;
-        t.prepare(
-          `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
-           VALUES (?, ?, ?, ?, 'in_force', ?, ?, ?)`,
-        ).run([
-          ...[`${kind}:${key}`, kind, key, JSON.stringify(value), by.deviceId],
-          ...[JSON.stringify({ ...signed, diff }), clock.now()],
-        ]);
+        if (value === null) t.prepare('DELETE FROM policy_items WHERE kind = ? AND key = ?').run([kind, key]);
+        else
+          putItem(t, {
+            kind,
+            key,
+            value,
+            at,
+            by: by.deviceId,
+            signature: signItem(by, { kind, key, value, epoch, at }),
+          });
       });
     },
     known: (account, ...handles) =>

@@ -588,6 +588,7 @@ export interface EarlierCopy {
   id: string;
   state: string;
   at: Millis;
+  to?: string;
 }
 
 /** One of the two: what this card settles (R-144). */

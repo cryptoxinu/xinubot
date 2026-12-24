@@ -1,7 +1,7 @@
 import type { ApprovalBody, ApprovalDecision, GrantBody, SignedAuthority } from '@xinu/proto';
 import { actionDigest, canonicalJson, parseSignedBody } from '@xinu/proto/signing';
 import { actionContent } from '../engine/freeze.ts';
-import { epochOf, readAction } from '../engine/rows.ts';
+import { epochOf, findRun, isActive, readAction } from '../engine/rows.ts';
 import type { Action, ActionStates } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
@@ -39,6 +39,9 @@ export class Decisions implements DecisionPort {
   decide(t: Tx, d: Decide): DecidedAction {
     const now = this.#o.clock.now();
     const a = waiting(t, d.actionId);
+    const run = findRun(t, a.runId);
+    if (d.decision === 'task' && (run === null || !isActive(run.state)))
+      throw new XinuError('conflict', 'the task has ended, so nothing can be allowed for it');
     const offer = offerOf(t, a) ?? mismatch('nothing was offered for this action');
     const body = this.#check(t, a, offer, d, now);
     const grant = this.#grant(t, a, offer, d, now);

@@ -1,14 +1,16 @@
 import type { Case } from './case.ts';
-import { type Outward, composedIn, isWithinLimits, typedInto } from './composed.ts';
+import { type Outward, composedIn, isWithinLimits, mayLearnMore, typedInto } from './composed.ts';
 import { disclosureOf } from './disclosure.ts';
+import { answerFor } from './named-sites.ts';
+import { neededFacts } from './registries.ts';
 
 export type AddressAnswer = 'none' | 'logged' | 'use_search' | 'masked';
 export interface Tight {
   untrusted: boolean;
   address: AddressAnswer;
   disclosure: 'none' | 'logged' | 'ask';
-  /** More text for a page than an untrusted context may write there by itself. */
-  typed: boolean;
+  /** More text for a page than an untrusted context may write there by itself, and whether the owner said no to it. */
+  typed: 'none' | 'ask' | 'refused';
   control: boolean;
   outward: Outward[];
 }
@@ -18,31 +20,39 @@ export function tightenersOf(c: Case): Tight {
   const { labels, risks, typed } = c.a;
   const marked = labels.untrusted || labels.private;
   const address = addressOf(c);
-  const text = marked && typed !== undefined ? typedInto(c, typed) : null;
+  const types = typed !== undefined || neededFacts(c.where)?.has('typed') === true;
+  const text = marked && types ? typedInto(c, typed) : null;
+  // With private content in the context the disclosure asks already.
+  const over = text !== null && labels.untrusted && !labels.private && !isWithinLimits(c, text);
   return {
     untrusted: labels.untrusted && c.external,
     address: address.answer,
     disclosure: disclosureOf(c),
-    // With private content in the context the disclosure asks already.
-    typed: text !== null && labels.untrusted && !labels.private && !isWithinLimits(c, text),
+    typed: !over ? 'none' : answerFor(c, text.origin) === 'no' ? 'refused' : 'ask',
     control: risks.includes('unclassified_control'),
-    outward: [address.outward, text].filter((o) => o !== null).filter((o) => o.characters > 0),
+    outward: [address.outward, text].filter(
+      (o) => o !== null && (o.characters > 0 || o.how === 'learned'),
+    ) as Outward[],
   };
 }
 
-const fetches = (c: Case): boolean =>
-  c.a.tool === 'web_fetch' ||
-  (c.a.tool === 'browser' && c.a.operation === 'open') ||
-  c.a.sink?.kind === 'listed_reader';
-
-/** Rule 7 (b): an address that the model wrote can carry out what it read. */
+/** Rule 7 (b): an address that the model wrote, or the choice among many, can carry out what it read. */
 function addressOf(c: Case): { answer: AddressAnswer; outward: Outward | null } {
-  const { address, labels } = c.a;
-  if (address === undefined && !fetches(c)) return { answer: 'none', outward: null };
+  const { address, labels, sink } = c.a;
+  const goes = sink?.kind === 'listed_reader' || neededFacts(c.where)?.has('address') === true;
+  if (address === undefined && !goes) return { answer: 'none', outward: null };
   if (address?.masked === true) return { answer: 'masked', outward: null };
-  if (address?.unchanged === true || (!labels.untrusted && !labels.private))
-    return { answer: 'none', outward: null };
-  const outward = composedIn(c, address);
-  const fits = !labels.untrusted || (!labels.private && isWithinLimits(c, outward));
-  return { answer: fits ? 'logged' : 'use_search', outward };
+  if (!labels.untrusted && !labels.private) return { answer: 'none', outward: null };
+
+  const composed = composedIn(c, address);
+  const isTold = address?.unchanged === true || (composed.characters === 0 && composed.how !== 'made_up');
+  if (!labels.untrusted) return { answer: isTold ? 'none' : 'logged', outward: isTold ? null : composed };
+  if (labels.private) {
+    if (!isTold) return { answer: 'use_search', outward: composed };
+    if (composed.how === 'named') return { answer: 'none', outward: null };
+    const learned: Outward = { ...composed, how: 'learned', characters: 0 };
+    return { answer: mayLearnMore(c) ? 'logged' : 'use_search', outward: learned };
+  }
+  if (isTold) return { answer: 'none', outward: null };
+  return { answer: isWithinLimits(c, composed) ? 'logged' : 'use_search', outward: composed };
 }

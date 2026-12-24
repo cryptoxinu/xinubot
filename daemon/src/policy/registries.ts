@@ -2,7 +2,7 @@ import type { Json, JsonObject, SendTarget, Subject } from '@xinu/proto';
 import type { Run } from '../engine/types.ts';
 import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
-import type { AccountKind, ProposedAction } from './types.ts';
+import type { AccountKind, NeededFact, ProposedAction } from './types.ts';
 
 /** What other modules tell the policy engine in `wire`. All of it closes when wiring ends (R-101). */
 
@@ -37,6 +37,7 @@ const gated = new Registry<string, Rule<true>>('helper-gated operation');
 const limits = new Registry<string, Rule<GrantLimit>>('grant limit');
 const repliedTo = new Registry<AccountKind, RepliedToRule>('reply rule');
 const unattended = new Registry<'gate', (run: Run) => boolean>('silence gate');
+const facts = new Registry<string, Rule<ReadonlySet<NeededFact>>>('stated facts');
 const appliers = new Registry<string, Applier>('policy applier');
 
 const placeKey = (p: Place): string => `${p.tool} ${p.operation} ${p.kind ?? '*'}`;
@@ -91,6 +92,17 @@ export const listFloors = (): (Place & { module: string })[] =>
     const { tool, operation, kind } = x;
     return [{ tool, operation, kind, module: floors.moduleOf(k) ?? '' }];
   });
+
+/**
+ * States which facts a call of this operation must bring. Every operation says so, also one that needs none: an
+ * operation that nobody described is blocked, so that a new tool cannot be judged by what it forgot to say.
+ */
+export function registerFacts(tool: string, operation: string, needs: readonly NeededFact[]): void {
+  const rule = { tool, operation, kind: null, fn: new Set(needs) };
+  facts.add(placeKey(rule), rule);
+}
+/** Undefined for an operation that nobody described. */
+export const neededFacts = (w: Where): ReadonlySet<NeededFact> | undefined => matching(facts, w)[0]?.fn;
 
 /** The handles that wrote in the thread a send answers. One function for each kind of account. */
 export function registerRepliedTo(kind: AccountKind, fn: RepliedToRule): void {

@@ -17,11 +17,12 @@ import type { ActionStates, EngineSignals } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { AuditSink, CallContext, Clock } from '../ports.ts';
 import { mount } from '../routes.ts';
-import type { Tx } from '../store/index.ts';
+import type { Row, Tx } from '../store/index.ts';
 import { type PolicyChanges, policyVersion } from './changes.ts';
 import type { RouteInput } from './gateway-ports.ts';
+import { checkGrant, readGrant } from './grants.ts';
 import type { Renewal } from './renewal.ts';
-import { hostMayApprove } from './signed-items.ts';
+import { hostMayApprove, isBroken, itemsInForce, limitKey } from './signed-items.ts';
 import type { Grants, OwnerAuthority } from './types.ts';
 
 const AUDIT_PAGE = 200;
@@ -46,7 +47,7 @@ const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, 
 /** The routes of the policy (rule 20). The gateway has checked who asks and, where one is needed, the signature. */
 export function mountPolicy(o: RouteParts): void {
   mount<RouteInput, Json>('GET /policy', {
-    handle: (t) => ok(policyOf(t, o.changes)),
+    handle: (t) => ok(policyOf(t, o.changes, o.clock.now())),
   });
 
   mount<RouteInput<PolicyPendingRequest>, PolicyPendingAnswer>('POST /policy/pending', {
@@ -76,7 +77,7 @@ export function mountPolicy(o: RouteParts): void {
   mount<RouteInput<SignedOperation>, Answer>('POST /limits/raise', {
     handle(t, { body }, c) {
       const { limit, runId, ceilingMicro } = o.authority.require(c, 'limit', {});
-      const key = limitKey(t, limit, runId);
+      const key = keyOfLimit(t, limit, runId);
       const now = o.clock.now();
       t.prepare("DELETE FROM policy_items WHERE kind = 'limit' AND key = ? AND state = 'in_force'").run([
         key,
@@ -154,35 +155,40 @@ function confirmGrants(t: Tx, o: RouteParts, grants: readonly SignedAuthority[],
   }
 }
 
-const SYSTEM_LIMITS = ['day', 'month', 'unattended_day'];
-const NAMED_LIMIT = /^(?:bot_day:[\w-]{1,64}|automation:[\w-]{1,64}\/[\w-]{1,64})$/;
-
 /** The key under which the budget reads it. A raise for one run names the run. */
-function limitKey(r: Reader, limit: string, runId: string | undefined): string {
-  if (limit === 'run' && runId !== undefined) {
-    if (findRun(r, runId) === null) throw new XinuError('not_found', 'no such run');
-    return `run:${runId}`;
+function keyOfLimit(r: Reader, limit: string, runId: string | undefined): string {
+  const key = limitKey(limit, runId);
+  if (key === null) throw new XinuError('invalid_argument', 'no such limit');
+  if (runId !== undefined && findRun(r, runId) === null) throw new XinuError('not_found', 'no such run');
+  return key;
+}
+
+/** Whether a grant would allow anything at this moment, and if not, why. */
+function countsNow(r: Reader, row: Row, now: number): { counts: boolean; why?: string } {
+  if (row['state'] !== 'in_force') return { counts: false, why: 'suspended' };
+  try {
+    checkGrant(r, readGrant(row), now);
+    return { counts: true };
+  } catch (e) {
+    return { counts: false, why: e instanceof XinuError ? e.code : 'bad_signature' };
   }
-  if (runId === undefined && (SYSTEM_LIMITS.includes(limit) || NAMED_LIMIT.test(limit))) return limit;
-  throw new XinuError('invalid_argument', 'no such limit');
 }
 
 /** What is in force and what waits, for the screen "Rules and grants". */
-function policyOf(r: Reader, changes: PolicyChanges): Json {
-  const items = r
-    .prepare(
-      "SELECT id, kind, key, value, created_at FROM policy_items WHERE state = 'in_force' ORDER BY kind, key",
-    )
-    .all()
-    .map((i) => ({
-      ...{
-        id: String(i['id']),
-        kind: String(i['kind']),
-        key: String(i['key']),
-        since: Number(i['created_at']),
-      },
-      value: JSON.parse(String(i['value'])) as Json,
-    }));
+function policyOf(r: Reader, changes: PolicyChanges, now: number): Json {
+  const items = itemsInForce(r).map((i) => {
+    const { id, kind, key, value, since, revision, trust } = i;
+    const why = trust === false ? 'unsigned' : 'signer_or_restore';
+    return {
+      id,
+      kind,
+      key,
+      value,
+      since,
+      revision,
+      ...(isBroken(r, i) ? { counts: false, why } : { counts: true }),
+    };
+  });
   const grants = r
     .prepare("SELECT * FROM grants WHERE state <> 'revoked' ORDER BY created_at, id")
     .all()
@@ -194,6 +200,7 @@ function policyOf(r: Reader, changes: PolicyChanges): Json {
         notAfter: Number(g['not_after']),
       },
       ...(g['state_reason'] === null ? {} : { reason: String(g['state_reason']) }),
+      ...countsNow(r, g, now),
       body: JSON.parse(String(g['body'])) as Json,
     }));
   const denials = r

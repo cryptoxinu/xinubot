@@ -2,7 +2,7 @@ import type { Case } from './case.ts';
 import { isFirstContact } from './contacts-sent.ts';
 import { type Copy, earlierCopies, reachesTooMany } from './duplicates.ts';
 import { floorRules } from './registries.ts';
-import { settingOf } from './settings.ts';
+import { mcpServer, settingOf } from './settings.ts';
 import type { Fired } from './steps.ts';
 
 /** What a registered floor may answer. Anything else could carry words of a page into the log. */
@@ -13,6 +13,9 @@ export interface Floor {
   rules: Fired[];
   copies: Copy[];
 }
+
+/** A read sends nothing, and what it brings back carries its space in the labels. A server is told something by it. */
+const isMereRead = (c: Case): boolean => c.a.effect === 'read' && !c.external && mcpServer(c.a.tool) === null;
 
 /** Step 4 (R-021): what needs a signature on this exact action, whatever the mode and the grants. */
 export function floorOf(c: Case): Floor {
@@ -25,7 +28,7 @@ export function floorOf(c: Case): Floor {
   // `purchase` is a hard block and `unclassified_control` a tightener; a name nobody knows is a floor.
   for (const risk of a.risks) if (risk !== 'purchase' && risk !== 'unclassified_control') add(risk);
   if (c.external && a.labels.spaces.some((s) => s !== run.space)) add('crosses_spaces');
-  if (c.account !== null && c.account.space !== run.space) add('crosses_spaces');
+  if (c.account !== null && c.account.space !== run.space && !isMereRead(c)) add('crosses_spaces');
 
   let copies: Copy[] = [];
   if (c.sends && c.keys !== null) {

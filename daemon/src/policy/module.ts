@@ -17,8 +17,9 @@ import { dropCounts } from './composed.ts';
 import { Decisions } from './decision.ts';
 import { StoredPolicy } from './engine.ts';
 import { CODE as FLOOD, release } from './flood.ts';
-import { cardAnswers } from './gateway-ports.ts';
+import { acknowledged, cardAnswers } from './gateway-ports.ts';
 import { StoredGrants } from './grants.ts';
+import { registerFacts } from './registries.ts';
 import { SignedByOwner } from './owner-authority.ts';
 import { Renewal } from './renewal.ts';
 import { mountPolicy } from './routes.ts';
@@ -80,7 +81,7 @@ function build(h: Host, dir: DataDir) {
   const auditLog = new StoredAuditLog({ store, clock });
   const audit = auditLog;
   const approvals = new Approvals({ store, clock, audit, labels, newId, blobs: dir.blobs });
-  const checks = { clock, log, labels, ...where };
+  const checks = { clock, audit, log, labels, ...where };
   const policy = new StoredPolicy({
     ...{ store, clock, log, audit, labels, approvals, dataRoot: dir.root, verify: verifier(checks) },
   });
@@ -126,9 +127,12 @@ function build(h: Host, dir: DataDir) {
   }
 
   followActions({ clock, audit });
+  // A server's tool is judged as "any other place" by its name alone, so it has nothing to state.
+  registerFacts('mcp:*', '*', []);
   h.extend('devices', (d) => d.onRevoked((t, _, { keyIds }) => keysGone(t, keyIds)));
   cardAnswers.add('approval', (t, card, answer) => answers.approval(t, card, answer));
   cardAnswers.add('grant_renewal', (_, __, answer) => answers.renewal(answer));
+  acknowledged.add(FLOOD, (t) => release(t, (t, id) => approvals.requestIn(t, id)));
   mountPolicy({
     ...{ clock, audit, auditLog, authority, changes, grants, renewal, states },
     signals: () => h.port('signals'),
@@ -192,6 +196,15 @@ function build(h: Host, dir: DataDir) {
   async function whenBroken(found: Checked): Promise<void> {
     if (found.ok) return;
     log.error('policy.audit_chain', new Error('the audit log is not whole'), { row: found.brokenAt });
+    try {
+      // First: what follows may fail on the very same table.
+      await h.port('engine').pause('audit');
+    } finally {
+      tellBroken(found.brokenAt);
+    }
+  }
+
+  function tellBroken(brokenAt: number): void {
     store().tx((t) => {
       const there = t
         .prepare(
@@ -202,14 +215,13 @@ function build(h: Host, dir: DataDir) {
       if (there !== undefined) return;
       t.append({
         type: 'health.changed',
-        payload: { component: 'audit', state: 'critical', detail: 'the audit log is not whole' },
+        payload: { component: 'audit', state: 'broken', detail: 'the audit log is not whole' },
       });
       putNotice(t, {
         code: 'audit_broken',
-        text: `The record of what Xinu Bot did was changed from row ${found.brokenAt} on. Everything is paused.`,
+        text: `The record of what Xinu Bot did was changed from row ${brokenAt} on. Everything is paused.`,
       });
     });
-    await h.port('engine').pause('audit');
   }
 
   /** What a commit of anybody asks of this module. It runs after the commit, so each part has a transaction of its own. */
@@ -228,8 +240,6 @@ function build(h: Host, dir: DataDir) {
         safely('policy.decided', () =>
           h.port('signals').decided((e.payload as { actionId: string }).actionId),
         );
-    if (has(isFloodAcknowledged))
-      safely('policy.flood', () => store().tx((t) => release(t, (t, id) => approvals.requestIn(t, id))));
     if (has((e) => e.type === 'run.state' && !isActive((e.payload as { state: RunState }).state)))
       safely('policy.task_grants', () =>
         store().tx((t) => {
@@ -242,17 +252,4 @@ function build(h: Host, dir: DataDir) {
   }
 
   return { auditLog, approvals, grants, trust, saw, upkeep, attachHost, whenBroken };
-}
-
-function isFloodAcknowledged(e: EventRow): boolean {
-  if (e.type !== 'card.updated') return false;
-  const { card } = e.payload as {
-    card: { kind: string; state: string; resolvedBy?: string; body: { code?: string } };
-  };
-  return (
-    card.kind === 'notice' &&
-    card.state === 'resolved' &&
-    card.resolvedBy !== undefined &&
-    card.body.code === FLOOD
-  );
 }

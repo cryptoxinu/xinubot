@@ -1,21 +1,21 @@
 import type { GrantBody, Json, JsonObject, Subject } from '@xinu/proto';
 import { canonicalJson, parseSignedBody } from '@xinu/proto/signing';
-import { type Reader, epochOf, policyItem } from '../engine/rows.ts';
+import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { findAccount } from './case.ts';
 import { accountOf, bindingOf, longestGrant } from './grants.ts';
 import { mint } from './minting.ts';
 import { oddCharacters } from './odd-characters.ts';
 import { applierOf } from './registries.ts';
-import { isSetting } from './settings.ts';
-import { HOST_APPROVAL, itemLine } from './signed-items.ts';
+import { SETTING_KEY, TOOLS_KEY, loosenedBy } from './loosens.ts';
+import { isLocalOnlyKey, isSetting } from './settings.ts';
+import { HOST_APPROVAL, MAX_UNDO_SECONDS, countingValue, itemLine, signedItem } from './signed-items.ts';
 
 /** What one change may hold (R-143). */
 const MAX_ITEMS = 20;
-const MAX_UNDO_SECONDS = 30;
 
-const SETTING_KEY = /^(?:\*|[\w-]{1,64})\/(?:\*|[\w-]{1,64})\/[\w:.-]{1,256}\.[\w-]{1,128}$/;
-const TOOLS_KEY = /^[\w-]{1,64}\.tools\.allow$/;
+/** One form for every key, so that none can write a second line into the text that the owner signs. */
+const ANY_KEY = /^[\w:.*/@+-]{1,512}$/;
 const ITEM_KINDS = ['thing_setting', 'bot_permission', 'provider_entry'] as const;
 
 /** One item of a change. A value of null takes the item out of force. */
@@ -50,10 +50,11 @@ export function settingItems(given: readonly Json[]): SettingItem[] {
     if (!isObject(v) || Object.keys(v).sort().join() !== 'key,kind,value') return wrong('this is no item');
     const { kind, key, value } = v;
     const known = ITEM_KINDS.find((k) => k === kind);
-    if (known === undefined || typeof key !== 'string' || key.length > 512 || value === undefined)
+    if (known === undefined || typeof key !== 'string' || !ANY_KEY.test(key) || value === undefined)
       return wrong('this is no item');
     checkValue(known, key, value);
-    return { kind: known, key, value };
+    // Off is how a space begins, so no row has to go on saying it.
+    return { kind: known, key, value: isLocalOnlyKey(key) && value === false ? null : value };
   });
   if (new Set(items.map((i) => i.kind)).size > 1) wrong('the items of a change are of one kind');
   if (new Set(items.map((i) => i.key)).size < items.length) wrong('an item is there twice');
@@ -66,7 +67,8 @@ export function settingItems(given: readonly Json[]): SettingItem[] {
  */
 export function wholeEntry(r: Reader, i: SettingItem): SettingItem {
   if (i.kind !== 'provider_entry' || !isObject(i.value)) return i;
-  const before = policyItem(r, i.kind, i.key);
+  // What the owner did not sign is not carried over into what they sign next.
+  const before = signedItem(r, i.kind, i.key);
   const said = isObject(before) ? before['profiles'] : undefined;
   if (!isObject(said)) return i;
   const { profiles = {} } = i.value;
@@ -84,6 +86,10 @@ function checkValue(kind: SettingItem['kind'], key: string, value: Json): void {
       const fits =
         typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_UNDO_SECONDS;
       if (value !== null && !fits) wrong('the undo time is a whole number from 0 to 30');
+      return;
+    }
+    if (isLocalOnlyKey(key)) {
+      if (value !== null && typeof value !== 'boolean') wrong('"This Mac only" is on or off');
       return;
     }
     if (key === HOST_APPROVAL) {
@@ -161,23 +167,6 @@ export function mintFrom(
   }
 }
 
-const RANK = { block: 0, always_ask: 1, allow: 2 } as const;
-/** Whether more is allowed after it than before. What nobody can compare counts as looser. */
-function loosens(kind: SettingItem['kind'], key: string, before: Json | undefined, after: Json): boolean {
-  if (kind === 'thing_setting' && SETTING_KEY.test(key)) {
-    const rank = (v: Json | undefined): number =>
-      v === undefined || v === null ? 2 : isSetting(v) ? RANK[v] : 0;
-    return rank(after) > rank(before);
-  }
-  if (key === HOST_APPROVAL) return after !== null;
-  if (kind === 'bot_permission' && TOOLS_KEY.test(key)) {
-    if (after === null) return before !== undefined;
-    if (!Array.isArray(before)) return false;
-    return Array.isArray(after) && after.some((x) => !before.includes(x));
-  }
-  return true;
-}
-
 /** Accepted risk 20 in words. The sheet shows them before the owner signs. */
 const HOST_RISK =
   'Accepted risk 20: a program that runs as you on the Mac with Xinu Host could cover or forge what is shown while ' +
@@ -185,10 +174,10 @@ const HOST_RISK =
 
 /** What changes, in words that code writes: this is what the owner signs, by its digest. */
 export function diffOf(r: Reader, items: readonly SettingItem[]): string {
+  const loose = loosenedBy(r, items);
   const lines = items.flatMap(({ kind, key, value }) => {
-    const before = policyItem(r, kind, key) as Json | undefined;
     return [
-      itemLine(kind, key, before, value, loosens(kind, key, before, value)),
+      itemLine(kind, key, countingValue(r, kind, key), value, loose.has(key)),
       ...(kind === 'thing_setting' && key === HOST_APPROVAL && value === 'allow' ? [HOST_RISK] : []),
     ];
   });
@@ -216,4 +205,5 @@ export function grantDiff(
   ]);
 }
 
-const withOdd = (lines: string[]): string => [...lines, ...oddCharacters(lines.join('\n'))].join('\n');
+const withOdd = (lines: string[]): string =>
+  [...lines, ...oddCharacters(lines.join('\n'), { target: {}, words: lines })].join('\n');

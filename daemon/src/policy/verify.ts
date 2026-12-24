@@ -1,27 +1,29 @@
 import type { ApprovalBody, SignedAuthority } from '@xinu/proto';
 import { actionDigest, parseSignedBody } from '@xinu/proto/signing';
 import { actionContent } from '../engine/freeze.ts';
-import { type Reader, epochOf, readAction, readRun } from '../engine/rows.ts';
+import { type Reader, epochOf, readAction } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
-import type { Clock } from '../ports.ts';
+import type { AuditSink, Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
-import { requireLabels, unionLabels } from '../store/tx.ts';
 import { sendIdOf } from './approvals.ts';
 import { type Case, caseOf, findAccount } from './case.ts';
 import { type Copy, earlierCopies } from './duplicates.ts';
 import { tellGrant } from './grants.ts';
-import { judge } from './judge.ts';
+import { type Judged, blockedBy, judge } from './judge.ts';
+import { joinLabels, labelsAround } from './labels.ts';
 import { checkSigned } from './keys.ts';
 import { readPayload } from './payload.ts';
 import { blockOf } from './steps.ts';
-import { type LabelStore, type ProposedAction, StricterAnswer } from './types.ts';
+import { record, traceOf } from './trace.ts';
+import { type LabelStore, type ProposedAction, RefusedNow, StricterAnswer } from './types.ts';
 
 export type Verify = (t: Tx, actionId: string) => void;
 
 export interface VerifyParts {
   clock: Clock;
+  audit: AuditSink;
   log: Logger;
   labels: () => LabelStore;
   dataRoot: string;
@@ -65,15 +67,18 @@ function verify(t: Tx, a: Action, o: VerifyParts): void {
   const send = sendIdOf(a);
   const copies = send === null ? [] : earlierCopies(t, send, now);
   const [by, id = ''] = (a.authorisedBy ?? '').split(':', 2);
-  if (by === 'approval') return byApproval(t, a, id, { ...o, payload, copies, now });
-  refuseCopies(copies, (c) => c.rule !== 'dup.unresolved');
+  const c = judgedAgain(t, a, payload, o, now);
+  if (by === 'approval') return byApproval(t, a, id, { ...o, c, copies, now });
   const grant = by === 'grant' && id !== '' ? id : null;
   if (grant === null && (by !== 'policy' || a.decision.answer !== 'allow'))
     throw new XinuError('stale_policy', 'nothing allows this action');
 
   // Under the policy no grant may help now, and under a grant only that one.
-  const { decision } = judge(judgedAgain(t, a, payload, o, now), { dataRoot: o.dataRoot, grant });
-  if (decision.answer !== 'allow') throw new StricterAnswer(decision);
+  const judged = judge(c, { dataRoot: o.dataRoot, grant });
+  const { decision } = judged;
+  if (copies.some((x) => x.rule === 'dup.unresolved')) throw duplicate(o, c, judged);
+  if (decision.answer !== 'allow') throw new StricterAnswer(decision, traceOf(o, c, judged));
+  record(t, o, c.a, judged);
   if (grant === null) return;
   if (decision.grantId !== grant) throw new XinuError('superseded', 'the grant is not what allows this now');
   use(t, 'UPDATE grants SET uses = uses + 1 WHERE id = ? AND (max_uses IS NULL OR uses < max_uses)', [grant]);
@@ -85,7 +90,7 @@ function byApproval(
   t: Tx,
   a: Action,
   id: string,
-  o: VerifyParts & { payload: Uint8Array; copies: readonly Copy[]; now: number },
+  o: VerifyParts & { c: Case; copies: readonly Copy[]; now: number },
 ): void {
   const row = t.prepare('SELECT * FROM approvals WHERE id = ? AND action_id = ?').get([id, a.id]);
   if (row === undefined || typeof row['body'] !== 'string')
@@ -100,12 +105,20 @@ function byApproval(
   checkFields(a, body, o.now);
   if (body.decision === 'never') throw new XinuError('approval_mismatch', 'the owner refused this');
   const despite = new Set(body.despite ?? []);
-  refuseCopies(o.copies, (c) => despite.has(c.id));
+  const { c, dataRoot } = o;
+  if (!o.copies.every((x) => despite.has(x.id)))
+    throw duplicate(o, c, judge(c, { dataRoot, grant: undefined }));
 
-  const c = judgedAgain(t, a, o.payload, o, o.now);
-  const block = blockOf(c, { dataRoot: o.dataRoot, signed: true });
-  if (block !== null)
-    throw new XinuError('stale_policy', 'the policy now refuses this', { rule: block.ruleId });
+  const block = blockOf(c, { dataRoot, signed: true });
+  if (block !== null) {
+    const blocked = blockedBy(block);
+    throw new RefusedNow(
+      'stale_policy',
+      'the policy now refuses this',
+      blocked.decision,
+      traceOf(o, c, blocked),
+    );
+  }
   use(t, 'UPDATE approvals SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL', [o.now, id]);
 }
 
@@ -122,19 +135,18 @@ export function checkFields(a: Action, body: ApprovalBody, now: number): void {
   if (body.expiresAt <= now) throw new XinuError('approval_expired', 'the approval has expired');
 }
 
-function refuseCopies(copies: readonly Copy[], known: (c: Copy) => boolean): void {
-  if (copies.every(known)) return;
-  throw new XinuError('duplicate_unresolved', 'an earlier copy may have gone', {
-    earlier: copies.map((c) => c.id),
-  });
-}
+const duplicate = (o: VerifyParts, c: Case, judged: Judged): RefusedNow =>
+  new RefusedNow(
+    ...(['duplicate_unresolved', 'an earlier copy may have gone', judged.decision] as const),
+    traceOf(o, c, judged),
+  );
 
 function use(t: Tx, sql: string, p: (string | number)[]): void {
   if (t.prepare(sql).run(p).changes !== 1)
     throw new XinuError('superseded', 'the authority was used up meanwhile');
 }
 
-/** The stored action as a case of this moment: its labels are those of then and those of its thread or draft now. */
+/** The stored action as a case of this moment: its labels are those of then and those of its threads or draft now. */
 export function judgedAgain(
   t: Tx,
   a: Action,
@@ -142,7 +154,7 @@ export function judgedAgain(
   o: Pick<VerifyParts, 'labels'>,
   now: number,
 ): Case {
-  const labels = unionLabels(requireLabels(a.labels), presentLabels(t, a, o.labels()));
+  const labels = joinLabels(a.labels, presentLabels(t, a, o.labels()));
   const p: ProposedAction = {
     ...a.facts,
     ...{ runId: a.runId, stepId: a.stepId, actionId: a.id, tool: a.tool, operation: a.operation },
@@ -157,8 +169,8 @@ function presentLabels(t: Tx, a: Action, labels: LabelStore): Action['labels'] {
   const draft = t
     .prepare('SELECT c.labels FROM drafts d JOIN cards c ON c.id = d.card_id WHERE d.action_id = ?')
     .get([a.id]);
-  if (draft !== undefined) return requireLabels(JSON.parse(String(draft['labels'])) as Action['labels']);
-  return requireLabels(labels.read(readRun(t, a.runId).threadId).labels);
+  if (draft !== undefined) return JSON.parse(String(draft['labels'])) as Action['labels'];
+  return labelsAround(t, labels, a.runId).labels;
 }
 
 /** What the owner signed for this action, for a helper that checks it again with its own keys (rule 25). */

@@ -2,20 +2,20 @@ import type { ApprovalCard, CardRecord, EarlierCopy, GrantBody, Subject } from '
 import { canonicalJson } from '@xinu/proto/signing';
 import { actionContent } from '../engine/freeze.ts';
 import { sentByEngine } from '../engine/registry.ts';
-import { type Reader, epochOf, readAction, readRun } from '../engine/rows.ts';
+import { type Reader, epochOf, findRun, isActive, readAction, readRun } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
-import { findAccount, recipientsOf, sendTargetOf } from './case.ts';
-import { type SendId, earlierCopies } from './duplicates.ts';
-import { floorSentence } from './floor.data.ts';
+import { askedBy, placeOf, wordsFor } from './card-words.ts';
+import { findAccount, sameJson } from './case.ts';
+import { type Copy, type SendId, earlierCopies } from './duplicates.ts';
 import { floodOf, holdBehind, noteLimit } from './flood.ts';
 import { accountOf, bindingOf, longestGrant } from './grants.ts';
 import { MAX_SHOWN_BYTES, shownText } from './judge.ts';
+import { labelsAround } from './labels.ts';
 import { mint } from './minting.ts';
-import { oddCharacters } from './odd-characters.ts';
 import { readPayload } from './payload.ts';
 import type { ApprovalOffer, ApprovalOutcome, LabelStore } from './types.ts';
 
@@ -26,6 +26,8 @@ interface KeptOffer {
   earlier: string[];
   grantId?: string;
   notAfter?: number;
+  /** When the owner was first asked, and by which rule. An action that the policy allowed asks nobody (R-123). */
+  asked?: { at: number; rule: string };
 }
 
 export interface ApprovalParts {
@@ -94,26 +96,59 @@ export class Approvals {
 
   #offer(t: Tx, a: Action, onlyDeny: boolean): ApprovalOffer {
     const { decision } = a;
+    const now = this.#o.clock.now();
     if (decision.answer === 'block') throw new XinuError('policy_blocked', 'the policy refuses this');
-    const send = sendIdOf(a);
-    // Those of now, not of the judgement: a copy that did not go leaves the list, and dispatch looks the same way.
-    const copies = send === null ? [] : earlierCopies(t, send, this.#o.clock.now());
-    const named = new Set(copies.map((c) => c.id));
+    const copies = this.#copies(t, a);
+    const earlier = [...new Set(copies.map((c) => c.id))].sort();
     // The owner may send by hand what the policy would have allowed.
     let choices = decision.answer === 'allow' ? (['once', 'deny'] as const).slice() : [...decision.choices];
     const size = t.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([a.payloadBlob])?.['size'];
     if (onlyDeny || typeof size !== 'number' || size > MAX_SHOWN_BYTES) choices = ['deny'];
     // A copy that turned up since is a condition of the floor.
-    if (named.size > 0) choices = choices.filter((c) => c === 'once' || c === 'deny');
-    const granting = choices.includes('always') && a.facts.subject !== null;
+    if (earlier.length > 0) choices = choices.filter((c) => c === 'once' || c === 'deny');
+    // A grant for a task that is over would never end.
+    const run = findRun(t, a.runId);
+    if (run === null || !isActive(run.state)) choices = choices.filter((c) => c !== 'task');
+    const granting = a.facts.subject !== null && choices.some((c) => c === 'task' || c === 'always');
+
+    const last = keptOffer(t, a.id);
+    const [rule] = askedBy(
+      decision.rules,
+      copies.map((c) => c.rule),
+    );
+    const asked =
+      last?.asked ?? (decision.answer === 'ask' && rule !== undefined ? { at: now, rule } : undefined);
+    const offered = { choices, covers: granting ? decision.covers : [], earlier };
     const kept: KeptOffer = {
-      ...{ choices, covers: granting ? decision.covers : [], earlier: [...named].sort() },
-      ...(granting
-        ? { grantId: this.#o.newId('grt'), notAfter: this.#o.clock.now() + longestGrant(this.#where(t, a)) }
-        : {}),
+      ...offered,
+      ...(granting ? this.#grantOf(t, a, last, offered, now) : {}),
+      ...(asked === undefined ? {} : { asked }),
     };
     t.prepare('UPDATE actions SET offer = ? WHERE id = ?').run([JSON.stringify(kept), a.id]);
     return offerOf(t, a) ?? { choices: ['deny'], covers: [], earlier: [] };
+  }
+
+  /** The same offer keeps its grant, so that what another device has open can still be signed. */
+  #grantOf(...[t, a, last, fresh, now]: [Tx, Action, KeptOffer | null, Omit<KeptOffer, 'asked'>, number]): {
+    grantId: string;
+    notAfter: number;
+  } {
+    const isSame =
+      last?.grantId !== undefined &&
+      last.notAfter !== undefined &&
+      last.notAfter > now &&
+      sameJson(
+        { choices: last.choices, covers: last.covers, earlier: last.earlier },
+        { choices: fresh.choices, covers: fresh.covers, earlier: fresh.earlier },
+      );
+    if (isSame) return { grantId: last.grantId ?? '', notAfter: last.notAfter ?? 0 };
+    return { grantId: this.#o.newId('grt'), notAfter: now + longestGrant(this.#where(t, a)) };
+  }
+
+  /** Those of now, not of the judgement: a copy that did not go leaves the list, and dispatch looks the same way. */
+  #copies(t: Tx, a: Action): Copy[] {
+    const send = sendIdOf(a);
+    return send === null ? [] : earlierCopies(t, send, this.#o.clock.now());
   }
 
   #where(t: Tx, a: Action): { tool: string; operation: string; kind: string | null } {
@@ -166,19 +201,17 @@ export class Approvals {
   #body(t: Tx, a: Action, offer: ApprovalOffer): ApprovalCard {
     const { rules, floor } = a.decision;
     const text = shownText(readPayload(this.#o.blobs, a.payloadBlob));
-    const target = JSON.stringify(a.target);
-    const asked = askedBy(rules);
+    const asked = askedBy(
+      rules,
+      this.#copies(t, a).map((c) => c.rule),
+    );
+    const { sources } = labelsAround(t, this.#o.labels(), a.runId);
     return {
       ...{ actionId: a.id, target: a.target, machine: a.machine, payload: text ?? '' },
-      summary: [summaryOf(a), ...oddCharacters(`${text ?? ''}\n${target}`)].join(' '),
       ...(a.account === undefined ? {} : { account: a.account }),
       ...{ digestInput: canonicalJson({ ...actionContent(a) }), expiresAt: a.expiresAt },
       ...{ epoch: a.epoch, policyVersion: a.policyVersion, floor: floor || offer.earlier.length > 0 },
-      rule: [asked, ...(text === null ? ['It cannot be shown whole, so it can only be refused.'] : [])].join(
-        ' ',
-      ),
-      ...taintOf(a, this.#o.labels().read(readRun(t, a.runId).threadId)),
-      ...disclosureOf(a),
+      ...wordsFor(t, a, { text, asked, sources }),
       ...offer,
     };
   }
@@ -191,11 +224,16 @@ function isAsWritten(t: Tx, cardId: string, body: ApprovalCard): boolean {
   return kept === JSON.stringify(body);
 }
 
+function keptOffer(t: Reader, actionId: string): KeptOffer | null {
+  const text = t.prepare('SELECT offer FROM actions WHERE id = ?').get([actionId])?.['offer'];
+  return typeof text === 'string' ? (JSON.parse(text) as KeptOffer) : null;
+}
+
 /** The offer that stands, with the grant in full; null when nothing was offered. */
 export function offerOf(t: Reader, a: Action): ApprovalOffer | null {
-  const text = t.prepare('SELECT offer FROM actions WHERE id = ?').get([a.id])?.['offer'];
-  if (typeof text !== 'string') return null;
-  const { choices, covers, earlier, grantId, notAfter } = JSON.parse(text) as KeptOffer;
+  const kept = keptOffer(t, a.id);
+  if (kept === null) return null;
+  const { choices, covers, earlier, grantId, notAfter } = kept;
   const { subject } = a.facts;
   return {
     ...{ choices, covers, earlier: earlier.map((id) => copyOf(t, id)) },
@@ -217,66 +255,25 @@ function grantFor(
   });
 }
 
-/** An action or a hand-off, as a card names it. */
+/** An action or a hand-off, as a card names it: where it went, unless its content was deleted since. */
 function copyOf(t: Reader, id: string): EarlierCopy {
   const row =
     t
       .prepare(
-        'SELECT state, ifnull(confirmed_at, ifnull(dispatched_at, created_at)) AS at FROM actions WHERE id = ?',
+        `SELECT state, target, facts, ifnull(confirmed_at, ifnull(dispatched_at, created_at)) AS at
+         FROM actions WHERE id = ?`,
       )
       .get([id]) ??
-    t.prepare('SELECT state, ifnull(ended_at, at) AS at FROM handoffs WHERE id = ?').get([id]);
-  return { id, state: String(row?.['state'] ?? 'unknown'), at: Number(row?.['at'] ?? 0) };
-}
-
-const OTHER_RULES: Readonly<Record<string, string>> = {
-  'mode.ask': 'Your mode asks before anything has an effect outside.',
-  'mode.computer': 'Using an app on a Mac asks unless you granted that app.',
-  unattended_cap: 'Nobody was there, so this asks.',
-  cli_cap: 'This was asked from a command line, so it asks.',
-  'grant.limit': 'A grant fits, but its limit is reached.',
-  'tight.untrusted': 'This run has read something from outside that you did not write.',
-  'tight.typed': 'This is more text than a bot may write to a site that you did not name.',
-  'tight.disclosure': 'This could tell others something private.',
-  'tight.control': 'Code could not tell what this control does.',
-};
-
-/** The rule that asked, in a sentence and by id: the floor first, then what the labels added, then the mode. */
-function askedBy(rules: Action['decision']['rules']): string {
-  const first =
-    rules.find((r) => r.step === 4) ??
-    rules.find((r) => r.step === 7) ??
-    rules.find((r) => r.ruleId === 'grant.limit') ??
-    rules.find((r) => r.step === 5);
-  if (first === undefined) return '';
-  const words = first.step === 4 ? floorSentence(first.ruleId) : (OTHER_RULES[first.ruleId] ?? '');
-  return `${words} (${first.ruleId})`.trim();
-}
-
-function summaryOf(a: Action): string {
-  const people = recipientsOf(sendTargetOf(a.target), a.facts.recipients ?? []).map((p) => p.handle);
-  if (people.length === 0) return `${a.tool}: ${a.operation}.`;
-  const more = people.length > 5 ? ` and ${people.length - 5} more` : '';
-  return `${a.tool}: ${a.operation}, to ${people.slice(0, 5).join(', ')}${more}.`;
-}
-
-function taintOf(a: Action, seen: ReturnType<LabelStore['read']>): { taintSource?: string } {
-  if (!a.labels.untrusted) return {};
-  const source = seen.sources.find((s) => s.label === 'untrusted');
+    t
+      .prepare(
+        `SELECT h.state, d.target, NULL AS facts, ifnull(h.ended_at, h.at) AS at
+         FROM handoffs h LEFT JOIN drafts d ON d.id = h.draft_id WHERE h.id = ?`,
+      )
+      .get([id]);
+  const [target, facts] = [row?.['target'], row?.['facts']];
+  const to = typeof target === 'string' ? placeOf(target, typeof facts === 'string' ? facts : null) : null;
   return {
-    taintSource:
-      source === undefined ? 'Something read earlier in this chat' : `${source.tool} (${source.stepId})`,
+    ...{ id, state: String(row?.['state'] ?? 'unknown'), at: Number(row?.['at'] ?? 0) },
+    ...(to === undefined || to === null ? {} : { to }),
   };
-}
-
-function disclosureOf(a: Action): { disclosure?: string } {
-  const asks = (id: string): boolean => a.decision.rules.some((r) => r.ruleId === id);
-  if (asks('tight.typed') && a.facts.typed !== undefined)
-    return {
-      disclosure: `Use this site for this task: ${a.facts.typed.origin}. The bot may then write a little more to it without asking.`,
-    };
-  if (!asks('tight.disclosure')) return {};
-  const from = a.labels.privateSources.join(', ') || 'something private';
-  const to = a.facts.sink?.names ?? a.tool;
-  return { disclosure: `What was read from ${from} could go to ${to === '' ? 'the receiver' : to}.` };
 }

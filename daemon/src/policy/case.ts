@@ -66,6 +66,13 @@ export function handleOf(handle: string): string {
   return at === -1 ? plain : plain.slice(0, at) + plain.slice(at).toLowerCase();
 }
 
+/** An entry that a mail program could read as two addresses, or as a name beside one, would hide who gets it. */
+function oneAddress(handle: string): string {
+  if (!/^[^\s\p{Cc},;:<>()[\]"\\@]+@[^\s\p{Cc},;:<>()[\]"\\@]+$/u.test(handle.trim()))
+    throw new XinuError('invalid_argument', 'a mail names each of its people by one plain address');
+  return handle;
+}
+
 /** Who gets it, from the target that is signed and from what the tool states: whoever is in one of them counts. */
 export function recipientsOf(target: SendTarget | null, stated: readonly Person[]): Person[] {
   const people = [...stated];
@@ -73,7 +80,7 @@ export function recipientsOf(target: SendTarget | null, stated: readonly Person[
     const { account } = target;
     const handles =
       target.channel === 'mail'
-        ? [...texts(target.to), ...texts(target.cc), ...texts(target.bcc)]
+        ? [...texts(target.to), ...texts(target.cc), ...texts(target.bcc)].map(oneAddress)
         : target.channel === 'slack'
           ? texts([target.conversation])
           : texts(target.participants);

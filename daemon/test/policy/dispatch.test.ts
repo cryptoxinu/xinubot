@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { Labels } from '@xinu/proto';
 import { setUnattendedGate, registerFloor } from '../../src/policy/index.ts';
 import { type Call, post, read, send } from '../fakes/fixture-tools.ts';
 import type { AtWork } from '../support/engine-start.ts';
@@ -125,6 +126,55 @@ test('dispatch.judged_again', async (t) => {
       assert.deepEqual([p.service.done, p.action(id).state], [[], 'superseded']);
     });
 
+  await t.test('the card that takes its place says why', async (t) => {
+    const { p, w, id, grant } = await ready(t, 'grant');
+    p.labels.threads.set(w.run.threadId, {
+      labels: BOTH,
+      sources: [{ stepId: 'stp_7', tool: 'mail_read', label: 'untrusted' }],
+    });
+    assert.equal(reasonOf(await settled(() => p.send(w.ctx, id))), 'needs_approval');
+    const [card, ...more] = p.cards('approval');
+    assert.deepEqual(more, []);
+    const { body } = p.card(card?.body['actionId'] as string);
+    assert.equal(body.taintSource, 'mail_read (stp_7)');
+    assert.match(body.disclosure ?? '', /^What was read from "mail:box" could go to /);
+    assert.deepEqual(body.covers, ['tainted', 'disclosure']);
+    const next = p.action(body.actionId);
+    assert.deepEqual([next.labels.privateSources, next.labels.untrusted], [['mail:box'], true]);
+    // The judgement that stopped it is written down with the action that waits now.
+    const log = p.read((r) =>
+      r.prepare('SELECT rule_id, answer FROM policy_log WHERE action_id = ?').all([next.id]),
+    );
+    assert.deepEqual(
+      log.map((x) => `${String(x['rule_id'])} ${String(x['answer'])}`),
+      ['mode.ask ask', `grant.${grant} allow`, 'tight.untrusted ask', 'tight.disclosure ask'],
+    );
+    const row = p.auditRows('decision').find((x) => x.body['actionId'] === next.id && 'effect' in x.body);
+    assert.deepEqual(row?.body['rules'], [
+      'mode.ask',
+      `grant.${grant}`,
+      'tight.untrusted',
+      'tight.disclosure',
+    ]);
+  });
+
+  await t.test('a refusal leaves its rule with the action itself', async (t) => {
+    for (const by of ['policy', 'owner'] as const) {
+      const { p, w, id } = await ready(t, by);
+      p.item('thing_setting', '*/*/fixture_send.send', 'block');
+      await settled(() => p.send(w.ctx, id));
+      const rows = p.read((r) =>
+        r.prepare("SELECT rule_id FROM policy_log WHERE action_id = ? AND answer = 'block'").all([id]),
+      );
+      assert.deepEqual(
+        rows.map((x) => x['rule_id']),
+        ['setting.block'],
+        by,
+      );
+      assert.equal(p.port('policy').askedMost(0)?.ruleId, by === 'owner' ? 'mode.ask' : undefined);
+    }
+  });
+
   await t.test('the authority of an action is not another one', async (t) => {
     const x = await ready(t, 'policy');
     const set = (by: string): void =>
@@ -196,15 +246,36 @@ test('labels.decide', async (t) => {
     await w.end();
     const next = await p.atWork({ thread, mode: 'run_everything' });
     assert.equal((await p.judge(next.ctx, call)).answer, 'ask');
-    // Only a draft brings labels of its own. What a caller says too little shows at dispatch.
-    const less = await p.propose(next.ctx, { ...call, labels: NO_LABELS });
-    assert.equal(less.action?.state, 'approved');
-    const sent = await settled(() => p.send(next.ctx, less.action?.id ?? ''));
-    assert.equal(reasonOf(sent), 'needs_approval');
+    // Only a draft brings labels of its own. What another caller says is joined with what the thread holds.
+    assert.equal((await p.judge(next.ctx, call, { labels: NO_LABELS })).answer, 'ask');
+    const owned = { ...call, tool: 'fixture_card_send' };
+    assert.equal((await p.judge(next.ctx, owned, { labels: NO_LABELS })).answer, 'allow');
     assert.deepEqual(p.service.done, []);
     await next.end();
     const clean = await p.atWork({ mode: 'run_everything' });
     assert.equal((await p.judge(clean.ctx, call)).answer, 'allow');
     assert.equal((await p.judge(clean.ctx, call, { labels: BOTH })).answer, 'ask');
+  });
+
+  await t.test('and reaches every run below it', async (t) => {
+    const p = await policyStart(t);
+    p.known(p.slack, 'C1');
+    const w = await p.atWork({ mode: 'run_everything' });
+    const child = p.child(w.run.id);
+    const below = p.child(child);
+    const labelsOf = async (id: string): Promise<string[]> =>
+      (await p.judge({ run: p.run(id) }, send(post(p.slack)))).covers;
+    assert.deepEqual([await labelsOf(child), await labelsOf(below)], [[], []]);
+    const readIn = (id: string, labels: Labels): void => {
+      const { threadId } = p.run(id);
+      p.tx((t) => p.labels.add(t, threadId, labels, 'stp_43'));
+    };
+    // What the lowest one reads is not in the words of those above it until it answers.
+    readIn(below, TAINTED);
+    assert.deepEqual([await labelsOf(w.run.id), await labelsOf(child)], [[], []]);
+    assert.deepEqual(await labelsOf(below), ['tainted']);
+    // Whoever made the child may have told it nothing of them.
+    p.tx((t) => p.labels.add(t, w.run.threadId, BOTH, 'stp_42'));
+    for (const id of [child, below]) assert.deepEqual(await labelsOf(id), ['tainted', 'disclosure']);
   });
 });

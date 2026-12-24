@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { CardKind, CardRecord, Json } from '@xinu/proto';
-import { cardAnswers } from '../../src/policy/gateway-ports.ts';
+import { acknowledged, cardAnswers } from '../../src/policy/gateway-ports.ts';
 import { reply, send } from '../fakes/fixture-tools.ts';
 import { type AtWork, rest } from '../support/engine-start.ts';
 import { type PolicyTest, policyStart } from '../support/policy-start.ts';
 import { settled } from '../support/race.ts';
+import type { ProposedAction } from '../../src/policy/types.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
 const HOUR = 60 * 60_000;
@@ -26,8 +29,14 @@ function tap(p: PolicyTest, cardId: string, answer: Json): 'final' | 'stays' {
     return result;
   });
 }
+/** The gateway's two steps for an `ack`, in its one transaction. */
 const acknowledge = (p: PolicyTest, cardId: string): void =>
-  p.tx((t) => t.updateCard(cardId, { state: 'resolved', resolvedBy: p.phone.deviceId }));
+  p.tx((t) => {
+    t.updateCard(cardId, { state: 'resolved', resolvedBy: p.phone.deviceId });
+    const row = t.prepare('SELECT * FROM cards WHERE id = ?').get([cardId]);
+    const body = JSON.parse(String(row?.['body'])) as { code?: string };
+    acknowledged.get(body.code ?? '')?.(t, { id: cardId, kind: 'notice', body } as unknown as CardRecord);
+  });
 
 let n = 0;
 /** One more reply to one more thread, asked for. */
@@ -56,7 +65,15 @@ test('approval.flood', async (t) => {
     await ask(p, w);
     assert.equal(notices(p).length, 1);
     assert.match(notices(p)[0]?.text ?? '', /2 more wait\b/);
-    // A second call for one of the first ten is no new card, and one of the held stays held.
+    // A second call for one of the first ten is no new card and no new event, and one of the held stays held.
+    const asked = p.cards('approval')[3];
+    const again = (id: string) =>
+      p.port('gate').requestApproval({ ...send(reply(p.mail)), actionId: id } as unknown as ProposedAction);
+    const first = await again(asked?.body['actionId'] as string);
+    assert.equal('cardId' in first ? first.cardId : null, asked?.id);
+    assert.ok('held' in (await again(action.id)));
+    assert.deepEqual([p.cards('approval').length, p.events('approval.requested').length], [10, 10]);
+    assert.equal(notices(p).length, 1);
     const run = await w.end(waitFor(p, action.id));
     assert.deepEqual([run.state, run.needs], ['needs_owner', 'approval']);
     // Other runs go on.
@@ -132,6 +149,17 @@ test('approval.flood_release', async (t) => {
     assert.deepEqual(p.service.done, []);
   });
 
+  await t.test('the answer and what it releases are one thing', async (t) => {
+    const { p, held } = await start(t, 2);
+    const notice = notices(p)[0]?.id ?? '';
+    const blob = p.action(held[1] ?? '').payloadBlob;
+    rmSync(join(p.f.dir.blobs, blob), { force: true });
+    // One of the cards cannot be drawn: none is there, and the summary still waits for an answer.
+    assert.throws(() => acknowledge(p, notice));
+    await rest();
+    assert.deepEqual([shown(p).length, notices(p).map((c) => c.state)], [10, ['open']]);
+  });
+
   await t.test('a pause and its end', async (t) => {
     const { p, held } = await start(t, 2);
     await p.port('engine').pause('owner');
@@ -202,7 +230,10 @@ test('approval.ask_again', async (t) => {
     await p.clock.advance(HOUR);
     assert.equal(tap(p, cardId, AGAIN), 'final');
     await rest();
-    const [, second] = p.cards('approval');
+    const [, second, ...more] = p.cards('approval');
+    assert.deepEqual(more, [], 'one card');
+    const made = p.read((r) => r.prepare('SELECT count(*) AS n FROM actions').get([]));
+    assert.deepEqual([made?.['n'], p.events('approval.requested').length], [2, 2], 'and one action');
     const next = second?.body['actionId'] as string;
     assert.notEqual(next, id);
     const [a, b] = [p.action(id), p.action(next)];

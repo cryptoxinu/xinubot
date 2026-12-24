@@ -3,8 +3,8 @@ import type { Case } from './case.ts';
 import { signedAheadCovers } from './floor.data.ts';
 import { floorOf } from './floor.ts';
 import { type Match, type Which, coversDisclosureTo, matchGrant } from './grants.ts';
-import { type Outward } from './composed.ts';
-import { type Fired, blockOf, startOf } from './steps.ts';
+import type { Outward } from './composed.ts';
+import { type Fired, blockOf, isFromCli, startOf } from './steps.ts';
 import { tightenersOf } from './tighteners.ts';
 import type { Decision } from './types.ts';
 
@@ -38,13 +38,16 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false });
   if (blocked !== null) return blockedBy(blocked);
 
+  // A program could have written its words, so nothing signed beforehand lets it reach outside (R-264).
+  const fromCli = c.external && isFromCli(c.t, c.run);
   const tight = tightenersOf(c);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
   if (tight.address === 'use_search')
     return blockedBy({ step: 7, ruleId: 'tight.use_search' }, tight.outward);
+  if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
 
   const floor = floorOf(c);
-  const start = startOf(c);
+  const start = startOf(c, fromCli);
   const log: Judged['log'] = [
     ...floor.rules.map((r) => ({ ...r, answer: 'ask' as const })),
     ...start.rules.map((r) => ({ ...r, answer: start.answer })),
@@ -52,9 +55,9 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
 
   const onFloor = floor.rules.some((r) => !signedAheadCovers(r.ruleId));
   // What a server may be told is covered by a grant of its own, which covers nothing else.
-  const told = tight.disclosure === 'ask' && !onFloor && coversDisclosureTo(c);
+  const told = tight.disclosure === 'ask' && !onFloor && !fromCli && coversDisclosureTo(c);
   const need = { tainted: tight.untrusted, disclosure: tight.disclosure === 'ask' && !told };
-  const uncovered = tight.typed || tight.control;
+  const uncovered = tight.typed === 'ask' || tight.control || fromCli;
   const wanted = start.answer === 'ask' || need.tainted || need.disclosure;
   const match: Match =
     onFloor || uncovered || !wanted ? { grant: null, limited: null } : matchGrant(c, need, o.grant);
@@ -69,7 +72,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   const step7: [string, boolean, boolean][] = [
     ['tight.untrusted', left.tainted, false],
     ['tight.address', false, tight.address === 'logged'],
-    ['tight.typed', tight.typed, false],
+    ['tight.typed', tight.typed === 'ask', false],
     ['tight.disclosure', left.disclosure, tight.disclosure === 'logged'],
     ['tight.control', tight.control, false],
   ];

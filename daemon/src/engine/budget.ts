@@ -1,11 +1,12 @@
 import type { NoticeAction } from '@xinu/proto';
 import { randomUUID } from 'node:crypto';
 import { XinuError } from '../errors.ts';
+import { ceilingOf } from '../policy/signed-items.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
 import { putNotice } from './health.ts';
-import { findRun, policyItem, readRun } from './rows.ts';
+import { findRun, readRun } from './rows.ts';
 import { pushInput, storedInputs, writeInputs } from './run-states.ts';
 import type { Budget, LimitName, NewUsage, Refusal, Reservation, Run, UsageReport } from './types.ts';
 import {
@@ -36,11 +37,6 @@ export interface Limit {
   money: Scope;
   ceiling: number;
 }
-
-const ceilingOf = (r: Reader, key: string): number | null => {
-  const item = policyItem(r, 'limit', key) as { ceilingMicro?: unknown } | undefined;
-  return typeof item?.ceilingMicro === 'number' && item.ceilingMicro >= 0 ? item.ceilingMicro : null;
-};
 
 /** The limits of the whole system, as far as the owner has set them. */
 export function systemLimits(r: Reader, day: Period, month: Period): Limit[] {

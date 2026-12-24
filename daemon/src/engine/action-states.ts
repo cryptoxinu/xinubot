@@ -1,15 +1,15 @@
 import type { ActionState } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { undoSeconds } from '../policy/signed-items.ts';
 import type { SqlValue, Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { failPart, fault } from './fault.ts';
 import { dropUnknown } from './health.ts';
 import { hooksOf, sentByEngine } from './registry.ts';
-import { findRun, isBlanked, isPaused, policyItem, readAction } from './rows.ts';
+import { findRun, isBlanked, isPaused, readAction } from './rows.ts';
 import { pushInput } from './run-states.ts';
 import type { Action, ActionStates, Gen, Receipt } from './types.ts';
 
-const DEFAULT_UNDO_SECONDS = 10;
 /** Superseded with one of these, the same content is asked for again, or the run is over: it has nothing to read. */
 const UNTOLD = new Set(['stricter', 'duplicate_unresolved', 'run_ended']);
 
@@ -170,11 +170,4 @@ export class StoredActionStates implements ActionStates {
     if (a.state === 'approved') return a.authorisedBy?.startsWith('approval:') === true;
     return a.state !== 'superseded' || !UNTOLD.has(a.stateReason ?? '');
   }
-}
-
-function undoSeconds(t: Tx): number {
-  const set = policyItem(t, 'thing_setting', 'undo_seconds');
-  return typeof set === 'number' && Number.isInteger(set) && set >= 0 && set <= 30
-    ? set
-    : DEFAULT_UNDO_SECONDS;
 }

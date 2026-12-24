@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Labels } from '@xinu/proto';
 import type { Sink } from '../../src/policy/types.ts';
-import { carriesContactDetails } from '../../src/policy/disclosure.ts';
 import { type Call, mcp, open, post, read, send } from '../fakes/fixture-tools.ts';
 import { BOTH, PRIVATE, type PolicyTest, TAINTED, policyStart } from '../support/policy-start.ts';
 import { other, ruleIds, table, write } from '../support/policy-table.ts';
@@ -20,39 +19,10 @@ test('disclosure.table', async (t) => {
     const { judge } = await table(t);
     for (const labels of ALL) {
       assert.equal((await judge(search('hotels in Lisbon in May'), labels)).answer, 'allow');
-      for (const q of ['sam@known.example', 'call +1 (555) 010-0199', 'order 12345678']) {
-        const d = await judge(search(`who is ${q}`), labels);
-        assert.equal(d.answer, labels.private ? 'ask' : 'allow', q);
-        if (labels.private) assert.ok(ruleIds(d).includes('tight.disclosure'));
-      }
+      // The provider cuts and logs it (L16). Nobody is asked, whatever it holds (R-268).
+      for (const q of ['sam@known.example', 'call +1 (555) 010-0199', 'order 12345678', 'sizes 38 40 42 44'])
+        assert.equal((await judge(search(`who is ${q}`), labels)).answer, 'allow', q);
     }
-  });
-
-  await t.test('what counts as an address or a number', () => {
-    const yes = [
-      'a.b+c@mail.example',
-      'ａ@mail.example',
-      '12345678',
-      '１２３４５６７８',
-      '1234\u200b5678',
-      '٠١٢٣٤٥٦٧',
-      '+351 21 000 0000',
-      '0044 20 7946 0000',
-      '555-010-0199',
-      '(555) 010 0199',
-      '555.010.0199',
-    ];
-    const no = [
-      'Lisbon',
-      '1234567',
-      '2026-12-23',
-      '23.12.2026',
-      '10 best of 2026',
-      'iphone 17 vs 16',
-      'c++ 20',
-    ];
-    for (const q of yes) assert.equal(carriesContactDetails(q), true, q);
-    for (const q of no) assert.equal(carriesContactDetails(q), false, q);
   });
 
   await t.test('a listed page reader is judged by its address', async (t) => {
@@ -63,12 +33,14 @@ test('disclosure.table', async (t) => {
         (await judge(open('https://a.example/', { given: 'unchanged', sink }), labels)).answer,
         'allow',
       );
-    assert.equal((await judge(open('https://a.example/', { sink }), TAINTED)).answer, 'allow');
-    assert.equal(
-      (await judge(open(`https://a.example/${'a'.repeat(17)}`, { sink }), TAINTED)).answer,
-      'block',
-    );
-    assert.equal((await judge(open('https://a.example/', { sink }), BOTH)).answer, 'block');
+    const at = async (url: string, given: 'site' | 'none', labels: Labels): Promise<string> =>
+      (await judge(open(url, { sink, given }), labels)).answer;
+    assert.equal(await at('https://a.example/', 'site', TAINTED), 'allow');
+    assert.equal(await at(`https://a.example/${'a'.repeat(17)}`, 'site', TAINTED), 'block');
+    assert.equal(await at('https://a.example/', 'none', TAINTED), 'block');
+    assert.equal(await at('https://a.example/', 'site', BOTH), 'allow');
+    assert.equal(await at('https://a.example/a', 'site', BOTH), 'block');
+    assert.equal(await at('https://a.example/', 'none', BOTH), 'block');
   });
 
   await t.test('any other place outside', async (t) => {
@@ -129,7 +101,7 @@ test('disclosure.table', async (t) => {
     const { action } = await p.propose(w.ctx, mcp(p.server));
     const { body } = p.card(action?.id ?? '');
     assert.equal(body.taintSource, 'mail_read (stp_7)');
-    assert.equal(body.disclosure, 'What was read from mail:box could go to the ticket server.');
+    assert.equal(body.disclosure, 'What was read from "mail:box" could go to "the ticket server".');
     assert.deepEqual(body.covers, ['tainted', 'disclosure']);
     assert.deepEqual([body.grant?.coversTainted, body.grant?.coversDisclosure], [false, false]);
   });
@@ -148,6 +120,12 @@ test('reply_grant.elsewhere', async (t) => {
   for (const source of elsewhere) {
     const d = await judge(call, from('slack:C1', source));
     assert.deepEqual([d.answer, d.covers], ['ask', ['tainted', 'disclosure']], source);
+  }
+  // Private content of which nobody said where it came from is nobody's own, also beside some that is known.
+  const unnamed: Labels[] = [from(), { ...BOTH, privateSources: [] }];
+  for (const labels of unnamed) {
+    const d = await judge(call, labels);
+    assert.deepEqual([d.answer, d.covers], ['ask', ['tainted', 'disclosure']]);
   }
   // A tool that says nothing of its destination has none.
   assert.equal((await judge(send(post(p.slack)), from('slack:C1'))).answer, 'ask');
@@ -197,7 +175,7 @@ test('morning.zero_prompts', async (t) => {
   const variants: [string, Parameters<typeof morning>[1], number][] = [
     ['as it is', {}, 0],
     ['the grant does not cover disclosure', { disclosure: false }, 1],
-    ['a query holds a telephone number', { query: 'who has +1 555 010 0199' }, 1],
+    ['a query holds a telephone number', { query: 'who has +1 555 010 0199' }, 0],
     ['a conversation it never wrote to', { conversation: 'C9' }, 1],
   ];
   for (const [name, o, prompts] of variants)

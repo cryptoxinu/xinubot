@@ -224,11 +224,13 @@ public struct EarlierCopy: Codable, Sendable, Equatable {
   public var id: String
   public var state: String
   public var at: Millis
+  public var to: String?
 
-  public init(id: String, state: String, at: Millis) {
+  public init(id: String, state: String, at: Millis, to: String? = nil) {
     self.id = id
     self.state = state
     self.at = at
+    self.to = to
   }
 }
 

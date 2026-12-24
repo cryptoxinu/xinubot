@@ -14,6 +14,7 @@ import type {
 export * from './types.ts';
 export {
   onPolicyConfirm,
+  registerFacts,
   registerFloor,
   registerGrantLimit,
   registerHelperGated,

@@ -1,8 +1,7 @@
-import { randomUUID } from 'node:crypto';
-import type { ErrorCode, JsonObject, SignedAuthority } from '@xinu/proto';
-import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import type { ErrorCode, Labels, SignedAuthority } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
 import { destinationOf, keysFor } from '../engine/send-keys.ts';
+import { sentByEngine } from '../engine/registry.ts';
 import { readAction } from '../engine/rows.ts';
 import type { DesktopCommit } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -14,6 +13,7 @@ import { type SendKeys, caseOf, findAccount, handleOf, sendTargetOf } from './ca
 import { noteLimit } from './flood.ts';
 import { countOutward } from './composed.ts';
 import { type Judged, blockedBy, judge } from './judge.ts';
+import { joinLabels, labelsAround } from './labels.ts';
 import { repliedToRule } from './registries.ts';
 import type {
   ApprovalOffer,
@@ -23,6 +23,7 @@ import type {
   Policy,
   ProposedAction,
 } from './types.ts';
+import { record } from './trace.ts';
 import { type Verify, authorityOf } from './verify.ts';
 
 /** A judgement that takes longer is a block. Only the look-up of who wrote in a thread waits for anything. */
@@ -57,7 +58,7 @@ export class StoredPolicy implements Policy {
       const prepared = await withDeadline(clock, EVALUATE_MS, this.#prepare(p), late);
       return store().tx((t) => {
         const judged = this.#judge(t, prepared.p, prepared.keys);
-        this.#record(t, prepared.p, judged);
+        record(t, this.#o, prepared.p, judged);
         if (judged.limited !== null) noteLimit(t, p.runId, judged.limited);
         return judged.decision;
       });
@@ -65,7 +66,7 @@ export class StoredPolicy implements Policy {
       log.error('policy.evaluate', e, { run: String(given.runId), tool: String(given.tool) });
       const blocked = blockedBy({ step: 1, ruleId: 'hard.error' });
       try {
-        store().tx((t) => this.#record(t, given, blocked));
+        store().tx((t) => record(t, this.#o, given, blocked));
       } catch (failure) {
         log.error('policy.record', failure);
       }
@@ -94,40 +95,18 @@ export class StoredPolicy implements Policy {
   }
 
   #judge(t: Tx, p: ProposedAction, keys: SendKeys | null): Judged {
-    const { clock, dataRoot, labels } = this.#o;
-    const thread = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([p.runId])?.['thread_id'];
-    if (typeof thread !== 'string') throw new XinuError('not_found', 'no such run');
-    const c = caseOf(t, p, clock.now(), p.labels ?? labels().read(thread).labels, keys);
+    const { clock, dataRoot } = this.#o;
+    const c = caseOf(t, p, clock.now(), this.#labelsOf(t, p), keys);
     const judged = judge(c, { dataRoot, grant: undefined });
     if (judged.decision.answer === 'allow') countOutward(c, judged.outward);
     return judged;
   }
 
-  /** Which rules fired, and what came of it: ids, digests and sizes, never content (rule 1). */
-  #record(t: Tx, p: ProposedAction, j: Judged): void {
-    const now = this.#o.clock.now();
-    const insert = t.prepare(
-      `INSERT INTO policy_log (id, action_id, run_id, step, rule_id, answer, at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    );
-    for (const { step, ruleId, answer } of j.log)
-      insert.run([randomUUID(), p.actionId ?? null, String(p.runId), step, ruleId, answer, now, now]);
-    this.#o.audit.append(t, {
-      kind: 'decision',
-      body: {
-        ...{ runId: String(p.runId), tool: String(p.tool), operation: String(p.operation) },
-        ...(p.actionId === undefined ? {} : { actionId: p.actionId }),
-        ...(typeof p.account === 'string' ? { account: p.account } : {}),
-        ...{ machine: String(p.machine), effect: String(p.effect), targetSha256: digestOf(p.target) },
-        ...{
-          payloadSha256: digestOf(p.payload),
-          bytes: p.payload instanceof Uint8Array ? p.payload.length : 0,
-        },
-        ...{ answer: j.decision.answer, floor: j.decision.floor, rules: j.log.map((l) => l.ruleId) },
-        ...(j.outward.length === 0 ? {} : { outward: j.outward.map((o) => ({ ...o })) }),
-        ...(j.decision.earlier.length === 0 ? {} : { earlier: j.decision.earlier }),
-      },
-    });
+  /** A card of the owner sends what its draft holds, and nothing that the chat around it has read (L13b). */
+  #labelsOf(t: Tx, p: ProposedAction): Labels {
+    if (p.labels !== undefined && sentByEngine(p)) return joinLabels(p.labels);
+    const around = labelsAround(t, this.#o.labels(), p.runId).labels;
+    return p.labels === undefined ? around : joinLabels(p.labels, around);
   }
 
   requestApproval(p: ProposedAction): Promise<ApprovalOutcome> {
@@ -145,6 +124,7 @@ export class StoredPolicy implements Policy {
   refusalCode(d: Decision): ErrorCode {
     const has = (id: string): boolean => d.rules.some((r) => r.ruleId === id);
     if (has('tight.use_search')) return 'use_search';
+    if (has('setting.local_only')) return 'provider_not_allowed';
     if (has('dup.unresolved')) return 'duplicate_unresolved';
     return has('account.paused') ? 'paused' : 'policy_blocked';
   }
@@ -157,8 +137,8 @@ export class StoredPolicy implements Policy {
     const row = this.#o.store().readTx((r) =>
       r
         .prepare(
-          `SELECT rule_id, count(*) AS n FROM policy_log WHERE answer = 'ask' AND at >= ?
-           GROUP BY rule_id ORDER BY n DESC, rule_id LIMIT 1`,
+          `SELECT json_extract(offer, '$.asked.rule') AS rule_id, count(*) AS n FROM actions
+           WHERE json_extract(offer, '$.asked.at') >= ? GROUP BY rule_id ORDER BY n DESC, rule_id LIMIT 1`,
         )
         .get([since]),
     );
@@ -172,12 +152,4 @@ function copyOf(p: ProposedAction): ProposedAction {
   if (!(payload instanceof Uint8Array)) throw new XinuError('invalid_argument', 'an action has a payload');
   delete rest.run;
   return { ...structuredClone(rest), payload: Uint8Array.from(payload) };
-}
-
-function digestOf(v: Uint8Array | JsonObject): string {
-  try {
-    return sha256Hex(v instanceof Uint8Array ? v : canonicalJson(v));
-  } catch {
-    return 'unreadable';
-  }
 }

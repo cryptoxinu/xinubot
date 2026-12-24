@@ -1,7 +1,7 @@
 import type { Receipt } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
 import { XinuError, errorFields } from '../errors.ts';
-import { StricterAnswer } from '../policy/types.ts';
+import { RefusedNow, StricterAnswer } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { failPart, faultAt } from './fault.ts';
@@ -241,17 +241,23 @@ export class StoredEffects implements Effects {
     if (error instanceof LeaseLost) throw error;
     if (error instanceof NotDue) throw new XinuError('conflict', 'the action waits for the owner');
     if (error instanceof StricterAnswer)
-      return askAgain(e, a, payload, holder, { decision: error.decision, reason: 'stricter' });
+      return askAgain(e, a, payload, holder, {
+        ...{ decision: error.decision, trace: error.trace, reason: 'stricter' },
+      });
     const code = error instanceof XinuError ? error.code : null;
     if (code === 'duplicate_unresolved') {
-      const decision = duplicateDecision(a, error as XinuError);
-      return askAgain(e, a, payload, holder, { decision, reason: 'duplicate_unresolved' });
+      const known = error instanceof RefusedNow ? error : null;
+      const decision = known?.decision ?? duplicateDecision(a, error as XinuError);
+      return askAgain(e, a, payload, holder, {
+        ...{ decision, trace: known?.trace ?? null, reason: 'duplicate_unresolved' },
+      });
     }
     // Somebody else was first, and has written what became of it.
     if (code === 'conflict') throw error;
 
     const own = 'run' in holder;
     this.#leave(a.id, holder, (t) => {
+      if (error instanceof RefusedNow) error.trace.note(t, a.id);
       if (code === 'approval_expired') e.states.expire(t, a.id);
       else if (code !== null && SUPERSEDES.has(code)) e.states.supersede(t, a.id, code);
       else if (code === 'paused' && own) e.states.supersede(t, a.id, code);

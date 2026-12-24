@@ -81,15 +81,4 @@ export function meta(r: Reader, key: string): string | null {
 export const epochOf = (r: Reader): number => Number(meta(r, 'epoch'));
 export const isPaused = (r: Reader): boolean => meta(r, 'paused') !== '0';
 
-/** The value of a policy item in force. */
-export function policyItem(r: Reader, kind: string, key: string): unknown {
-  const row = r
-    .prepare(
-      `SELECT value FROM policy_items WHERE kind = ? AND key = ? AND state = 'in_force'
-       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-    )
-    .get([kind, key]);
-  return row === undefined ? undefined : JSON.parse(String(row['value']));
-}
-/** A purge took the content of this action and left a marker. */
 export const isBlanked = (a: Action): boolean => 'purged' in a.target;

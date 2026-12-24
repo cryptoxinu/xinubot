@@ -147,4 +147,4 @@ export const PRIVATE_NETWORKS: readonly [string, number, 'ipv4' | 'ipv6'][] = [
 ];
 /** Names that only a private network answers. A name without a dot is one of them. */
 export const PRIVATE_NAMES =
-  /(?:^|\.)(?:localhost|local|internal|intranet|lan|home|corp|home\.arpa|ts\.net)$/;
+  /(?:^|\.)(?:localhost|local|internal|intranet|lan|home|corp|home\.arpa|ts\.net|fritz\.box)$/;

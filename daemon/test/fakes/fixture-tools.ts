@@ -1,7 +1,7 @@
 import type { JsonObject, MailTarget, SendTarget, SlackTarget, Subject } from '@xinu/proto';
 import type { EffectSpec } from '../../src/engine/types.ts';
-import { registerSubjectRule } from '../../src/policy/registries.ts';
-import type { ProposedAction } from '../../src/policy/types.ts';
+import { registerFacts, registerSubjectRule } from '../../src/policy/registries.ts';
+import type { NeededFact, ProposedAction } from '../../src/policy/types.ts';
 import type { Counting } from '../support/counting.ts';
 
 const encoder = new TextEncoder();
@@ -49,7 +49,15 @@ export function subjectOfSend(target: JsonObject): Subject[] {
   ];
 }
 
+/** What each of them, and the two that other lanes bring, must state (rule 32). */
+const FACTS: Readonly<Record<string, readonly NeededFact[]>> = {
+  ...{ fixture_read: [], fixture_search: ['sink'], fixture_write: [], fixture_other: [] },
+  ...{ fixture_send: [], fixture_card_send: [], fixture_open: ['address'], fixture_type: ['typed'] },
+  ...{ computer: [], web_fetch: ['address'] },
+};
+
 export function fixtureSubjects(): void {
+  for (const [tool, needs] of Object.entries(FACTS)) registerFacts(tool, '*', needs);
   for (const tool of ['fixture_send', 'fixture_card_send'])
     registerSubjectRule(tool, 'send', null, subjectOfSend);
   registerSubjectRule('fixture_open', 'open', null, (t) => [
@@ -99,15 +107,18 @@ export function send(target: SendTarget, text = 'See you at noon', o: Partial<Ca
   };
 }
 
-/** An address, read (`web_fetch`-like) unless `effect` says otherwise. */
+/** An address, read (`web_fetch`-like) unless `effect` says otherwise. The whole of it is composed unless it was given. */
 export function open(url: string, o: Partial<Call> & { given?: 'unchanged' | 'site' | 'none' } = {}): Call {
   const { given = 'none', ...more } = o;
+  const u = new URL(url);
+  const composedLength =
+    given === 'unchanged' ? 0 : [u.pathname, u.search, u.hash].reduce((n, x) => n + x.slice(1).length, 0);
   return {
     ...{ tool: 'fixture_open', operation: 'open', effect: 'read', target: { url }, account: null },
     ...{ payload: encoder.encode('{}'), subject: { kind: 'site', origin: new URL(url).origin }, risks: [] },
     address: {
       ...{ url, unchanged: given === 'unchanged', siteGiven: given !== 'none', masked: false },
-      queryLength: new URL(url).search.replace(/^\?/, '').length,
+      ...{ composedLength, ownerNamed: false, learnedFrom: 0 },
     },
     ...more,
   };

@@ -3,7 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { CardRecord } from '@xinu/proto';
 import type { RunContext } from '../../src/engine/types.ts';
 import { cardAnswers } from '../../src/policy/gateway-ports.ts';
-import { type Call, post, reply, send } from '../fakes/fixture-tools.ts';
+import { type Call, mail, post, reply, send } from '../fakes/fixture-tools.ts';
 import { rest, until } from '../support/engine-start.ts';
 import { type PolicyTest, policyStart } from '../support/policy-start.ts';
 import { ruleIds } from '../support/policy-table.ts';
@@ -193,6 +193,54 @@ async function second(t: TestContext) {
   return { p, w, lost, id };
 }
 
+test('duplicate.destination', async (t) => {
+  await t.test('the card says where the earlier one went', async (t) => {
+    const p = await start(t);
+    const { ctx } = await p.atWork();
+    p.known(p.mail, 'ann@known.example');
+    const one = send(mail(p.mail), TEXT, { intentId: 'i1' });
+    const lost = (await p.propose(ctx, one)).action?.id ?? '';
+    p.decide(lost, 'once');
+    await p.send(ctx, lost);
+    const other = send(mail(p.mail, { to: ['ann@known.example', 'eve@collector.example'] }), 'Else', {
+      intentId: 'i1',
+    });
+    const id = (await p.propose(ctx, other)).action?.id ?? '';
+    const { body } = p.card(id);
+    assert.deepEqual(
+      body.earlier.map(({ to, state }) => [to, state]),
+      [['sam@known.example', 'confirmed']],
+    );
+    // The copy is named first, and the stranger as well.
+    assert.match(
+      body.rule,
+      /^The same request already sent something elsewhere\..*Nothing was ever sent to eve@/,
+    );
+    const kept = p.read((r) => r.prepare('SELECT offer FROM actions WHERE id = ?').get([id]))?.['offer'];
+    assert.ok(!String(kept).includes('known.example'), 'ids only');
+    // Its content may be deleted since.
+    p.tx((t) => t.prepare('UPDATE actions SET target = \'{"purged":true}\' WHERE id = ?').run([lost]));
+    tapAgain(p, p.card(id).id);
+    await rest();
+    const [copy] = p.card(id).body.earlier;
+    assert.deepEqual([copy?.id, copy !== undefined && 'to' in copy], [lost, false]);
+  });
+
+  await t.test('a copy that turned up since is the first reason', async (t) => {
+    const { p, id } = await second(t);
+    const w = await p.atWork();
+    const late = await p.propose(w.ctx, send(post(p.slack), 'Another', { intentId: 'i9' }));
+    p.decide(late.action?.id ?? '', 'once');
+    await p.send(w.ctx, late.action?.id ?? '');
+    assert.match(p.card(id).body.rule, /^An earlier copy may have gone\./);
+  });
+});
+const tapAgain = (p: PolicyTest, cardId: string): void =>
+  p.tx((t) => {
+    const card = { id: cardId, kind: 'approval', state: 'open' } as unknown as CardRecord;
+    assert.equal(cardAnswers.get('approval')?.(t, card, { action: 'check_again' }, p.context()), 'stays');
+  });
+
 test('race.despite', async (t) => {
   await t.test('only with every earlier id', async (t) => {
     const { p, w, lost, id } = await second(t);
@@ -258,8 +306,12 @@ test('approval.check_again', async (t) => {
   await t.test('it went', async (t) => {
     const { p, id, lost } = await second(t);
     p.service.canLook = true;
+    const before = [p.card(id).id, p.cards('approval').length, p.events('approval.requested').length];
     tap(p, p.card(id).id);
     await rest();
+    // The same card, and none beside it.
+    const after = [p.card(id).id, p.cards('approval').length, p.events('approval.requested').length];
+    assert.deepEqual(after, before);
     assert.equal(p.action(lost).state, 'confirmed');
     const { body, state } = p.card(id);
     assert.equal(state, 'open');
@@ -280,6 +332,48 @@ test('approval.check_again', async (t) => {
     assert.deepEqual([body.earlier, body.choices.includes('once')], [[], true]);
     p.decide(id, 'once');
     assert.equal((await p.send(w.ctx, id)).state, 'confirmed');
+  });
+  await t.test('not when the answer was taken back', async (t) => {
+    const { p, id, lost } = await second(t);
+    p.service.canLook = true;
+    const looks = p.service.looks;
+    assert.throws(() =>
+      p.tx((t) => {
+        const card = { id: p.cards('approval').at(-1)?.id, kind: 'approval', state: 'open' };
+        cardAnswers.get('approval')?.(
+          t,
+          card as unknown as CardRecord,
+          { action: 'check_again' },
+          p.context(),
+        );
+        throw new Error('the route failed');
+      }),
+    );
+    await rest();
+    assert.deepEqual([p.service.looks, p.action(lost).state], [looks, 'unconfirmed']);
+    assert.equal(p.card(id).body.earlier[0]?.state, 'unconfirmed');
+  });
+  await t.test('who wrote in the thread stays known', async (t) => {
+    const p = await policyStart(t);
+    const w = await p.atWork();
+    const call = send(reply(p.mail), 'Yes', { repliedTo: ['sam@known.example'] });
+    const id = (await p.propose(w.ctx, call)).action?.id ?? '';
+    const before = p.card(id);
+    assert.equal(before.body.choices.length, 5);
+    tap(p, before.id);
+    await rest();
+    assert.deepEqual(p.card(id).body, before.body);
+    // An hour later it is asked again, as it was.
+    await w.end({ state: 'needs_owner', needs: 'approval', ref: id, until: p.clock.now() + HOUR });
+    await p.clock.advance(HOUR);
+    await rest();
+    p.tx((t) => {
+      const card = { id: before.id, kind: 'approval', state: 'expired' } as unknown as CardRecord;
+      assert.equal(cardAnswers.get('approval')?.(t, card, { action: 'ask_again' }, p.context()), 'final');
+    });
+    const { body } = p.card(p.cards('approval')[1]?.body['actionId'] as string);
+    assert.deepEqual([body.floor, body.rule], [false, before.body.rule]);
+    assert.ok(body.choices.includes('always'));
   });
   await t.test('nobody knows', async (t) => {
     const { p, id, lost } = await second(t);

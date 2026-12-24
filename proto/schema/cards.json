@@ -81,7 +81,11 @@
       "properties": {
         "id": { "type": "string" },
         "state": { "type": "string" },
-        "at": { "$ref": "common.json#/$defs/Millis" }
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "to": {
+          "description": "Where that one went, in words for the owner. Absent when its content was deleted.",
+          "type": "string"
+        }
       }
     },
     "Settles": {

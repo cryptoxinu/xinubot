@@ -70,6 +70,13 @@ export interface OwnerSignedCheck {
 export type CardAnswer = (t: Tx, card: CardRecord, answer: Json, c: CallContext) => 'final' | 'stays';
 export const cardAnswers = new Registry<CardKind, CardAnswer>('answer to a card');
 
+/**
+ * What follows when the owner acknowledges a notice, by its code. The gateway calls it in the transaction of the
+ * answer, after the card is resolved: both hold, or neither.
+ */
+export type Acknowledged = (t: Tx, card: CardRecord) => void;
+export const acknowledged = new Registry<string, Acknowledged>('acknowledged notice');
+
 declare module '../host.ts' {
   interface PortMap {
     decision: DecisionPort;

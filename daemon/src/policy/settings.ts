@@ -42,3 +42,14 @@ export function names(tools: readonly string[], tool: string, operation: string)
 export function mcpServer(tool: string): string | null {
   return tool.startsWith('mcp:') ? tool.split(':', 2).join(':') : null;
 }
+
+const LOCAL_ONLY = 'local_only.';
+export const isLocalOnlyKey = (key: string): boolean => /^local_only\.[\w-]{1,64}$/.test(key);
+/**
+ * Whether the text of this space stays on this Mac (R-266). Switching it on needs no signature, so it holds as it
+ * stands. Off is what widens: it counts only as the owner signed it.
+ */
+export function isLocalOnly(r: Reader, space: string): boolean {
+  const item = findItem(r, 'thing_setting', `${LOCAL_ONLY}${space}`);
+  return item !== null && !(item.value === false && item.trust === 'in_force');
+}

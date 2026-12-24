@@ -117,7 +117,7 @@ test('audit.chain', async (t) => {
       assert.equal(alarms(p).length, 1);
       assert.ok((alarms(p)[0]?.['text'] as string).includes(`row ${brokenAt} `));
       const health = p.events('health.changed').filter((e) => e['component'] === 'audit');
-      assert.equal(health.at(-1)?.['state'], 'critical');
+      assert.equal(health.at(-1)?.['state'], 'broken');
       // The next start finds it too, and says it once.
       await p.crash();
       assert.deepEqual([isPaused(p), alarms(p).length], [true, 1]);
