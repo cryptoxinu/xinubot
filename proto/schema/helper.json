@@ -958,6 +958,171 @@
         "expiresAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "VaultField": {
+      "description": "A field with its value. `ending`: the answer names the last characters of it, when it is long enough to spare them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "secret", "value"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 64 },
+        "secret": { "type": "boolean" },
+        "value": { "type": "string", "maxLength": 65536 },
+        "ending": { "type": "boolean" }
+      }
+    },
+    "VaultFieldName": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "secret"],
+      "properties": { "name": { "type": "string", "maxLength": 64 }, "secret": { "type": "boolean" } }
+    },
+    "VaultWrap": {
+      "description": "The key of a version for one recipient: HPKE with P-256, HKDF-SHA256 and AES-256-GCM. `key` is the id of the recipient's public key.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "encapsulated", "sealed"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 64 },
+        "encapsulated": { "type": "string", "maxLength": 128 },
+        "sealed": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "VaultEnvelope": {
+      "description": "One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "installation", "item", "version", "space", "kind", "fields", "sealed"],
+      "properties": {
+        "v": { "const": 1 },
+        "installation": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{22}$",
+          "maxLength": 22,
+          "examples": ["AAAAAAAAAAAAAAAAAAAAAA"]
+        },
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "kind": { "$ref": "entities.json#/$defs/VaultKind" },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/VaultFieldName" }, "maxItems": 40 },
+        "sealed": { "type": "string", "maxLength": 1400000 },
+        "owner": { "$ref": "#/$defs/VaultWrap" }
+      }
+    },
+    "VaultKnown": {
+      "description": "An item that is there and may be the one meant. `named`: its site and user, or its network, are the same, so another value is a new version of it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["envelope", "newest", "named"],
+      "properties": {
+        "envelope": { "$ref": "#/$defs/VaultEnvelope" },
+        "hostWrap": { "$ref": "#/$defs/VaultWrap" },
+        "newest": { "type": "integer", "minimum": 1 },
+        "named": { "type": "boolean" }
+      }
+    },
+    "VaultSealItem": {
+      "description": "`said`: the owner's own words that the item stands for, to put back to the character.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "kind", "fields", "said", "known"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "kind": { "$ref": "entities.json#/$defs/VaultKind" },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/VaultField" }, "maxItems": 40 },
+        "said": { "type": "array", "items": { "type": "string", "maxLength": 100000 }, "maxItems": 1000 },
+        "known": { "type": "array", "items": { "$ref": "#/$defs/VaultKnown" }, "maxItems": 20 }
+      }
+    },
+    "VaultSealParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "space", "items"],
+      "properties": {
+        "op": { "$ref": "common.json#/$defs/ClientOpId" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSealItem" }, "maxItems": 50 }
+      }
+    },
+    "VaultSealed": {
+      "description": "`same`: a known item already holds it, and there is no envelope. `pending`: a known item that this Mac cannot open. `said` is sealed under the key of the version it names.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "version", "how", "said"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "how": { "type": "string", "enum": ["new", "version", "same", "pending"] },
+        "ending": { "type": "string", "maxLength": 4 },
+        "envelope": { "$ref": "#/$defs/VaultEnvelope" },
+        "hostWrap": { "$ref": "#/$defs/VaultWrap" },
+        "said": { "type": "string" }
+      }
+    },
+    "VaultSealResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSealed" } } }
+    },
+    "VaultPutBackParams": {
+      "description": "Works for 10 minutes after the seal, once, from a key the helper holds in memory.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "envelope", "said"],
+      "properties": {
+        "op": { "$ref": "common.json#/$defs/ClientOpId" },
+        "envelope": { "$ref": "#/$defs/VaultEnvelope" },
+        "said": { "type": "string", "maxLength": 1400000 }
+      }
+    },
+    "VaultPutBackResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["said"],
+      "properties": { "said": { "type": "array", "items": { "type": "string" } } }
+    },
+    "VaultForgetParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item"],
+      "properties": { "item": { "$ref": "common.json#/$defs/ItemId" } }
+    },
+    "VaultSettleItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["envelope", "hostWrap", "said"],
+      "properties": {
+        "envelope": { "$ref": "#/$defs/VaultEnvelope" },
+        "hostWrap": { "$ref": "#/$defs/VaultWrap" },
+        "said": { "type": "array", "items": { "type": "string", "maxLength": 1400000 }, "maxItems": 1000 }
+      }
+    },
+    "VaultSettleParams": {
+      "description": "Provisional versions, sealed again under new keys for the owner alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSettleItem" }, "maxItems": 50 } }
+    },
+    "VaultSettled": {
+      "description": "The answer for one version. Without an envelope this Mac cannot open it: it is of another vault, or damaged.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "version"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "envelope": { "$ref": "#/$defs/VaultEnvelope" },
+        "said": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "VaultSettleResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSettled" } } }
+    },
     "PauseParams": {
       "type": "object",
       "additionalProperties": false,
@@ -1182,6 +1347,30 @@
       "changes": true,
       "params": { "$ref": "#/$defs/DeviceEnrolParams" },
       "result": { "$ref": "#/$defs/StoredResult" }
+    },
+    "vault.seal": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VaultSealParams" },
+      "result": { "$ref": "#/$defs/VaultSealResult" }
+    },
+    "vault.put_back": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VaultPutBackParams" },
+      "result": { "$ref": "#/$defs/VaultPutBackResult" }
+    },
+    "vault.forget": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VaultForgetParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vault.settle": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VaultSettleParams" },
+      "result": { "$ref": "#/$defs/VaultSettleResult" }
     },
     "cred.account_list": {
       "from": "daemon",

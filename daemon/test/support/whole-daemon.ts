@@ -71,10 +71,10 @@ export interface WholeDaemon {
   /** The model: what it was asked, and what it says. */
   script: ScriptedProvider;
   server: WireServer;
+  /** Xinu Host, with the vault that it keeps. */
+  mac: FakeHelper;
   /** The log. */
   lines: string[];
-  /** Xinu Host, as far as the daemon can see it. */
-  mac: FakeHelper;
   /** A phone that is paired, and holds an approval key. */
   phone: ScriptedDevice;
   rows(sql: string, ...params: (string | number)[]): Record<string, unknown>[];
@@ -246,7 +246,7 @@ export async function wholeDaemon(
     await phone.change('POST', `/actions/${actionId}/decision`, { decision: 'once', authority });
   };
   const x: WholeDaemon = {
-    ...{ root, host, store, port, script, server, lines, mac, phone, rows },
+    ...{ host, store, port, script, server, mac, root, lines, phone, rows },
     later: (ms) => void (passed += ms),
     async thread() {
       const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });

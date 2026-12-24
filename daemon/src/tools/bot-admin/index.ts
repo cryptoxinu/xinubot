@@ -28,6 +28,7 @@ import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { isFromOutside, isStrangers, labelsOfText } from '../../bots/text-origin.ts';
 import type { PolicyChanges } from '../../policy/changes.ts';
+import { masked, requireNoValue, unmasked } from '../../vault/file-text.ts';
 import { registerFacts } from '../../policy/index.ts';
 import { names } from '../../policy/settings.ts';
 import type { Clock, Redactor } from '../../ports.ts';
@@ -293,7 +294,12 @@ export function botAdmin(o: BotAdminParts): Tool {
       const outside = isTheirs || hasForeignLine(kindOf(path), found);
       const labels = labelsOfText({ outside, space: ctx.space });
       return answer(
-        { bot: slug, path: path.slice(root.length), commit: commitOf(path), text: found },
+        {
+          bot: slug,
+          path: path.slice(root.length),
+          commit: commitOf(path),
+          text: masked(o.redactor(), path, found),
+        },
         { labels: isSensitive(found) ? { ...labels, private: true, privateSources: ['note'] } : labels },
       );
     });
@@ -311,10 +317,12 @@ export function botAdmin(o: BotAdminParts): Tool {
         ...{ own: args.bot === ctx.bot, forOthers: forOthers(t, ctx.bot, 'propose_edit') },
       });
       if (way !== 'proposal') blocked('a bot does not change this file');
-      requireSpace(t, path, kind, args.newText, ctx.space);
       o.edits.requireBase(t, path, args.baseCommit);
-      o.repo.check(path, args.newText);
-      const { files, items } = o.edits.sort(t, [{ path, text: args.newText }]);
+      // It read the names of what the file holds, and gives them back in the lines that it leaves alone.
+      const newText = unmasked(o.redactor(), path, o.repo.view(t)?.read(path) ?? null, args.newText);
+      requireSpace(t, path, kind, newText, ctx.space);
+      o.repo.check(path, newText);
+      const { files, items } = o.edits.sort(t, [{ path, text: newText }]);
       const reason = args.reason.replaceAll(/\s+/g, ' ').trim();
       if (items.length > 0) {
         const isMode = items.every((i) => rightAt(i.key)?.right === 'mode') && files.length === 0;
@@ -328,7 +336,7 @@ export function botAdmin(o: BotAdminParts): Tool {
       if (files.length === 0)
         throw new XinuError('conflict', 'nothing would change', { reason: 'unchanged' });
       if (kind === 'bot') {
-        const { name } = readBot(args.newText).file;
+        const { name } = readBot(newText).file;
         if (name !== target.file?.name) requireOwnName(t, o.roster, target.slug, name);
       }
       const elsewhere =
@@ -411,6 +419,7 @@ export function botAdmin(o: BotAdminParts): Tool {
         };
       const args = given as CreateArgs;
       const bot = await wanted(args, ctx);
+      for (const f of bot.files) requireNoValue(o.redactor(), f.path, f.text ?? '');
       o.store().readTx((r) => requireNew(r, o, bot));
       const shown = textOfNew(bot);
       // What is signed is what is kept, so nothing may be taken out of it later.
