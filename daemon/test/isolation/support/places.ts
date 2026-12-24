@@ -24,7 +24,7 @@ export interface Read {
 }
 
 interface Column {
-  type: 'text' | 'integer' | 'real' | 'json' | 'flag' | 'blob';
+  type: 'text' | 'integer' | 'real' | 'json' | 'flag';
   optional?: boolean;
   values?: (string | number)[];
   mark: string;

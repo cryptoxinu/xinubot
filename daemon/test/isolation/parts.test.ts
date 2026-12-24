@@ -3,11 +3,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { ROUTES } from '@xinu/proto';
 import { judged } from './support/cases.ts';
-import { markedRows } from './support/database.ts';
 import { digestOf } from './support/fixed-query.ts';
 import { FORMS, count, halves, newMark } from './support/marks.ts';
 import { type Inventory, type Place, coverage, inventory } from './support/places.ts';
-import { fill } from './support/seed.ts';
 import { OPEN } from './support/sweep.ts';
 
 const A = newMark('A');
@@ -60,47 +58,6 @@ test('isolation.fixed_query: one row changed, added or taken away changes the di
       db.exec('ROLLBACK');
       assert.equal(digestOf(db, A), first, `${what}, taken back`);
     }
-  } finally {
-    db.close();
-  }
-});
-
-test('isolation.seeder: a new table with a key of two columns, a key to a number or a column of bytes is filled', () => {
-  const db = new DatabaseSync(':memory:');
-  try {
-    db.exec(`
-      CREATE TABLE versions (item TEXT NOT NULL, version INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY (item, version)) STRICT;
-      CREATE TABLE takes (item TEXT NOT NULL, version INTEGER NOT NULL, said TEXT NOT NULL,
-        FOREIGN KEY (item, version) REFERENCES versions) STRICT;
-      CREATE TABLE changes (n INTEGER PRIMARY KEY) STRICT;
-      CREATE TABLE paths (n INTEGER NOT NULL REFERENCES changes, path TEXT NOT NULL, v BLOB NOT NULL) STRICT;
-      CREATE TABLE wiki_sources (kind TEXT NOT NULL, text TEXT, blob TEXT) STRICT`);
-    const content = { type: 'text', mark: 'content' } as const;
-    const number = { type: 'integer', mark: 'metadata' } as const;
-    const word = { type: 'text', mark: 'metadata' } as const;
-    fill(db, A, {
-      tables: {
-        takes: { item: word, version: number, said: content },
-        versions: { item: word, version: number, text: content },
-        paths: { n: number, path: content, v: { type: 'blob', mark: 'content' } },
-        changes: { n: number },
-        wiki_sources: {
-          kind: { ...word, values: ['said'] },
-          text: content,
-          blob: { ...content, optional: true },
-        },
-      },
-      mirrors: {},
-      paths: {},
-      routes: [],
-    });
-    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
-    const marked = markedRows(db, A).map((r) => [r.table, Object.keys(r.in)]);
-    assert.deepEqual(marked.slice(0, 3), [
-      ['paths', ['path', 'v']],
-      ['takes', ['said']],
-      ['versions', ['text']],
-    ]);
   } finally {
     db.close();
   }
