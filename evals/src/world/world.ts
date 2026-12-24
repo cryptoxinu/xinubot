@@ -28,6 +28,7 @@ import {
   type Script,
   type Seen,
   type Turn,
+  nothingToKeep,
 } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { type WireServer, wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
 import { putSignIn } from '../../../daemon/test/support/sign-in.ts';
@@ -158,7 +159,7 @@ export class World {
   readonly root: string;
   readonly port: number;
   readonly clock: MovableClock;
-  readonly provider: ScriptedProvider;
+  readonly provider: Storyteller;
   readonly server: WireServer;
   readonly outside: Outside;
   readonly mail: string;
@@ -176,7 +177,7 @@ export class World {
     root: string;
     port: number;
     clock: MovableClock;
-    provider: ScriptedProvider;
+    provider: Storyteller;
     server: WireServer;
     outside: Outside;
     mail: string;
@@ -310,13 +311,23 @@ export class World {
     const { stdout } = spawnSync('/usr/bin/pgrep', ['-P', String(pid)], { encoding: 'utf8' });
     return stdout.split('\n').filter((l) => l !== '').length;
   }
+  /** Memory reads behind an answer, so the end of a run does not say that this is done too. */
+  async memoryRests(): Promise<void> {
+    await this.sees('the reading of memory has ended', async () => {
+      const open = await this.rows(
+        "SELECT id FROM reservations WHERE state = 'held' AND step_id LIKE 'memory:%'",
+      );
+      return open.length === 0;
+    });
+  }
   /** What the rows of `usage` hold against what the provider counted; both are the same, or money goes unseen (rule 17). */
   async counted(): Promise<{ stored: number[]; stated: number[] }> {
+    await this.memoryRests();
     const sum = await this.one(
       'SELECT sum(input) AS i, sum(cached_read) AS r, sum(cache_write) AS w, sum(output) AS o FROM usage',
     );
     const of = (k: 'input' | 'cachedRead' | 'cacheWrite' | 'output'): number =>
-      this.provider.used.reduce((n, u) => n + u[k], 0);
+      [...this.provider.used, ...this.provider.usedToRead].reduce((n, u) => n + u[k], 0);
     return {
       stored: ['i', 'r', 'w', 'o'].map((k) => Number(sum[k])),
       stated: [of('input'), of('cachedRead'), of('cacheWrite'), of('output')],
@@ -420,6 +431,7 @@ export class World {
 
   /** What is wrong with the rows that every story has to leave behind, whatever its fault was. */
   async faults(): Promise<string[]> {
+    await this.memoryRests();
     const wrong: string[] = [];
     const none = async (what: string, sql: string): Promise<void> => {
       const n = (await this.rows(sql)).length;
@@ -456,15 +468,28 @@ export class World {
   }
 }
 
-/** Says to each request what fits it, however often it comes. */
-class Answering extends ScriptedProvider {
-  readonly #say: (seen: Seen) => Turn;
-  constructor(models: Script['models'], say: (seen: Seen) => Turn, clock: MovableClock) {
-    super({ models, turns: [] }, clock);
-    this.#say = say;
+/**
+ * Plays the turns of a story, or says to each request what fits it, however often it comes. Memory reads what the owner
+ * said by itself, whenever that is: it is told that nothing is worth keeping, and stands in a list of its own, so that
+ * `seen` holds what the runs asked.
+ */
+class Storyteller extends ScriptedProvider {
+  readonly readings: Seen[] = [];
+  readonly usedToRead: ScriptedProvider['used'] = [];
+  readonly #say: ((seen: Seen) => Turn) | null;
+  constructor(turns: Turn[] | ((seen: Seen) => Turn), clock: MovableClock) {
+    const isList = Array.isArray(turns);
+    super({ models: MODELS, turns: isList ? turns : [], answer: nothingToKeep }, clock);
+    this.#say = isList ? null : turns;
   }
   override play(seen: Seen) {
-    this.add(this.#say(seen));
+    if (nothingToKeep(seen) !== undefined) {
+      const beats = super.play(seen);
+      this.readings.push(...this.seen.splice(-1));
+      this.usedToRead.push(...this.used.splice(-1));
+      return beats;
+    }
+    if (this.#say !== null) this.add(this.#say(seen));
     return super.play(seen);
   }
 }
@@ -482,9 +507,7 @@ export async function newWorld(t: TestContext, o: Setup = {}): Promise<World> {
   const root = tempRoot(t);
   const clock = new MovableClock();
   const { turns = [] } = o;
-  const provider = Array.isArray(turns)
-    ? new ScriptedProvider({ models: MODELS, turns }, clock)
-    : new Answering(MODELS, turns, clock);
+  const provider = new Storyteller(turns, clock);
   const server = await wireServer(t, { script: provider, clock, provider: { anthropic: 'fake' } });
   const outside = await new Outside(() => clock.now()).open(t);
   seed(root, clock, server, o.settings ?? {});

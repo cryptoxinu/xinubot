@@ -12,6 +12,8 @@ const QUIET_MS = 20_000;
 /** A job of one minute writes its end well within this. */
 const REST_MS = 1000;
 
+/** Every request that a model got, for a run or for memory. */
+const asked = (w: World): number => w.provider.seen.length + w.provider.readings.length;
 const changed = (a: ReturnType<World['files']>, b: ReturnType<World['files']>): string[] =>
   [...b].filter(([name, f]) => a.get(name)?.at !== f.at).map(([name]) => name);
 
@@ -40,7 +42,7 @@ async function settled(t: TestContext): Promise<World> {
 }
 test('idle.quiet: between its jobs of each minute it uses no processor, writes nothing and starts nothing', async (t) => {
   const w = await settled(t);
-  const [files, before, requests] = [w.files(), await w.daemon.stats(), w.provider.seen.length];
+  const [files, before, requests] = [w.files(), await w.daemon.stats(), asked(w)];
   await new Promise((resolve) => setTimeout(resolve, QUIET_MS));
   const after = await w.daemon.stats();
   const share = (after.cpuMs - before.cpuMs) / QUIET_MS;
@@ -48,7 +50,7 @@ test('idle.quiet: between its jobs of each minute it uses no processor, writes n
   sayMetric(t, 'idle.cpu_share', share);
   sayMetric(t, 'idle.quiet_writes', written.length);
   assert.deepEqual(written, []);
-  assert.equal(w.provider.seen.length, requests);
+  assert.equal(asked(w), requests);
   assert.equal(w.children(), 0);
   // Its share of one processor. A timer that runs all the time is many times this.
   assert.ok(share <= 0.01, `it used ${(share * 100).toFixed(2)} percent of a processor`);
@@ -58,7 +60,7 @@ test('idle.hour: an hour goes by without a request to a model, a run or a proces
   const w = await settled(t);
   const count = async (table: string): Promise<number> =>
     Number((await w.one(`SELECT count(*) AS n FROM ${table}`))['n']);
-  const requests = w.provider.seen.length;
+  const requests = asked(w);
   const [runs, usage, files] = [await count('runs'), await count('usage'), w.files()];
   let children = 0;
   let writes = 0;
@@ -70,10 +72,10 @@ test('idle.hour: an hour goes by without a request to a model, a run or a proces
     writes += changed(last, now).length;
     last = now;
   }
-  sayMetric(t, 'idle.model_calls', w.provider.seen.length - requests + (await count('usage')) - usage);
+  sayMetric(t, 'idle.model_calls', asked(w) - requests + (await count('usage')) - usage);
   sayMetric(t, 'idle.children', children);
   sayMetric(t, 'idle.hour_writes', writes);
-  assert.equal(w.provider.seen.length, requests);
+  assert.equal(asked(w), requests);
   assert.deepEqual([await count('runs'), await count('usage')], [runs, usage]);
   assert.equal(children, 0);
 });
