@@ -1,0 +1,84 @@
+import Foundation
+import OSLog
+import Synchronization
+import XinuPlatform
+import XinuStore
+import XinuSync
+
+public typealias NoticeCategory = XinuPlatform.NoticeCategory
+public typealias NoticeReply = XinuPlatform.NoticeReply
+
+/// One row of the table of notice categories.
+public protocol NoticeKind {
+  static var category: NoticeCategory { get }
+  /// What an action asks of the daemon. It goes through the outbox, so it needs no connection when the owner taps. Nil
+  /// when there is nothing to send.
+  static func mutation(_ reply: NoticeReply) -> Mutation?
+}
+
+/// Work for the moment in which the system wakes the app in the background, after a push or for its refresh.
+public protocol WakeWork {
+  static var id: String { get }
+  static func run(_ workspace: Workspace) async throws
+}
+
+public enum WakeResult: Sendable, Equatable { case done, failed, outOfTime }
+
+extension Catalog {
+  /// The system gives a wake some seconds in all, so no module may take them from the others.
+  public nonisolated static let longestWake = Duration.seconds(5)
+  private static let log = Logger(subsystem: "xinu-bot", category: "wake")
+
+  /// Runs all of it side by side. The log has the name of the work and how it ended, and nothing of what it was about.
+  @discardableResult
+  public func wake(
+    _ workspace: Workspace, limit: Duration = longestWake
+  ) async -> [String: WakeResult] {
+    await withTaskGroup { group in
+      for (id, work) in wakes {
+        group.addTask { (id, await Self.run(work, workspace, limit)) }
+      }
+      var results: [String: WakeResult] = [:]
+      for await (id, result) in group {
+        results[id] = result
+        Self.log.info("\(id, privacy: .public): \(String(describing: result), privacy: .public)")
+      }
+      return results
+    }
+  }
+
+  /// Returns at the limit also when the work does not listen to its cancellation.
+  private static func run(
+    _ work: @escaping @Sendable (Workspace) async throws -> Void, _ workspace: Workspace,
+    _ limit: Duration
+  ) async -> WakeResult {
+    let (results, continuation) = AsyncStream<WakeResult>.makeStream()
+    let working = Task {
+      do {
+        try await work(workspace)
+        continuation.yield(.done)
+      } catch { continuation.yield(.failed) }
+    }
+    let watch = Task {
+      try await Task.sleep(for: limit)
+      continuation.yield(.outOfTime)
+    }
+    defer {
+      working.cancel()
+      watch.cancel()
+    }
+    for await result in results { return result }
+    return .outOfTime
+  }
+}
+
+extension Stage {
+  /// Runs while the app is open: the table goes to the system, and what the owner answered on notices to the outbox.
+  public func listen(to notifier: any Notifier) async {
+    await notifier.set(categories: catalog.categories)
+    for await reply in notifier.replies() {
+      guard let mutation = catalog.mutation(for: reply) else { continue }
+      await perform(.queue(mutation), card: nil)
+    }
+  }
+}
