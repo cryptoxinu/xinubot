@@ -1,30 +1,40 @@
 import type { ErrorBody } from '@xinu/proto';
 import { LeaseLost, type RunContext } from '../engine/types.ts';
 import { XinuError, errorFields } from '../errors.ts';
-import type {
-  CanonicalMessage,
-  ContentBlock,
-  ContextPolicy,
-  ModelControl,
-  ModelInfo,
-  ModelRef,
-} from '../models/types.ts';
-import { messageTokens, textTokens } from '../prompt/estimate.ts';
+import type { ContextPolicy, ModelControl, ModelInfo, ModelRef } from '../models/types.ts';
 import type { Prefix } from '../prompt/types.ts';
-import { hasVolatile, volatileTokens, withVolatile } from '../prompt/volatile.ts';
 import type { Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
+import { NONE } from '../tools/labels.ts';
 import { refOf } from '../tools/outcome.ts';
 import type { Called, Resumed, ToolCall } from '../tools/types.ts';
 import { type Answer, ask } from './answer.ts';
-import { type CompactionParts, Compactor, afterNotes, beginsRun, cutPoint, keepWhole } from './compaction.ts';
-import { callsOf, marked, noted, sameModel, seenOnce, unique, withoutState } from './context.ts';
+import { type CompactionParts, Compactor, afterNotes, cutPoint, keepWhole } from './compaction.ts';
+import { type StoredStep, goesOn, marked, sameModel, unique } from './context.ts';
 import { type Whole, fit, leastTokens } from './fit.ts';
-import { joined, plainText, strangers } from './input.ts';
+import {
+  type Entry,
+  type Part,
+  beginsRun,
+  callsOf,
+  has,
+  joined,
+  labelsOf,
+  labelsOfParts,
+  noted,
+  plainText,
+  resultPart,
+  tokensOf,
+  userEntry,
+  withVolatile,
+  withoutState,
+} from './history.ts';
 import { type ContextLimits, type RunKind, contextLimits } from './limits.ts';
-import { hasPicture, withLines, withoutPictures } from './pictures.ts';
+import { hasPicture, seenOnce, withLines, withoutPictures } from './pictures.ts';
 import { checked, contextPolicy } from './provider-check.ts';
 import type { ResolveModels } from './resolve-models.ts';
-import { lateNote, resultBlock, resultsFor } from './results.ts';
+import { readTo } from './input.ts';
+import { lateNote, resultsFor } from './results.ts';
 import type { Session } from './session.ts';
 import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from './types.ts';
 
@@ -38,8 +48,11 @@ const UNKNOWN = {
 };
 /** How far what a provider counts may lie from the estimate. */
 const RATIO = { least: 0.5, most: 4 };
-const NUDGE = `: your last answer was empty. Answer the owner now, or use a tool.`;
-const GO_ON = `: your last answer reached its limit. Go on exactly where it stopped, without repeating anything, and come to an end soon.`;
+const ASKS_ON = {
+  nudge: ': your last answer was empty. Answer the owner now, or use a tool.',
+  go_on:
+    ': your last answer reached its limit. Go on exactly where it stopped, without repeating anything, and come to an end soon.',
+} as const;
 
 export interface NativeParts extends CompactionParts {
   /** Its background models write what a compaction keeps. */
@@ -83,7 +96,7 @@ interface Turn {
   /** The first request of the run is still to come. */
   first: boolean;
   /** What the next step adds, what it tells of, and the whole of what was cut in it. */
-  next: CanonicalMessage[];
+  next: Entry[];
   told: ((t: Tx) => void)[];
   wholes: Whole[];
   /** The entries of the chain whose answer broke off in this round. */
@@ -91,8 +104,6 @@ interface Turn {
   /** Those that cannot take this step, however much of it is shortened. */
   small: ModelRef[];
   rounds: number;
-  nudged: boolean;
-  continued: boolean;
 }
 type Done = Extract<RuntimeEvent, { type: 'done' | 'waiting' }>;
 
@@ -117,14 +128,16 @@ export class NativeRuntime implements AgentRuntime {
   readonly #compactor: Compactor;
   readonly #stop = new AbortController();
   /** What the owner sent while a turn was under way. */
-  readonly #steered: ContentBlock[] = [];
+  readonly #steered: Part[] = [];
   readonly #ratios = new Map<string, number>();
   #spec: SessionSpec | null = null;
   #session: Session | null = null;
   #prefix: Prefix | null = null;
-  #history: CanonicalMessage[] = [];
+  #history: Entry[] = [];
   /** Notes of pictures that stand in the history since the last step was kept. */
   #notes: Record<string, string> = {};
+  /** The entry up to which a provider has the conversation, as it has answered a request that was marked there. */
+  #cached = -1;
   /** The model that answered last in this run (rule 12). */
   #last: ModelRef | null = null;
   /** Windows that refusals have taught, by model, in its own tokens. They hold for the run. */
@@ -143,10 +156,11 @@ export class NativeRuntime implements AgentRuntime {
     this.#spec = spec;
     this.#prefix = spec.prefix;
     this.#history = spec.history;
+    this.#cached = spec.history.findIndex((e) => e.mark === true);
     return { sessionId: spec.sessionId, resumed: spec.history.length > 0 };
   }
-  steer(content: ContentBlock[]): void {
-    this.#steered.push(...content);
+  steer(parts: Part[]): void {
+    this.#steered.push(...parts);
   }
   interrupt(): void {
     this.#stop.abort();
@@ -180,8 +194,7 @@ export class NativeRuntime implements AgentRuntime {
     const mine = tail?.runId === ctx.run.id;
     const turn: Turn = {
       ...{ input, ctx, kind: input.attended ? 'attended' : 'unattended', known: await client().catalogue() },
-      ...{ first: !mine, next: input.messages, told: [], wholes: [], broken: [], small: [], rounds: 0 },
-      ...{ nudged: false, continued: false },
+      ...{ first: !mine, next: input.input, told: [], wholes: [], broken: [], small: [], rounds: 0 },
     };
     if (tail?.step.size !== undefined && tail.step.ref !== null) this.#learn(tail.step.ref, tail.step.size);
     if (mine) this.#last ??= tail.step.ref;
@@ -196,16 +209,18 @@ export class NativeRuntime implements AgentRuntime {
       const [head, ...rest] = turn.next;
       turn.next =
         head?.role === 'user'
-          ? [{ ...head, content: [...results, ...head.content] }, ...rest]
-          : [{ role: 'user', content: results }, ...turn.next];
+          ? [{ ...head, parts: [...results, ...head.parts] }, ...rest]
+          : [userEntry(...results), ...turn.next];
     } else {
       // A purge has taken the calls, and what came of them is still news.
       const news = resumed.filter((r) => !r.late && r.result.wait === undefined);
       for (const r of news) turn.next = joined(turn.next, lateNote(r));
     }
-    // The answer was complete, and only the end of the run is missing.
-    const answered = mine && this.#history.at(-1)?.role === 'assistant' && turn.next.length === 0;
-    if (answered && this.#steered.length === 0) return (await this.#ending(turn)) ?? done('end');
+    // The answer was complete, and what follows from it is still to come: another question, or the end of the run.
+    if (mine && calls.length === 0 && tail.step.ref !== null) {
+      const end = await this.#follow(turn, tail.step);
+      if (end !== null) return end;
+    }
 
     for (;;) {
       if (ctx.signal.aborted) return done('interrupted');
@@ -246,7 +261,7 @@ export class NativeRuntime implements AgentRuntime {
       const rest = wanted.filter((r) => !passed.some((b) => sameModel(b, r)));
       // A new picture goes to a model that can see it, when there is one.
       const chain = shows ? [...rest.filter(sees), ...rest.filter((r) => !sees(r))] : rest;
-      const policy = contextPolicy(this.#p.labels.read(spec.threadId).labels, turn.ctx.run.space);
+      const policy = this.#policy(turn);
       const left = checked(this.#p.allowed(), chain, policy).chain;
       const [open] = this.#open(chain, policy);
       const at = left.findIndex((r) => open !== undefined && speaksFor(r, open));
@@ -293,6 +308,14 @@ export class NativeRuntime implements AgentRuntime {
     });
   }
 
+  /** What a model must be allowed to see: the conversation, and what the next request adds to it (rule 7). */
+  #policy(turn: Turn): ContextPolicy {
+    const { labels } = this.#p.labels.read(this.#here().spec.threadId);
+    const volatile = turn.first && turn.input.volatile !== null ? [turn.input.volatile] : [];
+    const added = unionLabels(labelsOf(turn.next), labelsOfParts([...volatile, ...this.#steered]));
+    return contextPolicy(unionLabels(labels, added), turn.ctx.run.space);
+  }
+
   /** Those that would be asked now: one that cools off or may not see the context does not set the limits. */
   #open(chain: ModelRef[], policy: ContextPolicy): ModelRef[] {
     const { chain: left } = checked(this.#p.allowed(), chain, policy);
@@ -319,19 +342,19 @@ export class NativeRuntime implements AgentRuntime {
   }
 
   /** What the next request takes, and what this model may be given. */
-  #measure(turn: Turn, info: ModelInfo, next: readonly CanonicalMessage[] = turn.next) {
-    const { prefix, session } = this.#here();
+  #measure(turn: Turn, info: ModelInfo, next: readonly Entry[] = turn.next) {
+    const { prefix } = this.#here();
     const limits = this.#limits(turn, info);
     const fixed = Object.values(prefix.tokens).reduce((n, t) => n + t, 0);
-    const volatile = turn.first ? textTokens(turn.input.volatile) : 0;
+    const volatile = turn.first ? tokensOf(withVolatile([], turn.input.volatile)) : 0;
     const free = Math.max(0, limits.request - fixed - volatile);
     const all = [...this.#history, ...next];
-    const history = afterNotes(session, this.#history);
-    const old = messageTokens(history.slice(0, cutPoint(history, limits.recent)));
+    const history = afterNotes(this.#history);
+    const old = tokensOf(history.slice(0, cutPoint(history, limits.recent)));
     const full = turn.first ? limits.betweenTurns : limits.withinRun;
     // A compaction that could drop less than it would write is not worth its price.
-    const due = fixed + messageTokens(all) - volatileTokens(all) > full && old > limits.log + limits.owner;
-    return { limits, free, due, fits: messageTokens(all) <= free };
+    const due = fixed + tokensOf(all, 'volatile') > full && old > limits.log + limits.owner;
+    return { limits, free, due, fits: tokensOf(all) <= free };
   }
   #takes(turn: Turn, info: ModelInfo, output: number): boolean {
     const { limits, due, fits } = this.#measure(turn, info);
@@ -340,16 +363,14 @@ export class NativeRuntime implements AgentRuntime {
 
   /** Makes the next request small enough for this model, by cutting what is new and by one compaction. */
   async #room(turn: Turn, info: ModelInfo, mayCompact: boolean): Promise<'fits' | 'compacted' | 'too_small'> {
-    const { prefix, session, spec } = this.#here();
-    const cuttable = strangers(this.#p.store, spec.threadId);
+    const { prefix, session } = this.#here();
     const { limits, free } = this.#measure(turn, info);
     const asked = turn.first ? undefined : this.#history.findLast(beginsRun);
     // What stays whatever is done: the owner's words of this run.
-    const least =
-      leastTokens(turn.next, cuttable) + leastTokens(asked === undefined ? [] : [asked], cuttable);
+    const least = leastTokens(turn.next) + leastTokens(asked === undefined ? [] : [asked]);
     if (least > free) return 'too_small';
-    const target = Math.max(Math.floor(free / 2), free - messageTokens(this.#history));
-    const { messages: next, wholes } = fit(turn.next, target, cuttable);
+    const target = Math.max(Math.floor(free / 2), free - tokensOf(this.#history));
+    const { entries: next, wholes } = fit(turn.next, target);
     const { due, fits } = this.#measure(turn, info, next);
     if (fits && (!due || !mayCompact)) {
       turn.next = next;
@@ -360,10 +381,10 @@ export class NativeRuntime implements AgentRuntime {
 
     // Beside a long message of the owner the start of the new session is smaller.
     const start = START.reduce((n, k) => n + limits[k], 0);
-    const share = Math.min(1, Math.max(0, free - messageTokens(next)) / Math.max(1, start));
+    const share = Math.min(1, Math.max(0, free - tokensOf(next)) / Math.max(1, start));
     const smaller = Object.fromEntries(START.map((k) => [k, Math.floor(limits[k] * share)]));
     const made = await this.#compactor.compact({
-      ...{ ctx: turn.ctx, session, prefix, history: this.#history, next, cuttable },
+      ...{ ctx: turn.ctx, session, prefix, history: this.#history, next },
       ...{ limits: { ...limits, ...smaller } },
       ...{ begun: !turn.first, background: await this.#background(turn) },
     });
@@ -371,6 +392,7 @@ export class NativeRuntime implements AgentRuntime {
       this.#session = made.session;
       this.#prefix = made.session.prefix;
       this.#history = made.history;
+      this.#cached = -1;
       this.#notes = {};
     }
     return 'compacted';
@@ -382,8 +404,9 @@ export class NativeRuntime implements AgentRuntime {
     // A window that a refusal has taught is no size to tell the owner.
     const known = turn.small.filter((r) => !this.#windows.has(modelKey(r)));
     if (known.length === 0) return failed({ code, message: 'no model has the room', retryable: false });
-    const own = messageTokens(turn.next);
-    const letters = turn.next.reduce((n, m) => n + plainText(m.content).length, 0);
+    const own = tokensOf(turn.next);
+    const blocks = turn.next.flatMap((e) => e.parts.map((p) => p.block));
+    const letters = plainText(blocks).length;
     const room = Math.max(...known.map((r) => this.#measure(turn, this.#info(turn.known, r)).free));
     const maxChars = roundDown((room * TOLD_ROOM * letters) / Math.max(1, own));
     if (turn.first) turn.ctx.commit((t) => turn.input.take(t));
@@ -395,7 +418,7 @@ export class NativeRuntime implements AgentRuntime {
     try {
       const { run } = turn.ctx;
       const wanted = await this.#p.resolveModels('background', run);
-      const policy = contextPolicy(this.#p.labels.read(run.threadId).labels, run.space);
+      const policy = this.#policy(turn);
       const [first] = this.#open(wanted, policy);
       if (first === undefined) return null;
       return { chain: checked(this.#p.allowed(), wanted, policy).chain, info: this.#info(turn.known, first) };
@@ -408,35 +431,35 @@ export class NativeRuntime implements AgentRuntime {
   async *#ask(turn: Turn, o: Step): AsyncGenerator<RuntimeEvent, Answer> {
     const { input, ctx } = turn;
     const { prefix, session, spec } = this.#here();
-    const volatile = turn.first ? input.volatile : '';
+    const volatile = turn.first ? input.volatile : null;
     return yield* ask(this.#p, {
       ...{ ctx, chain: o.chain, signal: ctx.signal },
       request: { tools: prefix.tools, system: prefix.system, maxOutputTokens: o.limits.output },
       keep: (t) => {
         // It hands over by `steer` what has come since the turn began, so that nothing is marked and not shown.
         input.take(t);
-        const added = joined(turn.next, this.#steered.splice(0));
+        const now = { at: this.#p.clock.now(), run: ctx.run.id };
+        const news = joined(turn.next, this.#steered.splice(0));
+        const added = withVolatile(news, volatile).map((e) => ({ ...e, ...now }));
         for (const told of turn.told.splice(0)) told(t);
-        keepWhole(t, this.#p.blobs(), turn.wholes.splice(0), this.#p.labels.read(spec.threadId).labels);
-        const alone = volatile !== '' && !this.#history.some(hasVolatile);
-        const sent = [...this.#history, ...withVolatile(added, volatile)];
-        // The next request finds in the cache what this one has written up to its last mark.
-        this.#history = marked(
-          sent.map(({ role, content }) => ({ role, content })),
-          sent.length - 1,
-        );
+        const labels = unionLabels(this.#p.labels.read(spec.threadId).labels, labelsOf(added));
+        keepWhole(t, this.#p.blobs(), turn.wholes.splice(0), labels);
+        const alone = volatile !== null && !this.#history.some((e) => has(e, 'volatile'));
+        this.#history = [...this.#history, ...added];
         const notes = this.#notes;
         this.#notes = {};
         turn.next = [];
         turn.first = false;
-        const messages = marked(sent, sent.length - 1);
+        const end = this.#history.length - 1;
+        const entries = marked(this.#history, this.#cached, end);
         return {
           step: {
-            ...{ v: 1, sessionId: session.id, ref: null, input: added, volatile, output: null },
+            ...{ v: 2, sessionId: session.id, ref: null, input: added, output: null },
+            through: readTo(t, ctx.run.id),
             ...(alone ? { alone: true } : {}),
             ...(Object.keys(notes).length === 0 ? {} : { notes }),
           },
-          messages: o.sees ? messages : withoutPictures(messages),
+          entries: o.sees ? entries : withoutPictures(entries),
         };
       },
     });
@@ -486,7 +509,7 @@ export class NativeRuntime implements AgentRuntime {
   /** Whether any model that may see the context has not refused it twice. */
   #anyLeft(turn: Turn): boolean {
     const { spec } = this.#here();
-    const policy = contextPolicy(this.#p.labels.read(spec.threadId).labels, turn.ctx.run.space);
+    const policy = this.#policy(turn);
     const chain = unique([...(this.#last === null ? [] : [this.#last]), ...spec.chain]).filter(
       (r) => !this.#refused.some((x) => sameModel(x, r)),
     );
@@ -504,8 +527,12 @@ export class NativeRuntime implements AgentRuntime {
     turn.broken = [];
     turn.small = [];
     if (size !== undefined) this.#learn(ref, size);
+    // A provider has it now up to where the request had its last mark, and no picture of it is shown again.
+    const [end, picture] = [this.#history.length - 1, this.#history.findIndex(hasPicture)];
+    this.#cached = picture < 0 ? end : Math.min(end, picture - 1);
+    if (picture >= 0) this.#history = this.#history.map((e) => ({ ...e, seen: true }));
     if (output !== null) this.#history = [...this.#history, output];
-    if (output?.content.some((b) => b.type === 'text') === true) yield { type: 'answer' };
+    if (output?.parts.some((p) => p.block.type === 'text') === true) yield { type: 'answer' };
 
     const calls = callsOf(output);
     if (calls.length > 0) {
@@ -513,25 +540,25 @@ export class NativeRuntime implements AgentRuntime {
       if (turn.ctx.signal.aborted) return done('interrupted');
       const wait = waitOf(results);
       if (wait !== null) return wait;
-      const content = results.map((r, i) => resultBlock(calls[i]?.id ?? '', r));
-      turn.next = [{ role: 'user', content }];
+      turn.next = [userEntry(...results.map((r, i) => resultPart(calls[i]?.id ?? '', r)))];
       return null;
     }
-    if (output === null && turn.kind === 'attended') {
-      if (turn.nudged) {
-        const details = { reason: 'empty_answer' };
-        return failed({ code: 'provider_error', message: 'the answer was empty', retryable: false, details });
-      }
-      turn.nudged = true;
-      turn.next = [noted(NUDGE)];
+    return this.#follow(turn, { output, reason });
+  }
+
+  /** What comes after an answer without calls, whether it has just come or a crash came after it. Null: more to ask. */
+  async #follow(turn: Turn, step: Pick<StoredStep, 'output' | 'reason'>): Promise<Done | null> {
+    const asked = this.#history.findLast((e) => e.role === 'user');
+    const next = goesOn(step, asked, turn.kind === 'attended');
+    if (next === 'empty') {
+      const details = { reason: 'empty_answer' };
+      return failed({ code: 'provider_error', message: 'the answer was empty', retryable: false, details });
+    }
+    if (next !== null) {
+      turn.next = [userEntry(noted(next, ASKS_ON[next], NONE), ...turn.next.flatMap((e) => e.parts))];
       return null;
     }
-    if (reason === 'length' && !turn.continued) {
-      turn.continued = true;
-      turn.next = [noted(GO_ON)];
-      return null;
-    }
-    if (this.#steered.length > 0) return null;
+    if (turn.next.length > 0 || this.#steered.length > 0) return null;
     return this.#ending(turn);
   }
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { messageTokens, textTokens } from '../../src/prompt/estimate.ts';
-import { volatileTokens } from '../../src/prompt/volatile.ts';
+import { textTokens } from '../../src/prompt/estimate.ts';
+import { tokensOf } from '../../src/runtime/history.ts';
 import { readBlob } from '../../src/tools/stored.ts';
 import {
   BACKGROUND,
@@ -32,7 +32,7 @@ const fixedOf = (tokens: Record<string, number>): number => Object.values(tokens
 /** What stands in the context before the next message, as rule 28 counts it. */
 async function sizeOf(x: LoopTest, thread: string): Promise<number> {
   const { session, history } = await x.context(thread);
-  return fixedOf(session.prefix.tokens) + messageTokens(history) - volatileTokens(history);
+  return fixedOf(session.prefix.tokens) + tokensOf(history, 'volatile');
 }
 
 async function lab(t: Parameters<typeof loopLab>[0], turns: Turn[], o: LoopOptions = {}): Promise<LoopTest> {
@@ -108,7 +108,7 @@ test('compaction.cases: within a run it starts above 90,000 tokens, and no call 
       const all = steps.flatMap((s) => [...s.input, ...(s.output === null ? [] : [s.output])]);
       assert.ok(history.length > 0);
       const target = over ? 90_005 : 89_995;
-      return target - fixedOf(session.prefix.tokens) - messageTokens(all) - textTokens('id_8_0');
+      return target - fixedOf(session.prefix.tokens) - tokensOf(all, 'volatile') - textTokens('id_8_0');
     };
     if (over) x.script.add(LOG);
     x.script.add(says('all read'));

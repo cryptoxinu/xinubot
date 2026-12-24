@@ -1,21 +1,23 @@
 import { sha256Hex } from '@xinu/proto/signing';
-import type { CanonicalMessage, ContentBlock } from '../models/types.ts';
-import { IMAGE_TOKENS, bytesFor, messageTokens, textTokens } from '../prompt/estimate.ts';
+import type { ContentBlock } from '../models/types.ts';
+import { IMAGE_TOKENS, bytesFor, textTokens } from '../prompt/estimate.ts';
 import { headOf, tailOf } from '../tools/cut.ts';
+import { type Entry, type Part, type Span, isText, part, tokensOf } from './history.ts';
 
 /** A text that was cut, to be kept as a file. */
 export interface Whole {
   sha256: string;
   bytes: Uint8Array;
 }
-/** A part of a text, in UTF-16 units. */
-export interface Span {
-  start: number;
-  end: number;
+
+/**
+ * The spans of a text that may be cut. What the owner typed or spoke is in none of them, and neither is the line that
+ * names a file.
+ */
+function cuttable(p: Part, text: string): readonly Span[] {
+  if (p.kind === 'owner') return p.strange ?? [];
+  return p.kind === 'file' ? [] : [{ start: 0, end: text.length }];
 }
-/** The parts of a text among the messages that may be cut. What the owner typed or spoke is in none of them. */
-export type Cuttable = (text: string) => readonly Span[];
-const all: Cuttable = (text) => [{ start: 0, end: text.length }];
 
 /** Of what is left of a text, the part that its beginning gets. */
 const HEAD = 0.8;
@@ -45,74 +47,72 @@ function cutTo(text: string, tokens: number, wholes: Whole[]): string {
   }
 }
 
-/** Every text and picture. `cuttable` counts only for texts beside a result, as nothing in a result is the owner's. */
-const over = (
-  messages: readonly CanonicalMessage[],
-  cuttable: Cuttable,
-  fn: (b: ContentBlock, cuttable: Cuttable) => ContentBlock,
-): CanonicalMessage[] =>
-  messages.map((m) => ({
-    ...m,
-    content: m.content.map((b) =>
-      b.type === 'tool_result' ? { ...b, content: b.content.map((c) => fn(c, all)) } : fn(b, cuttable),
-    ),
-  }));
+/** Every text and picture, also those inside a result, where nothing is the owner's. */
+function over(entries: readonly Entry[], fn: (b: ContentBlock, p: Part) => Part): Entry[] {
+  const one = (p: Part): Part => {
+    const { block } = p;
+    if (block.type !== 'tool_result') return fn(block, p);
+    const content = block.content.map((c) => fn(c, part(p.kind, c, p.labels)).block);
+    return part(p.kind, { ...block, content }, p.labels);
+  };
+  return entries.map((e) => ({ ...e, parts: e.parts.map(one) }));
+}
+
+/** Cuts the spans of one text to so many tokens each. The spans of what is left say the same as before. */
+function cutSpans(p: Part, text: string, each: number, wholes: Whole[]): Part {
+  let now = '';
+  let at = 0;
+  const strange: Span[] = [];
+  for (const { start, end } of cuttable(p, text)) {
+    now += text.slice(at, start);
+    const from = now.length;
+    now += cutTo(text.slice(start, end), each, wholes);
+    strange.push({ start: from, end: now.length });
+    at = end;
+  }
+  return part(p.kind, { type: 'text', text: now + text.slice(at) }, p.labels, p.strange && strange);
+}
 
 /**
  * Makes new input smaller: the largest texts that may be cut are cut to one size, until all together take at most
  * `tokens`. Pictures go first when even short texts would not fit beside them. What is cut names the file that holds
  * the whole. The owner's own words stay, so the result can still be larger.
  */
-export function fit(
-  messages: readonly CanonicalMessage[],
-  tokens: number,
-  cuttable: Cuttable = all,
-): { messages: CanonicalMessage[]; wholes: Whole[] } {
-  if (messageTokens(messages) <= tokens) return { messages: [...messages], wholes: [] };
+export function fit(entries: readonly Entry[], tokens: number): { entries: Entry[]; wholes: Whole[] } {
+  if (tokensOf(entries) <= tokens) return { entries: [...entries], wholes: [] };
   const texts: number[] = [];
   let pictures = 0;
   let least = 0;
-  over(messages, cuttable, (b, may) => {
+  over(entries, (b, p) => {
     if (b.type === 'image') pictures += 1;
-    if (b.type !== 'text') return b;
-    const sizes = may(b.text).map((s) => textTokens(b.text.slice(s.start, s.end)));
+    if (!isText(b)) return p;
+    const sizes = cuttable(p, b.text).map((s) => textTokens(b.text.slice(s.start, s.end)));
     texts.push(...sizes);
     least += textTokens(b.text) - sizes.reduce((n, t) => n + t - Math.min(t, 2 * LINE_TOKENS), 0);
-    return b;
+    return p;
   });
   const room = Math.max(0, Math.min(pictures, Math.floor((tokens - least) / IMAGE_TOKENS)));
   let seen = 0;
-  const some = over(messages, cuttable, (b) =>
-    b.type === 'image' && ++seen > room
-      ? {
-          type: 'text',
-          text: `[A picture is left out here, as there is no room for it. It is the file ${b.blob}.]`,
-        }
-      : b,
-  );
-  const cut = (each: number): { messages: CanonicalMessage[]; wholes: Whole[] } => {
+  const some = over(entries, (b, p) => {
+    if (b.type !== 'image' || ++seen <= room) return p;
+    const text = `[A picture is left out here, as there is no room for it. It is the file ${b.blob}.]`;
+    return part(p.kind, { type: 'text', text }, p.labels);
+  });
+  const cut = (each: number): { entries: Entry[]; wholes: Whole[] } => {
     const wholes: Whole[] = [];
-    const cutMessages = over(some, cuttable, (b, may) => {
-      if (b.type !== 'text') return b;
-      let text = '';
-      let at = 0;
-      for (const { start, end } of may(b.text)) {
-        text += b.text.slice(at, start) + cutTo(b.text.slice(start, end), each, wholes);
-        at = end;
-      }
-      return { ...b, text: text + b.text.slice(at) };
-    });
-    return { messages: cutMessages, wholes };
+    return {
+      entries: over(some, (b, p) => (isText(b) ? cutSpans(p, b.text, each, wholes) : p)),
+      wholes,
+    };
   };
   let [low, high] = [LINE_TOKENS, Math.max(LINE_TOKENS, ...texts)];
   while (high - low > 16) {
     const middle = Math.floor((low + high) / 2);
-    if (messageTokens(cut(middle).messages) <= tokens) low = middle;
+    if (tokensOf(cut(middle).entries) <= tokens) low = middle;
     else high = middle;
   }
   return cut(low);
 }
 
-/** What the messages take at the very least, with everything cut that may be. */
-export const leastTokens = (messages: readonly CanonicalMessage[], cuttable: Cuttable): number =>
-  messageTokens(fit(messages, 0, cuttable).messages);
+/** What the entries take at the very least, with everything cut that may be. */
+export const leastTokens = (entries: readonly Entry[]): number => tokensOf(fit(entries, 0).entries);

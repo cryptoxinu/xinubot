@@ -2,33 +2,32 @@ import { randomUUID } from 'node:crypto';
 import type { Labels, ThreadRecord } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
-import type { CanonicalMessage } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import { type PrefixTexts, assemble } from '../prompt/assemble.ts';
 import type { Prefix, PromptSources } from '../prompt/types.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { jsonBlob, readJson } from '../tools/stored.ts';
+import { versioned } from './context.ts';
+import type { Entry } from './history.ts';
 
 export type SessionReason = 'new' | 'idle' | 'reset' | 'compaction' | 'purge';
 
-/** A place in a thread: a run, and one of its steps. Many things can have one time, so no time says it. */
-export interface Mark {
-  run: string;
-  step: string;
-}
-
 /** `sessions.observation_blob`: what stands between the prefix and the first step of the session. */
-export type Opening = {
-  v: 1;
+export interface Opening {
+  v: 2;
   /** The lines of the log or digest alone. The next compaction adds to them. */
   notes: string;
-  /** Up to where the notes tell what was said. */
-  until: Mark;
-} & (
-  | /** `messages`: what the compaction left as it was, after the log. */
-    { log: string; throughStepId: string; messages: CanonicalMessage[] }
-  | { digest: string; exchanges: CanonicalMessage[]; throughTseq: number }
-);
+  /** The owner's own words that no longer stand in the conversation, newest first, as far as their room goes. */
+  words: OwnWords[];
+  /** The notes, as the first entry when there are any, and what stays as it was. */
+  entries: Entry[];
+}
+export interface OwnWords {
+  at: number;
+  text: string;
+  /** The owner stopped the run that had read them. */
+  stopped?: true;
+}
 
 export interface Session {
   id: string;
@@ -37,6 +36,8 @@ export interface Session {
   reason: SessionReason;
   prefix: Prefix;
   startedAt: number;
+  /** The last event before the newest reset: what is older belongs to another conversation. */
+  fromSeq: number;
   opening: Opening | null;
 }
 
@@ -68,9 +69,16 @@ export class Sessions {
     return {
       ...{ id: String(row['id']), threadId, no: Number(row['session_no']) },
       ...{ reason: row['reason'] as SessionReason, startedAt: Number(row['started_at']) },
+      fromSeq: Number(row['from_seq']),
       prefix: await readJson<Prefix>(blobs, String(row['prefix_blob'])),
-      opening: typeof observation === 'string' ? await readJson<Opening>(blobs, observation) : null,
+      opening:
+        typeof observation === 'string' ? versioned(await readJson<Opening>(blobs, observation)) : null,
     };
+  }
+
+  /** Where the conversation of a thread begins, also when a purge has taken the blobs of its session. */
+  fromSeq(threadId: string): number {
+    return Number(this.#p.store().readTx((r) => rowOf(r, threadId))?.['from_seq'] ?? 0);
   }
 
   /** Builds the prefix of a new session from the files as they are now. */
@@ -103,6 +111,8 @@ export class Sessions {
     const before = rowOf(t, o.threadId);
     const no = before === undefined ? threadNo(t, o.threadId) : Number(before['session_no']) + 1;
     const at = clock.now();
+    // Many things can have one time, and each event has a number of its own.
+    const fromSeq = o.reason === 'reset' ? headOf(t) : Number(before?.['from_seq'] ?? 0);
     const id = `ses_${randomUUID()}`;
     const about = { origin: 'agent', labels: o.labels } as const;
     const prefix = jsonBlob(blobs(), o.prefix, about);
@@ -111,36 +121,26 @@ export class Sessions {
     opening?.put(t);
     t.prepare(
       `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, compacted_from,
-         observation_blob, labels, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         observation_blob, labels, created_at, from_seq)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run([
       ...[id, o.threadId, no, o.reason, o.prefix.sha256, prefix.sha256, at],
       ...[o.reason === 'compaction' ? String(before?.['id']) : null, opening?.sha256 ?? null],
-      ...[JSON.stringify(o.labels), at],
+      ...[JSON.stringify(o.labels), at, fromSeq],
     ]);
     if (before !== undefined) {
       t.prepare('UPDATE threads SET session_no = ? WHERE id = ?').run([no, o.threadId]);
       threadUpdated(t, o.threadId);
     }
     return {
-      ...{ id, threadId: o.threadId, no, reason: o.reason, prefix: o.prefix, startedAt: at },
+      ...{ id, threadId: o.threadId, no, reason: o.reason, prefix: o.prefix, startedAt: at, fromSeq },
       opening: o.opening ?? null,
     };
   }
-
-  /** When the words began that a compaction or a digest may still quote. What a purge took is no longer in the record. */
-  since(threadId: string): number {
-    const row = this.#p
-      .store()
-      .readTx((r) =>
-        r
-          .prepare(`SELECT max(started_at) AS at FROM sessions WHERE thread_id = ? AND reason = 'reset'`)
-          .get([threadId]),
-      );
-    return typeof row?.['at'] === 'number' ? row['at'] : 0;
-  }
 }
 
+const headOf = (r: Reader): number =>
+  Number(r.prepare('SELECT ifnull(max(seq), 0) AS n FROM events').get([])?.['n']);
 const rowOf = (r: Reader, threadId: string) =>
   r
     .prepare(

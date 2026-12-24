@@ -1,39 +1,15 @@
-import type { MessageBlock } from '@xinu/proto';
 import { bytesFor, textTokens } from '../prompt/estimate.ts';
-import type { Tx } from '../store/index.ts';
 import { ends, headOf } from '../tools/cut.ts';
-import { messageText } from './input.ts';
+import { targetOf } from '../tools/outcome.ts';
+import { type Entry, hands, has, plainText, textsOf } from './history.ts';
 import { type Notes, notesOf } from './log.ts';
-import type { NoteOf } from './pictures.ts';
-import type { Mark } from './session.ts';
-
-type Reader = Pick<Tx, 'prepare'>;
+import { stoppedWords } from './input.ts';
+import type { OwnWords } from './session.ts';
 
 /** `2026-12-23 14:05` in that zone. */
 export function stamp(at: number, zone: string): string {
   const t = Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone);
   return `${t.toPlainDate().toString()} ${t.toPlainTime().toString({ smallestUnit: 'minute' })}`;
-}
-
-export interface Said {
-  at: number;
-  who: 'owner' | 'bot';
-  runId: string;
-  text: string;
-}
-/** What the owner wrote and a run has read, and what the bots answered, oldest first. */
-export function saidIn(r: Reader, o: { threadId: string; from: number; noteOf: NoteOf }): Said[] {
-  return r
-    .prepare(
-      `SELECT role, blocks, run_id, created_at FROM messages
-       WHERE thread_id = ? AND created_at >= ? AND role IN ('owner', 'bot') AND run_id IS NOT NULL ORDER BY id`,
-    )
-    .all([o.threadId, o.from])
-    .map((m) => ({
-      ...{ at: Number(m['created_at']), who: m['role'] === 'owner' ? 'owner' : 'bot' },
-      runId: String(m['run_id']),
-      text: messageText(JSON.parse(String(m['blocks'])) as MessageBlock[], o.noteOf),
-    }));
 }
 
 /** A text cut to so many tokens, its two ends kept. */
@@ -43,74 +19,85 @@ export function clipped(text: string, tokens: number): string {
   return ends(text, { head: Math.floor(chars * 0.7), tail: Math.floor(chars * 0.3) });
 }
 
-/** The owner's own messages, word for word and newest first, as far as the room goes. `kept` stand elsewhere already. */
-export function ownerWords(
-  said: readonly Said[],
-  o: { kept: readonly string[]; tokens: number; zone: string },
-): string {
-  const lines: string[] = [];
+/** What the owner typed or spoke in an entry, without what they pasted, quoted or attached. */
+const ownIn = (e: Entry): string =>
+  e.parts
+    .flatMap((p) => (p.kind === 'owner' ? [hands(p).own] : []))
+    .filter((s) => s !== '')
+    .join('\n');
+
+/**
+ * The owner's own words that go with these entries, before those that had gone earlier: newest first, as far as the
+ * room goes. The newest is cut when it alone is too long.
+ */
+export function ownWords(
+  entries: readonly Entry[],
+  o: { earlier: readonly OwnWords[]; tokens: number; zone: string },
+): OwnWords[] {
+  const now = entries.flatMap((e): OwnWords[] => {
+    const text = ownIn(e);
+    return text === '' ? [] : [{ at: e.at ?? 0, text, ...(e.stopped === true ? { stopped: true } : {}) }];
+  });
+  const found: OwnWords[] = [];
   let left = o.tokens;
-  for (const m of said.toReversed()) {
-    if (m.who !== 'owner' || m.text === '' || o.kept.some((k) => k.includes(m.text))) continue;
-    const line = `- ${stamp(m.at, o.zone)}: ${m.text}`;
-    const size = textTokens(`${line}\n`);
+  for (const w of [...now.reverse(), ...o.earlier]) {
+    const size = textTokens(`${wordsLine(w, o.zone)}\n`);
     if (size > left) {
-      if (lines.length === 0) lines.push(clipped(line, left));
+      if (found.length === 0) found.push({ ...w, text: clipped(w.text, Math.max(0, left - LINE_TOKENS)) });
       break;
     }
     left -= size;
-    lines.push(line);
+    found.push(w);
   }
-  return lines.join('\n');
+  return found;
 }
+/** What the date and the mark before a text may take. */
+const LINE_TOKENS = 20;
+export const wordsLine = ({ at, text, stopped }: OwnWords, zone: string): string =>
+  `- ${stamp(at, zone)}${stopped === true ? ' (stopped later)' : ''}: ${text}`;
 
 const LINE_CHARS = 200;
 const oneLine = (s: string): string => headOf(s.replace(/\s+/g, ' ').trim(), LINE_CHARS);
 
-/**
- * The lines that code adds when no model does (rules 31 and 35): what was said, then one for each tool call.
- * `visible` stands beside the notes word for word.
- */
-export function plainNotes(
-  r: Reader,
-  o: {
-    threadId: string;
-    /** Nothing older belongs to this conversation. */
-    since: number;
-    from: Mark;
-    until: Mark | null;
-    now: number;
-    zone: string;
-    visible: readonly string[];
-    noteOf: NoteOf;
-  },
-): Notes {
-  // Within the run at either end only the words tell what is new; a line that stands there already is not added.
-  const said = saidIn(r, { ...o, from: o.since }).filter(
-    (m) =>
-      m.runId >= o.from.run &&
-      (o.until === null || m.runId <= o.until.run) &&
-      m.text !== '' &&
-      !o.visible.some((v) => v.includes(m.text)),
+/** The lines that code writes when no model does (rules 31 and 35): what was said, then one for each tool call. */
+export function plainNotes(entries: readonly Entry[], o: { now: number; zone: string }): Notes {
+  const line = (at: number | undefined, text: string): string => `- ${stamp(at ?? o.now, o.zone)}: ${text}`;
+  const failed = new Map(
+    entries.flatMap((e) =>
+      e.parts.flatMap(({ block: b }) => (b.type === 'tool_result' ? [[b.callId, b.isError] as const] : [])),
+    ),
   );
-  const calls = r
-    .prepare(
-      `SELECT s.tool, s.operation, s.status, s.started_at AS at FROM steps s JOIN runs r ON r.id = s.run_id
-       WHERE r.thread_id = ? AND s.kind = 'tool' AND s.created_at >= ? AND s.id > ? AND s.id < ? ORDER BY s.id`,
-    )
-    .all([o.threadId, o.since, o.from.step, o.until?.step ?? '~']);
-  const line = (at: number, text: string): string => `- ${stamp(at, o.zone)}: ${text}`;
-  const goal = said.findLast((m) => m.who === 'owner');
+  const said = entries.flatMap((e): string[] => {
+    const own = [ownIn(e), ...textsOf(e, 'file')].filter((s) => s !== '').join(' ');
+    const strange = e.parts
+      .flatMap((p) => (p.kind === 'owner' ? [hands(p).strange] : []))
+      .join(' ')
+      .trim();
+    const before = stoppedWords(e);
+    const answer = plainText(e.parts.flatMap((p) => (p.kind === 'bot' ? [p.block] : []))).trim();
+    const wrote = e.stopped === true ? 'the owner wrote, and stopped it later' : 'the owner wrote';
+    return [
+      ...before.map((s) => `stopped by the owner before it was read: ${oneLine(s)}`),
+      ...textsOf(e, 'task').map((s) => `was asked by a program: ${oneLine(s)}`),
+      ...(own === '' ? [] : [`${wrote}: ${oneLine(own)}`]),
+      ...(strange === '' ? [] : [`the owner pasted words of somebody else: ${oneLine(strange)}`]),
+      ...(answer === '' ? [] : [`answered: ${oneLine(answer)}`]),
+    ].map((s) => line(e.at, s));
+  });
+  const calls = entries.flatMap((e) =>
+    e.parts.flatMap(({ block: b }) => {
+      if (b.type !== 'tool_call') return [];
+      const { name, operation } = targetOf(b.name, b.args);
+      const how = failed.get(b.id);
+      const end = how === undefined ? 'no result' : how ? 'failed' : 'done';
+      return [line(e.at, `used ${name}.${operation}: ${end}`)];
+    }),
+  );
+  // What another hand wrote is no goal of the owner's, and neither is what they stopped.
+  const goal = entries.findLast((e) => e.stopped !== true && has(e, 'owner') && ownIn(e) !== '');
   return notesOf({
-    Goal: goal === undefined ? [] : [line(goal.at, oneLine(goal.text))],
-    Done: [
-      ...said.map((m) =>
-        line(m.at, `${m.who === 'owner' ? 'the owner wrote' : 'answered'}: ${oneLine(m.text)}`),
-      ),
-      ...calls.map((s) =>
-        line(Number(s['at']), `used ${String(s['tool'])}.${String(s['operation'])}: ${String(s['status'])}`),
-      ),
-    ],
+    Goal: goal === undefined ? [] : [line(goal.at, oneLine(ownIn(goal)))],
+    Done: [...said, ...calls],
     'Not verified': [
       line(
         o.now,

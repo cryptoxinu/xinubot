@@ -1,141 +1,52 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
-import type { StoredInput } from '../engine/run-states.ts';
-import { storedInputs } from '../engine/run-states.ts';
-import type { ResumedBy } from '../engine/types.ts';
-import type { CanonicalMessage, ContentBlock } from '../models/types.ts';
-import { NOTES } from '../prompt/volatile.ts';
-import type { Store, Tx } from '../store/index.ts';
+import { storedInputs, type StoredInput } from '../engine/run-states.ts';
+import type { ResumedBy, Run } from '../engine/types.ts';
+import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
-import type { Cuttable, Span } from './fit.ts';
-import { type NoteOf, asText, fileLine } from './pictures.ts';
+import {
+  type Entry,
+  type Part,
+  type Span,
+  labelsOfParts,
+  noted,
+  part,
+  plainText,
+  textPart,
+  textsOf,
+} from './history.ts';
+import { fileLine } from './pictures.ts';
 
+type Reader = Pick<Tx, 'prepare'>;
 const PICTURES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+const FILE: Labels = { ...NONE, private: true, untrusted: true, privateSources: ['attachment'] };
 
-/** A message of the owner as a model reads it, word for word. */
-export function ownerContent(blocks: readonly MessageBlock[]): ContentBlock[] {
-  return blocks.flatMap((b): ContentBlock[] => {
-    if (b.type === 'text') return b.text === '' ? [] : [{ type: 'text', text: b.text }];
+/**
+ * A stored message as parts, word for word. What the owner typed or spoke has no labels. What was pasted or quoted has
+ * another author, and a file may be private.
+ */
+export function messageParts(
+  blocks: readonly MessageBlock[],
+  kind: 'owner' | 'task' = 'owner',
+  about: Labels = NONE,
+): Part[] {
+  return blocks.flatMap((b): Part[] => {
     if (b.type === 'card') return [];
-    const text: ContentBlock = { type: 'text', text: fileLine(b) };
+    if (b.type === 'text') {
+      const strange = strangeIn(b);
+      const labels = strange.length === 0 ? about : unionLabels(about, { ...NONE, untrusted: true });
+      return b.text === '' ? [] : [textPart(kind, b.text, labels, strange)];
+    }
+    const labels = unionLabels(about, FILE);
+    const line = textPart('file', fileLine(b), labels);
     return PICTURES.has(b.mediaType)
-      ? [text, { type: 'image', blob: b.blob, mediaType: b.mediaType }]
-      : [text];
+      ? [line, part('file', { type: 'image', blob: b.blob, mediaType: b.mediaType }, labels)]
+      : [line];
   });
 }
-export const plainText = (content: readonly ContentBlock[]): string =>
-  content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n');
 
-/** The words of a message, with the note of a picture in its place. */
-export const messageText = (blocks: readonly MessageBlock[], noteOf: NoteOf): string =>
-  plainText(asText({ role: 'user', content: ownerContent(blocks) }, noteOf).content);
-
-/** What the owner typed or spoke adds nothing. What was pasted or quoted has another author, and a file may be private. */
-export function ownerLabels(blocks: readonly MessageBlock[]): Labels {
-  return blocks.reduce((l, b) => {
-    if (b.type === 'attachment')
-      return unionLabels(l, { ...NONE, private: true, untrusted: true, privateSources: ['attachment'] });
-    const others =
-      b.type === 'text' &&
-      (b.inputKind === 'pasted' || b.inputKind === 'quoted' || (b.ranges ?? []).length > 0);
-    return others ? unionLabels(l, { ...NONE, untrusted: true }) : l;
-  }, NONE);
-}
-
-export interface Unread {
-  /** The message of the owner, or a name for a stored input. */
-  id: string;
-  content: ContentBlock[];
-  labels: Labels;
-}
-
-/** What ended the wait is told by the call that waited. */
-const TOLD_BY: Readonly<Partial<Record<StoredInput['kind'], readonly ResumedBy[]>>> = {
-  ...{ child: ['child'], draft: ['draft'], decision: ['decision', 'expired'] },
-};
-
-function noteOf(r: Pick<Tx, 'prepare'>, i: StoredInput, by: ResumedBy | undefined): string | null {
-  if (by !== undefined && TOLD_BY[i.kind]?.includes(by) === true) return null;
-  if (i.kind === 'child') return `${NOTES}: a helper has ended its task (${i.runId}): ${i.state}.`;
-  if (i.kind === 'action_result') {
-    const a = r.prepare('SELECT tool, operation FROM actions WHERE id = ?').get([i.actionId]);
-    return `${NOTES}: an earlier action (${String(a?.['tool'])}.${String(a?.['operation'])}) is now ${i.state}.`;
-  }
-  return null;
-}
-
-/** What waits to be read by this run, oldest first. Nothing is marked. */
-export function unread(
-  r: Pick<Tx, 'prepare'>,
-  run: { id: string; threadId: string },
-  by: ResumedBy | undefined,
-): Unread[] {
-  const notes = storedInputs(r, run.id).flatMap((i): Unread[] => {
-    const text = noteOf(r, i, by);
-    if (text === null) return [];
-    return [{ id: JSON.stringify(i), content: [{ type: 'text', text }], labels: NONE }];
-  });
-  const messages = r
-    .prepare(
-      `SELECT id, blocks FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY id`,
-    )
-    .all([run.threadId])
-    .map(ownerMessage);
-  return [...notes, ...messages];
-}
-
-/**
- * What the owner wrote and no model has ever read, because the run was stopped or failed before. The next run of the
- * owner begins with it, unless it was told to be too long. `from`: what is older stands in the notes of the session.
- */
-export function neverShown(
-  r: Pick<Tx, 'prepare'>,
-  o: { threadId: string; runId: string; from: number },
-): Unread[] {
-  return r
-    .prepare(
-      `SELECT m.id, m.blocks FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id')
-       WHERE e.thread_id = ?1 AND e.type = 'message.created' AND m.role = 'owner' AND m.run_id <> ?2
-         AND m.created_at >= ?3 AND e.seq > (
-           SELECT ifnull(max(x.input_seq), 0) FROM runs x WHERE x.thread_id = ?1 AND EXISTS (
-             SELECT 1 FROM steps s WHERE s.run_id = x.id AND s.kind = 'model' AND s.result_blob IS NOT NULL)
-             OR x.thread_id = ?1 AND x.state = 'failed' AND x.state_reason = 'context_too_long')
-       ORDER BY e.seq`,
-    )
-    .all([o.threadId, o.runId, o.from])
-    .map(ownerMessage);
-}
-function ownerMessage(m: Record<string, unknown>): Unread {
-  const blocks = JSON.parse(String(m['blocks'])) as MessageBlock[];
-  return { id: String(m['id']), content: ownerContent(blocks), labels: ownerLabels(blocks) };
-}
-
-/**
- * Which parts of the texts of this thread may be cut: what was pasted or quoted, and all that is no message of the
- * owner. The messages are read when the first text is asked about, as that is rare.
- */
-export function strangers(store: () => Store, threadId: string): Cuttable {
-  let known: Map<string, Span[]> | null = null;
-  const read = (): Map<string, Span[]> => {
-    const rows = store().readTx((r) =>
-      r.prepare("SELECT blocks FROM messages WHERE thread_id = ? AND role = 'owner'").all([threadId]),
-    );
-    const found = new Map<string, Span[]>();
-    const size = (spans: readonly Span[]): number => spans.reduce((n, s) => n + s.end - s.start, 0);
-    const note = (text: string, spans: Span[]): void => {
-      const there = found.get(text);
-      if (there === undefined || size(spans) < size(there)) found.set(text, spans);
-    };
-    for (const row of rows)
-      for (const b of JSON.parse(String(row['blocks'])) as MessageBlock[])
-        for (const c of ownerContent([b]))
-          if (c.type === 'text') note(c.text, b.type === 'text' ? pastedIn(b) : []);
-    return found;
-  };
-  return (text) => (known ??= read()).get(text) ?? [{ start: 0, end: text.length }];
-}
 /** What another hand wrote in a text of the owner, in its order and without overlaps. */
-function pastedIn({ text, inputKind, ranges = [] }: Extract<MessageBlock, { type: 'text' }>): Span[] {
+function strangeIn({ text, inputKind, ranges = [] }: Extract<MessageBlock, { type: 'text' }>): Span[] {
   if (inputKind === 'pasted' || inputKind === 'quoted') return [{ start: 0, end: text.length }];
   const spans: Span[] = [];
   let at = 0;
@@ -149,10 +60,159 @@ function pastedIn({ text, inputKind, ranges = [] }: Extract<MessageBlock, { type
   return spans;
 }
 
-/** Puts more content of the user's side behind what is there: results and new words go out in one message. */
-export function joined(messages: readonly CanonicalMessage[], content: ContentBlock[]): CanonicalMessage[] {
-  if (content.length === 0) return [...messages];
-  const last = messages.at(-1);
-  if (last?.role !== 'user') return [...messages, { role: 'user', content }];
-  return [...messages.slice(0, -1), { ...last, content: [...last.content, ...content] }];
+export interface Unread {
+  /** The message of the owner, or a name for a stored input. */
+  id: string;
+  parts: Part[];
+}
+
+/** What ended the wait is told by the call that waited. */
+const TOLD_BY: Readonly<Partial<Record<StoredInput['kind'], readonly ResumedBy[]>>> = {
+  ...{ child: ['child'], draft: ['draft'], decision: ['decision', 'expired'] },
+};
+
+function newsOf(r: Reader, i: StoredInput, by: ResumedBy | undefined): string | null {
+  if (by !== undefined && TOLD_BY[i.kind]?.includes(by) === true) return null;
+  if (i.kind === 'child') return `: a helper has ended its task (${i.runId}): ${i.state}.`;
+  if (i.kind === 'action_result') {
+    const a = r.prepare('SELECT tool, operation FROM actions WHERE id = ?').get([i.actionId]);
+    return `: an earlier action (${String(a?.['tool'])}.${String(a?.['operation'])}) is now ${i.state}.`;
+  }
+  return null;
+}
+
+const blocksOf = (row: Record<string, unknown>): MessageBlock[] =>
+  JSON.parse(String(row['blocks'])) as MessageBlock[];
+
+/** The last event that a run has read. */
+export const readTo = (r: Reader, runId: string): number =>
+  Number(r.prepare('SELECT input_seq FROM runs WHERE id = ?').get([runId])?.['input_seq'] ?? 0);
+
+/** What waits to be read by this run, oldest first. Nothing is marked. */
+export function unread(
+  r: Reader,
+  run: { id: string; threadId: string },
+  by: ResumedBy | undefined,
+): Unread[] {
+  const news = storedInputs(r, run.id).flatMap((i): Unread[] => {
+    const text = newsOf(r, i, by);
+    return text === null ? [] : [{ id: JSON.stringify(i), parts: [noted('told', text, NONE)] }];
+  });
+  const messages = r
+    .prepare(
+      `SELECT id, blocks FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY id`,
+    )
+    .all([run.threadId])
+    .map((m) => ({ id: String(m['id']), parts: messageParts(blocksOf(m)) }));
+  return [...news, ...messages];
+}
+
+/** Why a run ended whose owner said that it should. */
+const STOPS: ReadonlySet<string> = new Set(['owner', 'pause', 'parent', 'held']);
+/** The owner has stopped it, also when an effect of it is still in doubt. */
+export const wasStopped = (r: { state: unknown; reason: unknown }): boolean =>
+  r.state === 'cancelled' || (r.state === 'outcome_unknown' && STOPS.has(String(r.reason)));
+
+const OVER =
+  ': the owner stopped the work before this message, so it is over. Do not take it up again unless they ask for it.';
+const UNHEARD =
+  ': the owner wrote the following, and then stopped it before you had read it. It is over. Do nothing about it unless they ask for it.';
+/** What the owner wrote and stopped before any model had read it: it is told, and is no input. */
+const unheard = (parts: readonly Part[]): Part =>
+  noted('stopped', `${UNHEARD}\n${plainText(parts.map((p) => p.block))}`, labelsOfParts(parts));
+/** The words in such notes. */
+export const stoppedWords = (e: Entry): string[] =>
+  textsOf(e, 'stopped').flatMap((s) => (s.includes(UNHEARD) ? [s.slice(s.indexOf('\n') + 1)] : []));
+export const stoppedNote = (): Part => noted('stopped', OVER, NONE);
+
+/**
+ * What the owner wrote after `after` that a run has taken and no model has read, because the run ended first. The next
+ * one begins with it, oldest first. The word that stopped a run is no message to a model; what the run had taken in is
+ * told as stopped. A message that was refused as too long does not come back, and neither does what was refused with it.
+ */
+export function leftOver(r: Reader, o: { threadId: string; after: number }): Part[] {
+  const rows = r
+    .prepare(
+      `SELECT m.blocks, r.state, r.state_reason, json_extract(e.payload, '$.message.runId') IS NOT NULL AS stops
+       FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN runs r ON r.id = m.run_id
+       WHERE e.thread_id = ? AND e.type = 'message.created' AND e.seq > ? AND m.role = 'owner' ORDER BY e.seq DESC`,
+    )
+    .all([o.threadId, o.after]);
+  const found: Part[][] = [];
+  for (const row of rows) {
+    const [state, reason] = [row['state'], row['state_reason']];
+    if (row['stops'] === 1) continue;
+    if (state === 'failed' && reason === 'context_too_long') break;
+    const parts = messageParts(blocksOf(row));
+    if (parts.length > 0) found.push(wasStopped({ state, reason }) ? [unheard(parts)] : parts);
+  }
+  return found.reverse().flat();
+}
+
+/** What the run above has read, also before a reset of its thread: a child was told what to do by it. */
+export function labelsAbove(r: Reader, { parentId }: Pick<Run, 'parentId'>): Labels {
+  if (parentId === undefined) return NONE;
+  return r
+    .prepare(
+      `SELECT labels FROM steps WHERE run_id = ?1
+       UNION SELECT t.labels FROM runs r JOIN threads t ON t.id = r.thread_id WHERE r.id = ?1`,
+    )
+    .all([parentId])
+    .map((s) => JSON.parse(String(s['labels'])) as Labels)
+    .reduce(unionLabels, NONE);
+}
+
+/** What a run of an automation or of another bot is asked to do: the messages that were written for it. */
+export function taskOf(r: Reader, run: Pick<Run, 'id' | 'parentId'>): Part[] {
+  const about = labelsAbove(r, run);
+  return r
+    .prepare(
+      `SELECT blocks, origin FROM messages
+       WHERE run_id = ? AND role IN ('system', 'peer') AND source IN ('automation', 'bot') ORDER BY id`,
+    )
+    .all([run.id])
+    .flatMap((m) => {
+      const untrusted = m['origin'] === 'untrusted' || m['origin'] === 'imported';
+      return messageParts(blocksOf(m), 'task', unionLabels(about, { ...NONE, untrusted }));
+    });
+}
+
+/** The newest messages that a purge has left are all that there is to tell of a conversation whose steps are gone. */
+const ROWS = 200;
+/**
+ * What was said in a thread, from its rows: after a purge has taken the steps. `about`: the labels that the bot's words
+ * may have. It leaves out what `leftOver` leaves out, and what no model has read.
+ */
+export function entriesFromRows(
+  r: Reader,
+  o: { threadId: string; after: number; upTo: number; about: Labels },
+): Entry[] {
+  return r
+    .prepare(
+      `SELECT m.role, m.blocks, m.run_id, m.created_at, r.state, r.state_reason
+       FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN runs r ON r.id = m.run_id
+       WHERE e.thread_id = ? AND e.type = 'message.created' AND e.seq > ? AND (e.seq <= ? OR m.role = 'bot')
+         AND (m.role = 'bot' OR m.role = 'owner' AND json_extract(e.payload, '$.message.runId') IS NULL)
+         AND NOT (r.state = 'failed' AND r.state_reason = 'context_too_long' AND NOT EXISTS (
+           SELECT 1 FROM steps s WHERE s.run_id = r.id AND s.session_id IS NOT NULL))
+       ORDER BY e.seq DESC LIMIT ${ROWS}`,
+    )
+    .all([o.threadId, o.after, o.upTo])
+    .reverse()
+    .flatMap((m): Entry[] => {
+      const isBot = m['role'] === 'bot';
+      const parts = isBot
+        ? blocksOf(m).flatMap((b) =>
+            b.type === 'text' && b.text !== '' ? [textPart('bot', b.text, o.about)] : [],
+          )
+        : messageParts(blocksOf(m));
+      if (parts.length === 0) return [];
+      return [
+        {
+          ...{ role: isBot ? 'assistant' : 'user', parts },
+          ...{ at: Number(m['created_at']), run: String(m['run_id']) },
+          ...(wasStopped({ state: m['state'], reason: m['state_reason'] }) ? { stopped: true } : {}),
+        },
+      ];
+    });
 }

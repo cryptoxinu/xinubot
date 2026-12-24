@@ -1,84 +1,72 @@
 import { LeaseLost, type RunContext } from '../engine/types.ts';
 import type { Logger } from '../log.ts';
-import type { CanonicalMessage, ContentBlock, ModelInfo, ModelRef } from '../models/types.ts';
+import type { ModelInfo, ModelRef } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
-import { messageTokens, textTokens } from '../prompt/estimate.ts';
 import type { Prefix } from '../prompt/types.ts';
-import { NOTES, hasVolatile } from '../prompt/volatile.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
-import { unionLabels } from '../store/tx.ts';
 import type { Executor } from '../tools/executor.ts';
+import { NONE } from '../tools/labels.ts';
 import type { Tools } from '../tools/registry.ts';
 import type { LabelStore } from '../tools/types.ts';
 import { type AnswerParts, ask } from './answer.ts';
-import { callsOf, notesMessage, openingMessages, withoutState } from './context.ts';
-import { type Cuttable, type Whole, fit } from './fit.ts';
-import type { ContextLimits } from './limits.ts';
+import { type Whole, fit } from './fit.ts';
 import {
-  type KeptParts,
-  type LogWriter,
-  aside,
-  coveredTo,
-  deadline,
-  logWriter,
-  quietly,
-} from './log-writer.ts';
+  type Entry,
+  bare,
+  beginsRun,
+  callsOf,
+  has,
+  labelsOf,
+  noted,
+  resultPart,
+  tokensOf,
+  userEntry,
+  withoutState,
+} from './history.ts';
+import type { ContextLimits } from './limits.ts';
+import { type KeptParts, type LogWriter, aside, deadline, logWriter, quietly } from './log-writer.ts';
 import { type NoteOf, withoutPictures } from './pictures.ts';
-import type { Mark, Opening, Session, Sessions } from './session.ts';
+import type { Opening, Session, Sessions } from './session.ts';
 
 const FLUSH_MS = 60_000;
 const FLUSH_REQUESTS = 3;
 const FLUSH_OUTPUT = 2_000;
 
-const FLUSH_WORDS = `${NOTES}: this conversation is about to be shortened. Save now what must not be lost, with the tools you have for notes. The owner does not read this turn. When there is nothing to save, answer with one word.`;
-
-const isResult = (b: ContentBlock): boolean => b.type === 'tool_result';
-const onlyNotes = (m: CanonicalMessage): boolean =>
-  m.content.every((b) => b.type === 'text' && b.text.startsWith(`${NOTES}: `));
-/** A message with which a run began. */
-export const beginsRun = (m: CanonicalMessage): boolean =>
-  m.role === 'user' && !m.content.some(isResult) && !onlyNotes(m);
+const FLUSH_WORDS = `: this conversation is about to be shortened. Save now what must not be lost, with the tools you have for notes. The owner does not read this turn. When there is nothing to save, answer with one word.`;
 
 /** Where what must stay begins: calls whose results are still to come or have just come, and words nobody has read. */
-function mustStay(history: readonly CanonicalMessage[]): number {
+function mustStay(history: readonly Entry[]): number {
   const last = history.at(-1);
   if (last === undefined) return 0;
   if (last.role === 'assistant') return callsOf(last).length > 0 ? history.length - 1 : history.length;
-  return last.content.some(isResult) ? Math.max(0, history.length - 2) : history.length - 1;
+  return has(last, 'result') ? Math.max(0, history.length - 2) : history.length - 1;
 }
 
 /**
  * The index from which the conversation stays as it was: as much of its end as `room` takes, cut where a run begins or
  * else between two steps, and never between a call and its result (rule 30).
  */
-export function cutPoint(history: readonly CanonicalMessage[], room: number): number {
+export function cutPoint(history: readonly Entry[], room: number): number {
   const must = mustStay(history);
   let step = must;
   let run: number | null = null;
   let size = 0;
   for (let i = history.length - 1; i >= 0; i--) {
-    const m = history[i];
-    if (m === undefined) break;
-    size += messageTokens([m]);
+    const e = history[i];
+    if (e === undefined) break;
+    size += tokensOf([e]);
     if (i > must) continue;
     if (size > room) break;
-    const begins = beginsRun(m);
-    if (begins || m.role === 'assistant') step = i;
+    const begins = beginsRun(e);
+    if (begins || e.role === 'assistant') step = i;
     if (begins) run = i;
   }
   return run ?? step;
 }
 
-/** The message with which the active run began, when it lies before the cut (rule 30). */
-function inputBefore(history: readonly CanonicalMessage[], cut: number): CanonicalMessage | undefined {
-  const first = history.findLastIndex(hasVolatile);
-  const at = first >= 0 ? first : history.findLastIndex(beginsRun);
-  return at < cut ? history[at] : undefined;
-}
-
 /** The conversation without the notes that it begins with. */
-export const afterNotes = (s: Session, history: readonly CanonicalMessage[]): readonly CanonicalMessage[] =>
-  notesMessage(s) === null ? history : history.slice(1);
+export const afterNotes = (history: readonly Entry[]): readonly Entry[] =>
+  history[0] !== undefined && has(history[0], 'notes') ? history.slice(1) : history;
 
 export interface CompactionParts extends AnswerParts, KeptParts {
   clock: Clock;
@@ -96,17 +84,15 @@ export interface CompactionOrder {
   ctx: RunContext;
   session: Session;
   prefix: Prefix;
-  history: CanonicalMessage[];
+  history: Entry[];
   /** What the next step will add. It is not stored yet, and stays as it is. */
-  next: CanonicalMessage[];
+  next: Entry[];
   /** The input of this run is in `history`; otherwise it is still in `next`. */
   begun: boolean;
   /** Of the model that will go on, in units of the estimate. */
   limits: ContextLimits;
   /** Writes notes and log: the model and what is known of it; null when none may see this context. */
   background: { chain: ModelRef[]; info: ModelInfo } | null;
-  /** What of the messages may be cut when they are too large even so. */
-  cuttable: Cuttable;
 }
 
 /** Shortens a conversation that has grown too long. It never fails: what no model does, code does (rule 31). */
@@ -119,64 +105,54 @@ export class Compactor {
     this.#writer = logWriter(p);
   }
 
-  /** The new session and its messages. Null when the run was stopped meanwhile; then the old one stays in force. */
-  async compact(o: CompactionOrder): Promise<{ session: Session; history: CanonicalMessage[] } | null> {
+  /** The new session with its conversation. Null when the run was stopped meanwhile; then the old one stays in force. */
+  async compact(o: CompactionOrder): Promise<{ session: Session; history: Entry[] } | null> {
     const { ctx, limits } = o;
     const { run } = ctx;
-    const { clock, log, store, sessions, contexts } = this.#p;
+    const { clock, log, sessions } = this.#p;
     const began = clock.now();
     await this.#flush(o);
     if (ctx.signal.aborted) return null;
 
-    const history = afterNotes(o.session, o.history).map(withoutState);
+    const history = afterNotes(o.history).map(withoutState);
     const cut = cutPoint(history, limits.recent);
     const old = history.slice(0, cut);
-    const input = o.begun ? inputBefore(history, cut) : undefined;
+    // The entry with which the active run began stays, wherever the cut lies (rule 30).
+    const input = o.begun ? old.find((e) => e.run === run.id && e.role === 'user') : undefined;
     const kept = [
-      ...(input === undefined ? [] : [{ ...input, content: input.content.filter((b) => !isResult(b)) }]),
+      ...(input === undefined ? [] : [{ ...input, parts: input.parts.filter((p) => p.kind !== 'result') }]),
       ...history.slice(cut),
-    ].map(({ role, content }): CanonicalMessage => ({ role, content }));
-    const stays = history.length - cut;
-    const until: Mark =
-      stays === 0
-        ? { run: run.id, step: newestStep(store(), run.id) }
-        : ((await contexts.markOf(o.session, stays)) ?? coveredTo(o.session));
-
-    const written = await this.#writer.write({ ...o, old, kept: [...kept, ...o.next], until });
+    ];
+    const written = await this.#writer.write({ ...o, old, stays: input === undefined ? [] : [input] });
     if (ctx.signal.aborted) return null;
 
     const prefix = await sessions.build(run.bot, run.space);
     const fixed = Object.values(prefix.tokens).reduce((n, t) => n + t, 0);
-    const left = limits.request - fixed - textTokens(written.text) - messageTokens(o.next);
-    const { messages, wholes } = fit(kept, Math.max(0, left), o.cuttable);
-    const throughStepId = newestStep(store(), run.id);
+    const notes = written.notes === null ? [] : [userEntry(written.notes)];
+    const left = limits.request - fixed - tokensOf(notes) - tokensOf(o.next);
+    const { entries, wholes } = fit(kept, Math.max(0, left));
     const opening: Opening = {
-      ...{ v: 1, notes: written.notes, until },
-      ...{ log: written.text, throughStepId, messages },
+      ...{ v: 2, notes: written.lines, words: written.words },
+      entries: [...notes, ...entries.map(bare)],
     };
     let session: Session | null = null;
     ctx.commit((t) => {
       // What the rows to keep bring is in every request from now on.
-      this.#p.labels.add(t, run.threadId, written.labels, throughStepId);
-      const labels = unionLabels(this.#p.labels.read(run.threadId).labels, written.labels);
+      const step = t.prepare('SELECT id FROM steps WHERE run_id = ? ORDER BY n DESC LIMIT 1').get([run.id]);
+      this.#p.labels.add(t, run.threadId, labelsOf(opening.entries), String(step?.['id'] ?? ''));
+      const { labels } = this.#p.labels.read(run.threadId);
       keepWhole(t, this.#p.blobs(), wholes, labels);
       session = sessions.open(t, {
         ...{ threadId: run.threadId, reason: 'compaction', prefix, labels, opening },
       });
     });
     if (session === null) throw new LeaseLost();
-    const made = openingMessages({ opening });
     log().info('runtime.compacted', {
-      ...{
-        run: run.id,
-        byModel: written.byModel,
-        ms: clock.now() - began,
-        dropped: old.length,
-        kept: messages.length,
-      },
-      ...{ before: messageTokens(o.history), after: messageTokens(made) },
+      ...{ run: run.id, byModel: written.byModel, ms: clock.now() - began },
+      ...{ dropped: old.length, kept: entries.length },
+      ...{ before: tokensOf(o.history), after: tokensOf(opening.entries) },
     });
-    return { session, history: made };
+    return { session, history: opening.entries };
   }
 
   /** The turn that saves notes first (rule 29). */
@@ -185,22 +161,23 @@ export class Compactor {
     const has = tools.all().some((t) => Object.values(t.operations).some((op) => op.flush === true));
     if (!has || o.background === null) return;
     const { chain, info } = o.background;
-    const words: CanonicalMessage = { role: 'user', content: [{ type: 'text', text: FLUSH_WORDS }] };
-    // It is not the request that shows a new picture.
-    let messages = withoutPictures([...o.history.map(withoutState), ...o.next, words]);
+    const words = userEntry(noted('order', FLUSH_WORDS, NONE));
+    let entries = [...o.history.map(withoutState), ...o.next, words];
     const size =
-      messageTokens(messages) + Object.values(o.prefix.tokens).reduce((n, t) => n + t, FLUSH_OUTPUT);
+      tokensOf(withoutPictures(entries)) +
+      Object.values(o.prefix.tokens).reduce((n, t) => n + t, FLUSH_OUTPUT);
     if (size > info.contextTokens) return;
     const { signal, end } = deadline(this.#p.clock, o.ctx, FLUSH_MS);
     const ctx = { ...o.ctx, signal };
     const only = executor.as({ progress: () => undefined, flush: true });
     try {
       for (let i = 0; i < FLUSH_REQUESTS; i++) {
-        const sent = messages;
+        // None of these is the request that shows a new picture, also not one that a tool has just brought.
+        const sent = withoutPictures(entries);
         const answer = await quietly(
           ask(this.#p, {
             ...{ ctx, chain, signal },
-            keep: () => ({ step: aside(o.session.id, 'flush'), messages: sent }),
+            keep: () => ({ step: aside(o.session.id, 'flush'), entries: sent }),
             request: { ...o.prefix, maxOutputTokens: FLUSH_OUTPUT },
           }),
         );
@@ -211,15 +188,10 @@ export class Compactor {
         const calls = callsOf(answer.output);
         if (answer.output === null || calls.length === 0) return;
         const results = await Promise.all(calls.map((c) => only.call(c, ctx)));
-        messages = [
-          ...messages,
+        entries = [
+          ...entries,
           answer.output,
-          {
-            role: 'user',
-            content: results.map(({ content, isError = false }, n) => ({
-              ...{ type: 'tool_result', callId: calls[n]?.id ?? '', content, isError },
-            })),
-          },
+          userEntry(...results.map((r, n) => resultPart(calls[n]?.id ?? '', r))),
         ];
       }
     } catch (e) {
@@ -243,10 +215,3 @@ export function keepWhole(
     blobs.addRef(t, sha256);
   }
 }
-
-const newestStep = (store: Store, runId: string): string =>
-  String(
-    store.readTx((r) =>
-      r.prepare('SELECT id FROM steps WHERE run_id = ? ORDER BY n DESC LIMIT 1').get([runId]),
-    )?.['id'] ?? '',
-  );

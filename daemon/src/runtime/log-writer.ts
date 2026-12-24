@@ -4,19 +4,20 @@ import { LeaseLost, type RunContext } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
-import type { CanonicalMessage, ContentBlock, ModelInfo, ModelRef } from '../models/types.ts';
+import type { ContentBlock, ModelInfo, ModelRef } from '../models/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { textTokens } from '../prompt/estimate.ts';
 import type { PromptSources } from '../prompt/types.ts';
 import type { Store } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
-import { type Answer, type AnswerParts, type Question, ask } from './answer.ts';
-import { plainText } from './input.ts';
+import { type Answer, type AnswerParts, ask } from './answer.ts';
+import type { StoredStep } from './context.ts';
+import { type Entry, type Part, hands, labelsOf, noted, plainText, textPart, userEntry } from './history.ts';
 import type { ContextLimits } from './limits.ts';
 import { type Notes, lineCount, notesOf, parseNotes, shortened, showNotes, withAdded } from './log.ts';
-import { clipped, firstLines, ownerWords, plainNotes, saidIn } from './notes.ts';
-import type { NoteOf } from './pictures.ts';
-import type { Mark, Session, Sessions } from './session.ts';
+import { clipped, firstLines, ownWords, plainNotes, wordsLine } from './notes.ts';
+import type { OwnWords, Session } from './session.ts';
 import type { RuntimeEvent } from './types.ts';
 
 const LOG_MS = 120_000;
@@ -53,22 +54,20 @@ export interface LogOrder {
   ctx: RunContext;
   session: Session;
   /** The part of the conversation that goes, without the notes it began with. */
-  old: readonly CanonicalMessage[];
-  /** What stays beside the log, so that nothing stands there twice. */
-  kept: readonly CanonicalMessage[];
-  /** Where what stays begins. */
-  until: Mark;
+  old: readonly Entry[];
+  /** Of these the owner's words stay beside the log as they are, so they are no news for it. */
+  stays: readonly Entry[];
   limits: ContextLimits;
   /** Who may write it; null when no model may see this context. */
   background: { chain: ModelRef[]; info: ModelInfo } | null;
 }
 export interface Written {
-  /** What stands in the conversation; empty when there is nothing to say. */
-  text: string;
+  /** What stands in the conversation; null when there is nothing to say. It has the labels of all it was made from. */
+  notes: Part | null;
   /** The lines alone, to which the next compaction adds. */
-  notes: string;
-  /** Of what the prompt part `kept` gave. */
-  labels: Labels;
+  lines: string;
+  /** The owner's own words that have gone by now. */
+  words: OwnWords[];
   byModel: boolean;
 }
 /** Writes what stands in place of the older part of a conversation (rules 30 and 31). It never fails. */
@@ -78,8 +77,6 @@ export interface LogWriter {
 
 export interface LogWriterParts extends AnswerParts, KeptParts {
   store: () => Store;
-  sessions: Pick<Sessions, 'since'>;
-  noteOf: NoteOf;
 }
 
 /**
@@ -87,39 +84,30 @@ export interface LogWriterParts extends AnswerParts, KeptParts {
  * model is ever asked to write a line again. The owner's own words follow.
  */
 export function logWriter(p: LogWriterParts): LogWriter {
-  const { clock, store, sessions } = p;
   return {
     async write(o) {
-      const { threadId } = o.ctx.run;
-      const zone = store().readTx(ownerZone);
-      const kept = await keptRows(p, threadId, o.limits.log);
-      const earlier = parseNotes(earlierNotes(o.session));
-      const visible = o.kept.map((m) => plainText(m.content));
+      const zone = p.store().readTx(ownerZone);
+      const kept = await keptRows(p, o.ctx.run.threadId, o.limits.log);
+      const { opening } = o.session;
+      const earlier = parseNotes(opening?.notes ?? '');
+      const gone = o.old.filter((e) => !o.stays.includes(e));
       const written = o.old.length === 0 ? null : await byModel(p, o, showNotes(earlier));
-      const fresh =
-        o.old.length === 0
-          ? notesOf()
-          : (written ??
-            store().readTx((r) =>
-              plainNotes(r, {
-                ...{ threadId, since: sessions.since(threadId), from: coveredTo(o.session), until: o.until },
-                ...{ now: clock.now(), zone, visible, noteOf: p.noteOf },
-              }),
-            ));
+      const code = (): Notes => plainNotes(gone, { now: p.clock.now(), zone });
+      const fresh = o.old.length === 0 ? notesOf() : (written ?? code());
       const room = o.limits.log - textTokens(kept.text);
-      const notes = showNotes(shortened(withAdded(earlier, fresh), room));
-      const words = ownerWords(
-        store().readTx((r) => saidIn(r, { threadId, from: sessions.since(threadId), noteOf: p.noteOf })),
-        { kept: visible, tokens: o.limits.owner, zone },
-      );
-      const owner = words === '' ? '' : `Written by the owner, word for word, newest first:\n${words}`;
-      const parts = [kept.text, notes, owner].filter((s) => s !== '');
+      const lines = showNotes(shortened(withAdded(earlier, fresh), room));
+      const words = ownWords(gone, { earlier: opening?.words ?? [], tokens: o.limits.owner, zone });
+      const owner = words.map((w) => wordsLine(w, zone)).join('\n');
+      const parts = [
+        ...[kept.text, lines],
+        owner === '' ? '' : `Written by the owner, word for word, newest first:\n${owner}`,
+      ].filter((s) => s !== '');
+      const text = `, not the owner's words. The older part of this conversation:\n${parts.join('\n\n')}`;
+      // Its sources are the part that goes and the notes that this session began with.
+      const labels = unionLabels(labelsOf([...o.old, ...(opening?.entries ?? [])]), kept.labels);
       return {
-        text:
-          parts.length === 0
-            ? ''
-            : `, not the owner's words. The older part of this conversation:\n${parts.join('\n\n')}`,
-        ...{ notes, labels: kept.labels, byModel: written !== null },
+        notes: parts.length === 0 ? null : noted('notes', text, labels),
+        ...{ lines, words, byModel: written !== null },
       };
     },
   };
@@ -149,8 +137,8 @@ export async function keptRows(
   }
 }
 
-/** The old messages as one text for the model that writes the notes. */
-function transcript(messages: readonly CanonicalMessage[], tokens: number): string {
+/** The part that goes as one text for the model that writes the notes. It says whose words are whose. */
+function transcript(entries: readonly Entry[], tokens: number): string {
   const show = (b: ContentBlock): string[] => {
     switch (b.type) {
       case 'text':
@@ -167,11 +155,17 @@ function transcript(messages: readonly CanonicalMessage[], tokens: number): stri
         return [];
     }
   };
-  const text = messages
-    .map(
-      (m) =>
-        `${m.role === 'user' ? 'TO THE ASSISTANT' : 'ASSISTANT'}:\n${m.content.flatMap(show).join('\n')}`,
-    )
+  const shown = (part: Part): string[] => {
+    if (part.strange === undefined) return show(part.block);
+    const { own, strange } = hands(part);
+    return [...(own === '' ? [] : [own]), `[pasted by the owner, words of somebody else: ${strange}]`];
+  };
+  const text = entries
+    .map((e) => {
+      const who = e.role === 'user' ? 'TO THE ASSISTANT' : 'ASSISTANT';
+      const over = e.stopped === true ? ' (the owner stopped this work later)' : '';
+      return `${who}${over}:\n${e.parts.flatMap(shown).join('\n')}`;
+    })
     .join('\n\n');
   return clipped(text, tokens);
 }
@@ -192,15 +186,13 @@ async function byModel(p: LogWriterParts, o: LogOrder, earlier: string): Promise
   const room = Math.floor(info.contextTokens * FULL) - textTokens(LOG_WORDS) - textTokens(noted);
   if (room <= 0) return null;
   const text = `${noted}\n\nThe part of the conversation that goes now:\n\n${transcript(o.old, room)}\n\nThe conversation ends here. Write only the new lines now.`;
+  const order = textPart('order', text, labelsOf([...o.old, ...(o.session.opening?.entries ?? [])]));
   const { signal, end } = deadline(p.clock, o.ctx, LOG_MS);
   try {
     const answer = await quietly(
       ask(p, {
         ...{ ctx: { ...o.ctx, signal }, chain, signal },
-        keep: () => ({
-          step: aside(o.session.id, 'log'),
-          messages: [{ role: 'user', content: [{ type: 'text', text }] }],
-        }),
+        keep: () => ({ step: aside(o.session.id, 'log'), entries: [userEntry(order)] }),
         request: {
           ...{ tools: [], system: [{ text: LOG_WORDS }] },
           maxOutputTokens: Math.min(o.limits.log + LOG_THOUGHT, info.maxOutputTokens),
@@ -208,7 +200,7 @@ async function byModel(p: LogWriterParts, o: LogOrder, earlier: string): Promise
       }),
     );
     if (answer.kind !== 'answer') return null;
-    const lines = plainText(answer.output?.content ?? []);
+    const lines = plainText(answer.output?.parts.map((x) => x.block) ?? []);
     // The last line of an answer that reached its limit is cut in the middle.
     const whole = answer.reason === 'length' ? lines.slice(0, Math.max(0, lines.lastIndexOf('\n'))) : lines;
     const notes = parseNotes(whole);
@@ -232,13 +224,6 @@ export function deadline(
   return { signal: AbortSignal.any([ctx.signal, late.signal]), end: () => timer.cancel() };
 }
 
-export const aside = (sessionId: string, what: 'flush' | 'log'): ReturnType<Question['keep']>['step'] => ({
-  ...{ v: 1, sessionId, ref: null, input: [], volatile: '', output: null, aside: what },
+export const aside = (sessionId: string, what: 'flush' | 'log'): StoredStep => ({
+  ...{ v: 2, sessionId, ref: null, input: [], through: 0, output: null, aside: what },
 });
-
-/** The lines with which this session began, without what stood beside them. */
-export const earlierNotes = (s: Pick<Session, 'opening'> | null): string => s?.opening?.notes ?? '';
-
-/** Up to where the notes of this session tell what was said. */
-export const coveredTo = (s: Pick<Session, 'opening'> | null): Mark =>
-  s?.opening?.until ?? { run: '', step: '' };

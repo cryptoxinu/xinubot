@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ModelRef } from '../../src/models/types.ts';
-import { messageTokens, textTokens } from '../../src/prompt/estimate.ts';
+import { textTokens } from '../../src/prompt/estimate.ts';
+import { tokensOf } from '../../src/runtime/history.ts';
 import { promptPart } from '../../src/prompt/parts.ts';
 import {
   BACKGROUND,
@@ -130,7 +131,7 @@ for (const [name, breaks] of [
       const fixed = Object.values(session.prefix.tokens).reduce((n, k) => n + k, 0);
       const steps = await x.modelSteps(thread);
       const all = steps.flatMap((s) => [...s.input, ...(s.output === null ? [] : [s.output])]);
-      return 100_000 - fixed - messageTokens(all) - textTokens('id_9_0');
+      return 100_000 - fixed - tokensOf(all, 'volatile') - textTokens('id_9_0');
     };
     for (let n = 0; n < 9; n++) x.script.add(page(n));
     x.script.add({ events: breaks }, LOG, upTo(x, 128_000, says('So the pages say nothing.')));

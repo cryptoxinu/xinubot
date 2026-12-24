@@ -1,33 +1,38 @@
 import type { Labels } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
-import type { CanonicalMessage, ContentBlock, ModelRef } from '../models/types.ts';
-import { NOTES, withVolatile } from '../prompt/volatile.ts';
+import type { ModelRef } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { type JsonBlob, type StoredCall, jsonBlob, readJson } from '../tools/stored.ts';
-import { type NoteOf, asText, hasPicture } from './pictures.ts';
-import type { Mark, Session } from './session.ts';
+import { type Entry, bare, has, hasState, withoutState, withoutVolatile } from './history.ts';
+import { wasStopped } from './input.ts';
+import { hasPicture, seenOnce } from './pictures.ts';
+import type { Session } from './session.ts';
 
 /** What the blob of a model step holds. It is written before the request, and again with the answer. */
 export interface StoredStep {
-  v: 1;
+  v: 2;
   sessionId: string;
   /** The model that answered; before that, null. */
   ref: ModelRef | null;
   /** What this step added to the conversation. */
-  input: CanonicalMessage[];
-  volatile: string;
+  input: Entry[];
+  /** The last event whose message of the owner is in the conversation. */
+  through: number;
   /** What stands from this step on in the place of pictures that were seen before it, by blob. */
   notes?: Record<string, string>;
-  /** No message before this step had a volatile text any more when it was sent. */
+  /** No entry before this step had a volatile text any more when it was sent. */
   alone?: true;
   /** Null: no answer came, or none that counts. */
-  output: CanonicalMessage | null;
+  output: Entry | null;
+  /** Why the answer ended. It is kept with it, so that a crash changes nothing of what follows from it. */
+  reason?: EndReason;
   /** No part of the conversation: a turn that saves notes, or one that writes the log of a compaction. */
   aside?: 'flush' | 'log';
   /** What the estimate said of the whole request, and what the provider did. */
   size?: { estimate: number; reported: number };
 }
+export type EndReason = 'end' | 'tool_calls' | 'length' | 'refused';
 
 /** A tool step that followed a model step. `stored` is null for one that ended before it could note anything. */
 export interface ToolStep {
@@ -37,15 +42,17 @@ export interface ToolStep {
 /** The newest step of the conversation. */
 export interface Tail {
   runId: string;
+  /** The owner has stopped its run. */
+  stopped: boolean;
   step: StoredStep;
   tools: ToolStep[];
 }
 
 /** A model step of a session. `at`: its end, else its start. */
 interface SessionStep {
-  id: string;
   runId: string;
   at: number;
+  stopped: boolean;
   step: StoredStep;
 }
 
@@ -54,12 +61,7 @@ interface SessionStep {
  * volatile texts of the runs before, which stay in their places until then, are left out from there on.
  */
 const COLD_MS = 10 * 60_000;
-/** More steps than one run can have. */
-const TAIL_ROWS = 100;
 
-type ToolCallBlock = Extract<ContentBlock, { type: 'tool_call' }>;
-export const callsOf = (m: CanonicalMessage | null | undefined): ToolCallBlock[] =>
-  m?.content.filter((b) => b.type === 'tool_call') ?? [];
 /** The same model through the same sign-in: provider state, caches and limits do not cross from one to another. */
 export const sameModel = (a: ModelRef | null, b: ModelRef | null): boolean =>
   a !== null && b !== null && a.provider === b.provider && a.model === b.model && a.profile === b.profile;
@@ -68,50 +70,37 @@ export const unique = (chain: readonly ModelRef[]): ModelRef[] =>
   chain.filter((r, i) => chain.findIndex((x) => sameModel(x, r)) === i);
 /** A blob that a purge has taken. */
 export const isGone = (e: unknown): boolean => e instanceof XinuError && e.code === 'not_found';
-/** What stands for a step that a purge has taken: that it was, and nothing of it. */
-const PURGED: StoredStep = { v: 1, sessionId: '', ref: null, input: [], volatile: '', output: null };
-const hasState = (m: CanonicalMessage): boolean => m.content.some((b) => b.type === 'provider_state');
-export const withoutState = (m: CanonicalMessage): CanonicalMessage =>
-  hasState(m) ? { ...m, content: m.content.filter((b) => b.type !== 'provider_state') } : m;
-const bare = ({ role, content }: CanonicalMessage): CanonicalMessage => ({ role, content });
 
 /**
- * A picture goes out until a model has answered, which is once when nothing fails (R-183). From then on its text stands
- * there. The answers after it lose their provider state, as what came before them reads otherwise now.
+ * Sets the marks of a request: up to the first a provider has written its cache already, as an earlier request that was
+ * answered had one there over the same bytes, so it is found again however much has come since. The second is where the
+ * next request will look. Neither stands behind a picture that is about to go.
  */
-export function seenOnce(messages: readonly CanonicalMessage[], noteOf: NoteOf): CanonicalMessage[] {
-  const answered = messages.findLastIndex((m) => m.role === 'assistant');
-  const first = messages.findIndex((m, i) => i < answered && hasPicture(m));
-  if (first < 0) return [...messages];
-  return messages.map((m, i) => (i < first ? m : withoutState(i < answered ? asText(m, noteOf) : m)));
-}
-/** Marks the last of the messages up to `last` that the next request will still hold as it is. */
-export function marked(messages: readonly CanonicalMessage[], last: number): CanonicalMessage[] {
-  const picture = messages.findIndex(hasPicture);
-  const at = picture < 0 ? last : Math.min(last, picture - 1);
-  return messages.map((m, i) => (i === at ? { ...m, cacheMark: true } : m));
+export function marked(entries: readonly Entry[], ...at: number[]): Entry[] {
+  const picture = entries.findIndex(hasPicture);
+  const marks = new Set(at.map((i) => (picture < 0 ? i : Math.min(i, picture - 1))));
+  return entries.map((e, i) => {
+    if ((e.mark === true) === marks.has(i)) return e;
+    const seen = e.seen === true ? { seen: true as const } : {};
+    return { ...bare(e), ...seen, ...(marks.has(i) ? { mark: true } : {}) };
+  });
 }
 
-/** A text of ours among the messages, marked as notes. */
-export const noted = (text: string): CanonicalMessage => ({
-  ...{ role: 'user', content: [{ type: 'text', text: `${NOTES}${text}` }] },
-});
+/**
+ * What follows from an answer that made no call: a question that is asked once in a row, or nothing. It is read from
+ * what is stored, so it is the same after a crash.
+ */
+export function goesOn(
+  { output, reason }: Pick<StoredStep, 'output' | 'reason'>,
+  asked: Entry | undefined,
+  attended: boolean,
+): 'nudge' | 'go_on' | 'empty' | null {
+  const was = (kind: 'nudge' | 'go_on'): boolean => asked !== undefined && has(asked, kind);
+  if (output === null && attended) return was('nudge') ? 'empty' : 'nudge';
+  return reason === 'length' && !was('go_on') ? 'go_on' : null;
+}
 
-/** The message with the notes of a session, which is its first; null when it has none. */
-export function notesMessage(s: Pick<Session, 'opening'>): CanonicalMessage | null {
-  const o = s.opening;
-  if (o === null) return null;
-  if ('log' in o) return o.log === '' ? null : noted(o.log);
-  const digest = `, not the owner's words. What was said here before, in short:\n${o.digest}`;
-  return o.digest === '' ? null : noted(digest);
-}
-/** What a session starts with, after its prefix. */
-export function openingMessages(s: Pick<Session, 'opening'>): CanonicalMessage[] {
-  const o = s.opening;
-  if (o === null) return [];
-  const notes = notesMessage(s);
-  return [...(notes === null ? [] : [notes]), ...('log' in o ? o.messages : o.exchanges)];
-}
+type Reader = Pick<Tx, 'prepare'>;
 
 /** Reads the conversation of a session back from its steps, in their order. */
 export class Contexts {
@@ -137,38 +126,52 @@ export class Contexts {
   }
 
   /**
-   * The messages of the session. Provider state stays only in the answers of this run since its last change of model
-   * (rule 5). The last message that the newest request held, and that is still as it was, carries a mark: up to there
-   * the provider has it.
+   * The conversation of the session. Provider state stays only in the answers of this run since its last change of model
+   * (rule 5). The entry up to which a provider has what it was sent carries a mark.
    */
-  async load(session: Session, runId: string): Promise<CanonicalMessage[]> {
-    let history = openingMessages(session);
+  async load(session: Session, runId: string): Promise<Entry[]> {
     const steps = await this.#steps(session);
     const last = steps.at(-1);
     let kept = steps.length;
-    while (kept > 0) {
-      const { runId: of, step } = steps[kept - 1] ?? { runId: '', step: null };
-      if (
-        step === null ||
-        of !== runId ||
-        (step.ref !== null && !sameModel(step.ref, last?.step.ref ?? null))
-      )
-        break;
-      kept -= 1;
+    for (; kept > 0; kept--) {
+      const s = steps[kept - 1];
+      if (s?.runId !== runId) break;
+      if (s.step.ref !== null && !sameModel(s.step.ref, last?.step.ref ?? null)) break;
     }
-    const begun = last?.runId === runId;
-    const cold = last !== undefined && !begun && this.#clock.now() - last.at > COLD_MS;
+    const cold = last !== undefined && last.runId !== runId && this.#clock.now() - last.at > COLD_MS;
     const alone = cold ? steps.length : steps.findLastIndex(({ step }) => step.alone === true);
+
+    const history: Entry[] = [...(session.opening?.entries ?? [])];
     let mark = -1;
+    /** A state that went out with a request of this run is left out now, so what follows reads otherwise. */
     let changed = false;
-    steps.forEach(({ runId: of, step }, i) => {
-      history = seenOnce(history, (blob) => step.notes?.[blob]);
-      history.push(...withVolatile(step.input, i < alone ? '' : step.volatile).map(bare));
-      if (of === last?.runId && !changed) mark = history.length - 1;
-      if (step.output === null) return;
-      history.push(i >= kept ? step.output : withoutState(step.output));
-      if (of === last?.runId && i < kept && hasState(step.output)) changed = true;
-    });
+    /** The first picture that still stands there, and whether a model has answered since. */
+    let picture = history.findIndex(hasPicture);
+    let answered = false;
+    for (const [i, { runId: of, stopped, step }] of steps.entries()) {
+      if (steps[i - 1]?.runId !== of || i === kept) changed = false;
+      if (picture >= 0 && answered) {
+        const rest = history.splice(picture);
+        history.push(...seenOnce(rest, (blob) => step.notes?.[blob]));
+        picture = -1;
+      }
+      const about = stopped ? { stopped: true as const } : {};
+      const input = step.input.map((e) => ({ ...(i < alone ? withoutVolatile(e) : e), ...about }));
+      const shown = input.findIndex(hasPicture);
+      if (picture < 0 && shown >= 0) picture = history.length + shown;
+      history.push(...input);
+      const { ref, output } = step;
+      if (ref !== null) {
+        if (!changed) mark = picture < 0 ? history.length - 1 : Math.min(history.length - 1, picture - 1);
+        if (picture >= 0)
+          for (let k = picture; k < history.length; k++)
+            history[k] = { ...(history[k] as Entry), seen: true };
+      }
+      answered = ref !== null;
+      if (output === null) continue;
+      if (i < kept && hasState(output)) changed = true;
+      history.push({ ...(i >= kept ? output : withoutState(output)), ...about });
+    }
     return marked(history, mark);
   }
 
@@ -177,88 +180,109 @@ export class Contexts {
     const rows = this.#store().readTx((r) =>
       r
         .prepare(
-          `SELECT result_blob FROM steps WHERE run_id = ? AND kind = 'model' AND result_blob IS NOT NULL ORDER BY n`,
+          'SELECT result_blob FROM steps WHERE run_id = ? AND session_id IS NOT NULL AND result_blob IS NOT NULL ORDER BY n',
         )
         .all([runId]),
     );
     const all: string[][] = [];
     for (const row of rows) {
-      const step = await this.#read<StoredStep>(String(row['result_blob']));
-      if (step === null || step === 'gone') continue;
-      const { aside, output } = step;
-      const texts = output?.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])) ?? [];
-      if (aside === undefined && texts.some((x) => x.trim() !== '')) all.push(texts);
+      const step = await this.#read(String(row['result_blob']));
+      const texts = step?.output?.parts.flatMap(({ block: b }) => (b.type === 'text' ? [b.text] : [])) ?? [];
+      if (texts.some((x) => x.trim() !== '')) all.push(texts);
     }
     return all;
   }
 
-  /** The newest step of the conversation, with the tool steps after it. A compaction may have ended its session since. */
+  /**
+   * The newest step of the conversation since the last reset, with the tool steps after it. A compaction may have ended
+   * its session since.
+   */
   async tail(threadId: string): Promise<Tail | null> {
-    const rows = this.#rows({ threadId, startedAt: 0 }, 'DESC');
-    let tools: ToolStep[] = [];
-    for (const row of rows) {
-      if (row.kind === 'tool') {
-        const stored = await this.#read<StoredCall>(row.blob);
-        tools.unshift({ id: row.id, stored: stored === 'gone' ? null : stored });
-        continue;
-      }
-      const step = await this.#read<StoredStep>(row.blob);
-      if (step === 'gone') return { runId: row.runId, step: PURGED, tools };
-      if (step !== null && step.aside === undefined) return { runId: row.runId, step, tools };
-      // Those of a turn aside belong to it alone.
-      if (step?.aside !== undefined) tools = [];
-    }
-    return null;
+    const found = this.#store().readTx((r) => {
+      const step = newestStep(r, threadId);
+      if (step === undefined) return null;
+      const after = r
+        .prepare('SELECT id, kind, result_blob FROM steps WHERE run_id = ? AND n > ? ORDER BY n')
+        .all([step['run_id'] as string, step['n'] as number]);
+      // Those behind a turn aside belong to it alone.
+      const end = after.findIndex((s) => s['kind'] !== 'tool');
+      return { step, tools: end < 0 ? after : after.slice(0, end) };
+    });
+    if (found === null) return null;
+    const { step: row, tools } = found;
+    const step = await this.#read(String(row['result_blob']));
+    return {
+      runId: String(row['run_id']),
+      stopped: wasStopped({ state: row['state'], reason: row['state_reason'] }),
+      // Of one that a purge has taken there is only that it was.
+      step: step ?? {
+        ...{ v: 2, sessionId: '', ref: null, input: [], output: null },
+        through: Number(row['input_seq']),
+      },
+      tools: await Promise.all(
+        tools.map(async (s) => ({ id: String(s['id']), stored: await this.#call(s['result_blob']) })),
+      ),
+    };
   }
 
-  /** Null: the step has not come so far as to keep anything. */
-  async #read<T>(blob: string | null): Promise<T | 'gone' | null> {
-    if (blob === null) return null;
+  /** Null: a purge has taken it. */
+  async #read(blob: string): Promise<StoredStep | null> {
     try {
-      return await readJson<T>(this.#blobs(), blob);
+      return await this.#stored(blob);
     } catch (e) {
-      if (isGone(e)) return 'gone';
+      if (isGone(e)) return null;
+      throw e;
+    }
+  }
+  async #stored(blob: string): Promise<StoredStep> {
+    return versioned(await readJson<StoredStep>(this.#blobs(), blob));
+  }
+  async #call(blob: unknown): Promise<StoredCall | null> {
+    if (typeof blob !== 'string') return null;
+    try {
+      return await readJson<StoredCall>(this.#blobs(), blob);
+    } catch (e) {
+      if (isGone(e)) return null;
       throw e;
     }
   }
 
-  /** The step with which the last `count` messages of a session begin. Null: they reach before its first step. */
-  async markOf(session: Session, count: number): Promise<Mark | null> {
-    let left = count;
-    for (const { id, runId, step } of (await this.#steps(session)).reverse()) {
-      left -= withVolatile(step.input, step.volatile).length + (step.output === null ? 0 : 1);
-      if (left <= 0) return { run: runId, step: id };
-    }
-    return null;
-  }
-
   async #steps(session: Session): Promise<SessionStep[]> {
-    const steps: SessionStep[] = [];
-    for (const { kind, blob, ...row } of this.#rows(session, 'ASC')) {
-      if (kind !== 'model' || blob === null) continue;
-      const step = await readJson<StoredStep>(this.#blobs(), blob);
-      if (step.sessionId === session.id && step.aside === undefined) steps.push({ ...row, step });
-    }
-    return steps;
-  }
-
-  #rows(
-    s: Pick<Session, 'threadId' | 'startedAt'>,
-    order: 'ASC' | 'DESC',
-  ): (Omit<SessionStep, 'step'> & { kind: string; blob: string | null })[] {
-    return this.#store().readTx((r) =>
+    const rows = this.#store().readTx((r) =>
       r
         .prepare(
-          `SELECT s.id, s.run_id, s.kind, s.result_blob, ifnull(s.ended_at, s.started_at) AS at
-           FROM steps s JOIN runs r ON r.id = s.run_id
-           WHERE r.thread_id = ? AND s.created_at >= ? ORDER BY s.id ${order === 'ASC' ? '' : `DESC LIMIT ${TAIL_ROWS}`}`,
+          `SELECT s.run_id, s.result_blob, ifnull(s.ended_at, s.started_at) AS at, r.state, r.state_reason
+           FROM steps s JOIN runs r ON r.id = s.run_id WHERE s.session_id = ? ORDER BY s.id`,
         )
-        .all([s.threadId, s.startedAt])
-        .map((x) => ({
-          ...{ id: String(x['id']), runId: String(x['run_id']), kind: String(x['kind']) },
-          at: Number(x['at']),
-          blob: x['result_blob'] as string | null,
-        })),
+        .all([session.id]),
     );
+    const steps: SessionStep[] = [];
+    for (const row of rows)
+      steps.push({
+        ...{ runId: String(row['run_id']), at: Number(row['at']) },
+        stopped: wasStopped({ state: row['state'], reason: row['state_reason'] }),
+        step: await this.#stored(String(row['result_blob'])),
+      });
+    return steps;
   }
+}
+
+/** The newest model step of the conversation: it walks back from the open session to one that has a step. */
+const newestStep = (r: Reader, threadId: string) =>
+  r
+    .prepare(
+      `SELECT s.run_id, s.n, s.result_blob, r.state, r.state_reason, r.input_seq
+       FROM steps s JOIN runs r ON r.id = s.run_id
+       WHERE s.id = (
+         SELECT (SELECT max(x.id) FROM steps x WHERE x.session_id = o.id) FROM sessions o
+         WHERE o.thread_id = ?1 AND EXISTS (SELECT 1 FROM steps x WHERE x.session_id = o.id)
+           AND o.from_seq = (SELECT c.from_seq FROM sessions c WHERE c.thread_id = ?1 ORDER BY c.session_no DESC LIMIT 1)
+         ORDER BY o.session_no DESC LIMIT 1)`,
+    )
+    .get([threadId]);
+
+/** What an earlier build wrote says too little of itself, so it counts as gone. */
+export function versioned<T extends { v: number }>(stored: T): T {
+  if ((stored as { v: number }).v !== 2) throw new XinuError('not_found', 'this is of an earlier build');
+  return stored;
 }

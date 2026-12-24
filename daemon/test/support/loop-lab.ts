@@ -7,9 +7,10 @@ import type { RunWorker } from '../../src/engine/types.ts';
 import { loadAdapter } from '../../src/models/adapters/index.ts';
 import { modelsModule } from '../../src/models/module.ts';
 import { NO_PRICE, PriceBook, type PriceSet } from '../../src/models/prices.ts';
-import type { CanonicalMessage, ModelRequest, Wire } from '../../src/models/types.ts';
+import type { ModelRequest, Wire } from '../../src/models/types.ts';
 import type { AdapterLoader } from '../../src/models/wire.ts';
 import { Contexts, type StoredStep } from '../../src/runtime/context.ts';
+import { type Entry, plainText } from '../../src/runtime/history.ts';
 import { agentLoopModule } from '../../src/runtime/module.ts';
 import { type Session, Sessions } from '../../src/runtime/session.ts';
 import { type RouteHandler, routes } from '../../src/routes.ts';
@@ -83,7 +84,7 @@ export interface LoopTest extends EngineTest {
   messages(threadId: string): { id: string; role: string; text: string; runId: string | null }[];
   sessions(threadId: string): Record<string, unknown>[];
   /** The session in force, and the conversation as the next run would load it. */
-  context(threadId: string): Promise<{ session: Session; history: CanonicalMessage[] }>;
+  context(threadId: string): Promise<{ session: Session; history: Entry[] }>;
   route(
     id: Parameters<typeof routes.get>[0],
     params: Record<string, string>,
@@ -363,9 +364,8 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
   return y;
 }
 
-/** The words of a message, whatever stands between them. */
-export const wordsOf = (m: CanonicalMessage | null): string =>
-  m?.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n') ?? '';
+/** The words of an entry, whatever stands between them. */
+export const wordsOf = (e: Entry | null): string => plainText(e?.parts.map((p) => p.block) ?? []);
 
 /** The size of a request as the estimate counts it. */
 export const requestTokens = (s: Seen | undefined): number =>

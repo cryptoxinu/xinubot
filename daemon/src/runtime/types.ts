@@ -1,9 +1,10 @@
 import type { ErrorBody, Needs } from '@xinu/proto';
 import type { RunContext } from '../engine/types.ts';
-import type { CanonicalMessage, ContentBlock, ModelRef, TokenUsage } from '../models/types.ts';
+import type { ModelRef, TokenUsage } from '../models/types.ts';
 import type { Prefix } from '../prompt/types.ts';
 import type { Tx } from '../store/index.ts';
 import type { ToolExecutor } from '../tools/types.ts';
+import type { Entry, Part } from './history.ts';
 
 export interface SessionSpec {
   threadId: string;
@@ -12,7 +13,8 @@ export interface SessionSpec {
   bot: string;
   space: string;
   prefix: Prefix;
-  history: CanonicalMessage[];
+  /** Each part says what it is and which labels it has; a runtime sends nothing that has none. */
+  history: Entry[];
   chain: ModelRef[];
   tools: ToolExecutor;
 }
@@ -23,14 +25,14 @@ export interface SessionHandle {
 
 export interface TurnInput {
   runId: string;
-  /** Stands before the input, in the same message. Empty when the run goes on. */
-  volatile: string;
-  messages: CanonicalMessage[];
+  /** Stands before the input, in the same message. Null when the run goes on. */
+  volatile: Part | null;
+  input: Entry[];
   attended: boolean;
   /** The engine's hold on this run: its steps, its budget and its signal. */
   run: RunContext;
   /**
-   * Marks as read what `messages` and `steer` have brought. Call it inside the transaction that keeps them, so that a
+   * Marks as read what `input` and `steer` have brought. Call it inside the transaction that keeps them, so that a
    * crash neither loses a message of the owner nor shows it twice. More that came meanwhile arrives by `steer` first.
    */
   take(t: Tx): void;
@@ -58,7 +60,7 @@ export interface AgentRuntime {
   start(spec: SessionSpec): Promise<SessionHandle>;
   send(input: TurnInput): AsyncIterable<RuntimeEvent>;
   /** What the owner sent while a turn is under way. The next request of the turn carries it. */
-  steer(content: ContentBlock[]): void;
+  steer(parts: Part[]): void;
   interrupt(): void;
   stop(): Promise<void>;
 }

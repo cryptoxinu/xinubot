@@ -1,7 +1,8 @@
 import type { Logger } from '../log.ts';
-import type { CanonicalMessage, ContentBlock } from '../models/types.ts';
+import type { ContentBlock } from '../models/types.ts';
 import type { Redactor } from '../ports.ts';
 import type { Store } from '../store/index.ts';
+import { type Entry, type Part, part, withoutState } from './history.ts';
 
 /** What stands in the place of a picture once a model has seen it. L48's `Pictures` has more. */
 export interface PictureNotes {
@@ -50,52 +51,71 @@ export function fileLine(f: { name?: string; mediaType: string; size?: number; b
 const isLineOf = (b: ContentBlock | undefined, blob: string): boolean =>
   b?.type === 'text' && b.text.startsWith('[Attached file: ') && b.text.endsWith(`, file ${blob}]`);
 
-export const hasPicture = (m: CanonicalMessage): boolean =>
-  m.content.some((b) => isPicture(b) || (b.type === 'tool_result' && b.content.some(isPicture)));
+const holds = (p: Part): boolean =>
+  isPicture(p.block) || (p.block.type === 'tool_result' && p.block.content.some(isPicture));
+export const hasPicture = (e: Entry): boolean => e.parts.some(holds);
 
-const inside = (
-  m: CanonicalMessage,
-  fn: (content: readonly ContentBlock[]) => ContentBlock[],
-): CanonicalMessage => ({
-  ...m,
-  content: fn(m.content).map((b) => (b.type === 'tool_result' ? { ...b, content: fn(b.content) } : b)),
-});
+/** Changes the blocks of the user's side and those inside each result. What a block becomes keeps its labels. */
+function inside(
+  e: Entry,
+  fn: (b: ContentBlock, next?: ContentBlock, before?: ContentBlock) => ContentBlock[],
+): Entry {
+  const parts = e.parts.flatMap((p, i): Part[] => {
+    if (p.block.type === 'tool_result') {
+      const { content } = p.block;
+      const now = content.flatMap((b, k) => fn(b, content[k + 1], content[k - 1]));
+      return [part(p.kind, { ...p.block, content: now }, p.labels, p.strange)];
+    }
+    const now = fn(p.block, e.parts[i + 1]?.block, e.parts[i - 1]?.block);
+    return now.map((b) => (b === p.block ? p : part(p.kind, b, p.labels)));
+  });
+  return { ...e, parts };
+}
 
 /** Every picture with the line that names it right before it: those of a tool come without one. */
-export function withLines(messages: readonly CanonicalMessage[], store: () => Store): CanonicalMessage[] {
+export function withLines(entries: readonly Entry[], store: () => Store): Entry[] {
   const sizeOf = (blob: string): { size?: number } => {
     const row = store().readTx((r) => r.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([blob]));
     return row === undefined ? {} : { size: Number(row['size']) };
   };
-  const named = (content: readonly ContentBlock[]): ContentBlock[] =>
-    content.flatMap((b, i) =>
-      isPicture(b) && !isLineOf(content[i - 1], b.blob)
-        ? [{ type: 'text', text: fileLine({ ...b, ...sizeOf(b.blob) }) }, b]
-        : [b],
-    );
-  return messages.map((m) => (hasPicture(m) ? inside(m, named) : m));
+  return entries.map((e) =>
+    hasPicture(e)
+      ? inside(e, (b, _next, before) =>
+          isPicture(b) && !isLineOf(before, b.blob)
+            ? [{ type: 'text', text: fileLine({ ...b, ...sizeOf(b.blob) }) }, b]
+            : [b],
+        )
+      : e,
+  );
 }
 
-/** A message whose pictures have been seen: the note of each stands there, else the line that names it. */
-export const asText = (m: CanonicalMessage, noteOf: NoteOf): CanonicalMessage =>
-  inside(m, (content) =>
-    content.flatMap((b, i): ContentBlock[] => {
-      if (isPicture(b)) return [];
-      const next = content[i + 1];
-      if (next === undefined || !isPicture(next) || !isLineOf(b, next.blob)) return [b];
-      const note = noteOf(next.blob);
-      return [note === undefined ? b : { type: 'text', text: note }];
-    }),
-  );
+/** An entry whose pictures have been seen: the note of each stands there, else the line that names it. */
+export const asText = (e: Entry, noteOf: NoteOf): Entry =>
+  hasPicture(e)
+    ? inside(e, (b, next) => {
+        if (isPicture(b)) return [];
+        if (next === undefined || !isPicture(next) || !isLineOf(b, next.blob)) return [b];
+        const note = noteOf(next.blob);
+        return [note === undefined ? b : { type: 'text', text: note }];
+      })
+    : e;
+
+/**
+ * A picture goes out until a model has answered, which is once when nothing fails (R-183). From then on its text stands
+ * there. The answers after it lose their provider state, as what came before them reads otherwise now.
+ */
+export function seenOnce(entries: readonly Entry[], noteOf: NoteOf): Entry[] {
+  const first = entries.findIndex((e) => e.seen === true && hasPicture(e));
+  if (first < 0) return [...entries];
+  return entries.map((e, i) => (i < first ? e : withoutState(e.seen === true ? asText(e, noteOf) : e)));
+}
 
 /** For models that read no pictures, and for a request that is not the one which shows them. */
-export const withoutPictures = (messages: readonly CanonicalMessage[]): CanonicalMessage[] =>
-  messages.map((m) =>
-    hasPicture(m)
-      ? inside(m, (content) =>
-          content.map((b) =>
-            isPicture(b) ? { type: 'text', text: '[This model cannot see the picture.]' } : b,
-          ),
+export const withoutPictures = (entries: readonly Entry[]): Entry[] =>
+  entries.map((e) =>
+    hasPicture(e)
+      ? inside(e, (b) =>
+          isPicture(b) ? [{ type: 'text', text: '[This model cannot see the picture.]' }] : [b],
         )
-      : m,
+      : e,
   );

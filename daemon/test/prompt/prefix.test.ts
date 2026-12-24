@@ -3,7 +3,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { XinuError } from '../../src/errors.ts';
-import type { ContentBlock } from '../../src/models/types.ts';
 import {
   PART_FIGURES,
   PREFIX_CAP,
@@ -14,8 +13,17 @@ import {
 } from '../../src/prompt/assemble.ts';
 import { shippedTexts } from '../../src/prompt/built-in-sources.ts';
 import { PREFIX_PARTS, type Prefix } from '../../src/prompt/types.ts';
-import { clockLine, volatileBlock, volatileTokens, withVolatile } from '../../src/prompt/volatile.ts';
+import { clockLine, volatileBlock } from '../../src/prompt/volatile.ts';
+import {
+  forModel,
+  resultPart,
+  textPart,
+  tokensOf,
+  userEntry,
+  withVolatile,
+} from '../../src/runtime/history.ts';
 import { toolCall } from '../../src/tools/call.ts';
+import { NONE } from '../../src/tools/labels.ts';
 import { toolSearch } from '../../src/tools/search.ts';
 import { TOOL_ORDER } from '../../src/tools/tool-order.ts';
 import type { Tool } from '../../src/tools/types.ts';
@@ -165,9 +173,12 @@ test('volatile.block: the clock line, in the zone of the owner, before the words
   assert.equal(clockLine(at, 'Asia/Tokyo'), 'Now: 2026-12-23 22:05, Wednesday, Asia/Tokyo');
   const block = volatileBlock({ now: 'Now: x', recall: '', openLoops: ' call Ada \n' });
   assert.equal(block, 'Notes from Xinu Bot, for this message only.\nNow: x\n\nStill open:\ncall Ada');
-  const result: ContentBlock = { type: 'tool_result', callId: 'c', content: [], isError: true };
-  const words = { type: 'text', text: 'hello' } as const;
-  const sent = withVolatile([{ role: 'user', content: [result, words] }], block);
-  assert.deepEqual(sent, [{ role: 'user', content: [result, { type: 'text', text: block }, words] }]);
-  assert.equal(volatileTokens(sent), Math.ceil(Buffer.byteLength(block) / 3.5));
+  const result = resultPart('c', { content: [], isError: true });
+  const sent = withVolatile(
+    [userEntry(result, textPart('owner', 'hello', NONE))],
+    textPart('volatile', block, NONE),
+  );
+  const [text, words] = [block, 'hello'].map((text) => ({ type: 'text', text }));
+  assert.deepEqual(forModel(sent), [{ role: 'user', content: [result.block, text, words] }]);
+  assert.equal(tokensOf(sent) - tokensOf(sent, 'volatile'), Math.ceil(Buffer.byteLength(block) / 3.5));
 });

@@ -1,4 +1,5 @@
 import type { ErrorBody, ErrorCode } from '@xinu/proto';
+import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { type Budget, LeaseLost, type Refusal, type RunContext } from '../engine/types.ts';
 import { XinuError, errorFields } from '../errors.ts';
 import type { Logger } from '../log.ts';
@@ -6,21 +7,27 @@ import type {
   AllowedChain,
   AttemptGate,
   Bill,
-  CanonicalMessage,
   ContentBlock,
   ModelClient,
   ModelRef,
   ModelRequest,
 } from '../models/types.ts';
-import type { Redactor } from '../ports.ts';
-import { messageTokens, systemTokens, toolTokens } from '../prompt/estimate.ts';
+import type { Clock, Redactor } from '../ports.ts';
+import { systemTokens, toolTokens } from '../prompt/estimate.ts';
 import type { Tx } from '../store/index.ts';
 import type { LabelStore } from '../tools/types.ts';
-import { type Contexts, type StoredStep, callsOf } from './context.ts';
+import type { Contexts, EndReason, StoredStep } from './context.ts';
+import { type Entry, bare, callsOf, forModel, labelsOf, part, tokensOf } from './history.ts';
 import { checked, contextPolicy } from './provider-check.ts';
 import type { RuntimeEvent } from './types.ts';
 
+FAULT: defineFaultPoints(
+  'runtime',
+  ['ask', 'answer'].flatMap((p) => [`before_${p}_commit`, `after_${p}_commit`]),
+);
+
 export interface AnswerParts {
+  clock: Clock;
   log: () => Logger;
   redactor: () => Redactor;
   client: () => ModelClient;
@@ -32,8 +39,11 @@ export interface AnswerParts {
 export interface Question {
   ctx: RunContext;
   chain: ModelRef[];
-  /** Runs inside the transaction that keeps the step, before anything leaves: what the blob holds, and the messages. */
-  keep(t: Tx): { step: StoredStep; messages: CanonicalMessage[] };
+  /**
+   * Runs inside the transaction that keeps the step, before anything leaves: what the blob holds, and the whole of what
+   * is sent. Entries alone are taken, so nothing goes to a model that does not say which labels it has.
+   */
+  keep(t: Tx): { step: StoredStep; entries: Entry[] };
   request: Pick<ModelRequest, 'tools' | 'system' | 'maxOutputTokens'>;
   signal: AbortSignal;
 }
@@ -43,11 +53,11 @@ export type Answer =
       kind: 'answer';
       ref: ModelRef;
       /** Null when nothing came that a model could be shown again. */
-      output: CanonicalMessage | null;
-      reason: 'end' | 'tool_calls' | 'length' | 'refused';
+      output: Entry | null;
+      reason: EndReason;
       size?: NonNullable<StoredStep['size']>;
     }
-  | { kind: 'stopped'; output: CanonicalMessage | null }
+  | { kind: 'stopped'; output: Entry | null }
   | {
       kind: 'failed';
       error: ErrorBody;
@@ -141,12 +151,12 @@ class Pieces {
   open(): number[] {
     return [...this.#texts].flatMap(([i, t]) => (t.done ? [] : [i]));
   }
-  message(kinds: readonly ContentBlock['type'][]): CanonicalMessage | null {
+  content(kinds: readonly ContentBlock['type'][]): ContentBlock[] | null {
     const content = this.blocks.filter(
       (b) => kinds.includes(b.type) && !(b.type === 'text' && b.text === ''),
     );
     const says = content.some((b) => b.type === 'tool_call' || (b.type === 'text' && b.text.trim() !== ''));
-    return says ? { role: 'assistant', content } : null;
+    return says ? content : null;
   }
 }
 
@@ -163,17 +173,26 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   const { ctx, signal } = q;
   const { run } = ctx;
   const { id: stepId } = ctx.beginStep({ kind: 'model' });
-  let kept: { step: StoredStep; messages: CanonicalMessage[] } | null = null;
+  let kept: { step: StoredStep; entries: Entry[] } | null = null;
   let blob = '';
+  FAULT: fault('before_ask_commit');
   ctx.commit((t) => {
-    kept = q.keep(t);
-    const first = p.contexts.blob(kept.step, p.labels.read(run.threadId).labels);
+    const { step, entries } = q.keep(t);
+    // Whatever goes out has marked the thread and this step before it goes, and what the model says can come from all.
+    p.labels.add(t, run.threadId, labelsOf(entries), stepId);
+    const { labels } = p.labels.read(run.threadId);
+    kept = { step: { ...step, input: step.input.map(bare) }, entries };
+    const first = p.contexts.blob(kept.step, labels);
     p.contexts.swap(t, stepId, null, first);
+    t.prepare('UPDATE steps SET labels = ?, session_id = ? WHERE id = ?').run([
+      ...[JSON.stringify(labels), step.aside === undefined ? step.sessionId : null, stepId],
+    ]);
     blob = first.sha256;
   });
   if (kept === null) throw new LeaseLost();
-  const { step, messages } = kept as { step: StoredStep; messages: CanonicalMessage[] };
-  const estimate = toolTokens(q.request.tools) + systemTokens(q.request.system) + messageTokens(messages);
+  FAULT: fault('after_ask_commit');
+  const { step, entries } = kept as { step: StoredStep; entries: Entry[] };
+  const estimate = toolTokens(q.request.tools) + systemTokens(q.request.system) + tokensOf(entries);
 
   const close = (status: 'done' | 'failed', more: Partial<StoredStep> = {}): void => {
     const next = p.contexts.blob({ ...step, ...more }, p.labels.read(run.threadId).labels);
@@ -203,6 +222,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   let size: StoredStep['size'];
   let end: { ref: ModelRef; reason: Extract<Answer, { kind: 'answer' }>['reason'] } | null = null;
   try {
+    const messages = forModel(entries);
     const request = { ...q.request, chain, policy, messages, cacheTtl: 'short', attempts: gate } as const;
     for await (const e of p.client().stream(request, signal)) {
       if (e.type === 'text') {
@@ -233,17 +253,23 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     }
   }
   /** An answer with a secret in it is kept without the secret, and then no state that came with it is sent again. */
-  const scrub = (m: CanonicalMessage | null): CanonicalMessage | null => {
-    if (m === null) return null;
-    const { value, hits } = p.redactor().redactJson(m.content, 'store');
-    if (hits.length === 0) return m;
-    return { ...m, content: (value as unknown as ContentBlock[]).filter((b) => b.type !== 'provider_state') };
+  const said = (kinds: readonly ContentBlock['type'][]): Entry | null => {
+    const content = pieces.content(kinds);
+    if (content === null) return null;
+    const { value, hits } = p.redactor().redactJson(content, 'store');
+    const clean =
+      hits.length === 0
+        ? content
+        : (value as unknown as ContentBlock[]).filter((b) => b.type !== 'provider_state');
+    const { labels } = p.labels.read(run.threadId);
+    const parts = clean.map((b) => part('bot', b, labels));
+    return { role: 'assistant', parts, at: p.clock.now(), run: run.id };
   };
   if (end === null) {
     if (!signal.aborted) return failed(body('provider_error', 'the answer had no end'), { hadOutput: true });
     // What was said so far counts; a call that was never made does not.
     for (const index of pieces.open()) yield { type: 'text', index, text: '', done: true };
-    const output = scrub(pieces.message(['text']));
+    const output = said(['text']);
     try {
       close('done', { output });
     } catch (e) {
@@ -261,8 +287,10 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     end.reason === 'refused' || end.reason === 'length'
       ? (['text'] as const)
       : (['text', 'tool_call', 'provider_state'] as const);
-  const output = scrub(pieces.message(kinds));
-  close('done', { ref: end.ref, output, ...(size === undefined ? {} : { size }) });
+  const output = said(kinds);
+  FAULT: fault('before_answer_commit');
+  close('done', { ref: end.ref, output, reason: end.reason, ...(size === undefined ? {} : { size }) });
+  FAULT: fault('after_answer_commit');
   const calls = callsOf(output).length;
   p.log().info('runtime.answer', {
     ...{ run: run.id, step: stepId, provider: end.ref.provider, model: end.ref.model },

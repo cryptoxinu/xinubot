@@ -73,7 +73,7 @@ test('screen: an answer over 1 MB becomes several messages, cut between blocks, 
   );
   // For the model it stays the one answer that it was.
   const [step, ...more] = await x.modelSteps(run);
-  assert.equal(step?.output?.content.length, texts.length);
+  assert.equal(step?.output?.parts.length, texts.length);
   assert.equal(more.length, 0);
 });
 

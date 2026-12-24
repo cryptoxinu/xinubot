@@ -250,7 +250,8 @@
         "compacted_from": { "type": "text", "optional": true, "mark": "metadata" },
         "observation_blob": { "type": "text", "optional": true, "mark": "content" },
         "labels": { "type": "json", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "from_seq": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
@@ -348,7 +349,8 @@
         "status": { "type": "text", "mark": "metadata" },
         "started_at": { "type": "integer", "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "session_id": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },

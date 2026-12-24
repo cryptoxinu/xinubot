@@ -25,6 +25,8 @@ const BETWEEN_TURNS = 40_000;
 const WITHIN_RUN = 90_000;
 const LOG = 6_000;
 const OWNER = 4_000;
+/** No session keeps more of the owner's own words beside its notes. */
+export const MOST_OWNER_WORDS = OWNER;
 const RECENT = 8_000;
 /** Of the window. */
 const FULL = 0.7;

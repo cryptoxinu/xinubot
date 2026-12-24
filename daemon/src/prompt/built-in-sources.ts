@@ -5,11 +5,13 @@ import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { ModelRef } from '../models/types.ts';
 import type { Store } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
 import type { Tools } from '../tools/registry.ts';
 import { FIELDS, givenParts } from './parts.ts';
 import type { BotModel, PromptSources } from './types.ts';
 
 const NONE: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
+const UNKNOWN: Labels = { ...NONE, private: true, untrusted: true };
 const read = (...path: string[]): string => readFileSync(join(import.meta.dirname, ...path), 'utf8');
 
 export interface OwnTexts {
@@ -118,8 +120,8 @@ export function builtInSources(d: Deps): PromptSources {
         ? await (own[part] as (...x: unknown[]) => Promise<object>)(...a)
         : {};
       const result: Record<string, unknown> = { ...EMPTY, ...mine };
-      let told = !FIELDS[part].some((f) => f === 'labels');
-      let words = false;
+      const labelled = FIELDS[part].some((f) => f === 'labels');
+      let labels = (result['labels'] ?? NONE) as Labels;
       for (const { fn, module, fields } of owners) {
         let value: Record<string, unknown> = {};
         try {
@@ -129,11 +131,12 @@ export function builtInSources(d: Deps): PromptSources {
           failed(part, module, e);
         }
         for (const f of fields) result[f] = value[f] ?? EMPTY[f];
-        told ||= value['labels'] !== undefined;
-        words ||= fields.some((f) => typeof value[f] === 'string' && value[f] !== '');
+        const says = fields.some((f) => typeof value[f] === 'string' && value[f] !== '');
+        // Each speaks for its own text. One that does not say where its text comes from may have it from anywhere.
+        const own = value['labels'] as Labels | undefined;
+        labels = unionLabels(labels, own ?? (says ? UNKNOWN : NONE));
       }
-      // Text that says nothing of where it comes from may be anything.
-      if (words && !told) result['labels'] = { ...NONE, private: true, untrusted: true };
+      if (labelled) result['labels'] = labels;
       return Object.fromEntries(FIELDS[part].map((f) => [f, result[f]]));
     }) as unknown as PromptSources[K];
 

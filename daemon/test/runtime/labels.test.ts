@@ -86,7 +86,7 @@ test('labels.table: what is recalled marks the thread and the step before the re
   assert.deepEqual(labels, MAIL);
   assert.equal(new Set(sources.map((s) => s.stepId)).size, 1);
   assert.deepEqual(x.asked.at(-1)?.policy, { spaces: BOTH, dataClass: 'work', private: true });
-  // One that fails to say what it brings, brings nothing.
+  // One that does not say what it brings may bring anything, and takes nothing away.
   Object.assign(volatile, { recall: 'x', labels: undefined });
   await talk('again', says('fine'));
   assert.deepEqual(x.labels.read(thread).labels, MAIL);
