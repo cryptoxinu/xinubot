@@ -668,3 +668,32 @@ describe('view.fallback: what is not known is said in words', () => {
     assert.match(fallbackOf(view), /Flight: 2027-03-23/);
   });
 });
+
+describe('view.agree: the one line to look at (K90-44)', () => {
+  const bill = (id: string, title: string | undefined, cost: string): object => ({
+    ...{ type: 'list', id, ...(title === undefined ? {} : { title }) },
+    rows: [{ title: 'January', end: cost }],
+  });
+
+  it('goes to a total before it goes to two rows of one name', () => {
+    const found = check(THREE, bill('a', undefined, '80 USD'), bill('b', undefined, '30 USD'), {
+      ...{ type: 'stat', id: 'left', label: 'Left of 1,000 EUR', value: '415 EUR' },
+    });
+    assert.match(found.look ?? '', /blocks\.left\.value says 415 EUR/);
+  });
+
+  it('is not spent on the January of two bills', () => {
+    assert.equal(check(bill('power', 'Power', '80 EUR'), bill('water', 'Water', '30 EUR')).look, undefined);
+    assert.match(check(bill('a', undefined, '80 EUR'), bill('b', undefined, '30 EUR')).look ?? '', /30 EUR/);
+  });
+
+  for (const said of [
+    'City tax of 21 EUR is not in the total.',
+    "The total doesn't hold the 21 EUR of tax.",
+    'Die Summe enthält keine 21 EUR Kurtaxe.',
+    'Plus 21 EUR of tax, paid there.',
+  ])
+    it(`is not spent on "${said}"`, () => {
+      assert.equal(check(THREE, text(said)).look, undefined);
+    });
+});

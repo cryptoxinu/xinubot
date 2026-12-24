@@ -53,3 +53,72 @@ test('view.not_drawn: a right part that no app draws yet says its words', async 
     assert.match(result, /not drawn, or only as words/);
   }
 });
+
+const drawnWords = (part: JsonObject): JsonObject => {
+  const { view, faults } = checkView({ title: 'A view', blocks: [part] }, context({ drawn: DRAWN }));
+  assert.deepEqual(faults, []);
+  return (view?.blocks[0] ?? {}) as unknown as JsonObject;
+};
+
+test('view.not_drawn: the words of a part keep what stands behind its names (K90-45)', () => {
+  const way = drawnWords({
+    ...{ type: 'map', id: 'm', title: 'The way', aside: '3 km' },
+    stops: [{ title: 'Mill Lane', at: '09:00', state: 'done' }, { title: 'Harbour' }],
+  });
+  assert.equal(way['aside'], '3 km');
+  assert.deepEqual(way['rows'], [
+    { title: 'Mill Lane', detail: '09:00', state: 'done' },
+    { title: 'Harbour' },
+  ]);
+
+  const steps = drawnWords({
+    ...{ type: 'tree', id: 't', kind: 'chain', means: 'The offer runs out on Friday.' },
+    nodes: [
+      { id: 'a', title: 'Offer', done: true, to: 'b' },
+      { id: 'b', title: 'Papers', pick: true },
+    ],
+  });
+  assert.deepEqual(
+    [steps['rows'], steps['means']],
+    [
+      [
+        { title: 'Offer', detail: 'leads to Papers', state: 'done' },
+        { title: 'Papers', pick: true },
+      ],
+      'The offer runs out on Friday.',
+    ],
+  );
+  const cup = drawnWords({
+    ...{ type: 'tree', id: 'cup', kind: 'cup' },
+    nodes: [
+      {
+        ...{ id: 'semi', round: 'Semi-final', to: 'final' },
+        sides: [
+          { title: 'Kim', score: 3, won: true },
+          { title: 'Tam', score: 1 },
+        ],
+      },
+      { id: 'final', round: 'Final', sides: [{ title: 'Kim' }] },
+    ],
+  });
+  assert.deepEqual(cup['rows'], [
+    { title: 'Kim 3, Tam 1', detail: 'Semi-final, Kim won, leads to Final' },
+    { title: 'Kim', detail: 'Final' },
+  ]);
+
+  const things = drawnWords({
+    ...{ type: 'board', id: 'b', title: 'Presents' },
+    lanes: [{ title: 'Bought', letter: 'B', tokens: [{ title: 'Book', emoji: '🎁', letters: 'BO' }] }],
+  });
+  assert.deepEqual(things['rows'], [{ title: 'Book', group: 'Bought' }]);
+
+  // The sentence of a drawing with no names is all that it says.
+  const room = { kind: 'room', x: 1, y: 1, w: 98, h: 98 };
+  const sofa = { kind: 'seat', x: 10, y: 10, title: 'Sofa' };
+  const plan = { type: 'drawing', id: 'd', means: 'The sofa leaves 12 cm.' };
+  assert.equal(drawnWords({ ...plan, shapes: [room] })['text'], 'The sofa leaves 12 cm.');
+  assert.deepEqual(drawnWords({ ...plan, shapes: [room, sofa] })['rows'], [
+    { title: 'Sofa' },
+    { title: 'The sofa leaves 12 cm.' },
+  ]);
+});

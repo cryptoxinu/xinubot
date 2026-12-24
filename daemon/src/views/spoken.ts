@@ -1,8 +1,8 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { LOOK } from './aliases.ts';
-import { isObject } from './form.ts';
+import { isObject, nodeOf } from './form.ts';
 import { sayAmount, saySpan } from './numbers.ts';
-import { omit, textOf } from './rows.ts';
+import { isWorked, omit, textOf } from './rows.ts';
 
 /** The words that stand in a part of a view, for where the part itself cannot be drawn. */
 
@@ -67,7 +67,9 @@ export function rowWords(row: JsonObject, before: string): string {
 
 const TITLES = ['title', 'name', 'label', 'text', 'question', 'task', 'event', 'item'];
 function partsOf(row: JsonObject): { title: string; rest: string } {
-  const flat: JsonObject = isObject(row['cells']) ? { ...row, ...row['cells'] } : row;
+  // What stands at the front of a row is a sign and no word.
+  const said = omit(row, 'emoji', 'letters', 'letter');
+  const flat: JsonObject = isObject(row['cells']) ? { ...said, ...row['cells'] } : said;
   const all = Object.entries(flat).filter(
     ([k, v]) => k !== 'cells' && !SILENT.test(k) && !LOOK.test(k) && readable(v) !== '',
   );
@@ -102,14 +104,37 @@ export function inWords(b: JsonObject): JsonObject | undefined {
   const title = readable(b['title'] ?? b['label'] ?? null).slice(0, 80);
   const key = LISTS.find((k) => Array.isArray(b[k]) && b[k].length > 0);
   const lanes = Array.isArray(b['lanes']) ? b['lanes'].filter(isObject) : [];
-  const given = key === undefined ? lanes.flatMap(laneRows) : (b[key] as Json[]).map(rowFrom);
+  const given =
+    key === undefined
+      ? lanes.flatMap(laneRows)
+      : key === 'nodes'
+        ? nodeRows(b)
+        : (b[key] as Json[]).map(rowFrom);
   const rows = (chartRows(b) ?? given).filter((r) => r['title'] !== '');
-  if (rows.length > 0)
-    return { type: 'list', id, ...(title === '' ? {} : { title }), rows: rows.slice(0, 200) };
+  const means = typeof b['means'] === 'string' ? readable(b['means']).slice(0, 120) : '';
+  const aside = isScalar(b['aside']) || isWorked(b['aside']) ? { aside: b['aside'] } : {};
+  if (rows.length > 0) {
+    const head = { type: 'list', id, ...(title === '' ? {} : { title }), ...aside };
+    if (means === '') return { ...head, rows: rows.slice(0, 200) };
+    // Beside rows that stand out it says why they do; with none of them it is a sentence of its own.
+    if (rows.some((r) => r['pick'] === true)) return { ...head, rows: rows.slice(0, 200), means };
+    return { ...head, rows: [...rows.slice(0, 199), { title: means }] };
+  }
   const { seconds, until } = b;
   const runs = typeof seconds === 'number' ? (seconds < 60 ? `${seconds} s` : saySpan(seconds / 60)) : until;
   const value = [b['value'] ?? runs, b['unit']].filter(isScalar).map(plain).join(' ');
-  const text = ['strong', 'text', 'content', 'note', 'detail', 'description', 'caption', 'pictures']
+  const text = [
+    'strong',
+    'text',
+    'content',
+    'note',
+    'detail',
+    'description',
+    'caption',
+    'pictures',
+    'aside',
+    'means',
+  ]
     .map((k) => readable(b[k] ?? null))
     .filter((s) => s !== '')
     .join(' ');
@@ -124,8 +149,50 @@ export function inWords(b: JsonObject): JsonObject | undefined {
 function rowFrom(r: Json): JsonObject {
   if (!isObject(r)) return { title: readable(r).slice(0, 200) };
   const { title, rest } = partsOf(r);
-  if (title === '') return { title: rest.slice(0, 200) };
-  return { title: title.slice(0, 200), ...(rest === '' ? {} : { detail: rest.slice(0, 600) }) };
+  if (title === '') return { title: rest.slice(0, 200), ...standOf(r) };
+  return {
+    title: title.slice(0, 200),
+    ...(rest === '' ? {} : { detail: rest.slice(0, 600) }),
+    ...standOf(r),
+  };
+}
+
+const STATES = nodeOf('RowState').enum ?? [];
+/** Where a row stands, and whether it stands out: a list has both. */
+function standOf(r: JsonObject): JsonObject {
+  const state = r['done'] === true ? 'done' : r['state'];
+  return {
+    ...(typeof state === 'string' && STATES.includes(state) ? { state } : {}),
+    ...(r['pick'] === true ? { pick: true } : {}),
+  };
+}
+
+/** The boxes of a tree, each with who plays, who won and what it leads to. */
+function nodeRows(b: JsonObject): JsonObject[] {
+  const nodes = Array.isArray(b['nodes']) ? b['nodes'].filter(isObject) : [];
+  const playersOf = (n: JsonObject): JsonObject[] =>
+    Array.isArray(n['sides']) ? n['sides'].filter(isObject) : [];
+  const players = (n: JsonObject): string =>
+    playersOf(n)
+      .map((s) => [s['title'], s['score']].filter(isScalar).map(plain).join(' '))
+      .filter((s) => s !== '')
+      .join(', ');
+  const words = (v: Json | undefined): string => readable(v ?? null);
+  const nameOf = (n: JsonObject): string => words(n['title']) || words(n['round']) || players(n);
+  const verb = b['kind'] === 'family' ? 'joined to' : 'leads to';
+  return nodes.map((n) => {
+    const title = words(n['title']) || players(n) || words(n['round']);
+    const won = playersOf(n).flatMap((s) => (s['won'] === true ? [`${words(s['title'])} won`] : []));
+    const next = nodes.find((x) => x['id'] !== undefined && x['id'] === n['to']);
+    const detail = [words(n['round']), players(n), words(n['detail']), ...won]
+      .filter((s) => s !== '' && s !== title)
+      .concat(next === undefined || nameOf(next) === '' ? [] : [`${verb} ${nameOf(next)}`]);
+    return {
+      title: title.slice(0, 200),
+      ...(detail.length === 0 ? {} : { detail: detail.join(', ').slice(0, 600) }),
+      ...standOf(n),
+    };
+  });
 }
 
 /** The things of a lane under its name; a lane with nothing in it says its name. */
@@ -143,7 +210,9 @@ function chartRows(b: JsonObject): JsonObject[] | undefined {
   const all = series.filter(isObject);
   if (all.length === 0 || all.some((s) => !Array.isArray(s['values']) || s['values'].length !== x.length))
     return undefined;
+  const picked = Array.isArray(b['pick']) ? b['pick'] : [];
   return x.map((name, i) => {
+    const pick = picked.includes(name) ? { pick: true } : {};
     const said = all.map((s) => {
       const v = (s['values'] as Json[])[i];
       const unit = textOf(s['unit'] ?? b['unit']);
@@ -151,7 +220,7 @@ function chartRows(b: JsonObject): JsonObject[] | undefined {
       return { name: textOf(s['name']), amount };
     });
     const [only] = said;
-    if (said.length === 1 && only !== undefined) return { title: textOf(name), end: only.amount };
-    return { title: textOf(name), detail: said.map((s) => `${s.name} ${s.amount}`).join(', ') };
+    if (said.length === 1 && only !== undefined) return { title: textOf(name), end: only.amount, ...pick };
+    return { title: textOf(name), detail: said.map((s) => `${s.name} ${s.amount}`).join(', '), ...pick };
   });
 }

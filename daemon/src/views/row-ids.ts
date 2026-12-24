@@ -63,7 +63,8 @@ function followed(v: unknown, moved: ReadonlyMap<string, ReadonlyMap<Json, strin
     const row = moved.get(block)?.get(rest.join('.'));
     return row === undefined || field === undefined ? x : `${block}.${row}.${field}`;
   };
-  const of = isObject(v['of']) ? v['of']['block'] : v['id'];
+  // A figure names its block in `of`, a tap in `block`; else it is the block itself.
+  const of = isObject(v['of']) ? v['of']['block'] : (v['block'] ?? v['id']);
   const ids = typeof of === 'string' ? moved.get(of) : undefined;
   const name = (x: Json): Json => ids?.get(x) ?? x;
   const filter = (f: JsonObject): JsonObject =>
@@ -77,6 +78,7 @@ function followed(v: unknown, moved: ReadonlyMap<string, ReadonlyMap<Json, strin
     Object.entries(v).map(([k, x]) => {
       if ('rule' in v && (k === 'a' || k === 'b')) return [k, named(x)];
       if (k === 'where' && isObject(x) && x['field'] === 'id' && ids !== undefined) return [k, filter(x)];
+      if (k === 'row' && 'op' in v) return [k, name(x)];
       return [k, followed(x, moved)];
     }),
   );

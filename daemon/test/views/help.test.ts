@@ -21,7 +21,14 @@ describe('view.help: the guide', () => {
     assert.deepEqual([found.faults, found.mended], [[], []]);
     assert.deepEqual(
       found.view?.blocks.map((b) => b.type),
-      ['table', 'timeline', 'chart'],
+      ['table', 'list', 'chart'],
+    );
+    // The invoice in it: a sum over the rows counts the pump and the work, and no total twice.
+    const [, bill] = found.view?.blocks ?? [];
+    assert.ok(bill?.type === 'list');
+    assert.deepEqual(
+      bill.rows.map((r) => r.isTotal === true),
+      [false, false, true, true, true],
     );
   });
 

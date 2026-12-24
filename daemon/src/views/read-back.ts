@@ -1,5 +1,6 @@
 import type { Block, Json, JsonObject, View } from '@xinu/proto';
 import { MAX_RESULT_CHARS } from '../tools/cut.ts';
+import { DRAWN } from './compose.ts';
 import { ROWS_IN, rowsIn } from './one-row.ts';
 
 /** A stored view for the bot that made it, once its own words have left its context (rule 20). */
@@ -65,7 +66,19 @@ export function readBack(view: View, asked: Asked): JsonObject {
   const { title, lead, actions, aside } = view;
   const head = { title, lead, aside, ...(wanted === undefined ? { actions } : {}) };
   const said = Object.fromEntries(Object.entries(head).filter(([, v]) => v !== undefined)) as JsonObject;
-  return { viewId: view.id, rev: view.rev, ...said, ...blocksFor(blocks, asked.from) };
+  return { viewId: view.id, rev: view.rev, ...said, ...keptBlocks(blocks, asked.from) };
+}
+
+const AS_WORDS =
+  'The owner reads the blocks in `asWords` as words until the app can draw them. They are kept whole, as they stand here: change them in their own type.';
+
+/** The blocks as they are stored, never as the poorer form in which they are shown for now (K90-41). */
+export function keptBlocks(blocks: readonly Block[], from = 0): JsonObject {
+  const found = blocksFor(blocks, from);
+  const asWords = blocks.flatMap((b) => (DRAWN.has(b.type) ? [] : [b.id]));
+  if (asWords.length === 0) return found;
+  const { says } = found;
+  return { ...found, asWords, says: typeof says === 'string' ? `${says} ${AS_WORDS}` : AS_WORDS };
 }
 
 /** What a change asks to read, if it changes nothing. */

@@ -127,8 +127,13 @@ const SENTENCES = /[^.!?\n]+(?:[.!?](?!\s|$)[^.!?\n]*)*/gu;
 const SAYS_ALL =
   /(?<!\p{L})(total|in all|altogether|together|adds? up to|comes? to|costs?|makes?|spent|paid|summe|insgesamt|gesamt|zusammen|kostet|kosten|macht|ausgegeben|bezahlt|gezahlt)(?!\p{L})/iu;
 /** Words by which a number is of something beside the rows. */
-const OF_ELSE =
-  /(?<!\p{L})(budget|limit|deposit|plan|planned|last|previous|if|with|without|letzt\p{L}*|voriges|kaution|wenn|mit|ohne)(?!\p{L})/iu;
+const OF_ELSE = new RegExp(
+  String.raw`(?<!\p{L})(?:${[
+    'budget|limit|deposit|plan|planned|last|previous|if|with|without|letzt\\p{L}*|voriges|kaution|wenn|mit|ohne',
+    "not|\\p{L}+n['’]t|except|excluding|excl|besides|plus|extra|nicht|kein\\p{L}*|außer|zuzüglich",
+  ].join('|')})(?!\p{L})`,
+  'iu',
+);
 /** Words by which a number speaks of what code would work out of two values. */
 const OF_TWO =
   /(?<!\p{L})(left|remaining|remains|rest|to go|until|till|per|each|übrig|verbleib\p{L}*|bis|noch|pro|je)(?!\p{L})/iu;
@@ -280,6 +285,8 @@ interface Said {
   block: string;
   path: string;
   title: string;
+  /** The heading of its block. */
+  under: string;
   row: Row;
 }
 
@@ -296,6 +303,7 @@ export function checkCopies(view: View, report: Report): void {
               block: b.id,
               path: `blocks.${b.id}.rows[${i}]`,
               title: fold(textOf(row[nameOf(b, row)])).trim(),
+              under: fold(('title' in b ? b.title : undefined) ?? '').trim(),
               row,
             },
           ],
@@ -315,6 +323,9 @@ export function checkCopies(view: View, report: Report): void {
       const time = ['at', 'until'].find((k) => differs(first.row[k], other.row[k]));
       const key = time ?? ['end', 'price', 'cost', 'amount'].find((k) => differs(first.row[k], other.row[k]));
       if (key === undefined) continue;
+      // January of the power and January of the water are two things.
+      const apart = first.under !== '' && other.under !== '' && first.under !== other.under;
+      if (time === undefined && apart) continue;
       const says = `${key} is ${textOf(other.row[key])} here and ${textOf(first.row[key])} in the block ${first.block}`;
       if (time === undefined) report.lookAt(`${other.path}: ${says}.`);
       else report.ask(`${other.path}.${key}`, 'two_copies', says, 'Tell it once, or the same twice');

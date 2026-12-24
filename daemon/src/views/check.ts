@@ -210,9 +210,10 @@ function pass(sent: JsonObject, ctx: CheckContext, out: LeftOut): Pass {
   if (ctx.by === 'bot') {
     tellWorked(stated, view, ctx.stood ?? new Map(), report);
     questionTotals(view, report);
-    checkCopies(view, report);
     checkChanges(view, report);
+    // There is one line to look at: a total is worth more than two rows of one name.
     lookThrough(view, ctx.today, report);
+    checkCopies(view, report);
   }
   const leads = view.lead ?? composed(view, ctx, new Report()).lead;
   if (report.count > 0) return { view, report, kinds, titles, lead: leads, gone };

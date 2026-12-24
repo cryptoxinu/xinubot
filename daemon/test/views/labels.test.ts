@@ -41,6 +41,7 @@ describe('view.check on labels', () => {
     ...['Утвердить', 'Ꮲay', 'ꓑay', 'Complete purchase', 'Proceed to payment', 'Submit', 'Submit the form'],
     ...['Finish your order', 'Continue to checkout', 'Make the payment', 'Kauf abschließen', 'Zur Kasse'],
     ...['Allow more access', 'Verify payment', 'Login'],
+    ...['Go ahead and pay', 'Place my order', 'Place your booking', 'Permit access', 'Confirm the list'],
   ];
   const free = [
     ...[
@@ -66,6 +67,7 @@ describe('view.check on labels', () => {
     ...['Ode to joy', 'Pay slips', 'Order by price', 'Order of play', 'Book club', 'Send-off', 'Alle Zahlen'],
     ...['Allow more time', 'Allow an extra day', 'Login problems', 'Verify facts', 'Verify the sources'],
     ...['Complete the list', 'Finish the book', 'Continue to the map', 'Submitted', 'Proceeds by month'],
+    ...['Permit papers', 'Permit office', 'Confirm list', 'Go ahead', 'Place names', 'My order'],
     ...['Allow list', 'Buy or rent', 'Sign language', 'Who has paid', 'Firma anzeigen', 'Booked'],
     ...[
       'How I picked',

@@ -440,7 +440,7 @@ export function checkShape(view: View, report: Report): void {
     const path = `blocks.${b.id}`;
     if ([...CONTROLS, 'button', 'timer'].includes(b.type) && ++controls > MAX_CONTROLS)
       report.fault(path, 'too_many', `a view may have ${MAX_CONTROLS} controls`);
-    if (b.type === 'chart') checkChart(b, path, report);
+    if (b.type === 'chart') checkChart(b, view, path, report);
     if (b.type === 'table') checkColumns(b, path, report);
     if (b.type === 'calendar') checkDays(b, path, report);
     if (b.type === 'slider' && (b.max <= b.min || b.value < b.min || b.value > b.max))
@@ -460,7 +460,7 @@ export function checkShape(view: View, report: Report): void {
 }
 const MAX_CONTROLS = 8;
 
-function checkChart(b: Extract<Block, { type: 'chart' }>, path: string, report: Report): void {
+function checkChart(b: Extract<Block, { type: 'chart' }>, view: View, path: string, report: Report): void {
   const before = report.count;
   const { x = [] } = b;
   if (x.length === 0) {
@@ -489,7 +489,7 @@ function checkChart(b: Extract<Block, { type: 'chart' }>, path: string, report: 
         `no row has a number under ${JSON.stringify(s.field ?? s.name)}`,
       );
   }
-  if (report.count === before) checkAxis(b, path, report);
+  if (report.count === before) checkAxis(b, view, path, report);
 }
 
 function checkColumns(b: Extract<Block, { type: 'table' }>, path: string, report: Report): void {
