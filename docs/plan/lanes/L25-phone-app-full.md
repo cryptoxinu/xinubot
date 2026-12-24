@@ -18,13 +18,14 @@ for both apps, works in light and dark, with large text and VoiceOver, and says 
 ## Slices
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L25a, inbox and editors | 5 | L09b, L12, L13a, L19a | 1 to 28 | group A | table A | list A |
-| L25b, work views | 5 | L14, L17, L19b, L24, L25a | 29 to 43 | group B | table B | list B |
+| L25a, inbox and editors | 5 | L09b, L12, L13a, L19a | 1 to 28, 54 | group A | table A | list A |
+| L25b, work views | 5 | L14, L17, L19b, L93, L25a | 29 to 43 | group B | table B | list B |
 | L25c, optional surfaces | 5 | L24, L25a | 44 to 53 | group C | table C | list C |
 
-L25c is the last lane built in Phase 5, and only if the owner asks for it. Otherwise its row in the tracker becomes
-`dropped`, and L25a and L25b lose nothing. Rules 1 to 5 describe all screens; L25a builds them and L25b uses them. In
-L25a and L25b "the phone" and "Face ID" mean either app and its sensor (R-095); L25c is the iPhone's alone.
+L25c is built as every other slice (R-523): it is no longer left to a later wish, since L84a's share sheet is its
+share extension and nothing of the plan is skipped. Its share extension is built first. Rules 1 to 5 describe all
+screens; L25a builds them and L25b uses them. In L25a and L25b "the phone" and "Face ID" mean either app and its
+sensor (R-095); L25c is the iPhone's alone.
 
 ## Read first
 - `08-rulings.md`: all slices R-095, R-096, R-098, R-115 and R-126, with the registry and exceptions in "Interfaces" of
@@ -42,6 +43,24 @@ L25a and L25b "the phone" and "Face ID" mean either app and its sensor (R-095); 
 - "Interfaces" of L09 (card framework, `Surface`, `SigningRequest`, `Outbox`, `LinkState`, store, push). L25a: L11 (home
   routes, archive, removal, changed rights), L12, L13a, L06 (policy routes). L25b: L14 (`GET /tasks`), L17 ("Live
   view"), L19, L24 (routes, views, the approval of metrics, the list of changes).
+
+## What is there already
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| The shared packages of the apps are built: cards, features, kit, platform, protocol, security, store and sync. The phone's first app is built on them | `apps/shared/Packages/` | Every screen of this lane is a part of `XinuFeatures` drawn with `XinuKit`. No screen brings a control of its own |
+| Bot-made screens are merged: a view is typed data, checked by code, and its live rows come from a source with a name out of a closed list | `daemon/src/views/`, `proto/schema/views.json` (R-401, R-411) | What a screen of this lane shows can also be asked for in the chat once its rows are a source. Rule 54 adds three: `usage`, `health`, `waiting` |
+| A change of a rule is judged by code as stricter or looser, and a proposal of kind `rule` is built | `daemon/src/policy/loosens.ts`, `daemon/src/bots/proposals.ts` | A change asked for in the chat is that proposal: stricter is one tap, looser is the signed sheet of rules 14 and 15. The editor is the second way, not the only one |
+| The staged change, its diff and the signed confirmation are built routes of the policy | `daemon/src/policy/routes.ts` | Rules 14 and 15 draw what those routes answer and hold no copy of a rule |
+| The scheduler (L19a, L19b), memory (L12), voices (L13a), trackers (L24, L93), budgets (L14) and the browser (L17) are not merged | | The slices open after them, as the build plan says, and read their code then |
+
+## What only the owner can give
+| What | When | Without it |
+|---|---|---|
+| A real iPhone for the matrix of list C and for the VoiceOver pass | Gates of L25a and L25c | The gates are run on the simulator and say what was not checked |
+| Whether a widget of a kept view may show the view's lead while previews are on (`CHANGES.md`, entry 297) | Before L25c | It shows the title and the avatar only. Recommended to leave it so: a lead can hold a sum or a name |
+| Nothing else. No screen of this lane needs an account or a key | | |
 
 ## In scope
 - **L25a.** Design tokens and screen states; the full inbox; memory review and search; people records; rules and grants,
@@ -185,6 +204,7 @@ works. No screen is a list of labels with switches.
 | 26 | Audit search reads pages from the daemon and stores none. A row shows time, kind, bot, target, rule and result. A purged row says "Content removed". The head check of L09b runs unchanged. |
 | 27 | Health lists components and permissions with state, effect and next step, the row for automatic macOS restarts, and the paired devices with "Revoke". "This Mac" offers the setting "Connection" of R-353 by its three names, in words: "Automatic", "Our relay only" and "iroh's free relay only"; the line under the head names the way in use now, as in "Direct, 38 ms" or "Through our relay". Pause asks once; resume is signed. **"Dates"** draws `dates[]` in order of time: name, date, what stops on that day, and one button that opens the place to renew it. A date within 14 days is marked and stands first on the screen. |
 | 28 | An empty screen says what will appear there and what makes it appear. It is never a blank page or a sample. |
+| 54 | **Asked for, not looked for.** What these screens show can be asked of a bot. This slice registers three sources of R-411 over the daemon's own way of reading: `usage` (money by day, bot of the view's space and provider, with the limits and the pace of rule 24), `health` (the components with state and next step, in words) and `waiting` (how many things wait for him in the space, by kind and bot, never a body). "What did I spend this week" is then a `view` card that code fills and keeps current with no model request after it was composed. A wish to change something ("ask me before every mail", "set the month to 50 dollars") changes nothing by itself: it is a proposal of kind `rule` where L42 has one, and otherwise a `notice` whose action `open` opens the editor at that one rule, limit or grant, as "Change this rule" does. No bot has a tool that writes a rule, a limit or a grant. |
 
 ### L25b: trackers
 29. The table pins its first column and sorts, filters and applies saved views to stored rows, also offline. Rows of
@@ -203,7 +223,10 @@ works. No screen is a list of labels with switches.
 33. The list shows trigger in words, next time, last result, cost and priority. An automation on hold names every hold
     with its cause and what ends it: you (start it again), an account (its connection), budget, restore, failures (your
     signature), unread results (open it). A changed digest reads "Needs your approval".
-34. The editor covers every trigger, the gate script, delivery, tools, budget, priority, `missed`, `stopAfterResults`,
+34. The editor is the automation's own sentence with a pill for each field that is set (DESIGN.md section 9), as
+    the screens of rules 13 to 27 are, and never a form of every field. "Change it in words" opens the bot's thread
+    with the automation named, and what the bot answers is a new version by L19's `Automations.propose`.
+    It covers every trigger, the gate script, delivery, tools, budget, priority, `missed`, `stopAfterResults`,
     end date and `tz`, where "wherever I am" writes `owner`. The budget starts from the offer of contracts section 11
     and shows how it was reached. Saving writes a new version with `PUT`, which does not run; the approved one goes on.
 35. Enabling shows prompt or script in full, tools, trigger and budget. One sheet can hold several, such as those of a
@@ -228,7 +251,10 @@ works. No screen is a list of labels with switches.
 43. A tap made on a frame whose size differs from the newest one is dropped on the phone, not sent.
 
 ### L25c: optional surfaces
-44. Each surface has its own switch in settings, off until the owner turns it on. Turning it off deletes its data.
+44. A surface is on from the moment he uses it, and there is no switch for it in settings: placing a widget, tapping
+    "Follow", sharing to Xinu Bot. Before that the app group holds nothing of it. Taking the widget away, "Stop
+    following" and "Forget what was shared" delete its data; the app asks the system which widgets are placed at
+    each start and deletes the files of one that is gone.
 45. A Live Activity starts on the phone when the owner taps "Follow" on a running task, never by push, so the title does
     not pass through Apple. The app registers its token with `kind: live_activity` and `runId`. L09b's sender pushes
     only `ContentState`: codes and numbers.
@@ -287,6 +313,8 @@ All: apps/ios/UITests/, one file a screen, on L09a's scripted server; one line e
 | `LookAlikeTests` | UI | hostile bot, proposal, rule and tracker text never looks like the signing sheet (ST-15) |
 | `ScreenStateSnapshotTests`, `AccessibilityAuditTests` | UI | every screen in all five states, light and dark, default and largest text, on iOS and through the harness on macOS; the system audit passes; every control has a label and a target of 44 points for touch, 24 for a pointer |
 | `LocalOnlyTests`, `PurgeWordingTests`, `LockedSurfaceTests` | UI | The switch sends the unsigned on and the signed off; the purge sheet shows both lists and no forbidden sentence in any language; widgets, activities and the share sheet show nothing private on a locked device |
+| `AskedForTests`, `sources.own_space` | UI, integration | Rule 54: each of the three sources answers what its screen shows, for the view's space only, and a row that changes sends one `view.changed`; a sentence that asks to loosen a rule gives the signed sheet, one that tightens it one tap, and one about a limit opens the editor at that limit; a scripted model finds no tool that writes any of them |
+| `daemon.phone_full` | whole daemon | The daemon as `modules.ts` starts it, with seeded state and the client package of the apps as the caller: every route in "Screens and their data" answers data that fits the schema; an edit sent twice with one `clientOpId` has one effect; a staged change of a rule is in force only after the signed confirmation, and a stale one answers `conflict`; "what did I spend this week" gives a `view` whose numbers equal the usage screen's |
 
 ### Table B, slice L25b
 | Test | Level | Proves |
@@ -297,13 +325,16 @@ All: apps/ios/UITests/, one file a screen, on L09a's scripted server; one line e
 | `TaskBoardTests` | UI | states follow events; the board sends nothing but a cancel |
 | `LiveViewTests` | UI | no input before the grant, after hand back, in the background or after the limit; renewal; a typed canary is stored nowhere; `challenge_lost` (ST-26, phone side) |
 | `WorkViewStateTests` | UI | the state and accessibility checks of table A on the four new screens, on both platforms |
+| `AutomationSentenceTests` | UI | Rule 34: the editor shows the sentence and one pill for each field that is set, on both platforms; a field nobody set is not drawn; "Change it in words" opens the thread with the automation named |
+| `daemon.work_views` | whole daemon | The daemon as `modules.ts` starts it, with the client package as the caller: a tracker row edited with a stale `rev` is refused and both values come back; two automations are enabled with one signature and a third, changed after it was shown, is not; "Stop" on the board cancels the task and its run; a live view takes no input before the grant |
 
 ### Table C, slice L25c
 | Test | Level | Proves |
 |---|---|---|
 | `ShareEnvelopeTests` | UI | the extension killed at each step gives one envelope or none; no plain text on disk (ST-30); nothing is sent before the tap; one message after a crash |
 | `ActivityPayloadTests` | unit | an activity push holds only `ContentState` fields |
-| `AppGroupTests` | UI | the container holds only the items of the table, and only for switches that are on; rule 53 by listing it (ST-02) |
+| `AppGroupTests` | UI | the container holds only the items of the table, and only for a surface in use: nothing before the first widget is placed, nothing after it was taken away; rule 53 by listing it (ST-02) |
+| `daemon.share` | whole daemon | The daemon as `modules.ts` starts it: an envelope that the extension sealed is opened by the app, and one message arrives with the shared text as `attached` and `untrusted`; sent twice it is one message; an envelope 49 hours old is never sent |
 
 ## Gate
 ### List A, slice L25a

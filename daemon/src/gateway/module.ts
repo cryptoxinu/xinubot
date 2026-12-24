@@ -135,7 +135,10 @@ export function gatewayModule(o: {
       host.provide('ownerSigned', ownerSigned);
       host.provide('presence', presence);
       host.provide('pairing', pairing);
-      host.provide('deltas', { push: (d) => serving?.streams.push(d) });
+      host.provide('deltas', {
+        push: (d) => serving?.streams.push(d),
+        house: (key, make) => serving?.streams.house(key, make),
+      });
       host.provide('gateway', { listen });
       mountReads(parts);
       mountTalk(parts);
