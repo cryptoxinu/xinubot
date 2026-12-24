@@ -3,6 +3,7 @@ import type { RedactEdit } from '../ports.ts';
 import { moveOffset, secretsIn } from '../redact/pattern-redactor.ts';
 import type { SqlDriver } from '../store/index.ts';
 import { type Kind, KINDS } from './kinds.ts';
+import { atMost } from './text.ts';
 
 export type TextBlock = Extract<MessageBlock, { type: 'text' }>;
 export type TextRange = NonNullable<TextBlock['ranges']>[number];
@@ -14,12 +15,11 @@ const LONGEST = 80;
 
 /** A name as it may stand in a stand-in: on one line, without its brackets, and nothing that reads as a secret. */
 export function nameFor(kind: Kind, words: string): string {
-  const plain = words
+  const line = words
     .replace(/[\][\p{Cc}]+/gu, ' ')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, LONGEST)
     .trim();
+  const plain = atMost(line, LONGEST).trim();
   return plain === '' || secretsIn(plain).length > 0 ? KINDS[kind].title : plain;
 }
 

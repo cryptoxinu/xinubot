@@ -241,6 +241,8 @@ test('canary.memory: after the turn the started daemon holds no value in its mem
   const file = join(dumps, readdirSync(dumps)[0] ?? '');
   // The file is whole once it ends as it should, which the next answer of the daemon proves: it was written in one go.
   await phone.call('GET', '/health');
+  await d.helper.call('daemon.shutdown', {});
+  await d.ended;
   const heap = readFileSync(file);
   assert.equal(heap.subarray(-2).toString().trim().at(-1), '}');
   const places = new Map([['the heap', heap]]);

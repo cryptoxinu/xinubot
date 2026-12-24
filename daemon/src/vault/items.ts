@@ -15,6 +15,7 @@ import type { AuditSink, Clock } from '../ports.ts';
 import type { CardContent, Row, SqlDriver, Tx } from '../store/index.ts';
 import { type TextRange, chip, forgotten, without } from './chip.ts';
 import { type FoundBy, type Kind, KINDS } from './kinds.ts';
+import { atMost } from './text.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 export type How = 'new' | 'version' | 'same' | 'pending';
@@ -434,9 +435,9 @@ export function rename(
   for (const name of [o.title, o.person])
     for (const word of (name ?? '').toLowerCase().match(/[\p{L}\d]+/gu) ?? [])
       if (!words.has(word)) throw new XinuError('invalid_argument', 'the owner did not say this name');
-  const title = o.title === undefined ? null : t.clean(o.title.trim().slice(0, 200));
+  const title = o.title === undefined ? null : t.clean(atMost(o.title.trim(), 200));
   if (title === '') throw new XinuError('invalid_argument', 'an item has a name');
-  const person = o.person === undefined ? null : t.clean(o.person.trim().slice(0, 200));
+  const person = o.person === undefined ? null : t.clean(atMost(o.person.trim(), 200));
   t.prepare(
     'UPDATE vault_items SET title = ifnull(?, title), person = ifnull(?, person), updated_at = ? WHERE id = ?',
   ).run([title, person, o.clock.now(), o.item]);

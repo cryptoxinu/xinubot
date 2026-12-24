@@ -116,3 +116,7 @@ export const SPOKEN_SIGNS = wordSet(
 );
 export const isSpoken = (w: string): boolean =>
   NUMBER_WORDS.has(w) || SPOKEN_SIGNS.has(w) || /^[a-z]$/.test(w);
+
+/** The first so many characters. No sign is cut in half, as an app could not read the message that holds one. */
+export const atMost = (text: string, length: number): string =>
+  text.slice(0, length).isWellFormed() ? text.slice(0, length) : text.slice(0, length - 1).toWellFormed();

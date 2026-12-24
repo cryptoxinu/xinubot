@@ -25,7 +25,10 @@ export function generateFixtures(schema: Schema): string {
         ? Math.min(node.maximum ?? Number.MAX_SAFE_INTEGER, 1_800_000_000 + n)
         : (node.minimum ?? 0);
     if (node.type === 'boolean') return n % 2 === 0;
-    return node.examples?.[0] ?? (full ? (WORDS[n % WORDS.length] ?? '').slice(0, node.maxLength) : '');
+    return (
+      node.examples?.[0] ??
+      (full ? (WORDS[n % WORDS.length] ?? '').slice(0, node.maxLength).toWellFormed() : '')
+    );
   };
   const fields = (node: Node, full: boolean, chosen = node['x-exactlyOne']?.[0]): JsonObject => {
     const wanted = (name: string): boolean =>

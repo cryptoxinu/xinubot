@@ -60,6 +60,9 @@ test('chip: a stand-in is one line that the redactor leaves alone, whatever the 
   assert.equal(standIn('card', 'Visa', { brand: 'Visa', ending: '1111' }), '[vault: Visa ending 1111]');
   assert.equal(standIn('login', 'Netflix', { user: 'sam@example.com' }), '[vault: Netflix, sam@example.com]');
   assert.equal(standIn('code', '', {}), '[vault: Code]');
+  // An app could not read half a sign.
+  const long = standIn('login', `${'a'.repeat(79)}🔑 and more`, {});
+  assert.equal(long, `[vault: ${'a'.repeat(79)}]`);
   const odd = standIn('login', 'A [name]\nof two lines', { user: 'a]b' });
   assert.match(odd, /^\[vault: [^\][\n]+\]$/);
   const leaky = standIn('login', 'password: Trout77!x', {});

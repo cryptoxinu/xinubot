@@ -20,7 +20,7 @@ import { type Gathered, type Place, brandOf, gather, valueOf } from './gather.ts
 import { type Outline, type SealedItem, type Take, knownFor, shownAs } from './items.ts';
 import { KINDS } from './kinds.ts';
 import { type Found, leftIn, recognise, signInCodes } from './recognise.ts';
-import { isAddress, isStrong } from './text.ts';
+import { atMost, isAddress, isStrong } from './text.ts';
 
 /*
  * The one module of the daemon that holds a value on its way in (rule 21). It keeps none: a value lives as long as the
@@ -325,7 +325,7 @@ function outlineOf(
 ): Outline {
   const fields = valuesOf(g, texts);
   const open = fields.filter((f) => !f.secret);
-  const plainFields = Object.fromEntries(open.map((f) => [f.name, f.value.slice(0, 320)]));
+  const plainFields = Object.fromEntries(open.map((f) => [f.name, atMost(f.value, 320)]));
   const number = fields.find((f) => f.name === 'number')?.value ?? '';
   const brand = g.kind === 'card' ? brandOf(number) : undefined;
   const { user } = plainFields;
