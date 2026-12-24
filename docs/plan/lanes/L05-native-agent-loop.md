@@ -54,13 +54,16 @@ Only these. Do not load the rest of the plan.
 `AgentRuntime` is as in contracts section 7, one instance per session.
 ```ts
 interface SessionSpec { threadId: string; sessionId: string; bot: string; space: string; prefix: Prefix;
-  history: CanonicalMessage[]; chain: ModelRef[]; tools: ToolExecutor }
+  history: CanonicalMessage[]; chain: ModelRef[]; tools: ToolExecutor;
+  vision?: ModelRef[] }                                                      // asked first when a picture is shown, L40
 interface SessionHandle { sessionId: string; resumed: boolean }              // sessionId is sessions.id
 interface TurnInput { runId: string; volatile: string; messages: CanonicalMessage[]; attended: boolean }
 type RuntimeEvent =
   | { type: 'text'; index: number; text: string; done: boolean }
   | { type: 'tool'; callId: string; name: string; phase: 'started' | 'finished'; summary: string }
   | { type: 'usage'; ref: ModelRef; usage: TokenUsage; costMicro: number }
+  | { type: 'answered'; ref: ModelRef; passed: Skipped[]; seen: boolean;     // who made the step that was kept, L40;
+      background?: true }                                                    // or worked beside it, for a compaction
   | { type: 'waiting'; needs: Needs; stepId: string; ref: string; expiresAt: number }   // ref: runs.wait_ref
   | { type: 'done'; reason: 'end' | 'interrupted' | 'error'; error?: ErrorBody };
 
@@ -170,7 +173,7 @@ number of rows by index. A compaction bounds the first; the age of the thread is
 | # | Rule |
 |---|---|
 | 6 | The worker takes unread owner messages, builds the volatile block and sends the request with the bot's chain and the output limit under "Defaults", which counts reasoning. Bot, space and mode come from the run row, never from text. |
-| 6a | **Turn handlers** (R-445). Before the first step of an attended run that the owner started, the worker asks the code registered with `registerTurnHandler(name, order, handler)`, one after the other, about the oldest unread message. It gets the owner's words, the ids, the bot and the space. It is not asked when the message holds pasted or quoted words or a file, or came from anything but a phone or a Mac. The first that answers with `handled` writes its cards in the transaction that ends the run `succeeded`, with 0 model requests and its name in `runs.handled_by`; that message counts as read and a later one starts the next run. One that throws, shows no card or takes more than 200 ms, its writes included, has written nothing and counts as `pass`. The next model request tells the message as the owner's and the cards as the answer of code (part `answered`), with the labels of the cards. The list is empty in this lane. |
+| 6a | **Turn handlers** (R-445). Before the first step of an attended run that the owner started, the worker asks the code registered with `registerTurnHandler(name, order, handler)`, one after the other, about the oldest unread message. It gets the owner's words, the ids, the bot and the space. It is not asked when the message holds pasted or quoted words or a file, or came from anything but a phone or a Mac. The first that answers with `handled` writes its cards in the transaction that ends the run `succeeded`, with 0 model requests and its name in `runs.handled_by`; that message counts as read and a later one starts the next run. One that throws, shows no card or lets the run wait for more than 200 ms has written nothing and counts as `pass`. An answer that is there is used, although the computer stood still before or while it was written: the owner's command must not go to a model because the host was busy (CHANGES 461). The next model request tells the message as the owner's and the cards as the answer of code (part `answered`), with the labels of the cards. The list is empty in this lane. |
 | 7 | **Provider check.** Before every model request, flush, compaction and child requests included, code builds the `ContextPolicy` from the labels of the whole context: the run's space, every space in the thread's labels and in the volatile part, the highest data class, and `private` when anything in it is, a digest or an observation log included. L04's `allowedChain` cuts the chain with it, so a provider whose `trains` is not `no` gets no private context (R-114). If nothing is left the run ends `failed` with `provider_not_allowed`, naming the space, and no request leaves. |
 | 8 | In an attended owner run, text is streamed as `message.delta`, each finished block is stored as `message.block`, and the finished message as `message.created`. In every other run text goes to the step blob only, never to the owner. A message takes at most 1 MB as sent, so a longer answer becomes several, cut between blocks at 900,000 bytes and written in one transaction. |
 | 9 | Between tool steps and while a model is silent, code emits `step.progress` at least every 10 seconds. The line comes from `summary` or a fixed text such as "Waiting for the model". It never contains model text or tool output. |

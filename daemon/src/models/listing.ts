@@ -1,6 +1,6 @@
 import { XinuError } from '../errors.ts';
 import { classify } from './errors.ts';
-import type { Profile } from './profiles.ts';
+import type { EndpointProfile } from './profiles.ts';
 import { connectionCode, readText } from './transport.ts';
 import { type Capability, EFFORTS, type Effort, type Wire } from './types.ts';
 
@@ -105,7 +105,7 @@ const HEADERS: Record<Wire, (key: string) => Record<string, string>> = {
 
 /** Reads a provider's catalogue. It carries nothing but the key, and needs no adapter. */
 export async function fetchCatalogue(
-  p: Profile,
+  p: EndpointProfile,
   key: string | null,
   signal: AbortSignal,
   now: number,

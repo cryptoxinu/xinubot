@@ -1,0 +1,176 @@
+import type { Role } from './types.ts';
+
+/** What the owner said about models. Null: something else, or nothing that is sure enough to be answered without one. */
+export type Said =
+  | {
+      kind: 'change';
+      scope: 'thread' | 'bot' | 'space' | 'everyone';
+      role: Role;
+      /** `other`: not the one of now. `any`: they want to choose. Else the words of a name. */
+      target: 'other' | 'any' | { name: string };
+      /**
+       * What says that a model is meant: the command or the word itself; a sentence as it is said of models (`switch
+       * to`, `for everyone`); or nothing but the name.
+       */
+      by: 'word' | 'form' | 'name';
+      isCommand: boolean;
+    }
+  | { kind: 'which' }
+  | { kind: 'yes' }
+  | { kind: 'no' }
+  /** `named`: that it is about the model is said. */
+  | { kind: 'undo'; named: boolean };
+
+const SCOPES = [
+  [
+    / (?:for|to|on|with) (?:everyone|everybody|all(?: of)?(?: my| the)? bots|every bot|all of them)$/,
+    'everyone',
+  ],
+  [/ everywhere$/, 'everyone'],
+  [/ (?:for|with) (?:this bot|yourself|you)(?: from now on| only)?$/, 'bot'],
+  [/ (?:in|for) (?:this|the whole) space$/, 'space'],
+  [/ (?:in|for) (?:this|our) (?:talk|chat|thread|conversation)$/, 'thread'],
+  [/ (?:here|now|from now on|instead|please)$/, null],
+] as const;
+const ROLES = [
+  [
+    / (?:for|to) (?:writing|write)(?: (?:to )?(?:other people|others|people|messages|mails|emails))?$/,
+    'write_out',
+  ],
+  [/ for (?:the )?background(?: work| tasks)?$/, 'background'],
+  [/ (?:for|to look at) (?:pictures|images|photos)$/, 'vision'],
+  [/ for (?:talking|chatting)$/, 'talk'],
+] as const;
+
+const CHANGE =
+  /^(?:use|take|go with|try|switch(?: over)? to|change(?: over)? to|move to|change (?:the |your )?models? to) (.+)$/;
+const SWITCHES = /^(?:switch|change|move)/;
+const YES =
+  /^(?:yes|yep|yeah|ok|okay|sure|do it|go ahead|yes,? (?:please|do it|do that|go ahead)|please do|confirm|apply(?: it)?)$/;
+const NO =
+  /^(?:no|nope|no,? (?:thanks|thank you|leave it)|cancel|never ?mind|leave it(?: as it is)?|don'?t)$/;
+const UNDO =
+  /^(?:undo(?: (?:it|that|this))?|(?:take|change|put|turn|switch) (?:it|that|this) back|go back|revert(?: (?:it|that))?)$/;
+const UNDO_NAMED =
+  /^(?:undo (?:the |that )?(?:last )?model change|(?:take|change|put|switch) the models? (?:change )?back|(?:go|switch) back to the (?:old|last|previous|earlier) models?)(?: for everyone)?$/;
+const WHICH =
+  /^(?:which|what) (?:ai |language )?model (?:are you(?: using| on| running(?: on)?)?|do you use|answers(?: here| me)?|am i talking (?:to|with)|is (?:in use|used)(?: here)?)(?: (?:now|here|right now|at the moment))?$/;
+
+/** Only whole sentences of a few known forms. Whatever else is said goes to the model like any message. */
+export function read(message: string): Said | null {
+  if (message.length > 200 || message.includes('\n')) return null;
+  const words = plain(message);
+  const command = /^\/models?(?: (.+))?$/.exec(words);
+  if (command !== null) return command[1] === undefined ? anyOf('') : change(`use ${command[1]}`, true);
+  const said = withoutManners(words);
+  if (YES.test(said)) return { kind: 'yes' };
+  if (NO.test(said)) return { kind: 'no' };
+  if (UNDO_NAMED.test(said)) return { kind: 'undo', named: true };
+  if (UNDO.test(said)) return { kind: 'undo', named: false };
+  if (WHICH.test(said)) return { kind: 'which' };
+  return change(said, false);
+}
+
+/** The wish of the owner as a bot passes it on. That it is about a model is certain then, as behind the command. */
+export function readWish(wish: string): Extract<Said, { kind: 'change' }> | null {
+  const said = withoutManners(plain(wish));
+  const found = change(said, true) ?? change(`use ${said}`, true);
+  return found?.kind === 'change' ? found : null;
+}
+
+const plain = (message: string): string =>
+  message
+    .toLowerCase()
+    .replaceAll('’', "'")
+    .replace(/[.!?\s]+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+const withoutManners = (words: string): string =>
+  words
+    .replace(/^(?:please|hey|now|and now|then|can you|could you|would you),? /, '')
+    .replace(/,? please$/, '');
+
+function anyOf(rest: string): Said {
+  const { scope, role } = parts(rest);
+  return { kind: 'change', scope, role, target: 'any', by: 'word', isCommand: true };
+}
+
+/** Takes who and what it is for off the end, in whatever order they stand. */
+function parts(words: string): { rest: string; scope: 'thread' | 'bot' | 'space' | 'everyone'; role: Role } {
+  let rest = ` ${words}`;
+  let scope: 'thread' | 'bot' | 'space' | 'everyone' | null = null;
+  let role: Role | null = null;
+  for (let before = ''; before !== rest;) {
+    before = rest;
+    for (const [form, means] of SCOPES)
+      if (form.test(rest) && (scope === null || means === null)) {
+        rest = rest.replace(form, '');
+        scope = means ?? scope;
+      }
+    for (const [form, means] of ROLES)
+      if (role === null && form.test(rest)) {
+        rest = rest.replace(form, '');
+        role = means;
+      }
+  }
+  return { rest: rest.trim(), scope: scope ?? 'thread', role: role ?? 'talk' };
+}
+
+function change(said: string, isCommand: boolean): Said | null {
+  const { rest, scope, role } = parts(said);
+  const of = { kind: 'change', scope, role, isCommand } as const;
+  if (/^(?:change|switch) (?:the |your )?models?$/.test(rest)) return { ...of, target: 'any', by: 'word' };
+  const wanted = CHANGE.exec(rest)?.[1];
+  if (wanted === undefined) return null;
+  if (/^(?:the |an)?other models?$/.test(wanted) || (isCommand && /^(?:the )?other(?: one)?$/.test(wanted)))
+    return { ...of, target: 'other', by: 'word' };
+  if (/^(?:a |some )?(?:different|new) models?$/.test(wanted)) return { ...of, target: 'other', by: 'word' };
+  const name = wanted
+    .replace(/^the /, '')
+    .replace(/^models? /, '')
+    .replace(/ models?$/, '');
+  if (name === '') return null;
+  const isWord = isCommand || name !== wanted.replace(/^the /, '') || / models? to /.test(rest);
+  const isForm = SWITCHES.test(rest) || scope !== 'thread';
+  return { ...of, target: { name }, by: isWord ? 'word' : isForm ? 'form' : 'name' };
+}
+
+const split = (s: string): string[] =>
+  s
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((p) => p !== '');
+/** Parts of names that people say of anything: a size, a speed, a grade, a count. */
+const COMMON = new Set(
+  (
+    'large medium small big tiny mini nano micro max plus pro lite light fast flash quick turbo slow deep high low ' +
+    'new old latest preview beta next last best basic free the one two three four five six seven eight nine ten ' +
+    'other this that chat text code base live thinking'
+  ).split(' '),
+);
+/**
+ * Whether what was said fits this name closely enough for how it was said. A number alone, or a word that is said of
+ * anything, names a model only behind the command or the word itself: "Change to 5" may be about seats.
+ */
+export function names(said: { name: string; by: 'word' | 'form' | 'name' }, model: string): boolean {
+  const fit = matches(said.name, model);
+  if (fit === null || said.by === 'word') return fit !== null;
+  if (fit === 'whole') return /[a-z]/.test(said.name);
+  return said.by === 'form' && split(said.name).some(isOwnWord);
+}
+/** A word that stands for a model wherever it is said. */
+const isOwnWord = (part: string): boolean => /^[a-z]{3,}$/.test(part) && !COMMON.has(part);
+
+/** Whether a text speaks of models: it says the word, or a word of the name of one of these. */
+export function isAboutModels(text: string, models: readonly string[]): boolean {
+  if (/\bmodel/i.test(text)) return true;
+  const said = new Set(split(text));
+  return models.some((m) => split(m).some((p) => isOwnWord(p) && said.has(p)));
+}
+
+/** `large 5.6` names `some-large-5-6`: each part of what was said is a part of the name. Whole: nothing of it is missing. */
+export function matches(said: string, name: string): 'whole' | 'part' | null {
+  const [asked, has] = [split(said), split(name)];
+  if (asked.length === 0 || !asked.every((p) => has.includes(p))) return null;
+  return asked.length === has.length ? 'whole' : 'part';
+}

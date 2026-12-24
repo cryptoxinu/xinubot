@@ -195,6 +195,7 @@ message once.
 | `xinu chat <thread>` | sends lines, prints streamed text, reconnects; Ctrl-C cancels the run |
 | `xinu send <thread>`, `xinu inbox`, `xinu deny <action>`, `xinu answer <card>` | sends stdin as one message; what waits; a denial; an answer from stdin |
 | `xinu cancel <run>`, `xinu pause`, `xinu stop` | stop one run; pause everything; run L08's fixed Stop command on this Mac, without the daemon |
+| `xinu model [<thread>]` | which model answers by default or in one thread, why, and what each sign-in has used and has left (L40); it changes nothing (R-264) |
 | `xinu devices`, `xinu revoke <device>`, `xinu usage`, `xinu diagnose` | as named; `diagnose` prints health, devices, link state and the audit head |
 
 **Scripted client** (`daemon/test/support/scripted-client.ts`): `pair(kind)`, `offer()` and `enrol(offer)`, `send()`,

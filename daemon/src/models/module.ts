@@ -1,4 +1,5 @@
 import type { DaemonModule, Host } from '../host.ts';
+import { onPolicyConfirm } from '../policy/registries.ts';
 import type { AuditSink } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { RELEASED, loadAdapter } from './adapters/index.ts';
@@ -41,6 +42,8 @@ export function modelsModule(
     requires: ['secretSource'],
     wire(h: Host) {
       const { clock } = h;
+      // The filter reads the entry where it stands, at every request. Without this the owner could sign none.
+      onPolicyConfirm('provider_entry', '', () => undefined);
       const store = (): Store => h.store;
       const log = quietLog(() => h.log);
       const audit = (): AuditSink | null => h.optional('audit');
