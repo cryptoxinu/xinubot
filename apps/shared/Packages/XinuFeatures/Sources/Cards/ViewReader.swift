@@ -31,7 +31,7 @@ final class ViewReader {
   @ObservationIgnored private var loading: Task<Void, Never>?
 
   /// How long the offer to undo a change stands (rule 20).
-  private static let undoTime: Duration = .seconds(30)
+  @ObservationIgnored var undoTime: Duration = .seconds(30)
 
   /// The card and the page of a view have one reader.
   static func of(_ body: ViewCard, _ context: CardContext) -> ViewReader {
@@ -113,7 +113,7 @@ final class ViewReader {
       model.changed = nil
       return
     }
-    let left = Self.undoTime - .milliseconds(max(0, Date.now.millis - change.at))
+    let left = undoTime - .milliseconds(max(0, Date.now.millis - change.at))
     guard left > .zero else { return }
     model.changed = change.line
     Task {

@@ -253,11 +253,35 @@ import XinuProtocol
     #expect(ink(drawn.drawnStill(at: Self.now)) - ink(bare.drawnStill(at: Self.now)) < 1000)
   }
 
+  /// A card is cut at its edge, and a mark stands at that edge.
+  @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility5])
+  func theBotAtWorkStaysInItsMark(size: DynamicTypeSize) {
+    let marks: [(AnyView, CGFloat)] = [
+      (
+        AnyView(StateMark(state: .now)),
+        size.isAccessibilitySize ? KitSize.tickLargest : KitSize.rowMark
+      ),
+      (AnyView(EventMark(state: .now)), KitSize.eventMark),
+    ]
+    for (mark, side) in marks {
+      let around = mark.padding(20).dynamicTypeSize(size)
+      let cut = mark.frame(width: side, height: side).clipped().padding(20).dynamicTypeSize(size)
+      #expect(count(around, width: nil) { $0[3] > 0 } == count(cut, width: nil) { $0[3] > 0 })
+    }
+  }
+
   /// How many points of a card are drawn as dark as ink.
   private func ink(_ view: some View) -> Int {
+    count(view, width: 334) { $0[3] > 250 && $0[0] < 60 && $0[1] < 60 && $0[2] < 60 }
+  }
+
+  /// How many points of a picture are as asked: red, green, blue and how solid.
+  private func count(
+    _ view: some View, width: CGFloat?, where isMeant: ([UInt8]) -> Bool
+  ) -> Int {
     let renderer = ImageRenderer(
       content: view.environment(\.avatarsHoldStill, true).environment(\.colorScheme, .light)
-        .frame(width: 334))
+        .frame(width: width))
     guard let image = renderer.cgImage else { return 0 }
     var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
     let space = CGColorSpaceCreateDeviceRGB()
@@ -269,8 +293,8 @@ import XinuProtocol
       context?.draw(
         image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
     }
-    return stride(from: 0, to: bytes.count, by: 4).count {
-      bytes[$0 + 3] > 250 && bytes[$0] < 60 && bytes[$0 + 1] < 60 && bytes[$0 + 2] < 60
+    return stride(from: 0, to: bytes.count, by: 4).count { at in
+      isMeant(Array(bytes[at..<at + 4]))
     }
   }
 

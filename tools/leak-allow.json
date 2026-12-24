@@ -214,9 +214,9 @@
     "path": "apps/shared/Packages/XinuKit/Sources/XinuKit/Rules/Fitting.swift",
     "reason": "The name of a field in code, `does` with `local`, renamed since",
     "commits": [
-      "a791d513b8fed4564a0a9bc3243cdc04e367492f",
-      "528e9f407f5550895e76e0676d40b4402f7ee058",
-      "c9745f8583e8a094466f582c7303b4c9b810b84f"
+      "c3578c887744652fd4e257072c601d745838398a",
+      "2a7e6ce577a75a7e433f7eb141067d44f9466500",
+      "cfa200599c39c94775d78092222782b6bca003b5"
     ]
   },
   {
@@ -224,7 +224,7 @@
     "path": "apps/shared/Packages/XinuKit/Tests/XinuKitTests/RegionTests.swift",
     "reason": "An invented address in a test of numbers that stay as they are, replaced since",
     "commits": [
-      "528e9f407f5550895e76e0676d40b4402f7ee058"
+      "2a7e6ce577a75a7e433f7eb141067d44f9466500"
     ]
   }
 ]

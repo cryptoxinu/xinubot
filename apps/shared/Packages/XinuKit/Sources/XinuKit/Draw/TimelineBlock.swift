@@ -150,7 +150,7 @@ private struct EventTime: View {
   }
 }
 
-private struct EventMark: View {
+struct EventMark: View {
   let state: RowState
   @Environment(\.kitBot) private var bot
   @Environment(\.kitForm) private var form
@@ -162,7 +162,7 @@ private struct EventMark: View {
       case .done:
         Circle().fill(tint.done).frame(width: KitSize.eventDone, height: KitSize.eventDone)
         Image(systemName: "checkmark").font(KitSymbol.checkSmall).foregroundStyle(tint.onDone)
-      case .now: Avatar(bot, state: .working, size: KitSize.eventMark)
+      case .now: AtWork(size: KitSize.eventMark)
       case .problem, .notChecked:
         Image(systemName: "exclamationmark.triangle").font(KitSymbol.warning)
           .foregroundStyle(Tint.danger)

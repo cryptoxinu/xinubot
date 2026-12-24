@@ -185,7 +185,9 @@ import XinuSync
     #expect(PictureViewer.name(of: Data(bytes)) == name)
   }
 
-  @Test func aChangeCanBeUndoneForHalfAMinute() async throws {
+  /// The offer stands longer here, so that a slow machine does not end it. The test after this one has the real time.
+  @Test func aChangeCanBeUndone() async throws {
+    reader.undoTime = .seconds(3600)
     host.views[id] = Samples.shown(rev: 2)
     host.changed = ViewLastChange(at: Date.now.millis, line: "Added the 14:05")
     await reader.follow(2)

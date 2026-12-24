@@ -541,6 +541,14 @@ struct TickMark: View {
   }
 }
 
+/// The bot at work in a mark. A mark has its own larger size, so the avatar does not grow in it a second time.
+struct AtWork: View {
+  let size: CGFloat
+  @Environment(\.kitBot) private var bot
+
+  var body: some View { Avatar(bot, state: .working, size: size).dynamicTypeSize(.large) }
+}
+
 /// Where a row stands: a check, the bot at work, a person who is needed, a warning, or a hollow dot.
 struct StateMark: View {
   let state: RowState
@@ -555,7 +563,7 @@ struct StateMark: View {
       case .done:
         Circle().fill(tint.done)
         sign("checkmark", KitSymbol.checkSmall, tint.onDone)
-      case .now: Avatar(bot, state: .working, size: side)
+      case .now: AtWork(size: side)
       case .need:
         Circle().fill(Tint.ink)
         sign("person", KitSymbol.small, Tint.onInk)
