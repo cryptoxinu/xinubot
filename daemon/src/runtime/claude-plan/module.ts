@@ -68,6 +68,8 @@ export interface ClaudePlanOptions {
   onSession?: (s: SessionState) => void;
   /** Reports a reached plan limit to a breaker (N9). Default: the L04 `breakers` table, keyed by this sign-in. */
   reportLimit?: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
+  /** Reports a bad or missing login to the breaker's sign-in cause (N17). Default: the L04 `breakers` table. */
+  reportSignInLost?: (p: { provider: string; profile: string }, why: string) => void;
 }
 
 const DEFAULT_MAX_TURNS = 24;
@@ -116,22 +118,29 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       // A reached plan limit is reported to the L04 breaker table, keyed by this sign-in with the vendor's own reset
       // time, so the next message is held back rather than sent to a fresh child of a vendor that already said no (N9).
       const breakers = new Breakers(() => h.store, h.clock);
+      const planProfile = (p: { provider: string; profile: string }): Profile => ({
+        provider: p.provider,
+        profile: p.profile,
+        kind: 'plan_login',
+        runtime: 'claude',
+        models: [],
+        allowance: null,
+        paused: false,
+        signInLost: false,
+        rev: 0,
+        binding: 0,
+      });
       const reportLimit =
         o.reportLimit ??
         ((p: { provider: string; profile: string }, resetsAt: number | undefined): void => {
-          const profile: Profile = {
-            provider: p.provider,
-            profile: p.profile,
-            kind: 'plan_login',
-            runtime: 'claude',
-            models: [],
-            allowance: null,
-            paused: false,
-            signInLost: false,
-            rev: 0,
-            binding: 0,
-          };
-          breakers.trip(profile, 'limit', 'the plan limit was reached', resetsAt);
+          breakers.trip(planProfile(p), 'limit', 'the plan limit was reached', resetsAt);
+        });
+      // A bad or missing login trips the sign-in cause, which the model surface reads as `sign_in_lost`, so the owner
+      // is shown a sign-in card rather than a dead error (N17), the same lever the native lane uses (chain.signInLost).
+      const reportSignInLost =
+        o.reportSignInLost ??
+        ((p: { provider: string; profile: string }, why: string): void => {
+          breakers.trip(planProfile(p), 'sign_in', why);
         });
       const admit: AdmitDeps = {
         subscriptionProvider: o.subscriptionProvider ?? 'anthropic',
@@ -158,6 +167,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           trains,
           image,
           reportLimit,
+          reportSignInLost,
           ...(o.executable === undefined ? {} : { executable: o.executable }),
           ...(o.startupMs === undefined ? {} : { startupMs: o.startupMs }),
           ...(o.handoverMaxChars === undefined ? {} : { handoverMaxChars: o.handoverMaxChars }),

@@ -92,6 +92,8 @@ export interface RuntimeDeps {
   image?: ((blob: string, mediaType: string) => Promise<{ base64: string } | null>) | undefined;
   /** Reports a reached plan limit to the L04 breaker, so the next message is held back, not sent to a fresh child (N9). */
   reportLimit: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
+  /** Reports a bad or missing login to the L04 breaker's sign-in cause, so the owner is shown a sign-in card (N17). */
+  reportSignInLost: (p: { provider: string; profile: string }, why: string) => void;
   /** How long after an owner stop to wait before force-closing a child that has not stopped on its own. Default 5s. */
   interruptGraceMs?: number | undefined;
   /** How long with no frame from the child before the turn is failed as stalled. Default 90s. */
@@ -604,6 +606,15 @@ export class ClaudePlanRuntime implements AgentRuntime {
     }
     if (r?.is_error === true) {
       const code = errorCode(r.api_error_status ?? null);
+      // A 401/403 means the plan sign-in is bad or gone: tell the L04 breaker so the owner gets a sign-in card, rather
+      // than a bare error with no way forward (N17).
+      if (code === 'provider_auth') {
+        const { plan } = this.#here();
+        this.#deps.reportSignInLost(
+          { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
+          `the request failed with HTTP ${r.api_error_status ?? '401/403'}`,
+        );
+      }
       return { type: 'done', reason: 'error', error: bodyOf(code, `the request failed (${code})`) };
     }
     if (r?.subtype === 'success') return { type: 'done', reason: 'end' };

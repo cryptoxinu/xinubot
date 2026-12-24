@@ -77,6 +77,7 @@ function makeRuntime(o: {
   trains?: 'no' | 'yes' | 'unknown';
   log?: Logger;
   reportLimit?: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
+  reportSignInLost?: (p: { provider: string; profile: string }, why: string) => void;
   idleMs?: number;
   interruptGraceMs?: number;
   startupMs?: number;
@@ -105,6 +106,7 @@ function makeRuntime(o: {
     workDir: (t) => `/work/${t}`,
     trains: () => o.trains ?? 'no',
     reportLimit: o.reportLimit ?? ((): void => undefined),
+    reportSignInLost: o.reportSignInLost ?? ((): void => undefined),
     ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
     ...(o.interruptGraceMs === undefined ? {} : { interruptGraceMs: o.interruptGraceMs }),
     ...(o.startupMs === undefined ? {} : { startupMs: o.startupMs }),
@@ -376,6 +378,30 @@ test('a failed request (is_error with success subtype) ends with a provider erro
   const d = done(events);
   assert.equal(d.reason, 'error');
   assert.equal(d.error?.code, 'provider_capacity');
+});
+
+test('a 401/403 failure is reported to the breaker so the owner gets a sign-in card (N17)', async () => {
+  const lost: { p: { provider: string; profile: string }; why: string }[] = [];
+  const m = makeRuntime({
+    reportSignInLost: (p, why) => lost.push({ p, why }),
+    onTurn: () => [resultOk({ is_error: true, api_error_status: 401 })],
+  });
+  const { events } = await turn(m);
+  const d = done(events);
+  assert.equal(d.reason, 'error');
+  assert.equal(d.error?.code, 'provider_auth');
+  assert.equal(lost.length, 1, 'the lost sign-in was reported exactly once');
+  assert.deepEqual(lost[0]?.p, { provider: 'anthropic', profile: 'anthropic' });
+});
+
+test('an ordinary (non-auth) failure does not report a lost sign-in (N17)', async () => {
+  const lost: unknown[] = [];
+  const m = makeRuntime({
+    reportSignInLost: (p, why) => lost.push({ p, why }),
+    onTurn: () => [resultOk({ is_error: true, api_error_status: 503 })],
+  });
+  await turn(m);
+  assert.equal(lost.length, 0, 'a capacity error is not a lost sign-in');
 });
 
 // -- Tools go through the one executor; results are redacted and private ones withheld
