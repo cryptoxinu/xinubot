@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Phase | 5 |
+| Phase | 3, after L19a (R-341) |
 | Size | L |
 | Needs | L07, L11, L12, L19a |
 | Unblocks | L28b, L33 |

@@ -82,6 +82,11 @@ no automatic login and other workloads under another account. Where an entry say
 | D87 | A hosted person's recovery key is made on their phone, and their own device carries the copy off the host | new |
 | D88 | Each installation has its own copy of the app and its own release | new |
 | D89 | Only hosted installations are registered; a root service keeps the host's limits | new |
+| D107 | The five decisions that are dearest to change were judged: four stand, the way to the host changes | audit of the whole plan |
+| D108 | Disk encryption and no automatic login stay; a restart is planned, said and measured | Apple's manual pages |
+| D109 | A page of a system stays data; the blocks grow, HTML does not come | audit of the whole plan |
+| D110 | A pinned base kit needs no question; a line of use may ask with a body | audit of the whole plan |
+| D111 | Long work runs in legs that code lets go on; a limit is a wait, not a failure | audit of the whole plan |
 
 ---
 
@@ -2008,3 +2013,104 @@ from a build with another model needs no care.
 - **Encrypting each vector.** The volume is encrypted already (D90), and a key in reach of the daemon adds nothing.
 
 **Revisit when.** Making the vectors again after a restore takes longer than ten minutes on the host.
+
+## D107. The five decisions that are dearest to change, judged
+
+**Decision.** After the walk of thirty journeys (`CHANGES.md`, entry 180) the five choices that would cost most to
+change later were judged, each on evidence and none for taste.
+
+| Choice | Verdict | Evidence |
+|---|---|---|
+| The way to the host (D22: a private network through a vendor's VPN app on every device) | **Changes now**, by the owner's word: the connection is built into the apps and the daemon (iroh), with a relay of the owner's own and the maker's public one, and a switch. Spike E22 measures it and writes the change | A phone runs one VPN at a time, so the app is cut off whenever another VPN is on (https://tailscale.com/kb/1105/other-vpns). On the Mac the vendor's two app variants do not run before login (https://tailscale.com/kb/1065/macos-variants), so the same client cannot also be the door after a restart. A key runs out after 180 days by default (https://tailscale.com/kb/1028/key-expiry). All read 2026-12-23. The needs are R-331 |
+| One daemon, one SQLite writer, one installation for each person (D03, D80, D90) | **Right** | Every fault journey (OJ14, OJ16, OJ18) ends in a rule that already holds because there is one writer and one log. Two people are two daemons in two accounts, so no code path can mix them; the capacity measurement of 2026-12-23 admits two |
+| The event log with a cursor, and a mirror on each device (D03, R-010) | **Right** | It is what makes the first row cheap: sync is by `seq` and `clientOpId` and knows nothing of the carrier, so the way to the host can change under it. OJ19 to OJ21 pass on it as designed |
+| The policy engine as the only door, with the helper checking signatures again (D13, D45) | **Right** | No journey needed a way round it. Where it nagged the owner's own request (a question for each package, a failure at 50 steps) the repair was a wider signed sheet or a limit read by code, never a second door (R-336, R-338) |
+| Our own model interface and loop, vendors' runtimes on demand (D05, D06) | **Right** | OJ15 is answered by the fallback chain alone. The one weakness, that long building work may need a stronger coding loop, has a named trigger already (a system whose build fails twice opens L32) and now a list that records it (R-339) |
+
+**What the first row asks of the lanes in work** is one seam and the pinned key in every installation (R-343, point
+1). Nothing else of the five is touched.
+
+**Rejected.** A rewrite of the store or the loop for a neater shape: no journey failed on either. A second,
+unsandboxed path for "the owner's own code": the journeys were made short with one sheet instead.
+
+**Revisit when.** E22's change is merged; then the first row is closed by its own decision.
+
+## D108. Disk encryption and no automatic login stay; a restart is planned, said and measured
+
+**Decision.** SEC-018 stands. The host is kept up by settings that code checks, a power cut is carried by the laptop's
+battery, a restart is a signed act that every device knows about, and the sign-ins after it are the administrator's,
+at the Mac or through a door of the system that lane L85a measures (R-332).
+
+**Why.** With disk encryption on, macOS starts nothing of an account before that account's password was typed, and
+offers no automatic login. The only supported ways to shorten the wait are the authenticated restart, which opens the
+disk once after a restart the administrator began, and, from macOS 26, unlocking the disk over the system's remote
+login from the same network (Apple's manual pages `fdesetup` and `apple_ssh_and_filevault`, read on macOS 27 on
+2026-12-23). Neither signs an account in. So "comes back by itself" is not something the plan can promise with this
+profile, and it now says so.
+
+**Rejected.**
+- **Disk encryption off and automatic login on.** The Mac would come back after anything. A stolen Mac would then be
+  protected by its lock screen alone, with every connected account's token on it. It also signs in one account only,
+  so a hosted person's installation would still wait. It stays the owner's choice (`01-product.md`, question 85) and
+  is built into no screen.
+- **A root service of ours that holds a password and signs accounts in.** It would be the most valuable secret on the
+  machine, held by the least reviewed code.
+- **Running the daemon before anybody signed in.** Its secrets are in the account's Keychain and its data on a volume
+  that the account's sign-in opens (R-260); the helper's grants need the account's session.
+
+**What it costs.** A restart that nobody planned, far from home, ends the service until somebody signs in. The plan
+makes that rare (the battery, restart after a power failure, no automatic macOS installs), short (the door, if L85a
+finds one) and visible (the notice within 10 minutes).
+
+**Revisit when.** L85a's result is in, or Apple offers a supported unattended unlock.
+
+## D109. A page of a system stays data; the blocks grow, HTML does not come
+
+**Decision.** R-270 and L41b's rule 37 stand: a page is typed blocks that the apps draw. Two blocks are added,
+`picture` and `section` (R-335), and L41b moves to Phase 4.
+
+**Why.** The owner asked for small apps and dashboards. The same apps hold the approval keys and draw the approval
+cards. A page that could draw anything could draw a card that looks like ours, and a script in it would run beside
+the owner's signature. With blocks, a dashboard, a log with a form, a report with charts and any chart a library can
+draw as a picture are covered, which is what the walked requests needed.
+
+**Rejected.** A web view with script and no network: it still draws anything, and what it cannot fetch it can ask the
+owner to type. Serving a bot's web app from the daemon to a browser: a second way in beside the apps, with none of
+their checks.
+
+**What it costs.** An interface with its own logic on the device cannot be built. The bot says so with the kind
+`not_allowed` and offers the blocks.
+
+**Revisit when.** The list "Wishes" shows the same refused page three times.
+
+## D110. A pinned base kit needs no question; a line of use may ask with a body
+
+**Decision.** The release pins one environment of well-known packages, proved in CI by the rules of R-281, and using
+it asks nothing. Packages beyond it are resolved first and asked about once as a set, in a run's shell as in a
+system. A line of use may be a `POST` to one exact path with a bounded body, said in a sentence on the sheet (R-336).
+
+**Why.** For "analyse this company" the walk counted one question for each package under L07's rule 17, and none of
+them could be judged by the owner. The proof that makes a package acceptable (a wheel, its digest, its age) is the
+same whether CI or the owner's daemon reads it, so for a fixed set it is done once, at release. And many data
+services take their question in a body: with `GET` alone, "pull my data each night" failed for them by rule, not by
+risk, since the sheet already says that what a system reads can reach the origins it calls (accepted risk 25).
+
+**Rejected.** No question for any package: the age and wheel proof would be all that stands between a new package and
+the owner's data. Any method on a signed origin: a `PUT` or `DELETE` is a change the owner did not read.
+
+**Revisit when.** The base kit is out of date for a real task twice between releases.
+
+## D111. Long work runs in legs that code lets go on; a limit is a wait, not a failure
+
+**Decision.** For a run the owner started, or one under a mandate, 50 steps end a leg and not the run. Code writes a
+checkpoint and goes on while the budget, the deadline, the mandate, pause and progress allow (R-338). A run that may
+not go on waits with the reason.
+
+**Why.** Building and testing software takes hundreds of steps. A hard end at 50 made the owner restart their own
+request by hand, and a failed run loses its place. The guard that matters against a run that spins was never the
+count: it is the three identical calls, the five failures, the money and the time, and those stay.
+
+**Rejected.** A higher fixed limit: it protects less and still ends somewhere. A model that judges whether the work
+is going well (D40). Children of children: depth one stays, and six children for each leg give the room.
+
+**Revisit when.** OJ29 shows legs that go on without getting anywhere; then progress needs a better reading.

@@ -1,0 +1,125 @@
+# L86. Updates from elsewhere, with a way back
+
+| | |
+|---|---|
+| Phase | 3 |
+| Size | M |
+| Needs | L08, L09b, L34, L35a |
+| Unblocks | The gate "Daily"; journey OJ17. L33 runs its tests again |
+| Branch | `lane/L86-updates` |
+
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Goal
+
+From the gate "Daily" on the owner lives with the product, and it is updated many times before Phase 6. When this lane
+is done the owner updates Xinu Host and the daemon from either app, from anywhere, with one signature; a build that is
+not good is left for the one before without anybody at the host; and an app and a daemon of different ages still work
+together or say plainly which side to update.
+
+## Read first
+
+- `08-rulings.md` R-334 (this lane), R-263 (the owner signs a release), R-044 (a rollback keeps the identity key),
+  R-111, R-134, R-254 (a hosted installation's own release), R-343 point 2
+- `lanes/L33-hardening-and-release.md` rules 3 to 9, 16 and 20: this lane builds them; L33 keeps every other rule
+- `04-security.md` SEC-291, SEC-164, SEC-172, SEC-343; ST-49, ST-220, ST-221
+- `07-contracts.md` section 13.16; section 4, `POST /hello`; section 9
+- `06-verification.md` section 4.27, OJ17
+- "Interfaces" of L08 (`scripts/verify-release.sh`, the supervisor), L34 (`BackupService.run`, `placeRestore`), L02
+  (the greeting), L35a (the Mac app's own update)
+
+## In scope
+
+- The update of Xinu Host with the daemon, as an act signed in either app.
+- Going back to the kept previous build, by the helper itself when the schema did not change.
+- The protocol range in the daemon and both apps, and the page for a side that is too old.
+- The update of the Mac chat app as L33's rule 16 has it.
+
+## Out of scope
+
+| Do not add | Owner |
+|---|---|
+| The restore drill, the soak, the release workflows' hardening, the kill-switch drill | L33 |
+| The update of a hosted installation's copy | L70b, L70c (R-254, R-342 point 3); they call this lane's steps |
+| A download or an install that anything but the owner's signature starts | nobody (L33, rule 3) |
+| The phone's build | TestFlight and the registered build (R-090) |
+
+## Interfaces
+
+**Routes.** `GET /update` `{ current, available?: { version, commit, digest, notes }, previous?: { version, until } }`.
+`POST /update/start` and `POST /update/back`, each with an `OwnerBody` of kind `release` or `rollback` signed by an
+approval key. Events `update.state` with `checking`, `verified`, `installing`, `good`, `went_back`, `waits_for_owner`,
+`refused` and the reason.
+
+**The greeting.** `POST /hello` and the first frame carry `protocol: { min, max }` from both sides. Errors
+`client_too_old` and `daemon_too_old`, each with the version to reach.
+
+**Helper.** `system.update.verify`, `system.update.install`, `system.update.back`: the helper checks the signed body
+itself (SEC-291) and takes nothing else as leave to install.
+
+## Behaviour
+
+| Rule | |
+|---|---|
+| 1 | **Check.** L33's rule 3: once a week, a request that names nobody, a notice. Nothing is fetched before the owner's signature. |
+| 2 | **Start.** The owner signs `release` for one version, commit and digest in either app. The helper verifies the download as L33's rule 4 says and refuses anything else, with an audit row and a security alert. |
+| 3 | **Install.** L33's rule 5, in order: pause, wait for dispatches, `BackupService.run('pre_update')`, the local snapshot, move the current app to `previous/`, install, start, migrate, compare the grants. Every device was told `host.restarting` with a time (L85b, rule 15). |
+| 4 | **Good** is L33's rule 6: the daemon serves within 3 seconds after migration, the helper answers, the health check passes. The earlier state returns, paused or not. |
+| 5 | **Not good in 2 minutes, schema unchanged:** the helper puts the previous build back by itself, starts it, and the event `went_back` says so with the reason. This is the one change to L33's rule 7, and it holds only when no migration ran. |
+| 6 | **Not good, schema changed:** the helper starts nothing new and keeps a small listener of the previous build's helper that answers `GET /update` and `POST /update/back` only. The app offers "Go back to [version]" with what is lost since the snapshot. The owner's signature of kind `rollback` then runs L33's rule 8 with the approval key in place of local authentication at the Mac; the report is accepted in the app. |
+| 7 | **Power lost midway** leaves a journal; at the next start the helper finishes the step or goes back, as rules 5 and 6 say. |
+| 8 | **What a rollback may not undo** is L33's rule 20: the ledger is applied first. |
+| 9 | **Ages.** A daemon serves apps whose `max` is at most two releases behind its own. An app speaks to a daemon one release older or newer. The range is a number in `proto/`, raised only by a change that breaks a reader. |
+| 10 | **Too old.** The app keeps its mirror readable, its outbox, Stop and Deny, shows one page "Update [this app, or Xinu Bot on your Mac]", and sends nothing else. An older app is never given a weaker check: a body it cannot sign in the current form is refused. |
+| 11 | **The Mac chat app** updates as L33's rule 16 says: it never replaces itself; the page opens the release. |
+| 12 | **One installation at a time.** On a host with a hosted installation each update is its own (R-254); nothing here switches two. |
+
+## Files
+
+```
+daemon/src/update/{check,verify,install,back,journal,versions}.ts   daemon/src/gateway/routes/update.ts
+apps/mac/Packages/Helper/Sources/Update/   apps/shared/Packages/*/Sources/Update/ (the act, the page, both apps)
+proto/schema/ (the names of 13.16)   daemon/test/update/
+```
+
+## Tests to write first
+
+| Test | Level | Proves |
+|---|---|---|
+| `update.signed_only` | integration | No signature, the device key, a bot, a tool, the CLI, an older version, each bad build of ST-49: refused, with the alert |
+| `update.good`, `update.back_auto` | integration, macOS | A good build returns to the earlier state. One that does not start and one that fails its health check, schema unchanged: the previous build serves within 5 minutes with no input (ST-221) |
+| `update.back_signed` | integration, macOS | Schema changed: nothing switches by itself; the listener answers two routes only; the signed way back keeps keys, devices and accounts and starts paused |
+| `update.power` | integration | A kill at each step of rule 3: finished or back, never half |
+| `versions.matrix` | integration | Every pair of app and daemon within and outside the range: works, or the page, the mirror, the outbox and Stop; no weaker check for an older app (ST-220) |
+| `journey.OJ17` | journey | The hermetic part of section 4.27 |
+
+## Gate
+
+| Passes when |
+|---|
+| `pnpm test:area update`, `pnpm test:area protocol` and `pnpm check` are green |
+| `update.signed_only`: 0 installs without the owner's signature. `update.back_auto`: at most 5 minutes with nobody at the host |
+| With the owner, from another network: one real update and one planted bad build (OJ17) |
+
+## Security requirements
+
+| Id | How |
+|---|---|
+| SEC-291, SEC-164, SEC-172 | Rules 2, 8 and 11, as in L33 |
+| SEC-343 | Rules 9 and 10 |
+| SEC-342 | Rule 6: the listener answers two routes and takes only a signed body |
+
+## Audit notes
+
+1. Offer the helper a genuine, notarised build with no owner's signature, and one signed for another version.
+2. Make the new build fail after its migration ran, and look for a switch that happened by itself.
+3. Pair an app three releases old and try to approve.
+4. Cut power between "move to `previous/`" and "install".
+
+## Defaults for open points
+
+| Point | Default |
+|---|---|
+| The two minutes | as L33's rule 7 |
+| How long `previous/` is kept | as L33's rule 9 |
+| The range | two releases back for apps, one either way for the daemon; widened only by a ruling |

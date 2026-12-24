@@ -29,7 +29,7 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 | `08-rulings.md` | Numbered rules (R-001 onward; R-240 to R-256 are those for a second person on the same host) that settle every finding against the plan. Read after `03-decisions.md`. It wins over the other files. |
 | `04-security.md` | Assets, threats, numbered requirements (`SEC-nn`), security tests (`ST-nn`), failure states, accepted risks, and a table of what is kept, where, and when it goes |
 | `05-build-plan.md` | Roles, the loop for one lane, repository layout, CI, phases, spikes, lanes and slices with dependencies and gates, who owns what |
-| `06-verification.md` | Test rules, fakes, budgets, suites, journeys, phase gates, the audit checklist, the optimisation loop |
+| `06-verification.md` | Test rules, fakes, budgets, suites, journeys, the owner's thirty journeys that accept the product as one thing (section 4.27), phase gates, the audit checklist, the optimisation loop |
 | `07-contracts.md` | The shared names: tables, events, routes, cards, tools, interfaces, helper operations, files, defaults |
 | `lanes/` | One brief per spike (E1 to E7, E10, E12, E13, E14, E16) and per lane (L00 to L38, and those added since), each complete on its own. The slices of a lane share its brief |
 | `PROGRESS.md` | The public state of the build. The live copy is `docs/build/PROGRESS.md`, kept on the build machine only; it is the file a cold session needs to find its place. |

@@ -34,6 +34,7 @@ L00 first. The five spikes gate this phase. The other two spikes, E4 and E2, are
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
 | L00 | Scaffold and CI | in_audit | | lane/L00-scaffold-and-ci | | | Local gate passed on a clean clone, 2026-12-23 | | | The four stub workflows and the check from a fork are due before the Phase 1 gate |
+| L85a | The host stays up and comes back: measured on the host | todo | | | | | | n/a | | On the host, with the owner's go-ahead for each step, beside E3 and E6. Its result fixes the rows and the door of R-332 |
 | E1 | Provider contract | todo | | | | | | n/a | | Needs model API keys and a spending ceiling |
 | E3 | Browser on the locked host | todo | | | | | | n/a | | Needs the owner's go-ahead for the host |
 | E5 | Connector sign-in | todo | | | | | | n/a | | Needs test accounts, the owner's accounts (read-only) and the list of critical ones; decides whether L17 moves to Phase 3 and how often the Google set-up is done |
@@ -79,6 +80,8 @@ Trial data only. No real account is connected.
 | L45a | Workbooks and documents: read | todo | | | | | | | |  |
 | L48a | Files and pictures: in the apps | todo | | | | | | | |  |
 | L48b | Files and pictures: reading | todo | | | | | | | |  |
+| L87 | Long work, and "not yet" | todo | | | | | | | | After L03, L05, L07 and L14 (R-338, R-339) |
+| L85b | The host stays up and comes back: the build | todo | | | | | | | | Needs L85a. Part of the Phase 2 gate: no real account on a host that does not come back |
 | E21 | Spotlight from the sandboxed Mac app | todo | | | | | | n/a | | Half a day, when L35a exists; decides whether L47b is built |
 | E13 | A hosted installation beside the operator's own | todo | | | | | | n/a | | Needs the owner as administrator of the host for about an hour and one restart, a second test private network and real test devices. Invented data. An open question is a no |
 | L70a | Hosted installation: the host side | todo | | | | | | | | Never before a ready lane of the owner's own phase (R-251). Invented data and a fake model |
@@ -94,6 +97,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L16 | Search and fetch | todo | | | | | | | | |
 | L13b | The outbound path | todo | | | | | | | | The first code that can send anything |
 | L19a | Scheduler | todo | | | | | | | | |
+| L27 | Skills and self-improvement | todo | | | | | | | | After L19a, in Phase 3 (R-341). The scheduled learn loop is built last in the lane |
 | L19b | Triggers | todo | | | | | | | | |
 | L20b | Mail: send and watch | todo | | | | | | | | |
 | L21 | Calendar and contacts | todo | | | | | | | | |
@@ -116,6 +120,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L47a | Find a document: host and services | todo | | | | | | | |  |
 | L47b | Find a document: the owner's Mac | todo | | | | | | | | Built only when E21 says yes |
 | L45c | Workbooks and documents: online sheets | todo | | | | | | | | Last in the phase |
+| L86 | Updates from elsewhere, with a way back | todo | | | | | | | | Before the gate "Daily" (R-334). L33 runs its tests again |
 
 ## Phase 4: browser, the view, sign-in and documents
 
@@ -135,6 +140,7 @@ E16 must be `done` before L54, and E12 before L52a. L54 and L17 are built and ga
 | L43a | Money: views | todo | | | | | | | | A provider spike first |
 | L46a | Web errands: a prepared form | todo | | | | | | | | Needs L42c |
 | L46b | Web errands: long forms | todo | | | | | | | | Days B and D of 06, section 4.16, pass here |
+| L41b | Pages and small apps of a system | todo | | | | | | | | After L41a, on L09b and L35a (R-341) |
 | E11 | A Mac of its own on the host | todo | | | | | | n/a | | On the host, with the owner's go-ahead for each step. Part of no gate; must be `done` before L60a |
 
 ## Phase 5: phone polish and extension
@@ -147,8 +153,6 @@ Ends with the milestone "Extended".
 | L25b | Phone app, full: work views | todo | | | | | | | | |
 | L26 | Voice | todo | | | | | | | | |
 | L35b | Mac app: what a Mac does better | todo | | | | | | | | |
-| L41b | Pages and small apps of a system | todo | | | | | | | | |
-| L27 | Skills and self-improvement | todo | | | | | | | | The scheduled learn loop is built last in the lane |
 | L28b | Plug-ins | todo | | | | | | | | Executable parts stay off until L31 turns them on |
 | L25c | Phone app, full: optional surfaces | todo | | | | | | | | Built only if the owner asks; otherwise `dropped` |
 | L51b | Documents: Word templates, decks, forms, the returned signed file | todo | | | | | |  | |  |
@@ -219,6 +223,11 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 | 60 | Go-ahead for spike E11 on the host, one step at a time; one download of Apple's restore image and 90 GB of free disk while it runs; ten minutes at the host's own screen; the picture opened once on the phone | E11 |
 | 61 | Confirmation of Apple's licence sentence for a macOS guest, shown in Xinu Host before the first guest is made: personal, non-commercial use on a Mac the owner owns | L60a |
 | 62 | Only if E11 fails, or the host's memory allows no guest: whether to give the bot a second Mac of its own. The owner has none for it now, and no Apple Account for the bot | L60 |
+| 85 | Go-ahead for L85a on the host, one step at a time: about an hour at the Mac, two restarts, the lid closed for a day, and a second network to sign in from | L85a |
+| 86 | The choice of R-332, point 7: keep disk encryption with no automatic login (recommended; a restart then needs the sign-ins, from elsewhere only through the door L85a finds), or let the Mac sign in by itself. And whether a second device at home can be reached, for the unlock after a power cut with an empty battery | L85b, the Phase 2 gate |
+| 87 | A second device that can approve, before the first real account: the Mac app with Touch ID, or a second phone (R-333) | L35a, the Phase 2 gate |
+| 88 | For a hosted person: where their sealed backup sets go (the operator's own destination is offered first), and their one word "Keep my bot current" (R-342) | L70b |
+| 89 | The owner's journeys of `06-verification.md`, section 4.27, run at each gate; those marked "away" with the phone on mobile data and the Mac on another network | Every phase gate from 1 on |
 
 ## Notes for the next session
 
@@ -226,3 +235,8 @@ Plan version 5 adds freedom inside a balance (R-153 to R-169, D45, D46). No lane
 builds it after they are merged, and lane L43 holds everything about money. The names they add wait in
 `07-contracts.md`, section 13. L41 builds the systems a bot makes. L44 is named in `05-build-plan.md`, section 6, and gets its row here with its
 brief.
+
+The plan was then judged as one product (R-330 to R-343, D107 to D111): thirty journeys of the owner are the
+acceptance table of `06-verification.md`, section 4.27. L85 to L87 are new, L27 is in Phase 3 and L41b in Phase 4.
+What the lanes in work take in now is `CHANGES.md`, entry 181. The way to the host is built into the apps and the daemon, as the owner chose; spike E22 measures it and writes the
+change, and the journeys OJ5 to OJ10 are open until then.
