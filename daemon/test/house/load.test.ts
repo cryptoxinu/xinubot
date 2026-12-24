@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HouseActAnswer } from '@xinu/proto';
@@ -14,6 +12,7 @@ import { until } from '../support/model-lab.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { fakeHouse } from './support/fake-house.ts';
 import { lines, secrets } from './support/program.ts';
+import { usageOf } from './support/usage.ts';
 import { act, now, pair, withHouse } from './support/with-daemon.ts';
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -61,20 +60,6 @@ test('house.bench: of 1,000 taps on a device of 100 ms, 95 in 100 are done in 30
   );
   assert.equal(row?.['n'], 1_000);
 });
-
-/** What a process has used of a processor, in milliseconds, and what it holds, in megabytes. */
-function usageOf(pid: number): { cpu: number; rss: number } {
-  if (process.platform === 'linux') {
-    // Of 100 ticks a second, after the name of the program, which can hold anything.
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]?.split(' ') ?? [];
-    const rss = /VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, 'utf8'))?.[1];
-    return { cpu: (Number(stat[11]) + Number(stat[12])) * 10, rss: Number(rss) / 1024 };
-  }
-  const out = execFileSync('ps', ['-o', 'rss=,time=', '-p', String(pid)], { encoding: 'utf8' }).trim();
-  const [rss = '', time = ''] = out.split(/\s+/);
-  const [minutes = 0, seconds = 0] = time.split(':').map(Number);
-  return { cpu: (minutes * 60 + seconds) * 1000, rss: Number(rss) / 1024 };
-}
 
 test('house.idle: with 40 devices that rest, nobody asks them anything, and the program is small (rules 21, 33)', async (t) => {
   const STILL_MS = 30_000;
