@@ -23,7 +23,23 @@ export interface ConfiguredProvider {
   auth?: 'api_key' | 'none';
   keyName?: string;
   models?: ConfiguredModel[];
+  /** A name of the owner's for the limit that this sign-in draws on. Two with one name share it. */
+  allowance?: string;
 }
+/**
+ * The same for the owner's plan at a vendor, which only the vendor's own program uses. It holds no key, no token and no
+ * path to a login: that program has its sign-in, and nothing here reads it.
+ */
+export interface ConfiguredPlan {
+  slug: string;
+  kind: 'plan_login';
+  runtime: PlanRuntime;
+  models: ConfiguredModel[];
+  allowance?: string;
+}
+/** The programs of vendors that this daemon can drive on the owner's plan. */
+export const PLAN_RUNTIMES = ['claude'] as const;
+export type PlanRuntime = (typeof PLAN_RUNTIMES)[number];
 export interface ConfiguredModel {
   id: string;
   contextTokens: number;
@@ -223,6 +239,11 @@ export interface QuotaCount {
 export interface ProfileState {
   provider: string;
   profile: string;
+  kind: 'endpoint' | 'plan_login';
+  /** The program that uses a plan sign-in. */
+  runtime?: PlanRuntime;
+  /** The name that the owner gave to the limit it draws on. */
+  allowance?: string;
   /** The first of these that is true; `cooling` is also said when the vendor as a whole is out. */
   state: 'ok' | 'cooling' | 'quota' | 'sign_in_lost' | 'paused';
   /** When the last hold ends, whatever the state. */
@@ -262,6 +283,8 @@ export interface ModelControl {
   profiles(): ProfileState[];
   /** What one profile offers. Two of one provider can differ. */
   models(profile: string): ModelInfo[];
+  /** The program that has to run a turn on this entry, or null for a request of the daemon's own. */
+  runtimeOf(ref: ModelRef): PlanRuntime | null;
   /** The chain with its profiles written out: an entry without one stands for each of its provider's, in order. */
   choices(chain: readonly ModelRef[], policy: ContextPolicy): Choice[];
   health(): ModelHealth[];

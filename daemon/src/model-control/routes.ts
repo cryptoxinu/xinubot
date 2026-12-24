@@ -18,7 +18,8 @@ import { XinuError } from '../errors.ts';
 import type { BotList } from '../gateway/ports.ts';
 import type { AllowedChain, ModelControl } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
-import { mount } from '../routes.ts';
+import type { Tx } from '../store/index.ts';
+import { type RouteInput, mount } from '../routes.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
 import { NONE } from '../tools/labels.ts';
 import { previewEveryone } from './everyone.ts';
@@ -28,7 +29,8 @@ import type { Resolved, Role, ScopeKind, Selection } from './types.ts';
 import { usageView } from './usage-view.ts';
 
 export interface RoutesDeps {
-  store: () => SelectionStore;
+  /** The choices inside the transaction of the route. */
+  store: (t: Tx) => SelectionStore;
   resolve: (a: ResolveInput) => Resolved;
   control: () => ModelControl;
   allowed: () => AllowedChain;
@@ -49,27 +51,30 @@ function asConflict(e: unknown): never {
 export function mountRoutes(deps: RoutesDeps): void {
   const { store, resolve, control, clock } = deps;
 
-  mount<{ role: Role; scope: ScopeKind; id?: string; space?: string }, JsonObject>('GET /models/choice', {
-    handle(_t, q) {
-      const key =
-        q.scope === 'everyone'
-          ? { kind: q.scope, role: q.role }
-          : { kind: q.scope, id: q.id ?? '', role: q.role };
-      const current = store().read(key);
-      const resolved = resolve({
-        role: q.role,
-        scopeIds: scopeIdsFor(q.scope, q.id),
-        policy: contextPolicy(NONE, q.space ?? ''),
-      });
-      return { status: 200, response: { current, resolved } as unknown as JsonObject };
+  mount<RouteInput<unknown, { role: Role; scope: ScopeKind; id?: string; space?: string }>, JsonObject>(
+    'GET /models/choice',
+    {
+      handle(t, { query: q }) {
+        const key =
+          q.scope === 'everyone'
+            ? { kind: q.scope, role: q.role }
+            : { kind: q.scope, id: q.id ?? '', role: q.role };
+        const current = store(t).read(key);
+        const resolved = resolve({
+          role: q.role,
+          scopeIds: scopeIdsFor(q.scope, q.id),
+          policy: contextPolicy(NONE, q.space ?? ''),
+        });
+        return { status: 200, response: { current, resolved } as unknown as JsonObject };
+      },
     },
-  });
+  );
 
-  mount<{ role: Role; scope: ScopeKind; id?: string; choice?: Selection }, JsonObject>(
+  mount<RouteInput<{ role: Role; scope: ScopeKind; id?: string; choice?: Selection }>, JsonObject>(
     'POST /models/choice',
     {
-      handle(_t, q) {
-        const s = store();
+      handle(t, { body: q }) {
+        const s = store(t);
         const choice = q.choice ?? null;
         if (q.scope === 'everyone') s.everyone(q.role, choice);
         else if (q.scope === 'bot') s.setBot(need(q.id, 'a bot'), q.role, choice);
@@ -85,24 +90,27 @@ export function mountRoutes(deps: RoutesDeps): void {
     },
   );
 
-  mount<{ role: Role; choice: Selection; keepPerBot: boolean }, JsonObject>('POST /models/everyone/preview', {
-    handle(t, q) {
-      const plan = previewEveryone(q.role, q.choice, { keepPerBot: q.keepPerBot }, botDeps(t, deps));
-      return {
-        status: 200,
-        response: { revision: plan.revision, changes: plan.changes } as unknown as JsonObject,
-      };
+  mount<RouteInput<{ role: Role; choice: Selection; keepPerBot: boolean }>, JsonObject>(
+    'POST /models/everyone/preview',
+    {
+      handle(t, { body: q }) {
+        const plan = previewEveryone(q.role, q.choice, { keepPerBot: q.keepPerBot }, botDeps(t, deps));
+        return {
+          status: 200,
+          response: { revision: plan.revision, changes: plan.changes } as unknown as JsonObject,
+        };
+      },
     },
-  });
+  );
 
-  mount<{ role: Role; choice: Selection; keepPerBot: boolean; revision: number }, JsonObject>(
+  mount<RouteInput<{ role: Role; choice: Selection; keepPerBot: boolean; revision: number }>, JsonObject>(
     'POST /models/everyone/apply',
     {
-      handle(t, q) {
+      handle(t, { body: q }) {
         // Recompute the plan from the same inputs (deterministic), then apply it against the previewed revision.
         const plan = previewEveryone(q.role, q.choice, { keepPerBot: q.keepPerBot }, botDeps(t, deps));
         try {
-          const applied = store().apply(q.revision, plan.writes);
+          const applied = store(t).apply(q.revision, plan.writes);
           return {
             status: 200,
             response: { revision: applied.revision, inverse: applied.inverse } as unknown as JsonObject,
@@ -114,10 +122,17 @@ export function mountRoutes(deps: RoutesDeps): void {
     },
   );
 
-  mount<{ revision: number; writes: SelectionWrite[] }, JsonObject>('POST /models/everyone/undo', {
-    handle(_t, q) {
+  mount<
+    RouteInput<{ revision: number; writes: (Pick<SelectionWrite, 'key'> & Partial<SelectionWrite>)[] }>,
+    JsonObject
+  >('POST /models/everyone/undo', {
+    handle(t, { body: q }) {
       try {
-        const applied = store().apply(q.revision, q.writes);
+        const applied = store(t).apply(
+          q.revision,
+          // Over the wire a row is cleared by leaving its choice out.
+          q.writes.map(({ key, choice }) => ({ key, choice: choice ?? null })),
+        );
         return { status: 200, response: { revision: applied.revision } };
       } catch (e) {
         return asConflict(e);
@@ -125,7 +140,7 @@ export function mountRoutes(deps: RoutesDeps): void {
     },
   });
 
-  mount<unknown, JsonObject>('GET /models/usage', {
+  mount<RouteInput, JsonObject>('GET /models/usage', {
     handle(t) {
       const now = clock.now();
       const zone = ownerZone(t);
@@ -152,7 +167,7 @@ function botDeps(t: Parameters<BotList['list']>[0], deps: RoutesDeps): Parameter
   const spaceByBot = new Map(rows.map((b) => [b.slug, b.spaces[0]]));
   return {
     bots: () => rows.map((b) => b.slug),
-    store: deps.store(),
+    store: deps.store(t),
     spaceOf: (bot) => spaceByBot.get(bot),
   };
 }

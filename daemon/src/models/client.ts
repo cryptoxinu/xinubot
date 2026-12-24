@@ -10,7 +10,7 @@ import { type Failure, classify, movesOn, retryable } from './errors.ts';
 import type { Health } from './health.ts';
 import { type Clean, placeMarks, redactRequest, sealState, targetOf, toWire } from './outbound.ts';
 import { IMAGE_TOKENS, PLAIN_RATIO, type PriceBook } from './prices.ts';
-import type { Profile } from './profiles.ts';
+import type { EndpointProfile, Profile } from './profiles.ts';
 import { quietLog } from './quiet-log.ts';
 import { type ShapeCheck, isPlain, shapeCheck } from './schema.ts';
 import { Changed, type Made, Passed, type Ticket, TicketDesk, Unsettled } from './ticket.ts';
@@ -305,7 +305,7 @@ export class FallbackClient implements ModelClient {
   }
 
   /** What was sent counts in full, unless its cost is known, or its end is free or taken to be. */
-  #bill(p: Profile, transport: Transport, finish: Finish | null, { quote, held }: Ticket): Bill {
+  #bill(p: EndpointProfile, transport: Transport, finish: Finish | null, { quote, held }: Ticket): Bill {
     const usage = finish?.usage ?? NOTHING;
     const end = {
       ...{ status: transport.failure?.status ?? null },
@@ -464,7 +464,7 @@ export class FallbackClient implements ModelClient {
     catalogue.confirm(p, model, before.denial);
   }
 
-  #failureOf(transport: Transport, e: unknown, p: Profile): Failure {
+  #failureOf(transport: Transport, e: unknown, p: EndpointProfile): Failure {
     if (transport.refused !== null) {
       const { refused } = transport;
       if (!(refused instanceof XinuError)) this.#o.log().error('models.gate', refused);

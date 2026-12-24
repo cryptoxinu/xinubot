@@ -99,7 +99,7 @@ export function modelControlModule(): DaemonModule {
       });
 
       mountRoutes({
-        store,
+        store: (t) => (made ??= new SqliteSelectionStore(h.store, clock)).within(t),
         resolve: port.resolve,
         control,
         allowed,

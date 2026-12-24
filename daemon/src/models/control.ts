@@ -49,7 +49,9 @@ export function control(o: {
         const [own, shared] = [credit(p.profile), credit(null)];
         const quota = inForce(client.quota.get(profileKey(p)), o.clock.now());
         return {
-          ...{ provider: p.provider, profile: p.profile, ...stateOf(p) },
+          ...{ provider: p.provider, profile: p.profile, kind: p.kind, ...stateOf(p) },
+          ...(p.kind === 'plan_login' ? { runtime: p.runtime } : {}),
+          ...(p.allowance === null ? {} : { allowance: p.allowance }),
           ...(quota === null ? {} : { quota }),
           ...(own === undefined ? {} : { creditLeftMicro: own }),
           ...(shared === undefined ? {} : { sharedCreditLeftMicro: shared }),
@@ -59,6 +61,10 @@ export function control(o: {
     models(profile) {
       const p = o.profiles.read().profiles.find((x) => x.profile === profile);
       return p === undefined ? [] : o.catalogue.modelsOf(p);
+    },
+    runtimeOf(ref) {
+      const p = o.profiles.find(ref);
+      return p?.kind === 'plan_login' ? p.runtime : null;
     },
     choices: (chain, policy) => o.chain.choices(chain, policy),
     health: () => o.health.list(),
