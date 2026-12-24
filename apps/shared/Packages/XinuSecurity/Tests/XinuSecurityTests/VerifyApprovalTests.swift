@@ -25,6 +25,32 @@ private func grant(_ content: ActionContent) -> GrantBody {
     notAfter: start.millis + 1_000_000, epoch: 4, deviceId: "", nonce: "")
 }
 
+/// The everyday sheet: one term that was signed before, and the one that answers this question.
+private func sheet(
+  _ new: GrantBody? = nil, change: (inout MandateOffer) -> Void = { _ in }
+) throws -> MandateOffer {
+  var before = grant(content())
+  (before.grantId, before.mandateId, before.epoch) = ("grt_0", "man_1", 3)
+  (before.operation, before.coversTainted) = ("archive", true)
+  var fresh = new ?? grant(content())
+  fresh.mandateId = "man_1"
+  let digest = sha256Hex(try canonicalJson(before))
+  var offer = MandateOffer(
+    pendingId: "prp_1", why: .fromNowOn, baseRevision: 1,
+    sheet: MandateBody(
+      expiresAt: start.millis, epoch: 4, deviceId: "", nonce: "", pendingId: "prp_1",
+      mandateId: "man_1", version: 1, baseRevision: 1, bot: "sage", space: "personal",
+      everyday: true, purpose: "What Sage may do", purposeBy: .owner, grants: [digest, ""],
+      reach: MandateReach(uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0),
+      balance: MandateBalance(modelDayMicro: 1, modelMonthMicro: 2), report: .brief, awayDays: 3,
+      notAfter: start.millis + 1_000_000),
+    terms: [
+      MandateTerm(grant: before, digest: digest), MandateTerm(grant: fresh, switches: [.tainted]),
+    ], changes: [], bounds: [])
+  change(&offer)
+  return offer
+}
+
 private func card(
   text: String = "See you at seven.", createdBy: CardFields.CreatedBy = .engine,
   run: RunId? = nil,
@@ -36,7 +62,7 @@ private func card(
     machine: "host", payload: text, digestInput: try canonicalJson(content),
     expiresAt: start.millis + 600_000, epoch: 4, policyVersion: 9, rule: "Mail asks first",
     floor: false, earlier: [], choices: [.once, .always, .never, .deny], grant: grant(content),
-    covers: [.tainted])
+    selection: try sheet(), covers: [.tainted])
   change(&body)
   return CardRecord(
     id: "crd_1", threadId: "thr_1", runId: run, state: .open, createdBy: createdBy,
@@ -72,6 +98,57 @@ private func card(
     }
     #expect(throws: VerifyError.grantMismatch) {
       try verify(card { $0.grant?.coversTainted = true })
+    }
+  }
+
+  @Test func refusesASheetThatDoesNotHoldItsTerms() throws {
+    let forged: [(inout MandateOffer) -> Void] = [
+      { $0.pendingId = "prp_2" }, { $0.baseRevision = 2 }, { $0.terms.removeLast() },
+      { $0.terms[0].grant.notAfter += 1 }, { $0.terms[0].digest = sha256Hex("x") },
+      { $0.sheet.grants[0] = sha256Hex("x") }, { $0.terms[1].grant.mandateId = "man_2" },
+      { $0.terms[1].grant.bot = "other" }, { $0.terms[1].grant.space = "work" },
+      { $0.terms[1].grant.epoch = 3 }, { $0.terms[1].grant.grantId = "grt_0" },
+      { $0.terms[1].grant.coversDisclosure = true }, { $0.terms[1].grant.scope = .task },
+      {
+        $0.terms = []
+        $0.sheet.grants = []
+      },
+    ]
+    for (index, change) in forged.enumerated() {
+      let offer = try sheet(change: change)
+      #expect(throws: VerifyError.sheetMismatch, "\(index)") {
+        try verify(card { $0.selection = offer })
+      }
+    }
+    // One that holds together and is of another bot, or does not answer the question.
+    var other = grant(content())
+    other.operation = "label"
+    let wrong = try sheet(other)
+    #expect(throws: VerifyError.sheetMismatch) { try verify(card { $0.selection = wrong }) }
+    let plain = try sheet { $0.sheet.everyday = false }
+    #expect(throws: VerifyError.sheetMismatch) { try verify(card { $0.selection = plain }) }
+    // Without a sheet, or with a full one, "from now on" is not offered.
+    #expect(try !verify(card { $0.selection = nil }).choices.contains(.always))
+    let full = try verify(
+      card {
+        $0.selection = wrong
+        $0.choices = [.once, .deny]
+      })
+    #expect(full.choices == [.once, .deny] && full.selection != nil)
+  }
+
+  @Test func onlyTheEngineDrawsSheets() throws {
+    let offer = try sheet { $0.sheet.everyday = false }
+    func card(_ by: CardFields.CreatedBy, _ offers: [MandateOffer]) -> CardRecord {
+      CardRecord(
+        id: "crd_1", threadId: "thr_1", state: .open, createdBy: by,
+        body: .mandate(MandateCard(offers: offers)))
+    }
+    #expect(try verify(mandates: card(.engine, [offer])).map(\.id) == ["prp_1"])
+    #expect(throws: VerifyError.wrongCreator) { try verify(mandates: card(.bot, [offer])) }
+    #expect(throws: VerifyError.notASheet) { try verify(mandates: card(.engine, [])) }
+    #expect(throws: VerifyError.sheetMismatch) {
+      try verify(mandates: card(.engine, [offer, offer]))
     }
   }
 
@@ -111,7 +188,29 @@ private func card(
       signer: try vault.makeApprovalKey(keys), deviceId: "dev_1", epoch: epoch, now: { date })
   }
 
-  @Test func signsApprovalAndGrantUnderOnePrompt() async throws {
+  /// The new terms and the sheet that names them, in the order in which they were shown.
+  private func holds(
+    _ selection: MandateSelection, _ offer: MandateOffer, by key: String
+  ) throws -> (sheet: MandateBody, terms: [GrantBody]) {
+    #expect(verifySignature(selection.sheet.body, selection.sheet.signature, key))
+    let terms = try selection.terms.map { term -> GrantBody in
+      #expect(verifySignature(term.body, term.signature, key))
+      guard case .grant(let body) = try parseSignedBody(term.body, expected: [.grant]) else {
+        throw VerifyError.grantMismatch
+      }
+      return body
+    }
+    guard
+      case .owner(.mandate(let sheet)) = try parseSignedBody(
+        selection.sheet.body, expected: [.mandate])
+    else { throw VerifyError.notASheet }
+    var signed = selection.terms.map { sha256Hex($0.body) }[...]
+    #expect(sheet.grants == offer.terms.map { $0.digest ?? signed.removeFirst() })
+    #expect(signed.isEmpty && selection.pendingId == offer.pendingId)
+    return (sheet, terms)
+  }
+
+  @Test func signsApprovalAndSheetUnderOnePrompt() async throws {
     // A review of 61 seconds: the grant is dated when it is signed.
     _ = vault.makeDeviceKey(keys)
     let later = start.addingTimeInterval(61)
@@ -120,14 +219,42 @@ private func card(
     #expect(vault.state.withLock { $0.prompts } == ["Send"])
     let key = try #require(try vault.signers(keys).approval).publicKey
     #expect(verifySignature(signed.authority.body, signed.authority.signature, key))
-    let authority = try #require(signed.grant)
-    #expect(verifySignature(authority.body, authority.signature, key))
-    guard case .grant(let body) = try parseSignedBody(authority.body, expected: [.grant]) else {
-      Issue.record("no grant")
-      return
+    #expect(signed.grant == nil)
+    let (sheet, terms) = try holds(#require(signed.selection), self.sheet(), by: key)
+    #expect(terms.count == 1 && terms[0].issuedAt == later.millis)
+    #expect(terms[0].deviceId == "dev_1" && terms[0].coversTainted && !terms[0].coversDisclosure)
+    #expect(sheet.deviceId == "dev_1" && sheet.expiresAt == later.millis + 300_000)
+    #expect(Set([sheet.nonce, terms[0].nonce]).count == 2)
+  }
+
+  private func sheet() throws -> MandateOffer { try XinuSecurityTests.sheet() }
+
+  @Test func signsEverySheetOfACardUnderOnePrompt() async throws {
+    _ = vault.makeDeviceKey(keys)
+    let offers = try ["a", "b"].map { name in
+      try XinuSecurityTests.sheet {
+        ($0.pendingId, $0.sheet.pendingId) = (name, name)
+        $0.terms[1].grant.grantId = "grt_\(name)"
+      }
     }
-    #expect(body.issuedAt == later.millis)
-    #expect(body.deviceId == "dev_1" && body.coversTainted && !body.coversDisclosure)
+    let sheets = try offers.map { try verify($0) }
+    let signed = try await gate().select(sheets, covering: ["grt_b": [.tainted]], reason: "Allow")
+    #expect(vault.state.withLock { $0.prompts } == ["Allow"])
+    let key = try #require(try vault.signers(keys).approval).publicKey
+    #expect(signed.count == 2)
+    #expect(try !holds(signed[0], offers[0], by: key).terms[0].coversTainted)
+    #expect(try holds(signed[1], offers[1], by: key).terms[0].coversTainted)
+    // More than was offered, no sheet at all, and one from before a restore.
+    await #expect(throws: GateError.notOffered) {
+      try await gate().select(sheets, covering: ["grt_a": [.disclosure]], reason: "")
+    }
+    await #expect(throws: GateError.notOffered) {
+      try await gate().select([], covering: [:], reason: "")
+    }
+    await #expect(throws: GateError.otherEpoch) {
+      try await gate(epoch: 5).select(sheets, covering: [:], reason: "")
+    }
+    #expect(vault.state.withLock { $0.prompts.count } == 1)
   }
 
   @Test func whatIsSignedForATaskIsWhatWasShown() async throws {

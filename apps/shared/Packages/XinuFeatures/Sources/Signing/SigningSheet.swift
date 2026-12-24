@@ -74,6 +74,16 @@ struct SigningSheet: View {
           now: workspace.now(), saysCovers: true)
       }
     case .owner(let body, let change): OwnerContent(body: body, change: change)
+    case .mandate(let sheets):
+      ForEach(sheets) { sheet in
+        let bot = bots.first { $0.slug == sheet.sheet.bot }?.name ?? sheet.sheet.bot
+        Text(MarkedText.attributed(MandateWords.title(sheet.offer, bot: bot))).exactly()
+          .font(Letters.seal).accessibilityAddTraits(.isHeader)
+        MandateContent(sheet: sheet, bot: bot, now: workspace.now()) { term, kind in
+          Binding(
+            get: { model.covers(term, kind) }, set: { model.set(term, kind, $0) })
+        }
+      }
     }
   }
 
@@ -162,6 +172,24 @@ private struct DecisionContent: View {
     }
     if model.standingChoices.count > 1 { howLong }
     if let grant = model.grant { grantPanel(grant) }
+    if let sheet = approval.selection {
+      let name = bot?.name ?? content.bot
+      if model.choice == .always {
+        Text(MarkedText.attributed("It goes on the list of what \(name) may do without asking"))
+          .exactly().font(Letters.strong).accessibilityAddTraits(.isHeader)
+        MandateContent(
+          sheet: sheet, bot: name, now: now(), shownAbove: approval.term?.grant.grantId)
+      } else if !approval.choices.contains(.always) {
+        VStack(alignment: .leading, spacing: Space.s) {
+          Text(MarkedText.attributed("The list of what \(name) may do without asking is full."))
+            .exactly().font(Letters.note).foregroundStyle(Tint.quiet)
+          QuietButton("Take something off", .line, id: "signing.mandates") {
+            model.dismiss()
+            Task { await stage.perform(.open(surface: MandatesSurface.id, [:]), card: nil) }
+          }
+        }
+      }
+    }
   }
 
   @ViewBuilder private var payload: some View {
@@ -265,7 +293,7 @@ private struct DecisionContent: View {
 }
 
 /// A name with its value, marks included.
-private struct SignedField: View {
+struct SignedField: View {
   let name: Text
   let value: String
 
@@ -289,7 +317,7 @@ private struct SignedField: View {
   }
 }
 
-private struct SheetWarning: View {
+struct SheetWarning: View {
   let words: LocalizedStringKey
 
   init(_ words: LocalizedStringKey) { self.words = words }
@@ -299,7 +327,7 @@ private struct SheetWarning: View {
   }
 }
 
-private struct Panel<Content: View>: View {
+struct Panel<Content: View>: View {
   @ViewBuilder let content: Content
 
   var body: some View {
@@ -310,7 +338,7 @@ private struct Panel<Content: View>: View {
   }
 }
 
-private struct GrantPanel<More: View>: View {
+struct GrantPanel<More: View>: View {
   let grant: GrantBody
   let bot: String?
   let now: Date

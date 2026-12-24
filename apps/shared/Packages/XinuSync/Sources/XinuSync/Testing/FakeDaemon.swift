@@ -97,6 +97,10 @@
     private var prepared: [ActionId: FakePolicy.Offer] = [:]
     private var claim: (key: String, approval: String?, id: DeviceId, said: Bool)?
     private var needsLedger: Set<String> = []
+    /// What the bots may do alone.
+    public var mandates: [MandateView] = []
+    /// Sheets that wait without a card.
+    public var drafts: [MandateOffer] = []
     public private(set) var ledgers: [[ClientEntry]] = []
     private var nonces: Set<String> = []
     private var answers: [String: (digest: String, data: Data)] = [:]
@@ -438,6 +442,9 @@
             stateSeq: isLast ? stateSeq : page.last?.stateSeq ?? 0, entries: page, more: !isLast))
       case ("PUT", "state", _): return try putState(words[1], read(StatePut.self, body), device)
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
+      case ("GET", "mandates", 1):
+        let asked = cards.filter { $0.state == .open }.flatMap { offers(on: $0) }
+        return try json(MandatesAnswer(mandates: mandates, waiting: drafts + asked))
       case ("GET", "threads", 3):
         if broken == .emptyHistory { return try json(ThreadEventsPage(events: [], more: true)) }
         let before = number("before") ?? .max
@@ -546,10 +553,78 @@
           signed.actionId == words[1]
         else { throw refusal(.approvalMismatch) }
       case ("devices", "revoke"): try drop(words[1])
+      case ("mandates", "confirm"):
+        try confirm(read(MandateConfirmRequest.self, body).selections, device)
+      case ("mandates", "stop"):
+        try changeMandate(words[1]) { [now] in
+          ($0.state, $0.stoppedAt) = (.stopped, now().millis)
+        }
+      case ("mandates", "shrink"):
+        let request = try read(MandateShrinkRequest.self, body)
+        try changeMandate(words[1], at: request.baseRevision) { mandate in
+          mandate.terms.removeAll { request.remove?.contains($0.grant.grantId) == true }
+          if mandate.terms.isEmpty { (mandate.state, mandate.why) = (.suspended, "no_terms") }
+        }
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       default: break
       }
       return Data("{}".utf8)
+    }
+
+    private func offers(on card: CardRecord) -> [MandateOffer] {
+      if case .mandate(let body) = card.body { body.offers } else { [] }
+    }
+
+    /// All of them or none. A card is done when none of its sheets waits any more.
+    private func confirm(_ selections: [MandateSelection], _ device: DeviceId) throws {
+      let open = cards.filter { $0.state == .open && !offers(on: $0).isEmpty }
+      let waiting = drafts + open.flatMap { offers(on: $0) }
+      var next = policy
+      let signed = try selections.map { selection in
+        guard let offer = waiting.first(where: { $0.pendingId == selection.pendingId }) else {
+          throw refusal(.notFound)
+        }
+        return (
+          try next.take(selection, as: offer, by: device, epoch: epoch, at: now().millis), offer
+        )
+      }
+      guard !signed.isEmpty else { throw refusal(.invalidArgument) }
+      policy = next
+      for (sheet, offer) in signed { keep(sheet, offer) }
+      let done = Set(selections.map(\.pendingId))
+      drafts.removeAll { done.contains($0.pendingId) }
+      for card in open where offers(on: card).allSatisfy({ done.contains($0.pendingId) }) {
+        resolve(card.id, by: device)
+      }
+    }
+
+    private func keep(_ sheet: MandateBody, _ offer: MandateOffer) {
+      let view = MandateView(sheet, offer.terms.map(\.grant), at: now().millis)
+      mandates.removeAll { $0.mandateId == view.mandateId }
+      mandates.append(view)
+      tell(view)
+    }
+
+    private func tell(_ view: MandateView) {
+      append(
+        .mandateChanged(
+          MandateChanged(
+            mandateId: view.mandateId, bot: view.bot, space: view.space, revision: view.revision,
+            state: view.state, notAfter: view.notAfter)), in: nil)
+    }
+
+    private func changeMandate(
+      _ id: MandateId, at revision: Int? = nil, _ change: (inout MandateView) -> Void
+    ) throws {
+      guard let index = mandates.firstIndex(where: { $0.mandateId == id }) else {
+        throw refusal(.notFound)
+      }
+      guard revision == nil || revision == mandates[index].revision else {
+        throw refusal(.conflict)
+      }
+      change(&mandates[index])
+      mandates[index].revision += 1
+      tell(mandates[index])
     }
 
     private func proposal(in card: CardRecord) -> ProposalId? {
@@ -676,8 +751,9 @@
         offer = FakePolicy.Offer(body, run: card.runId)
       }
       guard let offer else { throw refusal(.notFound) }
-      try policy.decide(
+      let sheet = try policy.decide(
         action, offer, request, by: device, epoch: epoch, at: now().millis, isActive: isActive)
+      if let sheet, let selection = offer.selection { keep(sheet, selection) }
       prepared[action] = nil
       append(
         .approvalResolved(

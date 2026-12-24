@@ -102,7 +102,7 @@ public final class Catalog {
       let kind = module.kind.rawValue
       if modules[kind] == nil { modules[kind] = module } else { problems.append(.twoModules(kind)) }
     case .part(let id, let kind, let actions):
-      if kind == .approval || kind == .grantRenewal {
+      if [.approval, .grantRenewal, .mandate].contains(kind) {
         problems.append(.partOnSignedKind(id))
       } else if parts.contains(where: { $0.id == id }) {
         problems.append(.twoParts(id))
@@ -158,7 +158,8 @@ public final class Catalog {
   static func creators(of body: CardRecord.Body) -> [CardFields.CreatedBy] {
     switch body {
     case .text, .question, .file, .progress, .table, .trip, .digest: [.bot]
-    case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker:
+    case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker,
+      .mandate:
       [.engine]
     case .view: [.bot, .engine]
     case .unknown: []

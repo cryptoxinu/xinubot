@@ -13,6 +13,9 @@ public enum VerifyError: Error, Equatable {
   case targetMismatch
   case digestMismatch
   case grantMismatch
+  case notASheet
+  /// A sheet that does not hold the terms that it shows.
+  case sheetMismatch
 }
 
 /// An action whose content was hashed on this device. The signing sheet draws from this and from nothing else.
@@ -26,6 +29,8 @@ public struct VerifiedApproval: Sendable, Equatable {
   /// The task that asks. "For this task" is offered only when it is known, for the grant names it.
   public let runId: RunId?
   private let grant: GrantBody?
+  /// The sheet that "from now on" signs too (L42c, rule 23). On a full one that decision is not offered.
+  public let selection: VerifiedOffer?
   public let covers: [GrantSwitch]
   public let policyVersion: Int
   public let epoch: Int
@@ -38,8 +43,8 @@ public struct VerifiedApproval: Sendable, Equatable {
 
   fileprivate init(
     actionId: ActionId, digest: Sha256, content: ActionContent, payload: Data,
-    choices: [ApprovalDecision], runId: RunId?, grant: GrantBody?, covers: [GrantSwitch],
-    policyVersion: Int,
+    choices: [ApprovalDecision], runId: RunId?, grant: GrantBody?, selection: VerifiedOffer?,
+    covers: [GrantSwitch], policyVersion: Int,
     epoch: Int, expiresAt: Millis, floor: Bool, rule: String, taintSource: String?,
     disclosure: String?, earlier: [EarlierCopy]
   ) {
@@ -47,12 +52,16 @@ public struct VerifiedApproval: Sendable, Equatable {
     self.digest = digest
     self.content = content
     self.payload = payload
-    let standing: Set<ApprovalDecision> = [.task, .always]
     self.choices = choices.filter {
-      !standing.contains($0) || (!floor && grant != nil && ($0 != .task || runId != nil))
+      switch $0 {
+      case .task: !floor && grant != nil && runId != nil
+      case .always: !floor && selection != nil
+      default: true
+      }
     }
     self.runId = runId
     self.grant = floor ? nil : grant
+    self.selection = floor ? nil : selection
     self.covers = covers
     self.policyVersion = policyVersion
     self.epoch = epoch
@@ -65,22 +74,31 @@ public struct VerifiedApproval: Sendable, Equatable {
   }
 
   /// The permission that a decision signs too, in the form in which it is shown and signed. Nil when it makes none.
-  /// The daemon offers it as a standing one, and "for this task" narrows it to the task (rule 15).
+  /// "For this task" narrows the one of the card to the task (rule 15), and "from now on" is a term of the sheet.
   public func grant(
     for decision: ApprovalDecision, covering: Set<GrantSwitch> = []
   ) -> GrantBody? {
-    guard choices.contains(decision), var grant else { return nil }
-    switch decision {
-    case .always: break
-    case .task:
-      grant.scope = .task
-      grant.runId = runId
-    default: return nil
-    }
+    guard choices.contains(decision) else { return nil }
+    if decision == .always { return term?.grant(covering: covering) }
+    guard decision == .task, var grant else { return nil }
+    grant.scope = .task
+    grant.runId = runId
     grant.coversTainted = covering.contains(.tainted)
     grant.coversDisclosure = covering.contains(.disclosure)
     return grant
   }
+
+  /// What the owner may turn on with a decision.
+  public func switches(for decision: ApprovalDecision) -> [GrantSwitch] {
+    switch decision {
+    case .task: covers
+    case .always: term?.switches ?? []
+    default: []
+    }
+  }
+
+  /// The term that answers this same question the next time.
+  public var term: MandateTerm? { selection.flatMap { answering(content, in: $0) } }
 
   /// Nil when the payload is no text, so it cannot be shown in full.
   public var payloadText: String? { String(data: payload, encoding: .utf8) }
@@ -98,9 +116,18 @@ public func verify(_ card: CardRecord, payload fetched: Data? = nil) throws -> V
     body.account == nil || content.target["account"] == body.account.map(JSONValue.string)
   else { throw VerifyError.targetMismatch }
   try check(body.grant, against: content, epoch: body.epoch)
+  let selection = try body.selection.map { try verify($0) }
+  if let selection {
+    let sheet = selection.sheet
+    guard sheet.everyday, sheet.bot == content.bot, sheet.space == content.space,
+      sheet.epoch == body.epoch,
+      !body.choices.contains(.always) || answering(content, in: selection) != nil
+    else { throw VerifyError.sheetMismatch }
+  }
   return VerifiedApproval(
     actionId: body.actionId, digest: sha256Hex(body.digestInput), content: content,
     payload: payload, choices: body.choices, runId: card.runId, grant: body.grant,
+    selection: selection,
     covers: body.covers,
     policyVersion: body.policyVersion, epoch: body.epoch, expiresAt: body.expiresAt,
     floor: body.floor, rule: body.rule, taintSource: body.taintSource,
@@ -115,6 +142,13 @@ private func checkedPayload(
   // The card then holds the name of the blob instead of the text.
   if fetched == nil, inline == expected { throw VerifyError.payloadNeeded(expected) }
   throw VerifyError.payloadMismatch
+}
+
+private func answering(_ content: ActionContent, in sheet: VerifiedOffer) -> MandateTerm? {
+  sheet.fresh.first {
+    $0.grant.tool == content.tool && $0.grant.operation == content.operation
+      && $0.grant.binding == content.binding
+  }
 }
 
 /// A grant may never reach further than the action that is shown with it.
@@ -145,6 +179,7 @@ public func verify(
     actionId: answer.actionId, digest: answer.digest, content: answer.content,
     // The answer names no task, so nothing is offered for one.
     payload: Data(text.utf8), choices: answer.choices, runId: nil, grant: answer.grant,
+    selection: nil,
     covers: answer.covers,
     policyVersion: answer.policyVersion, epoch: answer.epoch, expiresAt: answer.expiresAt,
     floor: answer.floor, rule: rule, taintSource: nil, disclosure: nil, earlier: answer.earlier)

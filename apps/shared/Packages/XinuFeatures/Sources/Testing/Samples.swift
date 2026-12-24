@@ -175,6 +175,7 @@
         choices: [.once, .task, .always, .never, .deny],
         grant: grant(
           content, .account(AccountSubject(account: "me@example.com"))),
+        selection: everyday(content, .account(AccountSubject(account: "me@example.com")), covers),
         covers: covers, expiresIn: minutes)
     }
 
@@ -190,7 +191,8 @@
 
     public func approval(
       _ id: ActionId, _ content: ActionContent, payload: String, rule: String, floor: Bool,
-      choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch] = [],
+      choices: [ApprovalDecision], grant: GrantBody? = nil, selection: MandateOffer? = nil,
+      covers: [GrantSwitch] = [],
       taint: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy] = [],
       expiresIn minutes: Double
     ) -> CardRecord.Body {
@@ -202,7 +204,8 @@
           machine: content.machine, payload: payload,
           digestInput: (try? canonicalJson(content)) ?? "", expiresAt: at(minutes: minutes),
           epoch: epoch, policyVersion: 3, rule: rule, floor: floor, taintSource: taint,
-          disclosure: disclosure, earlier: earlier, choices: choices, grant: grant, covers: covers))
+          disclosure: disclosure, earlier: earlier, choices: choices, grant: grant,
+          selection: selection, covers: covers))
     }
 
     public func challenge(_ reason: String = "The site wants to know that you are a person")
@@ -245,6 +248,89 @@
               replaces: "grt_01JZ000000000000000000000\(index % 10)",
               body: grant(contents[index % 2], subjects[index % 2]))
           }, dueAt: at(minutes: 60 * 24 * 7)))
+    }
+
+    // MARK: Without asking
+
+    /// A sheet that holds its terms: the first `staying` were signed before.
+    public func sheet(
+      _ terms: [GrantBody], staying: Int = 0, switches: [GrantSwitch] = [], number: Int = 1,
+      why: MandateOffer.Why = .new, everyday: Bool = false,
+      purpose: String = "Answer mails about bookings", by writer: MandateBody.PurposeBy = .bot,
+      source: String? = nil, untrusted: Bool? = nil, reach: MandateReach = Self.noReach,
+      changes: [MandateChange] = []
+    ) -> MandateOffer {
+      let id = "man_01JZ000000000000000000000\(number)"
+      let pending = "prp_01JZ000000000000000000000\(number)"
+      let base = staying == 0 ? 0 : 1
+      let all = terms.enumerated().map { index, term in
+        var grant = term
+        grant.mandateId = id
+        grant.grantId = "grt_01JZ00000000000000000\(number)\(1000 + index)"
+        let digest = index < staying ? (try? canonicalJson(grant)).map { sha256Hex($0) } : nil
+        return MandateTerm(
+          grant: grant, digest: digest, switches: digest == nil ? switches : nil,
+          usedToday: grant.perDay == nil ? nil : 2)
+      }
+      return MandateOffer(
+        pendingId: pending, why: why, baseRevision: base,
+        sheet: MandateBody(
+          expiresAt: at(minutes: 5), epoch: epoch, deviceId: "", nonce: "", pendingId: pending,
+          mandateId: id, version: 1, baseRevision: base, bot: "sage", space: "personal",
+          everyday: everyday, purpose: purpose, purposeBy: writer, source: source,
+          grants: all.map { $0.digest ?? "" }, reach: reach,
+          balance: MandateBalance(modelDayMicro: 2_000_000, modelMonthMicro: 20_000_000),
+          report: .brief, awayDays: 3, notAfter: at(minutes: 60 * 24 * 90)),
+        terms: all, changes: changes, bounds: [], source: source, untrusted: untrusted)
+    }
+
+    public static let noReach = MandateReach(
+      uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0)
+
+    /// The list that "from now on" adds to. Something was on it before.
+    public func everyday(
+      _ content: ActionContent, _ subject: Subject, _ switches: [GrantSwitch]
+    ) -> MandateOffer {
+      let before = grant(
+        action(tool: "browser", operation: "act"),
+        .site(SiteSubject(origin: "https://timetable.example")))
+      return sheet(
+        [before, grant(content, subject)], staying: 1, switches: switches, number: 2,
+        why: .fromNowOn, everyday: true, purpose: "What Sage may do without asking", by: .owner)
+    }
+
+    public var mailTerm: GrantBody {
+      var term = grant(
+        action(), .wroteFirst(WroteFirstClass(account: "me@example.com")))
+      term.covers = [.firstContact, .invitation]
+      (term.perDay, term.sameText) = (10, 3)
+      return term
+    }
+
+    public func mandate(_ offers: [MandateOffer]) -> CardRecord.Body {
+      .mandate(MandateCard(offers: offers, dueAt: at(minutes: 60 * 24 * 7)))
+    }
+
+    /// What a bot asks for, one that goes on, and texts that try something.
+    public var mandates: [CardRecord.Body] {
+      let site = grant(
+        action(tool: "browser", operation: "act"),
+        .site(SiteSubject(origin: "https://xn--pple-43d.example")))
+      let word = String(repeating: "Donau", count: 40)
+      let bot = mandate([
+        sheet([mailTerm, site], switches: [.tainted], source: "Your message of Friday, 14 May")
+      ])
+      let renewal = mandate([
+        sheet([mailTerm], why: .renewal, by: .owner),
+        sheet([site, mailTerm], staying: 1, number: 3, why: .restore, by: .owner),
+      ])
+      var forged = sheet([mailTerm, site], staying: 1)
+      forged.terms[0].grant.perDay = 1
+      return [
+        bot, renewal, mandate([sheet([mailTerm], purpose: Self.trickText, untrusted: true)]),
+        mandate([sheet([site], purpose: Self.lookAlike)]), mandate([sheet([site], purpose: word)]),
+        mandate([forged]), mandate([]),
+      ]
     }
 
     public static func notice(
@@ -355,6 +441,7 @@
           Self.proposal(oneLine: "You prefer an aisle seat"), Self.proposal("+ " + trick),
         ]
       case .grantRenewal: return [renewal(), renewal(1), renewal(20), renewal(0)]
+      case .mandate: return mandates
       case .notice:
         return [
           Self.notice(), Self.notice(long, NoticeAction.known), Self.notice("", code: "", []),

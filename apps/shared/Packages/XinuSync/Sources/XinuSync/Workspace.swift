@@ -282,6 +282,7 @@ public final class Workspace {
       "decision": .string(decision.rawValue), "authority": try json(signed.authority),
     ]
     if let grant = signed.grant { body["grant"] = try json(grant) }
+    if let selection = signed.selection { body["selection"] = try json(selection) }
     try await outbox.enqueue(
       Mutation(
         kind: .decision, route: "POST /actions/\(approval.actionId)/decision", body: body,
@@ -309,6 +310,28 @@ public final class Workspace {
     }
     try await now(
       Mutation(kind: .other, route: "POST /policy/confirm", body: ["grants": try json(grants)]))
+  }
+
+  /// The sheets of what a bot may do alone, all of them or none, under one Face ID (L42c, rule 19).
+  public func confirm(
+    _ sheets: [VerifiedOffer], covering: [String: Set<GrantSwitch>], reason: String,
+    ifStill isAsked: StillAsked = { true }
+  ) async throws {
+    let selections = try await signing(ifStill: isAsked) {
+      try await $0.select(sheets, covering: covering, reason: reason)
+    }
+    try await now(
+      Mutation(
+        kind: .other, route: "POST /mandates/confirm", body: ["selections": try json(selections)]))
+  }
+
+  /// What the daemon says now, on a live, verified link. Nothing of it is kept.
+  public func read<T: Decodable & Sendable>(_ path: String) async throws -> T {
+    let data = try await engine.read(path)
+    guard let value = try? JSONDecoder().decode(T.self, from: data) else {
+      throw DaemonError.unreadable
+    }
+    return value
   }
 
   /// Puts a change of the rules away. It leaves the rules as they are, so the device alone is enough.
@@ -358,6 +381,8 @@ public final class Workspace {
         "POST /proposals/\(proposal.proposalId)/resolve",
         ["decision": .string("accept"), "confirmReplace": .bool(proposal.confirmReplace)]
       )
+    // It goes with its terms (`confirm`).
+    case .mandate: throw GateError.notOffered
     // Lane L35a sends it, with the tag and the proof of the scanned offer.
     case .device: throw GateError.notOffered
     // It is published beside the release and goes to no route. Lane L33 builds that step.

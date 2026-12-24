@@ -19,6 +19,7 @@ enum OwnerWords {
       resolve.outcome == .confirmed ? "Say that this happened" : "Say that this did not happen"
     case .device: "Add a device"
     case .release(let release): "Release version \(release.version)"
+    case .mandate(let sheet): "Let \(sheet.bot) work without asking"
     }
   }
 
@@ -49,6 +50,7 @@ enum OwnerWords {
         ]
       case .release(let release):
         [("Version", release.version), ("Commit", release.commit), ("Its digest", release.digest)]
+      case .mandate(let sheet): [("What it is for", sheet.purpose)]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }

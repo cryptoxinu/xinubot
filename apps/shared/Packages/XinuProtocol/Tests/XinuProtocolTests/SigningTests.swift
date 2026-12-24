@@ -32,6 +32,12 @@ private struct TagInput: Decodable {
   let offerId: String
 }
 
+/// A sheet with the bodies of the terms that are signed under the same gesture.
+private struct SelectionInput: Decodable {
+  let sheet: MandateBody
+  let terms: [GrantBody]
+}
+
 /// The keys by which the daemon finds another copy of a send.
 private struct SendKeys: Decodable {
   struct Case: Decodable {
@@ -93,6 +99,9 @@ struct SigningTests {
     case "ApprovalBody": return accepts([.approval])
     case "GrantBody": return accepts([.grant])
     case "OwnerBody": return accepts(ownerKinds)
+    case "MandateSelection":
+      let input = try decode(SelectionInput.self, v.value)
+      return namesItsTerms(input.sheet.grants, try input.terms.map { try canonicalJson($0) })
     default:
       Issue.record("no check for \(v.type)")
       return false

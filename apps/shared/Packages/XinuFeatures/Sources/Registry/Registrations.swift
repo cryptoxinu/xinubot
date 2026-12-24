@@ -16,4 +16,6 @@ public let registrations: [Registration] = [
   .card(ProposalModule.self),
   .card(GrantRenewalModule.self),
   .card(NoticeModule.self),
+  .card(MandateModule.self),
+  .surface(MandatesSurface.self),
 ]

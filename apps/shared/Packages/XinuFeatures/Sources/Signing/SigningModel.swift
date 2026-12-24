@@ -15,6 +15,7 @@ final class SigningModel {
     case decision(VerifiedApproval, differences: [DraftDifference])
     case renewal([GrantRenewal])
     case owner(OwnerBody, change: String?)
+    case mandate([VerifiedOffer])
     /// Nothing can be signed. The sheet says why.
     case refused(String)
   }
@@ -35,6 +36,8 @@ final class SigningModel {
     didSet { if choice != oldValue { startReadingAgain() } }
   }
   private(set) var covering: Set<GrantSwitch> = []
+  /// The same for each new term of the sheets.
+  private var termsCover: [String: Set<GrantSwitch>] = [:]
 
   @ObservationIgnored private let workspace: Workspace
   @ObservationIgnored private let close: () -> Void
@@ -96,6 +99,8 @@ final class SigningModel {
       } catch { refuse(Words.problem(error)) }
     case .renewal: showRenewal(now)
     case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .mandate:
+      do { show(.mandate(try verify(mandates: now))) } catch { refuse(Words.problem(error)) }
     case .draft(_, let rev, _, _):
       // What gets signed was frozen before. Only another text, or the end of the draft, ends this.
       guard Self.isDraft(now, rev) else {
@@ -106,7 +111,10 @@ final class SigningModel {
 
   private func show(_ new: Content) {
     content = new
-    covering = []
+    termsCover = [:]
+    if case .mandate(let sheets) = new {
+      for sheet in sheets { termsCover.merge(sheet.covered) { first, _ in first } }
+    }
     startReadingAgain()
   }
 
@@ -127,6 +135,7 @@ final class SigningModel {
       choice = approval.choices.contains(decision) ? decision : .once
     case .renewal(let card): showRenewal(card)
     case .owner(let body): content = .owner(body, change: change(of: body))
+    case .mandate(let sheets): show(.mandate(sheets))
     case .draft(let draft, let rev, let target, let text):
       do {
         let (approval, differences) = try await workspace.prepare(
@@ -153,7 +162,8 @@ final class SigningModel {
 
   /// Another choice shows other things to read, such as the whole permission.
   private func startReadingAgain() {
-    if choice != .task, choice != .always { covering = [] }
+    // What the daemon offers as on is on. The owner turns more on, or this off.
+    covering = choice == .always ? approval?.term?.covered ?? [] : []
     wasReadToTheEnd = false
     reading += 1
   }
@@ -172,11 +182,26 @@ final class SigningModel {
   /// The permission exactly as it would be signed.
   var grant: GrantBody? { approval?.grant(for: choice, covering: covering) }
 
-  func isOffered(_ kind: GrantSwitch) -> Bool { approval?.covers.contains(kind) == true }
+  func isOffered(_ kind: GrantSwitch) -> Bool {
+    approval?.switches(for: choice).contains(kind) == true
+  }
 
   func set(_ kind: GrantSwitch, _ on: Bool) {
     guard isOffered(kind) else { return }
     if on { covering.insert(kind) } else { covering.remove(kind) }
+  }
+
+  func covers(_ term: MandateTerm, _ kind: GrantSwitch) -> Bool {
+    termsCover[term.grant.grantId]?.contains(kind) == true
+  }
+
+  func set(_ term: MandateTerm, _ kind: GrantSwitch, _ on: Bool) {
+    guard term.switches?.contains(kind) == true else { return }
+    if on {
+      termsCover[term.grant.grantId, default: []].insert(kind)
+    } else {
+      termsCover[term.grant.grantId]?.remove(kind)
+    }
   }
 
   var canSign: Bool {
@@ -187,6 +212,7 @@ final class SigningModel {
       return approval.payloadText != nil && approval.choices.contains(choice)
         && approval.expiresAt > workspace.now()
     case .renewal(let grants): return !grants.isEmpty
+    case .mandate(let sheets): return !sheets.isEmpty
     case .owner(let body, let change):
       // A suggestion whose text is not the one that gets signed cannot be shown, so it cannot be signed.
       if case .proposal = body { return change != nil }
@@ -212,7 +238,7 @@ final class SigningModel {
 
   func sign() async {
     guard canSign else { return }
-    await signing { [workspace, card, covering, choice] in
+    await signing { [workspace, card, covering, termsCover, choice] in
       switch self.content {
       case .decision(let approval, _):
         try await workspace.decide(
@@ -226,6 +252,10 @@ final class SigningModel {
       case .owner(let body, _):
         try await workspace.submit(
           body, reason: OwnerWords.title(body), ifStill: self.isStillAsked)
+      case .mandate(let sheets):
+        try await workspace.confirm(
+          sheets, covering: termsCover, reason: "Allow this without asking",
+          ifStill: self.isStillAsked)
       case .loading, .refused: return
       }
     }

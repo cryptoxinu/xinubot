@@ -21,7 +21,7 @@ public protocol CardModule {
   @MainActor static func detail(_ model: Model, _ context: CardContext) -> Detail
 }
 
-/// More actions for a kind that another lane built. Never for `approval` or `grant_renewal`.
+/// More actions for a kind that another lane built. Never for a kind that is signed.
 public protocol CardPart {
   static var id: String { get }
   static var kind: CardKind { get }
@@ -146,6 +146,8 @@ public enum SigningRequest: Sendable {
   case decision(VerifiedApproval, ApprovalDecision)
   case renewal(CardRecord)
   case owner(OwnerBody)
+  /// Sheets of what a bot may do alone.
+  case mandate([VerifiedOffer])
   /// Prepare, verify, sign and decide.
   case draft(draftId: DraftId, rev: Int, target: SendTarget, text: String)
 }

@@ -61,7 +61,7 @@ public struct CardFrame: View {
   }
 
   /// Its content belongs on the signing sheet, never on a second full screen that looks like one.
-  private var isSigned: Bool { card.kind == "approval" || card.kind == "grant_renewal" }
+  private var isSigned: Bool { ["approval", "grant_renewal", "mandate"].contains(card.kind) }
 
   private func header(canOpen: Bool) -> some View {
     HStack(spacing: Space.s) {
@@ -97,6 +97,7 @@ public struct CardFrame: View {
     case .approval(let body): Date(millis: body.expiresAt)
     case .challenge(let body): Date(millis: body.pinnedUntil)
     case .grantRenewal(let body): Date(millis: body.dueAt)
+    case .mandate(let body): body.dueAt.map { Date(millis: $0) }
     default: nil
     }
   }

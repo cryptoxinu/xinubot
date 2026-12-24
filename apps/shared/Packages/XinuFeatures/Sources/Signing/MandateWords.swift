@@ -1,0 +1,170 @@
+import Foundation
+import XinuCards
+import XinuProtocol
+import XinuVerify
+
+/// What a bot may do alone, in full sentences. The signing sheet, the card and the list use them.
+enum MandateWords {
+  static func title(_ offer: MandateOffer, bot: String) -> String {
+    switch offer.why {
+    case .more: "\(bot) needs more to go on"
+    case .renewal: "Go on with what \(bot) does alone"
+    case .adoption: "Keep what you allowed \(bot) before"
+    // Also after its key or somebody named on it has gone.
+    case .restore: "Let \(bot) go on with what it did alone"
+    case .new, .fromNowOn, .unknown:
+      offer.sheet.everyday
+        ? "What \(bot) may do without asking" : "Let \(bot) work on this alone"
+    }
+  }
+
+  static func money(_ micro: Int) -> String {
+    (Double(micro) / 1_000_000).formatted(.currency(code: "USD"))
+  }
+
+  static func balance(_ balance: MandateBalance) -> String {
+    "At most \(money(balance.modelDayMicro)) a day and \(money(balance.modelMonthMicro)) a month"
+  }
+
+  static func report(_ report: MandateBody.Report) -> String {
+    switch report {
+    case .each: "Tells you of each thing it does"
+    case .brief: "Tells you in the morning what it did"
+    case .weekly: "Tells you once a week what it did"
+    case .failures: "Tells you only when something went wrong"
+    }
+  }
+
+  static func away(_ days: Int) -> String {
+    days == 1
+      ? "Stops acting when you have not been here for a day"
+      : "Stops acting when you have not been here for \(days) days"
+  }
+
+  /// What the work reaches besides its terms. Nothing is said of what is empty.
+  static func reach(_ reach: MandateReach) -> [ActionWords.Field] {
+    let services = reach.uses.map { use in
+      "\(use.name): \(use.operation.method) \(use.origin)\(use.operation.pathPrefix)"
+        + (use.credential.map { ", with the key \($0.secret)" } ?? "")
+    }
+    let all: [(String, [String])] = [
+      ("Services", services), ("Packages", reach.packages.map { [$0] } ?? []),
+      ("Reads", reach.reads), ("Changes", reach.writes), ("Tools", reach.tools),
+      ("Forms", reach.forms),
+      ("Disk", reach.diskMb == 0 ? [] : ["\(reach.diskMb) MB"]),
+    ]
+    return all.filter { !$0.1.isEmpty }
+      .map { ActionWords.Field(id: $0.0, name: $0.0, value: $0.1.joined(separator: "\n")) }
+  }
+
+  // MARK: What changes
+
+  struct Change: Identifiable, Equatable {
+    let id: Int
+    let words: String
+  }
+
+  /// What differs from the sheet that counts now. New terms are shown whole, so only what goes is named here.
+  static func changes(_ offer: MandateOffer, now: Date) -> [Change] {
+    guard offer.baseRevision > 0 else { return [] }
+    return offer.changes.compactMap { words($0, now: now) }.enumerated()
+      .map { Change(id: $0.offset, words: $0.element) }
+  }
+
+  private static func words(_ change: MandateChange, now: Date) -> String? {
+    if change.field == "term" {
+      guard change.to == .null, case .object(let was) = change.from else { return nil }
+      return "No longer: \(term(was))"
+    }
+    let value = { (json: JSONValue) in said(json, change.field, now) }
+    return "\(name(change.field)): \(value(change.from)), from now on \(value(change.to))"
+  }
+
+  private static func term(_ fields: JSONObject) -> String {
+    guard case .string(let tool)? = fields["tool"],
+      case .string(let operation)? = fields["operation"],
+      let subject = fields["subject"].flatMap(subject)
+    else { return "one permission" }
+    return "\(GrantWords.what(tool, operation)) \(GrantWords.subject(subject))"
+  }
+
+  private static func subject(_ value: JSONValue) -> Subject? {
+    (try? JSONEncoder().encode(value)).flatMap {
+      try? JSONDecoder().decode(Subject.self, from: $0)
+    }
+  }
+
+  private static func name(_ field: String) -> String {
+    switch field {
+    case "purpose": "What it is for"
+    case "balance.modelDayMicro": "Spending a day"
+    case "balance.modelMonthMicro": "Spending a month"
+    case "report": "Report"
+    case "awayDays": "Days without you"
+    case "notAfter": "End"
+    default: field.hasPrefix("reach.") ? "Reach, \(field.dropFirst(6))" : field
+    }
+  }
+
+  private static func said(_ value: JSONValue, _ field: String, _ now: Date) -> String {
+    switch value {
+    case .null: "nothing"
+    case .string(let text): "“\(text)”"
+    case .integer(let number):
+      switch field {
+      case "balance.modelDayMicro", "balance.modelMonthMicro": money(Int(number))
+      case "notAfter": Words.moment(Date(millis: Int(number)), now: now)
+      default: "\(number)"
+      }
+    case .array(let items):
+      items.isEmpty ? "nothing" : items.map { said($0, field, now) }.joined(separator: ", ")
+    default: (try? String(data: JSONEncoder().encode(value), encoding: .utf8)) ?? ""
+    }
+  }
+
+  // MARK: What counts first
+
+  /// Where a limit around the sheet is tighter than a number on it, that one counts (R-157).
+  static func bounds(_ offer: MandateOffer) -> [String] {
+    offer.bounds.map { bound in
+      switch bound.field {
+      case "balance.modelDayMicro":
+        "Your limit of \(money(bound.value)) a day for all bots counts first."
+      case "balance.modelMonthMicro":
+        "Your limit of \(money(bound.value)) a month for all bots counts first."
+      default: "One permission counts at most \(bound.value) times a day, by a limit around it."
+      }
+    }
+  }
+
+  // MARK: The list
+
+  static func state(_ mandate: MandateView, now: Date) -> String {
+    switch mandate.state {
+    case .inForce: "Until \(Words.moment(Date(millis: mandate.notAfter), now: now))"
+    case .stopped: "Stopped"
+    case .ended: "Ended"
+    case .suspended: suspended(mandate.why)
+    case .unknown(let state): state
+    }
+  }
+
+  private static func suspended(_ why: String?) -> String {
+    switch why {
+    case "restore": "Waits for your signature since the restore"
+    case "signer_revoked": "Waits for your signature, for the device that signed it was removed"
+    case "purged": "Waits for your signature, for something it named was deleted"
+    case "no_terms": "Rests, for nothing is allowed on it any more"
+    default: "Rests until you sign it again"
+    }
+  }
+
+  static func left(_ left: MandateLeft) -> String {
+    "\(money(left.dayMicro)) left today, \(money(left.monthMicro)) this month"
+  }
+
+  static func term(_ term: MandateTermView) -> String {
+    let what = "\(GrantWords.what(term.grant)) \(GrantWords.subject(term.grant.subject))"
+    return term.leftToday.map { "\(what) (\($0) left today)" } ?? what
+  }
+}

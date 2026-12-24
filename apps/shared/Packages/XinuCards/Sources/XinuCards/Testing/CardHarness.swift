@@ -187,6 +187,15 @@
       return .object([:])
     }
 
+    /// By path, what `read` finds.
+    public var answers: [String: any Sendable] = [:]
+
+    public func read<T: Decodable & Sendable>(_ path: String) async throws -> T {
+      if let failure { throw failure }
+      guard let answer = answers[path] as? T else { throw TransportError.hostSilent }
+      return answer
+    }
+
     public func sendAgain(_ item: String) async throws { sentAgain.append(item) }
     public func discard(_ item: String) async throws { discarded.append(item) }
 

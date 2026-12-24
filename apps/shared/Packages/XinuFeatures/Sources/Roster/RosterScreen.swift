@@ -46,6 +46,14 @@ public struct RosterScreen: View {
     .overlay { if model.isLoaded, model.sections.isEmpty, model.hidden.isEmpty { empty } }
     .safeAreaInset(edge: .top, spacing: 0) { LinkBanner(workspace: model.workspace) }
     .navigationTitle("Bots")
+    .toolbar {
+      ToolbarItem(placement: .primaryAction) {
+        Button("Without asking", systemImage: "checkmark.shield") {
+          stage.surface = SurfaceRoute(surface: MandatesSurface.id)
+        }
+        .accessibilityIdentifier("roster.mandates")
+      }
+    }
     .alert("The list changed on another device", isPresented: lost) {
       Button("OK") {}
     } message: {
