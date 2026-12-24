@@ -16,9 +16,10 @@ public enum CardKind: OpenEnum {
   case proposal
   case grantRenewal
   case notice
+  case modelPicker
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -36,6 +37,7 @@ public enum CardKind: OpenEnum {
     case "proposal": self = .proposal
     case "grant_renewal": self = .grantRenewal
     case "notice": self = .notice
+    case "model_picker": self = .modelPicker
     default: self = .unknown(rawValue)
     }
   }
@@ -56,6 +58,7 @@ public enum CardKind: OpenEnum {
     case .proposal: "proposal"
     case .grantRenewal: "grant_renewal"
     case .notice: "notice"
+    case .modelPicker: "model_picker"
     case .unknown(let value): value
     }
   }
@@ -745,6 +748,136 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   }
 }
 
+public struct ModelRef: Codable, Sendable, Equatable {
+  public var provider: String
+  public var model: String
+  public var profile: String?
+
+  public init(provider: String, model: String, profile: String? = nil) {
+    self.provider = provider
+    self.model = model
+    self.profile = profile
+  }
+}
+
+public struct PickerOption: Codable, Sendable, Equatable {
+  public var ref: ModelRef
+  public var label: String
+
+  public init(ref: ModelRef, label: String) {
+    self.ref = ref
+    self.label = label
+  }
+}
+
+public enum ModelPickerAction: OpenEnum {
+  case set
+  case changeForEveryone
+  case unknown(String)
+
+  public static let known: [Self] = [.set, .changeForEveryone]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "set": self = .set
+    case "change_for_everyone": self = .changeForEveryone
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .set: "set"
+    case .changeForEveryone: "change_for_everyone"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public struct ModelPickerCard: Codable, Sendable, Equatable {
+  public var role: Role
+  public var scope: Scope
+  public var title: String
+  public var current: String
+  public var options: [PickerOption]
+  public var actions: [ModelPickerAction]
+
+  public init(role: Role, scope: Scope, title: String, current: String, options: [PickerOption], actions: [ModelPickerAction]) {
+    self.role = role
+    self.scope = scope
+    self.title = title
+    self.current = current
+    self.options = options
+    self.actions = actions
+  }
+
+  public enum Role: OpenEnum {
+    case talk
+    case writeOut
+    case background
+    case vision
+    case unknown(String)
+
+    public static let known: [Self] = [.talk, .writeOut, .background, .vision]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "talk": self = .talk
+      case "write_out": self = .writeOut
+      case "background": self = .background
+      case "vision": self = .vision
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .talk: "talk"
+      case .writeOut: "write_out"
+      case .background: "background"
+      case .vision: "vision"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Scope: OpenEnum {
+    case message
+    case thread
+    case automation
+    case bot
+    case space
+    case everyone
+    case unknown(String)
+
+    public static let known: [Self] = [.message, .thread, .automation, .bot, .space, .everyone]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "message": self = .message
+      case "thread": self = .thread
+      case "automation": self = .automation
+      case "bot": self = .bot
+      case "space": self = .space
+      case "everyone": self = .everyone
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .message: "message"
+      case .thread: "thread"
+      case .automation: "automation"
+      case .bot: "bot"
+      case .space: "space"
+      case .everyone: "everyone"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct CardRecord: Codable, Sendable, Equatable {
   public var id: CardId
   public var threadId: ThreadId
@@ -773,6 +906,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case proposal(ProposalCard)
     case grantRenewal(GrantRenewalCard)
     case notice(NoticeCard)
+    case modelPicker(ModelPickerCard)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -791,6 +925,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .proposal: "proposal"
       case .grantRenewal: "grant_renewal"
       case .notice: "notice"
+      case .modelPicker: "model_picker"
       case .unknown(let tag, _): tag
       }
     }
@@ -836,6 +971,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "proposal": self.body = .proposal(try values.decode(ProposalCard.self, forKey: .body))
     case "grant_renewal": self.body = .grantRenewal(try values.decode(GrantRenewalCard.self, forKey: .body))
     case "notice": self.body = .notice(try values.decode(NoticeCard.self, forKey: .body))
+    case "model_picker": self.body = .modelPicker(try values.decode(ModelPickerCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
   }
@@ -865,6 +1001,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .proposal(let value): try values.encode(value, forKey: .body)
     case .grantRenewal(let value): try values.encode(value, forKey: .body)
     case .notice(let value): try values.encode(value, forKey: .body)
+    case .modelPicker(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }
   }

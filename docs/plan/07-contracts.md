@@ -407,6 +407,7 @@ of its draft (R-144).
 | `proposal` | proposal id, diff, `contradicts?` (the fact in force), `oneLine?` (shown inside an answer whose recall matched it) | engine | accept (keep), reject (drop) |
 | `grant_renewal` | the new `GrantBody` of every helper-gated grant that nears its age limit (R-016) | engine | renew all (signed once), dismiss |
 | `notice` | code, text (budget, held automation, health, a date), `actions[]` from `ack`, `undo`, `keep`, `raise`, `open` | engine | those listed; `ack` always |
+| `model_picker` | `role` (talk, write_out, background, vision), `scope` (the scope being set), `title`, `current` (the resolved choice and why, from L40's resolver), `options[]` (each an allowed `{ref, label}`, only providers the space permits), `actions[]` from `set` and, at the `everyone` scope, `change_for_everyone` | bot | set; change for everyone (L40, R-148) |
 
 **Draft flags.** `first_contact`, `tainted`, `unknown_audience`, `cross_space`, `other_language`, `same_person` (an
 unknown address bears a known person's name), `claim_open` (a figure does not match or a fact is missing),

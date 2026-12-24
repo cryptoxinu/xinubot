@@ -899,7 +899,7 @@ export interface PausedOrResumed {
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
 export type Withheld = Record<string, never>;
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -1114,6 +1114,28 @@ export interface NoticeCard {
   code: string;
   text: string;
   actions: NoticeAction[];
+}
+
+export interface ModelRef {
+  provider: string;
+  model: string;
+  profile?: string;
+}
+
+export interface PickerOption {
+  ref: ModelRef;
+  label: string;
+}
+
+export type ModelPickerAction = "set" | "change_for_everyone";
+
+export interface ModelPickerCard {
+  role: "talk" | "write_out" | "background" | "vision";
+  scope: "message" | "thread" | "automation" | "bot" | "space" | "everyone";
+  title: string;
+  current: string;
+  options: PickerOption[];
+  actions: ModelPickerAction[];
 }
 
 /** A mutation that needs no more than its id. */
@@ -2660,7 +2682,8 @@ export type CardRecord =
   | (CardFields & { kind: "sign_in"; body: SignInCard })
   | (CardFields & { kind: "proposal"; body: ProposalCard })
   | (CardFields & { kind: "grant_renewal"; body: GrantRenewalCard })
-  | (CardFields & { kind: "notice"; body: NoticeCard });
+  | (CardFields & { kind: "notice"; body: NoticeCard })
+  | (CardFields & { kind: "model_picker"; body: ModelPickerCard });
 
 /** The events that are stored in `events`. */
 export type EventType = keyof EventPayloads;

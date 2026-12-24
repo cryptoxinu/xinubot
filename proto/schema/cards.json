@@ -18,7 +18,8 @@
         "sign_in",
         "proposal",
         "grant_renewal",
-        "notice"
+        "notice",
+        "model_picker"
       ]
     },
     "CardState": { "type": "string", "enum": ["open", "resolved", "expired", "superseded", "dismissed", "lost"] },
@@ -373,6 +374,42 @@
         "text": { "type": "string" },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } }
       }
+    },
+    "ModelRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "model"],
+      "properties": {
+        "provider": { "type": "string" },
+        "model": { "type": "string" },
+        "profile": { "type": "string" }
+      }
+    },
+    "PickerOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "label"],
+      "properties": {
+        "ref": { "$ref": "#/$defs/ModelRef" },
+        "label": { "type": "string" }
+      }
+    },
+    "ModelPickerAction": { "type": "string", "enum": ["set", "change_for_everyone"] },
+    "ModelPickerCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "scope", "title", "current", "options", "actions"],
+      "properties": {
+        "role": { "type": "string", "enum": ["talk", "write_out", "background", "vision"] },
+        "scope": {
+          "type": "string",
+          "enum": ["message", "thread", "automation", "bot", "space", "everyone"]
+        },
+        "title": { "type": "string" },
+        "current": { "type": "string" },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/PickerOption" } },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/ModelPickerAction" } }
+      }
     }
   },
   "cards": {
@@ -389,6 +426,7 @@
     "sign_in": { "$ref": "#/$defs/SignInCard" },
     "proposal": { "$ref": "#/$defs/ProposalCard" },
     "grant_renewal": { "$ref": "#/$defs/GrantRenewalCard" },
-    "notice": { "$ref": "#/$defs/NoticeCard" }
+    "notice": { "$ref": "#/$defs/NoticeCard" },
+    "model_picker": { "$ref": "#/$defs/ModelPickerCard" }
   }
 }

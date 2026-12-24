@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { validateModelPickerCard } from '@xinu/proto/validators';
 import type { ModelRef } from '../../src/models/types.ts';
 import type { Resolved } from '../../src/model-control/types.ts';
 import { formatMicro, renderProfiles, renderResolved, renderUsage } from '../../src/model-control/cli.ts';
@@ -75,4 +76,8 @@ test('model-control.card: the /model picker lists only allowed refs and adds cha
 
   const perBot = modelPickerCard({ role: 'talk', scope: 'bot', resolved, allowed: [gpt] });
   assert.deepEqual(perBot.actions, ['set'], 'change-for-everyone is only on the everyone scope');
+
+  // The body (the card minus its kind) is a valid `model_picker` body under the generated proto schema.
+  const { kind: _kind, ...body } = card;
+  assert.ok(validateModelPickerCard(body), JSON.stringify(validateModelPickerCard.faults));
 });

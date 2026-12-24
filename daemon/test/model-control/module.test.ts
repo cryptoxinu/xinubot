@@ -9,7 +9,7 @@ import { InMemorySelectionStore } from '../../src/model-control/store.ts';
 import type { Choice, ContextPolicy, ModelRef, ProfileState } from '../../src/models/types.ts';
 
 const ref = (profile: string): ModelRef => ({ provider: 'anthropic', model: 'sonnet', profile });
-const policy: ContextPolicy = { spaces: ['work'], dataClass: 'normal', private: false };
+const policy: ContextPolicy = { spaces: ['work'], dataClass: 'work', private: false };
 
 /** Two usable profiles with different credit room; `choices` just writes each chain entry out unchanged. */
 function deps(): OrderDeps {
@@ -25,7 +25,7 @@ function deps(): OrderDeps {
 
 const run = (store: InMemorySelectionStore): readonly ModelRef[] => {
   const out = chosenOrder(store, deps())([ref('small'), ref('big')], { policy });
-  return Array.isArray(out) ? out : out.refs;
+  return 'refs' in out ? out.refs : out;
 };
 
 test('model-control.module: with no everyone choice the order is Fixed (input order kept)', () => {
