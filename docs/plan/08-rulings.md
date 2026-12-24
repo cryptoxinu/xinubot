@@ -3014,7 +3014,7 @@ the stored message and makes no second item. No state exists in which the messag
 
 | Key | Where | Opens |
 |---|---|---|
-| The host key | Made by the helper in the Secure Enclave of the host Mac; this device only, after first unlock, no presence needed | Items on "Always", and provisional ones |
+| The host key | Made by each installation's own helper in the Secure Enclave of the host Mac; this device only, after first unlock, no presence needed | Items on "Always", and provisional ones |
 | The owner key | A key pair made on the owner's first approving device at set-up. Its private half rests nowhere in the clear: it is wrapped once for each approving device, to a key in that device's Secure Enclave that needs Face ID or Touch ID, and once to the recovery key | Every item |
 | The recovery way in | A key pair derived from the recovery key of L34 under a label of its own. The host keeps its public half only | The owner key, when the recovery key is typed from paper |
 
@@ -3261,12 +3261,12 @@ written: a secret is never a fact, and memory holds a pointer.
 
 | Lane | Phase | Holds |
 |---|---|---|
-| E15 | 0 | Keys, one gesture for two keys, the on-device reader in the installation's account, hiding a view from pictures, on the real Mac and iPhone |
+| E15 | 2, first | Keys, one gesture for two keys, the on-device reader in the installation's account, hiding a view from pictures, on the real Mac and iPhone |
 | L80 | 2, before the first real account | The item, the envelope, `vault.seal`, intake with steps 1 to 5, the chip, "Put back", the canary test |
 | L81 | 2 | The owner key and set-up, the list, an item, showing after Face ID, the choice, the masked form, backup, restore, a lost device |
 | L82 | 4, with L17 and L18 | `vault use` to a page, a service, a command and a person; the helper's check of each release; the approval card with "Always for this"; the log; scrubbing |
 | L83 | 4, after L82 and L46b | The checkout gate |
 | L84 | 5 | Camera, pictures and files in chat, the share sheet, imports, "Keep" for a received secret, "A bot may read this", "Keep on this device" |
 
-No real account is connected and no real secret is asked for before L80 and L81a have passed their audits and the
+No real account is connected and no real secret is asked for before L80a, L80b and L81a have passed their audits and the
 canary test has passed once on the real host and the real phone (SEC-150 gains this condition).

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Phase | 0 |
+| Phase | 2 (a prerequisite inside the phase; not part of the Phase 0 gate) |
 | Size | M |
 | Needs | L00, E6, E7 |
 | Unblocks | L80, L81 |
