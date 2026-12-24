@@ -109,3 +109,14 @@ test('signing.vectors: a body is refused where its kind is not expected', () => 
     assert.throws(() => parseSignedBody(text, ['approval']), text);
   }
 });
+
+// Swift reads the same cases with a list of kinds of its own, so a kind without a case could be missing there unseen.
+test('signing.vectors: every kind that is signed has a case that is good', () => {
+  const good = new Set(
+    vectors.flatMap((v) => (v.valid && typeof v.input !== 'string' ? [(v.input as JsonObject)['kind']] : [])),
+  );
+  const missing = Object.values(KINDS)
+    .flat()
+    .filter((kind) => !good.has(kind));
+  assert.deepEqual(missing, []);
+});
