@@ -16,6 +16,21 @@ Rule 35 stands for the named secrets of providers and connectors. A site's login
 go to `POST /secrets/{name}`: they go to `POST /secrets/stage/{stageId}/{field}` (L18) or `POST /secrets/vault`
 (L81), and the helper refuses `secret_put` for a name that begins with `site.` or `vault.`.
 
+**L09b, from the vault's core (L80a, CHANGES 356 to 359).** The first two keep the owner's words from being lost:
+
+1. **`localOnly` in the answer of `PUT /state/{key}`.** The daemon did not store the text, as a value stands in it. The phone
+   takes only the `rev` of that answer. The text stays marked as not synced and is never replaced by what another device
+   sends; that is offered beside it. As built in L09a, `OwnerState.putOnce` marks the text as synced, and the next text
+   from the Mac replaces it without a word. A test types a value, answers `localOnly`, sends another device's text, and
+   finds the owner's words still there.
+2. **A file in a text that was not sent.** The daemon keeps an uploaded file that no message names for 24 hours. The phone
+   keeps its own copy with a text that stays on the device, and uploads it again after that time, before it sends.
+3. **The chip in the message.** `message.chips` and the ranges of kind `vault` say where one stands; it shows icon, title and
+   hint, and its taps are "Undo save", "Don't keep that" and, on a message without one, "Save this" (R-311). The item's own
+   page is L81a's.
+4. **Lines about files.** `vault_moved` has `chips`, each with Undo; `vault_waits` and `vault_in_git` are plain lines. After ten
+   minutes Undo answers `needs_device` with a sentence that is shown as it is.
+
 ## Added by section 28 (CHANGES 318)
 
 **L09a,** in the shared packages, so that later lanes add to them without a change of the framework:

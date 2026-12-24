@@ -3072,8 +3072,16 @@ the vault without a word from them and without a question, in every way it can a
    holds it. A text that a bot or a package brings is refused when it holds a value. A value from a file is always an item
    of its own and is compared with none, as any program of the account can write a file and would learn from the
    answer what the vault holds. A prompt reads such a file through the recogniser as well, so between the edit and
-   the look it holds "a password" and no value. In a skill or an automation only what proves itself by its form or its
-   assignment counts, without the usual examples.
+   the look it holds "a password" and no value. In a skill or an automation the lines that the owner added or changed are
+   read like a message; of the rest only what proves itself by its form or its assignment counts, without the usual
+   examples. **Amended after the second audit:** the owner's own work in the git folder of `home/` is never deleted: with
+   any branch, tag, stash, worktree or staged text beside `main` and ours the history is not written anew, and one line
+   names what still holds a value. Where it is written anew, settings, hooks and the owner's own messages and names stay,
+   and the old folder goes only after the new one was read back. An edit by hand that has waited 15 minutes for the vault
+   says so once. A bot is refused only for lines that are new; the refusal names the line and says what to do: the
+   stand-in of the item, or a question to the owner.
+8. **A correction** (2026-12-24). "No sorry, 9043" in the same thread, within five minutes, is the next version of exactly
+   the item that the message before it gave, by its id, and never an item of its own.
 
 **R-312. Recognition: code first, then a reader on the host, then the model that answers.**
 
@@ -3096,13 +3104,19 @@ the vault without a word from them and without a question, in every way it can a
    Where one secret stands in a message, every other value in it that was made to be a secret is taken too. In a text
    with the marks of Markdown the cells of a table, names in the type of a program and "X / Y" are no pairs.
    **The message before** (2026-12-24): a message that gives nothing by itself is read with the owner's one before it,
-   in the same thread and within five minutes, when that one gave an item or left one open ("no sorry, 9043").
+   in the same thread and within five minutes, when that one gave an item or left one open ("no sorry, 9043"). After a
+   question or a remark about a secret only a number without a unit or a made-up value counts, never plain words. After a
+   value one plain word counts when the message says that it corrects, and it is no day, time, person or place. Plain
+   words count after a message that ends where the value belongs ("the wifi password is"). In doubt the message goes to
+   the bot: a request that disappears is worse than a value that the reader finds later.
 4. **The reader.** A message in which code found something, or in which a word of step 2 stands beside something
    that is no word, goes to a small model on the host before anything else happens: macOS's own on-device model,
    called by the helper, which rests without memory of ours; where that model is not there, a small local model as a
    job under R-168. It may add a part to take out and removes none. Every other message goes on untouched and waits for
-   nothing. **Amended 2026-12-24:** `suspect` hands over every message with a word for a secret, with or without a
-   digit, except in the forms that are clearly none; at most 20 in 100 messages without a secret.
+   nothing. **Amended 2026-12-24:** `suspect` hands over every message with a word of the vault or with a token that
+   looks like a value: mixed signs, a number of three or more digits, a number in words. When the intake read a message
+   together with the one before it, the reader is given both. At most 25 in 100 *everyday* messages go to the reader; near
+   misses are not counted.
 5. **The model that answers** sees what both missed, once. It has one tool for that, `vault_catch(message, quote)`:
    code finds the quote in the owner's message, takes it into the vault, purges it from the stored message, the
    index, the session and what memory drew from it (SEC-101), and the chip appears. The item's page says, once and

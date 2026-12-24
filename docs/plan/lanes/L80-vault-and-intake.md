@@ -103,7 +103,8 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
 11. The store refuses a block of the owner's in which the redactor still finds something; the gateway then takes
     what the redactor names as a `note` and writes again.
 11a. **Files under `home/`** go through the same intake (R-311, point 7): the owner's edits on a route and in a proposal
-    before the write, an edit by hand at the next look, with a line and Undo. A value that anybody else writes is refused.
+    before the write, an edit by hand at the next look, with a line and Undo. A value that anybody else writes is refused,
+    for new lines only and by the number of the line. The owner's own work in the git folder is never deleted.
 
 ### L80a: the chip and its taps
 12. The event of the message carries the chip's data: item, kind, title, hint.
@@ -135,7 +136,8 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     time alone.
 
 ### L80b: the reader and the late catch
-25. A message goes to `vault.read` when code found something in it or `suspect` says so. No other message waits.
+25. A message goes to `vault.read` when code found something in it or `suspect` says so. No other message waits. When
+    `earlier` names an open message before it, the reader is given both (R-312, step 4).
 26. The reader adds parts and removes none. A part it names that is not in the text word for word is dropped.
 27. It answers within 2 seconds or is not waited for: the message goes on as code left it.
 28. The reader is macOS's on-device model where it meets the gate on the auditor's set; where it is not there or
@@ -148,6 +150,11 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     session (SEC-101).
 32. A model's text that repeats a value is caught by the redactor on its way into the store, as before.
 33. Step 4 and step 5 are counted apart in health, so the owner and the designer see how often each was needed.
+34. The reader is scored at the load that `suspect` gives it now: up to 25 in 100 everyday messages, and nearly every near
+    miss. What it takes wrongly there counts against the 3 in 100 of the gate together with the code's own wrong takes.
+
+**Before the first real value** the orchestrator tries, together with the owner, the app bundle of Xinu Host with its
+provisioning profile, as the Keychain group of the host key needs it (E15). Until then every key is a stand-in.
 
 ## Files
 
