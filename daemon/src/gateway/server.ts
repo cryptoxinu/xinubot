@@ -452,8 +452,11 @@ export class GatewayServer {
     const clientOpId = body['clientOpId'] as string;
     // Of a secret only the name is kept, not even a digest that could be tried against guesses (rule 24).
     const content = id === 'POST /secrets/{name}' ? '' : caller.claims.body;
-    const bodyDigest = hexDigest(`${req.method ?? ''} ${req.url ?? ''}\n${content}`);
-    const op = { deviceId: c.deviceId, clientOpId, route: id, bodyDigest };
+    const digest = (of: string): string => hexDigest(`${req.method ?? ''} ${req.url ?? ''}\n${of}`);
+    const op = {
+      ...{ deviceId: c.deviceId, clientOpId, route: id },
+      ...{ bodyDigest: digest(content), blindDigest: digest('') },
+    };
     return this.#oneAtATime(JSON.stringify([c.deviceId, clientOpId]), async () => {
       const { store } = this.#h;
       let first = (t: Tx): void => this.#stillPaired(t, c);

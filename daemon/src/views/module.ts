@@ -1,0 +1,30 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import * as validators from '@xinu/proto/validators';
+import type { DaemonModule, Host } from '../host.ts';
+import { registerCardKind } from '../tools/core-tools.ts';
+import { viewOperations } from './operations.ts';
+import { answerView, mountViews } from './routes.ts';
+import { ViewRows } from './store.ts';
+
+/** Screens that bots compose (L90a): what `send_card` gains (R-407), the card and the routes of a view. */
+export function viewsModule(): DaemonModule {
+  const guide = readFileSync(join(import.meta.dirname, 'guide.md'), 'utf8');
+  return {
+    name: 'views',
+    core: false,
+    requires: ['blobs', 'engine', 'labels', 'redactor'],
+    wire(h: Host) {
+      let rows: ViewRows | null = null;
+      const p = {
+        ...{ guide, host: () => h },
+        rows: () => (rows ??= new ViewRows({ clock: h.clock, blobs: () => h.port('blobs') })),
+      };
+      mountViews(p);
+      const { view, ...more } = viewOperations(p);
+      const card = { kind: 'view', check: validators.validateViewCard, answered: answerView(p) } as const;
+      registerCardKind('view', { ...view, card });
+      for (const [op, kind] of Object.entries(more)) registerCardKind(op, kind);
+    },
+  };
+}

@@ -12,28 +12,35 @@ const TAGS =
   'script|style|iframe|frame|frameset|link|object|embed|applet|portal|base|meta|svg|math|form|template|webview|foreignobject';
 /** Languages of a code block that a plug-in runs when it draws the note. */
 const RUN = 'dataviewjs|js-engine|datacorejsx?|datacoretsx?|meta-bind-js(?:-view)?|templater|run-[\\w-]+';
+/** What may stand before a block of code: quotes, tabs and the signs and numbers of lists. */
+const INDENT = '^(?:[ \\t>*+-]|\\d+[.)])*';
 const RUNS = new RegExp(
   [
     `<\\/?(?:${TAGS})\\b`,
     '<%',
     '`\\$=',
     '@import\\b',
-    `^[ \\t>*+-]*(?:\`{3,}|~{3,})[ \\t{.]*(?:${RUN})\\b`,
+    `${INDENT}(?:\`{3,}|~{3,})[ \\t{.]*(?:${RUN})\\b`,
   ].join('|'),
   'im',
 );
 /** Runs when it stands in any tag of the note, which may have begun in an earlier paragraph. */
 const HANDLER = /[\s"'/]on[a-z]+\s*=/i;
 const TAG = /<[a-z]/i;
+/** What an address follows: an attribute, a picture in a style, or one in a drawing. A style can write its words as codes. */
+const NAMED =
+  '\\b(?:src|srcset|poster|background|imagesrcset|data|style)\\s*=|\\b(?:url|image-set)\\s*\\(|\\bimg["\']?\\s*:';
 /** Loads what its address names. */
-const LOADS =
-  /!\[|<(?:img|image|picture|source|video|audio|track|input|body|table|t[dhr]|use)\b|\b(?:src|srcset|poster|background|imagesrcset|data)\s*=|\burl\s*\(/i;
+const LOADS = new RegExp(
+  `!\\[|<(?:img|image|picture|source|video|audio|track|input|body|table|t[dhr]|use)\\b|${NAMED}`,
+  'i',
+);
 /** An address that leads out of the folder. A viewer reads a sign that is written as a code, too. */
 const OUTSIDE = /\/\/|\\|&[#\w]|[a-z]:(?=\S)/i;
 /** The address comes only after an empty line. */
-const DANGLES = /(?:\b(?:src|srcset|poster|background|imagesrcset|data)\s*=|\burl\s*\()[\s"']*$/i;
+const DANGLES = new RegExp(`(?:${NAMED})[\\s"']*$`, 'i');
 /** A picture that takes its address from another place in the note. One of the same folder is `![[name]]`. */
-const BY_NAME = /!\[(?!\[[^[\]\n]*\]\])(?:[^[\]]{0,999}\](?!\()|[^[\]]{0,999}\[)/;
+const BY_NAME = /!\[(?!\[[^[\]\n]*\]\])[^[\]]*(?:\](?!\()|\[)/;
 const NAMES = /\]:/;
 
 function* loads(note: string): Generator<string> {
@@ -53,7 +60,7 @@ function* loads(note: string): Generator<string> {
 }
 
 const TOKENS = new RegExp(
-  `<(/?)(${TAGS})\\b|(<%)|(%>)|^[ \\t>*+-]*(?:\`{3,}|~{3,})[ \\t{.]*((?:${RUN})\\b)?|(\\n[ \\t]*\\n)`,
+  `<(/?)(${TAGS})\\b|(<%)|(%>)|${INDENT}(?:\`{3,}|~{3,})[ \\t{.]*((?:${RUN})\\b)?|(\\n[ \\t]*\\n)`,
   'gim',
 );
 

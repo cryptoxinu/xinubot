@@ -17,6 +17,8 @@ import type { DataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
+import { vaultModule } from './vault/module.ts';
+import { viewsModule } from './views/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
 import type { Health } from './works.ts';
 
@@ -51,5 +53,7 @@ export const modules = (o: {
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   { module: schedulerModule() },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },
+  { module: vaultModule(), whenPaused: true },
+  { module: viewsModule(), whenPaused: true },
   { module: gatewayModule({ listener: loopback(o.address), release: BUILD_KIND === 'release' }) },
 ];

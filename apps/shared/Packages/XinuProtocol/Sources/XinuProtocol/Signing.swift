@@ -389,7 +389,7 @@ public struct WroteFirstClass: Codable, Sendable, Equatable {
 }
 
 /// The last four are classes: only a grant names one, never an action.
-public enum Subject: Codable, Sendable, Equatable {
+public indirect enum Subject: Codable, Sendable, Equatable {
   case contact(ContactSubject)
   case conversation(ConversationSubject)
   case site(SiteSubject)
@@ -666,7 +666,7 @@ public struct TextTarget: Codable, Sendable, Equatable {
   }
 }
 
-public enum SendTarget: Codable, Sendable, Equatable {
+public indirect enum SendTarget: Codable, Sendable, Equatable {
   case mail(MailTarget)
   case slack(SlackTarget)
   case text(TextTarget)
@@ -1804,7 +1804,7 @@ public struct MandateBody: Codable, Sendable, Equatable {
   }
 }
 
-public enum OwnerBody: Codable, Sendable, Equatable {
+public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case policy(OwnerPolicy)
   case limit(OwnerLimit)
   case proposal(OwnerProposal)

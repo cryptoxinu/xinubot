@@ -46,7 +46,8 @@ private let nowhere = OwnerFiles.Cloud(isCopied: false, isShared: false)
 @Suite("file-place") struct FilePlaceTests {
   /// Nothing of a service, and another account on this Mac or none.
   private func files(others: Bool, cloud: [String: OwnerFiles.Cloud] = [:]) -> OwnerFiles {
-    OwnerFiles(cloud: { cloud[$0] ?? nowhere }, hasOtherAccounts: { others })
+    OwnerFiles(
+      cloud: { cloud[$0] ?? nowhere }, accounts: { others ? [getuid(), getuid() + 1] : [getuid()] })
   }
 
   @Test("the system says which folder it copies, and which is shared, for everything below it")
@@ -65,7 +66,7 @@ private let nowhere = OwnerFiles.Cloud(isCopied: false, isShared: false)
   func silent() throws {
     let s = try Scratch()
     let silent = OwnerFiles(
-      cloud: { _ in throw CocoaError(.fileReadUnknown) }, hasOtherAccounts: { false })
+      cloud: { _ in throw CocoaError(.fileReadUnknown) }, accounts: { [] })
     #expect(throws: CocoaError.self) { try silent.place(s.path) }
     for path in ["a.txt", "", "/a/../b", "/a//b", "/a/\0"] {
       #expect(code { try files(others: false).place(path) } == .invalidArgument, "\(path)")
@@ -91,6 +92,15 @@ private let nowhere = OwnerFiles.Cloud(isCopied: false, isShared: false)
     chmod(file, 0o644)
     #expect(try files(others: true).place(file).othersRead)
     #expect(try !files(others: false).place(file).othersRead, "there is nobody else")
+    // The list says nothing of how an account logs in: one for sharing alone has no shell, and it reads.
+    for (accounts, isRead): ([uid_t], Bool) in [
+      ([getuid(), 700], true), ([getuid(), 0, 89, 500], false),
+      ([getuid(), uid_t(bitPattern: -2)], false), ([], false),
+    ] {
+      let files = OwnerFiles(cloud: { _ in nowhere }, accounts: { accounts })
+      #expect(try files.place(file).othersRead == isRead, "\(accounts)")
+    }
+    #expect(OwnerFiles.everyAccount().contains(getuid()))
     chmod(file, 0o600)
     #expect(try !files(others: true).place(file).othersRead)
     // Files here begin with the group of the system.
@@ -108,7 +118,7 @@ private let nowhere = OwnerFiles.Cloud(isCopied: false, isShared: false)
 }
 
 @Suite("file-publish") struct FilePublishTests {
-  private let files = OwnerFiles(cloud: { _ in nowhere }, hasOtherAccounts: { false })
+  private let files = OwnerFiles(cloud: { _ in nowhere }, accounts: { [] })
   private func publish(_ s: Scratch, _ path: String = "a.txt", replaces: Bool = true) throws {
     try files.publish(
       .init(path: s.at(path), temporary: s.at(".a.new"), replaces: replaces))

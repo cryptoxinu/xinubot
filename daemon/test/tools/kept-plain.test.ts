@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { gainsFormula } from '../../src/tools/files/formulas.ts';
-import { type Written, isPlainDocument } from '../../src/tools/files/plain-document.ts';
+import { type Written, isBesideBuild, isPlainDocument } from '../../src/tools/files/plain-document.ts';
+import { ownerRoot } from '../support/folders.ts';
 
 const bytes = (text: string): Uint8Array => Buffer.from(text);
 /** Whether a change goes through unasked. A stranger was read, unless it says otherwise. */
@@ -15,6 +18,16 @@ const cpuMs = (fn: () => void): number => {
   fn();
   const { user, system } = process.cpuUsage(begin);
   return (user + system) / 1000;
+};
+/**
+ * 5 MB read once take a fraction of a second, and read again from each place they take hours. So the limit is far from
+ * both, and a slow moment of a shared machine gets two more tries.
+ */
+const MOST_MS = 1500;
+const isReadOnce = (what: string, fn: () => void): void => {
+  let ms = cpuMs(fn);
+  for (let more = 2; ms >= MOST_MS && more > 0; more--) ms = Math.min(ms, cpuMs(fn));
+  assert.ok(ms < MOST_MS, `${what}: ${ms} ms`);
 };
 
 test('plain.names: no name of a build or an agent, in the file or in a folder above it (F2)', () => {
@@ -40,6 +53,8 @@ test('plain.names: no name of a build or an agent, in the file or in a folder ab
       'a.framework/a.txt',
       'b.PLUGIN/a.md',
     ],
+    ...['CRUSH.md', 'SOUL.md', 'MEMORY.md', 'HEARTBEAT.md', 'rules/a.md', 'Instructions/a.md'],
+    ...['steering/a.md', 'hooks/a.md', 'plugins/a.md'],
     ...['AGENT.md', 'QWEN.md', 'WARP.md', 'CONVENTIONS.md', 'agents.override.md', 'copilot-instructions.md'],
     ...['a.prompt.md', 'python.instructions.md', 'plan.chatmode.md', 'AGENTS.txt', 'x.agent.md'],
     ...[
@@ -59,10 +74,17 @@ test('plain.names: no name of a build or an agent, in the file or in a folder ab
     assert.equal(isKept(`/Users/example/code/${path}`), true, path);
 });
 
-test('plain.beside_build: a text beside a build asks once a stranger was read (F2)', () => {
+test('plain.beside_build: a text beside a build asks once a stranger was read (F2)', (t) => {
   assert.equal(isKept('/p/extra.txt', 'x', { besideBuild: true }), false);
   assert.equal(isKept('/p/extra.txt', 'x', { besideBuild: true, untrusted: false }), true);
   assert.equal(isKept('/p/extra.md', 'x', { besideBuild: true }), true, 'no build reads it');
+  // The build may stand above the folder that the owner opened.
+  const root = ownerRoot(t);
+  const file = join(root, 'project/src/deep/extra.txt');
+  mkdirSync(join(root, 'project/src/deep'), { recursive: true });
+  assert.equal(isBesideBuild(file), false);
+  writeFileSync(join(root, 'project/CMakeLists.txt'), '');
+  assert.equal(isBesideBuild(file), true);
 });
 
 test('plain.loads: no note that gains what a viewer loads or runs by itself (F3)', () => {
@@ -86,6 +108,17 @@ test('plain.loads: no note that gains what a viewer loads or runs by itself (F3)
     ],
     ...['<a href="#" onmouseover="x()">a</a>', '<%* await x() %>', '<% tp.date.now() %>'],
     ...['```dataviewjs\nx()\n```', '~~~ DataviewJS\nx()\n~~~', '`$= x()`', '```js-engine\nx()\n```'],
+    ...['1. ```dataviewjs\n   x()\n\n   y()\n   ```', '> 2) - ~~~js-engine\nx()\n~~~'],
+    // An address in a style, however the word before it is written, and one in a drawing.
+    ...[
+      `<p style="background-image:image-set('${url}' 1x)">`,
+      `background: -webkit-image-set("${url}" 1x)`,
+      '<p style="background:&#117;rl(//evil.example/p)">',
+      '<p style="background:u\\72l(//evil.example/p)">',
+    ],
+    ...[`\`\`\`mermaid\nflowchart\nA@{ img: "${url}" }\n\`\`\``, `A@{ "img" : "${url}" }`],
+    // However long the words of a picture are.
+    ...[`![${'a '.repeat(600)}][r]\n\n[r]: ${url}`, `![${'a '.repeat(600)}[b] c][r]\n\n[r]: ${url}`],
   ];
   for (const gain of gains) {
     const next = `${was}\n${gain}\n`;
@@ -110,7 +143,13 @@ test('plain.loads: no note that gains what a viewer loads or runs by itself (F3)
       '![[a.png]]',
       '![[Other note]]',
     ],
-    ...['<img src="a.png" width="200">', 'Wow![1] and [more][2]', '1 < 2 and a <b>bold</b> word'],
+    ...[
+      '<img src="a.png" width="200">',
+      '<p style="color: red">Red</p>',
+      '1. One\n2. Two',
+      'Wow![1] and [more][2]',
+      '1 < 2 and a <b>bold</b> word',
+    ],
     ...[
       '```js\nx()\n```',
       '```dataview\nLIST\n```',
@@ -133,7 +172,10 @@ test('plain.new_kinds: a new file may be of more kinds, as it replaces nothing (
     assert.equal(isKept(`/p/${name}`, 'x', { untrusted: false }), true, name);
     assert.equal(isKept(`/p/${name}`, 'x', { was: 'y', untrusted: false }), false, `${name}, there already`);
   }
-  for (const name of ['package.json', 'tsconfig.build.json', 'mcp.json', 'settings.json', 'manifest.json'])
+  for (const name of [
+    ...['package.json', 'tsconfig.build.json', 'mcp.json', 'settings.json', 'manifest.json', 'hooks.json'],
+    ...['plugin.json', 'nx.json', 'turbo.json', 'keybindings.json', 'wrangler.jsonc'],
+  ])
     assert.equal(isKept(`/p/${name}`, '{}', { untrusted: false }), false, `${name} is obeyed`);
   assert.equal(isKept('/p/a.json', '{}', { untrusted: false, besideBuild: true }), false, 'beside a build');
   for (const name of ['a.yaml', 'a.toml', 'a.ini', 'a.xml', 'a.plist', 'a.svg', 'a.ics', 'a.rtf', 'a.tex'])
@@ -176,9 +218,7 @@ test('plain.big_table: a table is read once from end to end, whatever its quotes
   for (const [what, made] of Object.entries(tables)) {
     // As it comes from a file: in one piece.
     const table = Buffer.from(made).toString('utf8');
-    // It reads two tables of 5 MB, the old one and the new one: 200 ms for each.
-    const ms = cpuMs(() => void assert.equal(gainsFormula(table, table), false, what));
-    assert.ok(ms < 400, `${what}: ${ms} ms`);
+    isReadOnce(what, () => void assert.equal(gainsFormula(table, table), false, what));
   }
   const big = 'a,1\n'.repeat(300_000);
   assert.equal(isKept('/p/a.csv', big), false, 'above 1 MB the owner is asked');
@@ -203,10 +243,14 @@ test('plain.big_note: a note is read once too', () => {
       spaces: ' '.repeat(5e6),
     },
     ...{ addresses: '![a]\n[a]:\n'.repeat(500_000), text: 'Some words, a [link](a.md).\n'.repeat(180_000) },
+    ...{ pictures: `![${'a'.repeat(40)}`.repeat(110_000), 'one long name': `![${'a'.repeat(5e6)}` },
+    ...{
+      digits: '1'.repeat(5e6),
+      'numbered lines': '1. '.repeat(1_650_000),
+      styles: 'style='.repeat(830_000),
+    },
     ...{ brackets: '['.repeat(5e6), quotes: '`$'.repeat(2_500_000), equals: 'src='.repeat(1_250_000) },
   };
-  for (const [what, note] of Object.entries(notes)) {
-    const ms = cpuMs(() => void isKept('/p/a.md', note, { was: note }));
-    assert.ok(ms < 1000, `${what}: ${ms} ms`);
-  }
+  for (const [what, note] of Object.entries(notes))
+    isReadOnce(what, () => void isKept('/p/a.md', note, { was: note }));
 });

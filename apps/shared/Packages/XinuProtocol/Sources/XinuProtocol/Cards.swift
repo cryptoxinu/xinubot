@@ -18,9 +18,10 @@ public enum CardKind: OpenEnum {
   case notice
   case modelPicker
   case mandate
+  case view
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .view]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -40,6 +41,7 @@ public enum CardKind: OpenEnum {
     case "notice": self = .notice
     case "model_picker": self = .modelPicker
     case "mandate": self = .mandate
+    case "view": self = .view
     default: self = .unknown(rawValue)
     }
   }
@@ -62,6 +64,7 @@ public enum CardKind: OpenEnum {
     case .notice: "notice"
     case .modelPicker: "model_picker"
     case .mandate: "mandate"
+    case .view: "view"
     case .unknown(let value): value
     }
   }
@@ -163,13 +166,15 @@ public struct QuestionCard: Codable, Sendable, Equatable {
   public var allowFreeText: Bool
   public var missing: [MissingThing]?
   public var answer: String?
+  public var answerRanges: [TextRange]?
 
-  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool, missing: [MissingThing]? = nil, answer: String? = nil) {
+  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool, missing: [MissingThing]? = nil, answer: String? = nil, answerRanges: [TextRange]? = nil) {
     self.prompt = prompt
     self.options = options
     self.allowFreeText = allowFreeText
     self.missing = missing
     self.answer = answer
+    self.answerRanges = answerRanges
   }
 }
 
@@ -855,11 +860,13 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   public var code: String
   public var text: String
   public var actions: [NoticeAction]
+  public var chips: [VaultChip]?
 
-  public init(code: String, text: String, actions: [NoticeAction]) {
+  public init(code: String, text: String, actions: [NoticeAction], chips: [VaultChip]? = nil) {
     self.code = code
     self.text = text
     self.actions = actions
+    self.chips = chips
   }
 }
 
@@ -1126,6 +1133,19 @@ public struct MandateCard: Codable, Sendable, Equatable {
   }
 }
 
+/// A view that a bot made (R-401). The view itself is read with GET /views/{id}.
+public struct ViewCard: Codable, Sendable, Equatable {
+  public var viewId: ViewId
+  public var rev: Int
+  public var page: Bool?
+
+  public init(viewId: ViewId, rev: Int, page: Bool? = nil) {
+    self.viewId = viewId
+    self.rev = rev
+    self.page = page
+  }
+}
+
 public struct CardRecord: Codable, Sendable, Equatable {
   public var id: CardId
   public var threadId: ThreadId
@@ -1157,6 +1177,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case notice(NoticeCard)
     case modelPicker(ModelPickerCard)
     case mandate(MandateCard)
+    case view(ViewCard)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -1177,6 +1198,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .notice: "notice"
       case .modelPicker: "model_picker"
       case .mandate: "mandate"
+      case .view: "view"
       case .unknown(let tag, _): tag
       }
     }
@@ -1226,6 +1248,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "notice": self.body = .notice(try values.decode(NoticeCard.self, forKey: .body))
     case "model_picker": self.body = .modelPicker(try values.decode(ModelPickerCard.self, forKey: .body))
     case "mandate": self.body = .mandate(try values.decode(MandateCard.self, forKey: .body))
+    case "view": self.body = .view(try values.decode(ViewCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
   }
@@ -1258,6 +1281,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .notice(let value): try values.encode(value, forKey: .body)
     case .modelPicker(let value): try values.encode(value, forKey: .body)
     case .mandate(let value): try values.encode(value, forKey: .body)
+    case .view(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }
   }

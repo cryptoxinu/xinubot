@@ -1,7 +1,9 @@
 import type { ErrorCode, JsonObject } from '@xinu/proto';
 
 /** Codes after which the same request can succeed without a change. */
-const RETRYABLE: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['timeout', 'provider_capacity', 'disk_low']);
+const RETRYABLE: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
+  ...(['timeout', 'provider_capacity', 'disk_low', 'vault_unavailable'] as const),
+]);
 
 /** An error with one of the stable codes. Its message is written by us and never holds content. */
 export class XinuError extends Error {

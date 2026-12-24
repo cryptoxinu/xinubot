@@ -20,7 +20,8 @@
         "grant_renewal",
         "notice",
         "model_picker",
-        "mandate"
+        "mandate",
+        "view"
       ]
     },
     "CardState": {
@@ -60,9 +61,11 @@
         "options": { "type": "array", "items": { "type": "string" } },
         "allowFreeText": { "type": "boolean" },
         "missing": { "type": "array", "items": { "$ref": "#/$defs/MissingThing" } },
-        "answer": {
-          "description": "What the owner answered, once resolved: the text of the option or their own words.",
-          "type": "string"
+        "answer": { "description": "What the owner answered, once resolved: the text of the option or their own words.", "type": "string" },
+        "answerRanges": {
+          "description": "The parts of the answer that stand for an item of the vault, or that the owner put back.",
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/TextRange" }
         }
       }
     },
@@ -420,7 +423,13 @@
       "properties": {
         "code": { "type": "string" },
         "text": { "type": "string" },
-        "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } }
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } },
+        "chips": {
+          "description": "What was moved into the vault. Undo is `POST /vault/items/{id}/put-back` with the id of this card.",
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/VaultChip" },
+          "maxItems": 200
+        }
       }
     },
     "ModelRef": {
@@ -536,6 +545,17 @@
         "offers": { "type": "array", "items": { "$ref": "#/$defs/MandateOffer" }, "maxItems": 50 },
         "dueAt": { "$ref": "common.json#/$defs/Millis" }
       }
+    },
+    "ViewCard": {
+      "description": "A view that a bot made (R-401). The view itself is read with GET /views/{id}.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["viewId", "rev"],
+      "properties": {
+        "viewId": { "$ref": "common.json#/$defs/ViewId" },
+        "rev": { "type": "integer", "minimum": 1 },
+        "page": { "description": "There is more behind the card than it shows.", "type": "boolean" }
+      }
     }
   },
   "cards": {
@@ -554,6 +574,7 @@
     "grant_renewal": { "$ref": "#/$defs/GrantRenewalCard" },
     "notice": { "$ref": "#/$defs/NoticeCard" },
     "model_picker": { "$ref": "#/$defs/ModelPickerCard" },
-    "mandate": { "$ref": "#/$defs/MandateCard" }
+    "mandate": { "$ref": "#/$defs/MandateCard" },
+    "view": { "$ref": "#/$defs/ViewCard" }
   }
 }

@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import type { FilePlace } from '@xinu/proto';
 import type { StoreAccess } from '../../policy/facts.ts';
 import type { Folder } from '../paths/folders.ts';
-import { folded } from '../paths/sensitive.ts';
+import { folded, isHome } from '../paths/sensitive.ts';
 import type { DiskOf } from './local-volume.ts';
 
 /**
@@ -65,7 +65,10 @@ export function serviceOf(real: string, isThere = isEntry): string | null {
       if (name === folder || name.startsWith(`${folder} (`) || name.startsWith(`${folder} - `))
         return service;
   for (let folder = dirname(real); ; folder = dirname(folder)) {
-    const found = MARKERS.find(([file]) => isThere(join(folder, file)));
+    // `~/.dropbox` holds the settings of the app, whichever folders it copies.
+    const found = MARKERS.find(
+      ([file]) => !(file === '.dropbox' && isHome(folder)) && isThere(join(folder, file)),
+    );
     if (found !== undefined) return found[1];
     if (folder === dirname(folder)) return null;
   }
@@ -98,13 +101,13 @@ export const placeFinder =
 
 /**
  * Who can read a file in a folder of the owner. A copy elsewhere is unknown, unless the owner signed that bots may edit
- * here without asking although this very service copies it.
+ * here without asking although iCloud copies it. Of the services only iCloud says which folder in it is shared.
  */
 export function accessAt(place: Place, folder: Folder): StoreAccess {
   const ref = folder.label;
   if (place.state === 'own') return { ref, access: 'only_owner', version: 'local' };
   if (place.state !== 'copied')
     return { ref, access: place.state === 'shared' ? 'shared' : 'unknown', version: place.state };
-  const isAllowed = folder.editsCopied === true && folder.copiedBy === place.by;
+  const isAllowed = place.by === 'iCloud' && folder.editsCopied === true && folder.copiedBy === place.by;
   return { ref, access: isAllowed ? 'only_owner' : 'unknown', version: `copied:${place.by}` };
 }

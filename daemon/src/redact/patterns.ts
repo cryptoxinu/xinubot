@@ -12,11 +12,16 @@ export const placeholder = (kind: RedactKind): string => `[removed: ${kind}]`;
 /** Every placeholder in a text. */
 export const PLACEHOLDERS = /\[removed: (?:api_key|token|password|private_key|one_time_code|card_number)\]/g;
 
+/** The two ends of a stand-in of the vault: `[vault: Visa ending 1111]`. What stands between them is read like any text. */
+export const STAND_IN = /\[vault: (?=[^\][\n]{0,400}\])/g;
+
 /** What a value in an assignment looks like: up to a quote, a blank or the end. A placeholder is no value. */
 const VALUE = String.raw`(?!\\{0,3}["']?\[removed: )(?:"(?<q>[^"\n]{4,})"|'(?<a>[^'\n]{4,})'|\\{1,3}"(?<e>[^"\\\n]{4,})\\{1,3}"|(?<s>[^\s"'<>,;)\]}\\]{4,}))`;
 const PASSWORD_WORD = String.raw`(?:pass(?:word|wd|phrase|code)|pwd|passwort|kennwort|contrase(?:ñ|n)a|mot de passe|wachtwoord|senha)`;
 const SECRET_WORD = String.raw`(?:api[_ -]?key|access[_ -]?key(?:[_ -]?id)?|secret(?:[_ -]?(?:access[_ -]?)?key)?|client[_ -]?secret|private[_ -]?key|signing[_ -]?key|encryption[_ -]?key)`;
 const TOKEN_WORD = String.raw`(?:(?:access|refresh|auth|bearer|session|id|bot|api|user)[_ -]?token|token)`;
+/** "Email the password to pat@example.org": who gets it. */
+const TO_ADDRESS = /\sto\s+[\w.+-]+@[\w-]+(?:\.[\w-]+)+[.,;:!?)]*$/i;
 const QUOTE = String.raw`\\{0,3}["']?`;
 const ASSIGN = String.raw`${QUOTE}\s{0,3}(?:=>|:=|=(?!=)|:)\s{0,3}`;
 
@@ -29,7 +34,8 @@ const looksRandom = (s: string): boolean => s.length >= 12 && /\d/.test(s) && /[
 /** Words joined by signs, as in the end of a link: `welcome-everyone`. */
 const isPhrase = (s: string): boolean => /^[A-Za-z]+(?:[-_./][A-Za-z]+)+$/.test(s);
 /** Text that no language has: mixed with digits, of changing case, or one very long word. */
-const isOpaque = (s: string): boolean =>
+const isOpaque = (s: string): boolean => !isReference(s) && isMixed(s);
+const isMixed = (s: string): boolean =>
   looksRandom(s) ||
   (s.length >= 12 && (s.match(/[a-z][A-Z]/g)?.length ?? 0) >= 2 && !/^\w*(?:token|key|secret)$/i.test(s)) ||
   (s.length > 20 && /^[\w+/=~.-]+$/.test(s) && !isPhrase(s));
@@ -43,17 +49,52 @@ const NO_VALUE =
 const isValue = (s: string): boolean =>
   isOpaque(s) || (s.length >= 8 && /^[\w+/=~-]+$/.test(s) && !isPhrase(s) && !NO_VALUE.test(s));
 
+/** Words that say something about a password and are not it: "password: required", "password is wrong". */
+export const ABOUT_A_VALUE: ReadonlySet<string> = new Set(
+  [
+    'a an and again at but by changed closed correct done empty every expired field fine for forgotten from full gone',
+    'heavy here how if in incorrect invalid it late later like lost manager missing my needed never new not of ok okay',
+    'old on open optional or please ready required reset safe same slow so still strong stuck that the there this to too',
+    'undefined unknown valid weak what when where why with working wrong your broken none null true false',
+  ].flatMap((line) => line.split(' ')),
+);
+/**
+ * The start of a call, as code writes it: `input(` in `password = input("...")`. The search ends at a quote or at the
+ * closing sign, so what follows it tells a call from a password with a bracket in it.
+ */
+function isCall(s: string, m: RegExpExecArray): boolean {
+  const name = /^([A-Za-z_$][\w$.]*)\(/.exec(s)?.[1];
+  if (name === undefined || /[A-Za-z]\d+[A-Za-z]/.test(name)) return false;
+  return /^(?:["'`\\]|\)(?![\p{L}\d]))/u.test(m.input.slice(m.index + m[0].length));
+}
+/** "${DB_PASSWORD}", "store.currentToken", "Hash::make(": what a program reads the value from. */
+const isReference = (s: string): boolean =>
+  /^\$(?:\{|\(|[A-Z_]{3,}\W?$)/.test(s) ||
+  (/^[A-Za-z_$]+(?:(?:\.|::)[A-Za-z_$]+)+(?:\(.*)?$/.test(s) && /[a-z][A-Z]|::|\(|[A-Z]_[A-Z]/.test(s));
+const isPassword = (s: string, m: RegExpExecArray): boolean =>
+  !isReference(s) && !ABOUT_A_VALUE.has(s.toLowerCase().replace(/[.!?:]+$/, '')) && !isCall(s, m);
+
 /** `Authorization` up to its value, as a header, a field of an object or a pair in a list. */
 const HEADER = String.raw`(?<![\w-])(?:Proxy-)?Authorization${QUOTE}\s{0,3}(?:=>|=|:|,)\s{0,3}${QUOTE}`;
 const CREDENTIAL = String.raw`[\w.~+/:-]{4,}={0,2}`;
 const COOKIE = String.raw`[\w!#$%&*+.^|~-]{1,100}=`;
 
+/** A blank between digits, a hard one too, or a hyphen. */
+const GAP = String.raw`[ \u00a0\u202f\u2007-]`;
 /** A random id begins with sixteen digits now and then, and one in ten of those would pass as a card. */
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}(?![\w-])/i;
+
+/** Thirteen digits are far more often a barcode than one of the cards of old, so a word has to say it. */
+const CARD_WORD = /card|karte|visa|kredit|credit|debit|carte|carta|cart[aã]o|tarjeta|kort|kaart/i;
 
 function isCard(text: string, { input, index }: RegExpExecArray): boolean {
   if (UUID.test(input.slice(index, index + 37))) return false;
   const digits = text.replace(/\D/g, '');
+  const beside = [
+    input.slice(Math.max(0, index - 40), index),
+    input.slice(index).slice(text.length, text.length + 20),
+  ];
+  if (digits.length === 13 && !beside.some((words) => CARD_WORD.test(words))) return false;
   const known =
     /^(4(\d{12}|\d{15}|\d{18})|(5[1-5]\d{2}|222[1-9]|22[3-9]\d|2[3-6]\d{2}|27[01]\d|2720)\d{12}|3[47]\d{13}|3(0[0-5]|[689]\d)\d{11}|(6011|65\d{2}|64[4-9]\d)\d{12}|35(2[89]|[3-8]\d)\d{12}|62\d{14,17})$/;
   if (!known.test(digits)) return false;
@@ -196,11 +237,15 @@ export const PATTERNS: readonly Pattern[] = [
   },
 
   // Assignments.
-  { kind: 'password', find: new RegExp(`(?<![\\p{L}\\d])${PASSWORD_WORD}${ASSIGN}${VALUE}`, 'giu') },
+  {
+    kind: 'password',
+    find: new RegExp(`(?<![\\p{L}\\d])${PASSWORD_WORD}${ASSIGN}${VALUE}`, 'giu'),
+    accept: isPassword,
+  },
   {
     kind: 'password',
     find: new RegExp(`(?<![\\p{L}\\d])${PASSWORD_WORD}(?:\\s+(?:is|ist|es|est|was|to))\\s+${VALUE}`, 'giu'),
-    accept: hasDigitOrSign,
+    accept: (s, m) => hasDigitOrSign(s) && !TO_ADDRESS.test(m[0]),
   },
   {
     kind: 'api_key',
@@ -222,7 +267,20 @@ export const PATTERNS: readonly Pattern[] = [
     accept: isValue,
   })),
 
-  { kind: 'card_number', find: /(?<![\w.,-])\d(?:[ -]?\d){12,18}(?![\w]|[.,-]\d)/g, accept: isCard },
+  // In groups or in one piece, with the date and the code of the card behind it. A dot stands only between groups.
+  {
+    kind: 'card_number',
+    find: new RegExp(
+      String.raw`(?<![\w.,-])(?:\d{4}(${GAP}|\.)\d{4}\1\d{4}\1\d{4}|\d{4}(${GAP}|\.)\d{6}\2\d{5}|\d{13,19}(?=${GAP}\d))(?!\w)`,
+      'g',
+    ),
+    accept: isCard,
+  },
+  {
+    kind: 'card_number',
+    find: new RegExp(String.raw`(?<![\w.,-])\d(?:${GAP}?\d){12,18}(?![\w]|[.,-]\d)`, 'g'),
+    accept: isCard,
+  },
 
   ...CODE_PATTERNS,
 ];

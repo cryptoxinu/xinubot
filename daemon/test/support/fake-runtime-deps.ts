@@ -235,6 +235,12 @@ export class MarkingRedactor implements Redactor {
     this.places.push(place);
     return { value: v, hits: [] };
   }
+  keep(): () => void {
+    return () => undefined;
+  }
+  isKept(): boolean {
+    return false;
+  }
 }
 
 /** A frozen prefix exposing the given Xinu tools; `sha256` is what session identity keys on. */

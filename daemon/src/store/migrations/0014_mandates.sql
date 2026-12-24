@@ -108,27 +108,28 @@ SELECT (SELECT max(seq) FROM events) + row_number() OVER (ORDER BY c.id), c.thre
 FROM cards c WHERE c.kind = 'grant_renewal' AND c.state = 'open' AND EXISTS (SELECT 1 FROM events);
 
 -- The card `mandate` takes the place of `grant_renewal`, whose old ones stay readable. See 0010 for how the table is
--- made anew.
+-- made anew, and 0011 for what else it has.
 CREATE TABLE cards_next (
   id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'crd_*' AND length(id) = 30),
   thread_id TEXT NOT NULL REFERENCES threads,
   run_id TEXT,
   kind TEXT NOT NULL CHECK (kind IN (
     'text', 'question', 'draft', 'approval', 'file', 'progress', 'table', 'trip', 'digest', 'challenge',
-    'sign_in', 'proposal', 'grant_renewal', 'notice', 'model_picker', 'mandate')),
+    'sign_in', 'proposal', 'grant_renewal', 'notice', 'model_picker', 'view', 'mandate')),
   state TEXT NOT NULL CHECK (state IN ('open', 'resolved', 'expired', 'superseded', 'dismissed', 'lost')),
   body TEXT NOT NULL CHECK (json_valid(body)),
   created_by TEXT NOT NULL CHECK (created_by IN ('bot', 'engine')),
   action_id TEXT,
   labels TEXT NOT NULL CHECK (json_valid(labels)),
+  fallback TEXT,
   resolved_by TEXT,
   resolved_at INTEGER,
   created_at INTEGER NOT NULL
 ) STRICT;
-INSERT INTO cards_next (id, thread_id, run_id, kind, state, body, created_by, action_id, labels, resolved_by,
-  resolved_at, created_at)
+INSERT INTO cards_next (id, thread_id, run_id, kind, state, body, created_by, action_id, labels, fallback,
+  resolved_by, resolved_at, created_at)
 SELECT id, thread_id, run_id, kind, CASE WHEN kind = 'grant_renewal' AND state = 'open' THEN 'superseded' ELSE state END,
-  body, created_by, action_id, labels, resolved_by, resolved_at, created_at
+  body, created_by, action_id, labels, fallback, resolved_by, resolved_at, created_at
 FROM cards ORDER BY rowid;
 DROP TABLE cards;
 ALTER TABLE cards_next RENAME TO cards;
@@ -137,6 +138,10 @@ CREATE INDEX cards_open ON cards (state) WHERE state = 'open';
 CREATE INDEX cards_by_action ON cards (action_id) WHERE action_id IS NOT NULL;
 CREATE INDEX cards_by_kind ON cards (kind, created_at);
 CREATE INDEX cards_by_run ON cards (run_id) WHERE run_id IS NOT NULL;
+-- As 0011 has it: a trigger goes with its table.
+CREATE TRIGGER views_of_card AFTER DELETE ON cards BEGIN
+  DELETE FROM views WHERE card_id = OLD.id AND kept_at IS NULL;
+END;
 
 -- What a term was used for today is counted from what went out.
 CREATE INDEX actions_by_authority ON actions (authorised_by, dispatched_at) WHERE authorised_by LIKE 'grant:%';

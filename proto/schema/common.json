@@ -80,6 +80,12 @@
       "maxLength": 30,
       "examples": ["ent_01JZ0000000000000000000000"]
     },
+    "ViewId": {
+      "type": "string",
+      "pattern": "^vw_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 29,
+      "examples": ["vw_01JZ0000000000000000000000"]
+    },
     "ProposalId": {
       "type": "string",
       "pattern": "^prp_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -157,6 +163,13 @@
       "pattern": "^fld_[0-9A-HJKMNP-TV-Z]{26}$",
       "maxLength": 30,
       "examples": ["fld_01JZ0000000000000000000000"]
+    },
+    "ItemId": {
+      "description": "One thing in the vault.",
+      "type": "string",
+      "pattern": "^itm_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["itm_01JZ0000000000000000000000"]
     },
     "Slug": {
       "description": "A bot, space, voice, automation, skill or tracker.",
@@ -263,7 +276,10 @@
         "sandbox_unavailable",
         "unsupported",
         "client_too_old",
-        "daemon_too_old"
+        "daemon_too_old",
+        "vault_unavailable",
+        "intake_missed",
+        "needs_device"
       ]
     },
     "ErrorBody": {
