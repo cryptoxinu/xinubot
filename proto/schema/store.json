@@ -1218,7 +1218,7 @@
         },
         "asked": { "type": "json", "mark": "metadata" },
         "digest": { "type": "text", "optional": true, "mark": "metadata" },
-        "steps": { "type": "json", "mark": "metadata" },
+        "steps": { "type": "json", "mark": "content" },
         "thread_id": { "type": "text", "optional": true, "mark": "metadata" },
         "card_id": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
