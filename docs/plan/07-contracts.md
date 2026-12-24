@@ -1299,13 +1299,13 @@ Defaults that come with them:
 | L81a | table | `vault_keys` | `recipient` (a device id, or `recovery`), `wrap` (the owner key's private half for that recipient), `owner_pub`, `generation`, `created_at`, `revoked_at?` |
 | L81a | routes | `GET /vault/items`, `GET /vault/items/{id}`; `GET /vault/items/{id}/envelope`; `POST /vault/items/{id}/choice` (**K** when it widens); `POST /vault/setup` **K**; `POST /secrets/vault` | Lists and items without values; the envelope with this device's wrap, refused for `cli`, `node` and revoked devices; the choice; set-up; typed fields from the lock, a masked form, a scan, a share or an import |
 | L81a | card, tool | `secret_form`; `ask_secret(kind, fields, why)` | Masked fields of one kind; the answer goes by `POST /secrets/vault` and is never a card answer with text |
-| L81a | view | `ChoiceControl` | The one three-way control, for an item and for "Send forms" (R-175) |
+| L81a | view | `ChoiceControl` | The one three-way control, for an item and for "Sending forms" (R-175) |
 | L82a | tool | `vault`: `find`, `use`, `show` | As in the brief of L82. `sign_in(account)` is the short form of `use` for a login |
 | L82a | types | `Place`; `Subject` gains `{ kind: 'item'; item: string }` | `{ kind: 'site'; origin; loginUrl? }`, `{ kind: 'person'; account; handle }`, `{ kind: 'service'; origin; field }`, `{ kind: 'command'; prefix: string[] }` |
 | L82a | helper | `vault.offer`, `vault.release`, `vault.run_end` | Signed operations in the sense of section 8: the helper recomputes both hashes and checks choice, place, bot and origin itself |
 | L82a | table | `vault_uses` | `item_id`, `version`, `at`, `bot`, `run_id`, `origin` (of the run), `place` (json), `under` (always, approval id, job), `outcome` (released, refused with its reason, expired). No value |
 | L82a | field | `items[]` of a job | As 13.12 names it; L82a reads it at each release. "Always in this job" adds an item under the owner's signature |
-| L82a | card body | `approval` for `vault use` | The item by title and hint, the bot, the place in full, the reason, a line for a new place or a look-alike; the answers `once`, `always` (for the place and the bot the card names), `always_in_job`, `not_now`; for a look-alike `refuse` and, behind a second step, `once_anyway` |
+| L82a | card body | `approval` for `vault use` | The item by title and hint, the bot, the place in full, the reason, a line for a new place or a look-alike; the answers `once`, `always` (for the place and the bot the card names), `always_in_job`, `not_now`; for a look-alike only `not_now` and, through "It is the right site" and then the ordinary sheet, `once_anyway`, which is logged; never `always` |
 | L82b | helper | `vault.scrub` | Text or a picture of a run that used an item; answers the text with stand-ins, or yes or no for a picture |
 | L83 | table | `purchases` | `id`, `intent` (unique: run, shop, digest of the cart), `item_id` (the card), `run_id`, `shop` (origin), `cart` (json), `total`, `currency`, `state` (reserved, filled, sent, paid, failed, unknown, released), `receipt?` (a file), `service_ref?`, times |
 | L83 | type, card, tool | `CardLimit`; `purchase`; `buy checkout(card)` | `{ perPurchase?, perMonth?, currency, shops? }`; shop, items, sum, the card's last four digits; the gate of R-324 |
@@ -1350,7 +1350,7 @@ Names that wait for their lane, as the rest of this section. Those of R-343 are 
 | L41a | errors | `stale_result`, `empty_result` | Reasons of a failed occurrence |
 | L41a, L07 | toolchain | the environment `base` in `toolchain.json`; packages digest `base` | Asked about nowhere (R-336) |
 | L41b | page blocks | `picture`, `section` | Rule 50 of L41's brief |
-| L11 | `BOT.yaml` | `avatar: { symbol, colour }` or `{ picture: <blob digest> }` | A picture is scaled and stripped by the helper and stored in the bot's folder (R-340) |
+| L11 | `BOT.yaml` | `look: { shape, colour, picture?: <blob digest> }` | A picture is scaled and stripped by the helper and stored in the bot's folder (R-340) |
 | L70b | record, setting | `backup.destination: operator` or `own`; `release.keep_current` | R-342, points 1 and 3 |
 
 Defaults that come with them:

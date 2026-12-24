@@ -177,6 +177,10 @@ interface CircuitBreaker {
     reader, second user agent or other route is tried on it, and the breaker does not count it. `browser` is true only
     once L17 is registered; until then the bot reports the page as not read.
 24. At most 24,000 characters are returned per URL, with `nextOffset`, inside a random boundary marked untrusted.
+24a. **Link card** (L09 rule 29). For a page this lane fetched and checked, the host keeps the title, the site's name
+    and icon and one picture that it has made small, as blobs with the labels of the page. The picture and the icon are
+    fetched under rules 18 to 21. A card is made only from such a page: a link in a bot's text never causes a fetch. The
+    phone fetches nothing.
 
 ### Addresses and citations
 25. `AddressRecord` holds the addresses given in the thread by the owner's messages, by search results, and by links on
@@ -244,6 +248,7 @@ daemon/test/web/   daemon/test/support/{fixture-web,fake-search}.ts   security/c
 | `addresses.table`, `dialer.rebinding` | unit, integration | At least 120 spellings of refused addresses are refused and 20 public ones pass (ST-23). A name that turns private between check and connect never reaches the listener |
 | `proxy.auth`, `proxy.local_endpoint`, `proxy.child_only_way_out` | integration, macOS | No, wrong, revoked and other-client credentials get 407. Only a confirmed entry opens one loopback port, and never for Chrome or fetch. A sandboxed child reaches an allowed host by proxy and nothing directly |
 | `fetch.redirects`, `fetch.limits`, `fetch.parallel` | integration | A private target at hops 1 to 5 is refused, the sixth hop fails, no header crosses origins. Slow page, compressed bomb, false type, huge PDF and parser crash fail alone. Five URLs with mixed answers map to the right items |
+| `link.card` | integration | Title, site, icon and one small picture kept with the page's labels; a private address as the picture is refused; a link that was never fetched gives no card and no request |
 | `ladder.order`, `ladder.tries` | integration | Rungs in order; a rung not offered is skipped; two a rung, five for rungs 1 to 4 and the sixth only for a registered fake browser rung, also over repeated calls and a restart; the main request's prefix bytes do not change |
 | `ladder.denied_is_final`, `ladder.exhausted`, `ladder.account` | integration | A blocked or denied query reaches no other rung; all rungs failing gives a list and no invented source; a connected, a paused, a foreign and a refused account: after a refusal the same words, in another order or from a child, reach no provider |
 | `query.cut_and_contact` | unit, integration | 200 and 201 characters; a secret across the cut; an address, a phone number, 7 and 8 digits and a date, in each of the four contexts |

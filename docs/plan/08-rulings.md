@@ -700,10 +700,10 @@ provider or an account, so it can be installed on any Mac the owner uses, the ho
   sentence is about push delivery, texting from the phone or how the iPhone app is distributed.
 
 **R-096. The same state everywhere.** The daemon holds everything the owner would expect to find on the other device:
-threads, cards, decisions, read marks, unsent text in a composer, pins, order and sections of the roster, and appearance
-of bots. Nothing syncs from device to device. Read marks, unsent text and the roster live in one table outside the event
-log, `owner_state`; after a restore they are as old as the backup. What stays on one device: its keys, its permission
-settings, window layout, and its outbox.
+threads, cards, decisions, read marks, unsent text in a composer, pinned bots and their order, and appearance
+of bots. The roster is one list, with no sections by space. Nothing syncs from device to device. Read marks, unsent
+text and the roster live in one table outside the event log, `owner_state`; after a restore they are as old as the
+backup. What stays on one device: its keys, its permission settings, window layout, and its outbox.
 
 - A change made in one app is visible in the other, if it is open and connected, within one second at the 95th
   percentile, measured from the daemon's acceptance, over the link.
@@ -910,7 +910,7 @@ Batches are named by their lanes. Numbers are those of each batch's report.
 | 29 (licences) | The allowed list gains `MIT-0`, `0BSD` and `BlueOak-1.0.0` |
 | 30 (E5 extra checks) | Accepted: E5 also tests that each mail provider keeps a custom `Message-ID` and header, and Slack message metadata with a user token |
 | L25 to L28: CR-L25-1, CR-L25-2, CR-L25-4, CR-L28-1 | Accepted, R-081 |
-| CR-L25-3 (app group contents) | Accepted for slice L25c only, off by default: the push key, an encrypted share outbox and, if the owner turns it on, the next trip segment for the widget |
+| CR-L25-3 (app group contents) | Accepted for slice L25c only, off by default: the push key, an encrypted share outbox and, if the owner turns it on, the next trip segment for the widget and, for the widget "who needs you", names, looks and kinds of what waits |
 | CR-L27-1 | R-030 |
 | CR-L28-2 | Extensions live in `extensions/<id>/<digest>/` in the data folder, outside `home/` |
 | CR-L28-3, CR-L28-4, CR-L28-5 | R-065 |
@@ -2087,8 +2087,8 @@ by itself, and no operation takes text to type.
 the page, every line with its source, the files, the consents, how many pages it may send on, and one box, "Send the
 form when it is filled". The box is empty when an errand starts and only the owner ticks it; the word "apply" in a
 message does not. A choice the owner signed before counts as their tick: for a site, or for a kind of form, they can set
-"Send forms" to "Always", "Ask me" or "Never", and every one starts at "Ask me". "Always" ticks the box and never covers a
-line the owner has not seen or paired, a payment, or a run that somebody else started. The signature is one term of the balance design that names the record by its digest, ends with it and allows at
+"Sending forms" to "Always", "Ask me" or "Never", and every one starts at "Ask me". "Always" ticks the box and never
+covers a line the owner has not seen or paired, a payment, or a run that somebody else started. The signature is one term of the balance design that names the record by its digest, ends with it and allows at
 most one submit (R-154). Ticked, that one signature covers the filling, the pages and the final press, also
 overnight. A page found later asks only for what is new, all on one card, as a new record that shows the owner's tick as they
 left it. Attaching a file, sending
@@ -3086,12 +3086,12 @@ the main mail account, an Apple Account, a card. No kind is barred from "Always"
 | **Ask me** | One card on the owner's device for that item, that place and that action; one Face ID; good for 5 minutes and one use. In every run |
 | **Always** | Released without asking in every run that comes from the owner, to the places stored with the item and for the bots chosen. In a run that somebody else started it asks |
 
-1. **Set in passing.** The approval card has "Allow once" and a second button that names what it covers: "Always
-   at bank.example", and for a card "Always at shop.example, up to 100 EUR". Beside it stands who it is for, "for
-   Mara", with a way to change that. So the owner sets the choice the first time an item is wanted and never goes
-   looking for a settings page. In chat, "always use my Amazon login" or "ask me before you use the bank" does the
-   same; what widens needs Face ID, what narrows needs only the device. Each choice has one short line, made from
-   the item itself (R-326), and for no item does the screen refuse or ask twice.
+1. **Set in passing.** The approval sheet has one button, which names the act, and under it a line that names what
+   "Always" would cover: "Always at bank.example", and for a card "Always at shop.example, up to 100 EUR". The line
+   opens a step that says who it is for and every limit, with a way to change them. So the owner sets the choice the
+   first time an item is wanted and never goes looking for a settings page. In chat, "always use my Amazon login" or
+   "ask me before you use the bank" does the same; what widens needs Face ID, what narrows needs only the device. Each
+   choice has one sentence, made from the item itself (R-326), and for no item does the screen refuse or ask twice.
 2. **Where a run comes from** is the fact `runs.origin` of R-195: `owner` for the owner's message, a job or schedule
    they set up, a system they switched on and the bot's own work they switched on, with every child run; `other`
    for a run that an incoming mail, message or call of another person started, and for a guest; `job_fired` for a
@@ -3126,14 +3126,15 @@ whatever the choice.
 1. **A place is added only by the owner or by a source code can trust:** the page on which the owner used the login,
    the address in an import, an address the owner typed, and for well-known names a directory inside the signed
    build. What a model or a page says a site is binds nothing.
-2. **A new place asks, also under "Always",** and the card's second button names it: "Always at visa.example". So a passport number on
-   "Always" goes without a question to the sites it has gone to with the owner's word, and to no site a page talked
-   a bot into.
+2. **A new place asks, also under "Always",** and the line under the sheet's button names it: "Always at
+   visa.example". So a passport number on "Always" goes without a question to the sites it has gone to with the owner's
+   word, and to no site a page talked a bot into.
 3. **A look-alike gets nothing.** Only an equal origin is the place. When the address of a new place differs from a
    stored place of the item, or from the directory's entry for the item's name, by a few characters or by
-   look-alike letters, the card's title is "This is not Netflix", the address stands large, in plain ASCII and
-   unbroken, the main button is "Don't sign in", and "Allow once anyway" is reached only by a second step. No
-   "Always" is offered.
+   look-alike letters, the warning stands in place of the sheet: the title "This is not Netflix", the address large, in
+   plain ASCII and unbroken. It holds no way to sign. Its main pill is "Not now"; under it one grey line, "It is the
+   right site", shows the whole address and leads back to the ordinary sheet, for this once. That is logged. No "Always"
+   is offered.
 4. An item without a place, such as a door code, can be shown to the owner and sent to a person; nothing else.
 
 **R-318. Use without showing.** A model sees titles, kinds, sites and hints, and names an item by its id. It has one
@@ -3197,9 +3198,9 @@ bot, a place or the whole choice back.
 | A changed sign-in page | A fill without the owner needs the recorded flow (L18); another one asks |
 | The daemon is taken over | It gets what is on "Always", at the stored places, and nothing on "Ask me" or "Never" (R-327) |
 
-**R-323. A card is paid with as the owner chose.** A card has the same three choices. Beside "Always" stand three
-limits, offered and not required, each with a useful value filled in: the most for one purchase, the most in a month,
-and the shops.
+**R-323. A card is paid with as the owner chose.** A card has the same three choices. On the step for "Always" stand
+three limits, offered and not required, each with a useful value filled in: the most for one purchase, the most in a
+month, and the shops.
 
 1. **"Always" pays for what the owner asked for or set up:** a run of the origin `owner`, at a shop that the owner
    named (R-261), that the card's list holds, or that the job names, inside the limits. It never covers a purchase
@@ -3236,36 +3237,38 @@ Phase 1 holds, and ST-98 proves it. L43c, purchases through an issuer's limited 
 the owner has such an instrument, it is a card item whose limits the issuer holds a second time. Storing a card never
 waited for paying with it: the vault keeps a card from L80 on.
 
-**R-326. The screens: one pattern.** The three-way choice looks and works the same wherever the owner sets one: for an
-item of the vault, and for "Send forms" of a site or a kind of form (R-175). L81 builds them for iPhone and Mac from
-the shared packages, under the rules of L09, L25 and L35.
+**R-326. The screens: one pattern.** What bots may do with an item is said the same way wherever the owner sets it:
+for an item of the vault, and for "Sending forms" of a site or a kind of form (R-175). L81 builds the screens for
+iPhone and Mac from the shared packages, under the rules of L09, L25 and L35 and with the parts of
+`docs/design/DESIGN.md`.
 
 | Screen | Holds |
 |---|---|
-| **Vault** | Back, search and "Add". Two parts, "Items" and "Send forms", on iPhone and Mac alike; "Send forms" has one line that says what it is: "Can bots submit forms for you?", and each of its rows opens a screen of its own with the three choices. A list grouped by kind, headed "Bots may use" over the choices; each row: icon, title, hint, and the choice as one word and nothing more. Limits and dates stand on the item, not in the list |
-| **An item** | Title and fields, secret ones as dots with "Show"; a card's date and limits; the choice; the bots; the places; "Used 3 times, last by ... on ..."; history; "Available offline", with "Off: needs a connection to open."; "Let bots see the password"; "Remove" as the last line |
-| **The approval card** | A heading that says the act: "Sign in to First Example Bank?", "Pay 18.40 EUR?", "Send the Wi-Fi password to Kim?". Then the place, which is the fact that matters: the domain in bold, at the size of body text or larger, without "https://" and without a path unless the path is what tells two places apart; the whole address is one tap away. Then what, who and why. The main button names the act: "Sign in once", "Pay 18.40 EUR", and "Allow once" where no verb fits; a second button names what "Always" covers, with every limit and for whom; "Not now". Changing what "Always" covers is a line of its own below, never inside a button, so that a near miss grants nothing |
+| **Vault** | Back, search and "Add". One list on iPhone and Mac alike, grouped by kind and headed "Bots may use" over the choices. Each row: the item's face (for a login the site's letter on the site's colour; for a card, a paper or a code a small drawing of it), title, hint, and the choice as one word and nothing more. "Sending forms" is the last group, with one row that says what it is: "Can bots submit forms for you?"; a row of it opens a screen of its own with the same sentence and pills. Limits and dates stand on the item, not in the list |
+| **An item** | Its face, large; title and fields, secret ones as dots with "Show"; a card's date. Then one sentence that says what bots may do with it, made from the item, in which the bot, the limit and the place are the parts that can be tapped: "Mara can pay up to 100 EUR at shop.example without asking." Under it three pills, "Always", "Ask me", "Never"; picking one changes the sentence. What widens asks for Face ID, what narrows does not. Then "This month" with the sum against the limit, "Used 3 times, last by ... on ...", and behind "...": history, "Available offline" with "Off: needs a connection to open.", "Let bots see the password", and "Remove" as the last line |
+| **The approval sheet** | A heading that says the act: "Sign in to First Example Bank?", "Pay 18.40 EUR?", "Send the Wi-Fi password to Kim?". Then the place, which is the fact that matters: the domain in bold, at the size of body text or larger, without "https://" and without a path unless the path is what tells two places apart; the whole address is one tap away. Then what, who and why. One button, which names the act: "Sign in once", "Pay 18.40 EUR", and "Allow once" where no verb fits. Under it a line that names what "Always" would cover, with its limit: "Always at shop.example, up to 100 EUR". Then "Not now". The line opens a step of its own that repeats the act and says for whom, for what, where and up to how much; its button names both: "Allow, and pay 18.40 EUR". Changing what "Always" covers is a line of its own on that step, never inside a button, so that a near miss grants nothing. Every word that is signed is on screen before Face ID |
 | **The chip** | In the sentence, where the value stood: icon, what was saved ("Netflix password", "Visa ending 1111") and "Saved", in the full colour of the text. For a pair, the name and the sign between name and value are part of what the chip replaces. A tap opens two lines: "Open item", and "Undo save", which says under it: "Removes it from the vault and shows it in chat again." |
 | **Shown after Face ID** | The value, large and readable in groups, "Copy", a line that counts 60 seconds down, "Only you can see this." |
 
-1. **One short line for each choice,** made from the item, under the control:
-   "Always": "Mara signs in at netflix.com without asking."; for a card, "Mara pays at shop.example without asking,
-   up to 100 EUR a purchase."; for a thing without a site, "Mara can send it to Kim without asking."
+1. **One sentence for each choice,** made from the item:
+   "Always": "Mara can sign in at netflix.com without asking."; for a card, "Mara can pay up to 100 EUR at
+   shop.example without asking."; for a thing without a site, "Mara can send it to Kim without asking."
    "Ask me": "Mara asks each time."
    "Never": "Only you can open this. Bots can't use it."
-   An item shows all three lines, so that the owner knows a choice before making it.
-2. **A button says what it covers.** Never "Always for this". "Always at bank.example"; "Always at shop.example, up
-   to 100 EUR"; "Always in the job Landlord portal". Who it is for stands beside it.
+   The item shows the sentence of the choice in force; a tap on another pill shows that pill's sentence before
+   anything is signed, so that the owner knows a choice before making it.
+2. **The line says what it covers.** Never "Always for this". "Always at bank.example"; "Always at shop.example, up
+   to 100 EUR"; "Always in the job Landlord portal". Who it is for stands on the step it opens.
 3. **Figures agree.** A card's "this month" is the sum of its paid and pending rows of that month as the log beside
    it shows them; a purchase that was asked about and not made is a row that says "Not paid".
 4. **Money in the owner's currency.** Limits are offered and shown in the currency of the owner's region setting; a
    sum is shown in the currency the shop charges, as the page states it.
 5. **Plain words for the fine print:** "If the shop doesn't answer clearly, we check first and never pay again by
    ourselves." No sentence on these screens uses a word of this plan that the owner has not met.
-6. **Sizes and states.** Every target is at least 44 by 44 points for touch and 24 by 24 for a pointer; a switch
-   that is off is visible on a dark background; a sheet on the Mac does not cover the message it belongs to; a
-   long title is cut in the middle of the row with the whole of it on the item, and a very long address scrolls
-   sideways and is never broken across lines.
+6. **Sizes and states.** Every target is at least 44 by 44 points for touch and 24 by 24 for a pointer; a picked pill
+   is visible on a dark background; a sheet on the Mac does not cover the message it belongs to; a long title is cut
+   at the end of the row with the whole of it on the item, and a very long address scrolls sideways and is never
+   broken across lines.
 7. **What a new item says.** Every item starts at "Ask me", and a bot that speaks about one says so: "I'll check
    with you before paying."
 
@@ -3521,10 +3524,12 @@ that failed". Nothing is promised that is not in the plan.
 
 **R-340. A bot made in conversation, with a face.** "Make me a bot that ..." in any chat starts the designer of
 scenario S9 in that chat; the screen is a second door to the same thing. The sheet the owner signs holds the name,
-the voice, the tools, the model, what it remembers and its face. A face is a symbol and a colour that code picks
-from the name, or a picture the owner sends, which the helper scales, strips and stores in the bot's folder. A drawn
+the voice, the tools, the model, what it remembers and its face. A face is a shape and a colour, by the names of
+`docs/design/DESIGN.md` section 7, that code picks from the slug, or a picture the owner sends, which the helper
+scales, strips and stores in the bot's folder. The picture is cut to the bot's shape, and the
+state is then said by the pose of the frame and the word; L25 builds it, not in the first version. A drawn
 picture is offered only when the owner has connected a service that draws; it is stored the same way and loads
-nothing from outside (R-270). `BOT.yaml` gains `avatar`. The roster, the thread and a push show it on both apps.
+nothing from outside (R-270). `BOT.yaml` holds it in `look`. The roster, the thread and a push show it on both apps.
 
 **R-341. The order of building.** What the owner asked for most, bots that build and bots made by talking, sat in
 Phase 5 behind polish. Nothing they need is built later than Phase 3. So:
