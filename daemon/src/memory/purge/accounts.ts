@@ -21,6 +21,9 @@ const NOT_THEIRS = `${NAMES} AND x.origin <> 'owner'`;
 /** Runs in which a model had something from there before it. */
 const READ = `(SELECT x.run_id FROM steps x WHERE ${NAMES})`;
 const of = (column: string): string => `x.${column} IN (SELECT value FROM json_each(?1))`;
+/** The things of the house that the account of a maker brought, and their parts. */
+const DEVICES = '(SELECT d.id FROM house_devices d WHERE d.account_id IN (SELECT value FROM json_each(?1)))';
+const PARTS = `(SELECT p.id FROM house_parts p WHERE p.device_id IN ${DEVICES})`;
 
 /** Which rows of a table came from an account, or were made with what came from it. */
 const CAME: Readonly<Record<string, string>> = {
@@ -30,6 +33,11 @@ const CAME: Readonly<Record<string, string>> = {
   ...{ drafts: of('account_id'), client_ops: of('account_id') },
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
+  house_devices: of('account_id'),
+  // A name that the owner gave stays.
+  house_parts: `x.name_by = 'device' AND x.device_id IN ${DEVICES}`,
+  ...{ house_state: `x.part_id IN ${PARTS}`, house_log: `x.part_id IN ${PARTS}` },
+  house_days: `x.part_id IN ${PARTS}`,
   // A question about the account itself says its name.
   cards: `(${NAMES} OR x.body ->> 'accountId' IN (SELECT value FROM json_each(?1)))`,
   messages: `x.run_id IN ${READ} AND NOT (x.role = 'owner' AND x.source = 'owner')`,

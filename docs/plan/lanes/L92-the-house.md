@@ -72,6 +72,33 @@ Only these. Do not load the rest of the plan.
   `registerConnection`, `reportFailure`, the secure form). For L92g: of L30 (`node.capabilities`). For L92h: of
   L41 (`System`, `Use`, the request pipe) and of L82 (`vault.release`)
 
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+This part is for L92b to L92h. Their rules are right as they stand but for the three points this table names.
+
+| Fact | Where | What follows |
+|---|---|---|
+| No code of the house is merged: there is no `daemon/src/house/` and no `xinu-house` | | L92b to L92h open after L92a and L92i and read their code then. L92a itself may open: L07 and L11 are merged |
+| `Risk` is a closed list, and every member but the first and the last is a floor | `daemon/src/policy/types.ts` | Rule 53 adds `house_guarded` between them, so that it is a floor by the built rule and needs no code of its own to be one |
+| The daemon has one gate for a run that nobody attends, `setUnattendedGate`, and it refuses every effect outside (R-084) | `daemon/src/policy/registries.ts` | The house sets no gate of its own. Rule 53 is proved against the built gate |
+| A tool's own rule about its subject is registered with `registerSubjectRule(tool, operation, kind, fn)`, and a floor with `registerFloor` | `daemon/src/policy/registries.ts` | Rule 106 is one subject rule for `house.act`, `house.scene` and `house.rule`, registered in `wire`. It runs before the policy asks anything, as the rule says |
+| The card kinds are a closed list and `approval` is built | `proto/schema/cards.json` | Rule 108 is an `approval` with its two buttons. No card kind is added by L92c |
+| `POST /secrets/{name}` is built. The card `secret_form` comes with L81a | `proto/schema/routes.json`, 07 section 13.16 | L92d does not wait for L81a: rule 67 asks for a key on the secure form of L36a |
+| The scheduler, its triggers and holds (`registerJob`, `TriggerSource`, `Holds`, `Automations.propose`) and the attention list (`Attention.offer`, `registerFinder`) are not merged | L19a, L19b, L91a | L92b opens after them. Until then `house.rule` answers "not yet" with the lane L92b (R-339) |
+| A connection can be offered by a sentence (R-521, L36d) | L36 rule 58 | Rule 68: the step of a route that needs a maker's account is that offer, and builds no sheet of its own |
+
+## What only the owner can give
+
+| What | For | When | Without it |
+|---|---|---|---|
+| "Always" for the place of his phone, asked once by the system when he makes the first rule about coming or leaving | L92b | At that rule | Such a rule is not offered, and the bot says why in one sentence. Rules by time, sun and device work |
+| A lock, a door or an alarm of his own, if he has one, for the live check | L92c | Gate of L92c | The gate runs on the simulated lock alone and says so. Nothing of his is unlocked by a test in any case |
+| The account or the key of a maker whose device he owns, and his word before an unofficial way is used | L92d, L92h | When the bot leads him there | The device has no tile, and the answer says what would open a way (rule 73) |
+| The yes or no of E26, which needs his phone and one new device | L92f | Before L92f | L92f is `dropped` and a new device is taken in with a code, as L92a does |
+| A second Mac in another house | L92g | Gate of L92g | The slice is checked with two machines on one network, and the gate says so |
+| Nothing | L92e | | |
+
 ## In scope
 
 - **L92a.** The module `house` and the program `xinu-house` behind its three ports (`HelperPort`, `SignSource`,
@@ -377,7 +404,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 ### L92c, guarded things
 
 53. **The floor.** `Risk` gains `house_guarded`. The tool's facts set it for every act whose class is `guarded`.
-    The unattended gate refuses it. No mode, grant or mandate removes it.
+    The built gate for a run that nobody attends refuses it, as it refuses every effect outside; the house sets no
+    gate of its own. No mode, grant or mandate removes it.
 54. **His tap.** A tap on a `guarded` tile opens the part's own sheet. "Unlock" there asks for Face ID or Touch
     ID at once, with the line "Unlock [name]" made by code on the sheet (on the Mac it is the system's own
     line); there is no sheet of facts in between,
@@ -439,10 +467,13 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 65. **What the house shows.** If a sign of that maker is among the candidates, the answer says so and offers it.
 66. **One step a message.** The steps of a route are cards; each waits for the device where it can tell (a
     pairing mode seen, a button pressed) and for his tap where it cannot.
-67. **Keys.** A key he has to type is asked for by `secret_form` and stored as a secret entry of the connection
-    under `connector.<account id>`. No step asks for it in the chat.
+67. **Keys.** A key he has to type is asked for on the secure form of L36a, which sends it by `POST /secrets/{name}`,
+    and is stored as a secret entry of the connection under `connector.<account id>`. No step asks for it in the
+    chat. The card `secret_form` is L81a's, and this slice does not wait for it.
 68. **A maker's account** is a connection of L36 with one of the descriptors `house_maker`, `house_hass` and
     `house_relay`, and the device row names it in `account_id`. A bridge's button is no sign-in of L36 (rule 11).
+    The step that needs the account is the offer of L36 rule 58 (`connections.offer`, R-521): one card, his two
+    taps, and no sheet of the house's own.
 69. **A description.** For a maker with a documented HTTP interface and no row, the bot writes a file as R-468,
     `checkDescription` checks it, and `house.describe` tries one read. The approval carries the risk
     `install_extension` and lists the requests in words made by code.
@@ -537,18 +568,42 @@ sockets.
 
 **Table B (L92b).** `house.rules`, `house.replay`, `house.trouble`, `house.why` (integration);
 `house.sentence.round_trip` (unit; ST-309); `house.presence.small` (integration; ST-313); `house.repeat` (unit).
+`daemon.house_rule` (whole daemon): the daemon as `modules.ts` starts it, with the simulated house. He writes "turn
+the hall light on at sunset"; the card shows the sentence that code made and the count of the replay; "Turn it on"
+installs it with no signature. The fake clock reaches sunset and the lamp is on, with 0 model requests after the
+proposal. A restart between the firing and the act gives one act. "Why is the hall light on" is answered by code
+with the rule's name.
 
 **Table C (L92c).** `house.guard` (integration; ST-306 to ST-308); `house.outside_text` (integration; ST-318:
 every guarded kind, straight and through a child run, a routine, a memory item learnt from outside, a bot-made
 screen's button, a compaction and a hand-over); `house.authority.last_hop` (integration: the process refuses
 what `xinud` sends unsigned); `house.limits` (unit); `house.proposal.own_words` (integration: one card, "Keep
 locked" is the main button, the grammar makes it with 0 model requests).
+`daemon.house_guarded` (whole daemon): the daemon as `modules.ts` starts it, with a simulated lock. His typed
+"unlock the front door" gives the card of rule 108 with 0 model requests; "Unlock once" with a signed `house_act`
+passes the check of the process, and the tile shows "unlocked" only after the lock reported it. A run that read a
+page with the same words gets the refusal and no card, on "Always" too. A rule that unlocks at a time is refused
+when it is proposed. An automation's run that nobody attends reaches the lock by no tool.
 
 **Table D (L92d).** `house.helped` (integration); `house.describe.check` (unit; ST-311); `house.steps.page_orders`
 (integration; ST-317).
+`daemon.house_helped` (whole daemon): the daemon as `modules.ts` starts it, with a simulated plug of a made-up maker
+that wants a key. "I have a plug of that maker" is answered from `makers.json` by code; the steps come one card at a
+time; the key is typed on the secure form; the tile appears and shows "Try it" until his first act was confirmed. A
+canary in the key is in no message, log, event or model request.
 
 **Table E to H.** `house.outside` (UI; ST-316); `house.phone_pairs` (device, as E26 names it); `house.node`
 (integration on two machines); `house.built` (integration).
+Each of the four has one test through the whole daemon, as `modules.ts` starts it with the simulated house.
+`daemon.house_outside` (L92e): the request an intent sends is the tile's; a `safer` act from a control works, a
+`guarded` one without a fresh authority is refused in the process, and the widget's snapshot is the one Rooms reads.
+`daemon.house_phone_pairs` (L92f): after the scripted hand-over of a simulated new device the host joins as one more
+controller, and no request of the phone held a key of the fabric. `daemon.house_node` (L92g): a fake node offers
+`house`; its channel wins while it is connected; when it drops, the rules with a local part are held with their
+sentence; a signed authority is passed on and checked there; the node was sent no rule and no log.
+`daemon.house_built` (L92h): a made-up system registers as the driver `built`; its tile says "slower route"; an act
+ends inside 5 seconds or fails with its words; a `guarded` act is refused; the password leaves the vault only for the
+origin the system declared.
 
 ## Gate
 

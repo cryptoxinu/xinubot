@@ -29,6 +29,8 @@ export function inventory(): { tables: Map<string, string[]>; paths: string[] } 
 const ulid = (prefix: string, n: number): string => `${prefix}_01JZ${String(n).padStart(22, '0')}`;
 const VIEW = ulid('vw', 1);
 const ITEM = ulid('itm', 1);
+const HOUSE_PART = ulid('prt', 1);
+const HOUSE_DEVICE = ulid('dev', 1);
 const VIEW_BODY = JSON.stringify({ title: CANARY, blocks: [] });
 /** The columns that say something themselves, where a made-up word will not do. */
 const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
@@ -75,6 +77,16 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   vault_takes: { source: ulid('msg', 9), item_id: ITEM, version: 1, how: 'new' },
   vault_files: { source: ulid('crd', 9), item_id: ITEM },
   kept_files: { state: 'undone', not_after: 8e15, card_id: ulid('crd', 9) },
+  // A place on the map and the count of a meter are numbers.
+  house: { id: 1, lat_tenths: 1, lon_tenths: 1 },
+  house_links: { kind: 'hub', reach: 'ok' },
+  house_devices: { id: HOUSE_DEVICE, kind: 'plug', reach: 'ok' },
+  house_parts: { id: HOUSE_PART, device_id: HOUSE_DEVICE, name_by: 'device', kind: 'plug', choice: 'always' },
+  house_groups: { kind: 'group' },
+  house_names: { part_id: HOUSE_PART },
+  house_state: { part_id: HOUSE_PART, ability: 'media', source: 'told' },
+  house_log: { part_id: HOUSE_PART, ability: 'media', result: 'told' },
+  house_days: { part_id: HOUSE_PART, meter_sum: 1 },
 };
 const PREFIX: Readonly<Record<string, string>> = {
   ...{
@@ -109,6 +121,9 @@ const PREFIX: Readonly<Record<string, string>> = {
     memory_audit: 'mad',
     recall_log: 'rcl',
     sessions: 'ses',
+    house_rooms: 'rm',
+    house_links: 'hl',
+    house_groups: 'grp',
   },
 };
 /** Columns that hold a stored file by name. */
@@ -116,9 +131,12 @@ const BLOB = /_blob$|^blob$/;
 
 /** The columns by which a row says from which account it came. */
 const ACCOUNT = ['account_id', 'account'];
-/** Every table with such a column, or with labels, which can name one. */
-export const tablesOfAccounts = (x: MemoryTest): string[] =>
-  x.store.readTx((r) =>
+/** What hangs on a device of an account, and names it by the device alone. */
+const OF_DEVICES = ['house_parts', 'house_state', 'house_log', 'house_days'];
+/** Every table with such a column, or with labels, which can name one, and what hangs on it. */
+export const tablesOfAccounts = (x: MemoryTest): string[] => [
+  ...OF_DEVICES,
+  ...x.store.readTx((r) =>
     r
       .prepare(
         `SELECT DISTINCT m.name FROM sqlite_schema m, pragma_table_info (m.name) c
@@ -126,7 +144,8 @@ export const tablesOfAccounts = (x: MemoryTest): string[] =>
       )
       .all()
       .map((row) => String(row['name'])),
-  );
+  ),
+];
 
 /**
  * A row of its own in every table with content, with the canary in every column that is marked. `from`: only in the tables

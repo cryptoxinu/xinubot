@@ -217,7 +217,7 @@ export const FOLDERS: readonly FolderPlace[] = [
   { name: 'previous/', always: /\.db(?:-wal|-shm)?$/ },
 ];
 /** What only clears as a whole, by its own switch. Older backups go by their own clock (L34). */
-export const WHOLE = ['profiles/', 'runtimes/', 'vm/', 'backup/', 'restore/'];
+export const WHOLE = ['profiles/', 'runtimes/', 'vm/', 'backup/', 'restore/', 'house/'];
 
 function* filesIn(root: string, folder: string): Generator<string> {
   const at = join(root, folder);

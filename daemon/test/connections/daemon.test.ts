@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { AccountsAnswer, ConnectionView, JsonObject, OAuthStart, SignInAnswer } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
+import { googleGuide } from '../../src/connections/guides/google.ts';
 import { registerConnectGuard, sourceRef } from '../../src/connections/registry.ts';
 import type { Connections } from '../../src/connections/service.ts';
 import type { Tool } from '../../src/tools/types.ts';
@@ -40,7 +41,11 @@ const app = (phone: ScriptedDevice) => ({
   enter: (id: string, entry: string, value: string) =>
     phone.change('POST', `/secrets/connector.${id}`, { entry, value }),
   async setUp(id: string): Promise<void> {
-    for (let i = 0; i < 5; i += 1) await this.check(id);
+    // Up to the step that asks for the file.
+    for (const { kind } of googleGuide.steps) {
+      if (kind === 'enter') break;
+      await this.check(id);
+    }
     await this.enter(id, 'client_id', GOOGLE_CLIENT);
     await this.enter(id, 'client_secret', SECRET);
     assert.deepEqual(await this.check(id), { status: 'ready' });
