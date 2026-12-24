@@ -17,6 +17,7 @@ import {
   wordOf,
 } from '../../src/views/local.ts';
 import { amountOf, clockOf, momentOf, sayAmount, saySpan } from '../../src/views/numbers.ts';
+import { placesIn } from '../../src/views/order.ts';
 import type { State } from '../../src/views/rows.ts';
 import { bareView, fixture, fixtures, pathOf, viewOf } from './support.ts';
 
@@ -79,6 +80,43 @@ const AMOUNTS = [
     '12 aaaaaaaaaaaaaaaaaaaa',
     '12 aaaaaaaaaaaaaaaaaaaaa',
   ],
+  // The common ways to write money, and what a mark of a source leaves of a text.
+  ...[
+    'EUR 300',
+    'EUR300',
+    'US$300',
+    '300 US$',
+    '300,- €',
+    '1.200,-- EUR',
+    '300.– CHF',
+    'ca. 300 EUR',
+    'ca.300',
+  ],
+  ...[
+    'about 300 EUR',
+    'aboutt 300',
+    '~ 300 EUR',
+    "1'200.50 CHF",
+    '1’200',
+    '1 200,50 EUR',
+    '1 200.5',
+    '1\u2009200',
+  ],
+  ...[
+    '300 Eur',
+    '300 eur',
+    '3 try',
+    'TRY 3',
+    '300 EUR*',
+    '4 †',
+    '−€12',
+    '- € - 12',
+    '+$ 5',
+    'EUR -5',
+    'EURO 5',
+  ],
+  ...['300 EUR (shop.example)', '300 EUR [s1]', '300 [s1, s22] (a.example, source not found)', '300 (2.50)'],
+  ...['300 (a b.example)', '300 ()', '[s1]', '2 x 30 EUR', '1,234,56', 'R$ 5', '5 kr.', 'A$7'],
   ...['1000000000000000', '1000000000000001 EUR', '9.000.000.000.000.000 EUR', '٣', '1e19', ' 7 km '],
 ];
 const MOMENTS = [
@@ -110,6 +148,82 @@ const SAYS: [number, string, number?][] = [
     [99.999, 'EUR'],
     [5, 'km', 1],
   ] as [number, string, number?][]),
+];
+
+/** Labels, and whether they stand along an axis. */
+const LABELS: [string[], boolean][] = [
+  ...[
+    'Dec Nov Oct',
+    'Dec Jan',
+    'Jan Dec',
+    'Dec Nov',
+    'Oct Jan',
+    'Jan Jun',
+    'Jun Jan',
+    'Nov Dec Jan Feb',
+    'Sep Nov Jan Mar',
+    'Jan Nov Mar',
+    'Jän März Mai Okt',
+    'Mar Apr May Jun Jul Aug Sep Oct Nov Dec Jan Feb Mar',
+    '2025 2024 2023',
+    '2025 2025 2024',
+    '2025/26 2024/25',
+    '2026/12 2026/11',
+    'Fri Sat Sun Mon',
+    'Mi Di Mo',
+    'so sa',
+    'Q3 Q4 Q1',
+    'Q4 Q3',
+    'M T W T F S S',
+    'J F M A M J J A S O N D',
+    '22:00 23:00 0:00',
+    '3 2 1',
+    '3 1 2',
+    '0.5 1 1.5',
+    'T-3 T-2',
+    '3/11 4/11',
+    '11/3 11/4',
+    '13/3 1/4',
+    'Dec Dec',
+    'Dec',
+  ].map((l): [string[], boolean] => [l.split(' '), true]),
+  ...[
+    'Jan 2027|Dec 2026',
+    '2026 Dec|2027 Jan',
+    "Dec '26|Jan '27|Feb '27",
+    "Jan '26|Dec '25",
+    '1 Mar|8 Mar|15 March',
+    'March 1st|March 2nd',
+    '11. März 2027|4. März 2027',
+    '3. Mai 26|1. Mai 26',
+    'Mon 8 Mar|Tue 9 Mar',
+    '24.12.|31.12.|07.01.',
+    '11.03.2027|12.02.2027',
+    'KW 51|KW 52|KW 1',
+    'KW 53|KW 1',
+    'Week 3|Week 2|Week 1',
+    'KW 1 2027|KW 52 2026',
+    'Q1 2027|Q4 2026',
+    '2026 Q4|2027 Q1',
+    'Run 1|Run 2|Run 10',
+    '5 km|10 km',
+    '5 km|10 m',
+    '2024|2025|2026 (so far)',
+    '2025|2026 so far',
+    '9 am|12 pm|3 pm',
+    '8 Uhr|9 Uhr',
+    '3 days ago|2 days ago',
+    'Start|Now',
+    'Dec|later',
+    'Dec|2026',
+    '|Dec',
+    '2027-03-11|2027-03-10T09:00',
+    '32 Mar|1 Apr',
+    'Q5|Q1',
+  ].map((l): [string[], boolean] => [l.split('|'), true]),
+  ...['11.03 12.04', 'r1 r2', '5 7', 'Dec Nov', '2026 2025', '9:00 8:00', 'KW1 KW2'].map(
+    (l): [string[], boolean] => [l.split(' '), false],
+  ),
 ];
 
 const rows = (...list: object[]): object => ({
@@ -206,7 +320,45 @@ const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
       },
     ]),
   },
-  { name: 'no dates', view: viewOf([...undated('n'), months('December', 'November', 'October')]) },
+  { name: 'months by name', view: viewOf([...undated('n'), months('December', 'November', 'October')]) },
+  { name: 'no dates', view: viewOf([...undated('n'), months('January', 'December')]) },
+  {
+    name: 'years as numbers',
+    view: viewOf([...undated('n'), rows(...[2026, 2025].map((year, i) => ({ cells: { year, n: 9 - i } })))]),
+  },
+  {
+    name: 'an axis without an order',
+    view: viewOf([
+      stat('change', {}, 'n'),
+      {
+        ...{ type: 'chart', id: 'rows', kind: 'line', x: ['Start', 'Now'] },
+        series: [{ name: 'n', values: [1, 2] }],
+      },
+    ]),
+  },
+  {
+    name: 'a cell that is no one number',
+    view: viewOf([
+      ...every('n'),
+      rows({ cells: { n: '300 EUR' } }, { cells: { n: '2 x 30 EUR' } }),
+      {
+        ...{ type: 'table', id: 'wide' },
+        columns: [
+          { key: 'both', title: 'Both', kind: 'sum', of: ['x', 'y'] },
+          { key: 'part', title: 'Part', kind: 'share', of: ['x'] },
+        ],
+        rows: [{ cells: { x: 6, y: '2 x 30' } }, { cells: { x: 1, y: 2 } }, { cells: { x: 1, y: 'open' } }],
+      },
+      {
+        ...{
+          type: 'table',
+          id: 'unread',
+          columns: [{ key: 'part', title: 'Part', kind: 'share', of: ['x'] }],
+        },
+        rows: [{ cells: { x: 6 } }, { cells: { x: '2 x 30' } }],
+      },
+    ]),
+  },
   { name: 'months', view: viewOf([...undated('n'), months('2026-12', '2026-11', '2026-10')]) },
   {
     name: 'a month that has no date',
@@ -495,6 +647,7 @@ export function buildVectors(): JsonObject {
   const wave = Array.from({ length: 2000 }, (_, i) => (i % 97 === 5 ? null : ((i * 7919) % 1009) - 500));
   return {
     amounts: AMOUNTS.map((text) => ({ text, ...(json(amountOf(text) ?? { n: null }) as JsonObject) })),
+    orders: LABELS.map(([labels, along]) => ({ labels, along, is: json(placesIn(labels, along)) })),
     moments: MOMENTS.map((text) => ({ text, is: json(momentOf(text)) })),
     clocks: ['2027-03-11T18:30', '05:40', 'noon'].map((text) => ({ text, is: clockOf(text) })),
     says: SAYS.map(([n, unit, decimals]) => ({

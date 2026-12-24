@@ -163,7 +163,7 @@ test('view.again: at fault twice, the card stands with what is right, and its bo
   );
   assert.equal(second?.isError, false);
   assert.deepEqual(second.facts['leftOut'], ['c']);
-  assert.match(textAt(second.facts, 'say'), /Say in your answer, in words/);
+  assert.match(textAt(second.facts, 'say'), /Say in your answer what they were to say/);
   assert.match(JSON.stringify(lab.views().at(-1)?.body.blocks), /Soil sandy/);
 });
 

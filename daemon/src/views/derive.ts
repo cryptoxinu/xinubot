@@ -10,6 +10,7 @@ import {
   instant,
   isTooLarge,
   isUnclear,
+  isUnread,
   momentOf,
   sayAmount,
   sayNumber,
@@ -17,6 +18,7 @@ import {
   tidy,
 } from './numbers.ts';
 import { isOfTwo, ofTwo, standsOn } from './operands.ts';
+import { placesIn } from './order.ts';
 import {
   type Row,
   type State,
@@ -61,28 +63,38 @@ interface Given {
 
 const DATED = ['at', 'day', 'date', 'x'];
 
-/** One moment for each row: of the fields that say when, else of the first field that is a date in every row. */
-function momentsOf(rows: Row[]): (Moment | null)[] {
+/** Where each row stands in time: by the fields that say when, else by the first field that does so in every row. */
+function placesOf(rows: Row[]): number[] | null {
   const own = rows.map((row) => DATED.map((k) => dayIn(row[k])).find((m) => m !== null) ?? null);
-  if (own.every((m) => m !== null)) return own;
-  const clocks = rows.map((row) => momentOf(row['at']));
+  if (own.every((m) => m !== null)) return own.map(instant);
   // A day in which nothing names its date.
-  if (clocks.every((m) => m !== null && m.day === null)) return clocks;
-  const field = Object.keys(rows[0] ?? {})
-    .sort()
-    .find((k) => rows.every((row) => dayIn(row[k]) !== null));
-  return field === undefined ? own : rows.map((row) => dayIn(row[field]));
+  const clocks = rows.flatMap((row) => {
+    const at = momentOf(row['at']);
+    return at?.day === null ? [at.minute ?? 0] : [];
+  });
+  if (clocks.length === rows.length) return clocks;
+  const labels = (k: string, along: boolean): number[] | null => {
+    const texts = rows.map((row) => (NAMES_YEAR.test(k) || typeof row[k] === 'string' ? textOf(row[k]) : ''));
+    return texts.includes('') ? null : placesIn(texts, along);
+  };
+  // A plan or an axis.
+  for (const k of ['at', 'x']) if (rows.every((row) => k in row)) return labels(k, true);
+  for (const k of Object.keys(rows[0] ?? {}).sort()) {
+    const found = k === 'id' ? null : labels(k, false);
+    if (found !== null) return found;
+  }
+  return null;
 }
+const NAMES_YEAR = /^(year|jahr|season|saison)/i;
 
-/** Oldest first, or null where code cannot read a date in each of them. */
+/** Oldest first, or null where code cannot tell which of them came first. */
 export function inTime(rows: Row[]): Row[] | null {
-  const dated = momentsOf(rows).map((m, i) => ({
-    row: rows[i] ?? {},
-    i,
-    at: m === null ? null : instant(m),
-  }));
-  if (dated.some((d) => d.at === null)) return null;
-  return dated.sort((a, b) => (a.at ?? 0) - (b.at ?? 0) || a.i - b.i).map((d) => d.row);
+  return (
+    placesOf(rows)
+      ?.map((at, i) => ({ row: rows[i] ?? {}, i, at }))
+      .sort((a, b) => a.at - b.at || a.i - b.i)
+      .map((d) => d.row) ?? null
+  );
 }
 
 /** What a block says of the unit of a field, for a cell that is a bare number. */
@@ -105,6 +117,8 @@ function amounts(
   const read = given.map((g) => amountOf(g.v));
   const found = read.filter((a) => a !== null);
   if (found.length === 0 && given.some((g) => !isEmpty(g.v))) return { fault: 'no_numbers' };
+  // A short sum would stand beside a row that shows its amount.
+  if (found.length > 0 && given.some((g) => isUnread(g.v))) return { fault: 'unclear_number' };
   const units = found.map((a) => (a.unit === '' ? unit : a.unit)).filter((u) => u !== '');
   if (new Set(units.map(canonical)).size > 1) return { fault: 'mixed_units' };
   return { list: found.map((a) => a.n), unit: units[0] ?? '', missing: given.length - found.length };
@@ -138,9 +152,7 @@ export function workOut(w: Worked, rows: Row[], state: State = {}, block?: Block
   }
   const given = (list: Row[]): Given[] => list.map((row) => ({ row, v: row[field] }));
   const own = unitOf(block, field);
-  // The points of a chart and the events of a plan stand in their order.
-  const ordered = (list: Row[]): Row[] | null =>
-    inTime(list) ?? (list.length < 2 || block?.type === 'chart' || block?.type === 'timeline' ? list : null);
+  const ordered = (list: Row[]): Row[] | null => inTime(list) ?? (list.length < 2 ? list : null);
   if (rule === 'min' || rule === 'max' || rule === 'last')
     return choose(rule, given(kept), { show: w.show, unit: own, ordered });
   const inOrder = rule === 'change' ? ordered(kept) : kept;
@@ -272,12 +284,14 @@ function computed(
     const keys = c.of;
     return rows.map((row) => {
       const parts = keys.map((k) => read(row, k));
+      if (keys.some((k) => isUnread(row[k]))) return null;
       return parts.every((p) => p === null) ? null : total(parts.map((p) => p ?? 0));
     });
   }
   if (c.kind === 'share' && c.of?.[0] !== undefined) {
     const list = rows.map((row) => read(row, c.of?.[0] ?? ''));
-    const whole = total(list.map((n) => n ?? 0));
+    const unread = rows.some((row) => isUnread(row[c.of?.[0] ?? '']));
+    const whole = unread ? 0 : total(list.map((n) => n ?? 0));
     return list.map((n) => (n === null || whole === 0 ? null : tidy((n / whole) * 100)));
   }
   if (c.kind !== 'score' || c.parts === undefined) return null;

@@ -18,6 +18,7 @@ export const KIND_ALIASES: Readonly<Record<string, { type: string; [more: string
   ...{ heading: { type: 'section' }, header: { type: 'section' }, title: { type: 'section' } },
   ...{ group: { type: 'section' }, card: { type: 'section' }, container: { type: 'section' } },
   ...{ warning: { type: 'text', kind: 'warning' }, alert: { type: 'text', kind: 'warning' } },
+  ...{ warn: { type: 'text', kind: 'warning' }, caution: { type: 'text', kind: 'warning' } },
   ...{ callout: { type: 'text' }, info: { type: 'text' } },
   ...{
     image: { type: 'media' },
@@ -143,6 +144,7 @@ export const FIELD_ALIASES: Readonly<Record<string, readonly string[]>> = {
   ...{ latitude: ['lat'], longitude: ['lon'], lng: ['lon'], long: ['lon'], seconds: ['seconds'] },
   ...{ duration: ['seconds'], actions: ['actions'], buttons: ['actions'], main: ['lead'], primary: ['lead'] },
   ...{ focus: ['lead'], prompt: ['ask', 'label'], onclick: ['does'], ontap: ['does'], onpress: ['does'] },
+  ...{ view: ['kind'], mode: ['kind'], display: ['kind'] },
   ...{ style: ['role', 'kind'], variant: ['role', 'kind'], tone: ['role', 'kind'], severity: ['kind'] },
   ...{
     kind: ['role'],
@@ -178,6 +180,17 @@ export const VALUE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   ...{
     danger: ['warning'],
     caution: ['warning'],
+    warn: ['warning'],
+    warnings: ['warning'],
+    attention: ['warning'],
+    critical: ['warning'],
+    important: ['warning'],
+    urgent: ['warning'],
+    alarm: ['warning'],
+    warnung: ['warning'],
+    achtung: ['warning'],
+    tip: ['plain'],
+    hint: ['plain'],
     completed: ['done'],
     complete: ['done'],
     finished: ['done'],
@@ -224,5 +237,9 @@ export const STILL_TO_COME: ReadonlySet<string> = new Set([
 /** Words for how a thing looks. */
 export const LOOK =
   /^((background|text|border|accent)?colou?rs?|fonts?|(font)?(size|weight)|width|height|padding|margin|spacing|align(ment)?|style|styles|icons?|background|theme|layout|position|bold|italic|css|class(name)?|variant|tone|rounded|border|shadow|compact|striped|collapsible|html|x|y)$/i;
+
+/** The same for a whole part. In a row these can say something: "Mode: by tram". */
+export const LOOK_OF_PART =
+  /^(view(mode|type)?|(display)?mode|display|appearance|look|format|orientation|direction|density|elevation|animat(ed|ion|ions)|interactive|responsive|stacked|smooth|(show|hide)[a-z]+)$/i;
 
 export const plainName = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');

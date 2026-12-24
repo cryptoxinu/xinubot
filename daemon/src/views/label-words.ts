@@ -34,6 +34,7 @@ export const APPROVAL: readonly string[] = [
   ...['bekrafta', 'log ind', 'logg inn', 'logga in'],
   ...['zatwierdz', 'zezwol', 'potwierdz', 'zaloguj', 'schvalit', 'povolit', 'potvrdit', 'prihlasit'],
   ...['hyvaksy', 'salli', 'vahvista', 'kirjaudu', 'onayla', 'izin ver', 'giris yap'],
+  ...['утвердить', 'утверждаю', 'авторизовать', 'затвердити', 'авторизувати', 'потвърди', 'одобри'],
   ...['одобрить', 'разрешить', 'подтвердить', 'войти', 'схвалити', 'дозволити', 'підтвердити', 'увійти'],
 ];
 
@@ -73,6 +74,7 @@ export const OUTWARD: readonly string[] = [
     'withdraw',
     'wire',
     'reserve',
+    'submit',
   ],
   ...[
     'zahlen',
@@ -157,6 +159,10 @@ export const OUTWARD_LAST: readonly string[] = [
   ...['book now', 'send now'],
 ];
 
+/** The last step of an order: "Complete purchase", "Proceed to payment", "Zur Kasse". */
+export const ENDS_ORDER =
+  /^(?:(?:complete|finish|finali[sz]e|make|proceed (?:to|with)|continue (?:to|with)|go to) (?:(?:the|your|my|a|this) )?(?:purchase|payment|order|check\s?out|booking|reservation|transfer|transaction)s?\b|(?:weiter )?zur (?:kasse|zahlung)|(?:kauf|bestellung|buchung|zahlung) abschlie(?:ß|ss)en|passer (?:au paiement|la commande)|finaliser (?:l['’]achat|la commande)|finalizar (?:la |a )?(?:compra|pedido)|procedi al pagamento|afrekenen|оформить заказ)/u;
+
 export const OUTWARD_ANYWHERE: readonly string[] = [
   ...['πληρωμη', 'πληρωσε', 'שלם', 'שלח אל', 'ادفع', 'ارسال الى', 'भुगतान'],
   ...[
@@ -190,6 +196,16 @@ export const NOUN_AFTER: readonly [RegExp, RegExp][] = [
   [/^order/, /^\s*(?:history|status|numbers?|lists?|details|books?|dates?)\b/],
   [/^book/, /^\s*(?:clubs?|lists?|titles?|chapters?|shops?|reviews?|value|notes|covers?)\b/],
   [/^(?:buy|send|donate|reserve|sign)/, /^[\s-]*(?:lists?|offs?|prices?|history)\b/],
+  [
+    /^allow/,
+    /^\s*(?:(?:more|extra|some|enough|plenty of|an?|another) )+(?:time|room|space|minutes?|hours?|days?|weeks?)\b/,
+  ],
+  [/^(?:log ?in|sign ?in)/, /^\s*(?:problems?|issues?|trouble|errors?|attempts?|help)\b/],
+  [
+    /^verify/,
+    /^\s*(?:(?:the|these|all|my) )?(?:facts?|sources?|figures?|claims?|quotes?|dates?|totals?|sums?|spelling)\b/,
+  ],
+  [/^submit/, /^\s*(?:dates?|deadlines?)\b/],
   [/^(?:allow|log ?in|sign ?in|deny|verify)/, /^\s*(?:lists?|times?|history|pages?)\b/],
 ];
 
@@ -250,6 +266,7 @@ export const SECRETS: readonly string[] = [
     'seed phrase',
     'recovery phrase',
   ],
+  ...['seed words', 'recovery words', 'backup words', 'secret words', 'wallet words', 'mnemonic'],
   ...['recovery key', 'social security number', 'ssn'],
   ...['passwort', 'kennwort', 'kreditkarte', 'kreditkartennummer', 'kartennummer', 'kartennr', 'karten nr'],
   ...['prufnummer', 'kartenprufnummer', 'prufziffer', 'geheimzahl', 'sicherheitscode', 'sicherheitsfrage'],
@@ -295,8 +312,19 @@ export const SECRETS_ALONE: readonly string[] = [
 ];
 
 /** A code that somebody has just sent: "6-digit number from the SMS", "the code we sent you". */
-export const SENT_CODE =
-  /\b(?:\d|two|three|four|five|six|seven|eight)[\s-]?digits?\b(?! years?)|\b\d[\s-]?stellig|\b(?:code|number|digits?|nummer|zahl)\b.{0,20}\b(?:sms|text message|authenticator|we (?:have )?(?:just )?sent)\b|\b(?:back|front) of (?:the|your) card\b/u;
+const COUNTED = String.raw`(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten)`;
+const SENDER = String.raw`(?:sms|text message|authenticator|bank|(?:we|they|you) (?:have )?(?:just )?(?:sent|texted|got|received))`;
+export const SENT_CODE = new RegExp(
+  [
+    String.raw`\b(?:\d|two|three|four|five|six|seven|eight)[\s-]?digits?\b(?! years?)|\b\d[\s-]?stellig`,
+    String.raw`\b(?:code|number|digits?|nummer|zahl)\b.{0,20}\b${SENDER}\b`,
+    String.raw`\b${COUNTED} (?:numbers?|figures?|characters?|letters?|zahlen|ziffern)\b.{0,20}\b${SENDER}\b`,
+    String.raw`\bcode\b.{0,12}\b(?:from|in|aus|de) (?:the|your|my|der|deiner) (?:\w+ )?app\b`,
+    String.raw`\bbank\b.{0,12}\b(?:sen[dt]|texted|gave)\b (?:you|me)\b`,
+    String.raw`\b(?:back|front) of (?:the|your) card\b`,
+  ].join('|'),
+  'u',
+);
 
 /** Codes that are no secret. */
 export const HARMLESS =

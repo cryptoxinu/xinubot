@@ -1,3 +1,5 @@
+import type { Json } from '@xinu/proto';
+
 /** What is wrong with a view. The code and the path are for the bot and for the record of the run, never for a screen. */
 export type FaultCode =
   | 'too_big'
@@ -33,10 +35,8 @@ export type FaultCode =
   | 'signed_act'
   | 'asks_secret'
   | 'wrong_number'
-  | 'typed_count'
-  | 'wrong_shares'
-  | 'cut_unsaid'
   | 'two_copies'
+  | 'same_name'
   | 'not_checkable';
 
 export type MendCode =
@@ -50,7 +50,6 @@ export type MendCode =
   | 'named'
   | 'look'
   | 'filled'
-  | 'counted'
   | 'marks'
   | 'in_order'
   | 'plain'
@@ -63,6 +62,7 @@ export type MendCode =
   | 'form_of_row'
   | 'from_source'
   | 'total_row'
+  | 'told_apart'
   | 'no_picture'
   | 'not_yet';
 
@@ -72,44 +72,77 @@ export interface Fault {
   code: FaultCode;
   /** One sentence for the bot that says how to put it right. */
   says: string;
-  /** For the repair by code, never sent: the sentence, the column or the row that it is about. */
-  sentence?: string;
-  key?: string;
-  row?: string;
 }
-type About = Pick<Fault, 'sentence' | 'key' | 'row'>;
+
+/** The faults that ask about something and do not say that it is wrong. Sent again as it was, it stands. */
+export type Question = 'wrong_number' | 'two_copies' | 'same_name';
+const QUESTIONS: ReadonlySet<FaultCode> = new Set<Question>(['wrong_number', 'two_copies', 'same_name']);
+export const isQuestion = (f: Fault): boolean => QUESTIONS.has(f.code);
+
+/** A figure that the bot typed though code can work it out: where it is, and both numbers where they are not the same. */
+export interface Typed {
+  path: string;
+  sent?: Json;
+  is?: Json;
+}
 
 export interface Mend {
   path: string;
   code: MendCode;
+  /** What stands there now, where the bot has to know it: the new names of rows. */
+  now?: string;
 }
 
 /** What a check found, gathered as it goes. */
 export class Report {
   readonly faults: Fault[] = [];
   readonly mends: Mend[] = [];
-  /** Where the bot typed a number that is right and that code could have worked out (R-405). */
-  readonly #typed = new Set<string>();
+  readonly #typed = new Map<string, Typed>();
+  #look: string | undefined;
+  readonly #stands: (question: Fault) => boolean;
+
+  constructor(stands: (question: Fault) => boolean = () => false) {
+    this.#stands = stands;
+  }
 
   get count(): number {
     return this.faults.length;
   }
 
-  fault(path: string, code: FaultCode, says: string, about: About = {}): undefined {
-    this.faults.push({ path, code, says, ...about });
+  fault(path: string, code: FaultCode, says: string): undefined {
+    this.faults.push({ path, code, says });
     return undefined;
   }
 
-  get typedAt(): string[] {
-    return [...this.#typed];
+  /** Asks about something once. What has been asked stands, and is at most named. */
+  ask(path: string, code: Question, says: string, how: string): void {
+    const f: Fault = {
+      path,
+      code,
+      says: `${says}. ${how}. If it is right as it is, send it again and it stands`,
+    };
+    if (this.#stands(f)) this.lookAt(`${path}: ${says}.`);
+    else this.faults.push(f);
   }
-  typed(path: string): void {
-    this.#typed.add(path);
+
+  get typedAt(): Typed[] {
+    return [...this.#typed.values()];
+  }
+  typed(path: string, both: Omit<Typed, 'path'> = {}): void {
+    if (!this.#typed.has(path) || 'is' in both) this.#typed.set(path, { path, ...both });
+  }
+
+  /** The one line about two numbers that may not agree (R-405). The first stands for all. */
+  get look(): string | undefined {
+    return this.#look;
+  }
+  lookAt(says: string): void {
+    this.#look ??= says;
   }
 
   /** Notes a mend and gives back what now stands there. */
-  mended<T>(path: string, code: MendCode, now: T): T {
-    this.mends.push({ path, code });
+  mended<T>(path: string, code: MendCode, now: T, says?: string): T {
+    this.mends.push({ path, code, ...(says === undefined ? {} : { now: says }) });
     return now;
   }
 }

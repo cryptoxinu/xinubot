@@ -151,15 +151,15 @@ test('view.tap: the bot is told which row was tapped, and only one that the view
   const [list] = ((await lab.get(id))['view'] as unknown as { blocks: { rows: JsonObject[] }[] }).blocks;
   assert.deepEqual(
     list?.rows.map((r) => r['id']),
-    ['n', 'r1', 'q'],
+    ['n', 'bills_r1', 'q'],
   );
   for (const row of ['q', 'r2'])
     await assert.rejects(lab.tap(id, { rev: 1, action: 'why', row }), codeIs('not_found'), row);
-  const answer = await lab.tap(id, { rev: 1, action: 'why', row: 'r1' });
+  const answer = await lab.tap(id, { rev: 1, action: 'why', row: 'bills_r1' });
   await x.settled(textAt(answer, 'runId'));
   assert.match(
     textOf(x.script.seen.at(-1)),
-    /Button: "Why so much\?", in the row "Water works" \(id "r1"\)\. It asks: "Why is this bill so high\?"/,
+    /Button: "Why so much\?", in the row "Water works" \(id "bills_r1"\)\. It asks: "Why is this bill so high\?"/,
   );
 });
 

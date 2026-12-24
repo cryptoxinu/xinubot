@@ -51,10 +51,11 @@ describe('view.chart: what a chart may not make of its numbers', () => {
     change,
   });
   for (const typed of ['+12%', '+10%', '10 EUR', '-3%'])
-    it(`sends back "${typed}" beside a line that falls from 100 to 90`, () => {
-      const found = check([stat(typed), falls]);
-      assert.deepEqual(codes(found), ['wrong_number']);
-      assert.match(found.faults[0]?.says ?? '', /"rule":"change"/);
+    it(`names "${typed}" beside a line that falls from 100 to 90, and draws it`, () => {
+      const { faults, look, view } = check([stat(typed), falls]);
+      assert.deepEqual(faults, []);
+      assert.match(look ?? '', /goes from 100 to 90\. The rule `change`/);
+      assert.ok(JSON.stringify(view).includes(JSON.stringify(typed)));
     });
   for (const typed of ['-10%', '−10 EUR', '-5.3%', '+4% on last year'])
     it(`leaves "${typed}" there, as the line says so or it is of something else`, () => {

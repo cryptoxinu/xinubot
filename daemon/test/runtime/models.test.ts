@@ -39,7 +39,8 @@ for (const [name, first] of [
 ] as const)
   test(`model.choice: the model is asked through its healthy sign-in, once, when the first is cooling (${name})`, async (t) => {
     const refused: Turn = { events: [{ error: { code: 'provider_quota' } }] };
-    const x = await loopLab(t, [refused, says('through B')], talksWith(first, main(B)));
+    const own = { ...talksWith(first, main(B)), allowances: ['team', 'own'] };
+    const x = await loopLab(t, [refused, says('through B')], own);
     const thread = x.thread();
     const one = await x.ask(thread, 'hello');
     assert.equal(x.run(one).state, 'succeeded', x.f.lines.slice(-8).join(''));
@@ -55,6 +56,18 @@ for (const [name, first] of [
       [A, B, B],
     );
   });
+
+test('model.choice: a limit is not gone around through another sign-in of it, whenever it is reached', async (t) => {
+  const quota = { error: { code: 'provider_quota' } } as const;
+  const turns: Turn[] = [{ events: [quota] }, { events: [{ text: 'half' }, quota] }];
+  for (const refused of turns) {
+    const x = await loopLab(t, [refused], talksWith(main(A), main(B)));
+    const run = await x.ask(x.thread(), 'hello');
+    x.script.check();
+    assert.deepEqual([x.run(run).state, reasonOf(x, run)], ['failed', 'provider_quota']);
+    assert.deepEqual(asked(x), ['A']);
+  }
+});
 
 test('switch.any_step: an answer that breaks off is made again through the other sign-in of the same model', async (t) => {
   const broken: Turn = { events: [{ think: 'so' }, { text: 'half an ans' }, { cut: true }] };

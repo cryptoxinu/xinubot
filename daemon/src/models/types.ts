@@ -23,7 +23,23 @@ export interface ConfiguredProvider {
   auth?: 'api_key' | 'none';
   keyName?: string;
   models?: ConfiguredModel[];
+  /** A name of the owner's for the limit that this sign-in draws on. Two with one name share it. */
+  allowance?: string;
 }
+/**
+ * The same for the owner's plan at a vendor, which only the vendor's own program uses. It holds no key, no token and no
+ * path to a login: that program has its sign-in, and nothing here reads it.
+ */
+export interface ConfiguredPlan {
+  slug: string;
+  kind: 'plan_login';
+  runtime: PlanRuntime;
+  models: ConfiguredModel[];
+  allowance?: string;
+}
+/** The programs of vendors that this daemon can drive on the owner's plan. */
+export const PLAN_RUNTIMES = ['claude'] as const;
+export type PlanRuntime = (typeof PLAN_RUNTIMES)[number];
 export interface ConfiguredModel {
   id: string;
   contextTokens: number;
@@ -124,7 +140,8 @@ export interface Skipped {
   /** With its profile, when there is one. */
   ref: ModelRef;
   /**
-   * `limit` and `left_out` come from the part that orders the chain; `too_long` is a request that does not fit into the
+   * `limit` is one that would go around the limit of an entry before it (R-148); `left_out` comes from the part that
+   * orders the chain; `too_long` is a request that does not fit into the
    * window of this model; `failed` is a request that went wrong.
    */
   why:
@@ -147,6 +164,8 @@ export interface Skipped {
 
 export interface ModelRequest {
   chain: ModelRef[];
+  /** What this step has left before this request. A limit of one of them is not gone around either (R-148). */
+  left?: readonly ModelRef[];
   policy: ContextPolicy;
   tools: ToolSchema[];
   system: SystemBlock[];
@@ -164,7 +183,13 @@ export type ModelEvent =
   | { type: 'tool_call'; id: string; name: string; args: Json }
   | ({ type: 'usage'; ref: ModelRef } & Bill)
   | { type: 'opaque'; block: ContentBlock }
-  | { type: 'stop'; ref: ModelRef; reason: 'end' | 'tool_calls' | 'length' | 'refused' }
+  | {
+      type: 'stop';
+      ref: ModelRef;
+      reason: 'end' | 'tool_calls' | 'length' | 'refused';
+      /** The entries before this one that did not answer, in order. Missing when it was the first. */
+      skipped?: Skipped[];
+    }
   | {
       type: 'error';
       ref?: ModelRef;
@@ -216,6 +241,8 @@ export interface QuotaSeen {
 }
 export interface QuotaCount {
   left: number;
+  /** The whole of the limit, where the provider says it. */
+  of?: number;
   resetsAt?: number;
   /** Set when the provider named no time of reset: it was so at `seenAt`, and nothing says until when. */
   snapshot?: true;
@@ -223,6 +250,11 @@ export interface QuotaCount {
 export interface ProfileState {
   provider: string;
   profile: string;
+  kind: 'endpoint' | 'plan_login';
+  /** The program that uses a plan sign-in. */
+  runtime?: PlanRuntime;
+  /** The name that the owner gave to the limit it draws on. */
+  allowance?: string;
   /** The first of these that is true; `cooling` is also said when the vendor as a whole is out. */
   state: 'ok' | 'cooling' | 'quota' | 'sign_in_lost' | 'paused';
   /** When the last hold ends, whatever the state. */
@@ -231,10 +263,12 @@ export interface ProfileState {
   usable: boolean;
   /** Each count is gone once its own time of reset has passed. What a provider said, and no budget. */
   quota?: QuotaSeen;
-  /** What is left of the credit that the owner entered for this profile. */
+  /** What is left of the credit that the owner entered for this profile, and how much it was. */
   creditLeftMicro?: number;
+  creditMicro?: number;
   /** The same for credit entered for the provider as a whole, which all its profiles use. */
   sharedCreditLeftMicro?: number;
+  sharedCreditMicro?: number;
 }
 export interface ModelHealth {
   component: string;
@@ -262,6 +296,8 @@ export interface ModelControl {
   profiles(): ProfileState[];
   /** What one profile offers. Two of one provider can differ. */
   models(profile: string): ModelInfo[];
+  /** The program that has to run a turn on this entry, or null for a request of the daemon's own. */
+  runtimeOf(ref: ModelRef): PlanRuntime | null;
   /** The chain with its profiles written out: an entry without one stands for each of its provider's, in order. */
   choices(chain: readonly ModelRef[], policy: ContextPolicy): Choice[];
   health(): ModelHealth[];

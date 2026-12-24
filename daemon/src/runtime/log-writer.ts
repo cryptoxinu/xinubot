@@ -28,7 +28,7 @@ import type { ContextLimits } from './limits.ts';
 import { type Notes, lineCount, notesOf, parseNotes, shortened, showNotes, withAdded } from './log.ts';
 import { bothEnds, clipped, firstLines, ownWords, plainNotes, wordsLine } from './notes.ts';
 import type { OwnWords, Session } from './session.ts';
-import type { RuntimeEvent } from './types.ts';
+import type { RuntimeEvent, WhoAnswered } from './types.ts';
 
 const LOG_MS = 120_000;
 /** The rows to keep are read from the store. */
@@ -72,6 +72,7 @@ export interface LogOrder {
   limits: ContextLimits;
   /** Who may write it; null when no model may see this context. */
   background: { chain: ModelRef[]; info: ModelInfo } | null;
+  answered: (a: WhoAnswered) => void;
 }
 export interface Written {
   /** What stands in the conversation; null when there is nothing to say. It has the labels of all it was made from. */
@@ -233,6 +234,7 @@ async function byModel(p: LogWriterParts, o: LogOrder, earlier: string): Promise
       }),
     );
     if (answer.kind !== 'answer') return null;
+    o.answered(answer);
     const lines = plainText(answer.output?.parts.map((x) => x.block) ?? []);
     // The last line of an answer that reached its limit is cut in the middle.
     const whole = answer.reason === 'length' ? lines.slice(0, Math.max(0, lines.lastIndexOf('\n'))) : lines;

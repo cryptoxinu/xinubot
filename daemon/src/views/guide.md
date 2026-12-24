@@ -39,7 +39,7 @@ Layouts
 - tabs: one part at a time
 - strip: sideways
 
-Send numbers bare: 1240. Never count yourself: name a rule as a value: {"rule":"sum","of":"pumps.price"}. Rules: count, sum, share, mean, min, max, last, change, progress, booked, free_from, nights, days; left (`a` minus `b`), per (`a` by `b`), until (days to the date `a`). A side is a number, a date, a block or "pumps.Vera 8.price". What you read at another time gets `readAt`.
+Send numbers bare: 1240. Every total, rest, share, change or countdown is a rule, never a number you typed; code counts it and keeps it right: {"rule":"sum","of":"pumps.price"}. Rules: count, sum, share, mean, min, max, last, change, progress, booked, free_from, nights, days; left (`a` minus `b`), per (`a` by `b`), until (days to the date `a`). A side is a number, a date, a block or "pumps.Vera 8.price". What you read at another time gets `readAt`.
 
 `pick` stands out and needs `means`: why. `keep` is never cut: what failed or was not checked.
 

@@ -243,6 +243,13 @@ test('citations.unknown_ref: a mark becomes the source that the run found, and n
   assert.deepEqual(card?.body['rows'], [['Two', `[news.example.com](${hit(2).url}) [source not found]`]]);
   await x.p.crash();
   assert.equal(await show('[s3]'), `[news.example.com](${hit(3).url})`);
+  // A run whose list has made room for newer ones keeps its words until the list is read again.
+  const citations = x.p.port('citations');
+  for (let i = 0; i < 100; i += 1) await citations.load(`other-${i}`);
+  assert.equal(citations.named(w.run.id, '300 EUR [s3]'), '300 EUR [s3]');
+  await citations.load(w.run.id);
+  assert.equal(citations.named(w.run.id, '300 EUR [s3]'), '300 EUR (news.example.com)');
+  assert.equal(citations.named('other-99', '300 EUR [s3]'), '300 EUR [s3]');
 });
 
 test('search.length: fifty long posts stay whole facts, whose addresses count as given', async (t) => {

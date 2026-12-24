@@ -144,11 +144,14 @@ function rowOf(
   { row: id, action }: ViewActRequest,
 ): { row: string; rowTitle: string } | undefined {
   if (id === undefined) return undefined;
-  for (const b of view.blocks) {
-    const row = rowsIn(b).find((r) => r['id'] === id && r['action'] === action);
-    if (row !== undefined) return { row: id, rowTitle: textOf(nameOf(b, row)).slice(0, 200) };
-  }
-  throw new XinuError('not_found', 'the view has no such row with this action');
+  const found = view.blocks.flatMap((b) =>
+    rowsIn(b).flatMap((r) => (r['id'] === id && r['action'] === action ? [nameOf(b, r)] : [])),
+  );
+  const [name, ...others] = found;
+  // A view that is older than the rule of one id for one row: a guess would act on the wrong bill.
+  if (others.length > 0) throw new XinuError('conflict', 'two rows have this id', { rev: view.rev });
+  if (found.length === 0) throw new XinuError('not_found', 'the view has no such row with this action');
+  return { row: id, rowTitle: textOf(name).slice(0, 200) };
 }
 
 /** One that waits for an approval is at work: what it was asked for is not done yet, and must not be asked for twice. */

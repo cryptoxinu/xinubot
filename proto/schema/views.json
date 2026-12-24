@@ -8,7 +8,7 @@
       "type": "string",
       "maxLength": 40
     },
-    "RowId": { "description": "The name of a row inside its block.", "type": "string", "maxLength": 60 },
+    "RowId": { "description": "The name of a row. It stands once in the whole view.", "type": "string", "maxLength": 60 },
     "Scalar": {
       "description": "What a cell of a row holds.",
       "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "number" }, { "type": "boolean" }]
