@@ -1,7 +1,8 @@
 import type { TestContext } from 'node:test';
 import type { Json } from '@xinu/proto';
 import { epochOf } from '../../src/engine/rows.ts';
-import type { Host } from '../../src/host.ts';
+import type { DaemonModule, Host } from '../../src/host.ts';
+import type { DataDir } from '../../src/store/datadir.ts';
 import type { Automation, AutomationId } from '../../src/scheduler/automation.ts';
 import { schedulerModule } from '../../src/scheduler/module.ts';
 import { type Occurrence, type Stored, occurrencesWhere, readStored } from '../../src/scheduler/rows.ts';
@@ -10,6 +11,7 @@ import type { Asked, Proposed, Versions } from '../../src/scheduler/versions.ts'
 import type { RunContext } from '../../src/engine/types.ts';
 import { type BotsTest, botsStart } from './bots-start.ts';
 import { rest } from './engine-start.ts';
+import { FakePushes } from './pushes.ts';
 import { putItem, signLimit } from './signer.ts';
 import type { Script as RunScript } from './scripted-worker.ts';
 import { NO_LABELS } from './temp-store.ts';
@@ -46,6 +48,8 @@ export class FakeScripts implements Scripts {
 export interface SchedulerLab {
   b: BotsTest;
   scripts: FakeScripts;
+  /** What the phone was told. */
+  pushes: FakePushes;
   versions: Versions;
   /** Puts it in force: at once when it is free, else with the owner's signature. */
   make(a: Automation, from?: Partial<Asked>): Promise<Proposed>;
@@ -85,17 +89,25 @@ const say = (
 /** The real store, engine, policy, bots and scheduler, a phone in Berlin at nine in the morning, and no model. */
 export async function schedulerLab(
   t: TestContext,
-  o: { wire?: (h: Host) => void; zone?: string } = {},
+  o: { wire?: (h: Host) => void; zone?: string; modules?: (dir: DataDir) => DaemonModule[] } = {},
 ): Promise<SchedulerLab> {
   const scripts = new FakeScripts();
-  const b = await botsStart(t, o.wire, undefined, (dir) => [schedulerModule({ dir, scripts })]);
+  const pushes = new FakePushes();
+  const wire = (h: Host): void => {
+    pushes.wire(h);
+    o.wire?.(h);
+  };
+  const b = await botsStart(t, wire, undefined, (dir) => [
+    ...(o.modules?.(dir) ?? []),
+    schedulerModule({ dir, scripts }),
+  ]);
   b.worker.usual = (ctx) => {
     ctx.commit((x) => void ctx.takeInputs(x));
     return { state: 'nothing_to_do' };
   };
   b.tx((x) => x.prepare("UPDATE devices SET kind = 'phone', time_zone = ?").run([o.zone ?? 'Europe/Berlin']));
   const lab: SchedulerLab = {
-    ...{ b, scripts },
+    ...{ b, scripts, pushes },
     get versions() {
       return b.port('automations') as Versions;
     },
@@ -160,6 +172,7 @@ export async function schedulerLab(
   b.clock.set(NINE - b.clock.now());
   const isReady = async (): Promise<void> => {
     if ((await b.f.host?.need('scheduler')) !== 'ready') throw new Error(b.f.lines.join(''));
+    pushes.follow(b.f.host);
     await rest();
   };
   await isReady();

@@ -1,12 +1,13 @@
 import { fault } from '../engine/fault.ts';
 import { waitsFor } from '../engine/budget.ts';
-import { isPaused } from '../engine/rows.ts';
+import { type Reader, isPaused } from '../engine/rows.ts';
 import type { HostProbe } from '../engine/types.ts';
 import { Wakes } from '../engine/wakes.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { EventRow, OwnerStateRow, Tx } from '../store/index.ts';
 import { type AutomationId, isTimed, nameOf } from './automation.ts';
+import { WAIT_MS, askSections, isGathering } from './brief.ts';
 import { opened, openedIn } from './delivery.ts';
 import { formOf } from './forms.ts';
 import { type StoredHolds, inForce } from './holds.ts';
@@ -151,10 +152,18 @@ export class Scheduler {
   async #pass(): Promise<void> {
     const store = this.#p.store();
     if (store.readTx(isPaused)) return this.#wakes.set('next', null, () => {});
-    for (const e of store.readTx(endedRuns)) store.tx((t) => this.#outcomes.settled(t, e));
+    for (const e of store.readTx(endedRuns)) {
+      const isMorning = store.readTx((r) => this.#isMorning(r, readOccurrence(r, e.id)));
+      const sections = isMorning ? await askSections(this.#p) : undefined;
+      store.tx((t) => this.#outcomes.settled(t, e, sections));
+    }
     this.#fireDue();
     const again = await this.#startDue();
     this.#sleep(again);
+  }
+
+  #isMorning(r: Reader, id: AutomationId): boolean {
+    return inForce(this.#p, r, id)?.brief === true;
   }
 
   // -- What the clock fires
@@ -285,9 +294,12 @@ export class Scheduler {
       }
     }
     if (!isManual && tooLate(a, dueAt, ownerZone(t), now)) return skip('missed');
+    if (a.brief === true && now < dueAt + WAIT_MS && isGathering(this.#p, t, dueAt))
+      return { go: false, again: dueAt + WAIT_MS };
     const form = formOf(a, s.bot, this.#p.taskForm());
     if (form === 'model' && this.#ranToday(t, s, dueAt)) return skip('once_a_day');
-    if (form !== 'code') {
+    // The morning card comes without money, too: then code writes all of it.
+    if (form !== 'code' && a.brief !== true) {
       const limit = waitsFor(t, { ...s, priority: a.priority }, now);
       if (limit !== null) return { go: false, again: now + LOOK_AGAIN_MS };
     }

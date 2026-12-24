@@ -7,6 +7,7 @@ import { readJson } from '../tools/stored.ts';
 import type { Automation, Script } from './automation.ts';
 import { isScript } from './automation.ts';
 import { stateOf } from './occurrences.ts';
+import { BRIEF_GATE, type Sections, askSections } from './brief.ts';
 import type { Parts } from './parts.ts';
 import { type GateInput, type JobInput, type JobOutput, gateOf, jobOf } from './registries.ts';
 import type { Occurrence, Stored } from './rows.ts';
@@ -37,7 +38,15 @@ declare module '../host.ts' {
 
 /** What the code of a firing found. Without code before it a prompt is always wanted. */
 export type Found =
-  | { is: 'gate'; wake: boolean; context?: string; state?: JobOutput['state']; labels?: Labels }
+  | {
+      is: 'gate';
+      wake: boolean;
+      context?: string;
+      state?: JobOutput['state'];
+      labels?: Labels;
+      /** Of the morning card, for one that needs no run. */
+      sections?: Sections;
+    }
   | ({ is: 'job' } & JobOutput);
 const FROM_OUTSIDE: Labels = { ...NONE, untrusted: true };
 
@@ -64,16 +73,18 @@ export async function doWork(
   const forJob: JobInput = { ...input, missed: all.length - 1, key: o.key };
   const told = events.length === 0 ? {} : { context: shortened(events) };
   if (a.prompt !== undefined) {
-    if (a.gate === undefined) return { is: 'gate', wake: true, ...told };
-    const found = isScript(a.gate)
-      ? gateOutput(await runScript(p, s, a.gate, input, signal))
-      : await timed(p, gateOf(a.gate.builtin)(input, a.gate.params), signal);
+    const gate = a.brief === true ? { builtin: BRIEF_GATE, params: {} } : a.gate;
+    if (gate === undefined) return { is: 'gate', wake: true, ...told };
+    const found = isScript(gate)
+      ? gateOutput(await runScript(p, s, gate, input, signal))
+      : await timed(p, gateOf(gate.builtin)(input, gate.params), signal);
     const context = [found.context, told.context].filter((c) => c !== undefined && c !== '').join('\n\n');
     return {
       ...{ is: 'gate', wake: found.wake },
       ...(context === '' ? {} : { context: context.slice(0, 2 * CONTEXT_CHARS) }),
       ...checkState(found.state),
-      ...(isScript(a.gate) ? { labels: madeFrom(a.gate, input) } : {}),
+      ...(isScript(gate) ? { labels: madeFrom(gate, input) } : {}),
+      ...(a.brief === true ? { sections: await askSections(p) } : {}),
     };
   }
   if (a.script !== undefined) {

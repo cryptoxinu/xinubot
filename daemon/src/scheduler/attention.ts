@@ -1,0 +1,107 @@
+import type { AttentionItem } from '../attention/types.ts';
+import type { Behind, Work } from '../attention/gate.ts';
+import { forgetOld } from '../attention/log.ts';
+import { putNotice } from '../engine/health.ts';
+import type { Reader } from '../engine/rows.ts';
+import type { Tx } from '../store/index.ts';
+import type { AutomationId } from './automation.ts';
+import { inForce } from './holds.ts';
+import type { Parts } from './parts.ts';
+import { isOnTime } from './registries.ts';
+import { judge } from './right.ts';
+import { type Stored, automationsWhere, findAutomation } from './rows.ts';
+
+const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * HOUR_MS;
+
+/** The morning card that would be sent if its time came now, or null. */
+export function morningCard(p: Parts, r: Reader): Stored | null {
+  // Only one is switched on, and it is the primary bot's.
+  for (const s of automationsWhere(r, "enabled = 1 AND holds = '[]' AND next_due_at IS NOT NULL")) {
+    const j = judge(p, r, s);
+    if (j.ok && j.a.brief === true) return s;
+  }
+  return null;
+}
+/** Whether it comes within the hour, so that what was gathered waits for it (rule 45). */
+export function isMorningNear(p: Parts, r: Reader): boolean {
+  const next = morningCard(p, r)?.nextDueAt;
+  return typeof next === 'number' && next <= p.clock.now() + HOUR_MS;
+}
+
+/** The automation whose work an item tells of: by its run, or by the card that code wrote for it. */
+function automationOf(r: Reader, { subject }: Pick<AttentionItem, 'subject'>): AutomationId | null {
+  const [what, id = ''] = subject.split(':');
+  const row =
+    what === 'run'
+      ? r
+          .prepare(
+            `SELECT a.bot, a.automation AS slug FROM runs r JOIN runs a ON a.id = r.root_id
+             WHERE r.id = ? AND a.automation IS NOT NULL`,
+          )
+          .get([id])
+      : what === 'card'
+        ? r
+            .prepare(
+              `SELECT o.bot, o.automation AS slug FROM cards c LEFT JOIN deliveries d ON d.card_id = c.id
+                 LEFT JOIN runs r ON r.id = c.run_id LEFT JOIN runs a ON a.id = r.root_id
+                 JOIN occurrences o ON o.id = ifnull(d.occurrence_id, a.occurrence_id)
+               WHERE c.id = ?`,
+            )
+            .get([id])
+        : undefined;
+  return row === undefined ? null : { bot: String(row['bot']), slug: String(row['slug']) };
+}
+
+export const workBehind = (p: Parts): Work => ({
+  behind(r, item): Behind | null {
+    const id = automationOf(r, item);
+    const s = id === null ? null : findAutomation(r, id);
+    const a = s === null ? null : inForce(p, r, s);
+    if (s === null || a === null) return null;
+    // The run of the morning card writes a part of it. The card itself speaks.
+    if (a.brief === true && item.subject.startsWith('run:')) return { notify: 'log', isTheirs: false };
+    return { notify: a.delivery.notify, isTheirs: isOnTime(a) && s.provenance === 'user' };
+  },
+  isMorningNear: (r) => isMorningNear(p, r),
+});
+
+const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
+/** At the end of the quiet hours: one line for all that came in them and is still there to be seen (rule 26). */
+export function tellHeld(p: Parts, t: Tx): void {
+  const now = p.clock.now();
+  forgetOld(t, now);
+  // Called again after a crash, it finds what came since the last time.
+  const told = t
+    .prepare(
+      "SELECT max(created_at) AS at FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = 'held_summary'",
+    )
+    .get()?.['at'];
+  const from = Math.max(now - DAY_MS, typeof told === 'number' ? told : 0);
+  const isNear = isMorningNear(p, t);
+  const held = t
+    .prepare(
+      `SELECT DISTINCT l.item_id AS id, l.kind FROM attention_log l
+         LEFT JOIN cards c ON c.id = l.item_id LEFT JOIN runs r ON r.id = l.item_id
+         JOIN threads h ON h.id = ifnull(c.thread_id, r.thread_id)
+       WHERE l.reason = 'quiet' AND l.until > ? AND l.until <= ? AND h.private_to IS NULL
+         AND (c.id IS NULL OR (c.state = 'open' AND NOT EXISTS (
+           SELECT 1 FROM deliveries d WHERE d.card_id = c.id AND d.seen_at IS NOT NULL)))`,
+    )
+    .all([from, now])
+    .filter((x) => {
+      if (!isNear) return true;
+      // The morning card will hold it.
+      const id = automationOf(t, {
+        subject: `${String(x['id']).startsWith('run_') ? 'run' : 'card'}:${String(x['id'])}`,
+      });
+      return id === null || inForce(p, t, id)?.delivery.notify !== 'brief';
+    });
+  if (held.length === 0) return;
+  const count = NUMBERS[held.length] ?? String(held.length);
+  putNotice(t, {
+    code: 'held_summary',
+    text: `${count} ${held.length === 1 ? 'thing' : 'things'} came while it was quiet. ${held.length === 1 ? 'It is' : 'They are'} in your inbox.`,
+    actions: ['ack'],
+  });
+}

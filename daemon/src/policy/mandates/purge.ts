@@ -4,7 +4,7 @@ import { handleOf } from '../case.ts';
 import { settleCard } from './drafts.ts';
 import type { MandateParts } from './parts.ts';
 import { raise } from './revisions.ts';
-import { mandateOf, termRows } from './rows.ts';
+import { type Mandate, findMandate, mandateOf, termRows } from './rows.ts';
 
 /** Who or what is forgotten. */
 export interface Forgotten {
@@ -44,20 +44,8 @@ export function purge(p: MandateParts, t: Tx, who: Forgotten, tombstoneId: strin
         id,
       ]);
     }
-    dropDrafts(t, t.prepare('SELECT id, card_id FROM mandate_drafts WHERE mandate_id = ?').all([m.id]));
-    const isOpen = m.state === 'in_force' || m.state === 'suspended';
-    if (isOpen)
-      raise(p, t, m.id, {
-        act: 'purged',
-        set: isInText
-          ? { state: 'ended', state_reason: 'purged' }
-          : { state: 'suspended', state_reason: 'purged' },
-      });
-    // Its signature speaks of a text that is gone, so nothing can bring it back.
-    if (isInText)
-      t.prepare(
-        "UPDATE mandates SET purpose = '', source = NULL, reach = json_set(?, '$.purged', ?), body = ? WHERE id = ?",
-      ).run([JSON.stringify(NO_REACH), tombstoneId, marker, m.id]);
+    if (isInText) endWithout(p, t, m, tombstoneId);
+    else restWithout(p, t, m);
   }
   // Also those of a mandate that was never signed.
   dropDrafts(
@@ -67,6 +55,37 @@ export function purge(p: MandateParts, t: Tx, who: Forgotten, tombstoneId: strin
       .all()
       .filter((d) => isIn([String(d['draft']), String(d['source'] ?? '')], who)),
   );
+}
+/** The rows of a mandate that a purge names by their ids (L12, rule 24): its own text goes, and it ends. */
+export function purgeRow(p: MandateParts, t: Tx, id: string, tombstoneId: string): void {
+  const m = findMandate(t, id);
+  if (m !== null) endWithout(p, t, m, tombstoneId);
+}
+/** What this term named is gone, so what else its mandate allowed waits for a new signature. */
+export function purgeTerm(p: MandateParts, t: Tx, grantId: string): void {
+  const row = t.prepare('SELECT mandate_id FROM grants WHERE id = ?').get([grantId]);
+  const id = row?.['mandate_id'];
+  const m = typeof id === 'string' ? findMandate(t, id) : null;
+  if (m !== null) restWithout(p, t, m);
+}
+export const purgeDraft = (t: Tx, id: string): void =>
+  dropDrafts(t, t.prepare('SELECT id, card_id FROM mandate_drafts WHERE id = ?').all([id]));
+
+const isOpen = (m: Mandate): boolean => m.state === 'in_force' || m.state === 'suspended';
+const dropOf = (t: Tx, m: Mandate): void =>
+  dropDrafts(t, t.prepare('SELECT id, card_id FROM mandate_drafts WHERE mandate_id = ?').all([m.id]));
+
+function restWithout(p: MandateParts, t: Tx, m: Mandate): void {
+  dropOf(t, m);
+  if (isOpen(m)) raise(p, t, m.id, { act: 'purged', set: { state: 'suspended', state_reason: 'purged' } });
+}
+/** Its signature speaks of a text that is gone, so nothing can bring it back. */
+function endWithout(p: MandateParts, t: Tx, m: Mandate, tombstoneId: string): void {
+  dropOf(t, m);
+  if (isOpen(m)) raise(p, t, m.id, { act: 'purged', set: { state: 'ended', state_reason: 'purged' } });
+  t.prepare(
+    "UPDATE mandates SET purpose = '', source = NULL, reach = json_set(?, '$.purged', ?), body = ? WHERE id = ?",
+  ).run([JSON.stringify(NO_REACH), tombstoneId, JSON.stringify({ purged: tombstoneId }), m.id]);
 }
 function dropDrafts(t: Tx, rows: readonly Row[]): void {
   for (const d of rows) t.prepare('DELETE FROM mandate_drafts WHERE id = ?').run([String(d['id'])]);

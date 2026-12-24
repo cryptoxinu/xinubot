@@ -4,12 +4,20 @@ import type { DaemonModule, Host } from '../host.ts';
 import { registerSystemJob, setAutomationGate } from '../engine/module.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { AutomationWork, Run } from '../engine/types.ts';
+import { onCardAnswer } from '../gateway/mount.ts';
+import { onOwnerBack } from '../gateway/owner-act.ts';
+import { ownerGate } from '../attention/gate.ts';
+import { Decisions } from '../attention/log.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { Tx } from '../store/index.ts';
 import { wireSchedule } from '../tools/schedule/wire.ts';
 import { developerTools } from '../tools/shell/developer.ts';
 import { type AutomationId, accountsOf } from './automation.ts';
+import { morningCard, tellHeld, workBehind } from './attention.ts';
+import { ownerBack } from './away.ts';
+import { answerDigest, askSections, composeBrief, registerBriefGate } from './brief.ts';
 import { AutomationFiles } from './digest.ts';
+import { nextExpected } from './expected.ts';
 import type { TaskForm } from './forms.ts';
 import { type Holds, StoredHolds, inForce } from './holds.ts';
 import { type Fired, type Firing, fire, foldedIn, labelsOfAll } from './occurrences.ts';
@@ -78,6 +86,26 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       h.provide('automationApplier', versions);
       h.provide('automationDigests', versions);
       h.provide('holds', holds);
+      const decisions = new Decisions({ store: () => h.store, log: () => h.log });
+      const read = <T>(fn: (r: Reader) => T): T => h.store.readTx(fn);
+      h.extend('attention', (at) => at.install(ownerGate({ read, decisions, work: workBehind(p) })));
+      h.provide('nextDelivery', { at: () => read((r) => nextExpected(p, r, decisions)) });
+      registerSystemJob('attention.held', 'daily@07:00', () =>
+        Promise.try(() => h.store.tx((t) => tellHeld(p, t))),
+      );
+      registerBriefGate(p);
+      h.provide('brief', {
+        async compose() {
+          const sections = await askSections(p);
+          return read((r) => {
+            const s = morningCard(p, r);
+            const a = s === null ? null : inForce(p, r, s);
+            return composeBrief(p, r, s === null || a === null ? null : { s, a }, [], sections);
+          });
+        },
+      });
+      onOwnerBack((t, from) => ownerBack(p, t, from));
+      onCardAnswer('digest', answerDigest);
       h.provide('reminders', reminders);
       h.provide('fire', (t, id, f) => {
         const how = fire(p, t, id, f);
@@ -105,6 +133,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         ...{ addresses: () => h.optional('addressRecord'), firstCost: () => h.optional('firstCost') },
       });
       h.extend('homeRepo', (home) => home.onChange((t, c, info) => versions.fileChanged(t, c, info)));
+      h.extend('purger', (purger) => purger.onDone((t) => versions.purged(t)));
       h.extend('mandates', (m) => {
         m.onStop((t, id) => {
           const rows = t.prepare('SELECT bot, slug FROM automations WHERE mandate_id = ?').all([id]);

@@ -505,7 +505,7 @@
         "purpose_by": { "type": "text", "values": ["owner", "bot"], "mark": "metadata" },
         "source": { "type": "text", "optional": true, "mark": "content" },
         "reach": { "type": "json", "mark": "content" },
-        "balance": { "type": "json", "mark": "content" },
+        "balance": { "type": "json", "mark": "metadata" },
         "report": { "type": "text", "values": ["each", "brief", "weekly", "failures"], "mark": "metadata" },
         "away_days": { "type": "integer", "mark": "metadata" },
         "state": {
@@ -538,7 +538,7 @@
         },
         "base_revision": { "type": "integer", "mark": "metadata" },
         "draft": { "type": "json", "mark": "content" },
-        "labels": { "type": "json", "mark": "content" },
+        "labels": { "type": "json", "mark": "metadata" },
         "source": { "type": "text", "optional": true, "mark": "content" },
         "untrusted": { "type": "flag", "mark": "metadata" },
         "run_id": { "type": "text", "optional": true, "mark": "metadata" },
@@ -1236,6 +1236,15 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
+    },
+    "held_firings": {
+      "columns": {
+        "device_id": { "type": "text", "mark": "metadata" },
+        "firing_id": { "type": "text", "mark": "metadata" },
+        "rev": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["device_id", "firing_id"]
     },
     "system_jobs": {
       "columns": {

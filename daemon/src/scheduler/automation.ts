@@ -265,6 +265,7 @@ export function readAutomation(v: unknown): Automation {
   if (a.why !== undefined && a.prompt === undefined) refuse('only a prompt says why', 'why');
   if (a.brief === true && (a.prompt === undefined || a.delivery.notify !== 'push'))
     refuse('the morning card has a prompt and is pushed', 'brief');
+  if (a.brief === true && a.gate !== undefined) refuse('the morning card has its own check', 'gate');
   if (a.budget.perRunMicro > a.budget.perDayMicro) refuse('one run may not cost more than a day', 'budget');
   if (a.prompt !== undefined && a.budget.perRunMicro === 0) refuse('a prompt needs a budget', 'budget');
   if (a.prompt === undefined && a.models !== undefined) refuse('only a prompt has a model', 'models');

@@ -1,6 +1,8 @@
+import type { Labels } from '@xinu/proto';
 import { type Reader, meta } from '../engine/rows.ts';
 import { threadRecord } from '../gateway/records.ts';
 import type { CardContent, EventRow, OwnerStateRow, Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { titleInShort } from '../vault/short.ts';
 import type { Automation, AutomationId } from './automation.ts';
@@ -15,7 +17,7 @@ import { type Occurrence, type Stored, findAutomation, patchStored, readStored }
 const MOST_UNREAD = 3;
 const LONGEST_TITLE = 60;
 /** The cards of a run that are a result. Any other asks something, or says how the work went. */
-const RESULTS = ['text', 'file', 'table', 'trip', 'digest', 'view'];
+export const RESULTS = ['text', 'file', 'table', 'trip', 'digest', 'view'];
 
 /**
  * The thread of an automation: the one it has, unless the owner has put that away, else a new one. Reminders that were
@@ -73,23 +75,25 @@ export function deliver(
   t: Tx,
   { s, a, all }: { s: Stored; a: Automation; all: readonly Occurrence[] },
   cards: readonly CardContent[],
+  more: { labels?: Labels; key?: string } = {},
 ): string[] {
   const [o] = all;
   if (o === undefined) return [];
   return cards.map((content, i) => {
-    const key = `${o.id}:${i}`;
+    const key = more.key ?? `${o.id}:${i}`;
     const there = t.prepare('SELECT card_id FROM deliveries WHERE dedupe_key = ?').get([key]);
     if (there !== undefined) return String(there['card_id']);
     const id = p.newId('crd');
     insertDelivery(p, t, key, o.id, id);
     return t.putCard({
-      ...{ id, threadId: threadFor(p, t, s, a), createdBy: 'engine', labels: labelsOfAll(all, s.labels) },
+      ...{ id, threadId: threadFor(p, t, s, a), createdBy: 'engine' },
+      labels: labelsOfAll(all, unionLabels(s.labels, more.labels ?? NONE)),
       ...content,
     });
   });
 }
-/** What a run has shown the owner. */
-export function deliveredBy(p: Parts, t: Tx, o: Occurrence, runId: string): number {
+/** What a run has shown the owner, by the cards. */
+export function deliveredBy(p: Parts, t: Tx, o: Occurrence, runId: string): string[] {
   const cards = t
     .prepare(
       `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
@@ -97,7 +101,7 @@ export function deliveredBy(p: Parts, t: Tx, o: Occurrence, runId: string): numb
     )
     .all([runId, JSON.stringify(RESULTS)]);
   cards.forEach((c, i) => insertDelivery(p, t, `${o.id}:${i}`, o.id, String(c['id'])));
-  return cards.length;
+  return cards.map((c) => String(c['id']));
 }
 
 /** After results went out: they count until the owner opens one, and towards the number after which it stops. */

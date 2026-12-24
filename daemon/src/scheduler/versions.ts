@@ -538,6 +538,20 @@ export class Versions implements Automations, AutomationDigests {
     }
   }
 
+  /**
+   * After a purge of the owner's: one whose file is gone goes with it. One of whose file words are missing, so that nobody
+   * can read it, is over, and nobody is asked about a change that the owner made.
+   */
+  purged(t: Tx): void {
+    const view = this.#p.home().view(t);
+    if (view === null) return;
+    for (const s of automationsWhere(t, 'approved_version IS NOT NULL')) {
+      const text = view.read(fileOf(s));
+      if (text === null) this.#drop(t, s);
+      else if (s.enabled && !isReadable(text)) this.disable(t, s, 'purged');
+    }
+  }
+
   // -- A change of the bot (rule 46)
 
   affected(bot: string, next: { tools: string[]; mode: string }): AutomationRef[] {
@@ -565,6 +579,15 @@ export class Versions implements Automations, AutomationDigests {
 
 const mismatch = (ref: AutomationId): XinuError =>
   new XinuError('approval_mismatch', `${nameOf(ref)} is not as it was signed`, { automation: nameOf(ref) });
+function isReadable(text: string): boolean {
+  try {
+    parseAutomation(text);
+    return true;
+  } catch (e) {
+    if (e instanceof XinuError) return false;
+    throw e;
+  }
+}
 const textIn = (p: Pick<Proposal, 'change'>): Automation =>
   parseAutomation((p.change as unknown as { files: { text: string }[] }).files[0]?.text ?? '');
 /** `mail.send` is an operation of `mail`; the name of a tool alone stands for all of it. */

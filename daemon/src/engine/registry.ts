@@ -121,11 +121,11 @@ const NO_WORK: AutomationWork = {
   ...{ tools: [], perRunMicro: 0, model: 'background', models: [] },
   labels: { spaces: [], private: false, untrusted: false, privateSources: [] },
 };
-/** Null for a run that no automation began. */
+/** Null for a run that no automation began, and while nobody knows more of its automation than its name. */
 export function automationWork(r: Reader, run: AutomationRun): AutomationWork | null {
   if (run.automation === undefined) return null;
   const { work } = gates.get('automation') ?? {};
-  return work === undefined ? NO_WORK : (work(r, run) ?? NO_WORK);
+  return work === undefined ? null : (work(r, run) ?? NO_WORK);
 }
 export const automationGateOwner = (): string | null => gates.moduleOf('automation');
 

@@ -5,6 +5,7 @@ import { type Reader, readAction, readRun } from '../../engine/rows.ts';
 import type { Action } from '../../engine/types.ts';
 import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
+import { countingValue } from '../../policy/signed-items.ts';
 import type { Policy, ProposedAction } from '../../policy/types.ts';
 import {
   AUTOMATION,
@@ -547,8 +548,7 @@ function requireOwnStore(p: ScheduleParts, op: string): void {
     });
 }
 export function remindersStore(r: Reader): 'xinu' | 'apple' {
-  const row = r.prepare("SELECT value FROM policy_items WHERE key = 'reminders.store'").get();
-  return row !== undefined && String(row['value']).includes('apple') ? 'apple' : 'xinu';
+  return countingValue(r, 'thing_setting', 'reminders.store') === 'apple' ? 'apple' : 'xinu';
 }
 
 /** What was done before a crash is read from what is there, and is not done again. */

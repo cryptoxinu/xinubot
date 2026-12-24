@@ -82,6 +82,27 @@ test('mandate.purge: an account and a folder', async (t) => {
   assert.deepEqual([row?.['state'], row?.['state_reason']], ['suspended', 'purged']);
 });
 
+test('mandate.purge: rows that a search by words found', async (t) => {
+  const lab = await mandateLab(t);
+  const { p } = lab;
+  const [text, term] = [
+    await lab.made({ purpose: 'The first.' }),
+    await lab.made({ purpose: 'The second.' }),
+  ];
+  const waits = await lab.stage({ purpose: 'Waits.', add: [lab.contact(LEE)] });
+  const [grant] = p.read((r) => r.prepare('SELECT id FROM grants WHERE mandate_id = ?').all([term]));
+  p.tx((tx) => {
+    lab.m.purgeRow(tx, 'mandate', text, TOMB);
+    lab.m.purgeRow(tx, 'term', String(grant?.['id']), TOMB);
+    lab.m.purgeRow(tx, 'draft', waits.pendingId, TOMB);
+  });
+  const rows = p.read((r) => r.prepare('SELECT id, state, purpose, body FROM mandates').all());
+  const by = Object.fromEntries(rows.map((r) => [String(r['id']), r]));
+  assert.deepEqual([by[text]?.['state'], by[text]?.['purpose']], ['ended', '']);
+  assert.deepEqual([by[term]?.['state'], by[term]?.['purpose']], ['suspended', 'The second.']);
+  assert.ok(!(await lab.all()).waiting.some((w) => w.pendingId === waits.pendingId));
+});
+
 test('mandate.renewal: ten sheets on one card, and the rest when these have their answer', async (t) => {
   const lab = await mandateLab(t);
   const { p } = lab;

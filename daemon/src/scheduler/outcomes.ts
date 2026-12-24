@@ -1,10 +1,13 @@
-import type { Json } from '@xinu/proto';
+import type { Json, RunState } from '@xinu/proto';
 import { putNotice } from '../engine/health.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Automation } from './automation.ts';
 import { dollars } from './cost-line.ts';
+import { waitsFor } from '../engine/budget.ts';
+import { awayTold } from './away.ts';
+import { MORNING, type Sections, asCard, composeBrief, takeOver } from './brief.ts';
 import { count, deliver, deliveredBy } from './delivery.ts';
 import { type StoredHolds, inForce, tellIn } from './holds.ts';
 import { lostModels } from './models.ts';
@@ -28,6 +31,10 @@ const HELD_AT = 10;
 const BUDGET_HITS = 2;
 const REPAIR_EVERY_MS = 24 * 60 * 60_000;
 const REPAIR = 'repair';
+const NO_SECTIONS: Sections = { found: [], missing: [] };
+const OVER_RUN: readonly RunState[] = [
+  ...(['succeeded', 'nothing_to_do', 'cancelled', 'out_of_budget', 'failed', 'outcome_unknown'] as const),
+];
 
 /** One firing with what it belongs to. */
 export interface Fired {
@@ -60,6 +67,11 @@ export class Outcomes {
     const f = { ...given, all: [o, ...others] };
     const state = found.state === undefined ? {} : { state: found.state };
     if (found.is === 'gate') {
+      if (f.a.brief === true && (!found.wake || !this.#mayAskNow(t, f))) {
+        this.#morning(t, f, [], found.sections ?? NO_SECTIONS);
+        this.#well(t, f, 'gated_out', 1, found.state);
+        return null;
+      }
       if (!found.wake) {
         this.#well(t, f, 'gated_out', 0, found.state);
         return null;
@@ -155,8 +167,23 @@ export class Outcomes {
     if (failures === HELD_AT) this.#holds.add(t, s, 'failures');
   }
 
-  /** The run of a firing is over. */
-  settled(t: Tx, e: Ended): void {
+  /** The morning card comes every day: without money or a model of its own it is what code puts together. */
+  #mayAskNow(t: Tx, { s, a }: Fired): boolean {
+    return (
+      waitsFor(t, { ...s, priority: a.priority }, this.#p.clock.now()) === null &&
+      lostModels(this.#p, a).length === 0
+    );
+  }
+  /** One card with one push, whatever became of its run, and nothing of what it holds stands alone any more (rule 44). */
+  #morning(t: Tx, f: Fired, own: readonly string[], sections: Sections): void {
+    const made = composeBrief(this.#p, t, f, own, sections);
+    deliver(this.#p, t, f, [asCard(made)], { labels: made.labels, key: `${f.all[0]?.id ?? ''}${MORNING}` });
+    takeOver(t, made.takes);
+    awayTold(t);
+  }
+
+  /** The run of a firing is over. `sections` were asked for before, for the morning card. */
+  settled(t: Tx, e: Ended, sections: Sections = NO_SECTIONS): void {
     const o = readOccurrence(t, e.id);
     if (o.state !== 'running') return;
     const s = findAutomation(t, o);
@@ -167,7 +194,10 @@ export class Outcomes {
       return move(this.#p, t, o.id, e.state === 'succeeded' ? 'done' : 'skipped', { reason: 'gone' });
     }
     const f = { s, a, all: foldedIn(t, o) };
-    const results = deliveredBy(this.#p, t, o, e.runId);
+    const cards = deliveredBy(this.#p, t, o, e.runId);
+    const wasHeldBack = e.state === 'cancelled' && e.reason === 'held';
+    if (a.brief === true && OVER_RUN.includes(e.state) && !wasHeldBack) this.#morning(t, f, cards, sections);
+    const results = a.brief === true ? 1 : cards.length;
     switch (e.state) {
       case 'succeeded':
       case 'nothing_to_do':

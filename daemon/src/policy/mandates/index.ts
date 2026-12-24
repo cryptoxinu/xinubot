@@ -27,7 +27,7 @@ import { finite } from './draw.ts';
 import { type FromNowOn, fromNowOn } from './from-now-on.ts';
 import type { MandateParts } from './parts.ts';
 import { type Proposer, propose } from './propose.ts';
-import { type Forgotten, purge } from './purge.ts';
+import { type Forgotten, purge, purgeDraft, purgeRow, purgeTerm } from './purge.ts';
 import { refresh } from './renewal.ts';
 import { raise } from './revisions.ts';
 import { type Mandate, findMandate, inForce, mandateOf, readMandate, termRows, whyNot } from './rows.ts';
@@ -73,6 +73,8 @@ export interface Mandates {
   view(r: Reader, only?: { bot: string; space: string }): MandateView[];
   waiting(r: Reader): Draft[];
   purge(t: Tx, who: Forgotten, tombstoneId: string): void;
+  /** The same for one row that a purge found by its words. */
+  purgeRow(t: Tx, what: 'mandate' | 'term' | 'draft', id: string, tombstoneId: string): void;
   /**
    * After a restore, for each entry that the ledger of the devices has of a mandate (L34, rule 32). `revision`: one that was
    * reduced to it. What it was reduced to is not in the ledger, so one that comes back from before that is ended.
@@ -252,6 +254,11 @@ export class StoredMandates implements Mandates, OfMandates {
 
   purge(t: Tx, who: Forgotten, tombstoneId: string): void {
     purge(this.#p, t, who, tombstoneId);
+  }
+  purgeRow(t: Tx, what: 'mandate' | 'term' | 'draft', id: string, tombstoneId: string): void {
+    if (what === 'mandate') purgeRow(this.#p, t, id, tombstoneId);
+    else if (what === 'term') purgeTerm(this.#p, t, id);
+    else purgeDraft(t, id);
   }
   replay(t: Tx, mandateId: string, revision?: number): void {
     const m = findMandate(t, mandateId);
