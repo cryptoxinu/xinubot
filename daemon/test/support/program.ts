@@ -27,16 +27,20 @@ export interface Program {
 /** The secrets of the Mac of each data folder, which outlive a daemon: it is the same one after a restart. */
 const macs = new Map<string, Map<string, string>>();
 
-/** The daemon as a program of its own, from the source or from a bundle, as Xinu Host starts it. */
+/**
+ * The daemon as a program of its own, from the source or from a bundle, as Xinu Host starts it. Without a port it can be
+ * reached over its socket alone.
+ */
 export function program(
   t: TestContext,
   root: string,
-  port: number,
+  port: number | null,
   o: { main?: string; flags?: string[] } = {},
 ): Program {
   const env = { ...process.env };
   delete env['NODE_TEST_CONTEXT'];
-  const args = [...(o.flags ?? []), o.main ?? MAIN, '--data', root, '--port', String(port)];
+  const args = [...(o.flags ?? []), o.main ?? MAIN, '--data', root];
+  if (port !== null) args.push('--port', String(port));
   const p = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
   killOnEnd(t, p);
   const helper = new FakeHelper({
