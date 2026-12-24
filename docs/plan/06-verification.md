@@ -206,7 +206,8 @@ cases.
 | 7b | An origin that only the bot's own words call named by the owner | not a named origin |
 | 7b | A composed address when the context is `private` only; when it has neither flag | allow and logged; allow |
 | 7b | A composed address with both flags, in every mode, with every kind of grant | refused with `use_search`; no card is raised |
-| 7b | The eleventh unchanged address on origins the owner did not name, one or many, in a run with both flags | refused with `use_search` |
+| 7b | With both flags, on origins the owner did not name: the eleventh unchanged address of one page or one mail, whatever sites the links lead to; then a link of another page | refused with `use_search`; allow |
+| 7b | With both flags, 40 results of our own search; then the 101st learned address of a run with its children, whatever its source | allow, each; refused with `use_search`, and the text says that it is the limit of the run |
 | 7b | The same site with `www.` and without, where the owner wrote the other | one site: a named origin |
 | 7b | "No" to the card for typed text; then more text for that site in the same run | refused as `tight.typed_refused`; no second card |
 | 5, 6 | A run with a word from a command line, an external effect that a standing grant or a task grant fits | ask, `once` only |

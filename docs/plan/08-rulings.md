@@ -1678,9 +1678,13 @@ together.
 - **Only `untrusted`:** at most 128 composed characters on an origin the owner named, and at most 512 on that origin for
   each run; at most 16 on any other origin that a source gave; on an origin nobody gave, and beyond these limits, it is
   refused with `use_search`. It never asks.
-- **Both flags:** refused with `use_search`, as before. In addition a run opens at most 10 unchanged addresses that it
-  learned from one origin; the eleventh is refused with `use_search`, because choosing among many links can spell a
-  text.
+- **Both flags:** refused with `use_search`, as before. In addition a run with its children opens at most 10 unchanged
+  addresses of one **source**, and at most 100 of all sources together, because choosing among many links can spell a
+  text to whoever wrote them. The source is where the address stood, not the site it leads to: the origin of the page,
+  or the mail, message or file that held it. So 10 links of one page may lead to 10 sites, and the next page has 10 of
+  its own. Results of our own search count to the 100 and have no limit of their own; that is what makes long research
+  possible. An address of which nobody said where it stood counts to one common source, `unknown`. A site the owner
+  named is free. Each refusal is `use_search`, and its text says which of the two limits was reached.
 - **Typed text** in a page follows the same limits in a context that is only `untrusted`, where the owner's words and
   the always-loaded files count as personal. Beyond them one card asks "Use this site for this task", and the answer
   makes the site a named one for that run. With both flags typed text stays a disclosure (R-023).
