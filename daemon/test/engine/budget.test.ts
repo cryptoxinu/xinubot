@@ -75,7 +75,8 @@ function automation(x: EngineTest, slug: string, priority: string): void {
 }
 function phone(x: EngineTest, zone: string): void {
   x.tx((t) => {
-    t.prepare('DELETE FROM devices').run();
+    // The device that signed the limits stays, or they would not count.
+    t.prepare("DELETE FROM devices WHERE kind = 'phone'").run();
     t.prepare(
       `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities,
          last_seen_at, time_zone, created_at) VALUES ('dev_00000000000000000000000001', 'p', 'phone', 0, 'enrolled', 'p', 'k',
@@ -377,7 +378,13 @@ test('budget.cases', async (t) => {
   await t.test('pace, credit and the sums', async (t) => {
     const x = await limited(t, { day: 1_000_000, month: 2000 });
     phone(x, 'UTC');
-    x.tx((tx) => tx.prepare("INSERT INTO credits VALUES ('p', 1000, ?, 0)").run([x.clock.now()]));
+    x.tx((tx) =>
+      tx
+        .prepare(
+          "INSERT INTO credits (provider, loaded_micro, loaded_at, created_at) VALUES ('p', 1000, ?, 0)",
+        )
+        .run([x.clock.now()]),
+    );
     // The clock stands at the 15th; seven days of 100 make the month reach 2,000 on the 28th or later.
     let total = 0;
     for (let i = 0; i < 7; i++) {
