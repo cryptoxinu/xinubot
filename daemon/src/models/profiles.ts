@@ -56,16 +56,30 @@ const bad = (why: string): never => {
   throw new XinuError('invalid_argument', why);
 };
 
-/** Whether an address is a port of this machine, which every account on it can reach, and take while nobody holds it. */
-export function onThisMachine(address: string): boolean {
+/** An address that no resolver sends anywhere else. */
+function isLoopback(address: string): boolean {
   const host = new URL(address).hostname;
   return ['localhost', '[::1]'].includes(host) || /^127(\.\d+){3}$/.test(host);
+}
+
+/**
+ * Whether an address is a port of this machine, which every account on it can reach, and take while nobody holds it. A
+ * name of the owner's own that leads here is not known for one: with `https` the server must prove that name.
+ */
+export function onThisMachine(address: string): boolean {
+  const host = new URL(address).hostname.replace(/\.$/, '');
+  return (
+    isLoopback(address) ||
+    ['localhost', '0.0.0.0', '[::]', '[::ffff:0:0]'].includes(host) ||
+    host.endsWith('.localhost') ||
+    /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(host)
+  );
 }
 
 /** `https`, or `http` to this machine. No user, query or fragment, so that nothing secret hides in an address. */
 function checkedAddress(address: string): string {
   const u = URL.parse(address) ?? bad('the base address is not an address');
-  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && onThisMachine(u.href)))
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && isLoopback(u.href)))
     bad('the base address must be https, or http on this machine');
   if (u.username !== '' || u.password !== '' || u.search !== '' || u.hash !== '')
     bad('the base address must be a plain address');

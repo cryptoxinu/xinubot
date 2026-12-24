@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { onThisMachine } from '../../src/models/profiles.ts';
 import type { ContextPolicy } from '../../src/models/types.ts';
 import { errorOf, refOf, textOf } from '../support/model-lab.ts';
 import { ONE, TWO, fails, says, settings, twoProviders } from '../support/two-providers.ts';
@@ -60,6 +61,14 @@ test('policy.open_port: a server on a port of this Mac gets public data only, wh
     assert.deepEqual(lab.host.port('allowedChain')([ONE, TWO], policy), []);
   }
   assert.equal(lab.server.calls().length, 1);
+});
+
+test('policy.this_machine: every way to write an address of this Mac counts', () => {
+  const here = ['127.0.0.1', '127.1', '[::1]', 'localhost', 'LOCALHOST'];
+  const alsoHere = ['localhost.', 'x.localhost', '0.0.0.0', '[::]', '[::ffff:127.0.0.1]', '[::ffff:7f00:1]'];
+  const away = ['models.example', 'localhost.example', '203.0.113.7', '[::ffff:203.0.113.7]', 'notlocalhost'];
+  for (const host of [...here, ...alsoHere]) assert.ok(onThisMachine(`https://${host}:1/v1`), host);
+  for (const host of away) assert.ok(!onThisMachine(`https://${host}:1/v1`), host);
 });
 
 test('policy.changed_midway: a change counts from the next attempt, and also while the cost is being reserved', async (t) => {

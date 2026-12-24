@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
-import { PolicyFilter, providerAllowed } from '../../src/models/policy-filter.ts';
+import { PolicyFilter } from '../../src/models/policy-filter.ts';
 import { spaceIndex } from '../../src/bots/space-index.ts';
 import { readSharing } from '../../src/bots/space-files.ts';
 import { textTokens } from '../../src/prompt/estimate.ts';
@@ -18,8 +18,19 @@ const entry = (slug: string, o: JsonObject = {}): Json => ({
   ],
   ...o,
 });
-const allowed = (b: BotsTest, spaces: string[], slug = 'one', cls = 'personal') =>
-  b.read((r) => providerAllowed(r, spaces, slug, 'mid', cls as never));
+const SOCKET = '/srv/model/model.sock';
+/** The filter that the live chain asks. `here` answers on a socket of this Mac, every other one at a vendor. */
+const filterOf = (b: BotsTest): PolicyFilter =>
+  new PolicyFilter(() => b.f.store as never, {
+    find: (ref) =>
+      ({
+        ...{ ...ref, kind: 'endpoint', baseUrl: 'https://models.example' },
+        ...(ref.provider === 'here' ? { socket: SOCKET } : {}),
+      }) as never,
+  });
+const allowed = (b: BotsTest, spaces: string[], slug = 'one', cls = 'personal', model = 'mid'): boolean =>
+  filterOf(b).allowed([{ provider: slug, model }], { spaces, private: false, dataClass: cls as never })
+    .length === 1;
 
 test('space.isolation', async (t) => {
   const b = await botsStart(t);
@@ -89,10 +100,7 @@ test('space.provider_filter, provider.space_not_flag and space.local_only', asyn
   assert.deepEqual([allowed(b, ['work']), allowed(b, ['work', 'personal'])], [true, false]);
   b.item('provider_entry', 'personal/one', entry('one'));
   assert.equal(allowed(b, ['work', 'personal']), true);
-  assert.equal(
-    b.read((r) => providerAllowed(r, ['work'], 'one', 'huge', 'work')),
-    false,
-  );
+  assert.equal(allowed(b, ['work'], 'one', 'work', 'huge'), false);
 
   b.item('provider_entry', 'personal/one', entry('one', { trains: 'unknown' }));
   assert.deepEqual([allowed(b, ['personal']), allowed(b, ['personal'], 'one', 'public')], [false, true]);
@@ -102,7 +110,7 @@ test('space.provider_filter, provider.space_not_flag and space.local_only', asyn
   assert.equal(allowed(b, ['personal']), true, 'an old one stays in use');
 
   // "This Mac only" needs no signature on, and one to go off.
-  b.item('provider_entry', 'personal/here', entry('here', { socket: '/srv/model/model.sock' }));
+  b.item('provider_entry', 'personal/here', entry('here', { socket: SOCKET }));
   const set = (value: Json) =>
     b.route<{ pendingId: string; inForce?: boolean }>('POST /policy/pending', {
       body: { items: [{ kind: 'thing_setting', key: 'local_only.personal', value }] },
@@ -118,7 +126,7 @@ test('space.provider_filter, provider.space_not_flag and space.local_only', asyn
   assert.deepEqual(both(), [true, true]);
 });
 
-test('provider.one_check: the live chain and its fallbacks ask the same question as the helper', async (t) => {
+test('provider.one_check: the live chain and its fallbacks are asked model by model', async (t) => {
   const b = await botsStart(t);
   b.item('provider_entry', 'work/one', entry('one', { profiles: { key: true } }));
   const filter = new PolicyFilter(() => b.f.store as never, {
@@ -127,11 +135,9 @@ test('provider.one_check: the live chain and its fallbacks ask the same question
   const context = { spaces: ['work'], private: true, dataClass: 'work' } as const;
   const models = ['mid', 'huge', 'small'];
   const chain = models.map((model) => ({ provider: 'one', model }));
-  const said = models.filter((m) => b.read((r) => providerAllowed(r, ['work'], 'one', m, 'work')));
-  assert.deepEqual(said, ['mid', 'small']);
   assert.deepEqual(
     filter.allowed(chain, { ...context, spaces: ['work'] }).map((m) => m.model),
-    said,
+    ['mid', 'small'],
   );
   assert.deepEqual(filter.reasons(chain, { ...context, spaces: ['work'] }), [
     'work has not allowed the model huge of one',

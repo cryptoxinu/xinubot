@@ -58,7 +58,7 @@ const isPublic = (p: ContextPolicy): boolean => p.dataClass === 'public' && !p.p
  * Why a provider may not see this context, or null when it may. The entry of every space that contributed must be in
  * force, name the model and list the class; for anything but public data the owner must have signed that the provider does not train on it.
  * Who said a thing and how private it is are two questions, so the label `private` asks for the same on public data.
- * `at`: where the provider answers by its settings, null when only the entry is asked about.
+ * `at`: where the provider answers by its settings, null when no profile in use is meant.
  */
 function refusal(
   r: Reader,
@@ -87,18 +87,6 @@ function refusal(
       return `${space} has not allowed the profile ${profile} of ${provider}`;
   }
   return null;
-}
-
-/** Whether each of these spaces lets data of this class go to this model. */
-export function providerAllowed(
-  r: Reader,
-  spaces: readonly string[],
-  provider: string,
-  model: string,
-  dataClass: ContextPolicy['dataClass'],
-): boolean {
-  const context = { spaces: [...spaces], private: false, dataClass };
-  return refusal(r, readEntries(r), { provider, model }, context, null) === null;
 }
 
 const openPort = (provider: string): string =>
