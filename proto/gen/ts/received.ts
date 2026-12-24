@@ -2215,6 +2215,42 @@ export interface ConnectionView {
   can: ConnectionCan;
   canAdd?: string[];
   parts?: ConnectionPart[];
+  on?: string;
+}
+
+export interface ServicePart {
+  id: string;
+  name: string;
+  can: ConnectionCan;
+}
+
+/** One value that the owner types for a service with a key. */
+export interface ServiceEntry {
+  name: string;
+  label: string;
+  secret: boolean;
+  default?: string;
+  optional?: boolean;
+}
+
+/** One sentence and one button. text: what is copied there, or the request to an administrator. */
+export interface GuideStep {
+  say: string;
+  kind: "open" | "copy" | "enter" | "check" | "sign" | "admin" | "unknown";
+  url?: string;
+  text?: string;
+  entry?: string;
+  secret?: boolean;
+  fromFile?: "google_client_json" | "unknown";
+  key?: string;
+}
+
+/** A set-up that is done once. It holds nothing of any account. */
+export interface ServiceGuide {
+  id: string;
+  name: string;
+  ownedBy: "personal_account" | "organisation" | "unknown";
+  steps: GuideStep[];
 }
 
 export interface ServiceView {
@@ -2229,6 +2265,13 @@ export interface ServiceView {
   signInLasts?: number;
   available: boolean;
   note?: string;
+  signIn?: "oauth" | "key" | "code" | "mac_permission" | "live_view" | "none" | "unknown";
+  redirect?: "app_scheme" | "loopback" | "unknown";
+  can?: ConnectionCan;
+  parts?: ServicePart[];
+  entries?: ServiceEntry[];
+  keyPage?: string;
+  guide?: ServiceGuide;
 }
 
 export interface ConnectionChoice {
@@ -3593,6 +3636,10 @@ export interface ReceivedTypes {
   "ConnectionCan": ConnectionCan;
   "ConnectionPart": ConnectionPart;
   "ConnectionView": ConnectionView;
+  "ServicePart": ServicePart;
+  "ServiceEntry": ServiceEntry;
+  "GuideStep": GuideStep;
+  "ServiceGuide": ServiceGuide;
   "ServiceView": ServiceView;
   "ConnectionChoice": ConnectionChoice;
   "AccountsAnswer": AccountsAnswer;
