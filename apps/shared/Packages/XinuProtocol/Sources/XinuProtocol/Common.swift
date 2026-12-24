@@ -53,6 +53,8 @@ public typealias AccountId = String
 
 public typealias FolderId = String
 
+public typealias DocFileId = String
+
 /// A bot, space, voice, automation, skill or tracker.
 public typealias Slug = String
 
@@ -320,11 +322,14 @@ public enum ErrorCode: OpenEnum {
   case diskLow
   case sandboxUnavailable
   case unsupported
+  case invalidFile
+  case tooLarge
+  case needsApp
   case clientTooOld
   case daemonTooOld
   case unknown(String)
 
-  public static let known: [Self] = [.unauthenticated, .deviceRevoked, .badSignature, .staleEpoch, .stalePolicy, .snapshotRequired, .pairingPending, .notFound, .conflict, .superseded, .invalidArgument, .ambiguousTarget, .policyBlocked, .needsApproval, .approvalExpired, .approvalMismatch, .duplicateUnresolved, .useSearch, .outOfBudget, .accountingFailed, .priceUnknown, .providerCapacity, .providerNotAllowed, .providerAuth, .providerQuota, .contextTooLong, .providerError, .toolFailed, .timeout, .outcomeUnknown, .permissionMissing, .hostLocked, .nodeOffline, .needsSignIn, .challenge, .challengeLost, .leaseLimit, .staleReference, .voiceNotQualified, .paused, .diskLow, .sandboxUnavailable, .unsupported, .clientTooOld, .daemonTooOld]
+  public static let known: [Self] = [.unauthenticated, .deviceRevoked, .badSignature, .staleEpoch, .stalePolicy, .snapshotRequired, .pairingPending, .notFound, .conflict, .superseded, .invalidArgument, .ambiguousTarget, .policyBlocked, .needsApproval, .approvalExpired, .approvalMismatch, .duplicateUnresolved, .useSearch, .outOfBudget, .accountingFailed, .priceUnknown, .providerCapacity, .providerNotAllowed, .providerAuth, .providerQuota, .contextTooLong, .providerError, .toolFailed, .timeout, .outcomeUnknown, .permissionMissing, .hostLocked, .nodeOffline, .needsSignIn, .challenge, .challengeLost, .leaseLimit, .staleReference, .voiceNotQualified, .paused, .diskLow, .sandboxUnavailable, .unsupported, .invalidFile, .tooLarge, .needsApp, .clientTooOld, .daemonTooOld]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -371,6 +376,9 @@ public enum ErrorCode: OpenEnum {
     case "disk_low": self = .diskLow
     case "sandbox_unavailable": self = .sandboxUnavailable
     case "unsupported": self = .unsupported
+    case "invalid_file": self = .invalidFile
+    case "too_large": self = .tooLarge
+    case "needs_app": self = .needsApp
     case "client_too_old": self = .clientTooOld
     case "daemon_too_old": self = .daemonTooOld
     default: self = .unknown(rawValue)
@@ -422,6 +430,9 @@ public enum ErrorCode: OpenEnum {
     case .diskLow: "disk_low"
     case .sandboxUnavailable: "sandbox_unavailable"
     case .unsupported: "unsupported"
+    case .invalidFile: "invalid_file"
+    case .tooLarge: "too_large"
+    case .needsApp: "needs_app"
     case .clientTooOld: "client_too_old"
     case .daemonTooOld: "daemon_too_old"
     case .unknown(let value): value

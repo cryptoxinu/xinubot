@@ -122,6 +122,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `folders` | `id`, `space`, `label`, `path` (the real path the owner chose), `opened_by` (daemon, helper), `access` (read, write), `device_id`, `body`, `key_id`, `signature`, `revoked_at?`. `Subject.folder` and helper places name a folder by this `id`; the helper keeps its own copy of the folders it opens |
 | `kept_files` | `id`, `run_id`, `folder_id`, `path`, `temporary?` (the file beside it, while the two change places), `old_blob?` (none: the bot made the file), `new_digest`, `card_id?` (the `notice` with Undo), `not_after` (30 days), `state` (`kept`, `written`, `crossed`: stopped while it wrote and changed by somebody since, `undo`, `undone`, `left`), `asked_at?` (one press of Undo), `back_card?` (the notice that says how it went), `why?` (why a file is not back). The row and the reference to the old bytes are written before the file is. All versions together have at most 2 GB: the oldest runs make room once they are older than 7 days, and otherwise the change asks. The old bytes are content, so a purge drops them (L42a) |
 | `cursors` | `account_id` (an account id, or `aut:<bot>/<slug>` for a watcher's saved state), `stream`, `position` (where "new item" detection has reached) |
+| `doc_files` | `id`, `space`, `thread_id?` (the only conversation that finds it: for a file of its workspace, and for what a private one has read), `kind` (xlsx, xlsm, csv, tsv, docx, pptx, pdf, html, text), `place` (`blob:<digest>`, `folder:<id>/<path>` or a path in the workspace), `name`, `tag` (the digest of the bytes read last), `labels` (json), `indexed_tag?` (of the bytes whose entries the search holds), `created_at`: one reference to a document that a bot has read (L45a) |
 | `cache` | `key` (covers the space), `space`, `kind` (search, fetch), `blob`, `labels` (json), `fetched_at`, `ttl` |
 | `breakers` | `provider`, `state`, `until`, `reason`. For a model provider the key is `<slug>@<host>` for an outage of the vendor, and for one profile `<slug>/<account id>` for a limit, the same with `#quota` for an empty account and with `#sign_in` for a lost sign-in: each has its own end, and none shortens another. For a search provider it is the slug |
 | `model_choices` | `scope_kind` (message, thread, everyone), `scope_id` (a thread; for a message `<device>:<client op>`; the empty string for `everyone`), `role` (talk, write_out, background, vision), `choice` (json: the `Selection` `{ refs, mode, headroomPct? }`), `updated_at`. What the owner chose for one message, one talk and everyone. The choice for a bot stands in its `BOT.yaml`, and that for a space in the `chosen` of its signed provider entries, so each place holds its choice once (R-148, L40). A row goes with its talk or message. Primary key (`scope_kind`, `scope_id`, `role`) |
@@ -209,6 +210,7 @@ revoked, since its signature no longer checks.
 | Wiki | `wiki_pages.title`, `.aliases`, `wiki_sources.ref`, `.title`, `.blob`, `.text`, `wiki_lines.text` |
 | Model choices | `model_changes.steps` |
 | Work | `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |
+| Documents | `doc_files.place`, `.name` |
 
 ## 3. Events
 
@@ -466,6 +468,8 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `tracker` | deferred | read: `query`. internal_write: `upsert`, `remove`, `define` | per_result; private | L24 |
 | `schedule` | deferred | read: `list`, `test_gate`. internal_write: `disable` (always allowed), `run_now` (the approved version). `test_gate` runs a script that is not yet approved without network, on recorded input, in every mode (R-120). external_effect, floor: `create`, `update`, `enable` | `test_gate`: untrusted; others none | L19 |
 | `mail` | deferred | read: `search`, `read`, `thread`. external_effect: `label`, `archive` | private, untrusted | L20 |
+| `sheet` | deferred | read: `describe`, `sample`, `query`, `find` | per_result: those of the file, as with `files` | L45a |
+| `doc` | deferred | read: `read` | per_result: those of the file, as with `files` | L45a |
 | `calendar` | deferred | read: `list`, `free_busy`. external_effect: `create`, `update`, `delete`, `respond` | private, untrusted | L21 |
 | `contacts` | deferred | read: `search`, `get`. internal_write: `set_audience_proposal` | per_result; private | L21 |
 | `slack` | deferred | read: `channels`, `history`, `thread`, `search`. external_effect: `react`, `delete_own` (a message Xinu Bot posted, within the time of section 11) | private, untrusted | L22 |
@@ -879,7 +883,7 @@ components and states.
 `accounting_failed`, `price_unknown`, `provider_capacity`, `provider_not_allowed`, `provider_auth`, `provider_quota`,
 `context_too_long`, `provider_error`, `tool_failed`, `timeout`, `outcome_unknown`, `permission_missing`, `host_locked`, `node_offline`,
 `needs_sign_in`, `challenge`, `challenge_lost`, `lease_limit`, `stale_reference`, `voice_not_qualified`, `paused`,
-`disk_low`, `sandbox_unavailable`, `unsupported`, `client_too_old`, `daemon_too_old`. A `device_revoked` answer is signed by the daemon's identity key; a
+`disk_low`, `sandbox_unavailable`, `unsupported`, `invalid_file`, `too_large`, `needs_app`, `client_too_old`, `daemon_too_old`. A `device_revoked` answer is signed by the daemon's identity key; a
 client wipes its data only on a signed one.
 
 `client_too_old` and `daemon_too_old` carry `details: { protocol, reach }`: the daemon's range, and the version that the

@@ -9,6 +9,7 @@ import { ROOT, isMain } from './lib.ts';
 const PROGRAMS = [
   { entry: 'daemon/src/main.ts', out: 'xinud.mjs' },
   { entry: 'daemon/src/tools/shell/keeper.ts', out: 'keeper.mjs' },
+  { entry: 'daemon/src/documents/parser.ts', out: 'parser.mjs' },
   { entry: 'cli/src/main.ts', out: 'xinu.mjs' },
   // Reads web pages, away from the daemon.
   { entry: 'daemon/src/web/fetch/page-reader.ts', out: 'page-reader.mjs' },

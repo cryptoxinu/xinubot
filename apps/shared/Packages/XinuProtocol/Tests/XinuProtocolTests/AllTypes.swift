@@ -29,6 +29,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "GrantId": GrantId.self,
   "AccountId": AccountId.self,
   "FolderId": FolderId.self,
+  "DocFileId": DocFileId.self,
   "Slug": Slug.self,
   "Sha256": Sha256.self,
   "ClientOpId": ClientOpId.self,

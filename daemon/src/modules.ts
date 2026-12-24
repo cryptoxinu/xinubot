@@ -1,5 +1,6 @@
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
+import { documentsModule } from './documents/module.ts';
 import { engineModule } from './engine/module.ts';
 import { type Address, loopback } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
@@ -45,6 +46,7 @@ export const modules = (o: {
   { module: coreToolsModule({ folder: o.dir.root }) },
   { module: coreShellModule({ folder: o.dir.root }) },
   { module: skillsModule({ folder: o.dir.root }) },
+  { module: documentsModule({ folder: o.dir.root }) },
   { module: webModule({ folder: o.dir.root, ...o.web }) },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },

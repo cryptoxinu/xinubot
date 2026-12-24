@@ -30,7 +30,7 @@ import { type SignIn, putSignIn } from './sign-in.ts';
 import { tempRoot } from './temp-store.ts';
 
 /** The short form of the name: Xinu Host does not take the one with an account yet (contracts, section 8). */
-const KEY = 'provider.fake';
+export const KEY = 'provider.fake';
 const keyOf = (id: string): string => `provider.${id.toLowerCase()}`;
 
 /** An answer of one block that pauses in the middle, in the words of the wire, until the clock of the model has moved. */
@@ -94,6 +94,27 @@ export interface WholeDaemon {
   asProcess(env?: NodeJS.ProcessEnv): Promise<DaemonProcess>;
 }
 
+/** What the owner has set up: a sign-in for the model of the script, more of them, and the limits. */
+export function knowsModel(
+  store: OpenedStore,
+  clock: Clock,
+  baseUrl: WireServer['baseUrl'],
+  more: readonly Omit<SignIn, 'baseUrl' | 'keyName'>[] = [],
+): void {
+  store.tx((tx) => {
+    const at = clock.now();
+    const first: Omit<SignIn, 'baseUrl' | 'keyName'> = {
+      ...{ id: '', label: 'A key', slug: 'fake', wire: 'anthropic', model: 'main', role: 'primary' },
+    };
+    for (const s of [first, ...more]) {
+      const keyName = s === first ? KEY : keyOf(s.id);
+      putSignIn(tx, { ...s, baseUrl: baseUrl(s.wire), keyName, store: () => store, clock });
+    }
+    for (const key of ['day', 'month'])
+      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at });
+  });
+}
+
 /**
  * The daemon with the modules that ship, all of them real, on a port of its own, started by a Xinu Host that the test plays. The model is a server on loopback that
  * speaks a vendor's format and plays a script; `modelClock` is what its pauses wait for. `name`: where the pairing code
@@ -107,8 +128,8 @@ export async function wholeDaemon(
     rules?: () => void;
     modelClock?: Clock;
     name?: (port: number) => Promise<string>;
-    /** Puts another module in the place of one that ships. */
-    swap?: (m: DaemonModule, root: string) => DaemonModule;
+    /** Puts another module in the place of one that ships. `folder`: the data folder. */
+    swap?: (m: DaemonModule, folder: string) => DaemonModule;
     /** More sign-ins than the one of `fake`, whose model is `main`. */
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
     /** The internet that the module `web` reaches, and the keys of the services on it. */
@@ -184,7 +205,7 @@ export async function wholeDaemon(
     entries: [
       ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link)
         .filter((e) => e.module.name !== o.without)
-        .map((e) => ({ ...e, module: o.swap?.(e.module, root) ?? e.module }))
+        .map((e) => ({ ...e, module: o.swap?.(e.module, dir.root) ?? e.module }))
         .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e)),
       { module: extra },
     ],
@@ -206,18 +227,7 @@ export async function wholeDaemon(
   const stop = (): Promise<void> => (stopped ??= running.stop());
   onEnd(t, stop);
 
-  store.tx((tx) => {
-    const at = clock.now();
-    const first: Omit<SignIn, 'baseUrl' | 'keyName'> = {
-      ...{ id: '', label: 'A key', slug: 'fake', wire: 'anthropic', model: 'main', role: 'primary' },
-    };
-    for (const s of [first, ...more]) {
-      const keyName = s === first ? KEY : keyOf(s.id);
-      putSignIn(tx, { ...s, baseUrl: server.baseUrl(s.wire), keyName, store: () => store, clock });
-    }
-    for (const key of ['day', 'month'])
-      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at });
-  });
+  knowsModel(store, clock, (wire) => server.baseUrl(wire), more);
 
   const phone = await new ScriptedClients(t, { port, clock })
     .device('phone')

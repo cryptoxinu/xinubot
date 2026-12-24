@@ -1,0 +1,109 @@
+/** A decimal number, exact: `c` divided by ten to the power of `e`. */
+export interface Decimal {
+  c: bigint;
+  e: number;
+}
+
+const NUMBER = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d{1,4}))?$/;
+/** No program writes a number beyond this, and one that is would take all memory when it is written out. */
+const MAX_POWER = 400;
+export const ZERO: Decimal = { c: 0n, e: 0 };
+
+const powers: bigint[] = [1n];
+/** Ten to the power of `n`. */
+function ten(n: number): bigint {
+  for (let i = powers.length; i <= n; i++) powers.push((powers[i - 1] ?? 1n) * 10n);
+  return powers[n] ?? 1n;
+}
+
+/** Null for a text that is no number. */
+export function parse(text: string): Decimal | null {
+  const m = NUMBER.exec(text);
+  if (m === null) return null;
+  const [, sign = '', whole = '', part = '', power = '0'] = m;
+  if (whole === '' && part === '') return null;
+  const p = Number(power);
+  if (Math.abs(p) > MAX_POWER || whole.length + part.length > MAX_POWER) return null;
+  const digits = BigInt(whole + part);
+  const c = sign === '-' ? -digits : digits;
+  const e = part.length - p;
+  return e < 0 ? { c: c * ten(-e), e: 0 } : { c, e };
+}
+
+export const add = (a: Decimal, b: Decimal): Decimal =>
+  a.e === b.e
+    ? { c: a.c + b.c, e: a.e }
+    : a.e > b.e
+      ? { c: a.c + b.c * ten(a.e - b.e), e: a.e }
+      : { c: a.c * ten(b.e - a.e) + b.c, e: b.e };
+
+export const negate = (a: Decimal): Decimal => ({ c: -a.c, e: a.e });
+export const magnitude = (a: Decimal): Decimal => (a.c < 0n ? negate(a) : a);
+
+export function compare(a: Decimal, b: Decimal): number {
+  const [x, y] = a.e >= b.e ? [a.c, b.c * ten(a.e - b.e)] : [a.c * ten(b.e - a.e), b.c];
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+/** Rounded half away from zero. */
+function divided(a: bigint, b: bigint): bigint {
+  const [n, d] = [a < 0n ? -a : a, b < 0n ? -b : b];
+  const q = (2n * n + d) / (2n * d);
+  return a < 0n === b < 0n ? q : -q;
+}
+const lengthOf = (c: bigint): number => (c < 0n ? -c : c).toString().length;
+
+/** To so many digits that count, half away from zero. */
+export function toDigits(a: Decimal, digits: number): Decimal {
+  const over = lengthOf(a.c) - digits;
+  if (over <= 0) return a;
+  const c = divided(a.c, ten(over));
+  return a.e >= over ? { c, e: a.e - over } : { c: c * ten(over - a.e), e: 0 };
+}
+
+/** Exact where it ends, else with 20 digits that count. */
+export function average(sum: Decimal, count: number): Decimal {
+  const more = 20 + String(count).length;
+  return trimmed(toDigits({ c: divided(sum.c * ten(more), BigInt(count)), e: sum.e + more }, 20));
+}
+
+/** Without zeros at the end that say nothing. */
+function trimmed(a: Decimal): Decimal {
+  let { c, e } = a;
+  while (e > 0 && c % 10n === 0n) [c, e] = [c / 10n, e - 1];
+  return { c, e };
+}
+
+/** Plain digits with a point, without a power of ten and without zeros at the end of the fraction. */
+export function format(a: Decimal): string {
+  const { c, e } = trimmed(a);
+  if (e === 0) return c.toString();
+  const digits = (c < 0n ? -c : c).toString().padStart(e + 1, '0');
+  return `${c < 0n ? '-' : ''}${digits.slice(0, -e)}.${digits.slice(-e)}`;
+}
+/** Moves the point: 12.5 percent is 0.125. */
+export const scaled = (a: Decimal, places: number): Decimal => ({ c: a.c, e: a.e + places });
+
+/** What a program that counts in binary may be off by when it has added these: `size` is the sum without signs. */
+export const slackOf = (size: Decimal, count: number): number =>
+  4 * Math.sqrt(Math.max(1, count)) * 2 ** -52 * Number(format(size));
+
+export function isClose(a: Decimal, b: Decimal, slack: number): boolean {
+  const off = magnitude(add(a, negate(b)));
+  return off.c === 0n || Number(format(off)) <= slack;
+}
+
+const MOST = 15;
+/**
+ * The digits of a number cell. A spreadsheet keeps 15 that count; what a file holds beyond that in a fraction is the
+ * noise of its binary form, so 1.1000000000000001 is 1.1. Null for a whole number with more: that is a mark such as a
+ * card number, and its last digits are lost already or matter.
+ */
+export function cellDigits(raw: string): string | null | undefined {
+  if (raw.length <= MOST && /^-?\d+(?:\.\d+)?$/.test(raw)) return raw;
+  const text = raw.trim();
+  const a = parse(text);
+  if (a === null) return undefined;
+  if (/^[+-]?\d+$/.test(text)) return text.replace(/^[+-]?0*(?=\d)/, '').length > MOST ? null : format(a);
+  return format(toDigits(a, MOST));
+}

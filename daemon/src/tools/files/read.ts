@@ -1,3 +1,4 @@
+import { extname } from 'node:path';
 import type { Labels, Origin } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { tailOf } from '../cut.ts';
@@ -5,6 +6,7 @@ import type { ToolContext, ToolResult } from '../types.ts';
 import { readBlob } from '../stored.ts';
 import { MAX_READ_BYTES, readWhole, sha256 } from './hash.ts';
 import { pictureType, unreadKind } from './kinds.ts';
+import { readerOf } from './previews.ts';
 import { type FileParts, type Known, facts, knownOf, nameOf, readable } from './parts.ts';
 
 export interface ReadArgs {
@@ -28,6 +30,8 @@ export async function readFileTool(p: FileParts, args: ReadArgs, ctx: ToolContex
   const mediaType = pictureType(data);
   if (mediaType !== null) return picture({ name, data, known, mediaType }, ctx);
   const unread = unreadKind(name);
+  const by = readerOf(extname(name));
+  if (by !== undefined) throw new XinuError('unsupported', `${name} is read with the tool ${by}`);
   if (unread !== null) return { ...known, content: [], isError: true, notYet: unread };
   return { ...known, content: page(name, data, args) };
 }
