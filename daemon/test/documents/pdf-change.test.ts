@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { PDFName } from '@cantoo/pdf-lib';
+import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
 import { type FieldValues, fillPdf, pagesOf } from '../../src/documents/pdf/change.ts';
 import { valuesIn } from '../../src/documents/pdf/read.ts';
 import { carryOut } from '../../src/documents/work.ts';
@@ -46,6 +46,21 @@ describe('pdf.fill', () => {
     const { fields } = await fillPdf(next, { town: 'Linz' });
     assert.deepEqual(fields, [{ name: 'town', before: 'Graz', after: 'Linz' }]);
   });
+  it('a choice of one and a list are set, and all else of them stays', async () => {
+    const old = await madeForm((pdf) => {
+      const [page, form] = [pdf.getPage(0), pdf.getForm()];
+      const [way, days] = [form.createRadioGroup('way'), form.createOptionList('days')];
+      way.addOptionToPage('by post', page, { x: 50, y: 400, width: 14, height: 14 });
+      way.addOptionToPage('by hand', page, { x: 90, y: 400, width: 14, height: 14 });
+      way.select('by hand');
+      days.setOptions(['Monday', 'Friday']);
+      days.addToPage(page, { x: 200, y: 380, width: 100, height: 40 });
+      form.updateFieldAppearances();
+    });
+    const now = await valuesIn(await filled(old, { way: 'by post', days: 'Friday' }));
+    assert.deepEqual([now.get('days'), now.get('town')], ['Friday', 'Graz']);
+    await refuses(fillPdf(old, { way: 'by air' }), /"by post", "by hand"/);
+  });
   it('letters beyond those of the western world stand in the field', async () => {
     const next = await filled(await madeForm(), { name: 'Zoë Łukasz Κώστας' });
     keepToLookAt('form-letters.pdf', next);
@@ -63,25 +78,12 @@ describe('pdf.fill', () => {
     await refuses(fillPdf(old, { member: 'yes' }), /true or false/);
     await refuses(fillPdf(makePdf([[[50, 700, 'no form']]]), { a: 'b' }), /no form/, 'unsupported');
   });
-  it('a form of the old kind (XFA) is refused', async () => {
-    const old = await madeForm((pdf) =>
-      pdf.getForm().acroForm.dict.set(PDFName.of('XFA'), pdf.context.obj([])),
-    );
+  it('a form of the old kind (XFA) without any other description is refused', async () => {
+    const pdf = await PDFDocument.create();
+    pdf.addPage();
+    pdf.getForm().acroForm.dict.set(PDFName.of('XFA'), pdf.context.obj([]));
+    const old = Buffer.from(await pdf.save({ updateFieldAppearances: false }));
     await refuses(fillPdf(old, { name: 'x' }), /XFA/, 'unsupported');
-  });
-});
-
-describe('pdf.signed', () => {
-  it('a signed file is never written', async () => {
-    const old = await madeForm((pdf) => {
-      const signature = pdf.context.obj({
-        FT: 'Sig',
-        V: { Type: 'Sig', ByteRange: [0, 1, 2, 3] },
-      });
-      pdf.getForm().acroForm.addField(pdf.context.register(signature));
-      pdf.getForm().acroForm.dict.set(PDFName.of('SigFlags'), pdf.context.obj(3));
-    });
-    await refuses(fillPdf(old, { name: 'x' }), /signed|signature/i, 'needs_app');
   });
 });
 

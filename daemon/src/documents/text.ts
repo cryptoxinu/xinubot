@@ -23,6 +23,8 @@ export interface Doc {
   /** Pieces in the order of the file. */
   count: number;
   unit(i: number): Promise<Unit>;
+  /** The fields of a form on that piece, by name, with the words beside them. Empty for one without fields. */
+  form?: (i: number) => Promise<Unit>;
   /** `page` or `slide` where the file has such, with their number. */
   numbered: 'page' | 'slide' | null;
   outline(): Promise<Unit[]>;
@@ -33,7 +35,7 @@ export interface Doc {
   /** Why a piece without text has none, where that is known. */
   emptyFor?(i: number): 'damaged' | 'garbled' | undefined;
 }
-export const DOC_PARTS = ['outline', 'text', 'comments', 'page', 'slide'] as const;
+export const DOC_PARTS = ['outline', 'text', 'comments', 'page', 'slide', 'form'] as const;
 export type DocPart = (typeof DOC_PARTS)[number];
 
 /** A place in the text: the piece, and the sign in it. A model gives it back as one number. */
@@ -79,6 +81,7 @@ export async function readDoc(doc: Doc, tag: string, o: ReadArgs): Promise<DocRe
   if (part === 'comments') return remarks(doc, base, o);
   if (part === 'outline') return outline(doc, base, o);
   if (part === 'text') return pieces(doc, base, { ...o, from: 0, to: doc.count });
+  if (part === 'form') return fieldsOf(doc, base, o);
   if (doc.numbered !== part) {
     const has =
       doc.numbered === null
@@ -91,10 +94,21 @@ export async function readDoc(doc: Doc, tag: string, o: ReadArgs): Promise<DocRe
   return pieces(doc, base, { ...o, from: o.n - 1, to: o.n });
 }
 
+async function fieldsOf(doc: Doc, base: DocResult, o: ReadArgs): Promise<DocResult> {
+  const { form } = doc;
+  if (form === undefined) throw wrong('only a PDF has fields to fill');
+  if (o.n !== undefined && o.n > doc.count)
+    throw new DocFault('not_found', `the file has ${doc.count} pages`);
+  const [from, to] = o.n === undefined ? [0, doc.count] : [o.n - 1, o.n];
+  const found = await pieces(doc, base, { ...o, from, to, unit: form });
+  if (found.text !== '' || found.nextOffset !== undefined) return found;
+  return { ...found, notes: [...(found.notes ?? []), 'There are no fields to fill here.'] };
+}
+
 async function pieces(
   doc: Doc,
   base: DocResult,
-  o: ReadArgs & { from: number; to: number },
+  o: ReadArgs & { from: number; to: number; unit?: (i: number) => Promise<Unit> },
 ): Promise<DocResult> {
   const sought = o.query === undefined ? null : folded(o.query);
   if (sought === '') throw wrong('query may not be empty');
@@ -112,9 +126,9 @@ async function pieces(
       next = i * STEP;
       break;
     }
-    const u = await doc.unit(i);
+    const u = await (o.unit === undefined ? doc.unit(i) : o.unit(i));
     if (isBlank(u.text)) {
-      if (doc.kind === 'pdf' && doc.emptyFor?.(i) === undefined) {
+      if (o.unit === undefined && doc.kind === 'pdf' && doc.emptyFor?.(i) === undefined) {
         if (scanned.length < 200) scanned.push(i + 1);
         bare++;
       }

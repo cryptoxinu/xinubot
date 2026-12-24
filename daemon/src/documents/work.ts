@@ -13,11 +13,12 @@ import { Package } from './package.ts';
 import { type Opened, open } from './parse.ts';
 import { patchText } from './patch/text.ts';
 import { type FieldValues, fillPdf, pagesIn, pagesOf } from './pdf/change.ts';
-import { valuesIn } from './pdf/read.ts';
+import { checkFilled, checkUnsigned } from './pdf/compare.ts';
+import { ownersPart, valuesIn } from './pdf/read.ts';
 import type { Given, InputName, Request } from './request.ts';
 import type { Doc } from './text.ts';
 import { verifyText } from './verify-text.ts';
-import { type Side, type StatedSpan, checkOutside, packageSide, plainSide, verifyBook } from './verify.ts';
+import { type Side, type StatedSpan, packageSide, plainSide, verifyBook } from './verify.ts';
 
 export interface PagesArgs {
   keep?: string;
@@ -74,6 +75,7 @@ export async function carryOut(
 type Read = (name: InputName) => { bytes: Buffer; given: Given };
 const opened = async ({ bytes, given }: ReturnType<Read>, separator?: Separator): Promise<Opened> =>
   open(bytes, given, separator);
+const TO_SIGN = 'Nothing was signed. The signature and its date are for the owner to fill in.';
 const json = (value: object): JsonObject => value as JsonObject;
 
 async function write(change: Change, read: Read): Promise<Done> {
@@ -102,8 +104,10 @@ async function write(change: Change, read: Read): Promise<Done> {
     }
     case 'fill': {
       of(['pdf'], 'Only a PDF has fields to fill');
-      const { bytes, manifest, ...told } = await fillPdf(old.bytes, change.fields);
-      return { kind, answer: json(told), made: bytes, stated: { manifest } };
+      const { owners, isToSign } = await ownersPart(old.bytes);
+      const { bytes, manifest, fields, notes } = await fillPdf(old.bytes, change.fields, owners);
+      if (isToSign) notes.push(TO_SIGN);
+      return { kind, answer: json({ fields, notes }), made: bytes, stated: { manifest } };
     }
     case 'pages': {
       of(['pdf'], 'Pages are taken from a PDF alone');
@@ -169,7 +173,7 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
       return { kind, answer: json(told) };
     }
     case 'fill':
-      await checkOutside(plainSide(old.bytes), plainSide(next.bytes), stated.manifest);
+      await checkFilled(old.bytes, next.bytes, change.fields);
       await checkFields(old.bytes, next.bytes, change.fields);
       return { kind, answer: {} };
     case 'pages':
@@ -177,6 +181,7 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
         [docOf(oldFile), change.keep],
         ...(change.add === undefined ? [] : ([[docOf(await opened(read('other'))), change.add]] as const)),
       ]);
+      await checkUnsigned(next.bytes);
       return { kind, answer: {} };
   }
 }

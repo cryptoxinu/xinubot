@@ -6,6 +6,8 @@ import { short } from '../answer.ts';
 import { listed, plural } from '../telling.ts';
 import type { Doc, Unit } from '../text.ts';
 import { type Annotation, type Item, type PageFields, withFields } from './fields.ts';
+import { fieldsOf } from './captions.ts';
+import { type OwnersPart, asksForSignature, ownersFields } from './owners-fields.ts';
 
 /** The part of `pdfjs-dist` that is used here. It is loaded only for a PDF, as it is large. */
 interface Page {
@@ -160,6 +162,32 @@ export async function valuesIn(bytes: Buffer): Promise<Map<string, string>> {
   return values;
 }
 
+/** What of a form is for the owner alone, and whether it asks for a signature at all. */
+export async function ownersPart(
+  bytes: Buffer,
+): Promise<{ owners: Map<string, OwnersPart>; isToSign: boolean }> {
+  const { got: pdf } = await opened(bytes);
+  const owners = new Map<string, OwnersPart>();
+  let isToSign = false;
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const { items, over } = await partsOf(pdf, n);
+    if (!over.some((a) => a.subtype === 'Widget')) continue;
+    for (const [name, part] of ownersFields(items, over)) owners.set(name, part);
+    isToSign ||= asksForSignature(items);
+  }
+  return { owners, isToSign: isToSign || [...owners.values()].includes('signature') };
+}
+async function partsOf(
+  pdf: Pdf,
+  n: number,
+): Promise<{ items: (Item | { type: string })[]; over: Annotation[] }> {
+  const page = await pdf.getPage(n);
+  const { got: texts } = await heard(() => page.getTextContent({ disableNormalization: false }));
+  const { got: over } = await heard(() => page.getAnnotations({ intent: 'any' }));
+  page.cleanup();
+  return { items: texts.items, over };
+}
+
 export async function openPdf(bytes: Buffer): Promise<Doc> {
   const { got: pdf, isDamaged: isListDamaged } = await opened(bytes);
   const read = new Map<number, Unit>();
@@ -208,11 +236,17 @@ export async function openPdf(bytes: Buffer): Promise<Doc> {
     read.set(i, made);
     return made;
   };
+  const form = async (i: number): Promise<Unit> => {
+    // Read like any other page first, which knows of damage and of pages that are too large.
+    const { at } = await unit(i);
+    const { items, over } = await partsOf(pdf, i + 1);
+    return { at, text: fieldsOf(items, over, ownersFields(items, over)) };
+  };
   const pages = (all: ReadonlySet<number>): string => listed([...all].sort((a, b) => a - b).map(String));
   const inAll = (of: 'filled' | 'empty' | 'unread'): number =>
     [...fields.values()].reduce((n, f) => n + f[of], 0);
   return {
-    ...{ kind: 'pdf', count: pdf.numPages, numbered: 'page', unit, comments: [] },
+    ...{ kind: 'pdf', count: pdf.numPages, numbered: 'page', unit, form, comments: [] },
     outline: () => bookmarks(pdf),
     emptyFor: (i) => (damaged.has(i + 1) ? 'damaged' : garbled.has(i + 1) ? 'garbled' : undefined),
     // Of the pages that were read so far.
@@ -243,7 +277,7 @@ export async function openPdf(bytes: Buffer): Promise<Doc> {
       return filled + empty === 0
         ? []
         : [
-            `The pages read have fields of a form: ${filled} with a value, as [filled in: …], [typed in: …] or [box: yes], and ${empty} empty.`,
+            `The pages read have fields of a form: ${filled} with a value, as [filled in: …], [typed in: …] or [box: yes], and ${empty} empty. Part form names each of them, with the words beside it.`,
           ];
     },
   };

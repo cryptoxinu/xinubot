@@ -8,6 +8,7 @@ import { below, refusedWith, said, words } from '../support/core-tools.ts';
 import { oneSheet } from '../fixtures/workbooks/book.ts';
 import { makeWord, para, run as text } from '../fixtures/workbooks/docs.ts';
 import { DEARER, PRICES, editTools, isDearer, made } from './support/edits.ts';
+import { officeForm, signer } from './support/signed.ts';
 import { madeForm } from './support/made.ts';
 
 test('edit.workspace: a file of the run changes in its place and goes back, one that came with a message stays', async (t) => {
@@ -236,7 +237,7 @@ test('formats: other code of the daemon gets the checked bytes of a new and of a
   const price: Change = { op: 'cells', changes: DEARER.changes, formulasAsText: false };
   await assert.rejects(
     formats.patch({ name: 'a.xlsx', bytes: PRICES }, price, signal),
-    /check of edited workbooks by hand/,
+    /not been checked by hand/,
   );
 });
 
@@ -259,4 +260,28 @@ test('pdf: a form is filled into a new file and read back', async (t) => {
       'invalid_argument',
       /give `fields`/,
     );
+});
+
+test('pdf: a form of an office is filled into a new file beside it, and the answer says what is not in it', async (t) => {
+  const x = await editTools(t);
+  const old = await officeForm(signer(t));
+  x.put('papers/form.pdf', old);
+  const w = await x.p.atWork();
+  const form = await x.call(w, 'doc', { op: 'read', source: { path: x.path('form.pdf') }, part: 'form' });
+  const name = /"([^"]*)" text: empty \(above: 1 Name of entity/.exec(below(form))?.[1] ?? '';
+  const c = await x.call(w, 'doc', {
+    ...{ op: 'pdf', source: { path: x.path('form.pdf') }, to: x.path('form filled.pdf') },
+    fields: { [name]: 'Robin Q. Example' },
+  });
+  assert.deepEqual(made(c)['notes'], [
+    'Filled in a copy. The publisher’s own signature is not in the copy.',
+    'Nothing was signed. The signature and its date are for the owner to fill in.',
+  ]);
+  assert.deepEqual([x.names(), x.bytes('form.pdf')], [['form filled.pdf', 'form.pdf'], old]);
+  const read = await x.call(w, 'doc', {
+    op: 'read',
+    source: { path: x.path('form filled.pdf') },
+    part: 'form',
+  });
+  assert.match(below(read), new RegExp(`${RegExp.escape(name)}" text: Robin Q\\. Example`));
 });

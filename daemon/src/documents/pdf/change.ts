@@ -1,41 +1,29 @@
-import type { PDFDocument, PDFFont, PDFForm, PDFRef } from '@cantoo/pdf-lib';
+import type {
+  PDFAcroField,
+  PDFDict,
+  PDFDocument,
+  PDFFont,
+  PDFForm,
+  PDFName,
+  PDFObject,
+  PDFRef,
+  PDFWidgetAnnotation,
+} from '@cantoo/pdf-lib';
 import { short } from '../answer.ts';
 import { DocFault, broken, needsApp, wrong } from '../limits.ts';
 import { fontFile } from '../make/fonts.ts';
 import { readsFonts } from '../make/pdf.ts';
 import type { StatedSpan } from '../verify.ts';
-
-type Library = typeof import('@cantoo/pdf-lib');
-const library = (): Promise<Library> => import('@cantoo/pdf-lib');
+import { leaveOut } from './leave-out.ts';
+import { type Library, library, loaded } from './library.ts';
+import type { OwnersPart } from './owners-fields.ts';
+import { type Signatures, holds, isSigned, signaturesIn } from './signatures.ts';
 
 const SIGNED =
-  'the PDF is signed, and any change would break the signature. Ask for a copy without it, or let the owner do it where they signed';
-async function load(l: Library, bytes: Buffer, isAdded: boolean): Promise<PDFDocument> {
-  let pdf: PDFDocument;
-  try {
-    pdf = await l.PDFDocument.load(bytes, {
-      ...{
-        updateMetadata: false,
-        throwOnInvalidObject: true,
-        preserveXFA: true,
-        forIncrementalUpdate: isAdded,
-      },
-    });
-  } catch {
-    throw new DocFault('unsupported', 'the PDF is locked or not sound, so it is only read and not changed');
-  }
-  // A signature names the bytes that it covers, also one that stands in no field.
-  if (/\/ByteRange\s*\[/.test(bytes.toString('latin1')) || isSigned(l, pdf)) throw needsApp(SIGNED);
-  return pdf;
-}
-function isSigned(l: Library, pdf: PDFDocument): boolean {
-  const form = pdf.catalog.getAcroForm();
-  if (form === undefined) return false;
-  return form
-    .getAllFields()
-    .some(([field]) => field instanceof l.PDFAcroSignature && field.V() !== undefined);
-}
-
+  'somebody has signed this PDF, and any change would break the signature. Ask for a copy without it, or let the owner do it where they signed';
+/** In the words of the owner's answer. */
+const LEFT_OUT = 'Filled in a copy. The publisher\u2019s own signature is not in the copy.';
+const KEPT = 'Filled in a copy. The publisher\u2019s own signature is still in it, and it holds.';
 export type FieldValues = Readonly<Record<string, string | boolean>>;
 export interface FilledField {
   name: string;
@@ -50,21 +38,52 @@ export interface ChangedPdf {
 }
 
 const MOST_NAMES = 40;
-/** Fills fields of a form. All is added behind the last byte, so that the old file stands whole at the front (rule 26). */
-export async function fillPdf(bytes: Buffer, values: FieldValues): Promise<ChangedPdf> {
+/**
+ * Whether what is new can stand behind the old bytes, so that the old file is whole at its front (rule 26). A signature
+ * of the publisher stays only where that is proven to leave it whole; else the copy is written anew without it.
+ */
+function staysWhole(l: Library, pdf: PDFDocument, bytes: Buffer, s: Signatures): boolean {
+  // A form that is described twice would show its fields empty in Adobe's programs, which look at the older one (XFA).
+  if (pdf.catalog.getAcroForm()?.dict.has(l.PDFName.of('XFA')) === true) return false;
+  if (s.isOpened) return false;
+  return s.certified === null || (!s.certified.locks && holds(l, bytes, bytes.length, s.certified.signature));
+}
+function requireOpen({ others, certified }: Signatures): void {
+  if (others > 0) throw needsApp(SIGNED);
+  if (certified !== null && certified.allows < 2)
+    throw needsApp('whoever has published this PDF has closed it with their signature: it allows no change');
+}
+
+/**
+ * Fills fields of a form. All is added behind the last byte, or written as a file of its own where the form comes with a
+ * signature of its publisher or with its older description (XFA). `owners`: fields that take nothing from a bot.
+ */
+export async function fillPdf(
+  bytes: Buffer,
+  values: FieldValues,
+  owners: ReadonlyMap<string, OwnersPart> = new Map(),
+): Promise<ChangedPdf> {
   const l = await library();
-  const pdf = await load(l, bytes, true);
+  let pdf = await loaded(l, bytes, true);
+  const signatures = signaturesIn(l, pdf, bytes);
+  requireOpen(signatures);
   if (pdf.catalog.getAcroForm() === undefined)
     throw new DocFault(
       'unsupported',
       'the PDF has no form to fill. It only looks like one; the owner has to write on it in a viewer',
     );
+  const isAdded = staysWhole(l, pdf, bytes, signatures);
+  if (!isAdded && signatures.certified?.isSeen === true) throw needsApp(SIGNED);
+  if (!isAdded) {
+    pdf = await loaded(l, bytes, false);
+    if (pdf.getForm().getFields().length === 0)
+      throw new DocFault(
+        'unsupported',
+        'the form is one of the old kind (XFA), which only Adobe’s own programs fill',
+      );
+    leaveOut(l, pdf, signaturesIn(l, pdf, bytes));
+  }
   const form = pdf.getForm();
-  if (form.hasXFA())
-    throw new DocFault(
-      'unsupported',
-      'the form is one of the old kind (XFA), which only Adobe’s own programs fill',
-    );
   const known = form.getFields().map((f) => f.getName());
   const unknown = Object.keys(values).filter((name) => !known.includes(name));
   if (unknown.length > 0)
@@ -80,14 +99,30 @@ export async function fillPdf(bytes: Buffer, values: FieldValues): Promise<Chang
   const latin = pdf.embedStandardFont(l.StandardFonts.Helvetica);
   let wide: PDFFont | null = null;
   const fields: FilledField[] = [];
-  const notes: string[] = [];
+  const notes = isSigned(signatures) ? [isAdded ? KEPT : LEFT_OUT] : [];
+  // Drawing a field writes a font of the library into it that the form does not know, and its flags anew, so what stood
+  // there comes back.
+  const kept = {
+    DA: new Map<PDFDict, PDFObject | undefined>(),
+    Ff: new Map<PDFDict, PDFObject | undefined>(),
+  };
+  const keep = (name: string, key: keyof typeof kept): void => {
+    for (const { dict } of partsOf(form, name)) kept[key].set(dict, dict.get(l.PDFName.of(key)));
+  };
+  // Another size of the letters is a change that no signature of a publisher allows.
+  const isKept = isAdded && signatures.certified !== null;
   for (const [name, value] of Object.entries(values)) {
+    const part = owners.get(name);
+    if (part !== undefined) throw needsApp(isOwners(name, part));
+    keep(name, 'DA');
+    keep(name, 'Ff');
     const filled = set(l, form, name, value);
     fields.push(filled);
     if (filled.after === '' || typeof value === 'boolean') continue;
     const isLatin = canWrite(latin, filled.after);
     if (isLatin) {
       if (!fits(l, form, name, filled.after, latin)) notes.push(tooLong(name));
+      if (!isKept) keep(name, 'DA');
       continue;
     }
     if (wide === null) {
@@ -102,13 +137,25 @@ export async function fillPdf(bytes: Buffer, values: FieldValues): Promise<Chang
         `"${short(name, 80)}": there is no letter here for ${[...new Set(lacks)].slice(0, 10).join(' ')}`,
       );
     if (!fits(l, form, name, filled.after, wide)) notes.push(tooLong(name));
+    if (!isKept) keep(name, 'DA');
     const field = form.getField(name);
     if (field instanceof l.PDFTextField || field instanceof l.PDFDropdown || field instanceof l.PDFOptionList)
       field.updateAppearances(wide);
   }
-  form.updateFieldAppearances(latin);
+  for (const { name } of fields) {
+    const field = form.getField(name);
+    if (field.needsAppearancesUpdate()) field.defaultUpdateAppearances(latin);
+  }
+  for (const [key, all] of Object.entries(kept))
+    for (const [dict, was] of all)
+      if (was === undefined) dict.delete(l.PDFName.of(key));
+      else dict.set(l.PDFName.of(key), was);
   // The library adds what is new; what has changed has to be named.
   await pdf.flush();
+  if (!isAdded) {
+    const made = Buffer.from(await pdf.save({ updateFieldAppearances: false }));
+    return { bytes: made, ...{ manifest: [], fields, notes } };
+  }
   const after = objectsOf(l, pdf);
   for (const [ref, text] of before) if (after.get(ref) !== text) snapshot.markRefForSave(ref);
   const added = Buffer.from(await pdf.saveIncremental(snapshot, { useObjectStreams: false }));
@@ -121,6 +168,8 @@ export async function fillPdf(bytes: Buffer, values: FieldValues): Promise<Chang
     ...{ fields, notes },
   };
 }
+const isOwners = (name: string, part: OwnersPart): string =>
+  `"${short(name, 80)}" is for ${part === 'date' ? 'the day of the signature' : 'a signature'}, which only the owner fills in. Fill in the others without it`;
 const tooLong = (name: string): string =>
   `The text for "${short(name, 80)}" is longer than its field shows. The whole of it is in the field, and on paper its end is missing.`;
 
@@ -148,20 +197,25 @@ function fits(l: Library, form: PDFForm, name: string, text: string, font: PDFFo
         ? lines * size * 1.25 + 4 <= box.height
         : font.widthOfTextAtSize(text, size) <= width;
     });
-  const widgets = field.acroField.getWidgets();
+  const parts = partsOf(form, name);
   const SIZE = /([\d.]+)(\s+Tf)/;
-  const looks = [field.acroField, ...widgets].map((x) => x.getDefaultAppearance());
+  const looks = parts.map((x) => x.getDefaultAppearance());
   const stated = Math.max(0, ...looks.map((da) => Number(SIZE.exec(da ?? '')?.[1] ?? 0)));
   if (stated > 0 && isSeen(stated)) return true;
   if (field.isCombed()) return true;
   const from = stated > 0 ? Math.min(stated, OPEN_SIZE) : OPEN_SIZE;
   let size = from;
   while (size > LEAST_SIZE && !isSeen(size)) size = Math.max(LEAST_SIZE, size - 0.5);
-  for (const x of [field.acroField, ...widgets]) {
+  for (const x of parts) {
     const da = x.getDefaultAppearance();
     if (da !== undefined) x.setDefaultAppearance(da.replace(SIZE, `${size}$2`));
   }
   return isSeen(size);
+}
+/** The field and what it shows on pages. */
+function partsOf(form: PDFForm, name: string): (PDFAcroField | PDFWidgetAnnotation)[] {
+  const { acroField } = form.getField(name);
+  return [acroField, ...acroField.getWidgets()];
 }
 /** Each object as text, to see which ones a change has touched. */
 const objectsOf = (l: Library, pdf: PDFDocument): Map<PDFRef, string> =>
@@ -219,7 +273,7 @@ function set(l: Library, form: PDFForm, name: string, value: string | boolean): 
     return chosen(field.getOptions(), [field.getSelected() ?? ''], (v) => field.select(v));
   if (field instanceof l.PDFDropdown || field instanceof l.PDFOptionList)
     return chosen(field.getOptions(), field.getSelected(), (v) => field.select(v));
-  if (field instanceof l.PDFSignature) throw needsApp(`${at} is for a signature, which is the owner's alone`);
+  if (field instanceof l.PDFSignature) throw needsApp(isOwners(name, 'signature'));
   throw wrong(`${at} is a button and takes no value`);
 }
 
@@ -240,6 +294,33 @@ export function pagesIn(text: string, count: number): number[] {
 }
 const MOST_PAGES = 5_000;
 
+const NOT_IN_PAGES = 'The publisher\u2019s own signature is not in the new file.';
+/** Takes signatures off the pages, as what they show would say that somebody has signed the new file. */
+function dropSignatures(l: Library, pdf: PDFDocument): void {
+  const [FT, V, PARENT, ANNOTS] = ['FT', 'V', 'Parent', 'Annots'].map((n) => l.PDFName.of(n)) as [
+    ...[PDFName, PDFName, PDFName, PDFName],
+  ];
+  const isOfSignature = (d: PDFDict): boolean => {
+    let isSignature = false;
+    let hasValue = false;
+    for (let [x, n]: [unknown, number] = [d, 0]; x instanceof l.PDFDict && n < 32; n++) {
+      isSignature ||= String(x.lookup(FT)) === '/Sig';
+      hasValue ||= x.has(V);
+      x = x.lookup(PARENT);
+    }
+    return isSignature && hasValue;
+  };
+  for (const page of pdf.getPages()) {
+    const all = page.node.Annots();
+    if (all === undefined) continue;
+    const left = all.asArray().filter((_, i) => {
+      const d = all.lookup(i);
+      return !(d instanceof l.PDFDict && isOfSignature(d));
+    });
+    page.node.set(ANNOTS, pdf.context.obj(left));
+  }
+}
+
 /** A new file of pages of one PDF, and of another one behind them if asked. */
 export async function pagesOf(
   bytes: Buffer,
@@ -253,7 +334,14 @@ export async function pagesOf(
     [bytes, o.keep],
     ...(other === undefined ? [] : ([[other, o.add]] as const)),
   ] as const) {
-    const from = await load(l, file, false);
+    const from = await loaded(l, file, false);
+    const signatures = signaturesIn(l, from, file);
+    if (isSigned(signatures)) {
+      dropSignatures(l, from);
+      notes.push(
+        signatures.others > 0 ? 'The file is signed. The signature is not in the new file.' : NOT_IN_PAGES,
+      );
+    }
     const count = from.getPageCount();
     if (count === 0) throw broken('it has no page');
     for (const page of await next.copyPages(from, pagesIn(wanted ?? '1-', count))) next.addPage(page);

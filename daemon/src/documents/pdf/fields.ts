@@ -16,6 +16,8 @@ export interface Annotation {
   hidden?: boolean;
   noView?: boolean;
   contentsObj?: { str: string };
+  readOnly?: boolean;
+  options?: { exportValue: unknown; displayValue: unknown }[];
 }
 export interface Item {
   str: string;
@@ -24,7 +26,7 @@ export interface Item {
   height: number;
   hasEOL: boolean;
 }
-type Any = Item | { type: string };
+export type Any = Item | { type: string };
 
 export interface PageFields {
   /** Fields and boxes with a value, those that are empty, and those that nobody here can read. */
@@ -36,7 +38,7 @@ export interface PageFields {
 }
 
 /** The text for one field. Null: it is empty. Undefined: it cannot be read. */
-function valueOf(a: Annotation): string | null | undefined {
+export function valueOf(a: Annotation): string | null | undefined {
   const { fieldValue: value, fieldType = '' } = a;
   switch (fieldType ?? '') {
     case 'Tx': {

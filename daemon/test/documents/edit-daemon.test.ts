@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { valuesIn } from '../../src/documents/pdf/read.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
 import { ownerRoot } from '../support/folders.ts';
@@ -9,7 +10,9 @@ import { openFolder } from '../support/open-folder.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import { screen } from '../support/screen.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
-import { calls } from './support/talk.ts';
+import { DEARER, PRICES, isDearer } from './support/edits.ts';
+import { officeForm, signer } from './support/signed.ts';
+import { calls, seen, watch } from './support/talk.ts';
 
 const OLD = 'Item,Price\nTea,4\nBread,6\n';
 
@@ -63,6 +66,50 @@ test(
       'it was not done twice',
     );
     assert.equal(d.rows('SELECT id FROM doc_edits').length, 1);
+    d.script.check();
+  },
+);
+
+/** With the switch as it is shipped. When E20 has passed, this expects the workbook itself to be changed. */
+test(
+  'edit.as_shipped: a workbook is changed in a copy beside it, a form of an office is filled in a copy, and nobody is asked',
+  ON_MAC,
+  async (t) => {
+    const folder = join(ownerRoot(t), 'papers');
+    mkdirSync(folder);
+    const path = join(folder, 'prices.xlsx');
+    writeFileSync(path, PRICES);
+    const [form, filled] = [join(folder, 'form.pdf'), join(folder, 'form filled.pdf')];
+    const blank = await officeForm(signer(t));
+    writeFileSync(form, blank);
+    const d = await wholeDaemon(t, [
+      calls('sheet', { op: 'describe', source: { path } }),
+      calls('sheet', { op: 'edit', source: { path }, baseTag: sha256(PRICES), ...DEARER }),
+      { events: [{ text: 'It is in a copy.' }, { stop: 'end' }] },
+      calls('doc', { op: 'read', source: { path: form }, part: 'form' }),
+      calls('doc', { op: 'pdf', source: { path: form }, to: filled, fields: { name: 'Robin Example' } }),
+      { events: [{ text: 'It is filled in, but for the signature.' }, { stop: 'end' }] },
+    ]);
+    watch(d.script);
+    assert.equal(await d.host.need('core-tools'), 'ready');
+    await openFolder(d, folder);
+    const thread = await d.thread();
+    const { phone } = d;
+    await phone.snapshot();
+    const see = screen(phone);
+    for (const words of ['Tea costs 5 from today.', 'Now fill in the form.']) {
+      const runId = textAt(await phone.send(thread, words), 'runId');
+      await see.shows('the end of the run', () => see.states.get(runId) === 'succeeded');
+    }
+    assert.deepEqual(see.cards('approval'), []);
+    assert.deepEqual(readFileSync(path), PRICES);
+    const copy = readdirSync(folder).filter((n) => n.startsWith('prices ('));
+    assert.match(copy.join(), /^prices \(edited \d{4}-\d\d-\d\d\)\.xlsx$/);
+    assert.ok(await isDearer(readFileSync(join(folder, copy.join()))));
+    assert.match(seen(), /not been checked by hand in Excel and Numbers yet/, 'the bot can say why');
+    assert.deepEqual(readFileSync(form), blank);
+    assert.equal((await valuesIn(readFileSync(filled))).get('name'), 'Robin Example');
+    assert.match(seen(), /The publisher’s own signature is not in the copy.*Nothing was signed/);
     d.script.check();
   },
 );
