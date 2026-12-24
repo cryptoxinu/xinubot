@@ -99,5 +99,20 @@
     "rule": "phone",
     "path": "security/corpus/tool-result/basic.yaml",
     "reason": "Invented numbers from the range kept for fiction"
+  },
+  {
+    "rule": "private-ip",
+    "path": "spikes/E3/src/proxy.ts",
+    "reason": "The address ranges that the test proxy refuses, as the standards define them"
+  },
+  {
+    "rule": "private-ip",
+    "path": "spikes/E3/test/proxy.test.ts",
+    "reason": "Invented addresses that the test proxy must refuse"
+  },
+  {
+    "rule": "private-host",
+    "path": "spikes/E3/src/cli.ts",
+    "reason": "An invented name that a hostile page asks the local network for"
   }
 ]
