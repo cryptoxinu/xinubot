@@ -153,6 +153,33 @@ test('purge.derivatives: a row, a round and a tool answer that came from a messa
   assert.equal(x.count("SELECT count(*) FROM sessions WHERE reason = 'purge'"), 1);
 });
 
+test('purge.settled: the line about a debt that was paid back goes with the debt, and its undo with it', async (t) => {
+  const x = await memoryStart(t);
+  const debt = (more: object): ReturnType<typeof item> =>
+    item({ predicate: 'debt/quokkatown', value: '€500', sensitive: true, ...more });
+  x.writer = () => [debt({})];
+  const chat = x.chat();
+  await x.tell(chat, 'I owe Quokkatown €500', says('Noted.'));
+  await x.wait(1);
+  const [row] = x.rows();
+  x.writer = () => [
+    debt({ stance: 'done', value: '', span: 'I paid Quokkatown back', updates: row?.id ?? '' }),
+  ];
+  await x.tell(chat, 'I paid Quokkatown back', says('Good.'));
+  await x.wait(1);
+  const lines = (): string[] =>
+    x.store.readTx((r) =>
+      r
+        .prepare("SELECT body FROM cards WHERE kind = 'notice' AND body LIKE '%uokkatown%'")
+        .all()
+        .map((c) => String(c['body'])),
+    );
+  assert.match(lines().join(), /Quokkatown's €500: settled/);
+  await purge(x, [row?.id ?? '']);
+  assert.deepEqual(lines(), []);
+  assert.ok(!columnsWith(x).some((c) => c.startsWith('memory_audit') || c.startsWith('cards')));
+});
+
 test('purge.wording: nothing here says that all is gone', async (t) => {
   const { x, fact } = await told(t);
   await purge(x, [fact]);

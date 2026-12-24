@@ -33,8 +33,8 @@ async function owing(t: TestContext): Promise<{ s: CaptureLab; chat: string; ids
 }
 
 test('over.settled: what the owner calls paid back, settled or cancelled is over when the reading names it', async (t) => {
-  /** What becomes of the row: it ends, a card asks, or it stays beside what was said. */
-  type Then = 'ends' | 'asks' | 'stays';
+  /** What becomes of the row: it ends, or it stays beside what was said. Nothing is asked. */
+  type Then = 'ends' | 'stays';
   type Reading = [Then, (ids: Record<string, string>) => JsonObject];
   const cases: [string, string, Reading[]][] = [
     [
@@ -46,22 +46,22 @@ test('over.settled: what the owner calls paid back, settled or cancelled is over
           (ids) =>
             debt('', { stance: 'done', updates: ids['€300'] ?? '', span: 'I paid Idris back the €300' }),
         ],
-        ['asks', () => debt('', { stance: 'done', span: 'I paid Idris back the €300' })],
-        ['asks', () => debt('€300', { stance: 'past', span: 'I paid Idris back the €300' })],
-        ['asks', () => debt('paid', { predicate: 'debt/idris', span: 'I paid Idris back' })],
-        ['asks', () => item({ subject: 'Idris', predicate: 'repaid', value: '€300' })],
+        ['stays', () => debt('', { stance: 'done', span: 'I paid Idris back the €300' })],
+        ['stays', () => debt('€300', { stance: 'past', span: 'I paid Idris back the €300' })],
+        ['stays', () => debt('paid', { predicate: 'debt/idris', span: 'I paid Idris back' })],
+        ['stays', () => item({ subject: 'Idris', predicate: 'repaid', value: '€300' })],
       ],
     ],
     [
       'My debt with Mika is settled',
       '€80',
       [
-        ['asks', () => debt('settled', { predicate: 'debt/mika' })],
-        ['asks', () => debt('settled')],
+        ['stays', () => debt('settled', { predicate: 'debt/mika' })],
+        ['stays', () => debt('settled')],
         ['ends', (ids) => debt('settled', { updates: ids['€80'] ?? '' })],
         // The reading names the wrong one; the sentence names Mika.
         [
-          'asks',
+          'stays',
           (ids) =>
             debt('', { stance: 'done', updates: ids['€300'] ?? '', span: 'My debt with Mika is settled' }),
         ],
@@ -98,7 +98,7 @@ test('over.settled: what the owner calls paid back, settled or cancelled is over
       'Ich habe Mika die €80 zurückgezahlt',
       '€80',
       [
-        ['asks', () => debt('€80', { predicate: 'debt/mika' })],
+        ['stays', () => debt('€80', { predicate: 'debt/mika' })],
         ['ends', (ids) => debt('€80', { predicate: 'debt/mika', updates: ids['€80'] ?? '' })],
       ],
     ],
@@ -110,14 +110,7 @@ test('over.settled: what the owner calls paid back, settled or cancelled is over
       s.writer = says(reading(ids));
       await s.say(chat, text);
       const about = `${text} (${n}): ${open(s).join(' | ')}`;
-      assert.equal(s.cards().length, then === 'asks' ? 1 : 0, about);
-      const [card] = s.cards();
-      if (card !== undefined) {
-        assert.deepEqual(open(s), before, `${about}: until the owner says which`);
-        const options = card.body['options'] as string[];
-        assert.equal(options.length, 2, options.join(' | '));
-        await s.tap(card.id, options[0] ?? '');
-      }
+      assert.deepEqual(s.cards(), [], about);
       const left = open(s);
       const gone = before.filter((v) => !left.includes(v));
       assert.deepEqual(gone, then === 'stays' ? [] : [over], about);
@@ -154,7 +147,7 @@ test('over.care: what is only planned, partly paid, or said of something else en
   assert.ok(open(s).includes('€300'), 'a part of it is not all of it');
 });
 
-test('over.no_longer: a medicine or an allergy ends when the reading and the words name it, and is asked about when only the words do', async (t) => {
+test('over.no_longer: a medicine or an allergy that is over in the words of the owner is asked about, and a reading ends none', async (t) => {
   const med = (name: string, value: string, more: JsonObject = {}): JsonObject =>
     item({ predicate: `medication/${name}`, value, sensitive: true, ...more });
   const allergy = (value: string, more: JsonObject = {}): JsonObject =>
@@ -177,14 +170,9 @@ test('over.no_longer: a medicine or an allergy ends when the reading and the wor
       s.writer = says({ ...found, stance: 'denied', span: text, updates });
       await s.say(chat, text);
       const about = `${text} (${String(named)})`;
-      const isEnded = right !== null && named === right;
-      assert.deepEqual(
-        open(s),
-        all.filter((v) => !isEnded || v !== right),
-        about,
-      );
+      assert.deepEqual(open(s), all, about);
       // Nothing is known of the last one.
-      assert.equal(s.cards().length, isEnded || right === null ? 0 : 1, about);
+      assert.equal(s.cards().length, right === null ? 0 : 1, about);
       const [card] = s.cards();
       if (card === undefined || right === null) continue;
       const options = card.body['options'] as string[];

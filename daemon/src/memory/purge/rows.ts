@@ -67,8 +67,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'memory_audit.target memory_audit.before memory_audit.after', table: 'memory_audit' },
     ...{ kind: 'log', ids: 'mad_', key: 'x.id', at: 'x.created_at' },
-    // A question to the owner keeps what it is about.
-    goes: `SELECT id AS ref FROM memory_audit a WHERE op = 'asked' AND ${ABOUT}`,
+    // A question to the owner, and the line that says what was settled, keep what they are about.
+    goes: `SELECT id AS ref FROM memory_audit a WHERE op IN ('asked', 'settled') AND ${ABOUT}`,
     remove: "UPDATE memory_audit SET target = '', before = NULL, after = NULL WHERE id = :key",
   },
   {
@@ -95,7 +95,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ name: 'cards.body', table: 'cards', kind: 'card', ids: 'crd_', key: 'x.id', at: 'x.created_at' },
     goes: `SELECT id AS ref FROM cards WHERE action_id IN ${REFS}
              OR (kind = 'proposal' AND json_extract(body, '$.proposalId') IN ${REFS})
-             OR id IN (SELECT target FROM memory_audit a WHERE op = 'asked' AND ${ABOUT})`,
+             OR id IN (SELECT target FROM memory_audit a WHERE op IN ('asked', 'settled') AND ${ABOUT})`,
     remove: own('cards'),
   },
   {
