@@ -40,8 +40,10 @@ export interface ToolReport {
   result: Pick<Called, 'content' | 'isError' | 'labels'> | null;
   /** Set when the call waits for the owner (approval, question, …): the turn must end and the run wait (rule 9). */
   wait?: { needs: NonNullable<Called['wait']>['needs']; stepId: string; ref: string; expiresAt: number };
-  /** Set when a private result was withheld from a training provider (R-114). */
+  /** Set when a result was withheld from the provider (R-114, N6), whether a clean result or an error (LN-9). */
   privateWithheld?: true;
+  /** Why it was withheld: a training provider (`train`) or a space that forbids this provider (`space`) — for wording (LN-20). */
+  withheld?: 'train' | 'space';
 }
 
 /** What the runtime gives the server: the live run context, the executor, the redactor, the train gate, and callbacks. */
@@ -125,6 +127,35 @@ function makeHandler(host: ToolHost, tool: string): (args: JsonObject) => Promis
       });
       return errorResult('waiting for the owner');
     }
+    // The provider-boundary checks run BEFORE the error branch, so even an error result carrying private text, or a
+    // result from a space this provider may not see, is withheld rather than returned (LN-9). A private result is kept
+    // in the daemon when the provider may train (R-114); a result a contributing space forbids is withheld too (N6).
+    if (host.mayTrain && called.labels?.private === true) {
+      host.onFinished({
+        callId,
+        name: tool,
+        outcome: 'denied',
+        summary,
+        args: call.args,
+        result: null,
+        privateWithheld: true,
+        withheld: 'train',
+      });
+      return errorResult('provider_not_allowed');
+    }
+    if (!host.maySee(called.labels)) {
+      host.onFinished({
+        callId,
+        name: tool,
+        outcome: 'denied',
+        summary,
+        args: call.args,
+        result: null,
+        privateWithheld: true,
+        withheld: 'space',
+      });
+      return errorResult('provider_not_allowed');
+    }
     if (called.code !== undefined || called.isError === true) {
       host.onFinished({
         callId,
@@ -139,32 +170,6 @@ function makeHandler(host: ToolHost, tool: string): (args: JsonObject) => Promis
         'provider',
       );
       return errorResult(text);
-    }
-    // A clean, private result is kept in the daemon when the provider may train; the run finishes elsewhere (R-114).
-    if (host.mayTrain && called.labels?.private === true) {
-      host.onFinished({
-        callId,
-        name: tool,
-        outcome: 'denied',
-        summary,
-        args: call.args,
-        result: null,
-        privateWithheld: true,
-      });
-      return errorResult('provider_not_allowed');
-    }
-    // A result the space policy does not allow this provider to see is withheld now, not only on the next run (N6).
-    if (!host.maySee(called.labels)) {
-      host.onFinished({
-        callId,
-        name: tool,
-        outcome: 'denied',
-        summary,
-        args: call.args,
-        result: null,
-        privateWithheld: true,
-      });
-      return errorResult('provider_not_allowed');
     }
     host.onFinished({
       callId,

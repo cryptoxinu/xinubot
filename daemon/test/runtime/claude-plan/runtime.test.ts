@@ -5,7 +5,10 @@
  * a live session is reused within a run; admission, init checks, the plan limit and redaction hold.
  */
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
 import type { ErrorBody, JsonObject } from '@xinu/proto';
 import type { Logger } from '../../../src/log.ts';
 import type { ModelRef } from '../../../src/models/types.ts';
@@ -57,6 +60,11 @@ const resultOk = (o: Partial<SdkResultMessage> = {}): SdkResultMessage => ({
   ...o,
 });
 
+// A real, writable temp root for the login and work folders the runtime now makes (0700) and removes on close
+// (LN-3, LN-16); cleaned up once when the file's tests finish.
+const TMP_BASE = mkdtempSync(join(tmpdir(), 'xinu-plan-rt-'));
+after(() => rmSync(TMP_BASE, { recursive: true, force: true }));
+
 interface Made {
   rt: ClaudePlanRuntime;
   transport: FakeTransport;
@@ -102,8 +110,8 @@ function makeRuntime(o: {
     baseEnv: { PATH: '/usr/bin', HOME: '/home/x' },
     maxTurns: 10,
     admit: o.admit ?? fakeAdmit(),
-    loginDir: (p) => `/login/${p}`,
-    workDir: (t) => `/work/${t}`,
+    loginDir: (p) => join(TMP_BASE, 'login', p),
+    workDir: (t) => join(TMP_BASE, 'work', t),
     trains: () => o.trains ?? 'no',
     reportLimit: o.reportLimit ?? ((): void => undefined),
     reportSignInLost: o.reportSignInLost ?? ((): void => undefined),
@@ -561,8 +569,9 @@ test('§5.6: a later frame that changes the tool list breaks the session', async
 });
 
 test('§5.7: a session that never becomes ready is given up after the start-up deadline', async () => {
-  // No init frame ever arrives (init: null), so start() can only end by the deadline.
-  const m = makeRuntime({ onTurn: () => [resultOk()], init: null, startupMs: 10_000 });
+  // No init frame ever arrives (init: null) and the child emits nothing at all, so readiness — which the real
+  // program signals with the init frame it sends after the first message (LN-2) — can only end by the deadline.
+  const m = makeRuntime({ onTurn: () => new Promise<SdkMessage[]>(() => undefined), init: null, startupMs: 10_000 });
   const spec = fakeSpec({ tools: m.executor, toolNames: TOOLS });
   const started = m.rt.start(spec);
   const { ctx } = fakeRunContext({});

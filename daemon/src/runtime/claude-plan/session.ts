@@ -1,14 +1,17 @@
 /**
- * The child session's readiness checks, split out of `runtime.ts` (round-B N26). `readInit` waits for the SDK's first
- * `init` frame under a start-up deadline; `verifyInit` holds the session to a subscription login, the connected Xinu
- * server, the requested model and exactly Xinu's tool list. Both throw `XinuError`; neither reads runtime state.
+ * The child session's readiness checks, split out of `runtime.ts` (round-B N26). The real program (measured,
+ * spike/L39) sends NOTHING until the first user message and only then emits the `init` system frame — up to 45 seconds
+ * later — so the runtime pushes the message first and `readInit` waits for that frame under a start-up deadline (LN-2,
+ * A5). `checkInit` is the full check — a subscription login, the connected Xinu server, the requested model, the pinned
+ * program version and exactly Xinu's tool list — and runs again on every later `init` frame so a mid-session change of
+ * any of them breaks the session (LN-12). `verifyInit` is its throwing wrapper used at start-up.
  */
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import type { SdkInitMessage, SdkMessage } from './transport.ts';
 
-const DEFAULT_STARTUP_MS = 10_000;
+const DEFAULT_STARTUP_MS = 60_000;
 
 /** Wait for the SDK's `init` frame, or give up after `startupMs` so a session that never becomes ready is not awaited forever (A5). */
 export async function readInit(
@@ -38,31 +41,50 @@ export async function readInit(
   }
 }
 
-/** Hold the session to a subscription login, the Xinu server, the requested model and exactly Xinu's tool list. */
-export function verifyInit(
-  init: SdkInitMessage,
-  expected: ReadonlySet<string>,
-  requestedModel: string,
-  log: Logger,
-): void {
+/** What the session is held to. `programVersion`, when given, pins the Claude Code version the init frame must report. */
+export interface InitExpectation {
+  expected: ReadonlySet<string>;
+  model: string;
+  programVersion?: string | undefined;
+}
+
+/**
+ * The full check of an `init` frame: a plan login (not an API key), the connected Xinu server, the requested model, the
+ * pinned program version when one is pinned, and exactly Xinu's tool list. Returns a plain reason on the first failure,
+ * or null when it passes. Pure; it reads no runtime state, so the start-up path and the mid-session path share it.
+ */
+export function checkInit(init: SdkInitMessage, want: InitExpectation): string | null {
   if (init.apiKeySource !== 'none')
-    throw new XinuError('unsupported', 'claude-plan requires a subscription login, not an API key');
+    return 'claude-plan requires a subscription login, not an API key';
   const xinu = init.mcp_servers.find((s) => s.name === 'xinu');
-  if (xinu?.status !== 'connected')
-    throw new XinuError('unsupported', 'the Xinu tool server did not connect');
-  if (init.model !== requestedModel)
-    throw new XinuError(
-      'unsupported',
-      `the runtime chose ${init.model}, not the requested ${requestedModel}`,
-    );
+  if (xinu?.status !== 'connected') return 'the Xinu tool server did not connect';
+  if (init.model !== want.model)
+    return `the runtime chose ${init.model}, not the requested ${want.model}`;
+  if (
+    want.programVersion !== undefined &&
+    init.version !== undefined &&
+    init.version !== want.programVersion
+  )
+    return `the runtime is version ${init.version}, not the pinned ${want.programVersion}`;
   const got = new Set(init.tools);
-  const extra = init.tools.filter((t) => !expected.has(t));
-  const missing = [...expected].filter((t) => !got.has(t));
-  if (extra.length > 0 || missing.length > 0) {
+  const extra = init.tools.filter((t) => !want.expected.has(t));
+  const missing = [...want.expected].filter((t) => !got.has(t));
+  if (extra.length > 0 || missing.length > 0) return 'the runtime exposed a tool list other than Xinu’s';
+  return null;
+}
+
+/** The throwing form of `checkInit`, used at start-up where a failure closes the child and ends the turn. */
+export function verifyInit(init: SdkInitMessage, want: InitExpectation, log: Logger): void {
+  const reason = checkInit(init, want);
+  if (reason === null) return;
+  const toolList = /tool list/.test(reason);
+  if (toolList) {
+    const got = new Set(init.tools);
     log.error('claude_plan.toollist', new XinuError('tool_failed', 'tool list mismatch'), {
-      extra: extra.join(','),
-      missing: missing.join(','),
+      extra: init.tools.filter((t) => !want.expected.has(t)).join(','),
+      missing: [...want.expected].filter((t) => !got.has(t)).join(','),
     });
-    throw new XinuError('tool_failed', 'the runtime exposed a tool list other than Xinu’s');
+    throw new XinuError('tool_failed', reason);
   }
+  throw new XinuError('unsupported', reason);
 }

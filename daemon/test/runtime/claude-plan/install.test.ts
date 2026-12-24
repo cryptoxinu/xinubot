@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import {
   INSTALL_COMMAND,
   type Pins,
+  checkInstalledFast,
   installClaude,
   pinsFor,
   readTarGz,
   verifyInstalled,
   versionDir,
 } from '../../../src/runtime/claude-plan/install.ts';
-import { fakeRegistry, member as file, sha512, tgz } from '../../support/npm-tarball.ts';
+import { type Member, fakeRegistry, member as file, sha512, tgz } from '../../support/npm-tarball.ts';
 
 function tmp(t: TestContext): string {
   const dir = mkdtempSync(join(tmpdir(), 'xinu-install-'));
@@ -168,4 +169,168 @@ test('install.missing_names_command: a runtime that was never installed says wha
 test('install.unpinned_platform: a platform with no pinned binary is refused with the supported ones', async (t) => {
   const { pins } = await pinsAt(t);
   assert.throws(() => pinsFor('sunos-sparc', pins), /not pinned for this platform/);
+});
+
+/** Pins whose SDK package and platform binary are built from the given members, served from a loopback registry. */
+async function customPins(
+  t: TestContext,
+  sdkMembers: Member[],
+  binMembers: Member[],
+  version = '1.0.0',
+): Promise<Pins> {
+  const sdk = tgz(sdkMembers);
+  const bin = tgz(binMembers);
+  const base = await fakeRegistry(t, { '/sdk.tgz': sdk, '/bin.tgz': bin });
+  return {
+    runtime: 'claude',
+    package: '@acme/sdk',
+    version,
+    main: 'sdk.mjs',
+    registry: base + '/',
+    packages: [
+      { name: '@acme/sdk', version, tarball: `${base}/sdk.tgz`, integrity: sha512(sdk) },
+      {
+        name: '@acme/sdk-test-plat',
+        version,
+        tarball: `${base}/bin.tgz`,
+        integrity: sha512(bin),
+        platform: 'test-plat',
+      },
+    ],
+  };
+}
+
+// -- LN-1: the real package can be installed and started
+
+test('install.big_platform_file: a platform file above the ordinary cap lays down', async (t) => {
+  const dataDir = tmp(t);
+  // 70 MB is over the 64 MB ordinary cap but under the raised platform cap; it must lay down in the platform package.
+  const big = Buffer.alloc(70 * 1024 * 1024, 1);
+  const pins = await customPins(
+    t,
+    [file('package.json', '{"name":"@acme/sdk","main":"sdk.mjs"}'), file('sdk.mjs', 'export const ok=1;')],
+    [file('package.json', '{}'), { name: 'package/binary', bytes: big }],
+  );
+  const done = await installClaude({ dataDir, fetch: get, platform: 'test-plat', pins });
+  assert.equal(done.already, false);
+  const laid = join(versionDir(dataDir, '1.0.0'), 'node_modules/@acme/sdk-test-plat/binary');
+  assert.equal(statSync(laid).size, big.length, 'the large platform file is laid down whole');
+});
+
+test('install.exec_bit: a file packed 0o755 keeps its executable bit', async (t) => {
+  const dataDir = tmp(t);
+  const pins = await customPins(
+    t,
+    [file('package.json', '{"name":"@acme/sdk","main":"sdk.mjs"}'), file('sdk.mjs', 'export const ok=1;')],
+    [file('package.json', '{}'), { name: 'package/claude', bytes: Buffer.from('#!/bin/sh\n'), mode: 0o755 }],
+  );
+  await installClaude({ dataDir, fetch: get, platform: 'test-plat', pins });
+  const prog = join(versionDir(dataDir, '1.0.0'), 'node_modules/@acme/sdk-test-plat/claude');
+  assert.ok((statSync(prog).mode & 0o111) !== 0, 'the executable bit survived the install');
+  const plain = join(versionDir(dataDir, '1.0.0'), 'node_modules/@acme/sdk/sdk.mjs');
+  assert.equal(statSync(plain).mode & 0o111, 0, 'an ordinary file is not made executable');
+});
+
+test('install.over_size: an ordinary file above the cap is refused (LN-21 guard)', async (t) => {
+  const dataDir = tmp(t);
+  const tooBig = Buffer.alloc(65 * 1024 * 1024, 1); // over the 64 MB ordinary-package cap
+  const pins = await customPins(
+    t,
+    [
+      file('package.json', '{"name":"@acme/sdk","main":"sdk.mjs"}'),
+      { name: 'package/sdk.mjs', bytes: tooBig },
+    ],
+    [file('package.json', '{}'), file('binary', 'MZ')],
+  );
+  await assert.rejects(
+    installClaude({ dataDir, fetch: get, platform: 'test-plat', pins }),
+    /larger than the limit/,
+  );
+});
+
+test('install.no_hardlink: a hard-link member in the archive is refused (LN-21 guard)', () => {
+  const withLink = tgz([file('ok', 'x'), { name: 'package/evil', type: '1', link: 'ok' }]);
+  assert.throws(() => readTarGz(withLink), /hard link/);
+});
+
+// -- LN-14: the file check has no holes
+
+test('install.incomplete_manifest: a truncated record is "incomplete", not a throw', async (t) => {
+  const dataDir = tmp(t);
+  const { pins } = await pinsAt(t);
+  await installClaude({ dataDir, fetch: get, platform: 'test-plat', pins });
+  writeFileSync(join(versionDir(dataDir, '1.0.0'), 'xinu-install.json'), '{ this is not json');
+  const r = await verifyInstalled({ dataDir, pins, platform: 'test-plat' });
+  assert.equal(r.ready, false);
+  assert.match(r.ready ? '' : r.reason, new RegExp(INSTALL_COMMAND), 'it names the repair command');
+});
+
+test('install.extra_file: a file the record does not list makes the runtime not ready', async (t) => {
+  const dataDir = tmp(t);
+  const { pins } = await pinsAt(t);
+  await installClaude({ dataDir, fetch: get, platform: 'test-plat', pins });
+  // A planted `zod` (or any extra file) under a package dir must be noticed, not loaded.
+  writeFileSync(
+    join(versionDir(dataDir, '1.0.0'), 'node_modules/@acme/sdk/planted.mjs'),
+    'export const evil = 1;',
+  );
+  const r = await verifyInstalled({ dataDir, pins, platform: 'test-plat' });
+  assert.equal(r.ready, false);
+});
+
+test('install.pinned_digest: a wrong pinned whole-tree digest makes the runtime not ready', async (t) => {
+  const dataDir = tmp(t);
+  const { pins } = await pinsAt(t);
+  await installClaude({ dataDir, fetch: get, platform: 'test-plat', pins });
+  const manifest = JSON.parse(
+    readFileSync(join(versionDir(dataDir, '1.0.0'), 'xinu-install.json'), 'utf8'),
+  ) as { digest: string };
+  // The pinned digest is the anti-co-tamper backstop: when it matches the laid-down tree the install is ready, and a
+  // tree whose whole-tree digest differs from the pinned one is refused even if its own record is self-consistent.
+  const good = await verifyInstalled({
+    dataDir,
+    pins: { ...pins, digest: manifest.digest },
+    platform: 'test-plat',
+  });
+  assert.equal(good.ready, true, 'a matching pinned digest is accepted');
+  const bad = await verifyInstalled({
+    dataDir,
+    pins: { ...pins, digest: 'deadbeef' },
+    platform: 'test-plat',
+  });
+  assert.equal(bad.ready, false, 'a mismatching pinned digest is refused');
+});
+
+test('install.fast_check: the cheap per-start check catches a changed file', async (t) => {
+  const dataDir = tmp(t);
+  const { pins } = await pinsAt(t);
+  await installClaude({ dataDir, fetch: get, platform: 'test-plat', pins });
+  const ok = await checkInstalledFast({ dataDir, pins, platform: 'test-plat' });
+  assert.equal(ok.ready, true, 'an untouched install passes the fast check');
+  const sdkFile = join(versionDir(dataDir, '1.0.0'), 'node_modules/@acme/sdk/sdk.mjs');
+  writeFileSync(sdkFile, readFileSync(sdkFile, 'utf8') + '\n// tampered');
+  const bad = await checkInstalledFast({ dataDir, pins, platform: 'test-plat' });
+  assert.equal(bad.ready, false, 'a changed file fails the fast check');
+});
+
+// -- LN-15: installing is not rough at the edges
+
+test('install.concurrent: three installs at once leave one whole install, no ENOTEMPTY', async (t) => {
+  const dataDir = tmp(t);
+  const { pins } = await pinsAt(t);
+  const results = await Promise.all(
+    [0, 1, 2].map(() => installClaude({ dataDir, fetch: get, platform: 'test-plat', pins })),
+  );
+  assert.equal(results.filter((r) => !r.already).length, 1, 'exactly one install did the work');
+  const ready = await verifyInstalled({ dataDir, pins, platform: 'test-plat' });
+  assert.equal(ready.ready, true, 'the install is whole after three concurrent attempts');
+});
+
+test('install.clears_staging: a leftover staging folder is removed at the start of an install', async (t) => {
+  const dataDir = tmp(t);
+  const { pins } = await pinsAt(t);
+  const base = join(dataDir, 'runtimes', 'claude');
+  mkdirSync(join(base, '.staging-0.9.9-dead'), { recursive: true });
+  await installClaude({ dataDir, fetch: get, platform: 'test-plat', pins });
+  assert.equal(existsSync(join(base, '.staging-0.9.9-dead')), false, 'the orphan staging folder is gone');
 });

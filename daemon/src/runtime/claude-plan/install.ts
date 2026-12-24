@@ -12,8 +12,8 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve, sep } from 'node:path';
+import { chmod, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { XinuError } from '../../errors.ts';
 import bundled from './sdk-pins.json' with { type: 'json' };
@@ -36,6 +36,13 @@ export interface Pins {
   main: string;
   registry: string;
   packages: Pin[];
+  /**
+   * The sha256 over the whole laid-down tree (every file's name and content). When present it is the anti-tamper
+   * backstop: a start recomputes it and refuses an install whose tree does not match, so editing a vendor file AND its
+   * manifest together is still caught (LN-14). It can only be filled from a real install of the real packages; until
+   * then verification still catches a single changed file and any extra planted file through the per-file digests.
+   */
+  digest?: string;
 }
 
 export const PINS = bundled as Pins;
@@ -45,7 +52,12 @@ export type FetchTarball = (url: string) => Promise<Uint8Array>;
 
 /** Bounds on an archive, so a crafted or broken tarball cannot fill the disk. */
 const MAX_FILE_BYTES = 64 * 1024 * 1024;
-const MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
+/**
+ * A platform binary package carries one large native executable (the real `darwin-arm64` package is ~340 MB in four
+ * files, one of them ≥ 85 MB), so its per-file cap is raised; ordinary packages keep the tight 64 MB cap (LN-1).
+ */
+const MAX_PLATFORM_FILE_BYTES = 512 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 1536 * 1024 * 1024;
 const MAX_FILES = 40_000;
 
 /** The command the owner runs to set the runtime up, named in every "not ready" sentence. */
@@ -86,13 +98,30 @@ function supported(pins: Pins): string[] {
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** The record written beside an install: the version, the platform, and the sha256 of every laid-down file. */
+/** What is recorded for one laid-down file: its sha256, and the stat fields the cheap per-start check reads (LN-14). */
+interface FileRec {
+  sha256: string;
+  size: number;
+  mtimeMs: number;
+  ino: number;
+}
+
+/** The record written beside an install: the version, the platform, the whole-tree digest, and every file's record. */
 interface Manifest {
   version: string;
   platform: string;
-  files: Record<string, string>;
+  /** sha256 over the sorted `name\0sha256\n` list of every file, so the record's own integrity is self-checkable. */
+  digest: string;
+  files: Record<string, FileRec>;
 }
 const MANIFEST = 'xinu-install.json';
+
+/** The sha256 over the whole tree: every file's relative name and content digest, names sorted, so it is stable. */
+function treeDigest(shas: Record<string, string>): string {
+  const h = createHash('sha256');
+  for (const name of Object.keys(shas).sort()) h.update(`${name}\0${shas[name] ?? ''}\n`);
+  return h.digest('hex');
+}
 
 function sha512Base64(bytes: Uint8Array): string {
   return createHash('sha512').update(bytes).digest('base64');
@@ -109,10 +138,12 @@ function checkIntegrity(name: string, bytes: Uint8Array, integrity: string): voi
     throw new XinuError('tool_failed', `the download of ${name} did not match its pinned sha512`);
 }
 
-/** One entry read from a tarball: a path inside the package, whether it is a directory, and the file's bytes. */
+/** One entry read from a tarball: a path inside the package, whether it is a directory, its mode, and the file's bytes. */
 interface Entry {
   path: string;
   dir: boolean;
+  /** The unix permission bits from the header, masked to 0o777 (setuid/setgid/sticky stripped), so an exec bit survives. */
+  mode: number;
   bytes: Uint8Array;
 }
 
@@ -168,7 +199,9 @@ export function readTarGz(gz: Uint8Array): Entry[] {
       throw new XinuError('tool_failed', `the archive holds a ${describeType(type)}, which is refused`);
     const inside = stripPackage(name);
     if (inside === null) continue; // the bare `package/` dir, or an entry outside it
-    entries.push({ path: inside, dir: type === '5' || name.endsWith('/'), bytes: data });
+    // Keep only the permission bits (0o777); setuid/setgid/sticky are stripped, so an exec bit survives but no more.
+    const mode = octal(header, 100, 8) & 0o777;
+    entries.push({ path: inside, dir: type === '5' || name.endsWith('/'), mode, bytes: data });
   }
   return entries;
 }
@@ -199,6 +232,7 @@ async function layDown(
   pkgDir: string,
   entries: Entry[],
   tally: { bytes: number; files: number },
+  fileCap: number,
 ): Promise<string[]> {
   const root = resolve(pkgDir);
   const written: string[] = [];
@@ -210,7 +244,7 @@ async function layDown(
       await mkdir(full, { recursive: true });
       continue;
     }
-    if (e.bytes.length > MAX_FILE_BYTES)
+    if (e.bytes.length > fileCap)
       throw new XinuError('tool_failed', `a file in the archive is larger than the limit (${e.path})`);
     tally.bytes += e.bytes.length;
     tally.files += 1;
@@ -218,6 +252,9 @@ async function layDown(
       throw new XinuError('tool_failed', 'the download is larger than the runtime is allowed to be');
     await mkdir(dirname(full), { recursive: true });
     await writeFile(full, e.bytes);
+    // Keep the file readable and writable by us and carry only the archive's exec bit, so a 0o755 program the vendor
+    // ships still starts (LN-1); never setuid/setgid/sticky or group/other write.
+    await chmod(full, 0o644 | (e.mode & 0o111));
     written.push(full);
   }
   return written;
@@ -237,7 +274,30 @@ export interface Installed {
  * the whole-file digests are recorded does it swap the staging folder into place with one rename. A broken or stopped
  * install leaves any working install untouched; installing again when the target is already whole does nothing.
  */
-export async function installClaude(o: {
+/**
+ * Serializes installs in this process: three at once would race on the `rm(dir)`+`rename(staging,dir)` swap and leave
+ * one with `ENOTEMPTY`, so each install waits for the one before it. A second install then sees the first's whole
+ * result and returns `already` (LN-15).
+ */
+let installLock: Promise<void> = Promise.resolve();
+function withInstallLock<T>(fn: () => Promise<T>): Promise<T> {
+  const prev = installLock;
+  let release!: () => void;
+  installLock = new Promise<void>((r) => (release = r));
+  return prev.then(fn).finally(release);
+}
+
+export function installClaude(o: {
+  dataDir: string;
+  fetch: FetchTarball;
+  platform?: string;
+  pins?: Pins;
+  log?: (message: string) => void;
+}): Promise<Installed> {
+  return withInstallLock(() => installOne(o));
+}
+
+async function installOne(o: {
   dataDir: string;
   fetch: FetchTarball;
   platform?: string;
@@ -255,20 +315,33 @@ export async function installClaude(o: {
 
   const base = runtimeBase(o.dataDir);
   await mkdir(base, { recursive: true });
+  await removeStaging(base);
   const staging = join(base, `.staging-${pins.version}-${randomBytes(6).toString('hex')}`);
-  await rm(staging, { recursive: true, force: true });
   try {
     const tally = { bytes: 0, files: 0 };
-    const files: Record<string, string> = {};
+    const shas: Record<string, string> = {};
+    const files: Record<string, FileRec> = {};
     for (const pin of chosen) {
       o.log?.(`fetching ${pin.name}@${pin.version}`);
       const bytes = await o.fetch(pin.tarball);
       checkIntegrity(pin.name, bytes, pin.integrity);
       const pkgDir = join(staging, 'node_modules', pin.name);
-      const written = await layDown(pkgDir, readTarGz(bytes), tally);
-      for (const f of written) files[f.slice(staging.length + 1)] = sha256Hex(await readFile(f));
+      const cap = pin.platform === undefined ? MAX_FILE_BYTES : MAX_PLATFORM_FILE_BYTES;
+      const written = await layDown(pkgDir, readTarGz(bytes), tally, cap);
+      for (const f of written) {
+        const rel = relative(staging, f);
+        const sha = sha256Hex(await readFile(f));
+        const st = await stat(f);
+        shas[rel] = sha;
+        files[rel] = { sha256: sha, size: st.size, mtimeMs: st.mtimeMs, ino: st.ino };
+      }
     }
-    const manifest: Manifest = { version: pins.version, platform, files };
+    const digest = treeDigest(shas);
+    // When the pins carry a whole-tree digest, the download must reproduce it exactly; otherwise refuse and leave the
+    // working install whole (LN-14 backstop). Pins without a digest (not yet pinned from a real install) skip this.
+    if (pins.digest !== undefined && pins.digest !== digest)
+      throw new XinuError('tool_failed', 'the installed tree did not match the pinned whole-tree digest');
+    const manifest: Manifest = { version: pins.version, platform, digest, files };
     await writeFile(join(staging, MANIFEST), JSON.stringify(manifest));
     // Atomic swap: a half-written staging folder never becomes the live one, and the old version stays whole until here.
     await rm(dir, { recursive: true, force: true });
@@ -279,6 +352,14 @@ export async function installClaude(o: {
   }
   await keepRecent(base, pins.version);
   return { version: pins.version, dir, entry, already: false };
+}
+
+/** Removes any leftover `.staging-*` folder from an install that was killed before its swap (LN-15). */
+async function removeStaging(base: string): Promise<void> {
+  const names = (await readdir(base, { withFileTypes: true }).catch(() => []))
+    .filter((d) => d.isDirectory() && d.name.startsWith('.staging-'))
+    .map((d) => d.name);
+  for (const n of names) await rm(join(base, n), { recursive: true, force: true });
 }
 
 /** Keeps the version in use and the one before it; removes every older version folder. */
@@ -299,9 +380,68 @@ export type Ready =
   | { ready: true; version: string; dir: string; entry: string }
   | { ready: false; version: string; reason: string };
 
+const notInstalled = (version: string): Ready => ({
+  ready: false,
+  version,
+  reason: `the Claude runtime is not installed; run \`${INSTALL_COMMAND}\``,
+});
+const incomplete = (version: string): Ready => ({
+  ready: false,
+  version,
+  reason: `the Claude runtime is incomplete; run \`${INSTALL_COMMAND}\` to repair it`,
+});
+const changed = (version: string): Ready => ({
+  ready: false,
+  version,
+  reason: `a file of the Claude runtime changed or was added; run \`${INSTALL_COMMAND}\` to repair it`,
+});
+
+/** Parses and validates the manifest; returns null (never throws) for a missing, truncated or malformed record. */
+function manifestOf(raw: string | null): Manifest | null {
+  if (raw === null) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isObject(parsed)) return null;
+  const { version, platform, digest, files } = parsed;
+  if (typeof version !== 'string' || typeof platform !== 'string' || typeof digest !== 'string') return null;
+  if (!isObject(files)) return null;
+  const recs: Record<string, FileRec> = {};
+  for (const [k, v] of Object.entries(files)) {
+    if (!isObject(v)) return null;
+    const { sha256, size, mtimeMs, ino } = v;
+    if (
+      typeof sha256 !== 'string' ||
+      typeof size !== 'number' ||
+      typeof mtimeMs !== 'number' ||
+      typeof ino !== 'number'
+    )
+      return null;
+    recs[k] = { sha256, size, mtimeMs, ino };
+  }
+  return { version, platform, digest, files: recs };
+}
+
+/** Every file under `dir` as a path relative to it, the manifest apart, so an added file can be noticed (LN-14). */
+async function listFiles(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true }).catch(() => []);
+  const out: string[] = [];
+  for (const e of entries) {
+    if (!e.isFile()) continue;
+    const rel = relative(dir, join(e.parentPath, e.name));
+    if (rel !== MANIFEST) out.push(rel);
+  }
+  return out;
+}
+
 /**
- * Checks an install is present and byte-for-byte as it was laid down. A missing folder, a missing record or any file
- * whose digest has changed is "not ready", with a plain sentence that names the repair command.
+ * Checks an install is present and byte-for-byte as it was laid down. A missing folder, an unreadable or truncated
+ * record (never a throw, so the repair command still runs), any file whose digest changed, any file the record does not
+ * list, or a tree whose whole-tree digest does not match the record — or the pinned digest when there is one — is "not
+ * ready", with a plain sentence that names the repair command (LN-14).
  */
 export async function verifyInstalled(o: {
   dataDir: string;
@@ -311,29 +451,55 @@ export async function verifyInstalled(o: {
   const pins = o.pins ?? PINS;
   const version = pins.version;
   const dir = versionDir(o.dataDir, version);
-  if (!existsSync(dir))
-    return {
-      ready: false,
-      version,
-      reason: `the Claude runtime is not installed; run \`${INSTALL_COMMAND}\``,
-    };
-  const raw = await readFile(join(dir, MANIFEST), 'utf8').catch(() => null);
-  const parsed: unknown = raw === null ? null : JSON.parse(raw);
-  if (!isObject(parsed) || !isObject(parsed['files']))
-    return {
-      ready: false,
-      version,
-      reason: `the Claude runtime is incomplete; run \`${INSTALL_COMMAND}\` to repair it`,
-    };
-  const files = parsed['files'];
-  for (const [rel, want] of Object.entries(files)) {
-    const bytes = await readFile(join(dir, rel)).catch(() => null);
-    if (bytes === null || sha256Hex(bytes) !== want)
-      return {
-        ready: false,
-        version,
-        reason: `a file of the Claude runtime changed; run \`${INSTALL_COMMAND}\` to repair it`,
-      };
+  const root = resolve(dir);
+  if (!existsSync(dir)) return notInstalled(version);
+  const manifest = manifestOf(await readFile(join(dir, MANIFEST), 'utf8').catch(() => null));
+  if (manifest === null) return incomplete(version);
+  // Both ways: no file may be present that the record does not list (so a planted `zod` is caught).
+  const manifestNames = new Set(Object.keys(manifest.files));
+  for (const rel of await listFiles(dir)) if (!manifestNames.has(rel)) return changed(version);
+  const shas: Record<string, string> = {};
+  for (const [rel, rec] of Object.entries(manifest.files)) {
+    const full = resolve(dir, rel);
+    if (full !== root && !full.startsWith(root + sep)) return changed(version);
+    const bytes = await readFile(full).catch(() => null);
+    if (bytes === null) return changed(version);
+    const sha = sha256Hex(bytes);
+    if (sha !== rec.sha256) return changed(version);
+    shas[rel] = sha;
+  }
+  const digest = treeDigest(shas);
+  if (digest !== manifest.digest) return changed(version);
+  if (pins.digest !== undefined && pins.digest !== digest) return changed(version);
+  return { ready: true, version, dir, entry: sdkEntry(dir, pins) };
+}
+
+/**
+ * The cheap check the lane runs before each child start (LN-14): the record's integrity and each file's size, change
+ * time and inode, with no content hashing, so it is fast on the real ~340 MB tree. A changed vendor file changes its
+ * size or change time and is caught; a planted file is caught by the both-ways name check. The full content digest
+ * (`verifyInstalled`) still runs at daemon start and after any change, as the strong backstop.
+ */
+export async function checkInstalledFast(o: {
+  dataDir: string;
+  pins?: Pins;
+  platform?: string;
+}): Promise<Ready> {
+  const pins = o.pins ?? PINS;
+  const version = pins.version;
+  const dir = versionDir(o.dataDir, version);
+  const root = resolve(dir);
+  if (!existsSync(dir)) return notInstalled(version);
+  const manifest = manifestOf(await readFile(join(dir, MANIFEST), 'utf8').catch(() => null));
+  if (manifest === null) return incomplete(version);
+  const manifestNames = new Set(Object.keys(manifest.files));
+  for (const rel of await listFiles(dir)) if (!manifestNames.has(rel)) return changed(version);
+  for (const [rel, rec] of Object.entries(manifest.files)) {
+    const full = resolve(dir, rel);
+    if (full !== root && !full.startsWith(root + sep)) return changed(version);
+    const st = await stat(full).catch(() => null);
+    if (st === null || st.size !== rec.size || st.mtimeMs !== rec.mtimeMs || st.ino !== rec.ino)
+      return changed(version);
   }
   return { ready: true, version, dir, entry: sdkEntry(dir, pins) };
 }

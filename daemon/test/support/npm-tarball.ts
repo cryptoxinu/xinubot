@@ -13,8 +13,11 @@ import { gzipSync } from 'node:zlib';
 export interface Member {
   name: string;
   bytes?: Uint8Array;
-  type?: '0' | '2' | '5';
+  /** `0` file, `5` dir, `2` symlink, `1` hard link (the last two are the refused cases). */
+  type?: '0' | '1' | '2' | '5';
   link?: string;
+  /** The unix mode in the header; defaults to 0o644. A 0o755 file proves the exec bit is kept (LN-1). */
+  mode?: number;
 }
 
 function octalField(n: number, len: number): Buffer {
@@ -31,7 +34,7 @@ function octalField(n: number, len: number): Buffer {
 function header(m: Member): Buffer {
   const h = Buffer.alloc(512);
   h.write(m.name.slice(0, 100), 0, 'utf8');
-  octalField(0o644, 8).copy(h, 100);
+  octalField(m.mode ?? 0o644, 8).copy(h, 100);
   octalField(0, 8).copy(h, 108);
   octalField(0, 8).copy(h, 116);
   octalField(m.bytes?.length ?? 0, 12).copy(h, 124);

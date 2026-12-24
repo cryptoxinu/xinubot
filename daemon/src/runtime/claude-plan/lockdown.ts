@@ -93,6 +93,8 @@ export function lockdown(spec: PlanSpec, o: LockdownInput): TransportOptions {
     hooks: {},
     agents: {},
     permissionMode: 'default',
+    // The daemon's history is the one truth; never leave the conversation on disk in the settings folder (LN-10).
+    persistSession: false,
     includePartialMessages: true,
     maxTurns: o.maxTurns,
     env,

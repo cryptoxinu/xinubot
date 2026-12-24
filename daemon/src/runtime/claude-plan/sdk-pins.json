@@ -1,5 +1,6 @@
 {
   "//": "Fetched by `xinu runtime install claude` on the owner's order, not shipped by us. The exact versions and sha512 are the only ones accepted: no latest, no registry-reported version.",
+  "//digest": "The optional whole-tree `digest` (sha256 over every laid-down file's name and content) is the anti-tamper backstop; it can only be pinned from a real install of these exact packages, so it is omitted here and is to be filled on the first real install. Until then verifyInstalled still catches any single changed file, any planted extra file, and a corrupted record through the per-file sha256 and the self-checked manifest digest.",
   "runtime": "claude",
   "package": "@anthropic-ai/claude-agent-sdk",
   "version": "0.3.358",

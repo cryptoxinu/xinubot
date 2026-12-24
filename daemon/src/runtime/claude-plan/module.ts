@@ -10,6 +10,10 @@
  * If the Claude Agent SDK is not installed (and no transport was injected), `work` leaves the transport null, the
  * `runtime` lane maker refuses, and the planner keeps such bots on their native model instead.
  */
+import { randomBytes } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { XinuError } from '../../errors.ts';
 import type { DaemonModule, Host, Try } from '../../host.ts';
 import { Breakers } from '../../models/breakers.ts';
@@ -30,9 +34,11 @@ import {
   type Installed,
   type Pins,
   type Ready,
+  checkInstalledFast,
   installClaude,
   verifyInstalled,
 } from './install.ts';
+import { signedBilling } from './billing.ts';
 import { FORBIDDEN_ENV } from './lockdown.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from './runtime.ts';
 import { createSdkTransport } from './sdk-transport.ts';
@@ -78,9 +84,16 @@ export interface ClaudePlanOptions {
   billing?: () => BillingStatus;
   /** Whether a profile's provider may train on what it is sent (R-114). Default: the owner's signed value (N13). */
   trains?: (profile: string) => 'no' | 'yes' | 'unknown';
-  /** Where to root the per-profile login folder and the per-thread work folder when explicit functions are not given. */
+  /** Where to root the per-profile login folder when no explicit function is given. The work folder defaults elsewhere. */
   dataDir?: string;
+  /** The per-sign-in settings folder, kept across turns (it holds the login). Default: under `dataDir`, mode 0700. */
   loginDir?: (profile: string) => string;
+  /**
+   * The child's working folder (its `cwd`), made 0700 before each session and removed on close (LN-10, LN-16). The
+   * default is a neutral random name in the system temp folder, carrying no account name or thread id — the vendor
+   * puts the full cwd path into its own system text, which does not pass our filter, so it must say nothing of the
+   * owner. The `threadId` argument is ignored by the default for that reason.
+   */
   workDir?: (threadId: string) => string;
   /** Resolves an image blob to base64 for the SDK; omitted means images are left out of the prompt. */
   image?: (blob: string) => Promise<{ base64: string; mediaType: string } | null>;
@@ -90,6 +103,18 @@ export interface ClaudePlanOptions {
   reportLimit?: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
   /** Reports a bad or missing login to the breaker's sign-in cause (N17). Default: the L04 `breakers` table. */
   reportSignInLost?: (p: { provider: string; profile: string }, why: string) => void;
+  /**
+   * Reports that the login's billing is no longer certainly plan-only — a frame showed paid overage on, bought credits
+   * are required, or a different account answered (LN-4). Default: hold the sign-in at the L04 breaker, so the next
+   * turn's resolver passes the plan over and the bot falls to its next model with L40's line.
+   */
+  reportBillingLapsed?: (p: { provider: string; profile: string }, why: string) => void;
+  /**
+   * Starts the vendor's own unmodified sign-in in the sign-in's settings folder (LN-3). It reads, copies and prints no
+   * token. Default: make the folder 0700 and hand the owner the exact command to run; a real spawn and a test stand-in
+   * both go here. Real sign-in waits for the owner, so the default performs none.
+   */
+  login?: (o: { loginDir: string }) => Promise<{ done: boolean; step: string }>;
   /** Fetches one pinned tarball's bytes; default is the guarded egress. Injected by the install test. */
   fetchTarball?: FetchTarball;
   /** The platform the pins are chosen for; default this Mac. Injected by the install test. */
@@ -138,7 +163,23 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
   const maxTurns = o.maxTurns ?? DEFAULT_MAX_TURNS;
   const dataDir = o.dataDir ?? '.xinu';
   const loginDir = o.loginDir ?? ((p: string): string => `${dataDir}/claude/logins/${p}`);
-  const workDir = o.workDir ?? ((t: string): string => `${dataDir}/claude/work/${t}`);
+  // A neutral random name in the system temp folder, with no account name or thread id in the path (LN-16): the vendor
+  // writes the whole cwd into its own system text, which does not pass our outbound filter, so the path must not carry
+  // anything of the owner. Made and removed per session by the runtime.
+  const workDir = o.workDir ?? ((): string => join(tmpdir(), `xinu-${randomBytes(9).toString('hex')}`));
+  const subscriptionProvider = o.subscriptionProvider ?? 'anthropic';
+  // The owner's sign-in (LN-3): make the settings folder 0700 and hand back the exact, unmodified step. We start no
+  // real sign-in and touch no token (R-147); the owner runs the vendor's own `/login` against this folder. A test, or
+  // a future real wiring, injects its own.
+  const login =
+    o.login ??
+    (async ({ loginDir: dir }: { loginDir: string }): Promise<{ done: boolean; step: string }> => {
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      return {
+        done: false,
+        step: `sign in by running the installed Claude Code with CLAUDE_CONFIG_DIR=${dir} and its own \`/login\`; it reads and writes only that folder`,
+      };
+    });
 
   return {
     name: 'claude-plan',
@@ -182,11 +223,20 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         ((p: { provider: string; profile: string }, why: string): void => {
           breakers.trip(planProfile(p), 'sign_in', why);
         });
+      // A billing lapse holds the sign-in at the breaker (the `limit` cause, the one that keys to the profile and holds
+      // it back), so the next turn's resolver passes the plan over and the bot falls to its next model (LN-4). When the
+      // owner turns overage back off the hold lapses and the lane is tried again, so it is self-healing.
+      const reportBillingLapsed =
+        o.reportBillingLapsed ??
+        ((p: { provider: string; profile: string }, why: string): void => {
+          breakers.trip(planProfile(p), 'limit', why);
+        });
       const admit: AdmitDeps = {
-        subscriptionProvider: o.subscriptionProvider ?? 'anthropic',
+        subscriptionProvider,
         allowed: o.allowed ?? ((chain, policy) => h.port('allowedChain')(chain, policy)),
-        // Refuse by default (unknown billing): the lane cannot prove plan-only with overage off on its own (A7, N1).
-        billing: o.billing ?? ((): BillingStatus => ({ planOnly: false, overageEnabled: false })),
+        // The owner's signed statement that this sign-in bills the plan with paid overage off (LN-4, A7). Without such a
+        // signed statement it stays unproven and admission refuses, so the lane never spends real dollars by surprise.
+        billing: o.billing ?? signedBilling(() => h.store),
       };
 
       const make = (): AgentRuntime => {
@@ -208,6 +258,22 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           image,
           reportLimit,
           reportSignInLost,
+          reportBillingLapsed,
+          // Pinned program version, checked on every `init` frame beside the digests (LN-12), and a cheap re-check of
+          // the installed tree before each child start, so a file changed since daemon start is caught (LN-14). The
+          // fast check guards the real installed tree, so it is skipped when a transport is injected (tests): there is
+          // no tree on disk to re-check, and `checkInstalledFast` would wrongly report "not installed".
+          programVersion: (o.pins ?? PINS).version,
+          ...(o.transport === undefined
+            ? {
+                checkInstalled: (): Promise<Ready> =>
+                  checkInstalledFast({
+                    dataDir,
+                    pins: o.pins ?? PINS,
+                    ...(o.platform === undefined ? {} : { platform: o.platform }),
+                  }),
+              }
+            : {}),
           ...(o.executable === undefined ? {} : { executable: o.executable }),
           ...(o.startupMs === undefined ? {} : { startupMs: o.startupMs }),
           ...(o.handoverMaxChars === undefined ? {} : { handoverMaxChars: o.handoverMaxChars }),
@@ -274,6 +340,16 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           const done = await status.install();
           return { runtime: 'claude', version: done.version, already: done.already, ready: status.ready() };
         },
+        handle: (_t, _q, _c, prepared) => ({ status: 200, response: prepared as Json }),
+      });
+      // `xinu models login claude-plan` reaches the lane here (LN-3). It makes the sign-in's settings folder 0700 and
+      // starts (or, by default, names) the vendor's own unmodified sign-in there; it reads, copies and prints no token.
+      mount<RouteInput, Json>('POST /runtime/login', {
+        prepare: async () => ({
+          runtime: 'claude',
+          provider: subscriptionProvider,
+          ...(await login({ loginDir: loginDir(subscriptionProvider) })),
+        }),
         handle: (_t, _q, _c, prepared) => ({ status: 200, response: prepared as Json }),
       });
     },

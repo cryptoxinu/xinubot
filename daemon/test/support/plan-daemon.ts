@@ -12,6 +12,9 @@
  * to pick the `runtime` lane, because nothing in the shipped planner selects it yet (audit N1); a test of the selection
  * itself leaves `force` off and configures a plan sign-in instead.
  */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { Run, RunPlan } from '../../src/engine/types.ts';
@@ -20,6 +23,7 @@ import { claudePlanModule } from '../../src/runtime/claude-plan/module.ts';
 import { mcpName } from '../../src/runtime/claude-plan/tool-server.ts';
 import type {
   SdkInitMessage,
+  SdkInitResult,
   SdkMessage,
   SdkResultMessage,
   SdkUserMessage,
@@ -123,6 +127,11 @@ export class ProbeSession implements SubscriptionSession {
     this.interrupts += 1;
     return Promise.resolve();
   }
+  // The probe signs in as one stable account across the run; a test of the login-swap lapse (LN-4) uses the fake
+  // transport, which can vary the account, not this whole-daemon probe.
+  initializationResult(): Promise<SdkInitResult> {
+    return Promise.resolve({ account: { uuid: 'probe-acct', email: 'owner@example.test' } });
+  }
   setModel(model: string | undefined): Promise<void> {
     this.setModelCalls.push(model);
     return Promise.resolve();
@@ -199,6 +208,10 @@ export async function planDaemon(
 ): Promise<PlanDaemon> {
   const probe = new PlanProbe(steps);
   const force = o.force ?? true;
+  // A real, writable temp root for the login and work folders the runtime makes (0700) and removes on close; kept out
+  // of the repo and cleaned up when the test ends.
+  const base = mkdtempSync(join(tmpdir(), 'xinu-plan-wd-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
   const d = await wholeDaemon(t, o.native ?? [], {
     ...(o.tools === undefined ? {} : { tools: o.tools }),
     swap: (m) => {
@@ -208,6 +221,8 @@ export async function planDaemon(
           subscriptionProvider: 'fake',
           // A properly set-up plan login: billable on the plan, overage off. (The default refuses; audit N1.)
           billing: () => ({ planOnly: true, overageEnabled: false }),
+          loginDir: (p) => join(base, 'login', p),
+          workDir: (thread) => join(base, 'work', thread),
         });
       if (force && m.name === 'agent-loop') return forceLane(m);
       return m;

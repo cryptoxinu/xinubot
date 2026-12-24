@@ -55,6 +55,11 @@ export interface TransportOptions {
   hooks: Record<string, never>;
   agents: Record<string, never>;
   permissionMode: 'default';
+  /**
+   * The SDK writes each conversation to a transcript (`projects/…/<id>.jsonl`) in the settings folder unless this is
+   * false; the daemon's history is the one truth, so no session is kept on disk (LN-10). The lane always sets false.
+   */
+  persistSession: false;
   includePartialMessages: true;
   maxTurns: number;
   /** A clean environment with no `ANTHROPIC_API_KEY`, so the turn draws from the plan. */
@@ -72,6 +77,24 @@ export interface SdkInitMessage {
   model: string;
   tools: string[];
   mcp_servers: { name: string; status: string }[];
+  /** The Claude Code version running the session's turns (`claude_code_version`); pinned-version check (LN-12). */
+  version?: string;
+}
+
+/** The identity of the signed-in account, from the account block. Used to catch a swap to another login (LN-4). */
+export interface SdkAccount {
+  uuid?: string;
+  email?: string;
+}
+
+/**
+ * What `query().initializationResult()` answers (SDKControlInitializeResponse): the account and the available models,
+ * read once at open — before the first message — as the early part of the readiness check (LN-2). The authoritative
+ * apiKeySource, tool list and MCP status arrive only in the `init` system frame, which the program emits after the
+ * first message, so the full check (`verifyInit`) runs on that frame.
+ */
+export interface SdkInitResult {
+  account: SdkAccount | null;
 }
 /** A non-init system frame (compaction boundary, status, mcp update). It is not an authoritative tool list. */
 export interface SdkSystemFrame {
@@ -83,9 +106,30 @@ export type SdkContentBlock =
   | { type: 'text'; text: string }
   | { type: 'tool_use'; id: string; name: string; input: JsonObject }
   | { type: 'image'; source: { type: 'base64'; media_type: string; data: string } };
+/**
+ * One of `SDKAssistantMessageError`: a sign-in or request error carried on the assistant frame itself. The failing
+ * result that follows can have `is_error: true` and NO `api_error_status`, so the assistant frame's `error` is the one
+ * reliable signal of a lost sign-in (LN-7). `authentication_failed`, `oauth_org_not_allowed` and `account_on_hold`
+ * mean the plan login is bad or gone; `billing_error` means a billing problem (lapse, LN-4).
+ */
+export type SdkAssistantError =
+  | 'authentication_failed'
+  | 'oauth_org_not_allowed'
+  | 'account_on_hold'
+  | 'billing_error'
+  | 'rate_limit'
+  | 'overloaded'
+  | 'invalid_request'
+  | 'model_not_found'
+  | 'server_error'
+  | 'max_output_tokens'
+  | 'cloud_credential_error'
+  | 'unknown';
 export interface SdkAssistantMessage {
   type: 'assistant';
   message: { content: SdkContentBlock[] };
+  /** Present when the turn failed on this frame; a sign-in error here is read even if the result carries no status. */
+  error?: SdkAssistantError;
 }
 export interface SdkStreamEvent {
   type: 'stream_event';
@@ -163,6 +207,8 @@ export interface SdkUserMessage {
 export interface SubscriptionSession {
   messages(): AsyncIterable<SdkMessage>;
   push(m: SdkUserMessage): void;
+  /** The early readiness check (account, models), resolved before the first message goes out (LN-2). */
+  initializationResult(): Promise<SdkInitResult>;
   interrupt(): Promise<void>;
   setModel(model: string | undefined): Promise<void>;
   close(): Promise<void>;

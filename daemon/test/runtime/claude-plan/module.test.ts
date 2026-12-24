@@ -3,7 +3,10 @@
  * ready with one, and strips any key that would bill a key from the child's environment (R-147).
  */
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
 import type { Host } from '../../../src/host.ts';
 import type { Logger } from '../../../src/log.ts';
 import { emptyRegistries, registeringAs } from '../../../src/registry.ts';
@@ -26,6 +29,10 @@ import {
 
 const EXPECTED = ['files', 'tool_search'].map(mcpName);
 const silentLog: Logger = { info: () => undefined, error: () => undefined };
+
+// A real, writable temp root so the runtime's login folder (made 0700 before open) stays out of the repo.
+const TMP_BASE = mkdtempSync(join(tmpdir(), 'xinu-plan-mod-'));
+after(() => rmSync(TMP_BASE, { recursive: true, force: true }));
 
 /** A no-op blob store: `jsonBlob().put` is the only surface the runtime reaches, and it writes nothing here. */
 function fakeBlobs(): unknown {
@@ -99,6 +106,7 @@ test('a key that would bill a key is stripped from the child environment (R-147)
       transport,
       baseEnv: { PATH: '/usr/bin', HOME: '/home/x', ANTHROPIC_API_KEY: 'sk-should-be-dropped' },
       billing: () => ({ planOnly: true, overageEnabled: false }),
+      dataDir: TMP_BASE,
     }),
     host,
   );

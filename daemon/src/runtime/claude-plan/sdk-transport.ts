@@ -17,6 +17,7 @@ import { pathToFileURL } from 'node:url';
 import { XinuError } from '../../errors.ts';
 import type { Json, JsonObject } from '@xinu/proto';
 import type {
+  SdkInitResult,
   SdkMcpServerConfig,
   SdkMessage,
   SdkToolResult,
@@ -46,8 +47,13 @@ type ZodRawShape = Record<string, ZodType>;
 type SdkToolDef = { readonly __sdkTool: unique symbol };
 type SdkServerHandle = { readonly __sdkServer: unique symbol };
 
+/** The account block of the SDK's initialization result; we read only the id to catch a swap to another login. */
+interface SdkInitRaw {
+  account?: { uuid?: string; email?: string } | null;
+}
 /** The async iterator the SDK's `query()` returns, plus the controls streaming-input mode adds. */
 interface SdkQuery extends AsyncIterable<SdkMessage> {
+  initializationResult(): Promise<SdkInitRaw>;
   interrupt(): Promise<unknown>;
   setModel(model: string | undefined): Promise<unknown>;
   close?(): void;
@@ -186,6 +192,19 @@ export async function createSdkTransport(entry: string): Promise<SubscriptionTra
         push: (m) => {
           inbox.push(m);
           wakeUp();
+        },
+        initializationResult: async (): Promise<SdkInitResult> => {
+          const raw = await q.initializationResult();
+          const account = raw.account ?? null;
+          return {
+            account:
+              account === null
+                ? null
+                : {
+                    ...(typeof account.uuid === 'string' ? { uuid: account.uuid } : {}),
+                    ...(typeof account.email === 'string' ? { email: account.email } : {}),
+                  },
+          };
         },
         interrupt: async () => void (await q.interrupt()),
         setModel: async (m) => void (await q.setModel(m)),
