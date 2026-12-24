@@ -1,8 +1,8 @@
 # Letting Xinu Bot ask Google and Microsoft
 
 For the owner. Done once, before the first Google or Microsoft 365 account is connected. About 15 minutes for Google
-and 10 for Microsoft; do only the one you use. Every step is also in the app, one at a time:
-Connections, Google, "Connect to Personal". This page is there to read first, or to do the steps at a big screen.
+and 20 for Microsoft, less with a work account; do only the one you use. Every step is also in the app, one at a time:
+Connections, Google, "Connect for Personal". This page is there to read first, or to do the steps at a big screen.
 
 ## Why it is needed
 
@@ -10,6 +10,9 @@ Google and Microsoft let a program ask for your mail and calendar only when they
 no company that could register it for everybody, so you register your own copy. The registration is a name on their
 side. It holds none of your mail, and nobody can sign in with it without you. You need it once: every further account,
 Work or Personal, uses the same one.
+
+Make **one registration for each installation** of Xinu Bot. Two that share one, and the same account, do not know of
+each other: removing the account in one ends it in the other.
 
 ## Google
 
@@ -34,13 +37,25 @@ When you sign in later, Google shows **"Google hasn't verified this app"**. That
 only programs that are offered to the public. Press "Advanced", then "Go to Xinu Bot". Google asks this once for
 each account. Up to 100 accounts can use one registration.
 
-An account of a company or a school can refuse programs that its administrator has not allowed. Xinu Bot then says so
-and gives you a text to send to the administrator.
+A company or a school can refuse programs that its administrator has not allowed. Google then says so on its own page,
+which does not lead back. Close it and press "My organisation did not allow it" in the app: you get a text to send to
+the administrator.
+
+Two things that look like a fault of Xinu Bot and are not:
+
+- Google deletes a registration that nobody has used for six months. It can be restored there for 30 days.
+- When you change the password of your Google account, sign-ins that may read Gmail end. Press "Sign in" on the
+  connection.
 
 ## Microsoft 365
 
-You need a Microsoft account that can open Microsoft's page for app registrations. A work account can usually do it. A
-purely personal one is asked to open a free Azure account first.
+You need a Microsoft account that can open Microsoft's page for app registrations. A work account can usually do it.
+Since June 2024 Microsoft wants every registration in a directory. A purely personal account has none, so it is asked to
+open a free Azure account first. That sign-up may ask for a payment card.
+
+**For a work account your administrator will probably have to allow Xinu Bot first**, before you can sign in with it.
+Most organisations do not let people allow a new program that reads mail by themselves. The app says so before the first
+work account and gives you a text to send. A private account needs nobody.
 
 1. Open <https://entra.microsoft.com> and there "App registrations"; the app opens this page directly. You see a list of
    apps, and it may be empty. Press "New registration".
@@ -66,9 +81,8 @@ account is touched and nothing is run in a terminal. If something is missing it 
 | Under "Redirect URI" the kind "Web" was chosen. | The address stands under "Web" | "Authentication", "Add a platform", "Mobile and desktop", `http://localhost` |
 | The address http://localhost is missing. | Step 3 was skipped | The same place |
 
-Two things the check cannot see, because Google tells them only at a sign-in. If the app was not published (step 6), the
-sign-in is lost after seven days. If one of the three services was not switched on (step 3), its part stays off after
-the sign-in. In both cases do the step, then press "Sign in" on the connection.
+One thing the check cannot see, because Google tells it only later: if the app was not published (step 6), the sign-in is
+lost after seven days. Do the step, then press "Sign in" on the connection.
 
 ## Afterwards
 
