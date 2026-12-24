@@ -22,6 +22,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   policy_items: { state: 'pending', kind: 'text_rule' },
   outward_text: { how: 'learned' },
   facts: { scope: 'owner' },
+  // The ledger is made again from these, and a line without its list of ids is none.
+  tombstones: { match: '{"refs":[]}' },
   // Text is kept of what was said, and a file of what was added: each has a row.
   wiki_sources: { kind: 'said', blob: null },
   tasks: { state: 'done' },

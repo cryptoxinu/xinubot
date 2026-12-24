@@ -9,6 +9,7 @@ import { type KeyBundle, deriveBundle } from '../../src/backup/recovery-key.ts';
 import { RestoreFiles } from '../../src/restore/journal.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { startDaemon } from './daemon-process.ts';
+import { Gone } from './fake-helper.ts';
 import { until } from './model-lab.ts';
 import type { NewMac } from './new-mac.ts';
 import type { ScriptedDevice } from './scripted-client.ts';
@@ -156,7 +157,10 @@ export async function tryRestore(
       continue;
     }
     const now = await Promise.race([
-      run.helper.call('daemon.restore_status', {}),
+      run.helper.call('daemon.restore_status', {}).catch((e: unknown) => {
+        if (e instanceof Gone) return null;
+        throw e;
+      }),
       run.ended.then(() => null),
     ]);
     const said = now as { journal: unknown } | null;

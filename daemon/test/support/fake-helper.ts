@@ -72,6 +72,13 @@ class Refusal extends Error {
   }
 }
 
+/** What waited for an answer when the daemon ended. */
+export class Gone extends Error {
+  constructor() {
+    super('the daemon is gone');
+  }
+}
+
 /** Speaks the lines of Xinu Host, so that the daemon is tested without a Mac. */
 export class FakeHelper {
   /** Every call that arrived, refused ones included. Of one for the vault only its name, as its values stay nowhere. */
@@ -105,7 +112,7 @@ export class FakeHelper {
     ours.setEncoding('utf8');
     ours.on('error', () => undefined);
     ours.on('close', () => {
-      for (const asked of this.#answers.values()) asked.reject(new Error('the daemon is gone'));
+      for (const asked of this.#answers.values()) asked.reject(new Gone());
       this.#answers.clear();
     });
     ours.on('data', (chunk: string) => {
@@ -139,7 +146,7 @@ export class FakeHelper {
   call<M extends HelperMethod>(method: M, params: HelperParams[M]): Promise<HelperResults[M]> {
     const id = this.#next++;
     return new Promise((resolve, reject) => {
-      if (this.#stream.destroyed) return reject(new Error('the daemon is gone'));
+      if (this.#stream.destroyed) return reject(new Gone());
       this.#answers.set(id, { resolve: resolve as (v: Json) => void, reject });
       this.raw(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
     });

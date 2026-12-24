@@ -214,6 +214,8 @@ export const FOLDERS: readonly FolderPlace[] = [
   ...[{ name: 'workspaces/' }, { name: 'quarantine/' }, { name: 'tmp/' }, { name: 'logs/', emptied: true }],
   // A copy of the database from before an update.
   { name: 'previous/', always: /\.db(?:-wal|-shm)?$/ },
+  // The copy that a daemon works on while an update waits for the owner. It is of use to that one alone.
+  { name: 'update/', always: /[/\\]listener[/\\]/ },
 ];
 /** What only clears as a whole, by its own switch. Older backups go by their own clock (L34). */
 export const WHOLE = ['profiles/', 'runtimes/', 'vm/', 'backup/', 'restore/', 'house/'];
