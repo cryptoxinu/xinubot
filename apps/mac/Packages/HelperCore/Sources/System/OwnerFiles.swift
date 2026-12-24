@@ -104,7 +104,9 @@ public struct OwnerFiles: Sendable {
     while acl_get_entry(list, next, &entry) == 0, let one = entry {
       next = ACL_NEXT_ENTRY.rawValue
       var (tag, rights) = (ACL_UNDEFINED_TAG, acl_permset_t(bitPattern: 0))
-      guard acl_get_tag_type(one, &tag) == 0, acl_get_permset(one, &rights) == 0 else { return true }
+      guard acl_get_tag_type(one, &tag) == 0, acl_get_permset(one, &rights) == 0 else {
+        return true
+      }
       if tag == ACL_EXTENDED_ALLOW, let rights, acl_get_perm_np(rights, ACL_READ_DATA) != 0 {
         return true
       }
@@ -170,7 +172,8 @@ public struct OwnerFiles: Sendable {
 
   private func absolute(_ path: String) throws -> String {
     let parts = path.split(separator: "/", omittingEmptySubsequences: false).dropFirst()
-    guard path.hasPrefix("/"), path == "/" || !parts.contains(where: { ["", ".", ".."].contains($0) }),
+    guard path.hasPrefix("/"),
+      path == "/" || !parts.contains(where: { ["", ".", ".."].contains($0) }),
       !path.utf8.contains(0)
     else { throw HelperFailure(.invalidArgument, "this is no whole path") }
     return path
