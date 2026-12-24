@@ -94,6 +94,26 @@ test('ladder.order: X goes to the vendor of X alone, and its posts are those tha
   );
 });
 
+test('ladder.order: X is not asked about more names than it takes', async (t) => {
+  const x = await webLab(t);
+  const w = await x.p.atWork();
+  x.list('xai-search', { billing: { acceptedMicro: 280_000 } });
+  x.search.answers('xai', [post(11)]);
+  // A call of a tool waits until the module has begun its work, and has its prices; the ladder does not.
+  await x.ask(w, 'before');
+  const { id: stepId } = w.ctx.beginStep({ kind: 'tool', tool: 'web_search' });
+  const ask = (names: number, words: string) => {
+    const from = Array.from({ length: names }, (_, i) => `name${i}`);
+    const opts = { runId: w.run.id, stepId, signal: AbortSignal.timeout(60_000), maxResults: 5, x: { from } };
+    const about = { runId: w.run.id, space: SPACE, kind: 'x' as const, query: words, words };
+    return x.p.port('ladder').ask({ ...about, opts });
+  };
+  const { tries: none } = await ask(21, 'one');
+  assert.match(none.find((s) => s.provider === 'xai-search')?.reason ?? '', /at most 20 names/);
+  assert.equal(x.search.hits('xai'), 0);
+  assert.equal((await ask(20, 'two')).answeredBy, 'xai-search');
+});
+
 test('ladder.tries: two a rung and five for the providers, also over repeated calls and a restart', async (t) => {
   const x = await webLab(t);
   let w = await x.p.atWork();

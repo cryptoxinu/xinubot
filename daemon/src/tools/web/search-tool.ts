@@ -8,7 +8,8 @@ import type { Store } from '../../store/index.ts';
 import { accountAnswer } from '../../web/accounts.ts';
 import type { Citations } from '../../web/citations.ts';
 import { SEARCH_TOOL, type Searches } from '../../web/history.ts';
-import { type Checked, checkQuery, wordsOf } from '../../web/query-check.ts';
+import type { AddressRecord } from '../../web/address-record.ts';
+import { type Checked, MAX_QUERY, checkQuery, wordsOf } from '../../web/query-check.ts';
 import { webResult } from '../../web/results.ts';
 import type { Answer, Freshness, Ladder, SearchOpts, SearchResult, Try, XPost } from '../../web/types.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
@@ -27,6 +28,7 @@ export interface SearchParts {
   store: () => Store;
   redactor: () => Redactor;
   labels: () => LabelStore;
+  addresses: Pick<AddressRecord, 'handles'>;
   ladder: Ladder;
   searches: Searches;
   citations: Citations;
@@ -55,11 +57,41 @@ const TIMEOUT_MS = 170_000;
 const MOST_CHARS = 50_000;
 
 export function searchTool(p: SearchParts): Tool {
-  /** What would leave, by the labels of this thread. */
-  const checked = (query: string, ctx: ToolContext): Checked & { secret: boolean } => {
-    const { text, hits } = p.redactor().redact(query, 'provider');
+  /** One text as it would leave, by the labels of this thread. */
+  const checked = (text: string, ctx: ToolContext, most = MAX_QUERY): Checked & { secret: boolean } => {
+    const redacted = p.redactor().redact(text, 'provider');
     const { labels } = p.labels().read(ctx.threadId);
-    return { ...checkQuery(text, { private: labels.private }), secret: hits.length > 0 };
+    return {
+      ...checkQuery(redacted.text, { private: labels.private, most }),
+      secret: redacted.hits.length > 0,
+    };
+  };
+
+  /**
+   * All that would leave. The names of people on X are free text as well: they pass the same checks and use up the same
+   * 200 signs, and beside private content only those go that the owner or a source gave.
+   */
+  const leaving = async (op: string, args: SearchArgs, ctx: ToolContext): Promise<Leaving> => {
+    const { from = [], since, until } = op === 'x_search' ? args : {};
+    const isPrivate = p.labels().read(ctx.threadId).labels.private;
+    const given = isPrivate && from.length > 0 ? await p.addresses.handles(ctx.threadId) : null;
+    const names = from.map((h) => h.replace('@', ''));
+    const seen = names.map((name) => ({ name, ...checked(name, ctx) }));
+    const good = seen.filter((h) => h.sent === h.name && (given?.has(h.name.toLowerCase()) ?? true));
+    const sent = [...new Set(good.map((h) => h.name))];
+    const q = checked(args.query, ctx, MAX_QUERY - sent.reduce((n, h) => n + h.length + 1, 0));
+    const contact = isPrivate ? [...new Set([...q.contact, ...seen.flatMap((h) => h.contact)])] : [];
+    return {
+      ...{ sent: q.sent, cut: q.cut, secret: q.secret || seen.some((h) => h.secret) },
+      leftOut: [...contact, ...(good.length < names.length ? ['handle'] : [])],
+      // Without the people it names it would be another question.
+      nobody: names.length > 0 && good.length === 0,
+      x: {
+        ...(sent.length === 0 ? {} : { from: sent }),
+        ...(since === undefined ? {} : { since }),
+        ...(until === undefined ? {} : { until }),
+      },
+    };
   };
 
   return {
@@ -101,14 +133,14 @@ export function searchTool(p: SearchParts): Tool {
       refuseLocalOnly(p.store(), p.labels(), ctx);
       if (await p.searches.deniedIn(ctx.runId, wordsOf(args.query), ctx.stepId))
         throw new XinuError('policy_blocked', 'this question was refused before, so it is not asked again');
-      const { sent } = checked(args.query, ctx);
+      const { sent, x } = await leaving(op, args, ctx);
       const places = p.listed(ctx.space, op === 'x_search' ? 'x' : 'web');
-      const names = places.map((x) => x.name).join(', ');
+      const names = places.map((s) => s.name).join(', ');
       const [first] = places;
       return {
-        ...{ ...none, payload: new TextEncoder().encode(`Search for: ${sent}`) },
+        ...{ ...none, payload: new TextEncoder().encode([`Search for: ${sent}`, ...limitsOf(x)].join('\n')) },
         subject: first === undefined ? null : { kind: 'site', origin: first.origin },
-        target: { query: sent, providers: places.map((x) => x.name) },
+        target: { query: sent, providers: places.map((s) => s.name), ...x },
         sink: { kind: 'listed_search', names, query: sent },
       };
     },
@@ -127,33 +159,26 @@ export function searchTool(p: SearchParts): Tool {
       if (before !== null)
         return webResult({ results: [], account: { state: 'refused', reason: before.reason } });
 
-      const { sent, cut, contact, secret } = checked(args.query, ctx);
-      const { labels } = p.labels().read(ctx.threadId);
+      const { sent, cut, secret, leftOut, nobody, x } = await leaving(op, args, ctx);
       const notes = {
         ...(cut ? { queryCut: true } : {}),
-        ...(labels.private && contact.length > 0 ? { leftOut: contact } : {}),
+        ...(leftOut.length > 0 ? { leftOut } : {}),
         ...(secret ? { secretLeftOut: true } : {}),
       };
       if (sent === '') return webResult({ results: [], ...notes, notSent: 'nothing was left to search for' });
-      const { from, since, until } = args;
-      for (const date of [since, until])
+      if (nobody)
+        return webResult({
+          ...{ results: [], ...notes },
+          notSent: 'none of these names was given by the owner or a source, so nobody was asked about them',
+        });
+      for (const date of [x.since, x.until])
         if (date !== undefined && Number.isNaN(Date.parse(date)))
           throw new XinuError('invalid_argument', 'there is no such date');
       const opts: SearchOpts = {
         ...{ runId: ctx.runId, stepId: ctx.stepId, signal: ctx.signal },
         maxResults: isX ? (args.maxPosts ?? 20) : (args.maxResults ?? 6),
         ...(args.freshness === undefined ? {} : { freshness: args.freshness }),
-        ...(isX
-          ? {
-              x: {
-                ...(from === undefined || from.length === 0
-                  ? {}
-                  : { from: from.map((h) => h.replace('@', '')) }),
-                ...(since === undefined ? {} : { since }),
-                ...(until === undefined ? {} : { until }),
-              },
-            }
-          : {}),
+        ...(isX ? { x } : {}),
       };
       const kind = isX ? 'x' : 'web';
       const answer = await p.ladder.ask({
@@ -168,6 +193,21 @@ export function searchTool(p: SearchParts): Tool {
     },
   };
 }
+
+interface Leaving {
+  sent: string;
+  cut: boolean;
+  secret: boolean;
+  leftOut: string[];
+  nobody: boolean;
+  x: { from?: string[]; since?: string; until?: string };
+}
+/** For the owner, who reads what would leave. */
+const limitsOf = ({ from, since, until }: Leaving['x']): string[] => [
+  ...(from === undefined ? [] : [`Only of: ${from.map((h) => `@${h}`).join(', ')}`]),
+  ...(since === undefined ? [] : [`From: ${since}`]),
+  ...(until === undefined ? [] : [`Until: ${until}`]),
+];
 
 async function shown(c: Citations, runId: string, a: Answer, isX: boolean): Promise<JsonObject> {
   const { retrievedAt } = a;

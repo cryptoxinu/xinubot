@@ -52,8 +52,12 @@ function digitOf(d: string): number {
 /**
  * What of a query may go to a listed search provider. The redactor has seen it before. In a private context an address,
  * a telephone number and eight digits in a row are taken out of it; nobody is asked (R-268).
+ * `most`: what is left of the limit, when something else of the question has used a part of it.
  */
-export function checkQuery(redacted: string, o: { private: boolean } = { private: true }): Checked {
+export function checkQuery(
+  redacted: string,
+  o: { private: boolean; most?: number } = { private: true },
+): Checked {
   const found = new Set<Contact>();
   const taken = (kind: Contact | null, text: string): string => {
     if (kind === null) return text;
@@ -67,8 +71,9 @@ export function checkQuery(redacted: string, o: { private: boolean } = { private
     .replaceAll(IN_A_ROW, (m) => taken('digits', m))
     .replaceAll(/\s+/g, ' ')
     .trim();
-  const cut = text.length > MAX_QUERY;
-  const sent = cut ? text.slice(0, MAX_QUERY).replace(/[\uD800-\uDBFF]$/, '') : text;
+  const most = o.most ?? MAX_QUERY;
+  const cut = text.length > most;
+  const sent = cut ? text.slice(0, most).replace(/[\uD800-\uDBFF]$/, '') : text;
   return { sent: /[\p{L}\p{N}]/u.test(sent) ? sent : '', cut, contact: [...found] };
 }
 

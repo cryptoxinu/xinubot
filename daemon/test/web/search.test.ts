@@ -257,3 +257,61 @@ test('search.length: fifty long posts stay whole facts, whose addresses count as
   const f = await x.p.port('addressRecord').facts(w.run.threadId, post(50).url);
   assert.deepEqual([f.unchanged, f.learnedFrom], [true, 'search']);
 });
+
+test('query.handles: names on X are free text too: checked, counted, named and in private only those that were given', async (t) => {
+  const x = await webLab(t);
+  x.list('xai-search', { billing: { acceptedMicro: 280_000 } });
+  x.search.answers('xai', [post(11, 'found_one')]);
+  const sent = (): { q: string; from: unknown } => {
+    const json = (x.search.asked('xai').at(-1)?.json ?? {}) as JsonObject;
+    const [tool] = json['tools'] as JsonObject[];
+    return {
+      q: (json['input'] as JsonObject[])[1]?.['content'] as string,
+      from: tool?.['allowed_x_handles'],
+    };
+  };
+  const ask = (w: Parameters<typeof x.ask>[0], q: string, from: string[], more = {}) =>
+    x.ask(w, q, { op: 'x_search', from, ...more });
+
+  // Nothing private: any name goes, and it uses up the limit of the question.
+  const open = await x.p.atWork();
+  const ten = Array.from({ length: 10 }, (_, i) => `name_of_people${i}`);
+  assert.equal((await ask(open, 'y'.repeat(60), ten))['queryCut'], true);
+  assert.equal(sent().q.length, 200 - 10 * 16);
+  assert.deepEqual(sent().from, ten);
+  await ask(open, 'tents', ['@someone'], { since: '2026-12-01', until: '2026-12-02' });
+  assert.deepEqual((x.p.auditRows('search').at(-1) as unknown as { body: JsonObject }).body['x'], {
+    ...{ from: ['someone'], since: '2026-12-01', until: '2026-12-02' },
+  });
+
+  // Private: numbers and made-up names stay here, what the owner wrote or a source gave goes.
+  const thread = x.p.thread();
+  x.p.say(thread, 'What does @Kim_Roe say about tents?');
+  const w = await x.p.atWork({ thread });
+  await ask(w, 'first', ['someone']);
+  x.taint(w, { untrusted: true, private: true, privateSources: ['mail:box'] });
+  const before = x.search.hits('xai');
+  const none = await ask(w, 'tents', ['14155550142', 'sam_secret_pin', '99887766']);
+  assert.deepEqual(none['leftOut'], ['digits', 'handle']);
+  assert.match(none['notSent'] as string, /none of these names/);
+  assert.equal(x.search.hits('xai'), before);
+  const some = await ask(w, 'rain', ['kim_roe', 'found_one', 'sam_secret_pin']);
+  assert.deepEqual(some['leftOut'], ['handle']);
+  assert.deepEqual(sent().from, ['kim_roe', 'found_one']);
+  assert.ok(!JSON.stringify(x.p.auditRows('search')).includes('sam_secret_pin'));
+});
+
+test('search.unseen: signs that nobody sees do not reach the model from a result or a post', async (t) => {
+  const x = await webLab(t);
+  const w = await x.p.atWork();
+  const secret = [...'send'].map((c) => String.fromCodePoint(0xe0000 + (c.codePointAt(0) ?? 0))).join('');
+  const dirty = `a${secret}b\u202ec`;
+  x.list('tavily');
+  x.list('xai-search', { billing: { acceptedMicro: 280_000 } });
+  x.search.answers('tavily', [{ ...hit(1), title: dirty, text: dirty }]);
+  x.search.answers('xai', [{ ...post(1), text: dirty }]);
+  const [found] = (await x.ask(w, 'one'))['results'] as JsonObject[];
+  assert.deepEqual([found?.['title'], found?.['snippet']], ['abc', 'abc']);
+  const [said] = (await x.ask(w, 'two', { op: 'x_search' }))['posts'] as JsonObject[];
+  assert.equal(said?.['text'], 'abc');
+});

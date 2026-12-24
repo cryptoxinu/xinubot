@@ -48,20 +48,28 @@ function isInWords(c: Case, site: string): boolean {
 export const sitesIn = (b: MessageBlock): Set<string> =>
   new Set(ownWords(b).flatMap((word) => siteOf(word) ?? []));
 
+/** What stands between two words. */
+export const BETWEEN = /[\s<>()[\]{}"“”„«»'’`,;|*]+/u;
+
 /** The words that are the owner's own. */
 export function ownWords(b: MessageBlock): string[] {
   if (b.type !== 'text') return [];
   const copied = (text: string): string[] => (/\s/.test(text.trim()) ? [] : [text.trim()]);
-  const words: string[] = [];
-  let own = b.text;
-  if (b.inputKind === 'pasted') words.push(...copied(b.text));
-  if (b.inputKind !== 'typed' && b.inputKind !== 'spoken') own = '';
-  for (const { start, end, kind } of b.ranges ?? []) {
-    if (kind === 'pasted') words.push(...copied(b.text.slice(start, end)));
-    own = own.slice(0, start) + ' '.repeat(own.slice(start, end).length) + own.slice(end);
+  const ranges = b.ranges ?? [];
+  const pasted = [
+    ...(b.inputKind === 'pasted' ? [b.text] : []),
+    ...ranges.filter((r) => r.kind === 'pasted').map((r) => b.text.slice(r.start, r.end)),
+  ].flatMap(copied);
+  if (b.inputKind !== 'typed' && b.inputKind !== 'spoken') return pasted;
+  // What is left between the ranges, in one pass however many there are.
+  const own: string[] = [];
+  let at = 0;
+  for (const { start, end } of ranges.toSorted((a, z) => a.start - z.start)) {
+    own.push(b.text.slice(at, Math.max(at, start)));
+    at = Math.max(at, end);
   }
-  words.push(...own.split(/[\s<>()[\]{}"“”„«»'’`,;|*]+/u));
-  return words;
+  own.push(b.text.slice(at));
+  return pasted.concat(own.join(' ').split(BETWEEN));
 }
 
 /** Endings that make a bare name a site, beside those of countries, which have two letters. */

@@ -59,6 +59,7 @@ export class Searches {
         body: {
           ...{ runId: q.runId, stepId: q.opts.stepId, space: q.space, question: digest(q.words) },
           ...{ rung, provider, kind: q.kind, query: q.query },
+          ...(q.opts.x === undefined ? {} : { x: { ...q.opts.x } }),
         },
       });
       return true;

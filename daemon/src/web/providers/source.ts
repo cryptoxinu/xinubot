@@ -2,6 +2,7 @@ import type { IncomingHttpHeaders } from 'node:http';
 import type { TokenUsage } from '../../models/types.ts';
 import type { Clock } from '../../ports.ts';
 import { XinuError } from '../../errors.ts';
+import { visible } from '../fetch/visible.ts';
 import { type Got, type Http, retryAfter } from '../http.ts';
 import {
   type Found,
@@ -129,7 +130,7 @@ export async function postJson(
 }
 
 const oneLine = (s: string, most: number): string => {
-  const line = s.replace(/\s+/g, ' ').trim();
+  const line = visible(s).replace(/\s+/g, ' ').trim();
   return line.length <= most ? line : `${line.slice(0, most - 1).replace(/[\uD800-\uDBFF]$/, '')}…`;
 };
 /** The results that have an address of the web, each once, in the order of the service. */

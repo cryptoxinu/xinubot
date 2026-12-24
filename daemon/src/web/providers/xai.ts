@@ -1,5 +1,6 @@
 import type { TokenUsage } from '../../models/types.ts';
 import type { Question, XPost } from '../types.ts';
+import { visible } from '../fetch/visible.ts';
 import {
   type Fields,
   type Source,
@@ -21,6 +22,8 @@ const DAY = 24 * 60 * 60_000;
 const MAX_TURNS = 2;
 /** The dearest answer among the vendor's examples: 44 posts and 3 profiles, with its tokens, rounded up to a cent. */
 const OFFERED_MICRO = 280_000;
+/** The vendor takes no more names at once. */
+const MOST_HANDLES = 20;
 /** A profile has no name among the units, and costs as much as two posts. */
 const POSTS_A_PROFILE = 2;
 const TEXT = 600;
@@ -53,6 +56,7 @@ function bodyOf(q: Question, maxPosts: number): string {
         ...(until === undefined ? {} : { to_date: nextDay(until) }),
       },
     ],
+    // Without `store: false` the vendor keeps the answer for 30 days.
     ...{ max_turns: MAX_TURNS, max_output_tokens: mostOutput(maxPosts), store: false },
   });
 }
@@ -82,7 +86,7 @@ function postsOf(answer: Fields, most: number): XPost[] {
       return [
         {
           ...{ url: `https://x.com/${author === '' ? 'i' : author}/status/${id}`, author },
-          text: textOf(p['text']).slice(0, TEXT),
+          text: visible(textOf(p['text'])).slice(0, TEXT),
           ...(Number.isNaN(at) ? {} : { at: new Date(at).toISOString() }),
         },
       ];
@@ -120,6 +124,8 @@ export const xaiSearch = (p: SourceParts): Source => ({
   async ready(q) {
     const key = await p.key(X_SEARCH);
     if (key === null) return { skip: 'no key' };
+    if ((q.opts.x?.from?.length ?? 0) > MOST_HANDLES)
+      return { skip: `it takes at most ${MOST_HANDLES} names` };
     const most = q.opts.maxResults;
     const body = bodyOf(q, most);
     return {

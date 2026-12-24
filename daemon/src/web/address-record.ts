@@ -1,6 +1,6 @@
 import type { Json, MessageBlock } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { addressIn, ownWords } from '../policy/named-sites.ts';
+import { BETWEEN, addressIn, ownWords } from '../policy/named-sites.ts';
 import type { AddressFacts } from '../policy/types.ts';
 import { Registry } from '../registry.ts';
 import type { BlobStore, Store } from '../store/index.ts';
@@ -31,6 +31,8 @@ export const registerLinks = (tool: string, fn: LinksOf): void => readers.add(to
 export interface AddressRecord {
   /** What the policy must know of an address in this thread (rules 25 to 27). */
   facts(threadId: string, url: string): Promise<AddressFacts>;
+  /** The names on X, in small letters, that the owner wrote or a source linked to in this thread. */
+  handles(threadId: string): Promise<ReadonlySet<string>>;
 }
 
 const MAX_URL = 2048;
@@ -50,15 +52,32 @@ export function plainAddress(url: string): URL | null {
   return u;
 }
 
-/** Every address that stands in a text, as it stands there. */
+/** Signs that end a sentence and no address. */
+const ENDS = new Set('.,;:!?*_…');
+/** By hand, from the back: a pattern would begin anew at each of a million dots. */
+function withoutEnd(s: string): string {
+  let end = s.length;
+  while (end > 0 && ENDS.has(s[end - 1] ?? '')) end -= 1;
+  return s.slice(0, end);
+}
+/** Every address that stands in a text, as it stands there. Its time grows with the text and no faster. */
 export function addressesIn(text: string): string[] {
   const found = text.match(/https?:\/\/[^\s<>"'`{}|\\^]+/gi) ?? [];
   return found.flatMap((x) => {
-    const plain = x.replace(/[.,;:!?*_…]+$/u, '');
     // `](address)`: what follows the bracket is no part of it.
-    const short = plain.replace(/[)\]].*$/u, '');
-    return [...new Set([plain, short])].filter((u) => u.length <= MAX_URL);
+    const bracket = x.slice(0, MAX_URL + 1).search(/[)\]]/);
+    const whole = x.length > MAX_URL ? [] : [withoutEnd(x)];
+    return [...new Set([...whole, ...(bracket < 0 ? [] : [x.slice(0, bracket)])])];
   });
+}
+/** Places of X that are nobody's name. */
+const NO_HANDLE = new Set('i home search explore intent share hashtag settings messages login'.split(' '));
+/** Whose page or post of X this is, in small letters. */
+function handleIn(url: string): string | null {
+  const u = URL.parse(url);
+  if (u === null || !/^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(u.hostname)) return null;
+  const name = (u.pathname.split('/', 2)[1] ?? '').toLowerCase();
+  return /^\w{1,15}$/.test(name) && !NO_HANDLE.has(name) ? name : null;
 }
 
 /** The address with its part behind the site as one text, in which a model can write. */
@@ -107,6 +126,16 @@ export class StoredAddresses implements AddressRecord {
       ...{ url, unchanged: nearest.composed === 0, siteGiven: true, composedLength: nearest.composed },
       ...{ ownerNamed: given.some((g) => g.from === 'owner'), learnedFrom: nearest.from, masked: false },
     };
+  }
+
+  async handles(threadId: string): Promise<ReadonlySet<string>> {
+    const messages = this.#store().readTx((r) =>
+      threadsAbove(r, threadId).flatMap((id) => messagesIn(r, id)),
+    );
+    const words = messages.filter((m) => m.own).flatMap((m) => m.blocks.flatMap(ownWords));
+    const typed = words.flatMap((w) => /^@?(\w{1,15})[.!?:…]{0,3}$/u.exec(w)?.[1]?.toLowerCase() ?? []);
+    const linked = (await this.#given(threadId)).flatMap((l) => handleIn(l.url) ?? []);
+    return new Set([...typed, ...linked]);
   }
 
   /** What stood in this thread since it was last emptied, and in those that gave it its task. */
@@ -170,8 +199,10 @@ export class StoredAddresses implements AddressRecord {
 }
 
 /** An address of the owner with a bracket or a comma in it, which the words are cut at. */
-const ownWhole = (text: string, words: readonly string[]): string[] =>
-  addressesIn(text).filter((url) => words.some((w) => w.length > 10 && url.startsWith(w)));
+export function ownWhole(text: string, words: readonly string[]): string[] {
+  const own = new Set(words);
+  return addressesIn(text).filter((url) => own.has(url.split(BETWEEN, 1)[0] ?? ''));
+}
 
 /** This thread first, then the one whose run gave it its task. */
 function threadsAbove(r: Reader, threadId: string): string[] {
