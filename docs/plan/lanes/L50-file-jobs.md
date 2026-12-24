@@ -152,7 +152,10 @@ left as `unknown` and removes their folders.
 17. **`pdf.to_images`** gives one picture for each page asked. Check: count and size.
 18. **`pdf.compare`** gives a report: pages added, removed and changed, with the changed text and both pictures. It
     makes no file. Its fixture check: a file compared with itself reports nothing, and each planted change is found.
-19. A signed PDF is refused by every kind that writes; an encrypted one by every kind.
+19. A PDF that a person has signed is refused by every kind that changes a page of it, and so is one whose publisher has closed
+    it against changes; the signature of a publisher on a blank form is no reason to refuse (L45 rule 26, `CHANGES.md` 509).
+    `pdf.pages` and `pdf.to_images` take any of them, and the result says that no signature is in it. An encrypted PDF is
+    refused by every kind.
 20. The route table is `daemon/src/file-jobs/routes.ts`, compiled into the build. A row is added only with its
     options schema, limits, effect, checker and a fixture the checker fails.
 
