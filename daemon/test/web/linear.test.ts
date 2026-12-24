@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ownWords } from '../../src/policy/named-sites.ts';
-import { addressesIn, ownWhole } from '../../src/web/address-record.ts';
+import { ownParts, ownWords } from '../../src/policy/named-sites.ts';
+import { addressesIn } from '../../src/web/address-record.ts';
 import { Citations } from '../../src/web/citations.ts';
 import { decoded } from '../../src/web/fetch/decode.ts';
-import { lifeOf } from '../../src/web/fetch/pipeline.ts';
+import { isOnlyLinks, lifeOf } from '../../src/web/fetch/pipeline.ts';
 import { charsetOf, isChallenge, kindOf } from '../../src/web/fetch/signals.ts';
+import { tagsIn } from '../../src/web/fetch/tags.ts';
 import { visible } from '../../src/web/fetch/visible.ts';
 import { resultsOf } from '../../src/web/providers/source.ts';
 import { isAllowed, rulesOf } from '../../src/web/robots.ts';
@@ -30,13 +31,24 @@ const HOSTILE: Record<string, string> = {
   ticks: fill('`a'),
   fences: fill('```'),
   metas: fill('<meta charset '),
+  'links that open': fill(']('),
+  tags: fill('<a '),
+  'tags of scripts': fill('<script '),
+  'scripts one after the other': fill('<script></script >'),
+  'values that open': fill('<a b=" '),
+  'ends of pictures': fill('</svg>', '<svg>'.repeat(5000)),
+  comments: fill('<!-- '),
   stars: fill('*a', 'user-agent: *\ndisallow: /', '$'),
   rules: fill('allow: /*a\n', 'user-agent: *\n'),
   ages: fill(' max-age =', 'max-age'),
 };
 const USES: Record<string, (s: string) => unknown> = {
   addressesIn,
-  'the words of the owner': (s) => ownWhole(s, ownWords({ type: 'text', text: s, inputKind: 'typed' })),
+  'the words of the owner': (s) => ownWords({ type: 'text', text: s, inputKind: 'typed' }),
+  'the parts of the owner': (s) =>
+    ownParts({ type: 'text', text: s, inputKind: 'typed' }).flatMap(addressesIn),
+  'only links': isOnlyLinks,
+  'the tags': (s) => [...tagsIn(s)].length,
   decoded: (s) => decoded(Buffer.from(s)),
   'signs of a challenge': (s) => isChallenge({}, s, null),
   'the kind': (s) => kindOf(s, Buffer.from(s)),
@@ -69,8 +81,4 @@ test('linear.addresses: what they find is what it was', () => {
     'https://c.example/d?e=1',
   ]);
   assert.deepEqual(addressesIn(`https://a.example/${'x'.repeat(3000)}`), []);
-  // An address that was pasted is not the owner's because a shorter one was typed.
-  assert.deepEqual(ownWhole('https://a.example/ https://a.example/other', ['https://a.example/']), [
-    'https://a.example/',
-  ]);
 });
