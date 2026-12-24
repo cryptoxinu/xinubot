@@ -1,6 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
-import type { Decision, ProposedAction } from '../policy/types.ts';
+import type { Decision, ProposedAction, Trace } from '../policy/types.ts';
 import type { Engine } from './engine.ts';
 import { faultAt } from './fault.ts';
 import { insert } from './freeze.ts';
@@ -39,20 +39,23 @@ export async function askAgain(
   a: Action,
   payload: Uint8Array,
   gen: NonNullable<Gen>,
-  why: { decision: Decision; reason: 'stricter' | 'duplicate_unresolved' },
+  why: { decision: Decision; trace: Trace | null; reason: 'stricter' | 'duplicate_unresolved' },
 ): Promise<never> {
-  const { decision, reason } = why;
+  const { decision, trace, reason } = why;
   FAULT: await faultAt('before_reask_commit');
   const next = e.store.tx((t) => {
     if (readAction(t, a.id).state !== 'approved') throw new XinuError('conflict', 'the action has moved on');
     e.fence.check(t, a, gen);
+    const isLast = decision.answer === 'block' || sentByEngine(a);
+    if (isLast) trace?.note(t, a.id);
     e.states.supersede(t, a.id, reason);
-    if (decision.answer === 'block' || sentByEngine(a)) return null;
+    if (isLast) return null;
     const now = e.clock.now();
-    return insert(e, t, {
+    const next = insert(e, t, {
       action: {
         ...{ runId: a.runId, stepId: a.stepId, tool: a.tool, operation: a.operation, machine: a.machine },
-        ...{ target: a.target, payload, facts: a.facts, labels: a.labels, decision, binding: a.binding },
+        ...{ target: a.target, payload, facts: a.facts, decision, binding: a.binding },
+        labels: trace?.labels ?? a.labels,
         ...{ epoch: a.epoch, expiresAt: now + (a.expiresAt - a.createdAt) },
         ...(a.intentId === undefined ? {} : { intentId: a.intentId }),
       },
@@ -60,6 +63,8 @@ export async function askAgain(
       ...(a.targetKey === undefined ? {} : { targetKey: a.targetKey }),
       ...(a.textDigest === undefined ? {} : { textDigest: a.textDigest }),
     });
+    trace?.note(t, next.id);
+    return next;
   });
   FAULT: await faultAt('after_reask_commit');
   if (decision.answer === 'block') throw new XinuError('policy_blocked', 'the policy now refuses this');

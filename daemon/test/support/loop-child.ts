@@ -26,6 +26,7 @@ import { serviceAt } from './counting-service.ts';
 import { DevAuditSink } from './dev-audit.ts';
 import { FakeGate, decision } from './fake-gate.ts';
 import { FakePolicy } from './fake-policy.ts';
+import { signed } from './engine-start.ts';
 import { fakeModule } from './fake-start.ts';
 import { Mortal } from './mortal.ts';
 import { endWithParent } from './orphan.ts';
@@ -302,17 +303,16 @@ function prepare(t: Tx): void {
     `INSERT OR IGNORE INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
      VALUES (?, 'personal', 'provider', 'A key', 'ok', 0, 1, 1, 1, ?, 0)`,
   ).run([PROVIDER, JSON.stringify({ provider })]);
-  const item = t.prepare(
-    `INSERT OR IGNORE INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
-     VALUES (?, ?, ?, ?, 'in_force', 'dev', 'sig', 0)`,
-  );
   const entry = {
     ...{ slug: 'fake', kind: 'model', dataClasses: ['public', 'personal', 'work'], trains: 'no' },
     ...{ models: [{ model: 'main', role: 'primary' }], profiles: { [PROVIDER]: true } },
   };
-  item.run(['entry', 'provider_entry', 'work/fake', JSON.stringify(entry)]);
-  for (const key of ['run', 'day', 'month', 'unattended_day', 'unattended_month'])
-    item.run([`limit-${key}`, 'limit', key, '{"ceilingMicro":100000000}']);
+  // The process before this one signed them with a key that ended with it, and enrolled that key.
+  if (t.prepare('SELECT 1 AS n FROM policy_items').get([]) === undefined) {
+    signed(t, { kind: 'provider_entry', key: 'work/fake', value: entry, at: 0 });
+    for (const key of ['run', 'day', 'month', 'unattended_day'])
+      signed(t, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at: 0 });
+  }
   if (t.prepare('SELECT 1 AS n FROM prices').get([]) === undefined)
     new PriceBook(() => store, clock).put(t, {
       ...NO_PRICE,

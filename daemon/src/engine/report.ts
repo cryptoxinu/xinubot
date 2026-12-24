@@ -1,6 +1,6 @@
 import type { Tx } from '../store/index.ts';
 import { type Limit, credit, systemLimits } from './budget.ts';
-import { policyItem } from './rows.ts';
+import { ceilingOf, narrowLimits } from '../policy/signed-items.ts';
 import type { UsageReport } from './types.ts';
 import { ALL, assumedFree, costBy, held, ofAutomation, ofBot, settled, shownTo } from './usage.ts';
 import { dayOf, dayStart, monthOf, ownerZone } from './zone.ts';
@@ -54,23 +54,14 @@ export function usageReport(r: Reader, now: number, deviceId?: string): UsageRep
 /** Those of the system, of each bot and of each automation. */
 function limitsInForce(r: Reader, now: number, zone: string): (Limit & { of?: string })[] {
   const day = dayOf(now, zone);
-  const keys = r
-    .prepare(
-      `SELECT DISTINCT key FROM policy_items WHERE kind = 'limit' AND state = 'in_force'
-         AND (key GLOB 'bot_day:*' OR key GLOB 'automation:*') ORDER BY key`,
-    )
-    .all()
-    .map((k) => String(k['key']));
-  const narrow = keys.flatMap((key): (Limit & { of: string })[] => {
+  const narrow = narrowLimits(r).flatMap((key): (Limit & { of: string })[] => {
     const name = key.startsWith('bot_day:') ? ('bot_day' as const) : ('automation' as const);
     const of = key.slice(name.length + 1);
     const [bot = '', slug = ''] = of.split('/');
-    const item = policyItem(r, 'limit', key) as { ceilingMicro?: unknown };
-    if (typeof item.ceilingMicro !== 'number') return [];
+    const ceiling = ceilingOf(r, key);
+    if (ceiling === null) return [];
     const money = name === 'bot_day' ? ofBot(bot) : ofAutomation(bot, slug);
-    return [
-      { name, of, scope: `${key}:${day.name}`, money: { ...money, period: day }, ceiling: item.ceilingMicro },
-    ];
+    return [{ name, of, scope: `${key}:${day.name}`, money: { ...money, period: day }, ceiling }];
   });
   return [...systemLimits(r, day, monthOf(now, zone)), ...narrow];
 }

@@ -12,7 +12,7 @@ import {
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
-import type { Decision, ProposedAction, StoredFacts } from '../policy/types.ts';
+import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { botCards } from './bot-cards.ts';
@@ -37,7 +37,6 @@ import {
   told,
   waiting,
 } from './outcome.ts';
-import type { Judge } from './policy-port.ts';
 import { type At, StepRecords } from './record.ts';
 import { type Tools, TOOL_MS } from './registry.ts';
 import { argsFault, argsText } from './schema.ts';
@@ -59,6 +58,9 @@ const HOUR_MS = 60 * 60_000;
 const CREDENTIAL_MS = 5 * 60_000;
 const MAX_LINE = 200;
 const SAFE_NAME = /^[\w.:-]{1,64}$/;
+
+/** What the executor needs of the policy engine. */
+export type Judge = Pick<Policy, 'evaluate' | 'refusalCode' | 'refusalText' | 'requestApproval'>;
 
 export interface ExecutorParts {
   clock: Clock;
@@ -299,7 +301,8 @@ export class Executor implements ToolExecutor {
       decision = await at.limits.run(() => policy().evaluate(p));
       if (decision.answer !== 'allow' && decision.answer !== 'ask') {
         const rule = decision.rules.at(-1)?.ruleId ?? 'unknown';
-        return refused(policy().refusalCode(decision), `this is not allowed (rule ${rule})`);
+        const why = policy().refusalText(decision) ?? `this is not allowed (rule ${rule})`;
+        return refused(policy().refusalCode(decision), why);
       }
     } catch (e) {
       if (e instanceof Stopped || e instanceof NeverBegun) return this.#unprepared(at, e, 'tools.policy');
@@ -346,7 +349,7 @@ export class Executor implements ToolExecutor {
 
   #newAction(j: { p: ProposedAction; binding: number; epoch: number; decision: Decision }): NewAction {
     const { runId, stepId, tool, operation, target, machine, payload, labels, intentId } = j.p;
-    const short = j.p.risks.includes('credential_tier1');
+    const short = j.p.risks.includes('credential_release');
     return {
       ...{ runId, stepId, tool, operation, target, machine, payload, facts: storedFacts(j.p) },
       ...{ labels: labels ?? NONE, decision: j.decision, binding: j.binding, epoch: j.epoch },
@@ -587,14 +590,3 @@ export class Executor implements ToolExecutor {
 
 /** Once an action has left, its row alone says what became of it. */
 const SENT: ReadonlySet<Action['state']> = new Set(['dispatched', 'unconfirmed', 'confirmed', 'failed']);
-
-/** What `actions.facts` keeps. The effect is among it, because the second judgement at dispatch asks for it (L06). */
-function storedFacts(p: ProposedAction): StoredFacts {
-  const facts: Record<string, unknown> = { ...p };
-  for (const k of NOT_FACTS) delete facts[k];
-  return facts as unknown as StoredFacts;
-}
-const NOT_FACTS = [
-  ...['runId', 'stepId', 'actionId', 'intentId', 'tool', 'operation', 'target', 'account', 'machine'],
-  ...['payload', 'labels', 'run'],
-];

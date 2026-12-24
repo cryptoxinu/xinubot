@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ModelRef } from '../../src/models/types.ts';
+import { modelsInForce } from '../../src/prompt/built-in-sources.ts';
 import { promptPart } from '../../src/prompt/parts.ts';
 import {
   BACKGROUND,
@@ -230,4 +231,22 @@ test('an empty answer is asked for once more, and a refusal is shown', async (t)
   await x.ask(thread, 'something good');
   const { history } = await x.context(thread);
   assert.ok(history.some((m) => wordsOf(m).includes('declined to answer')));
+});
+
+test('model.signed: an entry that the owner did not sign as it stands names no model', async (t) => {
+  const x = await loopLab(t, []);
+  assert.deepEqual(modelsInForce(x.store)?.primary, main());
+  const set = (column: string, value: string | null): void =>
+    x.tx((tx) => {
+      tx.prepare(`UPDATE policy_items SET ${column} = ? WHERE kind = 'provider_entry'`).run([value]);
+    });
+  const { value } = x.store.readTx((r) =>
+    r.prepare("SELECT value FROM policy_items WHERE kind = 'provider_entry'").get([]),
+  ) as { value: string };
+  set('value', value.replace('"model":"main"', '"model":"other"'));
+  assert.equal(modelsInForce(x.store), null);
+  set('value', value);
+  assert.deepEqual(modelsInForce(x.store)?.primary, main());
+  set('signature', null);
+  assert.equal(modelsInForce(x.store), null);
 });

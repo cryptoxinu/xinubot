@@ -1,7 +1,7 @@
-import { policyItem } from '../engine/rows.ts';
 import type { Run, RunPlan, RunPlanner } from '../engine/types.ts';
 import { ALL, spent } from '../engine/usage.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
+import { ceilingOf, runCeiling } from '../policy/signed-items.ts';
 import type { Clock } from '../ports.ts';
 import { modelsInForce } from '../prompt/built-in-sources.ts';
 import type { Store } from '../store/index.ts';
@@ -28,17 +28,13 @@ export class Planner implements RunPlanner {
 
   /** The owner's limit for a run, else the usual one, and never more than is left of the day. */
   #budget(): number {
-    return this.#store().readTx((r) => {
-      const ceiling = (key: string): number | null => {
-        const item = policyItem(r, 'limit', key) as { ceilingMicro?: unknown } | undefined;
-        return typeof item?.ceilingMicro === 'number' ? item.ceilingMicro : null;
-      };
-      const set = ceiling('run');
-      if (set !== null) return set;
-      const day = ceiling('day');
-      if (day === null) return SUGGESTED_MICRO;
-      const today = { ...ALL, period: dayOf(this.#clock.now(), ownerZone(r)) };
-      return Math.min(SUGGESTED_MICRO, Math.max(0, day - spent(r, today)));
-    });
+    return this.#store().readTx((r) =>
+      runCeiling(r, () => {
+        const day = ceilingOf(r, 'day');
+        if (day === null) return SUGGESTED_MICRO;
+        const today = { ...ALL, period: dayOf(this.#clock.now(), ownerZone(r)) };
+        return Math.min(SUGGESTED_MICRO, Math.max(0, day - spent(r, today)));
+      }),
+    );
   }
 }

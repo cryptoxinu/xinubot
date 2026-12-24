@@ -48,8 +48,9 @@ export class AuditTrail {
     });
   }
 
+  /** A log that was found changed (`broken`, L06) stays so, however many entries follow. */
   #works(t: Tx): void {
-    if (this.#e.health.isOk('audit')) return;
+    if (!this.#e.health.is('audit', 'critical')) return;
     this.#e.health.report(t, 'audit', 'ok');
     for (const id of openCards(t)) t.updateCard(id, { state: 'resolved', resolvedBy: null });
   }

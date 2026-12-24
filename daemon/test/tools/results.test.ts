@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
 import { XinuError } from '../../src/errors.ts';
 import type { DeferredSource } from '../../src/tools/types.ts';
-import { atWork } from '../support/engine-start.ts';
+import { atWork, signed } from '../support/engine-start.ts';
 import { decision } from '../support/fake-gate.ts';
 import { fakeModule } from '../support/fake-start.ts';
 import { fakeTool, textIn, toolStart, words } from '../support/tool-start.ts';
@@ -117,13 +117,7 @@ test('tool_search.labels: words of a stranger mark the context, those of a shipp
   );
   await w.end();
 
-  x.tx((tx) =>
-    tx
-      .prepare(
-        `INSERT INTO policy_items (id, kind, key, value, state, created_at) VALUES ('p', 'bot_permission', 'primary.tools.allow', '["mail"]', 'in_force', 0)`,
-      )
-      .run([]),
-  );
+  x.tx((tx) => signed(tx, { kind: 'bot_permission', key: 'primary.tools.allow', value: ['mail'], at: 0 }));
   w = await atWork(x);
   r = await x.call(w.ctx, 'tool_search', { op: 'search', query: 'calendar trains' });
   assert.deepEqual(names(textIn(r)), ['calendar.list']);

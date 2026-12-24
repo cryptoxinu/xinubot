@@ -2,27 +2,31 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { ApprovalBody, ApprovalCard } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
-import { type Host, type ModuleEntry, start } from '../../src/host.ts';
+import { type Host, start } from '../../src/host.ts';
 import { createLogger } from '../../src/log.ts';
 import { modules } from '../../src/modules.ts';
 import { NO_PRICE, PriceBook } from '../../src/models/prices.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { Mutations, mount } from '../../src/routes.ts';
 import type { DeltaSink } from '../../src/runtime/screen.ts';
+import { TOOL_CALL } from '../../src/tools/call.ts';
+import type { Tools } from '../../src/tools/registry.ts';
+import type { Tool } from '../../src/tools/types.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
 import type { OpenedStore } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
-import { DevAuditSink } from '../support/dev-audit.ts';
-import { FakeGate } from '../support/fake-gate.ts';
-import { FakePolicy } from '../support/fake-policy.ts';
+import { listFacts, registerFacts } from '../../src/policy/registries.ts';
+import { signed } from '../support/engine-start.ts';
 import { fakeModule } from '../support/fake-start.ts';
 import { until } from '../support/model-lab.ts';
 import { quickStore } from '../support/quick-store.ts';
-import { ScriptedProvider } from '../support/scripted-provider/script.ts';
+import { ScriptedProvider, type Turn } from '../support/scripted-provider/script.ts';
 import { wireServer } from '../support/scripted-provider/wire-server.ts';
+import { enrol, newNonce, newSigner } from '../support/signer.ts';
 import { DEVICE, NO_LABELS, tempRoot, typed } from '../support/temp-store.ts';
+import { factsOf, fakeTool } from '../support/tool-start.ts';
 import { messagesIn, refusalOf } from '../support/wire-check.ts';
 
 const THREAD = 'thr_00000000000000000000000000';
@@ -33,10 +37,7 @@ const ROUTE = 'POST /threads/{id}/messages';
  * The list of parts that the program itself starts, on a folder of its own, with its real clock, and a provider on
  * loopback that speaks a vendor's format. What L02 brings is a small part here: the route and the live text.
  */
-async function daemon(
-  t: TestContext,
-  change: (all: ModuleEntry[], store: () => OpenedStore) => ModuleEntry[],
-) {
+async function daemon(t: TestContext, turns: Turn[], tools: Tool[] = []) {
   const root = tempRoot(t);
   const dir = dataDir(root);
   const redactor = new PatternRedactor();
@@ -51,16 +52,7 @@ async function daemon(
           capabilities: ['cache'],
         },
       ],
-      turns: [
-        {
-          events: [
-            { text: 'I look for it.' },
-            { tool_call: { name: 'tool_search', args: { op: 'search', query: 'trains' } } },
-            { stop: 'tool_calls' },
-          ],
-        },
-        { events: [{ text: 'There is no tool for trains yet.', chunks: 6 }, { stop: 'end' }] },
-      ],
+      turns,
     },
     clock,
   );
@@ -77,6 +69,12 @@ async function daemon(
     wire(h) {
       host = h;
       h.provide('deltas', { push: (d) => void deltas.push({ ...d, seq: store.head().seq }) });
+      h.extend('toolRegistry', (r) => {
+        for (const tool of tools) {
+          r.register(tool);
+          registerFacts(tool.name, '*', []);
+        }
+      });
       mount<{ text: string }, { runId: string }>(ROUTE, {
         handle(tx, { text }) {
           const { runId } = tx.acceptOwnerMessage({
@@ -89,7 +87,7 @@ async function daemon(
   });
   const running = await start({
     ...{ clock, log },
-    entries: [...change(modules({ dir, redactor, keys }), () => store), { module: gateway }],
+    entries: [...modules({ dir, redactor, keys }), { module: gateway }],
     steps: {
       guard: () => void openDataDir(dir.root),
       helper: () => undefined,
@@ -103,6 +101,7 @@ async function daemon(
   });
   t.after(() => running.stop());
 
+  const phone = newSigner(DEVICE);
   store.tx((tx) => {
     tx.prepare(
       `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
@@ -121,17 +120,15 @@ async function daemon(
       `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
        VALUES (?, 'personal', 'provider', 'A key', 'ok', 0, 1, 1, 1, ?, 0)`,
     ).run([ACCOUNT, JSON.stringify({ provider })]);
-    const item = tx.prepare(
-      `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
-       VALUES (?, ?, ?, ?, 'in_force', 'dev', 'sig', ?)`,
-    );
+    enrol(tx, phone, { at: clock.now(), kind: 'phone' });
     const entry = {
       ...{ slug: 'fake', kind: 'model', dataClasses: ['public', 'personal'], trains: 'no' },
       ...{ models: [{ model: 'main', role: 'primary' }], profiles: { [ACCOUNT]: true } },
     };
-    item.run(['entry', 'provider_entry', 'personal/fake', JSON.stringify(entry), clock.now()]);
+    const at = clock.now();
+    signed(tx, { kind: 'provider_entry', key: 'personal/fake', value: entry, at });
     for (const key of ['day', 'month'])
-      item.run([`limit-${key}`, 'limit', key, '{"ceilingMicro":100000000}', clock.now()]);
+      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at });
     new PriceBook(() => store, clock).put(tx, {
       ...NO_PRICE,
       ...{ provider: 'fake', model: 'main', source: 'owner', validFrom: 0 },
@@ -141,8 +138,14 @@ async function daemon(
 
   const rows = (sql: string): Record<string, unknown>[] => store.readTx((r) => r.prepare(sql).all([]));
   return {
-    ...{ script, server, deltas, lines, rows },
-    /** Sends a message as a device does, and waits for the end of its run. */
+    ...{ script, server, deltas, lines, rows, host, phone, store },
+    /** Waits until a run has ended, or waits for the owner. */
+    async settled(runId: string, but = 'queued'): Promise<string> {
+      const state = (): string => String(rows(`SELECT state FROM runs WHERE id = '${runId}'`)[0]?.['state']);
+      await until('the run rests', () => !['queued', 'running', but].includes(state()));
+      return state();
+    },
+    /** Sends a message as a device does, and waits until its run rests. */
     async ask(text: string): Promise<string> {
       const op = { deviceId: DEVICE, clientOpId: 'op', route: ROUTE, bodyDigest: 'd' } as const;
       const who = { deviceId: DEVICE, kind: 'phone', epoch: 1 } as const;
@@ -150,38 +153,24 @@ async function daemon(
       const { response } = await mutations.answer(op, { text }, who);
       const { runId } = response as { runId: string };
       host.port('engine').notify(THREAD);
-      const state = (): string => String(rows(`SELECT state FROM runs WHERE id = '${runId}'`)[0]?.['state']);
-      await until('the run ends', () => !['queued', 'running'].includes(state()));
-      return state();
+      return this.settled(runId);
     },
   };
 }
 
-function shown(d: Awaited<ReturnType<typeof daemon>>): JsonObject[] {
-  return d
-    .rows("SELECT seq, type, payload FROM events WHERE type LIKE 'message.%' ORDER BY seq")
-    .map((e) => ({ ...(JSON.parse(String(e['payload'])) as JsonObject), type: String(e['type']) }));
-}
+const TRAINS: Turn[] = [
+  {
+    events: [
+      { text: 'I look for it.' },
+      { tool_call: { name: 'tool_search', args: { op: 'search', query: 'trains' } } },
+      { stop: 'tool_calls' },
+    ],
+  },
+  { events: [{ text: 'There is no tool for trains yet.', chunks: 6 }, { stop: 'end' }] },
+];
 
 test('the started daemon answers a message in pieces, with one tool call, over a vendor’s format', async (t) => {
-  const d = await daemon(t, (all, store) => {
-    // Both stand-ins refuse everything until L06 is here; this judge allows the one tool that is asked for.
-    const gate = new FakeGate(store);
-    const policy = new FakePolicy(() => gate);
-    policy.allow('tool_search.search');
-    const judge = fakeModule('policy-of-the-test', {
-      core: true,
-      wire(h) {
-        h.provide('gate', gate);
-        h.provide('audit', new DevAuditSink());
-        h.provide('policy', policy);
-      },
-    });
-    return all.flatMap((e) => {
-      if (e.module.name === 'stand-ins') return [{ module: judge }];
-      return e.module.name === 'policy-stand-in' ? [] : [e];
-    });
-  });
+  const d = await daemon(t, TRAINS);
   assert.equal(await d.ask('Is there a tool for trains?'), 'succeeded', d.lines.slice(-8).join(''));
   d.script.check();
 
@@ -210,13 +199,60 @@ test('the started daemon answers a message in pieces, with one tool call, over a
   assert.doesNotMatch(d.lines.join(''), /trains|I look for it|a-key-of-the-test/);
 });
 
-test('the daemon as it ships today answers too, and its stand-in for the policy blocks the tool', async (t) => {
-  const d = await daemon(t, (all) => all);
-  assert.equal(await d.ask('Is there a tool for trains?'), 'succeeded', d.lines.slice(-8).join(''));
+test('the started daemon asks before an effect outside, and does it once after the signed yes of the owner', async (t) => {
+  const payload = new TextEncoder().encode('See you at noon');
+  const post = fakeTool(
+    'post',
+    { send: { effect: 'external_effect' } },
+    { facts: () => Promise.resolve(factsOf({ target: { to: 'the board' }, payload })) },
+  );
+  const turns: Turn[] = [
+    { events: [{ tool_call: { name: 'post', args: { op: 'send', text: 'hi' } } }, { stop: 'tool_calls' }] },
+    { events: [{ text: 'It is sent.' }, { stop: 'end' }] },
+  ];
+  const d = await daemon(t, turns, [post]);
+  assert.equal(await d.ask('Tell them.'), 'needs_owner', d.lines.slice(-8).join(''));
+  assert.equal(post.ran.length, 0);
+  const [card] = d.rows(
+    "SELECT action_id, run_id, body FROM cards WHERE kind = 'approval' AND state = 'open'",
+  );
+  const shown = JSON.parse(String(card?.['body'])) as ApprovalCard;
+  assert.equal(shown.payload, 'See you at noon');
+
+  const [actionId, a] = [String(card?.['action_id']), d.rows('SELECT digest FROM actions')[0]];
+  const body: ApprovalBody = {
+    ...{ v: 1, kind: 'approval', actionId, digest: String(a?.['digest']), decision: 'once' },
+    ...{ expiresAt: shown.expiresAt, epoch: shown.epoch, policyVersion: shown.policyVersion },
+    ...{ deviceId: DEVICE, nonce: newNonce() },
+  };
+  const authority = d.phone.authority('approval', body);
+  d.store.tx((tx) =>
+    d.host.port('decision').decide(tx, { deviceId: DEVICE, actionId, decision: 'once', authority }),
+  );
+  const ended = await d.settled(String(card?.['run_id']), 'needs_owner');
+  assert.equal(ended, 'succeeded', d.lines.slice(-8).join(''));
   d.script.check();
-  const [step] = d.rows("SELECT status FROM steps WHERE kind = 'tool'");
-  assert.equal(step?.['status'], 'failed');
-  const result = messagesIn(d.server.calls().at(-1) ?? { body: '' }).at(-1);
-  assert.match(JSON.stringify(result), /policy_blocked/);
-  assert.equal(shown(d).at(-1)?.['type'], 'message.created');
+  assert.equal(post.ran.length, 1);
+  assert.deepEqual(
+    d.rows('SELECT state FROM actions').map((r) => r['state']),
+    ['confirmed'],
+  );
+  const kinds = d.rows('SELECT kind FROM audit_log ORDER BY n').map((r) => r['kind']);
+  for (const kind of ['decision', 'approval', 'dispatch', 'receipt'])
+    assert.ok(kinds.includes(kind), `${kind} of ${kinds.join()}`);
+  assert.deepEqual(d.host.port('auditLog').verify(), { ok: true });
+});
+
+test('registry.list: every operation that the daemon ships with says which facts it states', async (t) => {
+  const d = await daemon(t, []);
+  const described = listFacts();
+  // It is judged as the tool that it names, and never by itself.
+  const tools = (d.host.port('toolRegistry') as Tools).all().filter((x) => x.name !== TOOL_CALL);
+  assert.ok(tools.length > 0);
+  for (const { name, operations } of tools)
+    for (const operation of Object.keys(operations))
+      assert.ok(
+        described.some((f) => f.tool === name && (f.operation === '*' || f.operation === operation)),
+        `${name}.${operation}`,
+      );
 });

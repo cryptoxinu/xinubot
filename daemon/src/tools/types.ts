@@ -2,7 +2,7 @@ import type { Effect, ErrorCode, Json, JsonObject, Labels, Needs, Origin, Receip
 import type { Action, RunContext } from '../engine/types.ts';
 import type { ContentBlock, JSONSchema } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
-import type { ProposedAction } from '../policy/types.ts';
+import type { LabelStore as PolicyLabels, ProposedAction } from '../policy/types.ts';
 import type { BlobStore, Tx } from '../store/index.ts';
 
 export type DataFlags = { readsPrivate: boolean; returnsUntrusted: boolean };
@@ -178,13 +178,8 @@ export interface ToolRegistry {
   addSource(s: DeferredSource): void;
 }
 
-/** The only writer of `threads.labels` and `threads.taint_sources`. */
-export interface LabelStore {
-  /** Union; notes the step that first set each label. */
-  add(t: Tx, threadId: string, l: Labels, stepId: string): void;
-  read(threadId: string): { labels: Labels; sources: { stepId: string; tool: string; label: string }[] };
-  /** `carried`: what a new session starts with; nothing for a reset. */
-  startSession(t: Tx, threadId: string, carried: Labels): void;
+/** What the agent loop needs of the labels beside what the policy engine reads (`policy/types.ts`). */
+export interface LabelStore extends PolicyLabels {
   /** Adds what marks another thread, each label with the step that set it there. For a child, of its parent's. */
   inherit(t: Tx, threadId: string, from: string): void;
 }

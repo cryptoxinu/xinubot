@@ -18,6 +18,7 @@ import type { OpenedStore } from '../../../daemon/src/store/index.ts';
 import { DevAuditSink } from '../../../daemon/test/support/dev-audit.ts';
 import { FakeGate } from '../../../daemon/test/support/fake-gate.ts';
 import { FakePolicy } from '../../../daemon/test/support/fake-policy.ts';
+import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { fakeModule, fakeStart } from '../../../daemon/test/support/fake-start.ts';
 import { quickStore } from '../../../daemon/test/support/quick-store.ts';
 import { DEVICE, NO_LABELS, typed } from '../../../daemon/test/support/temp-store.ts';
@@ -153,19 +154,15 @@ export async function playTrace(
   const model = spec.roles?.main ?? (await suggested(store, slug));
   if (model === undefined) throw new XinuError('not_found', `${slug} offers no model for a conversation`);
   store.tx((tx) => {
-    const item = tx.prepare(
-      `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
-       VALUES (?, ?, ?, ?, 'in_force', 'dev_1', 'sig', ?)`,
-    );
+    const at = clock.now();
     // In a folder that is gone afterwards, for a text that is invented: no owner has said anything about a provider here.
     const entry = {
       ...{ slug, kind: 'model', dataClasses: ['public', 'personal'], trains: 'no' },
       models: [{ model, role: 'primary' }],
     };
-    item.run([newId('act'), 'provider_entry', `personal/${slug}`, JSON.stringify(entry), clock.now()]);
-    const ceiling = JSON.stringify({ ceilingMicro: o.capMicro });
+    signed(tx, { kind: 'provider_entry', key: `personal/${slug}`, value: entry, at });
     for (const limit of ['run', 'day', 'month'])
-      item.run([newId('act'), 'limit', limit, ceiling, clock.now()]);
+      signed(tx, { kind: 'limit', key: limit, value: { ceilingMicro: o.capMicro }, at });
   });
 
   /** Sends one message and waits for the end of its run; answers how it ended. */

@@ -668,7 +668,8 @@ session's flags. A fresh session starts from the labels of its digest and the tw
     destination conversation.
   - Any other sink (text typed into a page, an argument to a connector call outside the space's accounts) is a
     disclosure when the context is both `private` and `untrusted`, and the prompt names what goes where. In a context
-    that is only `private` it is allowed and logged.
+    that is only `private` it is allowed and logged; in one that is only `untrusted` typed text has the limits of a
+    composed address and asks once beyond them.
 - **Addresses.** An address that came unchanged from the owner, a search result, or a page, mail, message or file
   already read is never tightened, and a new site is not a case of its own. One the model composed or altered is allowed
   in a trusted context, and logged when the context is `private`. In an `untrusted` context it never asks: it runs

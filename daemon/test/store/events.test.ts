@@ -105,7 +105,9 @@ test('audit_log.append_only: only body and salt can change, for the purge', (t) 
     for (const c of ['n', 'prev_hash', 'hash', 'kind', 'body_digest', 'at', 'created_at']) {
       assert.throws(() => db.exec(`UPDATE audit_log SET ${c} = ${c}`), /append-only/, c);
     }
-    db.exec(`UPDATE audit_log SET body = '{}', salt = ''`);
+    // A purge leaves its marker, and nothing else can stand in the place of what was done.
+    assert.throws(() => db.exec(`UPDATE audit_log SET body = '{}', salt = ''`), /append-only/);
+    db.exec(`UPDATE audit_log SET body = '{"purged":"tmb_1"}', salt = ''`);
   });
 });
 

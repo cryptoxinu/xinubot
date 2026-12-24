@@ -1,20 +1,19 @@
 import { intentOf } from '../engine/module.ts';
-import { policyItem } from '../engine/rows.ts';
 import type { Host } from '../host.ts';
+import { registerFacts } from '../policy/index.ts';
+import { names, toolsOf } from '../policy/settings.ts';
 import type { Store } from '../store/index.ts';
 import { toolCall } from './call.ts';
 import { Executor } from './executor.ts';
 import { ThreadLabels } from './labels.ts';
 import type {} from './ports.ts';
 import { Tools } from './registry.ts';
-import { toolSearch } from './search.ts';
+import { TOOL_SEARCH, toolSearch } from './search.ts';
 
-/** `<bot>.tools.allow`: the tools whose effects outside a bot may propose. Without it no tool is left out. */
+/** Whether this bot may propose such an effect outside, by the owner's list of its tools. Without it none is left out. */
 function mayUse(store: Store, bot: string, tool: string, operation: string): boolean {
-  const allowed = store.readTx((r) => policyItem(r, 'bot_permission', `${bot}.tools.allow`));
-  if (allowed === undefined) return true;
-  const server = tool.startsWith('mcp:') ? tool.split(':', 2).join(':') : tool;
-  return Array.isArray(allowed) && [tool, server, `${tool}.${operation}`].some((x) => allowed.includes(x));
+  const allowed = store.readTx((r) => toolsOf(r, bot));
+  return allowed === null || names(allowed, tool, operation);
 }
 
 /** The registry with its two own tools, the labels and the executor, on the ports of this host. In `wire` only. */
@@ -36,6 +35,8 @@ export function wireTools(h: Host): { tools: Tools; labels: ThreadLabels; execut
       },
     }),
   );
+  // It looks in the list of tools and tells nobody outside. `tool_call` is judged as the tool that it names.
+  registerFacts(TOOL_SEARCH, '*', []);
   const executor = new Executor({
     ...{ clock: h.clock, log: () => h.log, store, tools, labels, intent: intentOf },
     blobs: () => h.port('blobs'),

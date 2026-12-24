@@ -4,6 +4,7 @@ import type { Labels } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { ModelRef } from '../models/types.ts';
+import { itemsInForce } from '../policy/signed-items.ts';
 import type { Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import type { Tools } from '../tools/registry.ts';
@@ -34,16 +35,14 @@ type Role = (typeof ROLES)[number];
  * other providers take over when it fails, then the `background` ones.
  */
 export function modelsInForce(store: Store): BotModel | null {
-  const rows = store.readTx((r) =>
-    r
-      .prepare(
-        `SELECT value FROM policy_items WHERE kind = 'provider_entry' AND state = 'in_force' ORDER BY created_at, id`,
-      )
-      .all(),
-  );
+  // An entry that the owner did not sign names no model (SH-14).
+  const entries = store
+    .readTx((r) => itemsInForce(r, 'provider_entry'))
+    .filter((e) => e.trust === 'in_force')
+    .sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1));
   const found: Record<Role, ModelRef[]> = { primary: [], writing: [], background: [] };
-  for (const row of rows) {
-    const v = JSON.parse(String(row['value'])) as {
+  for (const { value } of entries) {
+    const v = value as {
       slug?: string;
       kind?: string;
       models?: { model?: string; role?: string }[];

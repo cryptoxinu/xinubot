@@ -1,16 +1,15 @@
 import type { ErrorCode } from '@xinu/proto';
-import type { ApprovalOutcome, Decision, ProposedAction } from '../../src/policy/types.ts';
-import type { Judge } from '../../src/tools/policy-port.ts';
+import type { ApprovalOutcome, Decision, Policy, ProposedAction } from '../../src/policy/types.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { type FakeGate, decision } from './fake-gate.ts';
 
 type Answer = Decision | ((p: ProposedAction) => Decision);
 
 /**
- * Stands for the policy engine (L06). It asks for everything that a test has not named with its tool and operation, so
+ * Stands for the policy engine where a test wants to say what is allowed. It asks for everything that a test has not named with its tool and operation, so
  * a test says what it lets through and nothing passes by accident.
  */
-export class FakePolicy implements Judge {
+export class FakePolicy implements Policy {
   /** By `<tool>.<operation>`. */
   readonly answers = new Map<string, Answer>();
   /** Everything that was judged. */
@@ -34,10 +33,22 @@ export class FakePolicy implements Judge {
   refusalCode(d: Decision): ErrorCode {
     return d.rules.some((r) => r.ruleId === 'address.use_search') ? 'use_search' : 'policy_blocked';
   }
+  refusalText(): string | null {
+    return null;
+  }
   requestApproval(p: ProposedAction): Promise<ApprovalOutcome> {
     return this.#gate().requestApproval(p);
   }
   verifyAndConsume(t: Tx, actionId: string): void {
     this.#gate().verifyAndConsume(t, actionId);
+  }
+  offer(): never {
+    throw new Error('the agent loop asks for no offer');
+  }
+  authority(): null {
+    return null;
+  }
+  askedMost(): null {
+    return null;
   }
 }

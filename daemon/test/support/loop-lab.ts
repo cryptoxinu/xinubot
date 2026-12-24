@@ -17,7 +17,7 @@ import { type RouteHandler, routes } from '../../src/routes.ts';
 import type { BlobStore } from '../../src/store/index.ts';
 import { readJson } from '../../src/tools/stored.ts';
 import type { LabelStore, Tool } from '../../src/tools/types.ts';
-import { type EngineOptions, type EngineTest, engineStart, queueRun, rest } from './engine-start.ts';
+import { type EngineOptions, type EngineTest, engineStart, queueRun, rest, signed } from './engine-start.ts';
 import { FakePolicy } from './fake-policy.ts';
 import { fakeModule } from './fake-start.ts';
 import { dayPrice } from './model-lab.ts';
@@ -104,7 +104,7 @@ export interface LoopOptions extends EngineOptions {
   signIns?: Record<string, number>;
 }
 
-/** The real store, engine, model layer and agent loop, with a scripted provider and a policy that asks. */
+/** The real store, engine, model layer and agent loop, with a scripted provider and, unless given, a policy that asks. */
 export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}): Promise<LoopTest> {
   const models = o.models ?? [MAIN, BACKGROUND];
   let x: EngineTest | null = null;
@@ -130,7 +130,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
   const stand = fakeModule('stand-ins-of-the-loop', {
     core: true,
     wire(h) {
-      h.provide('policy', policy);
+      if (o.policy === undefined) h.provide('policy', policy);
       h.provide('secretSource', { get: (name) => Promise.resolve(`key of ${name}`) });
       h.provide('deltas', { push: (d) => void deltas.push(d) });
       o.extend?.(h);
@@ -232,11 +232,9 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     if (worker === null) throw new Error('no worker');
     return worker.execute(ctx);
   };
-  let n = 0;
   y.allow = (space, slug, roles, more = {}) =>
     y.tx((tx) => {
       const key = `${space}/${slug}`;
-      tx.prepare("DELETE FROM policy_items WHERE kind = 'provider_entry' AND key = ?").run([key]);
       const entries = Object.entries(roles).map(([model, role]) => ({
         model,
         ...(role == null ? {} : { role }),
@@ -254,10 +252,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
         },
         ...more,
       };
-      tx.prepare(
-        `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
-         VALUES (?, 'provider_entry', ?, ?, 'in_force', 'dev_1', 'sig', ?)`,
-      ).run([`entry-${String(++n).padStart(4, '0')}`, key, JSON.stringify(value), y.clock.now()]);
+      signed(tx, { kind: 'provider_entry', key, value, at: y.clock.now() });
     });
   y.price = (provider, model, set = dayPrice(model)) => {
     const book = new PriceBook(() => y.store, y.clock);

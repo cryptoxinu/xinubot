@@ -99,6 +99,14 @@ test('action.transition_table', async (t) => {
     ["'UPDATE actions SET facts = ? WHERE id = ?'", false],
   ] as const)
     assert.equal(writesState.test(sql), found, sql);
+  // What the policy keeps on the row (0007): the offer, a decision that was judged again, and the times.
+  const policy = ['approvals', 'card-answers', 'trace', 'transitions'].map((f) => `policy/${f}.ts`);
+  const written = /UPDATE actions\s+SET (?:offer|decision|dispatched_at|confirmed_at) = /;
+  assert.deepEqual(filesWith(written), policy);
+  assert.deepEqual(
+    filesWith(/UPDATE actions/).filter((f) => !f.startsWith('engine/')),
+    policy,
+  );
   assert.deepEqual(filesWith(/INSERT INTO actions/), ['engine/freeze.ts']);
   assert.deepEqual(filesWith(/states\.(dispatch|dispatchWith|confirm|fail)\(/), ['engine/effects.ts']);
 });
