@@ -19,6 +19,7 @@ import { type BackupManifest, damaged, isNewer } from '../backup/manifest.ts';
 import type { SealedPlace, Worker } from '../backup/place.ts';
 import { type Check, isUnreadable, manifestOf, opens, setsThere } from '../backup/service.ts';
 import { blobName, inSet, readSetName } from '../backup/set.ts';
+import type { CopyFacts } from '../backup/snapshot.ts';
 import type { Whereabouts } from '../backup/whereabouts.ts';
 import { flushFolder } from '../bots/git/objects.ts';
 import { DISK_FLOOR } from '../engine/disk.ts';
@@ -78,7 +79,7 @@ export async function fetchSet(o: {
     throw new XinuError('not_found', 'this folder holds no backup', { reason: 'no_backup' });
   const m = await manifestOf(place, set);
   // Before anything large is fetched for nothing.
-  if (m.schemaVersion > shippedMigrations().length) isNewer();
+  if (m.schemaVersion > (shippedMigrations().at(-1)?.version ?? 0)) isNewer();
   const { claim } = await readHolder(place);
   const copy = await ledgerOf(place);
   mkdirSync(parts.blobs, { recursive: true, mode: 0o700 });
@@ -152,7 +153,7 @@ export async function fetchSnapshot(o: {
   clone(from.database, parts.database);
   clone(from.pack, parts.pack);
   const facts = await worker.do('clean', { path: parts.database });
-  if (facts.schemaVersion > shippedMigrations().length) isNewer();
+  if (hasUnknown(facts)) isNewer();
   for (const { sha256 } of facts.blobs) {
     const path = join(from.blobs, sha256);
     if (existsSync(path)) clone(path, join(parts.blobs, sha256));
@@ -172,6 +173,12 @@ export async function fetchSnapshot(o: {
   writeNew(parts.manifest, JSON.stringify(fetched));
   flushFolder(parts.blobs);
   flushFolder(files.staging);
+}
+
+/** The start would refuse it, after everything is in its place. */
+function hasUnknown({ migrations }: CopyFacts): boolean {
+  const known = new Set(shippedMigrations().map((m) => m.version));
+  return migrations.some((version) => !known.has(version));
 }
 
 /** What L33 leaves before an update. `about`: `{at}`. */
@@ -198,10 +205,13 @@ export async function verifyStaged(o: { worker: Worker; files: RestoreFiles }): 
   );
   const head = facts.auditHead.n === wanted.auditHead.n && facts.auditHead.hash === wanted.auditHead.hash;
   if (!same || !head || !audit.ok) damaged(audit.ok ? 'database' : 'audit log');
+  if (hasUnknown(facts)) isNewer();
   const named = new Set([...wanted.blobs, ...wanted.lost]);
   if (facts.blobs.length !== named.size || facts.blobs.some((b) => !named.has(b.sha256)))
     throw trouble('blob_missing');
-  const lost = [...f.lost];
+  // The owner knows of these, and has let them go.
+  const past = new Set(facts.letGo.filter((name) => wanted.lost.includes(name)));
+  const lost = f.lost.filter((l) => !past.has(l.plain));
   for (const sha256 of f.kept ? f.tried : []) {
     const path = join(parts.blobs, sha256);
     if ((await worker.do('digest', { path })) === sha256) continue;

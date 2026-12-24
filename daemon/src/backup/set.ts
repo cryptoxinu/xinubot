@@ -23,6 +23,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
   ...['model_choices', 'model_changes', 'views', 'view_revs', 'view_state'],
+  // The envelopes go as they are: neither a set nor its test can open one.
+  ...['vault_items', 'vault_versions', 'vault_takes', 'vault_kept', 'vault_files'],
 ]);
 
 /** Their rows are deleted in the copy. `blob`: the column with a file that the row holds a reference to. */

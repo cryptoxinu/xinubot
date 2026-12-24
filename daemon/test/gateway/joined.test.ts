@@ -29,6 +29,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'engine',
       'ledger',
       'backup',
+      'vault',
       'views',
       'gateway',
     ],

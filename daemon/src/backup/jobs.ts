@@ -236,14 +236,25 @@ export class Backups {
         t,
         'backup_file_lost',
         here.lost.filter(isNew).map((f) => ({ ...f, since: 0 })),
+        clock.now(),
       );
-      tellFiles(t, 'backup_file_damaged', here.toPutBack.filter(isNew));
+      tellFiles(t, 'backup_file_damaged', here.toPutBack.filter(isNew), clock.now());
       const all = [...here.lost, ...here.toPutBack].map((f) => f.sha256);
       const next = here.ofRun ? all : [...new Set([...told, ...all])];
       if (next.join() !== told.join()) noteTold(t, next, clock.now());
     });
   }
-  /** Of Xinu Host: the good copies from the destination take the place of the damaged files here. */
+  /** A file that waits for its good copy; what failed twice waits for the next run, or for the owner. */
+  #mayPutBack(): boolean {
+    const { toPutBack, inVain } = this.#p.runner.countHere();
+    return toPutBack > inVain;
+  }
+  /** Of Xinu Host: the owner gives up on so many files that are lost. */
+  async letGo(files: number): Promise<void> {
+    await this.#p.runner.letGo(files);
+    this.#say();
+  }
+  /** What each run does by itself, when the owner asks for it or an hour is over. */
   async putBack(): Promise<number> {
     const count = await this.#p.runner.putBack();
     this.#say();
@@ -292,6 +303,7 @@ export class Backups {
       const newest = this.#p.runner.sets().at(-1);
       const again = was !== null || this.#isOlder(DUE_MS) || (newest !== undefined && newest.damaged > 0);
       if (again || due) this.begin(due && !again ? 'pre_prune' : 'nightly');
+      else if (this.#mayPutBack()) this.beginPutBack();
     }
     this.#tell(at?.sameVolumeAsData === true);
   }
@@ -362,11 +374,19 @@ export class Backups {
     if (this.#isOlder(LATE_MS)) return 'late';
     return this.#isDamaged() ? 'damaged' : 'ok';
   }
-  /** The newest set lacks something, or this Mac does. */
+  #filesLost(): number {
+    return this.#p.runner.countHere().lost;
+  }
+  /** What the owner can help with: what could not be put back, and without the key all of it. */
+  #toPutBack(): number {
+    const { toPutBack, inVain } = this.#p.runner.countHere();
+    const why = this.#last();
+    return why === 'not_configured' || why === 'other_key' ? toPutBack : inVain;
+  }
+  /** The newest set lacks something, or this Mac does and cannot help itself. */
   #isDamaged(): boolean {
     const { runner } = this.#p;
-    const { lost, toPutBack } = runner.countHere();
-    return lost > 0 || toPutBack > 0 || (runner.sets().at(-1)?.damaged ?? 0) > 0;
+    return this.#filesLost() > 0 || this.#toPutBack() > 0 || (runner.sets().at(-1)?.damaged ?? 0) > 0;
   }
   #say(): void {
     const state = this.state();
@@ -389,7 +409,7 @@ export class Backups {
     const time = (key: string, at: number | null | undefined): object =>
       at === null || at === undefined ? {} : { [key]: at };
     const state = this.state();
-    const { lost, toPutBack } = runner.countHere();
+    const [lost, toPutBack] = [this.#filesLost(), this.#toPutBack()];
     return {
       state,
       ...time('lastGoodAt', good),

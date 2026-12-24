@@ -16,6 +16,7 @@ import { keyIdOf } from '@xinu/proto/keys';
 import { helperMethods, validateErrorBody } from '@xinu/proto/validators';
 import { FolderDestination } from '../../src/backup/folder-destination.ts';
 import { XinuError } from '../../src/errors.ts';
+import { FakeVault, VaultRefusal } from './fake-vault.ts';
 import { type HelperTransport, streamTransport } from '../../src/helper/transport.ts';
 import { swapFiles } from './swap-files.ts';
 
@@ -32,6 +33,8 @@ export interface FakeHelperOptions {
   secrets?: Record<string, string>;
   /** The folder that the owner chose for backups, and the data folder. */
   backup?: { root: string; data: string };
+  /** The vault of a Xinu Host that was there before. */
+  vault?: FakeVault;
   /** How long each answer waits. */
   delayMs?: number;
   /** The end of the helper; without it the fake makes a pair and `transport` holds the other one. */
@@ -69,9 +72,10 @@ class Refusal extends Error {
 
 /** Speaks the lines of Xinu Host, so that the daemon is tested without a Mac. */
 export class FakeHelper {
-  /** Every call that arrived, refused ones included. */
+  /** Every call that arrived, refused ones included. Of one for the vault only its name, as its values stay nowhere. */
   readonly calls: { method: string; params: Json }[] = [];
   readonly secrets: Map<string, string>;
+  readonly vault: FakeVault;
   readonly transport: HelperTransport;
   /** The owner says yes at the Mac only when this is over. */
   ownerThinks: Promise<void> = Promise.resolve();
@@ -86,6 +90,7 @@ export class FakeHelper {
 
   constructor(o: FakeHelperOptions) {
     this.#o = o;
+    this.vault = o.vault ?? new FakeVault();
     const [ours, theirs] = o.stream === undefined ? duplexPair() : [o.stream, null];
     this.#stream = ours;
     this.transport = streamTransport(() => {
@@ -149,7 +154,7 @@ export class FakeHelper {
       else waiting?.reject(validateErrorBody(data) ? new Refusal(data.code, data.message) : new Error('no'));
       return;
     }
-    this.calls.push({ method: str(method), params });
+    this.calls.push({ method: str(method), params: str(method).startsWith('vault.') ? null : params });
     if (this.#hung) return;
     if (this.#drop > 0) {
       this.#drop -= 1;
@@ -185,7 +190,7 @@ export class FakeHelper {
     this.#greeted = true;
     const namespace = name.slice(0, name.lastIndexOf('.'));
     if (
-      namespace !== 'system' &&
+      !['system', 'vault'].includes(namespace) &&
       !(namespace === 'backup' && this.#o.backup) &&
       this.#o.switches?.[namespace] !== true
     )
@@ -200,7 +205,24 @@ export class FakeHelper {
     if (namespace === 'system') return this.#system(method, params);
     if (namespace === 'backup' && this.#o.backup !== undefined)
       return this.#backup(this.#o.backup, method, str((params as JsonObject)['name'] ?? params['prefix']));
+    if (namespace === 'vault') return this.#vault(method, params);
     throw new Refusal('unsupported', `${name} is not in this build`);
+  }
+
+  #vault(method: HelperMethod, p: Json): Json {
+    try {
+      if (method === 'vault.seal')
+        return this.vault.seal(p as unknown as HelperParams['vault.seal']) as unknown as Json;
+      if (method === 'vault.put_back')
+        return this.vault.putBack(p as unknown as HelperParams['vault.put_back']);
+      if (method === 'vault.settle')
+        return this.vault.settle(p as unknown as HelperParams['vault.settle']) as unknown as Json;
+      if (method === 'vault.forget') return this.vault.forget(str((p as JsonObject)['item']));
+    } catch (e) {
+      if (e instanceof VaultRefusal) throw new Refusal(e.code, e.message);
+      throw e;
+    }
+    throw new Refusal('unsupported', `${method} is not in this build`);
   }
 
   #system(method: HelperMethod, p: JsonObject): Json | Promise<Json> {

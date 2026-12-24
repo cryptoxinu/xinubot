@@ -11,6 +11,7 @@ import {
   renameSync,
   rmSync,
   rmdirSync,
+  writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
@@ -223,6 +224,10 @@ export class WorkFiles {
   #oidOf({ at }: Replaced): string | null {
     const s = lstatSync(at);
     return s.isFile() && s.size <= MAX_BYTES ? oidOf('blob', bytesAt(at)) : null;
+  }
+  /** Puts other words into it, which are then what somebody wrote into it. */
+  reword({ at }: Replaced, text: string): void {
+    writeFileSync(at, text);
   }
   forget({ at, path }: Replaced): void {
     this.#drop(at, path);

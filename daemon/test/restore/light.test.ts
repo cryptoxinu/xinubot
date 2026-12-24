@@ -28,19 +28,21 @@ async function withFiles(t: TestContext) {
     const blocks = [...typed('Keep these'), ...files.slice(i, i + 10)] as unknown as Json;
     await d.phone.change('POST', `/threads/${await d.thread()}/messages`, { blocks });
   }
+  // The last that writes at its start: its prices.
+  await d.host.need('web');
   await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
   await rested(d);
   await d.host.port('backupService').idle();
   return { d, disk };
 }
 /** Every row but those that note the test itself. */
-const allRows = (d: WholeDaemon): string =>
-  JSON.stringify(
+const allRows = (d: WholeDaemon): Record<string, unknown[]> =>
+  Object.fromEntries(
     d
       .rows(
         "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT IN ('meta', 'audit_log', 'owner_state') ORDER BY 1",
       )
-      .map(({ name }) => [name, d.rows(`SELECT * FROM "${String(name)}"`)]),
+      .map(({ name }) => [String(name), d.rows(`SELECT * FROM "${String(name)}"`)]),
   );
 
 test('restore_test.isolated: the test runs the whole restore on a copy, which is gone after it, and touches nothing here', async (t) => {

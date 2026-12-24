@@ -2,6 +2,7 @@ import type { HealthChanged } from '@xinu/proto';
 import { putNotice } from '../engine/health.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { notePutBack, putBackSince } from './known.ts';
 import type { FilesHere } from './service.ts';
 import { dayInWords, inWords } from './whereabouts.ts';
 
@@ -68,6 +69,16 @@ const TEXTS = {
 } as const;
 export type NoticeCode = keyof typeof TEXTS;
 
+/** What came back by itself is no reason for a card, and one line of the next that is. */
+function tell(t: Tx, n: { code: string; text: string; threadId?: string }, now: number): boolean {
+  const back = putBackSince(t);
+  const [files, were] = back === 1 ? ['damaged file', 'was'] : ['damaged files', 'were'];
+  const line = back === 0 ? '' : ` ${back} ${files} ${were} put back from the backup.`;
+  if (putNotice(t, { ...n, text: `${n.text}${line}` }) === null) return false;
+  if (back > 0) notePutBack(t, 0, now);
+  return true;
+}
+
 /** One card for each time that something goes wrong: none when one was made since `since`. One from the future is none. */
 export function tellOnce(t: Tx, code: NoticeCode, since: number, now: number, more = ''): boolean {
   const there = t
@@ -76,7 +87,7 @@ export function tellOnce(t: Tx, code: NoticeCode, since: number, now: number, mo
     )
     .get([code, since, now]);
   if (there !== undefined) return false;
-  return putNotice(t, { code, text: `${TEXTS[code]}${more === '' ? '' : ` ${more}`}` }) !== null;
+  return tell(t, { code, text: `${TEXTS[code]}${more === '' ? '' : ` ${more}`}` }, now);
 }
 
 const NAMED_MOST = 3;
@@ -84,7 +95,7 @@ const NAMED_MOST = 3;
  * Says of damaged files which they are, each in the talk where it stands, so that no word of a talk leaves it and the
  * card goes with the talk. When there are many talks one card counts them.
  */
-export function tellFiles(t: Tx, code: FileNotice, files: FilesHere['toPutBack']): void {
+export function tellFiles(t: Tx, code: FileNotice, files: FilesHere['toPutBack'], now: number): void {
   if (files.length === 0) return;
   const zone = ownerZone(t);
   const open = t.prepare('SELECT 1 FROM threads WHERE id = ? AND archived_at IS NULL');
@@ -98,15 +109,16 @@ export function tellFiles(t: Tx, code: FileNotice, files: FilesHere['toPutBack']
     const text =
       code === 'backup_file_lost'
         ? `no backup has ${them}. Everything else is backed up.`
-        : `I still have ${them} from ${since}. Xinu Host can put ${them} back.`;
-    putNotice(t, {
+        : `I could not put ${them} back. The backup still has ${them} from ${since}. Open Xinu Host to try again.`;
+    const n = {
       ...{
         code,
         text: `${what[0]?.toUpperCase()}${what.slice(1)}${where} ${are} damaged on this Mac, and ${text}`,
       },
       ...(thread === null ? {} : { threadId: thread }),
-    });
+    };
+    tell(t, n, now);
   }
 }
-/** `backup_file_lost`: nobody has a good copy. `backup_file_damaged`: the backup has one. */
+/** `backup_file_lost`: nobody has a good copy. `backup_file_damaged`: the backup has one, and it did not go into place. */
 export type FileNotice = 'backup_file_lost' | 'backup_file_damaged';
