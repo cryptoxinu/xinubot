@@ -263,6 +263,22 @@ route for local apps that is different from reusing another product's login. The
 **Consequence.** Unattended jobs always run on API keys or local models, so each has a budget (D24). The provider
 library's own option to accept a subscription token is disabled in configuration and covered by a test.
 
+**Amended 2026-12-23 (L39, R-147).** Anthropic's own help article "Use the Claude Agent SDK with your Claude plan"
+(`support.claude.com/en/articles/15036540`, read 2026-12-23, notes dated 2026-10-07 and 2026-06-15) documents that the
+Claude Agent SDK and `claude -p`, signed in with a Claude plan, draw from the plan's subscription limits. This is the
+first-party route the audit position anticipated. The conservative core of D07 stands - **no proxy that imitates the
+API, no rewriting of billing, client-identity or user-agent headers, no reading, copying, storing or refreshing of the
+login token, no direct API call on a subscription login** - but one case is added: **Claude's own unmodified Claude Code,
+driven through the Agent SDK, may be the engine behind a bot in an attended, owner-initiated turn** (lane L39, behind the
+same `AgentRuntime` interface as the run's `runtime` lane, built-ins off, Xinu's tools through an in-process MCP server,
+every call through the policy engine). It draws from the plan and is refused if it would draw from a key (`apiKeySource` other than
+"none"). It is **not** used for unattended work: the Consumer Terms (`anthropic.com/legal/consumer-terms`, eff.
+2025-10-08) still bar automated "bot, script" access outside the explicit carve-out, and nothing read blesses unattended
+agent workloads on a subscription; those stay on API keys or the plan's monthly API credit (D24). This makes L39 a
+Phase-1 native-lane provider, distinct from L32's on-demand ACP runtime lane, which keeps Codex and Antigravity.
+Automatic switching **between two Claude plan logins** is refused (it edges onto the AUP bar on bypassing limits); a
+plan→plan move is a one-tap owner card (R-147, R-148).
+
 ## D08. A frozen, cached prompt prefix
 
 **Decision.** The request is laid out as tools, harness rules, owner profile, bot identity and voice card, bot memory,

@@ -8,6 +8,7 @@ import { modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
 import type { Redactor } from './ports.ts';
 import { agentLoopModule } from './runtime/module.ts';
+import { claudePlanModule } from './runtime/claude-plan/index.ts';
 import type { DataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
 import type { Health } from './works.ts';
@@ -28,6 +29,8 @@ export const modules = (o: {
   { module: helperModule(o), whenPaused: true },
   { module: modelsModule() },
   { module: agentLoopModule() },
+  // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
+  { module: claudePlanModule() },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },
