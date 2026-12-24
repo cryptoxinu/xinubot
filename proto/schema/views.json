@@ -44,6 +44,11 @@
         "oneOf": { "type": "array", "items": { "$ref": "#/$defs/Scalar" }, "maxItems": 50 },
         "atLeast": { "$ref": "#/$defs/Scalar" },
         "atMost": { "$ref": "#/$defs/Scalar" },
+        "control": {
+          "description": "The id of a control: rows whose field is what is chosen there. Nothing chosen: all.",
+          "type": "string",
+          "maxLength": 40
+        },
         "set": { "description": "Whether the field holds anything.", "type": "boolean" }
       }
     },
@@ -89,7 +94,7 @@
         "result": { "$ref": "#/$defs/Scalar" },
         "total": { "description": "What a progress is out of.", "type": "number" },
         "missing": { "description": "How many of the rows had no value.", "type": "integer", "minimum": 0 },
-        "unit": { "type": "string", "maxLength": 20 }
+        "unit": { "description": "The words after the number.", "type": "string", "maxLength": 60 }
       },
       "x-exactlyOne": ["rule", "from"]
     },
@@ -174,11 +179,20 @@
           "items": { "type": "string", "maxLength": 60 },
           "maxItems": 2000
         },
-        "rows": { "$ref": "#/$defs/BlockId" },
+        "rows": {
+          "description": "The id of the block whose rows are drawn.",
+          "type": "string",
+          "maxLength": 40
+        },
         "by": { "description": "With rows: the field that gives x.", "type": "string", "maxLength": 60 },
         "series": { "type": "array", "items": { "$ref": "#/$defs/Series" }, "maxItems": 5 },
         "unit": { "type": "string", "maxLength": 20 },
         "goal": { "type": "number" },
+        "range": {
+          "description": "The id of a choice whose options are spans, such as 1w, 3m or all.",
+          "type": "string",
+          "maxLength": 40
+        },
         "pick": {
           "description": "The x of the points that stand out.",
           "type": "array",
@@ -307,6 +321,10 @@
           "type": "array",
           "items": { "$ref": "#/$defs/ScorePart" },
           "maxItems": 8
+        },
+        "decides": {
+          "description": "The value the choice stands on: never cut, in any place.",
+          "type": "boolean"
         }
       }
     },
@@ -444,7 +462,16 @@
         "events": { "type": "array", "items": { "$ref": "#/$defs/CalendarEvent" }, "maxItems": 60 },
         "values": { "type": "array", "items": { "$ref": "#/$defs/DayValue" }, "maxItems": 366 },
         "max": { "description": "The value of the strongest tint.", "type": "number" },
-        "rows": { "$ref": "#/$defs/BlockId" },
+        "rows": {
+          "description": "The id of the block whose rows have the days.",
+          "type": "string",
+          "maxLength": 40
+        },
+        "field": {
+          "description": "With rows: the field that is the value of a day.",
+          "type": "string",
+          "maxLength": 60
+        },
         "marks": {
           "description": "The days with a dot, worked out by code.",
           "type": "array",
@@ -474,7 +501,8 @@
         "title": { "type": "string", "maxLength": 80 },
         "emoji": { "type": "string", "maxLength": 16 },
         "letters": { "type": "string", "maxLength": 4 },
-        "pick": { "type": "boolean" }
+        "pick": { "type": "boolean" },
+        "cells": { "description": "More values by name, for rules.", "x-json": true, "type": "object" }
       }
     },
     "Lane": {
@@ -569,6 +597,17 @@
         "route": { "description": "Joined by a line.", "type": "boolean" }
       }
     },
+    "Side": {
+      "description": "One side of a match.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "title": { "type": "string", "maxLength": 80 },
+        "score": { "$ref": "#/$defs/Scalar" },
+        "won": { "type": "boolean" }
+      }
+    },
     "TreeNode": {
       "description": "One box.",
       "type": "object",
@@ -580,7 +619,12 @@
         "detail": { "type": "string", "maxLength": 200 },
         "to": { "$ref": "#/$defs/RowId" },
         "round": { "type": "string", "maxLength": 60 },
-        "sides": { "type": "array", "items": { "type": "string", "maxLength": 80 }, "maxItems": 2 },
+        "sides": {
+          "description": "Who plays, in a cup.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Side" },
+          "maxItems": 2
+        },
         "done": { "type": "boolean" },
         "pick": { "type": "boolean" }
       }
@@ -978,7 +1022,7 @@
       "additionalProperties": false,
       "required": ["kind"],
       "properties": {
-        "kind": { "type": "string", "enum": ["paper", "not_checked", "as_of", "untrusted"] },
+        "kind": { "type": "string", "enum": ["paper", "not_checked", "untrusted"] },
         "text": { "type": "string", "maxLength": 600 }
       }
     },
@@ -993,6 +1037,10 @@
         "rev": { "type": "integer", "minimum": 1 },
         "title": { "type": "string", "maxLength": 80 },
         "aside": { "$ref": "#/$defs/Value" },
+        "asOf": {
+          "description": "When its data was read, set by code. The app works out the age from it.",
+          "$ref": "common.json#/$defs/Millis"
+        },
         "lead": { "$ref": "#/$defs/BlockId" },
         "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" }, "maxItems": 40 },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "maxItems": 24 },

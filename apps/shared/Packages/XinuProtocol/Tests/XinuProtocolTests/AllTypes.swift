@@ -118,6 +118,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "MediaBlock": MediaBlock.self,
   "Stop": Stop.self,
   "MapBlock": MapBlock.self,
+  "Side": Side.self,
   "TreeNode": TreeNode.self,
   "TreeBlock": TreeBlock.self,
   "DrawingShape": DrawingShape.self,
