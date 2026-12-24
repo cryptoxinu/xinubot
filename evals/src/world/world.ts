@@ -35,6 +35,7 @@ import { putSignIn } from '../../../daemon/test/support/sign-in.ts';
 import { tempRoot } from '../../../daemon/test/support/temp-store.ts';
 import { worldProgram } from './bundle.ts';
 import { MovableClock } from './clock.ts';
+import { flagsOf } from './cuts.ts';
 import type { Asked, Row, Stats, Told, WorldOptions } from './daemon-entry.ts';
 import { ACCOUNT } from './fixture-tools.ts';
 import { Outside } from './outside.ts';
@@ -78,7 +79,7 @@ export class DaemonRun {
       ...(s.fault === undefined ? {} : { XINU_FAULT: s.fault }),
       ...(s.fails === undefined ? {} : { XINU_FAULT_FAIL: s.fails }),
     };
-    this.child = spawn(process.execPath, [main, JSON.stringify(o)], {
+    this.child = spawn(process.execPath, [...flagsOf(o.plant), main, JSON.stringify(o)], {
       ...{ env, detached: s.leads === true, stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'ipc'] },
     });
     killOnEnd(t, this.child);

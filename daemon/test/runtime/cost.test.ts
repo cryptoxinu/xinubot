@@ -204,6 +204,10 @@ test('cost.chat_share, cost.day_plus: the chat of the normal day, and what two e
   assert.equal(sessions.filter((s) => Number(s['started_at']) >= midnight).length, 10);
   assert.ok(sessions.every((s) => s['reason'] !== 'compaction'));
   assert.ok(cost <= 2, String(cost));
+  // The provider keeps nothing for 20 minutes, so the first request of each burst reads nothing, and no other one does.
+  const bursts = day.sessions.reduce((n, s) => n + s.bursts.length, 0);
+  const cold = used.filter((u) => u.cachedRead === 0).length;
+  assert.equal(cold, bursts, `${cold} requests read nothing of what was kept, and ${bursts} should`);
 
   const { requests, short, long } = day.edits;
   const editsIn = async (at: string[]) => {

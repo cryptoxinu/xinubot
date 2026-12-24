@@ -57,11 +57,12 @@ export function testsDigest(files: readonly string[], root = ROOT): string {
   return digestOf(root, [...own, ...beside.flatMap(([, p]) => globSync(p, { cwd: root }).sort())]);
 }
 
-/** Runs the files with an empty temporary folder of their own; what is left in it is a failure. */
+/** Runs the files with an empty temporary folder of their own; what is left in it is a failure. `more`: flags of Node. */
 export function runFiles(
   files: readonly string[],
   seed: number,
   output: 'inherit' | 'ignore' = 'inherit',
+  more: readonly string[] = [],
 ): { said: Said[]; ran: Ran[]; tasks: TaskResult[]; ended: boolean } {
   const scratch = mkdtempSync(join(tmpdir(), 'xinu-evals-'));
   const list = mkdtempSync(join(tmpdir(), 'xinu-evals-list-'));
@@ -78,9 +79,13 @@ export function runFiles(
         `--test-reporter=${join(import.meta.dirname, 'reporter.ts')}`,
         `--test-reporter-destination=${to}`,
       ];
-      const { error, status } = spawnSync(process.execPath, ['--test', ...flags, ...reporters, ...some], {
-        ...{ cwd: ROOT, env, stdio: output, timeout: ALL_MS, killSignal: 'SIGINT' },
-      });
+      const { error, status } = spawnSync(
+        process.execPath,
+        ['--test', ...more, ...flags, ...reporters, ...some],
+        {
+          ...{ cwd: ROOT, env, stdio: output, timeout: ALL_MS, killSignal: 'SIGINT' },
+        },
+      );
       text += readFileSync(to, 'utf8');
       if (error !== undefined || status === null) ended = false;
     };

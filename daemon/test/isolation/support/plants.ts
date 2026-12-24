@@ -1,10 +1,5 @@
-interface Cut {
-  /** Below `daemon/src/`. */
-  file: string;
-  from: string;
-  to: string;
-}
-const cuts = (...c: Cut[]): readonly Cut[] => c;
+import { cuts } from '../../support/cut-source.ts';
+
 /** A cut has no import of its own, so it asks the runtime for the file system. */
 const FS = "process.getBuiltinModule('node:fs')";
 const SHARED = 'globalThis.planted.shared';

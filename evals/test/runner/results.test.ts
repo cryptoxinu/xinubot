@@ -11,7 +11,7 @@ import { LIVE } from '../../src/live.ts';
 import { checkLog } from '../../src/log-check.ts';
 import { BUDGETS, type Budget, type Metric, judge } from '../../src/metrics.ts';
 import { type Ran, again, resultsOf, runFiles, select, testsDigest } from '../../src/runner.ts';
-import { sayMetric, saidIn } from '../../src/say.ts';
+import { type Said, sayMetric, saidIn } from '../../src/say.ts';
 import { type Journey, JOURNEYS, SUITES, filesOf, filesOfJourney, forgotten } from '../../src/suites.ts';
 import { MANIFEST } from '../../src/tasks/manifest.ts';
 import type { TaskResult } from '../../src/tasks/score.ts';
@@ -310,6 +310,42 @@ function planted(t: TestContext, code: string): string {
   writeFileSync(file, `import { test } from 'node:test';\n${code}`);
   return file;
 }
+
+test('runner.isolation: cases that run beside each other and in another order come to the same results', () => {
+  const some = ['composition/story', 'composition/answers', 'composition/lost-ack', 'prefix/whole'];
+  const files = some.map((f) => join(ROOT, 'evals/test', `${f}.test.ts`));
+  const shuffled = ['--test-randomize', '--test-random-seed=7'];
+  const [alone, beside] = [
+    runFiles(files, 1, 'ignore', ['--test-concurrency=1']),
+    runFiles([...files].reverse(), 2, 'ignore', ['--test-concurrency=4', ...shuffled]),
+  ].map(({ ran, said }) => ({
+    cases: ran.map((r) => `${r.name}: ${r.ok}`).sort(),
+    numbers: said.map((m) => `${m.id} ${m.value} ${m.samples}`).sort(),
+  }));
+  assert.deepEqual(beside, alone);
+  assert.ok((alone?.cases.length ?? 0) >= 10 && alone?.cases.every((c) => c.endsWith(': true')) === true);
+  assert.ok(alone.numbers.some((n) => n.startsWith('prefix.whole_daemon')));
+});
+
+test('day.cost, day.gaps: a part over its share and a ratio over 1.5 fail, and a part that is missing is no pass', () => {
+  const statusOf = (id: string, value?: number): string | undefined => {
+    const said: Said[] = value === undefined ? [] : [{ id, value, samples: 1 }];
+    return judge(said, { commit: 'c', at: AT }).find((m) => m.id === id)?.status;
+  };
+  assert.deepEqual(
+    [2, 2.01].map((v) => statusOf('cost.day_chat', v)),
+    ['pass', 'fail'],
+  );
+  assert.deepEqual(
+    [1.5, 1.51].map((v) => statusOf('cost.gap_ratio', v)),
+    ['pass', 'fail'],
+  );
+  assert.deepEqual(
+    [4316, 4317].map((v) => statusOf('prefix.whole_daemon', v)),
+    ['pass', 'fail'],
+  );
+  assert.deepEqual([statusOf('cost.day_chat'), statusOf('cost.day')], ['not_measured', 'not_measured']);
+});
 
 test('cleanup: what a case leaves behind, and a file that breaks, are failures', (t) => {
   const leaves = planted(

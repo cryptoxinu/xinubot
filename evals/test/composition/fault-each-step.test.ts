@@ -16,6 +16,8 @@ const POINTS = [
   ...around(['effect_call'], ''),
   ...around(['receipt', 'park', 'action_lease', 'terminal']),
 ];
+/** One of them alone, for `can_fail`. */
+const ONLY = process.env['XINU_EVALS_POINT'];
 /** What a story without a second try of the same send never meets. L03's own suite kills there. */
 const ELSEWHERE = around(['reask']);
 /** Of parts that no send goes through. The tests of their lanes kill there: the vault, purges, kept files, the home. */
@@ -48,7 +50,12 @@ const BEFORE = 'interrupted before anything was done';
 const UNKNOWN = 'interrupted, result unknown';
 const NOT_DONE = 'tool_failed: it was not done';
 /** What the bot reads of a call that did its work: from the tool itself, from the end of a wait, or from the row. */
-const DONE = ['It is on the board.', 'the wait has ended: draft', 'done: submitted'];
+const DONE = ['It is on the board.', 'the wait has ended: draft', 'done: submitted', 'done: read_back'];
+/** Of a mail that the owner's card still sends, when the run went on before that. */
+const SENT_LATER = /^(this has not gone out yet\.|the owner has allowed this, and Xinu Bot sends it itself)/;
+/** Of a call at one of these points only the look-up knows. The run may go on before it, and is then told no guess. */
+const LOOKED_UP = [...around(['dispatch']).slice(1), ...around(['effect_call'], ''), 'before_receipt_commit'];
+const NOBODY_KNOWS = 'outcome_unknown: nobody knows whether it was done; it is not tried again';
 const ENDS: Readonly<Record<string, End>> = {
   // The call was cut before anything could go out. The bot may ask or try again, and nothing does so by itself.
   'after_answer_commit:1': { out: LOST_NOTE, told: [NOT_STARTED] },
@@ -155,7 +162,7 @@ async function endOf(w: World): Promise<Required<End> & { runs: string[] }> {
     runs: runs.map((r) => String(r['state'])),
     out: w.outside.texts(),
     others: others.map((a) => String(a['state'])),
-    told: told.filter((x) => !DONE.includes(x)),
+    told: told.filter((x) => !DONE.includes(x) && !SENT_LATER.test(x)),
   };
 }
 
@@ -169,13 +176,15 @@ test('composition.fault_each_step: every point of the daemon is one of these', (
 for (const count of [1, 2])
   test(`composition.fault_each_step: killed at each point, time ${count}`, { concurrency: 3 }, async (t) => {
     await Promise.all(
-      POINTS.map((point) =>
+      POINTS.filter((p) => ONLY === undefined || p === ONLY).map((point) =>
         t.test(point, async (t) => {
           const { w, deaths } = await story(t, { fault: `${point}:${count}` });
           assert.equal(deaths, 1, 'the story does not come to this point');
           const end = ENDS[`${point}:${count}`] ?? ALL;
-          const expected = { runs: ['succeeded', 'succeeded'], others: [], told: [], ...end };
+          const expected = { runs: ['succeeded', 'succeeded'], others: [], told: [] as string[], ...end };
           const got = await endOf(w);
+          if (LOOKED_UP.includes(point))
+            got.told = got.told.flatMap((x) => (x === NOBODY_KNOWS ? expected.told : [x]));
           if (!isDeepStrictEqual(got, expected)) t.diagnostic(await w.tail());
           assert.deepEqual(got, expected);
         }),

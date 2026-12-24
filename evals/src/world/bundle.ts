@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after } from 'node:test';
 import { buildBundles } from '../../../tools/src/build.ts';
+import { isCut } from './cuts.ts';
+import { plantAsked } from './planted.ts';
 
 let folder: string | null = null;
 let built: Promise<string> | null = null;
@@ -13,6 +15,8 @@ after(() => {
 
 /** The program of the world, bundled as what ships is, once for each file of tests. Gives its path. */
 export function worldProgram(): Promise<string> {
+  // A fault is put into the source as it is loaded, so then the source itself runs.
+  if (isCut(plantAsked())) return Promise.resolve(join(import.meta.dirname, 'daemon-entry.ts'));
   built ??= (async () => {
     // Beside the bundle lie the files that it reads, so it has a folder of its own.
     const outDir = (folder = mkdtempSync(join(tmpdir(), 'xinu-world-')));
