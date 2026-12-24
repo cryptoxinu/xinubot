@@ -373,11 +373,27 @@ struct RowView: View {
     }
   }
 
-  private func ending(_ side: HorizontalAlignment) -> some View {
-    HStack(spacing: KitSpace.row) {
-      if let spark = row.spark, spark.count > 1, form != .card, !size.isAccessibilitySize {
+  @ViewBuilder private func ending(_ side: HorizontalAlignment) -> some View {
+    if let spark = row.spark, spark.count > 1, form != .card, !size.isAccessibilitySize {
+      if row.end == nil && row.endNote == nil && row.score == nil {
         Spark(values: spark)
+      } else {
+        // Where the number would have to break into lines, the small line beside it goes first.
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: KitSpace.row) {
+            Spark(values: spark)
+            figures(side)
+          }
+          figures(side)
+        }
       }
+    } else {
+      figures(side)
+    }
+  }
+
+  private func figures(_ side: HorizontalAlignment) -> some View {
+    HStack(spacing: KitSpace.row) {
       if let score = row.score { Score(value: score) }
       if row.end != nil || row.endNote != nil {
         VStack(alignment: side, spacing: 0) {
