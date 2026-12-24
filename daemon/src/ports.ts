@@ -44,8 +44,11 @@ export interface PauseSwitch {
   begin(): void;
   /** In the caller's transaction: the switch, the audit row and the event. Nothing when the switch stands so already. */
   write(t: Tx, on: boolean, by: string): void;
-  /** After the commit, a repeated operation included: ends what runs, and makes the barrier what the store says. */
-  after(on: boolean): Promise<void>;
+  /**
+   * After the commit, after each repeat and after a transaction that failed. It reads the switch as it is committed, and
+   * makes the barrier and what runs follow it: a repeat may be older than the last change.
+   */
+  after(): Promise<void>;
 }
 
 export interface CallContext {

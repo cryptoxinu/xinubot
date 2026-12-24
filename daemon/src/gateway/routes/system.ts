@@ -1,7 +1,6 @@
 import type { Operation, SignedOperation } from '@xinu/proto';
 import type { PauseSwitch } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
-import { isPaused } from '../meta.ts';
 import type { Parts } from '../parts.ts';
 
 /**
@@ -17,12 +16,12 @@ export function mountSystem(p: Parts): void {
       pause().begin();
       return Promise.resolve();
     },
-    undo: () => pause().after(h().store.readTx(isPaused)),
+    undo: () => pause().after(),
     handle(t, _q, c) {
       pause().write(t, true, c.deviceId);
       return { status: 200, response: { paused: true } };
     },
-    after: () => pause().after(true),
+    after: () => pause().after(),
   });
 
   mount<RouteInput<SignedOperation>, { paused: boolean }>('POST /resume', {
@@ -30,6 +29,6 @@ export function mountSystem(p: Parts): void {
       pause().write(t, false, c.deviceId);
       return { status: 200, response: { paused: false } };
     },
-    after: () => pause().after(false),
+    after: () => pause().after(),
   });
 }
