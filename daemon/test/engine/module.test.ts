@@ -29,7 +29,7 @@ test('module.reachable', async (t) => {
   host.port('engine').notify(threadId);
   await rest();
   const run = store.readTx((r) => r.prepare('SELECT state, generation FROM runs WHERE id = ?').get([runId]));
-  // The engine took it. Until L05 brings the worker, a stand-in refuses the work itself.
+  // The engine took it. The work fails, as no provider is set up here.
   assert.deepEqual({ ...run }, { state: 'failed', generation: 1 });
   assert.equal(await daemon.need('engine'), 'ready');
 });

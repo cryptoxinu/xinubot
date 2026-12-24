@@ -1,0 +1,633 @@
+import type { ErrorBody } from '@xinu/proto';
+import { LeaseLost, LegEnded, type RunContext } from '../engine/types.ts';
+import { XinuError, errorFields } from '../errors.ts';
+import type { ContextPolicy, ModelControl, ModelInfo, ModelRef } from '../models/types.ts';
+import type { Prefix } from '../prompt/types.ts';
+import type { Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
+import { NONE } from '../tools/labels.ts';
+import { refOf } from '../tools/outcome.ts';
+import type { Called, Resumed, ToolCall } from '../tools/types.ts';
+import { type Answer, ask } from './answer.ts';
+import { type CompactionParts, Compactor, afterNotes, cutPoint, keepWhole } from './compaction.ts';
+import { type StoredStep, goesOn, marked, sameModel, unique } from './context.ts';
+import { type Whole, fit, leastTokens } from './fit.ts';
+import {
+  type Entry,
+  type Part,
+  beginsRun,
+  callsOf,
+  has,
+  joined,
+  labelsOf,
+  labelsOfParts,
+  noted,
+  plainText,
+  resultPart,
+  tokensOf,
+  userEntry,
+  withVolatile,
+  withoutState,
+} from './history.ts';
+import { type ContextLimits, type RunKind, contextLimits } from './limits.ts';
+import { hasPicture, seenOnce, withLines, withoutPictures } from './pictures.ts';
+import { checked, contextPolicy } from './provider-check.ts';
+import type { ResolveModels } from './resolve-models.ts';
+import { readTo } from './input.ts';
+import { lateNote, resultsFor } from './results.ts';
+import type { Session } from './session.ts';
+import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from './types.ts';
+
+/** Of a model that the catalogue does not know. */
+const UNKNOWN = {
+  contextTokens: 32_000,
+  maxOutputTokens: 4_000,
+  capabilities: [],
+  priced: false,
+  efforts: [],
+};
+/** How far what a provider counts may lie from the estimate. */
+const RATIO = { least: 0.5, most: 4 };
+const ASKS_ON = {
+  nudge: ': your last answer was empty. Answer the owner now, or use a tool.',
+  go_on:
+    ': your last answer reached its limit. Go on exactly where it stopped, without repeating anything, and come to an end soon.',
+} as const;
+
+export interface NativeParts extends CompactionParts {
+  /** Its background models write what a compaction keeps. */
+  resolveModels: ResolveModels;
+  /** Says which entry of a chain would be asked now, and what each sign-in offers. */
+  control: () => ModelControl | null;
+}
+
+/** Of the size that a provider refused, what its model counts as taking from then on (rule 13). */
+const AFTER_REFUSAL = 0.75;
+/** Of the room for a message, what the owner is told, as another may be made of longer characters. */
+const TOLD_ROOM = 0.9;
+/** Without the owner's own words in front, notes and the recent end get no more than what is left. */
+const START = ['log', 'owner', 'recent'] as const;
+
+/** After one of these another model may make the same step. */
+const BROKE_OFF: ReadonlySet<string> = new Set([
+  ...['provider_error', 'provider_capacity', 'provider_quota', 'provider_auth', 'timeout'],
+]);
+/** After one of these the models that need a shorter context are asked. */
+const PASSES_ON: ReadonlySet<string> = new Set([
+  ...BROKE_OFF,
+  ...['price_unknown', 'unsupported', 'provider_not_allowed'],
+]);
+
+/** What may be asked next: `chain` can take the context as it is, `later` only a shorter one. */
+interface Step {
+  chain: ModelRef[];
+  later: ModelRef[];
+  limits: ContextLimits;
+  /** All of them can see a picture. */
+  sees: boolean;
+}
+/** What is under way in one `send`. */
+interface Turn {
+  input: TurnInput;
+  /** Its signal ends also when this runtime is interrupted. One object for all calls of the turn. */
+  ctx: RunContext;
+  kind: RunKind;
+  known: ModelInfo[];
+  /** The first request of the run is still to come. */
+  first: boolean;
+  /** What the next step adds, what it tells of, and the whole of what was cut in it. */
+  next: Entry[];
+  told: ((t: Tx) => void)[];
+  wholes: Whole[];
+  /** The entries of the chain whose answer broke off in this round. */
+  broken: ModelRef[];
+  /** Those that cannot take this step, however much of it is shortened. */
+  small: ModelRef[];
+  rounds: number;
+}
+type Done = Extract<RuntimeEvent, { type: 'done' | 'waiting' }>;
+
+const done = (reason: 'end' | 'interrupted'): Done => ({ type: 'done', reason });
+const failed = (error: ErrorBody): Done => ({ type: 'done', reason: 'error', error });
+const errorBody = (e: unknown): ErrorBody =>
+  e instanceof XinuError
+    ? { code: e.code, message: e.message, retryable: e.retryable }
+    : { code: 'provider_error', message: `the turn failed: ${errorFields(e).error}`, retryable: false };
+
+/** What the turn waits for, when one of these calls waits. */
+function waitOf(results: readonly Called[]): Done | null {
+  const r = results.find((x) => x.wait !== undefined);
+  if (r?.wait === undefined) return null;
+  const { needs, expiresAt } = r.wait;
+  return { type: 'waiting', needs, stepId: r.stepId, ref: refOf(r.stepId, r.wait), expiresAt };
+}
+
+/** Xinu Bot's own agent loop: a model, its tools, and the conversation as the rows of the store keep it. */
+export class NativeRuntime implements AgentRuntime {
+  readonly #p: NativeParts;
+  readonly #compactor: Compactor;
+  readonly #stop = new AbortController();
+  /** What the owner sent while a turn was under way. */
+  readonly #steered: Part[] = [];
+  readonly #ratios = new Map<string, number>();
+  #spec: SessionSpec | null = null;
+  #session: Session | null = null;
+  #prefix: Prefix | null = null;
+  #history: Entry[] = [];
+  /** Notes of pictures that stand in the history since the last step was kept. */
+  #notes: Record<string, string> = {};
+  /** The entry up to which a provider has the conversation, as it has answered a request that was marked there. */
+  #cached = -1;
+  /** The model that answered last in this run (rule 12). */
+  #last: ModelRef | null = null;
+  /** Windows that refusals have taught, by model, in its own tokens. They hold for the run. */
+  readonly #windows = new Map<string, number>();
+  /** Refused twice as too long: not asked again in this run. */
+  readonly #refused: ModelRef[] = [];
+
+  constructor(p: NativeParts) {
+    this.#p = p;
+    this.#compactor = new Compactor(p);
+  }
+
+  async start(spec: SessionSpec): Promise<SessionHandle> {
+    this.#session = await this.#p.sessions.current(spec.threadId);
+    if (this.#session?.id !== spec.sessionId) throw new XinuError('conflict', 'this session is over');
+    this.#spec = spec;
+    this.#prefix = spec.prefix;
+    this.#history = spec.history;
+    this.#cached = spec.history.findIndex((e) => e.mark === true);
+    return { sessionId: spec.sessionId, resumed: spec.history.length > 0 };
+  }
+  steer(parts: Part[]): void {
+    this.#steered.push(...parts);
+  }
+  interrupt(): void {
+    this.#stop.abort();
+  }
+  stop(): Promise<void> {
+    this.interrupt();
+    return Promise.resolve();
+  }
+
+  async *send(input: TurnInput): AsyncGenerator<RuntimeEvent> {
+    const ctx = { ...input.run, signal: AbortSignal.any([input.run.signal, this.#stop.signal]) };
+    try {
+      yield yield* this.#turn(input, ctx);
+    } catch (e) {
+      // Not the end of the work: whoever runs it in legs begins the next one.
+      if (e instanceof LegEnded) throw e;
+      if (e instanceof LeaseLost || ctx.signal.aborted) {
+        yield done('interrupted');
+        return;
+      }
+      this.#p.log().error('runtime.turn', e, { run: input.runId });
+      yield failed(errorBody(e));
+    } finally {
+      // Whatever nobody took is still unread, and comes again with the next turn.
+      this.#steered.length = 0;
+    }
+  }
+
+  async *#turn(input: TurnInput, ctx: RunContext): AsyncGenerator<RuntimeEvent, Done> {
+    const { contexts, client, store } = this.#p;
+    const { spec } = this.#here();
+    const tail = await contexts.tail(spec.threadId);
+    const mine = tail?.runId === ctx.run.id;
+    const turn: Turn = {
+      ...{ input, ctx, kind: input.attended ? 'attended' : 'unattended', known: await client().catalogue() },
+      ...{ first: !mine, next: input.input, told: [], wholes: [], broken: [], small: [], rounds: 0 },
+    };
+    if (tail?.step.size !== undefined && tail.step.ref !== null) this.#learn(tail.step.ref, tail.step.size);
+    if (mine) this.#last ??= tail.step.ref;
+
+    const resumed = await spec.tools.resume(ctx);
+    const wait = waitOf(resumed.map((r) => r.result));
+    if (wait !== null) return wait;
+    this.#tell(turn, resumed);
+    const calls = callsOf(this.#history.at(-1));
+    if (calls.length > 0) {
+      const results = resultsFor(store(), { calls, tail, resumed });
+      const [head, ...rest] = turn.next;
+      turn.next =
+        head?.role === 'user'
+          ? [{ ...head, parts: [...results, ...head.parts] }, ...rest]
+          : [userEntry(...results), ...turn.next];
+    } else {
+      // A purge has taken the calls, and what came of them is still news.
+      const news = resumed.filter((r) => !r.late && r.result.wait === undefined);
+      for (const r of news) turn.next = joined(turn.next, lateNote(r));
+    }
+    // The answer was complete, and what follows from it is still to come: another question, or the end of the run.
+    if (mine && calls.length === 0 && tail.step.ref !== null) {
+      const end = await this.#follow(turn, tail.step);
+      if (end !== null) return end;
+    }
+
+    for (;;) {
+      if (ctx.signal.aborted) return done('interrupted');
+      const step = await this.#prepare(turn);
+      if (ctx.signal.aborted) return done('interrupted');
+      if ('type' in step) return step;
+      const answer = yield* this.#ask(turn, step);
+      if (answer.kind === 'stopped') {
+        if (answer.output !== null) yield { type: 'answer' };
+        return done('interrupted');
+      }
+      if (answer.kind === 'failed') {
+        const end = yield* this.#failed(turn, step, answer);
+        if (end !== null) return end;
+        continue;
+      }
+      const end = yield* this.#answered(turn, answer);
+      if (end !== null) return end;
+    }
+  }
+
+  // -- One step
+
+  /**
+   * Makes the context fit the first model that would be asked (rules 12, 28). Others stand behind it only when they
+   * would take the same request; the rest wait for a compaction of their own, so nobody is asked to find out.
+   */
+  async #prepare(turn: Turn): Promise<Step | Done> {
+    const { spec } = this.#here();
+    const compacted = new Set<string>();
+    this.#picturesSeen();
+    for (;;) {
+      turn.next = withLines(joined(turn.next, this.#steered.splice(0)), this.#p.store);
+      const shows = [...this.#history, ...turn.next].some(hasPicture);
+      const sees = (r: ModelRef): boolean => this.#info(turn.known, r).capabilities.includes('images');
+      const wanted = unique([...(this.#last === null ? [] : [this.#last]), ...spec.chain]);
+      const passed = [...turn.broken, ...turn.small, ...this.#refused];
+      const rest = wanted.filter((r) => !passed.some((b) => sameModel(b, r)));
+      // A new picture goes to a model that can see it, when there is one.
+      const chain = shows ? [...rest.filter(sees), ...rest.filter((r) => !sees(r))] : rest;
+      const policy = this.#policy(turn);
+      const left = checked(this.#p.allowed(), chain, policy).chain;
+      const [open] = this.#open(chain, policy);
+      const at = left.findIndex((r) => open !== undefined && speaksFor(r, open));
+      const first = left[at];
+      if (open === undefined || first === undefined) {
+        if (turn.small.length > 0) return this.#tooLong(turn);
+        // Nobody may see it: the request is refused with the names of the spaces, and none leaves.
+        const limits = this.#limits(turn, this.#info(turn.known, null));
+        return { chain, later: [], limits, sees: false };
+      }
+      const info = this.#info(turn.known, open);
+      const key = nameOf(first);
+      const room = await this.#room(turn, info, !compacted.has(key));
+      if (turn.ctx.signal.aborted) return done('interrupted');
+      if (room === 'compacted') {
+        // With other labels others may be allowed.
+        compacted.add(key);
+        continue;
+      }
+      if (room === 'too_small') {
+        turn.small.push(first);
+        continue;
+      }
+      const limits = this.#limits(turn, info);
+      const infos = left.map((r) => this.#info(turn.known, r));
+      const same = (r: ModelRef): boolean => !shows || sees(r) === sees(open);
+      const takes = (i: number): boolean =>
+        i === at || (same(left[i] ?? first) && this.#takes(turn, infos[i] ?? info, limits.output));
+      const end = left.findIndex((_, i) => i > at && !takes(i));
+      const fits = left.map((_, i) => (end < 0 || i < end) && takes(i));
+      return {
+        ...{ chain: left.filter((_, i) => fits[i]), later: left.filter((_, i) => !fits[i]), limits },
+        sees: sees(open),
+      };
+    }
+  }
+
+  /** From now on the text of each picture that a model has answered to stands in its place. */
+  #picturesSeen(): void {
+    this.#history = seenOnce(this.#history, (blob) => {
+      const note = this.#notes[blob] ?? this.#p.noteOf(blob);
+      if (note !== undefined) this.#notes[blob] = note;
+      return note;
+    });
+  }
+
+  /** What a model must be allowed to see: the conversation, and what the next request adds to it (rule 7). */
+  #policy(turn: Turn): ContextPolicy {
+    const { labels } = this.#p.labels.read(this.#here().spec.threadId);
+    const volatile = turn.first && turn.input.volatile !== null ? [turn.input.volatile] : [];
+    const added = unionLabels(labelsOf(turn.next), labelsOfParts([...volatile, ...this.#steered]));
+    return contextPolicy(unionLabels(labels, added), turn.ctx.run.space);
+  }
+
+  /** Those that would be asked now: one that cools off or may not see the context does not set the limits. */
+  #open(chain: ModelRef[], policy: ContextPolicy): ModelRef[] {
+    const { chain: left } = checked(this.#p.allowed(), chain, policy);
+    const choices = this.#p.control()?.choices(left, policy) ?? [];
+    const open = choices.flatMap((c) => (c.skipped === undefined ? [c.ref] : []));
+    return open.length > 0 ? open : left;
+  }
+  /** What is known of a model, with the window that its refusals have taught. */
+  #info(known: readonly ModelInfo[], ref: ModelRef | null): ModelInfo {
+    const own = ref?.profile === undefined ? [] : (this.#p.control()?.models(ref.profile) ?? []);
+    const info = infoOf(own, ref) ?? infoOf(known, ref) ?? { ...UNKNOWN, ...NOBODY, ...ref };
+    const taught = this.#windows.get(modelKey(info)) ?? Infinity;
+    return { ...info, contextTokens: Math.min(info.contextTokens, taught) };
+  }
+  /** Limits in tokens of the provider, as tokens of the estimate. */
+  #limits(turn: Turn, m: ModelInfo): ContextLimits {
+    const l = contextLimits(m, turn.kind);
+    const ratio = this.#ratios.get(modelKey(m)) ?? 1;
+    const of = (n: number): number => Math.floor(n / ratio);
+    return {
+      ...{ output: l.output, betweenTurns: of(l.betweenTurns), withinRun: of(l.withinRun) },
+      ...{ request: of(l.request), log: of(l.log), owner: of(l.owner), recent: of(l.recent) },
+    };
+  }
+
+  /** What the next request takes, and what this model may be given. */
+  #measure(turn: Turn, info: ModelInfo, next: readonly Entry[] = turn.next) {
+    const { prefix } = this.#here();
+    const limits = this.#limits(turn, info);
+    const fixed = Object.values(prefix.tokens).reduce((n, t) => n + t, 0);
+    const volatile = turn.first ? tokensOf(withVolatile([], turn.input.volatile)) : 0;
+    const free = Math.max(0, limits.request - fixed - volatile);
+    const all = [...this.#history, ...next];
+    const history = afterNotes(this.#history);
+    const old = tokensOf(history.slice(0, cutPoint(history, limits.recent)));
+    const full = turn.first ? limits.betweenTurns : limits.withinRun;
+    // A compaction that could drop less than it would write is not worth its price.
+    const due = fixed + tokensOf(all, 'volatile') > full && old > limits.log + limits.owner;
+    return { limits, free, due, fits: tokensOf(all) <= free };
+  }
+  #takes(turn: Turn, info: ModelInfo, output: number): boolean {
+    const { limits, due, fits } = this.#measure(turn, info);
+    return fits && !due && limits.output >= output;
+  }
+
+  /** Makes the next request small enough for this model, by cutting what is new and by one compaction. */
+  async #room(turn: Turn, info: ModelInfo, mayCompact: boolean): Promise<'fits' | 'compacted' | 'too_small'> {
+    const { prefix, session } = this.#here();
+    const { limits, free } = this.#measure(turn, info);
+    const asked = turn.first ? undefined : this.#history.findLast(beginsRun);
+    // What stays whatever is done: the owner's words of this run.
+    const least = leastTokens(turn.next) + leastTokens(asked === undefined ? [] : [asked]);
+    if (least > free) return 'too_small';
+    const target = Math.max(Math.floor(free / 2), free - tokensOf(this.#history));
+    const { entries: next, wholes } = fit(turn.next, target);
+    const { due, fits } = this.#measure(turn, info, next);
+    if (fits && (!due || !mayCompact)) {
+      turn.next = next;
+      turn.wholes.push(...wholes);
+      return 'fits';
+    }
+    if (!mayCompact) return 'too_small';
+
+    // Beside a long message of the owner the start of the new session is smaller.
+    const start = START.reduce((n, k) => n + limits[k], 0);
+    const share = Math.min(1, Math.max(0, free - tokensOf(next)) / Math.max(1, start));
+    const smaller = Object.fromEntries(START.map((k) => [k, Math.floor(limits[k] * share)]));
+    const made = await this.#compactor.compact({
+      ...{ ctx: turn.ctx, session, prefix, history: this.#history, next },
+      ...{ limits: { ...limits, ...smaller } },
+      ...{ begun: !turn.first, background: await this.#background(turn) },
+    });
+    if (made !== null) {
+      this.#session = made.session;
+      this.#prefix = made.session.prefix;
+      this.#history = made.history;
+      this.#cached = -1;
+      this.#notes = {};
+    }
+    return 'compacted';
+  }
+
+  /** The end when the owner's own words fit no model that may be asked. They count as read, as the owner is told. */
+  #tooLong(turn: Turn): Done {
+    const code = 'context_too_long';
+    // A window that a refusal has taught is no size to tell the owner.
+    const known = turn.small.filter((r) => !this.#windows.has(modelKey(r)));
+    if (known.length === 0) return failed({ code, message: 'no model has the room', retryable: false });
+    const own = tokensOf(turn.next);
+    const blocks = turn.next.flatMap((e) => e.parts.map((p) => p.block));
+    const letters = plainText(blocks).length;
+    const room = Math.max(...known.map((r) => this.#measure(turn, this.#info(turn.known, r)).free));
+    const maxChars = roundDown((room * TOLD_ROOM * letters) / Math.max(1, own));
+    if (turn.first) turn.ctx.commit((t) => turn.input.take(t));
+    const message = `This message is too long for the models that are allowed here. It may have at most about ${maxChars.toLocaleString('en-US')} characters.`;
+    return failed({ code, message, retryable: false, details: { maxChars } });
+  }
+
+  async #background(turn: Turn): Promise<{ chain: ModelRef[]; info: ModelInfo } | null> {
+    try {
+      const { run } = turn.ctx;
+      const wanted = await this.#p.resolveModels('background', run);
+      const policy = this.#policy(turn);
+      const [first] = this.#open(wanted, policy);
+      if (first === undefined) return null;
+      return { chain: checked(this.#p.allowed(), wanted, policy).chain, info: this.#info(turn.known, first) };
+    } catch (e) {
+      this.#p.log().error('runtime.background', e, { run: turn.ctx.run.id });
+      return null;
+    }
+  }
+
+  async *#ask(turn: Turn, o: Step): AsyncGenerator<RuntimeEvent, Answer> {
+    const { input, ctx } = turn;
+    const { prefix, session, spec } = this.#here();
+    const volatile = turn.first ? input.volatile : null;
+    return yield* ask(this.#p, {
+      ...{ ctx, chain: o.chain, signal: ctx.signal },
+      request: { tools: prefix.tools, system: prefix.system, maxOutputTokens: o.limits.output },
+      keep: (t) => {
+        // It hands over by `steer` what has come since the turn began, so that nothing is marked and not shown.
+        input.take(t);
+        const now = { at: this.#p.clock.now(), run: ctx.run.id };
+        const news = joined(turn.next, this.#steered.splice(0));
+        const added = withVolatile(news, volatile).map((e) => ({ ...e, ...now }));
+        for (const told of turn.told.splice(0)) told(t);
+        const labels = unionLabels(this.#p.labels.read(spec.threadId).labels, labelsOf(added));
+        keepWhole(t, this.#p.blobs(), turn.wholes.splice(0), labels);
+        const alone = volatile !== null && !this.#history.some((e) => has(e, 'volatile'));
+        this.#history = [...this.#history, ...added];
+        const notes = this.#notes;
+        this.#notes = {};
+        turn.next = [];
+        turn.first = false;
+        const end = this.#history.length - 1;
+        const entries = marked(this.#history, this.#cached, end);
+        return {
+          step: {
+            ...{ v: 2, sessionId: session.id, ref: null, input: added, output: null },
+            through: readTo(t, ctx.run.id),
+            ...(alone ? { alone: true } : {}),
+            ...(Object.keys(notes).length === 0 ? {} : { notes }),
+          },
+          entries: o.sees ? entries : withoutPictures(entries),
+        };
+      },
+    });
+  }
+
+  /** Null: the step is made again. */
+  *#failed(
+    turn: Turn,
+    { chain, later }: Step,
+    { error, ref, hadOutput, nobody, estimate }: Extract<Answer, { kind: 'failed' }>,
+  ): Generator<RuntimeEvent, Done | null> {
+    if (hadOutput) yield { type: 'restart' };
+    const from = ref ?? chain[0];
+    if (from === undefined) return failed(error);
+    if (error.code === 'context_too_long') {
+      this.#teach(nobody === true ? chain : [from], estimate);
+      return this.#anyLeft(turn) ? null : failed(error);
+    }
+    if (!hadOutput) {
+      // The client has tried those that would take this request. The others get a shorter one.
+      if (later.length === 0 || !PASSES_ON.has(error.code)) return failed(error);
+      turn.broken.push(...chain);
+      return null;
+    }
+    if (!BROKE_OFF.has(error.code)) return failed(error);
+    // An entry without a profile led to the one that broke off, and would lead there again. One of the same model
+    // through another sign-in is still good.
+    const led = chain.filter((r) => speaksFor(r, from));
+    turn.broken.push(...(led.length > 0 ? led : chain.slice(0, 1)));
+    if ([...chain, ...later].every((r) => turn.broken.some((b) => sameModel(b, r)))) {
+      if (turn.rounds > 0) return failed(error);
+      turn.rounds += 1;
+      turn.broken = [];
+    }
+    return null;
+  }
+
+  /** A model that finds a request too long gets a shorter one once, and after a second refusal none (rule 13). */
+  #teach(refs: readonly ModelRef[], estimate: number): void {
+    for (const r of refs) {
+      const key = modelKey(r);
+      if (this.#windows.has(key)) this.#refused.push(r);
+      const size = estimate * (this.#ratios.get(key) ?? 1);
+      this.#windows.set(key, Math.floor(Math.min(this.#windows.get(key) ?? Infinity, size) * AFTER_REFUSAL));
+    }
+  }
+  /** Whether any model that may see the context has not refused it twice. */
+  #anyLeft(turn: Turn): boolean {
+    const { spec } = this.#here();
+    const policy = this.#policy(turn);
+    const chain = unique([...(this.#last === null ? [] : [this.#last]), ...spec.chain]).filter(
+      (r) => !this.#refused.some((x) => sameModel(x, r)),
+    );
+    return checked(this.#p.allowed(), chain, policy).chain.length > 0;
+  }
+
+  /** Runs the calls of an answer, or ends the turn. Null: there is something more to ask. */
+  async *#answered(
+    turn: Turn,
+    { ref, output, reason, size }: Extract<Answer, { kind: 'answer' }>,
+  ): AsyncGenerator<RuntimeEvent, Done | null> {
+    // Another model cannot read the thoughts of the one before (rule 12).
+    if (this.#last !== null && !sameModel(this.#last, ref)) this.#history = this.#history.map(withoutState);
+    this.#last = ref;
+    turn.broken = [];
+    turn.small = [];
+    if (size !== undefined) this.#learn(ref, size);
+    // A provider has it now up to where the request had its last mark, and no picture of it is shown again.
+    const [end, picture] = [this.#history.length - 1, this.#history.findIndex(hasPicture)];
+    this.#cached = picture < 0 ? end : Math.min(end, picture - 1);
+    if (picture >= 0) this.#history = this.#history.map((e) => ({ ...e, seen: true }));
+    if (output !== null) this.#history = [...this.#history, output];
+    if (output?.parts.some((p) => p.block.type === 'text') === true) yield { type: 'answer' };
+
+    const calls = callsOf(output);
+    if (calls.length > 0) {
+      const results = yield* this.#call(turn, calls);
+      if (turn.ctx.signal.aborted) return done('interrupted');
+      const wait = waitOf(results);
+      if (wait !== null) return wait;
+      turn.next = [userEntry(...results.map((r, i) => resultPart(calls[i]?.id ?? '', r)))];
+      return null;
+    }
+    return this.#follow(turn, { output, reason });
+  }
+
+  /** What comes after an answer without calls, whether it has just come or a crash came after it. Null: more to ask. */
+  async #follow(turn: Turn, step: Pick<StoredStep, 'output' | 'reason'>): Promise<Done | null> {
+    const asked = this.#history.findLast((e) => e.role === 'user');
+    const next = goesOn(step, asked, turn.kind === 'attended');
+    if (next === 'empty') {
+      const details = { reason: 'empty_answer' };
+      return failed({ code: 'provider_error', message: 'the answer was empty', retryable: false, details });
+    }
+    if (next !== null) {
+      turn.next = [userEntry(noted(next, ASKS_ON[next], NONE), ...turn.next.flatMap((e) => e.parts))];
+      return null;
+    }
+    if (turn.next.length > 0 || this.#steered.length > 0) return null;
+    return this.#ending(turn);
+  }
+
+  async *#call(turn: Turn, calls: ToolCall[]): AsyncGenerator<RuntimeEvent, Called[]> {
+    const { tools } = this.#here().spec;
+    // The executor keeps the order; it is given all of them at once.
+    const running = calls.map(({ id, name, args }) => tools.call({ id, name, args }, turn.ctx));
+    const ended = Promise.allSettled(running);
+    const say = (c: ToolCall, phase: 'started' | 'finished'): RuntimeEvent => ({
+      ...{ type: 'tool', callId: c.id, name: c.name, phase, summary: tools.describe(c) },
+    });
+    for (const c of calls) yield say(c, 'started');
+    try {
+      const results: Called[] = [];
+      for (const [i, c] of calls.entries()) {
+        const result = await running[i];
+        if (result === undefined) continue;
+        results.push(result);
+        yield say(c, 'finished');
+      }
+      return results;
+    } finally {
+      await ended;
+    }
+  }
+
+  /** The last look before a turn ends. Null: there is something new to tell the model. */
+  async #ending(turn: Turn): Promise<Done | null> {
+    const resumed = await this.#here().spec.tools.resume(turn.ctx, { ending: true });
+    this.#tell(turn, resumed);
+    if (turn.next.length > 0 || this.#steered.length > 0) return null;
+    return waitOf(resumed.map((r) => r.result)) ?? done('end');
+  }
+
+  /** Puts what became of calls that the model believes are waiting into the next step. */
+  #tell(turn: Turn, resumed: readonly Resumed[]): void {
+    for (const r of resumed) {
+      if (!r.late || r.result.wait !== undefined) continue;
+      turn.next = joined(turn.next, lateNote(r));
+      turn.told.push((t) => r.told(t));
+    }
+  }
+
+  // -- What is known
+
+  #here(): { spec: SessionSpec; session: Session; prefix: Prefix } {
+    if (this.#spec === null || this.#session === null || this.#prefix === null)
+      throw new XinuError('conflict', 'the session has not started');
+    return { spec: this.#spec, session: this.#session, prefix: this.#prefix };
+  }
+
+  #learn(ref: ModelRef, s: { estimate: number; reported: number }): void {
+    if (s.estimate <= 0) return;
+    this.#ratios.set(modelKey(ref), Math.min(RATIO.most, Math.max(RATIO.least, s.reported / s.estimate)));
+  }
+}
+
+const modelKey = (r: Pick<ModelRef, 'provider' | 'model'>): string => `${r.provider}/${r.model}`;
+const nameOf = (r: ModelRef): string => JSON.stringify([r.provider, r.model, r.profile]);
+/** An entry without a profile speaks for every sign-in of its provider. */
+const speaksFor = (entry: ModelRef, r: ModelRef): boolean =>
+  sameModel(entry.profile === undefined ? { ...r, ...entry } : entry, r);
+/** Two figures are enough for the owner. */
+const roundDown = (n: number): number => {
+  const unit = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, n))) - 1);
+  return Math.floor(n / unit) * unit;
+};
+const NOBODY = { provider: '', model: '' };
+const infoOf = (known: readonly ModelInfo[], ref: ModelRef | null): ModelInfo | undefined =>
+  known.find((m) => m.provider === ref?.provider && m.model === ref.model);

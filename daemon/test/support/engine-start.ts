@@ -120,6 +120,8 @@ export interface EngineOptions {
   /** Registered in `wire` beside the fixtures. */
   wire?: (h: Host) => void;
   more?: (DaemonModule | ModuleEntry)[];
+  /** The real policy engine, with its gate and its audit log, in place of the fakes. */
+  policy?: (dir: DataDir) => DaemonModule;
   /** Before the first start, on the empty database of a start without the engine. */
   prepare?: (t: Tx) => void;
 }
@@ -150,12 +152,16 @@ export async function engineStart(t: TestContext, o: EngineOptions = {}): Promis
     wire(h) {
       const mine = ++processes;
       // What a process that is gone still asks for reaches nobody.
-      h.provide('gate', {
-        verifyAndConsume: (t, id) => x.gate.verifyAndConsume(t, id),
-        requestApproval: (p) =>
-          mine === processes ? x.gate.requestApproval(p) : Promise.reject(new Error('this process is gone')),
-      });
-      h.provide('audit', x.audit);
+      if (o.policy === undefined) {
+        h.provide('gate', {
+          verifyAndConsume: (t, id) => x.gate.verifyAndConsume(t, id),
+          requestApproval: (p) =>
+            mine === processes
+              ? x.gate.requestApproval(p)
+              : Promise.reject(new Error('this process is gone')),
+        });
+        h.provide('audit', x.audit);
+      }
       h.provide('worker', x.worker);
       h.provide('hostProbe', { sample: () => x.sample() });
       const o2 = { cost: () => x.cost, precheck: (a: Action) => x.precheck?.(a) ?? Promise.resolve() };
@@ -177,6 +183,7 @@ export async function engineStart(t: TestContext, o: EngineOptions = {}): Promis
   };
   const list = (): (DaemonModule | ModuleEntry)[] => [
     fakes,
+    ...(o.policy === undefined ? [] : [{ module: o.policy(f.dir), whenPaused: true as const }]),
     { module: catching, whenPaused: true },
     ...(o.more ?? []),
   ];
@@ -391,10 +398,17 @@ export async function draftSend(
 }
 
 export function setPolicy(x: EngineTest, key: string, value: unknown): void {
-  x.tx((t) => {
-    const item = { kind: 'thing_setting', key, value: value as Json, at: 0 };
-    putItem(t, { ...item, signature: signItem(ownerOf(t), { ...item, epoch: epochOf(t) }) });
-  });
+  x.tx((t) => signed(t, { kind: 'thing_setting', key, value: value as Json, at: 0 }));
+}
+/** A policy item in force as the owner confirmed it: their signature on exactly this. A limit is signed by itself. */
+export function signed(t: Tx, item: { kind: string; key: string; value: Json; at: number }): void {
+  const { kind, key, value, at } = item;
+  const epoch = epochOf(t);
+  const signature =
+    kind === 'limit'
+      ? signLimit(ownerOf(t), { key, ...(value as { ceilingMicro: number }), epoch, at })
+      : signItem(ownerOf(t), { ...item, epoch });
+  putItem(t, { ...item, signature });
 }
 
 /** The device that signs what the owner sets, and that the database has enrolled. */
