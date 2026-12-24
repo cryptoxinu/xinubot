@@ -24,10 +24,13 @@ struct ListView: View {
       VStack(alignment: .leading, spacing: KitSpace.stats) {
         if let drawn { DrawnFirst(label: block.title, name: drawn, note: word) }
         KitGroup(
-          title: title, aside: drawn == nil ? aside(word, clock) : block.aside?.amount(clock),
+          title: title,
+          aside: drawn == nil
+            ? aside(word, parts.map(\.count).reduce(0, +), clock) : block.aside?.amount(clock),
           action: model.action(block.action)
         ) {
           VStack(alignment: .leading, spacing: 0) {
+            if parts.allSatisfy(\.rows.isEmpty) { NothingLine(hasRows: !block.rows.isEmpty) }
             ForEach(Array(parts.enumerated()), id: \.offset) { place, part in
               if let name = part.name {
                 Heading(title: name, aside: "\(part.count)")
@@ -49,14 +52,14 @@ struct ListView: View {
     }
   }
 
-  /// What the bot counted and the word that all rows share, else how many there are.
-  private func aside(_ word: String?, _ clock: Clock) -> String? {
+  /// What the bot counted and the word that all rows share, else how many stand after a filter.
+  private func aside(_ word: String?, _ count: Int, _ clock: Clock) -> String? {
     let own = block.aside?.amount(clock)
     if let word, block.title?.localizedCaseInsensitiveContains(word) != true {
       return [word, own].compactMap(\.self).joined(separator: " · ")
     }
     if let own { return own }
-    return block.title == nil || block.rows.count < 2 ? nil : "\(block.rows.count)"
+    return block.title == nil || block.rows.count < 2 ? nil : "\(count)"
   }
 
   /// Who stands first in an order that is drawn anew by a tap: where such a list leads, that is what it says.
@@ -103,7 +106,7 @@ private struct DrawnFirst: View {
           .frame(maxWidth: .infinity, alignment: .leading)
       } note: {
         if let note {
-          Text(verbatim: note).letters(.smallNumbers).foregroundStyle(Tint.text2).whole()
+          Text(verbatim: note).letters(.smallNumbers).foregroundStyle(Tint.text2).wraps()
         }
       }
       .padding(.top, KitSpace.leadLift)
@@ -158,8 +161,6 @@ struct ListRowWords {
   /// What failed or was not checked: as many lines as it takes.
   var isWarning = false
   var isWaiting = false
-  /// Work stands still until the owner acts: the one black pill in a row.
-  var needsOwner = false
   var action: ViewActionId?
 
   init(title: String, lead: Lead = .none) {
@@ -204,7 +205,7 @@ struct ListRowWords {
         detail = isUrgent ? clock.wasDue(at) : clock.near(at)
       }
     }
-    if row.state == .need { (isUrgent, needsOwner) = (true, true) }
+    if row.state == .need { isUrgent = true }
   }
 
   /// A word that stands under the number of every row says itself once, over all of them.
@@ -295,9 +296,11 @@ struct RowView: View {
         }
         Spacer(minLength: 0)
       } else {
-        words.frame(maxWidth: .infinity, alignment: .leading)
-        if hasEnding { ending(.trailing) }
-        if let action { button(action) }
+        Beside(gap: KitSpace.row, isOnLine: false) {
+          words.frame(maxWidth: .infinity, alignment: .leading)
+          if hasEnding { ending(.trailing) }
+          if let action { button(action) }
+        }
       }
     }
     .padding(.vertical, isTall ? KitSpace.rowEdge : KitSpace.rowEdgeSmall)
@@ -357,7 +360,7 @@ struct RowView: View {
     if action.role == .quiet {
       KitWord(action: action, row: row.id)
     } else {
-      KitPill(action: action, row: row.id, size: .small, isMain: row.needsOwner)
+      KitPill(action: action, row: row.id, size: .small)
     }
   }
 
@@ -381,10 +384,9 @@ struct RowView: View {
             Text(verbatim: ends.note).letters(.rowEndNote).hidden().frame(height: 0)
           }
         }
-        .lineLimit(size.isAccessibilitySize ? nil : 1).whole()
+        .multilineTextAlignment(side == .trailing ? .trailing : .leading).wraps()
       }
     }
-    .layoutPriority(1)
   }
 }
 
@@ -436,7 +438,7 @@ struct Tag: View {
   init(_ words: String) { self.words = words }
 
   var body: some View {
-    Text(verbatim: words).letters(.tag).foregroundStyle(Tint.onInk).lineLimit(1).fixedSize()
+    Text(verbatim: words).letters(.tag).foregroundStyle(Tint.onInk).wraps()
       .padding(.horizontal, KitSpace.tag)
       .frame(minHeight: KitSize.tag).background(Tint.ink, in: .capsule)
   }
@@ -465,8 +467,10 @@ struct RowLead: View {
         .frame(minWidth: KitSize.rowNumber, alignment: .leading)
     case .state(let state): StateMark(state: state)
     case .time(let time):
-      Text(verbatim: time).letters(.rowTime).foregroundStyle(Tint.text2).lineLimit(1).fixedSize()
-        .frame(minWidth: KitSize.rowTime * max(letter, 1), alignment: .leading)
+      AtMost(width: KitSize.timeMost * max(letter, 1)) {
+        Text(verbatim: time).letters(.rowTime).foregroundStyle(Tint.text2)
+      }
+      .frame(minWidth: KitSize.rowTime * max(letter, 1), alignment: .leading)
     case .emoji(let emoji):
       Text(verbatim: emoji).font(KitSymbol.emoji).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .frame(width: side, height: side)

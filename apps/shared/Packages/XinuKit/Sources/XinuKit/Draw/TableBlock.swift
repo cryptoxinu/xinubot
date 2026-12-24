@@ -13,7 +13,7 @@ struct TableView: View {
     WithClock { clock in
       let words = TableWords(
         block, clock, model.parts(of: .table(block), in: form, clock),
-        sort: model.state[Rules.key(block.id, .sort)]?.text)
+        sort: model.ruling[Rules.key(block.id, .sort)]?.text, totals: model.totals(of: block))
       let isTable = Size.target == Size.pointer && form != .card && !size.isAccessibilitySize
       let shared = isTable ? nil : said(words).word
       KitGroup(
@@ -21,7 +21,9 @@ struct TableView: View {
         action: model.action(block.action)
       ) {
         VStack(alignment: .leading, spacing: isTable ? KitSpace.macPage : 0) {
-          if isTable, words.width <= KitSize.twoColumns {
+          if words.groups.isEmpty, words.notes.isEmpty {
+            NothingLine(hasRows: !block.rows.isEmpty)
+          } else if isTable, words.width <= KitSize.twoColumns {
             TableGrid(words: words)
           } else if isTable {
             // Columns that do not fit side by side become facts of rows. None is cut.
@@ -77,6 +79,7 @@ struct TableView: View {
     if let more = group.more ?? (isLast ? block.more : nil) {
       MoreLine(words: more, indent: words.hasScore ? KitSize.rowNumber + KitSpace.row : 0)
     }
+    if isLast, let foot = words.foot(isNarrow: form == .card) { RowView(row: foot) }
   }
 }
 
@@ -118,8 +121,13 @@ private struct TableGrid: View {
       if columns.contains(where: { words.sum($0) != nil }) {
         line(columns.count + 1)
         GridRow {
-          Text(verbatim: KitWords.total).letters(.cellTitle).foregroundStyle(Tint.ink)
-            .gridColumnAlignment(.leading)
+          VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: KitWords.total).letters(.cellTitle).foregroundStyle(Tint.ink)
+            if let missing = words.notKnown {
+              Text(verbatim: missing).letters(.cellNote).foregroundStyle(Tint.text2)
+            }
+          }
+          .gridColumnAlignment(.leading)
           ForEach(columns, id: \.key) { column in
             Text(verbatim: words.sum(column) ?? "").letters(.cellTotal).foregroundStyle(Tint.ink)
           }
@@ -185,7 +193,7 @@ private struct TableGrid: View {
   }
 
   private func titled(_ row: TableRow) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: KitSpace.tag) {
+    Beside(gap: KitSpace.tag) {
       Text(verbatim: words.title(row)).letters(.cellTitle).foregroundStyle(Tint.ink).wraps()
       if let tag = row.tag ?? (words.isPick(row) ? KitWords.pick : nil) { Tag(tag) }
     }

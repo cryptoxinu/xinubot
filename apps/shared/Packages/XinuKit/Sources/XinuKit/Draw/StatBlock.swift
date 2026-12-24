@@ -5,6 +5,7 @@ import XinuProtocol
 /// One number that matters, large where it leads.
 struct StatView: View {
   let block: StatBlock
+  @Environment(KitModel.self) private var model
   @Environment(\.kitLeads) private var leads
   @Environment(\.kitForm) private var form
   @Environment(\.kitBeside) private var isBeside
@@ -13,7 +14,16 @@ struct StatView: View {
   var body: some View {
     WithClock { clock in
       let said = StatWords(block, clock)
-      if said.isProgress { progress(said) } else { stat(said) }
+      VStack(alignment: .leading, spacing: Space.s) {
+        if said.isProgress { progress(said) } else { stat(said) }
+        if let action = model.action(block.action) {
+          if action.role == .quiet {
+            KitWord(action: action)
+          } else {
+            KitPill(action: action, size: .small)
+          }
+        }
+      }
     }
   }
 
@@ -26,7 +36,7 @@ struct StatView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         } note: {
           if form != .card {
-            Text(verbatim: said.sum).letters(.smallNumbers).foregroundStyle(Tint.text2).whole()
+            Text(verbatim: said.sum).letters(.smallNumbers).foregroundStyle(Tint.text2).wraps()
           }
         }
       }

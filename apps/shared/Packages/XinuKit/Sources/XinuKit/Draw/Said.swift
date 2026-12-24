@@ -4,11 +4,21 @@ import XinuProtocol
 /// How a number of a view is written. The host writes numbers into sentences by the same rules.
 enum Said {
   static func number(_ value: Double, unit: String? = nil, decimals: Int? = nil) -> String {
-    Rules.sayNumber(value, unit: unit ?? "", decimals: decimals)
+    if abs(value) >= huge { return short(value) }
+    return Rules.sayNumber(value, unit: unit ?? "", decimals: decimals)
+  }
+
+  /// From here on nobody counts the digits, and no place has room for them.
+  private static let huge = 1e12
+
+  /// "2.5M"
+  static func short(_ value: Double) -> String {
+    value.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)))
   }
 
   /// With its unit: "26%", "10,412.60 EUR", "€12".
   static func amount(_ value: Double, unit: String?, decimals: Int? = nil) -> String {
+    if abs(value) >= huge { return [short(value), unit].compactMap(\.self).joined(separator: " ") }
     if isSpan(value, unit) { return Rules.saySpan(value) }
     return Rules.sayAmount(value, unit: unit ?? "", decimals: decimals)
   }

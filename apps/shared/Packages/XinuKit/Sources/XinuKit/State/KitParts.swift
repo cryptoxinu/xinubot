@@ -25,7 +25,7 @@ extension KitModel {
   /// The rows that a card has room for. What happens at a time is never shown with a hole: the next ones stand in the
   /// order of the day, also where one after them is the one that matters.
   private func cut(_ block: Block, _ clock: Clock) -> [CutGroup] {
-    var (view, state) = (view, state)
+    var (view, state) = (view, ruling)
     switch block {
     case .calendar(let calendar) where calendar.kind == .day:
       state[Rules.key(block.id, .sort)] = .string("at")
@@ -42,14 +42,23 @@ extension KitModel {
     return Swift.zip(groups(limit), groups(limit + 1)).map { $0.more?.count == 1 ? $1 : $0 }
   }
 
+  /// The sums at the foot of a table.
+  func totals(of table: TableBlock) -> [String: Total] {
+    let keys = Set(table.columns.map(\.key))
+    let added = (table.total ?? []).filter(keys.contains)
+    return Dictionary(
+      added.map { ($0, Rules.total(view, table, of: $0, state: ruling)) }
+    ) { first, _ in first }
+  }
+
   /// Sorted, filtered, shuffled and, in a card, cut.
   func parts(of block: Block, in form: KitForm, _ clock: Clock) -> [KitPart] {
-    let order = Rules.standing(view, block, state: state)
+    let order = Rules.standing(view, block, state: ruling)
     let numbers = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1.index, $0 + 1) })
     let groups =
       form == .card
       ? cut(block, clock)
-      : Rules.cut(view, block, state: state, limit: .max, now: clock.written)
+      : Rules.cut(view, block, state: ruling, limit: .max, now: clock.written)
     return groups.map { group in
       KitPart(
         name: group.group.isEmpty ? nil : group.group,

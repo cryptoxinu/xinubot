@@ -10,7 +10,11 @@ public enum KitFreshness: Sendable, Equatable {
   /// Not read again since the time that the head shows, and why.
   case old(Why)
 
-  public enum Why: Sendable, Equatable { case cannotReach, notRefreshed }
+  public enum Why: Sendable, Equatable {
+    case cannotReach, notRefreshed
+    /// In a sentence of the app.
+    case because(String)
+  }
 }
 
 /// The frame of a view before its data is there: bars where words will be, and the bot at work.
@@ -69,9 +73,15 @@ struct OldLine: View {
 
   private func line(_ why: KitFreshness.Why, now: Millis) -> some View {
     let age = model.view.asOf.map { Rules.sayAge(now: now, asOf: $0) + "." }
-    let reason = why == .cannotReach ? KitWords.cannotReach : KitWords.notRefreshed
+    let reason =
+      switch why {
+      case .cannotReach: KitWords.cannotReach
+      case .notRefreshed: KitWords.notRefreshed
+      case .because(let words): words
+      }
+    let sign = if case .because = why { "exclamationmark.triangle" } else { "wifi.slash" }
     return HStack(alignment: .top, spacing: Space.s) {
-      Image(systemName: "wifi.slash").font(KitSymbol.small).accessibilityHidden(true)
+      Image(systemName: sign).font(KitSymbol.small).accessibilityHidden(true)
         .frame(minHeight: KitSize.noteLine)
       Text(verbatim: [age, reason].compactMap(\.self).joined(separator: "\n")).letters(.small)
         .wraps()
@@ -104,25 +114,32 @@ struct FootLines: View {
   }
 }
 
-/// Nothing yet: the bot, one line of how to start, and one act.
+/// One line where rows would stand: a filter leaves none, or none are there yet.
+struct NothingLine: View {
+  let words: String
+
+  init(hasRows: Bool) { words = hasRows ? KitWords.nothingFits : KitWords.nothingYet }
+  init(_ words: String) { self.words = words }
+
+  var body: some View {
+    Text(verbatim: words).letters(.small).foregroundStyle(Tint.text2).wraps()
+      .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+/// Nothing yet: the bot, and one line of how to start.
 struct EmptyKit: View {
   let how: String?
-  let action: Action?
   @Environment(\.kitBot) private var bot
 
   var body: some View {
-    VStack(spacing: KitSpace.card) {
-      VStack(spacing: KitSpace.empty) {
-        Avatar(bot, size: KitSize.emptyAvatar)
-        Text(verbatim: KitWords.nothingYet).letters(.title).foregroundStyle(Tint.ink)
-          .padding(.top, KitSpace.emptyTitle)
-        if let how {
-          Text(verbatim: how).letters(.small).foregroundStyle(Tint.text2)
-            .multilineTextAlignment(.center).wraps()
-        }
-      }
-      if let action {
-        KitPill(action: action).frame(maxWidth: .infinity, alignment: .trailing)
+    VStack(spacing: KitSpace.empty) {
+      Avatar(bot, size: KitSize.emptyAvatar)
+      Text(verbatim: KitWords.nothingYet).letters(.title).foregroundStyle(Tint.ink)
+        .padding(.top, KitSpace.emptyTitle)
+      if let how {
+        Text(verbatim: how).letters(.small).foregroundStyle(Tint.text2)
+          .multilineTextAlignment(.center).wraps()
       }
     }
     .frame(maxWidth: .infinity)

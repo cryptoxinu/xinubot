@@ -13,16 +13,20 @@ struct AxisSteps: Equatable {
   private static let hours: [Double] = [0.5, 1, 2, 3, 6, 12, 24]
 
   init(_ values: [Double], fromZero: Bool, hours: Bool = false, about count: Int = 3) {
-    let least = values.min() ?? 0
-    let most = values.max() ?? 1
-    let low = fromZero ? min(0, least) : least
-    let high = fromZero ? max(0, most) : most
+    let values = values.map(Rules.sound)
+    let (first, last) = (values.min() ?? 0, values.max() ?? 1)
+    let low = fromZero ? min(0, first) : first
+    let high = fromZero ? max(0, last) : last
     let raw = (high > low ? high - low : max(abs(high), 1)) / Double(count)
-    let step = hours ? Self.hours.first { $0 >= raw } ?? Self.nice(raw) : Self.nice(raw)
-    let first = (low / step).rounded(.down)
-    let last = max((high / step).rounded(.up), first + 1)
-    ticks = stride(from: first, through: last, by: 1).map { $0 * step }
+    // Steps that are too small beside the number itself would fall together.
+    let least = max(raw, max(abs(low), abs(high)) * Self.finest, Self.finest)
+    let step = hours ? Self.hours.first { $0 >= least } ?? Self.nice(least) : Self.nice(least)
+    let from = (low / step).rounded(.down)
+    let to = max((high / step).rounded(.up), from + 1)
+    ticks = stride(from: from, through: to, by: 1).map { $0 * step }
   }
+
+  private static let finest = 1e-9
 
   private static func nice(_ raw: Double) -> Double {
     let magnitude = pow(10, log10(raw).rounded(.down))
@@ -58,7 +62,7 @@ struct ChartPlan: Equatable {
       isBars
       ? (x - plot.minX) / plot.width * CGFloat(count) - 0.5
       : (x - plot.minX) / plot.width * CGFloat(count - 1)
-    return min(max(Int(place.rounded()), 0), count - 1)
+    return min(max(Rules.whole(place.rounded()), 0), count - 1)
   }
 }
 
@@ -100,7 +104,7 @@ struct AxisNames {
     if points.allSatisfy(\.isDay) { return days(points.compactMap(\.date), last, isBars) }
     if Self.areTimes(points) { return times(points, last, isBars) }
     // Names of things stand under each of them, or under every second, third and so on.
-    let step = max(1, Int((Double(points.count) / Double(Self.most)).rounded(.up)))
+    let step = max(1, Rules.whole((Double(points.count) / Double(Self.most)).rounded(.up)))
     return stride(from: 0, through: last, by: step).map {
       AxisName(index: $0, words: clock.short(points[$0]), side: side($0, last, isBars))
     }
@@ -148,7 +152,7 @@ struct AxisNames {
 
   /// Hours stand at even distances, each at its own point, so that the way between two is always as long.
   private func times(_ points: [Stamp], _ last: Int, _ isBars: Bool) -> [AxisName] {
-    let step = max(1, Int((Double(points.count) / Double(Self.most)).rounded(.up)))
+    let step = max(1, Rules.whole((Double(points.count) / Double(Self.most)).rounded(.up)))
     return stride(from: 0, through: last, by: step).map {
       AxisName(index: $0, words: clock.short(points[$0]), side: isBars ? .middle : .start)
     }

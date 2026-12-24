@@ -78,7 +78,7 @@ struct StepperView: View {
   let block: StepperBlock
   @Environment(KitModel.self) private var model
 
-  private var value: Int { model.state[block.id]?.double.map { Int($0) } ?? block.value }
+  private var value: Int { model.state[block.id]?.double.map(Rules.whole) ?? block.value }
 
   var body: some View {
     HStack(spacing: Space.m) {

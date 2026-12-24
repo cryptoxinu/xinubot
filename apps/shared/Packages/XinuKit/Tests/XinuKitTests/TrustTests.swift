@@ -1,0 +1,284 @@
+import CoreGraphics
+import Foundation
+import Look
+import SwiftUI
+import Testing
+import XinuProtocol
+
+@testable import XinuKit
+
+/// What the kit does by itself, whatever a bot or a host sends: no view ends the app, hides an act or a warning, or
+/// makes itself more important than it is.
+@MainActor @Suite struct TrustTests {
+  /// A view as it comes from the host.
+  static func view(_ blocks: String, _ more: String = "") throws -> KitView {
+    let text = """
+      {"v":1,"id":"vw_01JZ0000000000000000000097","rev":1,"title":"Sent","blocks":[\(blocks)]\(more)}
+      """
+    return try JSONDecoder().decode(KitView.self, from: Data(text.utf8))
+  }
+
+  private func view(_ blocks: String, _ more: String = "") throws -> KitView {
+    try Self.view(blocks, more)
+  }
+
+  private func page(_ model: KitModel, width: CGFloat = 353, size: DynamicTypeSize = .large)
+    -> CGSize
+  {
+    XinuKitTests.size(
+      of: KitPage(model, bot: .app) { _ in }.drawnStill(at: Self.now), width: width, size: size)
+  }
+
+  private func card(_ model: KitModel) -> CGSize {
+    XinuKitTests.size(
+      of: KitCard(model, bot: .app) { _ in }.drawnStill(at: Self.now), width: 334)
+  }
+
+  private static let now = Drawn.clock.stamp("2027-03-11T09:41").date ?? .now
+  private var clock: Clock {
+    Clock(
+      now: Self.now, locale: Locale(identifier: "en_GB"),
+      calendar: Calendar(identifier: .gregorian), timeZone: .gmt)
+  }
+
+  // MARK: Numbers
+
+  nonisolated static let numbers = [
+    #"{"type":"calendar","id":"m","kind":"month","from":"2027-03-01","to":"2027-03-31","max":1,"values":[{"day":"2027-03-02","value":1e19}]}"#,
+    #"{"type":"stat","id":"s","label":"Long","value":1e19,"unit":"min"}"#,
+    #"{"type":"chart","id":"c","kind":"line","x":["a","b"],"series":[{"name":"One","values":[1e17,100000000000000016]}]}"#,
+    #"{"type":"chart","id":"c","kind":"line","x":["a","b"],"series":[{"name":"One","values":[-1.7e308,1.7e308]}]}"#,
+    #"{"type":"chart","id":"c","kind":"bars","unit":"h","x":["a","b"],"series":[{"name":"One","values":[1e-300,1.7e308]}],"goal":1e200}"#,
+    #"{"type":"slider","id":"l","label":"Much","min":-1.7e308,"max":1.7e308,"value":1e300,"words":["a","b"]}"#,
+    #"{"type":"stepper","id":"p","label":"Many","value":9223372036854775807}"#,
+    #"{"type":"table","id":"t","columns":[{"key":"a","title":"A"},{"key":"n","title":"N","kind":"duration","unit":"min"},{"key":"s","title":"S","kind":"share","of":["n"]}],"rows":[{"cells":{"a":"x","n":1e300}},{"cells":{"a":"y","n":1e-300}}],"total":["n"]}"#,
+    #"{"type":"list","id":"r","rows":[{"title":"Row","end":1e300,"spark":[-1.7e308,1.7e308]},{"title":"Two","end":-1e19}],"unit":"min"}"#,
+  ]
+
+  @Test(arguments: numbers) func noNumberEndsTheApp(block: String) throws {
+    let model = KitModel(try view(block))
+    for size in [DynamicTypeSize.large, .accessibility5] {
+      let found = page(model, size: size)
+      #expect(found.width <= 353.5 && found.height > 0)
+    }
+    #expect(card(model).width <= 334.5)
+    // One more than the largest number is not a crash either.
+    model.set("p", to: .integer(.max))
+  }
+
+  @Test func aChartThatGetsShorterWhileAPointIsRead() throws {
+    let days = (1...30).map { "\"2027-02-\($0 < 10 ? "0" : "")\(min($0, 28))\"" }
+    let long = """
+      {"type":"chart","id":"c","kind":"line","x":[\(days.joined(separator: ","))],
+       "series":[{"name":"One","values":[\((1...30).map(String.init).joined(separator: ","))]}]}
+      """
+    let model = KitModel(try view(long))
+    model.reading["c"] = 29
+    _ = page(model)
+    model.take(
+      try view(
+        #"{"type":"chart","id":"c","kind":"line","x":["2027-02-01","2027-02-02"],"series":[{"name":"One","values":[1,2]}]}"#
+      ))
+    #expect(page(model).height > 40)
+  }
+
+  // MARK: Nothing is lost
+
+  private static let menu = """
+    {"type":"choice","id":"kind","kind":"chips","options":[{"title":"Fish"},{"title":"Meat"}]},
+    {"type":"list","id":"dishes","where":{"field":"kind","control":"kind"},
+     "rows":[{"title":"Roast","cells":{"kind":"Meat"}}]}
+    """
+
+  @Test func aFilterThatFindsNothingKeepsItsControls() throws {
+    let model = KitModel(
+      try view(Self.menu, #","actions":[{"id":"a","label":"Ask","does":{"ask":"More"}}]"#))
+    guard case .choice(let chips)? = model.view.block("kind") else { return #expect(Bool(false)) }
+    model.pick("Fish", in: chips)
+    #expect(Compose(model).start == nil)
+    #expect(page(model).height > 100)
+  }
+
+  @Test(arguments: [KitFreshness.fresh, .waiting("Reading")])
+  func whatIsAlwaysSaidIsAlwaysSaid(freshness: KitFreshness) throws {
+    func height(_ fixed: String) throws -> CGFloat {
+      let model = KitModel(try view(#"{"type":"list","id":"l","title":"Dishes","rows":[]}"#, fixed))
+      model.freshness = freshness
+      return card(model).height
+    }
+    let note = #","fixed":[{"kind":"untrusted","text":"Made from text that came from outside."}]"#
+    #expect(try height(note) > height("") + 20)
+  }
+
+  @Test func whatTheViewNoLongerHasIsNotSent() throws {
+    let before = """
+      {"type":"slider","id":"old","label":"Old","min":0,"max":10,"value":1},
+      {"type":"slider","id":"most","label":"Most","min":0,"max":10,"value":1},
+      {"type":"choice","id":"ch","kind":"chips","many":true,"options":[{"title":"x"},{"title":"y"}]},
+      {"type":"field","id":"f","label":"Words"}
+      """
+    let after = """
+      {"type":"slider","id":"most","label":"Most","min":0,"max":5,"value":1},
+      {"type":"choice","id":"ch","kind":"chips","many":true,"options":[{"title":"x"},{"title":"z"}]},
+      {"type":"field","id":"f","label":"Words"}
+      """
+    let state: KitState = [
+      "old": .integer(7), "most": .integer(9), "ch": .array([.string("x"), .string("y")]),
+      "f": .string("Typed"), "gone:sort": .string("a"),
+    ]
+    let wanted: KitState = [
+      "most": .integer(5), "ch": .array([.string("x")]), "f": .string("Typed"),
+    ]
+    let taken = KitModel(try view(before), state: state)
+    taken.take(try view(after))
+    #expect(taken.standing == wanted)
+    // The same where the state comes from the device.
+    #expect(KitModel(try view(after), state: state).standing == wanted)
+  }
+
+  // MARK: Acts
+
+  private static let needs = """
+    {"type":"list","id":"l","lead":"state","rows":[
+     {"title":"Payment of 420 EUR","state":"need","action":"a"},
+     {"title":"Payment of 80 EUR","state":"need","action":"b"}]}
+    """
+
+  /// A black pill is about 60 by 32.
+  @Test func aBotDoesNotDrawBlackPillsInRows() throws {
+    let acts =
+      #","actions":[{"id":"a","label":"Go on","role":"soft","does":{"ask":"x"}},{"id":"b","label":"Go on","does":{"ask":"y"}}]"#
+    let drawn = KitCard(KitModel(try view(Self.needs, acts)), bot: .app) { _ in }
+    let bare = KitCard(KitModel(try view(Self.needs)), bot: .app) { _ in }
+    #expect(ink(drawn.drawnStill(at: Self.now)) - ink(bare.drawnStill(at: Self.now)) < 1000)
+  }
+
+  /// How many points of a card are drawn as dark as ink.
+  private func ink(_ view: some View) -> Int {
+    let renderer = ImageRenderer(
+      content: view.environment(\.avatarsHoldStill, true).environment(\.colorScheme, .light)
+        .frame(width: 334))
+    guard let image = renderer.cgImage else { return 0 }
+    var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+    let space = CGColorSpaceCreateDeviceRGB()
+    bytes.withUnsafeMutableBytes { raw in
+      let context = CGContext(
+        data: raw.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+        bytesPerRow: image.width * 4, space: space,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      context?.draw(
+        image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    }
+    return stride(from: 0, to: bytes.count, by: 4).count {
+      bytes[$0 + 3] > 250 && bytes[$0] < 60 && bytes[$0 + 1] < 60 && bytes[$0 + 2] < 60
+    }
+  }
+
+  @Test func everyActCanBeReached() throws {
+    let act = #","actions":[{"id":"a","label":"Ask why","does":{"ask":"Why?"}}]"#
+    let month =
+      #"{"type":"calendar","id":"m","kind":"month","from":"2027-03-01","to":"2027-03-31","events":[{"title":"Dentist","at":"2027-03-11T15:30","action":"a"}]}"#
+    #expect(Compose(KitModel(try view(month, act))).foot.map(\.id) == ["a"])
+    let stat = { (action: String) in
+      #"{"type":"stat","id":"s","label":"Worth","value":12\#(action)}"#
+    }
+    let with = page(KitModel(try view(stat(#","action":"a""#), act))).height
+    #expect(with > page(KitModel(try view(stat("")))).height + 15)
+  }
+
+  // MARK: Long words
+
+  nonisolated static let long = String(repeating: "Extraordinary ", count: 14)
+  nonisolated static let wide = [
+    #"{"type":"list","id":"l","title":"Rows","aside":"\#(long)","rows":[{"title":"Row","end":"\#(long)"},{"title":"Two","end":"3"}]}"#,
+    #"{"type":"list","id":"l","rows":[{"title":"Row","end":"\#(long)","endNote":"\#(long)","action":"a"}]}"#,
+    #"{"type":"list","id":"l","rows":[{"title":"Row","end":1e300}]}"#,
+    #"{"type":"stat","id":"s","label":"Large","value":1e300,"unit":"EUR"}"#,
+  ]
+
+  @Test(arguments: wide) func longWordsStayInTheFrame(block: String) throws {
+    let acts = #","actions":[{"id":"a","label":"Go on","role":"soft","does":{"ask":"x"}}]"#
+    let model = KitModel(try view(block, acts + ",\"aside\":\"\(Self.long)\""))
+    #expect(page(model).width <= 353.5)
+    #expect(card(model).width <= 334.5)
+  }
+
+  // MARK: Sums
+
+  private static let costs = """
+    {"type":"choice","id":"kind","kind":"chips","options":[{"title":"food"},{"title":"home"}],"value":["food"]},
+    {"type":"table","id":"t","where":{"field":"kind","control":"kind"},"total":["cost"],
+     "columns":[{"key":"what","title":"What"},{"key":"cost","title":"Cost","kind":"money","unit":"EUR"}],
+     "rows":[{"cells":{"what":"Bread","cost":3,"kind":"food"}},
+      {"cells":{"what":"Fish","cost":"12.50 EUR","kind":"food"}},
+      {"cells":{"what":"Rent","cost":900,"kind":"home"}}]}
+    """
+
+  /// 3 and "12.50 EUR" of the food, and nothing of the rent that the filter hides: the same on every place.
+  @Test func theFootOfATableIsWhatStandsOverIt() throws {
+    let sum =
+      #","actions":[]"# + #","aside":{"rule":"sum","of":{"block":"t","field":"cost"}}"#
+    let model = KitModel(try view(Self.costs, sum))
+    guard case .table(let table)? = model.view.block("t") else { return #expect(Bool(false)) }
+    let words = TableWords(
+      table, clock, model.parts(of: .table(table), in: .page, clock),
+      totals: model.totals(of: table))
+    #expect(words.sum(table.columns[1], withUnit: true) == "15.50 EUR")
+    #expect(model.view.aside?.amount(clock) == "15.50 EUR")
+    #expect(words.foot(isNarrow: false)?.end == "15.50 EUR")
+    #expect(words.foot(isNarrow: true)?.end == "15.50 EUR")
+    #expect(words.notKnown == nil)
+  }
+
+  @Test func aSumSaysWhichRowsItDoesNotKnow() throws {
+    let model = KitModel(
+      try view(
+        Self.costs.replacing("\"cost\":3,", with: "").replacing(",\"value\":[\"food\"]", with: "")))
+    guard case .table(let table)? = model.view.block("t") else { return #expect(Bool(false)) }
+    let words = TableWords(
+      table, clock, model.parts(of: .table(table), in: .page, clock),
+      totals: model.totals(of: table))
+    #expect(words.sum(table.columns[1], withUnit: true) == "912.50 EUR")
+    #expect(words.foot(isNarrow: true)?.detail == "1 not known")
+  }
+
+  // MARK: Time
+
+  private func time(_ work: () -> Void) -> Double {
+    let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+    work()
+    return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1_000_000
+  }
+
+  /// 200 rows of ten amounts, four sliders, twenty sums and a field.
+  static func heavy() throws -> KitView {
+    let columns = (0..<10).map { #"{"key":"c\#($0)","title":"C\#($0)","kind":"money"}"# }
+    let rows = (0..<200).map { row in
+      let cells = (0..<10).map { #""c\#($0)":"\#(row + $0).50 EUR""# }
+      return "{\"cells\":{\(cells.joined(separator: ","))}}"
+    }
+    let sums = (0..<20).map {
+      #"{"type":"stat","id":"s\#($0)","label":"Sum","value":{"rule":"sum","of":{"block":"t","field":"c\#($0 % 10)"},"where":{"field":"c1","atLeast":\#($0)}}}"#
+    }
+    let sliders = (0..<4).map {
+      #"{"type":"slider","id":"l\#($0)","label":"L","min":0,"max":100,"value":5}"#
+    }
+    let table =
+      "{\"type\":\"table\",\"id\":\"t\",\"columns\":[\(columns.joined(separator: ","))],\"rows\":[\(rows.joined(separator: ","))]}"
+    return try view(
+      ([table, #"{"type":"field","id":"f","label":"Words"}"#] + sums + sliders)
+        .joined(separator: ","))
+  }
+
+  /// A letter in a field that no rule names changes no other value, so nothing is worked out for it.
+  @Test func aLetterCostsNothing() throws {
+    var model: KitModel?
+    let view = try Self.heavy()
+    let whole = time { model = KitModel(view) }
+    let letter =
+      (0..<3).map { count in
+        time { model?.set("f", to: .string(String(repeating: "a", count: count + 1))) }
+      }.min() ?? 0
+    #expect(letter < whole / 20, "\(letter) ms for a letter, \(whole) ms for the view")
+  }
+}

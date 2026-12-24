@@ -24,7 +24,7 @@ struct Outcome {
   var unit = ""
 }
 
-private struct Failed: Error {
+struct Failed: Error {
   var code: DeriveFault.Code
 }
 
@@ -89,7 +89,7 @@ extension Rules {
   }
 
   /// One rule over rows.
-  private static func workOut(_ w: Worked, _ rows: [KitRow], _ state: KitState) throws(Failed)
+  static func workOut(_ w: Worked, _ rows: [KitRow], _ state: KitState) throws(Failed)
     -> Outcome
   {
     guard let rule = w.rule else { return Outcome() }

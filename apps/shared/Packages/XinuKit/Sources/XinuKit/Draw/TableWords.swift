@@ -12,6 +12,8 @@ struct TableWords {
   let groups: [Group]
   /// What was not checked or failed, below the others.
   let notes: [TableRow]
+  /// The foot of each column that the bot wants added up, over the rows that a filter leaves.
+  let totals: [String: Total]
 
   struct Group {
     let name: String?
@@ -21,8 +23,12 @@ struct TableWords {
   }
 
   /// `sort` is the order that stands now: "-fit".
-  init(_ block: TableBlock, _ clock: Clock, _ parts: [KitPart] = [], sort: String? = nil) {
+  init(
+    _ block: TableBlock, _ clock: Clock, _ parts: [KitPart] = [], sort: String? = nil,
+    totals: [String: Total] = [:]
+  ) {
     self.block = block
+    self.totals = totals
     self.clock = clock
     let key = (sort ?? block.sort).map { $0.hasPrefix("-") ? String($0.dropFirst()) : $0 }
     ranked = block.columns.dropFirst().first { $0.key == key && Self.isNumber($0) }
@@ -107,10 +113,16 @@ struct TableWords {
       let stamp = clock.stamp(text)
       return stamp.date == nil && stamp.minute == nil ? text : clock.short(stamp)
     }
+    return said(number, column, withUnit: withUnit)
+  }
+
+  private func said(_ number: Double, _ column: Column, unit own: String? = nil, withUnit: Bool)
+    -> String
+  {
     let unit =
       switch column.kind {
-      case .percent, .share, .change: column.unit ?? "%"
-      default: column.unit
+      case .percent, .share, .change: column.unit ?? own ?? "%"
+      default: column.unit ?? own
       }
     let isBare = !withUnit && Said.isMoney(unit)
     let said =
@@ -152,12 +164,33 @@ struct TableWords {
   }
 
   /// The added-up foot of a column, where the bot asked for one.
-  func sum(_ column: Column) -> String? {
-    guard block.total?.contains(column.key) == true else { return nil }
-    let known = block.rows.compactMap { $0.cells[column.key]?.double }
-    guard !known.isEmpty else { return nil }
-    let sum = known.reduce(0, +)
-    return Said.number(sum, unit: column.unit, decimals: column.decimals)
+  func sum(_ column: Column, withUnit: Bool = false) -> String? {
+    guard let total = totals[column.key] else { return nil }
+    guard let amount = total.amount else { return "\u{2013}" }
+    let unit = amount.unit.isEmpty ? nil : amount.unit
+    return said(amount.n, column, unit: unit, withUnit: withUnit || column.unit == nil)
+  }
+
+  /// "1 not known": a sum never passes for whole where a row does not say.
+  var notKnown: String? {
+    let most = totals.values.map(\.missing).max() ?? 0
+    return most > 0 ? KitWords.notKnown(most) : nil
+  }
+
+  /// The foot as a row, for every place that draws no columns. It ends in the sum of the column that the rows end in.
+  func foot(isNarrow: Bool) -> ListRowWords? {
+    let added = block.columns.filter { totals[$0.key] != nil }
+    let ends = ranked ?? (isNarrow ? deciding : total)
+    guard let main = added.first(where: { $0 == ends }) ?? added.last else { return nil }
+    var words = ListRowWords(title: KitWords.total)
+    words.end = sum(main, withUnit: true)
+    if main != ends { words.endNote = main.title.lowercased(with: clock.locale) }
+    words.facts =
+      added.filter { $0 != main }.compactMap { column in
+        sum(column, withUnit: true).map { "\($0) \(column.title.lowercased(with: clock.locale))" }
+      } + [notKnown].compactMap(\.self)
+    words.detail = words.facts.nonEmpty?.joined(separator: " · ")
+    return words
   }
 
   func note(_ row: TableRow) -> ListRowWords {

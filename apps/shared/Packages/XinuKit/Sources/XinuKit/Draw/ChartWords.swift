@@ -27,7 +27,8 @@ struct ChartWords {
     points = names.dropFirst(first).map(clock.stamp)
     lines = block.series.map { series in
       Line(
-        name: series.name, values: (series.values ?? []).dropFirst(first).map(\.value),
+        name: series.name,
+        values: (series.values ?? []).prefix(names.count).dropFirst(first).map(\.value),
         isQuiet: series.quiet == true)
     }
     let wanted = Set(block.pick ?? [])
@@ -50,7 +51,8 @@ struct ChartWords {
     let unit = block.unit.flatMap { $0.count <= 2 ? $0 : nil }
     if value == 0, unit != nil, isBars { return "" }
     let gap = steps.ticks.count > 1 ? abs(steps.ticks[1] - steps.ticks[0]) : 1
-    if steps.high >= 10_000 {
+    if max(steps.high, -steps.low) >= 1_000_000 { return Said.short(value) }
+    if max(steps.high, -steps.low) >= 10_000 {
       let decimals = gap < 1000 ? 1 : 0
       return Said.number(value / 1000, decimals: decimals) + "k"
     }

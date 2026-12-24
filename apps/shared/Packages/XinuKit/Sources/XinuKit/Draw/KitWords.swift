@@ -14,6 +14,7 @@ enum KitWords {
     count == 1 ? String(localized: "In a minute") : String(localized: "In \(count) minutes")
   }
   static func until(_ time: String) -> String { String(localized: "until \(time)") }
+  static var allDay: String { String(localized: "All day") }
   static var hasEntries: String { String(localized: "Has entries") }
   static func asOf(_ time: String) -> String { String(localized: "as of \(time)") }
 
@@ -30,6 +31,7 @@ enum KitWords {
   static var pick: String { String(localized: "Pick") }
   static func and(_ rest: String) -> String { String(localized: "and \(rest)") }
   static var total: String { String(localized: "Total") }
+  static func notKnown(_ count: Int) -> String { String(localized: "\(count) not known") }
   static var next: String { String(localized: "Next") }
   static var again: String { String(localized: "Again") }
   static var right: String { String(localized: "Right") }
@@ -94,6 +96,8 @@ enum KitWords {
   static func won(_ name: String) -> String { String(localized: "\(name) won") }
   static func isChecking(_ bot: String) -> String { String(localized: "\(bot) is checking it.") }
 
+  static var nothingFits: String { String(localized: "Nothing fits this choice.") }
+  static var nothingThatDay: String { String(localized: "Nothing on this day.") }
   static var nothingYet: String { String(localized: "Nothing here yet") }
   static func isWorking(_ bot: String) -> String { String(localized: "\(bot) is working on it") }
   static var cannotReach: String { String(localized: "Can\u{2019}t reach your Mac.") }

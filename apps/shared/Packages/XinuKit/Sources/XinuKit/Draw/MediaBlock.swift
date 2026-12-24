@@ -110,7 +110,7 @@ struct BeforeAfter: View {
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(verbatim: spoken))
-    .accessibilityValue(Text(verbatim: KitWords.shows(Int((1 - share) * 100))))
+    .accessibilityValue(Text(verbatim: KitWords.shows(Rules.whole((1 - share) * 100))))
     .accessibilityAdjustableAction { way in
       share = min(max(share + (way == .increment ? -0.1 : 0.1), 0), 1)
     }

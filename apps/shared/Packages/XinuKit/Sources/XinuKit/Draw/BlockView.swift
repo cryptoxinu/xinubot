@@ -40,7 +40,9 @@ private struct ChartGroup: View {
 
   var body: some View {
     WithClock { clock in
-      KitGroup(title: block.title, aside: block.aside?.amount(clock)) { ChartView(block: block) }
+      KitGroup(title: block.title, aside: block.aside?.amount(clock)) {
+        if (block.x ?? []).isEmpty { NothingLine(hasRows: false) } else { ChartView(block: block) }
+      }
     }
   }
 }

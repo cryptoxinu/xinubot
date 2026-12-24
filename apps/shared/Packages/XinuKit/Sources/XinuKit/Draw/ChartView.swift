@@ -10,7 +10,7 @@ struct ChartView: View {
   var body: some View {
     WithClock { clock in
       ChartBody(
-        words: ChartWords(block, from: Rules.first(of: block, state: model.standing), clock),
+        words: ChartWords(block, from: Rules.first(of: block, state: model.ruling), clock),
         reading: Binding(
           get: { model.reading[block.id] }, set: { model.reading[block.id] = $0 }))
     }
@@ -100,9 +100,7 @@ private struct ChartPicture: View {
     // A card is a picture of the chart; it is read on the page.
     form == .card
       ? nil
-      : (reading ?? standing).flatMap {
-        $0 < words.count && !words.isBars || reading != nil ? $0 : nil
-      }
+      : (reading ?? standing).flatMap { words.points.indices.contains($0) ? $0 : nil }
   }
   private var readTop: CGFloat { head == 0 ? Space.xs : 0 }
 
@@ -156,7 +154,8 @@ private struct ChartPicture: View {
     let plot = plan.plot
     let ticks = words.steps.ticks
     let rise = ticks.count > 1 ? abs(plan.y(ticks[0]) - plan.y(ticks[1])) : .infinity
-    let every = max(1, Int((size(of: "0", context).height * KitSize.labelLine / rise).rounded(.up)))
+    let every = max(
+      1, Rules.whole((size(of: "0", context).height * KitSize.labelLine / rise).rounded(.up)))
     for (place, value) in ticks.enumerated() {
       let y = plan.y(value)
       context.stroke(

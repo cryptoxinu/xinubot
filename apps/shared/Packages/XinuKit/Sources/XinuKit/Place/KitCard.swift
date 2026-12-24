@@ -15,7 +15,7 @@ struct KitHead: View {
           .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
       } note: {
         if let aside = aside(clock) {
-          Text(verbatim: aside).letters(.smallNumbers).foregroundStyle(Tint.text2).whole()
+          Text(verbatim: aside).letters(.smallNumbers).foregroundStyle(Tint.text2).wraps()
         }
       }
     }
@@ -26,7 +26,7 @@ struct KitHead: View {
     let read = model.view.asOf.map(clock.read)
     if case .old = model.freshness { return read.map(KitWords.asOf) }
     for case .choice(let block) in model.view.blocks where block.kind == .quiz {
-      let quiz = Rules.quiz(block, state: model.state)
+      let quiz = Rules.quiz(block, state: model.ruling)
       return KitWords.place(quiz.place, of: quiz.of)
     }
     return model.view.aside?.amount(clock) ?? read
@@ -81,12 +81,21 @@ struct KitContent<Parts: View>: View {
   let compose: Compose
   @ViewBuilder let parts: Parts
   @Environment(KitModel.self) private var model
+  @Environment(\.kitForm) private var form
 
   var body: some View {
     if case .waiting(let line) = model.freshness {
-      WaitingView(line: line)
+      VStack(alignment: .leading, spacing: KitSpace.card) {
+        WaitingView(line: line)
+        FixedNotes()
+      }
     } else if let start = compose.start {
-      EmptyKit(how: start.how, action: start.action)
+      VStack(alignment: .leading, spacing: KitSpace.card) {
+        EmptyKit(how: start.how)
+        FixedNotes()
+        FootLines()
+        KitFoot(actions: form == .card ? Compose.few(start.actions) : start.actions)
+      }
     } else {
       parts
     }

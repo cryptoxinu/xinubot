@@ -35,14 +35,14 @@ extension Rules {
   public static func word(_ slider: SliderBlock, _ value: Double) -> String? {
     guard let words = slider.words, !words.isEmpty else { return nil }
     let part = slider.max > slider.min ? (value - slider.min) / (slider.max - slider.min) : 0
-    return words[min(words.count - 1, max(0, Int((part * Double(words.count)).rounded(.down))))]
+    return words[min(words.count - 1, max(0, whole((part * Double(words.count)).rounded(.down))))]
   }
 
   /// How strong a day of a month is tinted, 1 to 4. A day that is only marked has the strongest.
   public static func tint(_ value: Double?, max most: Double) -> Int {
     guard let value else { return 4 }
     if value <= 0 || most <= 0 { return 0 }
-    return min(4, max(1, Int((value / most * 4).rounded(.up))))
+    return min(4, max(1, whole((value / most * 4).rounded(.up))))
   }
 
   /// The first point of a chart that a span shows, such as "1w" or "3m", counted back from the last.
@@ -86,7 +86,7 @@ extension Rules {
     guard case .object(let held) = state[id] else { return ([], false) }
     var answers: [Int] = []
     if case .array(let list) = held["answers"] {
-      answers = list.compactMap { $0.double.map { Int($0) } }
+      answers = list.compactMap { $0.double.map(whole) }
     }
     return (answers, held["shown"] == .bool(true))
   }

@@ -20,7 +20,11 @@ struct CalendarView: View {
           case .month:
             if size.isAccessibilitySize { MonthRows(words: days) } else { Months(words: days) }
           case .day:
+            ForEach(Array(days.allDay.enumerated()), id: \.offset) { RowView(row: $1) }
             if size.isAccessibilitySize || form == .card {
+              if days.events.isEmpty, days.allDay.isEmpty, more(clock) == nil {
+                NothingLine(KitWords.nothingThatDay)
+              }
               DayRows(words: days)
             } else {
               DayHours(words: days, free: free(clock, days.chosen))
@@ -49,7 +53,7 @@ struct CalendarView: View {
 
   /// What the days hold, wherever its rows stand. A card shows the next three of a day.
   private func rows(_ clock: Clock) -> [KitRow] {
-    let rows = model.view.rows(of: .calendar(block), state: model.standing) ?? []
+    let rows = model.view.rows(of: .calendar(block), state: model.ruling) ?? []
     guard let part = part(clock) else { return rows }
     return part.rows.compactMap { rows.indices.contains($0.index) ? rows[$0.index] : nil }
   }
@@ -58,7 +62,7 @@ struct CalendarView: View {
   private func matters(_ clock: Clock) -> String? {
     guard let part = part(clock) else { return nil }
     let shown = Set(part.rows.map(\.index))
-    let rows = (model.view.rows(of: .calendar(block), state: model.standing) ?? []).enumerated()
+    let rows = (model.view.rows(of: .calendar(block), state: model.ruling) ?? []).enumerated()
     let hidden = rows.filter { !shown.contains($0.offset) && $0.element["pick"]?.flag == true }
     let words = CalendarWords(block, rows: hidden.map(\.element), clock)
     let next = words.events.first { $0.detail != nil && $0.end > words.now ?? 0 }
@@ -165,10 +169,11 @@ struct CalendarWords {
 
   var events: [Event] {
     rows.compactMap { row in
-      guard let at = row["at"]?.text.map(clock.stamp), let date = at.date, at.minute != nil,
-        clock.calendar.isDate(date, inSameDayAs: chosen)
+      guard let at = row["at"]?.text.map(clock.stamp), let minute = at.minute,
+        at.date.map({ clock.calendar.isDate($0, inSameDayAs: chosen) }) ?? true
       else { return nil }
-      let start = clock.hours(date)
+      // A time with no date is one of the day that is shown.
+      let start = at.date.map(clock.hours) ?? Double(minute) / 60
       let until = row["until"]?.text.map(clock.stamp)
       let end: Double =
         if let date = until?.date, until?.minute != nil {
@@ -183,6 +188,23 @@ struct CalendarWords {
     }.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
   }
 
+  /// What stands on the day and says no time.
+  var allDay: [ListRowWords] {
+    rows.compactMap { row in
+      guard let text = row["at"]?.text else { return nil }
+      let at = clock.stamp(text)
+      guard at.minute == nil,
+        at.date.map({ clock.calendar.isDate($0, inSameDayAs: chosen) }) ?? true
+      else { return nil }
+      var words = ListRowWords(title: row["title"]?.text ?? "")
+      words.id = row["id"]?.text
+      words.detail = [KitWords.allDay, row["detail"]?.text].compactMap(\.self).joined(
+        separator: ", ")
+      words.action = row["action"]?.text
+      return words
+    }
+  }
+
   var now: Double? {
     clock.calendar.isDate(chosen, inSameDayAs: clock.now) ? clock.hours(clock.now) : nil
   }
@@ -190,17 +212,17 @@ struct CalendarWords {
   /// "Room 2, until 12:30"
   func detail(_ event: Event) -> String? {
     if event.detail == nil, let now, event.start > now, event.start - now <= 1 {
-      return KitWords.inMinutes(Int(((event.start - now) * 60).rounded()))
+      return KitWords.inMinutes(Rules.whole(((event.start - now) * 60).rounded()))
     }
     let until = event.end - event.start > 1 ? until(event) : nil
     return [event.detail, until].compactMap(\.self).nonEmpty?.joined(separator: ", ").begun
   }
 
   func until(_ event: Event) -> String {
-    KitWords.until(clock.time(Int((event.end * 60).rounded())))
+    KitWords.until(clock.time(Rules.whole((event.end * 60).rounded())))
   }
 
-  func time(_ event: Event) -> String { clock.time(Int((event.start * 60).rounded())) }
+  func time(_ event: Event) -> String { clock.time(Rules.whole((event.start * 60).rounded())) }
 }
 
 // MARK: Week

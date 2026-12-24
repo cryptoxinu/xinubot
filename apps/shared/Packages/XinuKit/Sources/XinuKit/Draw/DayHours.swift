@@ -24,8 +24,8 @@ struct DayPlan: Equatable {
   /// next one and never past the hour from which the view says that the day is free. Where that is too little the whole
   /// day is drawn taller. `letter` is how much larger than usual the letters are.
   init(_ events: [CalendarWords.Event], free: Double?, letter: CGFloat = 1) {
-    let from = min(KitSize.dayFrom, Int((events.first?.start ?? 24).rounded(.down)))
-    let to = max(KitSize.dayTo, Int((events.map(\.end).max() ?? 0).rounded(.up)))
+    let from = min(KitSize.dayFrom, Rules.whole((events.first?.start ?? 24).rounded(.down)))
+    let to = max(KitSize.dayTo, Rules.whole((events.map(\.end).max() ?? 0).rounded(.up)))
     let rooms = events.map { event in
       let next = events.map(\.start).filter { $0 >= event.end && $0 > event.start }
       let ends =
@@ -151,16 +151,37 @@ private struct DayBlock: View {
   let detail: String?
   let place: DayPlan.Place
   @Environment(\.kitBot) private var bot
+  @Environment(\.kitTap) private var tap
+  @Environment(KitModel.self) private var model
 
   var body: some View {
+    if let action = model.action(event.action) {
+      Button {
+        tap(action, row: event.id)
+      } label: {
+        block(opens: true)
+      }
+      .buttonStyle(RowStyle())
+      .accessibilityHint(Text(verbatim: action.label))
+    } else {
+      block(opens: false)
+    }
+  }
+
+  private func block(opens: Bool) -> some View {
     let isLead = event.isPick
     let tint = BotTint(bot.colour)
-    HStack(alignment: .firstTextBaseline, spacing: Space.tight) {
+    return HStack(alignment: .firstTextBaseline, spacing: Space.tight) {
       Text(verbatim: event.title).letters(place.isTight ? .blockTight : .block)
         .foregroundStyle(Tint.ink).lineLimit(1).layoutPriority(1)
       if let detail {
         Text(verbatim: detail).letters(place.isTight ? .blockTight : .small)
           .fontWeight(.regular).foregroundStyle(Tint.text2).lineLimit(1)
+      }
+      if opens {
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.right").font(KitSymbol.chevron).foregroundStyle(Tint.text2)
+          .accessibilityHidden(true)
       }
     }
     .padding(.horizontal, Space.m)

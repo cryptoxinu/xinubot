@@ -58,12 +58,13 @@ struct KitOption: Identifiable {
 
 extension KitModel {
   func picked(_ block: ChoiceBlock) -> [RowId] {
-    guard case .array(let values) = standing[block.id] else { return [] }
+    guard case .array(let values)? = state[block.id] else { return block.value ?? [] }
     return values.compactMap(\.said)
   }
 
   func pick(_ option: RowId, in block: ChoiceBlock) {
-    move(to: Rules.chosen(block, state: standing, option: option))
+    // From what was moved, so that a tap on one control leaves every other as the bot sends it.
+    move(to: Rules.chosen(block, state: state, option: option))
   }
 }
 

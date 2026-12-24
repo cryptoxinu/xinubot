@@ -17,6 +17,7 @@ struct TimelineRail: View {
         title: block.title, aside: block.aside?.amount(clock), action: model.action(block.action)
       ) {
         VStack(alignment: .leading, spacing: 0) {
+          if events.isEmpty { NothingLine(hasRows: false) }
           ForEach(Array(events.enumerated()), id: \.offset) { place, event in
             let isLast = place == events.count - 1
             EventRow(event: event, isLast: isLast && event.leg == nil)
@@ -136,11 +137,14 @@ private struct EventTime: View {
   @ScaledMetric(relativeTo: .footnote) private var letter: CGFloat = 1
 
   var body: some View {
-    VStack(alignment: .trailing, spacing: 0) {
-      if let day = event.day { Text(verbatim: day) }
-      if let time = event.time { Text(verbatim: time) }
+    AtMost(width: KitSize.timeMost * max(letter, 1)) {
+      VStack(alignment: .trailing, spacing: 0) {
+        if let day = event.day { Text(verbatim: day) }
+        if let time = event.time { Text(verbatim: time) }
+      }
+      .multilineTextAlignment(.trailing)
     }
-    .letters(.eventTime).foregroundStyle(Tint.text2).lineLimit(1).fixedSize()
+    .letters(.eventTime).foregroundStyle(Tint.text2)
     .frame(minWidth: KitSize.eventTime * max(letter, 1), alignment: .trailing)
     .padding(.top, KitSpace.eventTime)
   }

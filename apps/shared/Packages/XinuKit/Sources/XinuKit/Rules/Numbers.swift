@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import XinuProtocol
 
 /// The rules of a view that code works out, on the host and in both apps alike. `daemon/src/views/` holds the same in
@@ -11,7 +12,7 @@ public struct Amount: Equatable, Sendable {
   public var unit: String
 
   public init(n: Double, unit: String = "") {
-    self.n = n
+    self.n = Rules.sound(n)
     self.unit = unit
   }
 
@@ -21,7 +22,27 @@ public struct Amount: Equatable, Sendable {
       self.init(n: n)
       return
     }
-    guard let text = value.text?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+    guard let text = value.text, let amount = Amount.read(text) else { return nil }
+    self = amount
+  }
+
+  /// What was read of a text. A table is worked out anew with every move of a finger, and reading a text takes a
+  /// thousand times as long as adding a number.
+  private static let known = Mutex<[String: Amount?]>([:])
+  private static let mostKnown = 20_000
+
+  private static func read(_ text: String) -> Amount? {
+    if let found = known.withLock({ $0[text] }) { return found }
+    let amount = Amount(reading: text)
+    known.withLock {
+      if $0.count >= mostKnown { $0.removeAll(keepingCapacity: true) }
+      $0[text] = .some(amount)
+    }
+    return amount
+  }
+
+  private init?(reading text: String) {
+    let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
     let number =
       /([€$£¥]?)\s?([+\-−–]?)\s?([0-9]{1,3}(?:[,\u{a0}\u{202f} ][0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,3}(?:\.[0-9]{3})+,[0-9]+|[0-9]+(?:[.,][0-9]+)?)\s?([^0-9\s,.;:][^0-9]{0,19})?/
       .matchingSemantics(.unicodeScalar)
@@ -114,7 +135,9 @@ public struct Moment: Equatable, Sendable {
 
 extension Rules {
   /// 12 digits, so that 0.1 + 0.2 is 0.3 in both languages.
-  static func tidy(_ n: Double) -> Double { Double(String(format: "%.11e", n)) ?? n }
+  static func tidy(_ n: Double) -> Double {
+    n.isFinite ? Double(String(format: "%.11e", n)) ?? n : n > 0 ? most : n < 0 ? -most : 0
+  }
 
   static func half(_ n: Double) -> Double { (n + 0.5).rounded(.down) }
 
@@ -153,7 +176,7 @@ extension Rules {
 
   /// Minutes as "45 min", "4 h" or "4 h 15".
   public static func saySpan(_ minutes: Double) -> String {
-    let all = Int(half(minutes))
+    let all = whole(half(minutes))
     let (h, m) = (all / 60, all % 60)
     if h == 0 { return "\(m) min" }
     return m == 0 ? "\(h) h" : "\(h) h \(String(format: "%02d", m))"

@@ -43,23 +43,51 @@ struct Compose {
     return lead ?? own.first
   }
 
-  /// How to start, where every part that could hold rows is still empty.
-  var start: (how: String?, action: Action?)? {
-    let counts = view.blocks.compactMap { block -> Int? in
-      switch block {
-      case .list, .table, .timeline, .chart: view.rows(of: block, state: model.state)?.count
-      case .calendar(let calendar) where calendar.kind != .week:
-        (calendar.marks?.count ?? 0) + (view.rows(of: block, state: model.state)?.count ?? 0)
-      case .media(let media): media.pictures.count
-      default: nil
+  /// How to start, where no part holds anything yet. Rows that a filter hides are there: only what was sent counts.
+  var start: (how: String?, actions: [Action])? {
+    var (isEmpty, how) = (false, [String]())
+    for block in view.blocks {
+      switch holds(block) {
+      case .something: return nil
+      case .nothing: isEmpty = true
+      case .words(let words): how.append(words)
+      case .noMatter: break
       }
     }
-    guard !counts.isEmpty, counts.allSatisfy({ $0 == 0 }) else { return nil }
-    let how = view.blocks.lazy.compactMap { block in
-      if case .text(let text) = block { text.text } else { nil }
-    }.first
-    let act = (view.actions ?? []).first { $0.role != .quiet && $0.does.onDevice == nil }
-    return (how, act)
+    guard isEmpty, how.count <= 1 else { return nil }
+    return (how.first, foot.filter { $0.does.onDevice == nil })
+  }
+
+  private enum Holds {
+    case something, nothing, noMatter
+    case words(String)
+  }
+
+  private func holds(_ block: Block) -> Holds {
+    let isEmpty: Bool
+    switch block {
+    case .list(let list): isEmpty = list.rows.isEmpty
+    case .table(let table): isEmpty = table.rows.isEmpty
+    case .timeline(let timeline): isEmpty = timeline.events.isEmpty
+    case .chart(let chart): isEmpty = (chart.x ?? []).isEmpty && view.block(chart.rows).isEmptyList
+    case .calendar(let calendar):
+      isEmpty =
+        (calendar.events ?? []).isEmpty && (calendar.marks ?? []).isEmpty
+        && (calendar.values ?? []).isEmpty && view.block(calendar.rows).isEmptyList
+      // The days of a week are a way to choose, not something that is there.
+      if isEmpty, calendar.kind == .week { return .noMatter }
+    case .media(let media): isEmpty = media.pictures.isEmpty
+    case .text(let text): return text.kind == .warning ? .something : .words(text.text)
+    case .stat(let stat):
+      // A count of rows that are not there says nothing new.
+      guard case .worked(let worked) = stat.value, let of = view.block(worked.of?.block),
+        case .nothing = holds(of)
+      else { return .something }
+      return .noMatter
+    case .columns, .section, .tabs, .strip: return .noMatter
+    default: return isRange(block) ? .noMatter : .something
+    }
+    return isEmpty ? .nothing : .something
   }
 
   // MARK: Card
@@ -73,7 +101,7 @@ struct Compose {
 
   var card: Card {
     var card = Card()
-    card.blocks = Rules.cardBlocks(view, state: model.state).compactMap(view.block)
+    card.blocks = Rules.cardBlocks(view, state: model.ruling).compactMap(view.block)
     if let first = card.blocks.first, Self.isPicture(first) {
       card.picture = first
       card.blocks.removeFirst()
@@ -84,10 +112,18 @@ struct Compose {
     {
       card.blocks.insert(card.blocks.remove(at: week), at: 0)
     }
-    let quiet = foot.filter { $0.role == .quiet }
-    let pill = foot.filter { $0.role != .quiet }
-    card.foot = pill.isEmpty ? Array(quiet.prefix(2)) : Array(quiet.prefix(1) + pill.prefix(1))
+    card.foot = Self.few(foot)
     return card
+  }
+
+  /// A card has room for one quiet act and one pill. The black one goes before the others.
+  static func few(_ acts: [Action]) -> [Action] {
+    let quiet = acts.filter { $0.role == .quiet }
+    let pills = acts.filter { $0.role != .quiet }
+    guard let pill = pills.first(where: { $0.role == .main }) ?? pills.first else {
+      return Array(quiet.prefix(2))
+    }
+    return quiet.prefix(1) + [pill]
   }
 
   /// Pictures lead over the head of a card, from edge to edge.
@@ -118,27 +154,11 @@ struct Compose {
 
   /// The acts that no part of the view shows.
   var foot: [Action] {
-    let placed = Set(
-      view.blocks.flatMap { block -> [ViewActionId] in
-        switch block {
-        case .button(let block): [block.action]
-        case .stat(let block): [block.action].compactMap(\.self)
-        case .list(let block): ([block.action] + block.rows.map(\.action)).compactMap(\.self)
-        case .table(let block): ([block.action] + block.rows.map(\.action)).compactMap(\.self)
-        case .timeline(let block): ([block.action] + block.events.map(\.action)).compactMap(\.self)
-        case .calendar(let block):
-          ([block.action] + (block.events ?? []).map(\.action)).compactMap(\.self)
-        case .section(let block): [block.action].compactMap(\.self)
-        default: []
-        }
-      })
+    let placed = Set(view.blocks.flatMap(\.acts))
     let free = (view.actions ?? []).filter { !placed.contains($0.id) && !isOfQuiz($0) }
     // At most one black pill, whatever was sent.
-    var hasMain = false
     return free.map { action in
-      guard action.role == .main else { return action }
-      defer { hasMain = true }
-      guard hasMain else { return action }
+      guard action.role == .main, !model.isMain(action, row: nil) else { return action }
       var soft = action
       soft.role = .soft
       return soft
@@ -243,6 +263,20 @@ struct Compose {
   private func holdsSeen(_ block: Block) -> Bool {
     if case .columns = block { return false }
     return block.inside.contains { id in view.block(id).map(Self.isSeen) == true }
+  }
+}
+
+extension Block? {
+  /// Whether nothing is there to draw a chart or a calendar from.
+  fileprivate var isEmptyList: Bool {
+    switch self {
+    case nil: true
+    case .list(let list): list.rows.isEmpty
+    case .table(let table): table.rows.isEmpty
+    case .timeline(let timeline): timeline.events.isEmpty
+    case .calendar(let calendar): (calendar.events ?? []).isEmpty
+    default: false
+    }
   }
 }
 

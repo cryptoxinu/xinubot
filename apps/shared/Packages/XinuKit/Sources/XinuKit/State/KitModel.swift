@@ -11,8 +11,13 @@ public final class KitModel {
   private var sent: KitView
   /// With every value worked out for what stands in the controls now.
   public private(set) var view: KitView
-  /// What a finger moved. Nothing in it: all stands as it was sent.
+  /// What a finger moved. Nothing in it: all stands as it was sent. Only the controls read this; every other part reads
+  /// `ruling`, so that a letter in a field draws nothing but the field.
   public private(set) var state: KitState
+  /// What stands in every control that some rule of the view names.
+  private(set) var ruling: KitState = [:]
+  /// The one act on black.
+  private(set) var main: Main?
   public var freshness = KitFreshness.fresh
   /// Rows whose tick still waits in the outbox.
   public var waiting: Set<RowId> = []
@@ -25,24 +30,40 @@ public final class KitModel {
   /// Entries that were there already and that the owner opened to change.
   private(set) var openForms: Set<BlockId> = []
   private var shuffles = 0
+  private var unnamed: Set<BlockId> = []
+  /// A card that the engine writes itself, such as the progress of its work. It may ask for the owner on black.
+  private let isOfEngine: Bool
 
-  public init(_ view: KitView, state: KitState = [:]) {
-    sent = view
-    self.view = view
-    self.state = state
+  struct Main: Equatable {
+    let action: ViewActionId
+    /// Where the act stands in a row that waits for the owner.
+    var row: RowId?
+  }
+
+  /// `ofEngine` is for cards of the engine's own. Nothing in a view that a bot sent can ask for it.
+  public init(_ view: KitView, state: KitState = [:], ofEngine: Bool = false) {
+    let sound = view.sound
+    sent = sound
+    self.view = sound
+    self.state = Rules.fitting(sound, state)
+    isOfEngine = ofEngine
+    unnamed = Rules.unnamed(sound)
     work()
   }
 
   /// A newer revision of the same view. What the owner chose stays where the control is still there.
   public func take(_ view: KitView) {
-    sent = view
+    sent = view.sound
+    unnamed = Rules.unnamed(sent)
+    state = Rules.fitting(sent, state)
+    reading = [:]
     work()
   }
 
   func move(to state: KitState) {
     guard state != self.state else { return }
     self.state = state
-    work()
+    if named(state) != named { work() }
   }
 
   func set(_ control: BlockId, to value: JSONValue) {
@@ -74,31 +95,62 @@ public final class KitModel {
 
   /// Which tab is up.
   func openTab(_ tabs: TabsBlock) -> Int {
-    let id = state[tabs.id]?.text
-    return tabs.tabs.firstIndex { ($0.id ?? $0.title) == id } ?? 0
+    guard let open = ruling[tabs.id] else { return 0 }
+    return tabs.tabs.firstIndex { Rules.same(open, .string($0.id ?? $0.title)) } ?? 0
   }
 
+  /// The part of the state that anything but the controls themselves looks at.
+  private func named(_ state: KitState) -> KitState {
+    state.filter { !unnamed.contains($0.key) }
+  }
+  private var named: KitState = [:]
+
   private func work() {
+    named = named(state)
     var view = sent
     view.blocks = view.blocks.map { block in
       guard case .calendar(var calendar) = block,
-        let day = state[Rules.key(calendar.id, .day)]?.text
+        let day = named[Rules.key(calendar.id, .day)]?.text
       else { return block }
       calendar.day = day
       return .calendar(calendar)
     }
     // Parts without a drawing become words last, as other parts may count their rows.
-    self.view = Rules.derive(view, state: state).view.inPlainWords
+    self.view = Rules.derive(view, state: named).view.inPlainWords
+    ruling = self.view.standing(named)
+    main = findMain()
+  }
+
+  /// At most one act of the whole view stands on black, in a row or at the foot. A bot says which by its role, and it
+  /// has to stand in one place; one that stands in many rows is no main act.
+  private func findMain() -> Main? {
+    if isOfEngine {
+      return view.blocks.lazy.compactMap { block -> Main? in
+        guard case .list(let list) = block else { return nil }
+        return list.rows.lazy.filter { $0.state == .need }
+          .compactMap { row in row.action.map { Main(action: $0, row: row.id) } }.first
+      }.first
+    }
+    let all = view.blocks.flatMap(\.acts)
+    let standing = view.blocks.filter(stands).flatMap(\.acts)
+    let action = (view.actions ?? []).first { action in
+      action.role == .main
+        && (!all.contains(action.id) || standing.count { $0 == action.id } == 1)
+    }
+    return action.map { Main(action: $0.id) }
+  }
+
+  func isMain(_ action: Action, row: RowId?) -> Bool {
+    main.map { $0.action == action.id && ($0.row == nil || $0.row == row) } ?? false
   }
 
   /// What stands in every control, moved or not.
-  var standing: KitState { view.standing(state) }
+  var standing: KitState { Rules.fitting(view, view.standing(state)) }
 
   /// Whether a block is there at all, by what stands in the controls.
   func stands(_ block: Block) -> Bool {
     guard let when = block.when else { return true }
-    let state = standing
-    return Rules.matches(state, when, state)
+    return Rules.matches(ruling, when, ruling)
   }
 
   func blocks(_ ids: [BlockId]) -> [Block] {

@@ -37,9 +37,9 @@ struct Sides<Name: View, Note: View>: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading)
     } else {
-      HStack(alignment: .firstTextBaseline, spacing: gap) {
+      Beside(gap: gap) {
         name
-        note
+        note.multilineTextAlignment(.trailing)
       }
     }
   }
@@ -59,7 +59,7 @@ struct Heading: View {
       if let action {
         KitWord(action: action)
       } else if let aside {
-        Text(verbatim: aside).letters(.smallNumbers).foregroundStyle(Tint.text2).whole()
+        Text(verbatim: aside).letters(.smallNumbers).foregroundStyle(Tint.text2).wraps()
       }
     }
   }
@@ -82,7 +82,7 @@ struct KitWord: View {
         if let after { sign(after) }
       }
       .foregroundStyle(before == nil && after == nil ? Tint.danger : Tint.ink)
-      .whole()
+      .wraps()
     }
     .buttonStyle(RowStyle()).target(drawn: Size.pointer)
     .accessibilityIdentifier("kit.act.\(action.id)")
@@ -129,12 +129,12 @@ struct KitPill: View {
   let action: Action
   var row: RowId?
   var size = PillSize.regular
-  var isMain = false
   @Environment(\.kitTap) private var tap
+  @Environment(KitModel.self) private var model
 
   var body: some View {
     Pill(
-      action.role == .main || isMain ? .main : .pale, size: size, id: "kit.act.\(action.id)",
+      model.isMain(action, row: row) ? .main : .pale, size: size, id: "kit.act.\(action.id)",
       action: { tap(action, row: row) }, words: { Text(verbatim: action.label).wraps() })
   }
 }

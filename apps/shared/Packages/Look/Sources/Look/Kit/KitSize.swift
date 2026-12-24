@@ -76,6 +76,10 @@ public enum KitSize {
   public static let rowLeadLargest: CGFloat = 56
   public static let rowMark: CGFloat = 24
   public static let rowTime: CGFloat = 44
+  /// A time that is said in words breaks into lines from here on.
+  public static let timeMost: CGFloat = 72
+  /// What stands beside a name is not made narrower than this.
+  public static let besideLeast: CGFloat = 88
   public static let rowNumber: CGFloat = 16
   public static let tick: CGFloat = 24
   public static let tickLargest: CGFloat = 40
