@@ -44,8 +44,9 @@ export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> =
     const input = await tokensOf();
     return { requests: 64, input, cachedRead: 0, cacheWrite: 0, output: 64 * SHORT_ANSWER };
   },
-  // What it sends depends on what each model can do.
+  // What it sends depends on what each model can do, or on what it says.
   models: () => null,
+  memory: () => null,
 };
 
 export interface Estimate {
@@ -54,19 +55,28 @@ export interface Estimate {
   /** Null: no price is known here. Its catalogue may state one, and without any it is not run. */
   dollars: number | null;
 }
+/** What the load costs at each model of ours with a known price, the cheapest first. */
+export const costs = (load: Load, models = SHIPPED.vendors.flatMap((v) => v.models)) =>
+  models
+    .flatMap(({ id, prices: [price] }) => {
+      if (price === undefined) return [];
+      const { input, cachedRead = input, cacheWrite = input, output } = price;
+      const sum =
+        load.input * input +
+        load.cachedRead * cachedRead +
+        load.cacheWrite * cacheWrite +
+        load.output * output;
+      return [{ model: id, output, dollars: sum / 1_000_000 }];
+    })
+    .sort((a, b) => a.output - b.output);
 /** For the model that the product itself would suggest for a conversation: the middle one by price. */
 export function estimate(load: Load): Estimate[] {
   return PROVIDERS.map(({ slug, wire, baseUrl }) => {
     const known = baseUrl === undefined ? SHIPPED.vendors.find((v) => v.wire === wire) : undefined;
-    const models = (known?.models ?? [])
-      .flatMap((m) => (m.prices[0] === undefined ? [] : [{ id: m.id, price: m.prices[0] }]))
-      .sort((a, b) => a.price.output - b.price.output);
-    const model = models[Math.floor(models.length / 2)];
-    if (model === undefined) return { provider: slug, model: 'from its catalogue', dollars: null };
-    const { input, cachedRead = input, cacheWrite = input, output } = model.price;
-    const sum =
-      load.input * input + load.cachedRead * cachedRead + load.cacheWrite * cacheWrite + load.output * output;
-    return { provider: slug, model: model.id, dollars: sum / 1_000_000 };
+    const all = costs(load, known?.models ?? []);
+    const middle = all[Math.floor(all.length / 2)];
+    if (middle === undefined) return { provider: slug, model: 'from its catalogue', dollars: null };
+    return { provider: slug, model: middle.model, dollars: middle.dollars };
   });
 }
 

@@ -70,7 +70,7 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
   for (const e of all.slice(0, 3))
     assert.ok(e.dollars !== null && e.dollars > 0.01 && e.dollars < 2, e.model);
   assert.equal(traceLoad().requests, 30);
-  assert.deepEqual(Object.keys(LIVE).sort(), ['cache-share', 'models', 'prefix', 'skills']);
+  assert.deepEqual(Object.keys(LIVE).sort(), ['cache-share', 'memory', 'models', 'prefix', 'skills']);
   for (const no of ['0', '6', '1.5', 'x', '']) assert.throws(() => capOf(no), no);
   await Promise.resolve();
 });

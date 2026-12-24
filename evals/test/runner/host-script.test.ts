@@ -14,6 +14,7 @@ import {
   requestsBetween,
   wakeupsIn,
 } from '../../src/host.ts';
+import { costs, estimate, traceLoad } from '../../src/live.ts';
 
 // Recorded from a Mac, with invented names and places.
 const APP = '/Applications/Xinu Host.app';
@@ -171,6 +172,11 @@ test('host.script: a whole run takes every number, asks before each step and sta
   assert.ok(isComplete(r.metrics));
   assert.equal(h.asked.length, 4 + 10);
   assert.match(h.asked.find((q) => q.includes('Send them?')) ?? '', /at most about \d+\.\d\d dollars/);
+  // Whatever model the bot has: no other with a known price costs more for the same ten turns.
+  const told = Number(/at most about (\d+\.\d\d) dollars/.exec(h.asked.join('\n'))?.[1]);
+  const dearest = Math.max(...costs(traceLoad()).map((c) => c.dollars));
+  assert.ok(told >= dearest - 0.005, `${told} and ${dearest}`);
+  assert.ok(dearest > Math.max(...estimate(traceLoad()).map((e) => e.dollars ?? 0)), 'not a middle model');
   const programs = new Set(h.ran.map((x) => x.program));
   assert.deepEqual([...programs].sort(), [
     ...[`${APP}/Contents/MacOS/xinu-stop`, '/bin/ps', '/opt/node', '/usr/bin/du', '/usr/bin/top'],

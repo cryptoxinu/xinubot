@@ -1,6 +1,6 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { LIVE, estimate } from './live.ts';
+import { costs, traceLoad } from './live.ts';
 import { type Metric, budgetOf, judge } from './metrics.ts';
 import type { Said } from './say.ts';
 import type { Results } from './table.ts';
@@ -279,13 +279,11 @@ class Measurement {
   }
 }
 
-/** The highest cost of the ten turns: at the dearest of the providers, with every request as long as in the trace. */
-async function highestCost(): Promise<number> {
-  const load = await LIVE['cache-share']?.();
-  const known = load == null ? [] : estimate(load).flatMap((e) => (e.dollars === null ? [] : [e.dollars]));
-  if (known.length === 0) throw new Error('no price is known for the trace');
-  return Math.max(...known);
-}
+/**
+ * The highest cost of the ten turns, with every request as long as in the trace. Which model the bot has is not known
+ * here, so it is that of the dearest one with a known price.
+ */
+const highestCost = (): number => Math.max(...costs(traceLoad()).map((c) => c.dollars));
 
 /** All steps of rule 25, in its order. */
 export async function measureHost(
@@ -305,7 +303,7 @@ export async function measureHost(
       return m.memory('cold');
     },
   );
-  const cost = (await highestCost()).toFixed(2);
+  const cost = highestCost().toFixed(2);
   const trace = `Memory after use. Ten short questions go to ${at.bot} in a new Personal thread, which costs at most about ${cost} dollars. Send them?`;
   await m.step(trace, ['daemon.rss_used', 'helper.rss_used'], async () => {
     await m.trace();
@@ -347,7 +345,7 @@ export async function measureHost(
   }).filter((x) => x.place === 'host');
   return {
     ...{ schema: 1, commit: o.commit, startedAt, seed: 0, fixtures: o.fixtures },
-    ...{ metrics, journeys: [], dataMb },
+    ...{ metrics, journeys: [], whole: true, failed: [], skipped: [], dataMb },
   };
 }
 
