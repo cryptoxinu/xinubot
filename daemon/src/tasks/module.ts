@@ -67,7 +67,7 @@ export function tasksModule(): DaemonModule {
   return {
     name: NAME,
     core: false,
-    requires: ['skills', 'homeRepo', 'memoryService', 'toolRegistry', 'policy'],
+    requires: ['homeRepo', 'memoryService', 'toolRegistry', 'policy'],
     wire(h) {
       const { clock } = h;
       const newId = idMaker(clock);
@@ -94,7 +94,6 @@ export function tasksModule(): DaemonModule {
           Promise.resolve({
             tools: h
               .port('toolRegistry')
-
               .all()
               .map((t) => t.name),
             items: [],
