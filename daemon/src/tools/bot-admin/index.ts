@@ -476,8 +476,7 @@ function fieldOf(note: string, name: string): unknown {
 const isAttached = (r: Reader, threadId: string, sha: string): boolean =>
   r
     .prepare(
-      `SELECT 1 FROM messages m, json_each(m.blocks) b
-       WHERE m.thread_id = ?1 AND json_extract(b.value, '$.blob') = ?2
+      `SELECT 1 FROM file_refs WHERE sha256 = ?2 AND thread_id = ?1
        UNION ALL
        SELECT 1 FROM cards WHERE thread_id = ?1 AND kind = 'file' AND json_extract(body, '$.blob') = ?2 LIMIT 1`,
     )
