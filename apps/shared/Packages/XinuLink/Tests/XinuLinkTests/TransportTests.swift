@@ -34,6 +34,28 @@ struct TransportTests {
     #expect(back.body == file)
   }
 
+  @Test("over a socket of this Mac no first request is cut by the end of the handshake")
+  func firstRequests() async throws {
+    let relay = LinkRelay(kind: .free, url: "loopback:\(freePort())")
+    let host = try await Host(on: LoopbackCarrier(), relay: relay)
+    defer { host.end() }
+    host.forwarder.allow(AllowList(devices: [key(phone)]))
+    for _ in 0..<25 {
+      let ways = (0..<8).map { _ in host.phone(phone) }
+      let answers = try await withThrowingTaskGroup(of: Int.self) { group in
+        for way in ways {
+          group.addTask { try await way.send(request("GET", "/bytes/1")).status }
+        }
+        var all: [Int] = []
+        for try await one in group { all.append(one) }
+        return all
+      }
+      #expect(answers == Array(repeating: 200, count: 8))
+      for way in ways { way.close() }
+      try await eventually("they are gone") { host.forwarder.counts.open == 0 }
+    }
+  }
+
   @Test("answers in pieces, refusals before the end of a body, and answers that were cut")
   func answers() async throws {
     let host = try await host()

@@ -144,7 +144,9 @@ final class Host: Sendable {
     folder = FileManager.default.temporaryDirectory.appending(
       path: "x\(UUID().uuidString.prefix(8))")
     run = RunFolder(data: folder)
-    try FileManager.default.createDirectory(at: run.folder, withIntermediateDirectories: true)
+    // The daemon starts in no folder that others can open.
+    try FileManager.default.createDirectory(
+      at: run.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     let port = freePort()
     let (memory, relay) = (Memory(), LinkRelay(kind: .free, url: "loopback:\(port)"))
     self.relay = relay

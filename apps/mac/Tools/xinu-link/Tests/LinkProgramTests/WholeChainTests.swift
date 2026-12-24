@@ -88,7 +88,6 @@ private final class LinkedDaemon: Sendable {
       try #require(command) + ["--link", "--data", host.folder.path(percentEncoded: false)]
     process.standardInput = input
     process.standardOutput = output
-    process.standardError = FileHandle.nullDevice
     let (codes, found) = AsyncStream.makeStream(of: String.self)
     self.codes = codes
     let lines = output.fileHandleForReading.bytes.lines

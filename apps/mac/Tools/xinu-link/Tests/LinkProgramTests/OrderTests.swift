@@ -65,7 +65,10 @@ private struct Bench {
     try await eventually("on both") { b.reports.now.contains { $0.state?.own == true } }
     #expect(b.net.open == 1)
     #expect(try await b.give(LinkOrder(relays: [own])))
-    #expect(await connection.ended() != .done)
+    // The phone dials again, over the other relay. It is not told that it was struck off the list.
+    let end = await connection.ended()
+    #expect(end == .done || end == .lost)
+    try await eventually("nobody is left on it") { b.net.open == 0 }
     await b.program.end()
   }
 

@@ -64,7 +64,8 @@
     private let place = Told(true)
     private let calls: AsyncStream<LoopbackCall>
     private let ring: AsyncStream<LoopbackCall>.Continuation
-    private let guests = Mutex<[String: LoopbackConnection]>([:])
+    /// By name, from the moment the name is given out. Nil inside when the caller did not prove its key.
+    private let guests = Mutex<[String: Once<LoopbackConnection?>]>([:])
     private let reached = Mutex(false)
 
     init(id: LinkKey, key: Curve25519.Signing.PrivateKey, port: UInt16, listener: SocketListener?) {
@@ -107,7 +108,10 @@
     private func take(_ socket: Framed) async {
       guard let first = try? await socket.line() else { return socket.abort(.cut) }
       if let name = first.stream {
-        guard let guest = guests.withLock({ $0[name] }) else { return socket.abort(.cut) }
+        // The first stream may overtake the end of the handshake, which came over another connection.
+        guard case let guest?? = await guests.withLock({ $0[name] })?.wait() else {
+          return socket.abort(.cut)
+        }
         return guest.arrived(socket)
       }
       guard let caller = first.key, let nonce = first.nonce, LinkKeys.isPublicKey(caller) else {
@@ -127,13 +131,21 @@
     ) async throws -> LoopbackConnection {
       let name = base64url(LinkKeys.newSecret())
       let signature = try key.signature(for: Line.text("host", nonce, caller, id))
-      try await socket.say(Line(nonce: name, signature: base64url(signature)))
-      let answer = try await socket.line()
-      guard isSigned(answer.signature, Line.text("caller", name, caller, id), by: caller) else {
-        throw LinkError.cut
+      let known = Once<LoopbackConnection?>()
+      guests.withLock { $0[name] = known }
+      do {
+        try await socket.say(Line(nonce: name, signature: base64url(signature)))
+        let answer = try await socket.line()
+        guard isSigned(answer.signature, Line.text("caller", name, caller, id), by: caller) else {
+          throw LinkError.cut
+        }
+      } catch {
+        guests.withLock { _ = $0.removeValue(forKey: name) }
+        known.set(nil)
+        throw error
       }
       let guest = LoopbackConnection(peer: caller, control: socket, name: name, port: nil)
-      guests.withLock { $0[name] = guest }
+      known.set(guest)
       Task { [weak self] in
         _ = await guest.ended()
         self?.guests.withLock { _ = $0.removeValue(forKey: name) }
@@ -150,7 +162,7 @@
       listener?.close()
       ring.finish()
       place.end()
-      for guest in guests.withLock({ Array($0.values) }) { guest.close(.lost) }
+      for guest in guests.withLock({ Array($0.values) }) { guest.value??.close(.lost) }
     }
   }
 
