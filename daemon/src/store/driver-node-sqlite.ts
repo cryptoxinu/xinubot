@@ -134,9 +134,12 @@ export function openDatabase(path: string, o: { waitMs: number; readOnly?: boole
         throw translated(e);
       }
     },
-    copyTo: async (path, pages) => {
+    copyTo: async (path, pages, goOn = () => true) => {
+      const progress = (): void => {
+        if (!goOn()) throw new XinuError('timeout', 'the copy was given up');
+      };
       try {
-        await backup(db, path, { rate: pages });
+        await backup(db, path, { rate: pages, progress });
       } catch (e) {
         throw translated(e);
       }
