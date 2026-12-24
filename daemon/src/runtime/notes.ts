@@ -1,7 +1,7 @@
 import { bytesFor, textTokens } from '../prompt/estimate.ts';
 import { ends, headOf } from '../tools/cut.ts';
 import { targetOf } from '../tools/outcome.ts';
-import { type Entry, hands, has, plainText, textsOf } from './history.ts';
+import { type Entry, type Hand, WROTE, saidIn } from './history.ts';
 import { type Notes, notesOf } from './log.ts';
 import { stoppedWords } from './input.ts';
 import type { OwnWords } from './session.ts';
@@ -21,9 +21,8 @@ export function clipped(text: string, tokens: number): string {
 
 /** What the owner typed or spoke in an entry, without what they pasted, quoted or attached. */
 const ownIn = (e: Entry): string =>
-  e.parts
-    .flatMap((p) => (p.kind === 'owner' ? [hands(p).own] : []))
-    .filter((s) => s !== '')
+  saidIn(e.parts)
+    .flatMap((s) => (s.by === 'owner' ? [s.text] : []))
     .join('\n');
 
 /**
@@ -68,20 +67,18 @@ export function plainNotes(entries: readonly Entry[], o: { now: number; zone: st
     ),
   );
   const said = entries.flatMap((e): string[] => {
-    const own = [ownIn(e), ...textsOf(e, 'file')].filter((s) => s !== '').join(' ');
-    const strange = e.parts
-      .flatMap((p) => (p.kind === 'owner' ? [hands(p).strange] : []))
-      .join(' ')
-      .trim();
-    const before = stoppedWords(e);
-    const answer = plainText(e.parts.flatMap((p) => (p.kind === 'bot' ? [p.block] : []))).trim();
-    const wrote = e.stopped === true ? 'the owner wrote, and stopped it later' : 'the owner wrote';
+    const words = saidIn(e.parts);
+    const by = (hand: Hand, head: string): string[] => {
+      const text = words.flatMap((s) => (s.by === hand ? [s.text.trim()] : [])).join(' ');
+      return text === '' ? [] : [`${head}: ${oneLine(text)}`];
+    };
+    const later = e.stopped === true ? ', and stopped it later' : '';
     return [
-      ...before.map((s) => `stopped by the owner before it was read: ${oneLine(s)}`),
-      ...textsOf(e, 'task').map((s) => `was asked by a program: ${oneLine(s)}`),
-      ...(own === '' ? [] : [`${wrote}: ${oneLine(own)}`]),
-      ...(strange === '' ? [] : [`the owner pasted words of somebody else: ${oneLine(strange)}`]),
-      ...(answer === '' ? [] : [`answered: ${oneLine(answer)}`]),
+      ...stoppedWords(e).map((s) => `stopped by the owner before it was read: ${oneLine(s)}`),
+      ...by('task', WROTE.task),
+      ...by('owner', `${WROTE.owner}${later}`),
+      ...(['pasted', 'attached', 'described'] as const).flatMap((hand) => by(hand, WROTE[hand])),
+      ...by('bot', 'answered'),
     ].map((s) => line(e.at, s));
   });
   const calls = entries.flatMap((e) =>
@@ -94,7 +91,7 @@ export function plainNotes(entries: readonly Entry[], o: { now: number; zone: st
     }),
   );
   // What another hand wrote is no goal of the owner's, and neither is what they stopped.
-  const goal = entries.findLast((e) => e.stopped !== true && has(e, 'owner') && ownIn(e) !== '');
+  const goal = entries.findLast((e) => e.stopped !== true && ownIn(e) !== '');
   return notesOf({
     Goal: goal === undefined ? [] : [line(goal.at, oneLine(ownIn(goal)))],
     Done: [...said, ...calls],

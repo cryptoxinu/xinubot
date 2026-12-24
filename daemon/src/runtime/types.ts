@@ -31,6 +31,8 @@ export interface TurnInput {
   attended: boolean;
   /** The engine's hold on this run: its steps, its budget and its signal. */
   run: RunContext;
+  /** Gives by `steer` what has come by now. Call it before a request is measured, so that nothing joins it unmeasured. */
+  look(): void;
   /**
    * Marks as read what `input` and `steer` have brought. Call it inside the transaction that keeps them, so that a
    * crash neither loses a message of the owner nor shows it twice. More that came meanwhile arrives by `steer` first.

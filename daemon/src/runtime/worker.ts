@@ -12,7 +12,7 @@ import type { Executor } from '../tools/executor.ts';
 import { NONE } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
 import { type Contexts, type Tail, isGone } from './context.ts';
-import { type Entry, type Part, UNKNOWN, forModel, labelsOf, textPart, userEntry } from './history.ts';
+import { type Entry, type Part, UNKNOWN, labelsOf, textPart, userEntry } from './history.ts';
 import { type Unread, entriesFromRows, leftOver, stoppedNote, taskOf, unread } from './input.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
@@ -104,6 +104,7 @@ export class Worker implements RunWorker {
         const volatile = begun ? null : await this.#volatile(run, input);
         const turn = runtime.send({
           ...{ runId: run.id, volatile, input, attended: run.attended, run: ctx },
+          look: () => reader.look(),
           take: (t) => reader.take(t),
         });
         const end = await this.#show(turn, screen, progress);
@@ -263,7 +264,7 @@ export class Worker implements RunWorker {
     const now = clockLine(clock.now(), store().readTx(ownerZone));
     try {
       const late = (): Error => new XinuError('timeout', 'recall took too long');
-      const asked = sources().volatile({ runId: run.id, input: forModel(input) });
+      const asked = sources().volatile({ runId: run.id, input });
       const { recall, openLoops, labels = UNKNOWN } = await withDeadline(clock, RECALL_MS, asked, late);
       // What a module gives goes to the disk with the step, so it is cleaned like everything that does.
       const { text } = redactor().redact(volatileBlock({ now, recall, openLoops }), 'store');

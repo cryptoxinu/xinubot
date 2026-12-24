@@ -4,8 +4,8 @@ import type { ModelRef } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { type JsonBlob, type StoredCall, jsonBlob, readJson } from '../tools/stored.ts';
-import { type Entry, bare, has, hasState, withoutState, withoutVolatile } from './history.ts';
-import { wasStopped } from './input.ts';
+import { type Entry, bare, has, hasState, withoutRefused, withoutState, withoutVolatile } from './history.ts';
+import { refusedRuns, wasStopped } from './input.ts';
 import { hasPicture, seenOnce } from './pictures.ts';
 import type { Session } from './session.ts';
 
@@ -172,7 +172,9 @@ export class Contexts {
       if (i < kept && hasState(output)) changed = true;
       history.push({ ...(i >= kept ? output : withoutState(output)), ...about });
     }
-    return marked(history, mark);
+    const runs = [...new Set(history.flatMap((e) => (e.run === undefined ? [] : [e.run])))];
+    const refused = this.#store().readTx((r) => refusedRuns(r, runs));
+    return withoutRefused(marked(history, mark), refused);
   }
 
   /** The texts of every answer of a run that is a part of the conversation, oldest first. */

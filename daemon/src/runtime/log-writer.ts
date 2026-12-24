@@ -13,7 +13,16 @@ import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { type Answer, type AnswerParts, ask } from './answer.ts';
 import type { StoredStep } from './context.ts';
-import { type Entry, type Part, hands, labelsOf, noted, plainText, textPart, userEntry } from './history.ts';
+import {
+  type Entry,
+  type Part,
+  inWords,
+  labelsOf,
+  noted,
+  plainText,
+  textPart,
+  userEntry,
+} from './history.ts';
 import type { ContextLimits } from './limits.ts';
 import { type Notes, lineCount, notesOf, parseNotes, shortened, showNotes, withAdded } from './log.ts';
 import { clipped, firstLines, ownWords, plainNotes, wordsLine } from './notes.ts';
@@ -155,16 +164,11 @@ function transcript(entries: readonly Entry[], tokens: number): string {
         return [];
     }
   };
-  const shown = (part: Part): string[] => {
-    if (part.strange === undefined) return show(part.block);
-    const { own, strange } = hands(part);
-    return [...(own === '' ? [] : [own]), `[pasted by the owner, words of somebody else: ${strange}]`];
-  };
   const text = entries
     .map((e) => {
       const who = e.role === 'user' ? 'TO THE ASSISTANT' : 'ASSISTANT';
       const over = e.stopped === true ? ' (the owner stopped this work later)' : '';
-      return `${who}${over}:\n${e.parts.flatMap(shown).join('\n')}`;
+      return `${who}${over}:\n${e.parts.map(inWords).flatMap(show).join('\n')}`;
     })
     .join('\n\n');
   return clipped(text, tokens);

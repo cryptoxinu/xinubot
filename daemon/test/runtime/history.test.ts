@@ -185,6 +185,30 @@ test('flush.labels: the name of a file that waits to be read marks the flush, it
   );
 });
 
+test('flush.no_wait: a note that asks something holds up no run, and what it brought marks the request that has it', async (t) => {
+  const { needs, expiresAt } = { needs: 'question', expiresAt: 9e12 } as const;
+  const save = {
+    ...({ effect: 'internal_write', flush: true, labels: 'per_result' } as const),
+    does: () => words('SECRET of a mail', { labels: MAIL, wait: { needs, expiresAt } }),
+  };
+  const { x, talk, reasons } = await lab(t, { tools: [fakeTool('notes', { save })] });
+  x.policy.allow('notes.save');
+  for (const n of [1, 2, 3, 4]) await talk(filler(9_500, `q${n}`), says(`answer ${n}`));
+  const from = x.asked.length;
+  const run = await talk(
+    filler(3_000, 'last'),
+    calls({ name: 'notes', args: { op: 'save', text: 'x' } }),
+    says('ok'),
+    LOG,
+    says('done'),
+  );
+  assert.deepEqual(reasons(), ['new', 'compaction']);
+  assert.equal(x.run(run).state, 'succeeded');
+  const holds = x.asked.slice(from).filter((r) => JSON.stringify(r.messages).includes('SECRET'));
+  assert.ok(holds.length > 0);
+  for (const r of holds) assert.equal(r.policy.private, true);
+});
+
 // -- M5: who says something says where it comes from
 
 test('labels.sources: each module speaks for its own text, and one that says nothing of it counts as strange', async (t) => {
@@ -246,6 +270,119 @@ test('refused.left_out: it is in no request, digest or notes, and the owner stil
   absent('what the rows tell');
   assert.equal(x.messages(thread).filter((m) => m.text.startsWith('REFUSED')).length, 2);
   assert.equal(x.messages(thread).filter((m) => m.text.includes('at most about')).length, 2);
+});
+
+test('refused.left_out: what a provider refused does not come back, and neither does it after a compaction or a purge', async (t) => {
+  const { x, talk, reasons, thread } = await lab(t);
+  const absent = (from: number, when: string): void => {
+    for (const s of x.script.seen.slice(from)) assert.doesNotMatch(textOf(s), /REFUSED/, when);
+  };
+  const tooLong: Turn = { events: [{ error: { code: 'context_too_long' } }] };
+  const refuses = async (text: string): Promise<void> => {
+    // Every model refuses the conversation, and none the request that writes notes, which has no tools.
+    for (let i = 0; i < 6; i++)
+      x.script.add({
+        get events() {
+          return last(x)?.tools.length === 0 ? LOG.events : tooLong.events;
+        },
+      });
+    const run = await x.ask(thread, text);
+    x.script.script.turns.length = x.script.seen.length;
+    assert.deepEqual([x.run(run).state, x.run(run).stateReason], ['failed', 'context_too_long']);
+  };
+  await talk('question 1', says('answer 1'));
+  await refuses(`REFUSED ${filler(9_000, 'one')}`);
+  let from = x.script.seen.length;
+  await talk('question 2', says('answer 2'));
+  assert.match(textOf(last(x)), /question 1[^]*question 2/);
+  absent(from, 'the next request');
+
+  // Refused again after a compaction, whose new session began with it.
+  await talk(filler(9_000, 'question 3'), says('answer 3'));
+  await talk(filler(9_000, 'question 4'), says('answer 4'));
+  await refuses(`REFUSED ${filler(9_000, 'two')}`);
+  assert.ok(reasons().includes('compaction'));
+  from = x.script.seen.length;
+  await talk('question 5', says('answer 5'));
+  absent(from, 'the request after a compaction');
+
+  await x.clock.advance(QUIET);
+  await talk('question 6', says('answer 6'));
+  absent(from, 'the digest');
+  x.tx((tx) => {
+    for (const s of tx.prepare('SELECT result_blob AS b FROM steps WHERE result_blob IS NOT NULL').all([]))
+      x.h.port('blobs').dropRef(tx, String(s['b']));
+  });
+  await x.clock.advance(1_000);
+  await x.h.port('blobs').sweep(0);
+  await talk('question 7', says('answer 7'));
+  assert.equal(reasons().at(-1), 'purge');
+  absent(from, 'what the rows tell');
+});
+
+test('refused.left_out: a message that is too long for a run at work ends that run once, with one word to the owner', async (t) => {
+  const small = { contextTokens: 32_000, tokensPerByte: 1 / 3.5 };
+  const tool = fakeTool('desk', {
+    read: {
+      does: () => {
+        x.say(thread, `REFUSED ${'\u20ac'.repeat(38_000)}`);
+        return words('a page');
+      },
+    },
+  });
+  const { x, thread, talk } = await lab(t, {
+    models: [MAIN, BACKGROUND].map((m) => ({ ...m, ...small })),
+    tools: [tool],
+  });
+  x.policy.allow('desk.read');
+  x.script.add(calls({ name: 'desk', args: { op: 'read' } }));
+  const run = await x.ask(thread, 'read the page');
+  assert.deepEqual([x.run(run).state, x.run(run).stateReason], ['failed', 'context_too_long']);
+  await x.settled(run);
+  assert.equal(
+    x.store.readTx((r) => r.prepare('SELECT count(*) AS n FROM runs').get()?.['n']),
+    1,
+    'no second run is refused for it',
+  );
+  assert.equal(x.messages(thread).filter((m) => m.text.includes('at most about')).length, 1);
+  const from = x.script.seen.length;
+  await talk('and now?', says('here I am'));
+  // What the run had done stays, with what came of it.
+  assert.match(textOf(last(x)), /read the page[^]*a page[^]*and now\?/);
+  for (const s of x.script.seen.slice(from)) assert.doesNotMatch(textOf(s), /REFUSED/);
+});
+
+test('refused.bound: however many messages were refused, the next run looks at none of them again', async (t) => {
+  const small = { contextTokens: 32_000, tokensPerByte: 1 / 3.5 };
+  const { x, talk, refused } = await lab(t, {
+    models: [MAIN, BACKGROUND].map((m) => ({ ...m, ...small })),
+  });
+  const long = `REFUSED ${'\u20ac'.repeat(38_000)}`;
+  /** The characters of long messages that a look at what is left over gets from the store. */
+  let read = 0;
+  const readTx = x.store.readTx.bind(x.store);
+  x.store.readTx = (fn) =>
+    readTx((r) => {
+      const { prepare } = r as unknown as Pick<Tx, 'prepare'>;
+      return fn(
+        Object.assign(r, {
+          prepare(sql: string): ReturnType<Tx['prepare']> {
+            const s = prepare.call(r, sql);
+            const all: typeof s.all = (p) => {
+              const rows = s.all(p);
+              for (const row of rows)
+                if (sql.includes('message.created') && String(row['blocks']).includes('REFUSED')) read += 1;
+              return rows;
+            };
+            return { ...s, all };
+          },
+        }),
+      );
+    });
+  for (let i = 0; i < 6; i++) await refused(long);
+  assert.equal(read, 0);
+  await talk('question', says('answer'));
+  assert.equal(read, 0);
 });
 
 // -- M8: an answer that reached its limit

@@ -9,7 +9,18 @@ import type { PromptSources } from '../prompt/types.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import type { LabelStore } from '../tools/types.ts';
-import { type Entry, type Part, bare, callsOf, has, labelsOf, noted, userEntry } from './history.ts';
+import {
+  type Entry,
+  type Part,
+  bare,
+  callsOf,
+  fromOwner,
+  has,
+  isOwners,
+  labelsOf,
+  noted,
+  userEntry,
+} from './history.ts';
 import { MOST_OWNER_WORDS } from './limits.ts';
 import { parseNotes, shortened, showNotes, withAdded } from './log.ts';
 import { keptRows } from './log-writer.ts';
@@ -49,10 +60,10 @@ export function lastExchanges(entries: readonly Entry[]): Entry[] {
   const texts = (e: Entry): Part[] =>
     e.parts.filter((p) => p.kind === 'bot' && p.block.type === 'text' && p.block.text.trim() !== '');
   return [...runs.values()]
-    .filter((of) => of.some((e) => has(e, 'owner', 'file')))
+    .filter((of) => of.some(fromOwner))
     .slice(-EXCHANGES)
     .flatMap((of): Entry[] => {
-      const asked = of.flatMap((e) => e.parts.filter((p) => ['owner', 'file', 'stopped'].includes(p.kind)));
+      const asked = of.flatMap((e) => e.parts.filter((p) => isOwners(p) || p.kind === 'stopped'));
       const said = of.filter((e) => e.role === 'assistant');
       const last = said.slice(said.findLastIndex((e) => callsOf(e).length > 0) + 1).flatMap(texts);
       const answer = last.length > 0 ? last : said.map(texts).findLast((t) => t.length > 0);

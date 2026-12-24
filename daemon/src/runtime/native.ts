@@ -17,6 +17,7 @@ import {
   type Part,
   beginsRun,
   callsOf,
+  fromOwner,
   has,
   joined,
   labelsOf,
@@ -255,6 +256,7 @@ export class NativeRuntime implements AgentRuntime {
     const compacted = new Set<string>();
     this.#picturesSeen();
     for (;;) {
+      turn.input.look();
       turn.next = withLines(joined(turn.next, this.#steered.splice(0)), this.#p.store);
       const shows = [...this.#history, ...turn.next].some(hasPicture);
       const sees = (r: ModelRef): boolean => this.#info(turn.known, r).capabilities.includes('images');
@@ -403,6 +405,8 @@ export class NativeRuntime implements AgentRuntime {
   /** The end when the owner's own words fit no model that may be asked. They count as read, as the owner is told. */
   #tooLong(turn: Turn): Done {
     const code = 'context_too_long';
+    // Also what came while the run was at work: unread, it would be refused once more by a run of its own.
+    if (turn.first || turn.next.some(fromOwner)) turn.ctx.commit((t) => turn.input.take(t));
     // A window that a refusal has taught is no size to tell the owner.
     const known = turn.small.filter((r) => !this.#windows.has(modelKey(r)));
     if (known.length === 0) return failed({ code, message: 'no model has the room', retryable: false });
@@ -411,7 +415,6 @@ export class NativeRuntime implements AgentRuntime {
     const letters = plainText(blocks).length;
     const room = Math.max(...known.map((r) => this.#measure(turn, this.#info(turn.known, r)).free));
     const maxChars = roundDown((room * TOLD_ROOM * letters) / Math.max(1, own));
-    if (turn.first) turn.ctx.commit((t) => turn.input.take(t));
     const message = `This message is too long for the models that are allowed here. It may have at most about ${maxChars.toLocaleString('en-US')} characters.`;
     return failed({ code, message, retryable: false, details: { maxChars } });
   }

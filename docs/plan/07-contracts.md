@@ -621,6 +621,8 @@ interface Tool {
                                                          // the only text of an outside tool in the prefix, R-115
   operations: Record<string, { schema: JSONSchema; effect: EffectOf; labels: DataFlags | 'per_result';
     flush?: true; timeoutMs?: number; engineOnly?: true;                     // engineOnly: refused to the model
+    waits?: true;                                        // a read whose result may have `wait`: it runs alone, and the
+                                                         // wait of any other read is dropped
     idempotent?: true;                                   // only these are retried by a transport; never a send, R-102
     notYet?: string }>;                                  // it cannot be done in this build: a row of the table below
   notYet?: Record<string, Unsupported>;                  // all that it may say of what it cannot do, R-339; a result

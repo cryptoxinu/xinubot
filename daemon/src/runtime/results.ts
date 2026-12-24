@@ -34,5 +34,5 @@ export function resultsFor(
 /** How a call ended that the model has already been told is still waiting. */
 export const lateNote = ({ callId, result: { content, labels = UNKNOWN } }: Resumed): Part[] => [
   noted('told', `: a call that was still waiting (${callId}) has ended with this result.`, NONE),
-  ...content.map((b) => part('told', b, labels)),
+  ...content.map((b) => part('brought', b, labels)),
 ];
