@@ -1,6 +1,6 @@
 /** A process that a test kills. It says on stdout what it has done; the test gives it the folder and the kind of work. */
 import { DEVICE } from './temp-store.ts';
-import { writeSync } from 'node:fs';
+import { lstatSync, readdirSync, readlinkSync, writeSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { setTimeout as wait } from 'node:timers/promises';
 import { systemClock } from '../../src/clock.ts';
@@ -46,6 +46,12 @@ if (what === 'spill') {
   const db = openDatabase(dir.database, { waitMs: 0 });
   db.exec(`PRAGMA temp.cache_size = 10; CREATE TEMP TABLE big AS
     WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000) SELECT randomblob(1000) AS b FROM n`);
+  // On Linux it has no name from the start, and only the process itself knows where it is.
+  for (const fd of process.platform === 'linux' ? readdirSync('/proc/self/fd') : []) {
+    const link = `/proc/self/fd/${fd}`;
+    // The one that read this folder is closed by now.
+    if (lstatSync(link, { throwIfNoEntry: false }) !== undefined) say(readlinkSync(link));
+  }
   db.close();
   process.exit(0);
 }

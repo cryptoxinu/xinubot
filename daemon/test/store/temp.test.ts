@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { text } from 'node:stream/consumers';
 import { type TestContext, test } from 'node:test';
 import { type DataDir, openDataDir } from '../../src/store/datadir.ts';
 import { emptyTemp } from '../../src/store/temp.ts';
@@ -80,11 +81,12 @@ test('datadir.temp: SQLite puts its own files there, and none into the folder of
   const long = new Date('2001-01-01');
   for (const path of [system, s.dir.temp]) utimesSync(path, long, long);
   const p = run(t, s, ['spill'], { TMPDIR: system, SQLITE_TMPDIR: system });
-  await once(p, 'close');
+  const [held] = await Promise.all([text(p.stdout), once(p, 'close')]);
   assert.equal(p.exitCode, 0);
-  // It takes a file away at once, so only the time of the folder tells of it.
-  assert.equal(lstatSync(system).mtimeMs, long.getTime());
-  assert.notEqual(lstatSync(s.dir.temp).mtimeMs, long.getTime());
+  // It takes a file away at once, so only the time of the folder tells of it, and on Linux what the process holds open.
+  const isUsed = (path: string): boolean =>
+    lstatSync(path).mtimeMs !== long.getTime() || held.includes(`${path}/`);
+  assert.deepEqual([isUsed(system), isUsed(s.dir.temp)], [false, true], held);
 });
 
 test('store.second_writer: of several that start in the same moment exactly one gets the lock', async (t) => {
