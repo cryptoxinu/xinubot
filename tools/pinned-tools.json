@@ -26,5 +26,12 @@
     "platform": "host-app",
     "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-darwin-arm64.tar.gz",
     "sha256": "6de622de10ad1bd66a25d6d5d9cef09aafc9b9985a79e83dfa0d52f0c93be406"
+  },
+  {
+    "name": "qwen3.5-4b",
+    "version": "e87f176479d0855a907a41277aca2f8ee7a09523",
+    "platform": "host-app",
+    "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf",
+    "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
   }
 ]

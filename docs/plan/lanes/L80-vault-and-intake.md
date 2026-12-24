@@ -75,7 +75,6 @@ function suspect(text: string): boolean;                      // hand this messa
 | `vault.seal` | `op`, `space`, items as kind, title, places and typed fields | For each: id, version, hint, envelope. Keeps the item's key for `put_back` for 10 minutes, in memory |
 | `vault.put_back` | item, version | The fields, once, while the 10 minutes run; afterwards `needs_device` |
 | `vault.forget` | item | Drops what it holds of it |
-| `vault.read` (L80b) | the text of one message | The parts to take out, as offsets. Nothing is kept |
 
 Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Module: `vault`, core from L80a.
 
@@ -137,18 +136,31 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     time alone.
 
 ### L80b: the reader and the late catch
-25. A message goes to `vault.read` when code found something in it or `suspect` says so. No other message waits. When
-    `earlier` names an open message before it, the reader is given both (R-312, step 4).
-26. The reader adds parts and removes none. A part it names that is not in the text word for word is dropped.
-27. It answers within 2 seconds or is not waited for: the message goes on as code left it.
+25. A message goes to the reader when code found something in it or `suspect` says so. No other message waits. A short
+    message after one about a secret is read with what was said just before (`saidBefore`): at most three messages of the
+    owner's and the question of the bot when that came last, within five minutes, with stand-ins (R-312, step 4).
+26. The reader adds parts and removes none. A part it names that is not in the text word for word is dropped, and so is
+    the word that names a secret, an address, the number of an order, a time, and anything inside a stand-in. Nothing else
+    that it writes has an effect, so a text from outside can at most have a word marked that stands in the message.
+27. It answers within 2 seconds or is not waited for: the message goes on **without its open parts** (`CHANGES.md`, 511).
+    What could be a value, and up to six words behind "is" in a sentence that names a secret, lies in the vault as "Held
+    back" until the answer comes. Then the message says what it would have said in time: the value has its item, the
+    other words are back, and a run reads the message once more when words came back. An answer on a card cannot be read
+    again, so less of it is held.
+27a. When nobody reads (no program, another file, too little memory, three failed starts in ten minutes), only what looks
+    like a value in one sentence with the name of a secret stays in the vault, with Undo, and Health says why, once.
 28. The reader is macOS's on-device model where it meets the gate on the auditor's set; where it is not there or
     misses the gate, it is the local model E15 chose, as a job under R-168, started when the owner begins to type or
     speak and kept for ten minutes after its last use. Where neither can run, step 4 is left out and Health says so.
-29. `vault_catch(message, quote)` is a tool of every bot. It works only on a message of the owner's in the bot's own
+    **Built: the local model alone** (`CHANGES.md`, 510), as a child of the daemon: `llama-server` with Qwen3.5-4B, in a
+    sandbox without network, on a socket in the folder of the daemon. The digest of the file is compared before its first
+    start. It starts only at normal memory pressure, is ended above 4 GB, and ends with the daemon.
+29. `vault_catch(quote, message?)` is a deferred tool of every bot; one line of the prompt says how to call it. It works only on a message of the owner's in the bot's own
     thread, only on a quote that stands in it word for word, and does what step 5 of R-312 says.
 30. An item made by `vault_catch` records the provider and the time. Its page shows them once.
 31. The purge of rule 29 reaches the message, the index, the session and what memory drew from it, and rebuilds the
-    session (SEC-101).
+    session (SEC-101). A run that has read the value still holds it in its memory. Until the runs of that conversation
+    have ended, the redactor writes the stand-in in its place in all that is stored or sent (`CHANGES.md`, 513).
 32. A model's text that repeats a value is caught by the redactor on its way into the store, as before.
 33. Step 4 and step 5 are counted apart in health, so the owner and the designer see how often each was needed.
 34. The reader is scored at the load that `suspect` gives it now: up to 25 in 100 everyday messages, and nearly every near
@@ -161,10 +173,10 @@ provisioning profile, as the Keychain group of the host key needs it (E15). Unti
 
 ```
 daemon/src/vault/{kinds,recognise,intake,items,chip,module}.ts          daemon/test/vault/
-daemon/src/vault/{reader,catch}.ts                                      (L80b)
+daemon/src/vault/{catch,withdraw,moment}.ts, daemon/src/vault/reader/    (L80b)
+daemon/src/gateway/late-words.ts, daemon/src/redact/withheld.ts         (L80b)
 daemon/src/redact/                                                      (rule 18)
 apps/mac/Packages/HelperCore/Sources/Vault/{Seal,Envelope,Undo}.swift   HelperCore/Tests/VaultTests/
-apps/mac/Packages/HelperCore/Sources/Vault/Reader.swift                 (L80b)
 proto/schema/{store,helper,routes}.json
 ```
 
@@ -199,9 +211,11 @@ L82 and L84 each add their ways in and out to the same test.
 | Test | Level | Proves |
 |---|---|---|
 | `reader.adds_only` | unit | A reader that names nothing, something wrong, or text that is not there changes nothing code found |
-| `reader.late` | integration | A reader that takes 5 seconds holds the message 2 seconds and no longer |
+| `reader.late` | integration | A reader that takes 5 seconds holds the message 2 seconds and no longer; what is open stays back, and comes back or gets its item with the answer |
+| `reader.child`, `reader.sandbox` | integration | A stand-in program: it starts for the first message, ends after ten minutes, with another file, too little memory or three failures it is not asked; in the sandbox it reaches no network and no file of the owner |
 | `catch.quote` | integration | A quote that is in the message is taken and purged everywhere rule 31 names; one that is not, a message of another thread and a message that is not the owner's do nothing |
 | `catch.seen_once` | integration | The item names the provider and the time, and the canary of that value is in no store afterwards |
+| `catch.purge`, `catch.kill` | journey | A question, an approved action and a long result lose the value too; a kill before and after the write leaves it in one place or the other, never in both |
 
 ## Gate
 
@@ -258,4 +272,15 @@ What L80a leaves to others, each with the lane that takes it.
 | After a kill right after the database was written, with a stash or a tag made before the next start, the old history stays with the value in it, and it is not proved that a line follows | L11 |
 | A clock of the Mac set forward an hour empties the count of comparisons (`vault.guesses`): count by the time since the start as well, or accept it, as whoever sets the clock is an administrator | L81 |
 | What the owner types into a field of a composed screen (`POST /views/{id}/act`) passes the redactor alone. It goes through `Intake.take` before it is stored or sent | L90b |
-| "send Kim the wifi password marmaladejar" is missed by the code, and "send the wifi password marmaladejar to Kim" takes "to Kim" along. `suspect` hands both to the reader | L80b |
+
+What L80b leaves to others:
+
+| What | Lane |
+|---|---|
+| The model (2.74 GB) and `llama-server` in the signed app, beside the daemon in `reader/` and `embedder/`. Until then an installation has no reader, and Health says so | L33 |
+| One starter and one sandbox profile for the two children that run `llama-server` | after L12 |
+| A catch also takes the value out of the tables of memory, of drafts and trackers and of what the web cache kept, each when its lane has its table: `Withdrawals` in `vault/withdraw.ts` is the one place | L12, L13, L16, L24 |
+| Words that a bot wrote into a file under `home/` before the catch stay in that file | L11 |
+| The ledger line of a catch names no id, so a restore from a backup of before the catch does not do it again | L34 |
+| Undo of a caught item puts the words back into the message alone; answers and results keep the stand-in | L81 |
+| The page of an item says once which providers saw it (`seen_by`), and an item "Held back" has a line that says why | L81 |

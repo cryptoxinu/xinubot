@@ -304,6 +304,14 @@
         "act": { "effect": "external_effect" }
       }
     },
+    "vault_catch": {
+      "load": "deferred",
+      "lane": "L80b",
+      "labels": [],
+      "operations": {
+        "catch": { "effect": "internal_write" }
+      }
+    },
     "mcp:<server>:<tool>": {
       "load": "deferred",
       "lane": "L28",
