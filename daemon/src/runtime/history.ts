@@ -35,6 +35,8 @@ export type PartKind =
   | 'brought'
   /** Work that the owner stopped, and its words when no model has read them. */
   | 'stopped'
+  /** What code of ours answered the words before it, in the place of a model. */
+  | 'answered'
   | 'nudge'
   | 'go_on'
   /** What code asks of a model in a turn aside. */
@@ -215,7 +217,7 @@ export const beginsRun = (e: Entry): boolean =>
 
 /** Kinds that a request too long for every model does not leave behind. What a call came to is no part of a message. */
 const REFUSED: ReadonlySet<PartKind> = new Set([
-  ...(['owner', 'file', 'described', 'task', 'volatile', 'rules', 'nudge', 'go_on'] as const),
+  ...(['owner', 'file', 'described', 'answered', 'task', 'volatile', 'rules', 'nudge', 'go_on'] as const),
 ]);
 /**
  * The conversation without what a run had read when it ended with `context_too_long`: whatever stands behind its last

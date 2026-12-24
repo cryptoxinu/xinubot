@@ -15,7 +15,7 @@ const LANES = 10;
 const KILLS = 100;
 /** Only for one that hangs without a turn to say so; the child finds the rest itself. */
 const LONGEST_MS = 60_000;
-const MESSAGES = ['more', 'one', 'three', 'two'];
+const MESSAGES = ['more', 'one', 'rule', 'three', 'two'];
 const SENDS = ['more-a', 'one-c', 'one-d', 'three-a', 'three-b', 'three-d', 'two-b', 'two-e'];
 const NOTES = ['two-a', 'two-d'];
 
@@ -114,6 +114,19 @@ function check(
       assert.ok(texts.includes(text) || unsure || cut, `${text}: ${JSON.stringify(of)}`);
     }
 
+    // What code answers is there once with the end of its run, and no model was asked, whatever was killed.
+    const handled = all(
+      `SELECT r.state, r.handled_by, (SELECT count(*) FROM cards c WHERE c.run_id = r.id) AS cards,
+         (SELECT count(*) FROM steps s WHERE s.run_id = r.id) AS steps,
+         (SELECT count(*) FROM runs x WHERE x.thread_id = r.thread_id) AS runs
+       FROM messages m JOIN runs r ON r.id = m.run_id WHERE m.client_op_id = 'rule'`,
+    );
+    const once = { state: 'succeeded', handled_by: 'rules', cards: 1, steps: 0, runs: 1 };
+    assert.deepEqual(
+      handled.map((r) => ({ ...r })),
+      [once],
+    );
+
     assert.deepEqual(all("SELECT id, tool, status FROM steps WHERE status = 'started'"), []);
     assert.deepEqual(all("SELECT id FROM reservations WHERE state = 'held'"), []);
     assert.deepEqual(all('SELECT id FROM leases'), []);
@@ -175,11 +188,11 @@ async function whole(parent: string, port: string): Promise<(what: string) => nu
   return (what) => Number(end.said.find((l) => l.startsWith(`${what} `))?.split(' ')[1]);
 }
 
-test('crash.each_point: killed at every commit of a request, an answer, a receipt and a wait, the loop goes on with what follows', async (t) => {
+test('crash.each_point: killed at every commit of a request, an answer, a receipt, a wait and an end, the loop goes on with what follows', async (t) => {
   const parent = dirname(tempRoot(t));
   const port = await startService(t);
   const number = await whole(parent, port);
-  const points = ['ask', 'answer', 'park', 'receipt'].flatMap((p) => [
+  const points = ['ask', 'answer', 'park', 'receipt', 'terminal'].flatMap((p) => [
     `before_${p}_commit`,
     `after_${p}_commit`,
   ]);
