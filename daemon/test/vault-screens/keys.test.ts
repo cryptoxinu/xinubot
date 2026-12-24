@@ -117,7 +117,8 @@ describe('the started daemon', { concurrency: 2 }, () => {
       assert.equal(isKnown, !point.includes('noted'));
 
       const second = await x.start();
-      if (isKnown) await second.logged('vault.key_found');
+      // At the last point the daemon had written it down already, so the start has nothing to find.
+      if (point.includes('held')) await second.logged('vault.key_found');
       const list = await x.phone.call('GET', '/vault/items');
       assert.deepEqual([list['setUp'], list['opens']], [isKnown, isKnown]);
       await owner.setUp();
