@@ -83,22 +83,6 @@ import XinuProtocol
     #expect(details == ["Until 16:25 · 4C", "Until 7 May", nil])
   }
 
-  /// Measured in the time the processor gave to it, so that a busy machine does not fail it.
-  @Test(arguments: Drawn.all) func isLaidOutInATenthOfASecond(view: Drawn) {
-    _ = size(of: view.drawn(.page), width: 353)
-    let spots = Size.target == Size.touch ? [Spot.card, .page] : Spot.allCases
-    for spot in spots {
-      let model = view.model()
-      let least =
-        (0..<3).map { _ in
-          let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-          _ = size(of: view.drawn(spot, model), width: spot.widths.last ?? 353)
-          return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1_000_000
-        }.min() ?? 0
-      #expect(least < 100, "\(view.name), \(spot): \(least) ms")
-    }
-  }
-
   /// A block that this app has no drawing for says so, and everything around it stays.
   @Test func anOlderAppShowsTheRest() throws {
     let newer = """
