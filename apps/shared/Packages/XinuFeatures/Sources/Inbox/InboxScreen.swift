@@ -65,7 +65,7 @@ struct InboxScreen: View {
       .padding(.bottom, Space.tight)
     }
     .background(Tint.canvas)
-    .accessibilityIdentifier("inbox")
+    .accessibilityElement(children: .contain).accessibilityIdentifier("inbox")
     .task {
       for await items in model.workspace.store.observeOutbox() {
         outbox = Dictionary(

@@ -128,6 +128,8 @@ struct OwnerText: View {
             }
           }
         }
+        // Without this the name of the message would stand in the place of the chip's.
+        .accessibilityElement(children: .contain)
       }
     }
   }
