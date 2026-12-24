@@ -1535,6 +1535,14 @@ export interface PurgeApplied {
   proof?: Proof;
 }
 
+/** What was kept from a message of the owner: ids only. With undone, it is gone again. */
+export interface MemoryKept {
+  threadId: ThreadId;
+  messageId: MessageId;
+  refs: string[];
+  undone?: boolean;
+}
+
 export interface LeaseChanged {
   lease: LeaseRecord;
 }
@@ -2426,6 +2434,7 @@ export interface MemorySearchQuery {
   q?: string;
   space?: Slug;
   bot?: Slug;
+  before?: string;
   places?: number;
   refs?: string;
 }
@@ -2436,6 +2445,33 @@ export interface ForgetRequest {
   refs?: string[];
   reason?: string;
   undo?: TombstoneId;
+}
+
+/** Either refs with to, or undo with an audit id. For to = bot, that bot alone. */
+export interface AudienceRequest {
+  clientOpId: ClientOpId;
+  refs?: FactId[];
+  to?: "bot" | "all";
+  bot?: Slug;
+  undo?: string;
+}
+
+export interface AudienceAnswer {
+  auditId: string;
+}
+
+/** What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it. */
+export interface AddFactRequest {
+  clientOpId: ClientOpId;
+  space: Slug;
+  bot: Slug;
+  text: string;
+  to?: "bot" | "all";
+}
+
+export interface AddFactAnswer {
+  status: "applied" | "queued" | "duplicate";
+  id: string;
 }
 
 export interface PurgeRequest {
@@ -3752,6 +3788,7 @@ export type EventFrame =
   | (EventFields & { type: "home.changed"; payload: HomeChanged })
   | (EventFields & { type: "proposal.created"; payload: ProposalChanged })
   | (EventFields & { type: "proposal.resolved"; payload: ProposalChanged })
+  | (EventFields & { type: "memory.kept"; payload: MemoryKept })
   | (EventFields & { type: "purge.applied"; payload: PurgeApplied })
   | (EventFields & { type: "lease.changed"; payload: LeaseChanged })
   | (EventFields & { type: "health.changed"; payload: HealthChanged })
@@ -3816,6 +3853,7 @@ export interface EventPayloads {
   "home.changed": HomeChanged;
   "proposal.created": ProposalChanged;
   "proposal.resolved": ProposalChanged;
+  "memory.kept": MemoryKept;
   "purge.applied": PurgeApplied;
   "lease.changed": LeaseChanged;
   "health.changed": HealthChanged;
@@ -3840,7 +3878,7 @@ export interface LiveEventPayloads {
   "state.changed": OwnerStateEntry;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","vault.saved","vault.changed","vault.removed","withheld"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","vault.saved","vault.changed","vault.removed","withheld"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","client_too_old","daemon_too_old","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
 
@@ -3920,6 +3958,8 @@ export const ROUTES = {
   "POST /policy/confirm": {"method":"POST","path":"/policy/confirm","auth":"device","approvalKey":["policy","grant","folder"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /memory/search": {"method":"GET","path":"/memory/search","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /memory/forget": {"method":"POST","path":"/memory/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /memory/audience": {"method":"POST","path":"/memory/audience","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /memory/facts": {"method":"POST","path":"/memory/facts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /memory/purge": {"method":"POST","path":"/memory/purge","auth":"device","approvalKey":["purge"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /entities": {"method":"GET","path":"/entities","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /entities/{id}/merge": {"method":"POST","path":"/entities/{id}/merge","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

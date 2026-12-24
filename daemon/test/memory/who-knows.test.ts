@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { parse } from 'yaml';
+import { item } from '../support/capture-lab.ts';
+import { memoryStart } from '../support/memory-start.ts';
+import { DEVICE } from '../support/temp-store.ts';
+
+const PEANUTS = { predicate: 'allergic_to', value: 'peanuts', sensitive: true };
+
+test('audience.need: the owner asks another bot for the very thing, which then knows it, with one line and an undo', async (t) => {
+  const x = await memoryStart(t);
+  x.bot('ada');
+  x.writer = (said) => (said.startsWith('I am') ? [item(PEANUTS)] : []);
+  await x.tell(x.chat(), 'I am allergic to peanuts.');
+  const known = () => x.rows().map((r) => r.known);
+  assert.deepEqual(known(), [['primary']]);
+
+  const thread = x.chat({ bot: 'ada' });
+  await x.tell(thread, 'Plan a dinner for me.');
+  assert.equal(x.recalled(), '');
+  // A run that nobody watches is no act of the owner.
+  x.script.add({ events: [{ text: 'Done.' }, { stop: 'end' }] });
+  await x.unattended(x.chat({ bot: 'ada' }), 'What is the owner allergic to?');
+  assert.deepEqual(known(), [['primary']]);
+
+  await x.tell(thread, 'What am I allergic to?');
+  assert.match(x.recalled(), /"peanuts"/);
+  assert.deepEqual(known(), [['primary', 'ada']]);
+  const [note] = x.openCards('notice');
+  assert.deepEqual([note?.body['code'], note?.body['text']], ['memory_told', 'Ada now knows this too.']);
+  await x.tapNotice('memory_told');
+  assert.deepEqual(known(), [['primary']]);
+
+  // After text from outside: which bot holds it, and nothing of what it is.
+  const read = x.chat({ bot: 'ada', labels: { untrusted: true } });
+  const request = await x.tell(read, 'What am I allergic to?');
+  assert.match(request, /held by Chief of staff/);
+  assert.ok(!request.includes('peanuts'));
+  assert.deepEqual(known(), [['primary']]);
+});
+
+test('audience.teaches: three words of the owner about one kind become a rule that is asked for once', async (t) => {
+  const x = await memoryStart(t);
+  x.bot('ada');
+  const things = ['peanuts', 'shellfish', 'strawberries', 'celery'];
+  x.writer = (said) =>
+    things
+      .filter((v) => said.includes(v))
+      .map((value) => item({ ...PEANUTS, value, who: said.includes('everyone') ? 'everyone' : null }));
+  const thread = x.chat();
+  for (const v of things.slice(0, 3)) await x.tell(thread, `I am allergic to ${v}. Tell everyone.`);
+  assert.deepEqual(
+    x.rows().map((r) => r.known),
+    [null, null, null],
+  );
+  const asked = () =>
+    x.store.readTx((r) => r.prepare('SELECT id, kind, target, state FROM proposals ORDER BY id').all());
+  const [p, ...others] = asked();
+  assert.deepEqual([p?.['kind'], p?.['target'], others.length], ['home_edit', 'spaces/work/sharing.yaml', 0]);
+  x.tx((tx) => {
+    const text = String(tx.prepare('SELECT change FROM proposals').get([])?.['change']);
+    const { files } = JSON.parse(text) as { files: { path: string; text: string }[] };
+    x.port('homeRepo').commitIn(tx, {
+      ...{ verb: 'edit', files, origin: 'owner', actor: { kind: 'system', job: 'test' } },
+    });
+  });
+  assert.equal(
+    (parse(x.file('spaces/work/sharing.yaml')) as { kinds: { health: string } }).kinds.health,
+    'all',
+  );
+  await x.tell(thread, 'I am allergic to celery.');
+  assert.equal(x.rows().at(-1)?.known, null);
+  assert.equal(asked().length, 1);
+});
+
+test('share.scope: what only a bot that goes knew, the bots of that space know, and what is sensitive nobody', async (t) => {
+  const x = await memoryStart(t);
+  x.bot('ada', ['work', 'personal']);
+  x.writer = (said) => [
+    item({ subject: 'Orla Quist', predicate: 'role', value: said.includes('potter') ? 'potter' : 'baker' }),
+    ...(said.includes('peanuts') ? [item(PEANUTS)] : []),
+  ];
+  await x.tell(
+    x.chat({ bot: 'ada' }),
+    'Orla Quist is a baker. Only you should know. I am allergic to peanuts.',
+  );
+  await x.tell(x.chat({ bot: 'ada', space: 'personal' }), 'Orla Quist is a potter. Only you should know.');
+  assert.deepEqual(
+    x.rows().map((r) => r.known),
+    [['ada'], ['ada'], ['ada']],
+  );
+  const service = x.port('memoryService');
+  assert.deepEqual(await service.share('ada', 'work'), { shared: 1, proposed: 0 });
+  assert.deepEqual(
+    x.rows().map((r) => [r.value, r.known]),
+    [
+      ['baker', null],
+      ['peanuts', []],
+      ['potter', ['ada']],
+    ],
+  );
+  assert.deepEqual(await service.share('ada', 'work'), { shared: 0, proposed: 0 });
+  const thread = x.chat();
+  await x.tell(thread, 'What does Orla Quist do, and what am I allergic to?');
+  assert.match(x.recalled(), /"baker"/);
+  assert.doesNotMatch(x.recalled(), /potter|peanuts/);
+});
+
+test('sheet.where: a preference of one space is offered for that space first, and the card says who reads the other page', async (t) => {
+  const x = await memoryStart(t);
+  x.bot('ada', ['work', 'personal']);
+  const profile = x.file('owner/PROFILE.md');
+  const page = (bot: string, space: string): string => x.file(`bots/${bot}/memory/${space}/MEMORY.md`);
+  const wants = async (value: string): Promise<{ id: string; body: JsonObject }> => {
+    x.writer = (said) =>
+      said.includes(value) ? [item({ kind: 'preference', predicate: 'prefers', value })] : [];
+    await x.tell(x.chat({ space: 'personal' }), `I prefer ${value}.`);
+    const id = x.rows(`value = '${value}'`)[0]?.id ?? '';
+    // Five sessions of two bots had it before them.
+    for (let i = 0; i < 6; i++) {
+      const chat = x.chat({ space: 'personal', bot: i % 2 === 0 ? 'ada' : 'primary' });
+      await x.tell(chat, `Do I prefer ${value}?`);
+      assert.match(x.recalled(), new RegExp(value));
+    }
+    assert.notEqual(id, '');
+    await x.away(8 * 86_400_000);
+    const [card, ...others] = x.openCards('question');
+    assert.deepEqual([others.length, x.openCards('proposal').length], [0, 0]);
+    return card ?? { id: '', body: {} };
+  };
+  const tap = async (card: { id: string; body: JsonObject }, answer: string): Promise<void> => {
+    x.tx((tx) =>
+      tx.updateCard(card.id, {
+        ...{ state: 'resolved', resolvedBy: DEVICE },
+        body: { ...card.body, answer } as never,
+      }),
+    );
+    await x.wait(1);
+  };
+  const quiet = await wants('window seats');
+  assert.deepEqual(quiet.body['options'], ['Only in Personal', 'In every space', 'Leave it as it is']);
+  assert.match(
+    quiet.body['prompt'] as string,
+    /which you said in Personal: "window seats".*read in every space/,
+  );
+  await tap(quiet, 'Only in Personal');
+  assert.match(page('ada', 'personal'), /- window seats\n$/);
+  assert.match(page('primary', 'personal'), /- window seats\n$/);
+  assert.deepEqual([x.file('owner/PROFILE.md'), page('ada', 'work')], [profile, '']);
+  await tap(await wants('oat biscuits'), 'In every space');
+  assert.match(x.file('owner/PROFILE.md'), /- oat biscuits\n$/);
+  assert.doesNotMatch(page('ada', 'personal'), /oat biscuits/);
+});

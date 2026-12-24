@@ -76,7 +76,7 @@ export async function viewLab(
         (r) => ({ ...r, body: JSON.parse(String(r['body'])) as View }) as never,
       ),
     get: (id, rev) =>
-      x.route('GET /views/{id}', { id }, {}, rev === undefined ? {} : { rev }) as Promise<never>,
+      x.route('GET /views/{id}', { id }, {}, { query: rev === undefined ? {} : { rev } }) as Promise<never>,
     async tap(id, body) {
       const answer = await x.route('POST /views/{id}/act', { id }, { clientOpId: `tap-${++n}`, ...body });
       if (answer['messageId'] !== undefined) x.e.notify(thread);

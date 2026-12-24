@@ -124,6 +124,32 @@ test('store: a full disk rolls back, says so, and leaves the store usable', (t) 
   assert.ok(s.store.head().seq > before);
 });
 
+test('store: a disk that gets full while a trigger writes ends the whole transaction', (t) => {
+  const dir = tempRoot(t);
+  mkdirSync(dir);
+  const db = openDatabase(join(dir, 'full.db'), { waitMs: 0 });
+  t.after(() => db.close());
+  // SQLite undoes only the one statement here, and leaves the transaction open.
+  db.exec(`CREATE TABLE said (text TEXT NOT NULL) STRICT; CREATE TABLE mirror (text TEXT NOT NULL) STRICT;
+    CREATE TRIGGER said_mirror AFTER INSERT ON said BEGIN INSERT INTO mirror VALUES (NEW.text); END;
+    PRAGMA max_page_count = 30`);
+  const put = db.prepare('INSERT INTO said VALUES (?)');
+  const count = (): unknown => db.prepare('SELECT count(*) AS n FROM said').get()?.['n'];
+  assert.throws(
+    () =>
+      db.transaction(() => {
+        put.run(['before']);
+        assert.throws(() => put.run(['x'.repeat(90_000)]), codeIs('disk_low'));
+        // Whoever swallows the error stores nothing more, neither in this transaction nor beside it.
+        assert.throws(() => put.run(['after']), codeIs('tool_failed'));
+      }),
+    /no transaction is active/,
+  );
+  assert.equal(count(), 0);
+  db.transaction(() => put.run(['small']));
+  assert.equal(count(), 1);
+});
+
 test('store: a damaged database after an unclean stop is refused at every start, and nothing is changed', (t) => {
   const s = tempStore(t);
   s.store.tx((tx) => {

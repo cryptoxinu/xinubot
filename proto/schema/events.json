@@ -222,6 +222,18 @@
         "proof": { "$ref": "signing.json#/$defs/Proof" }
       }
     },
+    "MemoryKept": {
+      "description": "What was kept from a message of the owner: ids only. With undone, it is gone again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "messageId", "refs"],
+      "properties": {
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "refs": { "type": "array", "items": { "type": "string" } },
+        "undone": { "type": "boolean" }
+      }
+    },
     "LeaseChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -387,6 +399,7 @@
     "home.changed": { "payload": { "$ref": "#/$defs/HomeChanged" } },
     "proposal.created": { "payload": { "$ref": "#/$defs/ProposalChanged" } },
     "proposal.resolved": { "payload": { "$ref": "#/$defs/ProposalChanged" } },
+    "memory.kept": { "payload": { "$ref": "#/$defs/MemoryKept" } },
     "purge.applied": { "payload": { "$ref": "#/$defs/PurgeApplied" } },
     "lease.changed": { "payload": { "$ref": "#/$defs/LeaseChanged" } },
     "health.changed": { "payload": { "$ref": "#/$defs/HealthChanged" } },
