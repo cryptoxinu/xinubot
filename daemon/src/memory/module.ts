@@ -1,0 +1,356 @@
+import { join } from 'node:path';
+import type { JsonObject, Labels } from '@xinu/proto';
+import { readSharing } from '../bots/space-files.ts';
+import { HealthReports } from '../engine/health.ts';
+import { registerSystemJob } from '../engine/registry.ts';
+import { ownerZone } from '../engine/zone.ts';
+import { XinuError } from '../errors.ts';
+import { onNoticeAction } from '../gateway/mount.ts';
+import type { DaemonModule, Host, Try } from '../host.ts';
+import { idMaker } from '../ids.ts';
+import type { PurgePlace, Purger, RevocationLedger } from '../ports.ts';
+import { promptPart } from '../prompt/parts.ts';
+import type { Prefix } from '../prompt/types.ts';
+import { modelResolver } from '../runtime/resolve-models.ts';
+import type { DataDir } from '../store/datadir.ts';
+import type { EventRow, Store, Tx } from '../store/index.ts';
+import { readJson } from '../tools/stored.ts';
+import { TOLD, toldBy, underAnswer } from './after-run.ts';
+import { EmbedderChild } from './embed/child.ts';
+import { VectorKeeper } from './embed/keeper.ts';
+import { pinnedModel } from './embed/pinned.ts';
+import { applierOfFacts } from './fact-proposals.ts';
+import { checkSensitive, correctFiles } from './files.ts';
+import { FORGOTTEN, Forgetter } from './forget.ts';
+import { keptOf } from './kept.ts';
+import { Ledger } from './ledger.ts';
+import { type IndexParts, indexAll, indexFile, nowhereIn } from './notes.ts';
+import { Capture } from './pass/capture.ts';
+import { IDLE_MS } from './pass/turns.ts';
+import { predicateOf } from './predicates.ts';
+import { HybridRetriever } from './retrieve/retriever.ts';
+import { ShortVectors } from './retrieve/vectors.ts';
+import { type ReviewParts, offerSharing, review } from './review.ts';
+import { keepRound } from './rounds.ts';
+import { type Listeners, Memory, type MemoryService } from './service.ts';
+import { TurnRecall } from './turn.ts';
+import type { Embedder, OpenLoop, Retriever } from './types.ts';
+
+/** What the pass offers to the part that notices things (L91b), when there is one. */
+export interface Finders {
+  offer(
+    t: Tx,
+    c: {
+      kind: 'promise';
+      space: string;
+      subject: string;
+      evidence: string[];
+      quote?: string;
+      fields: JsonObject;
+      labels: Labels;
+    },
+  ): 'made' | 'same' | 'refused';
+}
+declare module '../host.ts' {
+  interface PortMap {
+    memoryService: MemoryService;
+    retriever: Retriever;
+    embedder: Embedder;
+    purger: Purger;
+    /** L34. */
+    revocationLedger: RevocationLedger;
+    /** L91b. */
+    finders: Finders;
+  }
+}
+
+export interface MemoryOptions {
+  dir: DataDir;
+  /** A test gives its own. */
+  embedder?: (o: { woken: () => void; slept: () => void }) => Embedder & { stop?(): void };
+}
+
+const ENDED = new Set([
+  ...['succeeded', 'nothing_to_do', 'failed', 'cancelled', 'outcome_unknown', 'out_of_budget'],
+]);
+const REDO_MS = 7 * 86_400_000;
+
+/** What is worth knowing of all that the owner says, kept by itself and found again. */
+export function memoryModule(o: MemoryOptions): DaemonModule {
+  let parts: ReturnType<typeof build> | null = null;
+  const built = (): ReturnType<typeof build> => {
+    if (parts === null) throw new Error('the module of memory is not wired');
+    return parts;
+  };
+  return {
+    name: 'memory',
+    core: false,
+    requires: ['homeRepo', 'roster', 'spaceContext', 'proposals', 'modelClient', 'budget', 'promptSources'],
+    wire(h) {
+      parts = build(h, o);
+    },
+    work: (h, attempt) => built().work(h.store, attempt),
+    stop: () => built().stop(),
+  };
+}
+
+function build(h: Host, o: MemoryOptions) {
+  const { clock } = h;
+  const store = (): Store => h.store;
+  const log = () => h.log;
+  const newId = idMaker(clock);
+  const redactor = () => h.port('redactor');
+  const blobs = () => h.port('blobs');
+  const home = () => h.port('homeRepo');
+  const places: PurgePlace[] = [];
+  const sinks: Listeners = { loops: null, teaching: null, ownerWords: null };
+  const health = new HealthReports();
+  const report = (part: string, why: string | null): void => {
+    const [name, state] = [`memory.${part}`, why === null ? 'ok' : 'degraded'] as const;
+    if (!health.is(name, state)) store().tx((t) => health.report(t, name, state, why ?? undefined));
+  };
+  const nameOf = (bot: string): string =>
+    store().readTx((r) => h.port('roster').find(r, bot)?.file?.name) ?? bot;
+
+  // -- What is known, and how it is found
+
+  const vectors = new ShortVectors({ store, clock });
+  const embedder: () => Embedder & { stop?(): void } = once(() => {
+    const told = { woken: () => void keeper.woken().catch(failed('vectors')), slept: () => keeper.slept() };
+    return (
+      o.embedder?.(told) ??
+      new EmbedderChild({
+        ...{ clock, log, pinned: pinnedModel(), socket: join(o.dir.root, 'run', 'embed.sock'), ...told },
+        report: (why) => report('embedder', why),
+      })
+    );
+  });
+  const failed = (what: string) => (e: unknown) => void log().error(`memory.${what}`, e);
+  const keeper = new VectorKeeper({
+    ...{ clock, log, store, embedder, vectors },
+    host: () => h.optional('hostProbe'),
+  });
+  const wake = (): void => {
+    keeper.asked();
+    embedder().wake();
+  };
+  const ledger = new Ledger({
+    ...{ clock, redactor, newId, zone: ownerZone },
+    arrived: (_, id) => keeper.arrived(id),
+    replaced: (t, old, now) => correctFiles(t, home(), old, now, clock.now()),
+  });
+  const retriever = new HybridRetriever({ store, clock, embedder, vectors, nameOf });
+  const forgetter = new Forgetter({
+    ...{ clock, log, store, ledger, newId, home },
+    ...{ places: () => places, revocations: () => h.optional('revocationLedger') },
+  });
+  const index: IndexParts = { newId, now: () => clock.now(), arrived: (id) => keeper.arrived(id) };
+
+  // -- What is kept of what the owner says
+
+  const chain = modelResolver({
+    ...{ store, sources: () => h.port('promptSources'), control: () => h.optional('modelControl') },
+  });
+  const capture = once(
+    () =>
+      new Capture({
+        ...{ clock, log, store, ledger, stems: retriever.stems },
+        ask: {
+          ...{ clock, redactor, client: () => h.port('modelClient'), allowed: () => h.port('allowedChain') },
+          ...{ budget: () => h.port('budget'), chain: (of) => chain('background', of) },
+        },
+        sinks: {
+          ...{ teaching: sinks.teaching, ownerWords: sinks.ownerWords },
+          promises: (t, g, kept) => {
+            const loops = kept.map((f): OpenLoop => ({
+              ...{ ref: f.id, by: f.origin === 'owner' ? 'owner' : 'bot', text: f.value },
+              ...{ ...(f.due === null ? {} : { due: f.due }), sourceId: f.source ?? f.id },
+            }));
+            offer(t, g.space, loops);
+            const of = { space: g.space, bot: g.bot, threadId: g.threadId };
+            clock.setTimer(0, () => void sinks.loops?.(of, loops).catch(failed('loops')));
+          },
+        },
+        shared: (space, predicate) => {
+          const kind = predicateOf(predicate)?.sensitive;
+          if (kind === undefined || kind === null) return false;
+          const text = store().readTx((r) => home().view(r)?.read(`spaces/${space}/sharing.yaml`)) ?? null;
+          return readSharing(text)[kind] === 'all';
+        },
+        forget: (refs, reason, threadId) => forgetter.forget(refs, reason, threadId),
+        unread: (why) =>
+          report('reader', why === null || why === 'failed' ? null : `nothing reads what you say: ${why}`),
+      }),
+  );
+  /** What the owner said they would do on a day is worth a second look by the part that notices things. */
+  function offer(t: Tx, space: string, loops: readonly OpenLoop[]): void {
+    const finders = h.optional('finders');
+    for (const l of loops) {
+      if (finders === null || l.by !== 'owner' || l.due === undefined) continue;
+      finders.offer(t, {
+        ...{ kind: 'promise', space, subject: l.ref, evidence: [l.sourceId], quote: l.text },
+        fields: { due: l.due },
+        labels: { spaces: [space], private: false, untrusted: false, privateSources: [] },
+      });
+    }
+  }
+
+  // -- What a turn and a session get
+
+  const awake: Embedder = {
+    embed: (texts, signal) => embedder().embed(texts, signal),
+    wake,
+    get model() {
+      return embedder().model;
+    },
+  };
+  const recall = new TurnRecall({
+    ...{ clock, log, store, ledger, capture, retriever, embedder: () => awake },
+    contextOf: (runId) => h.port('spaceContext').of(runId),
+    prefixOf: (blob) => readJson<Prefix>(blobs(), blob),
+  });
+  const kept = (threadId: string): { text: string; labels: Labels } => {
+    const run = store().readTx((r) =>
+      r.prepare('SELECT id FROM runs WHERE thread_id = ? ORDER BY id DESC LIMIT 1').get([threadId]),
+    );
+    if (run === undefined) return { text: '', labels: NOTHING };
+    const ctx = h.port('spaceContext').of(String(run['id']));
+    return store().readTx((r) => keptOf(r, retriever, ctx));
+  };
+  promptPart('volatile', (i) => recall.give(i), ['recall', 'labels']);
+  promptPart('kept', (threadId) => Promise.try(() => kept(threadId)));
+
+  const service = new Memory({ clock, store, ledger, capture, forgetter, home, kept, sinks });
+  h.provide('memoryService', service);
+  h.provide('knowledge', { share: (bot, space) => service.share(bot, space) });
+  h.provide('retriever', retriever);
+  h.provide('embedder', awake);
+  h.extend('proposals', (q) => q.addApplier(applierOfFacts(ledger, () => clock.now())));
+  h.extend('homeRepo', (repo) => {
+    repo.onChange((t, change) => {
+      for (const { path, text } of change.files) indexFile(t, index, path, text, change.origin);
+    });
+    for (const file of ['owner/PROFILE.md', 'owner/STANDING.md', 'bots/*/memory/*/MEMORY.md'])
+      repo.addCheck(file, (_, text) => store().readTx((r) => checkSensitive(r, retriever.stems, text)));
+  });
+  const reviewed = (): ReviewParts => ({ home: home(), proposals: h.port('proposals'), ledger });
+  registerSystemJob('memory-review', 'daily@08:00', () =>
+    Promise.try(() => store().tx((t) => review(t, reviewed(), clock.now()))),
+  );
+
+  // -- What the owner taps
+
+  onNoticeAction(FORGOTTEN, (t, card, action) => {
+    if (action !== 'undo') throw new XinuError('unsupported', 'there is nothing to raise');
+    forgetter.undoCard(t, card.id);
+    clock.setTimer(0, () => void forgetter.redo().catch(failed('unforget')));
+  });
+  onNoticeAction(TOLD, (t, card, action) => {
+    const change = toldBy(t, card.id);
+    if (action !== 'undo' || change === null) throw new XinuError('unsupported', 'there is nothing to undo');
+    ledger.undoAudience(t, change);
+  });
+
+  // -- What follows the end of a run
+
+  const waiting = new Map<string, { cancel(): void }>();
+  /** The second reading, a quarter of an hour after the last run of a thread, and never while the owner is at it. */
+  function later(threadId: string): void {
+    waiting.get(threadId)?.cancel();
+    const timer = clock.setTimer(IDLE_MS + 1_000, () => {
+      waiting.delete(threadId);
+      void capture().session(threadId).catch(failed('session'));
+    });
+    waiting.set(threadId, timer);
+  }
+  function ended(runId: string): void {
+    const run = store().tx((t) => {
+      underAnswer(t, ledger, runId, nameOf);
+      const round = keepRound(t, { runId, newId, now: clock.now() });
+      if (round !== null) keeper.arrived(round);
+      offerSharing(t, reviewed(), spaceName);
+      return t.prepare('SELECT thread_id, source FROM runs WHERE id = ?').get([runId]);
+    });
+    if (run?.['source'] !== 'owner') return;
+    void capture()
+      .run(runId)
+      .catch(failed('capture'))
+      .finally(() => later(String(run['thread_id'])));
+  }
+  function saw(events: readonly EventRow[]): void {
+    health.saw(events);
+    for (const e of events) {
+      const p = e.payload as {
+        runId?: string;
+        state?: string;
+        card?: { id: string; kind: string; state: string };
+      };
+      if (e.type === 'run.state' && p.runId !== undefined) {
+        if (p.state === 'queued') wake();
+        else if (ENDED.has(p.state ?? '')) ended(p.runId);
+      } else if (e.type === 'card.updated' && p.card?.kind === 'question' && p.card.state === 'resolved')
+        void capture().answered(p.card.id).catch(failed('answer'));
+    }
+  }
+  const safely = (events: readonly EventRow[]): void => {
+    try {
+      saw(events);
+    } catch (e) {
+      log().error('memory.follow', e);
+    }
+  };
+
+  let unfollow: (() => void) | null = null;
+  return {
+    async work(s: Store, attempt: Try): Promise<void> {
+      unfollow ??= s.onCommit(safely);
+      await forgetter.redo();
+      await capture().redoAnswers();
+      if (!attempt.live()) return;
+      s.tx((t) => {
+        const view = home().view(t);
+        if (view !== null)
+          indexAll(t, index, view, (path) => home().lastChange(t, path)?.origin ?? 'untrusted');
+        // Rounds of runs that ended while nobody listened.
+        const missed = t
+          .prepare(
+            `SELECT r.id FROM runs r WHERE r.ended_at > ? AND NOT EXISTS (
+               SELECT 1 FROM chunks c WHERE c.kind = 'round' AND c.file_sha = r.id) ORDER BY r.id`,
+          )
+          .all([clock.now() - REDO_MS]);
+        for (const { id } of missed) keepRound(t, { runId: String(id), newId, now: clock.now() });
+      });
+      const lost = s.readTx((r) => {
+        const view = home().view(r);
+        return view === null ? [] : nowhereIn(view);
+      });
+      report(
+        'notes',
+        lost.length === 0 ? null : `no bot finds these notes, which name no space: ${lost.join(', ')}`,
+      );
+      // A model may be asked here, and the start waits for none.
+      void capture()
+        .redo()
+        .then(() => {
+          for (const id of capture().unfinished()) later(id);
+        })
+        .catch(failed('redo'));
+    },
+    async stop(): Promise<void> {
+      unfollow?.();
+      unfollow = null;
+      for (const t of waiting.values()) t.cancel();
+      waiting.clear();
+      capture().stop();
+      embedder().stop?.();
+      await capture().idle();
+      retriever.stems.close();
+    },
+  };
+}
+const spaceName = (space: string): string => space.charAt(0).toUpperCase() + space.slice(1);
+const NOTHING: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
+function once<T>(make: () => T): () => T {
+  let made: { value: T } | null = null;
+  return () => (made ??= { value: make() }).value;
+}

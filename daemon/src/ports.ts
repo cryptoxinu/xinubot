@@ -54,3 +54,82 @@ export interface CallContext {
 /** Marks a stand-in that only a development build may use as the owner of a port. */
 export const STUB = Symbol('stub');
 export const isStub = (v: unknown): boolean => typeof v === 'object' && v !== null && STUB in v;
+
+// -- Forgetting and purging (L12, and L34 for the ledger)
+
+/** Ids and digests, never text. `gitObjects`: the ids of the versions of files that held it. */
+export interface PurgeEntry {
+  v: 1;
+  kind: 'purge';
+  tombstoneId: string;
+  at: number;
+  refs: string[];
+  digests: string[];
+  gitObjects: string[];
+  keepOldSets: boolean;
+}
+export interface ForgetEntry {
+  v: 1;
+  kind: 'forget' | 'forget_undone';
+  tombstoneId: string;
+  at: number;
+  refs: string[];
+}
+/** A message that was seen deleted at its service (L37a). `digests`: of its ids, as rows get new ones. */
+export interface ServiceDeleteEntry {
+  v: 1;
+  kind: 'service_delete';
+  id: string;
+  at: number;
+  account: string;
+  digests: string[];
+}
+export type MemoryLedgerEntry = PurgeEntry | ForgetEntry | ServiceDeleteEntry;
+
+/** The lines that a backup from before them does not know (L34). Without it nothing is written down there. */
+export interface RevocationLedger {
+  /** Resolves once the line is on the disk. A repeat adds no line. */
+  append(e: MemoryLedgerEntry): Promise<void>;
+  /** Made when the line was added, by the id of the tombstone. */
+  proof(tombstoneId: string): JsonObject;
+}
+
+export interface PlaceItem {
+  ref: string;
+  kind: string;
+  at: number;
+  preview: string;
+}
+/** One place that holds content. The part that adds one registers it, in `wire`, through `Host.extend('purger', …)`. */
+export interface PurgePlace {
+  /** As in `proto/INVENTORY.md`: `facts.value`, `blobs/`. Several with spaces between. */
+  name: string;
+  /** How the ids of its own items begin, as `wln_`. */
+  ids?: readonly string[];
+  find(text: string): Promise<PlaceItem[]>;
+  /** `digests` are those of the entry. Doing it again changes nothing, and it needs no network. */
+  remove(refs: string[], tombstoneId: string, digests: string[]): Promise<void>;
+  /** It goes only as a whole. */
+  clearOnly?: boolean;
+  /**
+   * For rows that are worked out from other items: those that go with these refs, and digests of the form
+   * `<name>:<space>:<HMAC>` by which `remove` knows the same item again in an older copy.
+   */
+  derived?(refs: string[]): Promise<{ items: PlaceItem[]; digests: string[] }>;
+  /**
+   * A forget of these ids, or its undo, in the transaction that writes or takes away the tombstone. It is offered every
+   * id that a tombstone names; with `undone` only those that no other one still names.
+   */
+  hide?(t: Tx, refs: string[], tombstoneId: string, undone: boolean): void;
+  dropDeleted?(e: ServiceDeleteEntry): Promise<void>;
+}
+
+export interface Purger {
+  place(p: PurgePlace): void;
+  /** All so far, in order. */
+  entries(): (PurgeEntry | ForgetEntry)[];
+  /** Does again, in a store that may be older, what a line says. Bare `refs` are a purge. */
+  reapply(
+    e: MemoryLedgerEntry | { refs: string[] },
+  ): Promise<{ tombstoneId: string; remaining: string[]; unresolved: string[] }>;
+}

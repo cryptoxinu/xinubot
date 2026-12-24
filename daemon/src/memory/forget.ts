@@ -1,0 +1,234 @@
+import type { Actor, HomeFile, HomeRepo } from '../bots/home-repo.ts';
+import { botOf } from '../bots/home-paths.ts';
+import { putNotice } from '../engine/health.ts';
+import { XinuError } from '../errors.ts';
+import type { IdPrefix } from '../ids.ts';
+import type { Logger } from '../log.ts';
+import type { Clock, ForgetEntry, PurgePlace, RevocationLedger } from '../ports.ts';
+import type { Store, Tx } from '../store/index.ts';
+import type { Ledger } from './ledger.ts';
+import { type Match, holds, matchOf, plain, putTombstone } from './tombstones.ts';
+import type { Reader } from './types.ts';
+
+export const FORGOTTEN = 'memory_forgotten';
+/** A shorter value stands in too many lines that say something else. */
+const LEAST = 4;
+
+export interface ForgetParts {
+  clock: Clock;
+  log: () => Logger;
+  store: () => Store;
+  ledger: Ledger;
+  newId: (p: IdPrefix) => string;
+  home: () => HomeRepo;
+  places: () => readonly PurgePlace[];
+  revocations: () => RevocationLedger | null;
+}
+
+/** The ids that memory itself keeps rows for, and where. */
+const OWN: Readonly<Record<string, string>> = { fct_: 'facts', chk_: 'chunks', msg_: 'messages' };
+
+/**
+ * Forgetting (rules 22 and 23). At once nobody is shown the thing any more; its rows stay for an undo. Then the line for
+ * older copies of the database is written, and the words leave the files that the bots begin with. What a stop cuts off
+ * after the first step is done at the next start.
+ */
+export class Forgetter {
+  readonly #p: ForgetParts;
+  constructor(p: ForgetParts) {
+    this.#p = p;
+  }
+
+  /** `threadId`: where the owner said it, for the line with the undo. */
+  async forget(refs: readonly string[], reason: string, threadId?: string): Promise<{ tombstoneId: string }> {
+    const tombstoneId = this.#p.store().tx((t) => this.begin(t, refs, reason, threadId));
+    await this.#finish(tombstoneId);
+    return { tombstoneId };
+  }
+  /** The first step, in the caller's transaction. `redo` does the rest. */
+  begin(t: Tx, refs: readonly string[], reason: string, threadId?: string): string {
+    if (refs.length === 0) throw new XinuError('invalid_argument', 'nothing is named', { field: 'refs' });
+    const { newId, clock, ledger, places } = this.#p;
+    for (const ref of refs) this.#requireOwner(t, ref);
+    const tombstoneId = newId('tmb');
+    const match = matchOf(t, refs);
+    const kind = refs.every((r) => r.startsWith('fct_')) ? 'fact' : 'item';
+    putTombstone(t, { id: tombstoneId, kind, match, reason, mode: 'suppress', at: clock.now() });
+    for (const p of places()) p.hide?.(t, match.refs, tombstoneId, false);
+    ledger.audit(t, { op: 'forget', target: tombstoneId, origin: 'owner' });
+    if (threadId === undefined) return tombstoneId;
+    const card = putNotice(t, {
+      ...{ code: FORGOTTEN, threadId, actions: ['undo', 'ack'] },
+      text: refs.length === 1 ? 'Forgotten.' : `${refs.length} things forgotten.`,
+    });
+    ledger.audit(t, { op: 'forget_card', target: card ?? '', after: tombstoneId, origin: 'system' });
+    return tombstoneId;
+  }
+
+  /** An id of memory must be there; one of another part must have a part that can hide it. */
+  #requireOwner(r: Reader, ref: string): void {
+    const table = OWN[ref.slice(0, 4)];
+    if (table !== undefined) {
+      if (r.prepare(`SELECT 1 AS n FROM ${table} WHERE id = ?`).get([ref]) === undefined)
+        throw new XinuError('not_found', 'no such item', { ref });
+      return;
+    }
+    const place = this.#p.places().find((p) => p.ids?.some((start) => ref.startsWith(start)));
+    if (place === undefined) throw new XinuError('not_found', 'no such item', { ref });
+    if (place.hide === undefined)
+      throw new XinuError('unsupported', 'this is not forgotten one by one', { ref });
+  }
+
+  async unforget(tombstoneId: string): Promise<void> {
+    this.#p.store().tx((t) => this.undoIn(t, tombstoneId));
+    await this.#finishUndo(tombstoneId);
+  }
+  /** The first step of an undo, in the caller's transaction. `redo` does the rest. */
+  undoIn(t: Tx, tombstoneId: string): void {
+    const mode = t.prepare('SELECT mode FROM tombstones WHERE id = ?').get([tombstoneId])?.['mode'];
+    if (mode === undefined) throw new XinuError('not_found', 'nothing was forgotten under this id');
+    if (mode !== 'suppress') throw new XinuError('unsupported', 'what was purged does not come back');
+    if (!has(t, 'forget_undone', tombstoneId))
+      this.#p.ledger.audit(t, { op: 'forget_undone', target: tombstoneId, origin: 'owner' });
+  }
+  /** The undo of the notice that said so. */
+  undoCard(t: Tx, cardId: string): void {
+    const row = t
+      .prepare("SELECT after FROM memory_audit WHERE op = 'forget_card' AND target = ?")
+      .get([cardId]);
+    if (row === undefined) throw new XinuError('not_found', 'this card takes nothing back');
+    this.undoIn(t, String(row['after']));
+  }
+
+  /** What a stop left half done. */
+  async redo(): Promise<void> {
+    const of = (op: string, unless: string): string[] =>
+      this.#p.store().readTx((r) =>
+        r
+          .prepare(
+            `SELECT a.target AS id FROM memory_audit a JOIN tombstones t ON t.id = a.target WHERE a.op = ?
+               AND NOT EXISTS (SELECT 1 FROM memory_audit b WHERE b.op = ? AND b.target = a.target) ORDER BY a.rowid`,
+          )
+          .all([op, unless])
+          .map((x) => String(x['id'])),
+      );
+    for (const id of of('forget', 'forget_done')) await this.#finish(id);
+    for (const id of of('forget_undone', 'forget_undone_done')) await this.#finishUndo(id);
+  }
+
+  async #finish(tombstoneId: string): Promise<void> {
+    const { store, ledger, home } = this.#p;
+    await this.#p.revocations()?.append(this.#entry(tombstoneId, 'forget'));
+    store().tx((t) => {
+      if (has(t, 'forget_done', tombstoneId)) return;
+      const files = this.#without(t, matchIn(t, tombstoneId));
+      const change =
+        files.length === 0
+          ? null
+          : home().commitIn(t, { verb: 'forget', files, actor: ACTOR, origin: 'owner' }).changeId;
+      ledger.audit(t, {
+        ...{ op: 'forget_done', target: tombstoneId, origin: 'system' },
+        ...(change === null ? {} : { after: change }),
+      });
+    });
+  }
+
+  async #finishUndo(tombstoneId: string): Promise<void> {
+    const { store, ledger, log, places } = this.#p;
+    await this.#p.revocations()?.append(this.#entry(tombstoneId, 'forget_undone'));
+    store().tx((t) => {
+      if (has(t, 'forget_undone_done', tombstoneId)) return;
+      const { refs } = matchIn(t, tombstoneId);
+      const change = t
+        .prepare("SELECT after FROM memory_audit WHERE op = 'forget_done' AND target = ?")
+        .get([tombstoneId])?.['after'];
+      t.prepare('DELETE FROM tombstones WHERE id = ?').run([tombstoneId]);
+      const free = refs.filter((ref) => !this.#p.ledger.isHidden(t, ref));
+      if (free.length > 0) for (const p of places()) p.hide?.(t, free, tombstoneId, true);
+      ledger.audit(t, { op: 'forget_undone_done', target: tombstoneId, origin: 'owner' });
+      if (typeof change !== 'string') return;
+      try {
+        t.savepoint(() => this.#linesBack(t, change));
+      } catch (e) {
+        // The file has changed at that place since: the row is back, and the file stays as the owner left it.
+        log().error('memory.unforget_lines', e, { change });
+      }
+    });
+  }
+  #linesBack(t: Tx, changeId: string): void {
+    const { change, files } = this.#p.home().inverse(t, changeId);
+    this.#p.home().commitIn(t, {
+      ...{ verb: 'revert', files, actor: ACTOR, origin: 'owner', reverts: change.changeId },
+    });
+  }
+
+  #entry(tombstoneId: string, kind: ForgetEntry['kind']): ForgetEntry {
+    const row = this.#p
+      .store()
+      .readTx((r) => r.prepare('SELECT match, created_at FROM tombstones WHERE id = ?').get([tombstoneId]));
+    const { refs } = JSON.parse(String(row?.['match'])) as Match;
+    return { v: 1, kind, tombstoneId, at: Number(row?.['created_at']), refs };
+  }
+
+  /** The files that bots and the owner's sheets begin with, without the lines that hold what is forgotten. */
+  #without(t: Tx, match: Match): HomeFile[] {
+    const view = this.#p.home().view(t);
+    if (view === null) return [];
+    const said = textsOf(t, match.refs);
+    if (said.length === 0) return [];
+    return view.list('').flatMap((path): HomeFile[] => {
+      const values = said.filter((s) => reaches(path, s.scope)).map((s) => s.text);
+      const text = values.length === 0 ? null : view.read(path);
+      if (text === null) return [];
+      const left = withoutLines(text, values);
+      return left === text ? [] : [{ path, text: left }];
+    });
+  }
+}
+const ACTOR: Actor = { kind: 'system', job: 'forget' };
+
+/** Each line goes that holds one of the values word for word. */
+export function withoutLines(text: string, values: readonly string[]): string {
+  const old = values.map(plain).filter((v) => v.length >= LEAST);
+  return text
+    .split('\n')
+    .filter((line) => !old.some((v) => holds(plain(line), v)))
+    .join('\n');
+}
+
+/** The words of the named rows, each with the scope where files may repeat them. */
+function textsOf(r: Reader, refs: readonly string[]): { scope: string; text: string }[] {
+  const ids = JSON.stringify(refs);
+  const facts = r
+    .prepare('SELECT scope, value FROM facts WHERE id IN (SELECT value FROM json_each(?))')
+    .all([ids])
+    .map((f) => ({ scope: String(f['scope']), text: String(f['value']) }));
+  const chunks = r
+    .prepare(
+      `SELECT scope, text FROM chunks WHERE kind IN ('note', 'journal') AND id IN (SELECT value FROM json_each(?))`,
+    )
+    .all([ids])
+    .flatMap((c) =>
+      String(c['text'])
+        .split('\n')
+        .map((text) => ({ scope: String(c['scope']), text })),
+    );
+  return [...facts, ...chunks].filter((s) => plain(s.text).length >= LEAST);
+}
+
+const KEPT =
+  /^(?:owner\/(?:PROFILE|STANDING)\.md|bots\/[^/]+\/(?:corrections\.md|notes\/.*|journal\/.*|memory\/.*)|spaces\/[^/]+\/notes\/.*)$/;
+/** Whether a file of `home/` can hold in words what a scope holds in rows. */
+export function reaches(path: string, scope: string): boolean {
+  if (!KEPT.test(path)) return false;
+  if (scope === 'owner') return true;
+  const [, bot, space] = /^(?:bot:([^@]+)@|space:)(.+)$/.exec(scope) ?? [];
+  const inSpace = /^bots\/[^/]+\/memory\/([^/]+)\//.exec(path)?.[1] ?? /^spaces\/([^/]+)\//.exec(path)?.[1];
+  if (inSpace !== undefined && space !== undefined && inSpace !== space) return false;
+  return bot === undefined || botOf(path) === bot;
+}
+
+const matchIn = (r: Reader, id: string): Match =>
+  JSON.parse(String(r.prepare('SELECT match FROM tombstones WHERE id = ?').get([id])?.['match'])) as Match;
+const has = (r: Reader, op: string, target: string): boolean =>
+  r.prepare('SELECT 1 AS n FROM memory_audit WHERE op = ? AND target = ?').get([op, target]) !== undefined;

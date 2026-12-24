@@ -142,4 +142,14 @@ export interface Embedder {
 }
 export const DIMENSIONS = 384;
 
+/** Something that somebody said they would do, for the part that keeps tasks. The same `ref` can come twice. */
+export interface OpenLoop {
+  ref: string;
+  by: 'owner' | 'bot';
+  text: string;
+  /** A day. */
+  due?: string;
+  sourceId: string;
+}
+
 export type Reader = Pick<Tx, 'prepare'>;

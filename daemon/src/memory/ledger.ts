@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { JsonObject, Labels, Origin } from '@xinu/proto';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../errors.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Clock, Redactor } from '../ports.ts';
@@ -43,6 +44,8 @@ interface Parts {
   zone: (r: Reader) => string;
   /** Told, after the commit, of every row that is new. */
   arrived: (t: Tx, id: string) => void;
+  /** Told, inside the transaction, of a row that another has taken the place of. */
+  replaced?: (t: Tx, old: Fact, now: Fact) => void;
 }
 
 /**
@@ -106,6 +109,12 @@ export class Ledger {
     return this.#propose(t, clean, against);
   }
 
+  /** The fact in force that says something else of the same thing, for the owner to decide between the two. */
+  against(r: Reader, f: NewFact): Fact | null {
+    const there = this.inForce(r, f) ?? this.#ofOwner(r, f);
+    return there === null || this.isHidden(r, there.id) || this.same(r, there.value, f.value) ? null : there;
+  }
+
   #cleaned(f: NewFact): NewFact {
     const clean = (text: string): string => {
       const { text: left, hits } = this.#p.redactor().redact(text, 'store');
@@ -167,6 +176,8 @@ export class Ledger {
     t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([at, id, there.id]);
     t.prepare('UPDATE facts SET valid_to = NULL WHERE id = ?').run([id]);
     this.audit(t, { op: 'replace', target: there.id, after: id, origin: f.origin, runId: f.runId });
+    const now = this.read(t, id);
+    if (now !== null) this.#p.replaced?.(t, there, now);
     return { status: 'applied', id, replaced: there.id };
   }
 
@@ -221,16 +232,21 @@ export class Ledger {
     const now = this.#p.clock.now();
     const tainted = f.origin === 'untrusted' || f.origin === 'imported' || f.labels.untrusted;
     const { labels, sensitive, kind, reason } = f;
+    const run = t.prepare('SELECT bot, thread_id FROM runs WHERE id = ?').get([f.runId ?? '']);
     const source: JsonObject = {
       ...{ sourceId: f.source, labels: { ...labels }, sensitive, kind },
       ...(reason === undefined ? {} : { reason }),
       ...(f.runId === undefined ? {} : { runId: f.runId }),
+      ...(run === undefined ? {} : { bot: String(run['bot']), threadId: String(run['thread_id']) }),
     };
+    const digest = sha256Hex(canonicalJson({ kind: 'fact', target, change: f.value }));
     t.prepare(
-      `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, contradicts, wanted_count, state, created_at)
-       VALUES (?, 'fact', ?, ?, ?, ?, ?, ?, 0, 'open', ?)`,
+      `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, contradicts, wanted_count, state, change,
+         digest, created_at)
+       VALUES (?, 'fact', ?, ?, ?, ?, ?, ?, 0, 'open', ?, ?, ?)`,
     ).run([
-      ...[id, target, f.value, f.origin, JSON.stringify(source), tainted ? 1 : 0, against?.id ?? null, now],
+      ...[id, target, f.value, f.origin, JSON.stringify(source), tainted ? 1 : 0, against?.id ?? null],
+      ...[JSON.stringify(f), digest, now],
     ]);
     t.append({
       type: 'proposal.created',
@@ -262,13 +278,16 @@ export class Ledger {
     return this.#audience(t, refs, () => knownTo, cause);
   }
   /** Adds bots to those that know the rows. */
-  widen(t: Tx, refs: readonly string[], bots: readonly string[], cause: AudienceCause): { auditId: string } {
-    return this.#audience(
-      t,
-      refs,
-      (f) => (f.knownTo === null ? null : [...new Set([...f.knownTo, ...bots])]),
-      cause,
-    );
+  widen(
+    t: Tx,
+    refs: readonly string[],
+    bots: readonly string[],
+    cause: AudienceCause,
+    runId?: string,
+  ): { auditId: string } {
+    const next = (f: Fact): string[] | null =>
+      f.knownTo === null ? null : [...new Set([...f.knownTo, ...bots])];
+    return this.#audience(t, refs, next, cause, runId);
   }
   /** Of a bot that goes: what only it knew and is not sensitive, every bot of the space knows from now on (R-122). */
   without(t: Tx, refs: readonly string[], bot: string): { auditId: string } {
@@ -282,6 +301,7 @@ export class Ledger {
     refs: readonly string[],
     next: (f: Fact) => string[] | null,
     cause: AudienceCause,
+    runId?: string,
   ): { auditId: string } {
     const facts = refs.map((id) => {
       const f = this.read(t, id);
@@ -302,6 +322,7 @@ export class Ledger {
       facts,
       after.map(({ f, knownTo, by }) => ({ id: f.id, knownTo, by })),
       cause,
+      runId,
     );
   }
 
@@ -310,6 +331,7 @@ export class Ledger {
     facts: readonly Fact[],
     after: readonly { id: string; knownTo: string[] | null; by: Fact['knownBy'] }[],
     cause: string,
+    runId?: string,
   ): { auditId: string } {
     const before = facts.map((f) => ({ id: f.id, knownTo: f.knownTo, by: f.knownBy }));
     const shown = (l: readonly { id: string; knownTo: string[] | null; by: string }[]): string =>
@@ -317,7 +339,7 @@ export class Ledger {
     const auditId = this.audit(t, {
       ...{ op: 'audience', target: JSON.stringify({ refs: facts.map((f) => f.id), cause }) },
       ...{ before: shown(before.filter((b) => after.some((a) => a.id === b.id))), after: shown(after) },
-      origin: 'owner',
+      ...{ origin: 'owner', runId },
     });
     const set = t.prepare('UPDATE facts SET known_to = ?, known_by = ? WHERE id = ?');
     for (const a of after) set.run([a.knownTo === null ? null : JSON.stringify(a.knownTo), a.by, a.id]);

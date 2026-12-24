@@ -36,6 +36,8 @@ export interface OwnerWords {
 export interface Sinks {
   teaching: ((t: Tx, m: Teaching) => void) | null;
   ownerWords: ((t: Tx, m: OwnerWords) => void) | null;
+  /** Promises that were just kept, of the owner or of the bot. */
+  promises: ((t: Tx, g: Group, promises: Fact[]) => void) | null;
 }
 
 export interface CaptureParts {
@@ -47,7 +49,7 @@ export interface CaptureParts {
   ask: AskParts;
   sinks: Sinks;
   shared: (space: string, predicate: string) => boolean;
-  forget: (refs: string[], reason: string) => Promise<unknown>;
+  forget: (refs: string[], reason: string, threadId: string) => Promise<unknown>;
   /** The reason why no model reads, for the health of the module; null when one does. */
   unread: (why: string | null) => void;
 }
@@ -167,6 +169,7 @@ export class Capture {
         this.#tell(t, group, m, mine);
         this.#hand(t, group, m, decisions, turn.phrases);
       }
+      this.#promised(t, group, done.results);
       return done.results;
     });
     await this.#steer(group, turn.phrases, results);
@@ -242,6 +245,16 @@ export class Capture {
     });
   }
 
+  #promised(t: Tx, g: Group, results: readonly Result[]): void {
+    const { sinks, ledger } = this.#p;
+    if (sinks.promises === null) return;
+    const kept = results
+      .filter((x) => x.status === 'saved')
+      .flatMap((x) => ledger.read(t, x.id) ?? [])
+      .filter((f) => f.kind === 'promise' && f.open === true);
+    if (kept.length > 0) sinks.promises(t, g, kept);
+  }
+
   /** "Only you", "tell everyone" and "forget that", when they are about something said before. */
   async #steer(g: Group, phrases: readonly Phrase[], results: readonly Result[]): Promise<void> {
     const { store, ledger } = this.#p;
@@ -266,7 +279,7 @@ export class Capture {
     const forget = phrases.find((p) => p.class === 'forget');
     if (forget === undefined) return;
     const rows = find(forget);
-    if (rows.length === 1) await this.#p.forget([rows[0]?.id ?? ''], 'the owner said so');
+    if (rows.length === 1) await this.#p.forget([rows[0]?.id ?? ''], SAID_SO, g.threadId);
     else if (rows.length > 1)
       store().tx((t) =>
         this.#which(t, g, 'Which of these should I forget?', rows, (options) => ({
@@ -288,6 +301,7 @@ export class Capture {
   /** The owner has answered one of the cards of this part. */
   async answered(cardId: string): Promise<void> {
     const { store, ledger } = this.#p;
+    let threadId = '';
     const refs = store().tx((t): string[] => {
       const card = t
         .prepare("SELECT body, thread_id FROM cards WHERE id = ? AND state = 'resolved'")
@@ -299,13 +313,13 @@ export class Capture {
         )
         .get([cardId]);
       if (card === undefined || asked === undefined) return [];
+      threadId = String(card['thread_id']);
       const { answer = '' } = JSON.parse(String(card['body'])) as { answer?: string };
       const p = JSON.parse(String(asked['after'])) as Pending;
       ledger.audit(t, { op: 'answered', target: cardId, origin: 'owner' });
       if (p.do === 'replace') {
         if (answer !== REPLACE) return [];
         const kept = ledger.write(t, p.fact);
-        const threadId = String(card['thread_id']);
         t.append({
           ...{ type: 'memory.kept', threadId },
           payload: { threadId, messageId: p.messageId, refs: [kept.id] },
@@ -318,7 +332,7 @@ export class Capture {
       ledger.audience(t, [ref], p.to, 'owner');
       return [];
     });
-    if (refs.length > 0) await this.#p.forget(refs, 'the owner said so');
+    if (refs.length > 0) await this.#p.forget(refs, SAID_SO, threadId);
   }
   /** Answers that came while nobody listened. */
   async redoAnswers(): Promise<void> {
@@ -367,6 +381,7 @@ export class Capture {
             m,
             done.results.filter((x) => x.messageId === m.id),
           );
+        this.#promised(t, group, done.results);
         return done.results;
       });
     });
@@ -384,6 +399,7 @@ export class Capture {
   }
 }
 
+const SAID_SO = 'the owner said so';
 const NONE_OF_THEM = 'None of them';
 
 const isUnread = (r: Reader, id: string): boolean =>

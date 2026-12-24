@@ -157,7 +157,8 @@ function touches(own: string, row: Fact, i: PassItem, today: Day): boolean {
   return parts.some((w) => holds(own, w)) || /(?:no longer|not true|any ?more|already|done|did)/.test(own);
 }
 
-const STATES =
+/** A sentence that says how something is, and no title or wish. */
+export const STATES =
   /(?<!\p{L})(?:is|are|was|were|am|will|has|have|had|like|love|hate|prefer|need|want|moved?|works?|lives?|costs?|agreed|decided|promised|['’](?:s|m|re|ll|ve|d))(?!\p{L})/iu;
 const QUESTION = /\?\s*$/;
 /**

@@ -80,6 +80,7 @@ export function captureLab(t: TestContext): CaptureLab {
       sinks: {
         teaching: (_, m) => void s.taught.push(m),
         ownerWords: (_, m) => void s.heard.push(m),
+        promises: null,
       },
       shared: (space, predicate) => s.sharedKinds.has(`${space}/${predicate}`),
       forget: (refs) => {

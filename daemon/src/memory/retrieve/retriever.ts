@@ -74,6 +74,21 @@ export class HybridRetriever implements Retriever {
     return this.#p.store().readTx((r) => this.#find(r, q, vector, rounds));
   }
 
+  /** These facts, of those that the bot may read now. */
+  factsOf(r: Reader, q: Pick<RecallQuery, 'ctx' | 'onBehalfOf'>, ids: readonly string[]): RecallItem[] {
+    if (ids.length === 0) return [];
+    const codes = r
+      .prepare('SELECT n * 2 AS code FROM facts WHERE id IN (SELECT value FROM json_each(?))')
+      .all([JSON.stringify(ids)])
+      .map(codeOf);
+    const { ctx, onBehalfOf } = q;
+    const reach: Reach = {
+      ...{ ctx, auto: false, named: [], need: [], rounds: { threads: [], before: 0 } },
+      ...(onBehalfOf === undefined ? {} : { onBehalfOf }),
+    };
+    return this.#read(r, reach, codes).map((c) => c.item);
+  }
+
   /** The vector of a question, or null when it does not come in its time. */
   async #vectorOf(text: string): Promise<Int8Array | null> {
     const { vectors, clock } = this.#p;
