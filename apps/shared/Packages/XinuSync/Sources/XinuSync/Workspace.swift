@@ -183,6 +183,14 @@ public final class Workspace {
     return data
   }
 
+  /// One revision of a view, checked and as the daemon stored it. It is kept for the times without a connection.
+  public func view(_ id: ViewId, rev: Int, in thread: ThreadId) async throws -> ViewAnswer {
+    let answer: ViewAnswer = try await engine.daemon.get("/views/\(id)?rev=\(rev)")
+    guard answer.view.id == id else { throw DaemonError.unreadable }
+    try? await store.keepView(answer.view, of: thread)
+    return answer
+  }
+
   // MARK: Signing
 
   private func gate() async throws -> ApprovalGate {

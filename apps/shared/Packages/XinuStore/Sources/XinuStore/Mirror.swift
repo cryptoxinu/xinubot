@@ -52,6 +52,8 @@ extension Store {
         try endEpoch(db)
       }
       for thread in snapshot.threads { try put(thread, db) }
+      // A view stays readable without the daemon, as long as its thread is there.
+      try db.execute(sql: "DELETE FROM views WHERE thread_id NOT IN (SELECT id FROM threads)")
       for message in snapshot.messages { try put(message, seq: nil, db) }
       for card in snapshot.cards { try put(card, seq: nil, db) }
       for (index, bot) in snapshot.bots.enumerated() { try put(bot, index, db) }
@@ -80,7 +82,7 @@ extension Store {
     try await db.write { db in
       for table in [
         "threads", "events", "messages", "cards", "bots", "drafts", "owner_state", "runs",
-        "actions", "outbox", "ledger", "composer",
+        "actions", "outbox", "ledger", "composer", "views",
       ] { try db.execute(sql: "DELETE FROM \(table)") }
       try db.execute(
         sql: """
@@ -134,6 +136,7 @@ extension Store {
       try db.execute(
         sql: "UPDATE link SET ledger_n = max(ledger_n, ?)", arguments: [purge.n])
     case .deviceChanged(let change): try keepProof(of: change, db)
+    case .viewChanged(let change): try heard(of: change.viewId, rev: change.rev, db)
     default: break
     }
   }
@@ -266,7 +269,7 @@ extension Store {
       for (table, column) in [
         ("threads", "id"), ("messages", "id"), ("messages", "thread_id"), ("cards", "id"),
         ("cards", "thread_id"), ("drafts", "id"), ("drafts", "card_id"), ("runs", "thread_id"),
-        ("composer", "thread_id"),
+        ("composer", "thread_id"), ("views", "id"), ("views", "thread_id"),
       ] { try db.execute(sql: "DELETE FROM \(table) WHERE \(column) = ?", arguments: [ref]) }
       try db.execute(
         sql: "UPDATE events SET type = 'purged', json = NULL WHERE thread_id = ? OR instr(json, ?)",

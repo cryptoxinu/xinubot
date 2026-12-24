@@ -101,6 +101,14 @@ public final class Store: Sendable {
           INSERT INTO link (id, last_seq, state_seq, ledger_n, epoch) VALUES (1, 0, 0, 0, 0);
           """)
     }
+    migrator.registerMigration("views") { db in
+      try db.execute(
+        sql: """
+          CREATE TABLE views (
+            id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, rev INTEGER NOT NULL, latest INTEGER NOT NULL, json TEXT,
+            state TEXT NOT NULL DEFAULT '{}');
+          """)
+    }
     return migrator
   }
 }
