@@ -53,7 +53,7 @@ export interface Journal {
 /** A file that a restore cannot bring back. */
 export interface LostFile {
   plain: string;
-  /** What lies there under its name does not open; null: it was damaged before the set was made. */
+  /** Its name at the destination; null: of a snapshot, or it went bad in staging. */
   stored: string | null;
 }
 
@@ -75,8 +75,12 @@ export interface Found {
   ledgerCopy: 'ok' | 'missing';
   /** By name in `blobs/`. */
   blobs: string[];
-  /** Not among `blobs`. */
+  /** The set promises them, and they do not open. Not among `blobs`. */
   lost: LostFile[];
+  /** By name, those that were damaged before the set was made, so that it says itself that it lacks them. */
+  lostBefore: string[];
+  /** Of these, the ones that the owner has let go: a restore names them and does not ask. */
+  letGo: string[];
   /** Of `blobs`, those that were opened. `kept`: they were in staging, and go into place. */
   opened: string[];
   kept: boolean;

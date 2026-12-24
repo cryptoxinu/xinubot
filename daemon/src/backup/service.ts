@@ -16,14 +16,16 @@ import type { AuditSink, Clock } from '../ports.ts';
 import type { BlobStore } from '../store/blobs.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { Store } from '../store/index.ts';
-import { claimPlace, installIdIn, metaOf, noteTwin, putMeta } from './claim.ts';
+import { claimPlace, installIdIn, metaOf, noteLedger, noteTwin, putMeta } from './claim.ts';
 import { type Destination, reasonOf, trouble } from './destination.ts';
+import { tellOnce } from './health.ts';
 import { BackupIndex, type IndexedSet } from './index.ts';
 import { type Shown, markLost, shownIn } from './let-go.ts';
 import {
   letGoFiles,
   noteLetGo,
   notePutBack,
+  noteRepair,
   noteRemovesNothing,
   putBackSince,
   removesNothing,
@@ -91,8 +93,8 @@ export interface LedgerSide {
   purges(): PurgeLine[];
   /** The number of the newest line. */
   head(): number;
-  /** Joins the ledger here with the one at the destination, which then holds both. */
-  exchange(place: SealedPlace): Promise<void>;
+  /** Joins the ledger here with the one at the destination, which then holds both, up to the line of this number. */
+  exchange(place: SealedPlace): Promise<number>;
 }
 
 export interface ServiceParts {
@@ -193,11 +195,6 @@ export class BackupRunner {
     return join(this.#p.dir.root, 'backup');
   }
 
-  /** At a start: what a crash left goes, before anything else works there. */
-  clear(): void {
-    emptyFolders(this.#backup);
-  }
-
   /**
    * Does `fn` with the key and a thread, after what is under way with the destination, and leaves `backup/` empty
    * whatever happens. Only one run or test is taken at a time; a copy of the ledger waits its turn.
@@ -267,8 +264,13 @@ export class BackupRunner {
   copyLedger(): Promise<void> {
     return this.#alone('copy', async (r) => {
       await this.#enter(r);
-      await this.#p.ledger()?.exchange(r.place);
+      await this.#exchange(r);
     });
+  }
+
+  async #exchange({ place, installId }: Run): Promise<void> {
+    const head = await this.#p.ledger()?.exchange(place);
+    if (head !== undefined) await noteLedger(place, installId, head);
   }
 
   /** Lends the place, a thread and an empty folder for the test of a set. It ends as a run does when something is purged. */
@@ -291,7 +293,7 @@ export class BackupRunner {
       await this.#roomHere();
       await this.#p.home();
       await this.#enter(r);
-      await this.#p.ledger()?.exchange(r.place);
+      await this.#exchange(r);
       const index = await this.#indexOf(r);
       const { manifest, bytes } = await this.#publishTwice(r, reason, index);
       const mended = await this.#mend(r, index);
@@ -341,11 +343,18 @@ export class BackupRunner {
     return false;
   }
 
+  #free(): Promise<number> {
+    return (this.#p.free ?? (() => freeAt(this.#p.dir.root)))();
+  }
   async #roomHere(): Promise<void> {
-    const free = await (this.#p.free ?? (() => freeAt(this.#p.dir.root)))();
     const { size } = statSync(this.#p.dir.database);
-    if (free - 2 * size < DISK_FLOOR)
+    if ((await this.#free()) - 2 * size < DISK_FLOOR)
       throw new XinuError('disk_low', 'there is no room for a copy of the database');
+  }
+  /** Of a file that comes back: sealed first, and then opened. */
+  async #roomFor(size: number): Promise<void> {
+    if ((await this.#free()) - 2 * size < DISK_FLOOR)
+      throw new XinuError('disk_low', 'there is no room for a file of the backup');
   }
 
   // -- What lies there
@@ -508,6 +517,7 @@ export class BackupRunner {
       const part = join(this.#backup, 'staging', 'file.part');
       try {
         rmSync(part, { force: true });
+        await this.#roomFor(at.size);
         if (!(await opens(r.place, { plain: sha256, ...at }, part))) {
           bad.push(sha256);
           index.spoiled([at.stored]);
@@ -530,8 +540,11 @@ export class BackupRunner {
     if (back.length > 0) {
       flushFolder(dir.blobs);
       const now = clock.now();
-      store().tx((t) => notePutBack(t, putBackSince(t) + back.length, now));
-      this.#audit({ did: 'put_back', files: back.length });
+      store().tx((t) => {
+        notePutBack(t, putBackSince(t) + back.length, now);
+        this.#p.audit().append(t, { kind: 'backup', body: { did: 'put_back', files: back } });
+        if (noteRepair(t, back, now)) tellOnce(t, 'disk_failing', now, now);
+      });
     }
     await this.#foundAgain();
     return bad;

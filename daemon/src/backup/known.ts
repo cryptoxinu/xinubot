@@ -42,10 +42,11 @@ export const RUNS_AFTER_REBUILD = 2;
 export const removesNothing = (r: Reader): number => numberOf(r, 'ledger_rebuilt') ?? 0;
 export const noteRemovesNothing = (t: Tx, runs: number, now: number): void =>
   putMeta(t, 'ledger_rebuilt', runs === 0 ? null : runs, now);
-/** The damaged files that the owner has heard of. */
-export const toldFiles = (r: Reader): string[] => read<string[]>(r, 'backup_files_told') ?? [];
-export const noteTold = (t: Tx, files: readonly string[], now: number): void =>
-  putMeta(t, 'backup_files_told', files.length === 0 ? null : JSON.stringify(files), now);
+/** The damaged files that the owner has heard of, each with what was said: that it is lost, or that the backup has it. */
+export type Told = Readonly<Record<string, 'lost' | 'here'>>;
+export const toldFiles = (r: Reader): Told => read<Told>(r, 'backup_files_told') ?? {};
+export const noteTold = (t: Tx, files: Told, now: number): void =>
+  putMeta(t, 'backup_files_told', Object.keys(files).length === 0 ? null : JSON.stringify(files), now);
 
 /** Lost files that the owner has let go: nobody counts or asks about them any more. */
 export const letGoFiles = (r: Reader): string[] => read<string[]>(r, LET_GO) ?? [];
@@ -56,6 +57,29 @@ export const LET_GO = 'backup_files_let_go';
 export const putBackSince = (r: Reader): number => numberOf(r, 'backup_files_put_back') ?? 0;
 export const notePutBack = (t: Tx, files: number, now: number): void =>
   putMeta(t, 'backup_files_put_back', files === 0 ? null : files, now);
+
+/** How often damage was repaired by itself, and which files it was: a disk that fails looks like this. */
+interface Repairs {
+  at: number[];
+  files: Record<string, number>;
+}
+const REPAIRS = 'backup_repairs';
+const REPAIRS_COUNT_MS = 90 * 24 * 60 * 60 * 1000;
+/** The third time is no accident any more, and neither are so many files at once. */
+const TIMES = 3;
+const AT_ONCE = 10;
+/** Counts one repair. True: it is time to tell the owner of the disk, and the count begins anew. */
+export function noteRepair(t: Tx, files: readonly string[], now: number): boolean {
+  const before = read<Repairs>(t, REPAIRS) ?? { at: [], files: {} };
+  const next: Repairs = {
+    at: [...before.at.filter((at) => Math.abs(now - at) < REPAIRS_COUNT_MS), now],
+    files: { ...before.files, ...Object.fromEntries(files.map((f) => [f, (before.files[f] ?? 0) + 1])) },
+  };
+  const fails =
+    next.at.length >= TIMES || files.length >= AT_ONCE || files.some((f) => (next.files[f] ?? 0) >= TIMES);
+  putMeta(t, REPAIRS, fails ? null : JSON.stringify(next), now);
+  return fails;
+}
 
 /**
  * The owner chose a place, or another one. Under another key everything that was proven belongs to the old one: a set, a

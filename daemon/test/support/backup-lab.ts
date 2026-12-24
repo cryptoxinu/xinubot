@@ -41,9 +41,9 @@ export class HandLedger implements LedgerSide {
   again(lines: PurgeLine[]): void {
     this.list.splice(0, Infinity, ...lines);
   }
-  exchange(): Promise<void> {
+  exchange(): Promise<number> {
     this.exchanged += 1;
-    return Promise.resolve();
+    return Promise.resolve(this.head());
   }
 }
 

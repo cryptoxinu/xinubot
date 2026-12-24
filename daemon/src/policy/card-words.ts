@@ -1,4 +1,4 @@
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject, Labels } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
 import { handleOf, recipientsOf, sendTargetOf } from './case.ts';
@@ -137,15 +137,23 @@ export function wordsFor(
       ...o.asked.map((id) => `${sentence(id)} (${id})`),
       ...(o.text === null ? ['It cannot be shown whole, so it can only be refused.'] : []),
     ].join(' '),
-    ...(a.labels.untrusted
-      ? {
-          taintSource:
-            source === undefined
-              ? 'Something read earlier in this chat'
-              : `${nameOf(source.tool)} (${nameOf(source.stepId)})`,
-        }
-      : {}),
+    ...taintIn(a.labels, o.sources),
     ...disclosureOf(a),
+  };
+}
+
+/** What a run has read from outside, for every card that asks the owner for a yes. Empty when there is nothing. */
+export function taintIn(
+  labels: Pick<Labels, 'untrusted'>,
+  sources: ReturnType<LabelStore['read']>['sources'],
+): { taintSource?: string } {
+  if (!labels.untrusted) return {};
+  const source = sources.find((s) => s.label === 'untrusted');
+  return {
+    taintSource:
+      source === undefined
+        ? 'Something read earlier in this chat'
+        : `${nameOf(source.tool)} (${nameOf(source.stepId)})`,
   };
 }
 

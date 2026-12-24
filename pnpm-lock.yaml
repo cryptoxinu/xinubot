@@ -63,6 +63,18 @@ importers:
       '@ai-sdk/provider':
         specifier: 4.0.41
         version: 4.0.41
+      '@matter/general':
+        specifier: 0.18.2
+        version: 0.18.2
+      '@matter/node':
+        specifier: 0.18.2
+        version: 0.18.2
+      '@matter/protocol':
+        specifier: 0.18.2
+        version: 0.18.2
+      '@matter/types':
+        specifier: 0.18.2
+        version: 0.18.2
       '@mozilla/readability':
         specifier: 0.6.0
         version: 0.6.0
@@ -105,6 +117,21 @@ importers:
         version: 8.18.1
 
   evals: {}
+
+  fakes:
+    devDependencies:
+      '@matter/general':
+        specifier: 0.18.2
+        version: 0.18.2
+      '@matter/node':
+        specifier: 0.18.2
+        version: 0.18.2
+      '@matter/protocol':
+        specifier: 0.18.2
+        version: 0.18.2
+      '@matter/types':
+        specifier: 0.18.2
+        version: 0.18.2
 
   proto:
     devDependencies:
@@ -392,9 +419,28 @@ packages:
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
 
+  '@matter/general@0.18.2':
+    resolution: {integrity: sha512-FDHylK64J17497S4Kq+dyQElKtl4IXsNQ0XnnrSTkai4LQMokrDLFinG0oYBF71uQQ+w3YNxpMPoseFTceT2ww==}
+
+  '@matter/model@0.18.2':
+    resolution: {integrity: sha512-J1/7NElVjhYexuIcC5p9cvMzgSAsyT+PjQqYHB0kFwuKvuzAKxEwxIOrCAr6wU5mh0e2CWnDR8vr/yQkUwMZDw==}
+
+  '@matter/node@0.18.2':
+    resolution: {integrity: sha512-IH2yWnq0bF1W5TYsVxMHuAWgqxFx+ggIT8cT4DFIxyHAbQJyVa0DDv5c658Q/ppko2ByTs78sfGHdUNgcf8XaA==}
+
+  '@matter/protocol@0.18.2':
+    resolution: {integrity: sha512-JobcRjHWbOcqm4PCkbUaMHRliSrOXMBu/Hy1Vdq4/PL2uFQc3aFcmtolwXaLwDJ252kCuD+m+vHoTAZOIW+yPw==}
+
+  '@matter/types@0.18.2':
+    resolution: {integrity: sha512-tyBOz9E2wJkrdXlSbmegGa3Uga59DIhdi1SLRCgJLRpXyyka7MUvHQBsMD3BqqC4vz3QdC2k8bDsaT7iAyYCNA==}
+
   '@mozilla/readability@0.6.0':
     resolution: {integrity: sha512-juG5VWh4qAivzTAeMzvY9xs9HY5rAcr2E4I7tiSSCokRFi7XIZCAu92ZkSTsIj1OPceCifL3cpfteP3pDT9/QQ==}
     engines: {node: '>=14.0.0'}
+
+  '@noble/ciphers@2.4.0':
+    resolution: {integrity: sha512-AnjFn0Jv92laAkvMrghlFZq4qQCIN/4DxFV/eooqtC2YTjB7kBeLMS2T9KJX4Dn+ZVXLOwK0lSgqDtx9gvxtiw==}
+    engines: {node: '>= 20.19.0'}
 
   '@noble/ciphers@2.5.0':
     resolution: {integrity: sha512-8GB6VZwFrAex77/Mu3UBHhoTKxod8lc0yXxoGyhhyp9uXDLBVE4LoIQCJyOcQInmU7s7GcT0jqa3Vm7aTu7Xww==}
@@ -402,6 +448,10 @@ packages:
 
   '@noble/curves@2.0.1':
     resolution: {integrity: sha512-vs1Az2OOTBiP4q0pwjW5aF0xp9n4MxVrmkFBxc6EKZc6ddYx5gaZiAsZoq0uRRXWbi3AT/sBqn05eRPtn1JCPw==}
+    engines: {node: '>= 20.19.0'}
+
+  '@noble/curves@2.4.0':
+    resolution: {integrity: sha512-P4/62zrgfH33CneE3Dn4WhJVA22YUU0eR51wKIan4NVRvwsA0YnPTwWGpNbpuacSujmSFLvyzpyuR30+fbq2Ew==}
     engines: {node: '>= 20.19.0'}
 
   '@noble/curves@2.5.0':
@@ -412,12 +462,20 @@ packages:
     resolution: {integrity: sha512-XlOlEbQcE9fmuXxrVTXCTlG2nlRXa9Rj3rr5Ue/+tX+nmkgbX720YHh0VR3hBF9xDvwnb8D2shVGOwNx+ulArw==}
     engines: {node: '>= 20.19.0'}
 
+  '@noble/hashes@2.4.0':
+    resolution: {integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==}
+    engines: {node: '>= 20.19.0'}
+
   '@noble/hashes@2.5.0':
     resolution: {integrity: sha512-SJV8dKyHXdSX3YveupF9LGoP5fzCZVsB0uC9m30zc0b3/K6yElQq4VKAaCnw06yr2/sznoE7FrBBFRVtiUi7nA==}
     engines: {node: '>= 20.19.0'}
 
   '@noble/post-quantum@0.5.4':
     resolution: {integrity: sha512-leww0zzIirrvwaYMPI9fj6aRIlA/c6Y0/lifQQ1YOOyHEr0MNH3yYpjXeiVG+tWdPps4XxGclFWX2INPO3Yo5w==}
+    engines: {node: '>= 20.19.0'}
+
+  '@noble/post-quantum@0.7.1':
+    resolution: {integrity: sha512-+P9981IiAnVh+rmcubozzVwrEy3XsN/tMhTnvsjV9VDaYpOnNCqWqKo2FLWxbu92YHfjGIlE5XnW175UK+ln+Q==}
     engines: {node: '>= 20.19.0'}
 
   '@scure/base@2.5.1':
@@ -1114,7 +1172,37 @@ snapshots:
 
   '@keyv/serialize@1.1.1': {}
 
+  '@matter/general@0.18.2':
+    dependencies:
+      '@noble/curves': 2.5.0
+      '@noble/hashes': 2.5.0
+      '@noble/post-quantum': 0.7.1
+
+  '@matter/model@0.18.2':
+    dependencies:
+      '@matter/general': 0.18.2
+
+  '@matter/node@0.18.2':
+    dependencies:
+      '@matter/general': 0.18.2
+      '@matter/model': 0.18.2
+      '@matter/protocol': 0.18.2
+      '@matter/types': 0.18.2
+
+  '@matter/protocol@0.18.2':
+    dependencies:
+      '@matter/general': 0.18.2
+      '@matter/model': 0.18.2
+      '@matter/types': 0.18.2
+
+  '@matter/types@0.18.2':
+    dependencies:
+      '@matter/general': 0.18.2
+      '@matter/model': 0.18.2
+
   '@mozilla/readability@0.6.0': {}
+
+  '@noble/ciphers@2.4.0': {}
 
   '@noble/ciphers@2.5.0': {}
 
@@ -1122,11 +1210,17 @@ snapshots:
     dependencies:
       '@noble/hashes': 2.0.1
 
+  '@noble/curves@2.4.0':
+    dependencies:
+      '@noble/hashes': 2.4.0
+
   '@noble/curves@2.5.0':
     dependencies:
       '@noble/hashes': 2.5.0
 
   '@noble/hashes@2.0.1': {}
+
+  '@noble/hashes@2.4.0': {}
 
   '@noble/hashes@2.5.0': {}
 
@@ -1134,6 +1228,12 @@ snapshots:
     dependencies:
       '@noble/curves': 2.0.1
       '@noble/hashes': 2.0.1
+
+  '@noble/post-quantum@0.7.1':
+    dependencies:
+      '@noble/ciphers': 2.4.0
+      '@noble/curves': 2.4.0
+      '@noble/hashes': 2.4.0
 
   '@scure/base@2.5.1': {}
 

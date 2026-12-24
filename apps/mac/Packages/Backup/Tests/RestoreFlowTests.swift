@@ -301,6 +301,7 @@ private let older = "20261223T033000Z-e7-s1100"
       report.lines.map(\.symbol).first == "exclamationmark.triangle", "a missing list comes first")
     #expect(report.lines.contains { $0.text.hasPrefix("1 message may have gone out") })
     #expect(report.lines.contains { $0.text.hasPrefix("1 file did not come back") })
+    #expect(report.lines.contains { $0.text == "2 files were lost before this backup was made." })
     #expect(report.lines.contains { $0.text.hasPrefix("2 devices pair again") })
     #expect(report.lines.contains { $0.text.hasPrefix("5 things wait") })
     #expect(bench.state.now.epoch == nil)
@@ -326,7 +327,7 @@ private let older = "20261223T033000Z-e7-s1100"
     """
     {"state":"awaiting_owner","journal":null,"report":{"kind":"restore","set":"\(newest)","setAt":1798083000000,
     "epoch":1798100000,"installId":"i","checks":[],"ledgerCopy":"\(ledger)","replayed":3,"remaining":[],
-    "unresolved":[],"lost":["\(String(repeating: "a", count: 64))"],"devicesRevoked":2,"olderThanPurges":1,"expired":0,"unconfirmed":["act_1"],"draftsExpired":0,
+    "unresolved":[],"lost":["\(String(repeating: "a", count: 64))"],"lostBefore":["b","c"],"devicesRevoked":2,"olderThanPurges":1,"expired":0,"unconfirmed":["act_1"],"draftsExpired":0,
     "grantsSuspended":["g1","g2"],"automationsHeld":2,"accountsToSignIn":["a"],"settingsToSign":["s"]}}
     """
   }

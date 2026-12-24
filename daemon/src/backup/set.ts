@@ -20,9 +20,13 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['grants', 'denials', 'policy_items', 'policy_log', 'contacts_sent', 'credits', 'breakers'],
   ...['entities', 'facts', 'chunks', 'wiki_pages', 'wiki_sources', 'wiki_links', 'wiki_lines', 'wiki_nights'],
   ...['proposals', 'home_changes', 'home_paths', 'imports', 'commit_map', 'memory_audit', 'style_events'],
+  // Which messages are still to be read: nothing works that out again after a restore.
+  'memory_due',
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
   ...['model_choices', 'model_changes', 'views', 'view_revs', 'view_state'],
+  ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
+  ...['house_seen', 'house_state', 'house_log', 'house_days'],
   // The envelopes go as they are: neither a set nor its test can open one.
   ...['vault_items', 'vault_versions', 'vault_takes', 'vault_kept', 'vault_files'],
 ]);
@@ -58,6 +62,8 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'restore/': { out: 'plain copies while a restore is under way' },
   'backup-index.json': { out: 'made again from the manifests' },
   'desktop/act-journal.jsonl': { out: 'about this Mac alone' },
+  // Its key is in the Keychain of this Mac. After a restore each device answers again once it has been added again.
+  'house/': { out: 'worth nothing without its key, which no set holds' },
   'logs/': { out: 'about this Mac alone' },
   'tmp/': { out: 'scratch' },
 };

@@ -87,6 +87,10 @@ test('restore.files_lost: what was damaged before the set was made is asked for 
   goOnWithout(mac, [lost]);
   await step3(mac);
   assert.deepEqual(readdirSync(join(mac.root, 'blobs')), [kept]);
+  const { lost: broken, lostBefore, checks } = mac.files.found();
+  assert.deepEqual([broken, lostBefore], [[], [lost]], 'the set keeps what it promises');
+  const files = checks.find((c) => c.name === 'blobs');
+  assert.deepEqual([files?.ok, files?.detail], [true, '1 of 1 opened, 1 lost before it was made']);
 });
 
 /** `ledger.age` with purges under these numbers. */
@@ -168,4 +172,37 @@ test('restore.old_ledger: one that lacks what any set there has known counts as 
     await step3(mac);
     assert.equal(mac.files.found().ledgerCopy, wanted, what);
   }
+});
+
+test('restore.old_ledger: with a newest set that nobody can read, or a claim that knows more, it counts as missing', async (t) => {
+  const lab = await backupLab(t);
+  const id = (n: number): string => `tmb_${String(n).padStart(26, '0')}`;
+  for (const n of [1, 2, 3]) {
+    await lab.say(`day ${n}`, 1000);
+    lab.purge(id(n));
+    await lab.runner.run('nightly');
+    await lab.clock.advance(DAY);
+  }
+  const [first = '', second = '', third = ''] = lab.sets();
+  const asks = async (wanted: 'ok' | 'missing', what: string): Promise<void> => {
+    const mac = newMac(t, { disk: lab.to.root, key: lab.key, set: first });
+    await step3(mac);
+    assert.equal(mac.files.found().ledgerCopy, wanted, what);
+  };
+  const all = [1, 2, 3].map((n) => [n, id(n)] as const);
+  await ledgerThere(t, lab, all);
+  await asks('ok', 'whole');
+  // Lines that no set has seen: only the claim says that there were more.
+  for (let n = 4; n <= 5; n++) lab.purge(id(n));
+  await lab.runner.copyLedger();
+  await ledgerThere(t, lab, all);
+  await asks('missing', 'a line after the newest set');
+  await ledgerThere(t, lab, [...all, [4, id(4)], [5, id(5)]]);
+  await asks('ok', 'with these lines');
+
+  const manifest = (set: string): string => join(lab.to.root, 'sets', set, 'manifest.age');
+  flip(manifest(second), -20);
+  await asks('ok', 'a newer set says more than one in the middle');
+  flip(manifest(third), -20);
+  await asks('missing', 'nobody knows what the newest one had known');
 });

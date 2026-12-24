@@ -7,6 +7,7 @@ import type { RestoreReport } from '../../src/restore/report.ts';
 import { plainFiles, setsIn } from '../support/backup-lab.ts';
 import { startDaemon } from '../support/daemon-process.ts';
 import { newMac } from '../support/new-mac.ts';
+import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { postTool, rested, says, usedDaemon } from '../support/used-daemon.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -25,7 +26,14 @@ test('restore.rehearsal: a used daemon is backed up, lost, restored in an empty 
   }
 
   const again = postTool();
-  const d = await wholeDaemon(t, [says('The word was marzipan.')], {
+  // Memory reads what was said and not read before the set, once the owner lets things go on.
+  let read = 0;
+  const answers = (seen: Seen): Turn => {
+    if (!JSON.stringify(seen.blocks).includes('<owner_said>')) return says('The word was marzipan.');
+    read += 1;
+    return says('{"items":[]}');
+  };
+  const d = await wholeDaemon(t, answers, {
     ...{ tools: [again], backup: { root: disk, key: JSON.stringify(key) } },
     again: { root: mac.root, secrets: mac.secrets },
   });
@@ -71,6 +79,7 @@ test('restore.rehearsal: a used daemon is backed up, lost, restored in an empty 
   assert.equal(await d.ask(thread, 'What was the word?'), 'succeeded', d.lines.slice(-8).join(''));
   assert.match(JSON.stringify(d.script.seen), /marzipan[^]*What was the word/);
   assert.equal(again.ran.length, 0, 'nothing is sent a second time');
+  assert.ok(read > 0, 'what was still to be read came back with the set');
   // The phone brought its ledger, and that goes out to the disk by itself.
   await d.host.port('backupService').idle();
   assert.deepEqual([plainFiles(mac.root), readdirSync(join(mac.root, 'restore', 'staging'))], [[], []]);

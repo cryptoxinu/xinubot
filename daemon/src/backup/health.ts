@@ -55,6 +55,8 @@ const TEXTS = {
     'A second copy of this Mac makes backups in the same place, so this one has stopped making them. In Xinu Host, choose the place again on the Mac that should go on.',
   backup_second_copy_there:
     'A second copy of this Mac wanted to make backups in the same place and was turned away. If it still runs, turn Xinu Bot off there.',
+  disk_failing:
+    'Files on this Mac keep going bad. Each time I put them back from the backup, but this is how a disk fails. Have the disk of this Mac checked soon, and leave the backup disk connected.',
   backup_same_disk:
     'Backups are on the same disk as the data. If it fails, both are gone. Choose another disk.',
   backup_sets_stale: 'Older backups still hold what you removed, because no new backup has worked yet.',

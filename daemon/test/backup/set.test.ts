@@ -170,7 +170,6 @@ test('a blob is sent once, also after the index was lost, and nothing plain stay
   assert.equal(blobsPut(), 2);
   await lab.say('three', 5000);
   lab.restart();
-  lab.runner.clear();
   await lab.runner.run('nightly');
   assert.equal(blobsPut(), 1);
   // Lost, or not to be read: made again from the manifests.

@@ -9,6 +9,7 @@ import { type KeyBundle, deriveBundle } from '../../src/backup/recovery-key.ts';
 import { RestoreFiles } from '../../src/restore/journal.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { startDaemon } from './daemon-process.ts';
+import { until } from './model-lab.ts';
 import type { NewMac } from './new-mac.ts';
 import type { ScriptedDevice } from './scripted-client.ts';
 import type { Turn } from './scripted-provider/script.ts';
@@ -58,7 +59,7 @@ export async function usedDaemon(
   o: {
     before?: (d: WholeDaemon) => void;
     /** Once the set is there, before the second phone is revoked. */
-    made?: (d: WholeDaemon, disk: string) => Promise<void>;
+    made?: (d: WholeDaemon, disk: string, key: KeyBundle) => Promise<void>;
     after?: (d: WholeDaemon) => Promise<void>;
   } = {},
 ): Promise<UsedDaemon> {
@@ -90,7 +91,7 @@ export async function usedDaemon(
   await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
   const [set = ''] = (await rested(d)).sets.map((s) => s.name);
   await d.host.port('backupService').idle();
-  await o.made?.(d, disk);
+  await o.made?.(d, disk, key);
   await d.phone.change('POST', `/devices/${stolen.id}/revoke`);
   await o.after?.(d);
   await d.host.port('backupService').idle();
@@ -126,6 +127,8 @@ export async function pairAgain(
   phone.sign = was.sign;
   await phone.pair(d.host.port('pairing').begin().qr, { rePair: { deviceId: was.id, epoch: was.epoch } });
   await phone.call('POST', '/sync/ledger', { entries });
+  // What it brought is done first.
+  await until('the ledger', () => !d.host.port('ledgerPort').pending(phone.id));
   await phone.snapshot();
   return phone;
 }

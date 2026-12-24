@@ -158,12 +158,48 @@ test('blob.damaged_here: a good copy comes back by itself, what is lost is said 
   assert.match(told, /the-harbour\.txt[^\]]*lost: it was damaged/);
   assert.doesNotMatch(told, /the-mill\.txt[^\]]*lost/);
 
-  // A restore asks nothing about a file that was let go.
+  // A restore names a file that was let go, and asks nothing about it.
   await run();
   await backups.idle();
   await d.stop();
   const mac = newMac(t, { disk, key, set: setsIn(disk).at(-1) ?? '' });
   const done = await tryRestore(t, mac);
-  assert.deepEqual(done.status?.report['lost'], [], done.lines.slice(-5).join('\n'));
+  const { lost: broken, lostBefore } = done.status?.report ?? {};
+  assert.deepEqual([broken, lostBefore], [[], [gone.sha256]], done.lines.slice(-5).join('\n'));
   assert.ok(readFileSync(join(mac.root, 'blobs', old.sha256)).equals(old.bytes));
+});
+
+test('blob.lost_for_good: the weekly test and the drill pass for all that the set promises, and fail again for one file more', async (t) => {
+  const { d, disk, key, backups, send, run, configure } = await withPictures(t);
+  const gone = await send('the-mill.txt');
+  const other = await send('the-harbour.txt');
+  rmSync(join(d.root, 'blobs', gone.sha256));
+  // The owner has not said a word about the file, and an account may be connected all the same.
+  await configure();
+  const s = await rested(d);
+  assert.deepEqual([s.state, s.filesLost], ['damaged', 1]);
+  assert.ok(s.lastTestAt !== undefined, 'the first set was tested');
+  assert.equal(backups.mayConnect(), null);
+  await d.mac.call('daemon.restore_drill', {});
+  await backups.idle();
+  assert.ok((await rested(d)).lastDrillAt !== undefined);
+  assert.equal(await backups.test(), true, 'the weekly one');
+  assert.deepEqual([backups.testState(), notices(d, 'restore_test_failed')], ['ok', []]);
+  const report = await d.host.port('restoreService').test('drill');
+  assert.deepEqual([report.lost, report.lostBefore], [[], [gone.sha256]]);
+
+  // One that the set promises goes bad at the destination: that is a new fault, and is heard.
+  flip(join(disk, 'blobs', `${await storedOf(t, disk, key, other.sha256)}.age`), -100);
+  assert.equal(await backups.test(), false);
+  assert.deepEqual([backups.testState(), notices(d, 'restore_test_failed').length], ['failed', 1]);
+  // The next run sends it again, and its own test passes.
+  const after = await run();
+  assert.deepEqual([after.filesLost, backups.testState()], [1, 'ok']);
+
+  // One more that is lost here for good: the owner hears of that one, and the tests go on passing.
+  const third = await send('the-bridge.txt');
+  rmSync(join(d.root, 'blobs', third.sha256));
+  assert.equal((await run()).filesLost, 2);
+  assert.equal(notices(d, 'backup_file_lost').length, 2);
+  assert.equal(await backups.test(undefined, 'drill'), true);
 });

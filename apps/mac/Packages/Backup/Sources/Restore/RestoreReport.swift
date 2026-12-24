@@ -14,6 +14,8 @@ public struct RestoreReport: Decodable, Sendable, Equatable {
   let remaining: [String]
   let unresolved: [String]
   let lost: [String]?
+  /// The backup itself says that it has none of these.
+  let lostBefore: [String]?
   let devicesRevoked: Int
   let olderThanPurges: Int
   let unconfirmed: [String]
@@ -58,6 +60,11 @@ public struct RestoreReport: Decodable, Sendable, Equatable {
       "photo.badge.exclamationmark",
       Self.count(lost?.count ?? 0, "file", "files") {
         "\($0) did not come back: the backup of it was damaged."
+      })
+    add(
+      "photo.badge.exclamationmark",
+      Self.count(lostBefore?.count ?? 0, "file was", "files were") {
+        "\($0) lost before this backup was made."
       })
     if olderThanPurges > 0 {
       add(
