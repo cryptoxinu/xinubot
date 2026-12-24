@@ -158,9 +158,9 @@ public final class Catalog {
   static func creators(of body: CardRecord.Body) -> [CardFields.CreatedBy] {
     switch body {
     case .text, .question, .file, .progress, .table, .trip, .digest: [.bot]
-    case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker,
-      .mandate:
+    case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker:
       [.engine]
+    case .mandate: [.engine]
     case .view: [.bot, .engine]
     case .unknown: []
     }

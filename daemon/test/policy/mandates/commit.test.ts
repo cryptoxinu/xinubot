@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { MandateSelection } from '@xinu/proto';
+import { registerHelperGated } from '../../../src/policy/registries.ts';
 import type { Tx } from '../../../src/store/index.ts';
 import { DAY, LEE, NEW, SAM, type MandateLab, mandateLab } from '../../support/mandate-lab.ts';
 import type { PolicyTest } from '../../support/policy-start.ts';
@@ -270,6 +271,16 @@ test('mandate.commit: a sheet has its bounds', async (t) => {
   );
   const all = await lab.stage({ add: Array.from({ length: 40 }, (_, i) => lab.thread(`t-${i}`)) });
   assert.equal(all.terms.length, 40);
+});
+
+test('mandate.commit: a term that the helper checks itself lasts 30 days, and the sheet says so', async (t) => {
+  const lab = await mandateLab(t, { wire: () => registerHelperGated('fixture_send', 'send', null) });
+  const now = lab.p.clock.now();
+  const [checked] = (await lab.stage({ add: [lab.thread('a')], notAfter: now + 90 * DAY })).terms;
+  assert.equal(checked?.helperChecks, true);
+  assert.equal(checked.grant.notAfter, now + 30 * DAY);
+  const [other] = (await (await mandateLab(t)).stage({ add: [lab.thread('a')] })).terms;
+  assert.equal(other?.helperChecks, undefined);
 });
 
 /**

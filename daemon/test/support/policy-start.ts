@@ -185,6 +185,8 @@ export async function policyStart(
   t: TestContext,
   o: {
     wire?: (h: Host) => void;
+    /** A gateway among `more` brings the check of what the owner signs. */
+    signed?: 'by the gateway';
     more?: (DaemonModule | ModuleEntry)[];
     /** `real`: the module of the bots with its files, in place of a list. */
     bots?: (() => BotRecord[]) | 'real';
@@ -217,7 +219,7 @@ export async function policyStart(
       fixtureSubjects();
       o.wire?.(h);
       const hostApproval = () => h.optional('hostApproval');
-      h.provide('ownerSigned', new OwnerSignedBodies({ clock, hostApproval }));
+      if (o.signed === undefined) h.provide('ownerSigned', new OwnerSignedBodies({ clock, hostApproval }));
       if (o.bots === 'real') {
         if (o.tools === undefined) h.provide('toolRegistry', new Tools());
       } else h.provide('botList', { list: o.bots ?? (() => BOTS) });

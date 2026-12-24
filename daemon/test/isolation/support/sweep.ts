@@ -165,6 +165,11 @@ const SIGNED: Record<Own, JsonObject> = {
 const inBody = (id: RouteId, signed: JsonObject): JsonObject => {
   if (id === 'POST /mandates/confirm')
     return { selections: [{ pendingId: 'prp_1', sheet: signed, terms: [] }] };
+  if (id === 'POST /actions/{id}/decision')
+    return {
+      ...{ decision: 'always', authority: { ...signed, kind: 'approval' } },
+      selection: { pendingId: 'prp_1', sheet: signed, terms: [] },
+    };
   return { [id === 'POST /devices/enrol' ? 'owner' : 'authority']: signed };
 };
 
