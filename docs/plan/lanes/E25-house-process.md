@@ -30,9 +30,12 @@ devices are the library's own simulated ones, on the development Mac.
 | Q7 | Sessions after sleep of the Mac, after a change of the device's address, after the device restarts | Back inside 30 seconds with no new pairing |
 | Q8 | The time of one act: from the line on the channel to the device's confirmation, on the local network | A median of at most 60 ms for a device on Ethernet or Wi-Fi |
 | Q9 | Does the host route to a device on Thread through a border router that is in the house (only if E24 found one; read the routing table, send nothing to the device)? | Yes or no; a no moves Thread devices to "through the maker's bridge" in R-463 |
+| Q10 | The same child inside the sandbox profile of R-462, point 8: is the question still asked for Xinu Host, does the local network work, and does every try of ST-33 fail from inside it (the Messages store, the screen, an Apple event, a Keychain item, a child process)? | Yes to all three, with the profile in the result |
 
 ## What a no changes
 
+- Q10: a profile under which the network works and nothing else does is a condition of L92a. If kept
+  responsibility and the profile do not hold together, the arrangement below is tried with the same profile.
 - Q1 or Q2: the process is started by launchd as an agent of its own with the app's bundle identifier named in
   its property list, and the spike repeats Q1 to Q3 for that arrangement. If that fails too, L92a does not open
   and the designer is asked.

@@ -5271,6 +5271,13 @@ the same signed bundle and sealed manifest as the daemon.
    start. A figure that is not met is reported with the number of devices at which it breaks.
 7. If it ends, the helper starts it again after 1, 2, 4 and up to 60 seconds. After 5 seconds without it the
    tiles say "Reconnecting to the house". What a rule should have done in the gap follows R-482.
+8. Kept responsibility has a price: macOS counts this child as Xinu Host for every privacy grant the helper
+   holds, the Messages folder among them, and the child reads what devices send and runs a library of another
+   maker. So it is started inside a sandbox profile of its own, as a shell job of L07 is: it reads its own program
+   files and `house/`, writes `house/` only, starts no process, sends no Apple event, and reaches no Keychain, no
+   other folder and no screen. E25 proves both halves together on the host: the question is still asked for Xinu
+   Host from inside the profile, and the test for a leaked privacy grant (ST-33) passes for this child. If the two
+   do not hold together, the child is started the other way E25 names, and if that fails too L92a does not open.
 
 **R-463. The makers, as read on 2026-12-24.** `daemon/src/house/makers.json` is a reviewed file with one row for
 each maker or kind: names he might say, the routes in order, what he must press or fetch, and the day the row was

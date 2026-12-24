@@ -153,7 +153,8 @@ function overlaps(r: HouseRule, others: Automation[]): Overlap[];
 ### L92a, the house and its tiles
 
 1. **No house, no process.** `xinu-house` runs only while a local device exists or a search is open. `house.start`
-   is called by `xinud` then and at no other time.
+   is called by `xinud` then and at no other time. The helper starts it inside the sandbox profile that E25
+   proved (R-462, point 8): its own files and `house/` to read, `house/` to write, the network, and nothing else.
 2. **The mark first.** Before `house_network` is stored for the present mark, `house.start` is not called, and
    every route and tool operation that would need the network answers `house_not_home`. The app then shows the
    sheet of R-464 once.
