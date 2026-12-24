@@ -9,6 +9,7 @@ import { modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
 import type { Redactor } from './ports.ts';
 import { agentLoopModule } from './runtime/module.ts';
+import { skillsModule } from './skills/module.ts';
 import type { DataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
@@ -34,6 +35,7 @@ export const modules = (o: {
   { module: botsModule({ dir: o.dir }), whenPaused: true },
   { module: coreToolsModule({ folder: o.dir.root }) },
   { module: coreShellModule({ folder: o.dir.root }) },
+  { module: skillsModule({ folder: o.dir.root }) },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },

@@ -37,7 +37,7 @@ export interface Workspace {
   /** What is known of the file as it is now. One whose bytes nobody recorded has both flags. */
   labelsOf(runId: string, relPath: string): FileRecord;
   /** Before the bytes stand under their name, so that a kill in between leaves nothing without its labels. */
-  note(runId: string, record: FileRecord): void;
+  note(runId: string, ...records: FileRecord[]): void;
   /** Every plain file, for `changedSince`. */
   look(runId: string): Look;
   /** Notes each file that a job made or changed since `before`, and answers their paths. */
@@ -136,8 +136,8 @@ export class RunWorkspaces implements Workspace {
     }
   }
 
-  note(runId: string, record: FileRecord): void {
-    this.#noteAll(runId, [record]);
+  note(runId: string, ...records: FileRecord[]): void {
+    this.#noteAll(runId, records);
   }
 
   /** The record of the bytes that stand there now is kept beside the new one, for whoever is killed before the change. */
@@ -231,8 +231,8 @@ function plainFiles(root: string): string[] {
   return AREAS.flatMap(inside);
 }
 
-/** A job can take away its own right to look into a folder, and then nothing in it can be deleted. */
-function unlock(folder: string): void {
+/** Who has no right to look into a folder can delete nothing in it: a job can take it away, and copies have none to write. */
+export function unlock(folder: string): void {
   chmodSync(folder, 0o700);
   for (const e of readdirSync(folder, { withFileTypes: true }))
     if (e.isDirectory()) unlock(join(folder, e.name));

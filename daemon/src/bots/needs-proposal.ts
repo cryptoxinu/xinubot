@@ -43,7 +43,8 @@ export function needsKey(kind: ProposalKind, change: Json): boolean {
     return of === null || of === 'automation' || (of === 'skill' && isScript(path));
   });
 }
-const isScript = (path: string): boolean => /\/scripts\//.test(path) || !READ_ONLY.test(path);
+/** Whether a file of a skill is one that could be run. */
+export const isScript = (path: string): boolean => /\/scripts\//.test(path) || !READ_ONLY.test(path);
 function pathsIn(change: Json): string[] {
   const files =
     typeof change === 'object' && change !== null && !Array.isArray(change) ? change['files'] : null;

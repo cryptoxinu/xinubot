@@ -57,7 +57,9 @@ const repliedTo = new Registry<AccountKind, RepliedToRule>('reply rule');
 const unattended = new Registry<'gate', (run: Run) => boolean>('silence gate');
 const facts = new Registry<string, Rule<ReadonlySet<NeededFact>>>('stated facts');
 const appliers = new Registry<string, Applier>('policy applier');
-const changeRules = new Registry<AppliedKind, ChangeRule>('rule of a policy change');
+const changeRules = new Registry<string, { kind: AppliedKind; keyPrefix: string; rule: ChangeRule }>(
+  'rule of a policy change',
+);
 
 const placeKey = (p: Place): string => `${p.tool} ${p.operation} ${p.kind ?? '*'}`;
 
@@ -194,7 +196,14 @@ export const applierOf = (kind: string, key: string): Applier | undefined =>
     .filter((a) => a.kind === kind && key.startsWith(a.keyPrefix))
     .sort((a, b) => b.keyPrefix.length - a.keyPrefix.length)[0];
 
-export function onPolicyChange(kind: AppliedKind, rule: ChangeRule): void {
-  changeRules.add(kind, rule);
+/** `keyPrefix`: for the items of this kind whose key begins so, and for no others. */
+export function onPolicyChange(kind: AppliedKind, rule: ChangeRule, keyPrefix = ''): void {
+  changeRules.add(`${kind} ${keyPrefix}`, { kind, keyPrefix, rule });
 }
-export const changeRuleOf = (kind: string): ChangeRule | undefined => changeRules.get(kind as AppliedKind);
+/** Every rule that an item of this kind and key falls under. */
+export const changeRulesOf = (kind: string, key: string): ChangeRule[] =>
+  changeRules
+    .keys()
+    .flatMap((k) => changeRules.get(k) ?? [])
+    .filter((x) => x.kind === kind && key.startsWith(x.keyPrefix))
+    .map((x) => x.rule);

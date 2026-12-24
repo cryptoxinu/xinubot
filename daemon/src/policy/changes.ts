@@ -13,7 +13,7 @@ import type { LedgerPort } from '../gateway/ports.ts';
 import { proposalRecord } from '../gateway/records.ts';
 import { checkSigned } from './keys.ts';
 import { checkMinted, putGrant } from './minting.ts';
-import { applierOf, changeRuleOf } from './registries.ts';
+import { type ChangeRule, applierOf, changeRulesOf } from './registries.ts';
 import { HOST_APPROVAL, type KeptSignature, hostMayApprove } from './signed-items.ts';
 import {
   type SettingItem,
@@ -188,8 +188,10 @@ export class PolicyChanges {
 
     const hostCounted = hostMayApprove(t);
     for (const item of items) this.#apply(t, item, body.deviceId, { ...signed, diff });
-    for (const kind of new Set(items.map((i) => i.kind)))
-      changeRuleOf(kind)?.after?.(...([t, items.filter((i) => i.kind === kind), body.deviceId] as const));
+    const under = new Map<ChangeRule, SettingItem[]>();
+    for (const i of items)
+      for (const rule of changeRulesOf(i.kind, i.key)) under.set(rule, [...(under.get(rule) ?? []), i]);
+    for (const [rule, its] of under) rule.after?.(t, its, body.deviceId);
     if (automations.length > 0) this.#o.digests()?.approve(t, automations);
     if (hostCounted && !hostMayApprove(t)) this.#o.ledger()?.hostApprovalOff(t, HOST_APPROVAL);
     this.#bump(t, version + 1);
@@ -398,7 +400,7 @@ const keepsHere = ({ kind, key, value }: SettingItem): boolean =>
   kind === 'thing_setting' && isLocalOnlyKey(key) && value === true;
 
 function checkItems(t: Tx, items: readonly SettingItem[]): void {
-  for (const i of items) changeRuleOf(i.kind)?.check?.(t, i);
+  for (const i of items) for (const rule of changeRulesOf(i.kind, i.key)) rule.check?.(t, i);
 }
 
 function grantIdOf(s: SignedAuthority): string {

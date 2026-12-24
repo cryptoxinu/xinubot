@@ -58,6 +58,8 @@ export interface HomeView {
   read(path: string): string | null;
   /** The files below a folder, in order. */
   list(folder: string): string[];
+  /** The same with the id of what each holds, so that a reader knows without reading what has changed. */
+  files(folder: string): ReadonlyMap<string, string>;
 }
 export interface Rewritten {
   map: { oldCommit: string; newCommit: string }[];
@@ -166,6 +168,7 @@ export class Home implements HomeRepo {
         return blob === null ? null : objects.body(blob, 'blob').toString('utf8');
       },
       list: (folder) => [...filesUnder(objects, tree, folder.replace(/\/$/, '')).keys()].sort(),
+      files: (folder) => filesUnder(objects, tree, folder.replace(/\/$/, '')),
     };
   }
   read(path: string): Promise<string | null> {

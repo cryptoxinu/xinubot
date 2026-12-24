@@ -7,7 +7,7 @@ import { diffOf, merged } from './git/lines.ts';
 import { kindOf } from './home-paths.ts';
 import type { HomeFile, HomeRepo } from './home-repo.ts';
 import type { Accepted, Proposal, ProposalApplier, ProposalDraft } from './proposals.ts';
-import { jobOff, skillOff } from './recipe.ts';
+import { jobOff } from './recipe.ts';
 
 /** A new text of one file, and the last change of that file when it was written. */
 interface Wanted {
@@ -74,14 +74,11 @@ function originOf(p: Proposal, o: Accepted): Origin {
   return p.tainted ? 'untrusted' : p.origin;
 }
 
-/** A skill or an automation that nobody has switched on yet: the lanes that run them (L27, L19a) replace this. */
-const switchedOff = ({ path, text }: HomeFile): HomeFile => {
-  if (text === null) return { path, text };
-  if (path.endsWith('/SKILL.md')) return { path, text: skillOff(text) };
-  return kindOf(path) === 'automation' && path.endsWith('/automation.json')
+/** An automation that nobody has switched on yet: the lane that runs them (L19a) replaces this. */
+const switchedOff = ({ path, text }: HomeFile): HomeFile =>
+  text !== null && kindOf(path) === 'automation' && path.endsWith('/automation.json')
     ? { path, text: jobOff(text, 'bot') }
     : { path, text };
-};
 
 /** Takes the files of a proposal into `home/` in one commit. What gives a bot more is staged and not done. */
 export const applierOfFiles = (
@@ -94,7 +91,7 @@ export const applierOfFiles = (
     const { commit } = o.edits.apply(t, {
       ...{ verb: 'accept', origin: originOf(p, accepted), proposalId: p.id },
       actor: { kind: 'owner', deviceId: accepted.deviceId },
-      files: kind === 'skill' || kind === 'automation' ? files.map(switchedOff) : files,
+      files: kind === 'automation' ? files.map(switchedOff) : files,
     });
     return commit === undefined ? {} : { commit };
   },

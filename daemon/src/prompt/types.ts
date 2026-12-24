@@ -23,7 +23,8 @@ export interface PromptSources {
     /** Each part says whose words it holds: `saidIn` tells them apart. */
     input: readonly Entry[];
     /** `task`: the owner's rules for this job, at most `TASK_TOKENS`. A run does not begin without what its owner has. */
-  }): Promise<{ task: string; recall: string; openLoops: string; labels: Labels }>;
+    /** `skills`: which of the bot's skills the words of the owner seem to ask for, and what has become of them. */
+  }): Promise<{ task: string; skills: string; recall: string; openLoops: string; labels: Labels }>;
   /** What a new session after a quiet time starts with. `throughTseq`: the last event that the text covers. */
   opening(threadId: string): Promise<{ text: string; labels: Labels; throughTseq: number }>;
   /** What must stand first in all notes of a thread: its open rows (decisions, promises, preferences, identifiers). */

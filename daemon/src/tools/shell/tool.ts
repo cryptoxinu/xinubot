@@ -191,17 +191,24 @@ export function commandSubjects({ argv }: JsonObject): Subject[] {
 
 function targetOf(plan: JobPlan): JsonObject {
   const { packages } = plan.report;
+  const skills = skillsOf(plan);
   return {
     ...{ environment: 'workspace', command: plan.command, cwd: plan.cwd },
     envNames: Object.keys(jobEnvironment('', null)),
     mounts: plan.mounts.map((f) => ({ folderId: f.id, access: 'read' })),
     packages: packages as unknown as Json,
     runs: plan.runs as unknown as Json,
+    ...(skills.length === 0 ? {} : { skills }),
     ...(packages.length === 0
       ? {}
       : { note: 'Commands have no network yet, so a package that is not on this Mac cannot be downloaded.' }),
   };
 }
+
+/** The skills that a started file came with, as their folders are called: the owner sees whose script it is. */
+const skillsOf = (plan: JobPlan): string[] => [
+  ...new Set(plan.runs.flatMap(({ path }) => /^files\/skills\/([^/]+)\//.exec(path)?.[1] ?? [])),
+];
 
 /** What runs is what was allowed: the same text at the same place with the same files. */
 function requireAllowed(plan: JobPlan, ctx: ToolContext): void {

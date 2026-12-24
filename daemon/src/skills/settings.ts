@@ -1,0 +1,105 @@
+import type { Json } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import { type Trust, itemsInForce } from '../policy/signed-items.ts';
+import { MAX_SUMMARY } from './listed.ts';
+import type { ListedSkill, SkillOrigin } from './types.ts';
+
+/** What the owner has signed of one skill: a signed item of the kind `thing_setting` with the key `skill:<source>:<name>`. */
+export interface SkillSetting {
+  enabled: boolean;
+  /** Of the skill that was on the sheet. Another one is not enabled by it. */
+  digest: string;
+  localSummary?: string;
+  /** By path: the digest of the bytes that may be copied. */
+  scripts: Record<string, string>;
+  /** Empty: every bot. */
+  bots: string[];
+}
+export const SKILL_KEY = 'skill:';
+/** `skill:bot/<bot>:<name>` for a skill of one bot, as two bots can have one of the same name. */
+const KEY = /^skill:(?:bot\/([a-z0-9][a-z0-9-]{0,63})|([a-z0-9][a-z0-9-]{0,63})):[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const DIGEST = /^[0-9a-f]{64}$/;
+
+const wrong = (field: string, why: string): never => {
+  throw new XinuError('invalid_argument', `${field} ${why}`, { field });
+};
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Throws for a setting that nobody would read, or that would allow what cannot be allowed. */
+export function checkSetting(key: string, value: Json): void {
+  const [, , source] = KEY.exec(key) ?? wrong('key', 'names no skill');
+  if (value === null) return;
+  const s = settingIn(value) ?? wrong('value', 'is no setting of a skill');
+  const { localSummary: line } = s;
+  if (line !== undefined) {
+    if (line.trim() === '' || [...line].length > MAX_SUMMARY)
+      wrong('localSummary', `has 1 to ${MAX_SUMMARY} characters`);
+    if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(line)) wrong('localSummary', 'is one line of plain characters');
+    if (/:\/\/|\bwww\.|\]\(|<[a-z!/]/i.test(line)) wrong('localSummary', 'holds no link');
+  }
+  const own = source === undefined || source === 'shared';
+  if (!own && Object.keys(s.scripts).length > 0)
+    throw new XinuError(
+      'unsupported',
+      'a script that came with a skill of somebody else is not run before Xinu Bot has containers (L31)',
+    );
+}
+
+function settingIn(v: unknown): SkillSetting | null {
+  if (!isObject(v)) return null;
+  const { enabled, digest, localSummary, scripts = {}, bots = [], ...more } = v;
+  const fits =
+    typeof enabled === 'boolean' &&
+    typeof digest === 'string' &&
+    DIGEST.test(digest) &&
+    (localSummary === undefined || typeof localSummary === 'string') &&
+    isObject(scripts) &&
+    Object.values(scripts).every((x) => typeof x === 'string' && DIGEST.test(x)) &&
+    Array.isArray(bots) &&
+    bots.every((x) => typeof x === 'string') &&
+    Object.keys(more).length === 0;
+  if (!fits) return null;
+  return {
+    ...{ enabled, digest, scripts: scripts as Record<string, string>, bots: bots },
+    ...(localSummary === undefined ? {} : { localSummary }),
+  };
+}
+
+export type SkillSettings = ReadonlyMap<string, { value: SkillSetting | null; trust: Trust; since: number }>;
+export const settingsOf = (r: Reader): SkillSettings =>
+  new Map(
+    itemsInForce(r, 'thing_setting')
+      .filter((i) => i.key.startsWith(SKILL_KEY) && i.value !== null)
+      .map((i) => [i.key, { value: settingIn(i.value), trust: i.trust, since: i.since }]),
+  );
+
+const IMPORTED: readonly SkillOrigin[] = ['external', 'plugin'];
+export const isImported = (s: Pick<ListedSkill, 'origin'>): boolean => IMPORTED.includes(s.origin);
+
+/** Why a skill is off, or null when it is on. What takes away counts without a signature; what gives needs one. */
+export function whyOff(s: ListedSkill, bot: string, settings: SkillSettings): OffReason | null {
+  const item = settings.get(s.key);
+  const set = item?.value ?? null;
+  if (set !== null && set.bots.length > 0 && !set.bots.includes(bot)) return 'not_for_this_bot';
+  if (item !== undefined && (set === null || !set.enabled)) return 'switched_off';
+  const signed = set !== null && item?.trust === 'in_force';
+  if (signed && set.digest === s.digest) return null;
+  if (isImported(s)) return signed ? 'changed' : 'not_enabled';
+  return s.off === true ? 'not_enabled' : null;
+}
+export type OffReason = 'not_for_this_bot' | 'switched_off' | 'changed' | 'not_enabled' | 'not_in_this_space';
+
+/** The line that the owner wrote for a skill of somebody else, while the setting that holds it counts. */
+export function lineOf(s: ListedSkill, settings: SkillSettings): string {
+  const item = settings.get(s.key);
+  const line = item?.trust === 'in_force' && item.value?.digest === s.digest ? item.value.localSummary : '';
+  return line === undefined || line === '' ? s.line : line;
+}
+
+/** Whether these very bytes of a script may be copied. For no skill with words of others (rule 10). */
+export function mayCopy(s: ListedSkill, settings: SkillSettings, path: string, sha: string): boolean {
+  const item = settings.get(s.key);
+  return s.trusted && !isImported(s) && item?.trust === 'in_force' && item.value?.scripts[path] === sha;
+}
