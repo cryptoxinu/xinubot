@@ -7,10 +7,14 @@ export interface ClientOp {
   clientOpId: string;
   route: RouteId;
   bodyDigest: string;
+  /** The digest without the body, for a request that held a value of the vault. */
+  blindDigest?: string;
 }
 export interface OpAnswer {
   status: number;
   response: Json;
+  /** The body held a value of the vault. A digest of it could be tried against guesses, so none is kept. */
+  blind?: boolean;
 }
 export interface TransientOp {
   status: string;
@@ -25,7 +29,8 @@ export function findOp(db: SqlDriver, op: ClientOp): OpAnswer | null {
   if (ROUTES[op.route].transient) fail('invalid_argument', 'a transient route keeps no answer');
   const row = db.prepare(FIND).get([op.deviceId, op.clientOpId]);
   if (row === undefined) return null;
-  if (row['route'] !== op.route || row['body_digest'] !== op.bodyDigest) {
+  const digest = row['body_digest'];
+  if (row['route'] !== op.route || (digest !== op.bodyDigest && digest !== op.blindDigest)) {
     fail('conflict', 'this operation id was used for another request');
   }
   return { status: Number(text(row, 'status')), response: json(row, 'response') };
@@ -33,12 +38,14 @@ export function findOp(db: SqlDriver, op: ClientOp): OpAnswer | null {
 
 export function storeOp(o: Open, op: ClientOp, answer: OpAnswer): OpAnswer {
   const response = cleaned(o, answer.response);
+  const digest = answer.blind === true ? op.blindDigest : op.bodyDigest;
+  if (digest === undefined) fail('invalid_argument', 'this operation has no digest without its body');
   o.db
     .prepare(
       'INSERT INTO client_ops (device_id, client_op_id, route, body_digest, status, response, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     )
     .run([
-      ...[op.deviceId, op.clientOpId, op.route, op.bodyDigest],
+      ...[op.deviceId, op.clientOpId, op.route, digest],
       ...[String(answer.status), JSON.stringify(response), o.clock.now()],
     ]);
   return { status: answer.status, response };

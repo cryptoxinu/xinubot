@@ -4,7 +4,7 @@ import { validateEventFrame } from '@xinu/proto/validators';
 import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { LETTERS, SECRETS } from '../support/secrets.ts';
-import { DEVICE, NO_LABELS, codeIs, tempStore, typed } from '../support/temp-store.ts';
+import { NO_LABELS, codeIs, tempStore, typed } from '../support/temp-store.ts';
 
 test('redact.before_write: thirty canaries, written through each function, are on the disk nowhere', (t) => {
   assert.equal(SECRETS.length, 30);
@@ -17,8 +17,13 @@ test('redact.before_write: thirty canaries, written through each function, are o
     const op = { deviceId, clientOpId: `op-${i}`, bodyDigest: 'd' };
     const about = { threadId, createdBy: 'engine', labels: NO_LABELS } as const;
     const said = `Please keep this: ${text}`;
+    // The owner's own words are taken out before the store, which refuses what was missed and writes none of it.
+    assert.throws(
+      () => s.store.tx((tx) => tx.acceptOwnerMessage({ ...op, threadId, blocks: typed(said) })),
+      codeIs('intake_missed'),
+      name,
+    );
     const answer = s.store.runOp({ ...op, route: 'POST /threads/{id}/messages' }, (tx) => {
-      tx.acceptOwnerMessage({ ...op, threadId, blocks: typed(said) });
       tx.putMessage({ threadId, role: 'bot', source: 'bot', origin: 'agent', blocks: typed(said) });
       const id = tx.putCard({ ...about, kind: 'question', body: { prompt: said, allowFreeText: true } });
       tx.updateCard(id, { body: { prompt: `${said}!`, allowFreeText: true } });
@@ -56,7 +61,7 @@ test('redact.before_write: thirty canaries, written through each function, are o
   }
   s.raw((db) => {
     const words = db.prepare('SELECT count(*) AS n FROM messages_fts WHERE messages_fts MATCH ?');
-    assert.equal(words.get('removed')?.['n'], 62);
+    assert.equal(words.get('removed')?.['n'], 31);
     assert.equal(words.get(LETTERS)?.['n'], 0);
   });
 });
@@ -68,8 +73,8 @@ test('redact.before_write: the ranges of a message still cover the same words', 
   const text = `before ${secret} after`;
   const at = text.indexOf('after');
   s.store.tx((tx) =>
-    tx.acceptOwnerMessage({
-      ...{ deviceId: DEVICE, clientOpId: 'o', threadId },
+    tx.putMessage({
+      ...{ threadId, role: 'bot', source: 'bot', origin: 'agent' },
       blocks: [
         { type: 'text', text, inputKind: 'typed', ranges: [{ start: at, end: at + 5, kind: 'pasted' }] },
       ],
@@ -111,12 +116,14 @@ test('redact.before_write: the row, the index and the event of a message hold th
     `password: hunter2! password: hunter3!${SECRETS[3]?.text ?? ''}`,
     'x'.repeat(99_900) + ' login code 4821 and 5678',
   ];
-  for (const [i, words] of texts.entries()) {
+  for (const words of texts) {
     const said = `${words} ${end}`;
     const start = said.length - end.length;
-    const { messageId, card } = s.store.tx((tx) => ({
-      ...tx.acceptOwnerMessage({
-        ...{ deviceId: s.newId('dev'), clientOpId: `op-${i}`, threadId },
+    const messageId = s.newId('msg');
+    const { card } = s.store.tx((tx) => ({
+      done: tx.putMessage({
+        id: messageId,
+        ...{ threadId, role: 'bot', source: 'bot', origin: 'agent' },
         blocks: [
           {
             type: 'text',
