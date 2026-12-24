@@ -25,6 +25,13 @@ const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !==
 /** The two answers that an expired card still takes, once (R-129). */
 const AFTER_EXPIRY: Partial<Record<CardRecord['kind'], string>> = { draft: 'reopen', approval: 'ask_again' };
 
+/** Whether the card takes this answer no more. */
+function isSettled(card: CardRecord, answer: Json): boolean {
+  if (card.state === 'open') return false;
+  const action = isObject(answer) ? answer['action'] : undefined;
+  return card.state !== 'expired' || action === undefined || action !== AFTER_EXPIRY[card.kind];
+}
+
 export function visibleCard(r: Pick<SqlDriver, 'prepare'>, id: string, deviceId: string): CardRecord {
   const row = r.prepare('SELECT * FROM cards WHERE id = ?').get([id]);
   if (row === undefined) return hidden('card');
@@ -62,14 +69,18 @@ function answerQuestion(_t: Tx, card: CardRecord, answer: Json): ReturnType<Card
     : { final: { ...card.body, answer: said } };
 }
 
-/** `{ action }`, one of those on the notice, or `{ text }` with its name; `ack` always. */
-function answerNotice(t: Tx, card: CardRecord, answer: Json, c: CallContext): 'final' | 'stays' {
-  if (card.kind !== 'notice' || !isObject(answer) || Object.keys(answer).length !== 1) return wrongForm();
+/** `{ action }`, one of those on the notice, or `{ text }` with its name; `ack` always. Undefined: none of them. */
+function noticeAction(card: CardRecord, answer: Json) {
+  if (card.kind !== 'notice' || !isObject(answer) || Object.keys(answer).length !== 1) return undefined;
   const { text } = answer;
   const said = typeof text === 'string' ? text.trim() : answer['action'];
-  const action = card.body.actions.find((a) => a === said);
-  if (said === 'ack' || action === 'keep') return 'final';
-  if (action === undefined || action === 'ack') return wrongForm();
+  return said === 'ack' ? said : card.body.actions.find((a) => a === said);
+}
+
+function answerNotice(t: Tx, card: CardRecord, answer: Json, c: CallContext): 'final' | 'stays' {
+  const action = noticeAction(card, answer);
+  if (card.kind !== 'notice' || action === undefined) return wrongForm();
+  if (action === 'ack' || action === 'keep') return 'final';
   if (action === 'open') return 'stays';
   const act = noticeActs.get(card.body.code);
   if (act === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
@@ -97,24 +108,28 @@ export function mountCards(p: Parts): void {
     } else if (patch.body !== undefined) t.updateCard(card.id, patch);
   }
 
-  /** Waits for the module that takes the answer, unless the handler refuses it anyway. */
-  async function owner(card: CardRecord): Promise<void> {
+  /** Waits for the modules that work this answer, unless the handler refuses it anyway. */
+  async function owner(card: CardRecord, answer: Json): Promise<void> {
+    if (isSettled(card, answer)) return;
     await p.owners.need(cardAnswers.moduleOf(card.kind));
-    if (card.kind === 'notice') await p.owners.need(noticeActs.moduleOf(card.body.code));
+    const action = noticeAction(card, answer);
+    if (card.kind === 'notice' && (action === 'undo' || action === 'raise'))
+      await p.owners.need(noticeActs.moduleOf(card.body.code));
   }
 
   mount<RouteInput<CardAnswerRequest>, Answered>('POST /cards/{id}/answer', {
-    prepare: ({ params }, c) =>
-      owner(h().store.readTx((r) => visibleCard(r, params['id'] ?? '', c.deviceId))),
+    prepare: ({ params, body }, c) =>
+      owner(
+        h().store.readTx((r) => visibleCard(r, params['id'] ?? '', c.deviceId)),
+        body.answer,
+      ),
     handle(t, { params, body }, c) {
       const card = visibleCard(t, params['id'] ?? '', c.deviceId);
       if (c.kind === 'cli' && card.kind !== 'question' && card.kind !== 'notice') {
         throw new XinuError('policy_blocked', 'a command line answers questions and notices only');
       }
       const answer = body.answer;
-      const action = isObject(answer) ? answer['action'] : undefined;
-      const late = card.state === 'expired' && action !== undefined && action === AFTER_EXPIRY[card.kind];
-      if (card.state !== 'open' && !late) refuseSettled(card);
+      if (isSettled(card, answer)) refuseSettled(card);
       const fn = cardAnswers.get(card.kind);
       if (fn === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
       const item = card.kind === 'digest' && isObject(answer) ? answer['item'] : undefined;
@@ -159,14 +174,22 @@ export function mountCards(p: Parts): void {
 
   const pushes = new CardPushes(h);
   mount<RouteInput<Operation>, CardNotifyAnswer>('POST /cards/{id}/notify', {
-    async prepare({ params }, c) {
-      const card = h().store.readTx((r) => visibleCard(r, params['id'] ?? '', c.deviceId));
-      if (card.state !== 'open') refuseSettled(card);
+    async prepare({ params, body }, c) {
+      const cardId = params['id'] ?? '';
+      const mustBeOpen = (r: Pick<SqlDriver, 'prepare'>): void => {
+        const card = visibleCard(r, cardId, c.deviceId);
+        if (card.state !== 'open') refuseSettled(card);
+      };
+      h().store.readTx(mustBeOpen);
       const port = await p.owners.port('notify');
       if (port === null) throw new XinuError('unsupported', 'nothing sends notifications yet');
-      return pushes.send(port, card.id);
+      const op = { deviceId: c.deviceId, clientOpId: body.clientOpId };
+      return pushes.send(port, cardId, op, mustBeOpen);
     },
-    handle: (_t, _q, _c, sent) => ({ status: 200, response: { sent: sent as CardNotifyAnswer['sent'] } }),
+    handle(t, { params, body }, c, sent) {
+      pushes.settle(t, params['id'] ?? '', { deviceId: c.deviceId, clientOpId: body.clientOpId });
+      return { status: 200, response: { sent: sent as CardNotifyAnswer['sent'] } };
+    },
   });
 
   type Decided = { threadId: string | null; undoUntil?: number };

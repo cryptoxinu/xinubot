@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { mountTransient, onCardAnswer } from '../../src/gateway/mount.ts';
+import { mountTransient, onCardAnswer, onNoticeAction } from '../../src/gateway/mount.ts';
 import type { DaemonModule } from '../../src/host.ts';
 import { mount } from '../../src/routes.ts';
 import { putCard, digest } from '../support/cards.ts';
@@ -93,4 +93,27 @@ test('owners.paused: a read of a module that a pause kept from starting still an
   assert.deepEqual((await phone.snapshot()).bots, [BOT]);
   const card = putCard(g, g.thread(), digest('one'));
   await assert.rejects(phone.answer(card, { item: 'one' }), { code: 'paused' });
+});
+
+test('owners.notice: only a button that another module works waits for it, and a settled card for nobody', async (t) => {
+  const raises = fakeModule('limits', {
+    work: () => Promise.reject(new Error('broken')),
+    wire: () => onNoticeAction('raised', () => assert.fail('its module is off')),
+  });
+  const { g, phone } = await paired(t, { modules: [raises] });
+  const notice = (): string =>
+    putCard(g, g.thread(), {
+      kind: 'notice',
+      body: { code: 'raised', text: 'The day is at its limit', actions: ['raise', 'open', 'keep'] },
+    });
+  const state = (id: string): unknown => g.rows('SELECT state FROM cards WHERE id = ?', id)[0]?.['state'];
+  const [a, b, c] = [notice(), notice(), notice()];
+  await phone.answer(a, { action: 'open' });
+  assert.equal(state(a), 'open');
+  await phone.answer(a, { action: 'keep' });
+  await phone.answer(b, { text: 'ack' });
+  assert.deepEqual([state(a), state(b)], ['resolved', 'resolved']);
+  await assert.rejects(phone.answer(c, { action: 'raise' }), { code: 'tool_failed' });
+  await assert.rejects(phone.answer(a, { action: 'raise' }), { code: 'conflict' });
+  assert.equal(state(c), 'open');
 });

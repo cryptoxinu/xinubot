@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { onCardAnswer, onNoticeAction, registerAnswerRef } from '../../src/gateway/mount.ts';
 import { XinuError } from '../../src/errors.ts';
+import type { DaemonModule } from '../../src/host.ts';
 import { digest, putAction, putCard, question } from '../support/cards.ts';
+import type { FakeGateway } from '../support/fake-gateway.ts';
+import { fakeModule } from '../support/fake-start.ts';
 import { paired } from '../support/paired.ts';
 import { sample } from '../support/routes.ts';
 import { Refused, type ScriptedDevice, until } from '../support/scripted-client.ts';
@@ -107,78 +110,129 @@ test('cards.answer: an expired card takes its one late answer and no other', asy
   assert.equal(answered, 1);
 });
 
+/** Sends as L09b has to: once for each delivery id, and a repeat gets the receivers and times of the first. */
+class Sender {
+  readonly calls: string[] = [];
+  readonly sent = new Map<string, { deviceId: string; at: number }[]>();
+  /** What becomes of a call: `loses` sends and then breaks before anybody learns of it. */
+  act: 'answers' | 'fails' | 'loses' | 'hangs' = 'answers';
+  readonly #now: () => number;
+
+  constructor(now: () => number) {
+    this.#now = now;
+  }
+
+  cardAgain(_card: string, deliveryId: string): Promise<{ deviceId: string; at: number }[]> {
+    this.calls.push(deliveryId);
+    if (this.act === 'hangs') return new Promise(() => undefined);
+    if (this.act === 'fails') return Promise.reject(new Error('no network'));
+    const sent = this.sent.get(deliveryId) ?? [{ deviceId: 'dev', at: this.#now() }];
+    this.sent.set(deliveryId, sent);
+    return this.act === 'loses' ? Promise.reject(new Error('the answer was lost')) : Promise.resolve(sent);
+  }
+}
+
+async function notifying(t: TestContext, modules: DaemonModule[] = []) {
+  const box: { g?: FakeGateway } = {};
+  const sender = new Sender(() => box.g?.clock.now() ?? 0);
+  const p = await paired(t, { modules, wire: (h) => modules.length === 0 && h.provide('notify', sender) });
+  box.g = p.g;
+  const card = putCard(p.g, p.g.thread(), question());
+  const notify = (d: ScriptedDevice, clientOpId?: string): Promise<JsonObject> =>
+    d.change('POST', `/cards/${card}/notify`, clientOpId === undefined ? {} : { clientOpId });
+  return { ...p, sender, card, notify };
+}
+
 test('cards.notify: an open card, once in thirty seconds, whoever asks', async (t) => {
-  const calls: string[] = [];
-  const { g, phone, add } = await paired(t, {
-    wire: (h) =>
-      h.provide('notify', {
-        cardAgain: (id) => {
-          calls.push(id);
-          return Promise.resolve([{ deviceId: phone.id, at: 5 }]);
-        },
-      }),
-  });
+  const { g, phone, add, sender, card, notify } = await notifying(t);
   const mac = await add('mac');
-  const card = putCard(g, g.thread(), question());
-  const notify = (d: ScriptedDevice): Promise<JsonObject> => d.change('POST', `/cards/${card}/notify`);
-  const sent = { sent: [{ deviceId: phone.id, at: 5 }] };
+  const sent = { sent: [{ deviceId: 'dev', at: g.clock.now() }] };
   assert.deepEqual(await Promise.all([notify(phone), notify(mac)]), [sent, sent]);
-  await g.clock.advance(29_000);
-  assert.deepEqual(await notify(mac), sent);
-  assert.equal(calls.length, 1);
+  // A stop takes three seconds.
+  await g.restart();
+  await g.clock.advance(26_000);
+  assert.deepEqual(await notify(mac), sent, 'after a restart too');
+  assert.equal(sender.calls.length, 1);
   await g.clock.advance(1001);
   await notify(mac);
-  assert.equal(calls.length, 2);
+  assert.equal(sender.sent.size, 2);
   await phone.answer(card, { option: 'the red one' });
   await assert.rejects(notify(mac), { code: 'conflict' });
 });
 
-test('cards.notify: one push for each half minute, over a restart, a failure and a crash', async (t) => {
-  const calls: { cardId: string; deliveryId: string }[] = [];
-  let act: 'answers' | 'fails' | 'hangs' = 'answers';
-  const { g, phone, add } = await paired(t, {
-    wire: (h) =>
-      h.provide('notify', {
-        cardAgain(cardId: string, deliveryId: string) {
-          calls.push({ cardId, deliveryId });
-          if (act === 'fails') return Promise.reject(new Error('no network'));
-          if (act === 'hangs') return new Promise(() => undefined);
-          return Promise.resolve([{ deviceId: 'dev', at: calls.length }]);
-        },
-      }),
-  });
+test('cards.notify: an operation keeps its delivery until it is settled, over a crash and any time', async (t) => {
+  const { g, phone, add, sender, card, notify } = await notifying(t);
   const mac = await add('mac');
-  const card = putCard(g, g.thread(), question());
-  const notify = (d: ScriptedDevice, o: JsonObject = {}): Promise<JsonObject> =>
-    d.change('POST', `/cards/${card}/notify`, o);
-  const ids = (): string[] => calls.map((c) => c.deliveryId);
-  const first = await notify(phone);
-  await g.restart();
-  assert.deepEqual(await notify(mac), first, 'another device, after a restart, within the time');
-  assert.equal(calls.length, 1);
+  for (const act of ['fails', 'hangs'] as const) {
+    sender.act = act;
+    const lost = notify(phone, 'op-1').catch(() => undefined);
+    const n = act === 'fails' ? 1 : 2;
+    await until(() => sender.calls.length === n);
+    if (act === 'hangs') await g.restart();
+    await lost;
+  }
+  // Another device asks after the half minute: that is a delivery of its own.
+  await g.clock.advance(31_000);
+  sender.act = 'answers';
+  await notify(mac);
+  await g.clock.advance(31_000);
+  await notify(phone, 'op-1');
+  const [first, again, other, late] = sender.calls;
+  assert.deepEqual([again, late], [first, first]);
+  assert.notEqual(other, first);
 
-  await g.clock.advance(30_000);
-  act = 'fails';
-  await assert.rejects(notify(phone, { clientOpId: 'op-2' }));
-  act = 'hangs';
-  const lost = notify(phone, { clientOpId: 'op-2' }).catch(() => undefined);
-  await until(() => calls.length === 3);
+  // It went out, and the operation could not be written: the repeat knows the result and calls nobody.
+  await g.clock.advance(31_000);
+  const h = g.host.store as { runOp: unknown };
+  const { runOp } = h;
+  h.runOp = () => {
+    throw new Error('the disk is full');
+  };
+  await assert.rejects(notify(phone, 'op-2'));
+  h.runOp = runOp;
+  const [, delivery] = [...sender.sent].slice(-1)[0] ?? [];
+  const calls = sender.calls.length;
+  await g.clock.advance(31_000);
   await g.restart();
-  await lost;
-  act = 'answers';
-  const third = await notify(phone, { clientOpId: 'op-2' });
-  assert.deepEqual(await notify(mac), third);
-  assert.equal(calls.length, 4);
-  assert.match(ids()[1] ?? '', /./);
-  assert.deepEqual(ids().slice(1), [ids()[1], ids()[1], ids()[1]], 'one delivery, whatever became of it');
-  assert.notEqual(ids()[0], ids()[1]);
-  // The time runs from the last try, so the next push is far enough from it.
-  await g.clock.advance(29_000);
-  await notify(phone);
-  assert.equal(calls.length, 4);
-  await g.clock.advance(1001);
-  await notify(phone);
-  assert.equal(new Set(ids()).size, 3);
+  assert.deepEqual(await notify(phone, 'op-2'), { sent: delivery });
+  assert.equal(sender.calls.length, calls);
+  assert.deepEqual(await notify(phone, 'op-2'), { sent: delivery }, 'and so does the settled one');
+  await notify(phone, 'op-3');
+  assert.equal(sender.calls.length, calls + 1);
+  assert.equal(new Set(sender.calls).size, sender.sent.size);
+  await phone.answer(card, { option: 'the red one' });
+});
+
+test('cards.notify: the half minute runs from the delivery, not from the last try', async (t) => {
+  const { g, phone, add, sender, notify } = await notifying(t);
+  const mac = await add('mac');
+  sender.act = 'loses';
+  const at = g.clock.now();
+  await assert.rejects(notify(phone));
+  await g.restart();
+  await g.clock.advance(24_000);
+  sender.act = 'answers';
+  assert.deepEqual(await notify(mac), { sent: [{ deviceId: 'dev', at }] });
+  await g.clock.advance(7000);
+  await notify(mac);
+  assert.equal(sender.sent.size, 2);
+});
+
+test('cards.notify: a card that was answered while the module started is not pushed', async (t) => {
+  let ready = (): void => undefined;
+  const calls: string[] = [];
+  const slow = fakeModule('push', {
+    work: () => new Promise((resolve) => (ready = resolve)),
+    wire: (h) => h.provide('notify', { cardAgain: (id) => (calls.push(id), Promise.resolve([])) }),
+  });
+  const { phone, add, card, notify } = await notifying(t, [slow]);
+  const mac = await add('mac');
+  const asked = notify(mac);
+  const refused = assert.rejects(asked, { code: 'conflict' });
+  await phone.answer(card, { option: 'the red one' });
+  ready();
+  await refused;
+  assert.deepEqual(calls, []);
 });
 
 test('cards.notify: unsupported until something sends notifications', async (t) => {
