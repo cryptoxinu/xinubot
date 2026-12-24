@@ -1,0 +1,280 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { type Duplex, duplexPair } from 'node:stream';
+import {
+  type ErrorCode,
+  type HealthResult,
+  type HelperMethod,
+  type HelperParams,
+  type HelperResults,
+  type Json,
+  type JsonObject,
+  PROTOCOL_VERSION,
+  type SessionState,
+} from '@xinu/proto';
+import { keyIdOf } from '@xinu/proto/keys';
+import { helperMethods, validateErrorBody } from '@xinu/proto/validators';
+import { type HelperTransport, streamTransport } from '../../src/helper/transport.ts';
+
+type Fixture = Json | { error: ErrorCode; details?: JsonObject } | ((params: Json) => Json | Promise<Json>);
+export type FixtureMap = Partial<Record<HelperMethod, Fixture>>;
+export type SwitchMap = Record<string, boolean>;
+export type PermissionMap = Record<string, HealthResult['namespaces'][number]['permission']>;
+
+export interface FakeHelperOptions {
+  fixtures: FixtureMap;
+  switches?: SwitchMap;
+  permissions?: PermissionMap;
+  session?: Partial<SessionState>;
+  secrets?: Record<string, string>;
+  /** How long each answer waits. */
+  delayMs?: number;
+  /** The end of the helper; without it the fake makes a pair and `transport` holds the other one. */
+  stream?: Duplex;
+}
+
+const NAMESPACES = [
+  ...['apple.calendar', 'apple.contacts', 'apple.messages', 'apple.notes', 'apple.reminders'],
+  ...['backup', 'cred', 'desktop', 'files', 'node'],
+];
+const ACCOUNT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+const str = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
+const kindOf = (name: string): string => name.slice(0, name.indexOf('.'));
+const isBundle = (name: string): boolean => /^(connector|mcp)$/.test(kindOf(name)) && isSecret(name);
+
+/** The forms of contracts, section 8. */
+function isSecret(name: string): boolean {
+  if (['daemon.identity', 'push.apns', 'backup.key'].includes(name)) return true;
+  const [kind = '', id = '', field, ...more] = name.split('.');
+  if (more.length > 0 || !ACCOUNT.test(id)) return false;
+  if (kind === 'site') return field !== undefined && ACCOUNT.test(field);
+  return field === undefined && ['provider', 'hook', 'connector', 'mcp'].includes(kind);
+}
+
+class Refusal extends Error {
+  readonly code: ErrorCode;
+  readonly details: JsonObject | undefined;
+  constructor(code: ErrorCode, message: string, details?: JsonObject) {
+    super(message);
+    this.code = code;
+    this.details = details;
+  }
+}
+
+/** Speaks the lines of Xinu Host, so that the daemon is tested without a Mac. */
+export class FakeHelper {
+  /** Every call that arrived, refused ones included. */
+  readonly calls: { method: string; params: Json }[] = [];
+  readonly secrets: Map<string, string>;
+  readonly transport: HelperTransport;
+  readonly #o: FakeHelperOptions;
+  readonly #stream: Duplex;
+  readonly #answers = new Map<number, { resolve(v: Json): void; reject(e: Error): void }>();
+  #text = '';
+  #next = 1;
+  #greeted = false;
+  #hung = false;
+  #drop = 0;
+
+  constructor(o: FakeHelperOptions) {
+    this.#o = o;
+    const [ours, theirs] = o.stream === undefined ? duplexPair() : [o.stream, null];
+    this.#stream = ours;
+    this.transport = streamTransport(() => {
+      if (theirs === null) throw new Error('the other end is elsewhere');
+      return theirs;
+    });
+    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const identity = privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64url');
+    this.secrets = new Map(Object.entries({ 'daemon.identity': identity, ...o.secrets }));
+    ours.setEncoding('utf8');
+    ours.on('error', () => undefined);
+    ours.on('data', (chunk: string) => {
+      this.#text += chunk;
+      for (let end = this.#text.indexOf('\n'); end >= 0; end = this.#text.indexOf('\n')) {
+        const line = this.#text.slice(0, end);
+        this.#text = this.#text.slice(end + 1);
+        void this.#line(line);
+      }
+    });
+  }
+
+  /** The next `n` calls get no answer. */
+  drop(n: number): void {
+    this.#drop = n;
+  }
+  /** From now on, or until it is told otherwise, nothing is answered. */
+  hang(on = true): void {
+    this.#hung = on;
+  }
+  /** Ends the channel, as when Xinu Host is gone. */
+  exit(): void {
+    this.#stream.destroy();
+  }
+  /** Sends a line as it is. */
+  raw(line: string): void {
+    this.#stream.write(line);
+  }
+
+  /** What Xinu Host asks the daemon. */
+  call<M extends HelperMethod>(method: M, params: HelperParams[M]): Promise<HelperResults[M]> {
+    const id = this.#next++;
+    return new Promise((resolve, reject) => {
+      this.#answers.set(id, { resolve: resolve as (v: Json) => void, reject });
+      this.raw(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    });
+  }
+
+  async #line(line: string): Promise<void> {
+    let message: Record<string, Json>;
+    try {
+      message = JSON.parse(line) as Record<string, Json>;
+    } catch {
+      return this.#refuse(null, new Refusal('invalid_argument', 'not JSON'));
+    }
+    const { id = null, method, params = {}, error, result = null } = message;
+    if (method === undefined) {
+      const waiting = this.#answers.get(id as number);
+      this.#answers.delete(id as number);
+      const data = (error as JsonObject | undefined)?.['data'];
+      if (error === undefined) waiting?.resolve(result);
+      else waiting?.reject(validateErrorBody(data) ? new Refusal(data.code, data.message) : new Error('no'));
+      return;
+    }
+    this.calls.push({ method: str(method), params });
+    if (this.#hung) return;
+    if (this.#drop > 0) {
+      this.#drop -= 1;
+      return;
+    }
+    try {
+      const answer = await this.#answer(str(method), params);
+      if (this.#o.delayMs !== undefined) await new Promise((resolve) => setTimeout(resolve, this.#o.delayMs));
+      this.raw(`${JSON.stringify({ jsonrpc: '2.0', id, result: answer })}\n`);
+    } catch (e) {
+      this.#refuse(id, e instanceof Refusal ? e : new Refusal('tool_failed', 'the fixture failed'));
+    }
+  }
+
+  #refuse(id: Json, e: Refusal): void {
+    const { code, message, details } = e;
+    const data = {
+      code,
+      message,
+      retryable: code === 'timeout',
+      ...(details === undefined ? {} : { details }),
+    };
+    this.raw(`${JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message, data } })}\n`);
+  }
+
+  async #answer(name: string, params: Json): Promise<Json> {
+    if (!Object.hasOwn(helperMethods, name)) throw new Refusal('unsupported', 'no such operation');
+    const method = name as HelperMethod;
+    if (helperMethods[method].from !== 'daemon') throw new Refusal('unsupported', 'no such operation');
+    if (!helperMethods[method].params(params)) throw new Refusal('invalid_argument', 'a wrong argument');
+    if (!this.#greeted && method !== 'system.health')
+      throw new Refusal('conflict', 'the first call is system.health');
+    this.#greeted = true;
+    const namespace = name.slice(0, name.lastIndexOf('.'));
+    if (namespace !== 'system' && this.#o.switches?.[namespace] !== true)
+      throw new Refusal('permission_missing', `${namespace} is switched off`, { reason: 'switched_off' });
+    const given = this.#o.fixtures[method];
+    const fixture = typeof given === 'function' ? await given(params) : given;
+    if (typeof fixture === 'object' && fixture !== null && !Array.isArray(fixture) && 'error' in fixture) {
+      const { error, details } = fixture as { error: ErrorCode; details?: JsonObject };
+      throw new Refusal(error, 'as the fixture says', details);
+    }
+    if (fixture !== undefined) return fixture;
+    if (namespace === 'system') return this.#system(method, params);
+    throw new Refusal('unsupported', `${name} is not in this build`);
+  }
+
+  #system(method: HelperMethod, p: JsonObject): Json | Promise<Json> {
+    const name = str(p['name']);
+    switch (method as string) {
+      case 'system.health':
+        return this.#health();
+      case 'system.session_state':
+        return { loggedIn: true, onConsole: true, locked: false, displayOn: true, ...this.#o.session };
+      case 'system.keep_awake':
+        return { active: p['on'] === true };
+      case 'system.notify':
+        return { shown: true };
+      case 'system.secret_get': {
+        if (!isSecret(name) || kindOf(name) === 'site')
+          throw new Refusal('policy_blocked', 'not a name to read');
+        if (this.#o.session?.locked === true && this.#o.session.loggedIn === false)
+          throw new Refusal('host_locked', 'the Mac was not unlocked yet');
+        const value = this.secrets.get(name);
+        if (value === undefined) throw new Refusal('not_found', 'no such secret');
+        return { value };
+      }
+      case 'system.secret_put':
+        if (!isSecret(name) || name === 'daemon.identity' || kindOf(name) === 'site')
+          throw new Refusal('policy_blocked', 'not a name to set');
+        this.secrets.set(name, this.#entered(name, p['value'] ?? null));
+        return { stored: true };
+      case 'system.secret_store':
+        if (!isBundle(name)) throw new Refusal('policy_blocked', 'not a name to store');
+        this.secrets.set(name, str(p['value']));
+        return { stored: true };
+      case 'system.secret_delete':
+        if (!isSecret(name) || ['daemon.identity', 'backup.key', 'push.apns'].includes(name))
+          throw new Refusal('policy_blocked', 'not a name to delete');
+        this.secrets.delete(name);
+        return { deleted: true };
+      case 'system.local_auth':
+        return this.#agrees((p['purpose'] ?? {}) as JsonObject).then((ok) => ({ ok }));
+      case 'system.pairing_cancel':
+        return { ok: true };
+      case 'system.device_revoked':
+        return { removed: true };
+      case 'system.key_retired':
+        return { retired: true };
+      case 'system.grant_revoked':
+        return { recorded: true };
+      case 'system.device_enrol':
+        return { stored: true };
+      default:
+        throw new Refusal('unsupported', `${method} is not in this build`);
+    }
+  }
+
+  /** The owner says yes at once. For a pairing the daemon hears it first, and its answer is the answer. */
+  async #agrees(purpose: JsonObject): Promise<boolean> {
+    if (purpose['kind'] !== 'pair') return true;
+    const { body } = purpose['request'] as { body: string };
+    const { approvePub } = JSON.parse(body) as { approvePub?: string };
+    const pairingId = str(purpose['pairingId']);
+    const keyId = approvePub === undefined ? {} : { keyId: keyIdOf(approvePub) };
+    const { state } = await this.call('daemon.pairing_confirm', { pairingId, ...keyId });
+    return state === 'active';
+  }
+
+  #entered(name: string, value: Json): string {
+    if (kindOf(name) !== 'connector') {
+      if (typeof value !== 'string') throw new Refusal('invalid_argument', 'a secret is a text');
+      return value;
+    }
+    const { entry, value: text, ...more } = (value ?? {}) as JsonObject;
+    if (typeof entry !== 'string' || typeof text !== 'string' || Object.keys(more).length > 0)
+      throw new Refusal('invalid_argument', 'an entry has a name and a text');
+    const bundle = JSON.parse(this.secrets.get(name) ?? '{}') as JsonObject;
+    const entered = (bundle['entered'] ?? {}) as JsonObject;
+    return JSON.stringify({ ...bundle, entered: { ...entered, [entry]: text } });
+  }
+
+  #health(): Json {
+    const { switches = {}, permissions = {} } = this.#o;
+    return {
+      ...{ schemaVersion: PROTOCOL_VERSION, appVersion: '0.0.0', macosBuild: 'fake', bootTime: 0, epoch: 0 },
+      namespaces: NAMESPACES.map((name) => ({
+        ...{ name, switchOn: switches[name] === true },
+        permission: permissions[name] ?? 'not_asked',
+      })),
+      ...{ posture: [], dates: [], loadPerCore: 0.1, freeDiskBytes: 100_000_000_000 },
+    };
+  }
+}
+
+export const startFakeHelper = (o: FakeHelperOptions): Promise<FakeHelper> =>
+  Promise.resolve(new FakeHelper(o));

@@ -7,7 +7,7 @@ with the manifests. A version must be at least seven days old; an exception name
 
 | Tool | Version | Note |
 |---|---|---|
-| Node | 26.15.0 | LTS. Pinned in `.node-version` and `engines`. |
+| Node | 26.15.0 | LTS. Pinned in `.node-version` and `engines`. The same version is the runtime inside Xinu Host: the official build for Apple silicon, pinned by digest in `tools/pinned-tools.json`, fetched by `tools/src/host-app.ts` only. |
 | pnpm | 11.29.1 | Pinned in `packageManager`. Not 12: it ships as a native program that an older pnpm cannot switch to, so a clean clone would need a manual step. |
 | TypeScript | 6.0.3 | Not 7: `typescript-eslint` 8.76.0 accepts versions below 6.1 only. |
 | Runner image | `ubuntu-24.04`, `xcode-27` | Hosted. `xcode-27` runs macOS 27.0.1. |

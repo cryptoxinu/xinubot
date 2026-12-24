@@ -1048,6 +1048,15 @@ then on.
   when used. Skills are per bot or shared. A bot may draft or improve a skill as a proposal with a diff and a test
   example; the owner approves. Skill scripts run in the sandbox with declared tools only; enabling one is a floor
   prompt.
+- **Tasks the owner teaches** (R-370 to R-389, lane L89). A task is a skill folder with typed parts: his words for
+  when it applies, inputs, sources and accounts, steps, his rules, the form of the result. What the owner says in
+  typed or spoken words of his own is saved at once, with a short answer and Undo, and is no proposal; a page, a
+  mail, a file or another person can never teach. A run of a task has a plan outside the conversation, his rules in
+  every request and every child, and checks by code before an act and before the end. On sites a task only looks
+  things up: it types the plan's values, reads by code, and compares in rows whose every number was read from the
+  page. Steps that held become data that code replays with a check after each; a model repairs them once and the
+  repair is proved before it replaces the old. A task grants no right: the mandate, the mode and the vault's choices
+  decide as without it.
 - **Connectors** beyond the built-in ones are MCP servers, from Phase 3; plug-ins follow in Phase 5. Their tools are
   deferred behind `tool_search` and `tool_call`, so adding a connector does not grow every prompt. Each connector tool
   has its own allow, ask or block setting. A local server that the owner installed and approved runs in the workspace
@@ -1114,7 +1123,7 @@ owner interventions.
 - Reading or scripting Apple Passwords, or reading an exported password file. Signing in to a bank without the owner
   present.
 - Driving a vendor's app by its interface, a Shortcut or its window; a vendor's cloud service for a file job; signing
-  for the owner; a recording of the view. "Show me once" is "later".
+  for the owner; a recording of the view. "Show me once" keeps steps and no picture: R-385, lane L89g.
 - A model that reviews or approves actions. This is "later", in no phase.
 - The owner's own browser tab, attached through an extension. This is "later", and no lane builds it.
 - A Linux desktop as a computer the owner watches. A third-party virtual machine tool. A cloud machine for a bot.

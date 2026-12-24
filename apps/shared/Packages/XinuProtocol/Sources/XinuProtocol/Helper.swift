@@ -1502,6 +1502,14 @@ public struct PairingBegun: Codable, Sendable, Equatable {
   }
 }
 
+public struct PauseParams: Codable, Sendable, Equatable {
+  public var expectedBackAt: Millis?
+
+  public init(expectedBackAt: Millis? = nil) {
+    self.expectedBackAt = expectedBackAt
+  }
+}
+
 public struct PairingCancelParams: Codable, Sendable, Equatable {
   public var pairingId: PairingId
 
@@ -1641,13 +1649,15 @@ public struct DaemonStatus: Codable, Sendable, Equatable {
   public var paused: Bool
   public var epoch: Int
   public var counts: JSONObject
+  public var components: [HealthComponent]?
 
-  public init(serving: Bool, port: Int, paused: Bool, epoch: Int, counts: JSONObject) {
+  public init(serving: Bool, port: Int, paused: Bool, epoch: Int, counts: JSONObject, components: [HealthComponent]? = nil) {
     self.serving = serving
     self.port = port
     self.paused = paused
     self.epoch = epoch
     self.counts = counts
+    self.components = components
   }
 }
 
@@ -1712,6 +1722,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemSecretStore = "system.secret_store"
   case systemSecretDelete = "system.secret_delete"
   case systemLocalAuth = "system.local_auth"
+  case systemPairingCancel = "system.pairing_cancel"
   case systemDeviceRevoked = "system.device_revoked"
   case systemKeyRetired = "system.key_retired"
   case systemGrantRevoked = "system.grant_revoked"

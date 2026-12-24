@@ -5,7 +5,7 @@
 | Phase | 4 |
 | Size | L18a: M. L18b: S |
 | Needs | L18a: L17. L18b: L18a, L20b, L23 |
-| Unblocks | L18a: L18b. L18b: nothing |
+| Unblocks | L18a: L18b, L89e. L18b: nothing |
 | Branch | `lane/L18a-stored-credentials`, `lane/L18b-grants-and-codes` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.

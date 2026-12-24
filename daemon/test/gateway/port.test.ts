@@ -9,7 +9,7 @@ import { type TestContext, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { buildBundles } from '../../../tools/src/build.ts';
 import { systemClock } from '../../src/clock.ts';
-import { EXIT_PORT_TAKEN } from '../../src/gateway/loopback.ts';
+import { EXIT_BUSY } from '../../src/gateway/loopback.ts';
 import type { Host } from '../../src/host.ts';
 import { fakeGateway } from '../support/fake-gateway.ts';
 import { type Program, freePort, program } from '../support/program.ts';
@@ -36,7 +36,7 @@ test('port.taken: stops the start by name, touches nothing, and the next start w
   const free = await impostor(t, port);
   const root = tempRoot(t);
   const refused = program(t, root, port);
-  assert.equal(await refused.ended, EXIT_PORT_TAKEN);
+  assert.equal(await refused.ended, EXIT_BUSY);
   const log = refused.lines.join('\n');
   assert.match(log, new RegExp(`another program has port ${port}`));
   assert.match(log, /"error":"conflict"/);

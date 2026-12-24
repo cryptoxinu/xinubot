@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { homedir } from 'node:os';
+import { userInfo } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { OWN_APPS } from '../../src/policy/hard-blocks.data.ts';
@@ -52,7 +53,11 @@ test('hard.own_apps', async (t) => {
 test('hard.blocks', async (t) => {
   const { p, judge, w } = await table(t);
   const root = p.f.dir.root;
-  const home = homedir();
+  const home = userInfo().homedir;
+  // As Xinu Host starts the daemon: its own `HOME` lies in the data folder.
+  const before = process.env['HOME'];
+  process.env['HOME'] = join(root, 'child', 'home');
+  t.after(() => (process.env['HOME'] = before));
   const at = (path: string): Call => read(path);
   const run = (command: string | string[]): Call => ({ ...other(), target: { command } });
   const field = (o: JsonObject): Call => ({ ...other(), target: o });
@@ -136,6 +141,8 @@ test('hard.blocks', async (t) => {
       'https://github.com/a/b/blob/main/settings.md',
     ].map((u) => open(u, { given: 'unchanged' })),
     at(`${home}/work/notes.md`),
+    at('~/work/notes.md'),
+    run('cat $HOME/work/notes.md'),
     at(`${home}/work/my.sshfile`),
     at(`${home}/work/environment.ts`),
     field({ keys: ['cmd', 'c'] }),
