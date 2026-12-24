@@ -1,0 +1,18 @@
+[
+  { "name": "matter_new", "bonjour": "_matterc._udp" },
+  { "name": "matter", "bonjour": "_matter._tcp" },
+  { "name": "apple_home", "bonjour": "_hap._tcp" },
+  { "name": "thread_router", "bonjour": "_meshcop._udp" },
+  { "name": "hue", "bonjour": "_hue._tcp" },
+  { "name": "shelly", "bonjour": "_shelly._tcp" },
+  { "name": "home_assistant", "bonjour": "_home-assistant._tcp" },
+  { "name": "wled", "bonjour": "_wled._tcp" },
+  { "name": "nanoleaf", "bonjour": "_nanoleafapi._tcp" },
+  { "name": "esphome", "bonjour": "_esphomelib._tcp" },
+  { "name": "sonos", "bonjour": "_sonos._tcp" },
+  { "name": "lutron", "bonjour": "_lutron._tcp" },
+  { "name": "miio", "bonjour": "_miio._udp" },
+  { "name": "airplay", "bonjour": "_airplay._tcp" },
+  { "name": "cast", "bonjour": "_googlecast._tcp" },
+  { "name": "root_device", "ssdp": "upnp:rootdevice" }
+]

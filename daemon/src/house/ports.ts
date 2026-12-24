@@ -1,0 +1,133 @@
+import type { Duplex } from 'node:stream';
+import type { Ability, Value } from './model.ts';
+import type { Candidate, Described, PairProof, Paired, Reach, State } from '@xinu/proto/house';
+import type { SignedAuthority } from '@xinu/proto';
+
+// The house reaches the world through these three alone (rule 104). Each has a fake for a test and a loopback form for
+// the simulated house (`fakes/house`); the real ones are L92j's.
+
+/** The network the host stands in, as a keyed hash of its router and its prefixes. It holds no name of a network. */
+export interface Mark {
+  mark: string;
+  link: 'wifi' | 'ethernet';
+  since: number;
+}
+/** The open ends of the channel to `xinu-house`. */
+export interface Channel {
+  stream: Duplex;
+  /** The program has ended, by itself or because `stop` was called. */
+  onEnd(fn: () => void): void;
+}
+/** What only Xinu Host can do for the house. `xinud` uses the first four, `xinu-house` the last two. */
+export interface HelperPort {
+  mark(): Promise<Mark | null>;
+  onMark(fn: (m: Mark | null) => void): void;
+  /** Starts `xinu-house` and gives its channel. */
+  start(): Promise<Channel>;
+  /** Ends it, whatever it is doing. */
+  stop(): Promise<void>;
+  secretStore(name: string, value: Uint8Array): Promise<void>;
+  secretRead(name: string): Promise<Uint8Array | null>;
+}
+export type HostSide = Pick<HelperPort, 'mark' | 'onMark' | 'start' | 'stop'>;
+export type SecretSide = Pick<HelperPort, 'secretStore' | 'secretRead'>;
+/** The one secret of L92a: the root key of our fabric and the keys of our controller. */
+export const FABRIC_SECRET = 'house.fabric';
+
+/** A thing's announcement of itself: Bonjour, or an answer to the one search for root devices. */
+export interface Sign {
+  /** The type by its name in `signs.json`. */
+  type: string;
+  /** The instance by its own name there. */
+  name: string;
+  /** What the host calls itself, without the address: two signs with one host are one thing. */
+  host: string;
+  address: string;
+  port: number;
+  text: Readonly<Record<string, string>>;
+  /** It has said goodbye, or its time is over. */
+  gone?: true;
+}
+export interface SignType {
+  name: string;
+  /** `_matter._tcp`, or the search target of SSDP. */
+  bonjour?: string;
+  ssdp?: string;
+}
+export interface SignSource {
+  /** Listens from now on, and asks once who is there. The answer ends it. */
+  open(types: readonly SignType[], tell: (s: Sign) => void): () => void;
+  /** Asks once more, and sends the one search of SSDP: the owner has opened a search. */
+  ask(): void;
+}
+
+export interface Datagram {
+  data: Uint8Array;
+  address: string;
+  port: number;
+}
+export interface DatagramSocket {
+  readonly port: number;
+  readonly family: 4 | 6;
+  /** The two groups take no address; a home socket refuses one that is not of the home. */
+  send(data: Uint8Array, to?: { address: string; port: number }): Promise<void>;
+  onDatagram(fn: (d: Datagram) => void): () => void;
+  close(): Promise<void>;
+}
+export interface LocalStream {
+  stream: Duplex;
+}
+/**
+ * The only thing under `daemon/src/house/` that opens a socket (SEC-430). `home` is one socket for all devices of the
+ * home, as Matter speaks through one: each datagram that goes out is checked, not only the first.
+ */
+export interface LocalDialer {
+  connect(address: string, port: number, o: { signal: AbortSignal }): Promise<LocalStream>;
+  udp(to: 'mdns' | 'ssdp' | 'home', o?: { family?: 4 | 6; port?: number }): Promise<DatagramSocket>;
+  /** The addresses at which a device of the home reaches us. */
+  own(): readonly string[];
+}
+
+export interface PartOfDriver {
+  id: string;
+  abilities: Ability[];
+}
+export type ActResult = { result: 'confirmed' | 'sent' | 'no_answer' | 'refused'; at: number };
+/** One way to speak to devices (R-461). What a device offers outside `abilities` it drops itself. */
+export interface HouseDriver {
+  readonly name: string;
+  readonly abilities: readonly Ability[];
+  /** Turns what was heard into candidates. It asks nobody. */
+  find?(signs: readonly Sign[]): Candidate[];
+  /** Whether this key is one of its own devices. */
+  knows(key: string): boolean;
+  /** Without a candidate the proof says which device it is. */
+  pair(c: Candidate | null, proof: PairProof, signal: AbortSignal): Promise<Paired>;
+  /** False: the device did not answer, and its keys are gone here all the same. */
+  unpair(ref: string, signal: AbortSignal): Promise<boolean>;
+  /** Whether the key for this link or device is here, also when what it is cannot be said now. */
+  holds(ref: string): boolean;
+  paired(): Paired[];
+  /** What its files were at the start, when one was damaged. */
+  readonly damaged?: Described['damaged'];
+  /** What every part told last, and how each device can be reached, for `xinud` after a start. */
+  states(): State[];
+  reaches(): Reach[];
+  act(
+    part: string,
+    ability: Ability,
+    value: Value,
+    /** `quiet`: a lamp that is off takes the value and stays off. */
+    o: { authority?: SignedAuthority; signal: AbortSignal; quiet?: boolean },
+  ): Promise<ActResult>;
+  /** Only by rule 21: for "Check again", and for a part that cannot tell. */
+  read(part: string, signal: AbortSignal): Promise<State[]>;
+  watch(
+    tell: (s: State, by?: 'switch' | 'maker') => void,
+    reach: (r: Reach) => void,
+    paired: (p: Paired) => void,
+  ): () => void;
+  /** Resumes what was added before. No device is added again. */
+  start(): Promise<void>;
+  stop(): Promise<void>;
+}

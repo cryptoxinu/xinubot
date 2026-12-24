@@ -137,7 +137,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     wire(h) {
       if (o.policy === undefined) h.provide('policy', policy);
       h.provide('secretSource', { get: (name) => Promise.resolve(`key of ${name}`) });
-      h.provide('deltas', { push: (d) => void deltas.push(d) });
+      h.provide('deltas', { push: (d) => void deltas.push(d), house: () => undefined });
       o.extend?.(h);
     },
   });

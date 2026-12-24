@@ -10,6 +10,7 @@ import type {
   DeviceRecord,
   HealthComponent,
   HealthResult,
+  HouseNow,
   Json,
   MissedEntry,
   OwnerBody,
@@ -217,6 +218,8 @@ export interface HealthParts {
 /** Text of a block that is being written. The gateway joins and sends it; it is never stored. */
 export interface DeltaSink {
   push(d: { threadId: string; messageId: string; blockIndex: number; text: string }): void;
+  /** What a part of the house is now, or with an empty key that the house is another. Made only when an app looks. */
+  house(key: string, make: () => HouseNow | null): void;
 }
 
 /** Routes marked T (SEC-171). `run` keeps its state with `Store.setOp`; a repeat calls `present` alone. */
