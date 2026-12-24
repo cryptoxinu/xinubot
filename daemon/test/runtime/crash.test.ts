@@ -122,13 +122,20 @@ function check(
       "SELECT run_id FROM messages WHERE role = 'bot' AND blocks LIKE '%All is done.%' GROUP BY run_id HAVING count(*) > 1",
     );
     assert.deepEqual(twice, []);
+    // An answer that reached its limit goes on, whenever the daemon went down between its two parts.
+    const parts = all(
+      `SELECT (SELECT count(*) FROM messages b WHERE b.run_id = r.id AND b.role = 'bot' AND b.blocks LIKE '%Nearly done,%') AS first,
+         (SELECT count(*) FROM messages b WHERE b.run_id = r.id AND b.role = 'bot' AND b.blocks LIKE '%All is done.%') AS rest
+       FROM messages m JOIN runs r ON r.id = m.run_id WHERE m.client_op_id = 'two' AND r.state = 'succeeded'`,
+    );
+    for (const p of parts) assert.deepEqual({ ...p }, { first: 1, rest: 1 });
   } finally {
     db.close();
   }
 }
 
-/** Kills the daemon as the case says, starts it a last time, and checks what is left. Answers how often it was killed. */
-async function killed(parent: string, port: string, c: Case): Promise<number> {
+/** Kills the daemon as the case says, starts it a last time, and checks what is left. Answers each start. */
+async function killed(parent: string, port: string, c: Case): Promise<Ended[]> {
   const client = c.name.replaceAll(/\W/g, '-');
   const root = join(parent, client, 'data');
   mkdirSync(join(parent, client), { recursive: true });
@@ -136,14 +143,15 @@ async function killed(parent: string, port: string, c: Case): Promise<number> {
   await service.setLook(c.canLook);
   const began = String(Date.now());
   const said: string[] = [];
-  let kills = 0;
+  const starts: Ended[] = [];
   try {
     for (const fault of [...c.faults, null]) {
       const end = await run(root, [port, client, began], fault);
       said.push(...end.said);
-      if (end.killed) kills += 1;
-      else assert.equal(end.code, 0, `${end.said.at(-1) ?? ''} ${end.errors.slice(-2_000)}`);
+      starts.push(end);
+      if (!end.killed) assert.equal(end.code, 0, `${end.said.at(-1) ?? ''} ${end.errors.slice(-2_000)}`);
     }
+    const kills = starts.filter((s) => s.killed).length;
     check(join(root, 'xinu.db'), { done: await service.done(), said, canLook: c.canLook, kills });
   } catch (e) {
     const how = `${c.faults.join(', then ')}; look-up ${c.canLook ? 'on' : 'off'}`;
@@ -151,8 +159,46 @@ async function killed(parent: string, port: string, c: Case): Promise<number> {
   } finally {
     rmSync(join(parent, client), { recursive: true, force: true });
   }
-  return kills;
+  return starts;
 }
+
+/** A start that nobody kills: what it writes and passes, and that all of the work is done. */
+async function whole(parent: string, port: string): Promise<(what: string) => number> {
+  mkdirSync(join(parent, 'first'), { recursive: true });
+  const end = await run(join(parent, 'first/data'), [port, 'first', String(Date.now())], null);
+  const done = (await serviceAt(port, 'first').done()).map((d) => d.text).sort();
+  assert.deepEqual(
+    done,
+    [...SENDS, ...NOTES].sort(),
+    `without a kill all is done: ${end.errors.slice(-2_000)}`,
+  );
+  return (what) => Number(end.said.find((l) => l.startsWith(`${what} `))?.split(' ')[1]);
+}
+
+test('crash.each_point: killed at every commit of a request and of an answer, the loop goes on with what follows', async (t) => {
+  const parent = dirname(tempRoot(t));
+  const port = await startService(t);
+  const number = await whole(parent, port);
+  const points = ['before_ask_commit', 'after_ask_commit', 'before_answer_commit', 'after_answer_commit'];
+  const cases = points.flatMap((p) =>
+    Array.from({ length: number(p) }, (_, i): Case => ({
+      ...{ name: `${p} ${i + 1}`, faults: [`${p}:${i + 1}`], canLook: true },
+    })),
+  );
+  assert.ok(cases.length >= 4 * 8, `${cases.length} cases`);
+  let kills = 0;
+  /** What the model had said last when the answer was stored and nothing had followed from it yet. */
+  const last = new Set<string>();
+  await inLanes(LANES, cases, async (c) => {
+    const [first] = await killed(parent, port, c);
+    if (first?.killed !== true) return;
+    kills += 1;
+    if (c.name.startsWith('after_answer_commit')) last.add(first.said.at(-1) ?? '');
+  });
+  console.log(`crash.each_point: ${kills} kills in ${cases.length} cases`);
+  assert.ok(kills >= cases.length * 0.9, `only ${kills} kills`);
+  for (const reason of ['tool_calls', 'length', 'end']) assert.ok(last.has(`answer ${reason}`), reason);
+});
 
 test(`crash.random_point: the loop is killed at ${KILLS} random writes and points, and nothing is lost or done twice`, async (t) => {
   const seed = Number(process.env['XINU_SEED'] ?? Date.now() % 1_000_000);
@@ -160,15 +206,10 @@ test(`crash.random_point: the loop is killed at ${KILLS} random writes and point
   const random = randomFrom(seed);
   const parent = dirname(tempRoot(t));
   const port = await startService(t);
-  mkdirSync(join(parent, 'first'), { recursive: true });
-  const whole = await run(join(parent, 'first/data'), [port, 'first', String(Date.now())], null);
-  const number = (what: string): number =>
-    Number(whole.said.find((l) => l.startsWith(`${what} `))?.split(' ')[1]);
+  const number = await whole(parent, port);
   const writes = number('writes');
   const points = number('points');
-  assert.ok(writes > 300 && points > 100, `${whole.said.join('\n')}${whole.errors.slice(-2_000)}`);
-  const done = (await serviceAt(port, 'first').done()).map((d) => d.text).sort();
-  assert.deepEqual(done, [...SENDS, ...NOTES].sort(), 'without a kill all is done');
+  assert.ok(writes > 300 && points > 100, `${writes} writes and ${points} points`);
 
   const at = (w: number, p: number): string =>
     random(2) === 0 ? `${random(2) === 0 ? 'before' : 'after'} ${1 + random(w)}` : `*:${1 + random(p)}`;
@@ -180,8 +221,7 @@ test(`crash.random_point: the loop is killed at ${KILLS} random writes and point
   }));
   let kills = 0;
   await inLanes(LANES, cases, async (c) => {
-    const n = await killed(parent, port, c);
-    kills += n;
+    kills += (await killed(parent, port, c)).filter((s) => s.killed).length;
   });
   console.log(`crash.random_point: ${kills} kills over ${writes} writes and ${points} points`);
   assert.ok(kills >= KILLS * 0.7, `only ${kills} kills`);

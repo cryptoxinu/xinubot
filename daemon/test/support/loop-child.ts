@@ -39,6 +39,8 @@ endWithParent();
 const [root = '', port = '', client = '', began = '0'] = process.argv.slice(2);
 /** Its clock runs faster than time, so that nobody waits for a look-up. It goes on over a restart. */
 const SPEED = 100;
+/** The points of the loop itself: around the commit of a request, and around that of its answer. */
+const RUNTIME = ['before_ask_commit', 'after_ask_commit', 'before_answer_commit', 'after_answer_commit'];
 const PROVIDER = 'acc_0000000000000000000000FAKE';
 const clock: Clock = {
   now: () => Number(began) + Math.floor((Date.now() - Number(began)) * SPEED),
@@ -143,6 +145,8 @@ function inspect(call: WireCall): void {
   for (const text of MESSAGES) if (said(call, text) > 1) say(`bad request: ${text} is there more than once`);
 }
 
+/** Of the note that asks a model to go on after a cut answer. */
+const LIMIT = 'your last answer reached its limit';
 let answers = 0;
 const model: Adapter = {
   async *stream(call): AsyncGenerator<WireEvent> {
@@ -153,11 +157,16 @@ const model: Adapter = {
     const next = MESSAGES.filter((m) => said(call, m) > 0)
       .flatMap((m) => PLANS[m] ?? [])
       .find((calls) => calls.some(([, text]) => !done.has(text)));
-    yield { type: 'text', index: 0, text: next === undefined ? 'All is done.' : 'I go on.', done: true };
+    // Its last answer to `two` comes in two parts, as the first one reaches its limit.
+    const cut = next === undefined && said(call, 'two') > 0 && !JSON.stringify(call.messages).includes(LIMIT);
+    const text = next !== undefined ? 'I go on.' : cut ? 'Nearly done,' : 'All is done.';
+    const reason = next !== undefined ? 'tool_calls' : cut ? 'length' : 'end';
+    say(`answer ${reason}`);
+    yield { type: 'text', index: 0, text, done: true };
     for (const [i, [op, text]] of (next ?? []).entries())
       if (!done.has(text)) yield { type: 'tool_call', id: `id_${n}_${i}`, name: 'desk', args: { op, text } };
     yield {
-      ...{ type: 'finish', reason: next === undefined ? 'end' : 'tool_calls' },
+      ...{ type: 'finish', reason },
       usage: { input: 100, cachedRead: 0, cacheWrite: 0, output: 10, units: {} },
     };
   },
@@ -312,8 +321,8 @@ function prepare(t: Tx): void {
     });
 }
 
-let points = 0;
-watchFaults(() => void points++);
+const points = new Map<string, number>();
+watchFaults((p) => void points.set(p, (points.get(p) ?? 0) + 1));
 openDataDir(dir.root);
 const daemon = await start({
   ...{ clock, log },
@@ -359,7 +368,8 @@ for (;;) {
   }
   await new Promise((resolve) => setTimeout(resolve, 3));
 }
-say(`points ${points}`);
+say(`points ${[...points.values()].reduce((n, k) => n + k, 0)}`);
+for (const p of RUNTIME) say(`${p} ${points.get(p) ?? 0}`);
 say(`writes ${mortal.writes}`);
 await daemon.stop();
 say('done');
