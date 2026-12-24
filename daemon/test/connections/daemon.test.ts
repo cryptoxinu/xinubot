@@ -1,0 +1,227 @@
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import type { AccountsAnswer, ConnectionView, JsonObject, OAuthStart, SignInAnswer } from '@xinu/proto';
+import { systemClock } from '../../src/clock.ts';
+import { registerConnectGuard } from '../../src/connections/registry.ts';
+import type { Connections } from '../../src/connections/service.ts';
+import type { Tool } from '../../src/tools/types.ts';
+import { GOOGLE_CLIENT } from '../support/connections-start.ts';
+import type { DaemonProcess } from '../support/daemon-process.ts';
+import { registerFakes } from '../support/fake-connectors.ts';
+import { FakeKeyService, PROFILES, sam, samAtWork, startAuth } from '../support/fake-auth/profiles.ts';
+import type { FakeAuth } from '../support/fake-auth/server.ts';
+import { startFixtureWeb } from '../support/fixture-web.ts';
+import { textOf } from '../support/loop-lab.ts';
+import { until } from '../support/model-lab.ts';
+import type { ScriptedDevice } from '../support/scripted-client.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+
+const CHILD = join(import.meta.dirname, '../support/connections-child.ts');
+const SECRET = 'the-secret-of-the-program';
+const none = (): Promise<void> => Promise.resolve();
+const redirect = { kind: 'loopback', port: 49391 };
+
+/** The apps of a test do no more than this: the routes of the contract, with its places. */
+const app = (phone: ScriptedDevice) => ({
+  list: async (query = '') =>
+    (await phone.call('GET', `/accounts${query}`)) as unknown as AccountsAnswer & { choices?: unknown[] },
+  async view(id: string): Promise<ConnectionView | undefined> {
+    return (await this.list()).accounts.find((a) => a.id === id);
+  },
+  async add(service: string, space: string): Promise<ConnectionView> {
+    const { accounts } = await phone.change('POST', '/accounts', { service, space });
+    const [made] = accounts as unknown as ConnectionView[];
+    if (made === undefined) throw new Error('nothing was made');
+    return made;
+  },
+  check: (id: string) => phone.change('POST', `/accounts/${id}/reauth`, { mode: 'check' }),
+  enter: (id: string, entry: string, value: string) =>
+    phone.change('POST', `/secrets/connector.${id}`, { entry, value }),
+  async setUp(id: string): Promise<void> {
+    for (let i = 0; i < 5; i += 1) await this.check(id);
+    await this.enter(id, 'client_id', GOOGLE_CLIENT);
+    await this.enter(id, 'client_secret', SECRET);
+    assert.deepEqual(await this.check(id), { status: 'ready' });
+  },
+  open: async (id: string) =>
+    (await phone.change('POST', `/accounts/${id}/oauth/start`, { redirect })) as unknown as OAuthStart,
+  finish: async (id: string, back: JsonObject) =>
+    (await phone.change('POST', `/accounts/${id}/oauth/finish`, back)) as unknown as SignInAnswer,
+});
+
+/** A tool as a connector has one: it reads through the port, in the space of its run. */
+const reads = (port: () => Connections, account: () => string): Tool => ({
+  ...{ name: 'fixture_mail', description: 'Reads the newest mail.', load: 'always' },
+  operations: {
+    newest: {
+      schema: { type: 'object', properties: {}, additionalProperties: false },
+      ...{ effect: 'read', labels: { returnsUntrusted: true, readsPrivate: true } },
+    },
+  },
+  async run(_op, _args, ctx) {
+    const text = await port().use(account(), ctx.space, async (c) => {
+      const url = 'https://api.example.com/google?scope=mail.read';
+      const { body } = await port().ask({ url, headers: { authorization: `Bearer ${await c.token()}` } });
+      return (body as { newest: string }).newest;
+    });
+    return { content: [{ type: 'text', text }], origin: 'untrusted' };
+  },
+});
+
+const READ: Turn = {
+  events: [{ tool_call: { name: 'fixture_mail', args: { op: 'newest' } } }, { stop: 'tool_calls' }],
+};
+const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
+
+interface Journey {
+  d: WholeDaemon;
+  google: FakeAuth;
+  keys: FakeKeyService;
+  /** The same installation in a process that can be killed. */
+  asProcess: (fault?: string) => Promise<DaemonProcess>;
+}
+async function journey(
+  t: TestContext,
+  turns: Turn[] = [],
+  account: () => string = () => '',
+): Promise<Journey> {
+  const web = await startFixtureWeb(t);
+  const google = startAuth(web, systemClock, PROFILES.google);
+  google.clients.set(GOOGLE_CLIENT, SECRET);
+  const keys = new FakeKeyService(web);
+  const made: { port?: Connections } = {};
+  const port = (): Connections => made.port ?? assert.fail('the daemon is not wired yet');
+  const d = await wholeDaemon(t, turns, {
+    web,
+    tools: turns.length === 0 ? [] : [reads(port, account)],
+    rules() {
+      registerFakes((q) => port().ask(q), { told: [], waits: { stop: none, catchUp: none, proof: none } });
+      registerConnectGuard('test', () => null);
+    },
+  });
+  made.port = d.host.port('connections');
+  assert.equal(await d.host.need('connections'), 'ready', d.lines.slice(-8).join(''));
+  const { names, places } = web.net;
+  const XINU_WEB = JSON.stringify({ names: [...names], places: [...places], ca: web.ca });
+  const asProcess = (fault?: string): Promise<DaemonProcess> => {
+    d.phone.drop();
+    return d.asProcess({ XINU_WEB, ...(fault === undefined ? {} : { XINU_FAULT: `${fault}:1` }) }, CHILD);
+  };
+  return { d, google, keys, asProcess };
+}
+/** What this installation wrote down, as it lies on the disk. */
+const written = (d: WholeDaemon): string =>
+  ['accounts', 'client_ops', 'events', 'cards', 'audit_log']
+    .map((table) => JSON.stringify(d.rows(`SELECT * FROM ${table}`)))
+    .join('') + d.lines.join('');
+
+test('daemon.connections: a phone connects two kinds of service, a bot of that space reads, a pause needs a signature to end, and a removal is final', async (t) => {
+  let mail = '';
+  const { d, google, keys } = await journey(
+    t,
+    [READ, says('Dinner is on Friday.'), READ, says('I cannot read it here.')],
+    () => mail,
+  );
+  const a = app(d.phone);
+  assert.deepEqual((await a.list()).accounts, []);
+  assert.ok((await a.list()).services.some((s) => s.id === 'google' && s.setup === 'once'));
+
+  // Google: the set-up that comes once, and then one sign-in.
+  const { id, next } = await a.add('google', 'personal');
+  assert.equal(next, 'guide');
+  await a.setUp(id);
+  const { url } = await a.open(id);
+  const said = await a.finish(id, google.consent(url, { as: sam }));
+  assert.deepEqual(said, { status: 'connected', proof: { account: sam.email, item: sam.newest } });
+  const v = await a.view(id);
+  assert.deepEqual([v?.words, v?.label, v?.bots], ['working', sam.email, ['primary']]);
+  mail = v?.parts?.[0]?.id ?? '';
+  await d.phone.call('GET', `/accounts?choices=${mail}`);
+
+  // The same for work, where nothing has to be set up any more.
+  const work = await a.add('google', 'work');
+  assert.equal(work.next, 'sign_in');
+  const two = await a.open(work.id);
+  await a.finish(work.id, google.consent(two.url, { as: samAtWork }));
+
+  // A service that takes a key.
+  keys.keys.set('a-pasted-key', sam);
+  const lists = await a.add('lists', 'personal');
+  await a.enter(lists.id, 'key', 'a-pasted-key');
+  assert.equal((await a.check(lists.id))['status'], 'connected');
+
+  // A bot reads in its own space, and there is nothing for it in another one.
+  assert.equal(await d.ask(await d.thread(), 'What is new?'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.match(d.script.seen.map(textOf).join(''), /Dinner on Friday/);
+  mail = (await a.view(work.id))?.parts?.[0]?.id ?? '';
+  assert.equal(await d.ask(await d.thread(), 'And at work?'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.doesNotMatch(d.script.seen.map(textOf).join(''), /Minutes of Monday/);
+
+  // One tap pauses. To go on takes the approval of the owner.
+  await d.phone.change('POST', `/accounts/${id}/pause`);
+  assert.equal((await a.view(id))?.words, 'paused');
+  const key = `connection.${id}.paused`;
+  const asked = await d.phone.change('POST', '/policy/pending', {
+    items: [{ kind: 'thing_setting', key, value: false }],
+  });
+  const { pendingId = '', diffDigest = '', policyVersion = 0 } = asked;
+  const body = { kind: 'policy' as const, pendingId, diffDigest, policyVersion };
+  const wrong = { ...d.phone.own(body, d.phone.sign) };
+  await assert.rejects(d.phone.change('POST', '/policy/confirm', { authority: wrong }));
+  assert.equal((await a.view(id))?.words, 'paused');
+  await d.phone.change('POST', '/policy/confirm', {
+    authority: { ...d.phone.own(body) },
+  });
+  assert.equal((await a.view(id))?.words, 'working');
+
+  await d.phone.change('DELETE', `/accounts/${id}`);
+  await until('the access has ended', () => google.alive(sam).length === 0);
+  await until('the row is gone', () => d.rows('SELECT id FROM accounts WHERE id = ?', id).length === 0);
+  assert.equal(google.alive(samAtWork).length, 1);
+  for (const secret of [...google.secrets(), 'a-pasted-key', sam.newest ?? ''])
+    assert.ok(!written(d).includes(secret), secret);
+});
+
+test('daemon.connections_killed: a daemon that dies in a sign-in or a removal goes on when it starts', async (t) => {
+  const { d, google, asProcess } = await journey(t);
+  const a = app(d.phone);
+  const { id } = await a.add('google', 'personal');
+  await a.setUp(id);
+  const signIn = async (): Promise<unknown> => {
+    const { url } = await a.open(id);
+    return a.finish(id, google.consent(url, { as: sam }));
+  };
+  await signIn();
+
+  // Killed when the new access is stored and not yet in force: the old one works.
+  const first = await asProcess('slot_stored');
+  await signIn().catch(() => undefined);
+  assert.deepEqual(await first.ended, { code: null, signal: 'SIGKILL' });
+  const second = await asProcess();
+  assert.equal((await a.view(id))?.words, 'working');
+  assert.equal((await a.check(id))['status'], 'connected');
+  second.child.kill('SIGKILL');
+  await second.ended;
+
+  // Killed while the service is asked to end the access: the removal goes on by itself.
+  let isAsked = false;
+  google.beforeRevocation = () => {
+    isAsked = true;
+    return new Promise(() => undefined);
+  };
+  const third = await asProcess();
+  await d.phone.change('DELETE', `/accounts/${id}`);
+  assert.equal((await a.view(id))?.words, 'removing');
+  await until('the service is asked', () => isAsked);
+  third.child.kill('SIGKILL');
+  await third.ended;
+  google.beforeRevocation = none;
+  const fourth = await asProcess();
+  // Whoever opens the page first gets the module to work, and the removal with it.
+  assert.ok((await a.list()).accounts.every((v) => v.words === 'removing'));
+  await until('the access has ended', () => google.alive(sam).length === 0);
+  while ((await a.list()).accounts.length > 0);
+  assert.ok(![...fourth.helper.secrets.keys()].some((name) => name.startsWith('connector.')));
+});

@@ -87,11 +87,11 @@ export interface WholeDaemon {
   /** The yes of the owner on the phone, for the one action that waits, or for the card shown. Gives the run of the first. */
   approve(shown?: ApprovalCard): Promise<string>;
   /**
-   * Goes on in a process of its own, started by `main.ts` on the same data, port and keys, which a test can kill. The
-   * daemon before it has ended, so `host` and `store` are of no more use. A daemon keeps its database to itself: `rows`,
-   * and what is made of it, work again when the process has ended. Until then the phone sees what there is.
+   * Goes on in a process of its own, started by `main.ts` or by `main`, on the same data, port and keys, which a test can
+   * kill. The daemon before it has ended, so `host` and `store` are of no more use. A daemon keeps its database to itself:
+   * `rows`, and what is made of it, work again when the process has ended. Until then the phone sees what there is.
    */
-  asProcess(env?: NodeJS.ProcessEnv): Promise<DaemonProcess>;
+  asProcess(env?: NodeJS.ProcessEnv, main?: string): Promise<DaemonProcess>;
 }
 
 /**
@@ -157,6 +157,7 @@ export async function wholeDaemon(
       ...o.secrets,
     },
   });
+  let { secrets } = mac;
   let link!: HelperLink;
 
   let store!: OpenedStore;
@@ -271,12 +272,14 @@ export async function wholeDaemon(
       await yes(JSON.parse(String(card['body'])) as ApprovalCard, String(card['digest']));
       return String(card['run_id']);
     },
-    async asProcess(env = {}) {
+    async asProcess(env = {}, main) {
       await stop();
       const d = await startDaemon(t, {
-        ...{ data: root, port, env },
-        helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(mac.secrets) },
+        ...{ data: root, port, env, ...(main === undefined ? {} : { main }) },
+        helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(secrets) },
       });
+      // The Keychain outlives each of them.
+      ({ secrets } = d.helper);
       // Its gateway listens before any module begins to work.
       await d.logged('module.ready');
       return d;
