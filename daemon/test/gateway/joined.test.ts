@@ -27,6 +27,8 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'agent-loop',
       'claude-plan',
       'bots',
+      'purge',
+      'memory',
       'core-tools',
       'core-shell',
       'skills',
