@@ -120,7 +120,7 @@ struct InboxScreen: View {
             HStack(spacing: Space.ten) {
               Avatar(bot, state: .needs, size: Size.Avatar.inbox)
               Text(verbatim: bot.name).font(Letters.message.medium).foregroundStyle(Tint.ink)
-                .lineLimit(1)
+                .nameLines()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let time = time(card) {

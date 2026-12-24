@@ -44,6 +44,8 @@ public struct RosterContent: Sendable, Equatable {
   public var waiting: [CardRecord] = []
   /// Cards of the same kinds that were answered or ran out, the newest first.
   public var earlier: [CardRecord] = []
+  /// The mirror was read from the daemon. Before that an empty list says nothing.
+  public var isRead = false
 
   public init() {}
 }
@@ -88,6 +90,7 @@ extension Store {
   public func observeRoster() -> AsyncStream<RosterContent> {
     stream { db in
       var content = RosterContent()
+      content.isRead = try !XinuStore.link(db).needsSnapshot
       content.bots = try rows(db, "SELECT json FROM bots ORDER BY position")
       if let entry = try XinuStore.state(db, "roster") {
         content.rosterRev = entry.rev

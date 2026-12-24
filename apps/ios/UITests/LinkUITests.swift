@@ -63,4 +63,12 @@ final class LinkUITests: DemoCase {
     banner("No internet")
     XCTAssertFalse(see("action.review").isEnabled)
   }
+
+  /// Before the first list has come, nobody knows that there are no bots.
+  func testTheFirstStartDoesNotSayThatThereAreNoBots() {
+    start("talks", trouble: "slow-list")
+    see("coming")
+    XCTAssertFalse(app.staticTexts["No bots yet"].exists)
+    XCTAssertFalse(element("roster.search").exists)
+  }
 }

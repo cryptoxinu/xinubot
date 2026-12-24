@@ -69,13 +69,12 @@ public struct NamePill: View {
         VStack(alignment: .leading, spacing: 0) {
           Text(verbatim: title ?? bot.name)
             .font(isLive ? Letters.second.medium : Letters.message.medium)
-            .foregroundStyle(Tint.ink)
+            .foregroundStyle(Tint.ink).nameLines()
           if let line, !isLargest {
-            Text(verbatim: line).font(Letters.small).foregroundStyle(Tint.text2)
+            Text(verbatim: line).font(Letters.small).foregroundStyle(Tint.text2).lineLimit(1)
               .transition(.opacity)
           }
         }
-        .lineLimit(1)
       }
       .dynamicTypeSize(...DynamicTypeSize.accessibility3)
       .padding(.leading, Space.s).padding(.trailing, isLive ? Corner.menu : Space.l)
@@ -103,7 +102,7 @@ public struct TitlePill: View {
   public init(_ title: LocalizedStringKey) { self.title = title }
 
   public var body: some View {
-    Text(title).font(Letters.message.medium).foregroundStyle(Tint.ink).lineLimit(1)
+    Text(title).font(Letters.message.medium).foregroundStyle(Tint.ink).nameLines()
       .dynamicTypeSize(...DynamicTypeSize.accessibility3)
       .padding(.horizontal, Corner.menu)
       .frame(minHeight: textSize.isAccessibilitySize ? Size.headerLargest : Size.header)

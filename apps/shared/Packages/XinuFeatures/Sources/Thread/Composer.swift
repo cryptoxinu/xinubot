@@ -93,7 +93,7 @@ struct Composer: View {
         .overlay(alignment: .topLeading) {
           if model.text.isEmpty {
             Text("Ask \(botName)").font(Letters.message).foregroundStyle(Tint.text2)
-              .allowsHitTesting(false).accessibilityHidden(true).lineLimit(1)
+              .allowsHitTesting(false).accessibilityHidden(true).nameLines()
           }
         }
         .padding(.vertical, Space.ten)

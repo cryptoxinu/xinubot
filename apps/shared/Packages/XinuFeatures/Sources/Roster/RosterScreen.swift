@@ -31,6 +31,7 @@ public struct RosterScreen: View {
           if found.isEmpty { nothingFound }
         } else {
           if isEmpty, textSize.isAccessibilitySize { empty }
+          if isWaiting { ComingRows("Your bots are on their way").transition(.opacity) }
           if !model.pinned.isEmpty { pins }
           rows(model.others)
         }
@@ -75,7 +76,7 @@ public struct RosterScreen: View {
       HeaderBar {
         RoundButton("You", "person", id: "roster.you") { go(.you) }
       } trailing: {
-        if !isEmpty {
+        if hasBots {
           RoundButton("Search", "magnifyingglass", id: "roster.search") { look(true) }
         }
       }
@@ -166,9 +167,16 @@ public struct RosterScreen: View {
       .transition(.opacity)
   }
 
-  private var isEmpty: Bool {
-    model.isLoaded && model.pinned.isEmpty && model.others.isEmpty && model.hidden.isEmpty
+  private var hasBots: Bool {
+    !(model.pinned.isEmpty && model.others.isEmpty && model.hidden.isEmpty)
   }
+
+  /// Said only when the Mac has said so, or when nothing can come from it now.
+  private var isEmpty: Bool {
+    model.isLoaded && !hasBots && (model.isKnown || !model.workspace.link.canBring)
+  }
+
+  private var isWaiting: Bool { !hasBots && !isEmpty }
 
   /// It stands above the middle of the page, and at large letters in the list, where it can be scrolled.
   private var empty: some View {

@@ -41,6 +41,8 @@ public final class RosterModel {
   public private(set) var others: [Entry] = []
   public private(set) var hidden: [Entry] = []
   public private(set) var isLoaded = false
+  /// The list came from the Mac at least once, so when it is empty there are no bots.
+  public var isKnown: Bool { content.isRead }
   public private(set) var threads: [ThreadId: ThreadSummary] = [:]
   /// Another device changed the list at the same moment.
   public var lostChange = false

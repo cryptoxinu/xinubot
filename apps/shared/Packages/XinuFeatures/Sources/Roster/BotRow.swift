@@ -46,7 +46,7 @@ struct BotRow: View {
 
   private var name: some View {
     Text(verbatim: entry.face.name).font(Letters.message.medium).foregroundStyle(Tint.ink)
-      .lineLimit(1)
+      .nameLines()
   }
 
   @ViewBuilder private var time: some View {
@@ -102,6 +102,7 @@ struct PinnedBot: View {
         Avatar(entry.face, state: state, size: Size.Avatar.pin)
         VStack(spacing: Space.xs) {
           Text(verbatim: entry.face.name).font(Letters.small.medium).foregroundStyle(Tint.ink)
+            .minimumScaleFactor(textSize.isAccessibilitySize ? Fade.shrinkName : 1)
           LineOfBot(line: line, font: Letters.caption)
         }
         .lineLimit(textSize > .large ? 2 : 1).multilineTextAlignment(.center)

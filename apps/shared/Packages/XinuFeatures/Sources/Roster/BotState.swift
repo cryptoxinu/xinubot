@@ -21,6 +21,14 @@ extension AvatarState {
 }
 
 extension LinkState {
+  /// The first list may be on its way over it.
+  var canBring: Bool {
+    switch self {
+    case .live, .connecting: true
+    default: false
+    }
+  }
+
   /// Nothing that a bot does could be seen from here. A connection that is only being made is not that yet.
   var isOutOfReach: Bool {
     switch self {

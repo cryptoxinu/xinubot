@@ -79,6 +79,45 @@ public struct FirstPlace: Layout {
   }
 }
 
+/// The places of rows that are on their way. They stand still, and a list that comes at once never shows them.
+public struct ComingRows: View {
+  private let words: LocalizedStringKey
+  @State private var isLate = false
+
+  /// `words` are for a listener.
+  public init(_ words: LocalizedStringKey) { self.words = words }
+
+  public var body: some View {
+    VStack(spacing: 0) {
+      ForEach(Self.names, id: \.self) { name in
+        HStack(spacing: Space.card) {
+          Circle().frame(width: Size.Avatar.row, height: Size.Avatar.row)
+          VStack(alignment: .leading, spacing: Space.ten) {
+            Capsule().frame(width: name, height: Self.letters)
+            Capsule().frame(width: name * Self.longer, height: Self.letters)
+          }
+          Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Space.page).frame(minHeight: Size.rosterRow)
+      }
+    }
+    .foregroundStyle(Tint.fillSoft)
+    .opacity(isLate ? 1 : 0)
+    .task {
+      try? await Task.sleep(for: Self.patience)
+      if !Task.isCancelled { withAnimation(Motion.settle) { isLate = true } }
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(Text(words))
+    .accessibilityIdentifier("coming")
+  }
+
+  private static let names: [CGFloat] = [72, 104, 88, 64]
+  private static let letters: CGFloat = 12
+  private static let longer: CGFloat = 1.9
+  private static let patience: Duration = .milliseconds(400)
+}
+
 /// The dark around the square in which the camera looks for the code.
 public struct Viewfinder: View {
   public init() {}

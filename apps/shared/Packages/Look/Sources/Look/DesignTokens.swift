@@ -191,6 +191,8 @@ public enum Fade {
   public static let changedLine = 0.1
   /// How far a number that must stay on one line may shrink.
   public static let shrink = 0.5
+  /// The same for a name at the largest text sizes, where it is still larger than the usual text.
+  public static let shrinkName = 0.35
   public static let pressed = 0.7
   public static let disabled = 0.4
 }
