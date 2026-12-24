@@ -210,6 +210,32 @@ test('stream.large_events: a gap of many megabytes, with events of the largest s
   await until(() => phone.cursor === g.host.store.head().seq);
 });
 
+test('state.changed_first: goes ahead of all the text that a slow client has not read', async (t) => {
+  const { g, phone } = await paired(t);
+  const threadId = g.thread();
+  const { socket, streams } = over(t, g, phone.id, g.host.store.head().seq);
+  const text = 'x'.repeat(1024);
+  for (let i = 0; i < 500; i++) streams.push({ threadId, messageId: 'msg_1', blockIndex: 0, text });
+  const key = `read:${threadId}`;
+  for (const seq of [1, 2]) g.host.store.tx((tx) => tx.putState({ key, value: { seq }, deviceId: phone.id }));
+
+  const frames: { type: string; payload: { value?: unknown } }[] = [];
+  while (socket.sent.length > 0) {
+    frames.push(...socket.sent.map((s) => JSON.parse(s.text) as (typeof frames)[number]));
+    socket.take();
+  }
+  const changed = frames.filter((f) => f.type === 'state.changed');
+  assert.deepEqual(
+    changed.map((f) => f.payload.value),
+    [{ seq: 2 }],
+    'of one key only the newest is kept',
+  );
+  const after = frames.slice(frames.findIndex((f) => f.type === 'state.changed'));
+  const texts = (of: typeof frames): number => of.filter((f) => f.type === 'message.delta').length;
+  assert.equal(texts(frames), 500);
+  assert.ok(texts(after) > 400, `it left before ${texts(after)} waiting deltas`);
+});
+
 test('stream.states_in_a_gap: what comes live during the gap has its own limit, and is read again as a page', async (t) => {
   const { g, phone, add } = await paired(t);
   const mac = await add('mac');
@@ -252,16 +278,21 @@ class HeldSocket extends EventEmitter {
   }
 }
 
-/** A stream over such a socket, at the start of a gap that is larger than the limit by itself. */
-async function held(t: TestContext) {
-  const { g, phone } = await paired(t);
-  for (let i = 0; i < 160; i++) event(g, 'y'.repeat(100_000));
+/** A stream over such a socket, from `after` on. */
+function over(t: TestContext, g: FakeGateway, id: string, after: number) {
   const presence = new PresenceBook({ clock: () => g.clock, canApprove: () => false });
   const streams = new Streams({ host: g.host, devices: undefined as never, presence });
   t.after(() => streams.close());
   const socket = new HeldSocket();
-  const device = { id: phone.id, kind: 'phone' } as Device;
-  streams.open(socket as unknown as WebSocket, device, { epoch: 1, after: 0 });
+  streams.open(socket as unknown as WebSocket, { id, kind: 'phone' } as Device, { epoch: 1, after });
+  return { socket, streams };
+}
+
+/** One at the start of a gap that is larger than the limit by itself. */
+async function held(t: TestContext) {
+  const { g, phone } = await paired(t);
+  for (let i = 0; i < 160; i++) event(g, 'y'.repeat(100_000));
+  const { socket } = over(t, g, phone.id, 0);
   /** Three hundred kilobytes under a key of their own. */
   const put = (): void => {
     const value = { text: '€'.repeat(100_000), ranges: [], attachments: [] };
