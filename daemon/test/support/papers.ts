@@ -17,8 +17,8 @@ export interface Papers extends CoreTools {
   write: (w: AtWork, name: string, content: string) => Promise<Called>;
   notices: (code: string) => { id: string; state: string; body: JsonObject }[];
   rows: () => Record<string, unknown>[];
-  /** The owner presses Undo on the newest notice, and it is done. */
-  undo: (o?: { all?: boolean }) => Promise<void>;
+  /** The owner presses Undo on the newest notice, or on this one, and it is done. */
+  undo: (o?: { all?: boolean; card?: string | undefined }) => Promise<void>;
 }
 /** One folder that the owner opened for writing. */
 export async function papers(
@@ -38,8 +38,8 @@ export async function papers(
         ...(existsSync(path(name)) ? { expectedSha256: sha256(readFileSync(path(name))) } : {}),
       }),
     rows: () => x.p.read((r) => r.prepare('SELECT * FROM kept_files ORDER BY id').all()),
-    undo: async ({ all = false } = {}) => {
-      const id = notices('files_changed').at(-1)?.id ?? assert.fail('no notice');
+    undo: async ({ all = false, card: named }: { all?: boolean; card?: string | undefined } = {}) => {
+      const id = named ?? notices('files_changed').at(-1)?.id ?? assert.fail('no notice');
       x.p.tx((tx) => {
         const card = cardRecord(tx.prepare('SELECT * FROM cards WHERE id = ?').get([id]) ?? assert.fail());
         const { act } = noticeActs.get('files_changed') ?? assert.fail();

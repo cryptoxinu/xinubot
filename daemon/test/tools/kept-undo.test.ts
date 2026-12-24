@@ -343,3 +343,32 @@ test('undo.across_presses: an earlier change waits for the later one of the same
   await kept(x).resume();
   assert.equal(textOf(file), 'one');
 });
+
+test('undo.later_first: Undo of an older change never takes away what the owner wrote after it', async (t) => {
+  for (const how of ['in two chats', 'in one chat, with an OK between'] as const)
+    await t.test(how, async (t) => {
+      const x = await papers(t);
+      const file = x.put('papers/todo.md', 'Monday');
+      const w = await x.p.atWork();
+      isFree(await x.write(w, 'todo.md', '# Today'));
+      await w.end();
+      const [first] = x.notices('files_changed').map((c) => c.id);
+      if (how !== 'in two chats')
+        x.p.tx((tx) => tx.updateCard(first ?? '', { state: 'resolved', resolvedBy: x.p.phone.deviceId }));
+      writeFileSync(file, 'Tuesday');
+      const later = await x.p.atWork(how === 'in two chats' ? {} : { thread: w.run.threadId });
+      isFree(await x.write(later, 'todo.md', '# Today'));
+      await later.end();
+      const second = x.notices('files_changed').find((c) => c.id !== first)?.id;
+
+      await x.undo({ card: first });
+      assert.equal(textOf(file), '# Today');
+      assert.deepEqual(said(x, 'files_put_back'), ['Left as it is: Papers/todo.md. It was changed since.']);
+      await x.undo({ card: second });
+      assert.equal(textOf(file), 'Tuesday');
+      assert.deepEqual(
+        x.rows().map((r) => r['state']),
+        ['left', 'undone'],
+      );
+    });
+});
