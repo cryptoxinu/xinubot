@@ -1,7 +1,6 @@
 import { XinuError } from '../../errors.ts';
-import type { KeeperParts } from '../../tools/shell/keeper-link.ts';
-import type { ExtractAnswer, ExtractJob, Read, Unreadable } from './extract-job.ts';
-import { PageProcess } from './page-process.ts';
+import type { ExtractAnswer, PageJob, Read, Unreadable } from './extract-job.ts';
+import { PageProcess, type ReaderParts } from './page-process.ts';
 
 /** Rule 21. */
 const MOST_AT_ONCE = 2;
@@ -19,7 +18,7 @@ const unread = (why: Unreadable): XinuError =>
 interface Waiting {
   /** The run that asked. */
   by: string;
-  job: Omit<ExtractJob, 'size'>;
+  job: PageJob;
   bytes: Uint8Array;
   done: (a: ExtractAnswer) => void;
 }
@@ -29,7 +28,7 @@ interface Waiting {
  * take turns, so that the many slow pages of one do not hold up the others.
  */
 export class Extractor {
-  readonly #parts: KeeperParts;
+  readonly #parts: ReaderParts;
   readonly #waiting: Waiting[] = [];
   readonly #free: PageProcess[] = [];
   readonly #all = new Set<PageProcess>();
@@ -40,7 +39,7 @@ export class Extractor {
   #isStopped = false;
   #idle: { cancel(): void } | null = null;
 
-  constructor(p: KeeperParts) {
+  constructor(p: ReaderParts) {
     this.#parts = p;
   }
 
@@ -48,7 +47,7 @@ export class Extractor {
     return this.#all.size;
   }
 
-  async read(by: string, job: Omit<ExtractJob, 'size'>, bytes: Uint8Array): Promise<Read> {
+  async read(by: string, job: PageJob, bytes: Uint8Array): Promise<Read> {
     this.#idle?.cancel();
     this.#idle = null;
     const { promise, resolve: done } = Promise.withResolvers<ExtractAnswer>();
@@ -104,20 +103,23 @@ export class Extractor {
     return first;
   }
 
-  async #one(w: Waiting): Promise<void> {
+  async #one(w: Waiting, isAgain = false): Promise<void> {
     const { job, bytes, done } = w;
-    let reader = this.#free.pop();
+    let rested = isAgain ? undefined : this.#free.pop();
     // One that ended while it rested has nothing to do with this page.
-    for (; reader?.isGone === true; reader = this.#free.pop()) await this.#end(reader);
-    const isFresh = reader === undefined;
-    reader ??= (await this.#start()) ?? undefined;
-    if (reader === undefined) return done({ failed: 'no_reader' });
+    for (; rested?.isGone === true; rested = this.#free.pop()) await this.#end(rested);
+    const reader = rested ?? (await this.#start());
+    if (reader === null) return done({ failed: 'no_reader' });
     const a = await reader.read(job, bytes);
-    if (reader.isGone) {
+    if (!reader.isGone) this.#free.push(reader);
+    else {
       await this.#end(reader);
-      // It may have died before it saw this page.
-      if (!isFresh && !this.#isStopped && 'failed' in a && a.failed === 'too_large') return this.#one(w);
-    } else this.#free.push(reader);
+      // Once more in a new one, when it was not this page that ended it: its keeper was lost, or it had read others and
+      // died or spoke before it saw this one.
+      const { why } = reader;
+      const isOther = why === 'keeper' || (rested !== undefined && (why === null || why === 'stray'));
+      if ('failed' in a && isOther && !isAgain && !this.#isStopped) return this.#one(w, true);
+    }
     done(a);
   }
 
