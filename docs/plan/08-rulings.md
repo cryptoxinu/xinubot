@@ -599,7 +599,7 @@ E2, and each adapter is gated on its own.
 
 ## 8. Protocol additions
 
-**R-080. Pairing.** States: code issued (five minutes, single use, rate-limited, held in memory only; SEC-003 is
+**R-080. Pairing** (the way to the host is R-350 to R-362). States: code issued (five minutes, single use, rate-limited, held in memory only; SEC-003 is
 amended); claimed by a phone with its keys; waiting for the six-digit match at the Mac; enrolled; revoked. `GET
 /pair/status` answers `pairing_pending` until the owner confirms. A device that can approve may enrol another with a
 signed `POST /devices/enrol` (R-097, SEC-158). Unauthenticated routes: `/pair/complete`, `/pair/status`, `/hello`,
@@ -676,7 +676,7 @@ other accounts, R-260), not as facts about one machine, its owner, or the accoun
 feature count is 136. The reviews of the reference product are described as what was observed in a client and in a
 static read of part of a repository; neither certifies safety or shows server behaviour. `02-architecture.md`, section
 1, lists every outside party that receives data: model providers, search providers, connected accounts, the push service
-(encrypted previews) the remote backup destination (encrypted sets) and the private-network coordination service.
+(encrypted previews) the remote backup destination (encrypted sets) and whoever runs a relay (R-357).
 
 **R-095. Two native apps, one code base.** The owner uses Xinu Bot from an iPhone app and from a native Mac app, and the
 two are equals. Both are SwiftUI, built from the same Swift packages in `apps/shared/Packages/` (protocol, keys, store,
@@ -706,7 +706,7 @@ log, `owner_state`; after a restore they are as old as the backup. What stays on
 settings, window layout, and its outbox.
 
 - A change made in one app is visible in the other, if it is open and connected, within one second at the 95th
-  percentile, measured from the daemon's acceptance, on the private network.
+  percentile, measured from the daemon's acceptance, over the link.
 - Something read, answered or dismissed on one device leaves the notifications and the badge of the other: within a
   second where that app is open, otherwise by a background push and at its next opening. A push waits up to 20 seconds
   while another device is in use.
@@ -1187,9 +1187,9 @@ runs; when it fails the browser is off, health says why, and the ladder ends one
 **R-122. When things go quiet.** The phone raises its notice at the earlier of 26 hours and 30 minutes after the next
 delivery the daemon told it to expect: "Your Mac has been quiet since 02:10. It may be waiting for you to log in after a
 restart." Health has a row for automatic macOS restarts and one list, "Dates", with every clock that can stop something
-(phone build, Mac profile, developer membership, private-network key of the host, sign-ins, grants, restore drill), each
-with a notice 14 days ahead. When the private network is off on a device, the banner says so with a button that opens
-its app. A question of the owner is answered while 500 MB are free, without new files or browser. A message that is only
+(phone build, Mac profile, developer membership, the relay's bill, sign-ins, grants, restore drill), each
+with a notice 14 days ahead. When a device has no network, or no way answers, the banner says which
+(R-359). A question of the owner is answered while 500 MB are free, without new files or browser. A message that is only
 a stop word, typed or spoken, stops the run as the button does. While a run has gone on for a minute the composer offers
 "Ask in a new thread", and the primary bot hands long work to a child. A bot can be archived without a signature: out of
 the roster and the prefix, automations off, memory kept. Removing one offers "Keep what it knew for the other bots of
@@ -1414,7 +1414,7 @@ accounts signed in (ST-178), since a path convention does not bind every library
 | Names, arguments, times and sizes of processes; the system log; the system's own diagnostics | Shared, accepted | Nothing private is an argument, an environment value or a log line of ours (accepted risks 60 and 41) |
 | What a person copies by hand, and which account they sign in to at a service | A person's act | No account boundary decides it. The set-up shows which account a service reports and asks (R-248) |
 
-**R-244. Reach.** Each installation listens on its own loopback port, and the operator publishes it on its own port of
+**R-244. Reach.** *(Replaced by R-360, with its tests as they stand in `04-security.md`; kept as the record.)* Each installation listens on its own loopback port, and the operator publishes it on its own port of
 the private network as a plain forward. On a host that carries a hosted installation, every daemon ends TLS itself
 with a key of its own. An app pins that key at pairing and checks it in the handshake of every connection, so a
 request that reaches another installation after a changed forward, a reused port or a reconnect ends before one byte
@@ -1562,7 +1562,7 @@ kept on that computer; change your bot or its software; add a device to it; copy
 button for this and tells you what it notices, but it cannot notice everything, and nothing can make it impossible.
 
 What they see in normal use: that your bot runs, its version, how much disk and memory it uses, when it started and
-when your last backup copy left. Your address on the private network and when your devices connect. Your e-mail
+when your last backup copy left. The internet addresses your devices connect from, and when. Your e-mail
 address as a tester of the app, when you use it, and crash reports if you share them. If they pay for your model: how
 much you use, when and with which model, and at some providers what you wrote.
 
@@ -3315,8 +3315,8 @@ were walked from the message on the phone to the finished result, and every step
 `missing`, `forbidden` or `late` (`CHANGES.md`, entry 180). Rules R-330 to R-343 repair what did not hold. They add
 three lanes, L85 to L87, and change the order of two. Section 23 is kept for the vault. The way to the host was
 decided by the owner while this section was written: the connection is built into our apps and the daemon (iroh),
-with a relay of the owner's own and the maker's public one and a switch between them. Spike E22 measures it and
-writes the change (section 25). This section says what the journeys need from it and changes neither D22 nor R-080. Where a rule here names a brief, that brief takes the change when its slice opens
+with a relay of the owner's own and the maker's public one and a switch between them. Spike E22 measured it, and
+section 25 is the change. This section says what the journeys need from it. Where a rule here names a brief, that brief takes the change when its slice opens
 (`CHANGES.md`, entries 182 to 185); what a lane in work must hold now is R-343.
 
 **R-330. The owner's journeys are the acceptance of the product.** `06-verification.md`, section 4.27, holds thirty
@@ -3329,8 +3329,8 @@ after a fault, on both apps. A journey that cannot be run yet is listed as open 
 **R-331. What the journeys need from the way to the host.** The owner's word of 2026-12-23: no private-network app
 and no VPN on the phone; the connection is built into our apps and is secure, reliable and free or very cheap. The
 choice is iroh in the apps and at the host, with a relay of the owner's own and the maker's public one, and a switch;
-E22 writes it. The journeys need the following from it. E22 measures each, and a need it cannot hold is said to the
-owner with the result:
+section 25 writes it. The journeys need the following from it. `lanes/E22-connection-without-vpn.md` says which of them is
+measured and which waits for a real phone:
 
 1. **Nothing to install or switch on.** No other app, no VPN profile and no system setting on the iPhone or the Mac.
    It works while another VPN is on: a phone runs one VPN at a time, by the vendor's own page
@@ -3370,8 +3370,8 @@ owner with the result:
     switch to the public relay and back is a setting in the apps and at the host that needs nobody at the Mac. It is
     updated and watched like any part of the product, and its bill is a row of "Dates".
 
-Until E22's change is merged, every lane keeps the transport behind one seam (R-343, point 1), and the journeys OJ5 to OJ10
-are open with these needs as their pass limits.
+Lane L88 builds it (R-361). Every lane keeps the transport behind one seam (R-343, point 1), and the journeys OJ5 to OJ10
+have these needs as their pass limits.
 
 **R-332. The host stays up, and comes back.** The host is a laptop, normally locked, with disk encryption and no
 automatic login (SEC-018). Today a restart ends everything until somebody signs in at the Mac twice, three times with
@@ -3579,3 +3579,179 @@ Each item is cheap now and dear after the lane froze. Nothing else in this secti
 | 7 | L08 | **Health takes rows it does not know,** as "Set up" does (`CHANGES.md`, entry 85): L85b adds the readiness rows with no change to the screen |
 
 L04 and L06 take in nothing.
+
+## 25. The way to the host, built into our apps
+
+The owner's word of 2026-12-23: no private-network app and no VPN on the phone; end-to-end encrypted; free or a few
+dollars a month; and a switch between a relay of the owner's own on Railway and iroh's free public ones. Spike E22 built
+it and measured it (`lanes/E22-connection-without-vpn.md`). These rules replace every sentence of the plan that speaks
+of a private network, of publishing a port or of a VPN app as the way from an app to the daemon. Where such a sentence
+is still found, this section wins.
+
+**R-350. The link.** The apps and the host speak over **iroh**, a library inside our own programs: QUIC between two
+public keys, direct when the networks allow it and through a relay when they do not. Nothing else is installed, no VPN
+profile is used, and nobody has an account at the maker.
+
+1. The library is the maker's Swift package `IrohLib`, version 2.0.0 or a later one, the same version in every program
+   of a release. An older one is refused: up to 1.2.0 any stranger can end a listening program with one packet
+   (GHSA-58v7-prvq-5462). Version 2.0.0 is seven days old on 2026-12-28.
+2. One shared package, `XinuLink`, holds everything that knows iroh. The apps use it behind `Transport`, the daemon sees
+   only `Listener` (R-343, point 1). HTTP, WebSocket, routes, signatures, cursors and `clientOpId` do not change: each
+   request, and each WebSocket, is one stream of the link and nothing about the way is trusted (SEC-349).
+3. The chat apps, the terminal client on another machine, a node (L30) and the live view (L54) all use this one way.
+
+**R-351. The host's side is a small program of its own, `xinu-link`.** The helper starts it beside the daemon, gives it its
+key through a pipe, and restarts it alone when it dies. It runs in the command sandbox: network, its one socket, no
+files of the owner. It checks who calls and then joins each stream to one connection of the daemon. It understands no
+request. A fault in the network library therefore costs the link for about a second, and not the daemon.
+
+- The daemon listens on a **Unix socket** in `run/` on the data volume (mode 0600 in a folder of mode 0700) and on no port.
+  Another account can neither take its place nor connect. This closes GAP-09 and ends accepted risk 40 and D91. The CLI
+  on the host uses the same socket. A development build keeps `127.0.0.1` beside it.
+- A webhook (`/hooks/{hook}`, L19b) is a request from outside our apps, so it does not come over the link. It stays off
+  until L19b gives it a loopback listener of its own, for programs on the host or for a way in that the owner runs.
+
+**R-352. Keys.** Each side has a **link key**, Ed25519, apart from its other keys: the host's in the Keychain of the
+installation's account, a device's in its own Keychain (this device only, after first unlock). The link key opens the way
+and nothing else; the device key still signs every request and the approval key every decision.
+
+1. The QR code carries `link: { id, relays }` in place of `host`: the host's link key and the addresses of both relays.
+   The app dials that key and no other, for ever. A stand-in with another key fails in the handshake, before a byte of ours
+   is sent.
+2. The device sends its `linkPub` inside the signed `PairingBody`. It is stored as `devices.link_pub`. `xinu-link` admits the
+   listed keys only and closes every other call before the daemon hears of it. A revocation takes the key off the list and
+   closes its connections at once (measured: 0.13 s; the limit of R-080 is 5 s).
+3. **A phone that is not paired yet** has a key nobody listed. For the five minutes of a code, both sides work out one
+   temporary link key from the code itself, `HKDF-SHA256(code, info "XINU1LINK")`, and the host lists that key. It reaches
+   the pairing routes only and goes with the code. At the match the phone's own key takes its place.
+4. The host's link key does not run out. It is part of the sealed backup, so a restored host is found by the same devices. If
+   it was taken, the host makes a new one and every device pairs again.
+
+**R-353. Two relays, one switch.** A relay passes sealed bytes when no direct way exists, and helps two sides to find one.
+
+| Setting, "Connection" | Carries content |
+|---|---|
+| **Automatic** (default) | Directly when possible, else our relay, else the free one |
+| **Our relay only** | Directly, or our relay |
+| **iroh's free relay only** | Directly, or the free relay |
+
+1. The setting is one for the installation. It is in both chat apps and in Xinu Host's menu, and a change in one shows in the
+   others within a second. With no relay of one's own entered, only the free one exists and the page offers to add ours.
+2. The page and the menu say in plain words which way is in use **now**, from the connection itself: "Direct", "Through our
+   relay", "Through iroh's free relay", "Not connected".
+3. **The host is always on both relays, with the same key,** whatever the setting says. It uses two endpoints, one for each,
+   because one endpoint with both relays picks the nearest by itself. That is what makes the switch safe: a device that was
+   off during a change, or still holds the old setting, finds the host where it last was. "Only" says what carries content;
+   an idle place in the other relay's list carries none, and the page says so.
+4. Changing the setting needs the device key. Entering the address of a new relay needs the approval key, since a relay
+   learns who connects and when.
+
+**R-354. Changing the relay never cuts anybody off.** The new way is dialled while the old one still works. It counts only when
+the daemon has answered a signed `/hello` over it, so both ends have confirmed it. Then the setting is saved over the
+new way, the event `link.changed` tells the other devices, and the old way is let go. If the new way does not answer within
+5 seconds nothing has changed, and the app says "Our relay does not answer. You are still connected through iroh's free
+relay." Each other device does the same for itself and keeps its old way until its own test passes. From the host's menu,
+`xinu-link` dials its own key through the new relay as a stranger to itself would, and then the same steps follow. Nobody
+has to be at the Mac.
+
+**R-355. When a way is lost.** Under "Automatic" the app goes over by itself, both ways are dialled at once, and the first
+that answers a signed `/hello` is taken. The limits:
+
+| What happens | Noticed | Working again |
+|---|---|---|
+| The relay is stopped, redeployed or out of credit | 1 s | 5 s (measured 1.8 and 4.4) |
+| The relay is silent but does not hang up | 4 s without an answer | 10 s (measured 7.7) |
+| Both relays are gone, a direct connection is open | not at all | it goes on (measured: 14 s with no relay, nothing lost) |
+| Both relays are gone, no direct way | 1 s | 5 s after one is back (measured 3) |
+| The app was suspended | when it is opened | 2 s on a good network (measured 0.4) |
+
+1. Nothing is lost or doubled at a change: that is the cursor and `clientOpId`, which know nothing of the way.
+2. **Lost** means: the connection ended, or the relay's own connection has been down for a second while it carries us. **In
+   doubt** means: a request has had no answer for 4 seconds, or, with the app in front, the link's own small question every 5
+   seconds had none. Then both ways are asked for a signed `/hello` at once, and the present one is left only when it stays
+   silent for 3 seconds and the other answers. Received bytes prove nothing: probes for a direct way arrive while a relay is
+   dead (E22 took 12 seconds until it stopped counting them), and a sick relay can pass small packets and lose large ones.
+3. **Back to our relay** is tried when the app opens and every 5 minutes, on the side, and taken only after a signed answer.
+4. "Only" settings do not go over by themselves. The app says that the chosen relay is down and offers the other with one tap.
+5. **For the builder.** The library's calls do not end when a Swift task is cancelled, and a task group waits for its
+   losers: a race must let go of them (E22 lost 26 seconds to this). A retry after a loss takes a fresh endpoint, since the
+   library waits up to 16 seconds between its own attempts. Dialling a key through a relay it is not on fails only after 30
+   seconds, so candidates are dialled side by side with a limit of ours.
+
+**R-356. The relay of our own** is the folder `relay/`: the maker's `iroh-relay`, pinned by version and digest, behind a door
+of ours in one small container. The owner puts it on Railway, where they have a plan; any host for containers will do.
+
+1. **Who may use it.** The hosts are named by public key in the setting `HOST_KEYS`. Each host sends a signed list of its
+   devices' link keys over plain HTTPS to `POST /keys`: at each change, when its place in the relay comes back, and every
+   minute. The relay asks the door about each key. A host is admitted from the setting alone, so the list never needs the
+   daemon to be reachable first.
+2. **Why this and not the maker's other two.** A fixed list (`allowlist`) means a new configuration and a restart for each
+   phone. A `shared_token` is one secret on every device, and one lost phone means a new one for all. With the question
+   for each key (`http`) a new phone works within a second and a lost one is refused at its next connection.
+3. **It holds nothing.** No secret, no volume, no account, no name. The lists live in memory and come again after a restart.
+   Its own log is one line at its start. The platform's edge keeps its own request log with callers' addresses; the door
+   drops those headers.
+4. **Limits.** One copy, 256 MB, one processor, 200 connections, 4 MB/s for each. Restart at every exit; health at
+   `/healthz`. No overlap of an old and a new copy, or a phone could sit on one and the host on the other.
+5. **Updates** are a reviewed change of version and digests, then `railway up`. A published fault in the relay or the library
+   is acted on within 7 days; the maker repairs the newest minor version only. Its bill is a row of "Dates".
+6. It serves the operator's and a hosted person's installation. It sees two lists of keys and cannot tell more.
+
+**R-357. No relay is trusted.** Not ours, not the maker's.
+
+1. **It cannot read.** Bytes are sealed between the two pinned keys. Captured at both relays with the masking undone, a planted
+   text was found 0 times; the same capture before the daemon found it 964 times (ST-230).
+2. **It cannot pretend.** It holds neither key (ST-227, ST-231). It can drop bytes, delay them and refuse service. A changed byte
+   is thrown away and sent again.
+3. **The free relay is open to everybody, and that adds nothing:** a stranger on it can only knock at the host, which it could do
+   from anywhere, and is refused by key before the daemon hears of it. 1,506 strangers in 14 seconds cost a paired
+   phone 1 ms for each request (ST-232).
+4. **What remains to be seen** by whoever runs a relay: the addresses of both sides, which link keys talk, when, and how
+   much. The network in between sees the addresses, times and sizes, and the name of the relay. Nobody sees a route, a
+   name or a content.
+
+**R-358. No name service.** The library can publish a key's addresses at its maker's name service, so that others find it. Ours
+does not: the apps know both relays from pairing, and the host is on both (R-353). So nothing of the owner's is published,
+nothing has to be looked up, and one part fewer can fail. The host stays on one named free relay, the nearest at set-up, and tells its
+devices the address in the signed greeting. If that one is gone for 10 minutes it moves to another and says so the same
+way; a device that finds it nowhere tries the maker's other public relays side by side.
+
+**R-359. On the phone and the Mac.**
+
+1. iOS suspends an app and its connections within moments of leaving it. The link never tries to stay up: on opening, the app
+   dials afresh and reads on from its cursor, and until then push brings the news as before (R-122). The notification extension
+   does not use the link.
+2. A direct connection inside the home network needs the system's permission "Local Network" on both systems. The purpose
+   text says "To reach your Mac directly when you are at home. Without this it works through a relay." Saying no costs speed
+   and nothing else. When the question appears is measured on a real phone in E7.
+3. The privacy manifest of our app speaks for the library, which brings none. The export question is answered "uses standard
+   encryption outside the system's own"; the owner files what App Store Connect asks for (E7, E6).
+4. On a network with a sign-in page the app says "This network wants you to sign in first" when the system reports one, and
+   tries again every 3 seconds while it is in front.
+5. Which sentence is shown when: "This phone is offline"; "Your Mac cannot be reached from here" (no way answers); "Your Mac has
+   been quiet since [time]" (a relay answers and the host is not on it). No text speaks of a private network, and no button
+   opens another app.
+
+**R-360. More than one installation on a host.** Each has its own `xinu-link`, in its own account, with its own key and socket.
+They share no listener, port, forward or rule. This replaces the reach part of R-244, D82 and D86: the friend needs no
+private network and no account, the operator shares nothing by hand, and no byte can reach the wrong daemon, since the key is
+checked in every handshake and the socket lies in the right account's folder. `xinu-install reach` and the scan of ports fall
+away. The invitation carries `link` in place of `host`, `port` and `tlsKeyHash`. For another device of the friend nothing of the
+operator's network is reachable, as there is no network they share.
+
+**R-361. What is built, and when.** Lane L88 (`lanes/L88-the-link.md`). **L88a**, the link itself with the free relay, opens in Phase 1 when
+L02 and L09a are merged, and before L09b, so that the first real use of the phone app is already without a VPN. **L88b**, our relay,
+the switch, going over by itself and the page, follows at once. Railway is set up by the owner or for them, with the steps in
+`relay/README.md`, when L88b is at its gate. E7 runs its phone tests over this link.
+
+**R-362. If it ends.** The maker is a small company. The library and the relay are open source (MIT or Apache 2.0), our relay
+needs nothing of theirs, and the wire format of version 1 is promised to stay. If the free relays close, the setting "Our relay
+only" is all there is. If the library dies, another carrier goes behind the same two seams; the host announces it in a signed
+message over the old way, and nobody pairs again. The way back known to work today is a VPN app on each device.
+
+| Not taken | Why, in one line |
+|---|---|
+| Tailscale inside our app (TailscaleKit) | Every person needs an account and a sign-in that runs out; no released version, built from source with Go; its control server must answer |
+| Tailscale Funnel | A public address that anybody can call, in beta, with limits it does not publish |
+| Cloudflare Tunnel | Needs an account and a domain, ends the encryption at Cloudflare unless we seal inside it, and closes idle sockets |
+| The relay on the host itself behind a tunnel | It falls with the host's own network, and brings the tunnel's faults back |
