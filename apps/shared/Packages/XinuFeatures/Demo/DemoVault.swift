@@ -77,8 +77,8 @@
           [
             ("user", false, "sam@example.com"), ("password", true, "Heron#Mast77"),
             ("seed", true, "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"),
-          ], places: [Self.site("market.example")], choice: .always, bots: ["mara"],
-          log: [use(3, "mara", "market.example"), use(51, "mara", "market.example")]),
+          ], places: [Self.site("market.example")], choice: .always, bots: ["poppy"],
+          log: [use(3, "poppy", "market.example"), use(51, "poppy", "market.example")]),
         entry(
           2, .login, "Harbour Cinema", VaultHint(user: "sam"),
           [("user", false, "sam"), ("password", true, "lantern-otter-9")],
@@ -89,12 +89,12 @@
             ("number", true, "4000123456789010"), ("code", true, "000"),
             ("expiry", false, "09/29"),
           ], places: [Self.site("market.example"), Self.site("rail.example")], choice: .always,
-          bots: ["mara", "poppy", "post"],
+          bots: ["poppy", "post", "atlas"],
           limit: CardLimit(perPurchase: 10_000, perMonth: 50_000, currency: "EUR"),
           log: [
-            use(1, "poppy", "rail.example", .pending, 8_400),
-            use(2, "mara", "market.example", .done, 3_250),
-            use(4, "mara", "market.example", .notPaid, 21_000),
+            use(1, "post", "rail.example", .pending, 8_400),
+            use(2, "poppy", "market.example", .done, 3_250),
+            use(4, "poppy", "market.example", .notPaid, 21_000),
           ]),
         entry(
           4, .bank, "Northbank", VaultHint(ending: "7700"),

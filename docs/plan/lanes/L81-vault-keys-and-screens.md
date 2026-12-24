@@ -264,3 +264,33 @@ daemon/src/vault/{routes,choice,setup}.ts    daemon/src/vault/restore.ts (L81b) 
 | A kind of picture E15 could not hide | The screen says so in one line the first time a value is shown on that system |
 | The limits filled in for a card | 100 and 500, in the currency of the owner's region; changed on the sheet |
 | How long a value stays | 60 seconds, 15 to 120 in Settings |
+
+## Unverified
+
+What L81a could not prove without a signed build on real devices. `docs/operations/vault-rehearsal.md` goes through it,
+and `XinuCompat/DeviceFacts.swift` holds the answers.
+
+| What | Question of E15 |
+|---|---|
+| One face covers a signature of the approval key and an opening with the vault key | Q2, and the iPhone's half of Q3 |
+| Which screenshots, recordings and shared screens leave a value out. macOS counts as showing all three | Q6 |
+| A copied value goes after 60 seconds and stays on the device | Q7 |
+| The helper opens its own key after a restart and the first sign-in, with the screen locked | Q1, its open part |
+
+## Owed
+
+What L81a leaves to others, each with the lane that takes it.
+
+| What | Lane |
+|---|---|
+| The recovery key. Until it is there a new face, a lost phone or a new pairing closes every item, so the owner enters nothing real | L81b |
+| `vault_rekey` has its form and its vector, and nothing makes or takes it yet. A revoked device loses its wrap at once and the owner's key stays the same, so a device that had opened the key before could still open an old copy of an envelope | L81b |
+| "Put back" on a chip older than 10 minutes: the device opens the item and gives the text back | L81b |
+| A further approving device gets the owner key: `POST /vault/device` stands, and the app calls it in the signature that enrols the device | L35a |
+| The mirror that keeps an item "available offline" is not sealed. What it holds is sealed for the owner's key on its own | L35a |
+| The host's vault key comes to the device through the daemon and is not bound to the pairing. A daemon that was taken over could name its own key at the moment the owner allows "Always" | L35a |
+| Uses, the last use and the log are empty until something is released. The helper's `HelperState.chosen(_:)` is the record that a release goes by, not the row in the database | L82a |
+| A choice by words in chat (rule 23), and an item opened from a bot's `show` (rule 16) | L82a |
+| People as places need the contacts | L82a |
+| What a card paid this month | L83 |
+| The row "Sending forms" and what it stores; `ChoiceControl` draws it | L46 |
