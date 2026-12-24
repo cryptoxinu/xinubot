@@ -279,7 +279,7 @@ export interface FakeGateway {
   stop(): Promise<void>;
   /** Stops the daemon and starts it on the same data folder. */
   restart(): Promise<void>;
-  thread(o?: { privateTo?: string; title?: string }): string;
+  thread(o?: { privateTo?: string; title?: string; space?: string }): string;
   /** Rows of a query. */
   rows(sql: string, ...params: (string | number)[]): Record<string, unknown>[];
 }
@@ -346,14 +346,14 @@ export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promi
     await g.stop();
     await begin();
   };
-  g.thread = ({ privateTo, title = 'A thread' } = {}) => {
+  g.thread = ({ privateTo, title = 'A thread', space = 'work' } = {}) => {
     const id = `thr_${String(++made).padStart(26, '0')}`;
     g.host.store.tx((tx) => {
       const labels = JSON.stringify(NO_LABELS);
       tx.prepare(
         `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, private_to, created_at)
-         VALUES (?, 'primary', 'work', ?, 1, ?, '[]', ?, ?)`,
-      ).run([id, title, labels, privateTo ?? null, f.clock.now()]);
+         VALUES (?, 'primary', ?, ?, 1, ?, '[]', ?, ?)`,
+      ).run([id, space, title, labels, privateTo ?? null, f.clock.now()]);
     });
     return id;
   };

@@ -4,6 +4,7 @@ import { idMaker } from '../../ids.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { Tx } from '../../store/index.ts';
+import { Files } from '../files.ts';
 import type { Parts } from '../parts.ts';
 import { Visibility, hidden } from '../private.ts';
 import { threadRecord } from '../records.ts';
@@ -52,7 +53,9 @@ export function mountTalk(p: Parts): void {
   ): ReturnType<Tx['acceptOwnerMessage']> {
     const seen = new Visibility(t, c.deviceId);
     if (!seen.thread(m.threadId)) hidden('thread');
-    for (const b of m.blocks) if (b.type === 'attachment' && !seen.blob(b.blob)) hidden('file');
+    const files = new Files({ store: h().store, r: t, deviceId: c.deviceId, now: h().clock.now() });
+    for (const b of m.blocks)
+      if (b.type === 'attachment' && !files.mayName(b.blob, m.threadId)) hidden('file');
     const accepted = t.acceptOwnerMessage(m);
     p.devices.ownerActed(t, c.deviceId);
     return accepted;

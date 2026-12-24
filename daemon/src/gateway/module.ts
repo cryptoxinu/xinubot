@@ -3,6 +3,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { Mutations } from '../routes.ts';
 import { Devices } from './devices.ts';
+import { forgetUploads } from './files.ts';
 import { HostCalls } from './host-calls.ts';
 import { Offers } from './offers.ts';
 import { Owners } from './owners.ts';
@@ -57,6 +58,7 @@ export function gatewayModule(o: { address: Address; release: boolean }): Daemon
       need: (m) => host.need(m),
     });
     const closeSync = parts.sync.open();
+    host.store.tx((t) => forgetUploads(t, host.clock.now()));
     const streams = new Streams({ host, devices, presence: parts.presence });
     serving = { ...parts, mutations, streams };
     server = new GatewayServer({ parts: serving, address: o.address, startedAt });

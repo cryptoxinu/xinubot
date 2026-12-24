@@ -29,7 +29,7 @@ test('cards.file: the card holds its file, and a new body moves the hold', async
   s.store.tx((tx) => tx.updateCard(id, { state: 'expired' }));
   s.store.tx((tx) => tx.updateCard(id, { body: { blob: one, name: 'renamed.txt' } }));
   assert.deepEqual([refs(s, one), refs(s, two)], [1, 0]);
-  s.store.tx((tx) => tx.updateCard(id, { body: { blob: two, name: 'two.txt' } }));
+  s.store.tx((tx) => tx.updateCard(id, { labels: NO_LABELS, body: { blob: two, name: 'two.txt' } }));
   assert.deepEqual([refs(s, one), refs(s, two)], [0, 1]);
   await s.clock.advance(SWEEP_AGE_MS + 1);
   assert.equal(await s.blobs.sweep(SWEEP_AGE_MS), 1);
@@ -38,7 +38,10 @@ test('cards.file: the card holds its file, and a new body moves the hold', async
   const before = s.store.head();
   const gone = { blob: 'a'.repeat(64), name: 'gone.txt' };
   assert.throws(() => put(s, threadId, { kind: 'file', body: gone }), codeIs('not_found'));
-  assert.throws(() => s.store.tx((tx) => tx.updateCard(id, { body: gone })), codeIs('not_found'));
+  assert.throws(
+    () => s.store.tx((tx) => tx.updateCard(id, { labels: NO_LABELS, body: gone })),
+    codeIs('not_found'),
+  );
   assert.deepEqual([s.store.head(), refs(s, two)], [before, 1]);
 });
 
@@ -61,23 +64,23 @@ test('cards.labels: an update adds labels and never takes one away', (t) => {
   assert.deepEqual(now(), { ...labels, spaces: ['home', 'work'], privateSources: ['files', 'mail'] });
 });
 
-test('cards.labels: a file brings its labels onto the card, when it is made and when the file changes', async (t) => {
+test('cards.labels: a file comes with the labels of whoever shows it, and takes none from equal bytes', async (t) => {
   const s = tempStore(t);
   const threadId = s.thread();
   const mail: Labels = { spaces: ['work'], private: true, untrusted: true, privateSources: ['mail'] };
   const one = await upload(s, 'one', mail);
-  const two = await upload(s, 'two', { ...NO_LABELS, spaces: ['home'], privateSources: ['files'] });
+  const two = await upload(s, 'two', mail);
   const now = (id: string): unknown => JSON.parse(String(row(s, id)['labels']));
 
   const own = { ...NO_LABELS, spaces: ['travel'] };
   const made = put(s, threadId, { kind: 'file', body: { blob: one, name: 'one.txt' } }, own);
-  assert.deepEqual(now(made), { ...mail, spaces: ['travel', 'work'] });
-  // Without a word about labels from the caller.
-  s.store.tx((tx) => tx.updateCard(made, { body: { blob: two, name: 'two.txt' } }));
-  const all = { ...mail, spaces: ['home', 'travel', 'work'], privateSources: ['files', 'mail'] };
-  assert.deepEqual(now(made), all);
-  s.store.tx((tx) => tx.updateCard(made, { state: 'expired' }));
-  assert.deepEqual(now(made), all);
+  assert.deepEqual(now(made), own);
+  // Another file has labels of its own, so it is not taken without a word about them.
+  const next = { body: { blob: two, name: 'two.txt' } };
+  assert.throws(() => s.store.tx((tx) => tx.updateCard(made, next)), codeIs('invalid_argument'));
+  s.store.tx((tx) => tx.updateCard(made, { ...next, labels: { ...NO_LABELS, spaces: ['home'] } }));
+  assert.deepEqual(now(made), { ...NO_LABELS, spaces: ['home', 'travel'] });
+  s.store.tx((tx) => tx.updateCard(made, { body: { blob: two, name: 'renamed.txt' } }));
 });
 
 test('cards.body: a body that does not belong to the kind is refused and changes nothing', (t) => {

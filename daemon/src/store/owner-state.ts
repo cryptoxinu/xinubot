@@ -63,6 +63,17 @@ export function readStates(db: SqlDriver, q: StateQuery): OwnerStateRow[] {
   return rows('*', limit).map(toState);
 }
 
+/** The threads whose unsent text has this file attached, with the media type it is attached as. */
+export const unsentWith = (db: SqlDriver, sha256: string): { threadId: string; mediaType: string }[] =>
+  db
+    .prepare(
+      `SELECT substr(s.key, length('unsent:') + 1) AS thread_id, json_extract(a.value, '$.mediaType') AS media_type
+       FROM owner_state s, json_each(s.value, '$.attachments') a
+       WHERE s.key GLOB 'unsent:*' AND json_extract(a.value, '$.blob') = ?`,
+    )
+    .all([sha256])
+    .map((r) => ({ threadId: text(r, 'thread_id'), mediaType: text(r, 'media_type') }));
+
 /** The number of the newest change. */
 export const stateHead = (db: SqlDriver): number =>
   num(db.prepare('SELECT ifnull(max(state_seq), 0) AS n FROM owner_state').get() ?? {}, 'n');

@@ -13,7 +13,7 @@ import { type InboxCounts, countInbox, noteInbox } from './inbox.ts';
 import { type NewMessage, type OwnerMessage, acceptOwnerMessage, putMessage } from './messages.ts';
 import { type Migration, migrate, shippedMigrations } from './migrate.ts';
 import { type ClientOp, type OpAnswer, type TransientOp, claimOp, findOp, setOp, storeOp } from './ops.ts';
-import { type StateQuery, asStored, putState, readStates, stateHead } from './owner-state.ts';
+import { type StateQuery, asStored, putState, readStates, stateHead, unsentWith } from './owner-state.ts';
 import {
   type EventRow,
   MODULE_ACCESS,
@@ -68,6 +68,8 @@ export interface Store {
   bumpEpoch(reason: 'restore', atLeast: number): number;
   onCommit(fn: (events: EventRow[]) => void): () => void;
   ownerState(q: StateQuery): OwnerStateRow[];
+  /** Where unsent text has this file attached, and as what. */
+  unsentWith(sha256: string): { threadId: string; mediaType: string }[];
   /** The newest `stateSeq`. */
   stateHead(): number;
   onState(fn: (rows: OwnerStateRow[]) => void): () => void;
@@ -363,6 +365,10 @@ class SqliteStore implements OpenedStore {
   onCommit(fn: (events: EventRow[]) => void): () => void {
     this.#events.add(fn);
     return () => this.#events.delete(fn);
+  }
+
+  unsentWith(sha256: string): { threadId: string; mediaType: string }[] {
+    return unsentWith(this.#db, sha256);
   }
 
   ownerState(q: StateQuery): OwnerStateRow[] {

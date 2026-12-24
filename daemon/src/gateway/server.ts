@@ -35,6 +35,7 @@ import { Connections } from './connections.ts';
 import type { Device } from './devices.ts';
 import { type HttpError, bare, httpError } from './errors.ts';
 import { Failures } from './failures.ts';
+import { Files, UNKNOWN_TYPE, mediaTypeOf, noteUpload } from './files.ts';
 import { hexDigest, signAnswer, signText } from './identity.ts';
 import { epochOf } from './meta.ts';
 import { Nonces, isNonce } from './nonces.ts';
@@ -42,7 +43,7 @@ import { Silent } from './pairing.ts';
 import { type Address, type Serving, asJson } from './parts.ts';
 import { mayCall } from './permissions.ts';
 import { transients } from './ports.ts';
-import { Visibility, hidden } from './private.ts';
+import { hidden } from './private.ts';
 import { HEAVY, Turns } from './heavy.ts';
 import { type Match, findRoute } from './router.ts';
 import { Upgrades } from './upgrade.ts';
@@ -63,7 +64,6 @@ const HELLOS_PER_SECOND = 20;
 const READS = { most: 4, each: 2 };
 /** Who has not taken such an answer by then loses the connection, and others have their turn. */
 const TAKE_MS = 120_000;
-const MEDIA_TYPE = /^[a-z0-9.+-]{1,64}\/[a-z0-9.+-]{1,64}$/;
 
 export const portTaken = (port: number): XinuError =>
   new XinuError('conflict', `another program has port ${port}`, { reason: 'port_taken', port });
@@ -539,34 +539,40 @@ export class GatewayServer {
 
   // Files.
 
-  async #upload(req: IncomingMessage, res: ServerResponse, { claims }: Caller): Promise<void> {
+  async #upload(req: IncomingMessage, res: ServerResponse, { claims, device }: Caller): Promise<void> {
     checkLength(req, MAX_BLOB_BYTES);
     if ((req.url ?? '').includes('?')) throw new XinuError('invalid_argument', 'the route takes no query');
     this.#continue(req, res);
-    const given = (req.headers['content-type'] ?? '').toLowerCase();
     const limits = { maxBytes: MAX_BLOB_BYTES, digest: claims.body, quietMs: QUIET_MS };
-    const answer = await this.#h.port('blobs').put(readBody(req, this.#h.clock, limits), {
-      mediaType: MEDIA_TYPE.test(given) ? given : 'application/octet-stream',
+    const { store, clock } = this.#h;
+    const { sha256, size } = await this.#h.port('blobs').put(readBody(req, this.#h.clock, limits), {
+      // Kept with the upload. The row is shared with whoever else has the same bytes.
+      mediaType: UNKNOWN_TYPE,
       origin: 'owner',
       // The owner chose the file but did not write what is in it (R-022).
       labels: { spaces: [], private: false, untrusted: true, privateSources: [] },
       maxBytes: MAX_BLOB_BYTES,
     });
-    this.#send(res, 201, { sha256: answer.sha256, size: answer.size }, claims.nonce);
+    const mediaType = mediaTypeOf(req.headers['content-type'] ?? '');
+    store.tx((t) => noteUpload(t, { deviceId: device.id, sha256, mediaType, at: clock.now() }));
+    this.#send(res, 201, { sha256, size }, claims.nonce);
   }
 
   async #download(res: ServerResponse, { claims, device }: Caller, sha: string): Promise<void> {
     if (!/^[0-9a-f]{64}$/.test(sha)) hidden('file');
-    const { store } = this.#h;
-    const row = store.readTx((r) => {
-      const found = r.prepare('SELECT size, media_type FROM blobs WHERE sha256 = ?').get([sha]);
-      return found !== undefined && new Visibility(r, device.id).blob(sha) ? found : hidden('file');
+    const { store, clock } = this.#h;
+    const { size, mediaType } = store.readTx((r) => {
+      // First, so that known bytes cost the same work as unknown ones.
+      const held = new Files({ store, r, deviceId: device.id, now: clock.now() }).held(sha);
+      const row = r.prepare('SELECT size, media_type FROM blobs WHERE sha256 = ?').get([sha]);
+      if (held === null || row === undefined) return hidden('file');
+      return { size: Number(row['size']), mediaType: held.mediaType ?? String(row['media_type']) };
     });
     const parts = this.#h.port('blobs').open(sha)[Symbol.asyncIterator]();
     // The whole file is checked before the first part comes, so a damaged one is still refused with an answer.
     const head = await parts.next();
     res.writeHead(200, {
-      ...{ 'content-type': String(row['media_type']), 'content-length': Number(row['size']) },
+      ...{ 'content-type': mediaType, 'content-length': size },
       ...{ 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
       [HEADERS.daemonSignature]: this.#sign(claims.nonce, 200, sha),
     });

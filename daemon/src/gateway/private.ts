@@ -84,23 +84,6 @@ export class Visibility {
     return this.all || ((e.threadId === undefined || this.thread(e.threadId)) && this.object(e.payload));
   }
 
-  /** A file is hidden when a hidden thread uses it and no thread that is shown does. */
-  blob(sha: string): boolean {
-    if (this.all) return true;
-    const users = this.#r
-      .prepare(
-        `SELECT thread_id AS id FROM messages, json_each(messages.blocks) b WHERE json_extract(b.value, '$.blob') = ?1
-         UNION SELECT thread_id FROM cards WHERE instr(body, ?1) > 0
-         UNION SELECT thread_id FROM drafts WHERE text_blob = ?1
-         UNION SELECT r.thread_id FROM steps s JOIN runs r ON r.id = s.run_id WHERE s.result_blob = ?1
-         UNION SELECT r.thread_id FROM actions a JOIN runs r ON r.id = a.run_id WHERE a.payload_blob = ?1
-         UNION SELECT thread_id FROM sessions WHERE prefix_blob = ?1 OR observation_blob = ?1`,
-      )
-      .all([sha])
-      .map((row) => String(row['id']));
-    return users.length === 0 || users.some((id) => this.thread(id));
-  }
-
   /** The keys of owner state that name a thread: `read:` and `unsent:`. */
   stateKey(key: string): boolean {
     const [, thread] = key.split(':');

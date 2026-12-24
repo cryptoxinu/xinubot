@@ -11,7 +11,8 @@ export type MetaKey =
   | 'host_calls'
   | `digest_done:${string}`
   | `card_notify:${string}`
-  | `card_notify_op:${string}`;
+  | `card_notify_op:${string}`
+  | `blob_upload:${string}`;
 
 export function readMeta<T extends Json>(r: Reader, key: MetaKey, empty: T): T {
   const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([key]);

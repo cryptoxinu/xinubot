@@ -4,6 +4,7 @@ import { validateReadMark, validateRoster, validateUnsentText } from '@xinu/prot
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import { type OwnerStateRow, type Store, type Tx, stateAsStored } from '../store/index.ts';
+import { Files } from './files.ts';
 import { Visibility, hidden } from './private.ts';
 
 const MAX_ROSTER = 64 * 1024;
@@ -55,10 +56,9 @@ export function putOwnerState(
     });
   }
   if (form === 'unsent' && value !== null) {
-    for (const a of (value as unknown as { attachments: { blob: string }[] }).attachments) {
-      const there = t.prepare('SELECT 1 FROM blobs WHERE sha256 = ?').get([a.blob]);
-      if (there === undefined || !seen.blob(a.blob)) hidden('file');
-    }
+    const files = new Files({ store, r: t, deviceId, now: o.clock.now() });
+    for (const a of (value as unknown as { attachments: { blob: string }[] }).attachments)
+      if (!files.mayName(a.blob, threadId ?? '')) hidden('file');
   }
   return answer(t.putState({ key, value, deviceId }));
 }

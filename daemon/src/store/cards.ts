@@ -1,6 +1,6 @@
 import type { CardKind, CardRecord, CardState, Json, JsonObject, Labels } from '@xinu/proto';
 import * as valid from '@xinu/proto/validators';
-import { addRef, dropRef, labelsOf } from './blob-rows.ts';
+import { addRef, dropRef } from './blob-rows.ts';
 import type { Row } from './driver.ts';
 import { append, checkItem } from './events.ts';
 import { type Open, cleaned, fail, json, maybe, requireLabels, text, unionLabels } from './tx.ts';
@@ -69,8 +69,8 @@ function bodyOf(o: Open, kind: CardKind, given: CardContent['body']): Json {
 }
 
 /**
- * The file a card shows. The store holds the reference for it and puts its labels on the card (R-022), so the lane that
- * makes the card does neither.
+ * The file a card shows. The store holds the reference for it. Its labels come with the card, from the lane that makes it
+ * (R-022): the bytes have none, as others may hold the same ones in another space.
  */
 const fileOf = (kind: CardKind, body: Json): string | null =>
   kind === 'file' ? (body as { blob: string }).blob : null;
@@ -102,7 +102,6 @@ export function putCard(o: Open, c: NewCard): string {
   const body = bodyOf(o, c.kind, c.body);
   const file = fileOf(c.kind, body);
   if (file !== null) addRef(o.db, file);
-  const labels = file === null ? c.labels : unionLabels(c.labels, labelsOf(o.db, file));
   o.db
     .prepare(
       `INSERT INTO cards (id, thread_id, run_id, kind, state, body, created_by, action_id, labels, created_at)
@@ -110,7 +109,7 @@ export function putCard(o: Open, c: NewCard): string {
     )
     .run([
       ...[id, c.threadId, c.runId ?? null, c.kind, JSON.stringify(body)],
-      ...[c.createdBy, c.actionId ?? null, JSON.stringify(labels), o.clock.now()],
+      ...[c.createdBy, c.actionId ?? null, JSON.stringify(c.labels), o.clock.now()],
     ]);
   announce(o, 'card.created', id);
   return id;
@@ -142,10 +141,9 @@ export function updateCard(o: Open, id: string, patch: CardPatch): void {
   if (body !== null) {
     const [old, next] = [fileOf(kind, json(row, 'body')), fileOf(kind, body)];
     // The new reference first, so that a file in both bodies is never without one.
-    if (next !== null) {
-      addRef(o.db, next);
-      labels = unionLabels(labels, labelsOf(o.db, next));
-    }
+    if (next !== null) addRef(o.db, next);
+    if (next !== old && patch.labels === undefined)
+      fail('invalid_argument', 'another file comes with its labels');
     if (old !== null) dropRef(o.db, old);
   }
   o.db
