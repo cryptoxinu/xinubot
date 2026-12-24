@@ -79,7 +79,7 @@ struct BotRow: View {
 
   private var status: Text {
     if let run = entry.working, model.workspace.link.isLive {
-      return Text(WorkingLine.words(run)).foregroundStyle(entry.face.colour)
+      return Text(WorkingLine.words(run)).foregroundStyle(Tint.quiet)
     }
     guard let last = entry.toOpen?.last else {
       return Text("Write a message to begin").foregroundStyle(Tint.quiet)
