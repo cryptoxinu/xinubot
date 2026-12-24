@@ -252,6 +252,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "ProposalResolveAnswer": ProposalResolveAnswer.self,
   "PolicyPendingRequest": PolicyPendingRequest.self,
   "PolicyPendingAnswer": PolicyPendingAnswer.self,
+  "PolicyDeclineRequest": PolicyDeclineRequest.self,
   "PolicyConfirmRequest": PolicyConfirmRequest.self,
   "MemorySearchQuery": MemorySearchQuery.self,
   "ForgetRequest": ForgetRequest.self,

@@ -1,8 +1,9 @@
 import { engineModule } from './engine/module.ts';
-import { standIns } from './engine/stand-ins.ts';
 import type { ModuleEntry } from './host.ts';
 import { modelsModule } from './models/module.ts';
 import { fileSecretsModule } from './models/secrets.ts';
+import { policyModule } from './policy/module.ts';
+import { agentStandIns } from './policy/stand-ins.ts';
 import type { Redactor } from './ports.ts';
 import type { DataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
@@ -15,7 +16,8 @@ export const modules = (o: { dir: DataDir; redactor: Redactor; keys?: string }):
   { module: storeModule(o) },
   { module: fileSecretsModule(o.keys) }, // L08: the helper takes its place
   { module: modelsModule() },
-  { module: standIns }, // until L05 and L06 bring the real ones
-  // It works while paused too: what expires, expires, and the system jobs run.
+  { module: agentStandIns }, // until L05 brings the agent loop
+  // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
+  { module: policyModule({ dir: o.dir }), whenPaused: true },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },
 ];

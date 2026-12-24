@@ -185,13 +185,19 @@ interface CircuitBreaker {
     `composedLength` counts the characters of sub-domain, path, query and fragment together that differ from the nearest
     given address of the same origin, as they would be sent. `ownerNamed` is true when the origin stands in a message of
     the owner in this thread, in a standing grant, or belongs to a connected site; it is read from the stored message
-    and the grant, never from model text. `learnedFrom` counts, for each origin, the unchanged addresses a run has
-    opened that it learned there.
+    and the grant, never from model text. The record keeps with each address where it stood, and `learnedFrom`
+    states that: `owner`; else `search` when a result of our own search tool held it, also when a page held it before,
+    because a refusal sends the model to the search; else the first of the others, as the origin of the page or a stable
+    id of the mail, message or file (`mail:<id>`, `message:<id>`, `file:<id>`). For an altered address it is that of the
+    nearest given one. It comes from the code that read the source, never from the page or the model: a link in the text
+    of a page that shows search results is a link of that page. An address without it counts to `unknown`, which 10
+    addresses of a run share.
 26. L06 decides with these facts: unchanged is not tightened; composed follows R-261 and never raises a card: with
     `untrusted` only, 128 composed characters on an origin the owner named and 512 on it for each run, 16 on another
     given origin, and `use_search` beyond that and on an origin nobody gave. With both flags the eleventh unchanged
-    address learned from one origin in a run is refused with `use_search` too. With both flags a composed address is **refused with `use_search`**, directly and through a reader: no card,
-    no request, and an `error` item that tells the model to search for the page or to ask the owner for the address. One
+    address of one source is refused with `use_search` too, and so is the 101st of a run with its children; results of
+    our own search count only to the 100. With both flags a composed address is **refused with `use_search`**, directly
+    and through a reader: no card, no request, and an `error` item that tells the model to search for the page or to ask the owner for the address. One
     the owner then types is given. An address without a record is `composed`, the stricter answer.
 27. The record belongs to the thread. It is rebuilt after a restart from messages and step results, and a session that
     starts after an idle time or a compaction keeps it; a reset starts empty. A redirect target, a snippet's text and
@@ -218,7 +224,8 @@ differ.
 | # | Rule |
 |---|---|
 | S1 | **"This Mac only" (R-266, SEC-294).** For a run of a space with `local_only.<space>` in force, `web_search` and a fetch through a page-reading provider answer `policy_blocked` with the sentence that the space is local only, before any request is built. A direct fetch follows rule 26. |
-| S2 | **The facts of rule 25 changed shape.** `AddressFacts` keeps `siteGiven` and carries `composedLength`, `ownerNamed` and `learnedFrom` in place of `queryLength`. L06 reads them; the change is CHANGES 102. |
+| S2 | **The facts of rule 25 changed shape.** `AddressFacts` keeps `siteGiven` and carries `composedLength`, `ownerNamed` and `learnedFrom` in place of `queryLength`. L06 reads them; the changes are CHANGES 102 and 59. |
+| S3 | **What L06 leaves to this lane (CHANGES 59).** `registerFacts` for each operation: `web_fetch` needs `address`; a search states its `sink`. L06 judges the address as it was written, so the dialer checks every address a name resolves to and every redirect hop with `isPrivateHost` and `isControlSite` of `policy/hard-blocks.ts`. `composedLength` counts characters as they would be sent. L06 finds for itself whether the owner named a site; `ownerNamed` is for the log. It counts by `learnedFrom` as this lane states it, so a test proves that no page can make its links count as `search`. The query leaves without a card in every context, so the cut of R-268 is the only guard. Its tests hold numbers in every usual form (spaces, dots, dashes, brackets, `+` and `00`) and also words that are none: two years ("2025 2026"), a version, a price. A telephone number has a group of at least three digits, and no group of it is a year. |
 
 ## Files
 
