@@ -11,6 +11,8 @@ public enum OfferAnswer: Sendable, Equatable {
 public actor OfferDesk {
   /// How old an offer may be and how long it may live, in milliseconds.
   static let life = 120_000
+  /// How long the daemon has to say what became of an attempt that it was told to end.
+  static let lastWord: Double = 10
 
   private let state: StateBox
   private let secrets: Secrets
@@ -135,10 +137,7 @@ public actor OfferDesk {
       let first = try await whileUnlocked(clock, isLocked) { try await firstEpoch(state, daemon) }
       let tag = try hostTag(secret, daemonKeyHash(of: own), offer.offerId)
       saidYes = true
-      let answer: PairingConfirmed = try await whileUnlocked(clock, isLocked) {
-        try await daemon.call(
-          .daemonPairingConfirm, PairingConfirmParams(pairingId: opened.pairingId, hostTag: tag))
-      }
+      let answer = try await settled(opened.pairingId, tag, daemon)
       // The daemon has written the device before it says so. Nothing ends it from here on, or only one side had it.
       guard answer.state == .active else { return nil }
       return try state.change { state in
@@ -151,18 +150,43 @@ public actor OfferDesk {
       }
     } catch {
       // Without the tag it means that the owner declined, whatever the reason was. After a yes only a cancel ends it.
-      let (id, wasYes) = (opened.pairingId, saidYes)
+      guard !saidYes else { return nil }
+      let id = opened.pairingId
       let told = Task {
-        if wasYes {
-          let _: Done? = try? await daemon.call(
-            .daemonPairingCancel, PairingCancelParams(pairingId: id))
-        } else {
-          let _: PairingConfirmed? = try? await daemon.call(
-            .daemonPairingConfirm, PairingConfirmParams(pairingId: id))
-        }
+        let _: PairingConfirmed? = try? await daemon.call(
+          .daemonPairingConfirm, PairingConfirmParams(pairingId: id))
       }
       await told.value
       return nil
     }
+  }
+
+  /// What the daemon says after the owner's yes. When the Mac locks, or nobody waits any more, it is told to end the
+  /// attempt; but it may have written the device at that very moment, so its own answer decides and is waited for.
+  private func settled(_ id: PairingId, _ tag: String, _ daemon: any DaemonCalling) async throws
+    -> PairingConfirmed
+  {
+    let (clock, isLocked) = (clock, isLocked)
+    let asked = Task { () throws -> PairingConfirmed in
+      try await daemon.call(
+        .daemonPairingConfirm, PairingConfirmParams(pairingId: id, hostTag: tag))
+    }
+    let watch = Task { while !isLocked() { try await clock.sleep(seconds: 1) } }
+    let end = Task {
+      _ = await watch.result
+      guard !Task.isCancelled else { return }
+      let told: Done? = try? await daemon.call(
+        .daemonPairingCancel, PairingCancelParams(pairingId: id))
+      if told != nil { try? await clock.sleep(seconds: Self.lastWord) }
+      asked.cancel()
+    }
+    let answer = await withTaskCancellationHandler {
+      await asked.result
+    } onCancel: {
+      watch.cancel()
+    }
+    end.cancel()
+    watch.cancel()
+    return try answer.get()
   }
 }

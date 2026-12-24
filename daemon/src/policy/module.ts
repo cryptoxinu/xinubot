@@ -20,7 +20,7 @@ import { StoredPolicy } from './engine.ts';
 import { CODE as FLOOD, release } from './flood.ts';
 import { acknowledged, cardAnswers } from '../gateway/ports.ts';
 import { StoredGrants } from './grants.ts';
-import { HostRules } from './host-rules.ts';
+import { HostRules, requireCounts } from './host-rules.ts';
 import { isUntold } from './host-view.ts';
 import { registerFacts } from './registries.ts';
 import { SignedByOwner } from './owner-authority.ts';
@@ -106,10 +106,12 @@ function build(h: Host, dir: DataDir) {
   });
   const health = new HealthReports();
   const authority = new SignedByOwner(() => h.optional('ownerSigned'));
-  const trust = new StoredTrustFeed({ store, clock, log });
-  const hostRules = new HostRules({
+  // A key that Xinu Host has learned of may be the one of a signature that it refused before.
+  const trust = new StoredTrustFeed({ store, clock, log, onKeys: () => void hostRules.ask() });
+  const hostRules: HostRules = new HostRules({
     ...{ store, clock, log, audit, changes: () => changes, grants: () => grants },
     ...{ host: () => h.optional('policyHost'), devices: () => h.optional('devices') },
+    answered: () => h.port('signals').limitChanged(),
   });
   const answers = new CardAnswers({ ...checks, store, approvals, effects: () => h.port('effects'), states });
   const files = new RulesFiles({
@@ -157,11 +159,12 @@ function build(h: Host, dir: DataDir) {
     ...{ clock, log, audit, auditLog, authority, changes, grants, renewal, states },
     signals: () => h.port('signals'),
     async confirmed() {
-      await hostRules.ask();
+      await hostRules.heard();
       dropHostKeys();
       files.sync();
       checkItems();
     },
+    counts: (rules) => store().readTx((r) => requireCounts(r, rules)),
   });
   registerSystemJob('policy.renewal', 'daily@09:00', () =>
     Promise.try(() =>
@@ -281,7 +284,7 @@ function build(h: Host, dir: DataDir) {
       safely('policy.renewal', () => store().tx((t) => renewal.refresh(t)));
     if (has((e) => e.type === 'grant.changed')) files.sync();
     if (has((e) => TRUST_EVENTS.has(e.type))) trust.changed();
-    if (store().readTx(isUntold)) void hostRules.ask();
+    if (store().readTx(isUntold)) hostRules.tell();
     if (has((e) => e.type === 'device.changed')) safely('policy.offer_again', offerAgain);
   }
 

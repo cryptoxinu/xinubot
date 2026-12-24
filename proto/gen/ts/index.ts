@@ -3049,9 +3049,9 @@ export interface DeviceEnrolParams {
   offer: PairingOffer;
 }
 
-/** A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. */
+/** A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. kind denial: the owner takes one "Never" back; key is its id and value is null. */
 export interface PolicyRule {
-  kind: "thing_setting" | "text_rule" | "limit" | "provider_entry" | "bot_permission";
+  kind: "thing_setting" | "text_rule" | "limit" | "provider_entry" | "bot_permission" | "denial";
   key: string;
   value: Json;
   signed: OwnerSigned;
@@ -3059,12 +3059,33 @@ export interface PolicyRule {
   action?: ActionContent;
 }
 
-/** current: from now on this is the newest that the owner signed for this kind and key. old: a newer one is known. refused: not signed so by a key that is in force here. */
+/** current: from now on this is the newest that the owner signed for this kind and key. old: a newer one is known. refused: not signed so by a key that is in force here, or beyond what is kept here. */
 export interface PolicyVerdict {
   verdict: "current" | "old" | "refused";
 }
 
-/** The newest that Xinu Host has seen for one kind and key. digest: the SHA-256 of the signed body. */
+/** What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. folder: the id of one that was closed. denial: the id of a "Never", with what it refuses in value. */
+export interface PolicyClosed {
+  kind: "thing_setting" | "text_rule" | "limit" | "provider_entry" | "bot_permission" | "folder" | "denial";
+  key: string;
+  value?: RefusedForGood;
+}
+
+/** subject: the text of the subject as the daemon keeps it. bot: without one it is every bot. */
+export interface RefusedForGood {
+  tool: string;
+  operation: string;
+  subject: string;
+  bot?: string;
+}
+
+export interface ClosedThing {
+  kind: "folder" | "denial";
+  key: string;
+  value?: RefusedForGood;
+}
+
+/** The newest that Xinu Host has seen for one kind and key. digest: the SHA-256 of the signed body, empty when none was signed. closed: it was taken away without a signature, alone (rule) or with its whole bot (bot), and counts no more. */
 export interface KnownRule {
   kind: string;
   key: string;
@@ -3072,11 +3093,14 @@ export interface KnownRule {
   revision: number;
   digest: string;
   removed: boolean;
+  closed?: "rule" | "bot";
 }
 
-/** What Xinu Host remembers outside the reach of the daemon: the rules in force, and the grants, keys and devices that have ended. */
+/** What Xinu Host remembers outside the reach of the daemon: the rules in force, the folders that were closed, the refusals for good, and the grants, keys and devices that have ended. remembers: false when it knows keys and no rule was ever kept with them, as after an older version of Xinu Host. */
 export interface PolicyKnown {
+  remembers: boolean;
   rules: KnownRule[];
+  closed: ClosedThing[];
   grants: string[];
   keys: string[];
   devices: string[];
@@ -4001,6 +4025,7 @@ export interface HelperParams {
   "system.device_enrol": DeviceEnrolParams;
   "system.policy_known": Nothing;
   "system.policy_seen": PolicyRule;
+  "system.policy_closed": PolicyClosed;
   "vault.seal": VaultSealParams;
   "vault.put_back": VaultPutBackParams;
   "vault.forget": VaultForgetParams;
@@ -4088,6 +4113,7 @@ export interface HelperResults {
   "system.device_enrol": StoredResult;
   "system.policy_known": PolicyKnown;
   "system.policy_seen": PolicyVerdict;
+  "system.policy_closed": PolicyVerdict;
   "vault.seal": VaultSealResult;
   "vault.put_back": VaultPutBackResult;
   "vault.forget": Done;

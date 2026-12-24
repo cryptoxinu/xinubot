@@ -9,18 +9,33 @@ public struct PolicyRules: Sendable {
   static let runLife = 30 * 24 * 60 * 60 * 1000
   /// How far an epoch may be ahead: a restore gives it the seconds of its time.
   static let epochSkew = 24 * 60 * 60
+  /// How far the end of a signed limit may lie ahead. Limits go by it, so one of next year would shut out all before.
+  static let limitAhead = 15 * 60 * 1000
+  /// A version of the policy goes up one by one. One that leaps, or that is beyond this, was never shown to the owner,
+  /// and would leave no room for those that come.
+  static let topVersion = 1 << 40
+  static let versionLeap = 1 << 20
+  /// What needs no signature is bounded, so that nobody fills the Keychain with it.
+  static let mostClosed = 2000
 
   private let state: StateBox
   public init(state: StateBox) { self.state = state }
 
   public var known: PolicyKnown {
     let state = state.now
+    let ones: [String: HelperState.ClosedOne] = state.closedOnes ?? [:]
     return PolicyKnown(
+      remembers: state.policyRules != nil || state.keys.isEmpty,
       rules: (state.policyRules ?? [:]).sorted { $0.key < $1.key }.map { name, rule in
         let parts = name.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
         return KnownRule(
           kind: String(parts[0]), key: String(parts[1]), epoch: rule.epoch, revision: rule.revision,
-          digest: rule.digest, removed: rule.removed)
+          digest: rule.digest, removed: rule.removed, closed: rule.closed)
+      },
+      closed: ones.sorted { $0.key < $1.key }.map { name, one in
+        let parts = name.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
+        return ClosedThing(
+          kind: .init(rawValue: String(parts[0])), key: String(parts[1]), value: one.value)
       },
       grants: state.revokedGrants.sorted(),
       keys: state.keys.filter { $0.value.state == .retired }.keys.sorted(),
@@ -32,11 +47,17 @@ public struct PolicyRules: Sendable {
     try state.change { state in
       guard let own = state.epoch, let signed = Self.signed(rule, state), signed.epoch >= own,
         signed.epoch <= max(own, Int(now.timeIntervalSince1970) + Self.epochSkew),
-        !(Self.isOfRun(rule.key, rule.kind) && signed.expiresAt < now.millis - Self.runLife)
+        Self.isInRange(rule, signed, state, now)
       else { return .refused }
       let name = "\(rule.kind.rawValue) \(rule.key)"
+      if rule.kind == .denial {
+        state.closedOnes?[name] = nil
+        return .current
+      }
       let before = state.policyRules?[name]
-      if before?.digest == signed.digest { return .current }
+      if let before, before.digest == signed.digest {
+        return before.closed == nil ? .current : .old
+      }
       let isSameEpoch = before?.epoch == signed.epoch
       let limit = now.millis - AuthorityVerifier.margin
       var begun = isSameEpoch ? (before?.begun ?? [:]).filter { $0.value > limit } : [:]
@@ -61,6 +82,45 @@ public struct PolicyRules: Sendable {
     }
   }
 
+  /// Takes away what the owner took away without a signature. Nothing here can open anything, so it asks for none.
+  public func closed(_ p: PolicyClosed, now: Date) throws -> PolicyVerdict.Verdict {
+    try state.change { state in
+      let name = "\(p.kind.rawValue) \(p.key)"
+      if p.kind == .folder || p.kind == .denial {
+        var ones = state.closedOnes ?? [:]
+        if ones[name] != nil { return .current }
+        guard ones.count < Self.mostClosed, p.kind == .folder || p.value != nil
+        else { return .refused }
+        ones[name] = .init(at: now.millis, value: p.kind == .denial ? p.value : nil)
+        state.closedOnes = ones
+        state.policyRules = state.policyRules ?? [:]
+        return .current
+      }
+      var rules = state.policyRules ?? [:]
+      if p.kind == .botPermission, p.key.utf8.suffix(2).elementsEqual(".*".utf8) {
+        // All of a bot at once, so that nobody can take away a single one that holds the bot back.
+        let bot = Array(name.dropLast(1).utf8)
+        for (name, rule) in rules where !rule.removed && name.utf8.starts(with: bot) {
+          rules[name]?.closed = .bot
+        }
+        state.policyRules = rules
+        return .current
+      }
+      if let rule = rules[name] {
+        rules[name]?.closed = rule.closed ?? .rule
+        rules[name]?.removed = false
+      } else {
+        guard rules.values.count(where: { $0.digest.isEmpty }) < Self.mostClosed else {
+          return .refused
+        }
+        rules[name] = .init(
+          epoch: state.epoch ?? 0, revision: 0, digest: "", removed: false, closed: .rule)
+      }
+      state.policyRules = rules
+      return .current
+    }
+  }
+
   /// Forgets the raises of runs that are long over. The health check calls it.
   public func prune(now: Date) throws {
     let limit = now.millis - Self.runLife
@@ -73,6 +133,26 @@ public struct PolicyRules: Sendable {
 
   private static func isOfRun(_ key: String, _ kind: PolicyRule.Kind) -> Bool {
     kind == .limit && key.hasPrefix("run:")
+  }
+
+  private static func isInRange(
+    _ rule: PolicyRule, _ signed: Signed, _ state: HelperState, _ now: Date
+  ) -> Bool {
+    switch rule.kind {
+    case .limit:
+      return signed.expiresAt <= now.millis + limitAhead
+        && !(isOfRun(rule.key, rule.kind) && signed.expiresAt < now.millis - runLife)
+    case .denial:
+      // An older text of the same words is not about this refusal.
+      return signed.expiresAt >= state.closedOnes?["denial \(rule.key)"]?.at ?? 0
+    default:
+      let known = (state.policyRules ?? [:]).filter {
+        !$0.key.hasPrefix("limit ") && $0.value.epoch == signed.epoch
+      }
+      let newest = known.values.map(\.revision).max() ?? 0
+      let version = signed.revision ?? 0
+      return version <= topVersion && version <= newest + versionLeap
+    }
   }
 
   private struct Signed {
@@ -103,9 +183,10 @@ public struct PolicyRules: Sendable {
       else { return nil }
       return made(b.deviceId, b.epoch, b.expiresAt, b.expiresAt)
     case .owner(.policy(let b)):
-      guard let diff = rule.diff, says(diff, rule), b.diffDigest == sha256Hex(diff) else {
-        return nil
-      }
+      guard let diff = rule.diff, b.diffDigest == sha256Hex(diff),
+        rule.kind == .denial ? lifts(diff, rule, state) : says(diff, rule),
+        b.policyVersion < topVersion
+      else { return nil }
       return made(b.deviceId, b.epoch, b.policyVersion + 1, b.expiresAt)
     case .owner(.proposal(let b)):
       guard let diff = rule.diff, begins(diff, rule), b.diffDigest == sha256Hex(diff) else {
@@ -129,6 +210,19 @@ public struct PolicyRules: Sendable {
     if rule.kind == .thingSetting { return rule.key.hasPrefix("skill:") }
     let bot = rule.key.prefix { $0 != "." }
     return rule.kind == .botPermission && diff.utf8.starts(with: "A new bot: \(bot)\n".utf8)
+  }
+
+  /// Whether a line of the signed text takes this refusal back, in the words that the owner reads (`staging.ts`).
+  private static func lifts(_ diff: String, _ rule: PolicyRule, _ state: HelperState) -> Bool {
+    guard rule.value == .null else { return false }
+    // One that is not known here holds nobody back here.
+    guard let one = state.closedOnes?["denial \(rule.key)"]?.value else { return true }
+    let line =
+      "No longer \"Never\": \(one.bot ?? "every bot") may ask again for "
+      + "\(one.tool).\(one.operation) to \(one.subject) (loosens)"
+    return diff.utf8.split(separator: 10, omittingEmptySubsequences: false).contains {
+      $0.elementsEqual(line.utf8)
+    }
   }
 
   /// Whether a line of the signed text puts this rule in force. By bytes: Swift calls two spellings of one character

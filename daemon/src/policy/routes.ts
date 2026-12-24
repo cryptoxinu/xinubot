@@ -26,12 +26,15 @@ import { type PolicyChanges, policyVersion } from './changes.ts';
 import { checkGrant, readGrant } from './grants.ts';
 import { folderPlace } from './registries.ts';
 import type { Renewal } from './renewal.ts';
-import { hostRule } from './host-view.ts';
-import { hostMayApprove, isBroken, itemsInForce, limitKey, noteSigned } from './signed-items.ts';
+import { hostRule, isWidening } from './host-view.ts';
+import { requireHost } from './keys.ts';
+import { findItem, hostMayApprove, isBroken, itemsInForce, limitKey, noteSigned } from './signed-items.ts';
 import type { FoundPlace } from './staging.ts';
 import type { Grants, OwnerAuthority } from './types.ts';
 
 const AUDIT_PAGE = 200;
+/** How far the end of a signed limit may lie ahead, as Xinu Host has it too (`PolicyRules.swift`). */
+const LIMIT_AHEAD_MS = 15 * 60_000;
 
 export interface RouteParts {
   clock: Clock;
@@ -46,6 +49,8 @@ export interface RouteParts {
   signals: () => EngineSignals;
   /** After a confirmed change is stored: the files, and the keys that no longer count, and Xinu Host. */
   confirmed: () => Promise<void>;
+  /** Throws when one of these rules does not count as it was signed, so that nobody reads that it was saved. */
+  counts: (rules: readonly string[]) => void;
 }
 
 type Answer = Record<string, Json>;
@@ -81,12 +86,16 @@ export function mountPolicy(o: RouteParts): void {
   mount<RouteInput<PolicyConfirmRequest>, Answer>('POST /policy/confirm', {
     handle(t, { body }, c) {
       const { authority, grants = [] } = body;
-      if (authority !== undefined) confirmChange(t, o, { authority, grants }, c);
+      let rules: string[] = [];
+      if (authority !== undefined) rules = confirmChange(t, o, { authority, grants }, c);
       else if (grants.length > 0) confirmGrants(t, o, grants, c);
       else throw new XinuError('invalid_argument', 'confirm one change, or the grants of one sheet');
-      return ok({ policyVersion: policyVersion(t) });
+      return ok({ policyVersion: policyVersion(t), rules });
     },
-    after: () => o.confirmed(),
+    async after({ rules }) {
+      await o.confirmed();
+      o.counts(rules as string[]);
+    },
   });
 
   mount<RouteInput<Operation>, Answer>('POST /grants/{id}/revoke', {
@@ -104,9 +113,12 @@ export function mountPolicy(o: RouteParts): void {
       const now = o.clock.now();
       const newest = hostRule(t, 'limit', key);
       const { epoch, expiresAt } = parseSignedBody(body.authority.body, ['limit']);
+      if (expiresAt > now + LIMIT_AHEAD_MS)
+        throw new XinuError('invalid_argument', 'the clock of this device is ahead of the one of the Mac');
       // Limits go by the time of their signature, so one from a slow clock would lie before the one it replaces.
-      if (newest !== null && newest.epoch === epoch && newest.revision > expiresAt)
+      if (newest !== null && newest.epoch === epoch && newest.revision >= expiresAt)
         throw new XinuError('conflict', 'a newer limit was signed already; try it again in a moment');
+      if (!isLower(t, key, ceilingMicro)) requireHost(t);
       noteSigned(t, { kind: 'limit', key, value: { ceilingMicro } }, body.authority.body);
       t.prepare("DELETE FROM policy_items WHERE kind = 'limit' AND key = ? AND state = 'in_force'").run([
         key,
@@ -128,9 +140,10 @@ export function mountPolicy(o: RouteParts): void {
       });
       return ok({ limit: key, ceilingMicro });
     },
-    async after() {
+    async after({ limit }) {
       await o.confirmed();
       o.signals().limitChanged();
+      o.counts([`limit ${limit as string}`]);
     },
   });
 
@@ -198,13 +211,13 @@ function confirmChange(
   o: RouteParts,
   { authority, grants }: { authority: OwnerSigned; grants: readonly SignedAuthority[] },
   c: CallContext,
-): void {
+): string[] {
   if (c.signed?.kind === 'folder') {
     if (grants.length > 0) throw new XinuError('invalid_argument', 'a folder brings no grant');
     o.changes.confirmFolder(t, o.authority.require(c, 'folder', {}), authority);
-    return;
+    return [];
   }
-  o.changes.confirm(t, o.authority.require(c, 'policy', {}), authority, grants);
+  return o.changes.confirm(t, o.authority.require(c, 'policy', {}), authority, grants);
 }
 
 /** Every body of the sheet, or none: a renewal card, or a grant that was asked for in Settings. */
@@ -221,6 +234,16 @@ function confirmGrants(t: Tx, o: RouteParts, grants: readonly SignedAuthority[],
       o.changes.confirmGrant(t, grantId, signed, c.deviceId);
     if (!known) throw new XinuError('not_found', 'no such grant waits for a signature');
   }
+}
+
+/** Whether this limit lets no more out than the one that the owner signed before. */
+function isLower(r: Reader, key: string, ceilingMicro: number): boolean {
+  const item = findItem(r, 'limit', key);
+  if (item === null) return !isWidening(key);
+  const { ceilingMicro: before } = (item.value ?? {}) as { ceilingMicro?: unknown };
+  return (
+    item.trust !== false && item.trust !== 'lapsed' && typeof before === 'number' && ceilingMicro <= before
+  );
 }
 
 /** The key under which the budget reads it. A raise for one run names the run. */
@@ -250,7 +273,7 @@ const WHY: Readonly<Record<string, string>> = {
 function policyOf(r: Reader, changes: PolicyChanges, now: number, sees: (id: string) => boolean): Json {
   const items = itemsInForce(r).map((i) => {
     const { id, kind, key, value, since, revision, trust } = i;
-    const why = WHY[String(trust)] ?? 'signer_or_restore';
+    const why = i.waits === true ? 'not_confirmed' : (WHY[String(trust)] ?? 'signer_or_restore');
     return {
       id,
       kind,

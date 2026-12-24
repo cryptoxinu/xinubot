@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { type RunningProgram, findStop, runningPrograms } from '../../src/commands/stop-program.ts';
 
-const SECOND = '/Applications/Second/Xinu Host.app/Contents/MacOS';
 const account = userInfo().uid;
 const host = (more: Partial<RunningProgram> = {}): RunningProgram => ({
-  ...{ pid: 10, account, startedAt: 500, path: `${SECOND}/Xinu Host` },
+  ...{
+    pid: 10,
+    account,
+    startedAt: 500,
+    path: '/Applications/Second/Xinu Host.app/Contents/MacOS/Xinu Host',
+  },
   ...more,
 });
 
@@ -18,8 +23,10 @@ function folder(t: TestContext) {
   const records = join(data, 'run', 'processes');
   mkdirSync(records, { recursive: true });
   const usual = join(data, 'usual-stop');
+  const app = join(data, 'Büro A', 'Xinu Host.app', 'Contents', 'MacOS');
+  mkdirSync(app, { recursive: true });
   return {
-    usual,
+    ...{ data, usual, app },
     install: () => writeFileSync(usual, ''),
     record: (name: string, text: string) => writeFileSync(join(records, `${name}.json`), text),
     find: (...programs: RunningProgram[]) =>
@@ -34,7 +41,16 @@ test('stop.elsewhere: the Xinu Host that runs is stopped where it lies', async (
   f.install();
   f.record('9', '{'); // one that nobody can read hides no other
   f.record('10', written());
-  assert.equal(await f.find(host({ pid: 3, path: '/bin/sleep' }), host()), `${SECOND}/xinu-stop`);
+  const running = host({ path: join(f.app, 'Xinu Host') });
+  const find = () => f.find(host({ pid: 3, path: '/bin/sleep' }), running);
+  assert.equal(await find(), f.usual, 'its folder was emptied since it was started');
+  writeFileSync(join(f.app, 'xinu-stop'), '');
+  assert.equal(await find(), join(f.app, 'xinu-stop'));
+});
+test('stop.elsewhere: one that is ours and has no Stop anywhere is named', async (t) => {
+  const f = folder(t);
+  f.record('10', written());
+  await assert.rejects(f.find(host()), { message: /in \/Applications\/Second\/Xinu Host\.app is without/ });
 });
 
 test('stop.elsewhere: a program that is only called so is not ours', async (t) => {
@@ -89,3 +105,17 @@ test(
     assert.ok(Math.abs(own.startedAt - (Date.now() / 1000 - process.uptime())) < 5);
   },
 );
+test('stop.elsewhere: a folder is found by its name in any language', { skip }, async (t) => {
+  const f = folder(t);
+  const path = join(realpathSync(f.app), 'Xinu Host');
+  copyFileSync('/bin/sleep', path);
+  const child = spawn(path, ['60'], { stdio: 'ignore' });
+  t.after(() => child.kill('SIGKILL'));
+  await new Promise((resolve, reject) => child.once('spawn', () => resolve(null)).once('error', reject));
+  const [own] = (await runningPrograms()).filter((p) => p.pid === child.pid);
+  assert.equal(own?.path.normalize(), path.normalize());
+  writeFileSync(join(dirname(path), 'xinu-stop'), '');
+  f.record('1', written({ pid: child.pid, startedAt: own?.startedAt }));
+  const found = await findStop({ data: f.data, usual: f.usual });
+  assert.equal(found.normalize(), join(dirname(path), 'xinu-stop').normalize());
+});

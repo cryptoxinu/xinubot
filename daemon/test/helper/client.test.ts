@@ -8,6 +8,7 @@ import { HelperClient, MAX_LINE } from '../../src/helper/client.ts';
 import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { FakeClock, settle } from '../support/fake-clock.ts';
+import { HostMemory } from '../support/host-memory.ts';
 import { FakeHelper, type FakeHelperOptions } from '../support/fake-helper.ts';
 import { codeIs } from '../support/temp-store.ts';
 
@@ -34,6 +35,56 @@ void test('a call that comes before the parts are wired waits for them', async (
   assert.deepEqual(await answer, { ok: true });
 });
 
+/** Speaks to the fake as the daemon does, line by line. */
+async function lines(helper: FakeHelper) {
+  const stream = await helper.transport.open();
+  const answers: JsonObject[] = [];
+  let got = (): void => undefined;
+  stream.on('data', (chunk: Buffer) => {
+    for (const l of chunk.toString().trimEnd().split('\n')) answers.push(JSON.parse(l) as JsonObject);
+    got();
+  });
+  let id = 0;
+  return async (method: string, params: Json) => {
+    const answered = new Promise<void>((resolve) => (got = resolve));
+    stream.write(`${JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params })}\n`);
+    await answered;
+    const answer = answers.at(-1) as { id: number; result?: JsonObject; error?: { data: JsonObject } };
+    assert.equal(answer.id, id, method);
+    return answer;
+  };
+}
+
+void test('fake-parity: the fake remembers rules as Xinu Host does', async () => {
+  interface Script {
+    start: number;
+    epoch: number;
+    keys: { deviceId: string; keyId: string; pub: string }[];
+    cases: {
+      name: string;
+      steps: { method: string; at?: number; params: Json; verdict?: string; known: Json }[];
+    }[];
+  }
+  const { start, epoch, keys, cases } = JSON.parse(
+    readFileSync(join(import.meta.dirname, 'rules.json'), 'utf8'),
+  ) as Script;
+  assert.ok(cases.length > 15);
+  for (const { name, steps } of cases) {
+    const memory = new HostMemory();
+    for (const key of keys) memory.trust(key, epoch);
+    let now = start;
+    memory.now = () => now;
+    const call = await lines(new FakeHelper({ fixtures: {}, memory }));
+    await call('system.health', { schemaVersion: 1 });
+    for (const [i, { method, at, params, verdict, known }] of steps.entries()) {
+      if (at !== undefined) now = start + at;
+      const { result } = await call(method, params);
+      assert.equal(result?.['verdict'], verdict, `${name}, step ${i}`);
+      assert.deepEqual((await call('system.policy_known', {})).result, known, `${name}, step ${i}`);
+    }
+  }
+});
+
 void test('fake-parity: the fake gives the recorded answers', async () => {
   interface Step {
     method: string;
@@ -47,21 +98,10 @@ void test('fake-parity: the fake gives the recorded answers', async () => {
     secrets: Record<string, string>;
     steps: Step[];
   };
-  const helper = new FakeHelper({ fixtures: {}, ...script });
-  const stream = await helper.transport.open();
-  const answers: JsonObject[] = [];
-  let got = (): void => undefined;
-  stream.on('data', (chunk: Buffer) => {
-    for (const l of chunk.toString().trimEnd().split('\n')) answers.push(JSON.parse(l) as JsonObject);
-    got();
-  });
+  const call = await lines(new FakeHelper({ fixtures: {}, ...script }));
   for (const [i, s] of script.steps.entries()) {
-    const answered = new Promise<void>((resolve) => (got = resolve));
-    stream.write(`${JSON.stringify({ jsonrpc: '2.0', id: i, method: s.method, params: s.params })}\n`);
-    await answered;
-    const answer = answers.at(-1) as { id: number; result?: JsonObject; error?: { data: JsonObject } };
+    const answer = await call(s.method, s.params);
     const at = `step ${i}, ${s.method}`;
-    assert.equal(answer.id, i, at);
     if (s.error !== undefined) {
       assert.equal(answer.error?.data['code'], s.error.code, at);
       if (s.error.details !== undefined) assert.deepEqual(answer.error?.data['details'], s.error.details, at);

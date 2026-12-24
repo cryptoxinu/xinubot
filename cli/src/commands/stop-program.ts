@@ -22,7 +22,7 @@ export interface RunningProgram {
 /** Every process of this Mac, as `ps` tells it. */
 export async function runningPrograms(): Promise<RunningProgram[]> {
   const { stdout } = await promisify(execFile)('/bin/ps', ['-axww', '-o', 'pid=,uid=,lstart=,comm='], {
-    env: { TZ: 'UTC', LC_ALL: 'C' },
+    env: { TZ: 'UTC', LC_ALL: 'en_US.UTF-8' },
     maxBuffer: 16 * 1024 * 1024,
   });
   return stdout.split('\n').flatMap((line) => {
@@ -69,12 +69,16 @@ export async function findStop(
   const hosts = programs.filter((p) => p.account === account && p.path.endsWith(HOST));
   const recorded = await recordedHosts(o.data ?? DATA);
   const ours = hosts.find((h) => recorded.some((r) => r.pid === h.pid && r.startedAt === h.startedAt));
-  if (ours !== undefined) return join(dirname(ours.path), 'xinu-stop');
+  // An app can have been moved or replaced since it was started.
+  const beside = ours === undefined ? null : join(dirname(ours.path), 'xinu-stop');
+  if (beside !== null && existsSync(beside)) return beside;
   const usual = o.usual ?? USUAL_STOP;
   if (existsSync(usual)) return usual;
   const [other] = hosts;
   if (other === undefined) throw failed('Xinu Host is not installed on this Mac');
-  const folder = dirname(dirname(dirname(other.path)));
+  const folder = dirname(dirname(dirname((ours ?? other).path)));
+  if (ours !== undefined)
+    throw failed(`the Xinu Host in ${folder} is without its Stop. Nothing was stopped. Use its own menu.`);
   throw failed(
     `a Xinu Host runs from ${folder}, and nothing shows that it is yours. Nothing was stopped. Use its own menu.`,
   );

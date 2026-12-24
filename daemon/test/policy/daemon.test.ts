@@ -133,6 +133,45 @@ test('policy.started: a permission that was taken back just before a kill is tak
   db.close();
 });
 
+test('policy.started: what was closed without a signature, or beside a silent Xinu Host, stays closed', async (t) => {
+  const x = await onThisMac(t);
+  const [local, key] = ['local_only.work', '*/*/web.fetch'];
+  const keep = () => x.phone.change('POST', '/policy/pending', { items: [itemFor(local, true)] });
+  await keep();
+  await sign(x.phone, local, false);
+  assert.equal((await itemOf(x.phone, local))?.value ?? false, false);
+  await sign(x.phone, key, 'allow');
+  await x.kill();
+  const [state, copy] = [join(dataDir(x.root).database, '..'), join(tempRoot(t), 'copy')];
+  cpSync(state, copy, { recursive: true });
+
+  await x.start();
+  const { helper } = x.daemon();
+  helper.hang();
+  // The owner gets the answer although nobody says a word at the Mac.
+  await sign(x.phone, key, 'block');
+  assert.deepEqual(await verdictOf(x.phone, key), ['block', true, undefined]);
+  assert.equal((await keep())['inForce'], true);
+  await assert.rejects(sign(x.phone, key, 'allow'), /policy_blocked|Xinu Host is not answering/);
+  await x.kill();
+
+  await x.start();
+  const { rules } = x.daemon().helper.memory.known();
+  assert.deepEqual(
+    rules.map((r) => [r.key, r.closed, r.removed]),
+    [
+      [key, undefined, false],
+      [local, 'rule', false],
+    ],
+  );
+  await x.kill();
+  rmSync(state, { recursive: true });
+  cpSync(copy, state, { recursive: true });
+  await x.start();
+  assert.deepEqual(await verdictOf(x.phone, key), ['block', false, 'not_the_newest']);
+  assert.equal((await itemOf(x.phone, local))?.value, true);
+});
+
 test('policy.started: a bot acts by what the owner signed last, whatever row lies in the database', async (t) => {
   const post = fakeTool(
     'post',

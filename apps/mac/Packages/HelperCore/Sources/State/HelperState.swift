@@ -1,4 +1,5 @@
 import Foundation
+import XinuProtocol
 
 /// What the helper knows by itself and takes from nobody. It lies in one Keychain item of the app.
 public struct HelperState: Codable, Sendable, Equatable {
@@ -39,6 +40,15 @@ public struct HelperState: Codable, Sendable, Equatable {
     public var removed: Bool
     /// The bodies without a version that were in force here, with their end, so that none of them comes back.
     public var begun: [String: Int]?
+    /// It was taken away without a signature, alone or with its bot, so this body never counts again.
+    public var closed: KnownRule.Closed?
+  }
+
+  /// A folder that was closed, or a "Never" of the owner.
+  public struct ClosedOne: Codable, Sendable, Equatable {
+    /// When this Mac heard of it, in milliseconds.
+    public var at: Int
+    public var value: RefusedForGood?
   }
 
   public var epoch: Int?
@@ -58,8 +68,11 @@ public struct HelperState: Codable, Sendable, Equatable {
   public var lastGood: [String: String] = [:]
   public var bootTime: Int?
 
-  /// The newest that the owner signed for each rule of the policy, by its kind and key.
+  /// The newest that the owner signed for each rule of the policy, by its kind and key. Nil in a state that a version
+  /// without it wrote: whatever was taken back until then is not known here.
   public var policyRules: [String: SignedRule]?
+  /// By kind and id.
+  public var closedOnes: [String: ClosedOne]?
 
   /// Devices revoked at this Mac of which the daemon has not said that it knows.
   public var pendingRevocations: Set<String>?

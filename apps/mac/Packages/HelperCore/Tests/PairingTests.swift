@@ -710,6 +710,28 @@ private struct OfferCase {
     #expect(c.host.state.now.devices[c.app.id] != nil)
   }
 
+  /// The Mac locks while the answer is under way, so the daemon hears the end of an attempt that it has written.
+  @Test func anAnswerThatCrossesTheCancelStillCounts() async throws {
+    let c = try OfferCase()
+    let (mac, clock) = (c.host.mac, c.host.clock)
+    let active = try jsonValue(PairingConfirmed(state: .active))
+    try c.host.daemon.on(.daemonPairingCancel, Done(ok: true))
+    c.host.daemon.on(.daemonPairingConfirm) { [daemon = c.host.daemon] _ in
+      while daemon.params(.daemonPairingCancel).isEmpty { await Task.yield() }
+      return active
+    }
+    let offer = try c.offer()
+    async let answer = c.take(offer)
+    await until { clock.waits(1) }
+    mac.lock()
+    clock.advance(1)
+    guard case .confirmed = await answer else {
+      Issue.record("the daemon has a device that this Mac does not know")
+      return
+    }
+    #expect(c.host.state.now.devices[c.app.id] != nil)
+  }
+
   @Test func theNewDevicesNoIsARefusal() async throws {
     let c = try OfferCase()
     try c.host.daemon.on(.daemonPairingConfirm, PairingConfirmed(state: .declined))

@@ -2,11 +2,11 @@ import type { Mode } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { SPACES, isSpace } from '../bots/names.ts';
 import { primaryKeys } from './bot-items.ts';
-import { FIRST_BOT, isLocalOnlyKey } from './host-view.ts';
+import { FIRST_BOT, MODES, isLocalOnlyKey } from './host-view.ts';
 import { botItemCounts, findItem, signedItem } from './signed-items.ts';
 import type { Setting } from './types.ts';
 
-export { FIRST_BOT, isLocalOnlyKey };
+export { FIRST_BOT, MODES, isLocalOnlyKey };
 
 const SETTINGS: readonly string[] = ['allow', 'always_ask', 'block'];
 export const isSetting = (v: unknown): v is Setting => typeof v === 'string' && SETTINGS.includes(v);
@@ -53,8 +53,6 @@ export function primaryOf(r: Reader): string {
   return signed?.slice(0, -suffix.length) ?? FIRST_BOT;
 }
 
-/** From the least to the most. */
-export const MODES = ['read_only', 'ask', 'run_everything'] as const;
 /** `ask` until the owner signs another. A mode that only takes away needs no signature to hold. */
 export function modeOf(r: Reader, bot: string): Mode {
   const item = findItem(r, 'bot_permission', `${bot}.mode`);

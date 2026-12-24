@@ -212,6 +212,11 @@ export async function policyStart(
         if (o.tools === undefined) h.provide('toolRegistry', new Tools());
       } else h.provide('botList', { list: o.bots ?? (() => BOTS) });
     },
+    reconcile(h) {
+      // The stores of the tests begin as if there were none.
+      if (h.optional('policyHost') !== null) h.store.tx((t) => t.prepare('DELETE FROM host_heard').run());
+      return Promise.resolve();
+    },
   });
   const port = <K extends keyof PortMap>(k: K): PortMap[K] => {
     if (host === null) throw new Error('not started');

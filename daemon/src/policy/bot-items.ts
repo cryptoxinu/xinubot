@@ -20,7 +20,10 @@ export function putBotItems(
   o: { newId: () => string; at: number; deviceId: string; signed: KeptSignature | null },
 ): void {
   for (const { key, value } of items) {
-    dropItem(t, key);
+    if (o.signed !== null) noteSigned(t, { kind: 'bot_permission', key, value }, o.signed.body);
+    t.prepare(
+      "DELETE FROM policy_items WHERE kind = 'bot_permission' AND key = ? AND state = 'in_force'",
+    ).run([key]);
     t.prepare(
       `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
        VALUES (?, 'bot_permission', ?, ?, 'in_force', ?, ?, ?)`,
@@ -28,14 +31,5 @@ export function putBotItems(
       ...[o.newId(), key, JSON.stringify(value), o.deviceId],
       ...[o.signed === null ? null : JSON.stringify(o.signed), o.at],
     ]);
-    if (o.signed !== null) noteSigned(t, { kind: 'bot_permission', key, value }, o.signed.body);
   }
 }
-/** Takes one item of a bot out of force. */
-export const dropItem = (t: Tx, key: string): void => {
-  t.prepare("DELETE FROM policy_items WHERE kind = 'bot_permission' AND key = ?").run([key]);
-};
-/** Takes everything out of force that the owner signed for a bot. A slug has no character that LIKE knows. */
-export const dropBotItems = (t: Tx, slug: string): void => {
-  t.prepare("DELETE FROM policy_items WHERE kind = 'bot_permission' AND key LIKE ? || '.%'").run([slug]);
-};

@@ -159,6 +159,7 @@ export async function wholeDaemon(
       ...o.secrets,
     },
   });
+  mac.memory.now = () => clock.now();
   let link!: HelperLink;
 
   let store!: OpenedStore;

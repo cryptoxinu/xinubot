@@ -214,6 +214,7 @@ export function helperModule(o: {
       const policyHost: PolicyHost = {
         known: () => client.call('system.policy_known', {}),
         seen: async (rule) => (await client.call('system.policy_seen', rule)).verdict,
+        closed: async (what) => (await client.call('system.policy_closed', what)).verdict,
       };
       h.provide('policyHost', policyHost);
       h.provide('secretCarrier', secretCarrier);

@@ -9,6 +9,7 @@ import {
   type Json,
   type JsonObject,
   PROTOCOL_VERSION,
+  type PolicyClosed,
   type PolicyRule,
   type SessionState,
 } from '@xinu/proto';
@@ -290,6 +291,8 @@ export class FakeHelper {
         return this.memory.known() as unknown as Json;
       case 'system.policy_seen':
         return { verdict: this.memory.seen(p as unknown as PolicyRule) };
+      case 'system.policy_closed':
+        return { verdict: this.memory.closed(p as unknown as PolicyClosed) };
       default:
         throw new Refusal('unsupported', `${method} is not in this build`);
     }

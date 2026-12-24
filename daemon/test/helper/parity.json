@@ -3,10 +3,22 @@
   "switches": { "files": true },
   "secrets": { "provider.example": "made-up", "site.acc1.password": "made-up too" },
   "steps": [
-    { "method": "system.notify", "params": { "code": "x", "text": "too early" }, "error": { "code": "conflict" } },
-    { "method": "system.health", "params": { "schemaVersion": 1 }, "result": { "schemaVersion": 1, "epoch": 0 } },
+    {
+      "method": "system.notify",
+      "params": { "code": "x", "text": "too early" },
+      "error": { "code": "conflict" }
+    },
+    {
+      "method": "system.health",
+      "params": { "schemaVersion": 1 },
+      "result": { "schemaVersion": 1, "epoch": 0 }
+    },
     { "method": "system.health", "params": {}, "error": { "code": "invalid_argument" } },
-    { "method": "system.health", "params": { "schemaVersion": 1, "more": 1 }, "error": { "code": "invalid_argument" } },
+    {
+      "method": "system.health",
+      "params": { "schemaVersion": 1, "more": 1 },
+      "error": { "code": "invalid_argument" }
+    },
     { "method": "system.run_script", "params": {}, "error": { "code": "unsupported" } },
     { "method": "daemon.status", "params": {}, "error": { "code": "unsupported" } },
     {
@@ -29,11 +41,31 @@
       "params": { "on": false, "reason": "run", "ttlSeconds": 0 },
       "result": { "active": false }
     },
-    { "method": "system.notify", "params": { "code": "date_near", "text": "a text" }, "result": { "shown": true } },
-    { "method": "system.secret_get", "params": { "name": "provider.example" }, "result": { "value": "made-up" } },
-    { "method": "system.secret_get", "params": { "name": "provider.other" }, "error": { "code": "not_found" } },
-    { "method": "system.secret_get", "params": { "name": "site.acc1.password" }, "error": { "code": "policy_blocked" } },
-    { "method": "system.secret_get", "params": { "name": "anything" }, "error": { "code": "policy_blocked" } },
+    {
+      "method": "system.notify",
+      "params": { "code": "date_near", "text": "a text" },
+      "result": { "shown": true }
+    },
+    {
+      "method": "system.secret_get",
+      "params": { "name": "provider.example" },
+      "result": { "value": "made-up" }
+    },
+    {
+      "method": "system.secret_get",
+      "params": { "name": "provider.other" },
+      "error": { "code": "not_found" }
+    },
+    {
+      "method": "system.secret_get",
+      "params": { "name": "site.acc1.password" },
+      "error": { "code": "policy_blocked" }
+    },
+    {
+      "method": "system.secret_get",
+      "params": { "name": "anything" },
+      "error": { "code": "policy_blocked" }
+    },
     {
       "method": "system.secret_put",
       "params": { "name": "site.acc1.password", "value": "typed" },
@@ -49,7 +81,11 @@
       "params": { "name": "daemon.identity", "value": "another" },
       "error": { "code": "policy_blocked" }
     },
-    { "method": "system.secret_put", "params": { "name": "hook.one", "value": "v" }, "result": { "stored": true } },
+    {
+      "method": "system.secret_put",
+      "params": { "name": "hook.one", "value": "v" },
+      "result": { "stored": true }
+    },
     { "method": "system.secret_get", "params": { "name": "hook.one" }, "result": { "value": "v" } },
     {
       "method": "system.secret_store",
@@ -78,10 +114,22 @@
     },
     { "method": "system.secret_delete", "params": { "name": "hook.one" }, "result": { "deleted": true } },
     { "method": "system.secret_delete", "params": { "name": "hook.one" }, "result": { "deleted": true } },
-    { "method": "system.secret_delete", "params": { "name": "backup.key" }, "error": { "code": "policy_blocked" } },
-    { "method": "system.secret_delete", "params": { "name": "daemon.identity" }, "error": { "code": "policy_blocked" } },
+    {
+      "method": "system.secret_delete",
+      "params": { "name": "backup.key" },
+      "error": { "code": "policy_blocked" }
+    },
+    {
+      "method": "system.secret_delete",
+      "params": { "name": "daemon.identity" },
+      "error": { "code": "policy_blocked" }
+    },
     { "method": "system.local_auth", "params": { "purpose": { "kind": "start" } }, "result": { "ok": true } },
-    { "method": "system.local_auth", "params": { "purpose": { "kind": "other" } }, "error": { "code": "invalid_argument" } },
+    {
+      "method": "system.local_auth",
+      "params": { "purpose": { "kind": "other" } },
+      "error": { "code": "invalid_argument" }
+    },
     { "method": "system.pairing_cancel", "params": { "pairingId": "unknown" }, "result": { "ok": true } },
     { "method": "system.pairing_cancel", "params": {}, "error": { "code": "invalid_argument" } },
     {
@@ -95,7 +143,11 @@
       "params": { "grantId": "grt_01JZ0000000000000000000000" },
       "result": { "recorded": true }
     },
-    { "method": "system.file_place", "params": { "path": "/" }, "result": { "shared": false, "othersRead": false } },
+    {
+      "method": "system.file_place",
+      "params": { "path": "/" },
+      "result": { "shared": false, "othersRead": false }
+    },
     { "method": "system.file_place", "params": { "path": "a.txt" }, "error": { "code": "invalid_argument" } },
     { "method": "system.file_place", "params": {}, "error": { "code": "invalid_argument" } },
     {
@@ -119,12 +171,33 @@
       },
       "result": { "verdict": "refused" }
     },
-    { "method": "system.policy_seen", "params": { "kind": "thing_setting" }, "error": { "code": "invalid_argument" } },
+    {
+      "method": "system.policy_seen",
+      "params": { "kind": "thing_setting" },
+      "error": { "code": "invalid_argument" }
+    },
+    {
+      "method": "system.policy_closed",
+      "params": { "kind": "folder", "key": "fld_1" },
+      "result": { "verdict": "current" }
+    },
+    {
+      "method": "system.policy_closed",
+      "params": { "kind": "denial", "key": "act_1" },
+      "result": { "verdict": "refused" }
+    },
+    {
+      "method": "system.policy_closed",
+      "params": { "kind": "grant", "key": "x" },
+      "error": { "code": "invalid_argument" }
+    },
     {
       "method": "system.policy_known",
       "params": {},
       "result": {
+        "remembers": true,
         "rules": [],
+        "closed": [{ "kind": "folder", "key": "fld_1" }],
         "grants": ["grt_01JZ0000000000000000000000"],
         "keys": ["k"],
         "devices": ["dev_01JZ0000000000000000000000"]
