@@ -19,6 +19,8 @@
     "@ai-sdk/provider": "4.0.41",
     "@xinu/proto": "workspace:*",
     "ajv": "8.20.0",
+    "tree-sitter-bash": "0.25.1",
+    "web-tree-sitter": "0.27.3",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   }
