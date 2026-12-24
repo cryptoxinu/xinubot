@@ -1,0 +1,93 @@
+import XCTest
+
+/// The page "Connections" with a finger, on the whole app and an invented daemon. Each test keeps a picture of what
+/// the owner sees at that step.
+final class ConnectionsUITests: DemoCase {
+  private var look = "light"
+
+  private func shot(_ name: String) { picture("\(look)-connections-\(name)") }
+
+  private func begin(_ more: [String: String] = [:]) {
+    if look == "largest" { app.launchArguments = Self.largestText }
+    start(
+      "scene.connections",
+      ["XINU_FACTS": "0", "XINU_DARK": look == "dark" ? "1" : "0"].merging(more) { $1 })
+  }
+
+  /// What the owner needs to connect one more account: the service, the space, and the page of the service.
+  private func connects() {
+    begin(["XINU_OPEN": "connections"])
+    see("connection.acc_firm")
+    shot("page")
+    reach("service.google")
+    comesToRest("connect.personal")
+    shot("google")
+    tap("connect.personal")
+    comesToRest("connection.done")
+    shot("connected")
+    tap("connection.done")
+    isGone("connection.sheet")
+  }
+
+  /// A list may begin below the edge of the screen.
+  private func reach(_ id: String) {
+    for _ in 0..<12 where !(element(id).exists && element(id).isHittable) { app.swipeUp() }
+    tap(id)
+  }
+
+  func testConnectsInTwoTapsLight() { connects() }
+  func testConnectsInTwoTapsDark() {
+    look = "dark"
+    connects()
+  }
+  func testConnectsInTwoTapsLargest() {
+    look = "largest"
+    connects()
+  }
+
+  /// The card in the talk says that a sign-in was lost, and one tap on it repairs it.
+  func testALostSignInIsRepairedFromItsCard() {
+    begin()
+    open("poppy")
+    see("action.sign_in")
+    shot("card")
+    tap("action.sign_in")
+    comesToRest("connection.done")
+    shot("repaired")
+    tap("connection.done")
+    isGone("connection.sheet")
+  }
+
+  func testPausesAndRemoves() {
+    begin(["XINU_OPEN": "connections"])
+    tap("connection.acc_home")
+    comesToRest("connection.pause")
+    shot("detail")
+    tap("connection.pause")
+    comesToRest("connection.resume")
+    shot("paused")
+    reach("connection.remove")
+    comesToRest("connection.remove_now")
+    shot("remove")
+    tap("connection.remove_now")
+    isGone("connection.sheet")
+    shot("removing")
+  }
+
+  func testAKeyAndASetUp() {
+    begin(["XINU_OPEN": "connections"])
+    reach("service.lists")
+    comesToRest("connect.personal")
+    shot("lists")
+    tap("connect.personal")
+    comesToRest("key.paste")
+    shot("key")
+    pullDown("connection.sheet")
+    reach("service.microsoft")
+    comesToRest("connect.work")
+    shot("microsoft")
+    tap("connect.work")
+    comesToRest("guide.open")
+    shot("guide")
+  }
+}

@@ -46,21 +46,36 @@ public enum SignInModule: CardModule {
     return body
   }
 
+  /// A connection is signed in from here (`SignInPart`). Any other account is at the Mac.
   public static func actions(_ model: SignInCard, _ status: CardStatus) -> [CardAction] {
-    [
-      CardAction(
-        id: "done", title: "Done at the Mac", style: .main,
-        effect: .answer(CardAnswerBody(action: "done_at_mac"))),
-      CardAction(
-        id: "give_up", title: "Not now", effect: .answer(CardAnswerBody(action: "give_up"))),
-    ]
+    let done = CardAction(
+      id: "done", title: "Done at the Mac", style: .main,
+      effect: .answer(CardAnswerBody(action: "done_at_mac")))
+    let later = CardAction(
+      id: "give_up", title: "Not now", effect: .answer(CardAnswerBody(action: "give_up")))
+    return model.name == nil ? [done, later] : [later]
   }
 
-  public static func row(_ model: SignInCard, _ context: CardContext) -> some View {
-    AtTheMac(
-      symbol: "person.badge.key",
-      what: Text("Sign in to \(Text(MarkedText.attributed(model.accountId)).exactly())"),
-      why: Text(words(model.reason)))
+  @ViewBuilder public static func row(_ model: SignInCard, _ context: CardContext) -> some View {
+    if let name = model.name {
+      HStack(alignment: .top, spacing: Space.m) {
+        VaultFace(service: name)
+        VStack(alignment: .leading, spacing: Space.hair) {
+          Text(MarkedText.attributed(name)).exactly().font(Letters.message.medium)
+            .foregroundStyle(Tint.ink)
+          Text(MarkedText.attributed(ConnectionWords.card(model, name))).exactly()
+            .font(Letters.second).foregroundStyle(Tint.text2)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .accessibilityElement(children: .combine)
+    } else {
+      AtTheMac(
+        symbol: "person.badge.key",
+        what: Text("Sign in to \(Text(MarkedText.attributed(model.accountId)).exactly())"),
+        why: Text(words(model.reason)))
+    }
   }
 
   public static func detail(_ model: SignInCard, _ context: CardContext) -> some View {

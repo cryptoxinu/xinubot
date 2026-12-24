@@ -1,0 +1,460 @@
+import Foundation
+import SwiftUI
+import Testing
+import XinuCards
+import XinuCardsTesting
+import XinuDemo
+import XinuProtocol
+import XinuSync
+
+@testable import XinuFeatures
+
+/// The page on a whole app and a daemon that answers as the real one does.
+@MainActor
+struct ConnectionsScene {
+  let demo: Demo
+  let workspace: Workspace
+  let stage: Stage
+  let model: ConnectionsModel
+
+  init(_ rows: [ConnectionView] = []) async throws {
+    (demo, workspace) = try await open(.empty)
+    demo.connections.turn { $0.rows = rows }
+    stage = Stage(host: workspace, catalog: Catalog(registrations))
+    model = ConnectionsModel(host: workspace)
+    await model.load()
+  }
+
+  func flow(_ page: ConnectionFlow.Page, id: AccountId? = nil) -> ConnectionFlow {
+    ConnectionFlow(page, id: id, model: model, stage: stage)
+  }
+
+  func outcome(_ outcome: DemoConnections.Outcome) {
+    demo.connections.turn { $0.outcome = outcome }
+  }
+
+  func asked(_ path: String) async -> [Seen] {
+    await demo.daemon.seen.filter { $0.path.hasSuffix(path) && $0.method != "GET" }
+  }
+}
+
+typealias Seen = FakeDaemon.Seen
+
+@MainActor @Suite struct ConnectionsTests {
+  private typealias Words = ConnectionWords
+
+  // MARK: Words
+
+  /// The table of lane L36, word by word.
+  @Test func everySentenceIsAsAgreed() {
+    let google = DemoConnections.google(.once)
+    #expect(
+      Words.reads(
+        ConnectionCan(reads: ["Read and search mail"], asks: ["Send mail", "Delete mail"]))
+        == "Xinu Bot will read and search mail. It asks you before it does any of this: send mail and delete mail."
+    )
+    #expect(
+      Words.suite(["Mail", "Calendar"])
+        == "Xinu Bot will read your mail and calendar. It asks you before it sends or changes anything."
+    )
+    #expect(Words.connect(to: "work") == "Connect to Work")
+    #expect(Words.connect(to: "personal") == "Connect to Personal")
+    #expect(
+      Words.setup(google)
+        == "Google needs about 15 minutes of set-up once, in Google's developer console. After that, connecting is one sign-in."
+    )
+    #expect(Words.setup(DemoConnections.google(.done)) == nil)
+    var lasting = google
+    lasting.signInLasts = 90
+    #expect(Words.lasts(lasting) == "Google asks you to sign in again about every 90 days.")
+    #expect(Words.step(2, 5, "Press Create.") == "Step 2 of 5. Press Create.")
+    #expect(
+      Words.administrator == "Your administrator has to allow this. Send them this request.")
+    #expect(
+      Words.notAllowed("Google", "Calendar") == "Google did not allow calendar. The rest works.")
+    #expect(
+      Words.notAllowedNow("Google", "Calendar")
+        == "Google did not allow calendar this time. Nothing was changed.")
+    #expect(
+      Words.unknown("Google", "Calendar")
+        == "Xinu Bot could not tell whether Google allows calendar. Calendar stays off.")
+    #expect(Words.more("Google", "Calendar") == "Google can do calendar too.")
+    #expect(
+      Words.partRemoved("Google", "Calendar")
+        == "Calendar removed. Google still lists that access until you remove the whole connection."
+    )
+    #expect(Words.resuming("Google") == "Resuming lets Xinu Bot read Google again.")
+    #expect(Words.chooseOn("Mac") == "Choose on your Mac.")
+    #expect(Words.notFinished == "Not finished. Nothing is connected yet.")
+    #expect(Words.tooLong == "That took too long, so Xinu Bot did not use it.")
+    #expect(Words.finishedOn("phone") == "Finished on your phone.")
+    #expect(Words.onYourMac == "Finish this one on your Mac.")
+    #expect(Words.removing("Google") == "Removing. Ending access at Google.")
+    #expect(Words.connected("a@x.example", "Lunch") == "Connected. a@x.example. Latest: Lunch.")
+    #expect(
+      Words.ahead("Google", "Friday 1 January")
+        == "Google will ask you to sign in again on Friday 1 January. Do it now to avoid a gap.")
+  }
+
+  @Test(arguments: [
+    ("expired", "Google signed Xinu Bot out. Sign in to carry on."),
+    ("revoked", "Access to Google was removed at Google. Sign in to connect again."),
+    ("denied_by_owner", "You cancelled. Nothing was changed."),
+    ("more_access_needed", "Google needs one more permission for this: send mail."),
+    (
+      "admin_must_approve",
+      "Your organisation has to allow Xinu Bot first. Waiting for your administrator."
+    ),
+    ("already_connected", "a@x.example is already connected here."),
+    (
+      "setup_incomplete",
+      "Google only accepts that setup for a@x.example. This account needs its own, once."
+    ),
+    ("client_not_accepted", "Google did not accept Xinu Bot. Nothing was connected."),
+    ("not_supported", "Google cannot be connected from here yet."),
+    (
+      "issuer_changed",
+      "Google changed where it signs people in. Xinu Bot stopped until you have looked."
+    ),
+    ("server_unreachable", "Google has not answered since 9:12. Xinu Bot keeps trying."),
+    ("key_missing", "Google needs a key."),
+    ("key_rejected", "Google did not accept that key."),
+    ("restore_not_proven", "Finish the backup step first. Then connect your accounts."),
+    ("drill_overdue", "Test your backup once by restoring it, then add more accounts."),
+    ("host_permission", "Click Grant once in Xinu Host, at the Mac."),
+  ]) func everyReasonHasItsSentence(reason: String, sentence: String) {
+    var about = Words.About(service: "Google", account: "a@x.example", ask: "send mail")
+    about.since = "9:12"
+    #expect(Words.reason(reason, about) == sentence)
+  }
+
+  @Test func aKeyThatWorksStaysAndSeveralValuesArePlural() {
+    var about = Words.About(service: "Lists")
+    about.keeps = true
+    #expect(
+      Words.reason("key_rejected", about)
+        == "Lists did not accept that key. The old one stays in use.")
+    about.hasEntries = true
+    about.keeps = false
+    #expect(Words.reason("key_rejected", about) == "Lists did not accept these.")
+  }
+
+  @Test func eachChoiceSaysWhereTheAccountGoes() {
+    let row = DemoConnections.connected("acc_1", "a@x.example")
+    var asked = SignInAnswer(status: .pendingIdentity, why: .space, shown: "b@firm.example")
+    var choice = Words.Choice(asked, row: row)
+    #expect(choice.question == "b@firm.example looks like a work account. Where should it go?")
+    #expect([choice.move, choice.keep] == ["Move to Work", "Keep in Personal"])
+
+    // It is connected in Personal already, and was now added to Work.
+    asked.takenIn = "personal"
+    choice = Words.Choice(asked, row: DemoConnections.connected("acc_2", "Google", space: "work"))
+    #expect(
+      choice.question
+        == "b@firm.example is already connected in Personal. Moving it to Work ends that connection and what its bots may do."
+    )
+    #expect([choice.move, choice.keep] == ["Move to Work", "Keep in Personal"])
+
+    choice = Words.Choice(
+      SignInAnswer(status: .pendingIdentity, why: .otherAccount, shown: "b@x.example"), row: row)
+    #expect(
+      choice.question
+        == "That was b@x.example. This connection is a@x.example, and it stays as it is.")
+    #expect([choice.move, choice.keep] == ["Add b@x.example", "Keep only a@x.example"])
+  }
+
+  // MARK: Connecting
+
+  @Test func aSecondLookAtTheWaySaysNoAndNothingChanged() async throws {
+    let scene = try await ConnectionsScene()
+    scene.outcome(.closed)
+    let flow = scene.flow(.service("google"))
+    await flow.connect(to: "personal")
+    #expect(
+      flow.page
+        == .trouble(.init(sentence: "You cancelled. Nothing was changed.", act: .tryAgain)))
+    let finish = try #require(await scene.asked("/oauth/finish").last)
+    #expect(String(decoding: finish.body, as: UTF8.self).contains("access_denied"))
+    #expect(scene.model.connected.isEmpty)
+    #expect(scene.model.unfinished.count == 1)
+  }
+
+  @Test func aPartThatWasTakenOutIsNotAskedFor() async throws {
+    let scene = try await ConnectionsScene()
+    let flow = scene.flow(.service("google"))
+    flow.leftOut = ["google-calendar"]
+    await flow.connect(to: "work")
+    #expect(flow.row?.parts?.map(\.service) == ["gmail"])
+    #expect(flow.row?.canAdd == ["google-calendar"])
+    #expect(flow.row?.space == "work")
+    await flow.add(part: "google-calendar")
+    #expect(flow.row?.parts?.map(\.words) == ["working", "working"])
+  }
+
+  @Test func whatTheServiceLeftOutIsSaidOnce() async throws {
+    let scene = try await ConnectionsScene()
+    scene.outcome(.withoutLastPart)
+    let flow = scene.flow(.service("google"))
+    await flow.connect(to: "personal")
+    #expect(flow.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
+    await scene.model.load()
+    let trouble = try #require(PartTrouble.all(flow).first)
+    #expect(trouble.sentence == "Google did not allow calendar. The rest works.")
+    #expect(trouble.act == "Allow at Google")
+    await trouble.help(flow)
+    #expect(PartTrouble.all(flow).isEmpty)
+  }
+
+  @Test func aGuardLetsNothingBegin() async throws {
+    let scene = try await ConnectionsScene()
+    scene.demo.connections.turn { $0.guardReason = "restore_not_proven" }
+    let flow = scene.flow(.service("google"))
+    await flow.connect(to: "personal")
+    // Nothing leads to Backup before that page is built, so no button says so.
+    #expect(
+      flow.page
+        == .trouble(
+          .init(
+            sentence: "Finish the backup step first. Then connect your accounts.", act: nil)))
+    #expect(await scene.asked("/oauth/start").isEmpty)
+  }
+
+  @Test func theOwnerChoosesBeforeAnythingChanges() async throws {
+    for (choice, space) in [(SignInChoice.move, "work"), (.keep, "personal")] {
+      let scene = try await ConnectionsScene()
+      scene.outcome(.choice(.space, shown: "sam@firm.example", takenIn: nil))
+      let flow = scene.flow(.service("google"))
+      await flow.connect(to: "personal")
+      guard case .choice(let asked) = flow.page else {
+        Issue.record("nothing is asked")
+        return
+      }
+      #expect(asked.shown == "sam@firm.example")
+      #expect(flow.row?.words == .notFinished)
+      await flow.choose(choice)
+      await scene.model.load()
+      #expect(flow.row?.space == space)
+      #expect(flow.row?.words == .working)
+    }
+  }
+
+  @Test func anAdministratorCanBeAskedAndPassedBy() async throws {
+    let scene = try await ConnectionsScene()
+    scene.outcome(.refused("admin_must_approve"))
+    let flow = scene.flow(.service("google"))
+    await flow.connect(to: "work")
+    guard case .trouble(let trouble) = flow.page, case .administrator(let parts) = trouble.act
+    else {
+      Issue.record("no way on")
+      return
+    }
+    #expect(parts.map(\.name) == ["Calendar"])
+    let request = ConnectionWords.request(flow.service, name: flow.name)
+    #expect(request.contains("“Xinu Bot”") && request.contains("read and search mail"))
+    scene.outcome(.granted)
+    await flow.connect(without: parts[0].id)
+    #expect(flow.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
+    await scene.model.load()
+    #expect(flow.row?.parts?.map(\.name) == ["Mail"])
+  }
+
+  @Test func aLostAnswerIsAskedForAgain() async throws {
+    let scene = try await ConnectionsScene()
+    // The daemon stored the sign-in and the phone never heard of it.
+    await scene.demo.daemon.turn { $0.lostRoutes = ["/oauth/finish": 100] }
+    let flow = scene.flow(.service("notes"))
+    async let connecting: Void = flow.connect(to: "personal")
+    try await eventually("the daemon has it") {
+      scene.demo.connections.turn { $0.rows.first?.words == .working }
+    }
+    await connecting
+    #expect(flow.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
+  }
+
+  // MARK: Set-up
+
+  @Test func aGuideGoesOnWhereItWasLeft() async throws {
+    let scene = try await ConnectionsScene()
+    scene.demo.connections.turn { $0.services[0] = DemoConnections.google(.once) }
+    await scene.model.load()
+    let first = scene.flow(.service("google"))
+    await first.connect(to: "personal")
+    #expect(first.page == .guide)
+    #expect(first.row?.step?.n == 1)
+    await first.check()
+    #expect(first.row?.step?.n == 2)
+
+    // On the other device the same step is open.
+    let second = scene.flow(.detail, id: first.id)
+    await second.repair()
+    #expect(second.page == .guide)
+    await second.check()
+    #expect(second.row?.step?.n == 3)
+    await second.check()
+    #expect(second.missing == "Nothing was pasted yet.")
+    // The last step looks by itself, and the sign-in follows without a tap.
+    await second.enter(["client_id": "id", "client_secret": "secret"])
+    #expect(second.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
+    let sent = await scene.asked("/secrets/connector.\(try #require(first.id))")
+    #expect(sent.count == 2)
+  }
+
+  @Test func onlyTheRightFileIsTaken() {
+    let file = #"{"installed":{"client_id":"a.example","client_secret":"s","project_id":"p"}}"#
+    #expect(
+      (try? ClientFile.read(Data(file.utf8)).get())
+        == ["client_id": "a.example", "client_secret": "s"])
+    let web = file.replacingOccurrences(of: "installed", with: "web")
+    #expect(throws: ClientFile.Wrong.web) { try ClientFile.read(Data(web.utf8)).get() }
+    for other in ["", "{}", "[1]", #"{"installed":{"client_id":""}}"#] {
+      #expect(throws: ClientFile.Wrong.another) { try ClientFile.read(Data(other.utf8)).get() }
+    }
+    #expect(throws: ClientFile.Wrong.another) { try ClientFile.read(nil).get() }
+  }
+
+  @Test func aWrongKeyIsSaidAndTheRightOneConnects() async throws {
+    let scene = try await ConnectionsScene()
+    let flow = scene.flow(.service("lists"))
+    await flow.connect(to: "personal")
+    #expect(flow.page == .key)
+    await flow.enter(["key": "bad"])
+    #expect(
+      flow.page
+        == .trouble(.init(sentence: "Lists did not accept that key.", act: .enterKey)))
+    await flow.enter(["key": "good-key"])
+    #expect(flow.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
+  }
+
+  // MARK: What is there
+
+  @Test func oneTapRepairsFromTheCard() async throws {
+    let scene = try await ConnectionsScene([
+      DemoConnections.connected("acc_1", "sam@example.com") {
+        ($0.words, $0.reason, $0.next) = (.needsYou, "expired", .signIn)
+      }
+    ])
+    let card = Samples().card(
+      .signIn(SignInCard(accountId: "acc_1", reason: "expired", name: "Google")))
+    let actions = scene.stage.catalog.actions(card, CardStatus())
+    #expect(actions.map(\.id).sorted() == ["give_up", "sign_in"])
+    let main = try #require(actions.first { $0.id == "sign_in" })
+    await scene.stage.perform(main.effect, card: card)
+    let route = try #require(scene.stage.surface)
+    #expect(route.surface == "connections")
+    #expect(route.parameters == ["account": "acc_1", "repair": "yes"])
+    #expect(scene.stage.catalog.screen(route, scene.stage) != nil)
+
+    let flow = scene.flow(.detail, id: "acc_1")
+    await flow.repair()
+    #expect(flow.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
+    #expect(scene.demo.connections.turn { $0.pages } == 1)
+  }
+
+  /// Any other account is still at the Mac, and this page is not offered for it.
+  @Test func aCardWithoutAConnectionKeepsItsOwnWay() {
+    let card = Samples().card(.signIn(SignInCard(accountId: "someone", reason: "expired")))
+    let actions = Catalog(registrations).actions(card, CardStatus())
+    #expect(actions.map(\.id) == ["done", "give_up"])
+  }
+
+  @Test func pauseIsAtOnceAndResumeIsSigned() async throws {
+    let scene = try await ConnectionsScene([
+      DemoConnections.connected("acc_1", "sam@example.com")
+    ])
+    let flow = scene.flow(.detail, id: "acc_1")
+    await flow.pause()
+    #expect(flow.row?.words == .paused)
+    #expect(ConnectionWords.state(try #require(flow.row), flow).hasPrefix("Paused."))
+
+    await flow.resume()
+    #expect(flow.isDone)
+    // Nothing is resumed before the owner has signed, on the sheet that only the app can show.
+    await scene.model.load()
+    #expect(flow.row?.words == .paused)
+    #expect(scene.stage.signing == nil)
+    flow.closed()
+    try await eventually("the sheet") { scene.stage.signing != nil }
+    guard case .owner(let body)? = scene.stage.signing?.request, case .policy(let policy) = body
+    else {
+      Issue.record("something else is signed")
+      return
+    }
+    #expect(policy.pendingId == "prp_1")
+    try await scene.workspace.submit(body, reason: "Confirm")
+    await scene.model.load()
+    #expect(flow.row?.words == .working)
+  }
+
+  @Test func aPartIsPausedAndRemovedByItself() async throws {
+    let scene = try await ConnectionsScene([
+      DemoConnections.connected("acc_1", "sam@example.com")
+    ])
+    let flow = scene.flow(.detail, id: "acc_1")
+    await flow.pause("acc_1_google-calendar")
+    #expect(flow.row?.words == .working)
+    #expect(flow.row?.parts?.map(\.paused) == [false, true])
+    await flow.remove("acc_1_google-calendar")
+    #expect(
+      flow.page
+        == .said(
+          "Calendar removed. Google still lists that access until you remove the whole connection.")
+    )
+    #expect(flow.row?.parts?.count == 1)
+    await flow.remove(nil)
+    #expect(flow.isDone)
+    #expect(scene.model.connected.first?.words == .removing)
+  }
+
+  /// What another device does is on this one without anybody asking for it.
+  @Test func aChangeElsewhereIsSeen() async throws {
+    let scene = try await ConnectionsScene([
+      DemoConnections.connected("acc_1", "sam@example.com")
+    ])
+    let following = Task { await scene.model.follow() }
+    defer { following.cancel() }
+    try await eventually("the bots") { !scene.model.bots.isEmpty || scene.model.answer != nil }
+    scene.demo.connections.turn {
+      ($0.rows[0].words, $0.rows[0].reason, $0.rows[0].next) = (.needsYou, "expired", .signIn)
+    }
+    try await eventually("the row") {
+      await scene.demo.connections.say("acc_1")
+      return scene.model.connected.first?.words == .needsYou
+    }
+  }
+
+  @Test func onTheOtherDeviceTheChoiceIsNotOffered() async throws {
+    let scene = try await ConnectionsScene([
+      DemoConnections.connected("acc_1", "sam@example.com") {
+        ($0.words, $0.next, $0.on) = (.notFinished, .choose, "Mac")
+      }
+    ])
+    let flow = scene.flow(.detail, id: "acc_1")
+    #expect(ConnectionWords.state(try #require(flow.row), flow) == "Choose on your Mac.")
+  }
+
+  @Test func anEndIsSaidThreeDaysAhead() async throws {
+    let at = { (days: Double) in
+      Int(Date().addingTimeInterval(days * 86_400).timeIntervalSince1970 * 1000)
+    }
+    let scene = try await ConnectionsScene([
+      DemoConnections.connected("acc_1", "a@x.example") {
+        $0.deadlines = [ConnectionDeadline(kind: .grant, at: at(2))]
+      },
+      DemoConnections.connected("acc_2", "b@x.example") {
+        $0.deadlines = [ConnectionDeadline(kind: .grant, at: at(20))]
+      },
+    ])
+    let states = try ["acc_1", "acc_2"].map { id in
+      let flow = scene.flow(.detail, id: id)
+      return ConnectionWords.state(try #require(flow.row), flow)
+    }
+    #expect(states[0].hasPrefix("Google will ask you to sign in again on "))
+    #expect(states[1].hasPrefix("Works."))
+  }
+
+  @Test func aSentenceStaysTheSameForNamesThatShout() {
+    #expect(ConnectionWords.small("SMS and calls") == "SMS and calls")
+    #expect(ConnectionWords.small("Mail") == "mail")
+    #expect(ConnectionWords.small("") == "")
+  }
+}
