@@ -71,8 +71,8 @@
     "ids": [
       "app-shell"
     ],
-    "what": "Tab bar; sidebar and Settings window",
-    "iPhone": "tab bar",
+    "what": "iPhone: the roster is home, with the sheet \"You\" for everything else and no tab bar. Mac: the sidebar, a panel beside the chat, and a Settings window for what has no place in the main window",
+    "iPhone": "roster and \"You\"",
     "mac": "sidebar",
     "why": "The shell belongs to each app"
   }
