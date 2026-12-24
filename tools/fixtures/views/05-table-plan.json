@@ -1,0 +1,76 @@
+{
+  "example": 5,
+  "name": "A table plan",
+  "wish": "Seat eight for the 27th. Kim beside Noor, and keep Tam and Rui apart.",
+  "bot": "juno",
+  "now": "2027-03-20T18:05",
+  "view": {
+    "v": 1,
+    "id": "vw_01JZ0000000000000000000005",
+    "rev": 1,
+    "title": "Dinner on the 27th",
+    "aside": "8 seats",
+    "asOf": 1805565900000,
+    "lead": "room",
+    "blocks": [
+      {
+        "type": "drawing",
+        "id": "room",
+        "shapes": [
+          { "id": "room", "kind": "room", "x": 1, "y": 1, "w": 98, "h": 98 },
+          { "id": "kitchen", "kind": "label", "x": 50, "y": 4, "title": "Kitchen" },
+          { "id": "door", "kind": "door", "x": 74, "y": 99, "x2": 88, "y2": 99, "title": "Door" },
+          { "id": "table", "kind": "table", "x": 27, "y": 40, "w": 46, "h": 25 },
+          { "id": "ilse", "kind": "seat", "x": 35, "y": 28, "title": "Ilse" },
+          { "id": "kim", "kind": "seat", "x": 50, "y": 28, "title": "Kim", "pick": true },
+          { "id": "noor", "kind": "seat", "x": 65, "y": 28, "title": "Noor" },
+          { "id": "tam", "kind": "seat", "x": 82, "y": 52, "title": "Tam" },
+          { "id": "bea", "kind": "seat", "x": 65, "y": 76, "title": "Bea" },
+          { "id": "you", "kind": "seat", "x": 50, "y": 76, "title": "You" },
+          { "id": "ade", "kind": "seat", "x": 35, "y": 76, "title": "Ade" },
+          { "id": "rui", "kind": "seat", "x": 18, "y": 52, "title": "Rui" }
+        ],
+        "means": "Kim has the birthday"
+      },
+      {
+        "type": "choice",
+        "id": "wishes",
+        "kind": "chips",
+        "label": "Wishes",
+        "options": [
+          { "id": "w1", "title": "Kim beside Noor", "state": "kept" },
+          { "id": "w2", "title": "Tam and Rui apart", "state": "kept" },
+          { "id": "w3", "title": "Ilse near the kitchen", "state": "kept" },
+          { "id": "w4", "title": "Ade away from the door", "state": "kept" },
+          { "id": "w5", "title": "You at the long side", "state": "kept" }
+        ]
+      },
+      {
+        "type": "text",
+        "id": "from",
+        "text": "Two are yours. Three come from what Juno remembers: Ilse helps in the kitchen, Ade feels the draught, and you like the long side."
+      },
+      {
+        "type": "list",
+        "id": "notes",
+        "title": "With a note",
+        "lead": "letters",
+        "rows": [
+          { "id": "n1", "letters": "K", "title": "Kim", "detail": "Birthday" },
+          { "id": "n2", "letters": "N", "title": "Noor", "detail": "No fish" },
+          { "id": "n3", "letters": "I", "title": "Ilse", "detail": "Leaves at ten" },
+          { "id": "n4", "letters": "A", "title": "Ade", "detail": "Brings the cake" }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "shuffle",
+        "label": "Shuffle",
+        "role": "quiet",
+        "does": { "local": { "op": "shuffle", "block": "room" } }
+      },
+      { "id": "open", "label": "Open", "role": "soft", "does": { "local": { "op": "open" } } }
+    ]
+  }
+}
