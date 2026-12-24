@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { registerFloor } from '../../src/policy/index.ts';
+import { type Ask, registerFloor, term } from '../../src/policy/index.ts';
 import { FLOOR_CONDITIONS, signedAheadCovers } from '../../src/policy/floor.data.ts';
 import { listFacts, listFloors, registerFacts } from '../../src/policy/registries.ts';
 import type { ProposedAction, Risk } from '../../src/policy/types.ts';
@@ -28,8 +28,8 @@ test('policy.floor', async (t) => {
     ['new_bot', 'floor.new_bot'],
     ['enable_script', 'floor.enable_script'],
     ['install_extension', 'floor.install_extension'],
-    ['bulk_or_permanent_delete', 'floor.bulk_or_permanent_delete'],
-    ['shell_floor', 'floor.shell_floor'],
+    ['bulk_trash', 'floor.bulk_trash'],
+    ['permanent_delete', 'floor.permanent_delete'],
     ['lint_failed_twice', 'floor.lint_failed_twice'],
     ['desktop_commit', 'floor.desktop_commit'],
   ];
@@ -96,7 +96,7 @@ test('policy.floor', async (t) => {
 
   await t.test('it holds for actions that are no message', async (t) => {
     const { judge } = await table(t);
-    for (const call of [write({ risks: ['bulk_or_permanent_delete'] }), other({ risks: ['shell_floor'] })])
+    for (const call of [write({ risks: ['bulk_trash'] }), other({ risks: ['permanent_delete'] })])
       assert.deepEqual((await judge(call, NO_LABELS, EVERYTHING)).floor, true);
   });
 
@@ -170,16 +170,16 @@ test('contacts.first_and_fifth', async (t) => {
 });
 
 test('floor.registered', async (t) => {
-  const state = { reason: null as string | null, throws: false, saw: [] as ProposedAction[] };
+  const state = { asks: [] as readonly Ask[], throws: false, saw: [] as ProposedAction[] };
   const wire = (): void => {
     registerFloor('fixture_send', 'send', 'slack', (a) => {
       state.saw.push(a);
       if (state.throws) throw new Error('no answer');
       // What a rule does to its copy reaches nobody.
       a.payload.fill(0);
-      return state.reason;
+      return state.asks;
     });
-    registerFloor('mcp:*', '*', null, () => state.reason);
+    registerFloor('mcp:*', '*', null, () => state.asks);
   };
 
   await t.test('in every mode, attended or not, under a grant for exactly that', async (t) => {
@@ -187,13 +187,13 @@ test('floor.registered', async (t) => {
     const call = send(post(p.slack));
     grantFor(p, call);
     grantFor(p, mcp(p.server));
-    state.reason = 'group_text';
+    state.asks = [term('group')];
     for (const mode of ['ask', 'run_everything'])
       for (const attended of [0, 1])
         for (const c of [call, mcp(p.server)]) {
           const d = await judge(c, NO_LABELS, { mode, attended });
           assert.deepEqual([d.answer, d.floor, d.choices], ['ask', true, ['once', 'deny']]);
-          assert.ok(ruleIds(d).includes('floor.group_text'));
+          assert.ok(ruleIds(d).includes('floor.group'));
         }
     assert.deepEqual(state.saw.at(-1)?.run, {
       ...{ bot: 'primary', space: 'work', source: 'owner', attended: true, mode: 'run_everything' },
@@ -205,10 +205,10 @@ test('floor.registered', async (t) => {
     assert.ok(ruleIds(await judge(call)).includes('floor.error'));
     state.throws = false;
     for (const odd of ['Words from a page', '', 'x'.repeat(100)]) {
-      state.reason = odd;
+      state.asks = [{ list: 'term', condition: odd } as unknown as Ask];
       assert.ok(ruleIds(await judge(call)).includes('floor.error'), odd);
     }
-    state.reason = null;
+    state.asks = [];
     assert.equal((await judge(call)).answer, 'allow');
   });
 
@@ -218,15 +218,15 @@ test('floor.registered', async (t) => {
     const w = await p.atWork();
     const call = send(post(p.slack));
     const grant = grantFor(p, call);
-    state.reason = null;
+    state.asks = [];
     const { action, decision } = await p.propose(w.ctx, call);
     assert.equal(decision.grantId, grant);
-    state.reason = 'group_text';
+    state.asks = [term('group')];
     assert.equal(reasonOf(await settled(() => p.send(w.ctx, action?.id ?? ''))), 'needs_approval');
     assert.deepEqual([p.service.done, p.grantRow(grant).uses], [[], 0]);
     const [card] = p.cards('approval');
     assert.deepEqual([card?.body['floor'], card?.body['choices']], [true, ['once', 'deny']]);
-    state.reason = null;
+    state.asks = [];
   });
 });
 
@@ -236,7 +236,7 @@ test('registry.list', async (t) => {
   assert.deepEqual(listFloors(), []);
   await t.test('names each with its module', async (t) => {
     await policyStart(t, {
-      wire: () => registerFloor('draft_message', 'send', 'telegram', () => 'telegram'),
+      wire: () => registerFloor('draft_message', 'send', 'telegram', () => [term('text')]),
     });
     assert.deepEqual(listFloors(), [
       { tool: 'draft_message', operation: 'send', kind: 'telegram', module: 'fakes' },
@@ -260,7 +260,7 @@ test('registry.closed', async (t) => {
   const { registerSubjectRule, setUnattendedGate } = await import('../../src/policy/registries.ts');
   const { cardAnswers } = await import('../../src/gateway/ports.ts');
   const late: Record<string, () => void> = {
-    floor: () => registerFloor('x', 'y', null, () => null),
+    floor: () => registerFloor('x', 'y', null, () => []),
     subject: () => registerSubjectRule('x', 'y', null, () => []),
     gated: () => registerHelperGated('x', 'y', null),
     limit: () => registerGrantLimit('x', 'y', () => null),
