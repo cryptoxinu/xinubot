@@ -54,13 +54,16 @@ Only these. Do not load the rest of the plan.
 `AgentRuntime` is as in contracts section 7, one instance per session.
 ```ts
 interface SessionSpec { threadId: string; sessionId: string; bot: string; space: string; prefix: Prefix;
-  history: CanonicalMessage[]; chain: ModelRef[]; tools: ToolExecutor }
+  history: CanonicalMessage[]; chain: ModelRef[]; tools: ToolExecutor;
+  vision?: ModelRef[] }                                                      // asked first when a picture is shown, L40
 interface SessionHandle { sessionId: string; resumed: boolean }              // sessionId is sessions.id
 interface TurnInput { runId: string; volatile: string; messages: CanonicalMessage[]; attended: boolean }
 type RuntimeEvent =
   | { type: 'text'; index: number; text: string; done: boolean }
   | { type: 'tool'; callId: string; name: string; phase: 'started' | 'finished'; summary: string }
   | { type: 'usage'; ref: ModelRef; usage: TokenUsage; costMicro: number }
+  | { type: 'answered'; ref: ModelRef; passed: Skipped[]; seen: boolean;     // who made the step that was kept, L40;
+      background?: true }                                                    // or worked beside it, for a compaction
   | { type: 'waiting'; needs: Needs; stepId: string; ref: string; expiresAt: number }   // ref: runs.wait_ref
   | { type: 'done'; reason: 'end' | 'interrupted' | 'error'; error?: ErrorBody };
 

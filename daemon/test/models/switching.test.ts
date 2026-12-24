@@ -139,7 +139,8 @@ test('switch.exhausted: a profile is back when its own hold and that of its vend
     fails({ code: 'provider_capacity' }),
     fails({ code: 'provider_capacity', status: 529, retryAfterMs: 9 * MINUTE }),
   ]);
-  const second = lab.profile('one', 'anthropic', { models: [settings('strong')] });
+  const second = lab.profile('one', 'anthropic', { models: [settings('strong')], allowance: 'own' });
+  lab.name(lab.first, 'team');
   await lab.ready();
   const e = errorOf(await lab.ask({ chain: [at(ONE, lab.first), at(ONE, second)] }));
   assert.deepEqual(
@@ -178,7 +179,8 @@ test('switch.long_reset: a stated time holds in full, over 32 days and after a r
 
 test('switch.profiles: explicit refs in order take over from each other, and each one passed over says why', async (t) => {
   const lab = await twoProviders(t, [fails({ code: 'provider_quota' }), says('second')]);
-  const second = lab.profile('one', 'anthropic', { models: [settings('strong')] });
+  const second = lab.profile('one', 'anthropic', { models: [settings('strong')], allowance: 'own' });
+  lab.name(lab.first, 'team');
   const off = lab.profile('one', 'anthropic', { models: [settings('strong')], paused: true });
   const small = lab.profile('one', 'anthropic', { models: [settings('other')] });
   await lab.ready(4);
