@@ -97,6 +97,7 @@
   "tools": [
     "calendar",
     "draft_message",
+    "files_write",
     "mail"
   ]
 }

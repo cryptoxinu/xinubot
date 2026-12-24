@@ -242,6 +242,14 @@ test('packages: a new one is asked about by name, each time until it is known', 
     assert.equal(x.actionOf(c).state, 'failed');
     await w.end();
   });
+  await t.test('a script that came with a skill is told with the skill', async () => {
+    const w = await x.p.atWork();
+    await write(x, w, 'skills/shared.tidy/go.sh', 'echo one\n');
+    const c = await run(x, w, 'bash skills/shared.tidy/go.sh; pip3 install new==2.0');
+    assert.deepEqual(x.actionOf(c).target['skills'], ['shared.tidy']);
+    x.p.decide(x.actionOf(c).id, 'deny');
+    await w.end();
+  });
 });
 
 test('output-redaction: a secret that a command prints is kept nowhere', ON_MAC, async (t) => {

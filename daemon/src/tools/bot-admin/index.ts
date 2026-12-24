@@ -2,7 +2,7 @@ import type { BotRecipe, JsonObject, Labels } from '@xinu/proto';
 import { readBot, writeBot } from '../../bots/bot-file.ts';
 import type { Edits } from '../../bots/edits.ts';
 import { draftOfFiles } from '../../bots/file-proposals.ts';
-import { spacesOfFiles } from '../../bots/file-spaces.ts';
+import { spacesOfFiles, spacesOfName } from '../../bots/file-spaces.ts';
 import { frontOf } from '../../bots/front-matter.ts';
 import { originsOf } from '../../bots/home-log.ts';
 import { type HomeKind, kindOf, requirePath } from '../../bots/home-paths.ts';
@@ -26,7 +26,7 @@ import type { Action } from '../../engine/types.ts';
 import type { Workspace } from '../../engine/workspace.ts';
 import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
-import { isFromOutside, labelsOfText } from '../../bots/text-origin.ts';
+import { isFromOutside, isStrangers, labelsOfText } from '../../bots/text-origin.ts';
 import type { PolicyChanges } from '../../policy/changes.ts';
 import { registerFacts } from '../../policy/index.ts';
 import { names } from '../../policy/settings.ts';
@@ -62,7 +62,10 @@ const CREATE = {
     slug: { ...text(64), description: 'Short name of the new bot: small letters, digits and -' },
     spaces: { ...names64, minItems: 1, maxItems: 2, description: 'work, personal or both' },
     starter: { type: 'string', enum: starters(), description: 'A bot that ships with this program' },
-    recipeBlob: { ...text(64), description: 'SHA-256 of a recipe file attached in this chat' },
+    recipeBlob: {
+      ...text(64),
+      description: 'SHA-256 of a recipe file that is in this chat, attached or on a file card',
+    },
     name: text(40),
     role: { ...text(100), description: 'One line on what it is for' },
     soul: text(2000),
@@ -285,7 +288,9 @@ export function botAdmin(o: BotAdminParts): Tool {
       const found = files.includes(path) ? textIn(path) : null;
       if (found === null)
         throw new XinuError('not_found', 'there is no such file for this chat', { field: 'path' });
-      const outside = isFromOutside(r, o.repo, path, found) || hasForeignLine(kindOf(path), found);
+      const isTheirs =
+        kindOf(path) === 'skill' ? isStrangers(r, o.repo, path) : isFromOutside(r, o.repo, path, found);
+      const outside = isTheirs || hasForeignLine(kindOf(path), found);
       const labels = labelsOfText({ outside, space: ctx.space });
       return answer(
         { bot: slug, path: path.slice(root.length), commit: commitOf(path), text: found },
@@ -441,7 +446,9 @@ const SUMMARY: Partial<Record<string, string>> = {
  */
 function isReadIn(r: Reader, o: BotAdminParts, path: string, now: string, space: string): boolean {
   const kind = kindOf(path);
-  if (kind === 'soul' || kind === 'bot' || kind === 'skill') return true;
+  if (kind === 'soul' || kind === 'bot') return true;
+  if (kind === 'skill')
+    return spacesOfName(r, { home: o.repo, roster: o.roster }, path)?.includes(space) ?? true;
   if (kind === 'memory') return path.endsWith(`/memory/${space}/MEMORY.md`);
   if (kind === 'note') return spaceOfNote(now) === space;
   if (kind !== 'automation') return false;
@@ -470,7 +477,9 @@ const isAttached = (r: Reader, threadId: string, sha: string): boolean =>
   r
     .prepare(
       `SELECT 1 FROM messages m, json_each(m.blocks) b
-       WHERE m.thread_id = ? AND json_extract(b.value, '$.blob') = ? LIMIT 1`,
+       WHERE m.thread_id = ?1 AND json_extract(b.value, '$.blob') = ?2
+       UNION ALL
+       SELECT 1 FROM cards WHERE thread_id = ?1 AND kind = 'file' AND json_extract(body, '$.blob') = ?2 LIMIT 1`,
     )
     .get([threadId, sha]) !== undefined;
 

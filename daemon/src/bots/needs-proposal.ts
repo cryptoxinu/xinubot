@@ -50,7 +50,8 @@ export function needsKey(kind: ProposalKind, change: Json): boolean {
     return isGone && (of === 'soul' || of === 'bot' || (of === 'voice' && path.endsWith('/CARD.md')));
   });
 }
-const isScript = (path: string): boolean => /\/scripts\//.test(path) || !READ_ONLY.test(path);
+/** Whether a file of a skill is one that could be run. */
+export const isScript = (path: string): boolean => /\/scripts\//.test(path) || !READ_ONLY.test(path);
 function filesIn(change: Json): { path: string; isGone: boolean }[] {
   const files =
     typeof change === 'object' && change !== null && !Array.isArray(change) ? change['files'] : null;
