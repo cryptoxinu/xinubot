@@ -57,7 +57,10 @@ export function mountAccounts(o: { connections: () => Connections; store: () => 
   function noted<B extends { clientOpId: string }>(route: RouteId, q: RouteInput<B>, c: CallContext): By {
     const by = { deviceId: c.deviceId, clientOpId: q.body.clientOpId };
     const accountId = idOf(q);
-    o.store().setOp({ ...by, route }, { status: 'begun', accountId, generation: all().generationOf(accountId) });
+    o.store().setOp(
+      { ...by, route },
+      { status: 'begun', accountId, generation: all().generationOf(accountId) },
+    );
     return by;
   }
   const over = (): never => {
