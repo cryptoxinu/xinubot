@@ -380,7 +380,8 @@ desktop at a time.
 ## 4. Spaces, memory and deletion
 
 **R-040. Memory is per bot and space.** A bot that works in two spaces has `bots/<bot>/memory/<space>/MEMORY.md` in
-each. Fact scopes are `owner`, `space:<space>`, `bot:<bot>@<space>` and `thread:<id>`; `facts` and `chunks` gain
+each. Fact scopes are `owner`, `space:<space>`, `bot:<bot>@<space>` and `thread:<id>`; which one a thing gets follows from
+what it is, and a row of a space names the bots that are shown it (R-291, R-292); `facts` and `chunks` gain
 `space`, `labels` and (facts) `sensitivity`. A thread has one space for its whole life. To move to the other space the
 bot opens a thread there or hands off; content carried across is a floor prompt. `task.handoff` takes
 `forwardMessageId`: a hand-off that carries only the owner's own message, copied by code, is not a crossing. Anything
@@ -1109,17 +1110,21 @@ Entries of the shipped directory carry the project's own descriptions and typed 
 added by address the vendor's text is data: `tool_search` returns it labelled `untrusted`, and the whole schema is
 pinned by digest.
 
-**R-116. What memory may believe.** A fact is written at once only from an affirmative statement of the owner whose
-subject, predicate, scope, polarity and value the words support. A question, a denial, a guess, a value that only
-matches, or anything from an `untrusted` session is a proposal. A proposal that contradicts a fact in force needs
-`confirmReplace`, edited or not. When a recall matches an open proposal, the answer carries it in one line with "keep"
-and "drop". The Monday card shows at most ten, the most often wanted first, and a proposal no recall wanted for 30 days
-closes by itself.
+**R-116. What memory may believe.** A row is written at once, with origin `owner`, from what the owner typed or spoke,
+when its value stands word for word in those words. In doubt it is kept: a guess is kept and marked as unsure, and
+never replaces a value the owner was sure of; a question states nothing. Nothing that came from outside text, and
+nothing a model inferred, is a row in force: it is a proposal, shown in one line under an answer whose recall matched
+it, with "keep" and "drop", and one that no recall wanted for 30 days closes by itself. A proposal that contradicts a
+fact in force needs `confirmReplace`, edited or not. The owner is asked in one case only: a statement of theirs, in a
+conversation that has read outside text, that would replace what they said before (R-305). There is no weekly list.
+(Amended by R-305: the first text believed at once only what named subject and predicate itself, made a proposal of
+everything said in an `untrusted` session, and showed ten proposals each Monday.)
 
 **R-117. A day that costs what it should.** (a) The owner's next message in a thread whose last request is more than 30
 minutes old starts a new session: the prefix, the thread's digest (at most 1,500 tokens, with the labels of its sources)
-and the last two exchanges word for word; `session_search` reaches the rest. Between turns compaction starts at 40,000
-tokens, within a run at 90,000. (b) Starter bots talk with the provider's middle model, write messages to other people
+and the last two exchanges word for word; recall and `session_search` reach the rest. Code puts that digest together
+from rows, and no model writes an earlier digest or log again (R-297). Between turns compaction starts at 40,000
+tokens, within a run at 90,000, or at 70 percent of a window under 200,000 (R-302). (b) Starter bots talk with the provider's middle model, write messages to other people
 with the strongest one the owner has, and use the cheapest suitable one in the background. The thread header offers "Use
 the stronger model" for one thread or one bot and says what that does to the cost of a day. (c) The gates measure a day,
 not only a warm trace: a ten-turn trace with 20-minute gaps after turns 3 and 7 costs at most 1.5 times the warm one,
@@ -1777,3 +1782,200 @@ once at the Mac. `docs/operations/loss-export-retirement.md` is the one page to 
 the host or one provider key is lost, how to restore, how to export and how to retire an installation, and which copies
 it cannot delete. Xinu Host prints the second with the current names and no values, and it is kept apart from the
 recovery key.
+
+## 21. Rules from the memory bake-off
+
+Spike E8 measured how memory is searched, what stands in front of a model over half a year, and how much context each
+model should get (`lanes/E8-memory-retrieval.md`, with a scope study added by the designer). These rules turn the result
+into the plan. The owner's words on it are the standard: what matters is kept by itself and found again, bots of one
+space share what is about the person, and nothing runs while nothing happens. Where a figure of E8 carried too little, the
+rule takes the smaller step and names what would settle it. Each rule names its test; the tests are in L12 unless a
+lane is named. Decisions D09, D39 and D95 to D97 give the reasons.
+
+**R-290. Memory is searched by words and by vectors, and never waits for either.** One index holds facts, note chunks,
+journal lines and the rounds of chats. A search runs the full-text query of L12 rule 14 and a scan of the vectors of
+one small local model, and joins the two lists by rank. The scopes a bot may read and "not named by a tombstone" are
+conditions of both searches, never a filter after them. Vectors get 120 of the 150 ms a recall may take; when they are
+late, missing or of another model, the words answer alone, and `<recall unavailable/>` stands only when both fail. No
+vector database, no reranker and no cloud embedding: every text is embedded on the host, for every space, "This Mac
+only" included. This replaces "no vectors at launch" (D09). Tests: `recall.hybrid`, `recall.fallback`,
+`recall.scope_before_rank`.
+
+**R-291. Where a remembered thing belongs is decided by what it is.** The call that writes a row anyway also says what
+the thing is about, at no further request. About the person, their people, plans, decisions, promises, dates and tastes:
+`space:<space>`, known to every bot of that space. About this bot's own job, tone or running task, or something between
+the owner and this bot alone: `bot:<bot>@<space>`. About one piece of work: `thread:<id>`. Code then applies what code
+can know and the model cannot overrule: the space is the thread's and never another; `owner`, for both spaces, only for
+a predicate marked `everywhere` and never for a sensitive value; a sensitive thing stays with the bot that was told
+(R-292); the owner's own words "only you" and "tell everyone" win over everything. Without an answer of the model a
+thing that is not sensitive is known in the space, because the measurement shows that not knowing costs far more than
+knowing: the right thing was in front of another bot in 19 percent of the cases as planned and in 76 when shared (E8).
+This replaces the unmarked statement that stays with one bot (L12 rule 20 as first written) and the proposal that
+offered it to the space. Tests: `scope.place`, and the scope set in L12's gate.
+
+**R-292. A sensitive thing stays with the bot that was told, and travels by the owner alone.** A row of the space has
+`known_to`: empty for every bot of the space, or the bots that are shown it. A sensitive row (health, money, identity
+numbers, home addresses, other people's personal details) starts with the one bot that was told. Other bots of the space
+are shown nothing of it, in no block, tool result or search. It reaches a further bot only by an act of the owner: the
+owner tells that bot the same thing; the owner says "tell everyone" or sets it in the app; or a **clear need**, which
+code tests and no model can state: the run began with a message the owner typed or spoke to that bot and the owner
+waits for the answer, that message names the row's predicate or a synonym of it, the context has read no text from
+outside, and the owner has not set who knows the row. Then that bot is shown the value and added to `known_to`, and one
+line written by code under the answer says so and offers undo. A model's own search, an unattended run, a consult or a
+hand-off, and a name without the predicate are no need. A run that another bot started reads only what both bots may
+read, so asking a colleague is no way round. Where the need fails only because the context has read outside text, the
+bot is shown one line without the value: which bot holds it, and that a fresh conversation will show it. Sensitive
+values are never in scope `owner`, never in an always-loaded file and never on a wiki page, as before (R-025). Tests:
+`audience.sensitive`, `audience.need`, `audience.consult`, ST-195.
+
+**R-293. Who knows a thing can change, and the owner sees and steers it.** `known_to` changes only through one function
+with an audit row that names the cause: the owner's words, the owner's tap, told again, a clear need, or a bot that was
+removed. What the owner set, no rule changes afterwards. Narrowing takes effect at the other bots' next turn and at
+their next session for what a prefix holds; what a bot already said in a chat stays said, and the line under the answer
+says so. In both apps each bot has "What it knows about you": by day, each thing with the message it came from and who
+knows it; "this bot", "all bots" and "forget" are one tap each, with undo; the owner can add a thing by hand and search.
+In chat the plain words do the same: "only you", "tell everyone", "forget that", "what do you know about ...". No
+question is put to the owner for a single fact. When the owner has made the same change three times for one kind of
+sensitive thing in a space, one proposal offers to make it the rule for that kind (`spaces/<space>/sharing.yaml`,
+readable, under git, changed by the owner only): a pattern becomes a visible preference and never a hidden one. One
+subject and predicate has one value in force in a space, whoever knows it: a newer statement of the owner replaces it
+for every bot that knows it, the old value stays as history, and each live session that still shows the old one is
+given the new one at its next turn (L12 rule 11). Tests: `audience.moves`, `audience.sticky`, `audience.teaches`,
+`memory.correction`.
+
+**R-294. Known is not shown.** A shared row reaches a bot only when it matters to what is being said. Recall runs on
+every turn except a bare acknowledgement, an answer to an open card and a run without new input, and shows an item only
+when it holds a known name or one of the two rarest words of the message, or its vector is nearer than the floor (0.40,
+a setting); the fact of the ledger for the asked subject and predicate is exempt. So a bot for one subject does not
+bring up another unasked. The sheet of who the owner is, `owner/PROFILE.md` with the standing rules, is always present
+and common to all bots, as before; nothing else of memory is always loaded by code. A preference that recall brought to
+two or more bots in five or more sessions within 30 days is offered once for that sheet, in the owner's own words. A
+bot knows whom to ask from the roster line of each bot in its space (L11) and asks with `consult_bot`. Not taken from
+E8: a core that code fills with the newest decisions. It gained 2 to 4 points in a simulation, would show every bot
+every decision, and would put text that a model sorted into the files that only the owner writes. Tests:
+`recall.quiet`, the scope set's "unrelated rows in front".
+
+**R-295. Decisions, promises and preferences are rows of their own kind.** `facts.kind` is `fact`, `decision`,
+`promise` or `preference`. A decision carries its reason, a promise who made it, a due date where one was said, and
+whether it is open. They are written by the same pass as any fact (R-305) and by nothing else. **Evidence:** the stored
+value, and a reason, stand word for word in a message of the session, which the row names; code drops a row whose words
+it cannot find, so no model can invent one. A promise the bot made is a row of origin `agent` from the bot's own message.
+**Corrections:** as for facts: a newer statement of the owner on the same subject replaces the row and the old one is
+history. **Open and closed:** a promise closes by the owner's words or tap, or when the task that L14 made from it is
+done; a closed one leaves the kept places of R-296. **Contradiction:** one row in force for a key; a row from anything
+but the owner's own words that contradicts one in force is a proposal with `contradicts` and changes nothing.
+**A false row from a misleading mail** is kept out by origin and by the word-for-word rule together: text that came
+from outside is never the evidence of a row in force, a value the owner did not type or speak never becomes one, and
+when the owner does type it in a conversation that has read outside text and it would replace what the owner said
+before, it waits for one "Replace?" (R-305). Tests: `rows.evidence`, `rows.kinds`, `rows.closed`, ST-196.
+
+**R-296. The recall block holds ten items, five of them kept for what must not be crowded out.** At most 10 items and
+900 tokens. Up to five places belong to decisions in force, open promises and preferences, searched among themselves on
+what the message names; the rest to facts, notes, journal lines and rounds of this same thread that the open session no
+longer holds. A round is one message of the owner with the bot's answer, at most 1,200 characters, and none from a run
+that had read outside text enters a block by itself. In E8 the kept places lifted the right thing in front from 69 to
+84 percent of 1,895 moments for 2 percent more money; that figure assumes a writer that notes nine lines in ten, so the
+gate is the lane's own story with a real writer. This replaces six items. Tests: `recall.block_golden`,
+`recall.kept_places`, the continuity story in L12's gate.
+
+**R-297. Notes are added to by code and never written again by a model.** The digest a session opens with is put
+together by code: the open promises, the decisions in force with their reasons, the exact identifiers and the changed
+preferences of that thread, each with its date, then the newest journal lines, within 1,500 tokens. A model adds rows
+and journal lines for what is new and is never given an earlier digest or log to shorten. The observation log of a
+compaction grows in the same way (L05 rule 30). A small local model writes neither: asked to write its notes again it
+kept 35 percent of the planted statements, and 59 when it only added. This amends R-117 (a) and D39; the quiet half
+hour and the 1,500 tokens stay. Tests: `digest.by_code`, and in L05 `compaction.append_only`.
+
+**R-298. Vectors are content.** Part of a text can be worked out from its vector, so a vector is treated as the row it
+was made from: same space, same labels, same sensitivity, and marked `content` in the inventory. A purge deletes the
+vectors of an item in the transaction that deletes the item, and step 6 looks for any that are left. A forgotten item
+is excluded in the same statement as the search and is not in the scanned list. Vectors are left out of backup sets and
+of every export, since they can be made again and mean nothing without their model. They lie in the database on the
+installation's encrypted volume and nowhere else, are never sent to a provider or another machine, and no log, health
+line, argument or environment value holds a vector or a text that was embedded. Tests: `purge.inventory`,
+`vectors.forget`, `vectors.not_in_set` (L34), ST-193.
+
+**R-299. The embedding model is one file, pinned and delivered inside the signed app.** The model is Bekko A25M (MIT,
+about 137 MB, GGUF), named in `dependencies.md` with its origin, licence and SHA-256. It is fetched by digest when a
+release is built, lies in the app bundle, and so arrives with the build the owner signed (R-263); the installation
+never downloads a model. The daemon checks the digest before it first starts the program on a build, and after any
+change of the file. A wrong or missing file means recall by words, a health line and no other fault. Granite 97M
+(Apache 2.0) is the other candidate: L12 runs both on its own fixture, which another hand than E8's wrote, and the
+build ships Bekko unless Granite finds at least two more of the lane's paraphrase questions. Bekko is new and has one
+publisher; that is acceptable only because the file is pinned and copied into our releases, the program that reads it
+is sandboxed, the vectors can be made again in minutes, and the words still answer without it. **When a build names
+another model,** every vector is made again, newest rows first, as one background job under R-300; at about 4 ms a row
+on the processor and 14 seconds for 10,000 rows with the graphics processor, 50,000 rows take one to four minutes.
+Until a row has its new vector it is found by words; vectors of the old model are deleted when the job ends and are
+never compared with a question of the new one. Tests: `embedder.digest`, `vectors.swap`.
+
+**R-300. The embedding program is a child that sleeps.** It starts when a message begins to arrive (unsent text
+reaching the daemon, an inbound message, a run queued) and ends 5 minutes after its last use; with it go the short
+vectors that the daemon held in memory. At rest there is no process and no memory, so the idle rows of
+`06-verification.md` hold as they are. It is the installation's own child in the command sandbox: no network, the model
+file read-only, a Unix socket in `run/` with mode 0600 and never a port, texts over the socket and never as arguments
+(SEC-303). Above 400 MB resident it is killed and started again at the next use. A question is embedded at once and is
+never held for load. Making vectors for many rows (after a restore, an import, a change of model) is one heavy job on
+the host at a time, under the numbers of R-168: background priority, two threads, started under the load mark or after
+10 minutes, 64 rows a batch, and it gives way to any question. A second installation on the same host has its own
+process, socket and vectors; the weights may be one read-only file in the shared app bundle, since they are public
+data. Tests: `embedder.lifecycle`, `embedder.busy_host`, ST-194.
+
+**R-301. Memory costs nothing while nothing happens.** No memory job calls a model unless the owner has typed or spoken
+since its last pass: a still day and an away day (R-167) both cost memory 0 requests and 0 dollars. Embedding is no
+provider request and costs no money; it is counted in `recall_log` and in the host table. The passes of R-305 over a
+scripted normal day cost at most 0.04 dollars. Tests: `idle.still_day` and `idle.away_day` of L19 with the memory jobs
+registered, `memory.cost`.
+
+**R-302. Context limits stay, and the awkward cases get rules.** 40,000 tokens between turns and 90,000 within a run
+stay for every model whose window is 200,000 or more: the cost curve is flat between them, and more context cost 27 to
+290 percent more for 3 to 11 points of what stands in front of the model. For a smaller window both are 70 percent of
+it and the start of a session shrinks with it, as L05 built it. New in L05: a refused request teaches the run a smaller
+window and a second refusal moves to the next model; a smaller model gets its own limits before its first request; the
+owner's own words are never cut, and a text no allowed model can read is answered by code; one optional prompt part
+lets L12 put the thread's open rows first in every log. Not taken from E8 now: limits by class of model, which rest on
+published tests of older models and in the cost study left cheap models with fewer needed values in front; the check of
+each answer against values that no longer hold, which covers only the plain case and would sit in front of streamed
+text; shrinking the older results of a run, which was not measured against a compaction. L10's own figures decide the
+first and the third. Tests: in L05, `compaction.append_only`, `too_long.twice`, `switch.smaller_window`,
+`fit.owner_whole`, `kept.first`.
+
+**R-303. The weak point has one measure and one test.** Among 50,000 rows the join by rank found 10 of 24 paraphrases
+that share no word with their answer, where the vectors alone found 16: an item that only one list holds is outranked
+by every item that both hold, and rows that share an unimportant word are in both. The measure: a row found by words
+counts in the join only when it holds a known name from the message or one of its two rarest words that the store
+holds at all; any other row found by words is left to the vectors. The test: L12's 15 paraphrases without a shared
+word, in its store filled to 50,000 rows by seed, with the measure and without it. It stays only if it finds at least
+two more of the 15 and loses at most one of the other questions; otherwise it is taken out, the bar for that part is 6
+of 15, and the brief says so. Keeping two places for the nearest vectors, which E8 proposed, gained nothing on its
+tuning part and is not built. The 24 questions carry an interval of 24 to 61 percent, so no promise is made beyond the
+test.
+
+**R-304. A secret is never a fact; memory may hold that it exists.** A password, a card number, an identity number
+kept as a secret, a door code or any other value that belongs in the vault (R-310 onward) is never the value of a row,
+a chunk, a journal line, a digest or a vector. Memory may hold one row that says the thing exists and what the owner
+said about it, with a reference to the vault item and no part of the value: "the passport is in the vault, expires in
+May". Recall finds that row like any other, and a bot uses the item only through the vault's own tool and rules. The
+redactor of L12 rule 3 stays the guard: a row that would hold such a value is not stored. Test: `vault.pointer`
+(ST-197).
+
+**R-305. What matters is kept by itself.** The owner does not have to say "remember". After each turn of the owner, one
+call on the background model reads the owner's own words of that turn, the bot's message before them and the rows that
+turn's recall found, and returns what is worth knowing after today: facts, people, plans, decisions, promises, tastes
+and corrections, each with what it is about (R-291) and, where it changes a row it was shown, that row. It runs behind
+the answer and holds a turn for at most 2 seconds, and only when the words hold a phrase such as "remember that", so
+that the bot can confirm. When a session ends, the same call reads once more what has no row yet. **Code keeps what the
+call returns** when its value stands word for word in the owner's typed or spoken words: a row at once, origin `owner`,
+with no question and no card. A value that is already in force for that subject makes no second row; one that changes
+it replaces it, and the old one is history. A guess is kept and marked as unsure, and never replaces a value the owner
+was sure of. A question states nothing and makes no row. Every kept row shows as a small "Noted" under the message, and
+there and in "What it knows about you" one tap undoes it. **In doubt it keeps.** A question is put to the owner in one
+case only: the conversation has read text from outside and the statement would replace what the owner said before;
+then one card asks "Replace?". What outside text itself says (a mail, a page, an import, a bot's own inference) is
+never a row in force: it waits as a proposal that asks nothing, is shown in one line under an answer that wanted it,
+and lapses after 30 days. The Monday list of proposals is removed. This amends R-116, SEC-097 and SEC-099. In the
+scope study, with a writer that notes nine things in ten at each reading, 98 of 100 things a person would expect were
+kept without being told to, against 45 as first planned, with 0.5 questions for each 100 things said against 28; 16 of
+100 rows were chatter, which stays unseen under R-294. The gate is L12's own set with the model in use: at least 95 of
+100 kept without being told to, at most 20 rows of chatter in 100, and no question outside the one case. Tests:
+`capture.by_itself`, `capture.no_double`, `capture.one_question`, the keep set in L12's gate.

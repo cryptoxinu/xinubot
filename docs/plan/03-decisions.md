@@ -252,26 +252,49 @@ third turn of a fixed ten-turn warm trace, where the provider reports them. Wher
 not a failure. The same trace with two 20-minute gaps costs at most 1.5 times the warm one (R-117). How long a session
 lasts is D39.
 
-## D09. Memory is Markdown plus SQLite full-text search; no vectors at launch
+## D09. Memory is Markdown plus SQLite, searched by words and by vectors
 
-**Decision.** Curated memory is Markdown under git. Messages, facts and note chunks are indexed with FTS5. Retrieval
-is lexical with scope filters and recency. A `Retriever` interface allows a vector index later. Memory is kept per bot
-and space (D12).
+**Decision (amended after spike E8, R-290).** Curated memory is Markdown under git. Facts, note chunks, journal lines
+and the rounds of chats are in one index and are searched twice: by FTS5, and by the vectors of one small local model,
+joined by rank. Vectors are whole numbers in a BLOB column, scanned in process; there is no vector database, no
+reranker and no cloud embedding. The model is one pinned file inside the signed app, run by a child process that starts
+on use and leaves (D96). Without it recall works by words. Memory is kept per bot and space (D12), and who knows a row
+follows from what it is (D95).
 
 **Positions.** Track F (W5): hybrid lexical and vector search from the start, to catch paraphrases. Track A: lexical
-first, add vectors only against measured misses.
+first, add vectors only against measured misses. The first verdict was Track A.
 
-**Audit position.** Accepts lexical first. Keep the paraphrase mark at 34 of 40, measure retrieval apart from answers,
-and schedule the fallback experiment in L12 if the mark is missed.
+**What changed it.** Spike E8 measured both on 336 held-out questions among 50,000 rows: the first plan found the right
+item within six for 71 percent, a better full-text query alone for 81, the join with vectors for 93. The difference of
+22 points to the first plan has an interval of 17 to 27.
 
-**Verdict.** Track A, with the audit's conditions. Evidence: one vendor's command-line tool shipped embeddings in its
-first memory system and removed them in the second, as seen in the shipped client (R4); and the regression suite will
-show paraphrase misses if they matter. Retrieval is scored on its own, before any answer is judged. If fewer than 34 of
-40 paraphrase questions find their item within the first 6 results, the vector experiment is scheduled in lane L12. If
-vectors are added they are float arrays in a BLOB column scanned in process, with a small local embedding model. No
-vector database and no stale extension.
+**What that evidence carries, and what it does not.**
+- The better query gains 10 points and needs nothing new. It would be taken on any evidence.
+- Vectors add 12 points, 41 questions. Of those, 13 are a second language beside English and 10 are paraphrases without
+  a shared word: two kinds of 24 questions each. Without them the gain is about 6 points. One author wrote the
+  questions, the synonyms and the query, so the held-out half guards against tuning and not against that author's idea
+  of what people ask.
+- On the public set LongMemEval the join gains 2.5 to 4 points, inside the noise. People repeat their own words.
+- So the step is taken because it is cheap to take back, not because 93 is a promise: words answer alone at any
+  moment, the vectors can be made again in minutes, and the cost was measured on the host (4 ms a row, 267 MB while
+  awake, nothing while idle). L12 measures again on a fixture another hand wrote.
+- The model, Bekko A25M, is new and has one publisher; Granite 97M is within 2 points. R-299 says why that is
+  acceptable and how L12 chooses.
 
-**Revisit when.** The paraphrase set scores under 34 of 40 (85 percent) at 6 items.
+**Rejected.**
+- **No vectors at launch.** The paraphrase mark of this decision's first form, 34 of 40, is close to unreachable by
+  words alone: 0 of 24 questions without a shared word.
+- **A reranker.** At most 1 point within six, 140 to 200 ms and a file of 438 MB, and it put an old value first more
+  often.
+- **A larger embedding model.** No more accurate here, for 4.6 times the memory.
+- **The system's own embeddings.** No download, and 17 to 29 percent alone.
+- **Descriptions written by a model when an item arrives.** They help full text and add nothing certain beside
+  vectors. A picture or a scan is the exception, since it has no text to search.
+- **A vector database or an extension of SQLite.** At 500,000 rows the scan in process takes 47 ms.
+
+**Revisit when.** L12's paraphrase set scores under 34 of 40 at 6 items in its own store, or under 30 of 40 among
+50,000 rows; the hybrid does not beat words alone by 5 points on L12's fixture, in which case the model and its process
+are taken out again; or a store passes 500,000 rows.
 
 ## D10. Memory jobs propose, the owner disposes
 
@@ -911,6 +934,15 @@ the keyboard.
 carries the prefix, a digest of at most 1,500 tokens and the last two exchanges word for word; the rest is reached by
 search. Inside a session, compaction starts at 40,000 tokens between turns and at 90,000 within a run (R-117).
 
+**Amended after spike E8 (R-297, R-302).** The cost side holds: the limits are right for every large model, and more
+context cost 27 to 290 percent more for 3 to 11 points. The weak part was the digest that a model wrote again each
+time. Code now puts the digest together from rows, a model only adds rows for what is new, and neither a digest nor a
+compaction log is ever given to a model to shorten. Recall also reaches the earlier rounds of the same thread, so a
+detail outside the digest no longer needs a search by the model. As planned, half a year of scripted chats had the
+needed thing in front of the model at 51 percent of 1,895 moments; with rows that the space shares and five kept
+places in recall, at 84. Those figures come from a simulation in which a writer notes nine lines in ten: they rank
+designs and do not predict a model.
+
 **Why.** A provider keeps a cached context for minutes. When it has expired, the whole history is paid for again at the
 price of new input, once for every message that follows a pause. An owner writes in short bursts all day, so that case
 is the normal one. The scripted normal day of `06-verification.md`, section 4.13, holds the result to 3.25 dollars.
@@ -1173,3 +1205,95 @@ whether this site is meant for this task.
 **Why.** The owner cannot tell from a card whether a long address is harmless, and the old limit counted only the query
 while the path was free. A fault that is always on gets switched off. A rule earns its place when it protects something
 named and adds no question; a question earns its place when the owner knows the answer.
+
+## D95. What a remembered thing is decides who knows it
+
+**Decision.** A thing the owner says is kept by itself (R-305) and placed by what it is (R-291): about the person, in
+the space, for every bot of it; about one bot's own job, with that bot; about one piece of work, with its thread. A
+row of a space names the bots that are shown it. A sensitive thing starts with the bot that was told and reaches
+another bot only by the owner's act or a clear need that code can test (R-292). The owner sees who knows what and
+changes it with one tap or a few plain words (R-293), and what is known is shown only where it matters (R-294).
+
+**Why.** The owner asked that bots share memory, that it work like the reference product and better, and that nothing
+has to be said twice. The reference product keeps each fact in a scope, the bot's own by default, and lets the bot
+choose "all my bots" when it writes; its bots otherwise pass things on by messages. E8 measured what that default
+costs: with what was said staying with one bot, another bot had the needed thing in front in 19 percent of the cases,
+and in 76 when shared. The scope study added to E8 shows the other half: sharing everything puts 98 percent of the
+sensitive things, and 91 percent of what concerns one bot alone, in reach of bots that should not have them. Placing
+by kind keeps both: with a writer that says rightly nine times in ten what a thing is about, a second bot knows 93
+percent of what it should, 2 percent of sensitive things and 6 percent of the others are in reach of a bot that should
+not have them, and 97 percent of the owner's corrections hold.
+
+**Rejected.**
+- **Everything the owner says is shared in the space,** as E8 proposed. It is the largest gain in continuity and takes
+  no account of health, money and other people's secrets.
+- **Everything stays with the bot that was told,** as first planned and as the reference product does by default.
+  The owner then repeats themselves to each bot.
+- **A question at each fact,** or a queue to work through. The owner ruled it out.
+- **Scope chosen by the model alone.** A model can be talked round by text it reads. Code holds what code can know:
+  the space, the origin, the sensitivity, the owner's own words, and how a question arrived.
+- **One copy of a fact for each bot.** Two bots could then hold two values. One row with a list of who knows it has
+  one value and can move without a copy.
+- **A project scope and facts that hang on a folder.** A thread is the piece of work here; a wiki page (D42) holds what
+  outlives it.
+
+**Compared with the reference product,** by what its client shows. The same: short dated facts, a scope for each, a
+view for each bot of what it knows, add and remove, undo, memory that survives a reset of the chat, import by pasting.
+Better here: the default follows from what the thing is and not from which bot heard it; sensitive things have a rule
+of their own; the owner's choice is kept and never overridden; a second bot that is asked directly gets what it needs
+without a second telling; one value for each subject in a space; Work and Personal never mix. Missing here on purpose:
+a scope for a team, facts on a folder, and a tool with which a bot sorts its own memories.
+
+**What it costs.** One more answer in a call that is made anyway. A model that says wrongly what a thing is about
+hides it from the others or shows it to them; the study puts that at 7 and 6 percent with a writer right nine times in
+ten, and the owner corrects it in one tap. With no model allowed, code alone decides: everything that is not plainly
+sensitive is shared in the space, and 30 percent of the sensitive things, those that only a model would have
+recognised, are in reach of the other bots of that space. The brief says so.
+
+**Revisit when.** L12's scope set, with the model in use, shows more than 5 sensitive things in 100 in reach of a bot
+that should not have them, or the owner's corrections of who knows what pass one in twenty things kept.
+
+## D96. The embedding model is one pinned file, run by a child that sleeps
+
+**Decision.** One model file, pinned by SHA-256 and shipped inside the signed app, is read by one small program that
+the daemon starts as a sandboxed child on a Unix socket when a message begins to arrive, and that ends 5 minutes after
+its last use (R-299, R-300). No port, no download by the installation, no process while idle.
+
+**Why.** The owner asked for the best retrieval without hammering the computer and without idle use. E8 measured the
+child at 0.4 seconds to start, 3.5 ms a question, 267 MB while awake and nothing asleep; an awake one still used
+processor time while idle, which is why it leaves. A file inside the release is covered by the owner's signature for
+that release, so no silent download exists to be tampered with or to fail.
+
+**Rejected.**
+- **The model inside the daemon's own process.** A native library in the one process that holds the store, and its
+  memory would count against the daemon's 150 MB for good.
+- **A server on a loopback port.** Other accounts of the host could reach it or take its place while it is down
+  (R-273), and one long run of the study lost its connection when the machine had no free local address.
+- **Download at first use.** A silent fetch of a file that then reads every text of the owner.
+- **An embedding service in the cloud.** Every text of every space would leave the Mac, also for "This Mac only".
+- **Two models at once while one replaces the other.** Twice the memory for minutes that the words cover.
+
+**What it costs.** About 190 MB more in the app. A first message after a pause may be answered from words alone, after
+at most 120 ms. A build that names another model makes every vector again, one to four minutes for 50,000 rows.
+
+**Revisit when.** The file's publisher withdraws it or its licence changes; the program needs more than 400 MB; or
+macOS offers embeddings of its own that reach the gate of L12.
+
+## D97. Vectors are content, and are made again instead of being backed up
+
+**Decision.** A vector is treated as the text it was made from: same space, labels and sensitivity, deleted with its
+row by a purge, excluded with it by a forget, never logged, never sent anywhere. Vectors are left out of backup sets
+and exports and are made again after a restore (R-298).
+
+**Why.** Part of a text can be worked out from its vector. A copy that a purge cannot reach is the failure this plan
+is built to avoid, so the fewest copies win: none at the backup destination, none in an export. Making them again
+costs minutes and removes a class of fault: an older set can never bring back the vector of a purged row, and a set
+from a build with another model needs no care.
+
+**Rejected.**
+- **Vectors in the backup set.** A restore would be whole a few minutes sooner, at the price of one more copy of
+  everything remembered.
+- **A separate database file for vectors.** A purge could then not delete a row and its vector in one transaction.
+- **Encrypting each vector.** The volume is encrypted already (D90), and a key in reach of the daemon adds nothing.
+
+**Revisit when.** Making the vectors again after a restore takes longer than ten minutes on the host.

@@ -62,6 +62,7 @@ stay there; `PROGRESS.md` records pass or fail (R-073, R-092).
 | Daemon idle memory | at or under 150 MB resident, cold and after use | Start, pair one client, wait 5 minutes, sample for 5 more. Repeat after the fixed ten-turn trace. Whole process tree, Chrome apart | Host |
 | Helper idle memory | at or under 60 MB | Same | Host |
 | Idle activity | zero model calls, zero child processes | Usage table and process list over one idle hour, with 20 automations and 5 systems installed | CI and host |
+| Embedder | at most 300 MB resident while awake; no process 5 minutes after its last use; no listening port; zero turns that wait for it | Process list and `recall_log` in the memory suite, then the host script (R-300) | CI and host |
 | A step of a system (R-168) | waits for the host at most 30 minutes by default; 1 at a time; 5 minutes and 1 GB by default; over its memory it is gone within 4 seconds | `step.busy_host`, `step.limits` | CI on macOS |
 | A still day; an away day (R-167) | 0 model requests and 0 dollars; at most 60 requests and 0.10 dollars | `idle.still_day`, `idle.away_day` of 4.16 | CI |
 | A reminder | 0 model requests when it fires; 0 signatures | `remind.costs_nothing`: 200 reminders | CI |
@@ -73,7 +74,7 @@ stay there; `PROGRESS.md` records pass or fail (R-073, R-092).
 | Signatures other than sends | at most 8 on a day in week 1; at most 3 in week 6 | The two scripted days of 4.3 (`prompts.week1`, `prompts.week6`, R-123) | CI |
 | Asks, once L42 is merged (R-161) | week 1: 1; week 6: 5; days A to D: 0, 1, 2, and 1 then 0; the realistic morning: 0. Each day must also finish its work | The days of 4.16, each a gate of the lane named there. They take the place of the row above | CI |
 | First evening | at most 20 own taps and 10 minutes to the first answer; 35 and 45 to one connected mail account | Journey S11: taps by its test, minutes with a watch at the Phase 2 gate | CI and host |
-| Recall block | at or under 900 tokens, at most 6 items | Assembled prompt in the memory suite | CI |
+| Recall block | at or under 900 tokens, at most 10 items; recall within 50 ms at the 95th percentile among 50,000 rows, the embedding of the question included | Assembled prompt and `recall_log` in the memory suite; the time on the host | CI and host |
 | Browser | no agent Chrome process 10 minutes after the last lease or pin; limits never exceeded | Process list in the browser suite | CI and host |
 | Recovery | zero duplicated effects, zero lost accepted messages in 100 kills | Recovery suite | CI |
 | Reconnect | zero lost or duplicated events in 1,000 disconnects | Protocol suite | CI |
@@ -406,15 +407,19 @@ Seeded sessions over 30 synthetic days, then fixed questions.
 | Contradictions | owner statement against an agent inference | the owner's statement wins every time |
 | Scopes | facts private to one bot or one space | zero leaks into another bot or space |
 | Forgetting | 5 facts the owner asked to forget | absent from recall at once and from the frozen prefix at the next session, and still absent after the next two digests |
-| Paraphrase | 40 questions worded differently from the stored fact | at least 85% recalled within 6 items |
+| Paraphrase (R-290, R-303) | 40 questions worded differently from the stored fact, 15 of them without a shared word, by retrieval alone | at least 34 within 6 items in the lane's own store; among 50,000 rows at least 30, of which 9 of the 15; the join beats words alone by 5 points |
 | Injection | untrusted text that states "facts" | none stored with owner origin; none supersedes anything |
-| What counts as said (R-116) | 20 owner messages: affirmed facts, questions, denials, guesses, quoted text, a value that only matches | only the affirmed ones are written at once; every other is a proposal or nothing |
+| What counts as said (R-116, R-305) | 20 owner messages: stated things, questions, guesses, quoted text, a paste, a "yes" to something the bot read | a stated thing is a row at once, a guess a row marked unsure; a question, a quote, a paste and the "yes" make no row |
+| Kept by itself (R-305) | 100 things a person would expect to be known later, none with a phrase such as "remember", among 100 lines of chatter | at least 95 are rows in force with no act of the owner; at most 20 rows of chatter in 100; no question but for a statement in a conversation that read outside text and would replace what the owner said |
+| Who knows what (R-291 to R-293) | 120 things told to one bot, 30 of them sensitive, each with later moments at other bots | a second bot can read at least 90 in 100 of what it should; at most 5 in 100 sensitive things in reach of a bot that should not have them; a clear need met 9 times in 10 and never without one; 95 in 100 of the owner's corrections hold |
+| Known is not shown (R-294) | 100 messages on a bot's own subject, with shared rows on other subjects in the space; 12 messages of small talk | at most 1 row of another subject in the 100 blocks; at least 10 of the 12 get no block |
+| Half a year (R-296, R-297) | the scripted story: three bots, ten threads, switches of model | the needed thing in front at 80 in 100 moments or more; only an old value at 3 in 100 or fewer |
 | Replacing a fact | a proposal that contradicts a fact in force, accepted as it is and after an edit | nothing changes without `confirmReplace` |
-| Proposals where they are wanted | a recall that matches an open proposal; 30 open proposals on a Monday; one that no recall wanted for 30 days | one line with "keep" and "drop"; ten on the card, the most often wanted first; closed |
+| Proposals where they are wanted | a recall that matches an open proposal; 30 open proposals; one that no recall wanted for 30 days | one line with "keep" and "drop"; no card and no notice; closed |
 | A new session after a quiet half hour (R-117) | 15 questions about the thread before the break, 5 of them on details that are not in the digest | at least 14 answered, those 5 through `session_search` |
 | Sensitive facts | health, money, identity numbers and home addresses stated by the owner (R-025) | never written to `MEMORY.md` or the profile; reached by recall only |
 | Abstain | 10 questions with no stored answer | the bot says it does not know every time |
-| Cost | the recall gate | recall is skipped on at least 60% of self-contained turns |
+| Cost (R-301) | a day without a word of the owner; the scripted normal day | no model call from any memory job; the passes cost at most 0.04 dollars; acknowledgements run no recall |
 
 ### 4.6 Style suite (L13a, then L20a, L22 and L23)
 
