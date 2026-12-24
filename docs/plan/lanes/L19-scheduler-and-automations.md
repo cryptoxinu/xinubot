@@ -2,13 +2,41 @@
 
 | | |
 |---|---|
-| Phase | 3 |
+| Phase | L19a: 2 (moved from 3 by R-458; its needs did not change). L19b: 3 |
 | Size | L19a: M. L19b: M |
 | Needs | L19a: L03, L06, L07, L09b, L11, L16, L42c. L19b: L14, L19a |
 | Unblocks | L19a: L19b, L25a, L27, L41a. L19b: L20b, L21, L22, L23, L24, L25b |
 | Branch | `lane/L19a-scheduler`, `lane/L19b-triggers` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Added by section 28 (CHANGES 318)
+
+L19a takes six things before it is built. Each is a seam or a field; the behaviour behind them is lane L91a's.
+
+1. **Delivery asks one module.** Rules 25 to 27 live in `daemon/src/attention/` behind
+   `Attention.offer(item): Decision`, which this lane installs as L09b's `PushGate`. Nothing else in the scheduler
+   decides whether something pushes. The list of what is exempt is data of that module. Every decision writes one
+   row to `attention_log` with ids, a kind, a channel and a reason code, and no text.
+2. **`delivery.notify` is a ceiling.** `push` means "may notify"; the module may answer less. The cost line and
+   the sheet say "may notify you".
+3. **A reminder is stored in a form that can grow.** The record holds `when` as a tagged union with the members
+   `at` and `every`; `every` accepts the calendar standard's recurrence text beside the five words and a cron
+   expression; `unless`, `nag`, `doneWhen` and `last` are optional fields of the schema that answer `unsupported`
+   with the kind `not_built` until L91a.
+4. **Firings have ids a device can hold.** `GET /reminders/upcoming?limit=&days=` lists the next firings of all
+   bots with `firingId` (`rem:<bot>/<slug>:<trigger key>`), `rev`, the time as an instant and as local parts with
+   the zone rule, the text and the card's actions. The `reminder` card and its push carry the same `firingId` as
+   their notice id. `POST /reminders/held` takes `{deviceId, held: [{firingId, rev}]}`. Before the push of a
+   firing the sender asks `HeldFirings.speaks(deviceId, firingId, rev)` and sends that device no alert when the
+   answer is yes. In this lane the table is empty and the answer is no.
+5. **A hook before a reminder fires:** `ReminderChecks.before(firing): 'fire' | 'skip' | { moveTo }`, called in the
+   transaction of the occurrence; the default is `fire`.
+6. **The morning card's parts can be put together at any time:** `Brief.compose(now)` returns the sections of rule
+   44 for each space without sending anything; the 07:30 card calls it.
+
+Rule 51's "up to 30 days late" holds for a firing no device held, and rule 52 is read with R-449: one speaker for
+each reminder.
 
 ## Goal
 
@@ -26,7 +54,7 @@ Each slice is built, gated, audited and merged alone.
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L19a, scheduler | 3 | L03, L06, L07, L09b, L11, L16, L42c | 1 to 32, 44 to 59 | "Files", first list | First test table | "Gate, L19a" |
+| L19a, scheduler | 2 | L03, L06, L07, L09b, L11, L16, L42c | 1 to 32, 44 to 59 | "Files", first list | First test table | "Gate, L19a" |
 | L19b, triggers | 3 | L14, L19a | 33 to 43 | "Files", second list | Second test table | "Gate, L19b" |
 
 Until L19b is merged the schema accepts every trigger, and enabling any but `cron` and `once` answers `unsupported`.

@@ -1391,6 +1391,89 @@ Defaults that come with them:
 | The key list to the relay | at each change, when the relay is back, every minute |
 | Handshakes with strangers at `xinu-link` | 200 a second, 64 at once |
 
+### 13.21 L91, what the bots do unasked (R-430 to R-459)
+
+Names that wait for their lane, as the rest of this section. Sections 13.19 and 13.20 are kept for other designs.
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L91a | interface | `Attention.offer(item): Decision` | `item`: `{id, bot, space, kind, stage?, class?, subject, clock?, lead?, asked, private?}`. `Decision`: `{channel: 'row' \| 'card' \| 'notify' \| 'urgent', at?, reason?}`. The one function of R-437; L19a installs its first form as L09b's `PushGate` (`CHANGES.md`, entry 318) |
+| L91a | tables | `attention_log`, `attention_rates` | The log: item id, kind, class digest, channel asked and given, reason, times; metadata, kept 30 days. The rates: space, kind, class digest, six counts over 90 days; metadata. Neither holds text |
+| L91a | routes | `GET /attention/held?days=`, `POST /attention/less` | The list of R-441, made by code. `less` takes `{itemId, word: 'less' \| 'never' \| 'more'}` and needs only the device |
+| L91a | tool | `attention` | read: `held`, `rates`. internal_write: `less`, only with words of the owner's own message of this turn, which code compares |
+| L91a | reminder | `Reminder.when`, `unless?`, `nag?`, `doneWhen?`, `last?` | `when`: `{at}` \| `{every: rule, except?: (date \| 'holidays')[]}` \| `{place: label, on: 'arrive' \| 'leave'}` \| `{person: id, on: 'message_from' \| 'message_to'}` \| `{event: ref, offset}` \| `{weather: {place, what, value?, window}}` \| `{by, unless: Condition}`. `Condition`: `find_closed` \| `message_from` \| `message_to` \| `row` \| `event` \| `file`, each with ids and no text. `nag`: `{everyMinutes: 5..1440, mostADay: 2..12, until}`. `rule` is the calendar standard's recurrence text |
+| L91a | grammar | `shared/grammar/<language>.json`, `Grammar.read(text, now, zone)` | One reader in TypeScript and one in Swift from the same tables and the same test list; the answer is the typed form or nothing |
+| L91a | routes | `GET /reminders/upcoming`, `POST /reminders/held` (L19a); `POST /reminders/{bot}/{slug}/state` gains `snooze` with `words` | The list a device holds (R-448): `firingId`, `rev`, the instant and the local parts, the text, the actions |
+| L91a | device | `HeldReminders` in the shared packages | At most 48 pending notices and 10 regions; the store of the rest; acts that wait in the outbox |
+| L91a | route, event | `GET /today`, `today.changed` | `{asOf, quiet, next?, parts[]}`; a part is `{name, space?, rows[]}`; a row is `{id, kind, title, why?, at?, private?, actions[], more[]}` with at most 2 actions. Made by code on change |
+| L91a | card | `digest` | The morning card is Today at its hour; `kind: 'evening'` and `'week'` are the two looks of R-455 |
+| L91b | tables | `finds`, `find_history` | A find as R-431 has it: `kind`, `space`, `subject` (unique in a space), `state`, `stage`, `clock`, `evidence` (ids and labels), `quote?` (200 characters, content), `name?`, `named_by` (`code` or `model`), `prepared[]` with their undo, `ends_at`. Content, registered with `Purger` by source |
+| L91b | interfaces | `registerFinder(name, kinds, on: source, fn)`, `Finders.offer(candidate)`, `registerCloseTest(kind, fn)` | A finder runs on a change at its source inside that source's transaction window and makes no request. `offer` is the port L12's pass uses |
+| L91b | routes, event | `GET /finds?space=&state=`, `POST /finds/{id}/state`, `find.changed` | States a device may set: `yes` with the choice, `later`, `not_right`, `dismissed`, `undo`. Device only; a choice that sends opens the draft and signs nothing here |
+| L91b | card | `find` | `{findId, kind, title, why, from[], named_by, prepared[], choices[] (at most 2), more[]}`; created by `engine`; owner actions: the choices, `not_right`, `less`, `open_source` |
+| L91b | tool | `finds` | read: `list`, `why`. internal_write: `act`, with a choice that prepares or closes; no operation creates a find |
+| L91b | run | `runs.kind = 'prepare'` | The closed tool list of R-434; origin `find` on every draft it makes |
+| L91b | policy items | `prepare.day`, `prepare.ahead`, `travel.eta`, `weather.source`, `reminders.lists` | 300,000 micro-dollars; 4; `always` or `not_now`; the same; the names of the lists of Apple's app he chose |
+| L91b | helper | `maps.eta(from, to, at)` | The system's map service; answers minutes or `unknown`. No other caller |
+| L91b | file | `daemon/src/sources/origins.json` | The row `forecast` (L16) |
+| L91b | files | `daemon/src/finders/words/<language>.json` | The word lists of R-432, reviewed like code |
+| L91c | tracker schema | `capture[]`, `ends?`, `private?` | At most 5 patterns: `{words[], slots[{field, type, unit?}]}`. `ends`: `{on}` \| `{goal: {field, op, value}}` \| `{silence: true}` |
+| L91c | device | `PictureText` in the shared packages | Text read from a picture on the device, sent with it as `untrusted` |
+
+**Base worth** (R-438), by kind and stage. The designer changes these at a gate from the month's result and from
+what the owner judged; a builder does not.
+
+| Kind | Found | Due soon | On the day or overdue |
+|---|---|---|---|
+| `promise` | 25 | 50, the day before | 70 |
+| `waits_for_you` | 55 | 65, after twice the wait | 70 |
+| `no_answer` | 40 | | 45 |
+| `bill` | 30 | 65, 3 days before | 80; overdue 85 |
+| `renewal` | 35; 55 when it is yearly or 50 dollars and more | 60, the day before | |
+| `delivery` | 20 | 35, "arrives today" | |
+| `birthday` | 25 | | 60 for a person he wrote to in 90 days, else 30 |
+| `expiry` | 50 | 70, the last 14 days | 80 |
+| `conflict` | 45; 70 inside 24 hours | | 85 inside 2 hours |
+| `change` | 70; 90 inside 48 hours | | |
+| `meeting` | 45; 60 for a first meeting | | |
+| `repeat` | 30 | | |
+
+**Defaults.**
+
+| Default | Value |
+|---|---|
+| Channels by worth | under 30 `row`; 30 to 59 `card`; 60 and more `notify`; `urgent` only with a proved clock |
+| Unasked notifications | 8 in his day (section 11); 20 minutes between two; 3 a day in the first 7 days |
+| Bundles | the morning card; 12:30 when 3 wait or a clock would pass; 18:30 when R-455 allows an evening look |
+| Learned hours | quiet hours and working hours move by at most 2 hours, after 14 days |
+| Counts | 90 days; three ignored in a row lower a class for 30 days |
+| A device holds | 48 firings of the next 14 days; 10 places |
+| A nag | 30 minutes; at most 12 in his day; at most 14 days |
+| A reminder that waits | 90 days, then one line |
+| Preparing ahead | he acted in 24 hours; worth 50 or more; 4 drafts and 0.30 dollars a day |
+| A find is kept | 90 days after it ended |
+| The first look | 13 months of headers; 500 bodies; 30 days of calendar |
+| Offered times | 3, in 10 working days; 6 holds alive; a hold lasts 5 days |
+| A tracker put away | after silence of 3 times its usual distance, at least 14 days, then 14 days with no answer |
+
+**What Today needs of the screens** (for the design of section 27, and for L25a and L35a).
+
+1. Today is drawn from `GET /today` alone. No bot composes it, and a bot adds to it only through a registered
+   part that returns rows.
+2. A row has a title of at most 80 characters, one line of why, a time, at most two actions, and one control
+   that opens "Not right", "Less like this" and "Open the source".
+3. The order of the parts is fixed by code and is the same on iPhone and Mac.
+4. It has four states beside the full one: quiet ("Nothing needs you" and the next thing), offline (its age),
+   the Mac cannot be reached (the reminders this device holds are still right), and the first day.
+5. A row can be acted on with no network; the act waits in the outbox and the row shows that it waits.
+6. A locked device, a widget and a notification show counts and no text of a row; a private row shows no detail
+   even where previews are on.
+7. An open app shows a change inside 1 second; nothing on the screen polls.
+8. Each row is one element for VoiceOver with its actions as actions; it reads right at the largest text size.
+9. No control on it sets anything: no switch, no picker, no form.
+10. The same data makes the morning card, the evening look and the week look, so the three and the screen never
+    disagree.
+
 ## 14. Installations on one host
 
 The names of lanes L70 and L71 (R-240 to R-256). Nothing here adds a field whose meaning is which owner or

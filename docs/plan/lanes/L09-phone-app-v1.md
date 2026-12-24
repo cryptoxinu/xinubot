@@ -16,6 +16,32 @@ Rule 35 stands for the named secrets of providers and connectors. A site's login
 go to `POST /secrets/{name}`: they go to `POST /secrets/stage/{stageId}/{field}` (L18) or `POST /secrets/vault`
 (L81), and the helper refuses `secret_put` for a name that begins with `site.` or `vault.`.
 
+## Added by section 28 (CHANGES 318)
+
+**L09a,** in the shared packages, so that later lanes add to them without a change of the framework:
+
+1. The seam for notices can schedule a notice of the device's own by a stable id, at a time or for a region, with
+   a category and a level; replace it; withdraw it; and list what is pending. A pushed notice and a local one with
+   the same id are one notice: the later replaces the earlier.
+2. Notification categories come from a table that a module adds a row to: the actions, which of them need the
+   device unlocked, and whether one takes typed text. An action taken with no network goes to the outbox like
+   `deny`.
+3. A module may register work for a background wake (a background push or the system's refresh); the app runs each
+   for at most 5 seconds and logs no content.
+
+No module uses any of the three in this slice beyond what it does without them.
+
+**L09b:**
+
+1. `PushOptions.urgent` becomes `level: 'passive' | 'active' | 'time_sensitive'`, mapped to the system's
+   interruption levels; what needs the owner stays `time_sensitive`, as rule 38 has it.
+2. `PushGate` returns a decision: `{ as: 'send', level } | { as: 'hold', until? } | { as: 'card' }`. The default is
+   `send` at the level asked.
+3. The category `reminder` gains an action that takes typed text, "Later...", which posts `snooze` with `words` to
+   the state route. Until L91a the daemon answers `unsupported` for `words`, and the app then opens the card.
+4. The module that holds reminders on the device is L91a's. This slice's own local notices use at most 16 of the
+   system's 64 pending requests; the other 48 are kept for L91a, and this slice schedules none for a reminder.
+
 ## Goal
 The owner pairs the iPhone, chats with a bot, watches it work, and approves or denies an action with Face ID from
 anywhere, with no other app installed (R-350). A dropped connection loses and doubles nothing, and bot text cannot pass for an

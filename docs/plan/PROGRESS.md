@@ -80,6 +80,9 @@ Trial data only. No real account is connected.
 | L53 | Everything on: the manifest and the "Permissions" guide | todo | | | | | |  | | Before L42b: the choice "Full access" is offered only once this lane is merged |
 | L42b | Freedom inside a balance: full access | todo | | | | | | | | |
 | L42c | Freedom inside a balance: mandates | todo | | | | | | | | Before L19a |
+| L16 | Search and fetch | todo | | | | | | | | In Phase 2 since R-458, before L19a. Holds the reviewed file of fixed addresses (`CHANGES.md`, entry 318) |
+| L19a | Scheduler | todo | | | | | | | | In Phase 2 since R-458, after L42c. Takes the six things of `CHANGES.md`, entry 318, before it is built |
+| L91a | Reminders that hold, and the one place that speaks | todo | | | | | | | | After L19a. Part of the Phase 2 gate (R-458). The auditor writes the 300 wordings |
 | L45a | Workbooks and documents: read | todo | | | | | | | |  |
 | L48a | Files and pictures: in the apps | todo | | | | | | | |  |
 | L48b | Files and pictures: reading | todo | | | | | | | |  |
@@ -102,9 +105,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
-| L16 | Search and fetch | todo | | | | | | | | |
 | L13b | The outbound path | todo | | | | | | | | The first code that can send anything |
-| L19a | Scheduler | todo | | | | | | | | |
 | L27 | Skills and self-improvement | todo | | | | | | | | After L19a, in Phase 3 (R-341). The scheduled learn loop is built last in the lane |
 | L19b | Triggers | todo | | | | | | | | |
 | L20b | Mail: send and watch | todo | | | | | | | | |
@@ -112,6 +113,8 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L22 | Slack | todo | | | | | | | | Built against the fake and a test workspace; a real one is connected when it is there (R-146) |
 | L23 | Texting and Apple data | todo | | | | | | | | |
 | L24 | Trackers | todo | | | | | | | | |
+| L91b | What is noticed | todo | | | | | | | | After L24. Its gate is the simulated month on a set the auditor writes and the builder never sees (R-459) |
+| L91c | Tracking by talking | todo | | | | | | | | After L24 and L91a |
 | E10 | File jobs by library on the locked host | todo | | | | | | n/a | | Phase 3 prerequisite: must be `done` before L50a. Fixture files only; no app of a vendor is started or probed |
 | L50a | File jobs: the frame and a checked new PDF | todo | | | | | |  | | After L45b, which is designed apart |
 | L50b | File jobs: blacking out, drafts and the hand-off | todo | | | | | |  | | The rows for vendor apps stay switched off (R-192) |
@@ -246,6 +249,10 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 | 91 | An hour with the phone on mobile data and once on a guest Wi-Fi with a sign-in page; the yes to "Local Network" on the phone and the Mac; the answer on encryption in App Store Connect ("standard encryption outside the system's own") | E7, L88a |
 
 ## Notes for the next session
+
+Section 28 of the rulings (R-430 to R-459) says what the bots do unasked and when they speak. L16 and L19a are
+built in Phase 2 after L42c, and lane L91 follows them: L91a in Phase 2, L91b and L91c in Phase 3 (R-458). The
+lanes in work and the next ones each hold something for it now; the exact words are in `CHANGES.md`, entry 318.
 
 Plan version 5 adds freedom inside a balance (R-153 to R-169, D45, D46). No lane of Phase 1 changes for it: lane L42
 builds it after they are merged, and lane L43 holds everything about money. The names they add wait in
