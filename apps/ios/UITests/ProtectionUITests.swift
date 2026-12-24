@@ -45,8 +45,9 @@ final class ProtectionUITests: DemoCase {
     see("bot.sage")
     XCUIDevice.shared.press(.home)
     app.activate()
-    see("bot.sage").tap()
-    see("composer.text")
+    // While the system opens the app from the home screen, it keeps every touch for itself.
+    comesToRest("bot.sage")
+    open("sage")
   }
 
   func testALinkShowsWhereItGoesAndAsks() {

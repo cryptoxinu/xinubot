@@ -18,7 +18,9 @@ final class AccessibilityUITests: DemoCase {
     return top...(below.filter(\.exists).map(\.frame.minY).min() ?? app.frame.maxY)
   }
 
-  private func audit(_ screen: String) throws {
+  /// A screen comes in with a movement, and half-clear words have no contrast yet. So it has to stand still first.
+  private func audit(_ screen: String, with part: String) throws {
+    comesToRest(part)
     // The look at growing text moves everything, so contrast is measured before it.
     try audit(screen, for: .contrast)
     try audit(screen, for: .all.subtracting(.contrast))
@@ -46,39 +48,33 @@ final class AccessibilityUITests: DemoCase {
 
   func testBotsAndTalk() throws {
     start("talks", ["XINU_FACTS": "0"])
-    see("bot.sage")
-    try audit("bots")
+    try audit("bots", with: "bot.sage")
     open("sage")
-    try audit("talk")
+    try audit("talk", with: "composer.text")
   }
 
   func testSigning() throws {
     start("card.approval", ["XINU_FACTS": "0"])
     open("sage")
     review()
-    try audit("signing")
+    try audit("signing", with: "signing.approve")
     tap("signing.scroll")
     tap("signing.choice.always")
-    // The new part comes in with a movement, and half-clear words have no contrast yet.
-    comesToRest("signing.covers.tainted")
-    try audit("signing for longer")
+    try audit("signing for longer", with: "signing.covers.tainted")
   }
 
   func testDraft() throws {
     start("card.draft", ["XINU_FACTS": "0"])
     open("sage")
     tap("action.edit")
-    see("draft.text")
-    try audit("draft")
+    try audit("draft", with: "draft.text")
   }
 
   func testPairing() throws {
     start("unpaired", ["XINU_FACTS": "0"])
-    see("welcome.pair")
-    try audit("welcome")
+    try audit("welcome", with: "welcome.pair")
     tap("welcome.pair")
     tap("demo.code")
-    see("pairing.digits")
-    try audit("digits")
+    try audit("digits", with: "pairing.digits")
   }
 }
