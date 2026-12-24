@@ -5,6 +5,7 @@ import { readdir, rm, stat } from 'node:fs/promises';
 import { constants } from 'node:os';
 import { basename, join } from 'node:path';
 import type { Readable } from 'node:stream';
+import { text } from 'node:stream/consumers';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
@@ -24,6 +25,10 @@ export interface Limits {
   cpuMs?: number;
   /** The time between two looks at what it uses. */
   lookMs?: number;
+  /** Between two looks at the processes that are known already, which cost nearly nothing. */
+  peekMs?: number;
+  /** The system is asked at the end for the most that the job ever held. Over the limit it counts as ended by it. */
+  isPeakBound?: boolean;
 }
 export const JOB_LIMITS: Limits = {
   timeoutMs: 120_000,
@@ -54,7 +59,7 @@ export interface JobResult {
   /** The file with everything it wrote. */
   output: string;
   durationMs: number;
-  /** The most that the looks have seen. A job that ends before the first one has zeros. */
+  /** The most that the looks have seen, and with `isPeakBound` the most that the system knows of. */
   used: Used;
 }
 export interface Used {
@@ -99,8 +104,16 @@ ulimit -f "$2"
 ulimit -u "$3" 2>/dev/null
 echo ready >&3
 exec 3>&-
+if [ "$4" = peak ]; then
+  exec /usr/bin/time -l /bin/bash --noprofile --norc -c '
+    exec 4>&-
+    exec /bin/bash --noprofile --norc "$0" 2>&1
+  ' "$command" 2>&4
+fi
 exec /bin/bash --noprofile --norc "$command" 2>&1
 `;
+/** What `time -l` says of the program that it has waited for. The job has no hold of the pipe that it says it into. */
+const PEAK = /^\s*(\d+)\s+(?:maximum resident set size|peak memory footprint)$/gm;
 
 /** What is kept on the disk while something of a job may live: the mark by which it is found after a crash. */
 interface Note {
@@ -215,6 +228,8 @@ class RunningJob {
   #keeper: KeeperLink | null = null;
   #child: ChildProcess | null = null;
   #exit: number | null = null;
+  /** What the system says at the end. Empty without `isPeakBound`. */
+  #told: Promise<string> = Promise.resolve('');
   /** Settles when the last of the output is on the disk. */
   #written: Promise<void> = Promise.resolve();
   readonly #ended = Promise.withResolvers<void>();
@@ -245,7 +260,12 @@ class RunningJob {
       const why = await Promise.race([this.#ended.promise.then(() => null), over.promise]);
       looking.abort();
       await this.#clear(why !== null);
-      if (why === null) return this.#result(this.#exit === null ? 'killed' : 'exited');
+      if (why === null) {
+        const peak = Math.max(0, ...[...(await this.#told).matchAll(PEAK)].map((m) => Number(m[1])));
+        this.#used.memoryBytes = Math.max(this.#used.memoryBytes, peak);
+        if (peak > this.#job.limits.memoryBytes) return { ...this.#result('killed'), limit: 'memory' };
+        return this.#result(this.#exit === null ? 'killed' : 'exited');
+      }
       if (why === 'cancelled') return this.#result('cancelled');
       return { ...this.#result(why === 'time' ? 'timed_out' : 'killed'), limit: why };
     } catch (e) {
@@ -302,11 +322,12 @@ class RunningJob {
       commandFile,
       String(blocks),
       String(most),
+      limits.isPeakBound === true ? 'peak' : '',
     ];
     const child = spawn(SANDBOX, args, {
       ...{ cwd, detached: true },
       env: runtime === null ? env : { ...env, PATH: `${env['PATH'] ?? ''}:${folder}` },
-      stdio: ['ignore', 'pipe', 'ignore', 'pipe'],
+      stdio: ['ignore', 'pipe', 'ignore', 'pipe', limits.isPeakBound === true ? 'pipe' : 'ignore'],
     });
     this.#child = child;
     this.isAlive = true;
@@ -320,6 +341,7 @@ class RunningJob {
     ready.on('error', () => undefined);
     ready.on('close', () => this.#ready.resolve(false));
     this.#written = this.#keepOutput(child.stdout as Readable, () => over('output'));
+    if (limits.isPeakBound === true) this.#told = text(child.stdio[4] as Readable).catch(() => '');
   }
 
   #keepOutput(from: Readable, tooMuch: () => void): Promise<void> {
@@ -367,8 +389,14 @@ class RunningJob {
 
   async #watch(over: (why: StoppedBy) => void, signal: AbortSignal): Promise<void> {
     const { limits } = this.#job;
+    const { clock } = this.#p;
+    const lookMs = limits.lookMs ?? LOOK_MS;
+    let next = 0;
     while (!signal.aborted) {
-      const now = await this.#keeper?.ask('look');
+      // Only a look at all processes of the account finds one that the job has started.
+      const isWhole = clock.now() >= next;
+      if (isWhole) next = clock.now() + lookMs;
+      const now = await this.#keeper?.ask(isWhole ? 'look' : 'peek');
       // Nobody can say any more what the job does, so it has had its time.
       if (now == null) return over('time');
       const { members } = now;
@@ -382,7 +410,7 @@ class RunningJob {
       );
       if (memory > limits.memoryBytes) over('memory');
       if (used.cpuMs > (limits.cpuMs ?? Infinity)) over('cpu');
-      await this.#wait(limits.lookMs ?? LOOK_MS, signal);
+      await this.#wait(limits.peekMs ?? lookMs, signal);
     }
   }
 
