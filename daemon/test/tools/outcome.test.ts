@@ -177,6 +177,7 @@ test('executor.deadline: finding, facts and policy count in the time of the oper
   await rest();
   assert.ok(ended, 'facts that never come do not hold the call');
   assert.equal((await never).code, 'timeout');
+  assert.match(textIn(await never), /nothing was done/, 'the model may make the call again');
   assert.equal(tool.ran.length, 0);
 
   const second = x.call(w.ctx, 'desk', { op: 'go' });
