@@ -346,6 +346,7 @@ export interface OwnerFolder {
   folderId: string;
   path: string;
   access: "read" | "write";
+  space: string;
 }
 
 export interface OwnerResolve {

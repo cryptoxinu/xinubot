@@ -32,7 +32,7 @@ export const folderAdder =
         .get([pendingId]),
     );
     const folderId = String(row?.['id']);
-    await p.signedRoute('POST /policy/confirm', { kind: 'folder', folderId, path, access }, { by });
+    await p.signedRoute('POST /policy/confirm', { kind: 'folder', folderId, path, access, space }, { by });
     return folderId;
   };
 
@@ -48,7 +48,7 @@ export async function foldersStart(t: TestContext) {
   const guard = new FileGuard({
     dataRoot: p.f.dir.root,
     spaceOf: (runId) => p.run(runId).space,
-    folders: () => folders.list(),
+    layers: (space) => folders.layers(space),
   });
   const add = folderAdder(p);
   const make = (path: string): string => {

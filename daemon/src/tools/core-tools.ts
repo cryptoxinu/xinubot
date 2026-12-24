@@ -42,7 +42,7 @@ export function coreToolsModule(o: { folder: string; toTrash?: ToTrash }): Daemo
         ...{ dataRoot: o.folder, blobs: () => h.port('blobs'), store: () => h.store },
       });
       const guard = new FileGuard({
-        ...{ dataRoot: o.folder, folders: () => folders.list() },
+        ...{ dataRoot: o.folder, layers: (space) => folders.layers(space) },
         spaceOf: (runId) => read((r) => readRun(r, runId).space),
       });
       const parts: FileParts = {

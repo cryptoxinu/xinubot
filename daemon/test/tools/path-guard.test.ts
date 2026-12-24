@@ -3,7 +3,7 @@ import { constants, linkSync, mkdirSync, renameSync, rmSync, symlinkSync, writeF
 import { join, relative } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { readWhole } from '../../src/tools/files/hash.ts';
-import type { Folder } from '../../src/tools/paths/folders.ts';
+import { type Folder, layered } from '../../src/tools/paths/folders.ts';
 import { FileGuard } from '../../src/tools/paths/guard.ts';
 import { openReal } from '../../src/tools/paths/open.ts';
 import { ownerRoot } from '../support/folders.ts';
@@ -37,7 +37,15 @@ function lab(t: TestContext, folders: Omit<Folder, 'id' | 'label'>[] = []) {
     { space: 'work', path: '.aws', access: 'write' as const },
     ...folders,
   ].map((f, n) => ({ ...f, path: join(root, f.path), id: `fld_${n}`, label: `Folder ${n}` }));
-  const guard = new FileGuard({ dataRoot: data, spaceOf: () => 'work', folders: () => all });
+  const guard = new FileGuard({
+    dataRoot: data,
+    spaceOf: () => 'work',
+    layers: (space) =>
+      layered(
+        all.map((folder) => ({ folder, counts: true })),
+        space,
+      ),
+  });
   const own = join(data, 'workspaces', RUN);
   const zone = (path: string): string => guard.resolve(path, RUN).zone;
   return { root, data, own, guard, zone };
