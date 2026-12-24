@@ -73,7 +73,9 @@ final class AccessibilityUITests: DemoCase {
     review()
     try audit("signing", with: "signing.approve", without: left)
     choose("always")
-    try audit("signing for longer", with: "signing.covers.tainted", without: left)
+    try audit("signing for longer", with: "signing.limits", without: left)
+    tap("signing.limits")
+    try audit("its limits", with: "signing.covers.tainted", without: left)
   }
 
   /// Pages with little on them show every word at the largest letters. The audit names whole words on these pages too, so

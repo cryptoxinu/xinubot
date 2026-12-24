@@ -35,7 +35,7 @@ public struct CardFrame: View {
     let bar = ActionBar(
       actions: actions, status: status, place: look == .headed ? .corner : .foot,
       busy: stage.busy.contains(card.id)
-    ) { effect in Task { await stage.perform(effect, card: card) } }
+    ) { action in Task { await stage.perform(action.effect, card: card) } }
     VStack(alignment: .leading, spacing: Space.card) {
       Group {
         if let loaded {
@@ -182,18 +182,29 @@ public struct CardActs: View {
   private let card: CardRecord
   private let status: CardStatus
   private let stage: Stage
+  private let later: () -> Void
 
-  public init(_ card: CardRecord, status: CardStatus, stage: Stage) {
+  /// `later` is what "Not now" does here, so that it can be taken back.
+  public init(
+    _ card: CardRecord, status: CardStatus, stage: Stage, later: @escaping () -> Void
+  ) {
     self.card = card
     self.status = status
     self.stage = stage
+    self.later = later
   }
 
   public var body: some View {
     ActionBar(
       actions: stage.catalog.actions(card, status), status: status, place: .list,
       busy: stage.busy.contains(card.id)
-    ) { effect in Task { await stage.perform(effect, card: card) } }
+    ) { action in
+      if action.isNotNow {
+        later()
+      } else {
+        Task { await stage.perform(action.effect, card: card) }
+      }
+    }
   }
 }
 
@@ -203,7 +214,7 @@ struct ActionBar: View {
   let status: CardStatus
   let place: Place
   let busy: Bool
-  let perform: (ActionEffect) -> Void
+  let perform: (CardAction) -> Void
   @State private var asking: CardAction?
 
   enum Place {
@@ -230,7 +241,7 @@ struct ActionBar: View {
                   Pill(.pale, id: "action.\(action.id)") {
                     tap(action)
                   } words: {
-                    Text(action.title).fixedSize()
+                    Text(exactly: action.title).fixedSize()
                   }
                 }
               }
@@ -256,7 +267,7 @@ struct ActionBar: View {
         titleVisibility: .visible, presenting: asking
       ) { action in
         Button(role: action.style == .destructive ? .destructive : nil) {
-          perform(action.effect)
+          perform(action)
         } label: {
           Text(action.title)
         }
@@ -268,7 +279,7 @@ struct ActionBar: View {
     ChoiceList {
       ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
         ChoiceRow(
-          key: ChoiceRow.key(index), text: Text(action.title), id: "action.\(action.id)"
+          key: ChoiceRow.key(index), text: Text(exactly: action.title), id: "action.\(action.id)"
         ) { tap(action) }
       }
     }
@@ -314,7 +325,7 @@ struct ActionBar: View {
         Pill(id: id) {
           tap(action)
         } words: {
-          Text(action.title)
+          Text(exactly: action.title)
         }
       } else {
         let isQuiet = action.symbol == nil
@@ -325,7 +336,7 @@ struct ActionBar: View {
             if let symbol = action.symbol {
               Image(systemName: symbol).font(Letters.wordSymbol).accessibilityHidden(true)
             }
-            Text(action.title)
+            Text(exactly: action.title)
           }
         }
       }
@@ -334,11 +345,14 @@ struct ActionBar: View {
   }
 
   private func tap(_ action: CardAction) {
-    if action.confirm == nil { perform(action.effect) } else { asking = action }
+    if action.confirm == nil { perform(action) } else { asking = action }
   }
 }
 
 extension CardAction {
+  /// It puts the card away and does nothing. A question or a draft simply goes on waiting, so it has none.
+  public var isNotNow: Bool { ["deny", "dismiss"].contains(id) }
+
   fileprivate var answers: Bool { if case .answer = effect { true } else { false } }
 }
 

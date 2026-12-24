@@ -915,7 +915,12 @@
 
   public final class FakeWay: Sendable {
     private let state = Mutex(
-      (path: PathState.open, watchers: [AsyncStream<PathState>.Continuation]()))
+      (path: PathState.open, isCostly: false, watchers: [AsyncStream<PathState>.Continuation]()))
+    /// As over mobile data.
+    public var isCostly: Bool {
+      get { state.withLock { $0.isCostly } }
+      set { state.withLock { $0.isCostly = newValue } }
+    }
     var path: PathState { state.withLock { $0.path } }
     var changes: AsyncStream<PathState> {
       let (stream, continuation) = AsyncStream.makeStream(of: PathState.self)
@@ -935,7 +940,14 @@
     let daemon: FakeDaemon
     var path: PathState { daemon.way.path }
     var pathChanges: AsyncStream<PathState> { daemon.way.changes }
-    func send(_ request: WireRequest) async throws -> WireAnswer { try await daemon.take(request) }
+    var isCostly: Bool { daemon.way.isCostly }
+    func send(_ request: WireRequest) async throws -> WireAnswer {
+      let answer = try await daemon.take(request)
+      if let limit = request.largestAnswer, answer.body.count > limit {
+        throw AnswerTooLarge(size: answer.body.count)
+      }
+      return answer
+    }
     func open(_ request: WireRequest) async throws -> any Socket { try await daemon.open(request) }
   }
 

@@ -1,0 +1,44 @@
+#if DEBUG
+  import SwiftUI
+
+  /// Finds the hyphens that the system puts into a word at the end of a line. Nobody who reads an address can tell such
+  /// a hyphen from one that belongs to it.
+  @MainActor public enum AddedHyphens {
+    public struct Found: Equatable {
+      /// How many texts were looked at, and in how many of them a hyphen was added.
+      public var texts = 0
+      public var hyphens = 0
+    }
+
+    private final class Box {
+      var found = Found()
+
+      func take(_ new: Found) -> some View {
+        found = new
+        return Color.clear
+      }
+    }
+
+    /// What `ScrollView` holds is not drawn here, so a page is given without it.
+    public static func look(
+      at view: some View, width: CGFloat = 393, size: DynamicTypeSize = .accessibility5
+    ) -> Found {
+      let box = Box()
+      let drawn = view.frame(width: width).environment(\.dynamicTypeSize, size)
+        .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+          box.take(count(layouts.map(\.layout)))
+        }
+      _ = ImageRenderer(content: drawn).cgImage
+      return box.found
+    }
+
+    /// An added hyphen has the index of the letter that the next line begins with.
+    private static func count(_ layouts: [Text.Layout]) -> Found {
+      let hyphens = layouts.count { layout in
+        let lines = layout.map { Set($0.flatMap(\.characterIndices)) }
+        return zip(lines, lines.dropFirst()).contains { !$0.isDisjoint(with: $1) }
+      }
+      return Found(texts: layouts.count, hyphens: hyphens)
+    }
+  }
+#endif

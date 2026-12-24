@@ -96,6 +96,20 @@ final class CardUITests: DemoCase {
     XCTAssertEqual(fact("faces"), 0)
   }
 
+  /// In "Needs you" the button does what the swipe does: it can be taken back, and goes out when that time is over.
+  func testNotNowCanBeTakenBack() {
+    start("card.approval", ["XINU_OPEN": "inbox"])
+    tap("action.deny")
+    tap("inbox.undo")
+    see("action.review")
+    stays("decisions", 0)
+    tap("action.deny")
+    see("inbox.undo")
+    isGone("inbox.undo")
+    stays("decisions", 1)
+    XCTAssertEqual(fact("faces"), 0)
+  }
+
   func testFile() {
     show("file")
     seeText("Places to stay")

@@ -27,7 +27,8 @@ struct SheetQuestion: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.xs) {
-      Text(MarkedText.attributed(question)).titleLetters().accessibilityAddTraits(.isHeader)
+      Text(MarkedText.attributed(question)).exactly().titleLetters()
+        .accessibilityAddTraits(.isHeader)
       if let place { Text(MarkedText.attributed(place)).font(Letters.lead).exactly() }
     }
     .fixedSize(horizontal: false, vertical: true)
@@ -63,14 +64,14 @@ struct SignedFact: View {
 }
 
 struct SheetWarning: View {
-  let words: LocalizedStringKey
+  let words: LocalizedStringResource
 
-  init(_ words: LocalizedStringKey) { self.words = words }
+  init(_ words: LocalizedStringResource) { self.words = words }
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: Space.s) {
       Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
-      Text(words).fixedSize(horizontal: false, vertical: true)
+      Text(exactly: words).fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     .font(Letters.second).foregroundStyle(Tint.danger)

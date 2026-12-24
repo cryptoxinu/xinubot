@@ -32,6 +32,8 @@ public final class RosterModel {
     public enum Rank: Sendable { case plain, unread, needs }
     public let words: String
     public let rank: Rank
+    /// It holds an address or an amount that the owner has to see whole.
+    var isWhole = false
   }
 
   public let workspace: Workspace
@@ -138,7 +140,9 @@ public final class RosterModel {
 
   func line(_ entry: Entry) -> Line {
     if let card = entry.needs.first {
-      return Line(words: NeedWords.whole(card), rank: .needs)
+      return Line(
+        words: NeedWords.whole(card), rank: .needs, isWhole: card.kind == CardKind.approval.rawValue
+      )
     }
     let rank: Line.Rank = entry.isUnread ? .unread : .plain
     if workspace.link.isLive, let run = entry.run {

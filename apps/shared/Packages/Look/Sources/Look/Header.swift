@@ -1,17 +1,24 @@
 import SwiftUI
 import XinuCompat
 
-/// The bar over a page: no ground and no line, only shapes on glass that the content scrolls under.
+/// The bar over a page: no ground and no line, only shapes on glass that the content scrolls under. At the largest text
+/// sizes words under glass run into the name, so there the bar is solid.
 public struct HeaderBar<Leading: View, Middle: View, Trailing: View>: View {
   private let leading: Leading
   private let middle: Middle
   private let trailing: Trailing
+  private let isOverPicture: Bool
+  @Environment(\.dynamicTypeSize) private var textSize
 
+  /// Large words that pass below the glass cannot be told from its own, so then it stands on the page. Over a picture
+  /// there are no such words.
   public init(
+    isOverPicture: Bool = false,
     @ViewBuilder leading: () -> Leading = { EmptyView() },
     @ViewBuilder middle: () -> Middle = { EmptyView() },
     @ViewBuilder trailing: () -> Trailing = { EmptyView() }
   ) {
+    self.isOverPicture = isOverPicture
     self.leading = leading()
     self.middle = middle()
     self.trailing = trailing()
@@ -30,6 +37,9 @@ public struct HeaderBar<Leading: View, Middle: View, Trailing: View>: View {
     // The name grows downwards while its bot works, and the page below stays where it is.
     .frame(minHeight: Compat.isPhone ? Size.headerLive : Size.header, alignment: .top)
     .padding(.horizontal, Space.l).padding(.top, Size.headerTop)
+    .background {
+      if textSize.isAccessibilitySize, !isOverPicture { Tint.canvas.ignoresSafeArea(edges: .top) }
+    }
   }
 }
 

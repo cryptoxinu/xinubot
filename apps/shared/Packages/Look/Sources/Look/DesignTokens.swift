@@ -202,8 +202,8 @@ extension AnyTransition {
 
 /// How much of a thing is seen.
 public enum Fade {
-  /// A message that has not left yet.
-  public static let waiting = 0.5
+  /// A message that has not left yet. Its words still have 4.5 to 1 on the page.
+  public static let waiting = 0.62
   public static let changedLine = 0.1
   /// How far a number that must stay on one line may shrink.
   public static let shrink = 0.5
