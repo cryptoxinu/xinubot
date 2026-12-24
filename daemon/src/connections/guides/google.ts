@@ -17,47 +17,62 @@ export const googleGuide: SetupGuide = {
   serves: 'several_accounts',
   minutes: 15,
   place: 'Google’s developer console',
+  // Each says what the owner sees, then the one thing to press. A step without a page goes on where the one before ended.
   steps: [
     {
       kind: 'open',
       url: `${CONSOLE}/projectcreate`,
-      say: 'Make a project. Call it Xinu Bot, then press Create.',
+      say: 'You see a form for a new project, which is only a name at Google. Write Xinu Bot in the box “Project name” and press “Create”.',
     },
     {
       kind: 'open',
       url: `${CONSOLE}/flows/enableapi?apiid=${APIS.join(',')}`,
-      say: 'Choose the project Xinu Bot, then press Next and Enable.',
+      say: 'You see the question which project this is for. Choose Xinu Bot and press “Next”.',
     },
+    { kind: 'open', say: 'You see the names of Gmail, Calendar and Drive. Press “Enable”.' },
     {
       kind: 'open',
       url: `${CONSOLE}/auth/overview`,
-      say: 'Press Get started. Call the app Xinu Bot, choose External, and give your own address twice.',
+      say: 'You see that nothing is set up here yet. Press “Get started”.',
+    },
+    {
+      kind: 'open',
+      say: 'You see a short form in four parts. Call the app Xinu Bot, choose “External”, and give your own address both times. At its end press “Create”.',
     },
     {
       kind: 'open',
       url: `${CONSOLE}/auth/audience`,
-      say: 'Press Publish app and confirm. Without this Google signs you out every seven days.',
+      say: 'You see the word “Testing”. Press “Publish app” and confirm it, or Google signs you out every seven days.',
     },
     {
       kind: 'open',
       url: `${CONSOLE}/auth/clients/create`,
-      say: 'Choose Desktop app, press Create, then Download JSON.',
+      say: 'You see a list called “Application type”. Choose “Desktop app” in it and press “Create”.',
     },
+    { kind: 'open', say: 'You see a window that says the client was created. Press “Download JSON”.' },
     {
       ...{ kind: 'enter', entry: 'client_id', secret: true, fromFile: 'google_client_json' },
-      say: 'Choose the file that you just downloaded.',
+      say: 'A small file is in your downloads now. Press “Choose file” and pick it.',
     },
-    { kind: 'check', run: 'registration', say: 'Xinu Bot asks Google whether it knows this file.' },
+    {
+      ...{ kind: 'check', run: 'registration' },
+      say: 'That was all. Press “Check”, and Xinu Bot asks Google whether it knows the file.',
+    },
   ],
   check(entered, at) {
     if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(entered['client_id'] ?? ''))
-      return Promise.resolve('This is not the file of a Desktop app. Download it again and choose it here.');
+      return Promise.resolve(
+        'This is another file. Choose the one that Google offered under “Download JSON”.',
+      );
     return tryRegistration(at, googleRequest, entered, [
       [
         /invalid_client/,
-        'Google does not know this file any more. Make a new Desktop app and choose its file.',
+        'Google does not know this file any more. Make a new “Desktop app” there and choose its file.',
       ],
-      [/unauthorized_client/, 'This file is not of a Desktop app. Make one, and choose its file.'],
+      [
+        /unauthorized_client/,
+        'This file belongs to another type of app. Make a “Desktop app” there and choose its file.',
+      ],
     ]);
   },
 };

@@ -62,6 +62,10 @@ export type RowPatch = Partial<
   connection?: { [K in keyof ConnectionState]?: ConnectionState[K] | undefined };
 };
 
+/** Begun, and never connected. */
+export const isUnfinished = (a: Account): boolean =>
+  a.connection !== null && a.state === 'needs_sign_in' && a.connection.inForce === 0;
+
 /**
  * The only way in which a row changes. Each change raises `rev` and is told in the same transaction, so that the other
  * app reads it again (rule 28).
@@ -71,7 +75,9 @@ export function changeRow(t: Tx, clock: Clock, id: string, p: RowPatch): Account
   const { connection = {}, ends, ...columns } = p;
   const state = { ...stateOf(before), ...connection } as ConnectionState & Record<string, unknown>;
   for (const [k, v] of Object.entries(state)) if (v === undefined) delete state[k];
-  if (columns.state !== undefined && columns.state !== before.state) state.since = clock.now();
+  // A try that nobody finished counts from the last time that somebody went on with it.
+  if ((columns.state !== undefined && columns.state !== before.state) || isUnfinished(before))
+    state.since = clock.now();
   // A name at the service is a text from outside.
   if (typeof connection.shown === 'string') state.shown = t.clean(connection.shown);
   const after: Account = {

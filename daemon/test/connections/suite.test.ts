@@ -23,7 +23,7 @@ test('suite.one_consent: one entry, one consent for the parts that are on, one b
     google[0]?.parts?.map((p) => p.name),
     ['Mail', 'Calendar', 'Files'],
   );
-  assert.ok(google[0]?.can?.reads.includes('Read and search mail'));
+  assert.ok(google[0]?.can?.reads.includes('your mail'));
   const v = await x.connect('google', x.auth.google, sam, { parts: ['google_mail', 'google_calendar'] });
   assert.deepEqual(
     [v.words, v.parts?.map((p) => p.words), v.canAdd],

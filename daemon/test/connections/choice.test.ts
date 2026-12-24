@@ -163,13 +163,13 @@ test('identity.claim: one account is connected once, in one space and in both', 
 
 test('identity.claim: of two sign-ins at once one is in force', async (t) => {
   const x = await connectionsStart(t);
-  const [a, b] = [await x.add('lists'), await x.add('lists')];
+  const [a, b] = [await x.add('lists'), await x.add('lists', { space: 'work' })];
   x.keys.keys.set('one', sam);
   x.keys.keys.set('two', sam);
   await x.enter(a.id, { key: 'one' });
   await x.enter(b.id, { key: 'two' });
-  const done = await Promise.allSettled([x.check(a.id), x.check(b.id)]);
-  assert.deepEqual(done.map((d) => d.status).sort(), ['fulfilled', 'rejected']);
+  const done = await Promise.all([x.check(a.id), x.check(b.id)]);
+  assert.deepEqual(done.map((d) => d.status).sort(), ['connected', 'pending_identity']);
   const words = (await x.list()).accounts.map((v) => v.words);
   assert.deepEqual(words.sort(), ['not_finished', 'working']);
 });

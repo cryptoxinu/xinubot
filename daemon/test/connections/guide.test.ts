@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { slackManifest } from '../../src/connections/guides/slack.ts';
+import { googleGuide } from '../../src/connections/guides/google.ts';
+import { microsoftGuide } from '../../src/connections/guides/microsoft.ts';
+import { slackGuide, slackManifest } from '../../src/connections/guides/slack.ts';
 import {
   type ConnectionsTest,
   GOOGLE_CLIENT,
@@ -20,23 +22,23 @@ test('guide.google: each step is checked, and a kill between two of them goes on
   const service = (await x.list()).services.find((s) => s.id === 'google');
   assert.deepEqual([service?.setup, service?.minutes], ['once', 15]);
   assert.match(service?.place ?? '', /Google/);
-  assert.equal(service?.guide?.steps.length, 7);
+  assert.equal(service?.guide?.steps.length, 10);
   const { id, step, next } = await x.add('google');
-  assert.deepEqual([step, next], [{ guide: 'google', n: 1, of: 7 }, 'guide']);
-  for (let n = 1; n <= 5; n += 1) {
+  assert.deepEqual([step, next], [{ guide: 'google', n: 1, of: 10 }, 'guide']);
+  for (let n = 1; n <= 8; n += 1) {
     const said = await x.check(id, n % 2 === 0 ? mac : x.phone);
-    assert.deepEqual(said, { status: 'step', step: { guide: 'google', n: n + 1, of: 7 } });
+    assert.deepEqual(said, { status: 'step', step: { guide: 'google', n: n + 1, of: 10 } });
     await x.restart();
     assert.equal((await x.view(id)).step?.n, n + 1);
   }
   // Without a file, with the file of something else, and with one that Google does not know.
   assert.match(String(await missing(x, id)), /Nothing was pasted/);
   await x.enter(id, { client_id: 'something else', client_secret: 'canary-secret' });
-  assert.match(String(await missing(x, id)), /not the file of a Desktop app/);
+  assert.match(String(await missing(x, id)), /This is another file/);
   assert.deepEqual(enteredOf(x, id), {});
   await x.enter(id, { client_id: '99-gone.apps.googleusercontent.com', client_secret: 'canary-secret' });
   assert.match(String(await missing(x, id)), /does not know this file/);
-  assert.deepEqual([(await x.view(id)).step?.n, enteredOf(x, id)], [6, {}]);
+  assert.deepEqual([(await x.view(id)).step?.n, enteredOf(x, id)], [9, {}]);
   await x.enter(id, { client_id: GOOGLE_CLIENT, client_secret: 'the-secret-of-the-program' });
   assert.deepEqual(await x.check(id, mac), { status: 'ready' });
   const v = await x.view(id);
@@ -49,9 +51,8 @@ test('guide.google: each step is checked, and a kill between two of them goes on
 test('guide.microsoft: the ID is tried, and each refusal says what to change', async (t) => {
   const x = await connectionsStart(t);
   const { id } = await x.add('microsoft');
-  await x.check(id);
-  await x.check(id);
-  assert.equal((await x.view(id)).step?.n, 3);
+  for (let n = 1; n <= 3; n += 1) await x.check(id);
+  assert.equal((await x.view(id)).step?.n, 4);
   await x.enter(id, { client_id: 'Xinu Bot' });
   assert.match(String(await missing(x, id)), /five groups/);
   for (const [description, says] of [
@@ -73,12 +74,28 @@ test('guide.microsoft: the ID is tried, and each refusal says what to change', a
   assert.deepEqual(await x.check(id), { status: 'ready' });
 });
 
+test('guide.words: every step says what is seen, then what to press, by the names that stand on the page', () => {
+  for (const { id, steps } of [googleGuide, microsoftGuide, slackGuide(['channels:history'])]) {
+    // The first one brings the owner to a page, and one that names none goes on there.
+    assert.equal(steps[0]?.kind === 'open' && steps[0].url !== undefined, true, id);
+    for (const { kind, say } of steps) {
+      if (kind !== 'enter' && kind !== 'check') assert.match(say, /\byou see\b/i, say);
+      // The first thing to do comes after what is seen.
+      const press = say.search(/\b(press|choose|write|copy|paste)\b/i);
+      assert.ok(press > say.search(/\byou see\b|in your downloads|That was all/i), say);
+      assert.ok((say.match(/\bpress\b/gi) ?? []).length <= 1, say);
+      assert.doesNotMatch(say, /press (?!“)/i, say);
+    }
+  }
+});
+
 test('guide.slack: the workspace makes the app from one link that has everything in it', async (t) => {
   const x = await connectionsStart(t);
   const { id } = await x.add('slack', { space: 'work' });
   const guide = (await x.list()).services.find((s) => s.id === 'slack')?.guide;
   const url = new URL(guide?.steps[0]?.url ?? '');
   assert.equal(url.searchParams.get('manifest_json'), slackManifest(['channels:history']));
+  await x.check(id);
   await x.check(id);
   await x.enter(id, { client_id: '9999.9999' });
   assert.match(String(await missing(x, id)), /does not know this ID/);
@@ -109,5 +126,6 @@ test('guide.one_registration: a second account needs no guide, and a program tha
     await assert.rejects(x.finish(id, back), refused(reason));
     const v = await x.view(id);
     assert.deepEqual([v.next, v.step?.n, v.reason], ['guide', 1, reason]);
+    await x.route('DELETE /accounts/{id}', { params: { id } });
   }
 });
