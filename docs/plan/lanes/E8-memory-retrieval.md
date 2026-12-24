@@ -352,7 +352,52 @@ the room, by code.
 identifiers, lets a model write the log again and again, and counts what is still there word for word. A gate for L05:
 at least 95 percent of decisions, promises and identifiers after four compactions, and 0 old values.
 
+## The scope study
+
+Added by the designer after the spike, when the owner asked that bots share memory "like the reference product, smart
+and dynamic", and that what matters be kept without being told to. It plays seeded statements, told to one of four
+bots in one space and two in another, through three designs, and compares who can read each thing with who should
+(`scope/`, results in `results/scope-held.txt` and `results/keep-held.txt`). Who should is the rule of R-291 to R-293
+with a writer that never errs, so the first row is the yardstick and 100 by construction. Seeds 21 and 22 served to
+work the rule out; 301 to 303 were played once. 720 statements, about 2,000 later moments, intervals by resampling.
+**No model takes part:** the model's one answer, what a thing is about, is a writer that is right with a given chance.
+
+| Design | A second bot knows when it should | Sensitive, in reach of a bot that should not | Other things, in reach of a bot that should not | Told on by a consulted bot | Given on a clear need | Corrections that hold |
+|---|---|---|---|---|---|---|
+| L12 as first written: a phrase shares, the rest stays with one bot | 31 (26 to 36) | 24 (15 to 32) | 16 (13 to 20) | 100 | 23 (10 to 40) | 61 (54 to 68) |
+| E8 as proposed above: all the owner says is shared | 100 | 98 (95 to 100) | 91 (88 to 94) | 100 | 100 | 47 (40 to 54) |
+| By what it is, writer right 9 times in 10 | 93 (90 to 96) | 2 (0 to 5) | 6 (3 to 8) | 6 (1 to 12) | 93 (83 to 100) | 97 (95 to 99) |
+| By what it is, writer right 7 times in 10 | 82 (78 to 86) | 4 (1 to 8) | 17 (13 to 21) | 15 (7 to 24) | 87 (73 to 97) | 86 (81 to 90) |
+| By what it is, no writer at all: code alone | 100 | 30 (21 to 39) | 82 (77 to 85) | 37 (27 to 49) | 100 | 100 |
+
+No design read a row from the other space. Without a floor on nearness a search that takes every shared word put 9.6
+of 10 unrelated rows in front of a bot in every design: who knows a thing and what is shown are two questions, and the
+floor of the first study answers the second.
+
+Kept without being told to, 1,440 things said, half of them chatter. The writer notes an expected thing with the given
+chance at each reading and takes chatter for something lasting with a chance of 0.1 (0.2 in the fourth row, 0.3 in
+the last):
+
+| Design | Kept without being told to | Kept when told to | Questions for each 100 things said | Chatter among 100 rows | Changes that stand beside the old value, of 100 |
+|---|---|---|---|---|---|
+| L12 as first written, writer 0.9 | 45 (41 to 49) | 41 (33 to 49) | 28.1 | 1 | 32 |
+| Kept by itself, writer 0.9 | 98 (97 to 99) | 99 (96 to 100) | 0.5 | 16 | 0 |
+| Kept by itself, writer 0.8 | 95 (94 to 97) | 95 (91 to 98) | 0.5 | 16 | 0 |
+| Kept by itself, writer 0.7 | 88 (85 to 90) | 93 (88 to 97) | 0.5 | 30 | 0 |
+| Kept by itself, writer 0.9 that takes chatter 3 times in 10 | 98 (97 to 99) | 99 (96 to 100) | 0.5 | 34 | 0 |
+
+What these tables carry: the order of the designs, and what a wrong answer of the writer costs in each. What they do
+not: how often a real model is right about what a thing is, how much it notes, and the shares of the set itself, which
+the designer chose (a quarter of the things about the person sensitive, half the statements naming subject and
+predicate themselves, one conversation in ten having read outside text). The second reading at the end of a session
+is counted as independent of the first, which flatters it. L12's gate asks the same questions of the model in use.
+
 ## Proposed changes
+
+**Taken into the plan** by R-290 to R-305, D09, D39 and D95 to D97 (CHANGES 160 to 167), with these differences: what
+the owner says is placed by what it is and not shared as a whole; the always-loaded core that code fills, the check of
+each answer, the limits by class of model and the two places for the nearest vectors were not taken, each for the
+reason its ruling gives. The table stays as the spike wrote it.
 
 The designer decides and edits.
 
@@ -404,6 +449,7 @@ evals/memory-bakeoff/{store,vectors,recall,embed,bench}.ts         the searches
 evals/memory-bakeoff/run-*.ts           one runner for each table
 evals/memory-bakeoff/context/           the rule, the awkward cases, the story, the writer and live tests
 evals/memory-bakeoff/apple/             macOS's own embeddings and language model
+evals/memory-bakeoff/scope/             who knows what and what is kept unasked: the rule, the set, two runners
 evals/memory-bakeoff/results/           raw output of the held-out run and of the host
 evals/test/memory-bakeoff/              hermetic tests
 ```
