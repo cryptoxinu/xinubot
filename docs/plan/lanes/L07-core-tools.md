@@ -56,7 +56,7 @@ Paths are absolute, or relative to the workspace. `~` and environment variables 
 |---|---|---|---|
 | `files.read` | `path`, `offset?` (line, from 1), `limit?` (1 to 2000, default 400) | `path`, `text`, `startLine`, `endLine`, `totalLines`, `truncated`, `sha256`; for an image `blob`, `mediaType`, `size` | read |
 | `files.list` | `path`, `depth?` (1 to 3, default 1), `limit?` (1 to 1000, default 200) | `entries[]` (`path`, `kind`, `size`, `modifiedAt`), `truncated` | read |
-| `files.search` | `path`, `query` (1 to 500), `in?` (`content`, `name`), `regex?`, `glob?`, `limit?` (1 to 200, default 50) | `matches[]` (`path`, `line?`, `text?`), `skipped`, `truncated` | read |
+| `files.search` | `path`, `query` (1 to 500), `in?` (`content`, `name`), `regex?`, `glob?`, `limit?` (1 to 200, default 50) | `matches[]` (`path`, `line?`, `text?`), `skipped` (files), `skippedFolders`, `truncated`, and a `note` when there was more than one search looks at | read |
 | `files_write.write` | `path`, `content` (at most 1 MB), `expectedSha256?` | `path`, `sha256`, `created` | by zone |
 | `files_write.edit` | `path`, `edits[]` of `find`, `replace`, `all?` (1 to 50), `expectedSha256` | `path`, `sha256`, `replacements` | by zone |
 | `files_write.move` | `from`, `to` | `from`, `to` | by zone, both ends |
@@ -156,7 +156,8 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
     link as the last component and refuses a hard-linked file. A crash leaves the old file or the new one.
 12. A write in a folder is an action. The card shows the real path and a diff; `target` holds the folder id, the
     relative path and the old hash. If the file changed since, the action becomes `superseded` and nothing is written.
-    `lookup` compares hashes, so a crash ends `confirmed` or `failed`.
+    `lookup` compares hashes, so a crash ends `confirmed` or `failed`. A moved folder and the Trash leave nothing to
+    compare, so what cannot be proved is told as `unknown` (entry 378).
 13. `trash` never deletes. It calls `/usr/bin/trash` with an argument list; an error puts the item in `failed`. Outside
     the workspace it asks with the exact list. Above "Bulk delete" in contracts section 11, folder contents counted, it
     is a floor prompt.
@@ -203,7 +204,7 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 | # | Rule |
 |---|---|
 | 26 | `ask_owner` creates a `question` card and the run waits with `needs: question`. The answer is an input event, so it survives a restart. It is never an approval. With `missing` it is the bot's plain account of why it stopped: the card carries the list, and each app shows a line for each item with the action that gives it (R-178). |
-| 27 | `send_card` text is plain data with the limits above. The card has `createdBy: bot` and the labels of the thread. No field can name an engine kind, another thread or a creator. `file` copies the file to the blob store with its labels and is allowed only where `files.read` would be allowed without asking. |
+| 27 | `send_card` text is plain data with the limits above. The card has `createdBy: bot` and the labels of the thread. No field can name an engine kind, another thread or a creator. Every operation is registered with `registerCardKind(name, { schema, run, card? })` (entry 379), and this rule holds for each. `file` copies the file to the blob store with its labels and is allowed only where `files.read` would be allowed without asking. |
 | 28 | A digest item's `source.ref` must be a reference that a tool result of this run returned; any other is `invalid_argument`. Code sets the item ids and fills `range.gaps` from `registerDigestGaps`, whatever the model wrote. A digest with a gap, or with `leftOut` above 0, says so on the card and never claims to be complete. |
 | 29 | Attachments in messages the run takes in are placed under `files/in/` by code, with the labels of an upload: the thread's space and `untrusted`. One that cannot be read here (audio, a PDF, an office file) is named to the model with its kind, its size and "not read", and with the tool that reads it once one is registered through `registerFilePreview` (`sheet` or `doc` of L45). |
 | 30 | The sweep is a system job (`registerSystemJob('workspace-sweep', ...)`) with the age and disk floor of contracts section 11. A queued, running or waiting run is never swept. Below the floor every write and job answers `disk_low`; a question of the owner is still answered (L03), without them. |

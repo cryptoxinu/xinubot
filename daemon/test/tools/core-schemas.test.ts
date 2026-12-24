@@ -103,6 +103,23 @@ test('schemas: a bot cannot say how loudly a card arrives, neither beside a card
     }
 });
 
+test('schemas: a table, a trip and the steps of a progress card say what is, and never how it looks', () => {
+  const { $defs: defs } = JSON.parse(
+    readFileSync(join(import.meta.dirname, '../../../proto/schema/cards.json'), 'utf8'),
+  ) as { $defs: Record<string, { properties: JsonObject; additionalProperties: boolean }> };
+  const looks = /colou?r|size|icon|width|height|style|font|align|bold|markdown|layout/i;
+  const named = ['TableCard', 'ProgressCard', 'ProgressStep', 'StepAction', 'TripCard', 'TripSegment'];
+  for (const name of [...named, 'TripGap']) {
+    const { properties, additionalProperties } = defs[name] ?? assert.fail(name);
+    assert.equal(additionalProperties, false, name);
+    assert.deepEqual(
+      Object.keys(properties).filter((k) => looks.test(k)),
+      [],
+      name,
+    );
+  }
+});
+
 test('schemas: what the five tools take of every prompt stays small', async (t) => {
   const all = await toolsOf(await coreTools(t, { canary: () => Promise.resolve([]) }));
   const tokens = toolTokens(all.map(modelSchema));

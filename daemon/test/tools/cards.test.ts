@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { DigestCard, JsonObject, MessageBlock, QuestionCard } from '@xinu/proto';
+import type { CardKind, DigestCard, JsonObject, Labels, MessageBlock, QuestionCard } from '@xinu/proto';
 import { jobs } from '../../src/engine/registry.ts';
 import { policyModule } from '../../src/policy/module.ts';
 import type { Tx } from '../../src/store/index.ts';
-import { coreToolsModule, registerDigestGaps, registerFilePreview } from '../../src/tools/core-tools.ts';
+import { cardAnswers } from '../../src/gateway/ports.ts';
+import { botCards, registerBotCard } from '../../src/tools/bot-cards.ts';
+import { made as cardMade } from '../../src/tools/cards/kinds.ts';
+import {
+  coreToolsModule,
+  registerCardKind,
+  registerDigestGaps,
+  registerFilePreview,
+} from '../../src/tools/core-tools.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
 import { below, coreTools, refusedWith, said, words } from '../support/core-tools.ts';
@@ -106,26 +114,88 @@ test('question: what is missing is a list that an app can act on', async (t) => 
   assert.deepEqual(question().body.missing, missing);
 });
 
+type Loop = Awaited<ReturnType<typeof loop>>;
+async function attach(x: Loop['x'], name: string, mediaType: string, text: string): Promise<MessageBlock> {
+  const data = Buffer.from(text);
+  const { sha256: blob } = await x.h.port('blobs').put(
+    // eslint-disable-next-line @typescript-eslint/require-await -- the store takes a stream
+    (async function* () {
+      yield data;
+    })(),
+    { mediaType, origin: 'owner', labels: NO_LABELS, maxBytes: 1000 },
+  );
+  return { type: 'attachment', blob, name, mediaType, size: data.length, inputKind: 'attached' };
+}
+
+test('attached: a file has the one name that the model was told, however long the sender made it', async (t) => {
+  const { x, lastResult, root } = await loop(t);
+  for (const [stem, end] of [
+    ['r'.repeat(119), '.csv'],
+    ['r'.repeat(251), '.csv'],
+    ['ü中😀'.repeat(50), '.csv'],
+    ['e\u0301'.repeat(120), '.csv'],
+    ['no end '.repeat(36), ''],
+  ] as const) {
+    const text = `of ${stem.length} ${stem[0]}`;
+    const thread = x.thread();
+    x.script.add(says('Seen'));
+    await x.sendBlocks(thread, [...typed('Look'), await attach(x, stem + end, 'text/csv', text)]);
+    const at = /at (in\/[^\]]*?-[0-9a-f]{6}(?:\.csv)?)[\],]/.exec(textOf(x.script.seen.at(-1)))?.[1];
+    assert.ok(at !== undefined && at.endsWith(end), textOf(x.script.seen.at(-1)));
+    assert.ok(Buffer.byteLength(at) <= 200, at);
+    // Side by side, as a model asks for them.
+    x.script.add(
+      calls(
+        { name: 'files', args: { op: 'read', path: at } },
+        { name: 'files', args: { op: 'list', path: 'in' } },
+        { name: 'files', args: { op: 'read', path: at, limit: 1 } },
+      ),
+      says('Read'),
+    );
+    const run = await x.ask(thread, 'Read it');
+    assert.ok(lastResult().includes(text), lastResult());
+    assert.deepEqual(readdirSync(join(root(), 'workspaces', run, 'files/in')), [at.slice(3)]);
+  }
+});
+
+test('attached: one that the bot has renamed or put away does not come back in that run', async (t) => {
+  const { x, lastResult, root } = await loop(t);
+  const thread = x.thread();
+  const [a, b] = [await attach(x, 'a.csv', 'text/csv', 'aa'), await attach(x, 'b.csv', 'text/csv', 'bb')];
+  const names = [a, b].map((f) =>
+    f.type === 'attachment' ? `in/${f.name.replace('.', `-${f.blob.slice(0, 6)}.`)}` : '',
+  );
+  const list = calls({ name: 'files', args: { op: 'list', path: '.', depth: 3 } });
+  x.script.add(
+    list,
+    calls({ name: 'files_write', args: { op: 'move', from: names[0] ?? '', to: 'in/renamed.csv' } }),
+    calls({ name: 'files_write', args: { op: 'move', from: names[1] ?? '', to: 'kept.csv' } }),
+    list,
+    says('Done'),
+  );
+  await x.sendBlocks(thread, [...typed('Sort them'), a, b]);
+  const [first] = readdirSync(join(root(), 'workspaces'));
+  const files = join(root(), 'workspaces', first ?? '', 'files');
+  assert.deepEqual(
+    [readdirSync(join(files, 'in')), readdirSync(files)],
+    [['renamed.csv'], ['in', 'kept.csv']],
+  );
+  assert.match(lastResult(), /renamed\.csv/);
+  // A later run has a workspace of its own, where they lie as they came.
+  x.script.add(calls({ name: 'files', args: { op: 'read', path: names[0] ?? '' } }), says('Yes'));
+  await x.ask(thread, 'Read the first again');
+  assert.match(lastResult(), /"text":"aa"|aa/);
+});
+
 test('not-read: attachments lie where the tools find them, and the model is told what nobody has read', async (t) => {
   const { x, lastResult } = await loop(t, () =>
     registerFilePreview('.docx', () => Promise.resolve(null), 'doc'),
   );
-  const attach = async (name: string, mediaType: string, text: string): Promise<MessageBlock> => {
-    const data = Buffer.from(text);
-    const { sha256: blob } = await x.h.port('blobs').put(
-      // eslint-disable-next-line @typescript-eslint/require-await -- the store takes a stream
-      (async function* () {
-        yield data;
-      })(),
-      { mediaType, origin: 'owner', labels: NO_LABELS, maxBytes: 1000 },
-    );
-    return { type: 'attachment', blob, name, mediaType, size: data.length, inputKind: 'attached' };
-  };
-  const notes = await attach('../my notes.txt', 'text/plain', 'milk and bread');
+  const notes = await attach(x, '../my notes.txt', 'text/plain', 'milk and bread');
   const files = [
     notes,
-    await attach('voice.m4a', 'audio/mp4', 'sound'),
-    await attach('plan.docx', 'application/zip', 'PK'),
+    await attach(x, 'voice.m4a', 'audio/mp4', 'sound'),
+    await attach(x, 'plan.docx', 'application/zip', 'PK'),
   ];
   const digest = notes.type === 'attachment' ? notes.blob : '';
   const read = calls({ name: 'files', args: { op: 'read', path: `in/my notes-${digest.slice(0, 6)}.txt` } });
@@ -254,6 +324,95 @@ test('progress: a step has six states, a short note and one button of our own', 
     await w.end();
   }
   assert.equal(x.p.cards('progress').length, before);
+});
+
+test('progress: a card keeps its id, and an update puts each step in the place of the one before', async (t) => {
+  const x = await coreTools(t);
+  const w = await x.p.atWork();
+  const show = async (steps: JsonObject[], more: JsonObject = {}): Promise<string> =>
+    textAt(said(await x.call(w, 'send_card', { op: 'progress', title: 'Cars', steps, ...more })), 'cardId');
+  const step = (label: string, state: string): JsonObject => ({ label, state });
+  const cardId = await show([step('a', 'doing'), step('b', 'todo'), step('c', 'todo')]);
+  for (const steps of [
+    [step('a', 'done'), step('b', 'doing'), step('c', 'todo')],
+    [step('a', 'done'), step('other words', 'done')],
+  ]) {
+    assert.equal(await show(steps, { cardId }), cardId);
+    assert.deepEqual(
+      x.p.cards('progress').map((c) => [c.id, c.body['steps']]),
+      [[cardId, steps]],
+    );
+  }
+});
+
+test('card-kinds: another module adds one, and rule 27 holds for it', async (t) => {
+  const schema = {
+    ...{ type: 'object', properties: { words: { type: 'string', maxLength: 20 } } },
+    ...{ required: ['words'], additionalProperties: false },
+  };
+  // No device knows this kind yet, so the store has no place for it.
+  const view = 'view' as CardKind;
+  const x = await coreTools(t, {
+    wire() {
+      registerCardKind<{ words: string }>('view', {
+        schema,
+        run: ({ words }, ctx) => Promise.resolve(cardMade(ctx.cards.create('text', { markdown: words }))),
+        card: {
+          kind: view,
+          check: (body) => typeof (body as JsonObject)['words'] === 'string',
+          answered: () => 'final',
+        },
+      });
+      for (const kind of ['approval', 'draft', 'notice', 'text'] as const)
+        assert.throws(() => registerBotCard(kind, () => true), /has its maker already/);
+      registerCardKind('help', { schema, effect: 'read', run: () => Promise.resolve(cardMade('none')) });
+      for (const field of ['kind', 'threadId', 'createdBy', 'labels'])
+        assert.throws(
+          () =>
+            registerCardKind('bad', {
+              schema: { ...schema, properties: { [field]: { type: 'string' } } },
+              run: () => Promise.reject(new Error('never')),
+            }),
+          /no bot says/,
+        );
+      assert.throws(
+        () =>
+          registerCardKind('bad', {
+            schema: { type: 'object' },
+            run: () => Promise.reject(new Error('never')),
+          }),
+        /must refuse/,
+      );
+    },
+  });
+  const tool = (await x.tools.find('send_card', {} as never)) ?? assert.fail();
+  assert.deepEqual(Object.keys(tool.operations).toSorted(), [
+    ...['digest', 'file', 'help', 'progress', 'table', 'text', 'trip', 'view'],
+  ]);
+  assert.equal(tool.operations['help']?.effect, 'read');
+  assert.equal(cardAnswers.get(view)?.({} as never, {} as never, {}, {} as never), 'final');
+  const put: unknown[] = [];
+  const cards = botCards({
+    ...{ runId: 'r', threadId: 't', labels: () => ({ private: true }) as Labels },
+    commit: (fn) => fn({ putCard: (card: unknown) => String(put.push(card)) } as never),
+  });
+  assert.equal(cards.create(view, { words: 'hello', threadId: 'other', createdBy: 'engine' }), '1');
+  assert.partialDeepStrictEqual(put, [
+    { kind: view, threadId: 't', createdBy: 'bot', labels: { private: true } },
+  ]);
+  assert.throws(() => cards.create(view, { words: 1 }), /not the body of a view card/);
+  assert.throws(() => cards.create('approval', {}), /no card of this kind/);
+  const w = await x.p.atWork();
+  x.taint(w, { private: true, privateSources: ['mail:box'] });
+  await x.call(w, 'send_card', { op: 'view', words: 'hello' });
+  const [card] = x.p.read((r) => r.prepare('SELECT thread_id, created_by, labels FROM cards').all());
+  assert.deepEqual([card?.['thread_id'], card?.['created_by']], [w.run.threadId, 'bot']);
+  assert.match(String(card?.['labels']), /"private":true/);
+  refusedWith(
+    await x.call(w, 'send_card', { op: 'view', words: 'x'.repeat(21) }),
+    'invalid_argument',
+    /words/,
+  );
 });
 
 test('file.no_outward_refs: what a stranger could have written loads nothing when it is stored or shown', async (t) => {

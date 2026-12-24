@@ -4,6 +4,7 @@ import { RunWorkspaces, type Workspace } from '../engine/workspace.ts';
 import type { DaemonModule } from '../host.ts';
 import { onPolicyConfirm, registerFacts, registerSubjectRule } from '../policy/index.ts';
 import { askOwnerTool, closeQuestions } from './cards/ask-owner.ts';
+import { registerOwnKinds } from './cards/own-kinds.ts';
 import { sendCardTool } from './cards/send-card.ts';
 import { filesWriteTool, folderSubjects } from './files/files-write.ts';
 import { filesTool } from './files/files.ts';
@@ -13,6 +14,7 @@ import { type Folders, StoredFolders } from './paths/folders.ts';
 import { FileGuard, type PathGuard } from './paths/guard.ts';
 
 export { registerDigestGaps } from './cards/digest.ts';
+export { registerCardKind } from './cards/kinds.ts';
 export { registerFilePreview } from './files/previews.ts';
 
 declare module '../host.ts' {
@@ -53,14 +55,14 @@ export function coreToolsModule(o: { folder: string; toTrash?: ToTrash }): Daemo
       h.provide('folders', folders);
       h.provide('fileParts', parts);
 
-      const tools = [
-        askOwnerTool({ store: () => h.store }),
-        sendCardTool(parts),
-        filesTool(parts),
-        filesWriteTool(parts),
-      ];
-      h.extend('toolRegistry', (r) => tools.forEach((t) => r.register(t)));
-      for (const { name } of tools) registerFacts(name, '*', []);
+      const tools = [askOwnerTool({ store: () => h.store }), filesTool(parts), filesWriteTool(parts)];
+      registerOwnKinds(parts);
+      h.extend('toolRegistry', (r) => {
+        tools.forEach((t) => r.register(t));
+        // Every module has registered its cards by now.
+        r.register(sendCardTool());
+      });
+      for (const name of [...tools.map((t) => t.name), 'send_card']) registerFacts(name, '*', []);
 
       registerSubjectRule('files_write', '*', null, folderSubjects);
       onPolicyConfirm('folder', '', (t, item) => folders.confirm(t, item));
