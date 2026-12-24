@@ -90,8 +90,9 @@ private struct EntryLine: View {
         .foregroundStyle(Tint.ink).whole()
       }
     }
-    .buttonStyle(RowStyle()).target(drawn: Size.pointer)
+    .buttonStyle(RowStyle())
     .accessibilityIdentifier("kit.edit")
+    .target()
   }
 }
 

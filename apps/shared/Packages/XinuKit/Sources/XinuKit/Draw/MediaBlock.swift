@@ -83,7 +83,6 @@ struct BeforeAfter: View {
   let before: Picture
   let after: Picture
   @State private var share = 0.56
-  @Environment(\.kitForm) private var form
 
   var body: some View {
     GeometryReader { place in
@@ -103,10 +102,7 @@ struct BeforeAfter: View {
         .padding(Space.ten)
       }
       .contentShape(.rect)
-      .gesture(
-        DragGesture(minimumDistance: form == .card ? Space.ten : 0).onChanged { drag in
-          share = min(max(drag.location.x / max(place.size.width, 1), 0), 1)
-        })
+      .pulled { share = min(max($0 / max(place.size.width, 1), 0), 1) }
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(verbatim: spoken))

@@ -26,10 +26,10 @@ struct ListView: View {
         KitGroup(
           title: title,
           aside: drawn == nil
-            ? aside(word, parts.map(\.count).reduce(0, +), clock) : block.aside?.amount(clock),
+            ? block.asideWords(word, parts, clock) : block.aside?.amount(clock),
           action: model.action(block.action)
         ) {
-          VStack(alignment: .leading, spacing: 0) {
+          RowStack(count: rows.map(\.count).reduce(0, +)) {
             if parts.allSatisfy(\.rows.isEmpty) { NothingLine(hasRows: !block.rows.isEmpty) }
             ForEach(Array(parts.enumerated()), id: \.offset) { place, part in
               if let name = part.name {
@@ -50,16 +50,6 @@ struct ListView: View {
         }
       }
     }
-  }
-
-  /// What the bot counted and the word that all rows share, else how many stand after a filter.
-  private func aside(_ word: String?, _ count: Int, _ clock: Clock) -> String? {
-    let own = block.aside?.amount(clock)
-    if let word, block.title?.localizedCaseInsensitiveContains(word) != true {
-      return [word, own].compactMap(\.self).joined(separator: " · ")
-    }
-    if let own { return own }
-    return block.title == nil || block.rows.count < 2 ? nil : "\(count)"
   }
 
   /// Who stands first in an order that is drawn anew by a tap: where such a list leads, that is what it says.
@@ -88,6 +78,18 @@ struct ListView: View {
     case .tick, .state, .avatar: KitSize.rowMark + KitSpace.row
     case .unknown, nil: 0
     }
+  }
+}
+
+extension ListBlock {
+  /// What the bot counted and the word that all rows share, else how many stand after a filter.
+  func asideWords(_ word: String?, _ parts: [KitPart], _ clock: Clock) -> String? {
+    let own = aside?.amount(clock)
+    if let word, title?.localizedCaseInsensitiveContains(word) != true {
+      return [word, own].compactMap(\.self).joined(separator: " · ")
+    }
+    if let own { return own }
+    return title == nil || rows.count < 2 ? nil : "\(parts.map(\.count).reduce(0, +))"
   }
 }
 

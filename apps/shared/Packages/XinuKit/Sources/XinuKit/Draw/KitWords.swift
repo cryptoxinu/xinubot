@@ -18,6 +18,7 @@ enum KitWords {
     count == 1 ? String(localized: "1 day") : String(localized: "\(count) days")
   }
   static func left(_ time: String) -> String { String(localized: "\(time) left") }
+  static var nothingKnown: String { String(localized: "not known") }
   static var over: String { String(localized: "Over") }
   static var allDay: String { String(localized: "All day") }
   static var hasEntries: String { String(localized: "Has entries") }

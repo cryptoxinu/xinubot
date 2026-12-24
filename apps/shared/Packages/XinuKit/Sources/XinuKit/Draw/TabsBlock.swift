@@ -33,8 +33,9 @@ struct TabsView: View {
         Text(verbatim: tab.title).letters(.tab)
           .foregroundStyle(place == open ? Tint.ink : Tint.text2).lineLimit(1)
       }
-      .buttonStyle(RowStyle()).target(drawn: Size.pointer)
+      .buttonStyle(RowStyle())
       .accessibilityAddTraits(place == open ? .isSelected : [])
+      .target()
     }
   }
 }

@@ -154,6 +154,11 @@ struct TableWords {
     return "\(column.title), \(unit)"
   }
 
+  /// "Total cost: 212 EUR", for somebody who does not see the head of the column.
+  func spoken(_ column: Column, _ cell: String?) -> String {
+    "\(column.title): \(cell ?? KitWords.nothingKnown)"
+  }
+
   /// About how wide the table is with its numbers under each other, from the letters of its longest cells. To measure it
   /// by laying it out twice takes longer than a large table may take.
   var width: CGFloat {

@@ -7,6 +7,7 @@ struct SliderView: View {
   let block: SliderBlock
   @Environment(KitModel.self) private var model
   @Environment(\.layoutDirection) private var direction
+  @State private var width: CGFloat = 0
 
   private var value: Double {
     min(max(model.state[block.id]?.double ?? block.value, block.min), block.max)
@@ -45,16 +46,15 @@ struct SliderView: View {
         SliderThumb().offset(x: across * share)
       }
       .frame(maxHeight: .infinity)
-      .contentShape(.rect)
-      .gesture(
-        DragGesture(minimumDistance: 0).onChanged { drag in
-          let along =
-            direction == .rightToLeft ? place.size.width - drag.location.x : drag.location.x
-          let to = (along - KitSize.thumb / 2) / max(across, 1)
-          move(to: block.min + (block.max - block.min) * min(max(to, 0), 1))
-        })
+      .onChange(of: place.size.width, initial: true) { width = $1 }
     }
-    .frame(height: KitSize.thumb).target(drawn: KitSize.thumb)
+    .frame(height: KitSize.thumb).room()
+    .pulled { x in
+      let along = direction == .rightToLeft ? width - x : x
+      let to = (along - KitSize.thumb / 2) / max(width - KitSize.thumb, 1)
+      move(to: block.min + (block.max - block.min) * min(max(to, 0), 1))
+    }
+    .asDrawn()
     .padding(.bottom, KitSpace.slider)
   }
 
@@ -106,7 +106,8 @@ struct StepperView: View {
       Image(systemName: symbol).font(KitSymbol.step).foregroundStyle(Tint.ink)
         .frame(width: KitSize.stepSide, height: Size.pill).contentShape(.rect)
     }
-    .buttonStyle(RowStyle()).target(drawn: Size.pill).accessibilityLabel(Text(verbatim: words))
+    .buttonStyle(RowStyle()).accessibilityLabel(Text(verbatim: words))
+    .target()
   }
 
   private func set(_ next: Int) {
@@ -174,6 +175,7 @@ struct PickerView: View {
       .frame(minWidth: KitSize.panelFirstColumn)
       .presentationCompactAdaptation(.popover)
     }
+    .target()
   }
 }
 

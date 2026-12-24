@@ -84,8 +84,9 @@ struct KitWord: View {
       .foregroundStyle(before == nil && after == nil ? Tint.danger : Tint.ink)
       .wraps()
     }
-    .buttonStyle(RowStyle()).target(drawn: Size.pointer)
+    .buttonStyle(RowStyle())
     .accessibilityIdentifier("kit.act.\(action.id)")
+    .target()
   }
 
   private func sign(_ name: String) -> some View {
@@ -158,6 +159,7 @@ struct MoreLine: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.top, Space.xs).padding(.leading, size.isAccessibilitySize ? 0 : indent)
     }
-    .buttonStyle(RowStyle()).target(drawn: Size.pointer)
+    .buttonStyle(RowStyle())
+    .target()
   }
 }

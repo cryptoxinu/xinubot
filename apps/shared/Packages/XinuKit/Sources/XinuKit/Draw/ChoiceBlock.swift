@@ -85,8 +85,9 @@ private struct Chips: View {
           } label: {
             Chip(option: option, isOn: isOn)
           }
-          .buttonStyle(RowStyle()).target(drawn: KitSize.chip)
+          .buttonStyle(RowStyle())
           .accessibilityAddTraits(isOn ? .isSelected : [])
+          .target()
         } else {
           Chip(option: option, isOn: false)
             .accessibilityElement(children: .ignore)
@@ -175,8 +176,9 @@ struct SegmentControl: View {
           .background { if isOn { SegmentThumb() } }
           .contentShape(.rect)
       }
-      .buttonStyle(RowStyle()).target(drawn: KitSize.segment)
+      .buttonStyle(RowStyle())
       .accessibilityAddTraits(isOn ? .isSelected : [])
+      .target()
     }
   }
 }

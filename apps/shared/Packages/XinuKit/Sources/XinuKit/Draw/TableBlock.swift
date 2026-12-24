@@ -64,7 +64,7 @@ struct TableView: View {
     return VStack(alignment: .leading, spacing: form == .card ? KitSpace.card : KitSpace.page) {
       ForEach(Array(words.groups.enumerated()), id: \.offset) { place, group in
         KitGroup(title: group.name, aside: group.name == nil ? nil : "\(group.count)") {
-          VStack(alignment: .leading, spacing: 0) {
+          RowStack(count: group.rows.count) {
             rows(group, all[place], words, isLast: place == words.groups.count - 1)
           }
         }
@@ -130,6 +130,7 @@ private struct TableGrid: View {
           .gridColumnAlignment(.leading)
           ForEach(columns, id: \.key) { column in
             Text(verbatim: words.sum(column) ?? "").letters(.cellTotal).foregroundStyle(Tint.ink)
+              .accessibilityLabel(Text(verbatim: words.spoken(column, words.sum(column))))
           }
         }
         .padding(.vertical, edge)
@@ -150,27 +151,50 @@ private struct TableGrid: View {
   }
 
   private func drawn(_ row: TableRow, _ columns: [Column]) -> some View {
-    GridRow {
-      name(row).padding(.leading, Space.m)
-        .frame(
-          idealWidth: isMeasured ? KitSize.tableName : nil, maxWidth: .infinity,
-          alignment: .leading)
+    let action = model.action(row.action)
+    return GridRow {
+      Group {
+        if let action {
+          // The name is the button of the row, for the keyboard and for VoiceOver.
+          Button {
+            tap(action, row: row.id)
+          } label: {
+            named(row, opens: true)
+          }
+          .buttonStyle(RowStyle()).accessibilityHint(Text(verbatim: action.label))
+          .accessibilityIdentifier("kit.row.\(row.id ?? words.title(row))")
+          .target()
+        } else {
+          named(row, opens: false)
+        }
+      }
+      .padding(.leading, Space.m)
       ForEach(columns, id: \.key) { column in
         let isTotal = column == words.total
-        Text(verbatim: words.cell(row, column, withUnit: false) ?? "\u{2013}")
+        let cell = words.cell(row, column, withUnit: false)
+        Text(verbatim: cell ?? "\u{2013}")
           .letters(isTotal ? .cellTotal : .cellNumber).foregroundStyle(Tint.ink)
           .lineLimit(1).fixedSize()
+          .accessibilityLabel(
+            Text(verbatim: words.spoken(column, words.cell(row, column, withUnit: true))))
       }
     }
     .padding(.vertical, edge)
     .contentShape(.rect)
-    .onTapGesture { if let action = model.action(row.action) { tap(action, row: row.id) } }
+    // The mouse opens it anywhere on the row.
+    .onTapGesture { if let action { tap(action, row: row.id) } }
   }
 
-  @ViewBuilder private func name(_ row: TableRow) -> some View {
+  private func named(_ row: TableRow, opens: Bool) -> some View {
+    name(row, opens: opens)
+      .frame(
+        idealWidth: isMeasured ? KitSize.tableName : nil, maxWidth: .infinity, alignment: .leading)
+  }
+
+  @ViewBuilder private func name(_ row: TableRow, opens: Bool) -> some View {
     let facts = words.facts.compactMap { words.fact(row, $0) }.joined(separator: " · ")
     let below = VStack(alignment: .leading, spacing: 0) {
-      titled(row)
+      titled(row, opens: opens)
       if !facts.isEmpty {
         Text(verbatim: facts.begun).letters(.cellNote).foregroundStyle(Tint.text2).wraps()
       }
@@ -180,7 +204,7 @@ private struct TableGrid: View {
       ViewThatFits(in: .horizontal) {
         HStack(alignment: .firstTextBaseline, spacing: KitSpace.sign) {
           // Whole, or a stack would offer each of the two only half of the line.
-          titled(row).fixedSize()
+          titled(row, opens: opens).fixedSize()
           // It goes on from the name: "Larkwing, on points via Porto".
           Text(verbatim: facts).letters(.cellNumber).foregroundStyle(Tint.text2).fixedSize()
         }
@@ -192,9 +216,15 @@ private struct TableGrid: View {
     }
   }
 
-  private func titled(_ row: TableRow) -> some View {
+  private func titled(_ row: TableRow, opens: Bool) -> some View {
     Beside(gap: KitSpace.tag) {
-      Text(verbatim: words.title(row)).letters(.cellTitle).foregroundStyle(Tint.ink).wraps()
+      HStack(alignment: .firstTextBaseline, spacing: KitSpace.arrow) {
+        Text(verbatim: words.title(row)).letters(.cellTitle).foregroundStyle(Tint.ink).wraps()
+        if opens {
+          Image(systemName: "chevron.right").font(KitSymbol.chevron).foregroundStyle(Tint.text2)
+            .accessibilityHidden(true)
+        }
+      }
       if let tag = row.tag ?? (words.isPick(row) ? KitWords.pick : nil) { Tag(tag) }
     }
   }

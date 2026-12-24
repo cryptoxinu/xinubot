@@ -136,6 +136,96 @@ import XinuProtocol
     #expect(KitModel(try view(after), state: state).standing == wanted)
   }
 
+  /// A tap on one control leaves every other where the bot sends it.
+  @Test func aTapOnAChipFreezesNothingElse() throws {
+    let sent = { (value: Int) in
+      """
+      {"type":"slider","id":"s","label":"Much","min":0,"max":10,"value":\(value)},
+      {"type":"choice","id":"c","kind":"chips","options":[{"title":"x"},{"title":"y"}]}
+      """
+    }
+    let model = KitModel(try view(sent(3)))
+    guard case .choice(let chips)? = model.view.block("c") else { return #expect(Bool(false)) }
+    model.pick("x", in: chips)
+    #expect(model.state == ["c": .array([.string("x")])])
+    model.take(try view(sent(8)))
+    #expect(model.standing["s"]?.double == 8)
+  }
+
+  @Test func theHeadingOfAListCountsWhatStands() throws {
+    let rows = ["Fish", "Meat", "Meat"].map { "{\"title\":\"A\",\"cells\":{\"kind\":\"\($0)\"}}" }
+    let model = KitModel(
+      try view(
+        """
+        {"type":"choice","id":"kind","kind":"chips","options":[{"title":"Fish"},{"title":"Meat"}]},
+        {"type":"list","id":"l","title":"Dishes","where":{"field":"kind","control":"kind"},
+         "rows":[\(rows.joined(separator: ","))]}
+        """))
+    let count = { () -> String? in
+      guard case .list(let list)? = model.view.block("l") else { return nil }
+      return list.asideWords(nil, model.parts(of: .list(list), in: .page, self.clock), self.clock)
+    }
+    #expect(count() == "3")
+    guard case .choice(let chips)? = model.view.block("kind") else { return #expect(Bool(false)) }
+    model.pick("Fish", in: chips)
+    #expect(count() == "1")
+  }
+
+  // MARK: What is there and what is not
+
+  @Test func aBlockStandsOnlyWhenItsConditionHolds() throws {
+    let model = KitModel(
+      try view(
+        """
+        {"type":"choice","id":"how","kind":"segment","value":["train"],
+         "options":[{"title":"Train","id":"train"},{"title":"Car","id":"car"}]},
+        {"type":"text","id":"t","text":"Platform 4","when":{"field":"how","is":"train"}},
+        {"type":"text","id":"c","text":"Garage 2","when":{"field":"how","is":"car"}}
+        """))
+    #expect(Compose(model).top.map(\.id) == ["how", "t"])
+    model.set("how", to: .array([.string("car")]))
+    #expect(Compose(model).top.map(\.id) == ["how", "c"])
+    model.set("how", to: .array([]))
+    #expect(Compose(model).top.map(\.id) == ["how"])
+  }
+
+  @Test func aChartSaysInWordsWhatItShows() throws {
+    let model = KitModel(
+      try view(
+        #"{"type":"chart","id":"c","kind":"line","title":"Worth","unit":"EUR","x":["2027-02-09","2027-02-10"],"series":[{"name":"Fund","values":[100,1200]}],"goal":1500}"#
+      ))
+    guard case .chart(let chart)? = model.view.block("c") else { return #expect(Bool(false)) }
+    let spoken = ChartWords(chart, clock).spoken
+    for part in ["Worth", "Fund", "100", "9 February", "1,200", "10 February", "1,500"] {
+      #expect(spoken.contains(part), "\(part) in \(spoken)")
+    }
+  }
+
+  /// The age, the way back and what became of a tap stand at the foot, wherever the view stands.
+  @Test func theLinesAtTheFootAreThere() throws {
+    let model = KitModel(try view(#"{"type":"text","id":"t","text":"Words"}"#, #","asOf":1"#))
+    let places: [(KitModel) -> CGFloat] = [
+      { self.card($0).height }, { self.page($0).height },
+      { model in
+        XinuKitTests.size(
+          of: KitPanel(model, bot: .app) { _ in }.drawnStill(at: Self.now), width: 484
+        ).height
+      },
+    ]
+    for height in places {
+      let bare = height(model)
+      model.freshness = .old(.cannotReach)
+      #expect(height(model) > bare + 15)
+      model.freshness = .fresh
+      model.changed = "The bot moved two rows"
+      #expect(height(model) > bare + 15)
+      model.changed = nil
+      model.said = "Still at your last tap"
+      #expect(height(model) > bare + 15)
+      model.said = nil
+    }
+  }
+
   // MARK: Acts
 
   private static let needs = """

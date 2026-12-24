@@ -79,9 +79,9 @@ public struct InlinePill<Items: View>: View {
     Menu {
       items
     } label: {
-      InlineWords(title: title, bot: bot)
+      InlineWords(title: title, bot: bot).room()
     }
-    .buttonStyle(.plain).accessibilityIdentifier(id)
+    .buttonStyle(.plain).accessibilityIdentifier(id).asDrawn()
   }
 }
 
@@ -105,7 +105,6 @@ public struct InlineWords: View {
     .padding(.leading, bot == nil ? Space.m : Space.tight).padding(.trailing, Space.ten)
     .frame(minHeight: Self.height)
     .background(Tint.fill, in: .capsule)
-    .target(drawn: Self.height)
   }
 
   private static var height: CGFloat { 34 }
