@@ -88,6 +88,24 @@ final class ScreensUITests: DemoCase {
     shot("empty")
   }
 
+  /// Full access before it is signed, its sheet, and what the owner can say about people when it holds.
+  private func access() {
+    begin("talks", ["XINU_OPEN": "access"])
+    see("access.on")
+    shot("access-asks")
+    tap("access.on")
+    see("signing.sheet")
+    shot("access-sheet")
+    approve()
+    see("access.off")
+    seeText("Bots work without asking")
+    shot("access-full")
+    app.terminate()
+    begin("talks", ["XINU_OPEN": "access.poppy"])
+    see("access.own")
+    shot("access-bot")
+  }
+
   private func back() { tap("header.back") }
 
   func testTalksLight() { talks() }
@@ -103,6 +121,15 @@ final class ScreensUITests: DemoCase {
   func testReadingDark() {
     isDark = true
     reading()
+  }
+  func testAccessLight() { access() }
+  func testAccessDark() {
+    isDark = true
+    access()
+  }
+  func testAccessLargest() {
+    size = "-largest"
+    access()
   }
   func testEdgesLight() { edges() }
   func testEdgesDark() {
