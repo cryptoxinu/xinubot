@@ -205,7 +205,7 @@
           digestInput: (try? canonicalJson(content)) ?? "", expiresAt: at(minutes: minutes),
           epoch: epoch, policyVersion: 3, rule: rule, floor: floor, taintSource: taint,
           disclosure: disclosure, earlier: earlier, choices: choices, grant: grant,
-          selection: selection, covers: covers))
+          covers: covers, selection: selection))
     }
 
     public func challenge(_ reason: String = "The site wants to know that you are a person")
