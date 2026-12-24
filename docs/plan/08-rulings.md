@@ -1482,7 +1482,7 @@ level that is measured and kept by rules, never a promise of the system.
 | Figure | Value, to be replaced by the measurement |
 |---|---|
 | Hosted installations on a host | 1 |
-| Hosted account at rest; at its peak | 1.5 GB; 6 GB |
+| Hosted account at rest; at its peak | 2 GB; 6 GB |
 | Memory that must stay free beside that peak, at the 5th percentile of the measured period | 4 GB |
 | Age of a measurement that admits; its length | 30 days; 24 hours that hold the host's busiest work |
 | `amber`: the system reports pressure, or free memory is under | 6 GB for 60 seconds |
@@ -1599,9 +1599,9 @@ hosted installation. Test: ST-172.
 **R-251. Size and order.** The first delivery is one hosted person on a host, and no second. It is no hosting
 service: there is no sign-up, no billing and no directory of installations. Lanes L70 and L71 never go before a lane
 of the owner's own phase that is ready. The harness of L71 lands with each slice. L70a makes and removes an empty
-hosted installation on invented data and a fake model. L70b lets a person join, recover and leave, and passes the
-whole journey S30 on invented data. Real data waits for R-256. L70c brings signed releases for each installation and
-comes with the release lane. One sentence stays true and is in the notice: on a Mac of their own the person would be
+hosted installation on invented data and a fake model. L70b lets a person join, recover, agree to a new build and
+leave, and passes the whole journey S30 on invented data. Real data waits for R-256. L70c adds the release lane's
+snapshot and its way back after a change of the store, and comes with that lane. One sentence stays true and is in the notice: on a Mac of their own the person would be
 the only one who could look in.
 
 **R-252. Recovery belongs to the person.** In a hosted installation the recovery key is made and shown in the

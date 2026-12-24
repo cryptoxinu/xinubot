@@ -1000,7 +1000,9 @@ operator's own copy of the app. It talks to no daemon and opens no connection to
 and reads nothing an installation wrote. Every 5 seconds it reads the memory of all processes of each hosted account,
 the system's pressure level, and free memory and free start disk; it writes `level.json` and `warden.json`; by the
 figures of R-246 it stops the processes of a hosted account, ending them 3 seconds after asking, and sets `off` with
-`warden` after the third stop in 24 hours. It never touches a process of another account.
+`warden` after the third stop in 24 hours. It never touches a process of another account. If spike E13 finds that a
+standard account cannot read the state of the forward, the warden reads it each hour and at its start and puts its
+digest in `level.json`, and the helper compares that.
 
 **The invitation.** Text for the operator to send: `{ v: 1, host, port, daemonKeyHash, tlsKeyHash, hosted: true,
 operatorName, generation }`. It holds no secret and pairs nothing by itself.
@@ -1012,6 +1014,7 @@ operatorName, generation }`. It holds no secret and pairs nothing by itself.
 | `GET /installation` | `{ hosted, fresh, notice: 'none' \| 'pending' \| 'signed', noticeVersion, minNoticeVersion, operatorName?, level?, reach: 'ok' \| 'open' \| 'unchecked', push: 'on' \| 'off', carriedAt?, operatorActs: { kind, askedAt, appliedAt? }[] }`. `fresh` is true while no owner device was ever enrolled and no thread exists |
 | `POST /installation/notice` **K** | An `OwnerBody` of kind `hosted_notice` with `{ version, textDigest, daemonKeyHash, host }`. Accepted when the version is at least `minNoticeVersion` and the key and host are this daemon's; a repeat returns the stored answer |
 | `POST /installation/reach` | `{ tried: number, open: number[] }` from a device's own scan. Any port but the published one sets `reach: 'open'`; a clean scan clears it |
+| `POST /installation/ready` **K** | An `OwnerBody` of kind `release` for a build the helper found and checked (SEC-144). The helper checks the signature itself, pauses, runs the backup of kind `pre_update` and, once the release lane has it, the snapshot, then writes `ready` in its status file. A failure in any step writes none. In the operator's own installation the release lane's own flow is used and this route answers `unsupported` |
 | `POST /installation/retire` **K** | An `OwnerBody` of kind `retire` with `{ choice: 'copy' \| 'discard', set? }`. With `copy` the set must be one the device reported as carried and checked. Sets the state `retiring`: no new run, automations held |
 | `POST /devices/continuity` | `{ secret }`, 32 random bytes from a paired device, stored with its row; `content`. Sent once after pairing |
 | `POST /pair/successor` | Before a device says who it is to a daemon it did not pin: `{ nonce }`, answered with `{ proofs: string[] }`, one HMAC-SHA-256 for each restored device under its continuity secret over `{ nonce, daemonKeyHash }`. Only on a match does the device send `rePair` |
@@ -1061,7 +1064,7 @@ each step. Every local store carries the pairing it belongs to and is opened und
 | Size limit of the data volume; floor inside it | 40 GB; 2 GB, except that a question of the owner is accepted while 500 MB are free |
 | Storage quotas inside it | blobs 10 GB, each browser profile 4 GB, logs 1 GB, backup relay 8 GB |
 | Free start disk under which it is stopped; its home there | 100 GB; at most 1 GB |
-| Hosted account at rest; at its peak | 1.5 GB; 6 GB |
+| Hosted account at rest; at its peak | 2 GB; 6 GB |
 | Free memory beside that peak, 5th percentile of the measured period | 4 GB |
 | A measurement that admits | at most 30 days old, at least 24 hours long |
 | `amber`; `red` | pressure reported, or under 6 GB free for 60 seconds; critical pressure, or under 3 GB free for 30 seconds |

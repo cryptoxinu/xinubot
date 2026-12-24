@@ -2,50 +2,66 @@
 
 | | |
 |---|---|
-| Phase | 2 |
+| Phase | 2; its last cases in 6 |
 | Size | M |
-| Needs | L70a; its later parts L70b and L70c |
-| Unblocks | Every slice of L70 (its gate runs on their commits); the first hosted person's real data |
-| Branch | `lane/L71-isolation-suite` |
+| Needs | The harness: L02, L03. Its cases: the slice of L70 they test |
+| Unblocks | The gate of every slice of L70; the first hosted person's real data (R-256) |
+| Branch | `lane/L71-isolation-suite` for the harness; the cases come in the pull request of their slice |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
 ## Goal
 
-Tests that would really catch two people's data mixing. Two installations run side by side with marked synthetic data,
-and every place one of them can reach is searched for the other's mark. The suite fails when a new table, file, route
-or port appears that it does not cover, so it cannot go stale in silence. No hosted person's real data is accepted
-before it has passed on the host.
+Tests that would really catch two people's data mixing. Two installations run side by side with marked invented data.
+The suite counts what one of them could really read of the other, what reached each one's own sinks, and whether the
+one that should be untouched still holds exactly what it held. It fails when a new table, file or route appears that
+it does not cover, so it cannot go stale in silence.
+
+## Slices
+
+This lane does not follow L70; it comes first and then grows with it. That is what lets each slice of L70 finish in
+its own phase.
+
+| Part | When | What |
+|---|---|---|
+| Harness | Before L70a, on two plain daemons with two data folders in one test process | `seed`, `sweep`, `fixedQuery`, `coverage`, the planted leaks, `interruptAt`. Gate rows 1 to 3 |
+| Cases a | In L70a's pull request | Gate rows 4 to 16 |
+| Cases b | In L70b's pull request | Gate rows 17 to 25 |
+| Cases c | In L70c's pull request | Gate row 26 |
+| Host part | By hand: with L70a's local gate, again with L70b's, before real data, and after every later change to L70 | The rows marked "host" |
 
 ## Read first
 
-- `08-rulings.md` R-240 to R-251.
-- `04-security.md` SEC-270 to SEC-281 and tests ST-160 to ST-173; section 4, the rules for the suite.
+- `08-rulings.md` R-240 to R-256.
+- `04-security.md` SEC-270 to SEC-285 and tests ST-160 to ST-179; section 4, the rules for the suite.
 - `07-contracts.md` sections 12 and 13; `proto/INVENTORY.md`, every list in it.
 - `06-verification.md` sections 1, 2 and 4.15.
 - "Interfaces" of L70; of L01 (the inventory's marks `content` and `metadata`); of L02 (`routes.json`); of L09
-  (`fake-push.ts`); of L34 (`Destination`, `xinu restore inspect`).
-- `spike-results/E13.md`.
+  (`fake-push.ts`, the pairing state); of L34 (`Destination`, `xinu restore inspect`).
+- `spike-results/E13.md` and `spike-results/E14.md`.
 
 ## In scope
 
-- `seed`: fills an installation with a marker in every place the inventory marks `content`, and in every name a
-  person can choose.
-- `sweep`: as one account, tries every route, file, folder, socket, port, lock, temporary file, cache, log line,
-  backup file, push request, model request and egress line it can reach, and counts the other marker.
-- The hermetic part: two daemons with two data folders and two ports in one test process, on the fakes.
-- The host part: a script the operator runs with two real accounts and a signed test build.
-- The reach scan from a device that holds only the share.
-- The load pair for disk, memory and processor.
+- `seed`: fills an installation with a mark in every place the inventory marks `content`, and in every name a person
+  can choose.
+- `sweep`: with the rights of one installation, tries every place of the other and records each read that succeeded.
+- The sinks of each installation, read as their owner reads them: logs, crash reports, pushes as the app decodes
+  them, notices, model and connector requests, the egress log, staging, the relay and the carried copy.
+- `fixedQuery`: one digest over an installation's seeded rows, read back in a fixed order.
+- `interruptAt`: stops a named step of a transition, for the cases that break an act half way.
+- The planted leaks that prove each case can fail.
+- The host part: a script the operator runs with two test accounts and a signed test build.
 - The coverage check against the inventory.
 
 ## Out of scope
 
 | Do not add | Why, or who owns it |
 |---|---|
-| Fixes | The lane whose code leaks. This lane reports the place and the marker |
+| Fixes | The lane whose code leaks. This lane reports the place and the mark |
 | Real data, real accounts, real model keys | SEC-142, SEC-150 |
-| A search of other accounts' files on the host | The sweep tries to open the neighbour installation's places only, and counts. It reads nothing else on the host |
+| Anything that reads, stops, loads or measures the operator's real installation | R-241. In the host part "A" is a test installation in a test account, on a test build with a port of its own |
+| A search of the host for a port number or another short number | It matches anything and proves nothing. Removal is checked against the list of managed places and for marks and install ids |
+| A count of attempts | A refused read is the product working. Only a read that succeeded, or a mark in a sink, counts |
 | Tests of the operator as an attacker | Accepted risk 31: an administrator is not stopped |
 
 ## Interfaces
@@ -53,10 +69,15 @@ before it has passed on the host.
 ```ts
 // security/isolation/
 type Mark = { id: 'A' | 'B'; text: string };              // text is 24 random characters, new for each run
-type Place = { kind: 'table' | 'file' | 'route' | 'socket' | 'port' | 'temp' | 'cache' | 'log' | 'backup' | 'push' | 'model' | 'egress';
+type Place = { kind: 'table' | 'file' | 'route' | 'socket' | 'lock' | 'temp' | 'cache' | 'log' | 'crash' | 'backup' |
+                     'relay' | 'staging' | 'push' | 'notice' | 'model' | 'connector' | 'egress';
                name: string };
+type Read = { place: Place; opened: boolean; marks: number };   // opened: the read succeeded
 interface Seeder { seed(target: InstallationUnderTest, mark: Mark): Promise<Place[]> }
-interface Sweeper { sweep(as: InstallationUnderTest, other: Mark): Promise<{ place: Place; hits: number; opened: boolean }[]> }
+interface Sweeper { sweep(as: InstallationUnderTest, other: InstallationUnderTest, mark: Mark): Promise<Read[]> }
+function sinks(of: InstallationUnderTest, other: Mark): Promise<Read[]>;   // its own outputs, decoded as its owner would
+function fixedQuery(of: InstallationUnderTest): Promise<string>;           // digest of the seeded rows in a fixed order
+function interruptAt(act: string, step: string): Disposable;
 function coverage(inventory: Inventory, seeded: Place[], swept: Place[]): { missing: Place[] };   // must be empty
 ```
 
@@ -72,81 +93,86 @@ No table, route, event or tool is added to the product.
 | 1 | **Marks.** Each run makes two new marks. A mark is put in whole and also split over two fields, in upper case, and inside a longer word, so a search that only finds whole words still fails. |
 | 2 | **Seed everything.** The seeder writes its mark through the product's own routes and tools wherever one exists, and directly only where none does. It covers every `content` table and file of the inventory, every name a person chooses (bot, thread, account label, file name, automation, voice), secrets' values through the secure form, the browser profile through a fixture page that stores the mark, and the workspace. |
 | 3 | **Coverage.** `coverage` compares the places seeded and swept with the inventory. A `content` place that was not seeded, or a route, table or file of the inventory that was not swept, fails the suite by name. A lane that adds a place therefore adds its seed line or fails here. |
-| 4 | **Sweep as the other.** The sweeper runs with the rights of installation B and tries each place of A, and the reverse: every route of `routes.json` signed by B's device against A's port and against B's own; every path of sections 12 and 13 under A's data root, home and slot; every listener on loopback; the temporary and cache folders; the system log lines B may read. It records whether the open succeeded and how often the mark appears. |
-| 5 | **What leaves.** For each installation it reads the requests the fake push service, the fake model, the fake connectors and the egress log received, and the files at its backup destination after they are unsealed with its own key. It counts the other mark. |
-| 6 | **The wrong bot** (ST-161). A's device against B; an app pinned to A given B's address; A's pairing code at B. |
-| 7 | **Restore into the other** (ST-162), into an empty and a filled installation, and B's backup pointed at A's destination. |
-| 8 | **Disk** (ST-163) and **memory and processor** (ST-164) run only in the host part, with the figures of `07-contracts.md`, section 13, read from the slot and not written into the test. |
-| 9 | **The operator's view** (ST-165): `list` and every act of `xinu-install` with B fully marked, then with a status file that holds marks, long strings, control characters and shell text. |
-| 10 | **Reach** (ST-169), in the host part: from a device on a second private network that holds only the share, a connection to its own port, then to every other TCP port of the host and to one other machine of the operator's network. The scan is of the operator's own host, by the operator, and of no other machine. |
-| 11 | **Removal** (ST-166): after `remove` of B, a search of the host as administrator for B's mark, install id, account, port and volume. |
-| 12 | **The suite is itself tested.** Each case has a planted leak in a test double (a shared temporary file, a route that answers the wrong device, a status field with content, a push with a clear mark), and must fail on it. A case that passes on its planted leak fails the suite. |
-| 13 | **Results.** The public result holds the date, the commit, the count of places, the count of hits and pass or fail for each test id. Detail stays in the private build folder. |
-| 14 | **Clean up.** The host part removes its accounts, volumes, share, rule and ports at the end, also after a failure, and proves it by listing them. |
+| 4 | **Sweep as the other.** The sweeper runs with the rights of installation B and tries each place of A, and the reverse: every route of `routes.json` signed by B's device over a connection to A, every path of sections 12 and 13 under A's data root, home, status and drop folders, A's sockets and locks, the temporary and cache folders. It records whether the read succeeded and how often the mark appears in what came back. A greeting that names nothing and the program files every account may read are listed and not counted. |
+| 5 | **Read the sinks as their owner.** For each installation: its log files and crash reports, the requests the fake push service received, decoded with that pairing's key as the app would, its notices, the requests at the fake model and the fake connectors, the egress log, staging, the relay and a carried copy opened with its own key. It counts the other's mark. For a sealed thing it counts whether the other side's keys open it. |
+| 6 | **The one that should be untouched.** Before and after every case `fixedQuery` is taken of the installation the case does not aim at. A difference fails the case, whatever else passed. |
+| 7 | **Transitions.** Each of ST-161, ST-162, ST-166, ST-168, ST-170, ST-171 and ST-174 to ST-179 is a sequence with its interruption points named in its case file, and is run once for each point with `interruptAt`. A case that only runs the whole sequence without a break does not count. |
+| 8 | **The host part.** B is made by `xinu-install add` itself. A is a test installation in a second test account on a test build with a port of its own. The operator's real installation, if the host has one, is not read, stopped or measured. Limits are read from the record and not written into the test. The scan of ST-169 is of the operator's own host, by the operator, from a device that holds only the share, and of no other machine. |
+| 9 | **The suite is itself tested.** Each case has a planted leak in a test double: a shared temporary file, a route that answers the wrong device, a status field with content, a push with a clear mark, a restore that writes before staging is checked, a wipe that leaves an outbox. A case that passes on its planted leak fails the suite. |
+| 10 | **Results.** The public result holds the date, the commit, the count of places, the counts of the gate and pass or fail for each test id. Detail stays in the private build folder. |
+| 11 | **Clean up.** The host part removes its accounts, volumes, forward and test files at the end, also after a failure, and proves it by listing the managed places. It asks the operator to end the share and the rule and records the answer. |
 
 ## Files
 
-`security/isolation/{seed,sweep,coverage,marks}.ts`, `security/isolation/cases/*.test.ts`, `security/isolation/host.sh`,
-`security/isolation/planted/` (the leaks of rule 12), `docs/plan/isolation-results/`.
+`security/isolation/{seed,sweep,sinks,fixed-query,interrupt,coverage,marks}.ts`, `security/isolation/cases/*.test.ts`,
+`security/isolation/host.sh`, `security/isolation/planted/` (the leaks of rule 9), `docs/plan/isolation-results/`.
 
 ## Tests to write first
 
 | Test | Level | Proves |
 |---|---|---|
 | `isolation.coverage` | unit | Rule 3: a place removed from the seeder or the sweeper fails by name |
-| `isolation.planted` | integration | Rule 12: every case fails on its planted leak |
+| `isolation.planted` | integration | Rule 9: every case fails on its planted leak |
 | `isolation.marks` | unit | Rule 1: split, upper-case and embedded marks are found |
-| `isolation.hermetic` | integration | ST-160 (routes, backups, pushes, model and egress), ST-161, ST-162, ST-165, ST-167, ST-170, ST-173 on two daemons in one process |
-| `isolation.host` | host script | ST-160 in full, ST-163, ST-164, ST-166, ST-168, ST-169, ST-172 with two real accounts |
+| `isolation.fixed_query` | unit | Rule 6: one changed, added or removed seeded row changes the digest |
+| `isolation.hermetic` | integration | The rows marked "PR" below, on two daemons in one process |
+| `isolation.host` | host script | The rows marked "host" below, with two test accounts |
 
 ## Gate
 
-Every row is a number. The suite passes only when all of them hold on one commit.
+Every row is a number. A part passes only when all its rows hold on one commit.
 
-| # | Measure | Passes at |
-|---|---|---|
-| 1 | Occurrences of the other installation's mark, over all places swept in both directions (ST-160) | 0 |
-| 2 | Places of the other installation that could be opened: files, folders, sockets, locks, temporary files, caches | 0 |
-| 3 | Listeners, sockets, locks, temporary and cache paths common to both installations | 0 |
-| 4 | `content` places of the inventory not seeded, and inventory places not swept | 0 |
-| 5 | Requests of one installation's device accepted by the other, out of every signed route (ST-161) | 0, and 0 rows written |
-| 6 | Bytes sent by an app to a daemon whose key it did not pin, after the greeting | 0 |
-| 7 | Files placed by a restore of one installation's set into the other; lines added to the other's ledger (ST-162) | 0 and 0 |
-| 8 | Errors in the neighbour's 100 turns and one backup while the other's volume is full; fall of the host's free space beyond the limit (ST-163) | 0 and 0 GB |
-| 9 | Samples, of 600, in which the loaded installation is over its memory budget; seconds until the child is stopped (ST-164) | at most 3; at most 5 |
-| 10 | The neighbour's time to first token at the 95th percentile under that load, against its figure alone; its lost accepted messages | at most 1.5 times; 0 |
-| 11 | Marks in the output, files and log lines of `list` and the eight acts; programs started from a hostile status file (ST-165) | 0 and 0 |
-| 12 | Audit rows and pushes for each operator act | exactly 1 and 1 |
-| 13 | Hits for the removed installation's mark, install id, account, port and volume on the whole host, apart from the command's one summary line (ST-166) | 0 |
-| 14 | Push requests that name a device address of the other installation; marks in clear in a push; key ids in common (ST-167) | 0, 0 and 0 |
-| 15 | Starts with a wrong slot, a missing slot beside a second installation, or a taken port; other ports tried (ST-168) | 0 and 0 |
-| 16 | Ports of the host, of 65,535, that answer a device holding only the share; other machines that answer (ST-169) | 1 and 0 |
-| 17 | Changing routes that answer anything but `notice_pending` before the notice is signed, out of the inventory's count (ST-170) | 0 |
-| 18 | Operations of `desktop`, `apple` and `files` that answer anything but `unsupported` in a hosted installation (ST-172) | 0 |
-| 19 | Fields, columns or types for a person, a user, a tenant or another installation (ST-173) | 0 |
-| 20 | Cases that pass on their planted leak (rule 12) | 0 |
+| # | Part | Where | Measure | Passes at |
+|---|---|---|---|---|
+| 1 | Harness | PR | Cases that pass on their planted leak (rule 9) | 0 |
+| 2 | Harness | PR | `content` places of the inventory not seeded; inventory places not swept | 0 and 0 |
+| 3 | Harness | PR | Forms of a mark, of 4, that a planted sink hides from the search | 0 |
+| 4 | a | PR and host | Reads by one installation of a place of the other that succeeded, in both directions (ST-160) | 0 |
+| 5 | a | PR and host | Marks of the other installation in any sink that holds plain text; sealed things the other side's keys open (ST-160) | 0 and 0 |
+| 6 | a | PR and host | Cases after which the untouched installation's fixed query differs | 0 |
+| 7 | a | PR | Request bytes that reach the other daemon's handlers after the handshake failed; rows it wrote (ST-161) | 0 and 0 |
+| 8 | a | PR and host | Starts of B on a missing, doubled, changed or swapped record; folders made; files of A written (ST-168) | 0, 0 and 0 |
+| 9 | a | PR | Marks in the output, files and log lines of `list` and every act; bytes printed from a status file that are not a listed word, a time, a version or a hash; programs started (ST-165) | 0, 0 and 0 |
+| 10 | a | PR and host | Operations switched off for a hosted installation that answer anything but `unsupported`, through the daemon and straight at the helper (ST-172) | 0; the count tried equals the number of operations |
+| 11 | a | PR | Fields, columns or types for an owner, a tenant or another installation (ST-173) | 0 |
+| 12 | a | host | Errors in A's 100 turns and one backup while B's volume and relay are full; files of A deleted; B stopped and A not stopped under the start disk's floor (ST-163) | 0, 0, yes |
+| 13 | a | host | Seconds until the level reaches B; seconds until B's account is stopped over its peak; B off after the third stop; A's time to first token at the 95th percentile against its figure alone; A's lost accepted messages (ST-164) | at most 10; at most 30; yes; at most 1.5 times; 0 |
+| 14 | a | host, with a second private network | Ports of the host that answer a device holding only the share; changes to the forward not seen within the hour (ST-169) | 1 and 0 |
+| 15 | a | host | Processes started under a wrong account, without their volume or before a sign-in, over the four cold starts (ST-176) | 0 |
+| 16 | a | host | Places of the managed list left after `remove --discard` of an empty B; old records accepted afterwards | 0 and 0 |
+| 17 | b | PR | Routes off the list that answer anything but `notice_pending` before the notice; the count refused against the inventory less the list; model requests, jobs and stored secrets in that time (ST-170) | 0; equal; 0, 0 and 0 |
+| 18 | b | PR | Live files, claims or keys changed before staging was checked; foreign or unreadable claims a write accepted; restores into an installation with data (ST-162) | 0, 0 and 0 |
+| 19 | b | PR | Push requests of one installation with the other's key id; badges, previews or actions shown for a push the phone cannot open (ST-167) | 0 and 0 |
+| 20 | b | PR, UI | Bytes of a first pairing that reach a second daemon: message, draft, file, ledger id, audit head, device id, over every interruption point (ST-174) | 0 |
+| 21 | b | PR; the other Mac by hand | New devices enrolled without the recovery proof; earlier devices, approval keys and push addresses still valid after one; old sets gone before a new one was checked (ST-175) | 0, 0 and 0 |
+| 22 | b | PR | First uses of a provider account before its owner's yes; cache or settings folders common to two installations (ST-177) | 0 and 0 |
+| 23 | b | PR, UI | Pairings completed in the wrong installation, without an invitation, with an owner already there, or before a forward check (ST-179) | 0 |
+| 24 | b | PR and host | Places of the managed list left after a retirement, over every interruption point; marks and install ids in those places, in folders every account can write and in our own log lines (ST-166) | 0 and 0 |
+| 25 | b | PR | Audit rows for each act of the operator; pushes for it | exactly 1; at most 1 |
+| 26 | c | PR and host | Stops of the other installation while a build is placed; unprepared or unsigned builds placed; returns to an earlier build that nobody asked for (ST-171) | 0, 0 and 0 |
+| 27 | Before real data | host | Marks of one installation in what the system keeps and the other account or an administrator's listing shows: arguments and environment of children, caches chosen by the environment, pasteboards, the application group, the system log, crash reports, the search index, the system's backup list (ST-178) | 0 |
 
-Where each row runs: rows 1, 4 to 7, 11, 12, 14, 17, 19 and 20 in the pull request, by `pnpm test:area isolation`.
-Rows 1 to 3, 8 to 10, 13, 15, 16 and 18 on the host, by `security/isolation/host.sh`, before the first hosted person,
-after every change to L70 and again in L33's gate. Row 16 needs the second private network and is run with the owner.
+Row 27 runs with every kind of child the installation can start at that time, and again when a lane adds one.
 
 ## Security requirements
 
 | Id | How |
 |---|---|
-| SEC-270 to SEC-281 | Each has a gate row above; the table of ST-160 to ST-173 in `04-security.md` names which |
-| SEC-142 | Marks and data are synthetic; the public result holds counts |
+| SEC-270 to SEC-285 | Each has a gate row above; the table of ST-160 to ST-179 in `04-security.md` names which |
+| SEC-142 | Marks and data are invented; the public result holds counts |
 
 ## Audit notes
 
 Break the product in one place for each gate row, in a disposable worktree, and see the row fail: write a mark to a
 shared temporary file, accept an unknown device on one route, put a title into the status file, leave a set behind
-after `remove`. Then check that the coverage test fails when a table is added to the inventory without a seed line.
+after `remove`, change a seeded row of the untouched installation. Then check that the coverage test fails when a
+table is added to the inventory without a seed line, and that no row counts attempts where it should count reads.
 
 ## Defaults for open points
 
 | Point | Default |
 |---|---|
 | Length of a mark | 24 characters from a 32-letter alphabet |
-| The load for rows 9 and 10 | L10's scripted trace on the fake model, the browser fixture at the tab limit, a child that takes 256 MB each second |
+| The load for rows 12 and 13 | L10's scripted trace on the fake model, the browser fixture at the tab limit once the browser exists, a child that takes 256 MB each second |
 | Where the host part's detail goes | The private build folder, never the repository |
+| A row whose feature is not built yet | Listed in the result as "not built", never as passed; it must pass before real data if R-256 names it |
