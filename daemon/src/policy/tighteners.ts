@@ -16,6 +16,9 @@ export interface Tight {
   outward: Outward[];
 }
 
+/** The one tool that is believed when it says so. */
+const EACH_ALONE = 'web_fetch';
+
 /** Step 7: what the labels of the context add. */
 export function tightenersOf(c: Case): Tight {
   const { labels, risks, typed } = c.a;
@@ -39,7 +42,10 @@ export function tightenersOf(c: Case): Tight {
 
 /** Rule 7 (b): an address that the model wrote, or the choice among many, can carry out what it read. */
 function addressOf(c: Case): { answer: AddressAnswer; outward: Outward | null } {
-  const { address, labels, sink } = c.a;
+  const { address, eachAddress, labels, sink } = c.a;
+  // Several addresses in one call: the tool has each of them judged alone, and opens none without it (L16 rule 17).
+  if (address === undefined && eachAddress === true && c.where.tool === EACH_ALONE && sink === undefined)
+    return { answer: 'none', outward: null };
   const goes = sink?.kind === 'listed_reader' || neededFacts(c.where)?.has('address') === true;
   if (address === undefined && !goes) return { answer: 'none', outward: null };
   if (address?.masked === true) return { answer: 'masked', outward: null };

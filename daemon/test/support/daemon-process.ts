@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import type { TestContext } from 'node:test';
 import { FakeHelper, type FakeHelperOptions } from './fake-helper.ts';
+import { killOnEnd } from './on-end.ts';
 import { freePort } from './program.ts';
 
 const MAIN = join(import.meta.dirname, '..', '..', 'src', 'main.ts');
@@ -27,7 +28,7 @@ export async function startDaemon(
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
     env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'], ...o.env },
   });
-  t.after(() => child.kill('SIGKILL'));
+  killOnEnd(t, child);
   const helper = new FakeHelper({ fixtures: {}, ...o.helper, stream: child.stdio[3] as Duplex });
   let text = '';
   const waiting = new Set<() => void>();

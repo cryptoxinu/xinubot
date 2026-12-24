@@ -55,7 +55,7 @@ Trial data only. No real account is connected.
 | L06 | Policy engine | done | | | | | | | | |
 | L07 | Core tools | done | | | | | | | | |
 | L08 | Mac app shell | done | | | | | | | | |
-| L09a | Phone app, first version: chat and approvals | in_audit | | | | | | | | |
+| L09a | Phone app, first version: chat and approvals | done | | | | | | | | |
 | E22 | The connection without a VPN | done | | | | | | n/a | | Built and measured (`lanes/E22-connection-without-vpn.md`). What a real phone and the host must still show is in E7 and L88a's gate |
 | L88a | The link | todo | | | | | | | | After L02, L08 and L09a, before L09b. The library is seven days old on 2026-12-28 |
 | L88b | Our relay and the switch | todo | | | | | | | | After L88a. The relay's folder exists; the owner puts it on Railway at this gate (row 90) |
@@ -72,7 +72,7 @@ Trial data only. No real account is connected.
 | L35a | Mac app: the app | todo | | | | | | | | Needs a Mac with Touch ID for the live check |
 | L11 | Bots and spaces | done | | | | | | | | |
 | L12 | Memory | todo | | | | | | | | |
-| L16 | Search and fetch | todo | | | | | | | | In Phase 2 since R-387 and R-458, before L19a: it needs only L07. Holds the reviewed file of fixed addresses (`CHANGES.md`, entry 318) |
+| L16 | Search and fetch | done | | | | | | | | In Phase 2 since R-387 and R-458, before L19a: it needs only L07. Holds the reviewed file of fixed addresses (`CHANGES.md`, entry 318) |
 | L27a | Skills: the loader | done | | | | | | | | Needs only L07 and L11 (R-387). Registers the name `skill.teach`, which L89a fills |
 | L89a | Tasks: teach and save | todo | | | | | | | | After L27a and L12. Its gate uses a set of 200 sentences that the auditor writes and the builder never sees (R-374) |
 | L13a | Voices | todo | | | | | | | | The owner's 30-draft review is at the phase gate, not here |

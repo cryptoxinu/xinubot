@@ -58,8 +58,9 @@ final class ProtectionUITests: DemoCase {
     see("bot.poppy")
     XCUIDevice.shared.press(.home)
     app.activate()
-    see("bot.poppy").tap()
-    see("composer.text")
+    // While the system opens the app from the home screen, it keeps every touch for itself.
+    comesToRest("bot.poppy")
+    open("poppy")
   }
 
   func testALinkShowsWhereItGoesAndAsks() {

@@ -19,7 +19,11 @@ final class AccessibilityUITests: DemoCase {
     return top...(below.filter(\.exists).map(\.frame.minY).min() ?? app.frame.maxY)
   }
 
-  private func audit(_ screen: String, without left: XCUIAccessibilityAuditType = []) throws {
+  /// A screen comes in with a movement, and half-clear words have no contrast yet. So it has to stand still first.
+  private func audit(
+    _ screen: String, with part: String, without left: XCUIAccessibilityAuditType = []
+  ) throws {
+    comesToRest(part)
     // The look at growing text moves everything, so contrast is measured before it.
     try audit(screen, for: .contrast)
     try audit(screen, for: .all.subtracting(.contrast).subtracting(left))
@@ -48,10 +52,9 @@ final class AccessibilityUITests: DemoCase {
 
   func testBotsAndTalk() throws {
     start("talks", ["XINU_FACTS": "0"])
-    see("bot.poppy")
-    try audit("bots")
+    try audit("bots", with: "bot.poppy")
     open("poppy")
-    try audit("talk")
+    try audit("talk", with: "composer.text")
   }
 
   /// The system draws a sheet of part of the height a little smaller, and the audit then takes its letters for too small.
@@ -68,12 +71,9 @@ final class AccessibilityUITests: DemoCase {
     start("card.approval", ["XINU_FACTS": "0"])
     open("poppy")
     review()
-    try audit("signing", without: left)
+    try audit("signing", with: "signing.approve", without: left)
     choose("always")
-    see("signing.covers.tainted")
-    // The new part comes in with a movement, and half-clear words have no contrast yet.
-    _ = element("signing.approve").wait(for: \.isHittable, toEqual: false, timeout: 1)
-    try audit("signing for longer", without: left)
+    try audit("signing for longer", with: "signing.covers.tainted", without: left)
   }
 
   /// Pages with little on them show every word at the largest letters. The audit names whole words on these pages too, so
@@ -118,17 +118,14 @@ final class AccessibilityUITests: DemoCase {
     start("card.draft", ["XINU_FACTS": "0"])
     open("poppy")
     tap("action.edit")
-    see("draft.text")
-    try audit("draft")
+    try audit("draft", with: "draft.text")
   }
 
   func testPairing() throws {
     start("unpaired", ["XINU_FACTS": "0"])
-    see("welcome.pair")
-    try audit("welcome")
+    try audit("welcome", with: "welcome.pair")
     tap("welcome.pair")
     tap("demo.code")
-    see("pairing.digits")
-    try audit("digits")
+    try audit("digits", with: "pairing.digits")
   }
 }
