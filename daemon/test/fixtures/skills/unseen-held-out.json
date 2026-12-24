@@ -1,0 +1,98 @@
+[
+  {
+    "name": "language-drill",
+    "title": "Spanish practice",
+    "description": "Asks ten words and corrects the answers, harder each time.",
+    "when": "when I want to practise my Spanish",
+    "notFor": ["when something has to be translated"],
+    "body": "1. Take words that were wrong last time.\n2. One question at a time.\n3. Praise is short, the correct form comes with each mistake.",
+    "says": [
+      "quiz me on vocabulary",
+      "let's do some spanish",
+      "test my verbs",
+      "ten minutes of language learning",
+      "I want to get better at spanish"
+    ],
+    "near": ["translate this menu from spanish", "how many people speak spanish"]
+  },
+  {
+    "name": "moving-house",
+    "title": "Move to the new flat",
+    "description": "Keeps the list of everything around the move: movers, address changes, handover.",
+    "when": "when something about the move comes up",
+    "notFor": [],
+    "body": "1. Read the note Move.\n2. Movers, electricity, internet, post redirect, keys.\n3. Tell what is due this week.",
+    "says": [
+      "did we tell the electricity company our new address",
+      "get quotes from removal companies",
+      "what's left to do before we relocate",
+      "redirect my post to the new place",
+      "who still has to know we are moving"
+    ],
+    "near": ["move the meeting to three", "the cat won't move"]
+  },
+  {
+    "name": "photo-sort",
+    "title": "Sort photos",
+    "description": "Puts new pictures into albums by place and day and sets doubles aside.",
+    "when": "when the camera is full or after a holiday",
+    "notFor": ["when I look for one picture"],
+    "body": "1. Read the folder Camera.\n2. Group by day and place.\n3. Nothing is deleted before I say so.",
+    "says": [
+      "put the pics from the beach into an album",
+      "there are way too many pictures on my phone",
+      "find duplicate images",
+      "organise the holiday snaps",
+      "tidy my photo library"
+    ],
+    "near": ["find the picture of the dog with the hat", "take a photo of this"]
+  },
+  {
+    "name": "insurance-claim",
+    "title": "Report damage",
+    "description": "Writes the report of a damage to the insurance with photos and costs.",
+    "when": "when something broke or was stolen",
+    "notFor": [],
+    "body": "1. What, when, where, who saw it.\n2. Number of the policy is in the note Insurance.\n3. Draft first, never send alone.",
+    "says": [
+      "my bike got stolen what do I do",
+      "a pipe burst in the kitchen, tell the insurer",
+      "file a claim for the broken window",
+      "somebody scratched my car door",
+      "write to the insurance about the laptop"
+    ],
+    "near": ["how much is my health insurance a month", "my heart is broken"]
+  },
+  {
+    "name": "meal-plan",
+    "title": "Plan the meals",
+    "description": "Plans what we cook for the week and what has to be bought for it.",
+    "when": "on Sundays, or when nobody knows what to cook",
+    "notFor": ["when we go to a restaurant"],
+    "body": "1. Two dishes with vegetables, one with fish.\n2. Nothing twice in two weeks.\n3. The list of ingredients goes to the note Kitchen.",
+    "says": [
+      "what are we having for dinner this week",
+      "I need ideas for cooking",
+      "menu for the next seven days",
+      "plan the food for the week",
+      "healthy recipes for mon to fri please"
+    ],
+    "near": ["book somewhere nice to eat", "what did the soup taste like"]
+  },
+  {
+    "name": "standup-post",
+    "title": "Post for the standup",
+    "description": "Writes three lines on yesterday, today and what blocks, from my tickets and commits.",
+    "when": "in the morning before the standup",
+    "notFor": [],
+    "body": "1. Read tickets that moved since yesterday.\n2. Read merged changes.\n3. Three lines, no adjectives.",
+    "says": [
+      "what did I work on yesterday, for the team",
+      "write my daily update",
+      "stand up notes",
+      "prepare my status for the scrum",
+      "draft the morning update for the devs"
+    ],
+    "near": ["stand up straight reminder every hour", "what happened in the world yesterday"]
+  }
+]

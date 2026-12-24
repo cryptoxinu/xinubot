@@ -1,4 +1,5 @@
 import type { Origin, ProposalKind } from '@xinu/proto';
+import { parseSignedBody, sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
@@ -6,11 +7,11 @@ import type { Edits } from './edits.ts';
 import { spacesOfFiles } from './file-spaces.ts';
 import { diffOf, merged, wishOf } from './git/lines.ts';
 import { kindOf } from './home-paths.ts';
-import type { HomeFile, HomeRepo } from './home-repo.ts';
+import type { HomeChange, HomeFile, HomeRepo } from './home-repo.ts';
 import { needsKey } from './needs-proposal.ts';
 import type { Accepted, Proposal, ProposalApplier, ProposalDraft, ProposalQueue } from './proposals.ts';
 import { linesOfFiles } from './long-diff.ts';
-import { jobOff, skillOff } from './recipe.ts';
+import { jobOff } from './recipe.ts';
 import type { Roster } from './roster.ts';
 
 /** A new text of one file, and the last change of that file when it was written. */
@@ -124,14 +125,22 @@ function originOf(p: Proposal, o: Accepted): Origin {
   return p.tainted ? 'untrusted' : p.origin;
 }
 
-/** A skill or an automation that nobody has switched on yet: the lanes that run them (L27, L19a) replace this. */
-const switchedOff = ({ path, text }: HomeFile): HomeFile => {
-  if (text === null) return { path, text };
-  if (path.endsWith('/SKILL.md')) return { path, text: skillOff(text) };
-  return kindOf(path) === 'automation' && path.endsWith('/automation.json')
+/** The signature on this proposal, when what is written is what it showed and nothing was merged into it. */
+function signedText(p: Proposal, o: Accepted, files: readonly HomeFile[]): Pick<HomeChange, 'signed'> {
+  if (o.authority === undefined || o.editedText !== undefined) return {};
+  const shown = changeOf(p).files;
+  if (files.length !== shown.length || files.some((f, i) => f.text !== shown[i]?.text)) return {};
+  const { body, keyId, signature } = o.authority;
+  const says = parseSignedBody(body, ['proposal']);
+  if (says.proposalId !== p.id || says.diffDigest !== sha256Hex(p.diff)) return {};
+  return { signed: { body, keyId, signature, diff: p.diff } };
+}
+
+/** An automation that nobody has switched on yet: the lane that runs them (L19a) replaces this. */
+const switchedOff = ({ path, text }: HomeFile): HomeFile =>
+  text !== null && kindOf(path) === 'automation' && path.endsWith('/automation.json')
     ? { path, text: jobOff(text, 'bot') }
     : { path, text };
-};
 
 /** Takes the files of a proposal into `home/` in one commit. What gives a bot more is staged and not done. */
 export const applierOfFiles = (
@@ -143,8 +152,9 @@ export const applierOfFiles = (
     const files = textsNow(t, o.home(), p, accepted.editedText);
     const { commit, pendingId } = o.edits.apply(t, {
       ...{ verb: 'accept', origin: originOf(p, accepted), proposalId: p.id },
+      ...signedText(p, accepted, files),
       actor: { kind: 'owner', deviceId: accepted.deviceId },
-      files: kind === 'skill' || kind === 'automation' ? files.map(switchedOff) : files,
+      files: kind === 'automation' ? files.map(switchedOff) : files,
     });
     return { ...(commit === undefined ? {} : { commit }), ...(pendingId === undefined ? {} : { pendingId }) };
   },

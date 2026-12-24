@@ -125,6 +125,9 @@ function saysSo(body: SignedBody, kept: KeptSignature, i: Stored): boolean {
   if (body.kind === 'limit') return saysLimit(body, i);
   if (i.kind === 'limit' || !kept.diff.split('\n').some((line) => saysItem(line, i))) return false;
   if (body.kind === 'policy') return body.diffDigest === sha256Hex(kept.diff);
+  // The proposal of a skill whose card held its whole new text and this setting of it.
+  if (i.kind === 'thing_setting')
+    return i.key.startsWith('skill:') && body.kind === 'proposal' && body.diffDigest === sha256Hex(kept.diff);
   // The rest is how a new bot comes: in a proposal, or in the one action that makes bots.
   if (i.kind !== 'bot_permission' || !kept.diff.startsWith(newBotLine(i.key.split('.', 1)[0] ?? '')))
     return false;
@@ -210,7 +213,8 @@ export function itemsInForce(r: Reader, of?: string): ItemInForce[] {
   });
 }
 
-function saysItem(line: string, i: Stored): boolean {
+/** Whether a line of a signed text puts this item in force. */
+export function saysItem(line: string, i: Pick<Stored, 'kind' | 'key' | 'value'>): boolean {
   const said = line.endsWith(LOOSENS) ? line.slice(0, -LOOSENS.length) : line;
   return said.startsWith(`${i.kind} ${i.key}: `) && said.endsWith(` -> ${shown(i.value)}`);
 }
