@@ -17,6 +17,16 @@ const MORE =
 const FORMS =
   /pass(?:word|wort|wört|code|phrase|key)|contrase[ñn]a|mots? de passe|kennw[oö]rt|wachtwoord|parol[ae]|senhas?(?!\p{L})|(?<!\p{L})(?:log-?ins?|pins?|credentials?|zugangsdaten)(?!\p{L})/iu;
 
+/**
+ * What people sign in to or unlock, by names that say no word for a secret: "spotify still the old one, …". The two
+ * phrases are how a word is given that somebody has to say.
+ */
+export const NAMES_A_SERVICE =
+  /(?<!\p{L})(?:netflix|spotify|hulu|disney|prime|hbo|youtube|steam|xbox|playstation|patreon|canva|reddit|ebay|amazon|icloud|gmail|outlook|quickbooks|dropbox|airbnb|i?pads?|tablet|laptop|router|modem|wi-?fi|wlan|network|hotspot|vpn|printer|suitcase|luggage|padlock|(?:sim|gift|library) card)(?!\p{L})/iu;
+const TO_SAY = /(?<!\p{L})(?:(?:just|only|to|pickup|they ask|if asked),? say|is under|goes under|the word)(?!\p{L})/iu;
+/** "0 4 7", "2, 5, 8, 0": digits said one by one. */
+const ONE_BY_ONE = /(?<![\d.,:/-])\d(?:[ ,.-]{1,2}\d){2,}(?![\d:/])/;
+
 const isInWords = (t: Token | undefined): boolean =>
   t !== undefined &&
   bare(t.text)
@@ -39,6 +49,9 @@ function isSuspect(text: string, before?: Before): boolean {
   return (
     FORMS.test(text) ||
     MORE.test(text) ||
+    NAMES_A_SERVICE.test(text) ||
+    TO_SAY.test(text) ||
+    ONE_BY_ONE.test(text) ||
     list.some((t, i) => cueOf(bare(t.text)) !== undefined || isValueLike(list, i))
   );
 }

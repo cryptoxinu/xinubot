@@ -1,0 +1,122 @@
+import { cueOf } from '../cues.ts';
+import type { Found, Kind } from '../kinds.ts';
+import { NAMES_A_SERVICE } from '../suspect.ts';
+import { type Token, bare, endsClause, hasDigit, isAddress, tokens, wordSet } from '../text.ts';
+
+/*
+ * What becomes of the reader's answer. A text from outside can say to the small model whatever it likes, so its answer
+ * is no instruction and no text of ours: it can only mark places in the message, and code decides what they are.
+ */
+
+interface Place {
+  start: number;
+  end: number;
+}
+
+const MOST_LINES = 60;
+const SHORTEST = 2;
+const STANDS_FOR_ANOTHER = /\[(?:vault|removed): [^\][\n]{0,400}\]/g;
+
+const holds = (list: readonly Place[], p: Place): boolean => list.some((x) => x.start < p.end && p.start < x.end);
+
+/** What a line of the answer names, word for word as it stands in the message. */
+function named(text: string, line: string): string | undefined {
+  const whole = line.trim();
+  // A sign of a list or a quote is only one when the message does not say it: "- 4471" can be the value itself.
+  const tries = [whole, whole.replace(/^(?:[-*•]|\d{1,2}[.)])\s+/, ''), whole.replace(/^["'`“„]|["'`”]$/g, '')];
+  return tries.find((s) => s.length >= SHORTEST && text.includes(s));
+}
+/** Each place where it stands as a word of its own. */
+function placesOf(text: string, value: string): Place[] {
+  const out: Place[] = [];
+  for (let at = text.indexOf(value); at >= 0; at = text.indexOf(value, at + value.length)) {
+    const end = at + value.length;
+    const isPart = (inside: string | undefined, beside: string | undefined): boolean =>
+      /[\p{L}\d]/u.test(inside ?? '') && /[\p{L}\d]/u.test(beside ?? '');
+    if (!isPart(value[0], text[at - 1]) && !isPart(value.at(-1), text[end])) out.push({ start: at, end });
+  }
+  return out;
+}
+
+/** A number after one of these is known to many and opens nothing. */
+const REFERENCE = wordSet(
+  'zip postal postcode plz confirmation conf booking reservation order invoice ticket case tracking parcel flight train',
+  'bus tram room error errors commit branch build digest hash sha checksum reference ref version release model vehicle',
+  'meeting desk seat platform page chapter lot channel promo ending ends isbn doi edition bestellung rechnung buchung',
+  'flug zug zimmer pedido factura reserva vuelo tren commande facture vol ordine fattura fatura encomenda bestelling',
+);
+/** What can stand between such a word and its number. */
+const FILLS = wordSet(
+  'code codes number numbers no nr num id ids is was are says reads starts begins ends ending with in on the a my our for',
+  'of it its nummer número numéro numero ist es est',
+);
+/** "The confirmation number is XK4T9Q", "commit a0db6de". */
+function isReference(before: readonly Token[]): boolean {
+  for (const t of before.toReversed()) {
+    if (endsClause(t)) return false;
+    const word = bare(t.text);
+    if (REFERENCE.has(word)) return true;
+    if (word !== '' && !FILLS.has(word)) return false;
+  }
+  return false;
+}
+/** What a manual writes where a value belongs. */
+const EXAMPLE = /^(?:your[-_ ]|<|\$\{?[A-Z_]|x{4}|\*{3})/i;
+
+/** The value belongs to the word for a secret beside it, before it rather than after it, and in its own sentence. */
+function kindOf(text: string, p: Place, list: readonly Token[]): Pick<Found, 'kind' | 'field'> {
+  const from = list.findLastIndex((t) => t.start < p.start && (endsClause(t) || text.slice(t.end, p.start).startsWith('\n')));
+  const before = list.filter((t, i) => i > from && t.end <= p.start);
+  const after = list.filter((t) => t.start >= p.end);
+  const end = after.findIndex(endsClause);
+  const near = [...before.toReversed(), ...after.slice(0, end < 0 ? undefined : end + 1)];
+  const cue = near.map((t) => cueOf(bare(t.text))).find((c) => c !== undefined);
+  if (cue !== undefined) return { kind: cue.kind, field: cue.field === 'routing' ? 'number' : cue.field };
+  const value = text.slice(p.start, p.end);
+  if (/^[\d\s#*.-]{2,12}$/.test(value)) return { kind: 'code', field: 'code' };
+  const isLogin = NAMES_A_SERVICE.test(text) || list.some((t) => isAddress(t.text));
+  return isLogin ? { kind: 'login', field: 'password' } : NOTE;
+}
+const NOTE = { kind: 'note' as Kind, field: 'text' };
+
+/** Between a user name and its password. */
+const JOINED = /^\s*(?:[-–/|:,]|(?:and|then|with|pass|pw|password|und|y|et|e|en)(?!\p{L}))[\s\p{P}]*(?:(?:then|with|pass|pw|password)\s*)?$/u;
+
+/**
+ * The parts of the message that the answer names and that code has not taken. A line that does not stand in the message
+ * is dropped, and so is what code knows to be no secret; nothing that code found is made smaller.
+ */
+export function marks(text: string, answer: string, found: readonly Found[]): Found[] {
+  const list = tokens(text);
+  const closed = [...text.matchAll(STANDS_FOR_ANOTHER)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+  const taken: Place[] = [...found, ...closed];
+  const own: Place[] = [];
+  const lines = answer.split('\n').slice(0, MOST_LINES);
+  const values = [...new Set(lines.flatMap((l) => (/^\s*none\W*$/i.test(l) ? [] : (named(text, l) ?? []))))];
+  // The longest first: a value that is a part of another one is that one.
+  for (const value of values.sort((a, b) => b.length - a.length)) {
+    if (isAddress(value) || EXAMPLE.test(value) || /^https?:\/\/[^@]*$/.test(value)) continue;
+    if (!/[\p{L}\d]/u.test(value)) continue;
+    // "Password" is the name of what is looked for.
+    if (tokens(value).length === 1 && !hasDigit(value) && cueOf(bare(value)) !== undefined) continue;
+    for (const p of placesOf(text, value)) {
+      if (own.some((x) => x.start <= p.start && p.end <= x.end) || holds(closed, p)) continue;
+      if (taken.some((x) => x.start <= p.start && p.end <= x.end)) continue;
+      if (isReference(list.filter((t) => t.end <= p.start))) continue;
+      own.push(p);
+    }
+  }
+  own.sort((a, b) => a.start - b.start);
+  return own.map((p, i): Found => {
+    const next = own[i + 1] ?? found.find((f) => f.start >= p.end && f.field === 'password');
+    const isName =
+      next !== undefined &&
+      !/\s/.test(text.slice(p.start, p.end)) &&
+      !hasDigit(text.slice(p.start, p.end)) &&
+      hasDigit(text.slice(next.start, next.end)) &&
+      JOINED.test(text.slice(p.end, next.start));
+    return isName
+      ? { ...p, kind: 'login', field: 'user', by: 'reader' }
+      : { ...p, ...kindOf(text, p, list), by: 'reader' };
+  });
+}
