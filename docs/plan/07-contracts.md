@@ -337,20 +337,27 @@ here", so it moves only when that is true, and always in the local transaction t
 
 1. **Events.** The cursor moves to the `seq` of each event frame it applied from `/stream`, or to `next` of a whole
    `/sync` page. While `more` is true the client asks again with `after=<next>`. It never guesses from the number of
-   events: a page also ends at about 1 MB, and an event larger than that comes in a page of its own.
+   events: a page also ends at about 1 MB. **One item is at most 1 MB as it is sent** (1,048,576 bytes of UTF-8, the
+   whole event, message, card or value of owner state). The daemon refuses a larger one where it is written, with
+   `invalid_argument` and `details.maxBytes` (HTTP 413); who writes longer text splits it. Only `purge.applied` has no
+   such limit, because a purge may not fail; it comes in a page of its own.
 2. **Owner state.** The cursor moves only to `stateSeq` of a whole `GET /state` page; while `more` is true the client
    asks again from there. **A live `state.changed` never moves it**, because an earlier change may have been missed. The
    client merges that frame, and each entry of a page, by key: it keeps the one with the higher `rev`.
 3. **After every reconnection** the client opens `/stream`, waits for the first `ping`, then reads `GET /state` from its
    last completed cursor. From that `ping` on each change arrives live, so nothing falls in between. What comes twice is
-   settled by `rev`.
+   settled by `rev`. What waits live for a client, also while it still reads its gap, is at most 4 MB; above that the
+   stream closes with 4408, and the client connects again and reads the pages.
 4. **Snapshot.** The client asks for `?ledger=<n>`, then for `?part=<next>` until `next` is `null`. Every part repeats
    `epoch`, `seq`, `stateSeq`, `ledgerN`, `nextExpectedAt` and `inbox`; the lists are to be joined. The entries of
    `missed` come first. Only with the last part does it store the snapshot and set both cursors, to `seq` and
-   `stateSeq`, in one transaction (R-133); parts of an unfinished one are thrown away. A part may be asked for again. A
-   cut is kept in memory for two minutes after the last part was fetched. It goes at a restart, a purge, a new
-   snapshot of the same device, or one for each of four others. The answer is then `snapshot_required`, and the client
-   begins a new snapshot.
+   `stateSeq`, in one transaction (R-133); parts of an unfinished one are thrown away, and nothing of them is shown. A
+   part may be asked for again. The daemon keeps no copy: a part is read when it is asked for and holds nothing that is
+   newer than the cut, but a thread, message or card that **changed** since comes as it is now, and a card that was
+   settled or a state with a newer value is left out. The events after `seq` and `GET /state?after=<stateSeq>` bring each
+   of these, so the client applies an event by id, replacing what it has, also when it has that already. A cut ends two
+   minutes after its last part was fetched, and at a restart, a purge, a restore or a new snapshot of the same device.
+   The answer is then `snapshot_required`, and the client begins a new snapshot, a few times at most before it says so.
 5. **Text that is being written.** A `message.delta` holds only text that this stream has not been sent before. A client
    that joins in the middle of a block gets the rest and then the whole block in `message.block`, which replaces what it
    had. On a new connection it drops the unfinished text of the earlier one.
@@ -748,10 +755,11 @@ refuses `site.` names.
 the table that E6, L21 and L23 fill for a locked, unlocked and freshly rebooted host.
 
 The channel is two-way. The helper calls the daemon for the things the owner does at the Mac: `daemon.status`,
-`daemon.pairing_begin` (returns the one-time code, the QR payload and the `deviceId` that names this pairing),
-`daemon.pairing_cancel(deviceId)` (ends that pairing or offer alone; an unknown or finished id changes nothing),
-`daemon.pairing_confirm(deviceId, keyId, hostTag?)`, `daemon.pairing_offer` (an offer the chat app on this Mac showed;
-returns the six digits), `daemon.oauth_start`, `daemon.oauth_finish`, `daemon.pause`, `daemon.resume` (after local
+`daemon.pairing_begin` (returns the one-time code, the QR payload and the `pairingId` that names this one attempt),
+`daemon.pairing_cancel(pairingId)` (ends that attempt alone, by code or offer; an unknown or finished id changes nothing),
+`daemon.pairing_confirm(pairingId, keyId?, hostTag?)`, `daemon.pairing_offer` (an offer the chat app on this Mac showed;
+returns a `pairingId` of its own, the device id and the six digits). `local_auth` for a pairing carries the `pairingId` too.
+Then `daemon.oauth_start`, `daemon.oauth_finish`, `daemon.pause`, `daemon.resume` (after local
 authentication), `daemon.device_list`, `daemon.device_revoke`, `daemon.loss_list` (names of every account, key and
 session to end if the host is lost, never a value), `daemon.backup_configure`, `daemon.backup_status`,
 `daemon.backup_keep`, `daemon.restore_status` and `daemon.shutdown`. At pairing the helper receives the phone's whole
