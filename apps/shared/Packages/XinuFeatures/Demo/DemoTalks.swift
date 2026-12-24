@@ -55,6 +55,10 @@
         samples.thread = id
         let id = await daemon.id("crd", at: start + minute * 60)
         await daemon.add(card: samples.card(body, id: id, state: state))
+        // An approval is asked for by a run, which waits for it.
+        if case .approval = body {
+          await daemon.run(Samples.run, .needsOwner, needs: .approval, in: self.id)
+        }
       }
     }
 

@@ -43,11 +43,11 @@ struct AttachmentView: View {
         FileRow(file: ShownFile(file), stage: stage).padding(Space.m).ground(.block)
       }
     }
-    .task(id: file.blob) {
+    .task(id: "\(file.blob) \(stage.host.link.isLive)") {
       guard ShownFile(file).symbol == "photo", image == nil,
         let data = try? await stage.host.blob(file.blob)
       else { return }
-      image = Compat.image(data)
+      image = await Compat.picture(data, longest: Int(Size.reading) * 3)
     }
   }
 }

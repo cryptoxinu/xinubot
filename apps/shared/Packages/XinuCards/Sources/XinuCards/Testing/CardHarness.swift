@@ -88,9 +88,10 @@
     }
 
     private static func draw(_ fixture: Fixture, _ stage: Stage, _ look: Look) -> [String] {
-      let view = CardFrame(
+      var view = CardFrame(
         card: fixture.card, status: CardStatus(state: fixture.card.state),
         bot: BotFace(slug: "sage", name: "Sage"), stage: stage, fullScreen: look.full)
+      view.isBounded = false
       // A busy simulator sometimes has no surface to draw on. A card that cannot be drawn fails twice.
       guard let image = picture(view, look) ?? picture(view, look) else {
         return ["\(fixture.name) (\(look.name)): no picture"]
@@ -165,6 +166,8 @@
     public var canApprove = true
     public private(set) var queued: [Mutation] = []
     public private(set) var sentNow: [Mutation] = []
+    public private(set) var sentAgain: [String] = []
+    public private(set) var discarded: [String] = []
     public private(set) var browsed: [URL] = []
     public var blobs: [Sha256: Data] = [:]
     public var failure: (any Error)?
@@ -182,13 +185,16 @@
       return .object([:])
     }
 
+    public func sendAgain(_ item: String) async throws { sentAgain.append(item) }
+    public func discard(_ item: String) async throws { discarded.append(item) }
+
     public func blob(_ sha: Sha256) async throws -> Data {
       guard let data = blobs[sha] else { throw TransportError.hostSilent }
       return data
     }
 
     /// The harness never opens the viewer.
-    public func viewerCopy(_ data: Data, named name: String) throws -> URL {
+    public func viewerCopy(_ data: Data, named name: String) async throws -> URL {
       throw CocoaError(.fileWriteNoPermission)
     }
 

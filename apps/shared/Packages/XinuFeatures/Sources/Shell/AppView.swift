@@ -130,6 +130,7 @@ struct WorkspaceView: View {
       ContentUnavailableView("Choose a bot", systemImage: "bubble.left.and.text.bubble.right")
     }
     .task { await roster.follow() }
+    .task { await stage.listen(to: workspace.notices) }
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
   }
 

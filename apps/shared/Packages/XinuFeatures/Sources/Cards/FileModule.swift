@@ -32,10 +32,15 @@ public enum FileModule: CardModule {
 /// A file that a card, a message or a signing sheet names.
 struct ShownFile: Sendable, Equatable {
   let name: String
+  /// The name as it was given, for a sheet that the owner signs.
+  let fullName: String
   let blob: Sha256
   var size: Int?
+  /// The owner signs it: nothing of its name is cut, and a missing size is said.
+  var isSigned = false
 
   init(name: String, blob: Sha256, size: Int? = nil) {
+    fullName = name
     // A name is shown and becomes a file name, so it can hold no path.
     let last = name.split(whereSeparator: { "/\\:\0".contains($0) }).last.map(String.init) ?? ""
     self.name = last.isEmpty || last.hasPrefix(".") ? "File" : last
@@ -45,11 +50,22 @@ struct ShownFile: Sendable, Equatable {
 
   init(_ card: FileCard) { self.init(name: card.name, blob: card.blob) }
   init(_ block: AttachmentBlock) { self.init(name: block.name, blob: block.blob, size: block.size) }
-  init(_ signed: SignedAttachment) { self.init(name: signed.name, blob: signed.sha256) }
+  /// Only what is signed is shown. What a download holds is no word about what the owner agrees to.
+  init(_ signed: SignedAttachment) {
+    self.init(name: signed.name, blob: signed.sha256, size: signed.size)
+    isSigned = true
+  }
 
   private var type: UTType? { UTType(filenameExtension: (name as NSString).pathExtension) }
 
   var kindWords: String { type?.localizedDescription ?? "File" }
+
+  /// Its kind and size, in one line.
+  var facts: String {
+    let size = size.map { Int64($0).formatted(.byteCount(style: .file)) }
+    return [kindWords, size ?? (isSigned ? "Size unknown" : nil)].compactMap(\.self)
+      .joined(separator: " · ")
+  }
 
   var symbol: String {
     guard let type else { return "doc" }
@@ -82,16 +98,16 @@ struct FileRow: View {
   @State private var viewed: URL?
   @State private var saved: SavedFile?
   @State private var isLoading = false
-  @State private var size: Int?
 
   var body: some View {
     HStack(spacing: Space.m) {
       Image(systemName: file.symbol).font(Letters.fileSymbol).foregroundStyle(Tint.accent)
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: Space.hair) {
-        Text(MarkedText.attributed(file.name)).font(Letters.name)
-          .lineLimit(2).truncationMode(.middle)
-        Text(facts).font(Letters.label).foregroundStyle(Tint.quiet)
+        Text(MarkedText.attributed(file.isSigned ? file.fullName : file.name)).font(Letters.name)
+          .lineLimit(file.isSigned ? nil : 2).truncationMode(.middle)
+          .fixedSize(horizontal: false, vertical: file.isSigned)
+        Text(file.facts).font(Letters.label).foregroundStyle(Tint.quiet)
       }
       .accessibilityElement(children: .combine)
       Spacer(minLength: 0)
@@ -101,7 +117,7 @@ struct FileRow: View {
         Menu {
           if file.canBeViewed {
             Button("Open", systemImage: "eye") {
-              load { viewed = try stage.host.viewerCopy($0, named: file.name) }
+              load { viewed = try await stage.host.viewerCopy($0, named: file.name) }
             }
           }
           Button("Save", systemImage: "square.and.arrow.down") {
@@ -127,19 +143,12 @@ struct FileRow: View {
     ) { _ in saved = nil }
   }
 
-  private var facts: String {
-    [file.kindWords, (size ?? file.size).map { Int64($0).formatted(.byteCount(style: .file)) }]
-      .compactMap(\.self).joined(separator: " · ")
-  }
-
-  private func load(_ use: @escaping (Data) throws -> Void) {
+  private func load(_ use: @escaping (Data) async throws -> Void) {
     isLoading = true
     Task {
       defer { isLoading = false }
       do {
-        let data = try await stage.host.blob(file.blob)
-        size = data.count
-        try use(data)
+        try await use(try await stage.host.blob(file.blob))
       } catch { stage.problem = Words.problem(error) }
     }
   }

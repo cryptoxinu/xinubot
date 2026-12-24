@@ -21,7 +21,9 @@ public final class ThreadModel {
   private(set) var isLoaded = false
   private(set) var isLoadingOlder = false
   private var hasOlder = true
-  private var limit = ThreadModel.page
+  private var limit = ThreadModel.page {
+    didSet { if limit != oldValue { limitChanged?.finish() } }
+  }
 
   // The composer.
   var text = "" {
@@ -31,13 +33,20 @@ public final class ThreadModel {
   private(set) var attachments: [AttachmentBlock] = []
   private(set) var other: UnsentText?
   var problem: String?
+  /// Files that are being read and copied. The message waits for them.
+  private var attaching = 0
 
+  @ObservationIgnored private let catalog: Catalog
+  /// What is decoded stays so from one page to the next.
+  @ObservationIgnored private let cache = ThreadCache()
+  @ObservationIgnored private var limitChanged: AsyncStream<Void>.Continuation?
   @ObservationIgnored private var isTakingOver = false
   @ObservationIgnored private var seen: Set<CardId> = []
 
-  public init(_ id: ThreadId, workspace: Workspace) {
+  public init(_ id: ThreadId, workspace: Workspace, catalog: Catalog? = nil) {
     self.id = id
     self.workspace = workspace
+    self.catalog = catalog ?? Catalog([])
   }
 
   // MARK: Following the store
@@ -53,24 +62,42 @@ public final class ThreadModel {
   private func followContent() async {
     while !Task.isCancelled {
       let limit = limit
-      for await content in workspace.store.observeThread(id, limit: limit) {
-        take(content)
-        if self.limit != limit { break }
+      let (sameLimit, limitChanged) = AsyncStream<Void>.makeStream()
+      self.limitChanged = limitChanged
+      let isOver = await withTaskGroup { group in
+        // The stream ends when the store closes. Then this view goes away.
+        group.addTask {
+          await self.follow(limit)
+          return true
+        }
+        group.addTask {
+          for await _ in sameLimit {}
+          return false
+        }
+        let first = await group.next() ?? true
+        group.cancelAll()
+        return first
       }
-      // The stream also ends when the store closes. Then this view goes away.
-      if self.limit == limit { return }
+      if isOver { return }
     }
+  }
+
+  private func follow(_ limit: Int) async {
+    let contents = workspace.store.observeThread(
+      id, limit: limit, notes: catalog.lineEvents, cache: cache)
+    for await content in contents { take(content) }
   }
 
   private func take(_ new: ThreadContent) {
     content = new
-    let rows = Timeline.rows(new)
+    let rows = Timeline.rows(new, lines: catalog.lines(new.notes))
     // The first rows are there at once; later ones come in with a short movement.
     if isLoaded { withAnimation(Motion.settle) { self.rows = rows } } else { self.rows = rows }
     isLoaded = true
   }
 
   private func followComposer() async {
+    await hydrate()
     for await _ in workspace.store.observeComposer(id) {
       // A change that was announced may be older than the last key. What the store holds now decides.
       guard let composer = try? await workspace.store.composer(id) else { return }
@@ -81,6 +108,29 @@ public final class ThreadModel {
       show(composer.text)
     }
   }
+
+  /// What was typed here before comes back into the field first. Whoever was faster than that has both texts.
+  private func hydrate() async {
+    guard !isHydrated, let stored = try? await workspace.store.composer(id), !isHydrated else {
+      return
+    }
+    isHydrated = true
+    other = stored.other
+    if text.isEmpty, attachments.isEmpty { return show(stored.text) }
+    let lead = stored.text.text.isEmpty ? "" : stored.text.text + "\n"
+    let offset = lead.utf16.count
+    show(
+      UnsentText(
+        text: lead + text,
+        ranges: stored.text.ranges
+          + ranges.map {
+            TextSpan(start: $0.start + offset, end: $0.end + offset, kind: $0.kind)
+          },
+        attachments: stored.text.attachments + attachments))
+    changed()
+  }
+  /// Until then nothing is saved, for it would take the place of what is stored.
+  @ObservationIgnored private var isHydrated = false
 
   /// A keystroke is on its way to the store.
   @ObservationIgnored private var saving = 0
@@ -101,10 +151,21 @@ public final class ThreadModel {
     defer { isLoadingOlder = false }
     if !content.more {
       guard workspace.link.isLive else { return }
-      let first = try? await workspace.store.firstSeq(of: id)
-      hasOlder = (try? await workspace.older(id, before: first)) ?? false
+      // A failed try says nothing about what there is. The next pull asks again.
+      do { try await fetchOlder() } catch { return }
     }
     limit += Self.page
+  }
+
+  /// A page of history can hold no message at all, as after a long run. Then the next one is asked for.
+  private func fetchOlder() async throws {
+    let shown = content.messages.count
+    while hasOlder {
+      let first = try await workspace.store.firstSeq(of: id)
+      hasOlder = try await workspace.older(id, before: first)
+      let stored = try await workspace.store.thread(id, limit: shown + 1)
+      if stored.messages.count > shown { return }
+    }
   }
 
   // MARK: Typing
@@ -113,6 +174,7 @@ public final class ThreadModel {
 
   private func changed() {
     problem = nil
+    guard isHydrated else { return }
     let unsent = UnsentText(text: text, ranges: ranges, attachments: attachments)
     saving += 1
     Task {
@@ -129,11 +191,32 @@ public final class ThreadModel {
     text += lead + quoted + "\n"
   }
 
-  func attach(_ data: Data, name: String, mediaType: String) {
+  func attach(_ data: Data, name: String, mediaType: String) async {
+    await attach { [workspace] in
+      try await workspace.attach(data, name: name, mediaType: mediaType)
+    }
+  }
+
+  func attach(contentsOf url: URL, mediaType: String) async {
+    await attach { [workspace] in
+      do {
+        return try await workspace.attach(
+          contentsOf: url, name: url.lastPathComponent, mediaType: mediaType)
+      } catch is CocoaError { throw UnreadableFile() }
+    }
+  }
+
+  private struct UnreadableFile: Error {}
+
+  private func attach(_ file: () async throws -> AttachmentBlock) async {
+    attaching += 1
+    defer { attaching -= 1 }
     do {
-      attachments.append(try workspace.attach(data, name: name, mediaType: mediaType))
+      attachments.append(try await file())
       changed()
-    } catch { problem = Words.problem(error) }
+    } catch is UnreadableFile { problem = "This file cannot be read." } catch {
+      problem = Words.problem(error)
+    }
   }
 
   func remove(_ attachment: AttachmentBlock) {
@@ -148,7 +231,9 @@ public final class ThreadModel {
     Task { await workspace.ownerState.settle(id, useOther: useOther) }
   }
 
-  var canSend: Bool {
+  var canSend: Bool { attaching == 0 && hasWords }
+
+  private var hasWords: Bool {
     !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
   }
 
@@ -165,7 +250,13 @@ public final class ThreadModel {
   }
 
   func send(to thread: ThreadId? = nil) async {
-    guard let blocks = blocks() else { return }
+    let seen = text
+    await hydrate()
+    // Words from before came into the field just now. The owner has not seen them with these.
+    guard text == seen, let blocks = blocks() else { return }
+    // The emptying of the field is on its way to the store with the message.
+    saving += 1
+    defer { saving -= 1 }
     let kept = UnsentText(text: text, ranges: ranges, attachments: attachments)
     show(UnsentText(text: "", ranges: [], attachments: []))
     do {
@@ -183,7 +274,9 @@ public final class ThreadModel {
   // MARK: The run
 
   /// Known to run now, or known to have run last while only Stop goes out.
-  var canStop: Bool { content.run?.isActive == true && workspace.link.takesStop }
+  var canStop: Bool {
+    content.run?.isActive == true && workspace.link.takesStop && attaching == 0
+  }
   var isRunning: Bool { canStop && workspace.link.isLive }
 
   func stop() async {
@@ -193,7 +286,12 @@ public final class ThreadModel {
     }
   }
 
-  var isStopping: Bool { content.outbox.contains { $0.mutation.kind == .cancel } }
+  /// A Stop that got nowhere can be tapped again.
+  var isStopping: Bool {
+    content.outbox.contains {
+      $0.mutation.kind == .cancel && [.queued, .sending, .accepted].contains($0.state)
+    }
+  }
 
   func offersNewThread(at now: Date) -> Bool {
     guard isRunning, let run = content.run else { return false }
@@ -217,6 +315,11 @@ public final class ThreadModel {
 
   /// The end of the thread was in front of the owner for a second.
   func readToTheEnd() async {
+    // Whoever is back at the end needs no longer all that was read further up.
+    if limit > Self.page * 4 {
+      limit = Self.page
+      hasOlder = true
+    }
     guard let seq = content.lastSeq else { return }
     await workspace.ownerState.read(id, upTo: seq)
   }

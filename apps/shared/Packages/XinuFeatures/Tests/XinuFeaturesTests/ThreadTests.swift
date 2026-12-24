@@ -137,10 +137,166 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     let model = ThreadModel(
       try #require(try await first("sage", workspace)), workspace: workspace)
     let before = await demo.daemon.uploads
-    model.attach(Data(count: 51 * 1024 * 1024), name: "film.mov", mediaType: "video/quicktime")
+    await model.attach(
+      Data(count: 51 * 1024 * 1024), name: "film.mov", mediaType: "video/quicktime")
     #expect(model.attachments.isEmpty)
     #expect(model.problem?.contains("50 MB") == true)
     #expect(await demo.daemon.uploads == before)
+  }
+
+  /// The message waits for its files, and the button does not turn into Stop meanwhile.
+  @Test func aFileOfAnotherAppIsReadBesideTheScreen() async throws {
+    let (_, workspace) = try await open()
+    let id = try #require(try await first("quill", workspace))
+    let model = ThreadModel(id, workspace: workspace)
+    let follow = running(model)
+    defer { follow.cancel() }
+    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).txt")
+    try Data("notes".utf8).write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    model.text = "wait"
+    await model.send()
+    try await eventually("the run goes on") { model.canStop }
+    model.text = "with it"
+    let reading = Task { await model.attach(contentsOf: file, mediaType: "text/plain") }
+    try await eventually("reads or has read") { !model.canSend || !model.attachments.isEmpty }
+    if model.attachments.isEmpty { #expect(!model.canStop) }
+    await reading.value
+    #expect(model.canSend && model.attachments.map(\.name) == [file.lastPathComponent])
+    await model.attach(contentsOf: file.appending(path: "missing"), mediaType: "text/plain")
+    #expect(model.problem == "This file cannot be read." && model.attachments.count == 1)
+  }
+
+  // MARK: What was typed before
+
+  private func typed(_ text: String) -> UnsentText {
+    UnsentText(text: text, ranges: [], attachments: [])
+  }
+
+  /// Typed without a connection, and the app was started again.
+  @Test func whatWasTypedOfflineComesBack() async throws {
+    let (_, workspace) = try await open()
+    let id = try #require(try await first("sage", workspace))
+    try await workspace.store.type(typed("not sent yet"), in: id)
+    #expect(try await workspace.store.composer(id).dirty)
+    let model = ThreadModel(id, workspace: workspace)
+    let follow = running(model)
+    defer { follow.cancel() }
+    try await eventually("it is there") { model.text == "not sent yet" }
+  }
+
+  @Test func aKeyBeforeTheStoredTextTakesNothingAway() async throws {
+    let (_, workspace) = try await open()
+    let id = try #require(try await first("sage", workspace))
+    try await workspace.store.type(typed("from before"), in: id)
+    let model = ThreadModel(id, workspace: workspace)
+    model.text = "new"
+    model.edited(
+      TextChange(range: NSRange(location: 0, length: 0), replacement: "new", isPasted: true))
+    #expect(try await workspace.store.composer(id).text.text == "from before")
+    await model.send()
+    #expect(try await workspace.store.outbox().isEmpty, "the owner did not see both yet")
+    #expect(model.text == "from before\nnew")
+    #expect(model.ranges == [TextSpan(start: 12, end: 15, kind: .pasted)])
+    try await eventually("both are stored") {
+      try await workspace.store.composer(id).text.text == "from before\nnew"
+    }
+  }
+
+  // MARK: History
+
+  /// Nothing else happens in the thread, so only the pull itself can bring the older page.
+  @Test func olderMessagesComeInAQuietThread() async throws {
+    let (demo, workspace) = try await open()
+    let id = try #require(try await first("sage", workspace))
+    let old = Date().millis
+    await demo.daemon.turn { daemon in
+      for n in 0..<150 {
+        daemon.add(
+          message: MessageRecord(
+            id: daemon.id("msg"), threadId: id, role: .bot, source: .bot,
+            blocks: [.text(TextBlock(text: "old \(n)"))], origin: .agent, createdAt: old))
+      }
+    }
+    let model = ThreadModel(id, workspace: workspace)
+    let follow = running(model)
+    defer { follow.cancel() }
+    try await eventually("the last page") {
+      model.content.messages.count == 60
+        && model.content.messages.last?.blocks == [.text(TextBlock(text: "old 149"))]
+    }
+    await model.loadOlder()
+    try await eventually("one more") { model.content.messages.count == 120 }
+    await model.loadOlder()
+    try await eventually("all") { model.content.messages.count > 150 && !model.content.more }
+  }
+
+  // MARK: What an event says about a message
+
+  private struct KeptLine: MessageLineKind {
+    static let event = "sample.kept"
+    static func line(_ payload: JSONObject) -> MessageLine? { MessageLine("Noted") }
+  }
+
+  @Test func theLineOfAnEventStandsBelowItsMessage() async throws {
+    let (demo, workspace) = try await open()
+    let id = try #require(try await first("sage", workspace))
+    let model = ThreadModel(id, workspace: workspace, catalog: Catalog([.line(KeptLine.self)]))
+    let follow = running(model)
+    defer { follow.cancel() }
+    try await eventually("loaded") { model.isLoaded }
+    let message = try #require(model.content.messages.first { $0.role == .owner }).id
+    await demo.daemon.append(
+      .unknown("sample.kept", .object(["messageId": .string(message)])), in: id)
+    try await eventually("it is there") {
+      model.rows.contains(.line(message, 0, MessageLine("Noted")))
+    }
+    let place = try #require(model.rows.firstIndex(of: .line(message, 0, MessageLine("Noted"))))
+    guard case .message(let above, _) = model.rows[place - 1] else {
+      Issue.record("it stands somewhere else")
+      return
+    }
+    #expect(above.id == message)
+  }
+
+  // MARK: What got nowhere
+
+  @Test func aStopThatFailedCanBeTappedAgain() async throws {
+    let (demo, workspace) = try await open()
+    let id = try #require(try await first("quill", workspace))
+    let model = ThreadModel(id, workspace: workspace)
+    let follow = running(model)
+    defer { follow.cancel() }
+    model.text = "wait"
+    await model.send()
+    try await eventually("the run goes on") { model.isRunning }
+    await demo.daemon.turn {
+      $0.refusals["/runs"] = ErrorBody(code: .conflict, message: "", retryable: false)
+    }
+    await model.stop()
+    try await eventually("refused") { model.content.outbox.contains { $0.state == .refused } }
+    #expect(!model.isStopping && model.canStop)
+    await demo.daemon.turn { $0.refusals = [:] }
+    await model.stop()
+    try await eventually("stopped") { !model.canStop }
+  }
+
+  @Test func aHeldAnswerNamesItsItem() async throws {
+    let (_, workspace) = try await open()
+    let id = try #require(try await first("sage", workspace))
+    let content = try await workspace.store.thread(id)
+    let card = try #require(content.cards.first { $0.kind == "question" })
+    try await workspace.store.enqueue(
+      Mutation(
+        kind: .answer, route: "POST /cards/\(card.id)/answer", threadId: id, cardId: card.id),
+      id: UUID(), at: Date().millis)
+    let item = try #require(try await workspace.store.outbox().last).id
+    try await workspace.store.settle(item, .held)
+    let status = Timeline.status(
+      of: card, try await workspace.store.thread(id), link: .live, canApprove: true, now: Date())
+    #expect(status.held == item)
+    #expect(
+      Catalog(registrations).actions(card, status).map(\.id) == ["send_again", "discard"])
   }
 
   @Test func aMessageThatIsTooLongStaysInTheField() async throws {

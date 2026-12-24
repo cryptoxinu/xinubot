@@ -1,5 +1,7 @@
 import SwiftUI
 import XinuProtocol
+import XinuStore
+import XinuSync
 
 /// One line of `Registrations.swift`.
 @MainActor
@@ -8,6 +10,9 @@ public struct Registration {
     case card(ErasedModule)
     case part(id: String, kind: CardKind, (CardRecord, CardStatus) -> [CardAction])
     case surface(id: String, @MainActor ([String: String], SurfaceContext) -> AnyView)
+    case line(event: String, @MainActor (JSONObject) -> MessageLine?)
+    case notices(NoticeCategory, @MainActor (NoticeReply) -> Mutation?)
+    case wake(id: String, @Sendable (Workspace) async throws -> Void)
   }
 
   let entry: Entry
@@ -22,6 +27,19 @@ public struct Registration {
 
   public static func surface<S: Surface>(_ surface: S.Type) -> Self {
     Self(entry: .surface(id: S.id, { AnyView(S.screen($0, $1)) }))
+  }
+
+  /// A line under a message, made by an event.
+  public static func line<L: MessageLineKind>(_ line: L.Type) -> Self {
+    Self(entry: .line(event: L.event, { L.line($0) }))
+  }
+
+  public static func notices<N: NoticeKind>(_ kind: N.Type) -> Self {
+    Self(entry: .notices(N.category, { N.mutation($0) }))
+  }
+
+  public static func wake<W: WakeWork & SendableMetatype>(_ work: W.Type) -> Self {
+    Self(entry: .wake(id: W.id, { try await W.run($0) }))
   }
 }
 
@@ -53,6 +71,9 @@ public enum CatalogError: Error, Equatable {
   case twoModules(String)
   case twoParts(String)
   case twoSurfaces(String)
+  case twoLines(String)
+  case twoCategories(String)
+  case twoWakes(String)
   /// Nothing may add an action to a kind that is signed.
   case partOnSignedKind(String)
 }
@@ -64,6 +85,10 @@ public final class Catalog {
   private var parts:
     [(id: String, kind: CardKind, actions: (CardRecord, CardStatus) -> [CardAction])] = []
   private var surfaces: [String: @MainActor ([String: String], SurfaceContext) -> AnyView] = [:]
+  private(set) var lineKinds: [String: @MainActor (JSONObject) -> MessageLine?] = [:]
+  private var noticeKinds:
+    [(category: NoticeCategory, mutation: @MainActor (NoticeReply) -> Mutation?)] = []
+  private(set) var wakes: [String: @Sendable (Workspace) async throws -> Void] = [:]
   public private(set) var problems: [CatalogError] = []
 
   public init(_ registrations: [Registration]) {
@@ -86,7 +111,32 @@ public final class Catalog {
       }
     case .surface(let id, let screen):
       if surfaces[id] == nil { surfaces[id] = screen } else { problems.append(.twoSurfaces(id)) }
+    case .line(let event, let make):
+      if lineKinds[event] == nil {
+        lineKinds[event] = make
+      } else {
+        problems.append(.twoLines(event))
+      }
+    case .notices(let category, let mutation):
+      if noticeKinds.contains(where: { $0.category.id == category.id }) {
+        problems.append(.twoCategories(category.id))
+      } else {
+        noticeKinds.append((category, mutation))
+      }
+    case .wake(let id, let work):
+      if wakes[id] == nil { wakes[id] = work } else { problems.append(.twoWakes(id)) }
     }
+  }
+
+  /// The rows of the table, as the system wants them at the start of the app.
+  public var categories: [NoticeCategory] { noticeKinds.map(\.category) }
+
+  func mutation(for reply: NoticeReply) -> Mutation? {
+    let kind = noticeKinds.first { $0.category.id == reply.category }
+    guard let kind, kind.category.actions.contains(where: { $0.id == reply.action }) else {
+      return nil
+    }
+    return kind.mutation(reply)
   }
 
   /// A test build stops at a wrong list. The owner's build goes on without the second entry.
@@ -95,24 +145,32 @@ public final class Catalog {
   }
 
   public var kinds: Set<String> { Set(modules.keys) }
+  /// The events that put a line under a message.
+  public var lineEvents: Set<String> { Set(lineKinds.keys) }
 
   /// Nil for an unknown kind, a body that cannot be read and a card from the wrong creator. The fallback is shown then.
   func load(_ card: CardRecord) -> LoadedCard? {
-    guard card.createdBy == Self.creator(of: card.body) else { return nil }
+    guard Self.creators(of: card.body).contains(card.createdBy) else { return nil }
     return modules[card.kind]?.load(card)
   }
 
   /// Who may make which kind (contracts, section 5).
-  static func creator(of body: CardRecord.Body) -> CardFields.CreatedBy? {
+  static func creators(of body: CardRecord.Body) -> [CardFields.CreatedBy] {
     switch body {
-    case .text, .question, .file, .progress, .table, .trip, .digest: .bot
-    case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice: .engine
-    case .unknown: nil
+    case .text, .question, .file, .progress, .table, .trip, .digest: [.bot]
+    case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice: [.engine]
+    case .unknown: []
     }
   }
 
   /// The actions that are drawn now: none that the state forbids.
   public func actions(_ card: CardRecord, _ status: CardStatus) -> [CardAction] {
+    if status.outbox == .held, status.state == .open, let held = status.held {
+      return [
+        CardAction(id: "send_again", title: "Send again", style: .main, effect: .sendAgain(held)),
+        CardAction(id: "discard", title: "Delete", style: .destructive, effect: .discard(held)),
+      ]
+    }
     guard let loaded = load(card), !status.isWaiting,
       status.state == .open || status.state == .expired
     else { return [] }

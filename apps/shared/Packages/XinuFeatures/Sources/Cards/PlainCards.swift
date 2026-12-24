@@ -84,7 +84,8 @@ public enum ProgressModule: CardModule {
   public static func row(_ model: Model, _ context: CardContext) -> some View {
     VStack(alignment: .leading, spacing: Space.m) {
       if !model.body.title.isEmpty { Text(model.body.title).font(Letters.strong) }
-      ForEach(Array(model.body.steps.enumerated()), id: \.offset) { _, step in StepLine(step: step)
+      ForEach(Array(model.body.steps.enumerated()), id: \.offset) { _, step in
+        StepLine(step: step, stage: context.stage)
       }
     }
   }
@@ -96,17 +97,34 @@ public enum ProgressModule: CardModule {
 
 private struct StepLine: View {
   let step: ProgressStep
+  let stage: Stage
 
   var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-      Image(systemName: look.symbol).foregroundStyle(look.tint)
-        .contentTransition(.symbolEffect(.replace))
-        .accessibilityHidden(true)
-      Text(step.label).font(Letters.text)
-        .foregroundStyle(step.state == .todo ? Tint.quiet : Color.primary)
+    VStack(alignment: .leading, spacing: Space.xs) {
+      HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+        Image(systemName: look.symbol).foregroundStyle(look.tint)
+          .contentTransition(.symbolEffect(.replace))
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: Space.hair) {
+          Text(step.label).font(Letters.text)
+            .foregroundStyle(step.isAhead ? Tint.quiet : Color.primary)
+          if let note = step.shownNote {
+            Text(MarkedText.attributed(note)).font(Letters.note).foregroundStyle(Tint.quiet)
+          }
+        }
+      }
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(
+        Text("\(step.label), \(Text(look.word))\(step.shownNote.map { ", \($0)" } ?? "")"))
+      if let button = step.button(in: stage.catalog) {
+        QuietButton(button.title, .line, id: "step.\(button.id)") {
+          switch button.effect {
+          case .follow(let url): stage.follow(url)
+          case .perform(let effect): Task { await stage.perform(effect, card: nil) }
+          }
+        }
+      }
     }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(Text("\(step.label), \(Text(look.word))"))
   }
 
   private var look: (symbol: String, tint: Color, word: LocalizedStringKey) {
@@ -114,7 +132,55 @@ private struct StepLine: View {
     case .done: ("checkmark.circle.fill", Tint.good, "done")
     case .doing: ("circle.dotted.circle", Tint.accent, "in progress")
     case .failed: ("exclamationmark.circle.fill", Tint.bad, "failed")
+    case .waiting: ("clock", .secondary, "waiting")
+    case .skipped: ("minus.circle", .secondary, "left out")
     default: ("circle", .secondary, "not started")
     }
+  }
+}
+
+/// The one button of a step.
+struct StepButton {
+  enum Effect {
+    /// An address, which the owner sees in full before it opens.
+    case follow(URL)
+    case perform(ActionEffect)
+  }
+  let id: String
+  let title: LocalizedStringKey
+  let effect: Effect
+}
+
+extension ProgressStep {
+  private static let longestNote = 80
+
+  var isAhead: Bool { state == .todo || state == .skipped }
+
+  /// The daemon sends no longer one. A longer one is cut and not trusted.
+  var shownNote: String? {
+    note.flatMap { $0.isEmpty ? nil : String($0.prefix(Self.longestNote)) }
+  }
+
+  /// Only while the step needs the owner, and only for what this version can open.
+  @MainActor func button(in catalog: Catalog) -> StepButton? {
+    guard let action, state == .waiting || state == .doing || state == .failed else { return nil }
+    switch action.kind {
+    case .openLink:
+      guard let url = action.url.flatMap(URL.init(string:)), WebLink.isAllowed(url) else {
+        return nil
+      }
+      return StepButton(id: "open_link", title: "Open the page", effect: .follow(url))
+    case .signIn: return Self.screen("sign_in", "Sign in", catalog)
+    case .openComputer: return Self.screen("computer", "Open the screen", catalog)
+    case .unknown: return nil
+    }
+  }
+
+  @MainActor private static func screen(
+    _ surface: String, _ title: LocalizedStringKey, _ catalog: Catalog
+  ) -> StepButton? {
+    guard catalog.hasSurface(surface) else { return nil }
+    return StepButton(
+      id: surface, title: title, effect: .perform(.open(surface: surface, [:])))
   }
 }

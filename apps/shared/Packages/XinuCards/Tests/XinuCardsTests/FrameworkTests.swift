@@ -47,6 +47,53 @@ private struct SealThief: CardModule {
   static func detail(_ model: String, _ context: CardContext) -> some View { Text(model) }
 }
 
+/// Draws below its own content, where the framework has the state and the actions.
+private struct Intruder: CardModule {
+  static let kind = CardKind.notice
+  static func model(_ card: CardRecord) throws -> String { try SampleModule.model(card) }
+  static func actions(_ model: String, _ status: CardStatus) -> [CardAction] {
+    [CardAction(id: "ack", title: "OK", effect: .answer(.init(action: "ack")))]
+  }
+  static func row(_ model: String, _ context: CardContext) -> some View {
+    Text(model).background(alignment: .topLeading) {
+      Tint.seal.frame(width: 60, height: 20).offset(y: 40)
+    }
+  }
+  static func detail(_ model: String, _ context: CardContext) -> some View { row(model, context) }
+}
+
+/// A list of nested parts, drawn for the width, the text size and the look it is given.
+private struct NestedSample: CardModule {
+  static let kind = CardKind.notice
+  @MainActor static var seen: [(width: CGFloat, textSize: DynamicTypeSize, bot: String)] = []
+
+  struct Part: Sendable {
+    let words: String
+    var parts: [Part] = []
+  }
+  static func model(_ card: CardRecord) throws -> [Part] {
+    [Part(words: "One", parts: [Part(words: "Two", parts: [Part(words: "Three")])])]
+  }
+  static func actions(_ model: [Part], _ status: CardStatus) -> [CardAction] { [] }
+  static func row(_ model: [Part], _ context: CardContext) -> some View {
+    seen.append((context.width, context.textSize, context.bot.slug))
+    return Nest(parts: model)
+  }
+  static func detail(_ model: [Part], _ context: CardContext) -> some View { row(model, context) }
+
+  private struct Nest: View {
+    let parts: [Part]
+    var body: some View {
+      VStack(alignment: .leading) {
+        ForEach(parts, id: \.words) { part in
+          Text(part.words)
+          if !part.parts.isEmpty { AnyView(Nest(parts: part.parts)).padding(.leading) }
+        }
+      }
+    }
+  }
+}
+
 private struct NoticePart: CardPart {
   static let id = "sample.part"
   static let kind = CardKind.notice
@@ -59,6 +106,18 @@ private struct ApprovalPart: CardPart {
   static let id = "sample.approve"
   static let kind = CardKind.approval
   static func actions(_ card: CardRecord, _ status: CardStatus) -> [CardAction] { [] }
+}
+
+private struct SampleLine: MessageLineKind {
+  static let event = "sample.kept"
+  static func line(_ payload: JSONObject) -> MessageLine? {
+    guard case .string(let message)? = payload["messageId"], payload["undone"] == nil else {
+      return nil
+    }
+    return MessageLine(
+      "Noted", undo: Mutation(kind: .other, route: "POST /sample/\(message)/undo"),
+      opens: SurfaceRoute(surface: "sample"))
+  }
 }
 
 private struct SampleSurface: Surface {
@@ -103,6 +162,71 @@ private func notice(
       ])
   }
 
+  /// The framework knows neither the event nor its words.
+  @Test func aLineUnderAMessageComesFromItsEvent() {
+    let catalog = Catalog([.line(SampleLine.self), .line(SampleLine.self)])
+    #expect(catalog.problems == [.twoLines("sample.kept")])
+    #expect(catalog.lineEvents == ["sample.kept"])
+    func event(_ seq: Int, _ message: String, undone: Bool = false) -> EventFrame {
+      var payload: JSONObject = ["messageId": .string(message)]
+      if undone { payload["undone"] = .bool(true) }
+      return EventFrame(
+        seq: seq, threadId: "thr_1", tseq: nil, at: 1,
+        payload: .unknown("sample.kept", .object(payload)))
+    }
+    let lines = catalog.lines([
+      event(1, "msg_1"), event(2, "msg_2"), event(3, "msg_1", undone: true),
+    ])
+    #expect(lines.keys.sorted() == ["msg_2"])
+    #expect(lines["msg_2"]?.map(\.words) == ["Noted"])
+    #expect(lines["msg_2"]?.first?.undo?.route == "POST /sample/msg_2/undo")
+  }
+
+  private func draw<M: CardModule>(
+    _ module: M.Type, _ look: CardHarness.Look, isBounded: Bool = true
+  ) -> CGImage? {
+    var frame = CardFrame(
+      card: notice(), status: CardStatus(), bot: BotFace(slug: "sage", name: "Sage"),
+      stage: Stage(host: HarnessHost(), catalog: Catalog([.card(module)])), fullScreen: look.full)
+    frame.isBounded = isBounded
+    return CardHarness.picture(frame, look)
+  }
+
+  @Test(arguments: [false, true]) func aModuleDrawsInItsBoxOnly(full: Bool) throws {
+    let look = CardHarness.Look(scheme: .light, size: .large, full: full)
+    let loose = try #require(draw(Intruder.self, look, isBounded: false))
+    #expect(CardHarness.hasSealColour(loose), "without the box it lies over the foot")
+    #expect(!CardHarness.hasSealColour(try #require(draw(Intruder.self, look))))
+  }
+
+  @Test func aModuleOfNestedPartsLearnsItsBox() throws {
+    NestedSample.seen = []
+    let look = CardHarness.Look(scheme: .light, size: .accessibility2, full: false)
+    _ = try #require(draw(NestedSample.self, look))
+    let last = try #require(NestedSample.seen.last)
+    #expect(last.width == CardHarness.width - 2 * Space.l)
+    #expect(last.textSize == .accessibility2 && last.bot == "sage")
+  }
+
+  /// An older app meets a kind of a later version, such as a screen that a bot composed.
+  @Test func anUnknownKindSaysWhatItIsInWords() throws {
+    let catalog = Catalog([.card(NoticeSample.self)])
+    func picture(_ fallback: String?) throws -> CGImage {
+      let card = CardRecord(
+        id: "crd_1", threadId: "thr_1", state: .open, createdBy: .engine, fallback: fallback,
+        body: .unknown("view", .object(["viewId": .string("viw_1")])))
+      #expect(catalog.load(card) == nil && catalog.actions(card, CardStatus()).isEmpty)
+      return try #require(
+        CardHarness.picture(
+          CardFrame(
+            card: card, status: CardStatus(), bot: BotFace(slug: "sage", name: "Sage"),
+            stage: Stage(host: HarnessHost(), catalog: catalog)),
+          CardHarness.Look(scheme: .light, size: .large, full: false)))
+    }
+    let long = String(repeating: "Four trips, the cheapest on Friday. ", count: 12)
+    #expect(try picture(long).height > picture(nil).height)
+  }
+
   @Test func theFallbackCoversAllThatCannotBeRead() {
     let catalog = Catalog([.card(NoticeSample.self), .card(SampleModule.self)])
     #expect(catalog.load(notice()) != nil)
@@ -125,6 +249,13 @@ private func notice(
       #expect(ids(CardStatus(outbox: outbox)).isEmpty)
     }
     #expect(ids(CardStatus(outbox: .refused)) == ["ack", "live"])
+    // From before a new pairing: only the owner can say whether it still counts, and only while the card is open.
+    #expect(ids(CardStatus(outbox: .held, held: "op_1")) == ["send_again", "discard"])
+    #expect(ids(CardStatus(state: .resolved, outbox: .held, held: "op_1")).isEmpty)
+    #expect(
+      Words.status(
+        notice(state: .dismissed), CardStatus(state: .dismissed, outbox: .held), thisDevice: nil)
+        == "Dismissed")
     let now = ActionEffect.now(Mutation(kind: .other, route: "POST /pause"))
     #expect(Words.disabled(now, CardStatus(link: .noInternet)) != nil)
     #expect(Words.disabled(now, CardStatus(link: .live)) == nil)
@@ -161,6 +292,12 @@ private struct Leave: SystemAction {
     #expect(host.queued.map(\.route) == ["POST /cards/crd_1/answer"])
     #expect(host.queued[0].body == ["answer": .object(["action": .string("ack")])])
     #expect(host.queued[0].cardId == "crd_1")
+  }
+
+  @Test func aHeldAnswerIsSentAgainOrDropped() async {
+    await stage.perform(.sendAgain("op_1"), card: notice())
+    await stage.perform(.discard("op_2"), card: notice())
+    #expect(host.sentAgain == ["op_1"] && host.discarded == ["op_2"])
   }
 
   @Test func oneEffectMayFollowASystemAction() async {

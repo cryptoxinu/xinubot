@@ -12,6 +12,8 @@ public struct CardFrame: View {
   private let labels: Labels?
   private let thisDevice: DeviceId?
   private let fullScreen: Bool
+  /// Only the harness lets a module draw past its box, to find one that does.
+  var isBounded = true
 
   public init(
     card: CardRecord, status: CardStatus, bot: BotFace, stage: Stage, labels: Labels? = nil,
@@ -28,19 +30,22 @@ public struct CardFrame: View {
 
   public var body: some View {
     let loaded = stage.catalog.load(card)
-    let context = CardContext(card: card, status: status, bot: bot, stage: stage)
     VStack(alignment: .leading, spacing: Space.m) {
       header(canOpen: loaded != nil && !fullScreen && !isSigned)
       if let loaded {
-        if fullScreen { loaded.detail(context) } else { loaded.row(context) }
+        ContentBox(isBounded: isBounded) { width, textSize in
+          let context = CardContext(
+            card: card, status: status, bot: bot, stage: stage, width: width, textSize: textSize)
+          if fullScreen { loaded.detail(context) } else { loaded.row(context) }
+        }
       } else {
-        FallbackCard()
+        FallbackCard(text: card.fallback)
       }
       footer
       ActionBar(
         actions: actions, status: status,
         busy: stage.busy.contains(card.id)
-      ) { context.perform($0) }
+      ) { effect in Task { await stage.perform(effect, card: card) } }
     }
     .padding(fullScreen ? 0 : Space.l)
     .modifier(CardShape(isDrawn: !fullScreen))
@@ -97,6 +102,30 @@ public struct CardFrame: View {
   }
 }
 
+/// Where a module draws. It learns the width of the box, and what it draws beside the box is neither seen nor tapped: not
+/// over the state and the actions, not over the composer, a header or a sheet.
+private struct ContentBox<Content: View>: View {
+  let isBounded: Bool
+  @ViewBuilder let content: (CGFloat, DynamicTypeSize) -> Content
+  @State private var width = Size.reading
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  var body: some View {
+    let drawn = content(width, textSize)
+    if isBounded {
+      drawn.frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .clipped().contentShape(.rect)
+        .onGeometryChange(for: CGFloat.self) {
+          $0.size.width
+        } action: {
+          width = $0
+        }
+    } else {
+      drawn
+    }
+  }
+}
+
 /// Nothing that a module draws leaves its card, so it cannot lie over a neighbour.
 private struct CardShape: ViewModifier {
   let isDrawn: Bool
@@ -106,12 +135,19 @@ private struct CardShape: ViewModifier {
   }
 }
 
-/// For a kind this version does not know, or a body it cannot read.
+/// For a kind this version does not know, or a body it cannot read. What the card says in words comes first.
 struct FallbackCard: View {
+  let text: String?
+
   var body: some View {
     VStack(alignment: .leading, spacing: Space.xs) {
-      Text("Update the app").font(Letters.lead)
-      Text("This version cannot show this card.").font(Letters.text).foregroundStyle(Tint.quiet)
+      if let text, !text.isEmpty {
+        Text(MarkedText.attributed(text)).font(Letters.text)
+        Text("Update the app to see all of it.").font(Letters.note).foregroundStyle(Tint.quiet)
+      } else {
+        Text("Update the app").font(Letters.lead)
+        Text("This version cannot show this card.").font(Letters.text).foregroundStyle(Tint.quiet)
+      }
     }
   }
 }

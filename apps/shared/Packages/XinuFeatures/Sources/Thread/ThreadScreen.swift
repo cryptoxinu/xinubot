@@ -24,7 +24,7 @@ public struct ThreadScreen: View {
     _ id: ThreadId, bot: BotFace, threads: [ThreadSummary], stage: Stage, workspace: Workspace,
     openThread: @escaping (ThreadId) -> Void
   ) {
-    _model = State(initialValue: ThreadModel(id, workspace: workspace))
+    _model = State(initialValue: ThreadModel(id, workspace: workspace, catalog: stage.catalog))
     self.bot = bot
     self.threads = threads
     self.stage = stage
@@ -228,6 +228,7 @@ private struct TimelineRowView: View {
         MessageView(
           message: message, bot: bot, startsTurn: startsTurn, stage: stage, quote: model.quote)
       }
+    case .line(_, _, let line): QuietLine(line: line, stage: stage)
     case .card(let card): ThreadCard(card: card, model: model, bot: bot, stage: stage)
     case .waiting(let item):
       WaitingMessage(item: item, stage: stage, outbox: model.workspace.outbox)

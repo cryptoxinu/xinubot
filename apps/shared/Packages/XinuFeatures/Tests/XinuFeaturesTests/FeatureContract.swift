@@ -41,9 +41,48 @@ import XinuCards
   @Test func nothingLoadsFromOutside() throws {
     for folder in ["XinuFeatures/Sources", "XinuCards/Sources"] {
       for file in try sources(folder) {
-        for word in ["AsyncImage", "WKWebView", "import WebKit", "URLSession", "LPLinkView"] {
+        for word in ["AsyncImage", "URLSession", "LPLinkView"] {
           #expect(!file.text.contains(word), "\(file.name) has \(word)")
         }
+      }
+    }
+  }
+
+  /// Rule 29: the app has no web view. A file that may hold one is named here, and today there is none.
+  private static let withWebView: Set<String> = []
+
+  @Test func thereIsNoWebView() throws {
+    let folders = [
+      "XinuFeatures/Sources", "XinuCards/Sources", "XinuPlatform/Sources", "XinuSync/Sources",
+      "../../ios/App", "../../ios/Platform",
+    ]
+    var found: Set<String> = []
+    for folder in folders {
+      for file in try sources(folder) {
+        for word in ["WebKit", "WKWebView", "SafariServices", "SFSafariViewController"]
+        where file.text.contains(word) {
+          found.insert(file.name)
+        }
+      }
+    }
+    #expect(found == Self.withWebView)
+  }
+
+  /// A module draws a card and lays nothing over the app. Only the frame of the app has sheets, and only it shows the
+  /// one that the owner signs.
+  @Test func noModulePresentsASheet() throws {
+    let covers = [
+      ".sheet(", ".fullScreenCover(", ".popover(", ".inspector(", ".alert(", ".ignoresSafeArea(",
+      ".zIndex(", ".safeAreaInset(", "UIWindow", "NSWindow", "NSPanel",
+    ]
+    let cards = try sources("XinuFeatures/Sources/Cards")
+    #expect(cards.isEmpty || cards.count > 5)
+    for file in cards {
+      for word in covers { #expect(!file.text.contains(word), "\(file.name) has \(word)") }
+    }
+    for file in try sources("XinuFeatures/Sources") where file.name != "AppView.swift" {
+      for word in [".sheet(", ".fullScreenCover(", " SigningSheet("] {
+        #expect(!file.text.contains(word), "\(file.name) has \(word)")
       }
     }
   }

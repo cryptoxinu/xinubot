@@ -46,7 +46,7 @@ public final class RosterModel {
   public func follow() async {
     await withTaskGroup { group in
       group.addTask {
-        for await content in await self.workspace.store.observeRoster() { await self.take(content) }
+        for await content in self.workspace.store.observeRoster() { await self.take(content) }
       }
       group.addTask {
         for await key in await self.workspace.ownerState.lost where key == .roster {

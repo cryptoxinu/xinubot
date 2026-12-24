@@ -10,7 +10,6 @@ struct SigningSheet: View {
   private let stage: Stage
   private let workspace: Workspace
   private let bots: [BotFace]
-  private static let end = "end"
 
   init(
     _ item: SigningItem, stage: Stage, workspace: Workspace, bots: [BotFace],
@@ -27,8 +26,11 @@ struct SigningSheet: View {
       ScrollView {
         VStack(alignment: .leading, spacing: Space.xl) {
           content
-          Color.clear.frame(height: Size.line).id(Self.end)
-            .onScrollVisibilityChange(threshold: 0.5) { model.end(isVisible: $0) }
+          Color.clear.frame(height: Size.line)
+            .onScrollVisibilityChange(threshold: 0.5) { [reading = model.reading] in
+              model.end(of: reading, isVisible: $0)
+            }
+            .id(model.end)
             .accessibilityHidden(true)
         }
         .padding(.horizontal, Space.l)
@@ -42,14 +44,14 @@ struct SigningSheet: View {
       }
       .safeAreaInset(edge: .bottom, spacing: 0) {
         SigningBar(model: model) {
-          withAnimation(Motion.settle) { scroll.scrollTo(Self.end, anchor: .bottom) }
+          withAnimation(Motion.settle) { scroll.scrollTo(model.end, anchor: .bottom) }
         }
       }
     }
     .background(Tint.sealPage.ignoresSafeArea())
     .tint(Tint.seal)
     .interactiveDismissDisabled()
-    .task { await model.load() }
+    .task { await model.run() }
   }
 
   @ViewBuilder private var content: some View {
@@ -69,7 +71,7 @@ struct SigningSheet: View {
       ForEach(Array(grants.enumerated()), id: \.offset) { _, grant in
         GrantPanel(
           grant: grant.body, bot: bots.first { $0.slug == grant.body.bot }?.name,
-          now: workspace.now())
+          now: workspace.now(), saysCovers: true)
       }
     case .owner(let body, let change): OwnerContent(body: body, change: change)
     }
@@ -144,7 +146,9 @@ private struct DecisionContent: View {
     let files = ActionWords.attachments(content.target)
     if !files.isEmpty {
       Panel {
-        ForEach(files, id: \.sha256) { FileRow(file: ShownFile($0), stage: stage) }
+        ForEach(Array(files.enumerated()), id: \.offset) { _, file in
+          FileRow(file: ShownFile(file), stage: stage)
+        }
       }
     }
     Panel {
@@ -310,19 +314,25 @@ private struct GrantPanel<More: View>: View {
   let grant: GrantBody
   let bot: String?
   let now: Date
+  /// False where switches below say what else it covers.
+  let saysCovers: Bool
   @ViewBuilder var more: More
 
-  init(grant: GrantBody, bot: String?, now: Date, @ViewBuilder more: () -> More = { EmptyView() }) {
+  init(
+    grant: GrantBody, bot: String?, now: Date, saysCovers: Bool = false,
+    @ViewBuilder more: () -> More = { EmptyView() }
+  ) {
     self.grant = grant
     self.bot = bot
     self.now = now
+    self.saysCovers = saysCovers
     self.more = more()
   }
 
   var body: some View {
     Panel {
-      ForEach(Array(GrantWords.lines(grant, bot: bot, now: now).enumerated()), id: \.offset) {
-        index, line in
+      let lines = GrantWords.lines(grant, bot: bot, now: now, saysCovers: saysCovers)
+      ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
         Text(MarkedText.attributed(line)).exactly().font(index == 0 ? Letters.strong : Letters.text)
       }
       more

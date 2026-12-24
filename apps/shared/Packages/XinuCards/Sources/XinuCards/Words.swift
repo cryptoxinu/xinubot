@@ -115,8 +115,8 @@ public enum Words {
   static func status(_ card: CardRecord, _ status: CardStatus, thisDevice: DeviceId?) -> String? {
     switch status.outbox {
     case .queued, .sending: return "Your answer is waiting to be sent"
-    case .held:
-      return "Your answer is from before you paired again. Send it again below the thread."
+    case .held where status.state == .open:
+      return "Your answer is from before you paired again, so it was not sent."
     case .accepted where status.state == .open: return "Answer sent"
     case .expired where status.state == .open:
       return "Your answer was not sent in time. Nothing was done."

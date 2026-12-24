@@ -172,27 +172,13 @@ struct Composer: View {
       return
     }
     let type = item.supportedContentTypes.first ?? .jpeg
-    model.attach(
+    await model.attach(
       data, name: "Photo.\(type.preferredFilenameExtension ?? "jpg")",
       mediaType: type.preferredMIMEType ?? "image/jpeg")
   }
 
   private func take(_ url: URL) {
-    let isScoped = url.startAccessingSecurityScopedResource()
-    defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
-    // The size is asked first, so that a huge file is never read.
-    let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-    guard size <= Workspace.largestFile else {
-      model.problem = Words.problem(WorkspaceError.tooLarge)
-      return
-    }
-    guard let data = try? Data(contentsOf: url) else {
-      model.problem = "This file cannot be read."
-      return
-    }
-    let type = UTType(filenameExtension: url.pathExtension)
-    model.attach(
-      data, name: url.lastPathComponent,
-      mediaType: type?.preferredMIMEType ?? "application/octet-stream")
+    let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+    Task { await model.attach(contentsOf: url, mediaType: type ?? "application/octet-stream") }
   }
 }
