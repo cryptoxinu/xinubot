@@ -9,7 +9,7 @@ import { digests } from '../memory/tombstones.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import type { VoiceBook } from './book.ts';
-import { MOST_WORDS, alike, cutTo, ownOf } from './exemplars.ts';
+import { MOST_WORDS, alike, cutTo, nearlySame, ownOf, wordSet } from './exemplars.ts';
 import { type Sample, samplesIn } from './exports.ts';
 import { languageOf } from './language.ts';
 import { plain, wordsOf } from './normalise.ts';
@@ -55,14 +55,26 @@ export interface SampleParts {
 const AUTOMATIC =
   /\b(?:out of (?:the )?office|automatic(?:ally)? (?:reply|generated|sent)|auto-?reply|do not reply to this|unsubscribe|this is an automated)\b/i;
 
+/** Begins a mail that somebody else wrote. */
+const BELOW =
+  /^-- ?$|^_{5,}$|^-{3,} ?\p{L}+ (?:message|nachricht)|^sent from my |^from: .+@|^begin forwarded message ?:|^anfang der weitergeleiteten /iu;
+const WROTE = /^(?:on|am|el|le) .{5,200}(?:wrote|schrieb|escribió|a écrit) ?:$/i;
+/** Two fields of a mail, one below the other, as Outlook quotes one without any mark. */
+const [SENDER, FIELD] = [
+  /^\*?(?:from|von|de) ?:\*? ?\S/i,
+  /^\*?(?:sent|date|to|gesendet|datum|an|enviado|fecha|para|envoyé|à) ?:\*? ?\S/i,
+];
+function isBelow(lines: readonly string[], i: number): boolean {
+  const [here = '', next = '', third = ''] = lines.slice(i, i + 3).map((l) => l.trim());
+  // A long "On … wrote:" is broken into lines by the program that sends it, and has a date in it.
+  const broken =
+    /\d/.test(here) && [`${here} ${next}`, `${here} ${next} ${third}`].some((l) => WROTE.test(l));
+  return BELOW.test(here) || WROTE.test(here) || broken || (SENDER.test(here) && FIELD.test(next));
+}
 /** Of a message only what was written for it: no quotes, no block below the name. */
 export function ownWords(text: string): string {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  const end = lines.findIndex((l) =>
-    /^-- ?$|^_{5,}$|^-{3,} ?(?:original|forwarded) message|^sent from my |^(?:on|am|el|le) .{5,120}(?:wrote|schrieb|escribió|a écrit) ?:\s*$|^from: .+@/i.test(
-      l.trim(),
-    ),
-  );
+  const end = lines.findIndex((_, at) => isBelow(lines, at));
   const kept = (end < 0 ? lines : lines.slice(0, end)).filter((l) => !l.startsWith('>'));
   // A block without a mark in front: lines at the end with a number, an address or a link in them.
   while (kept.length > 1 && /^\s*$|@\S+\.\w|https?:|www\.|\+?\d[\d ().-]{7,}\s*$/.test(kept.at(-1) ?? ''))
@@ -105,7 +117,11 @@ export function importSamples(t: Tx, o: SampleParts, b: SampleBatch): ImportRepo
       if (wordsOf(text).length < LEAST_WORDS) left.short++;
       else if (forgotten(text)) left.forgotten++;
       // A text of a model that the owner once let go out unchanged comes back here as theirs.
-      else if (machine.has(plain(text)) || [...there, ...found].some((e) => alike(e.text, text))) left.same++;
+      else if (
+        machine.some((m) => nearlySame(m, wordSet(text))) ||
+        [...there, ...found].some((e) => alike(e.text, text))
+      )
+        left.same++;
       else
         found.push({
           ...{
@@ -196,15 +212,13 @@ function goneFrom(t: Tx): (text: string) => boolean {
   return (text) =>
     all.size > 0 && [text, ...text.split('\n')].some((part) => part.trim() !== '' && all.has(digest(part)));
 }
-const writtenHere = (t: Tx, space: string): Set<string> =>
-  new Set(
-    t
-      .prepare(
-        "SELECT context ->> 'modelText' AS text FROM drafts WHERE space = ? AND context ->> 'modelText' <> ''",
-      )
-      .all([space])
-      .map((r) => plain(String(r['text']))),
-  );
+const writtenHere = (t: Tx, space: string): Set<string>[] =>
+  t
+    .prepare(
+      "SELECT context ->> 'modelText' AS text FROM drafts WHERE space = ? AND context ->> 'modelText' <> ''",
+    )
+    .all([space])
+    .map((r) => wordSet(String(r['text'])));
 
 interface SampleInput {
   space: string;

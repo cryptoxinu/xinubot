@@ -173,7 +173,7 @@ test('pipeline.second_failure: code mends the second text, names what is left, a
   const x = await voicesStart(t);
   x.person({ name: 'Ann Lee', handles: ['ann@lee.example'], audience: 'colleague' });
   x.writes(
-    "I hope this finds you well. The plan's coming tomorrow.",
+    "I hope this finds you well. The plan's coming tomorrow at 14:30 to room 212.",
     "Just checking in. The plan's coming tomorrow at 14:30, so that's that.",
   );
   const d = await x.draft(plan);
@@ -288,6 +288,7 @@ test('writer.silent: a model that says nothing is asked once and for a minute, a
       chain: [{ provider: 'fake', model: 'main' }],
       withSubject: false,
       length: 20,
+      kept: '',
     },
     ...{
       policy: { spaces: ['work'], dataClass: 'work' as const, private: false },

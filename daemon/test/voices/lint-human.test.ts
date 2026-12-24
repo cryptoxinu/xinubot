@@ -63,10 +63,14 @@ test('lint.brief: what the brief itself says stands, in the rule of words and in
 });
 
 test('lint.brief: a sentence that was given so is never wrong, whatever the card says of its marks', () => {
-  const brief = 'write: iced coffee at 7; bring the blue one \u2014 not the red!!';
-  const text = 'I bring the cups. iced coffee at 7; bring the blue one \u2014 not the red!!';
+  const brief = 'write: Iced coffee at 7; bring the blue one \u2014 not the red!!';
+  const text = 'I bring the cups. Iced coffee at 7; bring the blue one \u2014 not the red!!';
   assert.deepEqual(found('work-team', text, brief), []);
   assert.ok(found('work-team', text, 'coffee at 7, and the blue one').length > 0);
+  // A brief is a note, so its small letters say nothing of the message. Words to be kept are kept as they are.
+  const small = 'late tonight, there by eight';
+  assert.deepEqual(found('work-team', small, small), ['LN-05 late']);
+  assert.deepEqual(found('work-team', small, small, { sources: { verbatim: [small] } }), []);
 });
 
 test('lint.taken: a word that the owner took out elsewhere is needed to answer one who uses it', () => {

@@ -51,6 +51,8 @@ export const targetBuilder = (kind: string): TargetBuilder | null => targets.get
 /** Whether this version can write there at all, with an account or without. */
 export const isBuilt = (channel: Channel): boolean =>
   targets.keys().some((k) => targets.get(k)?.channel === channel);
+/** Whether it can write anywhere. */
+export const hasChannel = (): boolean => targets.keys().length > 0;
 export const peopleSource = (kind: string): PeopleSource | null => people.get(kind) ?? null;
 export const peopleKinds = (): string[] => people.keys();
 

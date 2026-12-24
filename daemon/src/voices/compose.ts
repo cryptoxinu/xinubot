@@ -138,8 +138,11 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
       ? mean(ownLast.map((t) => Math.min(MOST_OWN_LAST, wordsOf(t).length)))
       : (lengthOf(exemplars, task) ?? shape.words);
   // What is to be said needs its room, however short the owner's last messages were.
-  const least = Math.max(WORDS_A_POINT * ask.points.length, Math.round(wordsOf(ask.brief).length * A_BRIEF));
-  const length = Math.max(least, LEAST_WORDS, Math.round(usual * lessons.length));
+  const least = Math.max(
+    ...[LEAST_WORDS, WORDS_A_POINT * ask.points.length, Math.round(wordsOf(ask.brief).length * A_BRIEF)],
+  );
+  const kept = ask.verbatim.join('\n');
+  const length = Math.max(least + wordsOf(kept).length, Math.round(usual * lessons.length));
   const [one, ...more] = recipients.filter((r) => r.kind === 'to');
   const first = more.length > 0 ? null : (addressedAs(ownLast) ?? firstName(one?.name));
   const ends: Ends | null = opensThread
@@ -153,7 +156,14 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     ...{ now: nowIn(p.clock.now(), zone), channel: q.channel, task, to: recipients, language, length },
     subject: withSubject ? { kind: 'write' } : subject === undefined ? null : { kind: 'kept', text: subject },
     small: isSmall,
-    ends: opensThread ? 'body_only' : ownLast.length > 0 && !isFirst ? 'as_own_last' : 'as_examples',
+    ends: opensThread
+      ? 'body_only'
+      : ownLast.length > 0 && !isFirst
+        ? 'as_own_last'
+        : isFirst && hasEnds(taught.features)
+          ? 'in_language'
+          : 'as_examples',
+    owner,
     ...{ brief: ask.brief, points: ask.points, approved: figures, verbatim: ask.verbatim, ownLast },
     ...{ corrected: corrected(lessons, voice.features, learnt), thread: excerpt?.text ?? null },
   } satisfies Request);
@@ -195,7 +205,9 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
       checked: lint(given),
     };
   };
-  const base = { runId: q.runId, key: q.key, chain, policy, prefix, request, withSubject, length, until };
+  const base = {
+    ...{ runId: q.runId, key: q.key, chain, policy, prefix, request, withSubject, length, kept, until },
+  };
   /** The one revision. A call that fails is made once more; that is no third opinion, as nobody has seen a second text. */
   const revision = async (revise: NonNullable<WriteAsk['revise']>): Promise<Outcome> => {
     const once = (again?: true): Promise<Outcome> =>
@@ -225,9 +237,9 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     signal.throwIfAborted();
     if (!again.ok) p.log().info('voices.not_revised', { run: q.runId, code: again.code });
     else {
-      revised = true;
       const next = finish(again);
-      last = { ...next, missing: [...new Set([...drafted.missing, ...next.missing])] };
+      revised = !isWorse(next.checked, drafted.checked);
+      if (revised) last = { ...next, missing: [...new Set([...drafted.missing, ...next.missing])] };
     }
     // No model is asked again. What code can put right it does, and what is left the owner sees on the card.
     if (!last.checked.passed) last = { ...last, ...mend(last.given) };
@@ -243,6 +255,16 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     exemplars: exemplars.map((e: Exemplar) => e.id),
     ...{ learnt: lessons.teaches, labels },
   };
+}
+
+const hasEnds = (f: Features): boolean => [...f.greeting, ...f.signOff].some((form) => form !== '');
+/** What nobody said, or what another message said. No fault of style weighs as much. */
+const UNTRUE: ReadonlySet<string> = new Set(['LN-11', 'LN-12']);
+/** Whether a revision made it worse than it was. */
+function isWorse(now: Pick<LintReport, 'failures'>, before: Pick<LintReport, 'failures'>): boolean {
+  const untrue = (l: typeof now): number => l.failures.filter((f) => UNTRUE.has(f.rule)).length;
+  const more = untrue(now) - untrue(before);
+  return more === 0 ? now.failures.length > before.failures.length : more > 0;
 }
 
 /** The corrections in their own words, and each habit that they have changed since the card was written. */

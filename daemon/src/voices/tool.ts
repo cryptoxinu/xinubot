@@ -6,6 +6,7 @@ import { requireSizes } from '../tools/memory/index.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
 import { flagsOf } from './card.ts';
 import { type DraftArgs, type Made, NoWay, type Pipeline } from './pipeline.ts';
+import { hasChannel } from './ports.ts';
 import { Ambiguous } from './who.ts';
 
 const ANSWER_MS = 24 * 60 * 60_000;
@@ -134,7 +135,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
           ...{ flags: flagsOf(d).flags, missing: d.context.missing },
           lint: passed ? 'passed' : failures.map(({ rule, found, want }) => ({ rule, found, want })),
           ...(a.intent === 'send_if_allowed' ? { notSent: { code: 'needs_approval' } } : {}),
-          note: 'The owner sees it on a card and sends it there. Ask them for what is missing.',
+          note: 'It is on a card that the owner can change, copy from or put away; nothing here sends it. Ask them for what is missing.',
         },
         text,
       ),
@@ -147,6 +148,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     description:
       'Write to another person as the owner would. It makes a draft for the owner; give the aim and the facts, no wording.',
     load: 'always',
+    isOffered: hasChannel,
     operations: {
       draft: {
         ...{ effect: 'internal_write', schema: SCHEMA, timeoutMs: TIMEOUT_MS },

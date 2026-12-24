@@ -74,10 +74,25 @@ const NAMES: Readonly<Record<string, string>> = {
   ...{ greek: 'el', hebrew: 'he', arabic: 'ar', japanese: 'ja', korean: 'ko', chinese: 'zh', thai: 'th' },
   hindi: 'hi',
 };
-const WANTED = new RegExp(`\\b(?:in|into) (${Object.keys(NAMES).join('|')})\\b`, 'iu');
-/** The language that a brief asks for, as "in German" does. */
+/** With a large or a small first letter, as the names of people are told by theirs. */
+const either = (words: string): string =>
+  `(?:${words.replace(/(^|\|)([a-z])/g, (_, bar: string, c: string) => `${bar}[${c.toUpperCase()}${c}]`)})`;
+const IN_IT = `(?:[Ii]n|[Ii]nto) (${either(Object.keys(NAMES).join('|')).slice(3, -1)})\\b`;
+const WRITING = either('write|text|answer|reply|respond|say|tell|ask|put|draft|phrase|word|translate|thank');
+const MESSAGE = '(?:message|mail|email|e-mail|text|note|letter|reply|answer|post|whole thing)';
+const PERSON = `(?:him|her|them|\\p{Lu}[\\p{L}'’.-]*(?: \\p{Lu}[\\p{L}'’.-]*){0,3}|(?:my|our|the) \\p{L}+)`;
+const THING = `(?:it|this|that|everything|all of it|(?:the|this|my|a) ${MESSAGE})`;
+/** What may follow. Before anything else the language belongs to a thing that is spoken of: "the contract in German is". */
+const DONE = `(?=\\s*(?:$|[.,;:!?)\\n–-])| (?:please|that|whether|if|for|about|and|but|because|so|when)\\b)`;
+const WANTED = [
+  `(?<!\\p{L})${WRITING}(?: back)?(?: ${THING})?(?: (?:to )?${PERSON})? ${IN_IT}${DONE}`,
+  `(?<!\\p{L})(?:${either('it|this')}|[Tt]he ${MESSAGE}) (?:should|must|has to|is to) be (?:written )?${IN_IT}${DONE}`,
+  // A clause of its own.
+  `(?:^|[.,;:!?(\\n–-])\\s*(?:[Aa]nd |[Pp]lease ){0,2}${IN_IT}(?: please)?\\s*(?=$|[.,;:!?)\\n–-])`,
+].map((form) => new RegExp(form, 'u'));
+/** The language that a brief asks to write in. One that it only speaks of is none. */
 export const wantedLanguage = (brief: string): string | null =>
-  NAMES[WANTED.exec(brief)?.[1]?.toLowerCase() ?? ''] ?? null;
+  WANTED.flatMap((form) => NAMES[form.exec(brief)?.[1]?.toLowerCase() ?? ''] ?? [])[0] ?? null;
 export const nameOfLanguage = (lang: string): string => {
   const name = Object.keys(NAMES).find((n) => NAMES[n] === lang);
   return name === undefined ? lang : `${name[0]?.toUpperCase() ?? ''}${name.slice(1)}`;

@@ -7,6 +7,7 @@ const MOST_TOKENS = 900;
 export const MOST_WORDS = 250;
 /** More than half their words in common: the second one shows nothing new. */
 const SAME = 0.5;
+const NEARLY = 0.7;
 
 /** The text of it, never longer than what may be shown. */
 export function cutTo(text: string, words: number): string {
@@ -19,11 +20,16 @@ export function cutTo(text: string, words: number): string {
   }
   return text;
 }
+export const wordSet = (text: string): Set<string> => new Set(wordsOf(plain(text)));
+const shared = (x: ReadonlySet<string>, y: ReadonlySet<string>): number =>
+  [...x].filter((w) => y.has(w)).length;
 export const alike = (a: string, b: string): boolean => {
-  const [x, y] = [new Set(wordsOf(plain(a))), new Set(wordsOf(plain(b)))];
-  const both = [...x].filter((w) => y.has(w)).length;
-  return both > SAME * Math.min(x.size, y.size);
+  const [x, y] = [wordSet(a), wordSet(b)];
+  return shared(x, y) > SAME * Math.min(x.size, y.size);
 };
+/** One text with a word changed here and there. A short one that stands in a long one is not that. */
+export const nearlySame = (x: ReadonlySet<string>, y: ReadonlySet<string>): boolean =>
+  shared(x, y) >= NEARLY * Math.max(x.size, y.size);
 const newest = (a: Exemplar, b: Exemplar): number =>
   a.date === b.date ? (a.id < b.id ? -1 : 1) : a.date < b.date ? 1 : -1;
 

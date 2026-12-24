@@ -13,6 +13,8 @@ const LEAST_MS = 5_000;
 /** Tokens beside the message itself: the form around it, and what some models think before they write. */
 const ROOM = 700;
 const TOKENS_A_WORD = 1.6;
+/** Of a text that can be anything, as links and other scripts have no words to count. */
+const BYTES_A_TOKEN = 2;
 
 export interface WriterParts {
   clock: Clock;
@@ -36,6 +38,8 @@ export interface WriteAsk {
   withSubject: boolean;
   /** The words that are wanted. */
   length: number;
+  /** What must stand in it word for word. */
+  kept: string;
 }
 export interface Written {
   text: string;
@@ -72,7 +76,8 @@ export async function write(p: WriterParts, q: WriteAsk, signal: AbortSignal): P
       const answer = p.client().stream(
         {
           ...{ chain, policy: q.policy, tools: [], cacheTtl: 'short', attempts: gate },
-          maxOutputTokens: Math.ceil(q.length * 2 * TOKENS_A_WORD) + ROOM,
+          maxOutputTokens:
+            Math.ceil(q.length * 2 * TOKENS_A_WORD + Buffer.byteLength(q.kept) / BYTES_A_TOKEN) + ROOM,
           system: [{ text: clean(q.prefix), cacheMark: true }],
           messages: [{ role: 'user', content: [{ type: 'text', text: clean(user.join('\n')) }] }],
           output: schemaOf(q.withSubject),

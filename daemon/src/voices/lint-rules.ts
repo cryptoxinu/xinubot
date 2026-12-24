@@ -77,7 +77,8 @@ export function isGiven(c: Checked, h: Hit): boolean {
   const words = text.replace(/\.$/, '').trim();
   return (
     words !== '' &&
-    given(c).some((s) => {
+    // A brief is a note, and small letters there say nothing of the message.
+    (h.want === CAPITAL ? c.sources.verbatim : given(c)).some((s) => {
       const source = s.normalize('NFC');
       const i = source.indexOf(words);
       return (
@@ -175,7 +176,9 @@ const punctuation: Rule = (c) => {
       hits.push(whole(c, 'a full stop at the end', line));
   }
   // A name of a product keeps its own letters, and a link has none of ours.
-  const goesOn = openingOf(c.text)?.inline === true;
+  const opening = openingOf(c.text);
+  // In German a comma after the greeting goes on with a small letter, on a new line too.
+  const goesOn = opening?.inline === true || (c.language === 'de' && /,\s*$/.test(opening?.text ?? ''));
   const starts = c.sentences.flatMap((s, i) => {
     // "Hey Tom, are you in?" is one sentence, and an item of a list is none.
     if ((i === 0 && goesOn) || /(?:^|\n)\s*(?:[-*•]|\d+[.)])\s+$/u.test(c.body.slice(0, s.from))) return [];

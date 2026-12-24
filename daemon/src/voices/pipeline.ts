@@ -11,7 +11,7 @@ import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { accountOf } from './answers.ts';
-import { claimsOf } from './claims.ts';
+import { claimsOf, givenBy } from './claims.ts';
 import { type Composed, type ComposeParts, NotWritten, compose } from './compose.ts';
 import { type StoredDrafts, flagged, replyIntent } from './drafts.ts';
 import { ownOf } from './exemplars.ts';
@@ -235,7 +235,7 @@ export class Pipeline {
       ...{ untouched: true, ask: q.ask },
     };
     const people = withPeople(t, account.id, base, target, place.resolved);
-    const { claims, context } = this.#marked(people, w, by.space);
+    const { claims, context } = this.#marked(t, people, w, by);
     const said = {
       ...{ target, language: w.language, claims, lint: w.lint, voice: w.voice.slug },
       ...{ voiceVersion: w.voice.version, voiceReason: reasonOf(place.resolved.reasonText, w.learnt) },
@@ -280,14 +280,20 @@ export class Pipeline {
   }
 
   /** The flags that hang on the text and on what was in reach when it was written. */
-  #marked(c: DraftContext, w: Composed, space: string): { claims: Json[]; context: DraftContext } {
-    const { labels } = w;
-    const port = this.#p.metricClaims();
-    const { claims, open } = claimsOf(port, { space, text: w.text, figures: w.figures, missing: w.missing });
+  #marked(
+    r: Reader,
+    c: DraftContext,
+    w: Composed,
+    { runId, space }: { runId: string; space: string },
+  ): { claims: Json[]; context: DraftContext } {
+    const { labels, text, figures, missing } = w;
+    const { untrusted } = labels;
+    const given = givenBy({ space, ask: c.ask, owner: [ownerWords(r, runId)], untrusted });
+    const { claims, open } = claimsOf(this.#p.metricClaims(), { space, text, figures, missing, given });
     const others = labels.spaces.filter((s) => s !== space).map((s) => SPACE_NAMES[s] ?? s);
     const context = (
       [
-        ['tainted', labels.untrusted],
+        ['tainted', untrusted],
         [
           'cross_space',
           others.length > 0,
@@ -353,11 +359,7 @@ export class Pipeline {
       const there = drafts.read(t, id);
       if (!isDue(there) || there.rev !== d.rev || there.voice !== d.voice) return;
       const rest = without(there.context, 'stale');
-      const { claims, context } = this.#marked(
-        { ...rest, modelText: w.text, missing: w.missing },
-        w,
-        d.space,
-      );
+      const { claims, context } = this.#marked(t, { ...rest, modelText: w.text, missing: w.missing }, w, d);
       const subject = d.context.thread === undefined ? w.subject : undefined;
       drafts.save(
         t,

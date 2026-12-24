@@ -51,14 +51,54 @@ const WHY = {
   no_row: 'has no approved figure behind it',
   changed: 'has changed since it was approved',
 };
+/** The number and its size. How the money is written makes no other figure of it: "$20" is "20 dollars". */
+const sizeOf = (figure: string): string => {
+  const f = figure.toLowerCase();
+  const size =
+    /(?<=\d\s?)(?:k|thousand|mn?|million|bn?|billion|%|percent|per cent)(?![a-z])/.exec(f)?.[0] ?? '';
+  const [one = ''] = size === 'percent' || size === 'per cent' ? '%' : size;
+  return `${/\d[\d.,]*\d|\d/.exec(f)?.[0] ?? ''}${one}`;
+};
+const figuresIn = (text: string): string[] => [...text.matchAll(FIGURE)].map((m) => m[0].trim());
+
+/** The figures of a text that another one has not. */
+export function newFigures(text: string, before: string): string[] {
+  const had = new Set(figuresIn(before).map(sizeOf));
+  return figuresIn(text).filter((f) => !had.has(sizeOf(f)));
+}
+/** What the owner gave for one draft: they need nobody's yes for a figure of their own in Personal. */
+export const givenBy = (q: {
+  space: string;
+  ask: { brief: string; points: readonly string[]; verbatim: readonly string[] };
+  /** What they wrote themselves, in the chat or into the text. */
+  owner: readonly string[];
+  /** Something from outside was in reach, so the brief of the bot can hold the figure of a stranger. */
+  untrusted: boolean;
+}): string[] =>
+  q.space !== 'personal'
+    ? []
+    : [...q.owner, ...(q.untrusted ? [] : [q.ask.brief, ...q.ask.points, ...q.ask.verbatim])];
+
 export function claimsOf(
   port: MetricClaims | null,
-  q: { space: string; text: string; figures: readonly Claim[]; missing: readonly string[] },
+  q: {
+    space: string;
+    text: string;
+    figures: readonly Claim[];
+    missing: readonly string[];
+    /** Texts whose figures need nobody's yes. */
+    given: readonly string[];
+  },
 ): ClaimState {
+  const given = new Set(q.given.flatMap(figuresIn).map(sizeOf));
+  const isGiven = (text: string): boolean => {
+    const all = figuresIn(text);
+    return all.length > 0 && all.every((f) => given.has(sizeOf(f)));
+  };
   const missing = q.missing.map((m) => ({ missing: m }));
   const left = q.missing.map((m) => `Not known: ${m}`);
   if (port === null) {
-    const found = [...new Set([...q.text.matchAll(FIGURE)].map((m) => m[0].trim()))];
+    const found = [...new Set(figuresIn(q.text))].filter((f) => !isGiven(f));
     return { claims: missing, open: [...left, ...found.map((f) => `Nobody has approved the figure ${f}`)] };
   }
   const said = plain(q.text);
@@ -68,13 +108,14 @@ export function claimsOf(
     claims: [...kept.map((c) => ({ ...c })), ...missing],
     open: [
       ...left,
-      ...open.map((o) => {
+      ...open.flatMap((o) => {
+        if (o.why === 'no_row' && isGiven(o.text)) return [];
         const row =
           q.figures.find((c) => o.text.includes(c.metric)) ??
           (q.figures.length === 1 ? q.figures[0] : undefined);
         const approved =
           row === undefined ? '' : `. Approved: ${row.metric} ${row.value} ${row.unit}, as of ${row.asOf}`;
-        return `${o.text} ${WHY[o.why]}${approved}`;
+        return [`${o.text} ${WHY[o.why]}${approved}`];
       }),
     ],
   };
