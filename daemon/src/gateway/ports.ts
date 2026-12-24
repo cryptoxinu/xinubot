@@ -16,10 +16,12 @@ import type {
   OwnerSigned,
   PairingOffer,
   Proof,
+  RouteId,
   SignedAuthority,
   SignedPairing,
 } from '@xinu/proto';
 import type { PauseSwitch } from '../engine/types.ts';
+import type { Device } from './devices.ts';
 import type { AuditSink, CallContext, EngineControl } from '../ports.ts';
 import { Registry } from '../registry.ts';
 import type { CardContent, OpAnswer, SqlDriver, TransientOp, Tx } from '../store/index.ts';
@@ -237,12 +239,19 @@ export type NoticeAct = (
  */
 export type Acknowledged = (t: Tx, card: CardRecord) => void;
 
+/**
+ * Looked at before every request, upload and stream, after its device is known and before a body is read; `device` is
+ * null on a route that is open to strangers. It throws what the caller is told (R-245).
+ */
+export type RequestCheck = (id: RouteId, device: Device | null) => void;
+
 export const transients = new Registry<string, TransientHandler<unknown>>('transient route');
 export const sockets = new Registry<SocketRoute, SocketHandler>('socket');
 export const cardAnswers = new Registry<CardKind, CardAnswer>('answer to a card');
 export const answerRefs = new Registry<string, ExpandRef>('answer reference');
 export const noticeActs = new Registry<string, NoticeAct>('notice');
 export const acknowledged = new Registry<string, Acknowledged>('acknowledged notice');
+export const requestChecks = new Registry<string, RequestCheck>('check before a request');
 
 declare module '../host.ts' {
   interface PortMap {

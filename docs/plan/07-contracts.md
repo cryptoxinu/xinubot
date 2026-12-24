@@ -62,7 +62,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | Table | Columns |
 |---|---|
 | `meta` | `key`, `value` (holds `epoch`, `paused`, `expected_back_at` (of a pause before a planned stop), `policy_version`, schema version, daemon identity key id, `home_commit`, `home_applied` and `home_swap` (how far the files on the disk are, L11), `digest_key`, the random key of the digests in tombstones and the ledger, `former_identity_keys`, the public halves of earlier daemon keys, `spent_offers`, the ids of pairing offers used or declined until they lapse, and the backup and restore values that the L34 brief lists) |
-| `devices` | `id`, `name`, `kind` (phone, mac, cli, node), `host_installed` (a chat app on a Mac where Xinu Host is installed; its approval key is refused unless the policy item `mac_approval_on_host` is in force, SEC-159), `host_tag?` (kept only until the device's first signed request), `state` (enrolled, revoked), `sign_pub`, `sign_key_id`, `namespaces` (json, for a node), `capabilities` (json, for a node), `revoked_at?`, `last_seen_at`, `time_zone?` (from its last contact; that of the phone last used is the owner's zone), `build_expires_at?` (the installed phone build, R-090), `last_owner_act_at?` (a message, a card answer, a `seen` report or a decision; the silence limit reads it, R-084), `let_in_by?` (the device that signed its offer; none for one that paired at Xinu Host). Pairing states before enrolment live in memory only (R-080) |
+| `devices` | `id`, `name`, `kind` (phone, mac, cli, node), `host_installed` (a chat app on a Mac where Xinu Host is installed; its approval key is refused unless the policy item `mac_approval_on_host` is in force, SEC-159), `host_tag?` (kept only until the device's first signed request), `state` (enrolled, revoked), `sign_pub`, `sign_key_id`, `namespaces` (json, for a node), `capabilities` (json, for a node), `revoked_at?`, `last_seen_at`, `time_zone?` (from its last contact; that of the phone last used is the owner's zone), `build_expires_at?` (the installed phone build, R-090), `last_owner_act_at?` (a message, a card answer, a `seen` report or a decision; the silence limit reads it, R-084), `let_in_by?` (the device that signed its offer; none for one that paired at Xinu Host), `continuity?` (its secret for the time after a restore, section 14; `content`). Pairing states before enrolment live in memory only (R-080) |
 | `approval_keys` | `key_id` (primary key, never used again), `device_id`, `pub`, `state` (pending, active, retired), `owner?` (json: the `OwnerSigned` that enrolled it; empty when it was confirmed at Xinu Host), `offer?` (json), `replaces?` (key id), `activated_at?`, `retired_at?`, `retired_why?` (dropped, replaced, revoked). At most one `active` for each device. A row is never deleted, so that no id comes back (R-111) |
 | `push_tokens` | `device_id`, `kind` (alert, live_activity), `token` (unique), `environment`, `topic`, `push_key`, `run_id?` |
 | `threads` | `id`, `bot`, `space` (fixed for the life of the thread), `title`, `session_no`, `model_choice?` (`writing`: this thread talks with the stronger model), `labels` (json), `taint_sources` (json: the steps that set a label), `private_to?` (one device id: only that device is given the thread, R-127), `archived_at?` |
@@ -204,6 +204,7 @@ revoked, since its signature no longer checks.
 | Tables | `content` columns |
 |---|---|
 | Conversation | `threads.title`, `events.payload`, `messages.blocks`, `client_ops.response`, `cards.body`, `.fallback`, `drafts.target`, `.text_blob`, `.claims`, `.lint`, `owner_state.value`, `sessions.prefix_blob`, `.observation_blob`, the bytes behind `blobs` |
+| Devices | `devices.continuity` |
 | Channels | `telegram_messages.sender`, `.chat_title`, `.text`, `.attachment` |
 | Runs and effects | `steps.result_blob`, `leases.resource`, `actions.target`, `.payload_blob`, `.facts`, `.receipt`, `audit_log.body`, `.salt`, `cache.blob`, `cursors.position` |
 | Policy and access | `grants.subject`, `.body`, `denials.subject`, `.reason`, `policy_items.value`, `.signature`, `outward_text.origin`, `.learned_from`, `accounts.label`, `.config`, `folders.label`, `.path`, `.body` |
@@ -268,7 +269,7 @@ draft is sent, discarded or expired; a draft made only for review holds no run, 
 
 ## 4. Routes
 
-All under `/v1`, over the link (R-350): one request, or one WebSocket, for each stream. Every route is signed by the device key (`04-security.md`, SEC-009) except the four in
+All under `/v1`, over the link (R-350): one request, or one WebSocket, for each stream. Every route is signed by the device key (`04-security.md`, SEC-009) except the five in
 the first table (R-080). R-065 and R-081 list the account and later routes. Mutations carry `clientOpId`.
 
 | Unauthenticated route | Purpose |
@@ -276,6 +277,7 @@ the first table (R-080). R-065 and R-081 list the account and later routes. Muta
 | `POST /pair/complete` | Claim a pairing code with the device's keys. The QR code carries the one-time code, the hash of the daemon's key and `link` (13.18); the phone checks the reply against that hash and pins the key. After a restore the phone adds `rePair: {deviceId, epoch}` (its old id and epoch) and does not unpair: it drops its mirror, keeps its device key, outbox, ledger ids and last audit head, and brings a new approval key (R-044, R-135). The new device shows the same six digits and sends its own answer to them here; no row or key is active before both answers (R-111). |
 | `GET /pair/status` | Signed with the key the device claimed the code with. Answers `pairing_pending` until the owner has matched the six digits at the Mac and on the new device, then the device id and `epoch`. A device that showed an offer (R-097) polls here too, signed with the offered key; once enrolled, the answer carries `hostTag`, which it checks against its secret before it pins the daemon's key. |
 | `POST /hello` | `{nonce, protocol: {min, max}}` with the versions the client speaks; the daemon returns `{daemonPub, protocol, refused?, signature}`, signed over the nonce, its own range and `refused`. The client sends nothing private until this checks against the pinned key, in every installation and whoever carries the bytes. Rate-limited. `refused` is `client_too_old` or `daemon_too_old` when the ranges share no version (R-334). The key is proven all the same, and the connection still takes the deny of an action, `/pause`, the cancel of a run or a task, the revocations of a grant, a device or an approval key, the pause of an account and `/sync/ledger`. The form of these, of the greeting and of a socket's first frame never changes. Any other request on it is answered with that code |
+| `POST /pair/successor` | `{nonce}`: whether this is the restored daemon of a device that asks, as section 14 says |
 | `POST /hooks/{hook}` | Webhook trigger. It carries a per-hook HMAC signature, a timestamp and a delivery id, and is reachable on loopback only, or by a way in that the owner runs (R-351) |
 
 Pairing states: code issued, claimed, waiting for the six-digit match, enrolled, revoked. A revocation closes the
@@ -350,6 +352,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `GET /health` | Component and permission states, automatic macOS restarts among them, and `dates[]`, `{kind, name, at, action}`: every clock that can stop something (phone build, Mac profile, developer membership, the relay's bill, sign-ins, grants, restore drill) (R-122) |
 | `POST /pause`, `POST /resume` **K** | Kill switch level one. **K** applies to `resume` |
 | `POST /blobs`, `GET /blobs/{sha}` | Attachments. A device reads a file that it uploaded in the last 24 hours, or that a message, unsent text, card, draft, step, action or session shows in a thread it sees. It names a file in a message or in unsent text when it uploaded it in that time or when this same thread shows it already. Anything else is `not_found`, whether the host holds the bytes or not, and an upload is always taken in full and answered alike, so nobody learns that somebody else has them. After `not_found` for a file it still holds, a client uploads it again |
+| `POST /devices/continuity` | `{secret}`: what this device will know a restored daemon by, as section 14 says |
 | `POST /push/register` | `{kind: alert or live_activity, token, environment, topic, pushKey, runId?, buildExpiresAt?}` |
 | `WS /computer/{id}` | Live view of one leased tab; input only while the owner holds a control session |
 | `POST /secrets/{name}` | Secure-form entry; handed to the helper, never stored by the daemon |
@@ -1785,8 +1788,8 @@ generation }`, with `link` as in 13.18. It holds no secret and pairs nothing by 
 | `POST /installation/notice` **K** | An `OwnerBody` of kind `hosted_notice` with `{ version, textDigest, daemonKeyHash, host }`. Accepted when the version is at least `minNoticeVersion` and the key and host are this daemon's; a repeat returns the stored answer |
 | `POST /installation/ready` **K** | An `OwnerBody` of kind `release` for a build the helper found and checked (SEC-144). The helper checks the signature itself, pauses, runs the backup of kind `pre_update` and, once the release lane has it, the snapshot, then writes `ready` in its status file. A failure in any step writes none. In the operator's own installation the release lane's own flow is used and this route answers `unsupported` |
 | `POST /installation/retire` **K** | An `OwnerBody` of kind `retire` with `{ choice: 'copy' \| 'discard', set? }`. With `copy` the set must be one the device reported as carried and checked. Sets the state `retiring`: no new run, automations held |
-| `POST /devices/continuity` | `{ secret }`, 32 random bytes from a paired device, stored with its row; `content`. Sent once after pairing |
-| `POST /pair/successor` | Before a device says who it is to a daemon it did not pin: `{ nonce }`, answered with `{ proofs: string[] }`, one HMAC-SHA-256 for each restored device under its continuity secret over `{ nonce, daemonKeyHash }`. Only on a match does the device send `rePair` |
+| `POST /devices/continuity` | `{ clientOpId, secret }`, 32 random bytes from a paired device as base64url, stored with its row; `content`. Sent once after pairing: the same again changes nothing, another one answers `conflict`. A revocation clears it |
+| `POST /pair/successor` | Before a device says who it is to a daemon it did not pin: `{ nonce }`, 16 bytes, answered with `{ proofs: string[] }`, one for each device that a restore cut off and that gave a secret: HMAC-SHA-256 under it over the canonical JSON of `{ daemonKeyHash, nonce }`, as base64url (`successorProof`). A device that the ledger knows as revoked has none. Without a restore, or without a ledger, the list is empty. It counts with `POST /hello` in the limit of 20 a second. Only on a match does the device send `rePair` |
 | `POST /recovery/proof` | For a new device of an installation that has an owner and no device to approve: the daemon's challenge, answered with an HMAC under the backup's `macKey`, which the new device derived from the typed recovery key. On success the pairing may complete, and every earlier device, approval key and push address ends |
 | `GET /backup/relay`, `GET /backup/relay/{name}` | The sealed files of the relay with name, size and SHA-256, and one file, by range |
 | `POST /backup/relay/carried` | `{ set, files: number, checked: true }` from a device that stored and checked a whole set; sets `carriedAt` |
@@ -1797,7 +1800,9 @@ generation }`, with `link` as in 13.18. It holds no secret and pairs nothing by 
 /installation`, `POST /installation/notice`, `GET /health` cut to its component states, `POST /devices/{id}/revoke`
 for the asking device itself, and `POST /pause`. Every other route, `POST /blobs`, `GET /sync`, `POST /sync/ledger`
 and the stream included, answers `notice_pending`. The check is one step of the gateway, after the device is known and
-before a body is read, so no handler and no upload path can miss it.
+before a body is read, so no handler and no upload path can miss it. L70 registers it with
+`beforeEachRequest(name, (route, device) => void)` of `gateway/mount.ts`; it throws the answer, and `device` is null on a
+route that is open to strangers.
 
 New error codes in section 9: `notice_pending`; `client_too_old`; `already_paired` is a state of the app, not an
 answer of a daemon. The event `installation.changed` follows a signed notice, a change of level or of push,

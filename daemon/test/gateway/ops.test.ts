@@ -77,6 +77,7 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
     },
     'POST /pause': () => Promise.resolve(['/pause', {}]),
     'POST /resume': () => Promise.resolve(['/resume', own(phone, { kind: 'resume' })]),
+    'POST /devices/continuity': () => Promise.resolve(['/devices/continuity', { secret: 'A'.repeat(43) }]),
     'POST /push/register': () =>
       Promise.resolve([
         '/push/register',

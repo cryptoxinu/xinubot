@@ -212,10 +212,9 @@ export class Devices implements DeviceService {
       .prepare('SELECT key_id, state FROM approval_keys WHERE device_id = ? ORDER BY created_at')
       .all([deviceId]);
     const keyIds = rows.filter((r) => r['state'] !== 'retired').map((r) => String(r['key_id']));
-    t.prepare("UPDATE devices SET state = 'revoked', revoked_at = ?, host_tag = NULL WHERE id = ?").run([
-      now,
-      deviceId,
-    ]);
+    t.prepare(
+      "UPDATE devices SET state = 'revoked', revoked_at = ?, host_tag = NULL, continuity = NULL WHERE id = ?",
+    ).run([now, deviceId]);
     t.prepare('DELETE FROM push_tokens WHERE device_id = ?').run([deviceId]);
     t.prepare(
       "UPDATE approval_keys SET state = 'retired', retired_at = ?, retired_why = 'revoked' WHERE device_id = ? AND state <> 'retired'",

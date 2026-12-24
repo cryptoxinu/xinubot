@@ -63,6 +63,9 @@ export type FolderId = string;
 /** A bot, space, voice, automation, skill or tracker. */
 export type Slug = string;
 
+/** 32 bytes: a secret, or a proof under one. */
+export type Base64Url32 = string;
+
 export type Sha256 = string;
 
 /** Made by the client, once for each mutation. */
@@ -1890,6 +1893,21 @@ export interface HelloAnswer {
   signature: string;
 }
 
+/** Of a device that does not say who it is, to a daemon with another key than the one it was paired with. */
+export interface SuccessorRequest {
+  nonce: string;
+}
+
+/** One proof for each device that a restore cut off. A device pairs again only when its own is there. */
+export interface SuccessorAnswer {
+  proofs: Base64Url32[];
+}
+
+export interface ContinuityRequest {
+  clientOpId: ClientOpId;
+  secret: Base64Url32;
+}
+
 /** A ClientEntry with its ledger line n; seqs as in purge.applied. */
 export interface MissedEntry {
   kind: "purge" | "device" | "key";
@@ -3630,6 +3648,7 @@ export const ROUTES = {
   "POST /pair/complete": {"method":"POST","path":"/pair/complete","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /pair/status": {"method":"GET","path":"/pair/status","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /hello": {"method":"POST","path":"/hello","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /pair/successor": {"method":"POST","path":"/pair/successor","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /hooks/{hook}": {"method":"POST","path":"/hooks/{hook}","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /snapshot": {"method":"GET","path":"/snapshot","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /sync": {"method":"GET","path":"/sync","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -3727,6 +3746,7 @@ export const ROUTES = {
   "POST /resume": {"method":"POST","path":"/resume","auth":"device","approvalKey":["resume"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /blobs": {"method":"POST","path":"/blobs","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /blobs/{sha}": {"method":"GET","path":"/blobs/{sha}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /devices/continuity": {"method":"POST","path":"/devices/continuity","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /push/register": {"method":"POST","path":"/push/register","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "WS /computer/{id}": {"method":"WS","path":"/computer/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

@@ -25,6 +25,7 @@
         "build_expires_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "last_owner_act_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "let_in_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "continuity": { "type": "text", "optional": true, "mark": "content" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]

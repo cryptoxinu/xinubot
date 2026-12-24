@@ -65,6 +65,9 @@ export type FolderId = string;
 /** A bot, space, voice, automation, skill or tracker. */
 export type Slug = string;
 
+/** 32 bytes: a secret, or a proof under one. */
+export type Base64Url32 = string;
+
 export type Sha256 = string;
 
 /** Made by the client, once for each mutation. */
@@ -1553,6 +1556,21 @@ export interface HelloAnswer {
   protocol: ProtocolRange;
   refused?: "client_too_old" | "daemon_too_old" | "unknown";
   signature: string;
+}
+
+/** Of a device that does not say who it is, to a daemon with another key than the one it was paired with. */
+export interface SuccessorRequest {
+  nonce: string;
+}
+
+/** One proof for each device that a restore cut off. A device pairs again only when its own is there. */
+export interface SuccessorAnswer {
+  proofs: Base64Url32[];
+}
+
+export interface ContinuityRequest {
+  clientOpId: ClientOpId;
+  secret: Base64Url32;
 }
 
 /** A ClientEntry with its ledger line n; seqs as in purge.applied. */
@@ -3255,6 +3273,7 @@ export interface ReceivedTypes {
   "AccountId": AccountId;
   "FolderId": FolderId;
   "Slug": Slug;
+  "Base64Url32": Base64Url32;
   "Sha256": Sha256;
   "ClientOpId": ClientOpId;
   "Millis": Millis;
@@ -3491,6 +3510,9 @@ export interface ReceivedTypes {
   "PairStatus": PairStatus;
   "HelloRequest": HelloRequest;
   "HelloAnswer": HelloAnswer;
+  "SuccessorRequest": SuccessorRequest;
+  "SuccessorAnswer": SuccessorAnswer;
+  "ContinuityRequest": ContinuityRequest;
   "MissedEntry": MissedEntry;
   "SnapshotQuery": SnapshotQuery;
   "SnapshotRun": SnapshotRun;

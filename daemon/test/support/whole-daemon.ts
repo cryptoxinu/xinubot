@@ -211,6 +211,8 @@ export async function wholeDaemon(
 
   const clients = new ScriptedClients(t, { port, clock });
   const phone = await clients.device('phone').pair(host.port('pairing').begin().qr);
+  // To the owner this is the first device. The one that signed the limits is a row of the test, and is asked nothing.
+  store.tx((tx) => tx.prepare("DELETE FROM meta WHERE key = 'device_notices'").run());
   const rows: WholeDaemon['rows'] = (sql, ...params) => store.readTx((r) => r.prepare(sql).all(params));
   const x: WholeDaemon = {
     ...{ root, host, store, port, script, server, lines, phone, rows },

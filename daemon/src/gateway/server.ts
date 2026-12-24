@@ -15,8 +15,11 @@ import type {
   JsonObject,
   OwnerBody,
   OwnerSigned,
+  RouteId,
   SignedAuthority,
   SignedPairing,
+  SuccessorAnswer,
+  SuccessorRequest,
 } from '@xinu/proto';
 import { ROUTE_CHECKS } from '@xinu/proto/checks';
 import { parseSignedBody } from '@xinu/proto/signing';
@@ -40,17 +43,18 @@ import {
   wholeBody,
 } from './body.ts';
 import { Connections } from './connections.ts';
+import { successorProofs } from './continuity.ts';
 import type { Device } from './devices.ts';
 import { type HttpError, bare, httpError } from './errors.ts';
 import { Failures } from './failures.ts';
 import { Files, UNKNOWN_TYPE, mediaTypeOf, noteUpload } from './files.ts';
-import { hexDigest, signAnswer, signText } from './identity.ts';
+import { daemonKeyHash, hexDigest, signAnswer, signText } from './identity.ts';
 import { epochOf } from './meta.ts';
 import { Nonces, isNonce } from './nonces.ts';
 import { Silent } from './pairing.ts';
 import { type Serving, asJson } from './parts.ts';
 import { LASTING, mayCall } from './permissions.ts';
-import { type Listener, transients } from './ports.ts';
+import { type Listener, requestChecks, transients } from './ports.ts';
 import { hidden } from './private.ts';
 import { HEAVY, Turns } from './heavy.ts';
 import { type Match, findRoute } from './router.ts';
@@ -216,12 +220,14 @@ export class GatewayServer {
       }
       match = this.#head(req, req.method ?? '');
       if (match.route.auth === 'none') {
+        this.#ask(match.id, null);
         if (match.id !== 'POST /hello') this.#fits(req.socket);
         await this.#open(req, res, match);
         return;
       }
       caller = this.#verify(req, match);
       this.#admit(caller);
+      this.#ask(match.id, caller.device);
       await this.#serve(req, res, caller);
       this.#h.log.info('gateway.request', {
         ...{ route: match.id, status: res.statusCode, ms: this.#h.clock.now() - began },
@@ -302,7 +308,22 @@ export class GatewayServer {
       this.#send(res, 200, asJson(this.#greet(req.socket, body as unknown as HelloRequest)), null);
       return;
     }
+    if (match.id === 'POST /pair/successor') {
+      const body = await this.#strangerBody(req, res, match);
+      this.#send(res, 200, asJson(this.#succeeds(body as unknown as SuccessorRequest)), nonce);
+      return;
+    }
     throw new XinuError('unsupported', 'nothing answers here yet');
+  }
+
+  #succeeds({ nonce }: SuccessorRequest): SuccessorAnswer {
+    if (!isNonce(nonce)) throw new XinuError('invalid_argument', 'the nonce has 16 bytes');
+    this.#mayGreet();
+    const ledger = this.#h.optional('ledgerPort');
+    const hash = daemonKeyHash(this.#h.port('identity'));
+    return {
+      proofs: this.#h.store.readTx((r) => successorProofs(r, { ledger, nonce, daemonKeyHash: hash })),
+    };
   }
 
   async #strangerBody(req: IncomingMessage, res: ServerResponse, match: Match): Promise<JsonObject> {
@@ -326,6 +347,10 @@ export class GatewayServer {
     const said = { protocol: PROTOCOL, ...(not === null ? {} : { refused: not.code }) };
     const key = this.#h.port('identity');
     return { daemonPub: key.publicKey(), ...said, signature: signText(key, helloText({ nonce, ...said })) };
+  }
+
+  #ask(id: RouteId, device: Device | null): void {
+    for (const name of requestChecks.keys()) requestChecks.get(name)?.(id, device);
   }
 
   #fits(connection: Duplex): void {
@@ -610,6 +635,7 @@ export class GatewayServer {
       const match = this.#head(req, req.method === 'GET' ? 'WS' : '');
       caller = this.#verify(req, match);
       this.#admit(caller);
+      this.#ask(match.id, caller.device);
       this.#fits(socket);
       await this.#upgrades.ready(caller);
       if (this.#stopping || socket.destroyed) {

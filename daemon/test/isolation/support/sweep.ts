@@ -24,6 +24,8 @@ export const OPEN: Partial<Record<RouteId, 'refuses' | 'greets'>> = {
   'GET /pair/status': 'refuses',
   // The key of the daemon and its versions. It names nobody.
   'POST /hello': 'greets',
+  // Proofs that only the holder of a device's secret can read, and none before a restore.
+  'POST /pair/successor': 'greets',
   'POST /hooks/{hook}': 'refuses',
 };
 
@@ -212,8 +214,11 @@ async function strangers(
       ],
     ];
   }
-  const greeting = { nonce: d.nonce(), protocol: { min: 1, max: 1 } };
-  return [['no key', await heard(d.raw('POST', path, id === 'POST /hello' ? greeting : {}, unsigned))]];
+  const greeting: Partial<Record<RouteId, JsonObject>> = {
+    'POST /hello': { nonce: d.nonce(), protocol: { min: 1, max: 1 } },
+    'POST /pair/successor': { nonce: d.nonce() },
+  };
+  return [['no key', await heard(d.raw('POST', path, greeting[id] ?? {}, unsigned))]];
 }
 
 /** Whether another account of the same Mac could open it: each folder above it lets others in, and so does it. */

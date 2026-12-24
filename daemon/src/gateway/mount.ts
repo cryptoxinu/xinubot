@@ -4,12 +4,14 @@ import {
   type CardAnswer,
   type ExpandRef,
   type NoticeAct,
+  type RequestCheck,
   type SocketHandler,
   type SocketRoute,
   type TransientHandler,
   answerRefs,
   cardAnswers,
   noticeActs,
+  requestChecks,
   sockets,
   transients,
 } from './ports.ts';
@@ -36,6 +38,11 @@ export function onCardAnswer(kind: CardKind, fn: CardAnswer): void {
 /** `expand` only reads, and throws `not_found` when the thing has ended (R-144). */
 export function registerAnswerRef(ref: string, expand: ExpandRef): void {
   answerRefs.add(ref, expand);
+}
+
+/** For a core module, whose own state may close the whole gateway: no handler and no upload path can miss it. */
+export function beforeEachRequest(name: string, check: RequestCheck): void {
+  requestChecks.add(name, check);
 }
 
 /** The buttons "Undo" and "Raise" of the notices with this code. */

@@ -1,4 +1,5 @@
 import type {
+  ContinuityRequest,
   DropApprovalRequest,
   EnrolAnswer,
   EnrolRequest,
@@ -8,6 +9,7 @@ import type {
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { type RouteInput, mount } from '../../routes.ts';
+import { keepSecret } from '../continuity.ts';
 import { type CheckedOffer, Offers } from '../offers.ts';
 import type { Parts } from '../parts.ts';
 
@@ -88,6 +90,13 @@ export function mountDevices(p: Parts): void {
         ...(hostInstalled === true ? { hostInstalled } : {}),
       });
       return { status: 200, response: { deviceId } };
+    },
+  });
+
+  mount<RouteInput<ContinuityRequest>, object>('POST /devices/continuity', {
+    handle(t, { body }, c) {
+      keepSecret(t, c.deviceId, body.secret);
+      return { status: 200, response: {} };
     },
   });
 
