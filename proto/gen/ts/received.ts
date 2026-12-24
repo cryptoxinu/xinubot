@@ -64,6 +64,9 @@ export type AccountId = string;
 
 export type FolderId = string;
 
+/** One thing in the vault. */
+export type ItemId = string;
+
 /** A bot, space, voice, automation, skill or tracker. */
 export type Slug = string;
 
@@ -105,7 +108,7 @@ export interface ProtocolRange {
   max: number;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "client_too_old" | "daemon_too_old" | "unknown";
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "client_too_old" | "daemon_too_old" | "vault_unavailable" | "intake_missed" | "needs_device" | "unknown";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -753,11 +756,29 @@ export interface View {
   fixed?: FixedNote[];
 }
 
-/** Offsets count UTF-16 units; end is exclusive. */
+/** Offsets count UTF-16 units; end is exclusive. `vault` lies over the stand-in of a value that is in the vault, and names its item; `kept_plain` over a value the owner put back. Only the daemon sets these two. */
 export interface TextRange {
   start: number;
   end: number;
-  kind: "pasted" | "quoted" | "unknown";
+  kind: "pasted" | "quoted" | "vault" | "kept_plain" | "unknown";
+  item?: ItemId;
+}
+
+export type VaultKind = "login" | "card" | "identity" | "bank" | "wifi" | "code" | "licence" | "key" | "recovery" | "note" | "address" | "membership" | "unknown";
+
+/** What a list, a chip and a model may see of an item beside its title: plain fields, and of a long secret its last four characters. */
+export interface VaultHint {
+  user?: string;
+  brand?: string;
+  ending?: string;
+}
+
+/** What stands in a message or on a card in the place of a value. Never the value. */
+export interface VaultChip {
+  item: ItemId;
+  kind: VaultKind;
+  title: string;
+  hint: VaultHint;
 }
 
 /** Markdown. */
@@ -867,6 +888,7 @@ export interface MessageRecord {
   clientOpId?: ClientOpId;
   runId?: RunId;
   origin: Origin;
+  chips?: VaultChip[];
   createdAt: Millis;
 }
 
@@ -1252,6 +1274,27 @@ export interface RecordChanged {
   rev: number;
 }
 
+/** An item was made, got a new version, or was given once more. `messageId` or `cardId` says where it stood. */
+export interface VaultSaved {
+  chip: VaultChip;
+  version: number;
+  how: "new" | "version" | "same" | "pending" | "unknown";
+  messageId?: MessageId;
+  cardId?: CardId;
+  blockIndex?: number;
+  range?: TextRange;
+}
+
+export interface VaultChanged {
+  chip: VaultChip;
+  version: number;
+}
+
+export interface VaultRemoved {
+  item: ItemId;
+  why: "put_back" | "forgotten" | "unknown";
+}
+
 /** Ids only: an open app reads the new revision and moves the blocks that are named here. */
 export interface ViewChanged {
   viewId: ViewId;
@@ -1292,6 +1335,7 @@ export interface QuestionCard {
   allowFreeText: boolean;
   missing?: MissingThing[];
   answer?: string;
+  answerRanges?: TextRange[];
 }
 
 /** What the bot would have needed (R-178). */
@@ -1493,12 +1537,13 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "keep" | "raise" | "open" | "unknown";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "unknown";
 
 export interface NoticeCard {
   code: string;
   text: string;
   actions: NoticeAction[];
+  chips?: VaultChip[];
 }
 
 export interface ModelRef {
@@ -1664,6 +1709,7 @@ export interface StatePutAnswer {
   rev: number;
   stateSeq: number;
   value: Json;
+  localOnly?: boolean;
 }
 
 export interface BackupSet {
@@ -2546,6 +2592,39 @@ export interface PushRequest {
   buildExpiresAt?: Millis;
 }
 
+/** Where the value stood. The answer never holds it: the message comes back with its event. */
+export interface VaultPutBackRequest {
+  clientOpId: ClientOpId;
+  messageId?: MessageId;
+  cardId?: CardId;
+}
+
+export interface VaultPutBackAnswer {
+  runId?: RunId;
+}
+
+export interface VaultForgetAnswer {
+  tombstoneId: TombstoneId;
+}
+
+/** A whole message as one note: one that is stored, or one that is sent with this, which then is never stored in the clear. */
+export interface VaultSaveRequest {
+  clientOpId: ClientOpId;
+  messageId?: MessageId;
+  message?: VaultSaveMessage;
+}
+
+export interface VaultSaveMessage {
+  threadId: ThreadId;
+  blocks: MessageBlock[];
+}
+
+export interface VaultSaveAnswer {
+  messageId: MessageId;
+  item: ItemId;
+  runId?: RunId;
+}
+
 /** entry names one value inside a bundle. */
 export interface SecretRequest {
   clientOpId: ClientOpId;
@@ -2616,6 +2695,25 @@ export interface SessionState {
   locked: boolean;
   displayOn: boolean;
   lidClosed?: boolean;
+}
+
+/** path need not exist yet: the nearest folder that does answers for it. */
+export interface FilePlaceParams {
+  path: string;
+}
+
+/** copiedBy: the service that copies it, as the system knows it. shared: with other people, through that service. othersRead: other accounts of this Mac can. */
+export interface FilePlace {
+  copiedBy?: string;
+  shared: boolean;
+  othersRead: boolean;
+}
+
+/** Both paths are files of one folder. replaces: the two change places in one step, and temporary holds what stood at path. Without it, temporary gets the name path, which nothing may have. */
+export interface FilePublishParams {
+  path: string;
+  temporary: string;
+  replaces: boolean;
 }
 
 export interface KeepAwakeParams {
@@ -3128,6 +3226,115 @@ export interface PairingBegun {
   expiresAt: Millis;
 }
 
+/** A field with its value. `ending`: the answer names the last characters of it, when it is long enough to spare them. */
+export interface VaultField {
+  name: string;
+  secret: boolean;
+  value: string;
+  ending?: boolean;
+}
+
+export interface VaultFieldName {
+  name: string;
+  secret: boolean;
+}
+
+/** The key of a version for one recipient: HPKE with P-256, HKDF-SHA256 and AES-256-GCM. `key` is the id of the recipient's public key. */
+export interface VaultWrap {
+  key: string;
+  encapsulated: string;
+  sealed: string;
+}
+
+/** One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional. */
+export interface VaultEnvelope {
+  v: 1;
+  installation: string;
+  item: ItemId;
+  version: number;
+  space: Slug;
+  kind: VaultKind;
+  fields: VaultFieldName[];
+  sealed: string;
+  owner?: VaultWrap;
+}
+
+/** An item that is there and may be the one meant. `named`: its site and user, or its network, are the same, so another value is a new version of it. */
+export interface VaultKnown {
+  envelope: VaultEnvelope;
+  hostWrap?: VaultWrap;
+  newest: number;
+  named: boolean;
+}
+
+/** `said`: the owner's own words that the item stands for, to put back to the character. */
+export interface VaultSealItem {
+  item: ItemId;
+  kind: VaultKind;
+  fields: VaultField[];
+  said: string[];
+  known: VaultKnown[];
+}
+
+export interface VaultSealParams {
+  op: ClientOpId;
+  space: Slug;
+  items: VaultSealItem[];
+}
+
+/** `same`: a known item already holds it, and there is no envelope. `pending`: a known item that this Mac cannot open. `said` is sealed under the key of the version it names. */
+export interface VaultSealed {
+  item: ItemId;
+  version: number;
+  how: "new" | "version" | "same" | "pending" | "unknown";
+  ending?: string;
+  envelope?: VaultEnvelope;
+  hostWrap?: VaultWrap;
+  said: string;
+}
+
+export interface VaultSealResult {
+  items: VaultSealed[];
+}
+
+/** Works for 10 minutes after the seal, once, from a key the helper holds in memory. */
+export interface VaultPutBackParams {
+  op: ClientOpId;
+  envelope: VaultEnvelope;
+  said: string;
+}
+
+export interface VaultPutBackResult {
+  said: string[];
+}
+
+export interface VaultForgetParams {
+  item: ItemId;
+}
+
+export interface VaultSettleItem {
+  envelope: VaultEnvelope;
+  hostWrap: VaultWrap;
+  said: string[];
+}
+
+/** Provisional versions, sealed again under new keys for the owner alone. */
+export interface VaultSettleParams {
+  items: VaultSettleItem[];
+}
+
+/** The answer for one version. Without an envelope this Mac cannot open it: it is of another vault, or damaged. */
+export interface VaultSettled {
+  item: ItemId;
+  version: number;
+  envelope?: VaultEnvelope;
+  said?: string[];
+}
+
+export interface VaultSettleResult {
+  items: VaultSettled[];
+}
+
 export interface PauseParams {
   expectedBackAt?: Millis;
 }
@@ -3314,6 +3521,9 @@ export type EventFrame =
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
   | (EventFields & { type: "system.resumed"; payload: PausedOrResumed })
+  | (EventFields & { type: "vault.saved"; payload: VaultSaved })
+  | (EventFields & { type: "vault.changed"; payload: VaultChanged })
+  | (EventFields & { type: "vault.removed"; payload: VaultRemoved })
   | (EventFields & { type: "withheld"; payload: Withheld })
   | (EventFields & { type: 'unknown'; raw: JsonObject });
 
@@ -3369,6 +3579,7 @@ export interface ReceivedTypes {
   "GrantId": GrantId;
   "AccountId": AccountId;
   "FolderId": FolderId;
+  "ItemId": ItemId;
   "Slug": Slug;
   "Sha256": Sha256;
   "ClientOpId": ClientOpId;
@@ -3488,6 +3699,9 @@ export interface ReceivedTypes {
   "FixedNote": FixedNote;
   "View": View;
   "TextRange": TextRange;
+  "VaultKind": VaultKind;
+  "VaultHint": VaultHint;
+  "VaultChip": VaultChip;
   "TextBlock": TextBlock;
   "AttachmentBlock": AttachmentBlock;
   "CardBlock": CardBlock;
@@ -3559,6 +3773,9 @@ export interface ReceivedTypes {
   "ConnectionChanged": ConnectionChanged;
   "AutomationChanged": AutomationChanged;
   "RecordChanged": RecordChanged;
+  "VaultSaved": VaultSaved;
+  "VaultChanged": VaultChanged;
+  "VaultRemoved": VaultRemoved;
   "ViewChanged": ViewChanged;
   "PausedOrResumed": PausedOrResumed;
   "Withheld": Withheld;
@@ -3763,6 +3980,12 @@ export interface ReceivedTypes {
   "HealthAnswer": HealthAnswer;
   "BlobAnswer": BlobAnswer;
   "PushRequest": PushRequest;
+  "VaultPutBackRequest": VaultPutBackRequest;
+  "VaultPutBackAnswer": VaultPutBackAnswer;
+  "VaultForgetAnswer": VaultForgetAnswer;
+  "VaultSaveRequest": VaultSaveRequest;
+  "VaultSaveMessage": VaultSaveMessage;
+  "VaultSaveAnswer": VaultSaveAnswer;
   "SecretRequest": SecretRequest;
   "DevicesAnswer": DevicesAnswer;
   "EnrolRequest": EnrolRequest;
@@ -3775,6 +3998,9 @@ export interface ReceivedTypes {
   "HealthParams": HealthParams;
   "HealthResult": HealthResult;
   "SessionState": SessionState;
+  "FilePlaceParams": FilePlaceParams;
+  "FilePlace": FilePlace;
+  "FilePublishParams": FilePublishParams;
   "KeepAwakeParams": KeepAwakeParams;
   "KeepAwakeResult": KeepAwakeResult;
   "NotifyParams": NotifyParams;
@@ -3869,6 +4095,22 @@ export interface ReceivedTypes {
   "NodeNamespace": NodeNamespace;
   "NodeCapabilities": NodeCapabilities;
   "PairingBegun": PairingBegun;
+  "VaultField": VaultField;
+  "VaultFieldName": VaultFieldName;
+  "VaultWrap": VaultWrap;
+  "VaultEnvelope": VaultEnvelope;
+  "VaultKnown": VaultKnown;
+  "VaultSealItem": VaultSealItem;
+  "VaultSealParams": VaultSealParams;
+  "VaultSealed": VaultSealed;
+  "VaultSealResult": VaultSealResult;
+  "VaultPutBackParams": VaultPutBackParams;
+  "VaultPutBackResult": VaultPutBackResult;
+  "VaultForgetParams": VaultForgetParams;
+  "VaultSettleItem": VaultSettleItem;
+  "VaultSettleParams": VaultSettleParams;
+  "VaultSettled": VaultSettled;
+  "VaultSettleResult": VaultSettleResult;
   "PauseParams": PauseParams;
   "PairingCancelParams": PairingCancelParams;
   "PairingConfirmParams": PairingConfirmParams;

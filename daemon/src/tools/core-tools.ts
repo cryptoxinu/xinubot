@@ -1,14 +1,29 @@
+import { join } from 'node:path';
+import type { FilePlace } from '@xinu/proto';
 import { onArchive, registerSystemJob } from '../engine/module.ts';
 import { ACTIVE, type Reader, readRun } from '../engine/rows.ts';
 import { RunWorkspaces, type Workspace } from '../engine/workspace.ts';
+import { XinuError } from '../errors.ts';
+import type { Helper } from '../helper/client.ts';
 import type { DaemonModule } from '../host.ts';
-import { onPolicyConfirm, registerFacts, registerSubjectRule } from '../policy/index.ts';
+import { onNoticeAction } from '../gateway/mount.ts';
+import { registerLinks } from '../web/address-record.ts';
+import {
+  onPolicyConfirm,
+  registerFacts,
+  registerFolderPlace,
+  registerStoreAccess,
+  registerSubjectRule,
+} from '../policy/index.ts';
 import { askOwnerTool, closeQuestions } from './cards/ask-owner.ts';
 import { registerOwnKinds } from './cards/own-kinds.ts';
 import { sendCardTool } from './cards/send-card.ts';
 import { filesWriteTool, folderSubjects } from './files/files-write.ts';
-import { filesTool } from './files/files.ts';
-import type { FileParts } from './files/parts.ts';
+import { fileLinks, filesTool } from './files/files.ts';
+import { CHANGED, KeptFiles } from './files/kept.ts';
+import { type VolumeReader, WITHOUT_MODES, macVolumes } from './files/local-volume.ts';
+import { type FileParts, textAt } from './files/parts.ts';
+import { accessAt, placeFinder } from './files/place.ts';
 import { type ToTrash, macTrash } from './files/trash.ts';
 import { type Folders, StoredFolders } from './paths/folders.ts';
 import { FileGuard, type PathGuard } from './paths/guard.ts';
@@ -30,7 +45,14 @@ declare module '../host.ts' {
 const AGE_MS = 7 * 24 * 60 * 60_000;
 
 /** Files, cards and questions: what every bot can do without leaving its conversation. The shell is a module of its own. */
-export function coreToolsModule(o: { folder: string; toTrash?: ToTrash }): DaemonModule {
+export function coreToolsModule(o: {
+  folder: string;
+  toTrash?: ToTrash;
+  /** For tests, which mount nothing and have no Xinu Host. */
+  volumes?: VolumeReader;
+  helper?: Pick<Helper, 'call'>;
+}): DaemonModule {
+  let kept: KeptFiles | null = null;
   return {
     name: 'core-tools',
     core: false,
@@ -45,9 +67,33 @@ export function coreToolsModule(o: { folder: string; toTrash?: ToTrash }): Daemo
         ...{ dataRoot: o.folder, layers: (space) => folders.layers(space) },
         spaceOf: (runId) => read((r) => readRun(r, runId).space),
       });
+      const toTrash = o.toTrash ?? macTrash();
+      const diskOf = macVolumes(o.volumes);
+      const host = (): Pick<Helper, 'call'> => o.helper ?? h.port('helper');
+      const keeper = new KeptFiles({
+        ...{ store: () => h.store, blobs: () => h.port('blobs'), clock: h.clock, log: h.log },
+        ...{ folders, guard, toTrash },
+        async publish(p) {
+          try {
+            await host().call('system.file_publish', { ...p });
+          } catch (e) {
+            // Xinu Host of another version says the same as a disk that has no such step.
+            if (
+              e instanceof XinuError &&
+              e.code === 'unsupported' &&
+              !WITHOUT_MODES.has((await diskOf(p.path)) ?? '')
+            )
+              throw new XinuError('tool_failed', `${e.message}. Nothing was changed`);
+            throw e;
+          }
+        },
+      });
+      kept = keeper;
       const parts: FileParts = {
-        ...{ guard, folders, workspaces, toTrash: o.toTrash ?? macTrash(), store: () => h.store },
+        ...{ guard, folders, workspaces, toTrash, kept: keeper, diskOf, store: () => h.store },
         labels: (threadId) => h.port('labels').read(threadId).labels,
+        addresses: (threadId) =>
+          h.optional('addressRecord')?.addresses(threadId) ?? Promise.resolve(new Set<string>()),
         room: () => h.port('quotas').assertRoom('files'),
       };
       h.provide('workspace', workspaces);
@@ -61,6 +107,8 @@ export function coreToolsModule(o: { folder: string; toTrash?: ToTrash }): Daemo
         filesWriteTool(parts),
       ];
       registerOwnKinds(parts);
+      // An address in a file of the owner may stand in another one. It opens no page.
+      registerLinks('files', fileLinks, { opens: false });
       h.extend('toolRegistry', (r) => {
         tools.forEach((t) => r.register(t));
         // Every module has registered its cards by now.
@@ -69,20 +117,48 @@ export function coreToolsModule(o: { folder: string; toTrash?: ToTrash }): Daemo
       for (const name of [...tools.map((t) => t.name), 'send_card']) registerFacts(name, '*', []);
 
       registerSubjectRule('files_write', '*', null, folderSubjects);
+      const ask = (path: string): Promise<FilePlace> => host().call('system.file_place', { path });
+      const placeOf = placeFinder({ diskOf, ask });
+      registerStoreAccess('files_write', async (target) => {
+        const folder = folders.list().find((f) => f.id === textAt(target, 'folderId'));
+        if (folder === undefined) throw new XinuError('not_found', 'the folder is not open');
+        return accessAt(await placeOf(textAt(target, 'path')), folder);
+      });
+      registerFolderPlace(async (path) => {
+        // The folder itself counts, too: what it is called, and what a service left in it.
+        const place = await placeOf(join(path, 'a file'));
+        return { place: place.state, ...(place.state === 'copied' ? { copiedBy: place.by } : {}) };
+      });
+      onNoticeAction(
+        CHANGED,
+        (t, card, action) => {
+          if (action === 'raise') throw new XinuError('unsupported', 'this notice has no such button');
+          return keeper.undo(t, card.id, action === 'undo_all');
+        },
+        { alsoSettled: true },
+      );
       onPolicyConfirm('folder', '', (t, item) => folders.confirm(t, item));
       onArchive((runId) => workspaces.remove(runId));
       registerSystemJob('workspace-sweep', 'daily@04:20', () =>
         workspaces.sweep((id) => isKept(read, h.clock.now(), id)),
       );
       registerSystemJob('core-tools.upkeep', 'every@10m', () =>
-        Promise.try(() =>
+        Promise.try(() => {
           h.store.tx((t) => {
             closeQuestions(t);
             folders.tellMoved(t);
-          }),
-        ),
+            keeper.expire(t);
+          });
+          return keeper.resume();
+        }),
       );
     },
+    work() {
+      // Not waited for: many files to put back must not keep the tools from their start.
+      void kept?.resume();
+      return Promise.resolve();
+    },
+    stop: () => kept?.stop() ?? Promise.resolve(),
   };
 }
 

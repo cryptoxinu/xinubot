@@ -69,7 +69,8 @@ function strangeIn({ text, inputKind, ranges = [] }: Extract<MessageBlock, { typ
   if (inputKind === 'pasted' || inputKind === 'quoted') return [{ start: 0, end: text.length }];
   const spans: Span[] = [];
   let at = 0;
-  for (const r of ranges.toSorted((a, b) => a.start - b.start)) {
+  const copied = ranges.filter((r) => r.kind === 'pasted' || r.kind === 'quoted');
+  for (const r of copied.toSorted((a, b) => a.start - b.start)) {
     const start = Math.max(at, r.start);
     const end = Math.min(text.length, r.end);
     if (end <= start) continue;
@@ -180,7 +181,7 @@ function answeredPart(r: Reader, runId: string): Part {
         b.type === 'text'
           ? [b.text]
           : b.type === 'receipt'
-            ? [`${b.title}\n${b.lines.map((l) => l.text).join('\n')}`]
+            ? [[b.title ?? '', ...b.lines.map((l) => l.text)].join('\n')]
             : [],
       ),
     ),

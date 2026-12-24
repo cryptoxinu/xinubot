@@ -144,6 +144,41 @@ public struct SessionState: Codable, Sendable, Equatable {
   }
 }
 
+/// path need not exist yet: the nearest folder that does answers for it.
+public struct FilePlaceParams: Codable, Sendable, Equatable {
+  public var path: String
+
+  public init(path: String) {
+    self.path = path
+  }
+}
+
+/// copiedBy: the service that copies it, as the system knows it. shared: with other people, through that service. othersRead: other accounts of this Mac can.
+public struct FilePlace: Codable, Sendable, Equatable {
+  public var copiedBy: String?
+  public var shared: Bool
+  public var othersRead: Bool
+
+  public init(copiedBy: String? = nil, shared: Bool, othersRead: Bool) {
+    self.copiedBy = copiedBy
+    self.shared = shared
+    self.othersRead = othersRead
+  }
+}
+
+/// Both paths are files of one folder. replaces: the two change places in one step, and temporary holds what stood at path. Without it, temporary gets the name path, which nothing may have.
+public struct FilePublishParams: Codable, Sendable, Equatable {
+  public var path: String
+  public var temporary: String
+  public var replaces: Bool
+
+  public init(path: String, temporary: String, replaces: Bool) {
+    self.path = path
+    self.temporary = temporary
+    self.replaces = replaces
+  }
+}
+
 public struct KeepAwakeParams: Codable, Sendable, Equatable {
   public var on: Bool
   public var reason: Reason
@@ -1502,6 +1537,263 @@ public struct PairingBegun: Codable, Sendable, Equatable {
   }
 }
 
+/// A field with its value. `ending`: the answer names the last characters of it, when it is long enough to spare them.
+public struct VaultField: Codable, Sendable, Equatable {
+  public var name: String
+  public var secret: Bool
+  public var value: String
+  public var ending: Bool?
+
+  public init(name: String, secret: Bool, value: String, ending: Bool? = nil) {
+    self.name = name
+    self.secret = secret
+    self.value = value
+    self.ending = ending
+  }
+}
+
+public struct VaultFieldName: Codable, Sendable, Equatable {
+  public var name: String
+  public var secret: Bool
+
+  public init(name: String, secret: Bool) {
+    self.name = name
+    self.secret = secret
+  }
+}
+
+/// The key of a version for one recipient: HPKE with P-256, HKDF-SHA256 and AES-256-GCM. `key` is the id of the recipient's public key.
+public struct VaultWrap: Codable, Sendable, Equatable {
+  public var key: String
+  public var encapsulated: String
+  public var sealed: String
+
+  public init(key: String, encapsulated: String, sealed: String) {
+    self.key = key
+    self.encapsulated = encapsulated
+    self.sealed = sealed
+  }
+}
+
+/// One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional.
+public struct VaultEnvelope: Codable, Sendable, Equatable {
+  public let v: Int
+  public var installation: String
+  public var item: ItemId
+  public var version: Int
+  public var space: Slug
+  public var kind: VaultKind
+  public var fields: [VaultFieldName]
+  public var sealed: String
+  public var owner: VaultWrap?
+
+  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, fields: [VaultFieldName], sealed: String, owner: VaultWrap? = nil) {
+    self.v = 1
+    self.installation = installation
+    self.item = item
+    self.version = version
+    self.space = space
+    self.kind = kind
+    self.fields = fields
+    self.sealed = sealed
+    self.owner = owner
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, installation, item, version, space, kind, fields, sealed, owner
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.installation = try values.decode(String.self, forKey: .installation)
+    self.item = try values.decode(ItemId.self, forKey: .item)
+    self.version = try values.decode(Int.self, forKey: .version)
+    self.space = try values.decode(Slug.self, forKey: .space)
+    self.kind = try values.decode(VaultKind.self, forKey: .kind)
+    self.fields = try values.decode([VaultFieldName].self, forKey: .fields)
+    self.sealed = try values.decode(String.self, forKey: .sealed)
+    self.owner = try values.decodeIfPresent(VaultWrap.self, forKey: .owner)
+  }
+}
+
+/// An item that is there and may be the one meant. `named`: its site and user, or its network, are the same, so another value is a new version of it.
+public struct VaultKnown: Codable, Sendable, Equatable {
+  public var envelope: VaultEnvelope
+  public var hostWrap: VaultWrap?
+  public var newest: Int
+  public var named: Bool
+
+  public init(envelope: VaultEnvelope, hostWrap: VaultWrap? = nil, newest: Int, named: Bool) {
+    self.envelope = envelope
+    self.hostWrap = hostWrap
+    self.newest = newest
+    self.named = named
+  }
+}
+
+/// `said`: the owner's own words that the item stands for, to put back to the character.
+public struct VaultSealItem: Codable, Sendable, Equatable {
+  public var item: ItemId
+  public var kind: VaultKind
+  public var fields: [VaultField]
+  public var said: [String]
+  public var known: [VaultKnown]
+
+  public init(item: ItemId, kind: VaultKind, fields: [VaultField], said: [String], known: [VaultKnown]) {
+    self.item = item
+    self.kind = kind
+    self.fields = fields
+    self.said = said
+    self.known = known
+  }
+}
+
+public struct VaultSealParams: Codable, Sendable, Equatable {
+  public var op: ClientOpId
+  public var space: Slug
+  public var items: [VaultSealItem]
+
+  public init(op: ClientOpId, space: Slug, items: [VaultSealItem]) {
+    self.op = op
+    self.space = space
+    self.items = items
+  }
+}
+
+/// `same`: a known item already holds it, and there is no envelope. `pending`: a known item that this Mac cannot open. `said` is sealed under the key of the version it names.
+public struct VaultSealed: Codable, Sendable, Equatable {
+  public var item: ItemId
+  public var version: Int
+  public var how: How
+  public var ending: String?
+  public var envelope: VaultEnvelope?
+  public var hostWrap: VaultWrap?
+  public var said: String
+
+  public init(item: ItemId, version: Int, how: How, ending: String? = nil, envelope: VaultEnvelope? = nil, hostWrap: VaultWrap? = nil, said: String) {
+    self.item = item
+    self.version = version
+    self.how = how
+    self.ending = ending
+    self.envelope = envelope
+    self.hostWrap = hostWrap
+    self.said = said
+  }
+
+  public enum How: OpenEnum {
+    case new
+    case version
+    case same
+    case pending
+    case unknown(String)
+
+    public static let known: [Self] = [.new, .version, .same, .pending]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "new": self = .new
+      case "version": self = .version
+      case "same": self = .same
+      case "pending": self = .pending
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .new: "new"
+      case .version: "version"
+      case .same: "same"
+      case .pending: "pending"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct VaultSealResult: Codable, Sendable, Equatable {
+  public var items: [VaultSealed]
+
+  public init(items: [VaultSealed]) {
+    self.items = items
+  }
+}
+
+/// Works for 10 minutes after the seal, once, from a key the helper holds in memory.
+public struct VaultPutBackParams: Codable, Sendable, Equatable {
+  public var op: ClientOpId
+  public var envelope: VaultEnvelope
+  public var said: String
+
+  public init(op: ClientOpId, envelope: VaultEnvelope, said: String) {
+    self.op = op
+    self.envelope = envelope
+    self.said = said
+  }
+}
+
+public struct VaultPutBackResult: Codable, Sendable, Equatable {
+  public var said: [String]
+
+  public init(said: [String]) {
+    self.said = said
+  }
+}
+
+public struct VaultForgetParams: Codable, Sendable, Equatable {
+  public var item: ItemId
+
+  public init(item: ItemId) {
+    self.item = item
+  }
+}
+
+public struct VaultSettleItem: Codable, Sendable, Equatable {
+  public var envelope: VaultEnvelope
+  public var hostWrap: VaultWrap
+  public var said: [String]
+
+  public init(envelope: VaultEnvelope, hostWrap: VaultWrap, said: [String]) {
+    self.envelope = envelope
+    self.hostWrap = hostWrap
+    self.said = said
+  }
+}
+
+/// Provisional versions, sealed again under new keys for the owner alone.
+public struct VaultSettleParams: Codable, Sendable, Equatable {
+  public var items: [VaultSettleItem]
+
+  public init(items: [VaultSettleItem]) {
+    self.items = items
+  }
+}
+
+/// The answer for one version. Without an envelope this Mac cannot open it: it is of another vault, or damaged.
+public struct VaultSettled: Codable, Sendable, Equatable {
+  public var item: ItemId
+  public var version: Int
+  public var envelope: VaultEnvelope?
+  public var said: [String]?
+
+  public init(item: ItemId, version: Int, envelope: VaultEnvelope? = nil, said: [String]? = nil) {
+    self.item = item
+    self.version = version
+    self.envelope = envelope
+    self.said = said
+  }
+}
+
+public struct VaultSettleResult: Codable, Sendable, Equatable {
+  public var items: [VaultSettled]
+
+  public init(items: [VaultSettled]) {
+    self.items = items
+  }
+}
+
 public struct PauseParams: Codable, Sendable, Equatable {
   public var expectedBackAt: Millis?
 
@@ -1715,6 +2007,8 @@ public struct BackupKeepParams: Codable, Sendable, Equatable {
 public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemHealth = "system.health"
   case systemSessionState = "system.session_state"
+  case systemFilePlace = "system.file_place"
+  case systemFilePublish = "system.file_publish"
   case systemKeepAwake = "system.keep_awake"
   case systemNotify = "system.notify"
   case systemSecretGet = "system.secret_get"
@@ -1727,6 +2021,10 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemKeyRetired = "system.key_retired"
   case systemGrantRevoked = "system.grant_revoked"
   case systemDeviceEnrol = "system.device_enrol"
+  case vaultSeal = "vault.seal"
+  case vaultPutBack = "vault.put_back"
+  case vaultForget = "vault.forget"
+  case vaultSettle = "vault.settle"
   case credAccountList = "cred.account_list"
   case credReleaseForFill = "cred.release_for_fill"
   case credOtpLatest = "cred.otp_latest"
