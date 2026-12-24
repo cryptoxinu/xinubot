@@ -1,6 +1,7 @@
 #if DEBUG
   import CryptoKit
   import Foundation
+  import Synchronization
   import XinuProtocol
   import XinuSigning
   import XinuVerify
@@ -94,6 +95,8 @@
     }
 
     public nonisolated var transport: any Transport { FakeTransport(daemon: self) }
+    /// The way from the client to here.
+    public nonisolated let way = FakeWay()
 
     /// What the QR code of the Mac holds.
     public nonisolated var qr: String {
@@ -133,6 +136,9 @@
     public var isWatched: Bool { !sockets.isEmpty }
     /// Streams that were ended here.
     public private(set) var cuts = 0
+
+    /// The way to the client is gone, and neither side is told.
+    public func loseStreams() { sockets = [:] }
 
     public func cut() {
       cuts += sockets.count
@@ -701,8 +707,28 @@
 
   private struct Refusal: Error { let body: ErrorBody }
 
+  public final class FakeWay: Sendable {
+    private let state = Mutex(
+      (path: PathState.open, watchers: [AsyncStream<PathState>.Continuation]()))
+    var path: PathState { state.withLock { $0.path } }
+    var changes: AsyncStream<PathState> {
+      let (stream, continuation) = AsyncStream.makeStream(of: PathState.self)
+      state.withLock { $0.watchers.append(continuation) }
+      return stream
+    }
+    /// Another network, and what is known of the way over it.
+    public func change(to path: PathState = .open) {
+      state.withLock {
+        $0.path = path
+        for watcher in $0.watchers { watcher.yield(path) }
+      }
+    }
+  }
+
   private struct FakeTransport: Transport {
     let daemon: FakeDaemon
+    var path: PathState { daemon.way.path }
+    var pathChanges: AsyncStream<PathState> { daemon.way.changes }
     func send(_ request: WireRequest) async throws -> WireAnswer { try await daemon.take(request) }
     func open(_ request: WireRequest) async throws -> any Socket { try await daemon.open(request) }
   }

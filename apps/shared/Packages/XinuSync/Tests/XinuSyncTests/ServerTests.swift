@@ -186,6 +186,8 @@
   private struct Cutting: Transport {
     let inner: any Transport
     let cuts: Cuts
+    var path: PathState { inner.path }
+    var pathChanges: AsyncStream<PathState> { inner.pathChanges }
 
     func send(_ request: WireRequest) async throws -> WireAnswer {
       let answer = try await inner.send(request)

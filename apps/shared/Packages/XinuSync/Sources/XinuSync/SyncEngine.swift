@@ -27,6 +27,8 @@ public actor SyncEngine {
   let onEpoch: @Sendable (Int) async -> Void
   private let clock: any Clock<Duration>
 
+  /// The wait before the next try.
+  private var nap: Task<Void, Never>?
   private var loop: Task<Void, Never>?
   private var watch: Task<Void, Never>?
   private var socket: (any Socket)?
@@ -90,6 +92,7 @@ public actor SyncEngine {
 
   public func stop() async {
     loop?.cancel()
+    nap?.cancel()
     watch?.cancel()
     socket?.close()
     let ending = loop
@@ -103,6 +106,33 @@ public actor SyncEngine {
   public func retry() async {
     await stop()
     start()
+  }
+
+  /// The way out is another one, as from Wi-Fi to cellular. A stream over the old way can be dead without a word, so a
+  /// new one begins at once, and what was missed is read before it.
+  func pathChanged() {
+    socket?.close()
+    nap?.cancel()
+  }
+
+  private func rest(after failures: Int) async {
+    let delay = Self.delays[min(max(failures, 1), Self.delays.count) - 1]
+    let nap = Task { [clock] in
+      _ = try? await clock.sleep(for: .seconds(delay * .random(in: 0.8...1.2)))
+    }
+    self.nap = nap
+    if Task.isCancelled { nap.cancel() }
+    await nap.value
+  }
+
+  /// What the way itself knows is worth more than how a single try ended.
+  private func reason(_ error: any Error) -> any Error {
+    guard error is TransportError else { return error }
+    return switch daemon.transport.path {
+    case .noInternet: TransportError.noInternet
+    case .unreachable: TransportError.hostSilent
+    case .open: error
+    }
   }
 
   private func run() async {
@@ -126,8 +156,9 @@ public actor SyncEngine {
         failures += 1
       } catch {
         failures += 1
+        let error = reason(error)
         let isEarly = failures < Self.quietTries && began.duration(to: .now) < Self.quietTime
-        if Self.mayPass(error), isEarly, error as? TransportError != .offNetwork || failures == 1 {
+        if Self.mayPass(error), isEarly, error as? TransportError != .noInternet || failures == 1 {
           // What was said last stays until there is something new to say.
           if current.isLive { set(.connecting) }
         } else if await report(error) {
@@ -135,8 +166,7 @@ public actor SyncEngine {
         }
       }
       await live.endAll()
-      let delay = Self.delays[min(max(failures, 1), Self.delays.count) - 1]
-      try? await clock.sleep(for: .seconds(delay * .random(in: 0.8...1.2)))
+      await rest(after: failures)
     }
   }
 
@@ -151,7 +181,7 @@ public actor SyncEngine {
   /// Returns true when there is nothing left to try.
   private func report(_ error: any Error) async -> Bool {
     switch error {
-    case TransportError.offNetwork: set(.offNetwork)
+    case TransportError.noInternet: set(.noInternet)
     case TransportError.hostSilent, TransportError.closed:
       let last = try? await store.link().lastContact
       set(.hostSilent(last.map(Date.init(millis:)) ?? .distantPast))

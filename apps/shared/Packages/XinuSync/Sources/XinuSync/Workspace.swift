@@ -90,6 +90,9 @@ public final class Workspace {
           self?.lastContact = link.lastContact.map(Date.init(millis:))
         }
       },
+      Task { [engine] in
+        for await _ in await engine.daemon.transport.pathChanges { await engine.pathChanged() }
+      },
     ]
     await engine.start()
   }
@@ -108,7 +111,6 @@ public final class Workspace {
   func set(active: Bool) async { await engine.set(presence: active ? .active : .idle) }
 
   public func retry() async { await engine.retry() }
-  public func openNetworkApp() async { await links.openNetworkApp() }
   public func browse(_ url: URL) async -> Bool { await links.browse(url) }
 
   // MARK: Acting

@@ -72,7 +72,7 @@ import XinuSync
 
   @Test func aSignatureNeedsALiveLink() {
     var status = CardStatus()
-    status.link = .offNetwork
+    status.link = .noInternet
     let actions = catalog.actions(samples.card(samples.approval()), status)
     #expect(actions.isEmpty == false)
     for action in actions {

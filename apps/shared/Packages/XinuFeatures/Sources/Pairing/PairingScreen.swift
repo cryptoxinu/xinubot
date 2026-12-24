@@ -182,7 +182,8 @@ public struct PairingScreen: View {
       "The computer that answered is not the one that showed this code. Nothing was sent to it."
     case .alreadyPaired:
       "This code is from another Mac. This \(Compat.deviceWord) is already paired with one, and nothing was sent to the other. A Mac that was restored from a backup counts as another one too."
-    case .unreachable: "Your Mac cannot be reached. Check that both are on your private network."
+    case .unreachable:
+      "Cannot reach your bot’s computer. Check that it is on, and that this \(Compat.deviceWord) has internet."
     case .declined: "One side said no, or the time ran out. The new keys are gone."
     case .noFaceID: "Approving needs Face ID or Touch ID. Set it up in Settings first."
     case .refused: "Your Mac did not take this code. Show a new one and try again."

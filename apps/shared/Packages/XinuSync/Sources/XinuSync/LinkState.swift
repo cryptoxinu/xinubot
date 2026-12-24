@@ -2,7 +2,8 @@ import Foundation
 
 public enum LinkState: Sendable, Equatable {
   case live, connecting
-  case offNetwork
+  case noInternet
+  /// There is internet, and the bot's computer cannot be reached.
   case hostSilent(Date)
   /// The host did not prove that it is the one this device was paired with. Nothing was sent.
   case notVerified

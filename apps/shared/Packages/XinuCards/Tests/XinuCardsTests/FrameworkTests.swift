@@ -126,9 +126,9 @@ private func notice(
     }
     #expect(ids(CardStatus(outbox: .refused)) == ["ack", "live"])
     let now = ActionEffect.now(Mutation(kind: .other, route: "POST /pause"))
-    #expect(Words.disabled(now, CardStatus(link: .offNetwork)) != nil)
+    #expect(Words.disabled(now, CardStatus(link: .noInternet)) != nil)
     #expect(Words.disabled(now, CardStatus(link: .live)) == nil)
-    #expect(Words.disabled(.answer(.init(action: "ack")), CardStatus(link: .offNetwork)) == nil)
+    #expect(Words.disabled(.answer(.init(action: "ack")), CardStatus(link: .noInternet)) == nil)
   }
 
   @Test func theHarnessFindsFaultsAndPassesGoodCards() {

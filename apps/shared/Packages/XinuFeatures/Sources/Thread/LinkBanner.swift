@@ -47,8 +47,6 @@ struct LinkBanner: View {
 
   @ViewBuilder private var action: some View {
     switch workspace.link {
-    case .offNetwork:
-      button("Open network app") { await workspace.openNetworkApp() }
     case .hostSilent, .daemonDown, .clock:
       button("Try again") { await workspace.retry() }
     case .notVerified:
@@ -79,14 +77,11 @@ struct LinkBanner: View {
     case .live, .revoked: nil
     case .connecting:
       isSlow ? ("Connecting to your Mac", "arrow.triangle.2.circlepath", .secondary) : nil
-    case .offNetwork:
-      (
-        "This \(Compat.deviceWord) is not connected to your private network", "network.slash",
-        Tint.warn
-      )
+    case .noInternet:
+      ("No internet. What you write is sent when it is back.", "wifi.slash", Tint.warn)
     case .hostSilent:
       (
-        "Your Mac does not answer. It may be asleep, or waiting for you to log in after a restart.",
+        "Cannot reach your bot’s computer. It may be asleep, or waiting for you to log in after a restart.",
         "moon.zzz.fill", Tint.warn
       )
     case .daemonDown:

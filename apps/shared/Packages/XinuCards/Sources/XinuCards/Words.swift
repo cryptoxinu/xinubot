@@ -78,7 +78,8 @@ public enum Words {
     case DaemonError.refused(let body): body.maxBytes.map(tooLong) ?? refusal(body.code)
     case DaemonError.notVerified:
       "This host did not prove that it is your Mac. Nothing was sent."
-    case is TransportError, is DaemonError: "Your Mac cannot be reached. Nothing was done."
+    case TransportError.noInternet: "No internet. Nothing was done."
+    case is TransportError, is DaemonError: "Cannot reach your bot’s computer. Nothing was done."
     default: "That did not work. Nothing was done."
     }
   }

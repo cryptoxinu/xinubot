@@ -46,20 +46,22 @@
       public static let macIsSilent = Trouble(rawValue: 2)
       /// Another program answers in place of the daemon.
       public static let impostor = Trouble(rawValue: 4)
-      public static let offNetwork = Trouble(rawValue: 8)
+      public static let noInternet = Trouble(rawValue: 8)
       /// The first answers get lost after the daemon did what was asked.
       public static let lostAnswers = Trouble(rawValue: 16)
       /// The enrolled face changed.
       public static let otherFace = Trouble(rawValue: 32)
       /// The code on the Mac has been used, or its time is over.
       public static let oldCode = Trouble(rawValue: 64)
-
       /// What an earlier pairing left goes only at the second try.
       public static let stuckData = Trouble(rawValue: 128)
+      /// There is internet, and no way to the Mac.
+      public static let noWay = Trouble(rawValue: 256)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
-        "off-network": .offNetwork, "lost-answers": .lostAnswers, "other-face": .otherFace,
+        "no-internet": .noInternet, "no-way": .noWay, "lost-answers": .lostAnswers,
+        "other-face": .otherFace,
         "old-code": .oldCode, "stuck-data": .stuckData,
       ]
 
@@ -119,7 +121,9 @@
         daemon.macSaysYes =
           trouble.contains(.macSaysNo) ? false : trouble.contains(.macIsSilent) ? nil : true
         daemon.impostor = trouble.contains(.impostor)
-        daemon.unreachable = trouble.contains(.offNetwork) ? .offNetwork : nil
+        daemon.unreachable =
+          trouble.contains(.noInternet)
+          ? .noInternet : trouble.contains(.noWay) ? .hostSilent : nil
         if trouble.contains(.oldCode) {
           daemon.refusals["/pair"] = ErrorBody(
             code: .notFound, message: "no such code", retryable: false)

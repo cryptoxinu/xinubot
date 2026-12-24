@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Synchronization
 
 public struct WireRequest: Sendable {
@@ -23,8 +24,9 @@ public struct WireAnswer: Sendable {
 }
 
 public enum TransportError: Error, Equatable {
-  /// The name of the host is unknown here, or there is no network at all.
-  case offNetwork
+  /// This device has no connection at all.
+  case noInternet
+  /// It has one, and the host cannot be reached.
   case hostSilent
   case closed(Int)
 }
@@ -37,15 +39,31 @@ public protocol Socket: Sendable {
   func close()
 }
 
-/// The way to one host. Tests put a fake daemon in its place.
+public enum PathState: Sendable, Equatable {
+  case noInternet
+  /// There is internet, and no way to the host.
+  case unreachable
+  case open
+}
+
+/// The way to one host, and the only door to the network in the app. Whatever leads there is hidden behind it. Tests put
+/// a fake daemon in its place.
 public protocol Transport: Sendable {
+  var path: PathState { get }
+  /// A value each time the way becomes another one, as from Wi-Fi to cellular, also when its state stays the same.
+  var pathChanges: AsyncStream<PathState> { get }
   func send(_ request: WireRequest) async throws -> WireAnswer
   func open(_ request: WireRequest) async throws -> any Socket
 }
 
+/// Plain HTTPS to the address in the code.
 public struct URLSessionTransport: Transport {
   private let base: URL
   private let session: URLSession
+  private let watch = PathWatch()
+
+  public var path: PathState { watch.path }
+  public var pathChanges: AsyncStream<PathState> { watch.changes }
 
   public init?(host: String) {
     var scheme = "https"
@@ -108,11 +126,55 @@ public struct URLSessionTransport: Transport {
   static func reason(_ error: URLError) -> any Error {
     switch error.code {
     case .cancelled: CancellationError()
-    case .notConnectedToInternet, .cannotFindHost, .dnsLookupFailed, .internationalRoamingOff,
-      .dataNotAllowed:
-      TransportError.offNetwork
+    case .notConnectedToInternet, .internationalRoamingOff, .dataNotAllowed:
+      TransportError.noInternet
     default: TransportError.hostSilent
     }
+  }
+}
+
+/// Follows the network of this device.
+private final class PathWatch: Sendable {
+  private struct State {
+    var path = PathState.open
+    /// Which interfaces lead out. The system often repeats what it said.
+    var way: String?
+    var watchers: [UUID: AsyncStream<PathState>.Continuation] = [:]
+  }
+
+  private let monitor = NWPathMonitor()
+  private let state = Mutex(State())
+
+  init() {
+    monitor.pathUpdateHandler = { [weak self] in self?.take($0) }
+    monitor.start(queue: DispatchQueue(label: "path"))
+  }
+
+  deinit { monitor.cancel() }
+
+  var path: PathState { state.withLock { $0.path } }
+
+  var changes: AsyncStream<PathState> {
+    let (stream, continuation) = AsyncStream.makeStream(
+      of: PathState.self, bufferingPolicy: .bufferingNewest(1))
+    let id = UUID()
+    state.withLock { $0.watchers[id] = continuation }
+    continuation.onTermination = { [weak self] _ in
+      self?.state.withLock { _ = $0.watchers.removeValue(forKey: id) }
+    }
+    return stream
+  }
+
+  private func take(_ path: NWPath) {
+    let next: PathState = path.status == .satisfied ? .open : .noInternet
+    let way = "\(next) \(path.availableInterfaces.map(\.name))"
+    let watchers = state.withLock { state in
+      // The first word is the present state and no change.
+      let isNew = state.way != nil && state.way != way
+      (state.path, state.way) = (next, way)
+      return isNew ? Array(state.watchers.values) : []
+    }
+    for watcher in watchers { watcher.yield(next) }
   }
 }
 

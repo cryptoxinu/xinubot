@@ -2,20 +2,11 @@ import AuthenticationServices
 import UIKit
 import XinuPlatform
 
-/// Leaves the app: a page in the browser, the app of the private network.
+/// Leaves the app, for a page in the browser.
 struct PhoneLinks: LinkOpener {
-  /// The daemon is published with Tailscale Serve (decision D38).
-  private static let networkApp = URL(string: "tailscale://")!
-  private static let networkAppInStore = URL(string: "https://apps.apple.com/app/id1470499037")!
-
   @MainActor func browse(_ url: URL) async -> Bool {
     guard url.scheme == "https" || url.scheme == "http" else { return false }
     return await UIApplication.shared.open(url)
-  }
-
-  @MainActor func openNetworkApp() async {
-    if await UIApplication.shared.open(Self.networkApp) { return }
-    _ = await UIApplication.shared.open(Self.networkAppInStore)
   }
 
   func consent(_ url: URL, callbackScheme: String) async throws -> URL {

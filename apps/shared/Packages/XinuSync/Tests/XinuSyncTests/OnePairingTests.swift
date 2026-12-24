@@ -337,6 +337,10 @@ import XinuStore
       await phone.client.start()
       let first = try await phone.pair(.first, mac)
       await first.pauseSync()
+      // Refused by its own Mac it stays in the outbox, so it can be counted.
+      await mac.turn {
+        $0.refusals["/canary"] = ErrorBody(code: .conflict, message: "", retryable: false)
+      }
       try await first.store.enqueue(
         Mutation(kind: .other, route: "POST /canary"), id: UUID(), at: Date().millis)
       phone.end.after(steps)

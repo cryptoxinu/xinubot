@@ -47,7 +47,6 @@
         ("cuts", await demo.daemon.cuts), ("missing", missing), ("doubled", doubled),
         ("requests", seen.count), ("repeated", nonces.count - Set(nonces).count),
         ("uploads", await demo.daemon.uploads), ("links", demo.links.opened.withLock { $0.count }),
-        ("network", demo.links.networkApp.withLock { $0 }),
         ("faces", demo.vault.state.withLock { $0.prompts.count }),
         ("keys", keys.count { $0 == present }), ("spare", keys.count { $0 != present }),
       ]

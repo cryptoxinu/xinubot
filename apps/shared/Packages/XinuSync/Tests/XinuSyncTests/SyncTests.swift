@@ -229,9 +229,9 @@ import XinuStore
     let daemon = FakeDaemon()
     let device = try await Device(daemon, id: "dev_1")
     let workspace = try await device.open()
-    await daemon.turn { $0.unreachable = .offNetwork }
+    await daemon.turn { $0.unreachable = .noInternet }
     await daemon.cut()
-    try await eventually("off the network") { workspace.link == .offNetwork }
+    try await eventually("no internet") { workspace.link == .noInternet }
     await daemon.turn { $0.unreachable = .hostSilent }
     try await eventually("silent") {
       if case .hostSilent(let last) = workspace.link { last > .distantPast } else { false }

@@ -44,19 +44,18 @@ final class LinkUITests: DemoCase {
     XCTAssertEqual(fact("messages"), 1)
   }
 
-  func testOffTheNetworkTheBannerOpensItsApp() {
-    start("talks", trouble: "off-network")
-    seeText("not connected to your private network")
-    tap("link.action")
-    wait(for: "network", 1)
+  func testInternetWithoutAWayToTheHost() {
+    start("talks", trouble: "no-way")
+    seeText("Cannot reach your bot’s computer")
+    see("link.action")
   }
 
   /// Without a live link nothing can be signed, and the card says why.
-  func testNothingIsSignedOffTheNetwork() {
+  func testNothingIsSignedWithoutInternet() {
     start("talks")
     open("sage")
     send("off")
-    seeText("not connected to your private network")
+    seeText("No internet")
     XCTAssertFalse(see("action.review").isEnabled)
   }
 }

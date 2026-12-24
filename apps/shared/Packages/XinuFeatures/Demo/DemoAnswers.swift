@@ -11,7 +11,8 @@
 
     private static let troubles: [String: @Sendable (FakeDaemon) async -> Void] = [
       "off": {
-        await $0.turn { $0.unreachable = .offNetwork }
+        $0.way.change(to: .noInternet)
+        await $0.turn { $0.unreachable = .noInternet }
         await $0.cut()
       },
       "impostor": {

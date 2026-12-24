@@ -51,8 +51,12 @@ struct Device {
   let mirror: any MirrorVault
   let client: Client
   private let daemon: FakeDaemon
+  private let clock: any Clock<Duration>
 
-  init(_ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault()) async throws {
+  init(
+    _ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault(),
+    clock: any Clock<Duration> = QuickClock()
+  ) async throws {
     vault = SoftwareVault()
     keys = KeyRef(with: daemon.publicKey)
     let signer = vault.makeDeviceKey(keys)
@@ -63,13 +67,14 @@ struct Device {
         host: "mac.example.net", daemonPub: daemon.publicKey, deviceId: id, epoch: 1, keys: keys))
     self.daemon = daemon
     self.mirror = mirror
-    client = Self.app(daemon, vault, mirror, notifier, session, identities)
+    self.clock = clock
+    client = Self.app(daemon, vault, mirror, notifier, session, identities, clock)
   }
 
   private init(_ before: Device) {
     (vault, keys, identities) = (before.vault, before.keys, before.identities)
-    (daemon, mirror) = (before.daemon, before.mirror)
-    client = Self.app(daemon, vault, mirror, notifier, session, identities)
+    (daemon, mirror, clock) = (before.daemon, before.mirror, before.clock)
+    client = Self.app(daemon, vault, mirror, notifier, session, identities, clock)
   }
 
   /// The app was ended and starts again.
@@ -77,12 +82,13 @@ struct Device {
 
   private static func app(
     _ daemon: FakeDaemon, _ vault: SoftwareVault, _ mirror: any MirrorVault,
-    _ notifier: TestNotifier, _ session: TestSession, _ identities: MemoryIdentityStore
+    _ notifier: TestNotifier, _ session: TestSession, _ identities: MemoryIdentityStore,
+    _ clock: any Clock<Duration>
   ) -> Client {
     Client(
       platform: Platform(
         keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session),
-      identities: identities, transport: { _ in daemon.transport }, clock: QuickClock())
+      identities: identities, transport: { _ in daemon.transport }, clock: clock)
   }
 
   /// Starts the app and waits until its link is live.

@@ -26,7 +26,7 @@ import XinuStore
     await daemon.add(thread: plainThread())
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
-    await daemon.turn { $0.unreachable = .offNetwork }
+    await daemon.turn { $0.unreachable = .noInternet }
     let photo = folder.appending(path: "photo.jpg")
     let bytes = Data((0..<200_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
     try bytes.write(to: photo)
@@ -60,7 +60,7 @@ import XinuStore
     await daemon.add(thread: plainThread())
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
-    await daemon.turn { $0.unreachable = .offNetwork }
+    await daemon.turn { $0.unreachable = .noInternet }
     await workspace.pauseSync()
     let block = try workspace.attach(Data("one".utf8), name: "a", mediaType: "text/plain")
     try await workspace.send([.attachment(block)], in: thread)

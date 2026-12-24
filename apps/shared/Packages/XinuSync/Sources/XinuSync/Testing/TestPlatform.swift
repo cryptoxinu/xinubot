@@ -46,9 +46,6 @@
       opened.withLock { $0.append(url) }
       return true
     }
-    /// How often the app of the private network was asked for.
-    public let networkApp = Mutex(0)
-    public func openNetworkApp() { networkApp.withLock { $0 += 1 } }
     public func consent(_ url: URL, callbackScheme: String) throws -> URL {
       throw CancellationError()
     }
