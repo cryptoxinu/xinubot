@@ -73,15 +73,21 @@ Route: `POST /accounts/{id}/fill` **K** (`site_fill`). Several logins at once go
    owner. "Ask me" asks in every run. "Never" releases nothing in any run.
 9. **Where a run comes from** is written when it starts, from the event that started it: `owner` for the owner's own
    message, a job or schedule the owner set up, a system the owner switched on and the bot's own proactive work the
-   owner switched on; `other` for an incoming mail, message or call of another person, and for a guest. A job the
-   owner set up that another person's message fires is `other`. A child run has the origin of its parent. Nothing a
+   owner switched on; `other` for an incoming mail, message or call of another person, and for a guest. A child run
+   has the origin of its parent. Nothing a
    tool returns and nothing the bot says changes it. The owner does not have to name the account.
-10. In a run of the origin `other`, "Always" asks as "Ask me" does.
+10. In a run of the origin `other`, "Always" asks as "Ask me" does. One case is apart: a job the owner set up that
+    another person's message fires. Its run has the origin `job_fired` and the job's own list of logins, `logins[]`,
+    which code fills when the owner sets the job up, from the accounts and sites the job's own text names, and
+    shows on the job's sheet. For an item on that list "Always" does not ask. For any other item on "Always" the run
+    asks once; the card offers "Always in this job", and that answer, signed as every approval is, adds the item to
+    the list for later runs. Nothing in the message that fired the run, and nothing the run reads, adds an item.
 11. The helper releases the login. It reads the owner's choice for the item with its signature and checks the
     account, the address and the flow itself. That a run comes from the owner is decided by the daemon and written
     into the action's facts, which the audit log keeps.
-12. The helper counts each release, over restarts. Every use is in the log the owner sees, with the run and what
-    started it. A changed choice holds at the next release.
+12. The helper counts each release, over restarts, and no count refuses. More than 10 releases of one item within
+    an hour raise one notice for that item, at most one a day. Every use is in the log the owner sees, with the run
+    and what started it. A changed choice holds at the next release.
 13. Until L18b has passed its audit, "Always" is treated as "Ask me".
 
 ## Goal

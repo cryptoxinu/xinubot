@@ -1055,7 +1055,8 @@ type Change = { field: string; from: JsonValue; to: JsonValue };          // der
 | L18a | helper | `cred.stage_begin`, `cred.stage_put`, `cred.stage_seal` | A login in memory for one device, account, address and attempt, 120 seconds; `seal` answers a token bound to the helper. `cred.account_list` gives names only. `system.secret_put` refuses every name that begins with `site.` |
 | L18a | routes | `POST /secrets/stage/{stageId}/{field}`; `POST /accounts/{id}/fill` **K** | Secure entry into a stage, never stored. One signed fill; with "Keep it" the stage is handed to the vault |
 | L18a | signed body | `site_fill` | As in the brief of L18, with its case in the signing vectors |
-| L18b | fact | `runs.origin` | `owner` or `other`, written when the run starts from the event that started it and inherited by its child runs; under "Always" only a run of the origin `owner` is released a login without asking |
+| L18b | fact | `runs.origin` | `owner`, `job_fired` or `other`, written when the run starts from the event that started it and inherited by its child runs. Under "Always" a run of the origin `owner` is released a login without asking; one of `job_fired`, a job of the owner's that another person's message fired, only for the items of that job's `logins[]` |
+| L18b | field | `logins[]` of a job | The kept logins a job names as the owner set it up; "Always in this job" on a card adds one. Never written from a message that fired the job |
 | L18a | wording | the row `sign_in` of section 6; "Tier 2 credential uses" of section 11 | "A floor when a kept login is released under 'Ask me'"; the default of 4 uses a day goes, since "Always" has no count that refuses |
 | L52a | card | `login_repair` | Account, site, "Fill from Passwords" |
 | L17 | hard blocks | `hard.sign`; `hard.password_change` | Registered with L06 by the lane of the classifier; later lanes add cases |

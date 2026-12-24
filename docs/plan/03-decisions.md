@@ -1255,8 +1255,9 @@ who started the run decides, not what it read. The helper enforces the choice.
 **Weak.** A name inside text the owner pasted may count as the owner's own naming where the app cannot tell typed from
 pasted text. That was the reading before the owner's ruling; it no longer matters, since the account need not be
 named. What is weak now: inside a run of the owner's, text the run reads can lead the bot to sign in to another item
-on "Always" (accepted risk 30); and a job of the owner's that another person's message fires counts as that
-person's run, which the vault's screen should say beside the choice. That a run was started by the owner is the daemon's word to the helper.
+on "Always" (accepted risk 30). A job of the owner's that another person's message fires may use only the logins
+the job itself names; which those are is read from the job's own text when it is set up, and the job's sheet must
+show the list so that the owner can correct it. That a run was started by the owner is the daemon's word to the helper.
 Drift is repaired and not prevented.
 
 **Revisit when.** Apple publishes a delegated interface for Passwords, or E12 fails on both systems.

@@ -1800,15 +1800,21 @@ always ask. It says what each choice means at a sign-in, and what holds under al
    releases the login without asking, and the owner need not name the account: "book me the flight" is enough for the
    airline's login. A run comes from somebody else when it was started by an incoming mail, message or call of
    another person, or by a guest. There "Always" asks, as "Ask me" does, because nobody the owner trusts asked for
-   it. Where a job the owner set up is fired by another person's message, that run comes from somebody else.
+   it.
+   **A job the owner set up that another person's message fires** is the owner's for the logins and sites the job
+   itself names, as the owner set it up: "when the landlord writes, look in the portal" may use the portal's login
+   on "Always" without asking. If such a run wants another item on "Always", it asks once, and the card offers
+   "Always in this job", which adds that item to the job. The message that fired the run can never add one.
 2. **Fixed at the start.** Code writes where a run comes from when it starts, from the event that started it, and a
    child inherits it. Nothing the run reads, and nothing the bot says, changes it.
 3. **"Ask me" always asks and "Never" never releases,** in every run.
 4. **Bound to its site.** Whatever the choice, a login is typed only into the sign-in address stored with the item,
    as R-194 says.
 5. **Enforced where it is released.** The helper reads the owner's choice for the item with its signature (R-265),
-   checks the approval where one is needed, and counts the release. The owner sees each use in the log and can change
-   the choice at once; a changed choice holds at the next release.
+   checks the approval where one is needed, and counts the release. No count refuses: the limits of a run and of
+   its budget stop a loop. More than 10 releases of one item within an hour give the owner one notice, and nothing
+   is refused. The owner sees each use in the log and can change the choice at once; a changed choice holds at the
+   next release.
 6. **What stays as it was:** the model has one tool, `sign_in(account)`; a clear refusal by the site stops the
    account and raises one repair card, and code does not try that login a second time.
 7. What remains is accepted risk 30.
