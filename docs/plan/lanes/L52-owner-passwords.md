@@ -42,7 +42,7 @@ Only these. Do not load the rest of the plan.
 
 - **L52a.** The sheet "Fill from Passwords" in both apps and its path to the helper's staging; the tick "Keep it",
   on by itself, under the same signature; the `login_repair` card; the rule that no bot changes a password.
-- **L52b.** Receiving Apple's transfer of chosen entries, the list, and one signature for those the owner ticks.
+- **L52b.** Receiving Apple's transfer of chosen entries, the list, and the hand-over of those the owner ticks.
 
 ## Out of scope
 
@@ -67,8 +67,8 @@ Only these. Do not load the rest of the plan.
 
 **What the sheet sends.** Each field goes to `POST /secrets/stage/{stageId}/{field}` over the pinned channel, never
 to a durable name. "Sign in" signs one `OwnerBody` of kind `site_fill` (L18): the account, the address, the attempt
-and the helper's token, and whether to keep. The same gesture signs what the vault asks for
-taking the login in; this lane defines none of that.
+and the helper's token, and whether to keep. Keeping needs no signature of its own: the vault takes the login in at
+"Ask me" (R-316).
 
 **Module:** none in the daemon.
 
@@ -116,10 +116,12 @@ taking the login in; this lane defines none of that.
     takes them through the system's import call, in memory.
 21. The list shows title and site for each entry and never a password. Which kinds of entry can be kept is the
     vault's rule; an entry of a kind it does not take is counted and dropped unread.
-22. Nothing is ticked at first. A ticked login starts at "Ask me", as every item does. Which bot may use an entry is
-    asked as the vault asks it.
-23. "Save" hands the ticked entries to the vault through its own way in, under the signature the vault asks for.
-    This lane sets no limit on how many.
+22. Every entry the owner chose in Passwords is ticked, because choosing it there was the choice; the owner may
+    untick any. A saved login starts at "Ask me", as every item does. Which bot may use an entry is asked as the
+    vault asks it.
+23. "Save" sends the ticked entries to the vault by `POST /secrets/vault`, 50 a request, with no signature for
+    keeping: every entry starts at "Ask me", so keeping widens nothing, and a signature is asked only when the
+    owner sets one to "Always". This lane sets no limit on how many.
 24. Everything not ticked is dropped when the list closes, and the list closes after 10 minutes and when the app
     leaves the foreground.
 25. A transfer that holds more than E12 found the system to send is dropped whole, and the owner is told.

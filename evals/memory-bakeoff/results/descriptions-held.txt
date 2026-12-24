@@ -1,0 +1,9 @@
+| text alone | full text | 0.403 | 0.458 | 0.458 | 0.424 | 0.00 to 0.00 | 0.00 | 0.92 | 0.46 |
+| text alone | vectors | 0.806 | 0.944 | 0.972 | 0.877 | 0.00 to 0.00 | 0.92 | 1.00 | 1.00 |
+| text alone | hybrid | 0.583 | 0.792 | 0.944 | 0.708 | 0.00 to 0.00 | 0.83 | 1.00 | 1.00 |
+| on-device model | full text | 0.611 | 0.639 | 0.667 | 0.630 | 0.13 to 0.31 | 0.42 | 0.96 | 0.63 |
+| on-device model | vectors | 0.847 | 0.958 | 0.986 | 0.908 | 0.00 to 0.04 | 0.96 | 1.00 | 1.00 |
+| on-device model | hybrid | 0.736 | 0.847 | 0.903 | 0.792 | -0.13 to 0.04 | 0.79 | 1.00 | 0.92 |
+| by hand (evidence of the paraphrases only) | full text | 0.792 | 0.833 | 0.861 | 0.819 | 0.29 to 0.51 | 1.00 | 0.96 | 0.63 |
+| by hand (evidence of the paraphrases only) | vectors | 0.944 | 1.000 | 1.000 | 0.970 | 0.00 to 0.07 | 1.00 | 1.00 | 1.00 |
+| by hand (evidence of the paraphrases only) | hybrid | 0.847 | 0.944 | 0.972 | 0.899 | -0.04 to 0.10 | 1.00 | 1.00 | 0.92 |

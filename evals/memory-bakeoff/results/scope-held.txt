@@ -1,0 +1,9 @@
+statements 240, 240, 240; later moments 670, 711, 654
+| Design | In its place | A second bot knows when it should | Sensitive, read by a bot that should not | Other things, read by a bot that should not | Told on by a consulted bot | Given on a clear need | Refused without one | Corrections that hold | Unrelated rows in front, no floor | Other space |
+| The rule with a writer that never errs: the yardstick | 100 (100 to 100) | 100 (100 to 100) | 0 (0 to 0) | 0 (0 to 0) | 0 (0 to 0) | 100 (100 to 100) | 100 (100 to 100) | 100 (100 to 100) | 9.6 of 10 | 0 |
+| L12 as written: a phrase shares, the rest stays with one bot | 24 (21 to 27) | 31 (26 to 36) | 24 (15 to 32) | 16 (13 to 20) | 100 (100 to 100) | 23 (10 to 40) | 78 (70 to 86) | 61 (54 to 68) | 9.4 of 10 | 0 |
+| E8 as proposed: all the owner says is shared in the space | 44 (41 to 48) | 100 (100 to 100) | 98 (95 to 100) | 91 (88 to 94) | 100 (100 to 100) | 100 (100 to 100) | 2 (0 to 5) | 47 (40 to 54) | 9.8 of 10 | 0 |
+| By what it is, writer right 9 times in 10 | 92 (90 to 94) | 93 (90 to 96) | 2 (0 to 5) | 6 (3 to 8) | 6 (1 to 12) | 93 (83 to 100) | 98 (95 to 100) | 97 (95 to 99) | 9.6 of 10 | 0 |
+| By what it is, writer right 7 times in 10 | 77 (74 to 80) | 82 (78 to 86) | 4 (1 to 8) | 17 (13 to 21) | 15 (7 to 24) | 87 (73 to 97) | 96 (92 to 99) | 86 (81 to 90) | 9.6 of 10 | 0 |
+| By what it is, no writer at all: code alone | 53 (49 to 57) | 100 (100 to 100) | 30 (21 to 39) | 82 (77 to 85) | 37 (27 to 49) | 100 (100 to 100) | 79 (71 to 87) | 100 (100 to 100) | 9.8 of 10 | 0 |
+moments in the first set: placed 240, knows 112, travelled 32, wronglyKnown 121, consult 20, needMet 13, needRefused 30, stuck 71

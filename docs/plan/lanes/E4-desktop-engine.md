@@ -67,7 +67,7 @@ has shipped with telemetry on by default. Find the documented off switch, set it
 ## Out of scope
 
 - The `computer` tool, per-app grants, the agent cursor and the product's takeover detection (L29). Nodes (L30). The
-  macOS guest (L31).
+  macOS guest (L60).
 - Vendor computer tools (`vendorTool`). Any model call. An input layer of our own.
 
 ## Interfaces
