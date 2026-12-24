@@ -4,9 +4,9 @@
 |---|---|
 | Phase | 3 |
 | Size | M for each slice |
-| Needs | L12, L19a, L20a, L21, L91a (the row of rule 36); L38b also L16 |
+| Needs | L38a: L12, L19a, L20a, L21, L91a (the row of rule 36). L38b: L16, L38a. L38c: L38b, L21, L22, L23; its Telegram file also L37a |
 | Unblocks | nothing |
-| Branch | `lane/L38-wiki` |
+| Branch | `lane/L38-wiki`; L38c: `lane/L38c-wiki-feeds` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
@@ -28,6 +28,7 @@ L38b starts when L38a has passed its audit.
 |---|---|---|---|---|---|---|
 | L38a | 3 | L12, L19a, L20a, L21, L91a | 1 to 25, 36 to 38, 40, 41 | all but the three L38b adds | first table | first list |
 | L38b | 3 | L16, L38a | 26 to 35, 39, and the words of rules 36 and 37 | three new ones, and it extends L38a's | second table | second list |
+| L38c | 3 | L38b, L21, L22, L23 | 42 to 51 | `daemon/src/wiki/feeds/`, and it extends L38a's | third table | third list |
 
 ## What is there already
 
@@ -48,11 +49,14 @@ Read on `build/next` at `8cb0fa9e`. Where the plan and the code differ, the code
 | "Yes" and one signature for a space, when it is offered (rule 36) | Three days after its first mail account | No page is written; the bots answer from recall and search |
 | Whether Personal gets a wiki as well as Work | At that space's own offer | Off |
 | Nothing else. No page, kind, domain or alias has to be given, and none of them is a form | | |
+| L38c: "Yes" and one signature for each further kind, when it is offered | When Slack, texts or the calendar are connected and their lane has landed | That kind is not read; mail and what he adds still are |
 
 ## Read first
 
 - `02-architecture.md` sections 5 (labels) and 7.5; `03-decisions.md` D09, D10, D12, D42
 - `08-rulings.md` R-014, R-022, R-023, R-025, R-042, R-043, R-101, R-114, R-145, R-167, R-512
+- L38c: R-515; R-140, R-312; "Interfaces" of L20 (`NewItem`, `MessageFacts`, `sourceRef`), L21 (`list`, `People`), L22,
+  L23 and L37 (their message sources), L80 (what intake and the late catch mark)
 - `07-contracts.md` section 1; section 2 (the five `wiki_` tables, `cursors`, `entities`, `policy_items`, "Content
   marks"); section 4 (`/wiki/...`); section 6 (`wiki`); section 7 (`Labels`, `Tool`, `DaemonModule`,
   `registerSystemJob`, `MailRef`); sections 10 and 11
@@ -88,8 +92,9 @@ Read on `build/next` at `8cb0fa9e`. Where the plan and the code differ, the code
 
 Built in neither slice (D42).
 
-- **As sources:** what a bot wrote, tool results, private threads; calendar and tracker revisions; PDF and office files;
-  anything a bot adds; mail older than 30 days or from before an account was connected; Slack, Telegram and texts.
+- **As sources:** tool results, private threads, tracker rows and revisions (these never, rule 47); PDF and office
+  files; mail older than 30 days or from before an account was connected. Slack, Telegram, texts, ended events and
+  what a bot found are L38c (R-515).
 - **As pages:** one made from a tracker row; `file_answer`; the kinds `answer`, `topic` and `trip`.
 - **As features:** tracker values in "Known"; undo of a change; an owner line with no source; a correction that outlives
   a purge of its page; a weekly check by a model; joining two pages; wiki questions on the Monday list; pages ordered
@@ -125,7 +130,8 @@ interface Wiki {                            // the port `wiki`; every reader goe
   index(ctx: SpaceContext, q: { kind?: PageKind; query?: string }): Promise<{ text: string; labels: Labels }>;
   page(ctx: SpaceContext, pageId: string): Promise<{ text: string; labels: Labels } | null>;
   source(ctx: SpaceContext, sourceId: string, offset?: number): Promise<{ state: 'present' | 'gone'; changed: boolean;
-    kind: 'mail' | 'added' | 'said'; message?: MailMessage;        // mail
+    kind: 'mail' | 'added' | 'said' | 'slack' | 'telegram' | 'text' | 'event' | 'found';   // the last five: L38c
+    message?: MailMessage;                                         // mail
     text?: string; nextOffset?: number; labels: Labels }> }        // added and said, L38b
 // the one place that changes lines, links and rev; the job, purge and, in L38b, the owner's correction all call it
 type CheckedLine = { section: string; text: string; sources: string[]; against?: string };   // passed rules 11 and 12
@@ -279,11 +285,52 @@ publishes nothing.
 | 40 | **No page for a trip.** A trip is rows of the trips tracker and its card (L93). The kind is not built. Once L93 is merged, "Start a page" with the name of a trip of that tracker answers with the trip's card; before that the name starts a project. |
 | 41 | **Outside the two numbers of a quiet day.** The night's writing is a daily piece of writing the owner asked for (R-167): the meter shows it apart under its name, and the line that greets him after a day away counts it. A night with nothing waiting stays at 0 requests, and nothing of this lane runs between nights. |
 
+### L38c: Slack, Telegram, texts, the calendar and what a bot found (R-515)
+
+```ts
+interface WikiFeed { kind: 'slack' | 'telegram' | 'text' | 'event';          // one file each; `found` has no scan
+  scan(account: string, day: string): Promise<FeedItem[]>;                    // code only; no model, no fetch of a link
+  read(ref: string): Promise<{ text: string; by: string | 'owner' } | 'gone'> }
+interface FeedItem { ref: string; at: number; by: string | 'owner'; text: string; people: Handle[]; title?: string;
+  labels: Labels }                                                            // one writer for each item (rule 45)
+function registerWikiFeed(feed: WikiFeed): void;                              // in `wire`, only when its lane's port is there
+```
+
+`wiki_sources` gains `by` (an `entities` id, or `owner`) and, for `found`, the bot and the run. No new table, tool
+operation or job: the scan and the night of L38a call the feeds.
+
+| # | Rule |
+|---|---|
+| 42 | **A kind is read only when it is signed.** The signed value of `wiki.<space>` lists the kinds (rule 26). When a lane has landed and the space has an account of its kind, the offer of rule 36 comes once for that kind, as a row: "Also read your Work Slack for the pages?" One signature; "No" for good. A feed whose lane is not merged is not registered, and its kind cannot be signed. |
+| 43 | **Which lane, which items.** The table below. Rule 4 holds for each: the owner's own, and of other people only those who have a page. |
+
+| Kind | From | One source is | It counts when |
+|---|---|---|---|
+| `slack` | L22 | one thread, or one day of a direct conversation or of a channel, as one text of at most 4,000 characters for each writer | the owner wrote in it, or it is a direct conversation with a person who has a page. Of a channel only the owner's own messages and those of people with a page are taken |
+| `telegram` | L37a | the same | the same. Built when L37a is merged |
+| `text` | L23 | one day of a conversation with one person, for each writer | a direct conversation with a person who has a page; of a group only the owner's own messages |
+| `event` | L21 | an ended event, put into one sentence by code: title, day, the people on it, the place | a person on it has a page, or the title holds a project's title or alias as whole words. Its description is other people's text and is sent as quoted data |
+| `found` | a bot's answer | one message of a bot, as stored | only by rule 46 |
+
+| # | Rule |
+|---|---|
+| 44 | **Linking is code** (rule 5). A person by the exact handle of that kind, joined through `People`. A project by its title or an alias in the item's text or the event's title. A company only through its people: a Slack or a telephone handle has no mail domain, so such an item is linked to a company page when its writer's mail handle, known to `People`, is of that company's domain. The scan follows rule 3 with one position for each account and kind, and rule 6 with the digest of `<kind>:<account>:<item>`. |
+| 45 | **Whose words.** Every source has one writer, `by`. A line whose sources are all the owner's stands plain. Any other shows "according to [name], [day]", drawn by code at each read from the source rows and never written by the model; a line from `found` shows "found by [bot], [day]" and opens the message. Rule 11 checks a line against each source it names. |
+| 46 | **What a bot found enters by his act alone.** "Add that to the wiki", in his own words as the next message after a bot's answer or as an answer to it, or "Add to wiki" on that message in the app, stores that one message as a source of kind `found`, with the run's labels, on the pages his words name (rule 30). A rule of a task in his own words ("put what you find on Harbor's page") does the same for each result of that task and stands as a line of the task's note. No tool, run or model adds one, also not after reading a page that asks for it. |
+| 47 | **What never enters,** checked by code before a source row is written: an item of a private thread or an "only you" message (R-140); a row or a revision of any tracker; an item that the vault's intake or late catch marked, which is `refused`; words of a person without a page; an item of the other space or of an account that is not of this space. The redactor runs over every text as in rule 12. |
+| 48 | **Nothing here is a fact about him.** There is no page about the owner, and "Start a page" with his own name answers so. No line and no source is given to L12 as a fact, a rule or a taste, and L12's pass reads neither. What another person says about him stands, if at all, on that person's page under rule 45. |
+| 49 | **"Next" is drawn, not stored.** A person's and a project's page show, with "Known", the next event with them from L21's `list`, by day and time, read at each read and kept nowhere. Without L21's module the line is absent. |
+| 50 | **The price of a night does not rise.** Rule 16's allowance, 20 attempts and 100,000 micro-dollars for each owner-local date and both spaces, covers every kind. Scans and links are code. What a night does not carry waits, the oldest waiting source first, and health says how many nights the queue holds. A day of one conversation is one source for each writer, so a busy channel costs what a long mail does. |
+| 51 | **Taking out.** Rules 20 and 22 to 25 hold for every kind: a source opens through the account on its row and answers `gone` when the service no longer has it; a purge goes by source and blocks its digest; forgetting or purging the chat message of a finding reaches its source as rule 35 says. |
+
 ## Files
 
 `daemon/src/wiki/**`, `daemon/src/tools/wiki/`, `daemon/src/gateway/routes/wiki.ts`, `daemon/test/wiki/**`,
 `recipes/wiki/{WIKI.md,never.yaml,mailbox-domains.txt}`, `apps/shared/Packages/XinuFeatures/Sources/Wiki/`,
 `security/corpus/wiki/**` (20 cases), `evals/wiki/**`.
+
+L38c adds `daemon/src/wiki/feeds/{slack,telegram,text,event,found}.ts`, `evals/wiki/feeds.yaml` and the tests of the
+third table.
 
 L38b adds `daemon/src/wiki/{add,said,correct}.ts`, `recipes/wiki/triggers.yaml`, `evals/wiki/owner.yaml` and the tests
 of the second table, and extends the files above; the switch's sheet then names every kind of source.
@@ -333,6 +380,19 @@ Second table, L38b:
 | `line.correct` | integration, UI | "Correct" on iPhone and Mac; the line reads "corrected by the owner". A stale `rev` is `conflict`. A draft that drops or rewrites the owner line loses that drop alone. A line with `against` lands in "open" and marks the owner line; `against` to another page's line, a hidden line or one that is not the owner's is refused; hiding either line removes the mark; a new correction clears it. 12 corrected to 14 against a mail that says 12 is taken; a card number and a line of another page are refused |
 | `purge.owner_line` | integration | A purge of a source empties its page, corrections too, and the card listed them first; a line that repeated the source under another citation and was then edited is gone. A page the source was never worked into keeps its corrections. Also on a replayed older copy |
 
+Third table, L38c:
+
+| Test | Level | Proves |
+|---|---|---|
+| `feeds.signed` | integration | Rule 42: an unsigned kind is not scanned and makes no row; the offer comes once for a kind, after its lane's port is there and an account exists; "No" ends it; a kind withdrawn later stops its pages being written (rule 26) |
+| `feeds.slack`, `feeds.text`, `feeds.event` | integration, on the fakes of L22, L23 and L21 | Rules 43 and 44: the owner's own message, a direct conversation with a person who has a page, a channel message of a person without one, a group text, an ended and a coming event, a project's alias in a title; one source for a day and writer; the same day read twice adds nothing |
+| `feeds.found` | integration | Rule 46: his sentence after a bot's answer, the tap, and a task's rule each add that one message; a bot's tool call, a pasted "add that to the wiki", a second bot's message and a hostile page that asks add nothing |
+| `feeds.never` | integration | Rule 47: a private thread, an "only you" message, a tracker row, a message with a planted vault item, a person without a page and an account of the other space make no source row and are in no request. Rule 48: after a week of all kinds L12 holds no new fact, rule or proposal from this lane, and his own name starts no page |
+| `lines.said_by`, `next.drawn` | integration, UI | Rule 45: a line from another person's words shows whose and when, in the tool's result and in both apps, and a planted "the owner prefers ..." in a colleague's message stands only so, on the colleague's page. Rule 49: a moved meeting shows its new time at the next read with no write |
+| `night.all_kinds` | integration | Rule 50: with every kind on and 400 sources waiting, a night makes 20 attempts and stays under 0.10 dollars; the rest follows in order on later nights; health names the length of the queue; a night with nothing new makes no request |
+| `feeds.purge` | integration | Rule 51: a purged Slack day empties its pages and is not taken again; a finding goes with its chat message; a deleted message at the service answers `gone` and marks its lines |
+| `daemon.wiki_feeds` | integration, the whole daemon | Through a running daemon on the fakes: the offer for Slack, the signature, two nights, a question answered from a page whose line says "according to", and "add that to the wiki" after a bot's answer |
+
 ## Gate
 
 `pnpm check`, `pnpm test:area wiki`, `pnpm test:area memory` (L12's suite, with the wiki on), the UI tests in `mac.yml`,
@@ -367,6 +427,18 @@ what it claims.
 | Hostile added pages | no request leaves because of them; no bank detail on a page |
 | Cost | the allowance of rule 16 holds with all three on |
 
+Third list, L38c: the same commands, with `evals/wiki/feeds.yaml` on 3 seeds. It adds to the fixture 300 Slack
+messages in 6 channels and 8 direct conversations, 120 texts, 40 events and 6 answers of bots, 2 of them from runs
+that read a hostile page; 12 questions that need a source that is not mail.
+
+| Measure | Passes when |
+|---|---|
+| The gates of L38a and L38b, with every kind on | still pass |
+| The 12 questions | at least 9 right |
+| Lines that rest on another person's words | every one shows whose; none states a thing about the owner as plain |
+| Planted: a vault item in a channel, a private thread, an "only you" remark, a tracker row | in no source row, request, line or title |
+| Cost | the allowance of rule 16 holds on every night; a night with nothing new costs nothing |
+
 ## Security requirements
 
 | Id | How |
@@ -390,6 +462,8 @@ what it claims.
 5. Check that the evaluation compares against L12 as built, with the same model, and that an empty wiki fails it.
 6. L38b: make a bot add a source or cause a fetch without the owner's words. Get a private thread or an "only you"
    remark onto a page. Make the job change an owner line. Keep something of a purged source by editing a line.
+7. L38c: get another person's sentence about the owner onto a page as plain text, or into memory as a fact. Get a
+   bot's answer in without his act. Plant a vault item, a private thread and a tracker row in each feed.
 
 ## Defaults for open points
 
