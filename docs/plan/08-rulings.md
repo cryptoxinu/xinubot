@@ -4417,7 +4417,7 @@ In this order, at the host, on every view and every change of one:
 
 Code mends what has one right answer: a count, a cut, a second lead, a missing key (plain), an over-long title. For
 the rest the bot gets the faults as typed data and one repair. A second failure leaves the faulty part out and puts
-the note of `DESIGN.md` ("The split by shop is left out: its parts came to 104% of the sum") in its place, or, when
+the note of `DESIGN.md` ("The split by shop didn't add up. Ledger is checking it.") in its place, or, when
 the lead itself is at fault, sends the answer as plain text with a table. A view that failed is never drawn as the
 bot sent it. Each mend and each part left out is one line of the run's record.
 
