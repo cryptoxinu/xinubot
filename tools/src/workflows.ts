@@ -4,7 +4,7 @@ import { parse } from 'yaml';
 import { type Finding, ROOT, isMain, report } from './lib.ts';
 
 /** Every hosted runner a job may use. A label that is not here, `self-hosted` among them, is refused. */
-const HOSTED = ['ubuntu-24.04', 'xcode-27'];
+const HOSTED = ['ubuntu-24.04', 'macos-26', 'xcode-27'];
 const FORBIDDEN_TRIGGERS = ['pull_request_target', 'workflow_run'];
 /** Which environment each workflow with secrets belongs to, and what a job must require of the ref. */
 const SECRET_WORKFLOWS: Readonly<Record<string, { environment: string; ref?: string }>> = {

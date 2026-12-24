@@ -230,6 +230,13 @@ interface CircuitBreaker {
 | 34 | A child, runtime or container reaches only its `allowedHosts`, matched exactly; an empty list means no network. They and fetch use ports 80 and 443; Chrome any port of a public address. |
 | 35 | Pause closes every tunnel within 2 seconds and refuses new ones. If the proxy fails, its clients have no network. There is no direct path to fall back to. A connection whose log line cannot be written is refused. |
 
+### Installs (CHANGES 423)
+
+A command that installs a package is recognised by its words, and words can be missed. So once a job has a network, the
+proxy holds the approval, not the recognition: a job reaches the sources of packages only with a credential made for one
+approved install, which names the source, the package and the version of the card. Every other job gets a refusal from
+those hosts, whatever its command says. The test runs an install that the recognition does not see.
+
 ### From the security reviews
 These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
 differ.

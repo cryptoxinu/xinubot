@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { performance } from 'node:perf_hooks';
 import { test } from 'node:test';
-import { openDataDir } from '../../src/store/datadir.ts';
+import { openDataDir, withExtraEntries } from '../../src/store/datadir.ts';
 import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
 import type { NewEvent } from '../../src/store/index.ts';
 import { fakeStart } from '../support/fake-start.ts';
@@ -328,4 +328,9 @@ void test('a program that the daemon starts to look at its folder keeps to the f
   Object.assign(process.env, given);
   openDataDir(join(root, 'data'));
   assert.deepEqual(seen, [{ ...given, LC_ALL: 'C' }]);
+});
+
+test('store.listed_file_goes: a file that is gone when its rights are read does not stop a start', (t) => {
+  const root = tempRoot(t);
+  assert.equal(withExtraEntries([root, join(root, 'gone-by-now')]), undefined);
 });

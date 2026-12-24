@@ -225,7 +225,7 @@ test('owner_signed.kinds', async (t) => {
   }
   const actionId = (await sent).id;
   const change = await stage(p, setting('block'));
-  const folder = await stage(p, { kind: 'folder', path: '/work/project', access: 'read' });
+  const folder = await stage(p, { kind: 'folder', path: '/work/project', access: 'read', space: 'work' });
   const folderId = p.read((r) =>
     String(
       r
@@ -248,8 +248,8 @@ test('owner_signed.kinds', async (t) => {
     },
     {
       route: 'POST /policy/confirm',
-      body: { kind: 'folder', folderId, path: '/work/project', access: 'read' },
-      others: [{ path: '/work' }, { access: 'write' }, { folderId: 'fld_other' }],
+      body: { kind: 'folder', folderId, path: '/work/project', access: 'read', space: 'work' },
+      others: [{ path: '/work' }, { access: 'write' }, { space: 'personal' }, { folderId: 'fld_other' }],
       again: 'not_found',
     },
     {
