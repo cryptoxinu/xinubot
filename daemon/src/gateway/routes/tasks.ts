@@ -1,5 +1,6 @@
 import type {
   Operation,
+  RulesUndoRequest,
   TaskBringBackRequest,
   TaskChangeAnswer,
   TaskList,
@@ -101,6 +102,14 @@ export function mountTasks(o: TaskRoutes): void {
         o.keep.removeLine(t, { bot, deviceId: c.deviceId }, name, params['id'] ?? ''),
         'changed',
       );
+    },
+  });
+  mount<RouteInput<RulesUndoRequest>, TaskChangeAnswer>('POST /rules/{bot}/undo', {
+    handle(t, { params, body }, c) {
+      const bot = params['bot'] ?? '';
+      spaces(t, bot);
+      const { receipt } = o.keep.undoRule(t, { bot, deviceId: c.deviceId }, body.version);
+      return ok({ version: receipt?.version ?? '', gone: true });
     },
   });
 }

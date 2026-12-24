@@ -366,6 +366,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "TaskNote": TaskNote.self,
   "TaskUndoRequest": TaskUndoRequest.self,
   "TaskBringBackRequest": TaskBringBackRequest.self,
+  "RulesUndoRequest": RulesUndoRequest.self,
   "TaskChangeAnswer": TaskChangeAnswer.self,
   "PurgeRequest": PurgeRequest.self,
   "TombstoneAnswer": TombstoneAnswer.self,

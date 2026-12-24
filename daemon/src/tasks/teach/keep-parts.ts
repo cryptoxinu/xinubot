@@ -55,7 +55,7 @@ export function receiptOf(
   const lines = notSure.slice(0, MOST_LINES).map((what) => ({
     text: `Not sure: ${what}.`.slice(0, 300),
     action: 'say' as const,
-    say: `About ${task.title}: `,
+    say: `Change ${task.title}: `,
   }));
   return {
     ...{ type: 'receipt', change, version: info.changeId },

@@ -326,6 +326,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `GET /tasks`, `POST /tasks/{id}/cancel` | The task board; cancel a task and the run that holds it. To change a task the owner tells the bot |
 | `GET /tasks/{bot}`, `GET /tasks/{bot}/{name}` | What a bot can do, and the note of one thing that the owner taught it (section 13.19) |
 | `DELETE /tasks/{bot}/{name}`, `POST /tasks/{bot}/{name}/undo`, `POST /tasks/{bot}/{name}/bring-back`, `DELETE /tasks/{bot}/{name}/lines/{id}` | Forget it, take a change back (`version?`), bring an earlier version back (`version`), take one line out. The device key is enough |
+| `POST /rules/{bot}/undo` | Take back a rule that the owner said for a bot or for all of them (`version`, from the quiet line under the answer). The device key is enough |
 | `GET /bots`, `GET /bots/{slug}`, `POST /bots/{slug}/files` | Read bots; edit a file in a bot folder (commits) |
 | `POST /bots/{slug}/archive`, `DELETE /bots/{slug}` | `{archived}`: out of the roster and the prefix, automations off, memory kept; no signature. Removing takes `{keepKnowledge}`: "Keep what it knew for the other bots of this space" (R-122) |
 | `GET /home/file`, `POST /home/file`, `GET /home/history`, `POST /home/revert` | Read or edit one file under `home/`; list its commits; revert one |

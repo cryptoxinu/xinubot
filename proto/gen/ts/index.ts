@@ -2477,10 +2477,13 @@ export interface AddFactAnswer {
   id: string;
 }
 
+/** line: what it does, in one sentence made by code. used: how many runs have followed it. */
 export interface TaskRow {
   name: Slug;
   title: string;
   when: string;
+  line: string;
+  used: number;
   madeBy: "owner" | "bot";
   space: Slug;
   lastUsedAt?: Millis;
@@ -2492,16 +2495,20 @@ export interface TaskList {
   tasks: TaskRow[];
 }
 
+/** addedAt: when it came in, for a line that was not there at first. */
 export interface TaskLine {
   id: string;
   part: "where" | "step" | "rule" | "asks";
   text: string;
+  addedAt?: Millis;
 }
 
+/** what: what this version changed, in a few words made by code. */
 export interface TaskEarlier {
   version: string;
   at: Millis;
   by: "owner" | "bot";
+  what: string;
 }
 
 export interface TaskNote {
@@ -2511,6 +2518,9 @@ export interface TaskNote {
   when: string;
   version: string;
   madeBy: "owner" | "bot";
+  learntAt: Millis;
+  used: number;
+  lastUsedAt?: Millis;
   lines: TaskLine[];
   earlier: TaskEarlier[];
 }
@@ -2522,6 +2532,12 @@ export interface TaskUndoRequest {
 }
 
 export interface TaskBringBackRequest {
+  clientOpId: ClientOpId;
+  version: string;
+}
+
+/** version: the change of a rule for one bot or for all of them that is taken back. */
+export interface RulesUndoRequest {
   clientOpId: ClientOpId;
   version: string;
 }
@@ -4025,6 +4041,7 @@ export const ROUTES = {
   "POST /tasks/{bot}/{name}/undo": {"method":"POST","path":"/tasks/{bot}/{name}/undo","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /tasks/{bot}/{name}/bring-back": {"method":"POST","path":"/tasks/{bot}/{name}/bring-back","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /tasks/{bot}/{name}/lines/{id}": {"method":"DELETE","path":"/tasks/{bot}/{name}/lines/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /rules/{bot}/undo": {"method":"POST","path":"/rules/{bot}/undo","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /memory/purge": {"method":"POST","path":"/memory/purge","auth":"device","approvalKey":["purge"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /entities": {"method":"GET","path":"/entities","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /entities/{id}/merge": {"method":"POST","path":"/entities/{id}/merge","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

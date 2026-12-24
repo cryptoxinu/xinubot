@@ -46,20 +46,22 @@ export function inputWords(i: TaskInput): string {
     : `${/^[aeiou]/iu.test(name) ? 'an' : 'a'} ${name}`;
 }
 
+/** What a task does, in one line: "award seats at Larkwing, fares on Farefinch, then one pick". */
+export function doesLine(task: TaskJson): string {
+  const sources = sourceWords(task.sources);
+  if (sources !== '') return `${sources}, ${RESULT[task.result.form]}`;
+  const [first, ...more] = task.steps;
+  if (first === undefined) return RESULT[task.result.form].replace(/^then /, '');
+  const words = flat(voiced(first.text))
+    .replace(/[.,;:]+$/u, '')
+    .replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase());
+  return more.length === 0
+    ? words
+    : `${words} and ${more.length} more ${more.length === 1 ? 'step' : 'steps'}`;
+}
+
 /** The short answer that is the receipt. Code makes it from the task, and no model writes a word of it (R-371, point 6). */
 export function learntLine(task: TaskJson): string {
-  const sources = sourceWords(task.sources);
-  const steps = task.steps.length;
-  const does =
-    sources !== ''
-      ? `${sources}, ${RESULT[task.result.form]}`
-      : steps > 0
-        ? `${flat(voiced(task.steps[0]?.text ?? ''))
-            .replace(/[.,;:]+$/u, '')
-            .replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase())}${
-            steps > 1 ? ` and ${steps - 1} more ${steps === 2 ? 'step' : 'steps'}` : ''
-          }`
-        : RESULT[task.result.form].replace(/^then /, '');
   const needs = [...new Set(task.inputs.filter((i) => i.required && i.assume === undefined).map(inputWords))];
-  return `Learnt as **${task.title}**: ${does}.${needs.length === 0 ? '' : ` Give me ${listed(needs)}.`}`;
+  return `Learnt as **${task.title}**: ${doesLine(task)}.${needs.length === 0 ? '' : ` Give me ${listed(needs)}.`}`;
 }

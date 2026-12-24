@@ -55,6 +55,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /tasks/{bot}/{name}/undo': 'write',
   'POST /tasks/{bot}/{name}/bring-back': 'write',
   'DELETE /tasks/{bot}/{name}/lines/{id}': 'write',
+  'POST /rules/{bot}/undo': 'write',
   'GET /bots': 'read',
   'GET /bots/{slug}': 'read',
   'POST /bots/{slug}/files': 'write',

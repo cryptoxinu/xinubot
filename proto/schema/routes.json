@@ -892,11 +892,14 @@
     "TaskRow": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "title", "when", "madeBy", "space"],
+      "description": "line: what it does, in one sentence made by code. used: how many runs have followed it.",
+      "required": ["name", "title", "when", "line", "madeBy", "space", "used"],
       "properties": {
         "name": { "$ref": "common.json#/$defs/Slug" },
         "title": { "type": "string" },
         "when": { "type": "string" },
+        "line": { "type": "string" },
+        "used": { "type": "integer", "minimum": 0 },
         "madeBy": { "type": "string", "enum": ["owner", "bot"] },
         "space": { "$ref": "common.json#/$defs/Slug" },
         "lastUsedAt": { "$ref": "common.json#/$defs/Millis" }
@@ -913,29 +916,33 @@
       }
     },
     "TaskLine": {
+      "description": "addedAt: when it came in, for a line that was not there at first.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "part", "text"],
       "properties": {
         "id": { "type": "string", "maxLength": 64 },
         "part": { "type": "string", "enum": ["where", "step", "rule", "asks"] },
-        "text": { "type": "string" }
+        "text": { "type": "string" },
+        "addedAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
     "TaskEarlier": {
+      "description": "what: what this version changed, in a few words made by code.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["version", "at", "by"],
+      "required": ["version", "at", "by", "what"],
       "properties": {
         "version": { "type": "string", "maxLength": 64 },
         "at": { "$ref": "common.json#/$defs/Millis" },
-        "by": { "type": "string", "enum": ["owner", "bot"] }
+        "by": { "type": "string", "enum": ["owner", "bot"] },
+        "what": { "type": "string" }
       }
     },
     "TaskNote": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["bot", "name", "title", "when", "version", "lines", "earlier", "madeBy"],
+      "required": ["bot", "name", "title", "when", "version", "lines", "earlier", "madeBy", "learntAt", "used"],
       "properties": {
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "name": { "$ref": "common.json#/$defs/Slug" },
@@ -943,6 +950,9 @@
         "when": { "type": "string" },
         "version": { "type": "string", "maxLength": 64 },
         "madeBy": { "type": "string", "enum": ["owner", "bot"] },
+        "learntAt": { "$ref": "common.json#/$defs/Millis" },
+        "used": { "type": "integer", "minimum": 0 },
+        "lastUsedAt": { "$ref": "common.json#/$defs/Millis" },
         "lines": { "type": "array", "items": { "$ref": "#/$defs/TaskLine" } },
         "earlier": { "type": "array", "items": { "$ref": "#/$defs/TaskEarlier" } }
       }
@@ -958,6 +968,16 @@
       }
     },
     "TaskBringBackRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "version"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "version": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "RulesUndoRequest": {
+      "description": "version: the change of a rule for one bot or for all of them that is taken back.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "version"],
@@ -2028,6 +2048,12 @@
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/TaskChangeAnswer" }
+    },
+    "POST /rules/{bot}/undo": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/RulesUndoRequest" },
       "response": { "$ref": "#/$defs/TaskChangeAnswer" }
     },
     "POST /memory/purge": {

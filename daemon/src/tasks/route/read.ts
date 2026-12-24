@@ -83,6 +83,8 @@ const doesSomething = (said: string, opener: RegExpExecArray | null): boolean =>
  * says whether it is sure of it. It calls no model and reads nothing but what it is given.
  */
 export function readSentence(sentence: string, around: Around = {}): Reading {
+  const to = addressedTo(sentence, around.tasks ?? []);
+  if (to !== null) return changeOf(sentence.slice(to.start), around, to.task);
   const reading = readingOf(sentence, around);
   const isRule = reading.home === 'bot_rule' || reading.home === 'all_bots_rule';
   return isRule && reading.act === undefined && cue.SETTING.test(spokenPlainly(sentence).replace(TAG, ''))
@@ -156,6 +158,28 @@ function readingOf(sentence: string, around: Around): Reading {
   const about = /^(?:this|that|it|these|those|there|they|it's|that's)(?![\p{L}])/u.test(said);
   if (!about && cue.IS_SO.test(said) && said.split(' ').length > 2) return at('memory', false);
   return NONE;
+}
+
+/** The first words of a message that says which task it is about. */
+export const ADDRESS = /^\s*change [^:]{1,100}:\s*$/iu;
+/** "Change Trip search: skip basic economy": the note of a task writes so, and all that follows is about that task. */
+function addressedTo(words: string, tasks: readonly KnownTask[]): { task: string; start: number } | null {
+  for (const t of tasks) {
+    const opens = new RegExp(`^\\s*change (?:the |my |your )?${escaped(t.title)}\\s*:\\s*(?=\\S)`, 'iu').exec(
+      words,
+    );
+    if (opens !== null) return { task: t.name, start: opens[0].length };
+  }
+  return null;
+}
+/** What is said to a task by its name is meant for it, unless it is talk, a question, a secret or a time. */
+function changeOf(sentence: string, around: Around, task: string): Reading {
+  const r = readSentence(sentence, { ...around, recent: task, last: 'task' });
+  if (r.act !== undefined || r.home === 'vault' || r.home === 'routine') return r;
+  // "Thanks!" alone is a tag without a sentence before it.
+  const said = ` ${spokenPlainly(sentence)}`.replace(TAG, '').trim();
+  if (said === '' || /\?\s*$/u.test(sentence) || cue.TALK.test(said)) return NONE;
+  return r.home === 'task' ? { ...r, task } : at('task_rule', true, task);
 }
 
 /** "In the trip search", "for my trip search". */
@@ -344,6 +368,12 @@ const GOES_ON =
  * tells how to do it belongs to that task: it is one statement.
  */
 export function readWords(words: string, around: Around = {}): ReadStatement[] {
+  const to = addressedTo(words, around.tasks ?? []);
+  if (to !== null)
+    return sentencesOf(words.slice(to.start)).flatMap((s): ReadStatement[] => {
+      const { home, ...r } = changeOf(s.text, around, to.task);
+      return home === null ? [] : [{ ...r, home, start: s.start + to.start, end: s.end + to.start }];
+    });
   const out: ReadStatement[] = [];
   let recent = around.recent ?? null;
   for (const s of sentencesOf(words)) {

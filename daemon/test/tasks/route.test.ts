@@ -68,6 +68,22 @@ describe('route-homes', () => {
     assert.equal(readSentence('Never use emojis.', around).home, 'bot_rule');
   });
 
+  it('takes what the note of a task is told as meant for that task', () => {
+    const tasks = [...TASKS, { name: 'car-search', title: 'Car search' }];
+    const read = (say: string) =>
+      readWords(`Change Trip search: ${say}`, { tasks, recent: 'car-search' }).map((s) => [
+        ...[s.home, s.task, s.act, s.sure],
+        `Change Trip search: ${say}`.slice(s.start, s.end),
+      ]);
+    for (const say of ['Skip basic economy.', 'I like aisle seats.', 'Only direct flights.'])
+      assert.deepEqual(read(say), [['task_rule', 'trip-search', undefined, true, say]]);
+    assert.deepEqual(read('Call it Holiday.'), [['task', 'trip-search', 'rename', true, 'Call it Holiday.']]);
+    assert.deepEqual(read('My Hertz code is 1884402.')[0]?.[0], 'vault');
+    for (const say of ['How often did you use it?', 'Thanks!']) assert.deepEqual(read(say), []);
+    // The same words without "change" ask for the task.
+    assert.deepEqual(readWords('Trip search: Lisbon, 12 to 19 March', { tasks }), []);
+  });
+
   it('gives each statement of a message one home, and what tells how to do a task belongs to it', () => {
     const task =
       'Whenever I ask for travel, look at Farefinch. Then compare the cars at Rondo. Never book anything.';

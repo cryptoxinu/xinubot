@@ -2139,10 +2139,13 @@ export interface AddFactAnswer {
   id: string;
 }
 
+/** line: what it does, in one sentence made by code. used: how many runs have followed it. */
 export interface TaskRow {
   name: Slug;
   title: string;
   when: string;
+  line: string;
+  used: number;
   madeBy: "owner" | "bot" | "unknown";
   space: Slug;
   lastUsedAt?: Millis;
@@ -2154,16 +2157,20 @@ export interface TaskList {
   tasks: TaskRow[];
 }
 
+/** addedAt: when it came in, for a line that was not there at first. */
 export interface TaskLine {
   id: string;
   part: "where" | "step" | "rule" | "asks" | "unknown";
   text: string;
+  addedAt?: Millis;
 }
 
+/** what: what this version changed, in a few words made by code. */
 export interface TaskEarlier {
   version: string;
   at: Millis;
   by: "owner" | "bot" | "unknown";
+  what: string;
 }
 
 export interface TaskNote {
@@ -2173,6 +2180,9 @@ export interface TaskNote {
   when: string;
   version: string;
   madeBy: "owner" | "bot" | "unknown";
+  learntAt: Millis;
+  used: number;
+  lastUsedAt?: Millis;
   lines: TaskLine[];
   earlier: TaskEarlier[];
 }
@@ -2184,6 +2194,12 @@ export interface TaskUndoRequest {
 }
 
 export interface TaskBringBackRequest {
+  clientOpId: ClientOpId;
+  version: string;
+}
+
+/** version: the change of a rule for one bot or for all of them that is taken back. */
+export interface RulesUndoRequest {
   clientOpId: ClientOpId;
   version: string;
 }
@@ -3914,6 +3930,7 @@ export interface ReceivedTypes {
   "TaskNote": TaskNote;
   "TaskUndoRequest": TaskUndoRequest;
   "TaskBringBackRequest": TaskBringBackRequest;
+  "RulesUndoRequest": RulesUndoRequest;
   "TaskChangeAnswer": TaskChangeAnswer;
   "PurgeRequest": PurgeRequest;
   "TombstoneAnswer": TombstoneAnswer;

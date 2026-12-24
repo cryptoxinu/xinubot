@@ -154,6 +154,9 @@ test('a task is changed in the words of a person, wherever they name it', async 
   assert.deepEqual(places(d, 'restaurant'), ['Tablefinch']);
   await tell('Never use Sixt again.');
   assert.deepEqual(places(d), ['Hertz']);
+  // As the note of a task writes it, in words that alone would say nothing.
+  assert.equal(await tell('Change Rental car: only automatic.'), 'Done. From now on: only automatic.');
+  assert.deepEqual(d.task('rental-car')?.rules.at(-1)?.words, 'only automatic.');
   assert.equal(d.chats().length, 0, 'code did all of it');
 
   // A request that has the name of a task in it changes nothing, and neither does an answer that is of something else.
@@ -172,6 +175,13 @@ test('a task is changed in the words of a person, wherever they name it', async 
     'Done. For every bot from now on: never write to your landlord.',
   );
   assert.match(d.file('owner/STANDING.md') ?? '', /never write to my landlord/);
+  // The quiet line under it takes it back.
+  const version = d.said(thread).receipts[0]?.version ?? '';
+  await d.phone.change('POST', '/rules/primary/undo', { version });
+  assert.doesNotMatch(d.file('owner/STANDING.md') ?? '', /landlord/);
+  await assert.rejects(d.phone.change('POST', '/rules/primary/undo', { version: 'nothing' }), {
+    code: 'not_found',
+  });
   assert.equal(d.question(thread), null);
 });
 

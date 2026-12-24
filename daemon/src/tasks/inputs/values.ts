@@ -75,10 +75,7 @@ function placeIn(words: string, side: 'from' | 'to' | null): string | null {
     )?.[1];
   if (small !== undefined && !NO_PLACE.test(small)) return small;
   // "Lisbon, 12 to 19 March."
-  const first = new RegExp(
-    `^\\s*(${NAME})(?=\\s*(?:[,.;:]|$| from | \\d))`,
-    'u',
-  ).exec(words)?.[1];
+  const first = new RegExp(`^\\s*(${NAME})(?=\\s*(?:[,.;:]|$| from | \\d))`, 'u').exec(words)?.[1];
   return plainName(first);
 }
 

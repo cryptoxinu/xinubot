@@ -6,7 +6,7 @@ import { sentencesOf } from '../../memory/pass/own-words.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
 import { TALK } from '../route/cues.ts';
-import { readWords } from '../route/read.ts';
+import { ADDRESS, readWords } from '../route/read.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import type { Home, Statement } from '../schema/types.ts';
 import { type Keep, type KeepParts, type Placed, type Reply, type Where, known } from './keep.ts';
@@ -381,7 +381,11 @@ export function saved(
 function teachesOnly(said: Said, all: readonly Placed[], todo: readonly Placed[]): boolean {
   const mine = all.filter((s) => s.messageId === said.messageId);
   return sentencesOf(said.words).every((x) => {
-    const of = mine.find((s) => s.start <= x.start && x.end <= s.end);
+    const of = mine.find(
+      (s) =>
+        x.end <= s.end &&
+        (s.start <= x.start || (s.start < x.end && ADDRESS.test(said.words.slice(x.start, s.start)))),
+    );
     if (of === undefined)
       return TALK.test(spokenPlainly(x.text)) && spokenPlainly(x.text).split(' ').length <= 4;
     if (todo.includes(of)) return true;

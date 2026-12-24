@@ -104,8 +104,13 @@ test("tasks.journey: the owner's own example is taught, used with an approval, c
   // Looked at.
   const list = (await d.phone.call('GET', '/tasks/primary')) as unknown as TaskList;
   assert.deepEqual(
-    list.tasks.map((x) => [x.title, x.madeBy, x.when, typeof x.lastUsedAt]),
-    [['Trip search', 'owner', 'Whenever you ask me to log into point.me', 'number']],
+    list.tasks.map((x) => [x.title, x.madeBy, x.when, x.line, typeof x.lastUsedAt]),
+    [
+      [
+        ...['Trip search', 'owner', 'Whenever you ask me to log into point.me'],
+        ...['Award fares and Google Flights, then one pick.', 'number'],
+      ],
+    ],
   );
 
   // Forgotten, and back with one word.
@@ -146,6 +151,20 @@ test('tasks.routes: the phone reads the list and the note, takes a line out, tak
 
   await change('POST', 'trip-search/undo', { version: less.version });
   assert.equal(labels(d).length, 3);
+  // The note says what each version changed, and marks the line that came in later.
+  const third = await note();
+  assert.deepEqual(
+    third.earlier.map((e) => [e.what, e.by]),
+    [
+      ['The rental costs at Hertz removed', 'owner'],
+      ['As you first said it', 'owner'],
+    ],
+  );
+  assert.deepEqual(
+    third.lines.filter((l) => l.addedAt !== undefined).map((l) => l.text),
+    ['The rental costs at Hertz'],
+  );
+  assert.deepEqual([third.used, third.lastUsedAt, first.earlier], [0, undefined, []]);
   await change('POST', 'trip-search/bring-back', { version: less.version });
   assert.equal(labels(d).length, 2);
 

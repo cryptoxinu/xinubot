@@ -1455,18 +1455,23 @@ public struct AddFactAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// line: what it does, in one sentence made by code. used: how many runs have followed it.
 public struct TaskRow: Codable, Sendable, Equatable {
   public var name: Slug
   public var title: String
   public var when: String
+  public var line: String
+  public var used: Int
   public var madeBy: MadeBy
   public var space: Slug
   public var lastUsedAt: Millis?
 
-  public init(name: Slug, title: String, when: String, madeBy: MadeBy, space: Slug, lastUsedAt: Millis? = nil) {
+  public init(name: Slug, title: String, when: String, line: String, used: Int, madeBy: MadeBy, space: Slug, lastUsedAt: Millis? = nil) {
     self.name = name
     self.title = title
     self.when = when
+    self.line = line
+    self.used = used
     self.madeBy = madeBy
     self.space = space
     self.lastUsedAt = lastUsedAt
@@ -1508,15 +1513,18 @@ public struct TaskList: Codable, Sendable, Equatable {
   }
 }
 
+/// addedAt: when it came in, for a line that was not there at first.
 public struct TaskLine: Codable, Sendable, Equatable {
   public var id: String
   public var part: Part
   public var text: String
+  public var addedAt: Millis?
 
-  public init(id: String, part: Part, text: String) {
+  public init(id: String, part: Part, text: String, addedAt: Millis? = nil) {
     self.id = id
     self.part = part
     self.text = text
+    self.addedAt = addedAt
   }
 
   public enum Part: OpenEnum {
@@ -1550,15 +1558,18 @@ public struct TaskLine: Codable, Sendable, Equatable {
   }
 }
 
+/// what: what this version changed, in a few words made by code.
 public struct TaskEarlier: Codable, Sendable, Equatable {
   public var version: String
   public var at: Millis
   public var by: By
+  public var what: String
 
-  public init(version: String, at: Millis, by: By) {
+  public init(version: String, at: Millis, by: By, what: String) {
     self.version = version
     self.at = at
     self.by = by
+    self.what = what
   }
 
   public enum By: OpenEnum {
@@ -1593,16 +1604,22 @@ public struct TaskNote: Codable, Sendable, Equatable {
   public var when: String
   public var version: String
   public var madeBy: MadeBy
+  public var learntAt: Millis
+  public var used: Int
+  public var lastUsedAt: Millis?
   public var lines: [TaskLine]
   public var earlier: [TaskEarlier]
 
-  public init(bot: Slug, name: Slug, title: String, when: String, version: String, madeBy: MadeBy, lines: [TaskLine], earlier: [TaskEarlier]) {
+  public init(bot: Slug, name: Slug, title: String, when: String, version: String, madeBy: MadeBy, learntAt: Millis, used: Int, lastUsedAt: Millis? = nil, lines: [TaskLine], earlier: [TaskEarlier]) {
     self.bot = bot
     self.name = name
     self.title = title
     self.when = when
     self.version = version
     self.madeBy = madeBy
+    self.learntAt = learntAt
+    self.used = used
+    self.lastUsedAt = lastUsedAt
     self.lines = lines
     self.earlier = earlier
   }
@@ -1644,6 +1661,17 @@ public struct TaskUndoRequest: Codable, Sendable, Equatable {
 }
 
 public struct TaskBringBackRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var version: String
+
+  public init(clientOpId: ClientOpId, version: String) {
+    self.clientOpId = clientOpId
+    self.version = version
+  }
+}
+
+/// version: the change of a rule for one bot or for all of them that is taken back.
+public struct RulesUndoRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var version: String
 
@@ -3347,6 +3375,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/tasks/{bot}/{name}/undo", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/tasks/{bot}/{name}/bring-back", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/tasks/{bot}/{name}/lines/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/rules/{bot}/undo", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/memory/purge", auth: .device, approvalKey: ["purge"], mutation: true, transient: false),
     Route(method: "GET", path: "/entities", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/entities/{id}/merge", auth: .device, approvalKey: nil, mutation: true, transient: false),
