@@ -135,7 +135,7 @@
     }
 
     /// One connector whose tools changed, for the page with one of everything.
-    static func withTasks(_ state: inout State) {
+    public static func withTasks(_ state: inout State) {
       let thing = "mcp:tasks"
       let rules = DemoRule.tools(thing)
       state.rules.items =

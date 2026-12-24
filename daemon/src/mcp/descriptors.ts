@@ -9,7 +9,7 @@ import type {
   Entry,
   Identity,
   OAuthRequest,
-  OwnAccess,
+  LastCredentials,
   Proof,
   SetupGuide,
 } from '../connections/types.ts';
@@ -30,7 +30,7 @@ export interface HubPart {
   forget(server: string): Promise<void>;
   waits(r: Reader, s: Server): string | null;
   /** Ends the access where the owner signed in. */
-  revoke(s: Server, c: Credentials, own: OwnAccess): Promise<void>;
+  revoke(s: Server, c: LastCredentials, registration?: Record<string, string>): Promise<void>;
   /** Whether our own list has this service today. */
   isListed(id: string): boolean;
 }
@@ -125,7 +125,7 @@ export function descriptorOfRow(hub: HubPart, a: Account): ConnectionDescriptor 
         : { registration: signIn.registration === 'own_app_secret' ? OWN_APP_SECRET.id : OWN_APP.id }),
       ...(signIn.revocation === undefined
         ? {}
-        : { revoke: (_: Account, c: Credentials, own: OwnAccess) => hub.revoke(s, c, own) }),
+        : { revoke: (_, c, registration) => hub.revoke(s, c, registration) }),
     };
   if (asks.length > 0) return { ...d, signIn: 'key', entries: asks.map(entryOf) };
   return { ...d, signIn: 'none' };

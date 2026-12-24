@@ -17,6 +17,7 @@ export const google: Profile = {
   ...{ id: 'google', authorize: GOOGLE.authorize, token: GOOGLE.token, revoke: GOOGLE.revoke },
   ...{ issuer: GOOGLE.issuer, sendsIss: true, redirect: { hosts: ['127.0.0.1'], ports: 'any' } },
   ...{ lasts: HOUR, refresh: 'same', needsSecret: true, tellsScopes: true, endsAll: true },
+  keeps: /admin_policy_enforced|org_internal|disallowed_useragent|redirect_uri_mismatch/,
   claims: ({ id, email, domain }, aud): JsonObject => ({
     ...{ iss: GOOGLE.issuer, aud, sub: id, email },
     ...(domain === undefined ? {} : { hd: domain }),

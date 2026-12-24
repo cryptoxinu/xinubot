@@ -1,9 +1,11 @@
 import type { JsonObject } from '@xinu/proto';
+import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { XinuError } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
 import type { Bundle, Slot } from './types.ts';
 
 const NAME = 'connector.';
+FAULT: defineFaultPoints('connections.bundle', ['slot_stored']);
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 const codeOf = (e: unknown): string | null => (e instanceof XinuError ? e.code : null);
 
@@ -52,10 +54,11 @@ export class Bundles {
   change(id: string, fn: (b: Bundle) => Bundle | null): Promise<void> {
     return this.alone(id, async () => {
       const next = fn(await this.read(id));
-      if (next === null) return;
-      const value = JSON.stringify(next);
-      await this.#helper().call('system.secret_store', { name: NAME + id, value });
+      if (next !== null) await this.#store(id, next);
     });
+  }
+  async #store(id: string, b: Bundle): Promise<void> {
+    await this.#helper().call('system.secret_store', { name: NAME + id, value: JSON.stringify(b) });
   }
 
   /** What the owner has typed. The helper puts it under `entered` and leaves the rest. */
@@ -66,44 +69,61 @@ export class Bundles {
   }
 
   delete(id: string): Promise<void> {
+    return this.alone(id, () => this.#delete(id));
+  }
+  async #delete(id: string): Promise<void> {
+    await this.#helper().call('system.secret_delete', { name: NAME + id });
+  }
+
+  /**
+   * Stores a slot beside those that are there, under a number above every one of them, and lets `commit` put it in force
+   * in the same turn, so that nobody clears it away in between. When that throws or gives null, all is as it was.
+   */
+  add<T>(
+    id: string,
+    slot: Slot,
+    registration: Record<string, string> | undefined,
+    commit: (n: number) => T | null,
+  ): Promise<T | null> {
     return this.alone(id, async () => {
-      await this.#helper().call('system.secret_delete', { name: NAME + id });
-    });
-  }
-
-  /** Stores a slot beside those that are there, under a number above every one of them. */
-  async add(id: string, slot: Slot, registration?: Record<string, string>): Promise<number> {
-    let n = 0;
-    await this.change(id, (b) => {
-      n = Math.max(0, ...Object.keys(b.slots).map(Number)) + 1;
+      const b = await this.read(id);
+      const n = Math.max(0, ...Object.keys(b.slots).map(Number)) + 1;
       const own = registration === undefined ? {} : { registration };
-      return { ...b, ...own, slots: { ...b.slots, [n]: slot } };
+      await this.#store(id, { ...b, ...own, slots: { ...b.slots, [n]: slot } });
+      FAULT: fault('slot_stored');
+      let made: T | null = null;
+      try {
+        made = commit(n);
+        return made;
+      } finally {
+        // What stays here because the helper is away is taken out at the next start.
+        if (made === null) await (isEmpty(b) ? this.#delete(id) : this.#store(id, b)).catch(() => undefined);
+      }
     });
-    return n;
   }
 
-  /** Takes out every slot but this one, and what was typed when `typed` is set. */
-  only(id: string, slot: number, o: { typed?: boolean } = {}): Promise<void> {
+  /**
+   * Takes out every slot but the one in force, and what was typed when `typed` is set. `now` is asked when its turn has
+   * come, for a sign-in may have been put in force meanwhile. Null: nothing is to be cleared.
+   */
+  only(id: string, now: () => { slot: number; typed: boolean } | null): Promise<void> {
     return this.change(id, (b) => {
-      const others = Object.keys(b.slots).some((k) => Number(k) !== slot);
-      const typed = o.typed === true && b.entered !== undefined;
+      const said = now();
+      if (said === null) return null;
+      const others = Object.keys(b.slots).some((k) => Number(k) !== said.slot);
+      const typed = said.typed && b.entered !== undefined;
       if (!others && !typed) return null;
-      const kept = b.slots[slot];
+      const kept = b.slots[said.slot];
       const { entered, ...rest } = b;
       return {
-        ...{ ...rest, slots: kept === undefined ? {} : { [slot]: kept } },
+        ...{ ...rest, slots: kept === undefined ? {} : { [said.slot]: kept } },
         ...(typed || entered === undefined ? {} : { entered }),
       };
     });
   }
-  drop(id: string, slot: number): Promise<void> {
-    return this.change(id, (b) => {
-      if (b.slots[slot] === undefined) return null;
-      const slots = Object.fromEntries(Object.entries(b.slots).filter(([k]) => Number(k) !== slot));
-      return { ...b, slots };
-    });
-  }
 }
+const isEmpty = ({ slots, ...rest }: Bundle): boolean =>
+  Object.keys(slots).length === 0 && Object.keys(rest).length === 0;
 
 /** The bundle without what the owner has typed and nobody has accepted yet. */
 export function untyped(b: Bundle): Bundle {

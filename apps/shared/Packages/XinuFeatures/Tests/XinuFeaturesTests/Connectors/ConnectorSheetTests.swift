@@ -1,12 +1,12 @@
 import Foundation
 import Testing
-import XinuCards
 import XinuCardsTesting
 import XinuDemo
 import XinuProtocol
 import XinuSigning
 import XinuSync
 
+@testable import XinuCards
 @testable import XinuFeatures
 
 /// What the owner reads and chooses before a connector counts: the server, its tools, and what changed since.

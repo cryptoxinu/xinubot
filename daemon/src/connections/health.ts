@@ -12,6 +12,7 @@ import {
   allRows,
   changeRow,
   findRow,
+  isCovered,
   isRoot,
   partRows,
   rootOf,
@@ -193,9 +194,7 @@ export class Health {
     // The health of a suite is that of its parts.
     const parts = a.id !== root.id ? [] : this.#p.store().readTx((r) => partRows(r, a.id));
     const of =
-      suiteOf(stateOf(a).service) === undefined
-        ? [a]
-        : parts.filter((x) => !x.paused && stateOf(x).inForce > 0);
+      suiteOf(stateOf(a).service) === undefined ? [a] : parts.filter((x) => !x.paused && isCovered(x, root));
     for (const x of of) {
       const d = await descriptorOf(x);
       const reason = d === null ? 'not_supported' : await d.health(x, c);
@@ -210,7 +209,7 @@ export class Health {
   }
 
   /**
-   * In the transaction in which a sign-in works again: every part that was allowed goes on, and the hold of these rows
+   * In the transaction in which a sign-in works again: every part that it covers goes on, and the hold of these rows
    * ends, and no other. Gives the rows that catch up after the commit.
    */
   working(t: Tx, rootId: string): string[] {
@@ -219,7 +218,7 @@ export class Health {
     const back = [root];
     for (const part of partRows(t, rootId)) {
       const c = stateOf(part);
-      if (part.state === 'removing' || c.inForce === 0 || c.reason !== undefined) continue;
+      if (part.state === 'removing' || !isCovered(part, root) || c.reason !== undefined) continue;
       back.push(part.state === 'ok' ? part : changeRow(t, clock, part.id, { state: 'ok' }));
     }
     for (const x of back) if (!root.paused && !x.paused) this.#p.holds()?.release(t, x.id);

@@ -90,7 +90,7 @@ test('choice.other_space: moving a connection keeps one of the two at work, and 
   assert.ok(!x.told.some((y) => y.what === 'forget'));
 });
 
-for (const point of ['transfer_stored', 'transferred'])
+for (const point of ['slot_stored', 'transferred'])
   test(`choice.other_space: a kill at ${point} leaves one of the two at work, and nothing was ended`, async (t) => {
     const x = await connectionsStart(t);
     const old = await x.connect('google', x.auth.google, sam);

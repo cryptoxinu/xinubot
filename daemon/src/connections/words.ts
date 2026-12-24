@@ -16,4 +16,3 @@ export const forgotten = (name: string, removeBy: string | undefined): string =>
   `Xinu Bot has forgotten ${name}.${removeBy === undefined ? '' : ` To end it at ${name} too: ${removeBy}`}`;
 export const movedIssuer = (name: string): string =>
   `${name} changed where it signs people in. Xinu Bot stopped until you have looked.`;
-export const resuming = (name: string): string => `Resuming lets Xinu Bot read ${name} again.`;

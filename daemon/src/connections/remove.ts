@@ -6,7 +6,7 @@ import { family, settleCards } from './cards.ts';
 import { reasonOf } from './oauth.ts';
 import type { Parts } from './parts.ts';
 import { descriptorOf, suiteOf } from './registry.ts';
-import { type Access, draftOf, ownAccess, serviceOf } from './renewal.ts';
+import { type Access, draftOf, serviceOf } from './renewal.ts';
 import {
   allRows,
   changeRow,
@@ -103,8 +103,17 @@ export class Removals {
 
   /** A row that was begun and never worked goes at once, with what was typed for it. */
   async forgetNew(rootId: string): Promise<void> {
+    const store = this.#p.store();
+    const isNew = store.tx((t) => {
+      const root = findRow(t, rootId);
+      if (root === null || stateOf(root).inForce > 0) return false;
+      // Whatever is still under way for it comes to nothing from here on.
+      changeRow(t, this.#p.clock, rootId, { ends: true });
+      return true;
+    });
+    if (!isNew) return;
     await this.#p.bundles.delete(rootId);
-    this.#p.store().tx((t) => {
+    store.tx((t) => {
       const root = findRow(t, rootId);
       if (root === null || stateOf(root).inForce > 0) return;
       for (const x of family(t, root).reverse()) deleteRow(t, x);
@@ -140,7 +149,7 @@ export class Removals {
       const met = await this.#endAt(a, tokens, (x) => void (tokens = x));
       if (met === 'again' && !isLast) continue;
       try {
-        if (met === 'ended') for (const x of all) await (await descriptorOf(x))?.forget?.(x);
+        if (met !== 'left') for (const x of all) await (await descriptorOf(x))?.forget?.(x);
         await this.#p.bundles.delete(id);
       } catch (e) {
         // The secrets go before the row does, so that no secret is left which nobody knows of.
@@ -169,6 +178,8 @@ export class Removals {
     });
     const renewed = under === undefined ? null : await Promise.race([under, late]);
     if (renewed !== null) return renewed;
+    const unsaved = this.#access.unsaved(id);
+    if (unsaved !== undefined) return unsaved;
     const a = this.#p.store().readTx((r) => rowOf(r, id));
     try {
       return (await this.#p.bundles.read(id)).slots[stateOf(a).inForce]?.tokens;
@@ -198,7 +209,8 @@ export class Removals {
     if (suite === undefined ? d?.revoke === undefined : suite.revoke === undefined) return 'none';
     try {
       const bundle = await p.bundles.read(a.id);
-      let last = tokens;
+      // The helper may have been away when the removal began.
+      let last = tokens ?? bundle.slots[now.inForce]?.tokens;
       const isOver = last?.lasts !== undefined && last.at + last.lasts <= p.clock.now();
       if (last !== undefined && isOver) {
         const { q } = await serviceOf(a);
@@ -210,8 +222,8 @@ export class Removals {
         ...(last === undefined ? {} : { tokens: last }),
         ...(entries === undefined ? {} : { entries }),
       };
-      const own = ownAccess(bundle.registration, last);
-      await (suite === undefined ? d?.revoke?.(a, draftOf(slot), own) : suite.revoke?.(a, draftOf(slot)));
+      const c = draftOf(slot);
+      await (suite === undefined ? d?.revoke?.(a, c, bundle.registration) : suite.revoke?.(a, c));
       return 'ended';
     } catch (e) {
       const reason = reasonOf(e);

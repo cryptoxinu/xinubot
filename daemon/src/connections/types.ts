@@ -80,6 +80,12 @@ export interface Credentials {
   claims(): JsonObject | null;
 }
 
+/** What a `revoke` gets. */
+export interface LastCredentials extends Credentials {
+  /** What the access is renewed with. Unlike the access token it does not run out by itself. */
+  refresh(): string | undefined;
+}
+
 export interface OAuthRequest {
   use?: Use;
   scopes?: string[];
@@ -87,6 +93,8 @@ export interface OAuthRequest {
   resource?: string;
   /** The server says that it sends `iss` (rule 7). */
   issAdvertised?: boolean;
+  /** Another way in which this provider may write itself in the id token. */
+  issuerInToken?: string;
   /** Else the registration comes from the guide. */
   client?: { kind: 'metadata_document'; url: string } | { kind: 'dynamic' } | { kind: 'own_app' };
   /** Of a provider whose addresses are published; without them they are read from the metadata of `issuer`. */
@@ -128,11 +136,6 @@ export type Allowed = 'yes' | 'no' | 'unknown';
 export type Group = 'mail' | 'calendar' | 'chat' | 'files' | 'apple' | 'models' | 'other';
 
 /** One service. A connector registers one of these and has no screen of its own (R-098). */
-/** The registration of this program at one service, and the token that outlives the others. */
-export interface OwnAccess {
-  registration?: Record<string, string>;
-  refresh?: string;
-}
 export interface ConnectionDescriptor {
   id: string;
   name: string;
@@ -154,14 +157,15 @@ export interface ConnectionDescriptor {
   keyPage?: string;
   entries?: Entry[];
   oauth?(a: Account, use: Use): OAuthRequest;
-  granted?(a: Account, c: Credentials, scopes: string[] | null): Promise<Allowed>;
+  /** `use`: what was asked for. With `read_write` the answer is `yes` only when the part may write too. */
+  granted?(a: Account, c: Credentials, scopes: string[] | null, use: Use): Promise<Allowed>;
   identity?(a: Account, c: Credentials): Promise<Identity | null>;
   proof(a: Account, c: Credentials): Promise<Proof>;
   health(a: Account, c: Credentials): Promise<ConnectionReason | null>;
   catchUp?(a: Account): Promise<void>;
   ownStep?(a: Account, c: Credentials, step: number): Promise<{ url?: string; missing?: string }>;
-  /** Ends the access at the service. `own`: what a service that knows each program by itself wants to see with it. */
-  revoke?(a: Account, c: Credentials, own: OwnAccess): Promise<void>;
+  /** Ends the access at the service. `registration`: of this program, for a service that wants to see it too. */
+  revoke?(a: Account, c: LastCredentials, registration?: Record<string, string>): Promise<void>;
   stop?(a: Account, reason: string): Promise<void>;
   forget?(a: Account): Promise<void>;
   choices?(a: Account): Promise<{ id: string; title: string; kind: string }[]>;
@@ -189,7 +193,11 @@ export interface Suite {
   /** Issuer, addresses and the scopes that say who it is. What a part reads, the part adds. */
   oauth(a: Account): OAuthRequest;
   identity(a: Account, c: Credentials): Promise<Identity>;
-  revoke?(a: Account, c: Credentials): Promise<void>;
+  revoke?(a: Account, c: LastCredentials): Promise<void>;
+  /** Said on the sheet until an account of it works, for what the owner meets at the first sign-in. */
+  note?: string;
+  /** Said after Work was chosen, until an account of it works there: whom it may need first. */
+  workNote?: string;
 }
 
 export type SetupStep = { say: string } &

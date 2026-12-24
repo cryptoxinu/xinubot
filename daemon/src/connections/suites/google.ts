@@ -1,5 +1,6 @@
 import { ConnectionError } from '../oauth.ts';
 import type { AskService, OAuthRequest, Suite } from '../types.ts';
+import { hinted } from './hint.ts';
 
 /** The addresses that Google publishes at `accounts.google.com/.well-known/openid-configuration`. */
 export const GOOGLE = {
@@ -11,14 +12,16 @@ export const GOOGLE = {
 
 /**
  * An installed program cannot ask for a little more: it asks for everything again. `consent` makes Google hand out a
- * refresh token each time, and the owner can untick single boxes.
+ * refresh token each time, and the owner can untick single boxes. `select_account` makes it ask which account it is,
+ * though the browser may be signed in with one.
  */
 export const googleRequest: OAuthRequest = {
   issuer: GOOGLE.issuer,
   issAdvertised: true,
+  issuerInToken: 'accounts.google.com',
   endpoints: { authorize: GOOGLE.authorize, token: GOOGLE.token },
   scopes: ['openid', 'email'],
-  extra: { access_type: 'offline', prompt: 'consent' },
+  extra: { access_type: 'offline', prompt: 'consent select_account' },
   loopbackHost: '127.0.0.1',
   client: { kind: 'own_app' },
 };
@@ -31,7 +34,8 @@ export const googleSuite = (ask: () => AskService): Suite => ({
   registration: 'google',
   redirect: 'loopback',
   removeBy: 'open myaccount.google.com, then Security, then your connections, and choose Xinu Bot.',
-  oauth: () => googleRequest,
+  note: 'Google will warn that it has not checked this app. It is your own. Press “Advanced”, then “Go to Xinu Bot”.',
+  oauth: (a) => hinted(googleRequest, a),
   identity(_a, c) {
     const { sub, email, hd } = c.claims() ?? {};
     if (typeof sub !== 'string' || typeof email !== 'string')
@@ -45,8 +49,9 @@ export const googleSuite = (ask: () => AskService): Suite => ({
   },
   /** It ends every access that this program has to the account, so the worker asks first whether another row needs it. */
   async revoke(_a, c) {
-    const { status } = await ask()({ url: GOOGLE.revoke, form: { token: await c.token() } });
-    // A token that Google does not know any more is one that has ended.
+    const token = c.refresh() ?? (await c.token());
+    const { status } = await ask()({ url: GOOGLE.revoke, form: { token } });
+    // A refresh token that Google does not know any more is one that has ended. An access token may only be too old.
     if (status !== 200 && status !== 400) throw new ConnectionError('server_unreachable');
   },
 });

@@ -8,7 +8,7 @@ import type {
   ConnectionDescriptor,
   ConnectionReason,
   Credentials,
-  OwnAccess,
+  LastCredentials,
 } from '../connections/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
@@ -252,11 +252,11 @@ export class McpHub implements DeferredSource, HubPart {
   }
 
   /** By RFC 7009: first the token that brings new ones, and then the one in use. */
-  async revoke(s: Server, c: Credentials, own: OwnAccess): Promise<void> {
+  async revoke(s: Server, c: LastCredentials, registration?: Record<string, string>): Promise<void> {
     const { definition, signIn } = s;
     if (signIn?.revocation === undefined || definition.kind !== 'remote') return;
     const { revocation: url } = signIn;
-    const { client_id: known, client_secret: secret } = own.registration ?? {};
+    const { client_id: known, client_secret: secret } = registration ?? {};
     const id = definition.oauth?.clientId ?? known;
     const end = async (token: string, hint: string): Promise<boolean> => {
       const form = {
@@ -266,7 +266,7 @@ export class McpHub implements DeferredSource, HubPart {
       };
       return (await this.#p.connections().ask({ url, form })).status === 200;
     };
-    const { refresh } = own;
+    const refresh = c.refresh();
     if (refresh !== undefined && !(await end(refresh, 'refresh_token')))
       throw new ConnectionError('server_unreachable');
     // An issuer need not end this one by itself: without the other it is over soon anyway.

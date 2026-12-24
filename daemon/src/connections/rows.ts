@@ -71,6 +71,10 @@ export type RowPatch = Partial<
   connection?: { [K in keyof ConnectionState]?: ConnectionState[K] | undefined };
 };
 
+/** Whether the sign-in in force allows this part. One that was allowed by a sign-in before that has its number. */
+export const isCovered = (part: Account, root: Account): boolean =>
+  stateOf(part).inForce > 0 && stateOf(part).inForce === stateOf(root).inForce;
+
 /** Begun, and never connected. */
 export const isUnfinished = (a: Account): boolean =>
   a.connection !== null && a.state === 'needs_sign_in' && a.connection.inForce === 0;

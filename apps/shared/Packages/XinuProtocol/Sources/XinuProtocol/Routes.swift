@@ -2297,6 +2297,7 @@ public struct ServiceView: Codable, Sendable, Equatable {
   public var signInLasts: Int?
   public var available: Bool
   public var note: String?
+  public var workNote: String?
   public var signIn: SignIn?
   public var redirect: Redirect?
   public var can: ConnectionCan?
@@ -2305,7 +2306,7 @@ public struct ServiceView: Codable, Sendable, Equatable {
   public var keyPage: String?
   public var guide: ServiceGuide?
 
-  public init(id: String, name: String, aliases: [String], group: String, route: String, setup: Setup, minutes: Int? = nil, place: String? = nil, signInLasts: Int? = nil, available: Bool, note: String? = nil, signIn: SignIn? = nil, redirect: Redirect? = nil, can: ConnectionCan? = nil, parts: [ServicePart]? = nil, entries: [ServiceEntry]? = nil, keyPage: String? = nil, guide: ServiceGuide? = nil) {
+  public init(id: String, name: String, aliases: [String], group: String, route: String, setup: Setup, minutes: Int? = nil, place: String? = nil, signInLasts: Int? = nil, available: Bool, note: String? = nil, workNote: String? = nil, signIn: SignIn? = nil, redirect: Redirect? = nil, can: ConnectionCan? = nil, parts: [ServicePart]? = nil, entries: [ServiceEntry]? = nil, keyPage: String? = nil, guide: ServiceGuide? = nil) {
     self.id = id
     self.name = name
     self.aliases = aliases
@@ -2317,6 +2318,7 @@ public struct ServiceView: Codable, Sendable, Equatable {
     self.signInLasts = signInLasts
     self.available = available
     self.note = note
+    self.workNote = workNote
     self.signIn = signIn
     self.redirect = redirect
     self.can = can

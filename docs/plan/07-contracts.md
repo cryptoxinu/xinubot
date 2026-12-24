@@ -1864,7 +1864,7 @@ Each is added to the schema by its lane, not before.
 | `McpHub` | port `mcpHub` | `search`, `resolve`, `precheck` (L05's `DeferredSource`), `servers({bot, space})`, `directory(list)`, and what L36a's registry calls: `begin`, `prove`, `health`, `catchUp`, `stop`, `forget`, `revoke` |
 | `McpHub.directory(() => readonly Listed[])` | L36b, in `wire` | The services of our own list. `Listed` is `{entry, group, signIn: 'oauth' or 'key', server, aliases?, note?, can?, keyPage?, removeBy?, signInLasts?}`; the service id of the row is the id of the entry. An issuer that differs from the entry's is `issuer_changed`, and no other address is tried |
 | `ConnectionSource.begin(definition, {service, space, label?})` | L36a | What was pasted, read before the row is made; null for a service of our own list. Gives `config`, `made(t, a)` and `undo()` |
-| `ConnectionDescriptor.waits(r, a)`, `settings(a)`, `revoke(a, c, own)` | L36a | The change that waits; the key of the rules; the end of an access, with `own: {registration?, refresh?}` |
+| `ConnectionDescriptor.waits(r, a)`, `settings(a)`, `revoke(a, c, registration)` | L36a | The change that waits; the key of the rules; the end of an access, with the registration of this program for a service that wants to see it |
 | `PolicyChanges.offer(t, about, items)`, `offered(r, about)` | L06 | One change for each thing, renewed when what it says changes and taken away with an empty list. "Not now" holds for a day |
 | `ChangeRule.words(r, item, all)` | L06 | Lines that stand indented below the item, in the text that is signed |
 | `ToolWait {needs: 'sign_in', accountId}` | L05 | A call that waits for the sign-in of one account and goes on with it |

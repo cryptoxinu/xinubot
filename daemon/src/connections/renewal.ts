@@ -10,9 +10,9 @@ import { allRows, changeRow, findRow, gone, isRoot, rootOf, rowOf, stateOf } fro
 import type {
   Account,
   ConnectionReason,
+  LastCredentials,
   Credentials,
   OAuthRequest,
-  OwnAccess,
   SignInLasts,
   Slot,
   Tokens,
@@ -30,6 +30,14 @@ interface Held {
   /** On `clock.elapsed()`; null: it does not end. */
   until: number | null;
 }
+/** What a renewal brought and the Keychain has not taken yet. */
+interface Unsaved {
+  slot: number;
+  tokens: Tokens;
+  lasts: SignInLasts | undefined;
+  /** The refresh token is a new one, and the one in the Keychain may be spent. */
+  isNew: boolean;
+}
 /** What a renewal has brought. `kept`: it is in the bundle, and not of a row that is going. */
 export interface Renewed {
   tokens: Tokens;
@@ -37,21 +45,17 @@ export interface Renewed {
 }
 
 /** Credentials that are being tried and are stored nowhere yet. */
-export function draftOf(slot: Slot): Credentials {
+export function draftOf(slot: Slot): LastCredentials {
   return {
     token: () =>
       slot.tokens === undefined
         ? Promise.reject(new ConnectionError('key_missing'))
         : Promise.resolve(slot.tokens.access),
     entry: (name) => slot.entries?.[name],
+    refresh: () => slot.tokens?.refresh,
     claims: (): JsonObject | null => claimsOf(slot.tokens?.id),
   };
 }
-
-export const ownAccess = (registration?: Record<string, string>, tokens?: Tokens): OwnAccess => ({
-  ...(registration === undefined ? {} : { registration }),
-  ...(tokens?.refresh === undefined ? {} : { refresh: tokens.refresh }),
-});
 
 /** Which service a row stands for, whether as a suite or by itself: its consent, and how long a sign-in lasts there. */
 export async function serviceOf(
@@ -74,6 +78,7 @@ export class Access {
   readonly #p: Parts;
   readonly #held = new Map<string, Held>();
   readonly #renewals = new Map<string, Promise<Renewed>>();
+  readonly #unsaved = new Map<string, Unsaved>();
   readonly #addresses = new Map<string, { authorize: string; token: string; register?: string }>();
   /** Told of a renewal that failed. */
   onFailed: (rootId: string, reason: ConnectionReason) => void = () => undefined;
@@ -106,6 +111,11 @@ export class Access {
   /** Forgets what this process holds, so that the next use reads the bundle. */
   forget(rootId: string): void {
     this.#held.delete(rootId);
+    this.#unsaved.delete(rootId);
+  }
+  /** Tokens newer than those in the bundle. */
+  unsaved(rootId: string): Tokens | undefined {
+    return this.#unsaved.get(rootId)?.tokens;
   }
 
   /** The row must work now: one that is paused, going or signed out gives nothing. `look`: to find out how it is. */
@@ -185,6 +195,8 @@ export class Access {
 
   async #renew(rootId: string): Promise<Renewed> {
     const p = this.#p;
+    // Nothing is renewed from a token that only this process knows.
+    await this.#save(rootId);
     const root = p.store().readTx((r) => rowOf(r, rootId));
     const { inForce } = stateOf(root);
     const bundle = await p.bundles.read(rootId);
@@ -195,20 +207,41 @@ export class Access {
     const began = p.clock.elapsed();
     const tokens = await p.tokens.renew(client, q, last);
     FAULT: fault('token_renewed');
-    // Into the slot it came from, before anybody uses it: a service that gives a new refresh token ends the old one.
-    let kept = false;
-    await p.bundles.change(rootId, (b) => {
-      const now = p.store().readTx((r) => findRow(r, rootId));
-      if (now === null || now.state === 'removing' || stateOf(now).inForce !== inForce) return null;
+    this.#unsaved.set(rootId, { slot: inForce, tokens, lasts, isNew: tokens.refresh !== last.refresh });
+    let kept: boolean;
+    try {
+      kept = await this.#save(rootId);
+    } catch (e) {
+      // It holds all the same. The job of each minute stores it, for the one in the Keychain may be spent.
+      p.log().error('connections.token_kept', e, { account: rootId });
       kept = true;
-      return { ...b, slots: { ...b.slots, [inForce]: { ...b.slots[inForce], tokens } } };
-    });
+    }
     if (!kept) return { tokens, kept };
-    FAULT: fault('token_stored');
     const until = tokens.lasts === undefined ? null : began + tokens.lasts;
     this.#held.set(rootId, { slot: inForce, slots: { ...bundle.slots[inForce], tokens }, until });
-    if (tokens.refresh !== last.refresh) this.#moved(rootId, inForce, tokens, lasts);
     return { tokens, kept };
+  }
+
+  /**
+   * Into the slot it came from, and before anybody uses it when the Keychain answers: a service that gives a new refresh
+   * token ends the old one. False: the row is going, or has another slot in force.
+   */
+  async #save(rootId: string): Promise<boolean> {
+    const fresh = this.#unsaved.get(rootId);
+    if (fresh === undefined) return true;
+    const { slot, tokens, lasts, isNew } = fresh;
+    let kept = false;
+    await this.#p.bundles.change(rootId, (b) => {
+      const now = this.#p.store().readTx((r) => findRow(r, rootId));
+      if (now === null || now.state === 'removing' || stateOf(now).inForce !== slot) return null;
+      kept = true;
+      return { ...b, slots: { ...b.slots, [slot]: { ...b.slots[slot], tokens } } };
+    });
+    if (this.#unsaved.get(rootId) === fresh) this.#unsaved.delete(rootId);
+    if (!kept) return false;
+    FAULT: fault('token_stored');
+    if (isNew) this.#moved(rootId, slot, tokens, lasts);
+    return true;
   }
 
   /** A new refresh token begins its time anew (rule 21). */
@@ -228,6 +261,10 @@ export class Access {
 
   /** Every token that ends soon. A paused row is left alone (rule 25). */
   async renewDue(): Promise<void> {
+    for (const id of [...this.#unsaved.keys()])
+      await this.#save(id).catch((e: unknown) =>
+        this.#p.log().error('connections.token_kept', e, { account: id }),
+      );
     // While Xinu Bot as a whole is paused nothing goes out, and the first use after it renews.
     const rows = this.#p.store().readTx((r) => (isPaused(r) ? [] : allRows(r)));
     for (const a of rows) {

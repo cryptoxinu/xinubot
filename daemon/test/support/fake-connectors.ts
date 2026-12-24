@@ -91,8 +91,9 @@ export function registerFakes(ask: AskService, { told, waits }: { told: Told[]; 
       oauth: (_a, use) => ({
         scopes: [scope, ...(use === 'read_write' ? [`${name.toLowerCase()}.write`] : [])],
       }),
-      async granted(_a, c, scopes) {
-        if (scopes !== null) return scopes.includes(scope) ? 'yes' : 'no';
+      async granted(_a, c, scopes, use) {
+        const wanted = [scope, ...(use === 'read_write' ? [`${name.toLowerCase()}.write`] : [])];
+        if (scopes !== null) return wanted.every((x) => scopes.includes(x)) ? 'yes' : 'no';
         const said = await met(() => reading(ask, c, suite, scope));
         return said === null ? 'yes' : said === 'more_access_needed' ? 'no' : 'unknown';
       },

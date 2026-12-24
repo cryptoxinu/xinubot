@@ -104,9 +104,10 @@ export function connectionsModule(o: {
           registerConnectGuard(RESTORE_GUARD, () => 'restore_not_proven');
       });
     },
-    async work() {
+    async work({ log }) {
       await made?.port.repair();
-      await made?.access.renewDue();
+      // Not waited for: a service that hangs would switch this module off, and with it every pause and removal.
+      made?.access.renewDue().catch((e: unknown) => log.error('connections.renew', e, {}));
     },
     stop() {
       made?.flow.stop();

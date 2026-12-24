@@ -1,5 +1,6 @@
 import type { AccountAnswer, AccountRequest, AccountsAnswer, SetupRow } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { SPACES } from '../bots/names.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import type { Bundles } from './bundle.ts';
@@ -74,6 +75,7 @@ export interface SignInParts {
 export class Connections {
   readonly #p: Parts;
   readonly #o: SignInParts;
+  #repair: Promise<void> | null = null;
 
   constructor(p: Parts, o: SignInParts) {
     [this.#p, this.#o] = [p, o];
@@ -163,6 +165,7 @@ export class Connections {
   /** Before the transaction of the route: what has to be looked at is looked at, and nothing is stored. */
   async prepare(q: AccountRequest): Promise<Begun | null> {
     const { definition = null, service, space, label, parts, suite } = q;
+    checkSpace(space);
     if (definition === null) {
       if (suite !== undefined || suiteOf(service) !== undefined) return null;
     } else if (parts !== undefined || suite !== undefined)
@@ -189,6 +192,7 @@ export class Connections {
   create(t: Tx, q: AccountRequest, begun: Begun | null = null): string[] {
     const { service, space, parts, suite } = q;
     if (begun !== null) return [this.#beginWith(t, begun, q)];
+    checkSpace(space);
     if (suite !== undefined) return this.#addPart(t, rowOf(t, suite), service, space);
     this.#o.flow.guard(space, service);
     const whole = suiteOf(service);
@@ -356,15 +360,27 @@ export class Connections {
 
   // At a start, and every hour.
 
-  /** What a crash can have left (rules 24, 26 and 49), before anything else runs. */
-  async repair(): Promise<void> {
+  /**
+   * What a crash can have left (rules 24, 26 and 49), before anything else runs. One at a time: a start that took too
+   * long is tried again while the first one still waits for the helper.
+   */
+  repair(): Promise<void> {
+    this.#repair ??= this.#putInOrder().finally(() => (this.#repair = null));
+    return this.#repair;
+  }
+  async #putInOrder(): Promise<void> {
     this.#o.removals.resume();
-    for (const a of this.#p.store().readTx(allRows)) {
-      const c = a.connection;
-      if (c === null || !isRoot(a) || a.state === 'removing' || c.slotsUnknown === true) continue;
+    const store = this.#p.store();
+    for (const a of store.readTx(allRows)) {
+      if (a.connection === null || !isRoot(a)) continue;
       try {
-        // A guide goes on with what was typed for it, and so does a first try.
-        await this.#o.bundles.only(a.id, c.inForce, { typed: c.guide === undefined && c.inForce > 0 });
+        await this.#o.bundles.only(a.id, () => {
+          const now = store.readTx((r) => findRow(r, a.id));
+          if (now === null || now.state === 'removing') return null;
+          const { inForce, guide, slotsUnknown } = stateOf(now);
+          // A guide goes on with what was typed for it, and so does a first try.
+          return slotsUnknown === true ? null : { slot: inForce, typed: guide === undefined && inForce > 0 };
+        });
       } catch (e) {
         this.#p.log().error('connections.repair', e, { account: a.id });
       }
@@ -381,7 +397,9 @@ export class Connections {
         isUnfinished(a) &&
         clock.now() - stateOf(a).since >= UNFINISHED_MS &&
         // The parts of a try leave with it, and not before it.
-        (isRoot(a) || stateOf(rootOf(t, a)).inForce > 0);
+        (isRoot(a) || stateOf(rootOf(t, a)).inForce > 0) &&
+        // The owner is at it now, whatever the clock says.
+        this.#o.flow.shown(rootOf(t, a).id) === null;
       return allRows(t).filter(isOld);
     });
     for (const a of old) {
@@ -412,4 +430,9 @@ function unlessEnded<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
     if (signal.aborted) end();
     else signal.addEventListener('abort', end);
   });
+}
+
+function checkSpace(space: string): void {
+  if (!SPACES.some((s) => s === space))
+    throw new XinuError('invalid_argument', 'there is no such space', { field: 'space' });
 }

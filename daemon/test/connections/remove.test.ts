@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type ConnectionsTest, connectionsStart } from '../support/connections-start.ts';
+import { XinuError } from '../../src/errors.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { until } from '../support/model-lab.ts';
 
@@ -30,6 +31,33 @@ test('remove.revoke: a service without a way to end it is named to the owner', a
   await until('it is gone', () => x.row(v.id)['id'] === undefined);
   assert.match(noticed(x), /^"Xinu Bot has forgotten Microsoft 365\. To end it at Microsoft 365 too: /);
   assert.equal(x.keychain.secrets.size, 0);
+  // Its connectors let go of what they kept for it, as with a service that can be told.
+  assert.equal(x.told.filter((y) => y.what === 'forget').length, 2);
+});
+
+test('remove.helper_away: a Keychain that does not answer at first costs one try, and the access still ends', async (t) => {
+  const x = await connectionsStart(t);
+  const v = await x.connect('google', x.auth.google, sam);
+  let isAway = true;
+  x.keychain.meets = () =>
+    isAway ? Promise.reject(new XinuError('tool_failed', 'Xinu Host does not answer')) : Promise.resolve();
+  await x.route('DELETE /accounts/{id}', { params: { id: v.id } });
+  await until('it waits for the next try', () => x.clock.due.includes(MINUTE));
+  isAway = false;
+  await x.clock.advance(MINUTE);
+  await until('it is gone', () => x.row(v.id)['id'] === undefined);
+  assert.deepEqual([x.auth.google.alive(sam).length, x.auth.google.count.revocations], [0, 1]);
+  assert.equal(x.keychain.secrets.size, 0);
+});
+
+test('remove.clock: Google is told with what does not run out, whatever the clock of this Mac says', async (t) => {
+  const x = await connectionsStart(t);
+  const v = await x.connect('google', x.auth.google, sam);
+  // The access is over at Google, and this Mac does not know it.
+  x.auth.google.expire();
+  await x.route('DELETE /accounts/{id}', { params: { id: v.id } });
+  await until('it is gone', () => x.row(v.id)['id'] === undefined);
+  assert.equal(x.auth.google.alive(sam).length, 0);
 });
 
 test('remove.offline: after a day without an answer the secret goes, and the owner reads how to end the rest', async (t) => {

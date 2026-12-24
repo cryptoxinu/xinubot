@@ -146,6 +146,8 @@ export class Views {
   /** Every service that this build can connect. A suite is one of them, and its parts are none. */
   services(r: Reader): ServiceView[] {
     const rows = allRows(r);
+    const has = (service: string, space?: string): boolean =>
+      rows.some((a) => isConnected(a) && stateOf(a).service === service && (space ?? a.space) === a.space);
     return [
       ...allSuites().map((s): ServiceView => ({
         ...{
@@ -164,6 +166,9 @@ export class Views {
         },
         parts: partsOf(s.id).map((d) => ({ id: d.id, name: d.name, can: d.can })),
         ...(s.signInLasts === undefined ? {} : { signInLasts: s.signInLasts.days }),
+        // Whoever has an account of it has met what these two announce.
+        ...(s.note === undefined || has(s.id) ? {} : { note: s.note }),
+        ...(s.workNote === undefined || has(s.id, 'work') ? {} : { workNote: s.workNote }),
       })),
       ...offered().map((d) => this.#serviceOf(d, rows)),
     ];
@@ -213,12 +218,14 @@ function setupOf(
   const isDone =
     g.serves === 'several_accounts' &&
     rows.some((a) => {
-      const { service, inForce } = stateOf(a);
-      if (!isRoot(a) || a.state === 'removing' || inForce === 0) return false;
+      const { service } = stateOf(a);
+      if (!isConnected(a)) return false;
       return (suiteOf(service)?.registration ?? descriptorNamed(service)?.registration) === g.id;
     });
   return { setup: isDone ? 'done' : 'once', minutes: g.minutes, place: g.place, guide: viewOfGuide(g) };
 }
+
+const isConnected = (a: Account): boolean => isRoot(a) && a.state !== 'removing' && stateOf(a).inForce > 0;
 
 const lastSync = (rows: readonly Account[]): number =>
   Math.max(0, ...rows.map((a) => stateOf(a).lastSync ?? 0));

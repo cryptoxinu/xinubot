@@ -42,7 +42,7 @@
       fileprivate var choice: (id: String, row: AccountId)?
       fileprivate var count = 0
 
-      fileprivate mutating func next() -> Int {
+      mutating func next() -> Int {
         count += 1
         return count
       }

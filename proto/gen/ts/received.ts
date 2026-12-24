@@ -2555,6 +2555,7 @@ export interface ServiceView {
   signInLasts?: number;
   available: boolean;
   note?: string;
+  workNote?: string;
   signIn?: "oauth" | "key" | "code" | "mac_permission" | "live_view" | "none" | "unknown";
   redirect?: "app_scheme" | "loopback" | "unknown";
   can?: ConnectionCan;
