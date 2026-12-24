@@ -12,6 +12,7 @@ import { factsOf, fakeTool, words } from '../../support/tool-start.ts';
 import { typed } from '../../support/temp-store.ts';
 import { until } from '../../support/model-lab.ts';
 import type { Step } from '../../support/plan-daemon.ts';
+import { filler } from '../../support/loop-lab.ts';
 import {
   type ProbeSession,
   answers,
@@ -227,4 +228,25 @@ test('audit N13: a private result is allowed for a provider signed as not traini
     `the provider_entry is signed trains:no, so a private read is allowed; got ${state}`,
   );
   assert.equal(vault.ran.length, 1);
+});
+
+// N25 (LN-17): a history grown past the between-turns threshold is shortened by L05's compactor before the plan
+// child starts, so the handover carries a summarized opening — not the whole raw transcript cut only by characters.
+// The native lane does this inside its own loop; without the worker wiring the plan lane never compacts (goes RED).
+test('N25: an over-long history is compacted before the plan lane starts', async (t) => {
+  const d = await planDaemon(t, [answers('ok')]);
+  const thread = await d.thread();
+  // Each message is ~12k tokens of the estimate; a handful carries the stored history well past betweenTurns (40k).
+  for (let n = 1; n <= 6; n++) {
+    const state = await d.ask(thread, `turn ${n}: ${filler(12_000, `q${n}`)}`);
+    assert.equal(state, 'succeeded', `turn ${n}: ${d.lines.slice(-8).join('')}`);
+  }
+  // A compaction session was opened for this thread: proof the compactor ran before a plan start, not a bare char-cut.
+  const reasons = d
+    .rows('SELECT reason FROM sessions WHERE thread_id = ? ORDER BY id', thread)
+    .map((r) => String(r['reason']));
+  assert.ok(reasons.includes('compaction'), `expected a compaction session; got [${reasons.join(', ')}]`);
+  // The compaction session is marked as coming from the one before it (ruling 2 / L05 bookkeeping).
+  const made = d.rows("SELECT compacted_from FROM sessions WHERE thread_id = ? AND reason = 'compaction'", thread);
+  assert.ok(made[0]?.['compacted_from'] != null, 'the compaction session records which session it shortened');
 });

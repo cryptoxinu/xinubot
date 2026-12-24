@@ -41,6 +41,17 @@ export interface WorkerParts extends OpeningParts {
   choice: () => ModelChoice | null;
   newId: (p: IdPrefix) => string;
   citations?: () => Pick<Citations, 'load' | 'render'> | null;
+  /**
+   * Shortens an over-long history with L05's compactor before the plan (`runtime`) lane starts, so the child's handover
+   * carries summarized notes rather than a mere char-cut (N25/LN-17). Only the plan lane is compacted here; the native
+   * lane compacts inside its own loop. Returns the new session and history, or null to keep what was loaded. Absent in
+   * builds (and tests) that do not wire it.
+   */
+  compact?: (
+    ctx: RunContext,
+    session: Session,
+    history: Entry[],
+  ) => Promise<{ session: Session; history: Entry[] } | null>;
 }
 
 /** Runs the turns of a run on the runtime of its lane, and shows and stores what comes of them. */
@@ -87,12 +98,20 @@ export class Worker implements RunWorker {
       .catch((e: unknown) => log().error('runtime.citations', e));
 
     let session = await this.#session(ctx);
-    const history = await contexts.load(session, run.id).catch(async (e: unknown) => {
+    let history = await contexts.load(session, run.id).catch(async (e: unknown) => {
       if (!isGone(e)) throw e;
       session = await this.#open(ctx, 'purge', null);
       return contexts.load(session, run.id);
     });
     if (ctx.resumed?.by === 'crash') screen?.repair(await contexts.said(run.id));
+
+    // Before the plan lane starts, shorten a history that has grown too long, so the child's handover carries
+    // summarized notes rather than a raw char-cut (N25/LN-17). A compaction session inherits the old one's `fromSeq`,
+    // so unread input the reader later picks up is unaffected. Null keeps what was loaded.
+    if (run.lane === 'runtime' && this.#p.compact !== undefined) {
+      const made = await this.#p.compact(ctx, session, history);
+      if (made !== null) ({ session, history } = made);
+    }
 
     const progress = new Progress(clock, log, (line) =>
       ctx.commit((t) =>

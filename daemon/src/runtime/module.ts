@@ -7,6 +7,7 @@ import { wireTools } from '../tools/wire.ts';
 import { Contexts } from './context.ts';
 import { NativeRuntime } from './native.ts';
 import { noteReader } from './pictures.ts';
+import { planCompactor } from './plan-compaction.ts';
 import { Planner } from './planner.ts';
 import { mountRoutes } from './routes.ts';
 import { contextPolicy } from './provider-check.ts';
@@ -101,10 +102,19 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           },
         }),
       );
+      // Shortens an over-long history with L05's compactor before the plan lane starts (N25/LN-17). Built from the
+      // same parts the native runtime compacts with, so a plan turn is cut exactly as a native one is.
+      const compact = planCompactor({
+        ...{ ...common, tools },
+        client: () => h.port('modelClient'),
+        allowed: () => h.port('allowedChain'),
+        resolveModels,
+      });
       h.provide(
         'worker',
         new Worker({
           ...common,
+          compact,
           handlers: new TurnHandlers({ clock, log, store }),
           need: (module) => h.need(module),
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
