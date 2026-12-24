@@ -8,7 +8,7 @@
  *
  * Docs read 2026-12-23 (code.claude.com/docs/en/agent-sdk/typescript): `query({ prompt, options })` where a streaming
  * `AsyncIterable<SDKUserMessage>` prompt is streaming-input mode; `createSdkMcpServer`/`tool`; `canUseTool`;
- * `includePartialMessages`; `systemPrompt` string replaces the built-in prompt; `settingSources: []`; `setModel`;
+ * `includePartialMessages`; `systemPrompt` string replaces the built-in prompt; `settingSources: []`;
  * `interrupt`. Each Xinu MCP tool is given its own flat `{ op, …fields }` input shape, built from its `inputSchema`,
  * so the child sees the real operations and fields rather than a blind wrapper (N5).
  */
@@ -55,7 +55,6 @@ interface SdkInitRaw {
 interface SdkQuery extends AsyncIterable<SdkMessage> {
   initializationResult(): Promise<SdkInitRaw>;
   interrupt(): Promise<unknown>;
-  setModel(model: string | undefined): Promise<unknown>;
   close?(): void;
 }
 
@@ -207,7 +206,6 @@ export async function createSdkTransport(entry: string): Promise<SubscriptionTra
           };
         },
         interrupt: async () => void (await q.interrupt()),
-        setModel: async (m) => void (await q.setModel(m)),
         close: async () => {
           inbox.push(null);
           wakeUp();

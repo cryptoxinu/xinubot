@@ -210,7 +210,6 @@ export interface SubscriptionSession {
   /** The early readiness check (account, models), resolved before the first message goes out (LN-2). */
   initializationResult(): Promise<SdkInitResult>;
   interrupt(): Promise<void>;
-  setModel(model: string | undefined): Promise<void>;
   close(): Promise<void>;
 }
 export interface SubscriptionTransport {

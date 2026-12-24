@@ -74,7 +74,6 @@ export class ProbeSession implements SubscriptionSession {
   readonly pushed: SdkUserMessage[] = [];
   interrupts = 0;
   closed = false;
-  readonly setModelCalls: (string | undefined)[] = [];
   readonly #inbox: (SdkUserMessage | null)[] = [];
   #wake: ((m: SdkUserMessage | null) => void) | null = null;
   readonly #closeWake: (() => void)[] = [];
@@ -131,10 +130,6 @@ export class ProbeSession implements SubscriptionSession {
   // transport, which can vary the account, not this whole-daemon probe.
   initializationResult(): Promise<SdkInitResult> {
     return Promise.resolve({ account: { uuid: 'probe-acct', email: 'owner@example.test' } });
-  }
-  setModel(model: string | undefined): Promise<void> {
-    this.setModelCalls.push(model);
-    return Promise.resolve();
   }
   close(): Promise<void> {
     this.closed = true;

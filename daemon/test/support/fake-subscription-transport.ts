@@ -1,7 +1,7 @@
 /**
  * A hermetic stand-in for the Claude Agent SDK seam (`SubscriptionTransport`). No SDK, no child process, no network: a
  * test scripts the init message and, for each pushed user message, the messages the turn emits. It records the lockdown
- * options, the pushed user messages, and the interrupt/setModel/close calls, so the runtime's behaviour can be checked
+ * options, the pushed user messages, and the interrupt/close calls, so the runtime's behaviour can be checked
  * end to end.
  *
  * It is made to behave as the real program was measured to (spike/L39, audit round C), so the lane's real behaviour is
@@ -49,7 +49,6 @@ const DEFAULT_ACCOUNT: SdkAccount = { uuid: 'acct-1', email: 'owner@example.test
 export class FakeSession implements SubscriptionSession {
   readonly pushed: SdkUserMessage[] = [];
   interrupts = 0;
-  setModelCalls: (string | undefined)[] = [];
   closed = false;
   /** The paths this session wrote to disk when `persistToDisk` is on, so a test can check they are cleaned up (LN-10). */
   readonly wrote: string[] = [];
@@ -142,11 +141,6 @@ export class FakeSession implements SubscriptionSession {
 
   interrupt(): Promise<void> {
     this.interrupts += 1;
-    return Promise.resolve();
-  }
-
-  setModel(model: string | undefined): Promise<void> {
-    this.setModelCalls.push(model);
     return Promise.resolve();
   }
 

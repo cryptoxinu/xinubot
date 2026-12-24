@@ -130,8 +130,6 @@ export interface RuntimeDeps {
   idleMs?: number | undefined;
   /** Char budget for the handover record. Default 120k. */
   handoverMaxChars?: number | undefined;
-  /** Persists the session identity (session.json) for observability; optional. */
-  onSession?: ((s: SessionState) => void) | undefined;
 }
 
 const DEFAULT_HANDOVER_CHARS = 120_000;
@@ -472,7 +470,6 @@ export class ClaudePlanRuntime implements AgentRuntime {
     await this.#closeSession();
     await this.#openSession(ctx);
     this.#identity = want;
-    this.#deps.onSession?.(want);
     return {
       handover: buildHandover(spec.history, {
         now: this.#deps.clock.now(),
@@ -1161,10 +1158,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       return;
     }
     turn.blob = blob.sha256;
-    if (this.#identity !== null) {
-      this.#identity = { ...this.#identity, lastStepTold: stepId };
-      this.#deps.onSession?.(this.#identity);
-    }
+    if (this.#identity !== null) this.#identity = { ...this.#identity, lastStepTold: stepId };
     const spent = this.#spend.turn({ totalCostUsd: this.#turnTotalCostUsd ?? 0 });
     this.#deps.log.info('claude_plan.answer', {
       run: ctx.run.id,

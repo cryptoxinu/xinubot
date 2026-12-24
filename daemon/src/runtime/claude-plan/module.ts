@@ -43,7 +43,6 @@ import { signedBilling } from './billing.ts';
 import { FORBIDDEN_ENV } from './lockdown.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from './runtime.ts';
 import { createSdkTransport } from './sdk-transport.ts';
-import type { SessionState } from './plan.ts';
 import { signedTrains } from './trains.ts';
 import type { SubscriptionTransport } from './transport.ts';
 
@@ -98,8 +97,6 @@ export interface ClaudePlanOptions {
   workDir?: (threadId: string) => string;
   /** Resolves an image blob to base64 for the SDK; omitted means images are left out of the prompt. */
   image?: (blob: string) => Promise<{ base64: string; mediaType: string } | null>;
-  /** Observes the child session identity as it changes (session.json); optional. */
-  onSession?: (s: SessionState) => void;
   /** Reports a reached plan limit to a breaker (N9). Default: the L04 `breakers` table, keyed by this sign-in. */
   reportLimit?: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
   /** Reports a bad or missing login to the breaker's sign-in cause (N17). Default: the L04 `breakers` table. */
@@ -292,7 +289,6 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           ...(o.executable === undefined ? {} : { executable: o.executable }),
           ...(o.startupMs === undefined ? {} : { startupMs: o.startupMs }),
           ...(o.handoverMaxChars === undefined ? {} : { handoverMaxChars: o.handoverMaxChars }),
-          ...(o.onSession === undefined ? {} : { onSession: o.onSession }),
         };
         return new ClaudePlanRuntime(deps);
       };
