@@ -9,7 +9,7 @@ import type { Health } from './health.ts';
 import { type FoundModel, type StatedPrice, fetchCatalogue } from './listing.ts';
 import { NO_PRICE, OLD_MS, type PriceBook, type PriceSet } from './prices.ts';
 import type { PolicyFilter } from './policy-filter.ts';
-import type { Profile, Profiles } from './profiles.ts';
+import type { EndpointProfile, Profile, Profiles } from './profiles.ts';
 import type { ModelEntry, ModelInfo } from './types.ts';
 import { type VendorList, ageOfLimits, knownModels, publishedPrices } from './vendor-list.ts';
 
@@ -62,7 +62,7 @@ interface CatalogueOptions {
   health: Health;
   list: VendorList;
   filter: Pick<PolicyFilter, 'outdated'>;
-  key: (p: Profile) => Promise<string | null>;
+  key: (p: EndpointProfile) => Promise<string | null>;
 }
 
 export class Catalogue {
@@ -134,6 +134,8 @@ export class Catalogue {
   }
 
   refresh(p: Profile): Promise<void> {
+    // The models of a plan stand in the owner's settings. There is no address to ask.
+    if (p.kind === 'plan_login') return Promise.resolve();
     const key = profileKey(p);
     let run = this.#running.get(key);
     if (run === undefined) {
@@ -143,7 +145,7 @@ export class Catalogue {
     return run;
   }
 
-  async #fetch(p: Profile): Promise<void> {
+  async #fetch(p: EndpointProfile): Promise<void> {
     const key = profileKey(p);
     const { clock, health, breakers } = this.#o;
     const began = clock.now();
@@ -203,7 +205,7 @@ export class Catalogue {
   }
 
   /** Tells the owner what has not been looked at for long. It runs with each fetch, so once a day at least. */
-  #review(p: Profile): void {
+  #review(p: EndpointProfile): void {
     const { clock, health, list, filter } = this.#o;
     const tell = (component: string, words: string | null): void =>
       health.set(component, words === null ? 'ok' : 'outdated', words ?? '');
@@ -251,7 +253,7 @@ export class Catalogue {
   }
 
   /** The published prices of the vendor's own address. */
-  #publish(p: Profile): void {
+  #publish(p: EndpointProfile): void {
     const rows = publishedPrices(this.#o.list, p);
     if (rows.length === 0) return;
     this.#o.store().tx((t) => {
@@ -264,7 +266,7 @@ export class Catalogue {
   }
 
   /** The prices that the catalogue states, and the configured models that it does not list. */
-  #state(p: Profile, found: FoundModel[]): void {
+  #state(p: EndpointProfile, found: FoundModel[]): void {
     const priced = found.filter((m) => m.price !== undefined);
     if (priced.length > 0) {
       this.#o.store().tx((t) => {
@@ -312,9 +314,12 @@ export class Catalogue {
     const set = p.models.find((m) => m.id === id);
     const models = this.#listed.get(profileKey(p))?.models;
     const found = models?.get(id) ?? (models === undefined ? undefined : this.#dated(models, id));
-    const known = knownModels(this.#o.list, p, this.#o.clock.now()).find(
-      (m) => m.id === id || id.replace(/-\d{8}$/, '') === m.id,
-    );
+    const plan = p.kind === 'plan_login';
+    const known = plan
+      ? undefined
+      : knownModels(this.#o.list, p, this.#o.clock.now()).find(
+          (m) => m.id === id || id.replace(/-\d{8}$/, '') === m.id,
+        );
     if (set === undefined && known === undefined && found?.usable !== true) return null;
     const contextTokens = set?.contextTokens ?? found?.contextTokens ?? known?.contextTokens;
     const maxOutputTokens = set?.maxOutputTokens ?? found?.maxOutputTokens ?? known?.maxOutputTokens;
@@ -324,11 +329,12 @@ export class Catalogue {
       ? (set?.efforts ?? found?.efforts ?? known?.efforts ?? ['low', 'medium', 'high'])
       : [];
     const minTokens = known?.cacheMinTokens ?? 1024;
-    const explicit = p.wire === 'anthropic';
+    const explicit = !plan && p.wire === 'anthropic';
     return {
       ...{ provider: p.provider, model: id, contextTokens, maxOutputTokens, capabilities, efforts, verified },
-      priced: this.#o.prices.priced({ provider: p.provider, model: id }),
-      structured: found?.structured ?? p.wire !== 'openai_compatible',
+      // A plan is paid already: its turns are counted and cost nothing more.
+      priced: plan || this.#o.prices.priced({ provider: p.provider, model: id }),
+      structured: found?.structured ?? (!plan && p.wire !== 'openai_compatible'),
       ...(capabilities.includes('cache')
         ? { cache: { kind: explicit ? 'explicit' : 'automatic', maxMarks: explicit ? 4 : 0, minTokens } }
         : {}),

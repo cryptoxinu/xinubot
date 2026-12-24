@@ -23,7 +23,7 @@ export function currentModel(
     const { provider, model } = { provider: String(used['provider']), model: String(used['model']) };
     const profile = used['profile'] === null ? {} : { profile: String(used['profile']) };
     const at = profiles.find({ provider, model, ...profile });
-    if (at === null || at.auth !== 'api_key') return null;
+    if (at === null || at.kind !== 'endpoint' || at.auth !== 'api_key') return null;
     const known = control()
       ?.models(at.profile)
       .find((m) => m.model === model);
