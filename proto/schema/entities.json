@@ -3,14 +3,54 @@
   "$id": "entities.json",
   "$defs": {
     "TextRange": {
-      "description": "Offsets count UTF-16 units; end is exclusive.",
+      "description": "Offsets count UTF-16 units; end is exclusive. `vault` lies over the stand-in of a value that is in the vault, and names its item; `kept_plain` over a value the owner put back. Only the daemon sets these two.",
       "type": "object",
       "additionalProperties": false,
       "required": ["start", "end", "kind"],
       "properties": {
         "start": { "type": "integer", "minimum": 0 },
         "end": { "type": "integer", "minimum": 0 },
-        "kind": { "type": "string", "enum": ["pasted", "quoted"] }
+        "kind": { "type": "string", "enum": ["pasted", "quoted", "vault", "kept_plain"] },
+        "item": { "$ref": "common.json#/$defs/ItemId" }
+      }
+    },
+    "VaultKind": {
+      "type": "string",
+      "enum": [
+        "login",
+        "card",
+        "identity",
+        "bank",
+        "wifi",
+        "code",
+        "licence",
+        "key",
+        "recovery",
+        "note",
+        "address",
+        "membership"
+      ]
+    },
+    "VaultHint": {
+      "description": "What a list, a chip and a model may see of an item beside its title: plain fields, and of a long secret its last four characters.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "user": { "type": "string", "maxLength": 320 },
+        "brand": { "type": "string", "maxLength": 64 },
+        "ending": { "type": "string", "maxLength": 4 }
+      }
+    },
+    "VaultChip": {
+      "description": "What stands in a message or on a card in the place of a value. Never the value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "kind", "title", "hint"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "kind": { "$ref": "#/$defs/VaultKind" },
+        "title": { "type": "string", "maxLength": 200 },
+        "hint": { "$ref": "#/$defs/VaultHint" }
       }
     },
     "TextBlock": {
@@ -211,6 +251,7 @@
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "origin": { "$ref": "common.json#/$defs/Origin" },
+        "chips": { "description": "One for each item that a range of the blocks names.", "type": "array", "items": { "$ref": "#/$defs/VaultChip" } },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },

@@ -4,7 +4,9 @@ import { inflateSync } from 'node:zlib';
 import { type GitObject, MAX_OBJECT_BYTES, type ObjectType, damaged } from './objects.ts';
 
 /** The kinds of entry in a pack, by their number. The last two are differences to another object. */
-export const PACK_TYPES: Readonly<Record<number, ObjectType>> = { 1: 'commit', 2: 'tree', 3: 'blob' };
+export const PACK_TYPES: Readonly<Record<number, ObjectType>> = {
+  ...{ 1: 'commit', 2: 'tree', 3: 'blob', 4: 'tag' },
+};
 const OFFSET_DELTA = 6;
 const REF_DELTA = 7;
 const MAX_CHAIN = 100;

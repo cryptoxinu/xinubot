@@ -1218,6 +1218,9 @@ R-159 decided each of these again.
   installations (R-485, R-486).
 - Copying the reference product's text, artwork, prompts or code.
 
+What the bot does not do yet: it does not read a picture or a file for secrets before it is sent on, so a photo of a
+card goes to the model as it is. Lane L84 changes that.
+
 ## 7. Open questions for the owner
 
 Work continues on the default until the owner answers. Questions 1, 12, 14, 15, 40 and 41 were answered on 2026-12-23, and the

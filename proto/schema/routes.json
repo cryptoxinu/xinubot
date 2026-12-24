@@ -205,7 +205,8 @@
       "properties": {
         "rev": { "type": "integer", "minimum": 0 },
         "stateSeq": { "type": "integer", "minimum": 0 },
-        "value": { "x-json": true }
+        "value": { "x-json": true },
+        "localOnly": { "type": "boolean" }
       }
     },
     "BackupSet": {
@@ -830,6 +831,7 @@
         "q": { "type": "string", "maxLength": 300 },
         "space": { "$ref": "common.json#/$defs/Slug" },
         "bot": { "$ref": "common.json#/$defs/Slug" },
+        "before": { "type": "string", "maxLength": 64 },
         "places": { "type": "integer", "minimum": 1, "maximum": 1 },
         "refs": { "type": "string", "maxLength": 8192 }
       }
@@ -844,6 +846,47 @@
         "refs": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 1000 },
         "reason": { "type": "string", "maxLength": 200 },
         "undo": { "$ref": "common.json#/$defs/TombstoneId" }
+      }
+    },
+    "AudienceRequest": {
+      "description": "Either refs with to, or undo with an audit id. For to = bot, that bot alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "refs": { "type": "array", "items": { "$ref": "common.json#/$defs/FactId" }, "maxItems": 100 },
+        "to": { "type": "string", "enum": ["bot", "all"] },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "undo": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "AudienceAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["auditId"],
+      "properties": { "auditId": { "type": "string" } }
+    },
+    "AddFactRequest": {
+      "description": "What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "space", "bot", "text"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "text": { "type": "string", "maxLength": 500 },
+        "to": { "type": "string", "enum": ["bot", "all"] }
+      }
+    },
+    "AddFactAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "id"],
+      "properties": {
+        "status": { "type": "string", "enum": ["applied", "queued", "duplicate"] },
+        "id": { "type": "string" }
       }
     },
     "PurgeRequest": {
@@ -1446,6 +1489,60 @@
         "buildExpiresAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "VaultPutBackRequest": {
+      "description": "Where the value stood. The answer never holds it: the message comes back with its event.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "x-exactlyOne": ["messageId", "cardId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" }
+      }
+    },
+    "VaultPutBackAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "runId": { "$ref": "common.json#/$defs/RunId" } }
+    },
+    "VaultForgetAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tombstoneId"],
+      "properties": { "tombstoneId": { "$ref": "common.json#/$defs/TombstoneId" } }
+    },
+    "VaultSaveRequest": {
+      "description": "A whole message as one note: one that is stored, or one that is sent with this, which then is never stored in the clear.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "x-exactlyOne": ["messageId", "message"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "message": { "$ref": "#/$defs/VaultSaveMessage" }
+      }
+    },
+    "VaultSaveMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "blocks"],
+      "properties": {
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "blocks": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageBlock" }, "maxItems": 100 }
+      }
+    },
+    "VaultSaveAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messageId", "item"],
+      "properties": {
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "runId": { "$ref": "common.json#/$defs/RunId" }
+      }
+    },
     "SecretRequest": {
       "description": "entry names one value inside a bundle.",
       "type": "object",
@@ -1803,6 +1900,18 @@
       "request": { "$ref": "#/$defs/ForgetRequest" },
       "response": { "$ref": "#/$defs/TombstoneAnswer" }
     },
+    "POST /memory/audience": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/AudienceRequest" },
+      "response": { "$ref": "#/$defs/AudienceAnswer" }
+    },
+    "POST /memory/facts": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/AddFactRequest" },
+      "response": { "$ref": "#/$defs/AddFactAnswer" }
+    },
     "POST /memory/purge": {
       "auth": "device",
       "mutation": true,
@@ -2028,6 +2137,24 @@
       "response": { "x-json": true }
     },
     "WS /computer/{id}": { "auth": "device", "mutation": false },
+    "POST /vault/items/{id}/put-back": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/VaultPutBackRequest" },
+      "response": { "$ref": "#/$defs/VaultPutBackAnswer" }
+    },
+    "POST /vault/items/{id}/forget": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/VaultForgetAnswer" }
+    },
+    "POST /vault/save": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/VaultSaveRequest" },
+      "response": { "$ref": "#/$defs/VaultSaveAnswer" }
+    },
     "POST /secrets/{name}": {
       "auth": "device",
       "mutation": true,
