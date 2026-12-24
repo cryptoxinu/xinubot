@@ -4,11 +4,31 @@
 |---|---|
 | Phase | 4; built in Phase 3, before L22 to L24, if the E5 condition holds |
 | Size | L |
-| Needs | E3, L06, L08, L09a, L16, L36a |
+| Needs | E3, L06, L08, L09a, L16, L36a, L54 |
 | Unblocks | L18a, L25b |
 | Branch | `lane/L17-browser-service` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Amended by R-194 to R-199
+
+The text below stands except where this section says otherwise; where they differ, this section and the rulings win.
+The brief is revised as a whole before the lane opens. This lane and L54 are built and gated together.
+
+| In this brief | Becomes |
+|---|---|
+| "Live view", rules 34 to 37; the socket `WS /live/{leaseId}` and its messages; the `Surface` `live-view`; the lease kind `live_view`; the control session of 15 minutes | Gone. The view, the take-over and the screen are L54's. This lane registers the browser with `Computers` as the source `browser`, one computer for each space |
+| What the source gives (`ComputerSource`) | Frames from Chrome's own screencast, only while a subscription is open, each with the address of the top document as code reads it; input through Chrome's input calls; `freeze`; `allowed`; `lookCheck`; `closeOwnerItems`; `note` |
+| `freeze` | Stops every observer and mutator of that computer but the owner's: snapshots, page text, screenshots, `open`, navigation, `act`, `download`, a fill, and a submission that waits. The tab leases of the run are pinned for as long as the owner holds control |
+| `allowed` | `challenge`: only inside the challenge this lane pinned, while its signals are there. `public`: only in a tab of the empty public context. A tab of a profile that is kept, whatever is in it, is neither |
+| `sensitive`, `secureFocus` in a frame | `sensitive` while a hold is on the tab, while a password field holds a value, and after a fill until L18's check of a new page has passed. `secureFocus` while the focus is in a password field |
+| `lookCheck` | Finds a form field the owner changed that is still on the page, a password field with a value, and a tab the owner opened |
+| Agent actions and control | Every result of `browser` that observes carries `gen`; `act` and `download` name the `gen` they saw and go through `ControlGate.agentAct`. While the holder is not `agent`: `owner_in_control` |
+| A pinned challenge that the owner solved | Control returns by itself only when the challenge is gone and the action the bot was about to send is unchanged. Comparing a form and sending it once are L46's |
+| "Tier 0" | Is called "by hand". The `sign_in` card also offers "Fill from Passwords" once L52a is built |
+| The classifier of controls | Gains two hard blocks: `hard.sign` (R-193) and `hard.password_change` (R-194). The owner does these by hand in the view |
+| Tests `live.control`, `LiveViewMinimalTests`; ST-26 | The view suite of `06-verification.md`, section 4.23, on this source, on real Chrome on the locked host; ST-26 as amended, ST-128 to ST-131 |
+| The gate | Gains the rows of that suite with the figures spike E16 fixed. L54 is `done` only with them |
 
 ## Goal
 

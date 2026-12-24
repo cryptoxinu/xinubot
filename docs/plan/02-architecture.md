@@ -128,6 +128,8 @@ These are the rules every lane is judged against. They come from the failures fo
   - `desktop.*`: observe (accessibility tree, screenshot), act (click, type, key, scroll, drag, set value), apps and
     windows, agent cursor overlay, takeover detection, stop.
   - `cred.*`: the credential broker (section 9).
+  - `docs.*`: work on the files of one file job (section 10), in a worker without network: drawing pages, reading and
+    recognising text, rebuilding a PDF from pictures, making a PDF from HTML. It reaches only the job's own folder.
   - `system.*`: session state (locked, on console, display), keep-awake assertion, permission health, notifications, and
     named secrets.
 - **The helper checks for itself.** At pairing it stores the phone's approval public key, after local authentication.
@@ -155,8 +157,8 @@ These are the rules every lane is judged against. They come from the failures fo
 - **Challenge handling.** Bot walls and CAPTCHAs are detected by page signals. The run waits in state `needs_owner`, the
   phone gets a card with a live view of that tab, the owner solves it, the run resumes. The tab is pinned for up to 24
   hours, and at most two are pinned at a time. If a restart loses the tab, the card says so. The agent never tries to
-  solve or evade a challenge. A live-view control session lasts 15 minutes, can be renewed, and is separate from the
-  tab's lease.
+  solve or evade a challenge. The browser is the computer of the view (section 10): the owner takes control with
+  one Face ID and keeps it until "I'm done"; control is separate from the tab's lease.
 - **One way out.** Chrome is started with a filtering proxy inside `xinud` as its only route, with QUIC off and WebRTC
   limited to the proxy. The proxy resolves names itself, refuses private and loopback addresses, keeps the egress log,
   and needs a per-launch credential, so other accounts cannot use it. The same filter serves page fetches, connector
@@ -623,7 +625,7 @@ The answer is built in steps. A block is final, and a grant can only turn an ord
 - a new or changed automation, a new bot, enabling a script, installing an extension, raising a limit, a purge;
 - a permanent delete, a delete of more than 20 items, a shell command that code cannot judge, and a desktop action that
   sends, deletes, submits or confirms;
-- release of a stored credential at Tier 1.
+- release of a kept login under "Ask me".
 
 A reply to exactly the known people of its thread follows the mode and the grants.
 
@@ -749,19 +751,20 @@ counted in the transaction that dispatches the act.
 ## 9. Credentials
 
 - The only tool a model has is `sign_in(account)`, which returns success or failure.
-- **Stages.** Each stage is switched on separately:
+- **The ways, chosen by the owner for each account** (R-194, R-195):
 
-  | Tier | How it works | Available |
+  | Way | How it works | Available |
   |---|---|---|
-  | 0 | The owner signs in through live view and the session is reused. The bot never holds the password | With the browser itself |
-  | 1 | The broker fills a stored credential after a signed approval for each use | After its audit and the owner's signed acceptance, given once, of accepted risk 14 in `04-security.md` |
-  | 2 | A standing grant for one account, rate-limited and logged; codes read from mail or texts | Last, after an audit of its own and its own signed policy change |
+  | By hand | The owner signs in themselves in the view of the bot's browser, and the session is reused. The bot never holds the password | With the browser itself |
+  | Fill from Passwords | The app shows two fields of its own; the system's picker fills them from Apple Passwords; "Sign in" is one Face ID for that one fill. The login is held in the helper's memory and typed into the stored sign-in page. "Keep it" is ticked by itself: after a sign-in that worked the login goes into the vault | Lanes L18a and L52a |
+  | A kept login | It lies in the vault (R-310 onward) with the owner's choice for it. "Ask me", where every item starts: one approval for each fill. "Always": without asking, in every run that comes from the owner (their message, a job or system they set up, proactive work they switched on, and child runs); a run started by another person or a guest asks. "Never": no bot is given it | After the audits of L18a and L18b |
 
 - **How a fill works.** The helper looks up the secret and releases it only against a valid signed authority, to one
   small module in `xinud`. That module checks that the page's top-level origin matches the origin stored with the
   account, types the secret, submits, discards it, and clears the field on failure. The model receives no snapshot or
   screenshot until the password field has gone.
-- **One-time codes.** Seeds live with the stored credential and are used only once lane L18b is on. For codes sent by
+- **One-time codes.** A seed the owner typed into the secure form lives with the kept login and is used only once
+  lane L18b is built; none is ever taken from Apple Passwords. For codes sent by
   mail or text a narrow extractor hands the newest code from the expected sender, for that account and after the sign-in
   began, to the broker only. It needs the signed authority of the sign-in it serves.
 - **Storage.** Secrets are in the data-protection Keychain in the app's access group, or read from one dedicated vault
@@ -777,9 +780,12 @@ counted in the transaction that dispatches the act.
   for that one sign-in. That store operation accepts only connector and MCP server names and cannot read. A local MCP
   server child receives its own secrets in its environment and nobody else's. No secret is ever in the daemon's
   environment or in a shell the agent can see.
-- **Apple Passwords** has no verified general interface for unattended use and is not automated. The owner copies chosen
-  logins into the agent's vault once. The owner's main vault, Apple Account, primary e-mail password and banking are
-  never in scope for unattended use.
+- **Apple Passwords** has no interface a program may read, and nothing reads it: no script, no keychain, no extension
+  in the bot's Chrome, no exported file. It is tied in through the system's own doors, each started by the owner: the
+  picker into the app's own fields, and Apple's transfer of chosen entries. A bot never creates, changes or resets a
+  password or a passkey. What is kept, of which kinds, how it is encrypted and how the owner chooses its use
+  is the vault's (R-310 onward); the broker keeps no store and sets no kind of login apart. What is promised is that no model, log or
+  picture of ours is given a password. The site itself receives it.
 
 ## 10. Reaching the world, in order of preference
 
@@ -820,6 +826,41 @@ the host unlocked, locked, and restarted but not logged in; a refused and a revo
 permission, and an upgraded install once for each namespace. A tool answers `unsupported` or `host_locked` from that
 table. The Mac calendar store has no attendees and no invitation replies, so provider calendars do those. Each Apple
 source is an account like any other, so actions and triggers can refer to it.
+
+**File jobs** (R-190 to R-192). A bot asks for work on a file by its kind. A library does it on the locked host, in
+a worker of the helper with no network; a second reader, other code in another process, checks the exact bytes of the
+result; only a checked result is given out. A conversion that loses layout is a labelled draft. Blacking out rebuilds
+the pages from painted pictures, after the owner confirmed the places. Where the owner's own app does a job better,
+a card hands the file over and the bot goes on from what the owner saved:
+
+| Job | How | When it cannot be proven right |
+|---|---|---|
+| Take, join, reorder, rotate pages | Library (the page code of L45); each page checked as a picture and as text | Nothing is given out |
+| Make a scan searchable | Library: the Mac's own text recognition | Nothing is given out |
+| Compare two files | Library: a report of text and pictures | |
+| Black out names or areas | Library: pages rebuilt from painted pictures; the owner confirms the places | Nothing is given out; "Open in Acrobat" |
+| PDF to Word or to a workbook | Library: a draft, layout not kept | "Open in Acrobat" or "Open in Word" |
+| Read and fill a form | L45 | |
+| Change text in place; remove hidden information from a file kept as it is | No row | "Open in Acrobat" |
+| Anything through Acrobat's or Office's own interface | One switched-off row for each, with its reason: the vendor's terms do not clearly allow another program to drive the app | The owner's own hand |
+| Sign, certify, accept | Never | Only the owner signs |
+
+**Documents** (R-193). Lane L45 owns file formats. On top of it a bot writes a tree of typed blocks, and code builds a
+PDF from the tree, the space's house style and a template. Values that come from a source are fields that code reads
+and then finds again at their own places in the built file. Fixed blocks of a template are copied by code. After each
+build code draws the pages, runs nine checks, and a model looks at up to six page pictures, for three rounds at most
+over all builds. A field is changed as a field, and a version in which anything else changed is discarded. Every
+build is a version. A file the bot makes loads nothing from outside. Only the owner signs.
+
+**The view of a bot's computer** (R-197 to R-199). A computer is whatever fills one small interface; in this round it
+is the browser. The screen "Computer" in both apps shows the live picture with the site's address, the task, the step
+and what comes next. Frames flow only while someone watches and are kept nowhere; a small picture in a list is a
+viewer too. Control has one holder and a counter, and the place that delivers input is the only judge. "Take over" is
+one Face ID, used once, and lives while the app is in front; in the same step the bot, every other viewer and every
+small picture stop. A challenge that waits can be solved without a Face ID. After a lost line the take goes on only
+with proof, and no timer ever gives control to the bot. "I'm done" first checks that nothing private is left on the
+page; then the bot is told the site and the owner's own line, and must look again before it acts. The figures of the
+stream are set by a measurement on real Chrome (spike E16).
 
 **Desktop control** comes first in Phase 6, together with the node it runs on. It targets, in order: a **node** (a
 second Mac, paired for it, with a visible agent cursor and instant takeover), the agent's **own macOS virtual
@@ -937,6 +978,9 @@ then on.
 | xinud idle memory | at or under 150 MB resident |
 | Helper idle memory | at or under 60 MB |
 | Start | ready to serve within 3 seconds, also when a module hangs |
+| File jobs | median fixture job at most 20 processor-seconds; worker at or under 300 MB; nothing called 2 seconds after Stop; nothing running with no job queued |
+| The view | zero frames, captures and timers with no viewer; the figures for first picture, delay, input and cost are fixed by spike E16 |
+| Hand-overs | in 100, every accepted input applied once or reported refused; none repeated, none for another holder |
 | Idle model calls and child processes | zero |
 | Fixed prefix (tools + system) | at or under 7,000 tokens; at most 20 always-loaded tools |
 | Cache share of input tokens | at or over 70% from the third turn, where the provider reports it |
@@ -971,7 +1015,10 @@ owner interventions.
 - Phone calls and joining meetings.
 - Stealth browsing, fingerprint spoofing, CAPTCHA solving and any other way round a site's challenge.
 - Touching a vendor's login or billing identity. Any use of a subscription login outside the vendor's own runtime.
-- Automating Apple Passwords, or reading from it. Signing in to a bank without the owner present.
+- Reading or scripting Apple Passwords, or reading an exported password file. Signing in to a bank without the owner
+  present.
+- Driving a vendor's app by its interface, a Shortcut or its window; a vendor's cloud service for a file job; signing
+  for the owner; a recording of the view. "Show me once" is "later".
 - A model that reviews or approves actions. This is "later", in no phase.
 - The owner's own browser tab, attached through an extension. This is "later", and no lane builds it.
 - A general unsandboxed host shell as a default.

@@ -1061,3 +1061,103 @@ type Change = { field: string; from: JsonValue; to: JsonValue };          // der
 
 L45a adds three error codes to section 9: `invalid_file`, `too_large` and `needs_app`. The other answers of these
 lanes are codes that exist.
+
+### 13.10 L50, file jobs (R-190 to R-192)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L50a | tool | `file_job` | deferred. read: `status`. internal_write: `start` while the result stays a blob, `cancel`. By zone: `start` with `saveTo`. Labels: `private`, and those of every input |
+| L50a | table | `file_jobs` | `id` (prefix `fjb`), `run_id`, `bot`, `space`, `kind`, `route` (library, owner), `state` (queued, running, review, stopping, done, declined, failed, cancelled, unknown), `draft`, `action_id?`, `args`, `checks`, `outputs`, `created_at`, `ended_at?`. `args`, `checks` and `outputs` are `content` |
+| L50a | event | `file_job.changed` | `jobId`, `state` |
+| L50a | helper | `docs.start`, `docs.status`, `docs.cancel` | Work on the files of one job's folder in a worker without network: `render`, `read`, `ocr`, `rebuild`, `print`. `start` answers at once; `status` is kept for 24 hours |
+| L50a | folder | `work/file-jobs/<job id>/` | In the data folder, mode 0700, removed when the job ends; `content` |
+| L50a | error | `route_unavailable` | No row of the table can do this kind now; the hand-off is offered |
+| L50b | cards | `redact_review`; `file_handoff` | Each place found, with "These are all" and "One is missing". The file, what is wanted, "Open in {app}", "Give back the file" |
+
+### 13.11 L51, documents (R-193)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L51a | tool | `document` | deferred. read: `render`, `versions`, `compare`. internal_write: `start`, `write`, `set_field`, `restore`. By zone: `deliver`. Labels: those of every source and input |
+| L51a | tables | `documents`; `doc_versions` | `id` (prefix `doc`), `space`, `bot`, `kind`, `template?`, `template_digest?`, `style_digest`, `current`, `state` (draft, finished, delivered), `rounds`, `spent`, `title` (content), `created_at`. `doc_id`, `n`, `parent?`, `made_by`, `sha256`, `tree`, `fields`, `file`, `findings` (the last four content), `created_at`; never updated |
+| L51a | event, card | `document.changed`; `document` | `docId`, `version`, `state`. The card: title, version and digest, page pictures, findings, fields with their sources, rounds and cost |
+| L51a | files in `home/` | `spaces/<space>/style/house.yaml`; `spaces/<space>/templates/<slug>/template.yaml` | The house style with its fonts beside it. A template: kind, fields with types, blocks, which are fixed |
+| L51a | error | `edit_spill` | A change of one field changed something else, and the version was discarded |
+| L51b | card | `sign_request` | A returned file compared with what was delivered: "nothing else changed", or each other change. No word on the mark |
+
+### 13.12 L18 and L52, the owner's logins (R-194, R-195)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L18a | column | `accounts.tier` goes | `accounts.config` holds `loginUrl` and `flow`. The login itself, and the owner's choice for it ("Always", "Ask me", "Never"), lie in the vault (R-310 onward) |
+| L18a | policy items | `cred.tier1`, `cred.tier2` go | Nothing takes their place |
+| L18a | helper | `cred.stage_begin`, `cred.stage_put`, `cred.stage_seal` | A login in memory for one device, account, address and attempt, 120 seconds; `seal` answers a token bound to the helper. `cred.account_list` gives names only. `system.secret_put` refuses every name that begins with `site.` |
+| L18a | routes | `POST /secrets/stage/{stageId}/{field}`; `POST /accounts/{id}/fill` **K** | Secure entry into a stage, never stored. One signed fill; with "Keep it" the stage is handed to the vault |
+| L18a | signed body | `site_fill` | As in the brief of L18, with its case in the signing vectors |
+| L18b | fact | `runs.origin` | `owner`, `job_fired` or `other`, written when the run starts from the event that started it and inherited by its child runs. Under "Always" a run of the origin `owner` is released a login without asking; one of `job_fired`, a job of the owner's that another person's message fired, only for the items of that job's `logins[]` |
+| L18b | field | `logins[]` of a job | The kept logins a job names as the owner set it up; "Always in this job" on a card adds one. Never written from a message that fired the job |
+| L18a | wording | the row `sign_in` of section 6; "Tier 2 credential uses" of section 11 | "A floor when a kept login is released under 'Ask me'"; the default of 4 uses a day goes, since "Always" has no count that refuses |
+| L52a | card | `login_repair` | Account, site, "Fill from Passwords" |
+| L17 | hard blocks | `hard.sign`; `hard.password_change` | Registered with L06 by the lane of the classifier; later lanes add cases |
+
+### 13.13 L53, everything on (R-196)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L53 | files | `daemon/src/access/manifests/<digest>.json` | Every manifest a release shipped, unchanged |
+| L53 | policy item | `full_access.manifest` | The digest the owner saw; checked at every use |
+| L53 | route | `GET /setup` | The row `permissions`, after `access`: done when every row that a namespace in force needs is granted on the host |
+| L53 | notice | `access_new` | The rows a newer manifest adds, with "Turn on" |
+
+### 13.14 L54, the view of a bot's computer (R-197 to R-199)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L54 | routes | `GET /computers`; `POST /computers/{id}/start`, `/stop`; `WS /computer/{id}` | The list; wake and sleep; the picture and the owner's control. The socket takes a paired phone or Mac only and stores nothing. `WS /live/{leaseId}` goes |
+| L54 | event, card | `computer.changed`; `screen_help` | `id`, `state`, `holder`, `gen`, `deviceId?`. The card: computer, run, the bot's question, "Open" |
+| L54 | signed body | `takeover` | `computer`, `takeId`, `gen`, `resumeHash`, `force`; used once |
+| L54 | run wait | `owner_takeover` | No end time; ended only by the control gate |
+| L54 | lease kind | `live_view` goes | Control is the gate's state, not a lease |
+| L54 | errors | `owner_in_control`; `stale_control` | A bot's act or look while the owner or nobody holds the computer; one that names an old `gen` |
+
+What any computer fills, so that the view is the same for each:
+
+```ts
+type ComputerId = `cmp_${string}`;
+type Holder = 'agent' | 'owner' | 'none';
+interface ControlState { holder: Holder; gen: number; since: number;          // gen rises at every change
+  deviceId?: string; takeId?: string; scope?: 'full' | 'challenge' | 'public' }
+interface ComputerInfo { id: ComputerId; source: string; space: string; name: string; machine: Machine;
+  state: 'awake' | 'asleep' | 'starting' | 'unavailable';
+  reason?: ErrorCode;                                     // host_locked, host_busy, disk_low, node_offline, paused
+  startsWithinMs?: number;                                // how long a start takes at most; shown while `starting`
+  size?: { width: number; height: number; scale: number }; control: ControlState; work?: { bot: string; runId: string } }
+interface Viewer { deviceId: string; sessionId: string; kind: 'view' | 'small' }      // who asks, at every call
+interface StreamWant { maxEdge: number; fps: number; kbps: number }
+interface FrameMeta { n: number; t: number; gen: number; width: number; height: number; key: boolean;
+  origin?: string;                                        // read by code from the source, drawn by the app
+  sensitive: boolean; secureFocus: boolean; cursor?: { x: number; y: number } }
+type InputEvent = { kind: 'pointer'; phase: 'down' | 'move' | 'up'; x: number; y: number; button?: 'left' | 'right' }
+  | { kind: 'scroll'; x: number; y: number; dx: number; dy: number }
+  | { kind: 'key'; code: string; down: boolean } | { kind: 'text'; text: string };    // text at most 4,000
+interface InputBatch { gen: number; takeId: string; seq: number; frame: number; events: InputEvent[] }
+interface InputAnswer { applied: number; refused: number[] }                // every seq is in one of the two
+interface LookCheck { ok: boolean; why: ('filled_field' | 'password_field' | 'owner_tab')[] }
+interface ChangeNote { fromGen: number; toGen: number; before: string[]; after: string[] }  // origins or app names only
+interface ComputerSource {
+  readonly source: string;
+  list(): ComputerInfo[];
+  start(id: ComputerId, by: 'owner' | { runId: string }): Promise<ComputerInfo>;
+  stop(id: ComputerId): Promise<void>;                    // refused while a lease or a holder is there
+  subscribe(id: ComputerId, v: Viewer, want: StreamWant, sink: (m: FrameMeta, data: Uint8Array) => void):
+    { want(w: StreamWant): void; keyframe(): void; close(): void };   // capture runs only while one is open
+  freeze(id: ComputerId, gen: number, keep: Viewer | null): Promise<void>;   // every other observer and mutator stops
+  allowed(id: ComputerId, scope: 'challenge' | 'public', e: InputEvent): boolean;   // asked before every event
+  input(id: ComputerId, e: InputEvent): Promise<void>;
+  releaseAll(id: ComputerId): Promise<void>;              // every held key and button goes up
+  lookCheck(id: ComputerId): Promise<LookCheck>;
+  closeOwnerItems(id: ComputerId): Promise<void>;         // only after the owner chose "Close it"
+  note(id: ComputerId, fromGen: number): Promise<ChangeNote>;
+  onChange(fn: (c: ComputerInfo) => void): void }
+interface Computers { register(s: ComputerSource): void; list(): ComputerInfo[]; gate(id: ComputerId): ControlGate }
+```

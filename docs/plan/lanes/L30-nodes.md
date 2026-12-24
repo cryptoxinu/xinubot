@@ -10,6 +10,14 @@
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
+## To settle when this lane is opened (R-197, R-199)
+
+This lane stays in Phase 6 and is not changed now. Before a node's screen is shown in the view of L54, its brief must
+say how frames and the owner's input travel on the node link within bounds, how the node itself enforces the screen
+grant, the holder and a lost line, and how a viewer is cut within one second: the 30 seconds after which a node counts
+as offline are too long for that. The view suite of L54 is then run on two Macs.
+
+
 ## Goal
 Desktop control runs on a second Mac, because the host is normally locked. A **node** is
 Xinu Host, the same signed app, on that Mac, dialling in to `xinud` over the private network and lending its screen and
