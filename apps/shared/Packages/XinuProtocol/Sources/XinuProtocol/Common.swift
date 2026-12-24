@@ -285,6 +285,7 @@ public enum ErrorCode: OpenEnum {
   case duplicateUnresolved
   case useSearch
   case outOfBudget
+  case accountingFailed
   case priceUnknown
   case providerCapacity
   case providerNotAllowed
@@ -310,7 +311,7 @@ public enum ErrorCode: OpenEnum {
   case unsupported
   case unknown(String)
 
-  public static let known: [Self] = [.unauthenticated, .deviceRevoked, .badSignature, .staleEpoch, .stalePolicy, .snapshotRequired, .pairingPending, .notFound, .conflict, .superseded, .invalidArgument, .ambiguousTarget, .policyBlocked, .needsApproval, .approvalExpired, .approvalMismatch, .duplicateUnresolved, .useSearch, .outOfBudget, .priceUnknown, .providerCapacity, .providerNotAllowed, .providerAuth, .providerQuota, .contextTooLong, .providerError, .toolFailed, .timeout, .outcomeUnknown, .permissionMissing, .hostLocked, .nodeOffline, .needsSignIn, .challenge, .challengeLost, .leaseLimit, .staleReference, .voiceNotQualified, .paused, .diskLow, .sandboxUnavailable, .unsupported]
+  public static let known: [Self] = [.unauthenticated, .deviceRevoked, .badSignature, .staleEpoch, .stalePolicy, .snapshotRequired, .pairingPending, .notFound, .conflict, .superseded, .invalidArgument, .ambiguousTarget, .policyBlocked, .needsApproval, .approvalExpired, .approvalMismatch, .duplicateUnresolved, .useSearch, .outOfBudget, .accountingFailed, .priceUnknown, .providerCapacity, .providerNotAllowed, .providerAuth, .providerQuota, .contextTooLong, .providerError, .toolFailed, .timeout, .outcomeUnknown, .permissionMissing, .hostLocked, .nodeOffline, .needsSignIn, .challenge, .challengeLost, .leaseLimit, .staleReference, .voiceNotQualified, .paused, .diskLow, .sandboxUnavailable, .unsupported]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -333,6 +334,7 @@ public enum ErrorCode: OpenEnum {
     case "duplicate_unresolved": self = .duplicateUnresolved
     case "use_search": self = .useSearch
     case "out_of_budget": self = .outOfBudget
+    case "accounting_failed": self = .accountingFailed
     case "price_unknown": self = .priceUnknown
     case "provider_capacity": self = .providerCapacity
     case "provider_not_allowed": self = .providerNotAllowed
@@ -381,6 +383,7 @@ public enum ErrorCode: OpenEnum {
     case .duplicateUnresolved: "duplicate_unresolved"
     case .useSearch: "use_search"
     case .outOfBudget: "out_of_budget"
+    case .accountingFailed: "accounting_failed"
     case .priceUnknown: "price_unknown"
     case .providerCapacity: "provider_capacity"
     case .providerNotAllowed: "provider_not_allowed"

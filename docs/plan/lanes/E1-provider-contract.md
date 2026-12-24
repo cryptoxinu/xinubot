@@ -10,6 +10,12 @@
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
+**Narrowed on 2026-12-23** (entry 21 of `CHANGES.md`). One candidate is enough: the Vercel provider packages, named in
+D06. Pi AI is not built, so every "both libraries", `--library` and the tie-break below no longer apply. L04 built the
+suite in `evals/live/models/` and `spikes/E1/probe.ts`, and it passes on the fake providers. **Still open:** the live run
+against the four providers and with it `spike-results/E1.md`; it waits for the owner's keys. The run also compares the
+refusals that are taken as free (rule 20 of L04) with the invoice.
+
 ## Goal
 
 Run one contract suite against two provider libraries and four providers, and name the library that sits behind

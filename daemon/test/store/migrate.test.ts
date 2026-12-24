@@ -157,6 +157,30 @@ test('migrate.constraints: the database itself refuses what no code may store', 
   });
 });
 
+test('migrate.row_ids: a row that stays as it is cannot be moved by its hidden number either', (t) => {
+  tempStore(t).raw((db) => {
+    db.exec(`
+      INSERT INTO events (seq, type, payload, at, created_at) VALUES (1001, 't', '{}', 1, 1);
+      INSERT INTO audit_log (n, prev_hash, hash, kind, body, salt, body_digest, at, created_at)
+        VALUES (1001, 'a', 'b', 'k', '{}', 's', 'd', 1, 1);
+      INSERT INTO prices (provider, model, version, source, input_micro_per_m, valid_from, created_at)
+        VALUES ('p', 'm', 1, 'catalogue', 5, 1, 1)`);
+    for (const [table, words] of [
+      ['prices', /new version/],
+      ['events', /append-only/],
+      ['audit_log', /append-only/],
+    ] as const)
+      for (const id of ['rowid', 'oid', '_rowid_'])
+        assert.throws(() => db.exec(`UPDATE ${table} SET ${id} = ${id} + 7`), words, `${table} ${id}`);
+    const columns = db.prepare('SELECT name FROM pragma_table_info(?)').all('prices');
+    for (const c of columns.map((x) => String(x['name'])))
+      if (c === 'checked_at') db.exec('UPDATE prices SET checked_at = 9');
+      else assert.throws(() => db.exec(`UPDATE prices SET ${c} = ${c}`), /new version/, c);
+    // What may be taken out of the two logs still can be.
+    db.exec("UPDATE events SET payload = '[]'; UPDATE audit_log SET body = '[]', salt = ''");
+  });
+});
+
 test('migrate.tampered_or_newer: a changed migration or a newer database stops the start and changes nothing', (t) => {
   const s = tempStore(t);
   s.close();

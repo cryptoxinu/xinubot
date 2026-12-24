@@ -41,6 +41,10 @@ export interface Run {
   spentMicro: number;
   generation: number;
   recoveries: number;
+  /** How many steps it may make, or each of its legs. */
+  stepLimit: number;
+  /** The leg it is in, from 1. Absent: it works in none, and a limit of its steps ends it. */
+  leg?: number;
   inputSeq: number;
   createdAt: number;
 }
@@ -156,6 +160,21 @@ export class LeaseLost extends Error {
   }
 }
 
+export type StepLimit = 'step_limit' | 'repeated_call' | 'failure_limit';
+/**
+ * From `beginStep` of a run that works in legs: this one is over, and no step begins before `EngineSignals.nextLeg`. The
+ * run is still its worker's. Out of the worker it ends the run `failed` with this reason.
+ */
+export class LegEnded extends Error {
+  readonly by: StepLimit;
+
+  constructor(by: StepLimit) {
+    super('this leg of the run is over');
+    this.name = 'LegEnded';
+    this.by = by;
+  }
+}
+
 /** What a caller of `dispatch` does with the outside. `signal` ends at the timeout and when the run is cancelled. */
 export type EffectCall = (
   key: string,
@@ -218,6 +237,12 @@ export interface EngineSignals {
    * except a cancel or a stop. It may come before the run waits.
    */
   handedBack(t: Tx, runId: string): void;
+  /**
+   * In the transaction that decides that long work goes on: the next leg of the same run, whose number it answers. The
+   * counters of its steps and its recoveries start afresh; budget, deadline and generation stay. Throws `paused` during a
+   * pause, and `conflict` for a run that works in no legs, is being cancelled or has ended.
+   */
+  nextLeg(t: Tx, runId: string): number;
 }
 
 export interface RunPlan {
@@ -225,6 +250,10 @@ export interface RunPlan {
   model: string;
   lane: 'native' | 'runtime';
   budgetMicro: number;
+  /** 50 when absent. */
+  stepLimit?: number;
+  /** A limit of its steps ends a leg and not the run (R-338). When absent, it ends the run. */
+  inLegs?: boolean;
 }
 export interface RunPlanner {
   plan(run: Run): RunPlan;
@@ -367,8 +396,10 @@ export interface PauseSwitch {
   /**
    * In the caller's transaction: the switch, what a pause holds back, the audit row and the event. It does nothing when
    * the switch stands so already. The barrier falls after the commit of a resume, or when a pause is rolled back.
+   * `expectedBackAt`, of a pause before a planned stop, goes to every device as `nextExpectedAt`. It also counts when it
+   * comes or changes while the pause stands, and goes with the resume. One that is not ahead is left out.
    */
-  write(t: Tx, on: boolean, by: string): void;
+  write(t: Tx, on: boolean, by: string, expectedBackAt?: number): void;
   /**
    * After the commit, after each repeat and after a transaction that failed. It reads the switch as it is committed: when
    * it is on, what runs has ended within two seconds of `begin`.

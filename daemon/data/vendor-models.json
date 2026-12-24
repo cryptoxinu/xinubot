@@ -1,0 +1,74 @@
+{
+  "about": "Models, limits and prices as the vendors' public pages gave them, each on the date and pages named beside it, in dollars for a million tokens. A vendor's own catalogue wins where it states a value. No price is guessed: a model that is not here has none until the owner enters one.",
+  "vendors": [
+    {
+      "wire": "anthropic",
+      "hosts": ["api.anthropic.com"],
+      "unbilled": {
+        "source": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/pricing",
+        "early": ["cyber", "cryptanalysis", "general_harms", null]
+      },
+      "limitsFrom": {"on":"2026-12-23","sources":["https://platform.claude.com/docs/en/about-claude/models/overview"]},
+      "pricesFrom": {"on":"2026-12-23","sources":["https://platform.claude.com/docs/en/about-claude/pricing","https://platform.claude.com/docs/en/build-with-claude/prompt-caching"]},
+      "models": [
+        {"id":"claude-fable-5-2","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1000000,"maxOutputTokens":128000,"efforts":["low","medium","high","xhigh","max"],"cacheMinTokens":512,"prices":[{"input":8,"cachedRead":0.2,"output":40,"cacheWrite":10,"cacheWriteLong":16}]},
+        {"id":"claude-fable-5-1","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1000000,"maxOutputTokens":128000,"efforts":["low","medium","high","xhigh","max"],"cacheMinTokens":512,"prices":[{"input":10,"cachedRead":0.25,"output":50,"cacheWrite":12.5,"cacheWriteLong":20}]},
+        {"id":"claude-fable-5","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1000000,"maxOutputTokens":128000,"efforts":["low","medium","high","xhigh","max"],"cacheMinTokens":512,"prices":[{"input":10,"cachedRead":1,"output":50,"cacheWrite":12.5,"cacheWriteLong":20}]},
+        {"id":"claude-opus-5-6","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1000000,"maxOutputTokens":128000,"efforts":["low","medium","high","xhigh","max"],"cacheMinTokens":512,"prices":[{"input":4,"cachedRead":0.2,"output":20,"cacheWrite":5,"cacheWriteLong":8}]},
+        {"id":"claude-opus-5-5","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1000000,"maxOutputTokens":128000,"efforts":["low","medium","high","xhigh","max"],"cacheMinTokens":512,"prices":[{"input":4,"cachedRead":0.2,"output":20,"cacheWrite":5,"cacheWriteLong":8}]},
+        {"id":"claude-opus-5","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1000000,"maxOutputTokens":128000,"efforts":["low","medium","high","xhigh","max"],"cacheMinTokens":512,"prices":[{"input":5,"cachedRead":0.5,"output":25,"cacheWrite":6.25,"cacheWriteLong":10}]},
+        {"id":"claude-opus-4-8","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1000000,"maxOutputTokens":128000,"efforts":["low","medium","high","xhigh","max"],"cacheMinTokens":1024,"prices":[{"input":5,"cachedRead":0.5,"output":25,"cacheWrite":6.25,"cacheWriteLong":10}]},
+        {"id":"claude-opus-4-7","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1000000,"maxOutputTokens":128000,"efforts":["low","medium","high","xhigh","max"],"cacheMinTokens":2048,"prices":[{"input":5,"cachedRead":0.5,"output":25,"cacheWrite":6.25,"cacheWriteLong":10}]},
+        {"id":"claude-opus-4-6","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1000000,"maxOutputTokens":128000,"efforts":["low","medium","high","max"],"cacheMinTokens":4096,"prices":[{"input":5,"cachedRead":0.5,"output":25,"cacheWrite":6.25,"cacheWriteLong":10}]},
+        {"id":"claude-sonnet-5-6","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1000000,"maxOutputTokens":128000,"efforts":["low","medium","high","xhigh","max"],"cacheMinTokens":512,"prices":[{"input":2,"cachedRead":0.1,"output":10,"cacheWrite":2.5,"cacheWriteLong":4}]},
+        {"id":"claude-sonnet-5-5","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1000000,"maxOutputTokens":128000,"efforts":["low","medium","high","xhigh","max"],"cacheMinTokens":512,"prices":[{"input":2,"cachedRead":0.1,"output":10,"cacheWrite":2.5,"cacheWriteLong":4}]},
+        {"id":"claude-sonnet-5","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1000000,"maxOutputTokens":128000,"efforts":["low","medium","high","xhigh","max"],"cacheMinTokens":1024,"prices":[{"input":2,"cachedRead":0.2,"output":10,"cacheWrite":2.5,"cacheWriteLong":4}]},
+        {"id":"claude-sonnet-4-6","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1000000,"maxOutputTokens":128000,"efforts":["low","medium","high","max"],"cacheMinTokens":1024,"prices":[{"input":3,"cachedRead":0.3,"output":15,"cacheWrite":3.75,"cacheWriteLong":6}]},
+        {"id":"claude-haiku-5-5","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1000000,"maxOutputTokens":128000,"efforts":["low","medium","high","xhigh","max"],"cacheMinTokens":512,"prices":[{"input":0.1,"cachedRead":0.01,"output":0.5,"cacheWrite":0.125,"cacheWriteLong":0.2,"steps":[{"above":100000,"input":0.5,"cachedRead":0.05,"output":2.5,"cacheWrite":0.625,"cacheWriteLong":1}]}]},
+        {"id":"claude-haiku-4-5","capabilities":["images","cache","native_search"],"contextTokens":200000,"maxOutputTokens":64000,"efforts":[],"cacheMinTokens":4096,"prices":[{"input":1,"cachedRead":0.1,"output":5,"cacheWrite":1.25,"cacheWriteLong":2}]}
+      ]
+    },
+    {
+      "wire": "openai",
+      "hosts": ["api.openai.com"],
+      "limitsFrom": {"on":"2026-12-23","sources":["https://developers.openai.com/api/docs/models/<id>"]},
+      "pricesFrom": {"on":"2026-12-23","sources":["https://developers.openai.com/api/docs/pricing","https://developers.openai.com/api/docs/guides/prompt-caching"]},
+      "models": [
+        {"id":"gpt-6.3-astra","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1050000,"maxOutputTokens":128000,"cacheMinTokens":1024,"efforts":["low","medium","high","xhigh","max"],"prices":[{"input":8,"cachedRead":0.4,"output":40,"cacheWrite":10,"cacheWriteLong":20,"steps":[{"above":272000,"input":16,"cachedRead":0.8,"output":60,"cacheWrite":20,"cacheWriteLong":40}]}]},
+        {"id":"gpt-6.2-astra","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1050000,"maxOutputTokens":128000,"cacheMinTokens":1024,"efforts":["low","medium","high","xhigh","max"],"prices":[{"input":8,"cachedRead":0.4,"output":40,"cacheWrite":10,"cacheWriteLong":20,"steps":[{"above":272000,"input":16,"cachedRead":0.8,"output":60,"cacheWrite":20,"cacheWriteLong":40}]}]},
+        {"id":"gpt-6-astra","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1050000,"maxOutputTokens":128000,"cacheMinTokens":1024,"efforts":["low","medium","high","xhigh","max"],"prices":[{"input":10,"cachedRead":1,"output":50,"cacheWrite":12.5,"cacheWriteLong":25,"steps":[{"above":272000,"input":20,"cachedRead":2,"output":75,"cacheWrite":25,"cacheWriteLong":50}]}]},
+        {"id":"gpt-6.2-sol","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1050000,"maxOutputTokens":128000,"cacheMinTokens":1024,"efforts":["low","medium","high","xhigh","max"],"prices":[{"input":2,"cachedRead":0.1,"output":10,"cacheWrite":2.5,"cacheWriteLong":5,"steps":[{"above":272000,"input":4,"cachedRead":0.2,"output":15,"cacheWrite":5,"cacheWriteLong":10}]}]},
+        {"id":"gpt-6.1-sol","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1050000,"maxOutputTokens":128000,"cacheMinTokens":1024,"efforts":["low","medium","high","xhigh","max"],"prices":[{"input":2,"cachedRead":0.1,"output":10,"cacheWrite":2.5,"cacheWriteLong":5,"steps":[{"above":272000,"input":4,"cachedRead":0.2,"output":15,"cacheWrite":5,"cacheWriteLong":10}]}]},
+        {"id":"gpt-6-sol","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1050000,"maxOutputTokens":128000,"cacheMinTokens":1024,"efforts":["low","medium","high","xhigh","max"],"prices":[{"input":2,"cachedRead":0.2,"output":10,"cacheWrite":2.5,"cacheWriteLong":5,"steps":[{"above":272000,"input":4,"cachedRead":0.4,"output":15,"cacheWrite":5,"cacheWriteLong":10}]}]},
+        {"id":"gpt-6.1-terra","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1050000,"maxOutputTokens":128000,"cacheMinTokens":1024,"efforts":["low","medium","high","xhigh","max"],"prices":[{"input":1,"cachedRead":0.05,"output":5,"cacheWrite":1.25,"cacheWriteLong":2.5,"steps":[{"above":272000,"input":2,"cachedRead":0.1,"output":7.5,"cacheWrite":2.5,"cacheWriteLong":5}]}]},
+        {"id":"gpt-6-luna","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1050000,"maxOutputTokens":128000,"cacheMinTokens":1024,"efforts":["low","medium","high","xhigh","max"],"prices":[{"input":0.1,"cachedRead":0.01,"output":0.5,"cacheWrite":0.125,"cacheWriteLong":0.25,"steps":[{"above":272000,"input":0.2,"cachedRead":0.02,"output":0.75,"cacheWrite":0.25,"cacheWriteLong":0.5}]}]},
+        {"id":"gpt-5.6-sol","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1050000,"maxOutputTokens":128000,"cacheMinTokens":1024,"efforts":["low","medium","high","xhigh","max"],"prices":[{"input":5,"cachedRead":0.5,"output":30,"cacheWrite":6.25,"cacheWriteLong":12.5,"steps":[{"above":272000,"input":10,"cachedRead":1,"output":45,"cacheWrite":12.5,"cacheWriteLong":25}]}]},
+        {"id":"gpt-5.6-terra","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1050000,"maxOutputTokens":128000,"cacheMinTokens":1024,"efforts":["low","medium","high","xhigh","max"],"prices":[{"input":2,"cachedRead":0.2,"output":12,"cacheWrite":2.5,"cacheWriteLong":5,"steps":[{"above":272000,"input":4,"cachedRead":0.4,"output":18,"cacheWrite":5,"cacheWriteLong":10}]}]},
+        {"id":"gpt-5.6-luna","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1050000,"maxOutputTokens":128000,"cacheMinTokens":1024,"efforts":["low","medium","high","xhigh","max"],"prices":[{"input":0.2,"cachedRead":0.02,"output":1.2,"cacheWrite":0.25,"cacheWriteLong":0.5,"steps":[{"above":272000,"input":0.4,"cachedRead":0.04,"output":1.8,"cacheWrite":0.5,"cacheWriteLong":1}]}]}
+      ]
+    },
+    {
+      "wire": "google",
+      "hosts": ["generativelanguage.googleapis.com"],
+      "unbilled": {
+        "source": "https://aistudio.google.com/docs/billing",
+        "statuses": [400, 599],
+        "early": "any"
+      },
+      "limitsFrom": {"on":"2026-12-23","sources":["https://aistudio.google.com/docs/models/<id>"]},
+      "pricesFrom": {"on":"2026-12-23","sources":["https://aistudio.google.com/docs/pricing","https://aistudio.google.com/docs/thinking"]},
+      "models": [
+        {"id":"gemini-4-carbon","capabilities":["images","cache","native_search","reasoning"],"cacheMinTokens":4096,"efforts":["low","medium","high"],"contextTokens":1048576,"maxOutputTokens":65536,"prices":[{"input":4,"cachedRead":0.2,"output":20},{"validFrom":"2027-01-12T00:00:00Z","input":4,"cachedRead":0.2,"output":20,"cacheWrite":5}]},
+        {"id":"gemini-4-neon","capabilities":["images","cache","native_search","reasoning"],"cacheMinTokens":4096,"efforts":["low","medium","high","xhigh"],"contextTokens":1048576,"maxOutputTokens":65536,"prices":[{"input":3,"cachedRead":0.15,"output":15},{"validFrom":"2027-01-12T00:00:00Z","input":3,"cachedRead":0.15,"output":15,"cacheWrite":3.75}]},
+        {"id":"gemini-helium","capabilities":["images","cache","native_search","reasoning"],"cacheMinTokens":4096,"efforts":["minimal","low","medium","high","xhigh"],"contextTokens":1048576,"maxOutputTokens":65536,"prices":[{"input":1.5,"cachedRead":0.075,"output":7.5}]},
+        {"id":"gemini-4-hydrogen","capabilities":["images","cache","native_search","reasoning"],"cacheMinTokens":4096,"efforts":["low","medium","high","xhigh"],"contextTokens":1048576,"maxOutputTokens":65536,"prices":[{"input":1.5,"cachedRead":0.075,"output":7.5},{"validFrom":"2027-01-12T00:00:00Z","input":1.5,"cachedRead":0.075,"output":7.5,"cacheWrite":1.875}]},
+        {"id":"gemini-3.8-flash","capabilities":["images","cache","native_search","reasoning"],"cacheMinTokens":4096,"efforts":["low","medium","high"],"contextTokens":1048576,"maxOutputTokens":65536,"prices":[{"input":0.75,"cachedRead":0.075,"output":3.75},{"validFrom":"2027-01-01T00:00:00Z","input":1.5,"cachedRead":0.15,"output":7.5}]},
+        {"id":"gemini-3.6-flash","capabilities":["images","cache","native_search","reasoning"],"cacheMinTokens":4096,"efforts":["minimal","low","medium","high"],"contextTokens":1048576,"maxOutputTokens":65536,"prices":[{"input":0.75,"cachedRead":0.075,"output":3.75},{"validFrom":"2027-01-01T00:00:00Z","input":1.5,"cachedRead":0.15,"output":7.5}]},
+        {"id":"gemini-3.5-flash-lite","capabilities":["images","cache","native_search","reasoning"],"cacheMinTokens":4096,"efforts":["minimal","low","medium","high"],"contextTokens":1048576,"maxOutputTokens":65536,"prices":[{"input":0.3,"cachedRead":0.03,"output":2.5}]},
+        {"id":"gemini-3.1-pro-preview","capabilities":["images","cache","native_search","reasoning"],"cacheMinTokens":4096,"efforts":["low","medium","high"],"contextTokens":1048576,"maxOutputTokens":65536,"prices":[{"input":2,"cachedRead":0.2,"output":12,"steps":[{"above":200000,"input":4,"cachedRead":0.4,"output":18}]}]},
+        {"id":"gemini-3.1-flash-lite","capabilities":["images","cache","native_search","reasoning"],"cacheMinTokens":4096,"efforts":["minimal","low","medium","high"],"contextTokens":1048576,"maxOutputTokens":65536,"prices":[{"input":0.25,"cachedRead":0.025,"output":1.5}]},
+        {"id":"gemini-3-flash-preview","capabilities":["images","cache","native_search","reasoning"],"cacheMinTokens":4096,"efforts":["minimal","low","medium","high"],"contextTokens":1048576,"maxOutputTokens":65536,"prices":[{"input":0.5,"cachedRead":0.05,"output":3}]}
+      ]
+    }
+  ]
+}

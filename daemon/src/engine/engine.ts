@@ -157,8 +157,8 @@ export class Engine implements EngineControl {
   stopsRun(threadId: string, blocks: MessageBlock[]): string | null {
     return this.store.readTx((r) => runStoppedBy(r, threadId, blocks));
   }
-  pause(by: string): Promise<void> {
-    return this.pauseSwitch.set(true, by);
+  pause(by: string, expectedBackAt?: number): Promise<void> {
+    return this.pauseSwitch.set(true, by, expectedBackAt);
   }
   resume(by: string): Promise<void> {
     return this.pauseSwitch.set(false, by);
