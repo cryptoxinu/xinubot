@@ -20,6 +20,7 @@ import { mountReads } from './routes/read.ts';
 import { mountSystem } from './routes/system.ts';
 import { mountTalk } from './routes/talk.ts';
 import { mountVault } from './routes/vault.ts';
+import { mountVaultItems } from './routes/vault-items.ts';
 import { GatewayServer } from './server.ts';
 import { Streams } from './stream.ts';
 import { Sync } from './sync.ts';
@@ -132,6 +133,7 @@ export function gatewayModule(o: {
       mountTalk(parts);
       mountCards(parts);
       mountVault(parts);
+      mountVaultItems(parts);
       mountDevices(parts);
       mountSystem(parts);
     },

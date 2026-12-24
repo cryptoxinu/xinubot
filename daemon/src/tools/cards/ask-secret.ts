@@ -1,0 +1,97 @@
+import type { Json, Labels, SecretFormCard, VaultKind } from '@xinu/proto';
+import { XinuError } from '../../errors.ts';
+import type { Store } from '../../store/index.ts';
+import { standIn } from '../../vault/chip.ts';
+import { KINDS, isSecretField } from '../../vault/kinds.ts';
+import { facts, wordsOnly } from '../files/parts.ts';
+import type { Tool, ToolResult, WaitEnd } from '../types.ts';
+
+interface SecretArgs {
+  kind: VaultKind;
+  fields?: string[];
+  why: string;
+}
+const ANSWER_MS = 24 * 60 * 60_000;
+/** What a form asks for when the bot names no field. */
+const USUAL: Partial<Record<VaultKind, readonly string[]>> = {
+  login: ['user', 'password'],
+  card: ['number', 'expiry', 'code'],
+};
+
+/**
+ * Asks the owner to type a secret into masked fields. What they type goes to the vault from their device, so neither the
+ * run nor a model ever has it: the answer is the stand-in of the item (rules 25 and 26 of the vault's screens).
+ */
+export function askSecretTool(o: { store: () => Store; labels: (threadId: string) => Labels }): Tool {
+  return {
+    name: 'ask_secret',
+    description:
+      'Ask the owner to type a password, card number, code or other secret into a masked form. It goes into their vault. You never see it: you get its stand-in. Never ask for a secret in a message or a question. `why` is one short sentence for the owner.',
+    load: 'deferred',
+    operations: {
+      ask: {
+        effect: 'internal_write',
+        labels: { readsPrivate: false, returnsUntrusted: false },
+        schema: {
+          type: 'object',
+          properties: {
+            kind: { type: 'string', enum: Object.keys(KINDS) },
+            fields: {
+              ...{ type: 'array', minItems: 1, maxItems: 6, uniqueItems: true },
+              items: { type: 'string', minLength: 1, maxLength: 64 },
+            },
+            why: { type: 'string', minLength: 1, maxLength: 200 },
+          },
+          required: ['kind', 'why'],
+          additionalProperties: false,
+        },
+      },
+    },
+    run(_, args, ctx): Promise<ToolResult> {
+      const { kind, fields, why } = args as SecretArgs;
+      const { secret, plain } = KINDS[kind];
+      const known = [...plain, ...secret];
+      const names = fields ?? USUAL[kind] ?? [secret[0] ?? plain[0] ?? 'text'];
+      const other = names.find((n) => !known.includes(n));
+      if (other !== undefined)
+        throw new XinuError('invalid_argument', `a ${kind} has the fields ${known.join(', ')}, not ${other}`);
+      if (secret.length > 0 && !names.some((n) => secret.includes(n)))
+        throw new XinuError('invalid_argument', 'the form asks for no secret; use ask_owner');
+      const body: SecretFormCard = {
+        ...{ itemKind: kind, why, bot: ctx.bot },
+        fields: names.map((name) => ({ name, secret: isSecretField(kind, name) })),
+        ...(o.labels(ctx.threadId).untrusted ? { outside: true } : {}),
+      };
+      const cardId = ctx.cards.create('secret_form', body as unknown as Json);
+      return Promise.resolve({
+        ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
+        wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+      });
+    },
+    resume(_, __, ctx, { by }: WaitEnd): Promise<ToolResult> {
+      const card = o.store().tx((t) => {
+        const row = t
+          .prepare(
+            `SELECT id, state, body FROM cards WHERE run_id = ? AND thread_id = ? AND kind = 'secret_form'
+             ORDER BY id DESC LIMIT 1`,
+          )
+          .get([ctx.runId, ctx.threadId]);
+        if (row === undefined) return null;
+        const open = row['state'] === 'open';
+        if (open) t.updateCard(String(row['id']), { state: by === 'expired' ? 'expired' : 'superseded' });
+        return { id: String(row['id']), open, body: JSON.parse(String(row['body'])) as SecretFormCard };
+      });
+      const cardId = card?.id ?? null;
+      const say = (status: string, more: Record<string, Json> = {}): Promise<ToolResult> =>
+        Promise.resolve({ origin: 'system', content: facts({ cardId, status, ...more }) });
+      const saved = card?.body.saved;
+      if (saved !== undefined)
+        return say('saved', { item: saved.item, shown: standIn(saved.kind, saved.title, saved.hint) });
+      if (card !== null && !card.open) return say('declined');
+      if (by === 'expired') return say('expired');
+      return say('cancelled');
+    },
+    facts: (_, args) => Promise.resolve(wordsOnly(args)),
+    summary: () => 'Asking you for something to keep in the vault',
+  };
+}

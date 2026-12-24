@@ -4,6 +4,7 @@ import { RunWorkspaces, type Workspace } from '../engine/workspace.ts';
 import type { DaemonModule } from '../host.ts';
 import { onPolicyConfirm, registerFacts, registerSubjectRule } from '../policy/index.ts';
 import { askOwnerTool, closeQuestions } from './cards/ask-owner.ts';
+import { askSecretTool } from './cards/ask-secret.ts';
 import { registerOwnKinds } from './cards/own-kinds.ts';
 import { sendCardTool } from './cards/send-card.ts';
 import { filesWriteTool, folderSubjects } from './files/files-write.ts';
@@ -55,7 +56,11 @@ export function coreToolsModule(o: { folder: string; toTrash?: ToTrash }): Daemo
       h.provide('folders', folders);
       h.provide('fileParts', parts);
 
-      const tools = [askOwnerTool({ store: () => h.store }), filesTool(parts), filesWriteTool(parts)];
+      const tools = [
+        askOwnerTool({ store: () => h.store }),
+        askSecretTool({ store: () => h.store, labels: parts.labels }),
+        ...[filesTool(parts), filesWriteTool(parts)],
+      ];
       registerOwnKinds(parts);
       h.extend('toolRegistry', (r) => {
         tools.forEach((t) => r.register(t));

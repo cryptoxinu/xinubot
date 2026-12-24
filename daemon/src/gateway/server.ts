@@ -450,7 +450,7 @@ export class GatewayServer {
     const body = q.body as JsonObject;
     const clientOpId = body['clientOpId'] as string;
     // Of a secret only the name is kept, not even a digest that could be tried against guesses (rule 24).
-    const content = id === 'POST /secrets/{name}' ? '' : caller.claims.body;
+    const content = id.startsWith('POST /secrets/') ? '' : caller.claims.body;
     const digest = (of: string): string => hexDigest(`${req.method ?? ''} ${req.url ?? ''}\n${of}`);
     const op = {
       ...{ deviceId: c.deviceId, clientOpId, route: id },
@@ -628,6 +628,8 @@ function mayLackKey({ id, route }: Match, body: JsonObject): boolean {
   if (route.approvalKey === null || body['authority'] !== undefined || body['owner'] !== undefined)
     return true;
   if (id === 'POST /actions/{id}/decision') return body['decision'] === 'deny';
+  // The handler and Xinu Host refuse what lets a bot do more.
+  if (id === 'POST /vault/items/{id}/choice') return true;
   // When a proposal needs a key depends on what it holds, and only its lane knows.
   if (id === 'POST /proposals/{id}/resolve') return true;
   return Array.isArray(body['grants']) && body['grants'].length > 0;

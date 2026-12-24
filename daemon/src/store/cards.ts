@@ -53,6 +53,7 @@ const BODIES: Readonly<Record<CardKind, Check>> = {
   grant_renewal: valid.validateGrantRenewalCard,
   notice: valid.validateNoticeCard,
   model_picker: valid.validateModelPickerCard,
+  secret_form: valid.validateSecretFormCard,
 };
 
 /** Room that a new body leaves, so that the card can still be settled. */

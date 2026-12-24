@@ -105,12 +105,12 @@ export function askOwnerTool(o: { store: () => Store }): Tool {
   };
 }
 
-/** Closes the questions of runs that are over: nobody would read an answer. */
+/** Closes the questions and forms of runs that are over: nobody would read an answer. */
 export function closeQuestions(t: Tx): void {
   const left = t
     .prepare(
       `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
-       WHERE c.kind = 'question' AND c.state = 'open' AND r.ended_at IS NOT NULL`,
+       WHERE c.kind IN ('question', 'secret_form') AND c.state = 'open' AND r.ended_at IS NOT NULL`,
     )
     .all();
   for (const { id } of left) t.updateCard(String(id), { state: 'superseded' });

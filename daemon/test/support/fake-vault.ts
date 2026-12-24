@@ -1,5 +1,11 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type {
+  ErrorCode,
+  OwnerBody,
+  OwnerSigned,
+  VaultChoice,
+  VaultChooseParams,
+  VaultChooseResult,
   VaultEnvelope,
   VaultField,
   VaultKnown,
@@ -11,38 +17,41 @@ import type {
   VaultSettled,
   VaultWrap,
 } from '@xinu/proto';
+import { PairOfKeys, lock, sealFor, unlock } from './vault-keys.ts';
 
-function lock(key: Buffer, text: string): string {
-  const iv = randomBytes(12);
-  const c = createCipheriv('aes-256-gcm', key, iv);
-  return Buffer.concat([iv, c.update(text, 'utf8'), c.final(), c.getAuthTag()]).toString('base64url');
+/** The key of a version for one recipient, and the same as one text. */
+export function wrapOf(text: string, name: string): VaultWrap {
+  const [encapsulated = '', sealed = ''] = text.split('.');
+  return { key: name, encapsulated, sealed };
 }
-function unlock(key: Buffer, text: string): string {
-  const all = Buffer.from(text, 'base64url');
-  const d = createDecipheriv('aes-256-gcm', key, all.subarray(0, 12));
-  d.setAuthTag(all.subarray(-16));
-  return Buffer.concat([d.update(all.subarray(12, -16)), d.final()]).toString('utf8');
-}
-const wrap = (key: Buffer, to: Buffer, name: string): VaultWrap => ({
-  ...{ key: name, encapsulated: 'none' },
-  sealed: lock(to, key.toString('base64url')),
-});
+export const textOf = (w: VaultWrap | undefined): string => `${w?.encapsulated ?? ''}.${w?.sealed ?? ''}`;
+const wrap = (key: Buffer, pub: string, name: string): VaultWrap =>
+  wrapOf(sealFor(pub, key.toString('base64url')), name);
+const RANK = { never: 0, ask: 1, always: 2 } as const;
 
 const MOST_GUESSES = 20;
 
 /** Thrown for an answer that names a code. */
 export class VaultRefusal extends Error {
-  readonly code = 'needs_device';
+  readonly code: ErrorCode;
+  constructor(message: string, code: ErrorCode = 'needs_device') {
+    super(message);
+    this.code = code;
+  }
 }
 
 /** The vault of Xinu Host as `Seal.swift` has it, with keys that live in the test: nothing it gives holds a value. */
 export class FakeVault {
-  readonly #host = randomBytes(32);
+  readonly #host = new PairOfKeys();
   installation = randomBytes(16).toString('base64url');
   /** Comparisons with each item. The real one forgets them after an hour. */
   readonly #guesses = new Map<string, number>();
-  /** Set once the vault is set up. */
-  owner: Buffer | null = null;
+  /** The public half of the owner's key, once the vault is set up. */
+  ownerPub: string | null = null;
+  /** Checks who signed, as the real one does with its own keys. */
+  verify: (s: OwnerSigned) => OwnerBody = (s) => JSON.parse(s.body) as OwnerBody;
+  readonly chosen = new Map<string, { choice: VaultChoice; body?: string }>();
+  readonly #used = new Set<string>();
   readonly #undo = new Map<string, { key: Buffer; opened: Map<string, string> }>();
   seals = 0;
   forgets: string[] = [];
@@ -107,12 +116,14 @@ export class FakeVault {
       ...{ v: 1, installation: this.installation, item, version, space, kind: g.kind },
       fields: fields.map(({ name, secret }) => ({ name, secret })),
       sealed: lock(key, JSON.stringify(fields)),
-      ...(this.owner === null ? {} : { owner: wrap(key, this.owner, 'owner') }),
+      ...(this.ownerPub === null ? {} : { owner: wrap(key, this.ownerPub, 'owner') }),
     };
     this.#hold(item, version, key);
     return {
       ...{ item, version, how, envelope, said: lock(key, JSON.stringify(g.said)) },
-      ...(this.owner === null ? { hostWrap: wrap(key, this.#host, 'host') } : {}),
+      ...(this.ownerPub === null || this.chosen.get(item)?.choice === 'always'
+        ? { hostWrap: wrap(key, this.#host.pub, 'host') }
+        : {}),
     };
   }
 
@@ -121,17 +132,16 @@ export class FakeVault {
     if (!this.#undo.has(name)) this.#undo.set(name, { key, opened: new Map() });
   }
   #open(e: VaultEnvelope, by: VaultWrap): { key: Buffer; fields: VaultField[] } {
-    const key = Buffer.from(unlock(this.#host, by.sealed), 'base64url');
+    const key = Buffer.from(this.#host.open(textOf(by)), 'base64url');
     return { key, fields: JSON.parse(unlock(key, e.sealed)) as VaultField[] };
   }
-  /** What an envelope holds, as the device of the owner or, with its wrap, the Mac opens it. */
-  read(e: VaultEnvelope, hostWrap?: VaultWrap): Record<string, string> {
+  /** What an envelope holds, as the Mac opens it with its wrap or the owner with their key. */
+  read(e: VaultEnvelope, by: VaultWrap | PairOfKeys): Record<string, string> {
     let key: Buffer;
-    if (hostWrap !== undefined) ({ key } = this.#open(e, hostWrap));
-    else {
-      if (this.owner === null || e.owner === undefined) throw new Error('nobody here opens this');
-      key = Buffer.from(unlock(this.owner, e.owner.sealed), 'base64url');
-    }
+    if (by instanceof PairOfKeys) {
+      if (e.owner === undefined) throw new Error('it is not sealed for the owner');
+      key = Buffer.from(by.open(textOf(e.owner)), 'base64url');
+    } else ({ key } = this.#open(e, by));
     const fields = JSON.parse(unlock(key, e.sealed)) as VaultField[];
     return Object.fromEntries(fields.map((f) => [f.name, f.value]));
   }
@@ -146,13 +156,55 @@ export class FakeVault {
 
   forget(item: string): { ok: boolean } {
     this.forgets.push(item);
+    this.chosen.delete(item);
     for (const name of this.#undo.keys()) if (name.startsWith(`${item} `)) this.#undo.delete(name);
     return { ok: true };
   }
 
+  keys(): { hostPub: string; ownerPub?: string } {
+    return { hostPub: this.#host.pub, ...(this.ownerPub === null ? {} : { ownerPub: this.ownerPub }) };
+  }
+
+  setUp(owner: OwnerSigned): { hostPub: string; ownerPub?: string } {
+    const body = this.verify(owner);
+    if (body.kind !== 'vault_setup') throw new VaultRefusal('another kind', 'approval_mismatch');
+    if (this.ownerPub !== null && this.ownerPub !== body.ownerPub)
+      throw new VaultRefusal('it is set up already', 'conflict');
+    this.ownerPub = body.ownerPub;
+    return this.keys();
+  }
+
+  /** As `Choice.swift` has it: more needs the signature, less holds before the answer and gives a new key. */
+  choose(p: VaultChooseParams): VaultChooseResult {
+    const old = this.chosen.get(p.item) ?? { choice: 'ask' as const };
+    if (p.owner !== undefined) {
+      const body = this.verify(p.owner);
+      if (body.kind !== 'vault_choice' || body.item !== p.item || body.choice !== p.choice)
+        throw new VaultRefusal('another choice was signed', 'approval_mismatch');
+      if (old.body !== p.owner.body) {
+        if (this.#used.has(p.owner.body)) throw new VaultRefusal('it was used before', 'conflict');
+        this.#used.add(p.owner.body);
+      }
+      if (p.choice === 'always') {
+        const hostWrap = wrapOf(body.hostWrap ?? '', 'host');
+        const { envelope } = p;
+        if (envelope?.version !== body.version) throw new VaultRefusal('another item', 'approval_mismatch');
+        this.#open(envelope, hostWrap);
+        this.chosen.set(p.item, { choice: 'always', body: p.owner.body });
+        return { hostWrap, items: [] };
+      }
+      this.chosen.set(p.item, { choice: p.choice, body: p.owner.body });
+    } else {
+      if (RANK[p.choice] > RANK[old.choice]) throw new VaultRefusal('the owner signs it', 'needs_approval');
+      this.chosen.set(p.item, p.choice === 'always' ? old : { choice: p.choice });
+    }
+    if (p.choice === 'always' || this.ownerPub === null) return { items: [] };
+    return this.settle({ items: p.open });
+  }
+
   settle({ items }: VaultSettleParams): { items: VaultSettled[] } {
-    const { owner } = this;
-    if (owner === null) throw new VaultRefusal('there is no key of the owner');
+    const { ownerPub } = this;
+    if (ownerPub === null) throw new VaultRefusal('there is no key of the owner');
     return {
       items: items.map(({ envelope, hostWrap, said }) => {
         const { item, version } = envelope;
@@ -165,7 +217,7 @@ export class FakeVault {
           ...{ item, version },
           envelope: {
             ...envelope,
-            ...{ sealed: lock(key, JSON.stringify(old.fields)), owner: wrap(key, owner, 'owner') },
+            ...{ sealed: lock(key, JSON.stringify(old.fields)), owner: wrap(key, ownerPub, 'owner') },
           },
           said: said.map((s) => lock(key, unlock(old.key, s))),
         };

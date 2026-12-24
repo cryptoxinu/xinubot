@@ -3,7 +3,7 @@ import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import type { CallContext } from '../ports.ts';
 import type { OwnerMessage, SqlDriver, Tx } from '../store/index.ts';
-import type { Intake, Taken } from '../vault/intake.ts';
+import type { Intake, Taken, Typed } from '../vault/intake.ts';
 import { type Source, isMoved, noteTakes, writeItems } from '../vault/items.ts';
 import type { Devices } from './devices.ts';
 import { Files } from './files.ts';
@@ -39,6 +39,11 @@ export class OwnerWords {
   ): Promise<Taken> {
     const space = this.#h().store.readTx((r) => spaceOf(r, m.threadId, c.deviceId));
     return this.#intake.take({ blocks: m.blocks, space, thread: m.threadId, op: m.op }, how);
+  }
+
+  /** The same for the fields of a form, which stood in no message. */
+  takeTyped(o: { space: string; threadId: string; op: string }, typed: Typed): Promise<Taken> {
+    return this.#intake.takeTyped({ space: o.space, thread: o.threadId, op: o.op }, typed);
   }
 
   undo(taken: Taken | undefined): Promise<void> {

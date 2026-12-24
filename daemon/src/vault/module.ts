@@ -1,17 +1,26 @@
-import type { VaultChip, VaultEnvelope, VaultSettleItem, VaultWrap } from '@xinu/proto';
+import type { OwnerBody, OwnerSigned, VaultChip } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { HealthReports } from '../engine/health.ts';
 import type { DaemonModule, Host } from '../host.ts';
-import type { SqlDriver, Tx } from '../store/index.ts';
+import type { AuditSink, Clock } from '../ports.ts';
+import type { Tx } from '../store/index.ts';
 import { keptInFiles } from './files.ts';
-import { type Rename, inForce, keptWords, rename } from './items.ts';
+import { type Rename, keptWords, leftOpen, rename, writeSettled } from './items.ts';
+import { dropDevice, dropSetup, inUse, noteSetup } from './setup.ts';
 
+type Setup = Extract<OwnerBody, { kind: 'vault_setup' }>;
 export interface VaultPort {
   /**
-   * Seals what was taken in before the owner had a key again, for the owner alone, and drops the host's way in (R-313).
-   * For L81, once `vault_setup` holds; a start does it as well. Without a key of the owner it does nothing.
+   * Seals for the owner alone what this Mac opens and nobody chose "Always" for, and drops the host's way in: what was
+   * taken in before the owner had a key (R-313), and an item whose "Always" ended while the daemon stopped. A start does
+   * it as well. Without a key of the owner it does nothing.
    */
   settle(): Promise<void>;
+  /**
+   * The owner's key, once Xinu Host has checked who signed it (R-314). The wraps of it are kept first, so that no key is
+   * ever in use that no device holds.
+   */
+  setUp(body: Setup, signed: OwnerSigned): Promise<void>;
   /** The one change a model may make, from the owner's own words (rule 16). */
   rename(t: Tx, o: Rename): VaultChip;
 }
@@ -24,38 +33,14 @@ declare module '../host.ts' {
 /** Items in one call. Each brings its versions, and what the owner said of each. */
 const AT_ONCE = 10;
 
-interface Open {
-  item: string;
-  version: number;
-  envelope: string;
-  sources: string[];
-  call: VaultSettleItem;
-}
-/** The next versions after this one that only the host opens and nobody chose "Always" for. */
-function provisional(r: Pick<SqlDriver, 'prepare'>, after: Pick<Open, 'item' | 'version'>): Open[] {
-  return r
-    .prepare(
-      `SELECT item_id, version, envelope, host_wrap FROM vault_versions
-       WHERE host_wrap IS NOT NULL AND json_extract(envelope, '$.owner') IS NULL
-         AND (item_id, version) > (?, ?) ORDER BY item_id, version LIMIT ?`,
-    )
-    .all([after.item, after.version, AT_ONCE])
-    .map((v) => {
-      const [item, version] = [String(v['item_id']), Number(v['version'])];
-      const takes = r
-        .prepare('SELECT source, said FROM vault_takes WHERE item_id = ? AND version = ? ORDER BY source')
-        .all([item, version]);
-      return {
-        ...{ item, version, envelope: String(v['envelope']) },
-        sources: takes.map((x) => String(x['source'])),
-        call: {
-          envelope: JSON.parse(String(v['envelope'])) as VaultEnvelope,
-          hostWrap: JSON.parse(String(v['host_wrap'])) as VaultWrap,
-          said: takes.map((x) => String(x['said'])),
-        },
-      };
-    });
-}
+const REFUSED: ReadonlySet<string> = new Set([
+  ...['conflict', 'bad_signature', 'approval_mismatch', 'approval_expired', 'stale_epoch', 'device_revoked'],
+  ...['invalid_argument', 'unsupported'],
+]);
+const away = (): XinuError =>
+  new XinuError('vault_unavailable', 'The vault on your Mac does not answer. Check that the Mac is on.');
+const NOBODY_OPENS =
+  'No device here can open the vault, as after a restore or when the last device was removed. Titles are there, values stay closed.';
 
 const notOpened = (n: number): string =>
   `${n === 1 ? '1 item' : `${n} items`} of the vault cannot be opened on this Mac, so I left ${n === 1 ? 'it' : 'them'} as ${n === 1 ? 'it is' : 'they are'}. This happens after a backup of another Mac was read back.`;
@@ -72,7 +57,7 @@ export function vaultModule(): DaemonModule {
     let last = { item: '', version: 0 };
     let closed = 0;
     for (;;) {
-      const open = host.store.readTx((r) => provisional(r, last));
+      const open = host.store.readTx((r) => leftOpen(r, last, AT_ONCE));
       if (open.length === 0) {
         host.store.tx((t) => {
           if (closed === 0) health.report(t, 'vault', 'ok');
@@ -89,33 +74,40 @@ export function vaultModule(): DaemonModule {
         if (e instanceof XinuError && e.code === 'needs_device') return;
         throw e;
       }
-      host.store.tx((t) => {
-        for (const [i, o] of open.entries()) {
-          const sealed = items[i];
-          const isSame = sealed?.item === o.item && sealed.version === o.version;
-          if (isSame && sealed.envelope === undefined) {
-            closed += 1;
-            continue;
-          }
-          const { envelope, said } = sealed ?? {};
-          if (!isSame || envelope?.owner === undefined || said?.length !== o.sources.length)
-            throw new XinuError('tool_failed', 'an item came back in another form');
-          const { changes } = t
-            .prepare(
-              'UPDATE vault_versions SET envelope = ?, host_wrap = NULL WHERE item_id = ? AND version = ? AND envelope = ?',
-            )
-            .run([JSON.stringify(envelope), o.item, o.version, o.envelope]);
-          if (changes === 0) continue;
-          for (const [n, source] of o.sources.entries())
-            t.prepare('UPDATE vault_takes SET said = ? WHERE source = ? AND item_id = ? AND version = ?').run(
-              [...[said[n] ?? '', source, o.item, o.version]],
-            );
-          const now = t.prepare('SELECT version FROM vault_items WHERE id = ?').get([o.item]);
-          if (now?.['version'] === o.version) inForce(t, o.item, o.version);
-        }
-      });
+      closed += host.store.tx((t) => writeSettled(t, open, items));
       last = open.at(-1) ?? last;
     }
+  }
+
+  const parts = (): { clock: Clock; audit: AuditSink } => ({
+    ...{ clock: host.clock, audit: host.port('audit') },
+  });
+
+  async function setUp(body: Setup, signed: OwnerSigned): Promise<void> {
+    const helper = host.optional('helper');
+    if (helper === null) throw away();
+    host.store.tx((t) => noteSetup(t, body, host.clock));
+    let ownerPub: string | undefined;
+    try {
+      ({ ownerPub } = await helper.call('vault.setup', { owner: signed }));
+    } catch (e) {
+      // Only a clear no: after any other failure Xinu Host may hold the key, and the next start asks it.
+      if (e instanceof XinuError && REFUSED.has(e.code)) host.store.tx((t) => dropSetup(t, body.ownerPub));
+      throw e;
+    }
+    if (ownerPub !== body.ownerPub) throw away();
+    host.store.tx((t) => inUse(t, body.ownerPub, { ...parts(), by: body.deviceId }));
+  }
+
+  /** A start looks which key Xinu Host has, as the daemon can have stopped before it wrote that down. */
+  async function sameKey(): Promise<void> {
+    const { ownerPub } = (await host.optional('helper')?.call('vault.keys', {})) ?? {};
+    if (ownerPub === undefined) return;
+    const how = host.store.tx((t) => inUse(t, ownerPub, { ...parts(), by: 'start' }));
+    if (how === 'lost') {
+      host.log.error('vault.key_without_device', new Error('no device here opens the vault'));
+      host.store.tx((t) => health.report(t, 'vault_key', 'degraded', NOBODY_OPENS));
+    } else host.store.tx((t) => health.report(t, 'vault_key', 'ok'));
   }
 
   return {
@@ -124,8 +116,13 @@ export function vaultModule(): DaemonModule {
     requires: ['redactor'],
     wire(h) {
       host = h;
+      h.extend('devices', (d) =>
+        d.onRevoked((t, id, { approvalOnly }) => {
+          if (!approvalOnly) dropDevice(t, id, h.clock.now());
+        }),
+      );
       h.provide('vault', {
-        settle,
+        ...{ settle, setUp },
         rename: (t, o) => rename(t, { ...o, clock: h.clock, audit: h.port('audit') }),
       });
     },
@@ -138,6 +135,7 @@ export function vaultModule(): DaemonModule {
     async work(h) {
       if (!follows) h.store.onCommit((events) => health.saw(events));
       follows = true;
+      await sameKey().catch((e: unknown) => h.log.error('vault.keys_failed', e));
       await settle().catch((e: unknown) => h.log.error('vault.settle_failed', e));
     },
   };

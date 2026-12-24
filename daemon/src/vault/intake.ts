@@ -22,7 +22,7 @@ import { readingOf } from './file-text.ts';
 import { isCorrection } from './followup.ts';
 import { type Gathered, type Place, brandOf, gather, valueOf } from './gather.ts';
 import { type Outline, type SealedItem, type Take, knownFor, shownAs, tooLate } from './items.ts';
-import { KINDS } from './kinds.ts';
+import { type Kind, KINDS, isSecretField } from './kinds.ts';
 import { type Found, leftIn, recognise, signInCodes } from './recognise.ts';
 import { fileNameInShort } from './short.ts';
 import { atMost, isAddress, isStrong } from './text.ts';
@@ -57,6 +57,16 @@ interface How {
   whole?: boolean;
   net?: boolean;
   file?: FileHow;
+  /** Typed under the lock: this part of the first block is a value, whatever it looks like. */
+  hidden?: { start: number; end: number };
+}
+/** The fields of one thing, as they were typed into a form. */
+export interface Typed {
+  kind: Kind;
+  title: string;
+  /** An origin. */
+  site?: string;
+  fields: readonly { name: string; value: string }[];
 }
 export interface TakeInput {
   blocks: readonly MessageBlock[];
@@ -161,8 +171,11 @@ export class Intake {
     const found = texts.map((text, i) => {
       const finds = before !== undefined && i === first ? read(text, before) : (alone[i] ?? []);
       const own = finds.filter((f) => !redactor().isKept(text, f, input.thread));
-      return net ? this.#withNet(input.thread, text, own, codes[i] ?? []) : own;
+      const all = net ? this.#withNet(input.thread, text, own, codes[i] ?? []) : own;
+      return i === 0 && how.hidden !== undefined ? withHidden(all, how.hidden) : all;
     });
+    // What was typed under the lock is kept, also when it looks like the code of a sign-in.
+    if (how.hidden !== undefined) codes[0] = (codes[0] ?? []).filter((c) => !meets(c, how.hidden));
     if (net && file === undefined) this.#count.missed += 1;
     // "I meant 9043" says no name: it is of the thing that the message before it named.
     let groups = gather(texts, found).map((g) =>
@@ -180,6 +193,30 @@ export class Intake {
     const { sealed, stamp } = await this.#seal(input, blocks, texts, groups, file);
     const written = this.#rewrite(blocks, texts, groups, sealed, gone, file);
     return { ...written, codes: gone.length, renamed, net, stamp };
+  }
+
+  /** One thing from a form. It stood in no message, so nothing is rewritten and only the seal is made. */
+  async takeTyped(input: Omit<TakeInput, 'blocks'>, typed: Typed): Promise<Taken> {
+    const texts = typed.fields.map((f) => f.value);
+    const fields = typed.fields.map((f, block) => ({
+      ...{ name: f.name, secret: isSecretField(typed.kind, f.name) },
+      ...{ block, start: 0, end: f.value.length },
+    }));
+    const places = fields.map(({ block, start, end }) => ({ block, start, end }));
+    const group: Gathered = { kind: typed.kind, by: 'owner', fields, places, title: typed.title };
+    // The site is read as it would be in a message, from words that hold no value.
+    const words = [...texts.map(() => ''), typed.site ?? ''];
+    const blocks = words.map((text): MessageBlock => ({ type: 'text', text, inputKind: 'typed' }));
+    const { sealed, stamp } = await this.#seal({ ...input, blocks }, blocks, texts, [group]);
+    const at = { blockIndex: 0, range: { start: 0, end: 0, kind: 'vault' as const } };
+    return {
+      blocks: [],
+      items: sealed.map((s) => ({ ...s, at })),
+      codes: 0,
+      renamed: false,
+      net: false,
+      stamp,
+    };
   }
 
   #withNet(
@@ -356,6 +393,17 @@ const unavailable = (): XinuError =>
     'vault_unavailable',
     'The vault on your Mac does not answer, so this waits on your device. Check that the Mac is on.',
   );
+
+const meets = (a: { start: number; end: number }, b: { start: number; end: number } | undefined): boolean =>
+  b !== undefined && a.start < b.end && b.start < a.end;
+/** What was found where the owner typed under the lock, if one find is the whole of it; else all of it is a note. */
+function withHidden(found: readonly Found[], hidden: { start: number; end: number }): Found[] {
+  const its = found.filter((f) => meets(f, hidden));
+  if (its.length === 1 && its[0] !== undefined && its[0].start <= hidden.start && its[0].end >= hidden.end)
+    return [...found];
+  const note: Found = { ...hidden, kind: 'note', field: 'text', by: 'owner' };
+  return [...found.filter((f) => !its.includes(f)), note].sort((a, b) => a.start - b.start);
+}
 
 const overlaps = (a: Place, b: Place): boolean => a.block === b.block && a.start < b.end && b.start < a.end;
 

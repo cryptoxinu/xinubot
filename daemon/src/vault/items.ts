@@ -6,6 +6,8 @@ import type {
   VaultEnvelope,
   VaultHint,
   VaultKnown,
+  VaultSettleItem,
+  VaultSettled,
   VaultWrap,
 } from '@xinu/proto';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
@@ -398,7 +400,7 @@ function drop(t: Tx, item: string): void {
   ).run([item]);
 }
 
-const noItem = (): XinuError => new XinuError('not_found', 'This is no longer in the vault.');
+export const noItem = (): XinuError => new XinuError('not_found', 'This is no longer in the vault.');
 
 /** Whether this device may know of the item: one that was given only in a thread that it does not see is not there. */
 export function mustShow(r: Reader, item: string, shows: (threadId: string) => boolean): void {
@@ -447,6 +449,76 @@ export function forget(
   t.append({ type: 'vault.removed', payload: { item, why: 'forgotten' } });
   o.audit.append(t, { kind: 'purge', body: { item, kind: String(its['kind']), by: 'owner', tombstoneId } });
   return tombstoneId;
+}
+
+/** A version that this Mac can open, as `vault.settle` takes it. */
+export interface Open {
+  item: string;
+  version: number;
+  /** As the row had it, so that a change in between is seen. */
+  envelope: string;
+  sources: string[];
+  call: VaultSettleItem;
+}
+function openOf(r: Reader, v: Row): Open {
+  const [item, version] = [String(v['item_id']), Number(v['version'])];
+  const takes = r
+    .prepare('SELECT source, said FROM vault_takes WHERE item_id = ? AND version = ? ORDER BY source')
+    .all([item, version]);
+  return {
+    ...{ item, version, envelope: String(v['envelope']) },
+    sources: takes.map((x) => String(x['source'])),
+    call: {
+      ...{ envelope: parsed(v['envelope']), hostWrap: parsed(v['host_wrap']) },
+      said: takes.map((x) => String(x['said'])),
+    },
+  };
+}
+/** All versions of an item that this Mac can open. */
+export const openVersions = (r: Reader, item: string): Open[] =>
+  r
+    .prepare('SELECT * FROM vault_versions WHERE item_id = ? AND host_wrap IS NOT NULL ORDER BY version')
+    .all([item])
+    .map((v) => openOf(r, v));
+
+/** The next versions after this one that the Mac opens and nobody chose "Always" for: they are to be closed. */
+export const leftOpen = (r: Reader, after: Pick<Open, 'item' | 'version'>, most: number): Open[] =>
+  r
+    .prepare(
+      `SELECT v.* FROM vault_versions v JOIN vault_items i ON i.id = v.item_id
+       WHERE v.host_wrap IS NOT NULL AND (json_extract(v.envelope, '$.owner') IS NULL OR i.choice <> 'always')
+         AND (v.item_id, v.version) > (?, ?) ORDER BY v.item_id, v.version LIMIT ?`,
+    )
+    .all([after.item, after.version, most])
+    .map((v) => openOf(r, v));
+
+/** Writes what Xinu Host sealed for the owner alone. The answer is how many it could not open. */
+export function writeSettled(t: Tx, open: readonly Open[], items: readonly VaultSettled[]): number {
+  let closed = 0;
+  for (const [i, o] of open.entries()) {
+    const sealed = items[i];
+    const isSame = sealed?.item === o.item && sealed.version === o.version;
+    if (isSame && sealed.envelope === undefined) {
+      closed += 1;
+      continue;
+    }
+    const { envelope, said } = sealed ?? {};
+    if (!isSame || envelope?.owner === undefined || said?.length !== o.sources.length)
+      throw new XinuError('tool_failed', 'an item came back in another form');
+    const { changes } = t
+      .prepare(
+        'UPDATE vault_versions SET envelope = ?, host_wrap = NULL WHERE item_id = ? AND version = ? AND envelope = ?',
+      )
+      .run([JSON.stringify(envelope), o.item, o.version, o.envelope]);
+    if (changes === 0) continue;
+    for (const [n, source] of o.sources.entries())
+      t.prepare('UPDATE vault_takes SET said = ? WHERE source = ? AND item_id = ? AND version = ?').run([
+        ...[said[n] ?? '', source, o.item, o.version],
+      ]);
+    const now = t.prepare('SELECT version FROM vault_items WHERE id = ?').get([o.item]);
+    if (now?.['version'] === o.version) inForce(t, o.item, o.version);
+  }
+  return closed;
 }
 
 export interface Rename {
