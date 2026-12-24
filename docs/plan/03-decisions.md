@@ -738,7 +738,7 @@ its network traffic can be filtered. The second and the third are each opened on
 them (R-126).
 
 **Amended by D70 (R-220 to R-226).** The third layer is no longer optional and no longer part of lane L31. It is the
-bot's Mac, lane L60, built in Phase 5 after spike E11, because the owner asked for a computer to open, watch and take
+bot's Mac, lane L60, built in Phases 5 and 6 after spike E11, because the owner asked for a computer to open, watch and take
 over. The conditions stand: without filtered traffic or without the memory there is no guest, and a missing guest is
 never replaced by the host. The container stays as decided here.
 
@@ -1415,10 +1415,10 @@ cannot fill the interface.
 
 **Decision (R-220 to R-222).** A bot's computer is what fills `ComputerSource` (R-197). Two kinds are built, in this
 order. **The browser** (Phase 4, in L17): for each space the real Chrome on the host, whose picture comes from Chrome
-itself and whose input goes back down the same pipe. **The bot's Mac** (Phase 5, lane L60): one macOS guest under
+itself and whose input goes back down the same pipe. **The bot's Mac** (lane L60, Phases 5 and 6): one macOS guest under
 Apple's Virtualization framework, run by a small program of our own inside Xinu Host, started when a task or the owner
-asks and shut down when idle. A Mac that the owner gives to the bot entirely is a node, whose screen the view shows
-like any Mac's (L29, L30), and is the way out where a guest does not fit. A Linux desktop is not built as a computer
+asks and shut down when idle. A Mac that the owner gives to the bot entirely is a node of L30, whose screen joins
+the view when that lane settles how, and is the way out where a guest does not fit. A Linux desktop is not built as a computer
 to watch. The Linux container of L31 stays what it was: the place for untrusted code, with no screen.
 
 **What a Mac of its own gives that nothing else does.** Mac apps that work with nobody at the Mac and the host locked;
@@ -1468,7 +1468,7 @@ normal, from a remote session. A: stated by Apple or the maker. E: an estimate. 
 **Rejected.**
 
 - **A macOS guest as the first and only computer.** It needs lane L29 for the bot's hands, so it cannot come before
-  Phase 5. Awake it holds 9.4 GB, on a host whose other work was seen to fill most of the memory. Nine of the twelve
+  Phase 6. Awake it holds 9.4 GB, on a host whose other work was seen to fill most of the memory. Nine of the twelve
   tasks need only a browser. The owner would wait longest for the heaviest part.
 - **A Linux desktop, in a virtual machine or in the container tier.** It runs no Mac app. It costs three times the
   memory of Chrome on the host for the same page, draws without the graphics chip, and is the kind of machine sites

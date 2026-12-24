@@ -91,7 +91,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `credits` | `provider`, `loaded_micro`, `loaded_at`: what the owner says was paid in advance. The rest is that sum less the usage since the first row |
 | `entities` | `id`, `space`, `kind` (person, org, place, channel, other), `name`, `handles` (json), `audience?`, `audience_confirmed`, `voice_pin?`, `merged_into?`, `origin`, `labels` (json). An `audience` with `audience_confirmed` 0 is a suggestion |
 | `contacts_sent` | `account_id`, `handle`, `first_confirmed_at`, `last_confirmed_at`, `count`; primary key (`account_id`, `handle`). Counts actions in `confirmed`, or resolved by the owner as sent. For Slack the handle is the conversation id. No row means a first contact, unless the message replies in a thread where that address wrote to the owner (R-024) |
-| `facts` | `id`, `scope`, `space?` (empty only for scope `owner`), `subject`, `predicate`, `value`, `valid_from`, `valid_to?`, `superseded_by?`, `origin`, `labels` (json), `sensitivity` (normal, sensitive), `source_msg?`, `confidence`, `search_terms` (synonyms for the index) |
+| `facts` | `id`, `scope`, `space?` (empty only for scope `owner`), `subject`, `predicate`, `value`, `valid_from`, `valid_to?`, `superseded_by?`, `origin`, `labels` (json), `sensitivity` (normal, sensitive), `source_msg?`, `confidence`, `search_terms` (synonyms for the index). With L12's migration (R-291, R-295, R-304): `kind` (fact, decision, promise, preference), `known_to?` (json, bot slugs; null: every bot of the space; read only for a space scope), `known_by` (rule, owner, told_again, asked, removed), `reason?`, `due?`, `open`, `unsure`, `vault_ref?` (a reference to a vault item, never a value). One row in force for a scope, subject and predicate |
 | `chunks` | `id`, `scope`, `space?`, `path`, `heading`, `text`, `origin`, `labels` (json), `file_sha` |
 | `wiki_pages` | `id`, `space`, `kind` (person, company, project, trip), `anchor?` (an `entities` id, for a person), `title_key` (HMAC of the title in lower case under `meta.digest_key`), `title`, `aliases` (json; for a company its mail domains), `rev`, `state` (candidate, live, closed), `closed_by?` (tombstone id), `labels` (json: those of every source worked into it), `written_at?`; unique (`space`, `anchor`), and (`space`, `title_key`) among rows without an anchor. A page is rows, not a file (R-145) |
 | `wiki_sources` | `id`, `space`, `kind` (mail; from L38b also added, said), `account_id?`, `binding?`, `item_digest` (HMAC under `meta.digest_key` of `mail:<account id>:<message id>`, `added:<sha256 of the stored text>`, `msg:<message id>`, or of the row's own id while it is `fetching`), `ref?` (json: the whole `MailRef`; every address and chat message it came from), `title?` and `blob?` (an added file or page: its name and its one stored copy), `text?` (the owner's words of a said one), `at`, `by_owner`, `text_digest?` (of the masked text at its first read), `labels` (json), `state` (present, gone, refused, blocked, fetching), `blocked_by?` (the tombstone of a purge, or the origins in `ref` that are forgotten); unique (`space`, `item_digest`). Mail is never copied. A purged row keeps `id`, `space`, `item_digest`, `blocked_by`, `state` and `created_at`; its `kind` reads `mail`, `at` equals `created_at`, `by_owner` is 0, `labels` are empty lists and false, and the rest is null (L38 rule 22). Code, not the table, keeps a link and a line's sources inside one space |
@@ -103,7 +103,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `imports` | `id`, `kind` (recipe, folder, extension, samples, people), `state` (reading, ready, failed), `source_blob?`, `report` (json: each item with its proposal or the reason it was skipped) |
 | `tombstones` | `id`, `kind`, `match` (json), `reason`, `mode` (suppress, purge), `git_objects?` (json: object ids removed from `home/`) (R-042) |
 | `commit_map` | `old_commit`, `new_commit`, `tombstone_id`; written when a purge rewrites the history of `home/` |
-| `memory_audit` | `id`, `op`, `target`, `before?`, `after?`, `origin`, `run_id?` |
+| `memory_audit` | `id`, `op` (among them `capture`, `audience`), `target`, `before?`, `after?`, `origin`, `run_id?` |
 | `style_events` | `id`, `draft_id`, `run_id`, `bot`, `space`, `channel`, `kind` (accepted, edited, rewritten, discarded), `voice`, `voice_version`, `exemplar_ids` (json), `model`, `model_revision`, `draft_blob`, `final_blob?`, `diff?`, `changed_share?` (part of the characters the owner changed), `recipient_audience`, `lint` (json), `origin`, `labels` (json) |
 | `recall_log` | `id`, `run_id`, `query`, `gated`, `items` (json), `tokens`, `origin`, `labels` (json) |
 | `tasks` | `id`, `space`, `title`, `body`, `state` (open, claimed, done, cancelled), `origin`, `labels` (json), `spaces` (json: every space that contributed), `mode` (the strictest mode of the senders), `root_run_id?`, `from_bot?`, `to_bot?`, `claimed_by?`, `lease_until?`, `thread_id?` |
@@ -178,6 +178,16 @@ clients put theirs again after clearing what was purged; a value from an earlier
 row has kind `restore` and names the set and the head it resumed from. A purge that meets an action in `dispatched` or
 `unconfirmed`, here or in daily use, blanks its content columns and its draft's and keeps the row with `intent_id`,
 `target_key`, `text_digest` and state, so that a second send is still stopped (R-113).
+
+**Owed by lane L12** (CHANGES 162; R-290, R-293, R-298, R-305). These join `proto/` and this section's tables in the
+change that builds them, with one forward migration: the table `vectors` (`item`, the id of a fact, a chunk or the
+owner's message that begins a round; `model`, the number of the pinned model file; `v`, 384 whole numbers in a BLOB,
+marked `content`), made by the installation's own embedder and never by a provider, deleted with its item and left out
+of backup sets and exports; the columns of `facts` named in its row above, with `facts.reason` marked `content`; the
+event `memory.kept` (`threadId`, `messageId`, `refs[]`, `undone?`; ids only), on which the apps show "Noted" under a
+message; and the routes `POST /memory/audience` (`refs[]` with `to`, which is `bot` with its slug or `all`, or `undo`
+with an audit id; no signature, since it stays inside one space) and `POST /memory/facts` (a thing the owner adds by
+hand, read as the owner's own words).
 
 **Content marks** (R-042). These columns are `content`; every other column is `metadata`. A purge covers all of them,
 the FTS mirrors and the files marked in section 12, and its test walks the inventory. A purged grant or folder is also
@@ -300,7 +310,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `GET /extensions`, `DELETE /extensions/{id}` | List or remove extensions |
 | `GET /proposals`, `POST /proposals/{id}/resolve` | Review queue. Accepting needs **K** for the kinds `rule`, `automation`, `bot`, `recipe` and `extension`, and for a `skill` or `home_edit` that holds a script or changes one of these. The signature of a changed bot also names the new digest of each of its automations (R-120). An `exemplar` batch takes `drop[]`. `confirmReplace` is required when the proposal, edited or not, contradicts a fact in force (`contradicts`); without it the answer is `conflict` (R-116) |
 | `GET /policy`, `POST /policy/pending`, `POST /policy/confirm` **K** | Read policy; stage a change; confirm a diff. `pending` takes `items[]`, 1 to 20 of one kind, which are one change: one id, one diff, one signature, one rise of the policy version, all or nothing (R-143). **K** applies to `confirm`. `confirm` also takes the signed `GrantBody` of a grant the owner adds in Settings, one subject at a time, or of every grant on a `grant_renewal` card, and the `folder` body of a folder the owner adds |
-| `GET /memory/search`, `POST /memory/forget`, `POST /memory/purge` **K** | Owner memory tools. `search` with `places=1&refs=` answers what a purge card shows: the items, the other places found, and what cannot be searched. `forget` takes `refs[]`, or `undo` with a tombstone id. **K** applies to `purge` |
+| `GET /memory/search`, `POST /memory/forget`, `POST /memory/purge` **K** | Owner memory tools. `search` with `places=1&refs=` answers what a purge card shows: the items, the other places found, and what cannot be searched. `forget` takes `refs[]`, or `undo` with a tombstone id. **K** applies to `purge`. Without `q`, `search` lists what one bot knows, newest first, by day, each thing with its source and who knows it |
 | `GET /entities?space=&q=` | People, organisations and places of one space |
 | `POST /entities/{id}/merge`, `/split`, `/voice` | Join or separate people records; pin a voice to a person |
 | `GET /trackers/{space}/{slug}`, `POST /trackers/{space}/{slug}/records` | Tracker views and owner edits; an edit carries `rev` and answers `conflict` when it is old |
@@ -326,7 +336,6 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `WS /live/{leaseId}` | Live view of one leased tab; input only while the owner holds a control session |
 | `POST /secrets/{name}` | Secure-form entry; handed to the helper, never stored by the daemon |
 | `GET /devices` | Paired devices with kind, state, last contact, whether each can approve, `hostInstalled` and presence |
-| `GET /computers/{id}/copies`, `POST /computers/{id}/copies` | For a bot's Mac (lane L60): the copies of its disk, each with name, time and run; `{name}` takes one under a name of the owner's, two at most. Going back to a copy has no route: it is done at the Mac (R-225) |
 | `POST /devices/enrol` **K** | A device that can approve adds another: `{owner: OwnerSigned, hostTag, proof}`, the body an `OwnerBody` of kind `device` built from a scanned `PairingOffer`. The daemon checks the offer's `proof`, its times and that it was not spent (R-111), enrols the device and keeps `hostTag` for it. With `hostInstalled` true and no `mac_approval_on_host`, an `approvePub` is refused. The helper checks the signature itself (`system.device_enrol`) |
 | `POST /devices/{id}/revoke` | Revoke a device |
 | `POST /devices/{id}/drop-approval` | `{keyId, hostInstalled?}`. End an approval key for good and keep the device; a ledger line records it; any paired device may ask. The standing grants that key signed become `suspended`. A Mac app that finds Xinu Host beside it calls this for itself (SEC-159) |
@@ -392,7 +401,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `web_fetch` | A | read: `fetch`. An address the model composed asks in a context that is `untrusted` only (R-020, step 7 (b)) and is refused with `use_search` when it is `private` too (R-121), whether it is fetched directly or through a listed page reader; the address is never cut (R-023) | untrusted | L16 |
 | `browser` | A | read: `open`, `snapshot`, `screenshot`, `close`. read or external_effect by the classifier: `act`, `download` | untrusted | L17 |
 | `sign_in` | A | external_effect: `sign_in(account)`. Floor when a stored credential is released at Tier 1. At Tier 0 it is internal_write: it only raises the `sign_in` card, and the owner signs in | none | L17 (Tier 0), L18 |
-| `memory` | A | read: `search`. internal_write: `save`, `forget_request` | per_result; private | L12 |
+| `memory` | A | read: `search` (at most 10 items; a model's own search never widens who knows a row, R-292). internal_write: `save`, `forget_request` | per_result; private | L12 |
 | `session_search` | A | read: `search`, `around` | private; also the labels of the thread the text came from | L12 |
 | `wiki` | deferred | read: `index`, `page`, `source`. It has no operation that writes, in either slice (R-145) | per_result: a page carries the labels of every source worked into it, so `private` and `untrusted` | L38 |
 | `task` | A | read: `list`. internal_write: `create`, `update`, `handoff` | per_result: the labels of the task | L14 |
@@ -612,7 +621,9 @@ interface ActionStates {                                 // the only writer of a
 }
 function registerSystemJob(name: string, schedule: string, fn: () => Promise<void>): void;   // L03; L19a adopts it
 // memory/
-interface Retriever { search(q: RecallQuery): Promise<RecallItem[]>; }
+interface Retriever { search(q: RecallQuery): Promise<RecallItem[]>; }      // one: words and vectors (R-290)
+interface Embedder { embed(texts: string[], signal: AbortSignal): Promise<Int8Array[]>; wake(): void; model: number }
+// The embedder is the installation's own child on a socket in run/ (R-300); it is no provider and has no entry.
 // web/   A model vendor's own search is one more SearchProvider: a small separate request that holds only the query.
 //        Provider-side search never appears in the main request, so the cached prefix does not change.
 interface SearchProvider { name: string; costClass: 'free' | 'paid';
@@ -674,12 +685,6 @@ interface Helper { call<M extends HelperMethod>(m: M, p: Params<M>): Promise<Res
 Swift, in `apps/mac`: `protocol DesktopDriver { func observe(_:) async throws -> Observation; func act(_:) async throws
 -> ActResult; func stop() async }`.
 
-**A bot's own computer** (R-220 to R-226). Two sources fill `ComputerSource`: `browser`, registered by lane L17, with
-the ids `cmp_browser_<space>`; and `mac`, registered by lane L60, with the ids `cmp_mac_<space>`. For the source `mac`,
-`asleep` means that the guest is off, a `start` may take 30 seconds and shows as `starting`, and `reason` may be
-`host_busy` or `disk_low`. The life of a bot's Mac (its checks, start and stop, copies) is the interface `OwnMac` in
-the brief of L60; no other lane calls it. The Linux container of L31 is no computer and is on no list.
-
 A `GrantBody` with `tool: mcp:<server>`, `operation: disclose` and the server's `account` as subject answers step 7 (c)
 for every call to that server and never allows an effect by itself (R-027). Before each model request the engine checks
 the labels of the whole context against the provider list of every space in them (R-029). Provider policy, disclosure
@@ -702,7 +707,6 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 | `files` | `stat`, `list`, `read`, `write`, `move`, `trash`. Each place is `{folderId, relPath}`; the helper resolves it inside the folder the owner chose and refuses a path that leaves it. The model never supplies an absolute path here (R-066). The daemon holds no privacy grants, so protected folders such as Documents and Downloads are reached this way. Built in lane L23; until then the file tools answer `permission_missing` for such folders. |
 | `desktop` | `observe`, `act`, `apps`, `windows`, `cursor`, `takeover_state`, `stop` |
 | `backup` | `stat`, `list`, `put(name)`, `get(name)`, `remove(name)`: sealed files between `backup/outbox/` or an inbox and the one folder the owner chose in the host app; names are relative and checked. Built in lane L34 |
-| `vm` | `precheck(space, op)`, `start(space, by)`, `stop(space, force?)`, `status`, `copy(space, name)`, and for the view the calls of `ComputerSource` one for one. Carried out by `xinu-vm`, one process for each guest, inside the signed bundle. No operation creates a guest, goes back to a copy or deletes one: those are pages of Xinu Host, after local authentication (R-222, R-225). The helper inside a guest is a paired device of the role `vm` and offers `desktop`, `screen`, `input`, `guestfiles` and `system` (`health`, `session_state`) and nothing else. Built in lane L60 |
 | `node` | `hello`, `capabilities` (the same namespaces, offered by a paired device of role `node` over `WS /node`) |
 
 **Signed operations** (R-016). `content` is the `ActionContent`, `payload` the bytes it hashes and `authority` a
@@ -753,9 +757,6 @@ components and states.
 `disk_low`, `sandbox_unavailable`, `unsupported`. A `device_revoked` answer is signed by the daemon's identity key; a
 client wipes its data only on a signed one.
 
-`host_busy` joins the list with lane L60: the host's memory keeps a bot's Mac off for now. It is retryable, and nothing
-was started.
-
 `stale_policy` means that at dispatch the current policy blocks an action the owner had approved; `ambiguous_target`,
 that a name matches more than one person, account or conversation; `superseded`, that the draft was edited or a newer
 action replaced it; `price_unknown`, paid work with no known price; `duplicate_unresolved`, that an earlier copy of the
@@ -778,6 +779,7 @@ and the owner makes the click (R-105).
 | `spaces/<space>/SPACE.md`, `accounts.yaml`, `providers.yaml` | Markdown; YAML | accounts by id; `providers[]`, see below. A provider not listed is not used |
 | `spaces/<space>/trackers/<slug>.yaml` | YAML | `fields[]`, `key[]`, `protected[]`, `views[]`, `writers[]` (bots); see below |
 | `spaces/<space>/wiki/WIKI.md` | Markdown, owner text | the conventions of that space's wiki, at most 2,000 characters. The pages are rows in the database and no files (R-145) |
+| `spaces/<space>/sharing.yaml` | YAML, changed by the owner only | `kinds`: for `health`, `money`, `identity`, `address` and `other_people`, `told` (the default: a sensitive thing stays with the bot that was told) or `all` (R-293). Absent means `told` for all |
 | `bots/<bot>/BOT.yaml` | YAML | `name`, `look`, `spaces[]`, `primary`, `archived`, `model` (primary, fallback[], background, writing), `mode`, `tools` (allow[], pinned[]), `voice` (conversation; `owner-chat` by default), `voices[]` (overrides: space, channel, audience, voice), `peers_readable[]` |
 | `bots/<bot>/SOUL.md` | Markdown | at most 2,000 characters |
 | `bots/<bot>/memory/<space>/MEMORY.md` | Markdown, one for each space the bot works in; no sensitive facts | at most 2,200 characters |
@@ -894,15 +896,18 @@ default that one lane alone uses is stated in that lane's brief.
 | Output of an unattended request | 2,000 tokens |
 | Tokens reserved for each byte of a request | the highest ratio seen for the model; 1.5 times the estimate until there is one |
 | New session after an idle time; its digest | 30 minutes since the last request, at the owner's next message; 1,500 tokens and the last two exchanges |
-| Compaction starts | at 40,000 tokens between turns, at 90,000 within a run |
+| Compaction starts | at 40,000 tokens between turns, at 90,000 within a run; for a model with a window under 200,000 at 70 percent of the window when that is less (R-302) |
 | Prefix budget | cap 7,000 tokens; the parts sum to 6,600: tools 3,200 (pins included), harness rules 650, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector index 150, space index 100. A desktop session that loads a vendor's computer tools has its own cap of 11,500 |
 | Cache-share gate | 70 percent from turn 3 of a fixed ten-turn warm trace, where the provider reports it |
 | Cost gates | the same trace with 20-minute gaps after turns 3 and 7: at most 1.5 times the warm one; the scripted normal day: at most 3.25 dollars at `evals/prices/normal-day.json` (`cost.gap_ratio`, `cost.day`) |
 | Signature gates, sends not counted | at most 8 on a normal day in week 1 and 3 in week 6 (`prompts.week1`, `prompts.week6`, R-123) |
-| Recall items; recall block | 6; 900 tokens |
+| Recall items; recall block | at most 10, of which up to 5 are decisions in force, open promises and preferences; 900 tokens (R-296) |
+| Recall: time; nearness floor; candidates | 150 ms in all, 120 of them for the vectors, then words alone; cosine 0.40 for a row that only the vectors found (`recall.floor`); 60 by words and 100 by vectors (R-290, R-294) |
+| Embedder | starts on use, ends 5 minutes after its last use; killed above 400 MB resident; catch-up in batches of 64 rows under the numbers of R-168 (R-300) |
+| The pass that keeps what the owner says | one call on the background model after each turn of the owner and one more at the end of a session, at most 400 output tokens; it may hold a turn for 2 seconds only when the words hold a phrase such as "remember that" (R-305) |
 | Style gate (R-052) | 30 drafts, 5 for each of 6 audiences: at least 24 sendable with no style edit, at least 3 of 5 for each audience, none in the wrong register, none with an invented fact |
 | Exemplars | at least 5 accepted before a grant may send in that voice; offered while a voice has fewer than 8 |
-| Memory proposals | at most 10 on the Monday card; one that no recall wanted for 30 days lapses |
+| Memory proposals | one that no recall wanted for 30 days lapses; no weekly list and no notice (R-305) |
 | Wiki (R-145) | for each owner-local date at most 20 attempts at a provider and 0.10 dollars, both spaces, fail-overs and retries together; a call at most 8,000 tokens in and 1,500 out; a page at most 24 lines of 200 characters; the first scan goes back 30 days |
 | Quiet hours; daily notification cap | 22:00 to 07:00; 8 |
 | Auto-pause | 3 unread results |
@@ -915,10 +920,6 @@ default that one lane alone uses is stated in that lane's brief.
 | Free disk floor; workspace sweep | 5 GB, except that a question of the owner is answered while 500 MB are free, without new files or browser; 7 days after the run ends |
 | Backup retention | 14 daily and 8 weekly sets; sets older than a purge go within 7 days unless the owner keeps them |
 | Restore drill | within 7 days of the first real account, then every 90 days; from day 8 no further account until one drill has passed |
-| A bot's Mac: size by the host's memory (R-222) | under 24 GB none; from 24 GB, 4 GB and 2 cores; from 32 GB, 8 GB and 4 cores; one awake at a time, two from 64 GB; a sparse disk of 60 GB |
-| A bot's Mac: start and stop | starts only at normal memory pressure, with available memory of its size plus 6 GB and 30 GB of free disk (90 GB to create); `host_busy` is tried again every 60 seconds for 30 minutes; hello within 180 seconds; stops 10 minutes after the last lease and the last viewer |
-| A bot's Mac: copies | `setup`, `before_run`, and two named by the owner |
-| The picture of the browser and of a bot's Mac | JPEG at quality 60; the screen of a bot's Mac is 1,440 by 900 points |
 
 ## 12. The data folder
 
@@ -938,7 +939,7 @@ installation's account. A run's workspace is the only path in it that tools may 
 | `ledger/revocations.jsonl` | Every purge tombstone (ids and salted digests, never content), device revocation, dropped or replaced approval key, switching off of approval on the host's Mac, deletion seen at a service, forget and undone forget (kinds `purge`, `device`, `key`, `host_approval`, `service_delete`, `forget`, `forget_undone`), numbered by `n`; copied encrypted to the backup destination after each change and applied before a restored daemon accepts a connection (R-043) | metadata | no |
 | `profiles/<space>/` | The agent's browser profile for one space (R-061) | content | no |
 | `runtimes/` | Vendor programs, their sessions (which hold conversation text) and container images | content | no |
-| `vm/<space>/` | A bot's Mac: its disk, its start files and its copies (lane L60). In no backup set | content | no |
+| `vm/` | Virtual machine disk images | content | no |
 | `run/` | Sockets and the writer's lock file | metadata | no |
 | `previous/` | The last good build of Xinu Host and, where installed on the same Mac, of the chat app, and, until its time is up, a snapshot from before an update; a purge deletes the snapshot at once | content | no |
 | `backup/`, `restore/` | Staging files of a running backup or restore, emptied after every run and at every start; the L34 brief lists them and the journal and report among them that are `metadata` | content | no |
@@ -1176,3 +1177,31 @@ interface ComputerSource {
   onChange(fn: (c: ComputerInfo) => void): void }
 interface Computers { register(s: ComputerSource): void; list(): ComputerInfo[]; gate(id: ComputerId): ControlGate }
 ```
+
+### 13.15 L17 and L60, a bot's own computer (R-220 to R-226)
+
+Two sources fill `ComputerSource`: `browser`, registered by L17, with the ids `cmp_browser_<space>`; and `mac`,
+registered by L60b, with the ids `cmp_mac_<space>`. The Linux container of L31 is no computer and is on no list. The
+life of a bot's Mac (its checks, start and stop, copies) is the interface `OwnMac` in the brief of L60; no other lane
+calls it.
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L60a | helper namespace | `vm` | `precheck(space, op)`, `start(space, by)`, `stop(space, force?)`, `status`, `copy(space, name)`. Carried out by `xinu-vm`, one process for each guest, inside the signed bundle. No operation creates a guest, goes back to a copy or deletes one: those are pages of Xinu Host, after local authentication |
+| L60a | routes | `GET /computers/{id}/copies`; `POST /computers/{id}/copies` | The copies of a bot's Mac, each with name, time and run; `{name}` takes one under a name of the owner's, two at most. Going back has no route |
+| L60a | error | `host_busy` | The host has no room for a bot's Mac now. Retryable; nothing was started |
+| L60a | settings | `mac:<space>:enabled`; `mac:licence_confirmed` | Policy items of the kind `thing_setting`; the second holds the date and the sentence of Apple's terms that was shown |
+| L60a | lease | `kind = vm`, `resource = vm:<space>` | The kind is in the baseline; the resource names the space |
+| L60a | data folder | `vm/<space>/` | The disk, the start files and the copies of a bot's Mac; `content`; in no backup set. It replaces the row `vm/` |
+| L60b | helper namespace | `vm`, more | The calls a source needs, one for one: `subscribe`, `want`, `keyframe`, `close`, `freeze`, `input`, `release_all`, `look_check`, `close_owner_items`, `note` |
+| L60b | device role | `vm` | The helper inside a guest: a device of the kind `node`, paired by the host over the guest's link. It offers `desktop`, `screen`, `input`, `guestfiles` and `system` (`health`, `session_state`) and nothing else |
+
+Defaults that come with them:
+
+| Default | Value | From |
+|---|---|---|
+| The browser on a shared host | picture scale 1; at most 3 tabs and one open Chrome for a person; closed 2 minutes after its last use, never while the owner looks or holds control; known advertising hosts blocked, with a switch for each site | L17. They replace "Tabs per run; tabs in total" and the 10 minutes after the last lease |
+| A bot's Mac: size by the host's memory | under 24 GB none; from 24 GB, 4 GB and 2 cores; from 32 GB, 8 GB and 4 cores; one awake at a time, two from 64 GB; a sparse disk of 60 GB | L60a |
+| A bot's Mac: start and stop | starts only at normal memory pressure, with available memory of its size plus 6 GB and 30 GB of free disk (90 GB to create), while no second installation on the host is in use and no other heavy job runs; otherwise `host_busy`, tried again every 60 seconds for 30 minutes; hello within 180 seconds; stops 10 minutes after the last lease and the last viewer | L60a |
+| A bot's Mac: copies | `setup`, `before_run`, and two named by the owner | L60a |
+| A bot's Mac: picture | a screen of 1,440 by 900 points; `startsWithinMs` 30,000 | L60b |

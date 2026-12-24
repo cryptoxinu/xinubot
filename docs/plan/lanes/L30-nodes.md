@@ -5,7 +5,7 @@
 | Phase | 6 |
 | Size | M |
 | Needs | L29 |
-| Unblocks | the macOS guest tier of L31, L33 |
+| Unblocks | L60b, L33 |
 | Branch | `lane/L30-nodes` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.

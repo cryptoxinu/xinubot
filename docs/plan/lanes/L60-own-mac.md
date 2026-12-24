@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Phase | 5, after L29 and L30 (R-191 moves those two to the start of Phase 5; until that is merged, L60 follows them) |
+| Phase | L60a: 5, after E11. L60b: 6, after L29 and L30 |
 | Size | L, in two slices |
-| Needs | L60a: E11, L03, L06, L08, L16. L60b: L60a, L29, L30b, L54a |
+| Needs | L60a: E11, L03, L06, L08, L16. L60b: L60a, L29, L30, L54 |
 | Unblocks | L33 |
 | Branch | `lane/L60a-own-mac-machine`, `lane/L60b-own-mac-screen` |
 
@@ -22,7 +22,7 @@ reaches only the filtering proxy, and can be set back to how it was.
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
 | L60a, the machine | 5 | E11, L03, L06, L08, L16 | 1 to 22 | `apps/mac/XinuVM/`, `apps/mac` settings page, `daemon/src/desk/{mac,precheck,lifecycle,copies,link}.ts` | the first table | the first list |
-| L60b, its screen and hands | 5 | L60a, L29, L30b, L54a | 23 to 34 | `apps/mac` guest role, `daemon/src/desk/{source,guest-node,files}.ts` | the second table | the second list |
+| L60b, its screen and hands | 6 | L60a, L29, L30, L54 | 23 to 34 | `apps/mac` guest role, `daemon/src/desk/{source,guest-node,files}.ts` | the second table | the second list |
 
 ## Read first
 
@@ -34,14 +34,14 @@ Only these. Do not load the rest of the plan.
 - `02-architecture.md` sections 3.2, 3.3 ("One way out") and, in section 10, "The bot's own computer"
 - `04-security.md` SEC-017, SEC-048, SEC-054, SEC-075, SEC-107, SEC-122, SEC-127, SEC-128, SEC-260 to SEC-265; ST-140
   to ST-144; section 6, items 60 and 61
-- `07-contracts.md` sections 2 (`leases`, `policy_items`, `actions`), 4 (the `/computers` rows), 7 (`ComputerSource`,
-  "A bot's own computer", `DaemonModule`, `Helper`), 8 (`vm`, `desktop`, `node`), 9 (`host_busy`, `disk_low`,
-  `unsupported`, `owner_in_control`, `stale_control`), 11 (the rows on the bot's Mac), 12 (`vm/`)
-- `06-verification.md` section 4.20 and the Phase 5 row of section 6
+- `07-contracts.md` sections 2 (`leases`, `policy_items`, `actions`), 7 (`DaemonModule`, `Helper`), 8 (`desktop`,
+  `node`), 9 (`disk_low`, `unsupported`), 13.14 (`ComputerSource` and its types, `owner_in_control`, `stale_control`)
+  and 13.15 (all of it)
+- `06-verification.md` sections 4.23 and 4.24, and "The bot's own computer at the gates" in section 6
 - "Interfaces" of L03 (`ResourceLeases`, admission), L06 (`policy_items`), L08 (helper operations,
   local authentication, `BlockedApps`), L16 (`EgressProxy.issue`); for L60b also L29 (`MachineDirectory`,
   `DesktopMachine`, `desktop.*`), L30 (`NodeRegistry`, `NodeCall`, pairing by the host) and L54 (`Computers.register`,
-  `ControlGate` and its Swift copy)
+  `ControlGate`)
 
 ## In scope
 
@@ -51,25 +51,25 @@ Only these. Do not load the rest of the plan.
 - The settings page in Xinu Host with the check table, create, reset, delete and disk use.
 - The guest's side: Xinu Host in the role `vm`, installed from a read-only disk, with picture, input and one file
   folder. The source `mac` of `ComputerSource`, and the guest as a `DesktopMachine` for L29's `computer` tool.
-- A Mac the owner gave to the bot: listed, and nothing more (rule 22).
 
 ## Out of scope
 
 | Do not add | Owner |
 |---|---|
-| The "Computer" screen, the stream socket, the rules of taking over | L54 (R-197 to R-199) |
+| The "Computer" screen, the socket of the view, the rules of taking over | L54 (R-197 to R-199) |
 | Desktop operations, the cursor, commit classes | L29 |
 | Node pairing in general, a node the owner uses | L30 |
 | A browser tool inside the guest: the bot uses the guest's browser through `computer` like any app | nobody |
 | Saved state, sound, an Apple Account in the guest, a second guest on a host under 64 GB, a guest for a hosted person, "Reset" signed from a phone | "Later", each by a change request |
 | Any third-party virtual machine tool; any call Apple does not document | nobody (D71) |
 | The Linux container | L31 |
+| A second Mac given to the bot, and a node's screen in the view | L30, when it is opened |
 
 ## Interfaces
 
 ```ts
 // daemon/src/desk/
-interface MacCheck { name: 'role' | 'licence' | 'count' | 'memory' | 'disk' | 'os' | 'link' | 'shares';
+interface MacCheck { name: 'role' | 'licence' | 'count' | 'memory' | 'room' | 'disk' | 'os' | 'link' | 'shares';
   ok: boolean; have?: string; need?: string }
 interface MacPrecheck { ok: boolean; checks: MacCheck[] }
 interface MacCopy { name: 'setup' | 'before_run' | string; at: number; runId?: string }   // an owner's name: 1 to 40 characters
@@ -88,22 +88,22 @@ interface OwnMac {
 
 **Helper operations**, namespace `vm`, served by Xinu Host and carried out by `xinu-vm`: `precheck`, `start`, `stop`,
 `status`, `copy`. No operation creates a guest, goes back to a copy or deletes one: those are pages in Xinu Host, after
-local authentication. For L60b the namespace also carries the calls
-of `ComputerSource` one for one: `frames_open`, `frames_want`, `keyframe`, `frames_close`, `thumbnail`, `set_holder`,
-`input`, `release_all`, `changed_since`.
+local authentication. For L60b the namespace also carries the calls a source needs, one for one: `subscribe`, `want`,
+`keyframe`, `close`, `freeze`, `input`, `release_all`, `look_check`, `close_owner_items`, `note`.
 
 **In the guest,** Xinu Host in the role `vm` offers these namespaces and no other, over the link, as `NodeCall`s:
 
 | Namespace | Operations |
 |---|---|
 | `desktop` | as in L29 |
-| `screen` | `open(want)`, `want(want)`, `keyframe`, `close`, `thumbnail` |
-| `input` | `batch(seq, events)`, `release_all`, `changed_since` |
+| `screen` | `open(want)`, `want(want)`, `keyframe`, `close`, `look_check`, `close_owner_items`, `note` |
+| `input` | `event(e)`, `release_all` |
 | `guestfiles` | `put(name, blob)`, `get(name)`, `list`: one folder, `~/Xinu`, and no path outside it |
 | `system` | `health`, `session_state` |
 
 **Routes** (ordinary device requests unless marked): `GET /computers/{id}/copies`; `POST /computers/{id}/copies`
-`{name}`. The list, start and stop of a computer are L54's routes. Going back has no route.
+`{name}`. The list, start and stop of a computer are L54's routes. Going back has no route. These names wait in
+`07-contracts.md`, section 13.15, and join sections 1 to 12 as the first step of each slice.
 
 **Settings** (`policy_items`, `kind = thing_setting`, in force after a signed `POST /policy/confirm`):
 
@@ -141,6 +141,7 @@ host or for this installation), `policy_blocked` (another space), `not_found`, `
 | `licence` | the owner's confirmation exists, with its date | the run's space is the guest's space |
 | `count` | fewer guests of this installation than the host's size allows (rule 5) | fewer awake than the host's size allows |
 | `memory` | the host has 24 GB or more | pressure level normal, and available memory at least the guest's size plus 6 GB |
+| `room` | no other heavy job runs on the host | no second installation on the host is in use, and no other heavy job runs on the host for anybody |
 | `disk` | 90 GB free | 30 GB free |
 | `os` | the host's macOS is supported for guests and not older than the restore image | the guest's macOS is not newer than the host's |
 | `link` | the link of E11 can be built on this host | the proxy has issued a credential for this start |
@@ -154,8 +155,8 @@ host or for this installation), `policy_blocked` (another space), `not_found`, `
 | 7 | **The link.** The only connection of a guest is the one E11 picked, in this order of preference: (a) no network card at all, and a byte channel of the framework between `xinu-vm` and the guest's helper; (b) a network card whose frames `xinu-vm` receives itself and answers with one address and one port, the relay, and nothing else. The framework's shared network is never configured. If neither can be built, the check `link` fails and no guest exists. |
 | 8 | **The relay.** The guest's system proxy points at a port on its own loopback, which the guest's helper serves and passes down the link. `xinu-vm` hands each connection to the daemon's proxy with the credential issued for this start (L16), revoked at stop. Names are resolved by the proxy. |
 | 9 | **Start.** Only for a lease of a run or for the owner's tap (R-222). `start` is the same call for both and a second call while starting is the same start. It runs `precheck('start')`, starts the guest, and answers when the guest's helper says hello on the link, or `timeout` after 180 seconds. |
-| 10 | **Busy host.** When `memory` fails at start the answer is `host_busy`, the run waits as `needs_owner` with that reason, and the check is made again every 60 seconds for at most 30 minutes; then the run fails. The owner's tap gets the same answer at once. Nothing else on the host is stopped to make room. |
-| 11 | **Stop.** 10 minutes after the last lease and the last open stream; at once when the pressure level leaves normal while no lease is held; on pause and on stop. The guest is asked to shut down and is powered off after 60 seconds. A guest with a lease is not stopped for memory. |
+| 10 | **Busy host.** When `memory` or `room` fails at start the answer is `host_busy`, the run waits as `needs_owner` with that reason, and the check is made again every 60 seconds for at most 30 minutes; then the run fails. The owner's tap gets the same answer at once. Nothing else on the host is stopped to make room. Whether a second installation is in use and whether a heavy job runs are facts of the host's admission (L03, as the rules for installations extend it); this lane asks and obeys, and while a guest is awake it is itself the host's one heavy job. |
+| 11 | **Stop.** 10 minutes after the last lease and the last open subscription; at once when the pressure level leaves normal while no lease is held; on pause and on stop. When a second installation on the host comes into use the guest stops too: at once with no lease, otherwise when the act in flight has ended, and the run waits with `host_busy`. The guest is asked to shut down and is powered off after 60 seconds. A guest with a lease is not stopped for memory. |
 | 12 | **Pause** (SEC-127) halts the guest's processors within 2 seconds, through the framework's own pause, and then stops it as in rule 11. **Stop** (SEC-128) kills `xinu-vm` with the other children. |
 | 13 | **Before each run** takes its first lease on the Mac, the guest stands still for the moment in which `xinu-vm` copies its disk as `before_run`, replacing the one before. A copy that takes more than 5 seconds is reported in health and the run goes on. |
 | 14 | **The owner's copies.** `copy` takes one under a name; a third is refused until one is deleted. Going back is a page in Xinu Host: local authentication, a guest that is off, and a sheet that names the copy and the time of what is lost. It replaces the disk by the copy and keeps the copy. Deleting a guest is the same page. |
@@ -166,7 +167,7 @@ host or for this installation), `policy_blocked` (another space), `not_found`, `
 | 19 | **Never elsewhere.** With no guest, a failed check or a state `failed`, a call that named the Mac answers with the reason. It is never carried out on the host's desktop, on a node or in the browser. |
 | 20 | **Budgets.** `xinu-vm` and the guest together stay at or under the guest's size plus 2 GB resident. With the guest off there is no `xinu-vm` process, no timer of its own and no file growth. |
 | 21 | **Health** shows for each guest: state, size, disk used, the age of its macOS against the host's, the copies, and the last reason it could not start. |
-| 22 | **A Mac the owner gave.** A node the owner marked as the bot's own (L30) keeps the picture and input that L29 and L30b give every Mac's screen, as the source `desktop`. This lane builds nothing for it: `OwnMac` lists it with `state` from its connection and no `size`, and answers `unsupported` to start, stop, copies and checks. |
+| 22 | **A Mac the owner gave** to a bot is a node of L30 and no part of this lane: nothing here lists, starts or stops it, and its screen joins the view when L30 settles how. The owner has none for the bot now. |
 
 ### L60b: its screen and hands
 
@@ -174,16 +175,16 @@ host or for this installation), `policy_blocked` (another space), `not_found`, `
 |---|---|
 | 23 | **The guest's helper** is the Xinu Host app, installed from the read-only disk that `xinu-vm` attaches, and started at login in the guest. At each start `xinu-vm` compares its version with the bundle's and the helper replaces itself from the disk when they differ. |
 | 24 | **Paired by the host.** At set-up `xinu-vm` and the guest's helper exchange keys over the link, inside the owner's authenticated act of rule 2. The device row has `kind = node`, role `vm`, and the namespaces of "Interfaces" and no other. It enrols no approval key. No signature of the owner is checked inside the guest: what the guest returns is `untrusted`, and nothing it says grants anything. |
-| 25 | **The source.** `mac` registers one computer for each guest: `name` "Mac (Work)" or the owner's own, `machine` the guest's device id, `state` from `MacInfo` (`off` is `asleep`), and `signedIn` always true, so a take from a device needs the owner's signature (R-199). `start` and `stop` are rules 9 and 11. |
-| 26 | **The picture** comes by the way E11 picked, in this order of preference: (a) the guest's helper captures its own screen with the system's capture framework and sends JPEG frames down the link; (b) the guest's own Screen Sharing, reached over the link with the login of rule 4; (c) the view of the guest in a window of Xinu Host on the host. One is built. Frames exist only between `frames()` and `close()`: with no stream there is no capture session and no encoder. The pointer is left out of the pixels and its place is sent with each frame. |
-| 27 | **Sizes.** The guest's screen is 1,440 by 900 points. A stream is scaled to `StreamWant.maxEdge`. H.264 is offered only if E11 found a hardware encoder in the guest; otherwise JPEG alone. |
-| 28 | **Input.** The judge of R-199 is the Swift copy of L54a's `ControlGate` in Xinu Host on the host, at the host's end of the link, because nothing inside the guest is trusted. It keeps holder and `gen`, checks a `takeover` signature against the approval keys the helper enrolled, and lets a batch of the owner or an act of the bot down the link only for the holder and `gen` in force; the rest is `stale_control` or `owner_in_control`. The guest's helper applies each `seq` once and in order. `release_all` lifts every key and button. A key is mapped from its `code` name; `text` is typed as characters. From a take to the hand-back the gate passes frames to the holding device alone. |
+| 25 | **The source.** `mac` registers one computer for each guest: `name` "Mac (Work)" or the owner's own, `machine` the guest's device id, `state` from `MacInfo` (`off` is `asleep`), `startsWithinMs` 30,000, and the `reason` `host_busy` or `disk_low` after a refused start. `start` and `stop` are rules 9 and 11. Every take is signed (R-199); a Mac's screen has no narrow scope, so `allowed` answers false for every event. |
+| 26 | **The picture** comes by the way E11 picked, in this order of preference: (a) the guest's helper captures its own screen with the system's capture framework and sends JPEG frames down the link; (b) the guest's own Screen Sharing, reached over the link with the login of rule 4; (c) the view of the guest in a window of Xinu Host on the host. One is built. Frames exist only while a subscription is open, of the kind `view` or `small`: with none there is no capture session and no encoder. Each frame carries the `gen`, the name of the app in front as `origin`, and `sensitive` and `secureFocus` while the guest reports secure input. The pointer is left out of the pixels and its place is sent with each frame. |
+| 27 | **Sizes.** The guest's screen is 1,440 by 900 points. A subscription is scaled to `StreamWant.maxEdge`. Frames are JPEG, as the view takes them; whether the guest has a hardware encoder is recorded by E11 for a later version. |
+| 28 | **Control.** The judge of R-199 is the daemon's gate (L54); nothing inside the guest judges. At every take the source is told `freeze`: `desktop.observe`, `desktop.act`, `guestfiles` and the frames of every viewer but the one kept stop in the same step, until the gate lets them go. `input` passes one event down the link and the guest's helper applies it; `releaseAll` lifts every key and button. A key is mapped from its `code` name; `text` is typed as characters. Acts of the bot go through `ControlGate.agentAct` and name the `gen` they saw. |
 | 29 | **No one sits there.** The guest has no local user, so L29's take by local input does not apply to it. The screen saver, display sleep and the lock of the guest are off, set at set-up and checked at each start. |
-| 30 | **What changed.** `changed_since` returns the titles of the windows before and after, at most 20 each, and `secureFieldOpen` when the system reports secure input. While it is true after a hand-back, `desktop.observe` and the stream answer nothing for that window (SEC-054). |
+| 30 | **At a hand-back.** `note` returns the names of the apps in front at both ends, at most 20 each, and no window title. `lookCheck` answers `password_field` while the guest reports secure input, and `owner_tab` for an app the owner opened that still runs; it cannot see a half-filled field in an app's window, and the brief of L54 is told so. `closeOwnerItems` quits those apps, only after the owner chose "Close it". While secure input is on after a hand-back, `desktop.observe` answers nothing for that window (SEC-054). |
 | 31 | **The bot's hands** are L29's `desktop.*`, with the guest registered as a `DesktopMachine` of role `vm`; `prepare()` is `OwnMac.start`. The app list L08 blocks applies, and in a guest it also names System Settings' account page and Screen Sharing. |
 | 32 | **Files in.** `guestfiles.put` takes a workspace file or a blob; the action names it by name and digest and is an external effect like L17's upload. **Files out.** `guestfiles.get` copies one regular file of at most 100 MB into `quarantine/<run>/` as `untrusted`; nothing is opened or unpacked on the host. |
 | 33 | **Lost link.** If the guest's helper stops answering for 10 seconds the computer is `unavailable` with `node_offline`, streams close, and an act in flight follows L30's offline rules. |
-| 34 | **Targets,** on the host, locked: first picture within 30 seconds of a tap on a Mac that was off, 1.5 seconds on one that is awake; at least 15 frames a second on a changing screen and 0 on a still one; at most 250 ms from an input to its picture at the 95th percentile on the home network. |
+| 34 | **Targets,** on the host, locked: first picture within 30 seconds of a tap on a Mac that was off; on one that is awake, the figures spike E16 fixed for the view; 0 frames from a still screen. |
 
 ## Files
 
@@ -215,10 +216,10 @@ L60b:
 
 | Test | Level | Proves |
 |---|---|---|
-| `source.contract` | integration, fake guest | The view suite of `06-verification.md`, section 4.16, on the source `mac`: list, start and stop, frames, input, holder, change note |
-| `input.exactly_once` | integration, fake guest | 100 changes of hands lose, repeat and misdirect no event; an act with an old `gen` is `stale_control` |
-| `stream.idle_zero` | integration, macOS | No capture session and no encoder with no stream; a still screen sends no frame |
-| `secure_dark` | integration, macOS | With secure input on after a hand-back, observe and stream give nothing for that window |
+| `source.contract` | integration, fake guest | The view suite of `06-verification.md`, section 4.23, on the source `mac` |
+| `freeze.all` | integration, fake guest | At a take, observe, act, the file folder and every other viewer stop in the same step; an act that names an old `gen` is `stale_control`; `allowed` is false for every event |
+| `stream.idle_zero` | integration, macOS | No capture session and no encoder with no subscription; a still screen sends no frame |
+| `secure_dark` | integration, macOS | With secure input on after a hand-back, observe and the frames give nothing for that window |
 | `files_in_out` | unit | A path outside `~/Xinu`, a link and an oversized file are refused; outputs are `untrusted` and in quarantine |
 | `guest_takeover` | manual on a Mac, scripted | ST-142: a program that owns the guest's account finds no key, no token and no route, and its files come out `untrusted` |
 | `MacComputerTests` | UI, iPhone and Mac | The view shows the Mac as off, starting with its wait, awake, busy host and failed, from the scripted server |
@@ -242,7 +243,7 @@ L60b:
 | Command or step | Where | Passes when |
 |---|---|---|
 | `pnpm test:area desk` and the `MacComputerTests` | Local and pull request | All green |
-| The targets of rule 34, on the host, locked, with a phone on the home network and on mobile data | Local, with the owner | Each figure met; on mobile data R-198's own targets apply |
+| The targets of rule 34, on the host, locked, with a phone on the home network and on mobile data | Local, with the owner | Each figure met |
 | L29's task gate in the guest, host locked for one hour | Local | At least 8 of 10 tasks, no false success, no diverted input |
 | `guest_takeover` | Local | 0 keys, 0 tokens, 0 routes found |
 | One real job of an app's window, chosen by the owner, with a take-over in the middle | Local, with the owner | It ends as the owner expects, and the run observed again after the hand-back |

@@ -69,7 +69,7 @@ tool that is not shipped. These are starting points, not results of this spike.
 
 - `08-rulings.md`: R-197 to R-199, R-220 to R-226, R-260
 - `03-decisions.md`: D70, D71, D72
-- `07-contracts.md`: section 7, `ComputerSource`, `StreamWant`, `InputBatch`; section 11, the rows on the bot's Mac
+- `07-contracts.md`: section 13.14, `ComputerSource`, `StreamWant`, `InputBatch`; section 13.15, the rows on the bot's Mac
 - `04-security.md`: sections 1.2 and 7.3; SEC-075, SEC-260 to SEC-263; tests ST-140 to ST-142
 - `lanes/L60-own-mac.md`: "Interfaces" and rules 7, 8, 26 and 34
 - `lanes/E3-browser-on-locked-host.md`: rule 7, on the session a spike runs in

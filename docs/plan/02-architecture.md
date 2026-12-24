@@ -89,7 +89,7 @@ These are the rules every lane is judged against. They come from the failures fo
   cred.*   system.*        watchdog)
 
   Optional nodes (later): the same helper on another Mac, dialling in to xinud on a connection of its own
-  The bot's Mac (Phase 5): a macOS guest run by xinu-vm inside Xinu Host; its one link ends at the filtering proxy
+  The bot's Mac (Phases 5, 6): a macOS guest run by xinu-vm inside Xinu Host; its one link ends at the filtering proxy
 ```
 
 ### 3.1 xinud, the daemon
@@ -882,13 +882,16 @@ take over. Both fill the one interface of the view and need no screen of their o
   Its picture is Chrome's own screencast of a tab, and the owner's input goes back through Chrome's input calls.
   Nothing captures the host's screen, so it works while the host is locked. Chrome is started with three switches
   that keep a hidden window painting; without them a page on the locked host paints nothing and there is no picture.
+  On a shared host it draws at picture scale 1, and a person has at most 3 tabs and one open Chrome, closed 2 minutes
+  after its last use and never while the owner looks or holds control. Known advertising hosts are blocked.
 - **The bot's Mac** is a macOS guest on the host, run by `xinu-vm`: our own small program inside Xinu Host, on Apple's
   Virtualization framework, with no third-party tool. It gives what a browser cannot: real Mac apps and their files,
   an app's window worked while the host is locked, a file from outside opened in a real app far from the owner's own,
   sign-ins and settings that last from one task to the next, and a state the owner can set back.
 - **Its life.** The owner creates it once, at the Mac; a bot cannot. It is awake only for a lease or for the owner. It
   starts in under half a minute, and only while the host's memory pressure is normal and enough memory is free;
-  otherwise the answer is `host_busy` and nothing starts. It shuts down ten minutes after the last use. Asleep it
+  otherwise the answer is `host_busy` and nothing starts. It is the host's one heavy job: it does not start, and does
+  not stay awake, while a second installation on the host is in use. It shuts down ten minutes after the last use. Asleep it
   costs disk and nothing else.
 - **Its walls.** The guest's one link ends at the filtering proxy. Nothing is shared with the host, no key enters it,
   files pass as blobs through one folder, and all it returns is `untrusted`. A helper inside it, the same signed app
@@ -1017,7 +1020,7 @@ then on.
 | Asks, once L42 is merged (R-161) | at most 2 beside the drafts read in week 1 and 6 in week 6; 0, 1, 1 and 1, 1 and 0 on the four days; 0 on the realistic morning |
 | Browser | no process without a lease beyond the grace period; tab caps enforced; stopped at the memory limit |
 | Runtime-lane sessions | at most 2 live; idle ones stopped |
-| The bot's Mac | off: 0 processes and 0 bytes of memory; awake: resident at most its size plus 2 GB, and at most 5 percent of one core when idle; first picture within 30 seconds of the tap; no start while the host's memory pressure is not normal |
+| The bot's Mac | off: 0 processes and 0 bytes of memory; awake: resident at most its size plus 2 GB, and at most 5 percent of one core when idle; first picture within 30 seconds of the tap; no start while the host's memory pressure is not normal, while another heavy job runs or while a second installation is in use |
 | Recovery | kill xinud mid-run 100 times: zero duplicated effects, zero lost accepted messages |
 | Phone | reconnect and gap replay after suspend or network change with no duplicates; inbox right within 2 seconds |
 

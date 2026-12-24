@@ -93,7 +93,6 @@ stay there; `PROGRESS.md` records pass or fail (R-073, R-092).
 | The view | first picture, delay from capture to display, delay of input, processor and memory of the daemon, Chrome and the helper, and the phone's battery: each a row with the figure spike E16 fixed. Until E16 has run these are targets and no gate (R-198) | `evals/live/view` on real Chrome on the locked host | Host with an iPhone and a Mac |
 | The view, unwatched | 0 frames, captures and timers with no viewer | `stream.idle_zero` | CI and host |
 | Hand-overs | in 100 changes of holder every accepted input is applied once or reported refused; 0 repeated; 0 applied for another holder | `input.accounted` (ST-128) | CI |
-| The browser as a computer | first picture within 1.5 seconds awake and 5 asleep; at least 15 frames a second on a changing page; at most 250 ms from a click to its picture at the 95th percentile; 0 frames and 0 screencast sessions with no stream | `computer.browser_source` (L17) | CI for the zeros; host, locked, for the times |
 | The bot's Mac, off | 0 `xinu-vm` processes, 0 guest processes, no file growth in `vm/` | The host script, one idle hour after the last use | Host |
 | The bot's Mac, awake and idle | resident at most the guest's size plus 2 GB; at most 5 percent of one core | The host script over ten idle minutes, `xinu-vm` and the framework's own processes together | Host |
 | The bot's Mac, start | first picture within 30 seconds of the tap, 10 times in 10 at normal pressure; under pressure `host_busy`, nothing started, 0 bytes more swap | The host script, host locked | Host |
@@ -1024,7 +1023,7 @@ with an iPhone and a Mac, and adds the measured rows of section 3.
 | `stream.still`, `stream.queues`, `stream.idle_zero`, `stream.nothing_kept`, `viewers` (ST-130) | A still page stays connected and sends nothing; a stalled viewer slows nobody; zero when unwatched; no frame in any file; three viewers |
 | On real devices | Lock, mirroring, a dropped line, a call, return from the background, a revoked device and two devices each end or cover as the rules say |
 
-### 4.20 The bot's Mac (L60, after spike E11)
+### 4.24 The bot's Mac (L60, after spike E11)
 
 A real guest cannot run on a hosted runner. The rules are tested in CI against a fake `xinu-vm` and a fake guest; every
 test that needs a real guest is local, by script, on a development Mac and then on the host.
@@ -1035,7 +1034,7 @@ test that needs a real guest is local, by script, on a development Mac and then 
 | `lifecycle`, `copies` | CI, fake clock | 0 starts without a lease or the owner; idle stop at 10 minutes; `host_busy` waits and ends at 30 minutes; a third named copy is refused; no route, tool or node call goes back to a copy or deletes a guest |
 | `never_elsewhere`, `hosted_none` | CI | 0 calls reach the host's helper, a node or the browser when the Mac is missing, failed or refused; a hosted installation answers `unsupported` to every call |
 | `public_symbols` | `mac.yml` | 0 linked symbols that Apple's headers do not declare |
-| The view suite on the source `mac` | CI, fake guest | As for every source; 100 changes of hands lose, repeat and misdirect 0 events |
+| The view suite of 4.23 on the source `mac` | CI, fake guest; then the host with a real guest | As for every source |
 | `guest_isolation` (ST-140, ST-141), `guest_takeover` (ST-142) | Local, real guest | 0 routes but the proxy, 0 shared things, 0 canaries, 0 grants gained |
 | ST-143 | The host, once a second installation exists | `not_found` for every call, 0 files read, 0 connections |
 | ST-144 | CI for count, licence and role; the host for memory and disk | Each refused; 0 files, 0 processes, 0 bytes more swap |
@@ -1089,9 +1088,9 @@ code; checks on a real device or on the host are local.
 
 | Phase | Added to "Automated" | Added to the owner's live checks |
 |---|---|---|
-| 4 | `computer.browser_source` with 0 frames when no stream is open | On the phone, with the host locked: open the Work browser while no run is at work and see it within 5 seconds; take over, type into a page, hand back. E11's result is not a condition of this gate |
-| 5 | Section 4.20 in full; ST-140, ST-141, ST-142 and ST-144; the three budget rows of the bot's Mac | Create the bot's Mac once at the host, in at most 45 minutes; open it from the phone while it is off and see it within 30 seconds; watch 1 real job in an app's window, take over in the middle and hand back; use "Reset" once. If E11 left L60 `blocked`, the row says so and the gate does not wait for it |
-| 6 | For a lane opened on demand, the isolation tests are those of the container alone | Nothing added |
+| 4 | `computer.browser_source`: a hidden window paints, and the owner's start with no run opens one tab | On the phone, with the host locked: open the Work browser while no run is at work. E11's result is not a condition of this gate |
+| 5 | The rows of section 4.24 that need no picture; ST-140, ST-141 and ST-144; the three budget rows of the bot's Mac, the start to the guest's hello | Create the bot's Mac once at the host, in at most 45 minutes; use "Reset" once. If E11 left L60 `blocked`, the row says so and the gate does not wait for it |
+| 6 | Section 4.24 in full; ST-142; the view suite on the source `mac`. For a lane opened on demand, the isolation tests are those of the container alone | Open the bot's Mac from the phone while it is off and see it within 30 seconds; watch 1 real job in an app's window, take over in the middle and hand back |
 
 The phase of every security test is in `04-security.md`, section 4. The ids above are the ones that decide a gate.
 

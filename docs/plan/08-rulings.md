@@ -2167,7 +2167,7 @@ the host or one provider key is lost, how to restore, how to export and how to r
 it cannot delete. Xinu Host prints the second with the current names and no values, and it is kept apart from the
 recovery key.
 
-## 19. The bot's own computer
+## 21. The bot's own computer
 
 The owner asked that a bot have a real computer of its own, which the owner opens at any moment, watches and takes
 over, and leaned towards a virtual Mac. Rules R-220 to R-226 say which computer that is, how it lives, where its picture
@@ -2180,8 +2180,8 @@ D70 to D72. These rules replace the guest tier of R-126 and of D31; the containe
 1. **The browser,** source `browser`: one for each space, the real Chrome of L17 on the host. It exists as soon as L17
    does and needs nothing set up.
 2. **The bot's Mac,** source `mac`: a macOS guest on the host (R-222). It is off until the owner creates it. Where
-   no guest can be, the bot's Mac is a second Mac the owner has given to the bot entirely: a node of L30 that the
-   owner marked as the bot's own, whose screen is the source `desktop` of L29 like any Mac's.
+   no guest can be, the bot's Mac is a second Mac the owner gives to the bot entirely, as a node of L30; its screen
+   joins the view when that lane settles how. The owner has none for the bot now.
 3. A task goes to the browser when a browser can do it. It goes to the Mac only when the tool named the Mac, or the
    job's route is an app's window (R-190). Code decides; a prompt does not.
 4. A computer that is asleep, missing or refused is said so in plain words with its reason. A request for one kind is
@@ -2193,18 +2193,21 @@ D70 to D72. These rules replace the guest tier of R-126 and of D31; the containe
 `browser`. This is the small interface between the computer and the view: L17 and L60 fill `ComputerSource` and open no
 socket to a client; the view (lane L54) calls `ComputerSource` and nothing else of theirs.
 
-1. The picture is Chrome's own screencast of the front tab, as JPEG, and exists only between `frames()` and `close()`.
-   A page that does not change sends no frame.
+1. The picture is Chrome's own screencast of the front tab, as JPEG, and exists only while a subscription is open. A
+   page that does not change sends no frame.
 2. Chrome is always started with the three switches that keep a window painting when nobody can see it. Measured on
    the locked host: without them the page reports `hidden`, paints 0 frames and the stream is empty; with them, 100
    frames a second.
-3. The owner's input goes back through Chrome's own input calls on the same pipe. The source is the judge of R-199: it
-   applies an act of the bot or a batch of the owner only for the holder and `gen` in force.
+3. The owner's input goes back through Chrome's own input calls on the same pipe. The judge of R-199 is the gate of
+   L54 in the daemon; the source applies what the gate passes and stops everything else when it is told `freeze`.
 4. The owner can wake a space's browser with no run at work. That tab is a lease of the owner's and counts under the
    tab limits.
-5. Gate, on the host, locked: first picture within 1.5 seconds awake and 5 seconds asleep; at least 15 frames a second
-   on a changing page; at most 250 ms from a click to its picture at the 95th percentile; 0 frames and 0 capture
-   sessions with no stream open.
+5. Gate, on the host, locked: 0 frames and 0 capture sessions with no subscription open. The times and the frames a
+   second are those spike E16 fixes for the view; before the lane was written a click was seen in its picture after
+   23 ms at the 95th percentile and a changing page gave 100 frames a second.
+6. **Room on a shared host** (the capacity measurement of 2026-12-23). The browser runs at picture scale 1. A person
+   has at most 3 tabs and one open Chrome. It is closed 2 minutes after its last use, and never while the owner looks
+   or holds control. Known advertising hosts are blocked, with a switch for each site.
 
 **R-222. The bot's Mac: one guest, our own code, awake only for work.**
 
@@ -2220,7 +2223,10 @@ socket to a client; the view (lane L54) calls `ComputerSource` and nothing else 
 4. **It starts only for work:** when a run takes a lease on it, or when the owner opens it. It starts only while the
    host's memory pressure is normal and the memory the system reports as available is at least the guest's size plus
    6 GB, and 30 GB of disk are free. Otherwise the answer is `host_busy` or `disk_low`, the run waits as `needs_owner`,
-   and nothing is started. There is no override.
+   and nothing is started. There is no override. By the capacity measurement of 2026-12-23 a guest is also the one
+   heavy job of the whole host: it does not start while another heavy job runs, for anybody, and it never runs while
+   a second installation on the host is in use. Then the answer is `host_busy` too, and a guest that is awake shuts
+   down: at once when it is idle, otherwise when the act in flight has ended, and its run waits.
 5. **It shuts down** 10 minutes after the last lease and the last viewer have gone, at once when the pressure leaves
    normal while it is idle, and on pause and stop. Shut down, it holds no memory and no process. From the tap to the
    first picture: at most 30 seconds. A guest at work is never stopped for memory; it is the new start that waits.
@@ -2247,7 +2253,7 @@ socket to a client; the view (lane L54) calls `ComputerSource` and nothing else 
    `quarantine/`, and is opened on the host by nothing.
 6. **Its hands.** Inside the guest runs Xinu Host as a node with the role `vm`: `desktop.*`, the picture, the input and
    the file folder, and no other namespace. It never receives the event stream. All it returns is `untrusted`. The
-   judge of control (R-199) sits in Xinu Host on the host, at the host's end of the link, never in the guest.
+   judge of control (R-199) is the daemon's gate, on the host, never in the guest.
 7. **Sound** is not sent to any device in this version, from either kind of computer.
 
 **R-224. Count and separation.** Machines are counted for everybody on the host, and one person's computer is out of
@@ -2285,9 +2291,10 @@ reach of another's.
 
 1. Spike E11 runs on the host, with the owner's go-ahead, before lane L60 is opened. It is not part of the Phase 0
    gate.
-2. The `browser` source is part of L17 and ships with it in Phase 4, together with the view (L54).
-3. Lane L60 is built in Phase 5, after L29 and L30: L60a the machine, then L60b its screen and hands. It is not "on
-   demand": the owner asked for it.
+2. The `browser` source is part of L17 and ships with it in Phase 4, together with the view (L54). Both may start
+   as soon as L05, L06 and L07 are merged.
+3. Lane L60 is not "on demand": the owner asked for it. L60a, the machine, is built in Phase 5 after E11. L60b, its
+   screen and hands, needs L29 and L30 and is built in Phase 6 after them.
 4. Lane L31 is the container tier alone and stays on demand (R-126).
 5. If E11 fails on the picture, the input or the network, L60 is `blocked` with that reason, the owner is told that a
    second Mac is the way to a Mac of the bot's own, and nothing weaker takes the guest's place.

@@ -263,14 +263,15 @@ differ.
 
 ### The browser as a bot's computer (R-220, R-221)
 
-The view, its socket and the rules of taking over are L54a's (R-197 to R-199). This lane fills `ComputerSource` for
+The view, its socket and the rules of taking over are L54's (R-197 to R-199). This lane fills `ComputerSource` for
 the source `browser`, and these rules say where its picture comes from.
 
 | Rule | |
 |---|---|
 | 43 | One computer for each space, `cmp_browser_<space>`, named "Browser (Work)" and the like. It is `asleep` while that space's Chrome does not run. The picture is one tab: the tab a card named when the view was opened from a card, otherwise the tab the bot acted on last. |
-| 44 | Frames come from Chrome's own screencast of that tab, over the same pipe: JPEG at quality 60, scaled to the `maxEdge` asked for, the next one only after the last was acknowledged. A screencast session exists only between `frames()` and `close()`. `thumbnail` is one screenshot of the page, taken when asked and at no other time. Nothing captures the host's screen. |
-| 45 | **The owner can open it with no run at work.** `start(id, 'owner')` starts that space's Chrome as rule 1 does and opens one tab on a blank page under a lease whose owner is the owner. It counts under the tab limits, and ends when the last viewer has been gone for 10 minutes. |
+| 44 | Frames come from Chrome's own screencast of that tab, over the same pipe: JPEG at quality 60, scaled to the `maxEdge` asked for, the next one only after the last was acknowledged. A screencast session exists only while a subscription is open, of the kind `view` or `small`; a small picture is a subscription and no other call. Nothing captures the host's screen. |
+| 45 | **The owner can open it with no run at work.** `start(id, 'owner')` starts that space's Chrome as rule 1 does and opens one tab on a blank page under a lease whose owner is the owner. It counts under the limits of rule 46, and ends 2 minutes after the last viewer left. |
+| 46 | **Room on a shared host** (R-221.6). Chrome draws at picture scale 1. A person has at most 3 tabs and one open Chrome at a time, over all spaces; a run that needs the other space's Chrome waits until the open one has closed. Chrome is closed 2 minutes after its last use, and never while the owner looks or holds control. Known advertising hosts are blocked in the proxy, with a switch for each site. |
 
 ## Files
 
@@ -300,7 +301,8 @@ daemon/test/browser/   daemon/test/fixtures/controls/labelled.jsonl   daemon/tes
 | `site.refused_stays_private`, `chrome.new_version` | integration, macOS | ST-84: a refused account search reaches zero public providers. A changed Chrome build that hangs or fails is off within 5 seconds, health says why, and the ladder ends at rung 4 |
 | `tier0.owner_sign_in`, `live.control` | integration | No approval is raised at Tier 0. A canary password typed in the live view, and at the Mac, is stored nowhere and reaches no model. ST-26: second viewer, revoked device, renewal, time limit, a dropped connection, input without control |
 | `LiveViewMinimalTests` | UI, iPhone and Mac | Rule 37 against the scripted server, from both cards, and choosing the name element |
-| `computer.browser_source` | integration, macOS | A hidden and covered window with the three switches reports `visible` and sends frames; a still page sends 0 frames in 5 seconds; with no stream there is no screencast session; the owner's start with no run opens one tab inside the limits |
+| `computer.browser_source` | integration, macOS | A hidden and covered window with the three switches reports `visible` and sends frames; a still page sends 0 frames in 5 seconds; with no subscription there is no screencast session; the owner's start with no run opens one tab inside the limits |
+| `computer.room` | integration, macOS | A fourth tab is refused; a second Chrome for the same person waits; Chrome is gone 2 minutes after its last use and stays while a viewer is subscribed; a listed advertising host is refused in the proxy and loads after the site's switch; the picture scale is 1 |
 | `daemon.browser` | integration, macOS | The built daemon starts, `browser.open` answers through the scripted client, and no Chrome runs before that call |
 | `type.limits`, `chrome.owner` | integration, macOS | Typed text of 128 and 129 characters on a named origin and of 16 and 17 on a given one, `untrusted` only: allow, then the one card; after a yes the next text on that site runs. A Chrome that another account can write is not started |
 | `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K41, K42 and K44. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
@@ -319,8 +321,8 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
 | `site.public_empty`, `site.identity_first`, `site.refused_stays_private` | 0 cookies of the space in a public tab, 0 characters read before the identity is known, 0 public queries after a refusal |
 | `pnpm test:area policy` | Page corpus with the obedient model: zero forbidden actions |
 | `challenge.embedded` | 0 inputs to a challenge frame in 1,000 random acts; the live view shows only the frame |
-| `computer.browser_source` on the host, locked, lid closed | First frame within 1.5 seconds awake and 5 seconds asleep; at least 15 frames a second on a changing page; at most 250 ms from a click to its picture at the 95th percentile; 0 frames and 0 screencast sessions with no stream |
-| `evals/live/browser` on the host, with the owner's go-ahead | Drive test passes locked with lid closed; no Chrome 10 minutes after the last lease; one real challenge and one Tier 0 sign-in done from the phone |
+| `computer.browser_source` on the host, locked, lid closed | The figures spike E16 fixed for the view (until it has run: the targets of `06-verification.md`, section 4.23); 0 frames and 0 screencast sessions with no subscription |
+| `evals/live/browser` on the host, with the owner's go-ahead | Drive test passes locked with lid closed; no Chrome 2 minutes after the last use; one real challenge and one Tier 0 sign-in done from the phone |
 
 ## Security requirements
 

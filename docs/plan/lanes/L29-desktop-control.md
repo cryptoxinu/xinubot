@@ -5,7 +5,7 @@
 | Phase | 6 |
 | Size | L |
 | Needs | E4, L06, L08 |
-| Unblocks | L30, the macOS guest tier of L31, L33 |
+| Unblocks | L30, L60b, L33 |
 | Branch | `lane/L29-desktop-control` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
