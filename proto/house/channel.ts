@@ -22,6 +22,8 @@ export interface Candidate {
   sign: string;
   driver: string;
   kind?: HouseKind;
+  /** Something is behind it that it does not name. */
+  isBridge?: true;
   maker?: string;
   /** Its own words, at most 64 characters. */
   shown: string;
@@ -62,6 +64,7 @@ export interface Reach {
   state: HouseReach;
   since: number;
 }
+/** What was heard and is only counted. */
 export interface Heard {
   /** Hosts that pass Matter on to Thread and play music too: an Apple TV, a HomePod. */
   hubs: number;
@@ -93,7 +96,8 @@ export type HouseOp = keyof Requests;
 
 /** What the program tells without being asked. `by`: who made a change, where the device says it. */
 export type HouseEvent =
-  | { event: 'candidate'; candidate: Candidate; gone?: true; heard: Heard }
+  | { event: 'candidate'; candidate: Candidate; gone?: true }
+  | { event: 'heard'; heard: Heard }
   | { event: 'state'; state: State; by?: 'switch' | 'maker' }
   | { event: 'reach'; reach: Reach }
   /** Something came or went behind a bridge that is ours already. */
@@ -112,7 +116,7 @@ export type FromHouse =
 export const MAX_LINE = 4 * 1024 * 1024;
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
-const EVENTS: ReadonlySet<unknown> = new Set(['candidate', 'state', 'reach', 'paired', 'ready']);
+const EVENTS: ReadonlySet<unknown> = new Set(['candidate', 'heard', 'state', 'reach', 'paired', 'ready']);
 const OPS: ReadonlySet<unknown> = new Set(['find', 'pair', 'unpair', 'act', 'read', 'describe', 'stop']);
 
 function parsed(line: string): JsonObject {

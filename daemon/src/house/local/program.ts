@@ -1,0 +1,183 @@
+import { createInterface } from 'node:readline';
+import type { Duplex } from 'node:stream';
+import {
+  type FromHouse,
+  type HouseEvent,
+  type HouseFault,
+  type HouseOp,
+  type Requests,
+  type ToHouse,
+  toHouse,
+} from '@xinu/proto/house';
+import type { Logger } from '../../log.ts';
+import type { Clock } from '../../ports.ts';
+import { ABILITIES } from '../model.ts';
+import type { HouseDriver, LocalDialer, SignSource } from '../ports.ts';
+import { HouseError } from './fault.ts';
+import { Finder } from './finder.ts';
+
+/** How long each request may take at the devices. An act brings its own. */
+const PAIR_MS = 90_000;
+const READ_MS = 5_000;
+const UNPAIR_MS = 10_000;
+
+export interface ProgramOptions {
+  stream: Duplex;
+  dialer: LocalDialer;
+  signs: SignSource;
+  drivers: readonly HouseDriver[];
+  clock: Clock;
+  log: Logger;
+}
+
+/** What `xinu-house` does: it holds the devices, and speaks with `xinud` over one stream. It keeps no word of its own. */
+export class HouseProgram {
+  readonly #o: ProgramOptions;
+  readonly #finder: Finder;
+  /** Two acts on one part keep their order. */
+  readonly #turns = new Map<string, Promise<unknown>>();
+  readonly #closers: (() => void)[] = [];
+  #stopped: Promise<void> | null = null;
+
+  constructor(o: ProgramOptions) {
+    for (const d of o.drivers)
+      if (!d.abilities.every((a) => ABILITIES.includes(a)))
+        throw new TypeError(`the driver ${d.name} names an ability that is not in the list`);
+    this.#o = o;
+    this.#finder = new Finder({
+      ...o,
+      tell: {
+        candidate: (candidate, gone) =>
+          this.#say({ event: 'candidate', candidate, ...(gone ? { gone: true as const } : {}) }),
+        heard: (heard) => this.#say({ event: 'heard', heard }),
+      },
+    });
+  }
+
+  async start(): Promise<void> {
+    const { drivers, stream, log } = this.#o;
+    const lines = createInterface({ input: stream, crlfDelay: Infinity });
+    lines.on('line', (line) => void this.#asked(line));
+    stream.on('error', () => undefined);
+    stream.once('close', () => void this.stop());
+    for (const d of drivers) {
+      this.#closers.push(
+        d.watch(
+          (state, by) => this.#say({ event: 'state', state, ...(by === undefined ? {} : { by }) }),
+          (reach) => this.#say({ event: 'reach', reach }),
+          (paired) => this.#say({ event: 'paired', paired }),
+        ),
+      );
+      // One kind of device that cannot be spoken to leaves the others alone.
+      await d.start().catch((e: unknown) => log.error('house.driver_failed', e, { driver: d.name }));
+    }
+    this.#finder.start();
+    this.#say({ event: 'ready' });
+  }
+
+  stop(): Promise<void> {
+    this.#stopped ??= this.#end();
+    return this.#stopped;
+  }
+  async #end(): Promise<void> {
+    this.#finder.stop();
+    for (const close of this.#closers) close();
+    for (const d of this.#o.drivers)
+      await d.stop().catch((e: unknown) => this.#o.log.error('house.stop_failed', e, { driver: d.name }));
+    this.#o.stream.end();
+  }
+
+  #say(m: HouseEvent | FromHouse): void {
+    if (this.#o.stream.writable) this.#o.stream.write(`${JSON.stringify(m)}\n`);
+  }
+
+  async #asked(line: string): Promise<void> {
+    let m: ToHouse;
+    try {
+      m = toHouse(line);
+    } catch (e) {
+      this.#o.log.error('house.bad_line', e);
+      return;
+    }
+    try {
+      const run = this.#ops[m.op] as (m: ToHouse) => Promise<object>;
+      this.#say({ id: m.id, ok: (await run(m)) as never });
+    } catch (e) {
+      const fault: HouseFault = e instanceof HouseError ? e.fault : { code: 'tool_failed' };
+      if (!(e instanceof HouseError)) this.#o.log.error('house.op_failed', e, { op: m.op });
+      this.#say({ id: m.id, fault });
+    }
+  }
+
+  readonly #ops: { [O in HouseOp]: (m: Requests[O]['params']) => Promise<Requests[O]['result']> } = {
+    find: ({ seconds }) => {
+      this.#finder.search();
+      return Promise.resolve({ until: this.#o.clock.now() + seconds * 1000 });
+    },
+    pair: ({ candidate, proof }) =>
+      this.#within(PAIR_MS, async (signal) => {
+        const c = candidate === undefined ? null : this.#finder.candidate(candidate);
+        const driver = this.#o.drivers.find((d) => d.name === (c?.driver ?? 'matter'));
+        if (driver === undefined || (candidate !== undefined && c === null))
+          throw new HouseError('not_known');
+        const paired = await driver.pair(c, proof, signal);
+        this.#finder.again();
+        return paired;
+      }),
+    unpair: ({ ref }) =>
+      this.#within(UNPAIR_MS, async (signal) => {
+        const driver = this.#owner((d) =>
+          d.paired().some((p) => p.link.id === ref || p.devices.some((x) => x.id === ref)),
+        );
+        const answered = await driver.unpair(ref, signal);
+        this.#finder.again();
+        return { answered };
+      }),
+    act: ({ part, ability, value, deadlineMs }) =>
+      this.#inTurn(part, () =>
+        this.#within(deadlineMs, (signal) => this.#ofPart(part).act(part, ability, value, { signal })),
+      ),
+    read: ({ part }) =>
+      this.#within(READ_MS, async (signal) => ({ states: await this.#ofPart(part).read(part, signal) })),
+    describe: () =>
+      Promise.resolve({
+        paired: this.#o.drivers.flatMap((d) => d.paired()),
+        states: this.#o.drivers.flatMap((d) => d.states()),
+        reach: this.#o.drivers.flatMap((d) => d.reaches()),
+      }),
+    stop: () => {
+      // The answer goes out first; what is left of the program is ended by what follows.
+      queueMicrotask(() => void this.stop());
+      return Promise.resolve({});
+    },
+  };
+
+  #owner(is: (d: HouseDriver) => boolean): HouseDriver {
+    const found = this.#o.drivers.find(is);
+    if (found === undefined) throw new HouseError('not_known');
+    return found;
+  }
+  #ofPart = (part: string): HouseDriver =>
+    this.#owner((d) => d.paired().some((p) => p.devices.some((x) => x.parts.some((y) => y.id === part))));
+
+  async #within<T>(ms: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const stop = new AbortController();
+    const timer = this.#o.clock.setTimer(ms, () => stop.abort());
+    try {
+      return await work(stop.signal);
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  async #inTurn<T>(part: string, work: () => Promise<T>): Promise<T> {
+    const before = this.#turns.get(part) ?? Promise.resolve();
+    const mine = before.catch(() => undefined).then(work);
+    this.#turns.set(part, mine);
+    try {
+      return await mine;
+    } finally {
+      if (this.#turns.get(part) === mine) this.#turns.delete(part);
+    }
+  }
+}

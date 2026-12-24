@@ -55,9 +55,9 @@ export interface SignType {
   ssdp?: string;
 }
 export interface SignSource {
-  /** Listens from now on, and asks once for each type. The answer ends it. */
+  /** Listens from now on, and asks once who is there. The answer ends it. */
   open(types: readonly SignType[], tell: (s: Sign) => void): () => void;
-  /** Asks once more, when the owner opens a search. */
+  /** Asks once more, and sends the one search of SSDP: the owner has opened a search. */
   ask(): void;
 }
 
@@ -106,6 +106,9 @@ export interface HouseDriver {
   /** False: the device did not answer, and its keys are gone here all the same. */
   unpair(ref: string, signal: AbortSignal): Promise<boolean>;
   paired(): Paired[];
+  /** What every part told last, and how each device can be reached, for `xinud` after a start. */
+  states(): State[];
+  reaches(): Reach[];
   act(
     part: string,
     ability: Ability,

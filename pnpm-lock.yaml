@@ -100,6 +100,21 @@ importers:
 
   evals: {}
 
+  fakes:
+    devDependencies:
+      '@matter/general':
+        specifier: 0.18.2
+        version: 0.18.2
+      '@matter/node':
+        specifier: 0.18.2
+        version: 0.18.2
+      '@matter/protocol':
+        specifier: 0.18.2
+        version: 0.18.2
+      '@matter/types':
+        specifier: 0.18.2
+        version: 0.18.2
+
   proto:
     devDependencies:
       ajv:

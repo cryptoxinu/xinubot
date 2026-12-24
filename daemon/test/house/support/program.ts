@@ -1,0 +1,92 @@
+import { duplexPair } from 'node:stream';
+import type { TestContext } from 'node:test';
+import type { HouseEvent, HouseOp, Requests } from '@xinu/proto/house';
+import { type SimulatedHouse, simulatedHouse } from '../../../../fakes/house/index.ts';
+import { systemClock } from '../../../src/clock.ts';
+import { HouseClient } from '../../../src/house/links.ts';
+import { loopbackDialer } from '../../../src/house/local/dialer.ts';
+import { MatterDriver } from '../../../src/house/local/matter/driver.ts';
+import { HouseProgram } from '../../../src/house/local/program.ts';
+import { dialedSigns } from '../../../src/house/local/signs.ts';
+import { Things } from '../../../src/house/local/things.ts';
+import type { SecretSide } from '../../../src/house/ports.ts';
+import type { LogFields, Logger } from '../../../src/log.ts';
+import { tempRoot } from '../../support/temp-store.ts';
+import { until } from '../../support/scripted-client.ts';
+
+/** The secrets of the helper, in memory, by name. */
+export function secrets(): SecretSide & { readonly held: Map<string, Uint8Array> } {
+  const held = new Map<string, Uint8Array>();
+  return {
+    held,
+    secretStore: (name, value) => Promise.resolve(void held.set(name, Uint8Array.from(value))),
+    secretRead: (name) => Promise.resolve(held.get(name) ?? null),
+  };
+}
+export function lines(): Logger & { readonly said: string[] } {
+  const said: string[] = [];
+  const say = (event: string, f?: LogFields): void => void said.push(JSON.stringify({ event, ...f }));
+  return { said, info: say, error: (event, e, f) => say(event, { ...f, thrown: String(e) }) };
+}
+
+export interface Running {
+  readonly house: SimulatedHouse;
+  readonly events: HouseEvent[];
+  readonly log: ReturnType<typeof lines>;
+  readonly secrets: ReturnType<typeof secrets>;
+  readonly dir: string;
+  ask<O extends HouseOp>(op: O, params: Requests[O]['params']): Promise<Requests[O]['result']>;
+  /** Waits for an event, among those that came already too. */
+  event<E extends HouseEvent['event']>(
+    name: E,
+    is?: (e: Extract<HouseEvent, { event: E }>) => boolean,
+  ): Promise<Extract<HouseEvent, { event: E }>>;
+  /** Ends the program and starts it again with what it had stored. */
+  restart(): Promise<void>;
+}
+
+/** The program of the house as it runs, in this process, against a simulated house on the loopback interface. */
+export async function runningHouse(t: TestContext): Promise<Running> {
+  const house = await simulatedHouse();
+  const dir = tempRoot(t);
+  const log = lines();
+  const store = secrets();
+  const events: HouseEvent[] = [];
+  let program: HouseProgram;
+  let client: HouseClient;
+  const start = async (): Promise<void> => {
+    const [mine, theirs] = duplexPair();
+    const dialer = loopbackDialer({ log, hub: house.hub.port });
+    const base = { clock: systemClock, log };
+    program = new HouseProgram({
+      ...{ ...base, dialer, stream: theirs, signs: dialedSigns({ ...base, dialer }) },
+      drivers: [
+        new MatterDriver({ ...base, dir, dialer, secrets: store, things: new Things({ dir, ...base }) }),
+      ],
+    });
+    client = new HouseClient({
+      ...{ ...base, channel: { stream: mine, onEnd: (fn) => void mine.once('close', fn) } },
+      ...{ onEvent: (e) => void (e.event === 'ready' || events.push(e)), onEnd: () => undefined },
+    });
+    await program.start();
+  };
+  await start();
+  t.after(async () => {
+    await program.stop();
+    await house.close();
+  });
+  return {
+    ...{ house, events, log, secrets: store, dir },
+    ask: (op, params) => client.ask(op, params, 60_000),
+    async event(name, is = () => true) {
+      const find = () => events.find((e): e is never => e.event === name && is(e as never));
+      await until(() => find() !== undefined, `the event ${name}`);
+      return find() as never;
+    },
+    async restart() {
+      await program.stop();
+      events.length = 0;
+      await start();
+    },
+  };
+}
