@@ -224,6 +224,7 @@
   {
     "rule": "private-host",
     "path": "daemon/test/house/find.test.ts",
-    "reason": "The public type of a service, `_shelly._tcp`, and invented names under it, told on loopback"
+    "reason": "The public type of a service, `_shelly._tcp`, and invented names under it, put together from parts since",
+    "commits": ["3ee48c7f0890694525e2a0cd00099b6d26f8a1ae"]
   }
 ]
