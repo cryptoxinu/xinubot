@@ -162,6 +162,7 @@ const signedInPage = (p: RungParts, kind: 'web' | 'x'): Rung => {
   return {
     ...{ n: 6, name: `browser-account-${kind}` },
     offers: (q) => q.kind === kind && p.browser.running.why === null && siteFor(q) !== undefined,
+    accountFor: (q) => siteFor(q)?.account ?? null,
     attempt: (q, leaving) => {
       const site = siteFor(q);
       if (site?.searchUrl == null) throw new NotAsked({ skip: 'no site for it' });

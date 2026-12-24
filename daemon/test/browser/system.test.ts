@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { familyOf, faultsIn, footprintIn, processesIn, socketsIn } from '../../src/browser/chrome/system.ts';
+import {
+  familyOf,
+  faultsIn,
+  footprintIn,
+  footprintOf,
+  processesIn,
+  socketsIn,
+} from '../../src/browser/chrome/system.ts';
 
 test('the processes of one profile and no other', () => {
   const ps = processesIn(
@@ -23,6 +30,10 @@ test('the processes of one profile and no other', () => {
 
 test('launch.memory_sum: the memory of these processes and no others', () => {
   const text = 'PID    MEM\n100    120M+\n101*   1.5G\n102    512K\n999    8G\n';
+  const said = (pid: number, bytes: number): string =>
+    `Helper (Renderer) [${pid}]: 64-bit    Footprint: ${bytes} B (16384 bytes per page)\n\nAuxiliary data:\n    phys_footprint: ${bytes} B\n    phys_footprint_peak: 99999999 B\n`;
+  assert.equal(footprintOf(said(100, 1000) + said(101, 24), [100, 101]), 1024);
+  assert.equal(footprintOf(said(100, 1000), [100, 101]), null);
   assert.equal(footprintIn(text, [100, 101, 102]), 120 * 1024 ** 2 + 1.5 * 1024 ** 3 + 512 * 1024);
 });
 

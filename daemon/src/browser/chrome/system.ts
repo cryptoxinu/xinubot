@@ -77,6 +77,13 @@ export function familyOf(profile: string, ps: readonly Proc[], self: number): Pr
 }
 
 const UNITS: Readonly<Record<string, number>> = { B: 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3 };
+/** What `footprint` says of each, in bytes. Null when one of them is missing, for a sum without it says nothing. */
+export function footprintOf(text: string, pids: readonly number[]): number | null {
+  const all = [...text.matchAll(/\[(\d+)\]:[^\n]*Footprint:[\s\S]*?phys_footprint: (\d+) B/g)];
+  const found = new Map(all.map(([, pid, bytes]) => [Number(pid), Number(bytes)]));
+  return pids.every((p) => found.has(p)) ? pids.reduce((sum, p) => sum + (found.get(p) ?? 0), 0) : null;
+}
+/** The same from `top`. */
 export function footprintIn(text: string, pids: readonly number[]): number {
   let sum = 0;
   for (const line of text.split('\n')) {
@@ -136,6 +143,10 @@ export const macBrowserSystem: BrowserSystem = {
   processesOf: async (profile) => familyOf(profile, await all(), process.pid),
   async footprint(pids) {
     if (pids.length === 0) return 0;
+    const fast = await out('/usr/bin/footprint', ['-f', 'bytes', ...pids.map(String)]).catch(() => null);
+    const sum = fast === null ? null : footprintOf(fast.text, pids);
+    if (sum !== null) return sum;
+    // One has ended meanwhile, or may not be read. This way always answers, and takes many seconds on a full Mac.
     const which = pids.flatMap((p) => ['-pid', String(p)]);
     return footprintIn((await out('/usr/bin/top', ['-l', '1', '-stats', 'pid,mem', ...which])).text, pids);
   },

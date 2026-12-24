@@ -1,3 +1,4 @@
+import type { BrowserOptions } from '../../src/browser/module.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import type { ApprovalBody, ApprovalCard, JsonObject } from '@xinu/proto';
@@ -114,6 +115,8 @@ export async function wholeDaemon(
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     secrets?: Record<string, string>;
+    /** How Chrome starts for a test: without a window, and with the certificate of the invented sites. */
+    browser?: Omit<BrowserOptions, 'folder'>;
     /** What Xinu Host answers. */
     fixtures?: FixtureMap;
     /** The module of this name throws when it starts to work. */
@@ -178,11 +181,12 @@ export async function wholeDaemon(
     },
   });
   const web = o.web === undefined ? undefined : { net: o.web.net, ca: o.web.ca };
+  const browser = o.browser === undefined ? {} : { browser: o.browser };
   const broken = (): Promise<void> => Promise.reject(new Error('broken by the test'));
   const running = await start({
     ...{ clock, log },
     entries: [
-      ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link)
+      ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }), ...browser }, () => link)
         .filter((e) => e.module.name !== o.without)
         .map((e) => ({ ...e, module: o.swap?.(e.module, root) ?? e.module }))
         .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e)),
@@ -252,7 +256,9 @@ export async function wholeDaemon(
     },
     async settled(runId, but = 'queued') {
       const state = (): string => String(rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
-      await until('the run rests', () => !['queued', 'running', but].includes(state()));
+      // A Chrome that starts beside other work takes its time.
+      const ms = o.browser === undefined ? 15_000 : 120_000;
+      await until('the run rests', () => !['queued', 'running', but].includes(state()), ms);
       return state();
     },
     async ask(threadId, text) {

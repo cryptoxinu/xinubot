@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Dialog, Frame, Locator, Page, Response } from 'playwright-core';
+import type { Dialog, ElementHandle, Frame, Locator, Page, Request, Response } from 'playwright-core';
 import { withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
@@ -21,6 +21,7 @@ import {
   type RawControl,
   type RawField,
   type RawMoney,
+  controlAt,
   readAround,
   readControl,
   readField,
@@ -47,7 +48,6 @@ const TYPED_LIKE_A_PERSON = 200;
 interface Answer {
   status: number;
   headers: Record<string, string>;
-  method: string;
 }
 interface Known {
   line: Line;
@@ -115,6 +115,9 @@ export class Tab {
   /** Counts the documents that this tab has shown. */
   #documents = 0;
   #answer: Answer | null = null;
+  /** What the last press has sent: the form's own request, however often it was led on, and its answer. */
+  #sent: { request: Request; status: number | null } | null = null;
+  #isPressing = false;
   #dialog: { type: string; message: string } | null = null;
 
   private constructor(page: Page, p: TabParts, guard: Guard) {
@@ -125,6 +128,7 @@ export class Tab {
       // What stood in a frame that has gone on is not what was judged either.
       this.#look = null;
     });
+    page.on('request', (q) => this.#noteSent(q));
     page.on('response', (r) => this.#note(r));
   }
 
@@ -138,10 +142,26 @@ export class Tab {
     this.#dialog = { type: d.type(), message: d.message().slice(0, 500) };
     await d.dismiss().catch(() => undefined);
   }
+  #noteSent(q: Request): void {
+    if (!this.#isPressing || q.redirectedFrom() !== null) return;
+    if (q.isNavigationRequest()) {
+      if (q.frame().parentFrame() === null || q.method() !== 'GET') this.#sent = { request: q, status: null };
+      return;
+    }
+    // A page that sends its form by itself. Whatever counts its visitors goes elsewhere.
+    const isForm =
+      ['xhr', 'fetch'].includes(q.resourceType()) && !['GET', 'HEAD', 'OPTIONS'].includes(q.method());
+    const isNav = this.#sent?.request.isNavigationRequest() === true;
+    if (isForm && !isNav && originOf(q.url()) === originOf(q.frame().url()))
+      this.#sent = { request: q, status: null };
+  }
   #note(r: Response): void {
     const q = r.request();
+    let first = q;
+    for (let from = q.redirectedFrom(); from !== null; from = from.redirectedFrom()) first = from;
+    if (this.#sent?.request === first) this.#sent.status = r.status();
     if (!q.isNavigationRequest() || q.frame() !== this.page.mainFrame()) return;
-    this.#answer = { status: r.status(), headers: r.headers(), method: q.method() };
+    this.#answer = { status: r.status(), headers: r.headers() };
   }
 
   get url(): string {
@@ -151,7 +171,8 @@ export class Tab {
     return originOf(this.page.url());
   }
   get lastRequest(): { status: number; method: string } | null {
-    return this.#answer === null ? null : { status: this.#answer.status, method: this.#answer.method };
+    const sent = this.#sent;
+    return sent?.status == null ? null : { status: sent.status, method: sent.request.method() };
   }
   get snapshotId(): string | null {
     return this.#look?.id ?? null;
@@ -186,7 +207,7 @@ export class Tab {
     this.#guard.take();
     for (let n = 1; ; n++) {
       try {
-        this.#answer = null;
+        [this.#answer, this.#sent] = [null, null];
         await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: OPEN_MS });
         break;
       } catch (e) {
@@ -378,7 +399,11 @@ export class Tab {
   }
 
   #at(snapshotId: string, ref: string): Known {
-    const known = this.#look?.id === snapshotId ? this.#look.known.get(ref) : undefined;
+    const look = this.#look?.id === snapshotId ? this.#look : null;
+    const known = look?.known.get(ref);
+    // The frame of the check as a whole, and what is in it.
+    if (look !== null && (look.guarded.has(ref) || look.guarded.has(known?.line.frame ?? '')))
+      throw ofTheCheck();
     if (known === undefined) throw stale();
     return known;
   }
@@ -399,8 +424,6 @@ export class Tab {
     const then = this.judged(snapshotId, a);
     if (then.line === null || !('ref' in a) || a.ref === undefined) return then;
     const { ref } = a;
-    if (this.#look?.guarded.has(then.line.frame ?? '') === true)
-      throw new XinuError('challenge', 'this belongs to the check whether you are a person');
     const locator = this.page.getByRef(ref);
     if ((await this.#soon(locator.count())) !== 1) throw stale();
     const [raw, frames, documents] = await Promise.all([
@@ -442,6 +465,8 @@ export class Tab {
     const [documents, before] = [this.#documents, this.#before];
     this.#dialog = null;
     this.#guard.take();
+    if (a.kind === 'click' || a.kind === 'key') this.#sent = null;
+    this.#isPressing = a.kind === 'click' || a.kind === 'key';
     try {
       await this.#do(a, target, look, files);
     } catch (e) {
@@ -449,7 +474,7 @@ export class Tab {
       if (this.page.isClosed()) throw new XinuError('tool_failed', 'the page is gone');
       throw actFailure(firstLine(e));
     }
-    const changed = await this.#afterwards(documents, before);
+    const changed = await this.#afterwards(documents, before).finally(() => (this.#isPressing = false));
     const { refused } = this.#guard.take();
     if (refused !== null) throw blocked(refused);
     if (a.kind !== 'scroll' && a.kind !== 'hover' && this.#look === look) await this.#again(look);
@@ -466,17 +491,33 @@ export class Tab {
     };
   }
 
+  #checks(): Frame[] {
+    return this.page.frames().filter((f) => isChallengeFrame(f.url()));
+  }
+  async #isInCheck(): Promise<boolean> {
+    const all = await Promise.all(this.#checks().map((f) => this.#soon(f.evaluate('document.hasFocus()'))));
+    return all.includes(true);
+  }
   async #do(a: BrowserAct, target: Locator | null, look: Look, files: readonly string[]): Promise<void> {
     const timeout = ACT_MS;
     const { keyboard, mouse } = this.page;
     if (a.kind === 'scroll') {
+      const down = a.direction === 'down' ? 1 : -1;
+      // The mouse could be above the check, which would take the movement for that of a person.
+      if (target === null && this.#checks().length > 0)
+        return void (await this.page.evaluate(`scrollBy(0, innerHeight * ${0.85 * (a.pages ?? 1) * down})`));
       if (target !== null) await target.hover({ timeout });
       else await mouse.move(400, 400);
       const height = Number(await this.page.evaluate('innerHeight'));
       const by = Math.round(height * 0.85) * (a.pages ?? 1);
-      return mouse.wheel(0, a.direction === 'down' ? by : -by);
+      return mouse.wheel(0, by * down);
     }
-    if (a.kind === 'key') return target === null ? keyboard.press(a.key) : target.press(a.key, { timeout });
+    if (a.kind === 'key') {
+      if (target !== null) return target.press(a.key, { timeout });
+      // Nobody can say where the next field is, and it could be the one of the check.
+      if ((a.key === 'Tab' && this.#checks().length > 0) || (await this.#isInCheck())) throw ofTheCheck();
+      return keyboard.press(a.key);
+    }
     if (target === null) throw stale();
     const raw = look.known.get(a.ref)?.raw ?? null;
     switch (a.kind) {
@@ -635,6 +676,55 @@ export class Tab {
     return all.includes(true);
   }
 
+  /**
+   * Whether what a person does here falls into the check whether they are one: at this place of the window, or, for the
+   * keyboard, where the focus is. A wall is a check as a whole.
+   */
+  async isOfCheck(at: { x: number; y: number } | null): Promise<boolean> {
+    if (this.#checks().length === 0) return this.challenge?.kind === 'wall';
+    if (at === null) return this.#isInCheck();
+    const boxes = await Promise.all(this.#checks().map((f) => this.#soon(boxOf(f))));
+    return boxes.some(
+      (b) => b != null && at.x >= b.x && at.x < b.x + b.width && at.y >= b.y && at.y < b.y + b.height,
+    );
+  }
+  /** The control at this place of the window, or the one that has the focus, by role and label and never by its value. */
+  async targetAt(
+    at: { x: number; y: number } | null,
+  ): Promise<{ origin: string; path: string; role: string; label: string; secret: boolean } | null> {
+    const [frame, inside] = await this.#frameUnder(at);
+    const url = URL.parse(frame.url());
+    const handle = await this.#soon(frame.evaluateHandle(controlAt, inside));
+    const el = (handle?.asElement() ?? null) as ElementHandle | null;
+    if (el === null || url === null) return null;
+    // Whatever it is that is read here is an element, which the compiler cannot see without the types of a page.
+    const [control, field] = [readControl, readField] as unknown as ((e: unknown) => unknown)[];
+    const [raw, asked] = await Promise.all([control, field].map((fn) => this.#soon(el.evaluate(fn ?? noop))));
+    await el.dispose().catch(() => undefined);
+    if (raw == null || asked == null) return null;
+    const { label } = asked as RawField;
+    const { tag, inputType, ownLabel, visibleText, isSecret } = raw as RawControl;
+    const isField = ['input', 'select', 'textarea'].includes(tag) && !BUTTONS.has(inputType);
+    const name = isField ? label : ownLabel || visibleText;
+    const role =
+      ROLES[tag] ?? (BUTTONS.has(inputType) ? 'button' : isField ? (ROLES[inputType] ?? 'textbox') : '');
+    return { origin: url.origin, path: url.pathname, role, label: name, secret: isSecret };
+  }
+  /** The innermost frame at this place, and the place inside it. */
+  async #frameUnder(at: { x: number; y: number } | null): Promise<[Frame, { x: number; y: number } | null]> {
+    const inner = this.page.frames().filter((f) => f.parentFrame() !== null);
+    for (const f of inner.toReversed()) {
+      if (at === null) {
+        if ((await this.#soon(f.evaluate('document.hasFocus()'))) === true) return [f, null];
+        continue;
+      }
+      const b = await this.#soon(boxOf(f));
+      if (b != null && at.x >= b.x && at.x < b.x + b.width && at.y >= b.y && at.y < b.y + b.height)
+        return [f, { x: at.x - b.x, y: at.y - b.y }];
+    }
+    return [this.page.mainFrame(), at];
+  }
+
   /** Every field that a person can fill in on this page, and every control that could send it (L46). */
   async form(): Promise<FormFacts> {
     const look = await this.#lookNow();
@@ -729,8 +819,19 @@ function fieldOf(ref: string, frameOrigin: string, f: RawField, raw: RawControl)
   };
 }
 
+const BUTTONS = new Set(['submit', 'button', 'image', 'reset']);
+const ROLES: Partial<Record<string, string>> = {
+  ...{ a: 'link', button: 'button', select: 'combobox', summary: 'button', textarea: 'textbox' },
+  ...{ checkbox: 'checkbox', radio: 'radio', search: 'searchbox', number: 'spinbutton', range: 'slider' },
+};
+const noop = (): null => null;
+/** Where a frame stands in the window. */
+const boxOf = async (f: Frame): Promise<{ x: number; y: number; width: number; height: number } | null> =>
+  (await f.frameElement()).boundingBox();
 const withoutFocus = (outline: string): string => outline.replaceAll(' [active]', '');
 /** Two frames after another: the first may still hold what stood there before. */
+const ofTheCheck = (): XinuError =>
+  new XinuError('challenge', 'this belongs to the check whether you are a person');
 const TWO_FRAMES = 'new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(true))))';
 const PAYMENT_FRAMES =
   /^https:\/\/(?:[\w-]+\.)*(?:stripe\.com|stripe\.network|adyen\.com|braintreegateway\.com|paypal\.com|paypalobjects\.com|klarna\.com|checkout\.com|squareup\.com|worldpay\.com|mollie\.com|datatrans\.com|computop-paygate\.com|payments-amazon\.com|pay\.google\.com|authorize\.net|cybersource\.com|sixpayments\.com|payone\.com|recurly\.com|spreedly\.com)\//;

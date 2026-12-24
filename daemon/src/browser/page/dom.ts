@@ -36,6 +36,9 @@ export interface Dom {
   closest(selector: string): Dom | null;
   matches(selector: string): boolean;
   contains(other: Dom): boolean;
+  cloneNode(deep: boolean): Dom;
+  remove(): void;
+  checkVisibility(o: { opacityProperty: boolean; visibilityProperty: boolean }): boolean;
   querySelectorAll(selector: string): ArrayLike<Dom>;
   getBoundingClientRect(): { width: number; height: number; top: number; left: number };
 }
@@ -44,10 +47,13 @@ export interface DomDocument {
   body: Dom | null;
   activeElement: Dom | null;
   location: { origin: string; href: string };
+  elementFromPoint(x: number, y: number): Dom | null;
   getElementById(id: string): Dom | null;
   querySelectorAll(selector: string): ArrayLike<Dom>;
 }
 /** Of the page, for a function that gets no element. */
 declare global {
   var document: DomDocument;
+  var scrollX: number;
+  var scrollY: number;
 }

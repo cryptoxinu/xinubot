@@ -13,6 +13,21 @@ export interface ComputerPage {
   /** Read by code from the browser and never by the page. */
   origin: string;
 }
+/** In the window of the page. */
+export interface Point {
+  x: number;
+  y: number;
+}
+export interface OwnerTarget {
+  origin: string;
+  path: string;
+  role: string;
+  label: string;
+  /** For a password, a code or a card: nothing of it may be written down. */
+  secret: boolean;
+  /** It fell into another tab than the one that is recorded. */
+  otherTab: boolean;
+}
 /** What the view of L54 needs of the browser. Its frames, its input and who holds control are of that lane. */
 export interface BrowserComputers {
   readonly source: 'browser';
@@ -20,14 +35,26 @@ export interface BrowserComputers {
   start(id: ComputerId, by: 'owner' | { runId: string }): Promise<ComputerInfo>;
   stop(id: ComputerId): Promise<void>;
   onChange(fn: (c: ComputerInfo) => void): void;
-  /** The one tab that is shown (rule 43), or null while it sleeps. */
-  shown(id: ComputerId): ComputerPage | null;
+  /** The tab that was asked for by its lease, or the one of rule 43 (R-500). Null while there is none. */
+  shown(id: ComputerId, at?: string): ComputerPage | null;
+  /** The other tabs in work of the run whose tab is shown, each by the name of its site. */
+  also(id: ComputerId, at?: string): { at: string; name: string }[];
   /** Somebody looks: until the call that this gives back, nothing is closed for rest. */
   watch(id: ComputerId): () => void;
   /** The owner has control, or gives it back: every other observer and mutator stops. */
   freeze(id: ComputerId, on: boolean): void;
-  /** `challenge`: a check that waits for the owner is still there. `public`: a tab without any sign-in. */
-  allowed(id: ComputerId, scope: 'challenge' | 'public'): boolean;
+  /**
+   * Whether an input of the owner may go to this tab without him holding the whole browser. `public`: only in a tab
+   * without any sign-in. `challenge`: only into the check that waits for him, and in a tab of a kept profile only with
+   * his signature (R-501). `point`: where it falls; none for the keyboard.
+   */
+  allowed(
+    id: ComputerId,
+    scope: 'challenge' | 'public',
+    e: { at?: string; point?: Point; signed: boolean },
+  ): Promise<boolean>;
+  /** What an input of the owner fell on, for a recorded take. Null: nothing that has a name. */
+  target(id: ComputerId, at: string, point?: Point): Promise<OwnerTarget | null>;
   /** Something that only the owner may see is on the page or being typed there. */
   sensitive(id: ComputerId): Promise<boolean>;
   lookCheck(id: ComputerId): Promise<LookCheck>;
@@ -99,7 +126,15 @@ export function browserComputers(p: {
             void browser.drop(mine.tab);
           });
   };
-  const pageOf = (id: ComputerId): OpenTab | null => browser.shown(spaceOf(id));
+  const pageOf = (id: ComputerId, at?: string): OpenTab | null => {
+    const space = spaceOf(id);
+    if (at === undefined) return browser.shown(space);
+    const o = browser.tabs.get(at);
+    if (o.space !== space) throw new XinuError('not_found', 'that tab is of another computer');
+    return o;
+  };
+  const nameOf = (o: OpenTab): string =>
+    browser.siteOf(o)?.label ?? URL.parse(o.address)?.host.replace(/^www\./, '') ?? '';
 
   return {
     source: 'browser',
@@ -137,8 +172,14 @@ export function browserComputers(p: {
         }
       });
     },
-    shown(id) {
-      const o = pageOf(id);
+    also(id, at) {
+      const o = pageOf(id, at);
+      if (o === null || o.runId === null) return [];
+      const others = browser.tabs.ofRun(o.runId).filter((x) => x !== o && x.address !== '');
+      return others.map((x) => ({ at: x.id, name: nameOf(x) }));
+    },
+    shown(id, at) {
+      const o = pageOf(id, at);
       const session = o?.page?.guard.session ?? null;
       if (o?.page == null || session === null) return null;
       return { tab: o.id, page: o.page.page, session, origin: o.page.origin };
@@ -160,12 +201,19 @@ export function browserComputers(p: {
     freeze: (id, on) => {
       browser.freeze(spaceOf(id), on);
     },
-    allowed(id, scope) {
+    async allowed(id, scope, { at, point, signed }) {
+      const o = pageOf(id, at);
+      if (o?.page == null) return false;
+      if (scope === 'public') return o.as === 'public';
+      const isWaiting = browser.challenges.isWaiting(o.id) && o.pin?.why === 'challenge';
+      if (!isWaiting || (o.as !== 'public' && !signed)) return false;
+      return o.page.isOfCheck(point ?? null);
+    },
+    async target(id, at, point) {
       const o = pageOf(id);
-      if (o === null) return false;
-      return scope === 'public'
-        ? o.as === 'public'
-        : browser.challenges.isWaiting(o.id) && o.pin?.why === 'challenge';
+      const seen = (await o?.page?.targetAt(point ?? null)) ?? null;
+      if (seen === null || o === null) return null;
+      return { ...seen, secret: seen.secret || o.hold !== null, otherTab: o.id !== at };
     },
     async sensitive(id) {
       const o = pageOf(id);

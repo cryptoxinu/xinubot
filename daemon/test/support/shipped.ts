@@ -1,3 +1,4 @@
+import type { BrowserOptions } from '../../src/browser/module.ts';
 import type { Address } from '../../src/gateway/loopback.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
 import type { ModuleEntry } from '../../src/host.ts';
@@ -13,6 +14,7 @@ interface Options {
   redactor: Redactor;
   address?: Address;
   web?: Pick<WebOptions, 'net' | 'ca'>;
+  browser?: Omit<BrowserOptions, 'folder'>;
 }
 
 /** The list that `main.ts` starts. Without `link` it can be read, and its helper cannot be wired. */

@@ -197,6 +197,12 @@ export function readControl(el: Dom): RawControl {
   };
 }
 
+/** What a person meets at this place of the window; without a place, what the keyboard writes into. */
+export function controlAt(at: { x: number; y: number } | null): Dom | null {
+  const el = at === null ? document.activeElement : document.elementFromPoint(at.x, at.y);
+  return el?.closest('button, a[href], input, select, textarea, summary, [role], [contenteditable]') ?? el;
+}
+
 export interface RawField {
   label: string;
   help: string;
@@ -222,13 +228,27 @@ export function readField(el: Dom): RawField {
       .split(/\s+/)
       .map((id) => (id === '' ? '' : (el.ownerDocument.getElementById(id)?.innerText ?? '')))
       .join(' ');
-  const labels = el.labels == null ? [] : list(el.labels).map((l) => l.innerText ?? '');
+  const own = el.labels == null ? [] : list(el.labels);
+  /** Its words without those of the field itself: a list inside its label would add every choice. */
+  const wordsOf = (l: Dom): string => {
+    if (!['SELECT', 'TEXTAREA'].includes(el.tagName) || !l.contains(el)) return l.innerText ?? '';
+    const copy = l.cloneNode(true);
+    list(copy.querySelectorAll('select, textarea')).forEach((x) => x.remove());
+    return copy.textContent ?? '';
+  };
+  const labels = own.map(wordsOf);
   const group = el.type === 'radio' ? (el.closest('fieldset')?.querySelectorAll('legend')[0] ?? null) : null;
   const names = [el.getAttribute('aria-label'), by('aria-labelledby'), labels.join(' ')];
   const label = [...names, el.getAttribute('placeholder'), el.name]
     .map((x) => cut(x, 200))
     .find((x) => x !== '');
-  const box = el.getBoundingClientRect();
+  /** A trap for programs is as small as nothing, beside the page or not to be seen through. */
+  const isSeen = (x: Dom): boolean => {
+    const box = x.getBoundingClientRect();
+    const [right, bottom] = [box.left + box.width + scrollX, box.top + box.height + scrollY];
+    const isThere = box.width > 1 && box.height > 1 && right > 0 && bottom > 0;
+    return isThere && x.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  };
   const place = list(el.ownerDocument.querySelectorAll('input, select, textarea, [contenteditable]')).indexOf(
     el,
   );
@@ -240,7 +260,8 @@ export function readField(el: Dom): RawField {
     inputType: el.tagName.toLowerCase() === 'input' ? (el.type ?? '') : '',
     token: cut(el.getAttribute('autocomplete'), 80),
     required: el.required === true || el.getAttribute('aria-required') === 'true',
-    visible: box.width > 0 && box.height > 0,
+    // A box or a button that the site draws itself shows by its label.
+    visible: isSeen(el) || own.some(isSeen),
     options:
       el.options === undefined
         ? null

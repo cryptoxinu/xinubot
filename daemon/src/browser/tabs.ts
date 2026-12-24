@@ -289,7 +289,8 @@ export class Tabs {
     } finally {
       // The page is closed before the next one gets its place.
       this.line.leave(o.id);
-      if (this.line.held.length === 0) await this.#p.pages.emptied();
+      // Whoever closed it does not wait for what is made of the empty Chrome.
+      if (this.line.held.length === 0) void this.#p.pages.emptied().catch(() => undefined);
     }
   }
 

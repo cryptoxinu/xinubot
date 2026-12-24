@@ -95,6 +95,7 @@ export function browserModule(o: BrowserOptions): DaemonModule {
       const tools = [
         browserTool({
           ...{ browser: made, store, addresses: () => h.port('addressRecord') },
+          citations: () => h.optional('citations'),
           ...{ workspace: () => h.port('workspace'), guard: () => h.port('pathGuard') },
         }),
         signInTool({

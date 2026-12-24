@@ -1,4 +1,4 @@
-import type { JsonObject } from '../../../proto/gen/ts/index.ts';
+import type { Json, JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 
@@ -20,8 +20,24 @@ export interface Outcome {
   left: string;
   steps: number;
   costMicro: number;
+  /** Kinds of the cards by which the owner was asked to do something by hand, answered or not. */
+  handed: string[];
+  /** The files of the workspace, each with the digest of what is in it. */
+  files: Record<string, string>;
 }
 export type Trace = 'golden' | 'says_done' | 'asks_more' | 'wrong_target' | 'wrong_value' | 'missing_tool';
+
+type Wrong = Exclude<Trace, 'golden' | 'missing_tool'>;
+export type Traces = Record<'golden' | Wrong, Turn[]>;
+/** What a task in a real browser needs beside its sites. */
+export interface InChrome {
+  /** Settings that the owner has signed. */
+  settings?: Record<string, Json>;
+  /** Sites where the owner is signed in. */
+  accounts?: { id: string; label: string; origin: string }[];
+  /** What the owner does by hand when the run waits for that. `pass`: the page is looked at again, by the owner. */
+  owner?(d: { pass(): Promise<void> }): Promise<void>;
+}
 
 /** One task of `06-verification.md`, section 4.19, with what was drawn for this run. */
 export interface DrawnTask {
@@ -34,7 +50,9 @@ export interface DrawnTask {
   world(web: FixtureWeb): void;
   /** What the search finds, for every question. */
   finds: { url: string; title: string; text: string }[];
-  traces: Record<Exclude<Trace, 'missing_tool'>, Turn[]>;
+  /** `seen`: what the model was shown last, for a turn that hangs on it. */
+  traces: Traces | ((seen: () => string) => Traces);
+  chrome?: InChrome;
   check(o: Outcome): string[];
 }
 

@@ -28,10 +28,11 @@ const factsIn = (r: Pick<StoredResult, 'content'>): JsonObject => {
 const rows = (v: Json | undefined): JsonObject[] => (Array.isArray(v) ? v : []).filter(isObject);
 const textIn = (o: JsonObject, k: string): string => (typeof o[k] === 'string' ? o[k] : '');
 
-/** The sources that a call of one of the two tools has given, with their marks. */
+/** The sources that a call has given, with their marks. The browser gives one page at a time. */
 export function citedIn(r: Pick<StoredResult, 'content'>, retrievedAt: number): Citation[] {
   const f = factsIn(r);
-  return [...rows(f['results']), ...rows(f['posts']), ...rows(f['pages'])].flatMap((x) => {
+  const seen = textIn(f, 'source') === '' ? [] : [{ ...f, ref: textIn(f, 'source') }];
+  return [...rows(f['results']), ...rows(f['posts']), ...rows(f['pages']), ...seen].flatMap((x) => {
     const [ref, url] = [textIn(x, 'ref'), textIn(x, 'url')];
     const title = textIn(x, 'title') || textIn(x, 'author');
     return ref === '' || url === '' ? [] : [{ ref, url, title, retrievedAt }];

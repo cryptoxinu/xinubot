@@ -1,0 +1,210 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { availableParallelism, loadavg } from 'node:os';
+import { join } from 'node:path';
+import { after, afterEach, before, describe, test } from 'node:test';
+import { macBrowserSystem } from '../../src/browser/chrome/system.ts';
+import type { OpenTab } from '../../src/browser/tabs.ts';
+import { systemClock } from '../../src/clock.ts';
+import { type BrowserLab, browserLab } from '../support/browser-lab.ts';
+import { Ends, noChrome } from '../support/chrome-lab.ts';
+import { page } from '../support/fixture-web.ts';
+import { codeIs } from '../support/temp-store.ts';
+
+const SHOP = 'https://shop.example.com';
+const TABS = 500;
+const GB = 1024 ** 3;
+
+/** The service with its real Chrome, asked as other lanes ask it: without a model and without a tool. */
+describe('the browser service', { skip: noChrome }, () => {
+  let x: BrowserLab;
+  const ends = new Ends();
+  after(() => ends.run());
+  afterEach(() => x.clear());
+  before(async () => {
+    x = await browserLab(ends, { ads: ['a.example.net'] });
+    x.web.set('/', { body: page('Shop', 'Open all day') });
+  });
+  /** A tab of the owner in this space, with no run at work. */
+  const own = (space: string, wait = true): Promise<OpenTab> =>
+    x.browser.take({ runId: null, space, as: 'public' }, { wait });
+  const profiles = (): string => join(x.p.f.dir.root, 'profiles');
+  const running = () => macBrowserSystem.processesOf(profiles());
+  const leases = (): number =>
+    x.p.read((r) => r.prepare("SELECT id FROM leases WHERE kind = 'tab'").all()).length;
+  const memory = async (): Promise<number> => (await x.browser.running.need('work')).memory();
+
+  test('computer.room: three tabs, the fourth waits in the line, and advertising is refused', async () => {
+    const [a, , c] = [await own('work'), await own('work'), await own('work')];
+    await assert.rejects(own('work', false), codeIs('lease_limit'));
+    let isServed = false;
+    const fourth = own('work').then((o) => {
+      isServed = true;
+      return o;
+    });
+    await x.browser.visit(c, `${SHOP}/`);
+    assert.equal(isServed, false);
+    await x.browser.drop(a);
+    await fourth;
+
+    x.web.set('a.example.net/a.js', { headers: { 'content-type': 'text/javascript' }, body: 'top.ad = 1' });
+    x.web.set('/with-ads', {
+      body: '<title>News</title><h1>News</h1><script src="https://a.example.net/a.js"></script>',
+    });
+    const hasAd = async (): Promise<unknown> => {
+      await x.browser.visit(c, `${SHOP}/with-ads`);
+      return c.page?.page.evaluate('[window.ad ?? 0, devicePixelRatio]');
+    };
+    assert.deepEqual([await hasAd(), x.web.hits('a.example.net/a.js')], [[0, 1], 0]);
+    x.p.item('thing_setting', `browser.site.${SHOP}`, { ads: true });
+    assert.deepEqual(await hasAd(), [1, 1]);
+    x.p.item('thing_setting', `browser.site.${SHOP}`, null);
+  });
+
+  test('profile.per_space: a cookie of one space is in no other, and clearing one leaves the other', async () => {
+    const seen: string[] = [];
+    x.web.set('/kept', (_, { headers }) => {
+      seen.push(String(headers['cookie'] ?? ''));
+      return { body: '<title>Kept</title>' };
+    });
+    /** What the page finds in the profile of this space, which keeps `leaves` afterwards. */
+    const visit = async (space: string, leaves = ''): Promise<string | undefined> => {
+      const chrome = await x.browser.running.need(space);
+      const tab = await chrome.profile.newPage();
+      await tab.goto(`${SHOP}/kept`);
+      if (leaves !== '') await tab.evaluate(`document.cookie = 'who=${leaves}; max-age=9999; secure'`);
+      await tab.close();
+      assert.deepEqual(
+        (await running()).filter((p) => !p.command.includes(join(profiles(), space))).length,
+        0,
+        'one Chrome at a time',
+      );
+      return seen.at(-1);
+    };
+    assert.equal(await visit('work', 'work'), '');
+    assert.equal(await visit('personal', 'personal'), '');
+    assert.equal(await visit('work'), 'who=work');
+    await x.browser.clearProfile('work');
+    assert.equal(existsSync(join(profiles(), 'work')), false);
+    assert.equal(await visit('personal'), 'who=personal');
+    assert.equal(await visit('work'), '');
+  });
+
+  test('computer.browser_source: the owner opens it, sees one tab, holds it and leaves nothing', async () => {
+    const pcs = x.p.port('browserComputers');
+    const id = 'cmp_browser_work' as const;
+    await x.browser.running.close();
+    const told: string[] = [];
+    pcs.onChange((c) => void (c.id === id && told.push(c.state)));
+    const state = () => pcs.list().find((c) => c.id === id)?.state;
+    assert.equal(state(), 'asleep');
+    assert.equal(pcs.shown(id), null);
+    const over = pcs.watch(id);
+    assert.equal((await pcs.start(id, 'owner')).state, 'awake');
+    assert.equal(x.browser.tabs.all.length, 1);
+    assert.equal(await pcs.allowed(id, 'public', { signed: false }), true);
+    assert.equal(pcs.shown(id)?.origin, 'null');
+    await pcs.start(id, 'owner');
+    assert.equal(x.browser.tabs.all.length, 1, 'it opens one tab');
+
+    // Its picture is there although no window is in front, and only for whoever asks for it.
+    const w = await x.p.atWork();
+    const fields = '<label>Name <input id=n></label><label>Password <input id=p type=password></label>';
+    x.web.set('/desk', { body: `<title>Desk</title><h1>Desk</h1><a href="${SHOP}/desk">Shop</a>${fields}` });
+    const first = await x.open(w, 'https://news.example.org/desk');
+    const { facts } = await x.open(w, `${SHOP}/desk`);
+    const seen = pcs.shown(id);
+    assert.deepEqual([seen?.tab, seen?.origin], [facts.tab, SHOP], 'the tab that the bot acted on last');
+    assert.equal(await seen?.page.evaluate('document.visibilityState'), 'visible');
+    assert.equal(pcs.list().find((c) => c.id === id)?.work?.runId, w.run.id);
+    const frame = Promise.withResolvers<string>();
+    seen?.session.on('Page.screencastFrame', ({ data }) => void frame.resolve(data));
+    await seen?.session.send('Page.startScreencast', { format: 'jpeg', quality: 60, maxWidth: 1280 });
+    assert.ok((await frame.promise).length > 1000);
+    await seen?.session.send('Page.stopScreencast');
+
+    // What an input of the owner falls on, for "Show me": never what stands in it.
+    const middleOf = async (css: string): Promise<{ x: number; y: number }> => {
+      const box = await seen?.page.locator(css).boundingBox();
+      return { x: (box?.x ?? 0) + 5, y: (box?.y ?? 0) + 5 };
+    };
+    const where = { origin: SHOP, path: '/desk', role: 'textbox', otherTab: false };
+    assert.deepEqual(await pcs.target(id, facts.tab, await middleOf('#n')), {
+      ...{ ...where, label: 'Name', secret: false },
+    });
+    assert.deepEqual(await pcs.target(id, 'lse_other', await middleOf('#p')), {
+      ...{ ...where, label: 'Password', secret: true, otherTab: true },
+    });
+
+    // Another tab of the same run is named by its site and shown when it is asked for.
+    assert.deepEqual(pcs.also(id), [{ at: first.facts.tab, name: 'news.example.org' }]);
+    assert.equal(pcs.shown(id, first.facts.tab)?.origin, 'https://news.example.org');
+    assert.throws(() => pcs.shown('cmp_browser_personal', first.facts.tab), codeIs('not_found'));
+    await x.b(w, 'close', { tab: first.facts.tab });
+
+    pcs.freeze(id, true);
+    for (const op of [
+      x.b(w, 'snapshot', { tab: facts.tab }),
+      x.act(w, facts, { kind: 'scroll', direction: 'down' }),
+      x.b(w, 'screenshot', { tab: facts.tab }),
+      x.b(w, 'open', { url: `${SHOP}/`, tab: facts.tab }),
+    ])
+      assert.match(JSON.stringify((await op).content), /the owner has the browser now/);
+    await seen?.page.locator('#n').pressSequentially('Alex');
+    assert.deepEqual(await pcs.lookCheck(id), { ok: false, why: ['filled_field', 'owner_tab'] });
+    pcs.freeze(id, false);
+    await pcs.closeOwnerItems(id);
+    assert.equal(x.browser.tabs.all.length, 1);
+    assert.notEqual((await x.b(w, 'snapshot', { tab: facts.tab })).isError, true);
+    await assert.rejects(pcs.stop(id), codeIs('conflict'));
+    await w.end();
+    over();
+    await pcs.stop(id);
+    assert.deepEqual([state(), await running()], ['asleep', []]);
+    assert.ok(told.includes('awake') && told.at(-1) === 'asleep', told.join());
+    await assert.rejects(pcs.start('cmp_browser_nowhere', 'owner'), codeIs('not_found'));
+  });
+
+  test('a pause closes everything within two seconds, and afterwards it works again', async (t) => {
+    const w = await x.p.atWork();
+    await x.open(w, `${SHOP}/`);
+    const from = systemClock.elapsed();
+    await x.browser.pause();
+    const took = systemClock.elapsed() - from;
+    assert.deepEqual([x.browser.tabs.all.length, leases(), await running()], [0, 0, []]);
+    t.diagnostic(`${Math.round(took)} ms`);
+    // A Mac that is full of other work takes longer to say which processes there are.
+    const isCalm = (loadavg()[0] ?? 0) < 2 * availableParallelism();
+    assert.ok(took < (isCalm ? 2000 : 10_000), `${Math.round(took)} ms`);
+    await x.open(w, `${SHOP}/`);
+    await w.end();
+  });
+
+  test('governor.churn: 500 tabs leave no tab and no process', async (t) => {
+    const first = await own('work');
+    const start = await memory();
+    await x.browser.drop(first);
+    let most = 0;
+    let left = TABS;
+    await Promise.all(
+      [1, 2, 3].map(async () => {
+        while (left-- > 0) {
+          const o = await own('work');
+          await x.browser.visit(o, `${SHOP}/?${left}`);
+          most = Math.max(most, x.browser.tabs.all.length);
+          await x.browser.drop(o);
+        }
+      }),
+    );
+    assert.deepEqual([most <= 3, x.browser.tabs.all.length, leases()], [true, 0, 0]);
+    // The one that Chrome itself opens at its start.
+    const pages = x.browser.running.chrome?.profile.pages().map((p) => p.url()) ?? [];
+    assert.deepEqual(new Set(['about:blank', ...pages]), new Set(['about:blank']));
+    assert.ok(pages.length <= 1);
+    const end = await memory();
+    t.diagnostic(`${(start / GB).toFixed(2)} GB before, ${(end / GB).toFixed(2)} GB after`);
+    assert.ok(end < 0.5 * GB, `${(end / GB).toFixed(2)} GB without a tab`);
+    await x.browser.running.close();
+    assert.deepEqual(await running(), []);
+  });
+});

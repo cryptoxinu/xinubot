@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, test } from 'node:test';
+import type { BrowserAct } from '../../src/browser/types.ts';
 import { type BrowserLab, browserLab, factsOf, outlineOf, refIn } from '../support/browser-lab.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
@@ -80,6 +81,8 @@ describe('a site asks for a person', { skip: noChrome }, () => {
     const w = await x.p.atWork();
     const c = await x.b(w, 'open', { url: url('/guarded') });
     const [card] = open();
+    // As the answer of the owner does it: the card in the same transaction.
+    x.p.tx((t) => t.updateCard(card?.id ?? '', { state: 'resolved', resolvedBy: null }));
     x.browser.challenges.giveUp(card?.id ?? '');
     await new Promise((resolve) => setImmediate(resolve));
     const no = await x.goOn(w, c, 'answer');
@@ -119,31 +122,36 @@ describe('a site asks for a person', { skip: noChrome }, () => {
     const { facts, outline } = await x.open(w, url('/form'));
     assert.equal(open().length, 0, 'no card before something would be sent');
     const o = x.browser.tabs.get(facts.tab);
+    const frame = /iframe.*\[ref=([^\]]+)\]/.exec(outline)?.[1] ?? '';
+    refusedWith(await x.act(w, facts, { kind: 'click', ref: frame }), 'challenge', /belongs to the check/);
     const fields = ['Name', 'Town'].map((n) => refIn(outline, 'textbox', n));
     const refs = [...outline.matchAll(/\[ref=([^\]]+)\]/g)].map((m) => m[1] ?? '');
     const send = refIn(outline, 'button', 'Send');
     const others = [...refs.filter((r) => ![...fields, send].includes(r)), 'f1e1', 'f1e2', 'f2e1', 'f2e2'];
     const pick = randomFrom(7);
     let done = 0;
+    let refused = 0;
+    const acts = (i: number): BrowserAct => {
+      if (i % 100 === 50) return { kind: 'scroll', direction: pick(2) === 0 ? 'down' : 'up' };
+      // From field to field it would come to the one of the check.
+      if (i % 100 === 25) return { kind: 'key', key: pick(2) === 0 ? 'Tab' : 'ArrowDown' };
+      const from = i % 100 === 0 ? fields : others;
+      const ref = from[pick(from.length)] ?? '';
+      return pick(2) === 0 ? { kind: 'click', ref } : { kind: 'type', ref, text: `t${i}` };
+    };
     await x.browser.tabs.use(o, async (p) => {
       for (let i = 0; i < 1000; i++) {
-        const isField = i % 50 === 0;
-        const from = isField ? fields : others;
-        const ref = from[pick(from.length)] ?? '';
-        const act =
-          pick(2) === 0 ? { kind: 'click' as const, ref } : { kind: 'type' as const, ref, text: `t${i}` };
+        const act = acts(i);
         try {
           await p.act(facts.snapshotId, act);
-          if (isField) done += 1;
+          done += 1;
         } catch (e) {
-          assert.ok(
-            codeIs('challenge')(e) || codeIs('stale_reference')(e) || codeIs('not_found')(e),
-            String(e),
-          );
+          if (codeIs('challenge')(e)) refused += 1;
+          else assert.ok(codeIs('stale_reference')(e), String(e));
         }
       }
     });
-    assert.ok(done > 0);
+    assert.ok(done >= 20 && refused >= 100, `${done} done, ${refused} refused`);
     assert.equal(touched, 0, 'no input came to the frame of the check');
 
     const now = await x.b(w, 'snapshot', { tab: facts.tab });

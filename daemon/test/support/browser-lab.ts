@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { type BrowserOptions, browserModule } from '../../src/browser/module.ts';
@@ -68,17 +70,28 @@ export const testChrome = (web: FixtureWeb): Omit<BrowserOptions, 'folder'> => (
   app: () => CHROME_APP ?? null,
 });
 
+/** An invented list of advertising, as an installation has it after its first fetch: with it there are three tabs. */
+function putAdList(root: string, more: readonly string[]): void {
+  const names = ['doubleclick.net', 'googlesyndication.com', 'adnxs.com', ...more];
+  for (let i = 0; i < 20_000; i++) names.push(`ads${i}.example`);
+  mkdirSync(join(root, 'browser'), { recursive: true, mode: 0o700 });
+  writeFileSync(join(root, 'browser', 'ad-hosts.txt'), names.join('\n'), { mode: 0o600 });
+}
+
 /** The real tools, policy and engine on a real Chrome without a window, on an internet of the test. */
 export async function browserLab(
   given: TestContext | Ends,
-  o: Partial<BrowserOptions> = {},
+  { ads, ...o }: Partial<BrowserOptions> & { ads?: readonly string[] } = {},
 ): Promise<BrowserLab> {
   const connections = new FakeConnections();
   const x = (await webLab(given as TestContext, {
     wire: (h) => {
       h.provide('siteConnections', connections);
     },
-    more: (root, web) => [onRealTime(browserModule({ folder: root, ...testChrome(web), ...o }))],
+    more: (root, web) => {
+      if (ads !== undefined) putAdList(root, ads);
+      return [onRealTime(browserModule({ folder: root, ...testChrome(web), ...o }))];
+    },
   })) as BrowserLab;
   Object.defineProperty(x, 'browser', { get: () => x.p.port('browser') });
   x.connections = connections;
