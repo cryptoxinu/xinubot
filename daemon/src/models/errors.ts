@@ -38,20 +38,33 @@ const BUSY = /rate_limit|too many requests|resource_exhausted|quota/i;
 const BAD_KEY = /API_KEY_INVALID|API key not valid|invalid_api_key/i;
 const SIGN_IN = /authentication_error|invalid_api_key|permission_error|unauthenticated/i;
 
-/** In ms, of a text like `:59.25`; a time without seconds is that of the full minute. */
-const secondsOf = (text: string | undefined): number => Number(text?.slice(1) ?? 0) * 1000;
+/** The last moment that a date can name. */
+const LAST_MS = 8.64e15;
+/** Whole ms of seconds like `59.2500001`, rounded up before they are added to a date, which would lose the rest. */
+function msOf(seconds: string): number {
+  const [whole = '', part = ''] = seconds.split('.');
+  return (
+    Number(whole) * 1000 + Number(part.slice(0, 3).padEnd(3, '0')) + (/[1-9]/.test(part.slice(3)) ? 1 : 0)
+  );
+}
+/** A time in a text; one without seconds is that of the full minute. */
+function dateIn(text: string): number {
+  const d = /(\d{4}-\d\d-\d\d)(?: at |T| )(\d\d:\d\d)(?::(\d\d(?:\.\d+)?))?\s?(?:UTC|Z)/.exec(text);
+  return d === null ? NaN : Date.parse(`${d[1]}T${d[2]}:00Z`) + msOf(d[3] ?? '0');
+}
 
 /** When the provider will answer again: its header, the delay in its body, or the date in its sentence. */
 export function statedTime(f: HttpFailure, now: number): number | undefined {
+  const known = (at: number): number | undefined => (at <= LAST_MS ? Math.max(now, at) : undefined);
   const header = f.headers?.get('retry-after')?.trim();
   if (header !== undefined && header !== '') {
-    const at = /^\d+(\.\d+)?$/.test(header) ? now + Number(header) * 1000 : Date.parse(header);
-    if (Number.isFinite(at)) return Math.max(now, Math.ceil(at));
+    if (/^\d+(\.\d+)?$/.test(header)) return known(now + msOf(header));
+    const at = dateIn(header) || Date.parse(header);
+    if (Number.isFinite(at)) return known(at);
   }
   const delay = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(f.body)?.[1];
-  if (delay !== undefined) return Math.ceil(now + Number(delay) * 1000);
-  const date = /(\d{4}-\d\d-\d\d)(?: at |T| )(\d\d:\d\d)(:\d\d(?:\.\d+)?)?\s?(?:UTC|Z)/.exec(f.body);
-  const at = date === null ? NaN : Math.ceil(secondsOf(date[3]) + Date.parse(`${date[1]}T${date[2]}:00Z`));
+  if (delay !== undefined) return known(now + msOf(delay));
+  const at = dateIn(f.body);
   return at > now ? at : undefined;
 }
 

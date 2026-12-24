@@ -26,11 +26,12 @@ It drives the product's own client and adapters, so a case that passes here pass
 | `--cap` | Dollars for the whole run, at most 5, which is the default. It warns at 80 percent |
 | `--quiet` | Adds the turns after 4 and after 10 quiet minutes, so 14 minutes more |
 | `--settings` | A JSON file with other models, prices or servers. A key in it is refused |
-| `--out` | Writes the results. Ids, numbers and codes only; no prompt, answer, header or key |
+| `--out` | Writes the results. Ids, numbers and codes only; no prompt, answer, header or key. The one exception is a refusal in `K01` whose words are not known: it is told as `unknown, look at it`, with the vendor's message, shortened and without keys |
 
 Exit code 0: every case that was asked for ran and passed on every provider. A case counts only when a request left and
 a meaningful answer, or the refusal it expects, came back. An outage, a silence, a skipped case and an answer that says
-nothing are `incomplete`. 1: something failed, is incomplete, is missing, was not run or had no key. At the cap nothing more is sent, also nothing cheaper. 2: it could
+nothing are `incomplete`. In `H02`, `K01` and `K02` each request has to show what it was made for: a forced tool is
+called, a level of effort gives words and a count of tokens, or the vendor refuses that control by its name. 1: something failed, is incomplete, is missing, was not run or had no key. At the cap nothing more is sent, also nothing cheaper. 2: it could
 not start.
 
 ## Settings file

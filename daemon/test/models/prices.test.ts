@@ -11,7 +11,7 @@ import {
 } from '../../src/models/prices.ts';
 import { type KnownModel, SHIPPED, type VendorList, publishedPrices } from '../../src/models/vendor-list.ts';
 import type { ModelRef, TokenUsage } from '../../src/models/types.ts';
-import { type Lab, dayPrice, errorOf, modelLab, textOf } from '../support/model-lab.ts';
+import { type Lab, dayPrice, errorOf, modelLab, textOf, until } from '../support/model-lab.ts';
 import { codeIs, randomFrom, tempStore } from '../support/temp-store.ts';
 import { ONE, says, twoProviders } from '../support/two-providers.ts';
 import type { TestContext } from 'node:test';
@@ -374,12 +374,90 @@ test('prices.age: a catalogue price that was not seen again for 180 days is none
     see();
   }
   assert.equal(b.priced(REF), true);
-  // Seen a hundred times, written down every 30 days.
-  assert.equal(b.rows().length, 11);
+  // Seen a hundred times at one price, so there is one price, and when it was seen last.
+  assert.deepEqual(
+    b.rows().map((r) => r.checkedAt),
+    [s.clock.now()],
+  );
   await s.clock.advance(181 * DAY);
   assert.equal(b.priced(REF), false);
   see();
   assert.equal(b.priced(REF), true);
+});
+
+test('prices.last_seen: each look at a price counts, however soon, and none changes a price or a request under way', (t) => {
+  const s = tempStore(t);
+  const b = new PriceBook(() => s.store, s.clock);
+  const now = s.clock.now();
+  const see = (daysAgo: number, input = 4): void =>
+    s.store.tx((tx) =>
+      b.put(tx, {
+        ...{ ...NO_PRICE, input, output: 5, ...REF, source: 'catalogue' },
+        ...{ validFrom: now - daysAgo * DAY, checkedAt: now - daysAgo * DAY },
+      }),
+    );
+  see(182);
+  assert.equal(b.priced(REF), false);
+  see(155);
+  assert.equal(b.priced(REF), true);
+  const quote = b.quote(REF);
+  see(100);
+  assert.equal(quote.stands(), true);
+  // An older page that is read again takes nothing back.
+  see(130);
+  assert.deepEqual(
+    b.rows().map((r) => [r.version, r.checkedAt]),
+    [[1, now - 100 * DAY]],
+  );
+  see(50, 6);
+  assert.equal(quote.stands(), false);
+  assert.deepEqual(
+    b.rows().map((r) => [r.version, r.input, r.checkedAt]),
+    [
+      [1, 4, now - 100 * DAY],
+      [2, 6, now - 50 * DAY],
+    ],
+  );
+  const set = (what: string) => () => s.store.tx((tx) => tx.prepare(`UPDATE prices SET ${what}`).run([]));
+  assert.throws(set('output_micro_per_m = 1'));
+  assert.throws(set('valid_from = 1'));
+});
+
+test('prices.seen_health: a catalogue price is told after 90 days without a look, and again once it expired', async (t) => {
+  const model = { provider: 'fake', model: 'main', contextTokens: 9_000, capabilities: [] };
+  const lab = await modelLab(t, { models: [model], turns: [says('ok')] });
+  lab.profile('fake', 'openai_compatible', {
+    models: [{ id: 'main', contextTokens: 9_000, maxOutputTokens: 1_000, capabilities: [] }],
+  });
+  lab.allow('personal', 'fake');
+  const seen = (daysAgo: number): void =>
+    lab.f.store?.tx((tx) =>
+      new PriceBook(() => lab.f.store as never, lab.clock).put(tx, {
+        ...{ ...NO_PRICE, input: 4, output: 5, provider: 'fake', model: 'main', source: 'catalogue' },
+        ...{ validFrom: lab.clock.now() - daysAgo * DAY, checkedAt: lab.clock.now() - daysAgo * DAY },
+        endpoint: lab.server.baseUrl('openai_compatible'),
+      }),
+    );
+  const prices = () =>
+    lab.host
+      .port('modelControl')
+      .health()
+      .find((h) => h.component === 'fake#prices');
+  seen(101);
+  await lab.ready();
+  assert.equal(textOf(await lab.ask({ chain: [{ provider: 'fake', model: 'main' }] })), 'ok');
+  assert.equal(prices()?.state, 'outdated');
+  assert.match(prices()?.detail ?? '', /main/);
+  assert.doesNotMatch(prices()?.detail ?? '', /not used/);
+  await lab.clock.advance(80 * DAY);
+  await until('the next look', () => /not used/.test(prices()?.detail ?? ''));
+  assert.equal(
+    errorOf(await lab.ask({ chain: [{ provider: 'fake', model: 'main' }] }))?.code,
+    'price_unknown',
+  );
+  seen(0);
+  await lab.clock.advance(DAY);
+  await until('the look after it', () => prices() === undefined);
 });
 
 test('models.suggested: the dearest writes, the cheapest works in the background, the middle one talks', async (t) => {

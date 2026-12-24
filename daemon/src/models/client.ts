@@ -11,6 +11,7 @@ import type { Health } from './health.ts';
 import { type Clean, placeMarks, redactRequest, sealState, targetOf, toWire } from './outbound.ts';
 import { IMAGE_TOKENS, PLAIN_RATIO, type PriceBook } from './prices.ts';
 import type { Profile } from './profiles.ts';
+import { quietLog } from './quiet-log.ts';
 import { type ShapeCheck, isPlain, shapeCheck } from './schema.ts';
 import { Changed, type Made, Passed, type Ticket, TicketDesk, Unsettled } from './ticket.ts';
 import { Transport, quotaIn } from './transport.ts';
@@ -94,7 +95,7 @@ export class FallbackClient implements ModelClient {
   readonly #desk: TicketDesk;
 
   constructor(o: FallbackClientOptions) {
-    this.#o = o;
+    this.#o = { ...o, log: quietLog(o.log) };
     this.#desk = new TicketDesk(o);
   }
 
@@ -350,19 +351,15 @@ export class FallbackClient implements ModelClient {
     });
 
     /** Ends the ticket, if there is one. Whoever is first decides with what is known then. */
-    const settle = (): Promise<boolean> =>
-      ticket?.settle(() => {
-        const bill =
-          transport.sent && ticket !== null ? this.#bill(profile, transport, finish, ticket) : null;
-        this.#logged({
-          ref,
-          attempt,
-          ms: clock.now() - began,
-          status: transport.failure?.status ?? null,
-          bill,
-        });
-        return bill;
-      }) ?? Promise.resolve(true);
+    const settle = (): Promise<boolean> => {
+      const ms = clock.now() - began;
+      return (
+        ticket?.settle(
+          () => (transport.sent && ticket !== null ? this.#bill(profile, transport, finish, ticket) : null),
+          (bill) => this.#logged({ ref, attempt, ms, status: transport.failure?.status ?? null, bill }),
+        ) ?? Promise.resolve(true)
+      );
+    };
 
     const watching = new AbortController();
     const gone = new Promise<'gone'>((resolve) => {

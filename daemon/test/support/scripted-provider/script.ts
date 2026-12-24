@@ -28,6 +28,8 @@ export interface ScriptError {
     | 'model_missing';
   /** In place of the usual one for the code. */
   status?: number;
+  /** In place of the vendor's usual words. */
+  message?: string;
   retryAfterMs?: number;
 }
 export type ScriptEvent =

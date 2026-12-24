@@ -148,6 +148,15 @@ test('errors.stated_time: a stated time keeps its seconds, and no time is earlie
   assert.equal(said(`usage limits, back at ${day} 08:02:59.250 UTC`), at(`${day}T08:02:59.250Z`));
   assert.equal(said(`usage limits, back on ${day} at 08:02 UTC`), at(`${day}T08:02:00Z`));
   assert.equal(said('busy', { 'retry-after': '1.0005' }), NOW + 1_001);
+  // Less than a thousandth is lost when it is added to a date, so it is rounded up before.
+  assert.equal(said(`usage limits, back at ${day}T08:02:59.0000001Z`), at(`${day}T08:02:59.001Z`));
+  assert.equal(said(`usage limits, back at ${day}T08:02:59.1230000Z`), at(`${day}T08:02:59.123Z`));
+  assert.equal(said('busy', { 'retry-after': `${day}T08:04:38.0000001Z` }), at(`${day}T08:04:38.001Z`));
+  assert.equal(said('busy', { 'retry-after': '0.0000001' }), NOW + 1);
+  const delay = JSON.stringify({ retryDelay: '2.0000001s' });
+  assert.equal(classify({ status: 429, headers: null, body: delay }, NOW).until, NOW + 2_001);
+  // No date can name this one, so nothing was stated.
+  assert.equal(said('busy', { 'retry-after': '9'.repeat(20) }), undefined);
 });
 
 test('errors.quota: what is left is read from the headers of both kinds', () => {

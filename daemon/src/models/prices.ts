@@ -39,7 +39,7 @@ export interface PriceRow extends PriceSet {
   validFrom: number;
   /** The base address that a catalogue price was stated for. */
   endpoint?: string | null;
-  /** When somebody or something last saw a catalogue price at its source. Null for one that the owner stands for. */
+  /** When somebody or something last saw a catalogue price at its source, changed or not. Null for the owner's. */
   checkedAt?: number | null;
 }
 export const NO_PRICE: PriceSet = {
@@ -66,7 +66,7 @@ const toRow = (r: Row): PriceRow => {
     ...{ input: n('input_micro_per_m'), cached: n('cached_micro_per_m') },
     ...{ write: n('cache_write_micro_per_m'), output: n('output_micro_per_m') },
     ...{ writeLong: tiers.writeLong ?? null, endpoint: r['endpoint'] as string | null },
-    checkedAt: r['checked_at'] === null ? null : Number(r['checked_at']),
+    checkedAt: r['source'] === 'owner' ? null : Number(r['checked_at'] ?? r['created_at']),
     units: JSON.parse(String(r['unit_prices'] ?? '{}')) as PriceSet['units'],
     ...{ steps: tiers.steps ?? [], upTo: tiers.upTo ?? [] },
   };
@@ -81,8 +81,10 @@ export interface Quote {
 }
 /** From this age on, what a list or a catalogue said about a price or a limit counts as not known. */
 export const EXPIRED_MS = 180 * 24 * 60 * 60_000;
-/** A row is never changed, so an unchanged price gets a new one this often, to show that it was seen again. */
-const SEEN_AGAIN_MS = 30 * 24 * 60 * 60_000;
+/** From this age on the owner is told, and it is still used. */
+export const OLD_MS = 90 * 24 * 60 * 60_000;
+/** All of a price but when it was seen last. */
+const termsOf = (r: PriceRow | null): string => JSON.stringify({ ...r, checkedAt: null });
 /** A price put together from two rows is named by both: the owner's version times this, and the catalogue's. */
 export const JOINED = 1_000_000;
 const priceOf = (r: PriceRow): string =>
@@ -134,8 +136,15 @@ export class PriceBook implements Prices {
    * a catalogue said too long ago is none any more.
    */
   from(source: PriceRow['source'], ref: Pick<ModelRef, 'provider' | 'model'>): PriceRow | null {
+    return this.#newest(source, ref, this.#clock.now() - EXPIRED_MS);
+  }
+
+  #newest(
+    source: PriceRow['source'],
+    ref: Pick<ModelRef, 'provider' | 'model'>,
+    seenSince: number,
+  ): PriceRow | null {
     const endpoint = source === 'owner' ? null : this.#endpoint(ref.provider);
-    const now = this.#clock.now();
     const r = this.#store().readTx((q) =>
       q
         .prepare(
@@ -143,9 +152,20 @@ export class PriceBook implements Prices {
              AND (source = 'owner' OR ifnull(checked_at, created_at) >= ?)
            ORDER BY valid_from DESC, version DESC LIMIT 1`,
         )
-        .get([ref.provider, ref.model, source, now, endpoint, now - EXPIRED_MS]),
+        .get([ref.provider, ref.model, source, this.#clock.now(), endpoint, seenSince]),
     );
     return r === undefined ? null : toRow(r);
+  }
+
+  /**
+   * When the catalogue's price of a model was seen last, and whether that is too long ago to use it. Null when there is
+   * none, or when the owner's stands before it.
+   */
+  lastSeen(ref: Pick<ModelRef, 'provider' | 'model'>): { at: number; expired: boolean } | null {
+    if ((this.from('owner', ref)?.input ?? null) !== null) return null;
+    const inUse = this.from('catalogue', ref);
+    const row = inUse ?? this.#newest('catalogue', ref, 0);
+    return row === null ? null : { at: row.checkedAt ?? 0, expired: inUse === null };
   }
 
   /** What the owner said first, then the catalogue; an owner's price for a unit leaves those for tokens in force. */
@@ -188,11 +208,11 @@ export class PriceBook implements Prices {
   /** Throws `price_unknown` when there is none. */
   quote(ref: ModelRef, ttl: Ttl = 'short'): Quote {
     const r = this.#of(ref);
-    const text = JSON.stringify(r);
+    const terms = termsOf(r);
     return {
       worst: (u) => this.#worst(r, u, ttl),
       exact: (u) => this.#exact(r, u, ttl),
-      stands: () => JSON.stringify(this.current(ref)) === text,
+      stands: () => termsOf(this.current(ref)) === terms,
     };
   }
 
@@ -239,7 +259,10 @@ export class PriceBook implements Prices {
     return checked({ micro, priceVersion: r.version, estimated });
   }
 
-  /** Adds a row when it says something new, or says the same a good while later. Only the owner can say zero; what a catalogue has to say is above it. */
+  /**
+   * Adds a row when it says something new. A catalogue that says the same again was looked at, and only that is noted.
+   * Only the owner can say zero; what a catalogue has to say is above it.
+   */
   put(t: Tx, p: Omit<PriceRow, 'version'>): void {
     const set: Omit<PriceRow, 'version'> = p.source === 'owner' ? p : { ...p, ...cleaned(p) };
     const endpoint = p.source === 'owner' ? null : (p.endpoint ?? null);
@@ -254,10 +277,14 @@ export class PriceBook implements Prices {
       .sort((a, b) => b.validFrom - a.validFrom || b.version - a.version)[0];
     if (
       p.source === 'catalogue' &&
-      (checkedAt ?? 0) - (same?.checkedAt ?? 0) < (same === undefined ? Infinity : SEEN_AGAIN_MS) &&
       priceOf(same ?? { ...set, ...NO_PRICE, version }) === priceOf({ ...set, version })
-    )
+    ) {
+      if (same !== undefined && (checkedAt ?? 0) > (same.checkedAt ?? 0))
+        t.prepare('UPDATE prices SET checked_at = ? WHERE provider = ? AND model = ? AND version = ?').run([
+          ...[checkedAt, p.provider, p.model, same.version],
+        ]);
       return;
+    }
     const { steps, upTo, writeLong } = set;
     t.prepare(
       `INSERT INTO prices (provider, model, version, source, input_micro_per_m, cached_micro_per_m,

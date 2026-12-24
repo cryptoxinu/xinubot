@@ -18,7 +18,7 @@ const dialect: Dialect = {
   // No count of written tokens: from the day they cost more, `PriceBook` prices all fresh input as written.
   counts: {
     ...{ input: 'promptTokenCount', output: 'candidatesTokenCount', total: 'totalTokenCount' },
-    cachedRead: 'cachedContentTokenCount',
+    ...{ cachedRead: 'cachedContentTokenCount', reasoning: 'thoughtsTokenCount', reasoningApart: true },
   },
   frame(raw) {
     const f = objOf(raw);

@@ -1,6 +1,7 @@
 import type { Logger } from '../log.ts';
 import type { Chain, Target } from './chain.ts';
 import type { PriceBook, Quote } from './prices.ts';
+import { quietLog } from './quiet-log.ts';
 import type { AttemptGate, Bill, Cost, ModelRef, ModelRequest, Skipped } from './types.ts';
 
 /** The entry may not be asked any more. */
@@ -43,7 +44,7 @@ export class TicketDesk {
   readonly #failed = new WeakSet<AttemptGate>();
 
   constructor(o: DeskOptions) {
-    this.#o = o;
+    this.#o = { ...o, log: quietLog(o.log) };
   }
 
   broken(gate: AttemptGate): boolean {
@@ -122,14 +123,21 @@ export class Ticket {
 
   /**
    * The first call decides on the bill, null for a request that did not leave; every other one waits for the same end.
-   * False when it could not be written down: the hold then stays, and the run asks nobody again.
+   * False when it could not be written down: the hold then stays, and the run asks nobody again. `told` runs when that is
+   * decided; it can change nothing any more.
    */
-  settle(bill: () => Bill | null): Promise<boolean> {
+  settle(bill: () => Bill | null, told: (bill: Bill | null) => void = () => undefined): Promise<boolean> {
     if (this.#settled !== null) return this.#settled;
     // Set before anything is written: the writing itself can end the request, and that asks here again.
     const { promise, resolve } = Promise.withResolvers<boolean>();
     this.#settled = promise;
-    void this.#write(bill).then(resolve);
+    void this.#write(bill)
+      .catch(() => false)
+      .then((ok) => {
+        resolve(ok);
+        told(this.bill);
+      })
+      .catch(() => undefined);
     return promise;
   }
 

@@ -36,6 +36,8 @@ export interface Case {
   short?: true;
   /** What the scripted provider answers when the case runs against it. */
   fake(m: ModelInfo): Turn[];
+  /** Whether what was recorded shows all that the case is for. It is asked again when a release is decided. */
+  shown?(x: { seen?: Record<string, string | number>; sent: number }, m: Pick<ModelInfo, 'efforts'>): boolean;
   /** Throws when it fails. What it returns is recorded: numbers, codes and short words, never an answer. */
   run(c: Try): Promise<Record<string, string | number> | void>;
 }
@@ -128,19 +130,35 @@ async function ask(c: Try, r: Partial<ModelRequest>): Promise<ModelEvent[]> {
   return events;
 }
 
-/** Answers, and refusals that speak of this very request. */
-const TELLING = ['end', 'tool_calls', 'length', 'refused', 'invalid_argument', 'context_too_long'];
+const [ACCEPTED, REFUSED, NO_STATE] = ['accepted', 'refused', 'there was none'];
 const NO_ROOM = /reasoning used up the output limit/;
-/** The same, for a request whose refusal is a finding too. Throws `Incomplete` when it tells nothing. */
+/** The same, for a request whose end is a finding. Throws `Incomplete` when it did not leave. */
 async function probe(c: Try, r: Partial<ModelRequest>): Promise<ModelEvent[]> {
   const before = c.lab.sent;
   const events = await collect(c, r);
-  const last = events.at(-1);
   if (c.lab.sent === before) throw new Incomplete(`no request was sent: ${codeOf(events)}`);
-  if (!TELLING.includes(codeOf(events)) && !(last?.type === 'error' && NO_ROOM.test(last.detail)))
-    throw new Incomplete(`a request ended with ${codeOf(events)}`);
   return events;
 }
+const hasWords = (events: ModelEvent[]): boolean => textOf(events).trim() !== '';
+/** Whether a history was taken or refused. An answer with nothing in it, an outage and a limit tell neither. */
+async function taken(c: Try, r: Partial<ModelRequest>): Promise<string> {
+  const events = await probe(c, r);
+  if (codeOf(events) === 'invalid_argument') return REFUSED;
+  if (events.at(-1)?.type === 'stop' && (hasWords(events) || callsIn(events).length > 0)) return ACCEPTED;
+  throw new Incomplete(`a request ended with ${codeOf(events)} and no answer`);
+}
+/** How an answer ended and what it cost. */
+function measured(events: ModelEvent[], ends: readonly string[]): string {
+  const last = events.at(-1);
+  const noRoom = last?.type === 'error' && NO_ROOM.test(last.detail);
+  const end = noRoom ? 'no room' : codeOf(events);
+  const output = events.find((e) => e.type === 'usage')?.usage.output ?? 0;
+  if (!ends.includes(end) || output === 0 || (end === 'end' && !hasWords(events)))
+    throw new Incomplete(`a request ended with ${end} and ${output} output tokens`);
+  return `${end}, ${output} output tokens`;
+}
+const LEVEL = /^end, [1-9]\d* output tokens$/;
+const TIGHT = /^(end|length|no room), [1-9]\d* output tokens$/;
 
 /** `steps` answers with one tool call each, then an answer in words. Gives everything that was said. */
 async function walk(c: Try, steps: number, r: Partial<ModelRequest>): Promise<CanonicalMessage[]> {
@@ -382,26 +400,36 @@ export const CASES: readonly Case[] = [
   },
   {
     ...{ id: 'H02', what: 'a changed history, then one state taken out', kind: 'study' },
-    fake: () => [...walked(3, true), words('x'), words('x')],
+    fake: () => [...walked(3, true), words('x'), words('x'), words('x')],
+    shown({ seen = {}, sent }) {
+      const either = (v: unknown): boolean => v === ACCEPTED || v === REFUSED;
+      const { states, unchanged, afterEdit, withoutOneState } = seen;
+      const some = Number(states) > 0;
+      const without = some ? either(withoutOneState) : states === 0 && withoutOneState === NO_STATE;
+      return unchanged === ACCEPTED && either(afterEdit) && without && sent >= (some ? 7 : 6);
+    },
     async run(c) {
       const effort: Effort | undefined = c.model.efforts.find((e) => e !== 'minimal');
-      const more = { maxOutputTokens: 4_000, ...(effort === undefined ? {} : { effort }) };
+      const more = {
+        ...{ tools: [STEP], maxOutputTokens: 4_000 },
+        ...(effort === undefined ? {} : { effort }),
+      };
       const messages = await walk(c, 3, more);
       const states = messages.filter(hasState).length;
       const end = said('Answer with the word ready.');
+      // The history as it was: only when this is taken does a refusal of the next two speak of what was changed.
+      const unchanged = await taken(c, { ...more, messages: [...messages, end] });
+      if (unchanged !== ACCEPTED) throw new Incomplete('the history was refused before it was changed');
       const edited = [
         said('Call the tool step with n = 1, then do what it tells you until it says you are done.'),
         ...messages.slice(1),
         end,
       ];
-      const first = await probe(c, { ...more, tools: [STEP], messages: edited });
+      const afterEdit = await taken(c, { ...more, messages: edited });
       const at = messages.findIndex(hasState);
       const thinner = [...messages.map((m, i) => (i === at ? withoutState(m) : m)), end];
-      const second = at < 0 ? null : await probe(c, { ...more, tools: [STEP], messages: thinner });
-      return {
-        ...{ states, afterEdit: codeOf(first) },
-        withoutOneState: second === null ? 'there was none' : codeOf(second),
-      };
+      const withoutOneState = at < 0 ? NO_STATE : await taken(c, { ...more, messages: thinner });
+      return { states, unchanged, afterEdit, withoutOneState };
     },
   },
   {
@@ -413,22 +441,27 @@ export const CASES: readonly Case[] = [
     },
     needs: 'reasoning',
     fake: (m) => [...m.efforts, 1, 2, 3].map(() => words('391')),
+    shown({ seen = {}, sent }, { efforts }) {
+      const levels = [...efforts, 'changed'].every((k) => LEVEL.test(String(seen[k])));
+      return (
+        efforts.length > 0 && levels && TIGHT.test(String(seen['limit200'])) && sent >= efforts.length + 3
+      );
+    },
     async run(c) {
       const seen: Record<string, string | number> = {};
       const messages = [said('What is 17 times 23? Answer with the number alone.')];
-      for (const effort of c.model.efforts) {
-        const events = await probe(c, { messages, effort, maxOutputTokens: 4_000 });
-        const output = events.find((e) => e.type === 'usage')?.usage.output ?? 0;
-        seen[effort] = `${codeOf(events)}, ${output} output tokens`;
-      }
+      const roomy = { maxOutputTokens: 4_000 };
+      for (const effort of c.model.efforts)
+        seen[effort] = measured(await probe(c, { messages, effort, ...roomy }), ['end']);
       const [low, high] = [c.model.efforts[0], c.model.efforts.at(-1)];
       if (low === undefined || high === undefined) throw new Incomplete('no level of effort is stated');
-      const first = await probe(c, { messages, effort: low, maxOutputTokens: 4_000 });
+      const first = await probe(c, { messages, effort: low, ...roomy });
+      measured(first, ['end']);
       const next = [...messages, kept(first), said('And 18 times 23?')];
-      seen['changed'] = codeOf(await probe(c, { messages: next, effort: high, maxOutputTokens: 4_000 }));
+      seen['changed'] = measured(await probe(c, { messages: next, effort: high, ...roomy }), ['end']);
       const hard = [said('Plan a seating order for nine guests with six rules of your own, and prove it.')];
       const tight = await probe(c, { messages: hard, effort: high, maxOutputTokens: 200 });
-      seen['limit200'] = `${codeOf(tight)}, ${textOf(tight) === '' ? 'no text' : 'some text'}`;
+      seen['limit200'] = measured(tight, ['end', 'length', 'no room']);
       return seen;
     },
   },
