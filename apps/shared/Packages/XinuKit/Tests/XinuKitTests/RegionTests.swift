@@ -55,7 +55,7 @@ import XinuProtocol
     let german = Locale(identifier: "de_DE")
     #expect(Written.ofBot("12.50 EUR", in: german) == "12,50 EUR")
     #expect(Written.ofBot("1,284 EUR", in: german) == "1.284 EUR")
-    for same in ["12.500 EUR", "Section 4.2", "3.5", "A 12.50 EUR ticket", "10.0.0.1"] {
+    for same in ["12.500 EUR", "Section 4.2", "3.5", "A 12.50 EUR ticket", "1.2.3.4"] {
       #expect(Written.ofBot(same, in: german) == same)
     }
   }

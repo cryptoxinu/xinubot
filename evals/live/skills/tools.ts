@@ -1,3 +1,4 @@
+import { registerModelCard } from '../../../daemon/src/model-control/for-bots.ts';
 import { askOwnerTool } from '../../../daemon/src/tools/cards/ask-owner.ts';
 import { registerOwnKinds } from '../../../daemon/src/tools/cards/own-kinds.ts';
 import { sendCardTool } from '../../../daemon/src/tools/cards/send-card.ts';
@@ -28,6 +29,7 @@ type Json = Tool['operations'][string]['schema'][string];
 
 /** The cards that a bot can send are those that the modules have registered by then. */
 function sendCard(): Tool {
+  registeringAs('model-control', () => registerModelCard(unused()));
   registeringAs('core-tools', () => registerOwnKinds(unused()));
   registeringAs('views', () => void viewsModule().wire(unused()));
   return sendCardTool();

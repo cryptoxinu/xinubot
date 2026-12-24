@@ -129,7 +129,7 @@ extension Rules {
       default: break
       }
     }
-    for action in view.actions ?? [] { ask(action.does.local?.where) }
+    for action in view.actions ?? [] { ask(action.does.onDevice?.where) }
     let free = view.blocks.filter { block in
       switch block {
       case .slider, .stepper, .picker, .field: true

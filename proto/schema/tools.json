@@ -20,7 +20,8 @@
         "view": { "effect": "internal_write" },
         "page": { "effect": "internal_write" },
         "change": { "effect": "internal_write" },
-        "help": { "effect": "read" }
+        "help": { "effect": "read" },
+        "model": { "effect": "internal_write" }
       }
     },
     "draft_message": {
