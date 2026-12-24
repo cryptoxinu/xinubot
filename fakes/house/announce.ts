@@ -1,4 +1,4 @@
-import { createSocket } from 'node:dgram';
+import { type Socket, createSocket } from 'node:dgram';
 import { type Server, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
@@ -114,16 +114,27 @@ export function announcer(hub: Hub): Announcer {
   };
 }
 
-/** A thing that says nothing. It counts every packet and every connection that reaches it all the same. */
-export async function silentThing(): Promise<{
+const listens = (
+  on: { once(e: 'error', f: (e: Error) => void): unknown },
+  start: (f: () => void) => unknown,
+) =>
+  new Promise<void>((resolve, reject) => {
+    on.once('error', reject);
+    start(resolve);
+  });
+/** So many numbers are tried before it is no chance that they are taken. */
+const TRIES = 20;
+
+/**
+ * A thing that says nothing. It counts every packet and every connection that reaches it all the same. A number that
+ * is free for the one may be taken for the other, by any program of this computer: then it takes the next.
+ */
+export async function silentThing(first = 0): Promise<{
   readonly port: number;
   heard: number;
   close(): Promise<void>;
 }> {
-  const udp = createSocket('udp4');
-  await new Promise<void>((resolve) => udp.bind(0, '127.0.0.1', resolve));
-  const { port } = udp.address();
-  const tcp = createServer();
+  const { udp, tcp, port } = await bothOn(first);
   const thing = {
     port,
     heard: 0,
@@ -137,6 +148,18 @@ export async function silentThing(): Promise<{
     thing.heard++;
     s.destroy();
   });
-  await new Promise<void>((resolve) => tcp.listen(port, '127.0.0.1', resolve));
   return thing;
+}
+async function bothOn(first: number, tries = TRIES): Promise<{ udp: Socket; tcp: Server; port: number }> {
+  const [udp, tcp] = [createSocket('udp4'), createServer()];
+  try {
+    await listens(udp, (f) => udp.bind(first, '127.0.0.1', f));
+    const { port } = udp.address();
+    await listens(tcp, (f) => tcp.listen(port, '127.0.0.1', f));
+    return { udp, tcp, port };
+  } catch (e) {
+    udp.close();
+    if (tries <= 1 || (e as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw e;
+    return bothOn(0, tries - 1);
+  }
 }

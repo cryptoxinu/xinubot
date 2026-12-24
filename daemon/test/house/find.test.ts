@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { type AddressInfo, createServer } from 'node:net';
 import { test } from 'node:test';
 import { DnsCodec, DnsMessageType, DnsRecordClass, DnsRecordType, Seconds } from '@matter/general';
 import type { Candidate } from '@xinu/proto/house';
@@ -21,6 +22,16 @@ const last = (r: Running): Candidate[] => {
 const xml = (o: { type: string; name: string; maker: string; model: string }): string =>
   `<root><device><deviceType>urn:schemas-upnp-org:device:${o.type}:1</deviceType><friendlyName>${o.name}</friendlyName>` +
   `<manufacturer>${o.maker}</manufacturer><modelName>${o.model}</modelName></device></root>`;
+
+test('house.find: a silent thing takes another number when TCP has the one it was given', async (t) => {
+  const taken = createServer();
+  t.after(() => taken.close());
+  await new Promise<void>((resolve) => taken.listen(0, '127.0.0.1', resolve));
+  const { port } = taken.address() as AddressInfo;
+  const thing = await silentThing(port);
+  t.after(() => thing.close());
+  assert.notEqual(thing.port, port);
+});
 
 test('house.find: one thing is one candidate, a home hub is none, and nobody is asked for more', async (t) => {
   const r = await runningHouse(t);
