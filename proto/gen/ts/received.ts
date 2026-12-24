@@ -540,6 +540,7 @@ export interface DeviceChanged {
   device: DeviceRecord;
   change: "paired" | "revoked" | "renamed" | "approval_key_replaced" | "approval_key_dropped" | "unknown";
   proof?: Proof;
+  entry?: ClientEntry;
 }
 
 /** To every device but the new one. signedBy: the approval key that let it in; absent when it was let in at Xinu Host. */
@@ -589,6 +590,7 @@ export interface CardFields {
   createdBy: "bot" | "engine" | "unknown";
   resolvedBy?: DeviceId;
   resolvedAt?: Millis;
+  fallback?: string;
 }
 
 export interface TextCard {
@@ -870,6 +872,13 @@ export interface SnapshotQuery {
   part?: string;
 }
 
+/** A run that has not ended, as run.state tells it. */
+export interface SnapshotRun {
+  threadId: ThreadId;
+  startedAt: Millis;
+  run: RunStateChanged;
+}
+
 export interface Snapshot {
   epoch: number;
   seq: number;
@@ -882,6 +891,7 @@ export interface Snapshot {
   bots: BotRecord[];
   inbox: InboxChanged;
   cards: CardRecord[];
+  runs: SnapshotRun[];
   state: OwnerStateEntry[];
   next: string | null;
 }
@@ -2622,6 +2632,7 @@ export interface ReceivedTypes {
   "HelloAnswer": HelloAnswer;
   "MissedEntry": MissedEntry;
   "SnapshotQuery": SnapshotQuery;
+  "SnapshotRun": SnapshotRun;
   "Snapshot": Snapshot;
   "SyncQuery": SyncQuery;
   "SyncPage": SyncPage;

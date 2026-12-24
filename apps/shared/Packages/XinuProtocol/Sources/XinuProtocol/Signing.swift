@@ -218,23 +218,27 @@ public enum Subject: Codable, Sendable, Equatable {
 public struct SignedAttachment: Codable, Sendable, Equatable {
   public var name: String
   public var sha256: String
+  public var size: Int?
 
-  public init(name: String, sha256: String) {
+  public init(name: String, sha256: String, size: Int? = nil) {
     self.name = name
     self.sha256 = sha256
+    self.size = size
   }
 
   private enum CodingKeys: String, CodingKey {
-    case name, sha256
+    case name, sha256, size
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["name", "sha256"])
+    try decoder.allowOnly(["name", "sha256", "size"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.name = try values.decode(String.self, forKey: .name)
     try decoder.require(self.name.utf16.count <= 255, "name")
     self.sha256 = try values.decode(String.self, forKey: .sha256)
     try decoder.require(self.sha256.utf16.count <= 64, "sha256")
+    self.size = try values.decodeIfPresent(Int.self, forKey: .size)
+    try decoder.require(self.size == nil || ((0...9007199254740991).contains(self.size!)), "size")
   }
 }
 

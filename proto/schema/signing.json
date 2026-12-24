@@ -79,7 +79,8 @@
       "required": ["name", "sha256"],
       "properties": {
         "name": { "type": "string", "maxLength": 255 },
-        "sha256": { "type": "string", "maxLength": 64 }
+        "sha256": { "type": "string", "maxLength": 64 },
+        "size": { "type": "integer", "minimum": 0, "description": "Bytes. Signed with the rest, so the sheet shows it before anything is downloaded." }
       }
     },
     "MailReplyTo": {

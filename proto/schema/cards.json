@@ -36,7 +36,11 @@
         "state": { "$ref": "#/$defs/CardState" },
         "createdBy": { "type": "string", "enum": ["bot", "engine"] },
         "resolvedBy": { "$ref": "common.json#/$defs/DeviceId" },
-        "resolvedAt": { "$ref": "common.json#/$defs/Millis" }
+        "resolvedAt": { "$ref": "common.json#/$defs/Millis" },
+        "fallback": {
+          "type": "string",
+          "description": "Plain text that code made from the body, for an app that does not know the kind yet. Never needed to understand a kind it knows."
+        }
       }
     },
     "TextCard": {
