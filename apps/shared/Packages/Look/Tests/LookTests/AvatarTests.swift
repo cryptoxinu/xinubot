@@ -1,0 +1,105 @@
+import CoreGraphics
+import Testing
+
+@testable import Look
+
+@Suite struct AvatarTests {
+  @Test(arguments: AvatarShape.allCases) func aShapeFillsItsBoxAndHoldsItsEyes(shape: AvatarShape) {
+    let bounds = shape.path.boundingRect
+    #expect(bounds.width > 50 && bounds.height > 50)
+    #expect(bounds.minX >= -6 && bounds.minY >= -6 && bounds.maxX <= 106 && bounds.maxY <= 106)
+    for side in [-1, 1] as [CGFloat] {
+      let eye = CGPoint(
+        x: shape.eyes.x + side * Eyes.apart * shape.eyeScale, y: shape.eyes.y)
+      #expect(shape.path.contains(eye))
+    }
+  }
+
+  @Test(arguments: AvatarShape.allCases.filter { $0.step != nil })
+  func aShapeLooksTheSameAfterItsStep(shape: AvatarShape) throws {
+    let step = try #require(shape.step) * .pi / 180
+    let turned = shape.path.applying(
+      CGAffineTransform(translationX: -50, y: -50)
+        .concatenating(CGAffineTransform(rotationAngle: step))
+        .concatenating(CGAffineTransform(translationX: 50, y: 50)))
+    var differing = 0
+    for x in stride(from: 1.0, to: 100, by: 3) {
+      for y in stride(from: 1.0, to: 100, by: 3) {
+        let point = CGPoint(x: x, y: y)
+        if shape.path.contains(point) != turned.contains(point) { differing += 1 }
+      }
+    }
+    // Of 1089 points. Those on the outline may fall to either side, and the gem is a little taller than wide.
+    #expect(differing < 40, "\(shape): \(differing)")
+  }
+
+  @Test func noColourIsNearTheMark() {
+    for colour in AvatarColour.allCases {
+      let shade = Shade(colour.rgb)
+      #expect(shade.saturation < 0.05 || !(235...290).contains(shade.hue), "\(colour)")
+      #expect(AvatarColour.nearest(to: colour.rgb) == colour)
+    }
+    #expect(AvatarColour.ink.rgb != AvatarColour.inkInTheDark)
+  }
+
+  @Test(arguments: [(0x5B3DF5, AvatarColour.sky), (0xFF0000, .tomato), (0x888888, .slate)])
+  func aNumberBecomesTheNearestColour(rgb: Int, colour: AvatarColour) {
+    #expect(AvatarColour.nearest(to: UInt32(rgb)) == colour)
+  }
+
+  @Test(arguments: AvatarState.allCases) func aStateStartsInItsStillPose(state: AvatarState) {
+    for shape in [AvatarShape.egg, .hex] {
+      #expect(Pose.at(state, step: shape.step, time: 0) == .still(state))
+      let justAfter = Pose.at(state, step: shape.step, time: 0.001)
+      #expect(abs(justAfter.turn - Pose.still(state).turn) < 0.2)
+      #expect(abs(justAfter.lift - Pose.still(state).lift) < 0.2)
+      #expect(
+        Pose.at(state, step: shape.step, time: 12.34)
+          == Pose.at(state, step: shape.step, time: 12.34))
+    }
+  }
+
+  @Test func eachPoseMovesAsItShould() {
+    let asleep = Pose.still(.asleep)
+    for time in [0.4, 3, 900] { #expect(Pose.at(.asleep, step: 60, time: time) == asleep) }
+    #expect(Pose.at(.done, step: nil, time: 0.12).width > 1.1)
+    #expect(Pose.at(.done, step: nil, time: 5) == .still(.done))
+    let hop = stride(from: 0, to: 2.4, by: 0.02).map { Pose.at(.needs, step: nil, time: $0).lift }
+    #expect((hop.min() ?? 0) < -9.5)
+    #expect(hop.max() == 0)
+    // A gear moves on by whole steps, a body without a step rocks back.
+    #expect(abs(Pose.at(.working, step: 60, time: 1.15).turn - 69) < 0.5)
+    #expect(abs(Pose.at(.working, step: nil, time: 0.85).turn + 9) < 0.01)
+  }
+
+  @Test func aChangeOfPoseHasNoJump() {
+    let before = Pose.at(.working, step: 90, time: 3).settled(step: 90)
+    #expect(abs(before.turn) <= 45)
+    let next = Pose.still(.done)
+    #expect(before.towards(next, 0) == before)
+    #expect(before.towards(next, 1) == next)
+  }
+}
+
+@Suite struct BotLookTests {
+  @Test func namesAreRead() {
+    let look = BotLook(slug: "a", name: "A", shape: "egg", colour: "tomato")
+    #expect(look.shape == .egg && look.colour == .tomato)
+  }
+
+  @Test func aNumberIsMappedAndNonsenseIsNot() {
+    let standing = BotLook(slug: "a", name: "A")
+    #expect(BotLook(slug: "a", name: "A", colour: "#1E8E5A").colour == .leaf)
+    #expect(BotLook(slug: "a", name: "A", shape: "seal", colour: "violet") == standing)
+  }
+
+  @Test func aMissingLookStaysTheSame() {
+    #expect(BotLook(slug: "poppy", name: "Poppy") == BotLook(slug: "poppy", name: "Poppy"))
+    let looks = Set(
+      ["ada", "bo", "cy", "di", "eli", "fay", "gus", "hal"].map {
+        let look = BotLook(slug: $0, name: $0)
+        return "\(look.shape) \(look.colour)"
+      })
+    #expect(looks.count > 5)
+  }
+}

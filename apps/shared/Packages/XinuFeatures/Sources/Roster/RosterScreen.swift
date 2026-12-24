@@ -1,0 +1,200 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuProtocol
+import XinuStore
+import XinuSync
+
+/// All bots. The pinned ones stand large on top, and one pill at the foot opens everything that waits.
+public struct RosterScreen: View {
+  private let model: RosterModel
+  private let stage: Stage
+  private let go: (Place) -> Void
+  @State private var isSearching = false
+  @State private var search = ""
+  @FocusState private var isTyping: Bool
+  @Environment(\.dynamicTypeSize) private var textSize
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  public init(model: RosterModel, stage: Stage, go: @escaping (Place) -> Void) {
+    self.model = model
+    self.stage = stage
+    self.go = go
+  }
+
+  public var body: some View {
+    ScrollView {
+      LazyVStack(spacing: 0) {
+        if isSearching {
+          rows(found)
+          if found.isEmpty { nothingFound }
+        } else {
+          if !model.pinned.isEmpty { pins }
+          rows(model.others)
+        }
+      }
+      .padding(.top, Space.m).padding(.bottom, Space.xxl)
+    }
+    .swipeActionsContainer()
+    .accessibilityIdentifier("roster")
+    .overlay { if isEmpty { empty } }
+    .overlay(alignment: .bottom) { if model.needsCount > 0 { needs } }
+    .safeAreaBar(edge: .top, spacing: 0) {
+      VStack(spacing: Space.hair) {
+        header
+        LinkBanner(workspace: model.workspace)
+        KeyBanner(workspace: model.workspace)
+      }
+      .padding(.bottom, Space.tight)
+    }
+    .background(Tint.canvas)
+    .alert("The list changed on another device", isPresented: lost) {
+      Button("OK") {}
+    } message: {
+      Text("Here is the newest one. Make your change again if you still want it.")
+    }
+  }
+
+  private var lost: Binding<Bool> {
+    Binding(get: { model.lostChange }, set: { model.lostChange = $0 })
+  }
+
+  // MARK: The header
+
+  @ViewBuilder private var header: some View {
+    if isSearching {
+      HeaderBar {
+        SearchField(text: $search, isTyping: $isTyping)
+        RoundButton("Close the search", "xmark", id: "roster.search.close") { look(false) }
+      }
+    } else {
+      HeaderBar {
+        RoundButton("You", "person", id: "roster.you") { go(.you) }
+      } trailing: {
+        if !isEmpty {
+          RoundButton("Search", "magnifyingglass", id: "roster.search") { look(true) }
+        }
+      }
+    }
+  }
+
+  private func look(_ on: Bool) {
+    withAnimation(Motion.unless(reduceMotion, Motion.settle)) { isSearching = on }
+    search = ""
+    isTyping = on
+  }
+
+  /// The hidden ones are found here and nowhere else.
+  private var found: [RosterModel.Entry] {
+    let words = search.trimmingCharacters(in: .whitespaces)
+    let all = model.pinned + model.others + model.hidden
+    guard !words.isEmpty else { return all }
+    return all.filter {
+      $0.face.name.localizedStandardContains(words)
+        || model.line($0).words.localizedStandardContains(words)
+    }
+  }
+
+  private var nothingFound: some View {
+    Text("No bot matches").font(Letters.second).foregroundStyle(Tint.text2)
+      .padding(.top, Space.xxl)
+  }
+
+  // MARK: The bots
+
+  private var pins: some View {
+    let column = GridItem(.flexible(), spacing: 0, alignment: .top)
+    let count = textSize.isAccessibilitySize ? (textSize >= .accessibility4 ? 1 : 2) : 3
+    return LazyVGrid(
+      columns: Array(repeating: column, count: count), spacing: Space.l
+    ) {
+      ForEach(model.pinned) { entry in
+        PinnedBot(entry: entry, model: model) { open(entry) }
+          .contextMenu { menu(entry) }
+      }
+    }
+    .padding(.horizontal, Space.chatSide).padding(.bottom, Corner.menu)
+  }
+
+  private func rows(_ entries: [RosterModel.Entry]) -> some View {
+    ForEach(entries) { entry in
+      BotRow(entry: entry, model: model) { open(entry) }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+          hide(entry).tint(Tint.fill)
+          pin(entry).tint(Tint.fill)
+        }
+        .contextMenu { menu(entry) }
+    }
+  }
+
+  @ViewBuilder private func menu(_ entry: RosterModel.Entry) -> some View {
+    pin(entry)
+    hide(entry)
+    Divider()
+    ForEach(entry.bot.spaces, id: \.self) { space in
+      Button("New thread in \(Words.space(space))", systemImage: "square.and.pencil") {
+        start(entry, space)
+      }
+    }
+  }
+
+  private func pin(_ entry: RosterModel.Entry) -> some View {
+    Button(entry.isPinned ? "Unpin" : "Pin", systemImage: entry.isPinned ? "pin.slash" : "pin") {
+      Task { await model.pin(entry.id, !entry.isPinned) }
+    }
+  }
+
+  private func hide(_ entry: RosterModel.Entry) -> some View {
+    let on = model.hidden.contains(entry)
+    return Button(on ? "Show" : "Hide", systemImage: on ? "eye" : "eye.slash") {
+      Task { await model.hide(entry.id, !on) }
+    }
+  }
+
+  // MARK: What waits, and nothing
+
+  private var needs: some View {
+    NeedPill(count: model.needsCount, bots: model.needing, id: "roster.needs") { go(.inbox) }
+      .padding(.bottom, Space.composer)
+      .frame(maxWidth: .infinity)
+      .background(alignment: .bottom) { FlowFade() }
+      .ignoresSafeArea(.container, edges: .bottom)
+      .transition(.opacity)
+  }
+
+  private var isEmpty: Bool {
+    model.isLoaded && model.pinned.isEmpty && model.others.isEmpty && model.hidden.isEmpty
+  }
+
+  private var empty: some View {
+    VStack(spacing: Space.card) {
+      FirstBots(state: model.workspace.link.isOutOfReach ? .asleep : .idle)
+      HeroWords(
+        title: Text("No bots yet"),
+        line: Text(
+          model.workspace.link.isLive
+            ? "Bots that you make on your Mac show up here."
+            : "They show up when your Mac can be reached."))
+    }
+    .padding(.horizontal, Space.xl).padding(.bottom, Size.emptyLift)
+  }
+
+  // MARK: Going there
+
+  private func open(_ entry: RosterModel.Entry) {
+    if let thread = entry.toOpen {
+      go(.thread(thread.id))
+    } else if let space = entry.bot.spaces.first {
+      start(entry, space)
+    }
+  }
+
+  private func start(_ entry: RosterModel.Entry, _ space: Slug) {
+    Task {
+      do { go(.thread(try await model.newThread(with: entry.bot, in: space))) } catch {
+        stage.problem = Words.problem(error)
+      }
+    }
+  }
+}

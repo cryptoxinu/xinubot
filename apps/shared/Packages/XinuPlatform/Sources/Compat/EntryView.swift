@@ -1,0 +1,248 @@
+import SwiftUI
+
+/// One change of a text, in UTF-16 units.
+public struct TextChange: Equatable, Sendable {
+  public let range: NSRange
+  public let replacement: String
+  /// It came from the pasteboard or was dropped, so the owner did not type it.
+  public let isPasted: Bool
+
+  public init(range: NSRange, replacement: String, isPasted: Bool) {
+    self.range = range
+    self.replacement = replacement
+    self.isPasted = isPasted
+  }
+}
+
+/// A growing text field that tells typed text from pasted text. SwiftUI's own field reports only the result.
+public struct EntryView {
+  @Binding var text: String
+  @Binding var isFocused: Bool
+  let label: String
+  let maxLines: Int
+  let onChange: (TextChange) -> Void
+  /// Return on a hardware keyboard. Shift and Return make a new line.
+  let onSubmit: () -> Void
+
+  public init(
+    text: Binding<String>, isFocused: Binding<Bool>, label: String, maxLines: Int = 8,
+    onChange: @escaping (TextChange) -> Void, onSubmit: @escaping () -> Void
+  ) {
+    _text = text
+    _isFocused = isFocused
+    self.label = label
+    self.maxLines = maxLines
+    self.onChange = onChange
+    self.onSubmit = onSubmit
+  }
+}
+
+#if canImport(UIKit)
+  import UIKit
+
+  extension EntryView: UIViewRepresentable {
+    public func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    public func makeUIView(context: Context) -> EntryTextView {
+      let view = EntryTextView()
+      view.delegate = context.coordinator
+      view.pasteDelegate = context.coordinator
+      view.onSubmit = { [weak coordinator = context.coordinator] in coordinator?.parent.onSubmit() }
+      view.font = .preferredFont(forTextStyle: .callout)
+      view.adjustsFontForContentSizeCategory = true
+      view.backgroundColor = .clear
+      view.textContainerInset = .zero
+      view.textContainer.lineFragmentPadding = 0
+      view.isScrollEnabled = false
+      view.accessibilityLabel = label
+      view.accessibilityIdentifier = "composer.text"
+      view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      return view
+    }
+
+    public func updateUIView(_ view: EntryTextView, context: Context) {
+      context.coordinator.parent = self
+      if view.text != text, view.markedTextRange == nil { view.text = text }
+      if isFocused, !view.isFirstResponder, view.window != nil {
+        view.becomeFirstResponder()
+      } else if !isFocused, view.isFirstResponder {
+        view.resignFirstResponder()
+      }
+    }
+
+    public func sizeThatFits(
+      _ proposal: ProposedViewSize, uiView: EntryTextView, context: Context
+    ) -> CGSize? {
+      guard let width = proposal.width, width > 0, width.isFinite else { return nil }
+      let line = uiView.font?.lineHeight ?? 20
+      let fits = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+      let limit = line * CGFloat(maxLines)
+      let scrolls = fits > limit
+      if uiView.isScrollEnabled != scrolls {
+        Task { @MainActor in uiView.isScrollEnabled = scrolls }
+      }
+      return CGSize(width: width, height: max(line, min(fits, limit)))
+    }
+
+    @MainActor
+    public final class Coordinator: NSObject, UITextViewDelegate, UITextPasteDelegate {
+      var parent: EntryView
+      private var pasting = false
+
+      init(_ parent: EntryView) { self.parent = parent }
+
+      public func textView(
+        _ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String
+      ) -> Bool {
+        parent.onChange(TextChange(range: range, replacement: text, isPasted: pasting))
+        return true
+      }
+
+      public func textViewDidChange(_ view: UITextView) { parent.text = view.text }
+
+      public func textViewDidBeginEditing(_ view: UITextView) {
+        if !parent.isFocused { parent.isFocused = true }
+      }
+
+      public func textViewDidEndEditing(_ view: UITextView) {
+        if parent.isFocused { parent.isFocused = false }
+      }
+
+      /// Every paste and drop ends here, so nothing pasted can pass for typed.
+      public func textPasteConfigurationSupporting(
+        _ support: any UITextPasteConfigurationSupporting,
+        performPasteOf attributed: NSAttributedString, to range: UITextRange
+      ) -> UITextRange {
+        guard let view = support as? UITextView else { return range }
+        pasting = true
+        defer { pasting = false }
+        let start = view.offset(from: view.beginningOfDocument, to: range.start)
+        let length = view.offset(from: range.start, to: range.end)
+        let text = attributed.string
+        parent.onChange(
+          TextChange(
+            range: NSRange(location: start, length: length), replacement: text, isPasted: true))
+        view.textStorage.replaceCharacters(
+          in: NSRange(location: start, length: length),
+          with: NSAttributedString(string: text, attributes: view.typingAttributes))
+        parent.text = view.text
+        let end =
+          view.position(from: view.beginningOfDocument, offset: start + text.utf16.count)
+          ?? view.endOfDocument
+        view.selectedTextRange = view.textRange(from: end, to: end)
+        view.invalidateIntrinsicContentSize()
+        return view.textRange(from: end, to: end) ?? range
+      }
+    }
+  }
+
+  public final class EntryTextView: UITextView {
+    var onSubmit: () -> Void = {}
+
+    public override var keyCommands: [UIKeyCommand]? {
+      let command = UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(submit))
+      command.wantsPriorityOverSystemBehavior = true
+      return [command]
+    }
+
+    @objc private func submit() { onSubmit() }
+  }
+#else
+  import AppKit
+
+  extension EntryView: NSViewRepresentable {
+    public func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    public func makeNSView(context: Context) -> NSScrollView {
+      let view = EntryTextView()
+      view.delegate = context.coordinator
+      view.onSubmit = { [weak coordinator = context.coordinator] in coordinator?.parent.onSubmit() }
+      view.font = .systemFont(ofSize: 15)
+      view.isRichText = false
+      view.importsGraphics = false
+      view.allowsUndo = true
+      view.drawsBackground = false
+      view.textContainerInset = .zero
+      view.textContainer?.lineFragmentPadding = 0
+      view.isVerticallyResizable = true
+      view.autoresizingMask = [.width]
+      view.textContainer?.widthTracksTextView = true
+      view.setAccessibilityLabel(label)
+      view.setAccessibilityIdentifier("composer.text")
+      let scroll = NSScrollView()
+      scroll.drawsBackground = false
+      scroll.hasVerticalScroller = false
+      scroll.documentView = view
+      return scroll
+    }
+
+    public func updateNSView(_ scroll: NSScrollView, context: Context) {
+      context.coordinator.parent = self
+      guard let view = scroll.documentView as? EntryTextView else { return }
+      if view.string != text, !view.hasMarkedText() { view.string = text }
+      if isFocused, let window = view.window, window.firstResponder !== view {
+        window.makeFirstResponder(view)
+      }
+    }
+
+    public func sizeThatFits(
+      _ proposal: ProposedViewSize, nsView: NSScrollView, context: Context
+    ) -> CGSize? {
+      guard let width = proposal.width, width > 0, width.isFinite,
+        let view = nsView.documentView as? NSTextView, let font = view.font
+      else { return nil }
+      let line = NSLayoutManager().defaultLineHeight(for: font)
+      let fits = (view.string as NSString).boundingRect(
+        with: CGSize(width: width, height: .greatestFiniteMagnitude),
+        options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]
+      ).height
+      return CGSize(width: width, height: max(line, min(ceil(fits), line * CGFloat(maxLines))))
+    }
+
+    @MainActor
+    public final class Coordinator: NSObject, NSTextViewDelegate {
+      var parent: EntryView
+
+      init(_ parent: EntryView) { self.parent = parent }
+
+      public func textView(
+        _ view: NSTextView, shouldChangeTextIn range: NSRange, replacementString text: String?
+      ) -> Bool {
+        guard let text else { return true }
+        let pasted = (view as? EntryTextView)?.isPasting ?? false
+        parent.onChange(TextChange(range: range, replacement: text, isPasted: pasted))
+        return true
+      }
+
+      public func textDidChange(_ notification: Notification) {
+        guard let view = notification.object as? NSTextView else { return }
+        parent.text = view.string
+      }
+
+      public func textDidBeginEditing(_ notification: Notification) { parent.isFocused = true }
+      public func textDidEndEditing(_ notification: Notification) { parent.isFocused = false }
+    }
+  }
+
+  public final class EntryTextView: NSTextView {
+    var onSubmit: () -> Void = {}
+    private(set) var isPasting = false
+
+    /// Every paste, drop and service ends here.
+    public override func readSelection(
+      from pasteboard: NSPasteboard, type: NSPasteboard.PasteboardType
+    ) -> Bool {
+      isPasting = true
+      defer { isPasting = false }
+      return super.readSelection(from: pasteboard, type: type)
+    }
+
+    public override func insertNewline(_ sender: Any?) {
+      if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+        super.insertNewline(sender)
+      } else {
+        onSubmit()
+      }
+    }
+  }
+#endif

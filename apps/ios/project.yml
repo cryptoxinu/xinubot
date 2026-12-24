@@ -1,4 +1,4 @@
-# Xinu Bot for the iPhone.
+# Xinu Bot for the iPhone. Who signs it is never written here: `apps/ios/Tools` reads that from an ignored file (L09b).
 name: XinuPhone
 options:
   bundleIdPrefix: dev.example.xinubot
@@ -13,8 +13,21 @@ targets:
   XinuPhone:
     type: application
     platform: iOS
-    sources: [Sources]
-    dependencies: [package: XinuProtocol]
+    sources: [App, Platform]
+    dependencies:
+      - package: XinuPlatform
+        product: XinuPlatform
+      - package: XinuSecurity
+        product: XinuSecurity
+      - package: XinuSync
+      - package: Look
+      - package: XinuCards
+        product: XinuCards
+      - package: XinuFeatures
+        product: XinuFeatures
+      # Everything in it is inside `#if DEBUG`, so a release build links an empty module.
+      - package: XinuFeatures
+        product: XinuDemo
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.phone
@@ -23,6 +36,10 @@ targets:
         TARGETED_DEVICE_FAMILY: '1'
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_NSCameraUsageDescription: The camera reads the code that pairs this phone with your Mac.
+        INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID opens the app and signs what you approve.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
   XinuPhoneTests:
     type: bundle.unit-test
     platform: iOS
@@ -34,13 +51,35 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/Xinu Bot.app/Xinu Bot
         BUNDLE_LOADER: $(TEST_HOST)
+  XinuPhoneUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [target: XinuPhone]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.phone.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: XinuPhone
 packages:
-  XinuProtocol:
-    path: ../shared/Packages/XinuProtocol
+  XinuPlatform:
+    path: ../shared/Packages/XinuPlatform
+  XinuSecurity:
+    path: ../shared/Packages/XinuSecurity
+  XinuSync:
+    path: ../shared/Packages/XinuSync
+  Look:
+    path: ../shared/Packages/Look
+  XinuCards:
+    path: ../shared/Packages/XinuCards
+  XinuFeatures:
+    path: ../shared/Packages/XinuFeatures
 schemes:
   XinuPhone:
     build:
       targets:
         XinuPhone: all
+        XinuPhoneTests: [test]
+        XinuPhoneUITests: [test]
     test:
-      targets: [XinuPhoneTests]
+      targets: [XinuPhoneTests, XinuPhoneUITests]

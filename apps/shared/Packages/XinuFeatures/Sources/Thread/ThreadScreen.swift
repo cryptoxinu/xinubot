@@ -1,0 +1,275 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuProtocol
+import XinuStore
+import XinuSync
+
+/// One thread with one bot.
+public struct ThreadScreen: View {
+  @State private var model: ThreadModel
+  private let bot: BotLook
+  private let state: AvatarState
+  private let threads: [ThreadSummary]
+  private let stage: Stage
+  private let workspace: Workspace
+  private let openThread: (ThreadId) -> Void
+  private let openBot: () -> Void
+  @State private var isAtEnd = true
+  /// The end stays in view while the thread grows. Only the owner's own finger stops that.
+  @State private var follows = true
+  @State private var isScrolling = false
+  @State private var position = ScrollPosition(edge: .bottom)
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  public init(
+    _ id: ThreadId, bot: BotLook, state: AvatarState, threads: [ThreadSummary], stage: Stage,
+    workspace: Workspace, openThread: @escaping (ThreadId) -> Void,
+    openBot: @escaping () -> Void
+  ) {
+    _model = State(initialValue: ThreadModel(id, workspace: workspace))
+    self.bot = bot
+    self.state = state
+    self.openBot = openBot
+    self.threads = threads
+    self.stage = stage
+    self.workspace = workspace
+    self.openThread = openThread
+  }
+
+  public var body: some View {
+    timeline
+      .overlay(alignment: .bottom) { if !isAtEnd { toTheEnd } }
+      .overlay { if model.isLoaded, model.rows.isEmpty, live == nil { empty } }
+      .safeAreaBar(edge: .top, spacing: 0) {
+        VStack(spacing: Space.ten) {
+          header
+          LinkBanner(workspace: workspace)
+        }
+        .padding(.bottom, Space.s)
+      }
+      .safeAreaBar(edge: .bottom, spacing: 0) {
+        Composer(model: model, botName: bot.name, openThread: openThread) { toEnd() }
+      }
+      .background(Tint.canvas)
+      .task { await model.follow() }
+      .task(id: ReadKey(seq: model.content.lastSeq, isAtEnd: isAtEnd, phase: scenePhase)) {
+        guard isAtEnd, scenePhase == .active else { return }
+        try? await Task.sleep(for: .seconds(1))
+        if !Task.isCancelled { await model.readToTheEnd() }
+      }
+  }
+
+  private struct ReadKey: Equatable {
+    let seq: Int?
+    let isAtEnd: Bool
+    let phase: ScenePhase
+  }
+
+  private var live: LiveText? { workspace.live.byThread[model.id] }
+
+  // MARK: The timeline
+
+  private var timeline: some View {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 0) {
+        if model.isLoadingOlder { ProgressView().frame(maxWidth: .infinity) }
+        ForEach(model.items) { item in
+          TimelineRowView(row: item.row, model: model, bot: bot, stage: stage, live: live)
+            .padding(.top, item.space)
+            .transition(.arriving(reduceMotion))
+        }
+        // Words without a stored message yet. When it comes, its row takes over.
+        if let live, !model.content.messages.contains(where: { $0.id == live.id }) {
+          LiveWords(live: live, bot: bot).padding(.top, space(.bot)).id(live.id)
+        }
+        if model.isRunning, !showsSteps, let run = model.content.run, live == nil {
+          WorkingLine(bot: bot, run: run).padding(.top, Space.turn).id("working")
+            .transition(.opacity)
+        }
+      }
+      .font(Letters.message)
+      .padding(.horizontal, Space.chatSide)
+      .padding(.top, Size.headerFade).padding(.bottom, Space.turn)
+      .frame(maxWidth: Size.column + Space.xxl)
+      .frame(maxWidth: .infinity)
+    }
+    .scrollPosition($position)
+    .defaultScrollAnchor(.bottom)
+    // A short talk starts at the top.
+    .defaultScrollAnchor(.top, for: .alignment)
+    // New words push the text up only while the end is in view. Whoever reads further up is left alone.
+    .defaultScrollAnchor(follows ? .bottom : .top, for: .sizeChanges)
+    .onScrollPhaseChange { _, phase in
+      isScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
+      if phase == .idle { follows = isAtEnd }
+    }
+    .scrollDismissesKeyboard(.interactively)
+    .onScrollGeometryChange(for: Edges.self) { geometry in
+      Edges(
+        isAtEnd: geometry.visibleRect.maxY >= geometry.contentSize.height - Size.touch,
+        isAtStart: geometry.contentOffset.y < Size.column,
+        room: geometry.containerSize.height - geometry.contentInsets.bottom,
+        length: geometry.contentSize.height)
+    } action: { old, edges in
+      isAtEnd = edges.isAtEnd
+      if isScrolling {
+        follows = edges.isAtEnd
+      } else if follows, old.room != edges.room || old.length != edges.length {
+        position.scrollTo(edge: .bottom)
+      }
+      if edges.isAtStart, !edges.isAtEnd { Task { await model.loadOlder() } }
+    }
+    .environment(
+      \.openURL,
+      OpenURLAction { url in
+        stage.follow(url)
+        return .handled
+      }
+    )
+    .accessibilityIdentifier("thread")
+  }
+
+  private struct Edges: Equatable {
+    let isAtEnd: Bool
+    let isAtStart: Bool
+    let room: CGFloat
+    let length: CGFloat
+  }
+
+  private func toEnd() {
+    follows = true
+    withAnimation(Motion.settle) { position.scrollTo(edge: .bottom) }
+  }
+
+  /// A card at the end of the talk names every step already.
+  private var showsSteps: Bool {
+    guard case .card(let card) = model.rows.last, card.state == .open else { return false }
+    if case .progress = card.body { return true } else { return false }
+  }
+
+  /// Above words that no stored row stands for yet.
+  private func space(_ side: Timeline.Side) -> CGFloat {
+    model.rows.last.map { Timeline.space(after: Timeline.side($0), before: side) } ?? 0
+  }
+
+  private var toTheEnd: some View {
+    RoundButton("Go to the end", "chevron.down", id: "thread.to_end", action: toEnd)
+      .padding(.bottom, Space.s)
+      .transition(.opacity)
+  }
+
+  private var empty: some View {
+    Hero(
+      bot, state: state, title: Text(verbatim: bot.name),
+      line: Text("Write a message to begin."))
+  }
+
+  // MARK: The header
+
+  private var header: some View {
+    HeaderBar {
+      if Compat.isPhone {
+        RoundButton("Back", "chevron.left", id: "header.back") { dismiss() }
+      }
+    } middle: {
+      NamePill(bot, state: state, line: task, id: "thread.title", action: openBot)
+    } trailing: {
+      Menu {
+        Button("New thread", systemImage: "square.and.pencil") { startThread() }
+          .disabled(!workspace.link.isLive)
+        if threads.count > 1 {
+          Section("Threads") {
+            ForEach(threads) { summary in
+              Button {
+                openThread(summary.id)
+              } label: {
+                Label(
+                  summary.thread.title.isEmpty ? "No title" : summary.thread.title,
+                  systemImage: summary.id == model.id ? "checkmark" : "bubble")
+              }
+            }
+          }
+        }
+        let labels = Words.labels(model.content.thread?.labels)
+        if !labels.isEmpty { Section { Text(verbatim: labels.joined(separator: " · ")) } }
+      } label: {
+        RoundLabel("More", "ellipsis")
+      }
+      .buttonStyle(.plain)
+      .accessibilityIdentifier("thread.menu")
+    }
+  }
+
+  /// What the bot works on, while it does. The line of progress names the step.
+  private var task: String? {
+    guard model.isRunning, model.content.run?.state != .queued else { return nil }
+    let title = model.content.thread?.title ?? ""
+    return title.isEmpty ? "Working" : title
+  }
+
+  private func startThread() {
+    guard let thread = model.content.thread else { return }
+    Task {
+      do {
+        openThread(try await workspace.newThread(bot: thread.bot, space: thread.space).id)
+      } catch { stage.problem = Words.problem(error) }
+    }
+  }
+}
+
+private struct TimelineRowView: View {
+  let row: TimelineRow
+  let model: ThreadModel
+  let bot: BotLook
+  let stage: Stage
+  let live: LiveText?
+
+  var body: some View {
+    switch row {
+    case .moment(let at):
+      EventLine(Text(verbatim: Words.stamp(Date(millis: at), now: model.workspace.now())))
+        .accessibilityAddTraits(.isHeader)
+    case .message(let message):
+      if let live, live.id == message.id {
+        LiveWords(live: live, bot: bot)
+      } else {
+        MessageView(message: message, stage: stage, quote: model.quote)
+      }
+    case .card(let card):
+      TalkSide(isOwner: false) { ThreadCard(card: card, model: model, bot: bot, stage: stage) }
+    case .waiting(let item):
+      WaitingMessage(
+        item: item, stage: stage, outbox: model.workspace.outbox,
+        isLive: model.workspace.link.isLive)
+    case .ended(let run): EventLine(Text(WorkingLine.ending(run)))
+    }
+  }
+}
+
+/// A card in a thread. It counts as seen after a second on the screen.
+private struct ThreadCard: View {
+  let card: CardRecord
+  let model: ThreadModel
+  let bot: BotLook
+  let stage: Stage
+  @State private var isVisible = false
+  @Environment(\.scenePhase) private var scenePhase
+
+  var body: some View {
+    TimelineView(.periodic(from: .now, by: 30)) { _ in
+      CardFrame(
+        card: card, status: model.status(of: card, now: model.workspace.now()), bot: bot,
+        stage: stage, labels: model.content.thread?.labels, thisDevice: model.workspace.deviceId)
+    }
+    .onScrollVisibilityChange(threshold: 0.5) { isVisible = $0 }
+    .task(id: isVisible && scenePhase == .active) {
+      guard isVisible, scenePhase == .active else { return }
+      try? await Task.sleep(for: .seconds(1))
+      if !Task.isCancelled { await model.saw(card) }
+    }
+  }
+}

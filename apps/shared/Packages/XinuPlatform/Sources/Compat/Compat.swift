@@ -1,0 +1,173 @@
+import SwiftUI
+
+#if canImport(UIKit)
+  import UIKit
+#else
+  import AppKit
+#endif
+
+/// What differs between iPhone and Mac and is too small for a seam.
+public enum Compat {
+  /// A picture from bytes this device already has. Nil when they are no picture.
+  public static func image(_ data: Data) -> Image? {
+    #if canImport(UIKit)
+      UIImage(data: data).map(Image.init(uiImage:))
+    #else
+      NSImage(data: data).map(Image.init(nsImage:))
+    #endif
+  }
+
+  public static func symbolExists(_ name: String) -> Bool {
+    #if canImport(UIKit)
+      UIImage(systemName: name) != nil
+    #else
+      NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil
+    #endif
+  }
+
+  public static func copy(_ text: String) {
+    #if canImport(UIKit)
+      UIPasteboard.general.string = text
+    #else
+      NSPasteboard.general.clearContents()
+      NSPasteboard.general.setString(text, forType: .string)
+    #endif
+  }
+
+  /// "This phone" and "This Mac": each app names itself.
+  public static let deviceWord: String = {
+    #if canImport(UIKit)
+      "phone"
+    #else
+      "Mac"
+    #endif
+  }()
+
+  @MainActor public static var deviceName: String {
+    #if canImport(UIKit)
+      UIDevice.current.name
+    #else
+      Host.current().localizedName ?? "Mac"
+    #endif
+  }
+
+  /// Which of the two apps this is, for the few sizes that differ between them.
+  public static let isPhone: Bool = {
+    #if canImport(UIKit)
+      true
+    #else
+      false
+    #endif
+  }()
+
+  /// A font of a text style at a size of its own, which still grows with the text size of the system.
+  public static func letters(_ style: Font.TextStyle, phone: CGFloat, mac: CGFloat) -> Font {
+    let wanted = isPhone ? phone : mac
+    let usual = usualSize(style)
+    let font = Font.system(style)
+    return wanted == usual ? font : font.scaled(by: wanted / usual)
+  }
+
+  private static func usualSize(_ style: Font.TextStyle) -> CGFloat {
+    switch style {
+    case .largeTitle: isPhone ? 34 : 26
+    case .title: isPhone ? 28 : 22
+    case .title2: isPhone ? 22 : 17
+    case .title3: isPhone ? 20 : 15
+    case .headline, .body: isPhone ? 17 : 13
+    case .callout: isPhone ? 16 : 12
+    case .subheadline: isPhone ? 15 : 11
+    case .footnote: isPhone ? 13 : 10
+    case .caption: isPhone ? 12 : 10
+    case .caption2: isPhone ? 11 : 10
+    default: isPhone ? 17 : 13
+    }
+  }
+
+  /// A colour with one value for light and one for dark, each `0xRRGGBB`, and with how much of it is seen in each.
+  /// `contrast` holds the two parts for the owner who asked the system for more contrast.
+  public static func colour(
+    light: UInt32, dark: UInt32, opacity: (light: Double, dark: Double) = (1, 1),
+    contrast: (light: Double, dark: Double)? = nil
+  ) -> Color {
+    let strong = contrast ?? opacity
+    #if canImport(UIKit)
+      return Color(
+        uiColor: UIColor { traits in
+          let part = traits.accessibilityContrast == .high ? strong : opacity
+          return traits.userInterfaceStyle == .dark ? rgb(dark, part.dark) : rgb(light, part.light)
+        })
+    #else
+      return Color(
+        nsColor: NSColor(name: nil) { appearance in
+          let match = appearance.bestMatch(from: [
+            .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
+          ])
+          return switch match {
+          case .darkAqua: rgb(dark, opacity.dark)
+          case .accessibilityHighContrastAqua: rgb(light, strong.light)
+          case .accessibilityHighContrastDarkAqua: rgb(dark, strong.dark)
+          default: rgb(light, opacity.light)
+          }
+        })
+    #endif
+  }
+
+  #if canImport(UIKit)
+    private static func rgb(_ value: UInt32, _ opacity: Double) -> UIColor {
+      UIColor(
+        red: part(value, 16), green: part(value, 8), blue: part(value, 0), alpha: opacity)
+    }
+  #else
+    private static func rgb(_ value: UInt32, _ opacity: Double) -> NSColor {
+      NSColor(
+        srgbRed: part(value, 16), green: part(value, 8), blue: part(value, 0), alpha: opacity)
+    }
+  #endif
+
+  private static func part(_ value: UInt32, _ shift: UInt32) -> CGFloat {
+    CGFloat((value >> shift) & 0xFF) / 255
+  }
+}
+
+extension View {
+  /// Titles in the bar on the iPhone; a Mac window has its own.
+  @ViewBuilder public func inlineTitle() -> some View {
+    #if os(iOS)
+      navigationBarTitleDisplayMode(.inline)
+    #else
+      self
+    #endif
+  }
+
+  /// Addresses, codes and names must not be corrected.
+  @ViewBuilder public func plainEntry() -> some View {
+    #if os(iOS)
+      autocorrectionDisabled().textInputAutocapitalization(.never)
+    #else
+      autocorrectionDisabled()
+    #endif
+  }
+
+  /// Over everything on the iPhone; a sheet of its own on the Mac.
+  @ViewBuilder public func cover<Item: Identifiable, Content: View>(
+    item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Content
+  ) -> some View {
+    #if os(iOS)
+      fullScreenCover(item: item, content: content)
+    #else
+      sheet(item: item) { content($0).frame(minWidth: 520, minHeight: 640) }
+    #endif
+  }
+}
+
+extension View {
+  /// A page that draws its own header. The swipe from the edge still leads back.
+  @ViewBuilder public func withoutBars() -> some View {
+    #if os(iOS)
+      toolbar(.hidden, for: .navigationBar)
+    #else
+      self
+    #endif
+  }
+}

@@ -1,0 +1,77 @@
+import Foundation
+import XinuProtocol
+
+/// What the owner's own signed requests do, in full sentences.
+enum OwnerWords {
+  static func title(_ body: OwnerBody) -> String {
+    switch body {
+    case .policy: "Confirm a change of your rules"
+    case .limit(let limit): "Raise a limit to \(money(limit.ceilingMicro))"
+    case .proposal(let proposal):
+      proposal.confirmReplace ? "Replace what is believed now" : "Keep this suggestion"
+    case .automation(let automation):
+      automation.purpose == .enable ? "Switch on automations" : "Bring automations back"
+    case .purge: "Delete for good"
+    case .resume: "Let Xinu Bot work again"
+    case .folder: "Give access to a folder"
+    case .resolve(let resolve):
+      resolve.outcome == .confirmed ? "Say that this happened" : "Say that this did not happen"
+    case .device: "Add a device"
+    case .release(let release): "Release version \(release.version)"
+    }
+  }
+
+  static func fields(_ body: OwnerBody) -> [ActionWords.Field] {
+    let pairs: [(String, String?)] =
+      switch body {
+      case .policy(let policy):
+        [("Change", policy.pendingId), ("Its digest", policy.diffDigest)]
+      case .limit(let limit): [("Limit", limit.limit), ("Only for the run", limit.runId)]
+      case .proposal: []
+      case .automation: []
+      case .purge(let purge): [("Items", purge.refs.joined(separator: "\n"))]
+      case .resume: []
+      case .folder(let folder):
+        [
+          ("Folder", folder.path),
+          ("Access", folder.access == .write ? "Read and change" : "Read only"),
+        ]
+      case .resolve(let resolve): [("Action", resolve.actionId)]
+      case .device(let device):
+        [
+          ("Name", device.name), ("Kind", Self.words(device.deviceKind)),
+          (
+            "Can approve",
+            device.approvePub == nil
+              ? "No" : "Yes, with its own \(device.deviceKind == .phone ? "Face ID" : "Touch ID")"
+          ),
+        ]
+      case .release(let release):
+        [("Version", release.version), ("Commit", release.commit), ("Its digest", release.digest)]
+      }
+    return pairs.compactMap { name, value in
+      value.map { ActionWords.Field(id: name, name: name, value: $0) }
+    }
+  }
+
+  private static func words(_ kind: OwnerDevice.DeviceKind) -> String {
+    switch kind {
+    case .phone: "Phone"
+    case .mac: "Mac"
+    }
+  }
+
+  /// Each automation whose digest is signed, by bot, name and version (R-120).
+  static func automations(_ body: OwnerBody) -> [AutomationRef] {
+    switch body {
+    case .policy(let policy): policy.automations ?? []
+    case .proposal(let proposal): proposal.automations ?? []
+    case .automation(let automation): automation.items
+    default: []
+    }
+  }
+
+  private static func money(_ micro: Int) -> String {
+    (Double(micro) / 1_000_000).formatted(.currency(code: "USD"))
+  }
+}

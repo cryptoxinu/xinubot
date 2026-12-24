@@ -1,0 +1,62 @@
+import Foundation
+import XinuCompat
+import XinuProtocol
+
+/// SwiftUI has a type of the same name.
+typealias TextSpan = XinuProtocol.TextRange
+
+/// Moves the pasted and quoted spans of a text along with every change. All counts are UTF-16 units.
+enum Composition {
+  static func apply(_ change: TextChange, to ranges: [TextSpan]) -> [TextSpan] {
+    let start = change.range.location
+    let end = start + change.range.length
+    let length = change.replacement.utf16.count
+    let shift = length - change.range.length
+    var result: [TextSpan] = []
+    for range in ranges {
+      if range.end <= start {
+        result.append(range)
+      } else if range.start >= end {
+        result.append(
+          TextSpan(start: range.start + shift, end: range.end + shift, kind: range.kind))
+      } else {
+        // The change cuts into the span. What is left on each side stays what it was.
+        if range.start < start {
+          result.append(TextSpan(start: range.start, end: start, kind: range.kind))
+        }
+        if range.end > end {
+          result.append(TextSpan(start: start + length, end: range.end + shift, kind: range.kind))
+        }
+      }
+    }
+    if change.isPasted, length > 0 {
+      result.append(TextSpan(start: start, end: start + length, kind: .pasted))
+    }
+    return joined(result)
+  }
+
+  /// Neighbours of one kind become one span.
+  private static func joined(_ ranges: [TextSpan]) -> [TextSpan] {
+    ranges.sorted { $0.start < $1.start }.reduce(into: []) { result, range in
+      if let last = result.last, last.kind == range.kind, last.end >= range.start {
+        result[result.count - 1].end = max(last.end, range.end)
+      } else {
+        result.append(range)
+      }
+    }
+  }
+
+  /// Without the empty space around the text, and with the spans moved to fit.
+  static func trimmed(_ text: String, _ ranges: [TextSpan]) -> (String, [TextSpan]) {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, let found = text.range(of: trimmed) else { return ("", []) }
+    let offset = text[..<found.lowerBound].utf16.count
+    let length = trimmed.utf16.count
+    let moved = ranges.compactMap { range -> TextSpan? in
+      let start = max(range.start - offset, 0)
+      let end = min(range.end - offset, length)
+      return start < end ? TextSpan(start: start, end: end, kind: range.kind) : nil
+    }
+    return (trimmed, moved)
+  }
+}

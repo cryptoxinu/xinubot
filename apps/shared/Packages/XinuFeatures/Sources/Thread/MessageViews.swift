@@ -1,0 +1,235 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuProtocol
+import XinuStore
+import XinuSync
+
+/// The owner's words, in a bubble on the right.
+struct OwnerBubble: View {
+  let blocks: [MessageBlock]
+  let stage: Stage
+  var isWaiting = false
+
+  var body: some View {
+    TalkSide(isOwner: true) {
+      VStack(alignment: .trailing, spacing: Space.sender) {
+        ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+          switch block {
+          case .text(let text): Bubble(text.text, from: .owner)
+          case .attachment(let file): AttachmentView(file: file, stage: stage)
+          default: EmptyView()
+          }
+        }
+      }
+    }
+    .opacity(isWaiting ? Fade.waiting : 1)
+  }
+}
+
+/// A picture as a picture, any other file as a row.
+struct AttachmentView: View {
+  let file: AttachmentBlock
+  let stage: Stage
+  @State private var image: Image?
+
+  var body: some View {
+    Group {
+      if let image {
+        image.resizable().scaledToFit().frame(maxHeight: Size.picture)
+          .clipped(to: .bubble)
+          .accessibilityLabel(Text("Picture: \(file.name)"))
+      } else {
+        FileView(file: ShownFile(file), stage: stage)
+      }
+    }
+    .task(id: file.blob) {
+      guard ShownFile(file).isPicture, image == nil,
+        let data = try? await stage.host.blob(file.blob)
+      else { return }
+      image = Compat.image(data)
+    }
+  }
+}
+
+/// A bot's words in its bubble.
+struct BotWords: View {
+  let text: String
+
+  var body: some View {
+    TalkSide(isOwner: false) { Bubble(from: .bot) { MarkdownView(text) } }
+  }
+}
+
+/// The words that are being written. Nothing but this view follows them.
+struct LiveWords: View {
+  let live: LiveText
+  let bot: BotLook
+
+  var body: some View {
+    BotWords(text: live.shown)
+      // A listener hears the whole answer when it is there, and not each word on its own.
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(Text("\(bot.name) is writing"))
+      .accessibilityAddTraits(.updatesFrequently)
+  }
+}
+
+struct MessageView: View {
+  let message: MessageRecord
+  let stage: Stage
+  let quote: (String) -> Void
+
+  var body: some View {
+    Group {
+      switch message.role {
+      case .owner: OwnerBubble(blocks: message.blocks, stage: stage)
+      case .bot: botBlocks
+      case .peer: PeerNote(text: words)
+      default: EventLine(Text(MarkedText.attributed(words)))
+      }
+    }
+    .contextMenu {
+      Button("Copy", systemImage: "doc.on.doc") { Compat.copy(words) }
+      if message.role == .bot {
+        Button("Quote", systemImage: "text.quote") { quote(words) }
+      }
+    }
+    .accessibilityIdentifier("message.\(message.role.rawValue)")
+  }
+
+  private var words: String { MarkedText.words(of: message.blocks) }
+
+  private var botBlocks: some View {
+    VStack(alignment: .leading, spacing: Space.sender) {
+      if !words.isEmpty { BotWords(text: words) }
+      ForEach(files, id: \.blob) { file in
+        TalkSide(isOwner: false) { AttachmentView(file: file, stage: stage) }
+      }
+    }
+  }
+
+  private var files: [AttachmentBlock] {
+    message.blocks.compactMap { if case .attachment(let file) = $0 { file } else { nil } }
+  }
+}
+
+/// What another bot said to this one. The message does not say which, so the mark of the app stands before it.
+private struct PeerNote: View {
+  let text: String
+
+  var body: some View {
+    TalkSide(isOwner: false) {
+      Bubble(from: .bot) {
+        HStack(alignment: .top, spacing: Space.s) {
+          Avatar(.app, size: Size.Avatar.inline).accessibilityLabel("From another bot")
+          MarkdownView(text)
+        }
+      }
+    }
+  }
+}
+
+/// A message that is still on this device, with what the owner can do about it.
+struct WaitingMessage: View {
+  let item: OutboxItem
+  let stage: Stage
+  let outbox: any Outbox
+  let isLive: Bool
+
+  var body: some View {
+    VStack(alignment: .trailing, spacing: Space.tight) {
+      OwnerBubble(blocks: item.blocks, stage: stage, isWaiting: item.state != .accepted)
+        .contextMenu {
+          Button("Copy", systemImage: "doc.on.doc") {
+            Compat.copy(MarkedText.words(of: item.blocks))
+          }
+        }
+      if let words {
+        FootLine(Text(verbatim: words), isDanger: isStuck, id: "message.state") {
+          if isStuck {
+            // The same words would be refused again. A long press on the message copies them.
+            if item.maxBytes == nil {
+              FootButton("Send again", id: "message.resend") {
+                act { try await outbox.resend(item.id) }
+              }
+            }
+            FootButton("Delete", id: "message.delete") {
+              act { try await outbox.discard(item.id) }
+            }
+          }
+        }
+        .padding(.horizontal, Space.l)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .trailing)
+  }
+
+  private func act(_ work: @escaping () async throws -> Void) {
+    Task { do { try await work() } catch { stage.problem = Words.problem(error) } }
+  }
+
+  private var isStuck: Bool { [.expired, .refused, .held].contains(item.state) }
+
+  /// Nothing while it is on its way: the pale bubble says that.
+  private var words: String? {
+    switch item.state {
+    case .queued, .sending: isLive ? nil : "Waiting to send"
+    case .accepted: nil
+    case .expired: "Not sent"
+    case .held: "From before you paired again"
+    case .refused:
+      item.maxBytes.map(Words.tooLong) ?? item.lastError.map(Words.refusal) ?? "Not taken"
+    }
+  }
+}
+
+/// What the bot is doing now, where its answer will appear. It is drawn only while the link is live.
+struct WorkingLine: View {
+  let bot: BotLook
+  let run: RunStatus
+
+  var body: some View {
+    if let state {
+      ProgressLine(bot, state: state, words: Self.words(run))
+        .accessibilityIdentifier("thread.working")
+    }
+  }
+
+  /// Nil where a card in the talk says it already.
+  private var state: AvatarState? {
+    switch run.needs {
+    case .approval, .question, .draftReview, .challenge, .signIn: nil
+    case .unlock, .child, .ownerTakeover, .limit, .unknown: .waiting
+    // It has only been heard. The avatar in the header looks up.
+    case nil: run.state == .queued ? nil : .working
+    }
+  }
+
+  static func words(_ run: RunStatus) -> String {
+    switch run.needs {
+    case .approval: return "Waits for your approval"
+    case .question: return "Waits for your answer"
+    case .draftReview: return "Waits for you to look at a draft"
+    case .challenge: return "Waits at a check on a website"
+    case .unlock: return "This step needs your Mac unlocked"
+    case .signIn: return "Waits for a sign-in"
+    case .child: return "Waits for a helper"
+    case .ownerTakeover: return "You have control"
+    case .limit: return "Stopped at a spending limit"
+    case .unknown, nil: break
+    }
+    if run.state == .queued { return "Starts soon" }
+    return run.progress.map { MarkedText.hasMarks($0) ? "Working" : $0 } ?? "Thinking"
+  }
+
+  static func ending(_ run: RunStatus) -> String {
+    switch run.state {
+    case .cancelled: "Stopped"
+    case .outOfBudget: "Stopped at a spending limit"
+    case .outcomeUnknown: "It is not known whether the last step went through"
+    default: "This did not work out"
+    }
+  }
+}

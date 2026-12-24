@@ -1,0 +1,370 @@
+#if DEBUG
+  import Foundation
+  import XinuFeatures
+  import XinuProtocol
+  import XinuSync
+  import XinuSigning
+
+  /// The scenes of the design, each with its own talk, so that a screen can be put beside its picture.
+  struct DemoScenes: Sendable {
+    let daemon: FakeDaemon
+    let now = Date()
+
+    init(_ daemon: FakeDaemon) { self.daemon = daemon }
+
+    static let bots = [
+      bot("poppy", "Poppy", "egg", "tomato", primary: true, ["personal", "work"]),
+      bot("mara", "Mara", "spark", "tangerine"), bot("post", "Post", "block", "sky"),
+      bot("ledger", "Ledger", "hex", "leaf"), bot("atlas", "Atlas", "drop", "teal"),
+      bot("scout", "Scout", "bean", "cocoa"), bot("pantry", "Pantry", "bloom", "honey"),
+      bot("coach", "Coach", "dome", "pink"),
+      bot("sprout", "Sprout", "tent", "lime", state: .invalid),
+    ]
+    private static let more = [
+      bot("juno", "Juno", "clover", "berry"), bot("fixit", "Fixit", "gem", "slate"),
+      bot("press", "Press", "pebble", "ink"),
+    ]
+    private static let long = bot(
+      "archive", "Grandmother’s recipe archive and kitchen helper", "petal", "berry")
+
+    static func bot(
+      _ slug: Slug, _ name: String, _ shape: String, _ colour: String, primary: Bool = false,
+      _ spaces: [Slug] = ["personal"], state: BotRecord.State = .active
+    ) -> BotRecord {
+      BotRecord(
+        slug: slug, name: name, state: state, primary: primary, spaces: spaces,
+        look: .object(["shape": .string(shape), "colour": .string(colour)]))
+    }
+
+    func fill(_ scene: String) async {
+      await daemon.keep(Samples.fileData)
+      switch scene {
+      case "quiet": await quiet()
+      case "one": await one()
+      case "names": await names()
+      default: await morning(scene)
+      }
+    }
+
+    // MARK: The list
+
+    private func morning(_ scene: String) async {
+      await prepare(Self.bots, pinned: ["poppy", "mara", "post"])
+      await said("sprout", daysAgo: 11, "12:00", "Too cold to plant. I’ll look again in March.")
+      await said("coach", daysAgo: 1, "19:20", "Nice run. 5.2 km, your fastest this month.")
+      await said(
+        "pantry", daysAgo: 1, "19:40", "This week’s plan and the shopping list are ready.",
+        unread: true)
+      let pumps = await talk("scout", "Heat pumps", "8:05")
+      await pumps.say("8:05", .owner, "Which heat pump fits this house?")
+      await pumps.work("8:05", "Comparing four heat pumps")
+      let samples = Samples(now: now)
+      let trains = await talk("atlas", "Sunday", "8:40")
+      await trains.say("8:40", .owner, "Home from the coast on Sunday, before dinner.")
+      await trains.show("8:40", samples, Self.trains)
+      await post(scene, samples)
+      await ledger(scene, samples)
+      await mara(samples)
+      await poppy(scene, samples)
+    }
+
+    private static let trains = CardRecord.Body.question(
+      QuestionCard(
+        prompt: "Three trains fit. Which one?", options: ["9:12", "11:42", "14:05"],
+        allowFreeText: true))
+
+    private func quiet() async {
+      await prepare(Self.bots.dropLast() + Self.more, pinned: ["poppy", "mara", "post"])
+      let permits = await talk("scout", "Permits", "8:00")
+      let samples = Samples(now: now)
+      let forms = "Three forms, all filled in"
+      await permits.show(
+        "8:00", samples,
+        samples.approval(
+          "act_01JZ0000000000000000000013",
+          samples.action(
+            tool: "browser", operation: "act",
+            target: ["origin": .string("https://permits.example")], payload: forms),
+          payload: forms, rule: "Ask before a form is sent", floor: false,
+          choices: [.once, .deny], expiresIn: -29), state: .expired)
+      let lines: [(Slug, Int, String, String)] = [
+        ("press", 3, "8:00", "Seven stories this morning, two about remote work."),
+        ("fixit", 3, "9:00", "Plumber confirmed for Thursday at 9:00."),
+        ("juno", 2, "10:00", "Permission slip sent. The bake sale is on Friday."),
+        ("coach", 1, "16:20", "Nice run. 5.2 km, your fastest this month."),
+        ("pantry", 1, "17:10", "This week’s plan and the shopping list are ready."),
+        ("scout", 0, "8:05", "Comparing four heat pumps"),
+        ("atlas", 0, "9:20", "Booked the 11:42. Seats 14 and 15."),
+        ("ledger", 0, "9:31", "November matches. Nothing odd."),
+        ("post", 0, "9:00", "Inbox is quiet"), ("mara", 0, "9:10", "Order arrives tomorrow"),
+        ("poppy", 0, "9:38", "Booked for Friday"),
+      ]
+      for (bot, days, time, words) in lines { await said(bot, daysAgo: days, time, words) }
+    }
+
+    private func one() async {
+      await prepare(Array(Self.bots.prefix(1)), pinned: [])
+      await said("poppy", daysAgo: 0, "9:38", "Hi. Tell me what I can do for you.")
+    }
+
+    private func names() async {
+      await prepare([Self.long] + Self.bots.prefix(5), pinned: ["archive", "mara"])
+      let talk = await talk("archive", "Bread", "9:12")
+      await talk.say("9:12", .owner, "Which one was the bread with caraway?")
+      await talk.say("9:13", .bot, "The one from 1974, on the card with the coffee stain.")
+    }
+
+    // MARK: The talks
+
+    private func poppy(_ scene: String, _ samples: Samples) async {
+      switch scene {
+      case "talk":
+        let talk = await talk("poppy", "This morning", "8:00")
+        await talk.say(
+          "8:00", .bot,
+          "Morning. Three things need you today:\n\n1. **Confirm the dentist.** Thursday at 15:30, they sent a reminder.\n2. **Renew the car insurance.** The new price is 38 EUR lower.\n3. **Kim’s birthday** is on Saturday. I have three ideas."
+        )
+        await talk.say("8:01", .owner, "Do 1 and 2. Show me the ideas.")
+        await talk.say(
+          "8:02", .bot,
+          "Both done. The dentist has you down, and the insurance renews at 412 EUR.")
+      case "choice":
+        let talk = await dinner()
+        await talk.show("9:37", samples, Self.tables())
+      case "letter":
+        let talk = await talk("poppy", "The insurance letter", "11:20")
+        await talk.say("11:20", .owner, "What does the insurance letter say?")
+        await talk.say(
+          "11:21", .bot,
+          "It renews on 1 February at 412 EUR a year, 38 less than now. Nothing to do unless you want to switch."
+        )
+        let paper = DemoPaper.renewal
+        await daemon.keep(paper)
+        await talk.show(
+          "11:21", samples,
+          .file(FileCard(blob: sha256Hex(paper), name: "Renewal 2027.pdf", preview: "3 pages")))
+      case "steps":
+        let talk = await talk("poppy", "Sorting the tax papers", "14:10")
+        await talk.say("14:10", .owner, "Start on the tax papers.")
+        await talk.say(
+          "14:10", .bot, "On it. I’ll show you the form before anything is sent.")
+        let run = await talk.work("14:10", "Reading the two that don’t match")
+        await talk.show("14:10", samples, Self.papers, of: run)
+      case "heard":
+        let talk = await dinner()
+        await talk.answered("9:37", samples, Self.tables("Friday at 19:00"))
+        await talk.say("9:38", .owner, "A. Friday at 19:00.")
+        await talk.wait()
+      case "done":
+        let talk = await dinner()
+        await talk.answered("9:37", samples, Self.tables("Friday at 19:00"))
+        await talk.say("9:38", .owner, "A. Friday at 19:00.")
+        await talk.say(
+          "9:40", .bot, "Booked. Friday at 19:00, four people. Kim has the invitation.")
+      default:
+        let talk = await dinner()
+        await talk.answered("9:37", samples, Self.tables("Friday at 19:00"))
+        await talk.say("9:38", .owner, "A. Friday at 19:00.")
+        await talk.work("9:39", "Choosing 19:00 for four")
+      }
+    }
+
+    private func dinner() async -> Talk {
+      let talk = await talk("poppy", "Booking the table", "9:36")
+      await talk.say("9:36", .owner, "Dinner for four on Friday. Somewhere Kim likes.")
+      return talk
+    }
+
+    private static func tables(_ answer: String? = nil) -> CardRecord.Body {
+      .question(
+        QuestionCard(
+          prompt: "Trattoria Example has three tables for four. Pick one and I’ll book it.",
+          options: ["Friday at 19:00", "Friday at 20:30", "Saturday at 19:30"],
+          allowFreeText: false, answer: answer))
+    }
+
+    private static let papers = CardRecord.Body.progress(
+      ProgressCard(
+        title: "Tax papers 2026",
+        steps: [
+          ProgressStep(label: "Collected 14 receipts from mail", state: .done),
+          ProgressStep(label: "Matched them to the bank statement", state: .done),
+          ProgressStep(label: "Reading the two that don’t match", state: .doing),
+          ProgressStep(label: "Fill in the form", state: .todo),
+          ProgressStep(label: "Show you before anything is sent", state: .todo),
+        ]))
+
+    private func ledger(_ scene: String, _ samples: Samples) async {
+      guard scene != "table" else {
+        let talk = await talk("ledger", "The house", "12:02")
+        await talk.say("12:02", .owner, "What did the house cost this quarter?")
+        await talk.say("12:03", .bot, "478.47 EUR. Power went up as it got colder.")
+        await talk.show("12:03", samples, Self.house)
+        await talk.say("12:04", .owner, "Is that normal?")
+        await talk.say(
+          "12:05", .bot, "Yes. Last winter it was 301 EUR for power in the same months.")
+        return
+      }
+      let talk = await talk("ledger", "November", "9:12")
+      await talk.say("9:12", .owner, "Does November match the bank?")
+      await talk.show(
+        "9:12", samples,
+        samples.approval(
+          "act_01JZ0000000000000000000011",
+          samples.action(
+            tool: "sign_in", operation: "use",
+            target: ["origin": .string("https://northbank.example")], payload: "customer 7700"),
+          payload: "customer 7700", rule: "Ask before a saved sign-in is used", floor: false,
+          choices: [.once, .deny], expiresIn: 22))
+    }
+
+    private static let house = CardRecord.Body.table(
+      TableCard(
+        title: "", columns: ["", "Power", "Water", "Net"],
+        rows: [
+          ["October", "84.10", "31.40", "29.99"], ["November", "96.70", "30.20", "29.99"],
+          ["December", "112.30", "33.80", "29.99"], ["Quarter", "293.10", "95.40", "89.97"],
+        ]))
+
+    private func mara(_ samples: Samples) async {
+      let talk = await talk("mara", "Filters", "9:30")
+      await talk.say("9:30", .owner, "We are out of coffee filters.")
+      await talk.say("9:31", .bot, "I found the ones you had last time, two packs in one order.")
+      let payload = "2 packs of coffee filters, 18.40 EUR\nVisa ending 1111"
+      await talk.show(
+        "9:32", samples,
+        samples.approval(
+          "act_01JZ0000000000000000000012",
+          samples.action(
+            tool: "browser", operation: "act",
+            target: ["origin": .string("https://shop.example")], payload: payload),
+          payload: payload, rule: "Ask before something is bought", floor: true,
+          choices: [.once, .deny], expiresIn: 4.2))
+    }
+
+    private func post(_ scene: String, _ samples: Samples) async {
+      let talk = await talk("post", "Morning mail", "8:00")
+      await talk.say(
+        "8:00", .bot,
+        "Morning mail is done. 41 new, 4 drafts ready, and one needs you: your landlord wants to send a plumber."
+      )
+      guard scene == "draft" else { return }
+      await talk.say(
+        "8:01", .owner, "Thursday morning works. Tell her about the side door.")
+      await talk.show(
+        "8:02", samples,
+        .draft(
+          DraftCard(
+            draftId: "dft_01JZ0000000000000000000009", rev: 1, state: .open,
+            target: .mail(
+              MailTarget(
+                account: "me@home.example", to: ["h.varga@lakeside-homes.example"], cc: [], bcc: [],
+                subject: "Re: Radiator in the hall", attachments: [])),
+            recipients: [
+              RecipientName(handle: "h.varga@lakeside-homes.example", name: "Hana Varga")
+            ],
+            text:
+              "Dear Ms Varga,\n\nThursday between 9 and 11 works. The plumber can use the side door; I’ll leave it unlocked.\n\nKind regards",
+            withSignature: false, voice: "personal", voiceVersion: 2, voiceReason: "",
+            language: "en", flags: [], claims: [], lint: .object(["failures": .array([])]),
+            grantMaySend: false, canSend: nil, earlier: [])))
+    }
+
+    // MARK: Helpers
+
+    private func prepare(_ bots: [BotRecord], pinned: [Slug]) async {
+      await daemon.turn { $0.bots = bots }
+      await daemon.store(
+        "roster",
+        .object([
+          "sections": .array([]), "pinned": .array(pinned.map(JSONValue.string)),
+          "hidden": .array([]),
+        ]), "dev_2")
+    }
+
+    private func said(
+      _ bot: Slug, daysAgo: Int, _ time: String, _ words: String, unread: Bool = false
+    ) async {
+      let talk = await talk(bot, "", time, daysAgo: daysAgo, isRead: !unread)
+      await talk.say(time, .bot, words)
+    }
+
+    private func talk(
+      _ bot: Slug, _ title: String, _ time: String, daysAgo: Int = 0, isRead: Bool = true
+    ) async -> Talk {
+      let day = Calendar.current.date(byAdding: .day, value: -daysAgo, to: now) ?? now
+      let start = Self.moment(time, day)
+      let id = await daemon.id("thr", at: start)
+      await daemon.add(
+        thread: ThreadRecord(
+          id: id, bot: bot, space: "personal", title: title, sessionNo: 1,
+          labels: Labels(spaces: [], private: false, untrusted: false, privateSources: []),
+          createdAt: start.millis))
+      if isRead { await daemon.store("read:\(id)", .object(["seq": .integer(9999)]), "dev_2") }
+      return Talk(id: id, daemon: daemon, day: day)
+    }
+
+    fileprivate static func moment(_ time: String, _ day: Date) -> Date {
+      let parts = time.split(separator: ":").compactMap { Int($0) }
+      return Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: day)
+        ?? day
+    }
+
+    /// One talk that is being filled, at times of its day.
+    private struct Talk {
+      let id: ThreadId
+      let daemon: FakeDaemon
+      let day: Date
+
+      func say(_ time: String, _ role: MessageRecord.Role, _ text: String) async {
+        let date = DemoScenes.moment(time, day)
+        await daemon.add(
+          message: MessageRecord(
+            id: daemon.id("msg", at: date), threadId: id, role: role,
+            source: role == .owner ? .owner : .bot,
+            blocks: [.text(TextBlock(text: text, inputKind: role == .owner ? .typed : nil))],
+            origin: role == .owner ? .owner : .agent, createdAt: date.millis))
+      }
+
+      func show(
+        _ time: String, _ samples: Samples, _ body: CardRecord.Body, state: CardState = .open,
+        of run: RunId? = nil
+      ) async {
+        var samples = samples
+        samples.thread = id
+        let id = await daemon.id("crd", at: DemoScenes.moment(time, day) + 1)
+        var card = samples.card(body, id: id, state: state)
+        card.runId = run
+        await daemon.add(card: card)
+      }
+
+      func answered(_ time: String, _ samples: Samples, _ body: CardRecord.Body) async {
+        await show(time, samples, body, state: .resolved)
+      }
+
+      @discardableResult
+      func work(_ time: String, _ step: String) async -> RunId {
+        let run = await daemon.id("run", at: DemoScenes.moment(time, day))
+        whenSeen {
+          await $0.run(run, .running, in: id)
+          await $0.append(
+            .stepProgress(StepProgress(runId: run, tool: "browser", summary: step)), in: id)
+        }
+        return run
+      }
+
+      func wait() async {
+        let run = await daemon.id("run")
+        whenSeen { await $0.run(run, .queued, in: id) }
+      }
+
+      /// What runs is told only to a device that is connected.
+      private func whenSeen(_ act: @escaping @Sendable (FakeDaemon) async -> Void) {
+        Task { [daemon] in
+          while await !daemon.isWatched { try? await Task.sleep(for: .milliseconds(20)) }
+          await act(daemon)
+        }
+      }
+    }
+  }
+#endif

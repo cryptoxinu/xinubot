@@ -1,0 +1,313 @@
+import Foundation
+import Observation
+import XinuPlatform
+import XinuProtocol
+import XinuSecurity
+import XinuSigning
+import XinuStore
+import XinuVerify
+
+public enum WorkspaceError: Error, Equatable {
+  case tooLarge
+  /// One message has more bytes than the daemon takes.
+  case messageTooLong(Int)
+  /// This device has no approval key, or its key died with a change of the enrolled face.
+  case cannotApprove
+  /// The owner closed Face ID. Nothing was signed.
+  case notSigned
+  case wrongBytes
+}
+
+/// Everything the screens need while the app is paired and open. No screen gets a key: signing goes through `decide`,
+/// `renew` and `submit`, and each shows Face ID.
+@MainActor @Observable
+public final class Workspace {
+  public static let largestFile = 50 * 1024 * 1024
+  /// One message as it is sent, files not counted.
+  public static let largestMessage = 1_000_000
+  /// Room for the revision and the id of the operation.
+  private static let messageMargin = 128
+
+  public let store: Store
+  public let ownerState: OwnerState
+  public let outbox: any Outbox
+  public let live: LiveTexts
+  public let deviceId: DeviceId
+  public private(set) var link: LinkState = .connecting
+  public private(set) var lastContact: Date?
+  /// False when there is no approval key or when the enrolled face changed.
+  public private(set) var canApprove: Bool
+  /// The Face ID prompt of a signature is up. It makes the app inactive for a moment.
+  @ObservationIgnored private(set) var isAskingOwner = false
+
+  @ObservationIgnored public let now: @Sendable () -> Date
+  @ObservationIgnored let engine: SyncEngine
+  @ObservationIgnored private let vault: any KeyVault
+  @ObservationIgnored private let keys: KeyRef
+  @ObservationIgnored private let links: any LinkOpener
+  @ObservationIgnored private var watching: [Task<Void, Never>] = []
+
+  init(
+    platform: Platform, store: Store, identity: Identity, transport: any Transport,
+    clock: any Clock<Duration>, now: @escaping @Sendable () -> Date,
+    onEpoch: @escaping @Sendable (Int) async -> Void,
+    onRevoked: @escaping @Sendable () async -> Void
+  ) throws {
+    let signers = try platform.keys.signers(identity.keys)
+    self.store = store
+    self.now = now
+    vault = platform.keys
+    keys = identity.keys
+    links = platform.links
+    deviceId = identity.deviceId
+    canApprove = signers.approval != nil
+    live = LiveTexts()
+    engine = SyncEngine(
+      store: store,
+      daemon: Daemon(
+        transport: transport, signer: signers.device, deviceId: identity.deviceId,
+        daemonPub: identity.daemonPub, epoch: identity.epoch, now: now),
+      notifier: platform.notifier, live: live, clock: clock, onEpoch: onEpoch,
+      onRevoked: onRevoked)
+    ownerState = OwnerState(store: store, engine: engine, clock: clock)
+    outbox = StoreOutbox(store: store, engine: engine, now: now)
+  }
+
+  func open() async {
+    let ownerState = ownerState
+    let store = store
+    await engine.whenLive {
+      let threads = (try? await store.threadsWithUnsentText()) ?? []
+      await ownerState.resume(threads)
+    }
+    let states = await engine.state
+    watching = [
+      Task { [weak self] in
+        for await state in states { self?.link = state }
+      },
+      Task { [weak self] in
+        for await link in store.observeLink() {
+          self?.lastContact = link.lastContact.map(Date.init(millis:))
+        }
+      },
+      Task { [engine] in
+        for await _ in await engine.daemon.transport.pathChanges { await engine.pathChanged() }
+      },
+    ]
+    await engine.start()
+  }
+
+  func close() async {
+    for task in watching { task.cancel() }
+    await engine.stop()
+    try? store.close()
+  }
+
+  func pauseSync() async { await engine.stop() }
+  func resumeSync() async {
+    canApprove = (try? vault.signers(keys).approval) != nil
+    await engine.start()
+  }
+  func set(active: Bool) async { await engine.set(presence: active ? .active : .idle) }
+
+  public func retry() async { await engine.retry() }
+  public func browse(_ url: URL) async -> Bool { await links.browse(url) }
+
+  // MARK: Acting
+
+  /// Another route on a live, verified link, or not at all.
+  @discardableResult
+  public func now(_ mutation: Mutation) async throws -> JSONValue {
+    let data = try await engine.now(mutation)
+    return (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
+  }
+
+  /// Sends what is in the composer of a thread and clears it. Text typed after this stays.
+  public func send(_ blocks: [MessageBlock], in thread: ThreadId) async throws {
+    var body: JSONObject = ["blocks": try json(blocks)]
+    guard try Daemon.bytes(body).count + Self.messageMargin <= Self.largestMessage else {
+      throw WorkspaceError.messageTooLong(Self.largestMessage)
+    }
+    if let revision = await ownerState.revisionToSend(thread) {
+      body["composerRev"] = .integer(Int64(revision))
+    }
+    try await store.enqueue(
+      Mutation(
+        kind: .message, route: "POST /threads/\(thread)/messages", body: body, threadId: thread),
+      id: UUID(), at: now().millis, emptying: thread)
+    Task { await engine.flush() }
+  }
+
+  /// Keeps a copy of the file, which the outbox uploads before the message that names it.
+  public func attach(_ data: Data, name: String, mediaType: String) throws -> AttachmentBlock {
+    guard data.count <= Self.largestFile else { throw WorkspaceError.tooLarge }
+    let sha = sha256Hex(data)
+    try store.keepOwnFile(data, as: sha)
+    return AttachmentBlock(
+      blob: sha, name: name, mediaType: mediaType, size: data.count, inputKind: "attached")
+  }
+
+  public func newThread(bot: Slug, space: Slug) async throws -> ThreadRecord {
+    let answer = try await now(
+      Mutation(
+        kind: .other, route: "POST /threads",
+        body: ["bot": .string(bot), "space": .string(space)]))
+    guard let thread = (Lenient.decode(answer) as ThreadAnswer?)?.thread else {
+      throw DaemonError.unreadable
+    }
+    return thread
+  }
+
+  public func cancel(run: RunId, in thread: ThreadId) async throws {
+    try await outbox.enqueue(
+      Mutation(kind: .cancel, route: "POST /runs/\(run)/cancel", threadId: thread))
+  }
+
+  /// The card was in front of the owner for a second.
+  public func seen(_ card: CardRecord) async {
+    _ = try? await engine.now(
+      Mutation(kind: .seen, route: "POST /cards/\(card.id)/seen", cardId: card.id))
+  }
+
+  /// Older events of a thread. Returns whether there are more.
+  public func older(_ thread: ThreadId, before seq: Int?) async throws -> Bool {
+    try await engine.older(thread, before: seq)
+  }
+
+  /// Bytes by their digest, from this device or from the daemon. Bytes with another digest are refused.
+  public func blob(_ sha: Sha256) async throws -> Data {
+    if let data = store.file(sha) { return data }
+    let data = try await engine.daemon.send("GET", "/blobs/\(sha)")
+    guard sha256Hex(data) == sha else { throw WorkspaceError.wrongBytes }
+    try? store.keepSeenFile(data, as: sha)
+    return data
+  }
+
+  // MARK: Signing
+
+  private func gate() async throws -> ApprovalGate {
+    let approval = try vault.signers(keys).approval
+    canApprove = approval != nil
+    guard let approval else { throw WorkspaceError.cannotApprove }
+    let epoch = try await store.link().epoch
+    return ApprovalGate(signer: approval, deviceId: deviceId, epoch: epoch, now: now)
+  }
+
+  /// Screens know no error of the key vault, so its two that matter get a name here.
+  private func signing<T>(_ sign: (ApprovalGate) async throws -> T) async throws -> T {
+    isAskingOwner = true
+    defer { isAskingOwner = false }
+    do { return try await sign(gate()) } catch KeyVaultError.cancelled {
+      throw WorkspaceError.notSigned
+    } catch KeyVaultError.approvalKeyDead {
+      canApprove = false
+      throw WorkspaceError.cannotApprove
+    }
+  }
+
+  /// One Face ID for the decision and the grant shown with it. The signed answer then waits in the outbox like any
+  /// other and is never signed again.
+  public func decide(
+    _ approval: VerifiedApproval, _ decision: ApprovalDecision, covering: Set<GrantSwitch> = [],
+    despite: Bool = false, reason: String, thread: ThreadId?, card: CardId?
+  ) async throws {
+    let signed = try await signing {
+      try await $0.decide(
+        approval, decision, covering: covering, despite: despite, reason: reason)
+    }
+    var body: JSONObject = [
+      "decision": .string(decision.rawValue), "authority": try json(signed.authority),
+    ]
+    if let grant = signed.grant { body["grant"] = try json(grant) }
+    try await outbox.enqueue(
+      Mutation(
+        kind: .decision, route: "POST /actions/\(approval.actionId)/decision", body: body,
+        expiresAt: approval.expiresAt.millis, threadId: thread, cardId: card))
+  }
+
+  /// Needs no Face ID and works without a connection.
+  public func deny(_ action: ActionId, expiresAt: Millis?, thread: ThreadId?, card: CardId?)
+    async throws
+  {
+    try await outbox.enqueue(
+      Mutation(
+        kind: .denial, route: "POST /actions/\(action)/decision",
+        body: ["decision": .string("deny")], expiresAt: expiresAt, threadId: thread, cardId: card))
+  }
+
+  public func renew(_ card: CardRecord, reason: String) async throws {
+    guard case .grantRenewal(let body) = card.body, card.createdBy == .engine else {
+      throw VerifyError.wrongCreator
+    }
+    let grants = try await signing {
+      try await $0.renew(body.grants.map(\.body), reason: reason)
+    }
+    try await now(
+      Mutation(kind: .other, route: "POST /policy/confirm", body: ["grants": try json(grants)]))
+  }
+
+  /// Signs an owner's request and sends it to the one route that takes its kind.
+  public func submit(_ body: OwnerBody, reason: String) async throws {
+    let epoch = try await store.link().epoch
+    let filled = try fill(body, epoch: epoch)
+    let route = try Self.route(of: filled)
+    let signed = try await signing { try await $0.sign(filled, reason: reason) }
+    var fields = route.body
+    fields["authority"] = try json(signed)
+    try await now(Mutation(kind: .other, route: route.path, body: fields))
+  }
+
+  /// Who signs, when and in which epoch is set at the moment of signing.
+  private func fill(_ body: OwnerBody, epoch: Int) throws -> OwnerBody {
+    guard case .object(var fields) = try json(body) else { throw DaemonError.unreadable }
+    fields["deviceId"] = .string(deviceId)
+    fields["nonce"] = .string(Wire.nonce())
+    fields["epoch"] = .integer(Int64(epoch))
+    fields["expiresAt"] = .integer(Int64(now().addingTimeInterval(300).millis))
+    guard let filled: OwnerBody = Lenient.decode(.object(fields)) else {
+      throw DaemonError.unreadable
+    }
+    return filled
+  }
+
+  private static func route(of body: OwnerBody) throws -> (path: String, body: JSONObject) {
+    switch body {
+    case .policy, .folder: ("POST /policy/confirm", [:])
+    case .limit: ("POST /limits/raise", [:])
+    case .automation: ("POST /automations/enable", [:])
+    case .resume: ("POST /resume", [:])
+    case .purge(let purge):
+      ("POST /memory/purge", ["refs": .array(purge.refs.map(JSONValue.string))])
+    case .resolve(let resolve): ("POST /actions/\(resolve.actionId)/resolve", [:])
+    case .proposal(let proposal):
+      (
+        "POST /proposals/\(proposal.proposalId)/resolve",
+        ["decision": .string("accept"), "confirmReplace": .bool(proposal.confirmReplace)]
+      )
+    // Lane L35a sends it, with the tag and the proof of the scanned offer.
+    case .device: throw GateError.notOffered
+    // It is published beside the release and goes to no route. Lane L33 builds that step.
+    case .release: throw GateError.notOffered
+    }
+  }
+
+  /// Freezes a draft as the owner sees it and checks what came back (rule 24).
+  public func prepare(draft: DraftId, rev: Int, text: String, target: SendTarget) async throws
+    -> (approval: VerifiedApproval, differences: [DraftDifference])
+  {
+    let answer = try await now(
+      Mutation(
+        kind: .other, route: "POST /drafts/\(draft)/prepare",
+        body: [
+          "rev": .integer(Int64(rev)), "text": .string(text), "target": try json(target),
+        ]))
+    guard let prepared: PrepareAnswer = Lenient.decode(answer) else {
+      throw DaemonError.unreadable
+    }
+    return try verify(prepared: prepared, text: text, target: target)
+  }
+
+  public func json(_ value: some Encodable) throws -> JSONValue {
+    try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
+  }
+}

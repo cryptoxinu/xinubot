@@ -1,0 +1,99 @@
+#if DEBUG
+  import Look
+  import SwiftUI
+  import XinuFeatures
+  import XinuProtocol
+  import XinuSync
+
+  /// What the daemon of the demo saw, as one line for UI tests: `messages=3 decisions=1 …`. Nobody else asks for it.
+  public struct DemoFacts: View {
+    private let demo: Demo
+    @State private var line = ""
+
+    public init(_ demo: Demo) { self.demo = demo }
+
+    public var body: some View {
+      Text(verbatim: line).font(.caption2).foregroundStyle(.clear).lineLimit(1)
+        .accessibilityLabel(line).accessibilityIdentifier("demo.facts")
+        .allowsHitTesting(false)
+        .task {
+          while !Task.isCancelled {
+            line = await read()
+            try? await Task.sleep(for: .milliseconds(200))
+          }
+        }
+    }
+
+    private func read() async -> String {
+      let seen = await demo.daemon.seen
+      let owner = await demo.daemon.messages.filter { $0.role == .owner && $0.deviceId != nil }
+      let nonces = seen.map(\.nonce)
+      let resolved = await demo.daemon.log.count {
+        if case .approvalResolved = $0.payload { true } else { false }
+      }
+      let decisions = seen.compactMap {
+        try? JSONDecoder().decode(DecisionRequest.self, from: $0.body)
+      }
+      let (missing, doubled) = await compare()
+      let keys = demo.vault.state.withLock { Array($0.device.keys) }
+      let present = try? demo.identities.identity()?.keys
+      let facts: [(String, Int)] = [
+        ("messages", owner.count), ("different", Set(owner.compactMap(\.clientOpId)).count),
+        ("decisions", resolved),
+        ("tries", seen.count { $0.path.hasSuffix("/decision") }),
+        ("grants", decisions.count { $0.grant != nil }),
+        ("answers", seen.count { $0.path.hasSuffix("/answer") || $0.path.hasSuffix("/resolve") }),
+        ("cancels", seen.count { $0.path.hasSuffix("/cancel") }),
+        ("cuts", await demo.daemon.cuts), ("missing", missing), ("doubled", doubled),
+        ("requests", seen.count), ("repeated", nonces.count - Set(nonces).count),
+        ("uploads", await demo.daemon.uploads), ("links", demo.links.opened.withLock { $0.count }),
+        ("faces", demo.vault.state.withLock { $0.prompts.count }),
+        ("keys", keys.count { $0 == present }), ("spare", keys.count { $0 != present }),
+      ]
+      return facts.map { "\($0)=\($1)" }.joined(separator: " ")
+    }
+
+    /// The messages of the daemon that this device lacks, and those that it shows twice.
+    private func compare() async -> (missing: Int, doubled: Int) {
+      guard case .open(let workspace) = demo.client.phase else { return (0, 0) }
+      var (missing, doubled) = (0, 0)
+      for thread in await demo.daemon.threads {
+        guard let shown = try? await workspace.store.thread(thread.id, limit: 10_000) else {
+          continue
+        }
+        let there = await demo.daemon.messages.filter { $0.threadId == thread.id }
+        missing += there.count { !shown.messages.contains($0) }
+        let sent = Set(shown.messages.compactMap(\.clientOpId))
+        doubled += shown.messages.count - Set(shown.messages.map(\.id)).count
+        doubled += shown.outbox.count { sent.contains($0.id) }
+      }
+      return (missing, doubled)
+    }
+  }
+
+  extension Demo {
+    /// For pictures: the pairing stands at "scan" or at "digits".
+    public func pair(upTo step: String?) async {
+      guard step == "scan" || step == "digits" else { return }
+      while client.beginPairing(.first) != .begun { try? await Task.sleep(for: .milliseconds(50)) }
+      if step == "digits" { await client.pairing?.scanned(daemon.qr, deviceName: "Phone") }
+    }
+
+    /// Stands in for the camera: one tap reads what the camera would have read.
+    public var scanner: CodeScanner {
+      CodeScanner { [daemon, otherMac] found in
+        ZStack {
+          Color.black
+          VStack(spacing: Space.l) {
+            Button("Read the code") { found(daemon.qr) }.accessibilityIdentifier("demo.code")
+            Button("Read the code of another Mac") { found(otherMac.qr) }
+              .accessibilityIdentifier("demo.other_code")
+            Button("Read a link") { found("https://pair.example/code") }
+              .accessibilityIdentifier("demo.link")
+          }
+          .buttonStyle(.bordered).tint(.white)
+        }
+      }
+    }
+  }
+#endif

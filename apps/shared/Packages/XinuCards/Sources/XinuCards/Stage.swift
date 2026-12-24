@@ -1,0 +1,120 @@
+import Foundation
+import Observation
+import XinuProtocol
+import XinuStore
+import XinuSync
+
+/// The part of the open app that an action can reach.
+@MainActor
+public protocol StageHost: AnyObject {
+  var link: LinkState { get }
+  var canApprove: Bool { get }
+  func queue(_ mutation: Mutation) async throws
+  func now(_ mutation: Mutation) async throws -> JSONValue
+  func blob(_ sha: Sha256) async throws -> Data
+  /// A file of its own for the viewer of the system, for as long as that is open.
+  func viewerCopy(_ data: Data, named name: String) throws -> URL
+  func browse(_ url: URL) async -> Bool
+}
+
+extension Workspace: StageHost {
+  public func queue(_ mutation: Mutation) async throws { try await outbox.enqueue(mutation) }
+  public func viewerCopy(_ data: Data, named name: String) throws -> URL {
+    try store.viewerCopy(data, named: name)
+  }
+}
+
+public struct SurfaceRoute: Hashable, Identifiable, Sendable {
+  public let surface: String
+  public let parameters: [String: String]
+  public var id: Self { self }
+
+  public init(surface: String, parameters: [String: String] = [:]) {
+    self.surface = surface
+    self.parameters = parameters
+  }
+}
+
+public struct SigningItem: Identifiable, Sendable {
+  public let id = UUID()
+  public let request: SigningRequest
+  public let card: CardRecord?
+}
+
+public struct LinkPrompt: Identifiable, Equatable {
+  public let url: URL
+  public var id: URL { url }
+}
+
+/// Runs what an action asks for and holds what lies over the thread: the signing sheet, a screen, a question.
+@MainActor @Observable
+public final class Stage {
+  public nonisolated static let cardSurface = "card"
+
+  public let catalog: Catalog
+  @ObservationIgnored public let host: any StageHost
+  public private(set) var signing: SigningItem?
+  public var surface: SurfaceRoute?
+  /// A card opened full screen.
+  public var opened: CardId?
+  public var link: LinkPrompt?
+  /// One sentence about an action that failed.
+  public var problem: String?
+  /// Cards whose action is on its way right now.
+  public private(set) var busy: Set<CardId> = []
+
+  public init(host: any StageHost, catalog: Catalog) {
+    self.host = host
+    self.catalog = catalog
+  }
+
+  public func perform(_ effect: ActionEffect, card: CardRecord?) async {
+    if let card {
+      guard busy.insert(card.id).inserted else { return }
+    }
+    defer { if let card { busy.remove(card.id) } }
+    do { try await run(effect, card: card) } catch is CancellationError {} catch {
+      problem = Words.problem(error)
+    }
+  }
+
+  private func run(_ effect: ActionEffect, card: CardRecord?) async throws {
+    switch effect {
+    case .answer(let body):
+      guard let card else { return }
+      try await host.queue(
+        Mutation(
+          kind: .answer, route: "POST /cards/\(card.id)/answer", body: ["answer": body.answer],
+          threadId: card.threadId, cardId: card.id))
+    case .queue(let mutation): try await host.queue(mutation)
+    case .now(let mutation, let request):
+      do { _ = try await host.now(mutation) } catch DaemonError.refused(let body)
+        where body.code == .needsApproval && request != nil
+      {
+        if let request { sign(request, card) }
+      }
+    case .sign(let request): sign(request, card)
+    case .open(Self.cardSurface, let parameters): opened = parameters["id"] ?? card?.id
+    case .open(let surface, let parameters):
+      guard catalog.hasSurface(surface) else { return }
+      self.surface = SurfaceRoute(surface: surface, parameters: parameters)
+    case .system(let action):
+      // One effect may follow, and only one, so that no chain can grow behind the owner's back.
+      guard let next = try await action.run() else { return }
+      if case .system = next { return }
+      try await run(next, card: card)
+    }
+  }
+
+  private func sign(_ request: SigningRequest, _ card: CardRecord?) {
+    if signing == nil { signing = SigningItem(request: request, card: card) }
+  }
+
+  public func endSigning() { signing = nil }
+
+  /// A link in text. It opens after the owner saw its whole address.
+  public func follow(_ url: URL) {
+    guard signing == nil, WebLink.isAllowed(url) else { return }
+    link = LinkPrompt(url: url)
+  }
+}

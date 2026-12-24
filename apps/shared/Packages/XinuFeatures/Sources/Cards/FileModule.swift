@@ -1,0 +1,190 @@
+import Look
+import QuickLook
+import SwiftUI
+import UniformTypeIdentifiers
+import XinuCards
+import XinuProtocol
+
+public enum FileModule: CardModule {
+  public static let kind = CardKind.file
+
+  public static func model(_ card: CardRecord) throws -> FileCard {
+    guard case .file(let body) = card.body else { throw WrongBody() }
+    return body
+  }
+
+  public static func actions(_ model: FileCard, _ status: CardStatus) -> [CardAction] { [] }
+
+  /// It draws its own shape, for a first page stands on another ground than a row alone.
+  public static let look = CardLook.bare
+
+  public static func row(_ model: FileCard, _ context: CardContext) -> some View {
+    FileView(file: ShownFile(model), stage: context.stage)
+  }
+
+  public static func detail(_ model: FileCard, _ context: CardContext) -> some View {
+    row(model, context)
+  }
+}
+
+/// A document in a talk: its first page with the file below it, or the file alone.
+struct FileView: View {
+  let file: ShownFile
+  let stage: Stage
+  @State private var page: Image?
+  @Environment(\.displayScale) private var displayScale
+
+  var body: some View {
+    Group {
+      if let page {
+        PagePreview(page: page) { FileRow(file: file, stage: stage) }
+      } else {
+        FileRow(file: file, stage: stage).padding(Space.card)
+          .frame(maxWidth: .infinity, alignment: .leading).ground(.card)
+      }
+    }
+    .task(id: file.blob) {
+      if page == nil { page = await FirstPage.draw(file, stage: stage, scale: displayScale) }
+    }
+  }
+}
+
+/// A file that a card, a message or a signing sheet names.
+struct ShownFile: Sendable, Equatable {
+  let name: String
+  let blob: Sha256
+  var size: Int?
+  /// What the bot says about it: "3 pages".
+  var note: String?
+
+  init(name: String, blob: Sha256, size: Int? = nil, note: String? = nil) {
+    // A name is shown and becomes a file name, so it can hold no path.
+    let last = name.split(whereSeparator: { "/\\:\0".contains($0) }).last.map(String.init) ?? ""
+    self.name = last.isEmpty || last.hasPrefix(".") ? "File" : last
+    self.blob = blob
+    self.size = size
+    self.note = note
+  }
+
+  init(_ card: FileCard) { self.init(name: card.name, blob: card.blob, note: card.preview) }
+  init(_ block: AttachmentBlock) { self.init(name: block.name, blob: block.blob, size: block.size) }
+  init(_ signed: SignedAttachment) { self.init(name: signed.name, blob: signed.sha256) }
+
+  private var type: UTType? { UTType(filenameExtension: (name as NSString).pathExtension) }
+
+  var kindWords: String {
+    guard let type else { return "File" }
+    if type.conforms(to: .pdf) { return "PDF" }
+    if type.conforms(to: .image) { return "Picture" }
+    if type.conforms(to: .spreadsheet) || type.conforms(to: .commaSeparatedText) {
+      return "Spreadsheet"
+    }
+    return type.localizedDescription ?? "File"
+  }
+
+  /// The ending of a file that the system can show stands on its tile already.
+  var title: String { canBeViewed ? (name as NSString).deletingPathExtension : name }
+
+  var isPicture: Bool { type?.conforms(to: .image) == true && canBeViewed }
+
+  /// Its first page says more than its name.
+  var hasPages: Bool {
+    guard let type, canBeViewed else { return false }
+    return [UTType.pdf, .presentation, .rtf, .image].contains { type.conforms(to: $0) }
+      || ["doc", "docx", "pages"].contains(type.preferredFilenameExtension)
+  }
+
+  /// What the system viewer may open. It runs nothing and loads nothing from the network, so a page or a script shows
+  /// as its name only.
+  var canBeViewed: Bool {
+    guard let type else { return false }
+    let kept: [UTType] = [
+      .image, .pdf, .plainText, .commaSeparatedText, .audio, .movie, .spreadsheet, .presentation,
+      .rtf,
+    ]
+    let refused: [UTType] = [.html, .svg, .script, .sourceCode, .webArchive]
+    return kept.contains { type.conforms(to: $0) } && !refused.contains { type.conforms(to: $0) }
+  }
+}
+
+struct FileRow: View {
+  let file: ShownFile
+  let stage: Stage
+  /// On a signing sheet: the whole name with its ending, and never a word less.
+  var isWhole = false
+  @State private var viewed: URL?
+  @State private var saved: SavedFile?
+  @State private var isLoading = false
+  @State private var size: Int?
+
+  var body: some View {
+    HStack(spacing: Space.m) {
+      FileWords(
+        MarkedText.attributed(isWhole ? file.name : file.title), name: file.name, line: facts,
+        isWhole: isWhole)
+      if isLoading {
+        ProgressView().frame(minWidth: Size.touch, minHeight: Size.touch)
+      } else {
+        Menu {
+          if file.canBeViewed {
+            Button("Open", systemImage: "eye") {
+              load { viewed = try stage.host.viewerCopy($0, named: file.name) }
+            }
+          }
+          Button("Save", systemImage: "square.and.arrow.down") {
+            load { saved = SavedFile(data: $0) }
+          }
+        } label: {
+          Label("Open or save", systemImage: "ellipsis").labelStyle(.iconOnly)
+            .foregroundStyle(Tint.text2)
+            .frame(minWidth: Size.touch, minHeight: Size.touch).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, -Space.s).padding(.trailing, -Space.s)
+        .accessibilityIdentifier("file.menu")
+      }
+    }
+    .quickLookPreview($viewed)
+    .onChange(of: viewed) { old, new in
+      // The copy for the viewer goes when the viewer closes.
+      if let old, new == nil {
+        try? FileManager.default.removeItem(at: old.deletingLastPathComponent())
+      }
+    }
+    .fileExporter(
+      isPresented: Binding(get: { saved != nil }, set: { if !$0 { saved = nil } }),
+      document: saved, contentType: .data, defaultFilename: file.name
+    ) { _ in saved = nil }
+  }
+
+  private var facts: String {
+    let bytes = (size ?? file.size).map { Int64($0).formatted(.byteCount(style: .file)) }
+    return [file.kindWords, isWhole ? bytes : file.note ?? bytes]
+      .compactMap(\.self).joined(separator: " · ")
+  }
+
+  private func load(_ use: @escaping (Data) throws -> Void) {
+    isLoading = true
+    Task {
+      defer { isLoading = false }
+      do {
+        let data = try await stage.host.blob(file.blob)
+        size = data.count
+        try use(data)
+      } catch { stage.problem = Words.problem(error) }
+    }
+  }
+}
+
+struct SavedFile: FileDocument {
+  static let readableContentTypes: [UTType] = [.data]
+  let data: Data
+
+  init(data: Data) { self.data = data }
+  init(configuration: ReadConfiguration) throws {
+    data = configuration.file.regularFileContents ?? Data()
+  }
+  func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+    FileWrapper(regularFileWithContents: data)
+  }
+}

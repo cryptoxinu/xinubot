@@ -1,0 +1,203 @@
+import Look
+import SwiftUI
+import XinuProtocol
+import XinuStore
+import XinuSync
+import XinuVerify
+
+/// One kind of card. The framework draws the frame, the state and the actions; a module draws content only.
+public protocol CardModule {
+  associatedtype Model: Sendable
+  associatedtype Row: View
+  associatedtype Detail: View
+  /// Exactly one module for each kind.
+  static var kind: CardKind { get }
+  /// A throw shows the fallback card.
+  static func model(_ card: CardRecord) throws -> Model
+  /// Pure. The framework draws them.
+  static func actions(_ model: Model, _ status: CardStatus) -> [CardAction]
+  /// What the framework draws around the row in a thread.
+  static var look: CardLook { get }
+  /// In a thread and in the inbox.
+  @MainActor static func row(_ model: Model, _ context: CardContext) -> Row
+  /// The full screen, which a deep link opens too.
+  @MainActor static func detail(_ model: Model, _ context: CardContext) -> Detail
+}
+
+public enum CardLook: Sendable {
+  case card
+  /// A card whose one action stands in the corner beside its title.
+  case headed
+  /// Words that read like any other words of the bot.
+  case bubble
+  /// The module brings its own shape, or needs none.
+  case bare
+}
+
+extension CardModule {
+  public static var look: CardLook { .card }
+}
+
+/// More actions for a kind that another lane built. Never for `approval` or `grant_renewal`.
+public protocol CardPart {
+  static var id: String { get }
+  static var kind: CardKind { get }
+  /// Empty when the part does not apply to this card.
+  static func actions(_ card: CardRecord, _ status: CardStatus) -> [CardAction]
+}
+
+/// A screen that is no card.
+public protocol Surface {
+  associatedtype Screen: View
+  static var id: String { get }
+  @MainActor static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> Screen
+}
+
+@MainActor
+public struct SurfaceContext {
+  public let stage: Stage
+}
+
+public struct CardStatus: Sendable, Equatable {
+  public var state: CardState
+  public var outbox: OutboxState?
+  public var link: LinkState
+  public var draft: DraftState?
+  public var action: ActionState?
+  /// Why the daemon refused the last answer.
+  public var refusal: ErrorCode?
+  public var canApprove: Bool
+  public var now: Date
+
+  public init(
+    state: CardState = .open, outbox: OutboxState? = nil, link: LinkState = .live,
+    draft: DraftState? = nil, action: ActionState? = nil, refusal: ErrorCode? = nil,
+    canApprove: Bool = true, now: Date = Date()
+  ) {
+    self.state = state
+    self.outbox = outbox
+    self.link = link
+    self.draft = draft
+    self.action = action
+    self.refusal = refusal
+    self.canApprove = canApprove
+    self.now = now
+  }
+
+  /// An answer to this card is on this device and not yet with the daemon.
+  public var isWaiting: Bool {
+    switch outbox {
+    case .queued, .sending, .accepted, .held: true
+    case .refused, .expired, nil: false
+    }
+  }
+}
+
+public enum ActionStyle: Sendable, Equatable {
+  case main, plain, destructive
+  /// One answer of several, drawn as a list.
+  case choice
+}
+
+public struct CardAction: Sendable, Identifiable {
+  public let id: String
+  public let title: LocalizedStringResource
+  public let style: ActionStyle
+  public let effect: ActionEffect
+  /// Asked before the effect runs.
+  public let confirm: LocalizedStringResource?
+  /// Drawn on an expired card, where every other action is gone.
+  public let afterExpiry: Bool
+
+  public init(
+    id: String, title: LocalizedStringResource, style: ActionStyle = .plain, effect: ActionEffect,
+    confirm: LocalizedStringResource? = nil, afterExpiry: Bool = false
+  ) {
+    self.id = id
+    self.title = title
+    self.style = style
+    self.effect = effect
+    self.confirm = confirm
+    self.afterExpiry = afterExpiry
+  }
+}
+
+public struct CardAnswerBody: Sendable, Equatable {
+  public let answer: JSONValue
+
+  public init(_ answer: JSONValue) { self.answer = answer }
+  public init(action: String, _ fields: JSONObject = [:]) {
+    answer = .object(fields.merging(["action": .string(action)]) { $1 })
+  }
+}
+
+public enum ActionEffect: Sendable {
+  /// `POST /cards/{id}/answer`, through the outbox.
+  case answer(CardAnswerBody)
+  /// Another route: through the outbox, or only on a live, verified link.
+  case queue(Mutation)
+  /// With `orSign`, the sheet opens when the daemon says that this needs a signature.
+  case now(Mutation, orSign: SigningRequest? = nil)
+  /// The signing sheet, the only way to the approval key.
+  case sign(SigningRequest)
+  case open(surface: String, [String: String])
+  /// Leaves the app and may come back with one more effect.
+  case system(any SystemAction)
+}
+
+public protocol SystemAction: Sendable {
+  func run() async throws -> ActionEffect?
+}
+
+public enum SigningRequest: Sendable {
+  case decision(VerifiedApproval, ApprovalDecision)
+  case renewal(CardRecord)
+  case owner(OwnerBody)
+  /// Prepare, verify, sign and decide.
+  case draft(draftId: DraftId, rev: Int, target: SendTarget, text: String)
+}
+
+extension ActionEffect {
+  /// Needs the daemon now, so a queue is of no use.
+  var needsLink: Bool {
+    switch self {
+    case .now, .sign: true
+    case .answer, .queue, .open, .system: false
+    }
+  }
+
+  var needsApprovalKey: Bool { if case .sign = self { true } else { false } }
+}
+
+/// What a module gets to draw with.
+@MainActor
+public struct CardContext {
+  public let card: CardRecord
+  public let status: CardStatus
+  public let bot: BotLook
+  public let stage: Stage
+  /// A row between messages, and not the full screen.
+  public let isInTalk: Bool
+
+  public init(
+    card: CardRecord, status: CardStatus, bot: BotLook, stage: Stage, isInTalk: Bool = true
+  ) {
+    self.isInTalk = isInTalk
+    self.card = card
+    self.status = status
+    self.bot = bot
+    self.stage = stage
+  }
+
+  /// The card takes an answer now. A field or a switch that a module draws itself asks this.
+  public var isOpen: Bool { status.state == .open && !status.isWaiting }
+
+  /// The card on a screen of its own, where all of it is shown.
+  public func open() { stage.opened = card.id }
+
+  public func perform(_ effect: ActionEffect) {
+    let stage = stage
+    let card = card
+    Task { await stage.perform(effect, card: card) }
+  }
+}

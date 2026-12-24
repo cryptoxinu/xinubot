@@ -1,0 +1,108 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuProtocol
+import XinuSync
+
+/// Where the owner can go from the list of bots.
+public enum Place: Hashable, Sendable {
+  case thread(ThreadId)
+  case bot(Slug)
+  case inbox
+  case you
+  case mac
+  case device
+}
+
+/// The phone: one page at a time. The bars of the system are hidden; every page brings its own header.
+struct PhoneShell: View {
+  let workspace: Workspace
+  let stage: Stage
+  let roster: RosterModel
+  @State private var path: [Place] = []
+  @State private var showsYou = false
+  #if DEBUG
+    @Environment(\.opensAtStart) private var opensAtStart
+  #endif
+
+  var body: some View {
+    NavigationStack(path: $path) {
+      RosterScreen(model: roster, stage: stage) { go($0) }
+        .withoutBars()
+        .navigationDestination(for: Place.self) { place in
+          PlaceView(place: place, workspace: workspace, stage: stage, roster: roster) {
+            go($0)
+          } replace: {
+            // Another thread takes the place of this one, so that "back" always leads to the bots.
+            path[path.count - 1] = $0
+          }
+          .withoutBars()
+        }
+    }
+    .sheet(isPresented: $showsYou) {
+      YouPage(workspace: workspace, roster: roster) {
+        showsYou = false
+        go($0)
+      }
+      .presentationDetents([.large]).sheetLook()
+    }
+    #if DEBUG
+      .task(id: roster.threads.count) { if let place = asked { go(place) } }
+    #endif
+  }
+
+  private func go(_ place: Place) {
+    if place == .you { showsYou = true } else { path.append(place) }
+  }
+
+  #if DEBUG
+    private var asked: Place? {
+      guard roster.isLoaded, path.isEmpty, let name = opensAtStart else { return nil }
+      switch name {
+      case "inbox": return .inbox
+      case "you": return showsYou ? nil : .you
+      case "mac": return .mac
+      case "device": return .device
+      case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
+      default: return roster.entry(name)?.toOpen.map { .thread($0.id) }
+      }
+    }
+  #endif
+}
+
+#if DEBUG
+  extension EnvironmentValues {
+    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "you", "mac" or "device".
+    @Entry public var opensAtStart: String?
+  }
+#endif
+
+/// The page of a place.
+struct PlaceView: View {
+  let place: Place
+  let workspace: Workspace
+  let stage: Stage
+  let roster: RosterModel
+  let go: (Place) -> Void
+  let replace: (Place) -> Void
+
+  var body: some View {
+    switch place {
+    case .thread(let id):
+      ThreadScreen(
+        id, bot: roster.face(of: id), state: roster.state(of: id),
+        threads: roster.siblings(of: id), stage: stage, workspace: workspace,
+        openThread: { replace(.thread($0)) }
+      ) {
+        if let bot = roster.threads[id]?.thread.bot { go(.bot(bot)) }
+      }
+      .id(id)
+    case .inbox: InboxScreen(model: roster, stage: stage, go: go)
+    case .bot(let bot): BotPage(bot: bot, model: roster, stage: stage, go: go)
+    case .you: YouPage(workspace: workspace, roster: roster, go: go)
+    case .mac: MacPage(workspace: workspace, roster: roster)
+    case .device: DevicePage(workspace: workspace)
+    }
+  }
+}

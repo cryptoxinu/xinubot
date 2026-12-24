@@ -90,6 +90,12 @@ jobs:
                 -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO)
             done
           done
+      # The client over real HTTP and WebSockets, against a development build of the daemon.
+      - env:
+          XINU_SERVER: node ${{ github.workspace }}/daemon/src/main.ts
+        run: >-
+          swift test --package-path apps/shared/Packages/XinuSync --scratch-path "$RUNNER_TEMP/server"
+          --filter AgainstAServer
       - run: pnpm check:seams
       - run: pnpm check:parity
 

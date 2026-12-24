@@ -1,0 +1,219 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuProtocol
+import XinuSigning
+import XinuStore
+
+/// A website wants to know that a person is there. The bot does not go on by itself.
+public enum ChallengeModule: CardModule {
+  public static let kind = CardKind.challenge
+
+  public static func model(_ card: CardRecord) throws -> ChallengeCard {
+    guard case .challenge(let body) = card.body else { throw WrongBody() }
+    return body
+  }
+
+  public static func actions(_ model: ChallengeCard, _ status: CardStatus) -> [CardAction] {
+    [
+      CardAction(
+        id: "done", title: "Done at the Mac", style: .main,
+        effect: .answer(CardAnswerBody(action: "done_at_mac"))),
+      CardAction(
+        id: "give_up", title: "Give up", style: .destructive,
+        effect: .answer(CardAnswerBody(action: "give_up"))),
+    ]
+  }
+
+  public static func row(_ model: ChallengeCard, _ context: CardContext) -> some View {
+    AtTheMac(
+      symbol: "hand.raised", what: Text("A check on \(Text(MarkedText.attributed(model.site)))"),
+      why: Text(MarkedText.attributed(model.reason)))
+  }
+
+  public static func detail(_ model: ChallengeCard, _ context: CardContext) -> some View {
+    row(model, context)
+  }
+}
+
+public enum SignInModule: CardModule {
+  public static let kind = CardKind.signIn
+
+  public static func model(_ card: CardRecord) throws -> SignInCard {
+    guard case .signIn(let body) = card.body else { throw WrongBody() }
+    return body
+  }
+
+  public static func actions(_ model: SignInCard, _ status: CardStatus) -> [CardAction] {
+    [
+      CardAction(
+        id: "done", title: "Done at the Mac", style: .main,
+        effect: .answer(CardAnswerBody(action: "done_at_mac"))),
+      CardAction(
+        id: "give_up", title: "Not now", effect: .answer(CardAnswerBody(action: "give_up"))),
+    ]
+  }
+
+  public static func row(_ model: SignInCard, _ context: CardContext) -> some View {
+    AtTheMac(
+      symbol: "person.badge.key",
+      what: Text("Sign in to \(Text(MarkedText.attributed(model.accountId)))"),
+      why: Text(words(model.reason)))
+  }
+
+  public static func detail(_ model: SignInCard, _ context: CardContext) -> some View {
+    row(model, context)
+  }
+
+  static func words(_ reason: String) -> LocalizedStringKey {
+    switch reason {
+    case "expired": "The sign-in expired."
+    case "revoked": "The access was taken back at the service."
+    case "denied_by_owner": "The access was refused in the last try."
+    case "more_access_needed": "The bot needs one more permission for this."
+    case "client_not_accepted", "issuer_changed": "The service does not accept this connection."
+    case "server_unreachable": "The service cannot be reached."
+    case "key_missing", "key_rejected": "The key for this account is missing or not accepted."
+    case "admin_must_approve": "An administrator has to allow this first."
+    case "setup_incomplete": "The set-up of this account is not finished."
+    case "host_permission": "Your Mac has to give a permission first."
+    default: "This account needs a new sign-in."
+    }
+  }
+}
+
+private struct AtTheMac: View {
+  let symbol: String
+  let what: Text
+  let why: Text
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.s) {
+      TileRow(symbol, title: what, line: why)
+      NoteLine(symbol: "desktopcomputer", text: Text("Finish this at your Mac"))
+    }
+  }
+}
+
+/// Something a bot would like to keep: a fact, a rule, a change of its own files.
+public enum ProposalModule: CardModule {
+  public static let kind = CardKind.proposal
+
+  public static func model(_ card: CardRecord) throws -> ProposalCard {
+    guard case .proposal(let body) = card.body else { throw WrongBody() }
+    return body
+  }
+
+  public static func actions(_ model: ProposalCard, _ status: CardStatus) -> [CardAction] {
+    func decide(_ decision: String, _ more: JSONObject = [:]) -> ActionEffect {
+      .now(
+        Mutation(
+          kind: .other, route: "POST /proposals/\(model.proposalId)/resolve",
+          body: more.merging(["decision": .string(decision)]) { $1 }),
+        orSign: decision == "accept"
+          ? .owner(
+            .proposal(
+              OwnerProposal(
+                expiresAt: 0, epoch: 0, deviceId: "", nonce: "", proposalId: model.proposalId,
+                diffDigest: sha256Hex(model.diff), confirmReplace: model.contradicts != nil)))
+          : nil)
+    }
+    let drop = CardAction(id: "drop", title: "Drop", effect: decide("reject"))
+    guard model.contradicts != nil else {
+      return [CardAction(id: "keep", title: "Keep", style: .main, effect: decide("accept")), drop]
+    }
+    // Replacing something that is believed today is a step of its own.
+    return [
+      CardAction(
+        id: "replace", title: "Replace", style: .main,
+        effect: decide("accept", ["confirmReplace": .bool(true)]),
+        confirm: "Replace what is believed now?"),
+      drop,
+    ]
+  }
+
+  public static func row(_ model: ProposalCard, _ context: CardContext) -> some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      if let line = model.oneLine, !line.isEmpty {
+        Text(MarkedText.attributed(line))
+      } else {
+        content(model)
+      }
+      if let old = model.contradicts {
+        NoteLine(symbol: "arrow.triangle.swap", text: Text("Now believed: \(old)"))
+      }
+    }
+  }
+
+  public static func detail(_ model: ProposalCard, _ context: CardContext) -> some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      if let line = model.oneLine, !line.isEmpty { Text(MarkedText.attributed(line)) }
+      content(model)
+      if let old = model.contradicts { FieldLine("Now believed", old) }
+    }
+  }
+
+  @MainActor
+  private static func content(_ model: ProposalCard) -> some View { DiffView(diff: model.diff) }
+}
+
+public enum NoticeModule: CardModule {
+  public static let kind = CardKind.notice
+  /// The answer to the notice of a new device (R-333), until the contract's list of actions names it.
+  static let notMe = "not_me"
+
+  public static func model(_ card: CardRecord) throws -> NoticeCard {
+    guard case .notice(let body) = card.body else { throw WrongBody() }
+    return body
+  }
+
+  public static func actions(_ model: NoticeCard, _ status: CardStatus) -> [CardAction] {
+    model.actions.compactMap { action in
+      // One tap, for it may be urgent. The daemon knows which device the card is about and revokes it.
+      if action.rawValue == notMe {
+        return CardAction(
+          id: "not_me", title: "This was not me", style: .destructive,
+          effect: .answer(CardAnswerBody(action: notMe)))
+      }
+      let title: LocalizedStringResource? =
+        switch action {
+        case .ack: "OK"
+        case .undo: "Undo"
+        case .keep: "Keep"
+        case .raise: "Raise"
+        case .open: "Open"
+        case .unknown: nil
+        }
+      return title.map {
+        CardAction(
+          id: action.rawValue, title: $0, style: action == .ack ? .main : .plain,
+          effect: .answer(CardAnswerBody(action: action.rawValue)))
+      }
+    }
+  }
+
+  public static func row(_ model: NoticeCard, _ context: CardContext) -> some View {
+    let look = look(model.code)
+    return HStack(alignment: .firstTextBaseline, spacing: Space.ten) {
+      Image(systemName: look.symbol).foregroundStyle(look.isUrgent ? Tint.danger : Tint.text2)
+        .accessibilityHidden(true)
+      Text(MarkedText.attributed(model.text)).fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  public static func detail(_ model: NoticeCard, _ context: CardContext) -> some View {
+    row(model, context)
+  }
+
+  private static func look(_ code: String) -> (symbol: String, isUrgent: Bool) {
+    if code.contains("audit") || code.contains("security") || code.contains("signature") {
+      return ("exclamationmark.triangle", true)
+    }
+    if code.contains("device") { return ("key", true) }
+    if code.contains("budget") || code.contains("limit") || code.contains("flood") {
+      return ("gauge.with.dots.needle.67percent", true)
+    }
+    return ("info.circle", false)
+  }
+}
