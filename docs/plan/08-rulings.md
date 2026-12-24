@@ -3897,8 +3897,8 @@ No tool has a parameter for the channel, no model output and no text from outsid
 own setting can lower its channel and never raise it. This function is the `PushGate` of L09b, grown; quiet hours,
 the daily cap and the hold `unread` of L19a are its rules and exist nowhere else. What he is waiting for passes
 with `asked`: approvals, questions of a run he started, drafts a run waits for, sign-ins, challenges, security
-alerts and reminders he worded. Those are counted in the log and are not held back by the budget; quiet hours hold
-them as L19's rule 26 says.
+alerts and reminders he worded. Those are counted in the log and keep the channel they had before: the budget does not
+hold them back, and quiet hours only as L19's rules 26 and 50 say.
 
 **R-438. Worth, urgency and the moment, worked out by code.**
 
@@ -4029,7 +4029,7 @@ a last day, 90 days by default, after which the reminder says once that it is st
 
 1. **Nag.** "Nag me until it is done" repeats the reminder at a distance he names, 30 minutes by default, at most
    12 times in his day and for at most 14 days, outside quiet hours unless he worded a time inside them. It stops
-   at Done or at `doneWhen`. A nag counts once against nothing: he asked for it. No bot can make one by itself.
+   at Done or at `doneWhen`. A nag does not count against the budget: he asked for it. No bot can make one by itself.
 2. **Snooze by talking.** A reply to the reminder in any words ("not now, after lunch", "Thursday", "when I am
    home") moves it: typed into the notification, said, or written in the thread. Code reads it first (R-445); the
    same typed form results. The three buttons of L19's card stay.
