@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { Shelf, UpdateMac } from '../support/update-lab.ts';
 import { tempRoot } from '../support/temp-store.ts';
@@ -12,7 +12,7 @@ test('update.back_auto: a build that does not start is left for the one before, 
   const mac = new UpdateMac(t, shelf);
   await mac.up();
   await mac.pair();
-  const main = join(tempRoot(t), 'broken.mjs');
+  const main = join(dirname(tempRoot(t)), 'broken.mjs');
   writeFileSync(main, 'process.exit(1);\n');
   mac.builds.set('1.1.0', { version: '1.1.0', main });
   const { entry } = shelf.put('1.1.0');

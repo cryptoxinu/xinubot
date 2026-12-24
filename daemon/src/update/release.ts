@@ -11,6 +11,7 @@ export const WHY = {
   no_provenance: 'Nothing proves that the download was built by the release workflow.',
   bad_signature: 'The download is not signed as a build of Xinu Bot, or it was changed.',
   not_newer: 'The download is not newer than what runs.',
+  macos_old: 'This version needs a newer macOS than the one on the Mac.',
   not_signed: 'Xinu Host did not find your signature on this build.',
   updater_missing: 'This Mac has no part that may put a new build in place.',
   disk_low: 'There is no room for the update and the copy of your data.',

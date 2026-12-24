@@ -22,7 +22,7 @@ test('update.signed_only: only the build that the owner has signed for is put in
   const { version, commit, sha256: digest } = entry;
   const release = { kind: 'release', version, commit, digest } as const;
   await assert.rejects(start(mac.phone.own(release, plain) as unknown as JsonObject), {
-    code: 'needs_approval',
+    code: 'bad_signature',
   });
   for (const change of [{ digest: 'ab'.repeat(32) }, { commit: 'ab'.repeat(20) }, { version: '1.2.0' }])
     await assert.rejects(mac.sign(entry, change), { code: 'approval_mismatch' });

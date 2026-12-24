@@ -90,7 +90,7 @@ export class Shelf {
     );
   }
   images(): number {
-    return this.web.asked.filter((a) => a.path.endsWith('.dmg')).length;
+    return this.web.asked.filter((a) => a.host !== 'github.com' && a.path.endsWith('.dmg')).length;
   }
   args(): string[] {
     return ['--web', String(this.web.port), '--ca', this.ca, '--proof', this.pub];
@@ -363,7 +363,7 @@ export class UpdateMac {
 
 /** A build whose database has one more table than the one of this tree. It is bundled once for a file of tests. */
 export async function newerSchema(t: TestContext, version: string, sick = false): Promise<Build> {
-  const outDir = join(tempRoot(t), 'newer');
+  const outDir = join(dirname(tempRoot(t)), 'newer');
   mkdirSync(outDir);
   await buildBundles({ kind: 'development', outDir });
   const migrations = join(outDir, 'migrations');

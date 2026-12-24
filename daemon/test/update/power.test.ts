@@ -62,6 +62,11 @@ test('update.power: a stop at every step ends with the build before or with the 
     await m.sign(entry);
     if (!inNew) await killed(m, point);
     await m.hostGoesOn(inNew ? { XINU_FAULT: `${point}:1` } : {});
+    // Xinu Host has called it good already, and starts it once more.
+    if (inNew) {
+      await killed(m, point);
+      await m.hostGoesOn();
+    }
     const placed = inNew || point === 'after_update_asked';
     const s = await m.rests('good', 'refused');
     assert.deepEqual([s.state?.state, s.current.version], placed ? ['good', '1.1.0'] : ['refused', '1.0.0']);

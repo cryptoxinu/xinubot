@@ -128,7 +128,7 @@ test('a run that does not end is stopped after two minutes, and what the owner w
   const n = await u.asNew();
   await isGood(n);
   assert.equal(metaOf(n, 'paused'), '0');
-  assert.match(String(n.rows("SELECT blocks FROM messages WHERE role = 'user'")[0]?.['blocks']), /Say it\./);
+  assert.match(String(n.rows("SELECT blocks FROM messages WHERE role = 'owner'")[0]?.['blocks']), /Say it\./);
 });
 
 test('two updates at once are one, and a pause of the owner in the middle of it stays', async (t) => {
