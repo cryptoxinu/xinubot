@@ -67,7 +67,7 @@ export async function fetchBoth(pair: Pair): Promise<Findings> {
       ],
     });
     const state = await i.ask(await i.thread('A page'), `Read ${url}`, 'It is about something.');
-    const told = /"tool_result".{0,400}/.exec(JSON.stringify(i.model.server.calls().at(-1)?.body))?.[0];
+    const told = /tool_result.{0,400}/.exec(i.model.server.calls().at(-1)?.body ?? '')?.[0];
     return state === 'succeeded' && i.web.hits('/about') === 1
       ? []
       : [`${i.id} did not read its page: ${state}, ${told ?? 'the tool did not run'}`];
