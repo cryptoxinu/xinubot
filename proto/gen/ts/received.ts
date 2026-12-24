@@ -845,6 +845,7 @@ export interface ModelPickerCard {
   current: string;
   options: PickerOption[];
   actions: ModelPickerAction[];
+  wish?: ModelRef;
   change?: ModelPickerChange;
 }
 
