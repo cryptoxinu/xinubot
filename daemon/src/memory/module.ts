@@ -85,6 +85,8 @@ const ENDED = new Set([
   ...['succeeded', 'nothing_to_do', 'failed', 'cancelled', 'outcome_unknown', 'out_of_budget'],
 ]);
 const REDO_MS = 7 * 86_400_000;
+/** A value that is found when the message comes is taken in the same transaction, and nobody has read it. */
+const AT_ONCE_MS = 1_000;
 
 /** What is worth knowing of all that the owner says, kept by itself and found again. */
 export function memoryModule(o: MemoryOptions): DaemonModule {
@@ -390,8 +392,26 @@ function build(h: Host, o: MemoryOptions) {
       .catch(failed('capture'))
       .finally(() => later(String(run['thread_id'])));
   }
+  /** What was kept of a message whose words the owner has given to the vault since ("Save this") goes for good. */
+  async function givenToVault(): Promise<void> {
+    const refs = store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT DISTINCT f.id FROM vault_takes v JOIN messages m ON m.id = v.source JOIN facts f ON f.source_msg = m.id
+           WHERE v.created_at > m.created_at + ?`,
+        )
+        .all([AT_ONCE_MS])
+        .map((f) => String(f['id'])),
+    );
+    if (refs.length === 0) return;
+    const purger = h.port('purger');
+    const gathered = await purger.gather(refs);
+    store().tx((t) => purger.begin(t, gathered, false));
+    await purger.resume();
+  }
   function saw(events: readonly EventRow[]): void {
     health.saw(events);
+    if (events.some((e) => e.type === 'vault.saved')) void givenToVault().catch(failed('vault'));
     for (const e of events) {
       const p = e.payload as {
         runId?: string;
@@ -425,6 +445,7 @@ function build(h: Host, o: MemoryOptions) {
       unfollow ??= s.onCommit(safely);
       await forgetter.redo();
       await capture().redoAnswers();
+      await givenToVault();
       if (!attempt.live()) return;
       s.tx((t) => {
         readFiles(t);

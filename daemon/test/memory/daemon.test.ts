@@ -54,6 +54,7 @@ const FINDS: Record<string, JsonObject> = {
     }),
   ),
   'maybe Porto': item({ predicate: 'trip', value: 'Porto', stance: 'guessed' }),
+  'herons at dawn': item({ subject: 'the harbour', predicate: 'saying', value: 'grey herons at dawn' }),
   'Lisbon in May': item({ predicate: 'trip', value: 'Lisbon in May', updates: row('Porto') }),
 };
 const reading = (seen: Seen): Turn => {
@@ -225,6 +226,45 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
   await tap(0);
   const settled = await dose('lisinopril');
   assert.deepEqual([settled.open, settled.lines.join().includes('5 mg')], [[false], false]);
+});
+
+test('daemon.vault: what goes to the vault is in no memory, also when the owner gives it there later', async (t) => {
+  const d = await withReader(t);
+  const memory = (): string =>
+    ['facts', 'chunks', 'recall_log', 'memory_audit', 'tombstones', 'recall_fts']
+      .map((table) => JSON.stringify(d.rows(`SELECT * FROM ${table}`)))
+      .join('\n');
+  await say(d, 'My Netflix login is sam@example.com / Trout77!x and I am saving for a boat.');
+  await say(d, 'Remember that my card is 4111 1111 1111 1111.');
+  await say(d, 'Remember that the door code is 48-21-07.');
+  assert.deepEqual(facts(d), ['a boat']);
+  assert.doesNotMatch(memory(), /Trout77|4111 1111|48-21-07/);
+  // The stand-in of the vault is only in the log of what was asked, as it stands in the message.
+  const texts = d.rows('SELECT value AS text FROM facts UNION ALL SELECT text FROM chunks');
+  assert.doesNotMatch(JSON.stringify(texts), /vault|sam@example/);
+  assert.ok(d.script.seen.every((s) => !/Trout77|4111 1111|48-21-07/.test(JSON.stringify(s))));
+
+  // Nothing in it looks like a secret, so memory keeps it, until the owner says that it is one.
+  await say(d, 'We have a saying about the harbour, grey herons at dawn.');
+  const saying = 'What is our saying about the harbour?';
+  assert.match(await say(d, saying), /"grey herons at dawn"/);
+  const [m] = d.rows("SELECT id FROM messages WHERE blocks LIKE '%a saying about the harbour, grey%'");
+  d.later(60_000);
+  await d.phone.change('POST', '/vault/save', { messageId: String(m?.['id']) });
+  await until('memory lets go of it', () => !/herons/.test(memory()));
+  await d.host.port('purger').idle();
+  assert.equal(await say(d, saying), '');
+  assert.deepEqual(facts(d), ['a boat']);
+  assert.match(await say(d, 'What am I saving for?'), /"a boat"/);
+
+  // "Don't keep that" of the vault is a purge of its own, and none that memory has to end.
+  const [item] = d.rows("SELECT id FROM vault_items WHERE title = 'Netflix'");
+  const id = String(item?.['id']);
+  await d.phone.change('POST', `/vault/items/${id}/forget`);
+  await d.host.port('purger').resume();
+  assert.doesNotMatch(d.lines.join(''), /purge\.waits/);
+  const lines = d.host.port('purger').entries();
+  assert.ok(lines.some((e) => e.kind === 'purge' && e.refs.join() === id));
 });
 
 test('daemon.routes: the memory sheet over the real gateway, from the first look to the purge', async (t) => {

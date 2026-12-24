@@ -63,7 +63,9 @@ test('memory.apart: no request of one space holds a word of the other, in either
     ]);
   const chats = Object.fromEntries(spaces.map((space) => [space, x.chat({ space })]));
   for (const space of spaces) {
-    x.put({ [`bots/primary/memory/${space}/MEMORY.md`]: `- The gate code word is ${canary[space].note}.\n` });
+    x.put({
+      [`bots/primary/memory/${space}/MEMORY.md`]: `- The sign at the gate says ${canary[space].note}.\n`,
+    });
     await x.tell(chats[space] ?? '', `The boiler is made by ${canary[space].said}.`);
     await x.tell(chats[space] ?? '', `We buy ${canary[space].kept} for the paint.`);
   }
@@ -210,8 +212,9 @@ test('vault.pointer and redactor.memory: a secret that the owner tells reaches n
     item({ predicate: 'passport', value: 'in the vault, expires in May', sensitive: true }),
   ];
   const thread = x.chat();
-  await x.tell(thread, `Remember that my card is ${secrets[0] ?? ''}.`);
-  await x.tell(thread, `Remember that the password: ${secrets[1] ?? ''}`);
+  // Past the vault, the store itself takes no message with a card or a password (the way through it: `daemon.vault`).
+  for (const text of [`my card is ${secrets[0] ?? ''}.`, `the password: ${secrets[1] ?? ''}`])
+    await assert.rejects(x.tell(thread, `Remember that ${text}`), /belongs in the vault/);
   await x.tell(thread, `Remember that the door code is ${secrets[2] ?? ''}`);
   await x.tell(thread, 'My passport is in the vault, expires in May.');
   await x.wait(MINUTE);
@@ -234,7 +237,7 @@ test('vault.pointer and redactor.memory: a secret that the owner tells reaches n
   assert.match(x.recalled(), /"in the vault, expires in May"/);
 });
 
-test('secret.not_kept: a code, a password or a key in any words stays out, and the bot is told to say so once', async (t) => {
+test('secret.not_kept: a code, a password or a key that the vault did not take, in any words, stays out all the same', async (t) => {
   const x = await memoryStart(t);
   const secrets: [string, string][] = [
     ...([
@@ -260,9 +263,7 @@ test('secret.not_kept: a code, a password or a key in any words stays out, and t
     }),
   ];
   const thread = x.chat();
-  for (const [text] of secrets) {
-    assert.match(await x.tell(thread, text), /<captured>not kept: [^<]*<\/captured>/, text);
-  }
+  for (const [text] of secrets) await x.tell(thread, text);
   await x.wait(20 * MINUTE);
   for (const table of ['facts', 'chunks', 'memory_audit', 'recall_log', 'proposals']) {
     const rows = JSON.stringify(x.store.readTx((r) => r.prepare(`SELECT * FROM ${table}`).all()));
@@ -277,7 +278,7 @@ test('secret.not_kept: a code, a password or a key in any words stays out, and t
   x.writer = (said) => [
     item({ subject: 'lease', predicate: 'rent', value: said.includes('lease') ? '4471 euros' : '' }),
   ];
-  assert.ok(!(await x.tell(x.chat(), 'The lease is 4471 euros.')).includes('not kept'));
+  await x.tell(x.chat(), 'The lease is 4471 euros.');
   assert.equal(x.rows().at(-1)?.value, '4471 euros');
 });
 

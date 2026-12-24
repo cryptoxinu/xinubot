@@ -220,6 +220,13 @@ CREATE TRIGGER messages_due AFTER INSERT ON messages
 BEGIN INSERT INTO memory_due (message_id, thread_id, created_at) VALUES (NEW.id, NEW.thread_id, NEW.created_at); END;
 CREATE TRIGGER messages_not_due AFTER DELETE ON messages
 BEGIN DELETE FROM memory_due WHERE message_id = OLD.id; END;
+-- A message that says something else from here on, as "Save this" gives its words to the vault: what was made of them by
+-- code goes with them. A round is made again from what the message says now.
+CREATE TRIGGER messages_reworded AFTER UPDATE OF blocks ON messages WHEN NEW.blocks <> OLD.blocks AND OLD.run_id IS NOT NULL
+BEGIN
+  DELETE FROM chunks WHERE kind = 'round' AND file_sha = OLD.run_id;
+  UPDATE recall_log SET query = '' WHERE run_id = OLD.run_id;
+END;
 -- "Switch to the other model", answered by code: a command that is done, and nothing to remember.
 CREATE TRIGGER messages_handled AFTER UPDATE OF handled_by ON runs WHEN NEW.handled_by IS NOT NULL
 BEGIN DELETE FROM memory_due WHERE message_id IN (SELECT id FROM messages WHERE run_id = NEW.id); END;

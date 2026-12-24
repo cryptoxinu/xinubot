@@ -11,7 +11,7 @@ const without = (text: string, what: RegExp): string => text.replace(what, (m) =
 
 /**
  * What the owner typed or spoke in a message, with spaces where other hands wrote: what was pasted or quoted, code,
- * mail that was forwarded. So a place in it is the same place in the texts of the message, joined by line ends.
+ * mail that was forwarded; and where something is in the vault, or was put back out of it, which is no less a secret. So a place in it is the same place in the texts of the message, joined by line ends.
  */
 export function ownWords(blocks: readonly MessageBlock[]): string {
   return blocks
