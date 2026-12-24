@@ -5,16 +5,20 @@ import XinuProtocol
 public struct HealthRow: Sendable, Equatable, Identifiable {
   public enum Weight: Int, Sendable { case fine, notice, fault, critical }
   public let component: String
+  /// Its name, where the sentence alone does not say what it is about.
+  public let title: String?
   public let state: String
   public let sentence: String
   public let weight: Weight
   public let id: String
   /// `key` tells apart rows of one component.
   public init(
-    _ component: String, _ state: String, _ sentence: String, _ weight: Weight, key: String = ""
+    _ component: String, _ state: String, _ sentence: String, _ weight: Weight, key: String = "",
+    title: String? = nil
   ) {
     id = key.isEmpty ? component : "\(component) \(key)"
     self.component = component
+    self.title = title
     self.state = state
     self.sentence = sentence
     self.weight = weight
@@ -115,7 +119,8 @@ public func healthRows(_ i: HealthInputs) -> [HealthRow] {
         key: "\(row.kind) \(row.name)"))
   }
   rows += i.dates.notKnown.map { .init("dates.\($0)", "not_known", "\($0): not known.", .notice) }
-  rows += i.reported.map(reportedRow)
+  // Several may have one name, or that of a row above.
+  rows += i.reported.enumerated().map { reportedRow($1, key: "reported \($0)") }
   return rows
 }
 
@@ -211,11 +216,16 @@ private func postureRow(_ finding: PostureFinding) -> HealthRow? {
     "posture.\(finding.check)", finding.state.rawValue, finding.sentence, weight)
 }
 
-private func reportedRow(_ row: HealthComponent) -> HealthRow {
+/// Also one that a later part of the daemon adds: it brings its title and its sentence, and nothing here has to know it.
+private func reportedRow(_ row: HealthComponent, key: String) -> HealthRow {
+  let title = row.title.map { plainText($0).trimmingCharacters(in: .whitespaces) }.flatMap {
+    $0.isEmpty ? nil : $0
+  }
+  let state = row.state.replacing("_", with: " ")
   let weight: HealthRow.Weight =
     switch row.state {
     case "ok": .fine
-    case "starting": .notice
+    case "starting", "unknown", "not_known": .notice
     case "broken": .critical
     default: .fault
     }
@@ -225,10 +235,10 @@ private func reportedRow(_ row: HealthComponent) -> HealthRow {
       switch (row.component, row.state) {
       case ("disk", "low"): "The disk is nearly full. No new work starts."
       case ("audit", "broken"): "The record of actions does not check."
-      default: "\(row.component): \(row.state.replacing("_", with: " "))"
+      default: title == nil ? "\(row.component): \(state)" : state
       }
     }()
-  return .init(row.component, row.state, sentence, weight)
+  return .init(row.component, row.state, sentence, weight, key: key, title: title)
 }
 
 public func namespaceTitle(_ name: String) -> String {

@@ -130,6 +130,31 @@ private func findings(
     #expect(row?.sentence.contains("waits for your login") == true)
   }
 
+  /// A later daemon names things that this app has never heard of.
+  @Test func rowsThatAreNotKnownHereAreDrawn() {
+    var inputs = HealthInputs()
+    inputs.reported = [
+      .init(
+        component: "host.lid", title: "Lid", state: "closed_asleep",
+        detail: "The Mac sleeps with its lid closed."),
+      .init(component: "host.power", title: "Power", state: "on_battery"),
+      .init(component: "host.sleep", title: "\n", state: "unknown"),
+      .init(component: "host.power", state: "ok"),
+      // The name of a row of this app's own.
+      .init(component: "daemon", title: "Other", state: "ok"),
+    ]
+    let rows = healthRows(inputs)
+    let shown = rows.suffix(5)
+    #expect(shown.map(\.title) == ["Lid", "Power", nil, nil, "Other"])
+    #expect(
+      shown.map(\.sentence) == [
+        "The Mac sleeps with its lid closed.", "on battery", "host.sleep: unknown",
+        "host.power: ok", "ok",
+      ])
+    #expect(shown.map(\.weight) == [.fault, .fault, .notice, .fine, .fine])
+    #expect(Set(rows.map(\.id)).count == rows.count)
+  }
+
   @Test func aNumberFromACommandThatFailedSaysNothing() async {
     for text in ["1\n", "0\n"] {
       let commands = FakeCommands()

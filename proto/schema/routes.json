@@ -1204,8 +1204,9 @@
       "required": ["component", "state"],
       "properties": {
         "component": { "type": "string" },
+        "title": { "type": "string", "description": "Its name for the owner, for a component that the app may not know." },
         "state": { "type": "string" },
-        "detail": { "type": "string" }
+        "detail": { "type": "string", "description": "One sentence for the owner." }
       }
     },
     "HealthAnswer": {

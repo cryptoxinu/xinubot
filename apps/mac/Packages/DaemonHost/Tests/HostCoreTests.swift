@@ -204,6 +204,20 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     b.kill()
   }
 
+  @Test func aPauseBeforeAPlannedStopSaysWhenTheMacIsBack() async throws {
+    let log = Lines()
+    let b = try Bench(daemon(missing: "nothing", ["daemon.pause": #"{"ok":true}"#], log))
+    await b.core.begin()
+    await b.running()
+    #expect(await b.core.pause() == .paused)
+    // What the daemon says to its log arrives apart from its answer.
+    await until { log.text.contains("daemon.pause") }
+    #expect(!log.text.contains("expectedBackAt"))
+    #expect(await b.core.pause(expectedBackAt: Date(timeIntervalSince1970: 1000)) == .paused)
+    await until { log.text.contains(#""expectedBackAt":1000000"#) }
+    b.kill()
+  }
+
   @Test func aRevocationWaitsUntilTheDaemonHasSaidThatItKnows() async throws {
     // It misses the first time, as one that falls at that moment does.
     let log = Lines()

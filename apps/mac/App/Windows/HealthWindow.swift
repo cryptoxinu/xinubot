@@ -117,8 +117,10 @@ struct HealthLine: View {
 
   var body: some View {
     Label {
+      if let title = row.title { Text(title) }
       // Selectable, as one of them holds a command to copy.
-      Text(row.sentence).textSelection(.enabled)
+      Text(row.sentence).foregroundStyle(row.title == nil ? .primary : .secondary)
+        .textSelection(.enabled)
     } icon: {
       Image(systemName: symbol).foregroundStyle(colour).accessibilityLabel(word)
     }

@@ -280,12 +280,14 @@ public final class HostCore: Sendable {
       pendingRevocations: service.enrolment.pendingRevocations)
   }
 
-  /// Says "paused" only on the daemon's word.
-  public func pause() async -> PauseAnswer {
+  /// Says "paused" only on the daemon's word. `expectedBackAt` is of a pause before a planned stop: when the Mac is
+  /// expected back.
+  public func pause(expectedBackAt: Date? = nil) async -> PauseAnswer {
     guard let daemon = try? daemon() else { return .noAnswer }
+    let params = PauseParams(expectedBackAt: expectedBackAt?.millis)
     do {
       let done: Done = try await within(seconds: Self.pausePatience, parts.clock) {
-        try await daemon.call(.daemonPause, Nothing())
+        try await daemon.call(.daemonPause, params)
       }
       return done.ok ? .paused : .refused("Xinu Bot did not pause.")
     } catch let failure as HelperFailure where ![.timeout, .outcomeUnknown].contains(failure.code) {

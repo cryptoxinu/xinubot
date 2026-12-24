@@ -1853,6 +1853,7 @@ export interface PriceRequest {
 
 export interface HealthComponent {
   component: string;
+  title?: string;
   state: string;
   detail?: string;
 }
@@ -2460,6 +2461,10 @@ export interface PairingBegun {
   expiresAt: Millis;
 }
 
+export interface PauseParams {
+  expectedBackAt?: Millis;
+}
+
 export interface PairingCancelParams {
   pairingId: PairingId;
 }
@@ -2827,7 +2832,7 @@ export interface HelperParams {
   "daemon.pairing_offer": PairingOfferParams;
   "daemon.oauth_start": HostOAuthStartParams;
   "daemon.oauth_finish": HostOAuthFinishParams;
-  "daemon.pause": Nothing;
+  "daemon.pause": PauseParams;
   "daemon.resume": Nothing;
   "daemon.device_list": Nothing;
   "daemon.device_revoke": DeviceParams;

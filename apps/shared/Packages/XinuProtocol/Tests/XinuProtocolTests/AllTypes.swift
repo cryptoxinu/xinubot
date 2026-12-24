@@ -418,6 +418,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "NodeNamespace": NodeNamespace.self,
   "NodeCapabilities": NodeCapabilities.self,
   "PairingBegun": PairingBegun.self,
+  "PauseParams": PauseParams.self,
   "PairingCancelParams": PairingCancelParams.self,
   "PairingConfirmParams": PairingConfirmParams.self,
   "PairingConfirmed": PairingConfirmed.self,

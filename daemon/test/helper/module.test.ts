@@ -249,7 +249,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
       h.provide('pairing', pairing);
       h.provide('engine', {
         ...{ notify: no, steer: no, cancel: no, stopsRun: no },
-        pause: (by) => Promise.resolve(void done.push(`pause ${by}`)),
+        pause: (by, back) => Promise.resolve(void done.push(`pause ${by} ${back ?? '-'}`)),
         resume: (by) => Promise.resolve(void done.push(`resume ${by}`)),
       });
     },
@@ -267,10 +267,11 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
   await helper.call('daemon.pairing_confirm', { pairingId: 'offer-3' });
   await helper.call('daemon.pairing_cancel', { pairingId: 'code-1' });
   await helper.call('daemon.pause', {});
+  await helper.call('daemon.pause', { expectedBackAt: 1000 });
   await helper.call('daemon.resume', {});
   assert.deepEqual(done, [
     ...['yes code-1 k', 'cancel offer-1', 'offer offer-2 tag', 'offer offer-3 declined'],
-    ...['cancel code-1', 'pause host', 'resume host'],
+    ...['cancel code-1', 'pause host -', 'pause host 1000', 'resume host'],
   ]);
   await assert.rejects(helper.call('daemon.device_list', {}), codeIs('unsupported'));
   await assert.rejects(helper.call('daemon.loss_list', {}), codeIs('unsupported'));

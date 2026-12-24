@@ -36,7 +36,8 @@ export interface EngineControl {
   cancel(runId: string, by: string): void;
   /** The run that this owner message stops, if it does. */
   stopsRun(threadId: string, blocks: MessageBlock[]): string | null;
-  pause(by: string): Promise<void>;
+  /** `expectedBackAt`: when the Mac is expected back, where the pause comes before a planned stop (R-343). */
+  pause(by: string, expectedBackAt?: number): Promise<void>;
   resume(by: string): Promise<void>;
 }
 

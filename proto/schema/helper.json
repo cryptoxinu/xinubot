@@ -864,6 +864,16 @@
         "expiresAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "PauseParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "expectedBackAt": {
+          "description": "When the Mac is expected back, where the pause comes before a planned stop.",
+          "$ref": "common.json#/$defs/Millis"
+        }
+      }
+    },
     "PairingCancelParams": {
       "type": "object",
       "additionalProperties": false,
@@ -1344,7 +1354,7 @@
       "params": { "$ref": "#/$defs/HostOAuthFinishParams" },
       "result": { "$ref": "routes.json#/$defs/SignInAnswer" }
     },
-    "daemon.pause": { "from": "helper", "changes": true, "params": { "$ref": "#/$defs/Nothing" }, "result": { "$ref": "#/$defs/Done" } },
+    "daemon.pause": { "from": "helper", "changes": true, "params": { "$ref": "#/$defs/PauseParams" }, "result": { "$ref": "#/$defs/Done" } },
     "daemon.resume": { "from": "helper", "changes": true, "params": { "$ref": "#/$defs/Nothing" }, "result": { "$ref": "#/$defs/Done" } },
     "daemon.device_list": {
       "from": "helper",

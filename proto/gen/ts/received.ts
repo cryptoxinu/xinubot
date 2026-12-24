@@ -1549,6 +1549,7 @@ export interface PriceRequest {
 
 export interface HealthComponent {
   component: string;
+  title?: string;
   state: string;
   detail?: string;
 }
@@ -2156,6 +2157,10 @@ export interface PairingBegun {
   expiresAt: Millis;
 }
 
+export interface PauseParams {
+  expectedBackAt?: Millis;
+}
+
 export interface PairingCancelParams {
   pairingId: PairingId;
 }
@@ -2707,6 +2712,7 @@ export interface ReceivedTypes {
   "NodeNamespace": NodeNamespace;
   "NodeCapabilities": NodeCapabilities;
   "PairingBegun": PairingBegun;
+  "PauseParams": PauseParams;
   "PairingCancelParams": PairingCancelParams;
   "PairingConfirmParams": PairingConfirmParams;
   "PairingConfirmed": PairingConfirmed;

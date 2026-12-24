@@ -292,8 +292,8 @@ function answer(
       : await pairing.hostSaidYes(pairingId, keyId);
     return { state };
   });
-  client.handle('daemon.pause', async () => {
-    await need('engine').pause(by);
+  client.handle('daemon.pause', async ({ expectedBackAt }) => {
+    await need('engine').pause(by, expectedBackAt);
     return { ok: true };
   });
   client.handle('daemon.resume', async () => {

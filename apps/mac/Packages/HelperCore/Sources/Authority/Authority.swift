@@ -266,5 +266,5 @@ func switchedOff(_ namespace: String) -> HelperFailure {
 }
 
 extension Date {
-  var millis: Int { Int((timeIntervalSince1970 * 1000).rounded()) }
+  public var millis: Int { Int((timeIntervalSince1970 * 1000).rounded()) }
 }

@@ -1502,6 +1502,14 @@ public struct PairingBegun: Codable, Sendable, Equatable {
   }
 }
 
+public struct PauseParams: Codable, Sendable, Equatable {
+  public var expectedBackAt: Millis?
+
+  public init(expectedBackAt: Millis? = nil) {
+    self.expectedBackAt = expectedBackAt
+  }
+}
+
 public struct PairingCancelParams: Codable, Sendable, Equatable {
   public var pairingId: PairingId
 
