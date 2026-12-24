@@ -1,0 +1,296 @@
+import Foundation
+import Look
+import SwiftUI
+import Testing
+import XinuCompat
+import XinuDemo
+import XinuProtocol
+import XinuStore
+import XinuSync
+import XinuVaultBox
+
+@testable import XinuFeatures
+
+private func name(_ slug: Slug) -> String { slug.capitalized }
+private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https://\(host)")) }
+
+/// The words that say what bots may do (`choice.starts_ask`, rule 18), and the sums of a card (`card.figures`).
+@Suite struct VaultWordsTests {
+  private static let now = Date(timeIntervalSince1970: 1_798_800_000)
+
+  private func says(
+    _ kind: VaultKind, _ choice: VaultChoice, _ places: [VaultPlace] = [site("netflix.example")],
+    bots: [Slug] = ["mara"], limit: CardLimit? = nil
+  ) -> String {
+    VaultWords.plain(
+      VaultWords.sentence(
+        kind,
+        VaultWish(
+          choice: choice, places: places, everyBot: bots.isEmpty, bots: bots, limit: limit),
+        name: name))
+  }
+
+  @Test func theSentenceIsMadeOfTheItem() {
+    #expect(says(.login, .always) == "Mara can sign in at netflix.example without asking.")
+    #expect(says(.login, .ask) == "Mara asks each time.")
+    #expect(says(.login, .never) == "Only you can open this. Bots can't use it.")
+    let kim = VaultPlace.person(PersonPlace(account: "acc_1", handle: "Kim"))
+    #expect(says(.identity, .always, [kim]) == "Mara can send it to Kim without asking.")
+    let limit = CardLimit(perPurchase: 10_000, currency: "EUR")
+    #expect(
+      says(.card, .always, [site("shop.example")], limit: limit)
+        == "Mara can pay up to \(VaultWords.money(10_000, "EUR")) at shop.example without asking.")
+  }
+
+  @Test func severalAreNamedAndCounted() {
+    let three = ["mara", "poppy", "post"]
+    #expect(says(.login, .ask, bots: three) == "Mara and 2 others ask each time.")
+    #expect(says(.login, .ask, bots: ["mara", "post"]) == "Mara and 1 other ask each time.")
+    #expect(says(.login, .ask, bots: []) == "Every bot asks each time.")
+    #expect(
+      says(.login, .always, [site("a.example"), site("b.example"), site("c.example")], bots: [])
+        == "Every bot can sign in at a.example and 2 others without asking.")
+  }
+
+  /// No kind lacks "Always", each starts at "Ask me", and no line reads "Always for this".
+  @Test(arguments: VaultKind.known) func everyKindHasAllThree(kind: VaultKind) {
+    for choice in VaultWords.choices {
+      #expect(!says(kind, choice).isEmpty)
+      #expect(!says(kind, choice).contains("Always for this"))
+    }
+    #expect(says(kind, .always).hasSuffix("without asking."))
+    #expect(!VaultWords.fields(kind).isEmpty && VaultWords.kind(kind) != "Something else")
+  }
+
+  @Test func whatCanCostSomethingIsSaid() {
+    let items = DemoVault.items(now: Self.now)
+    #expect(items.filter { VaultWords.risk($0) != nil }.map(\.title) == ["Visa", "Northbank"])
+    var mail = items[0]
+    mail.places = [site("accounts.google.com")]
+    #expect(VaultWords.risk(mail) != nil)
+    mail.places = [site("notgoogle.com")]
+    #expect(VaultWords.risk(mail) == nil)
+  }
+
+  /// `card.figures`
+  @Test func theMonthIsTheSumOfItsRows() {
+    func use(_ days: Double, _ end: VaultUseEnd, _ amount: Int?, _ currency: String = "EUR")
+      -> VaultUse
+    {
+      VaultUse(
+        at: (Self.now - days * 86_400).millis, bot: "mara", place: "shop.example", end: end,
+        amount: amount, currency: amount == nil ? nil : currency)
+    }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    // The first of January 2027 at 10:40.
+    let log = [
+      use(0, .done, 1250), use(0.1, .pending, 800), use(0.2, .notPaid, 9900),
+      use(0.3, .failed, 100), use(0.4, .done, 300, "USD"), use(2, .done, 7700),
+    ]
+    let month = VaultWords.month(log, now: Self.now, calendar: calendar)
+    #expect(month.count == 5)
+    #expect(
+      VaultWords.thisMonth(log, now: Self.now, calendar: calendar)
+        == [VaultWords.money(2050, "EUR"), VaultWords.money(300, "USD")])
+    #expect(VaultWords.end(use(0, .notPaid, 9900)) == "Not paid")
+  }
+
+  @Test func limitsAreInTheMoneyOfTheRegion() {
+    let limit = VaultWords.firstLimit("EUR")
+    #expect([limit.perPurchase, limit.perMonth] == [10_000, 50_000])
+    #expect(VaultWords.unit("JPY") == 1 && VaultWords.unit("KWD") == 1000)
+    #expect(VaultWords.limit(nil) == "any amount")
+    #expect(VaultWords.limit(CardLimit(currency: "EUR")) == "any amount")
+  }
+
+  @Test func aCardNumberReadsInFours() {
+    #expect(
+      VaultWords.grouped("number", .card, "4000123456789010") == "4000 1234 5678 9010")
+    #expect(VaultWords.grouped("number", .card, "4000 1234-5") == "4000 1234 5")
+    #expect(VaultWords.grouped("number", .bank, "0012347700") == "0012347700")
+  }
+
+  @Test func aPlaceIsASite() {
+    #expect(VaultWords.origin(" Shop.example/basket ") == "https://shop.example")
+    #expect(VaultWords.origin("http://shop.example:8443/x") == "https://shop.example:8443")
+    for text in ["", "shop", "sam@shop.example", "ftp://shop.example", "shop example", ".example"] {
+      #expect(VaultWords.origin(text) == nil, "\(text)")
+    }
+  }
+
+  /// `copy.expires`, and the times of a value.
+  @Test func theTimesAreThoseOfTheRules() {
+    #expect(ShownValues.copyTime == .seconds(60) && Typed.patience == .seconds(120))
+    #expect(VaultDesk.usualTime == 60 && VaultDesk.times == [15, 30, 60, 120])
+    #expect(ShowTime.seconds(100_000) == 60 && ShowTime.seconds(15) == 15)
+  }
+
+  /// `show.pictures`: where the system can still take a picture of a value, the screen says so.
+  @Test func thePageSaysWherePicturesShowIt() {
+    #expect(VaultWords.pictures([]) == nil)
+    #expect(VaultWords.pictures([.sharing]) != nil)
+  }
+}
+
+@Suite struct TypedTests {
+  @Test func onlyWhatWasTypedGoes() {
+    let fields = VaultWords.fields(.login)
+    var typed = Typed()
+    typed["user"] = " sam "
+    #expect(!typed.hasSecret(fields))
+    typed["password"] = "Heron#Mast77"
+    typed["seed"] = "  "
+    #expect(typed.hasSecret(fields))
+    #expect(typed.given(fields).map(\.name) == ["user", "password"])
+    #expect(typed.given(fields).first?.value == "sam")
+    typed.forget()
+    #expect(typed.isEmpty)
+  }
+}
+
+/// The control from the first tap until the choice holds, on a whole app with the invented daemon.
+@MainActor @Suite struct ChooserTests {
+  private func open() async throws -> (Demo, Workspace) {
+    let demo = try await Demo(.empty)
+    try await DemoVault(demo.daemon).fill()
+    await demo.client.start()
+    guard case .open(let workspace) = demo.client.phase else { throw CancellationError() }
+    try await eventually { workspace.secrets.content.items.count == 7 }
+    return (demo, workspace)
+  }
+
+  private func eventually(_ holds: () async -> Bool) async throws {
+    for _ in 0..<2000 {
+      if await holds() { return }
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    Issue.record("waited in vain")
+  }
+
+  private func prompts(_ demo: Demo) -> [String] { demo.vault.state.withLock { $0.prompts } }
+
+  @Test func moreForBotsWaitsForTheOwner() async throws {
+    let (demo, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    let cinema = DemoVault.id(2)
+    let chooser = Chooser(cinema, desk: desk, name: name)
+    chooser.pick(.always)
+    // Nothing is signed by looking.
+    #expect(chooser.asks && chooser.shown.choice == .always)
+    #expect(prompts(demo).isEmpty && desk.item(cinema)?.choice == .ask)
+    chooser.back()
+    #expect(!chooser.asks && chooser.shown.choice == .ask)
+
+    chooser.pick(.always)
+    demo.vault.state.withLock { $0.nextPrompt = .cancel }
+    chooser.allow()
+    try await eventually { !chooser.isBusy }
+    #expect(chooser.asks && chooser.problem == nil && desk.item(cinema)?.choice == .ask)
+    chooser.allow()
+    try await eventually { desk.item(cinema)?.choice == .always }
+    try await eventually { !chooser.asks }
+    #expect(prompts(demo).last == "Every bot can sign in at cinema.example without asking.")
+
+    chooser.pick(.never)
+    try await eventually { desk.item(cinema)?.choice == .never }
+    #expect(await !demo.daemon.openToTheMac.contains(cinema))
+    #expect(prompts(demo).count == 2)
+    await demo.client.wipe()
+  }
+
+  /// "Always" names a place, a card starts with its limits, and what can cost money is said while it is picked.
+  @Test func aCardStartsWithLimits() async throws {
+    let (demo, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    let bank = Chooser(DemoVault.id(4), desk: desk, name: name)
+    bank.pick(.always)
+    #expect(bank.asks && !bank.canAllow && bank.risk != nil)
+    var wish = bank.shown
+    wish.places = [site("bank.example")]
+    bank.change(wish)
+    #expect(bank.canAllow)
+
+    let card = Chooser(DemoVault.id(3), desk: desk, name: name)
+    #expect(!card.asks && card.risk != nil && card.parts.count == 6)
+    var less = card.shown
+    less.limit?.perPurchase = 5_000
+    card.change(less)
+    try await eventually { desk.item(DemoVault.id(3))?.limit?.perPurchase == 5_000 }
+    #expect(prompts(demo).isEmpty)
+    var more = card.shown
+    more.limit?.perPurchase = nil
+    card.change(more)
+    #expect(card.asks)
+    await demo.client.wipe()
+  }
+}
+
+/// `screens.states`: the pages beside their pictures. A field, a menu and a scrolled page cannot be drawn this way, so
+/// those are looked at in the running app.
+@MainActor @Suite struct VaultPictures {
+  private static let now = Date(timeIntervalSince1970: 1_798_800_000)
+  nonisolated private static let sizes: [DynamicTypeSize] =
+    Size.target == Size.touch ? [.large, .accessibility5] : [.large]
+
+  private func expectAlike(_ name: String, _ size: DynamicTypeSize, _ view: some View) {
+    let problems = LookPicture.check(
+      view, "vault-\(name)-\(size == .large ? "usual" : "largest")", size: size)
+    #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
+  }
+
+  private func rows(
+    _ items: [VaultItem], _ state: VaultRows.Reading = .read, search: String = ""
+  ) -> some View {
+    var content = VaultContent()
+    content.items = items
+    return VaultRows(
+      content: content, state: state, search: search, selected: nil, open: { _ in }, add: {},
+      again: {})
+  }
+
+  private var items: [VaultItem] {
+    var items = DemoVault.items(now: Self.now)
+    items[1].title = "The very long name of a cinema beside the old harbour, 60 let"
+    items[1].hint.user = String(repeating: "a-rather-long-address.", count: 5) + "example"
+    return items
+  }
+
+  @Test(arguments: Self.sizes) func list(size: DynamicTypeSize) {
+    expectAlike("list", size, rows(items))
+  }
+
+  @Test(arguments: Self.sizes) func listWithout(size: DynamicTypeSize) {
+    expectAlike("empty", size, rows([]))
+    expectAlike("offline", size, rows([], .outOfReach))
+    expectAlike("error", size, rows([], .failed))
+  }
+
+  @Test(arguments: Self.sizes) func value(size: DynamicTypeSize) throws {
+    let item = try #require(items.first { $0.kind == .card })
+    let shown = ShownItem(
+      id: item.id,
+      fields: [
+        VaultFieldBytes(
+          name: "number", secret: true, value: SecretBytes(copying: "4000123456789010".utf8))
+      ], until: Self.now + 41, seconds: 60)
+    expectAlike(
+      "shown", size,
+      ShownValues(shown: shown, item: item, now: Self.now).frame(height: Size.emptyLift * 3))
+  }
+
+  /// Five hundred items are found at once and drawn as they come into sight.
+  @Test func manyItems() {
+    let one = items[0]
+    let many = (0..<500).map { index in
+      var item = one
+      item.id = "itm_\(index)"
+      item.title = "Item \(index)"
+      return item
+    }
+    let clock = ContinuousClock()
+    let time = clock.measure { _ = many.filter { VaultWords.matches($0, "item 499") } }
+    #expect(many.count { VaultWords.matches($0, "item 499") } == 1)
+    #expect(time < .milliseconds(500))
+  }
+}

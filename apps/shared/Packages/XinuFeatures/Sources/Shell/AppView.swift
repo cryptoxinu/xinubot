@@ -46,7 +46,7 @@ public struct AppView: View {
       WelcomeScreen(wasRevoked: client.wasRevoked) { client.beginPairing(.first) }
     case .locked: LockScreen { Task { await client.unlock() } }
     case .open(let workspace):
-      WorkspaceView(workspace: workspace).environment(client)
+      WorkspaceView(workspace: workspace).environment(client).environment(workspace.secrets)
         .id(ObjectIdentifier(workspace))
     case .broken:
       Steps {
@@ -127,6 +127,7 @@ struct WorkspaceView: View {
     .task { await roster.follow() }
     .task { await stage.listen(to: workspace.notices) }
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
+    .modifier(ShowLayer(workspace: workspace))
   }
 
   /// Bots and talk side by side.

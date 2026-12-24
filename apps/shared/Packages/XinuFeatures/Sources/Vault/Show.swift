@@ -1,0 +1,171 @@
+import Look
+import SwiftUI
+import XinuCompat
+import XinuProtocol
+import XinuSync
+
+/// One item, open for a short while. It covers everything else, and it is gone with the app from the front.
+struct ShowPage: View {
+  let shown: ShownItem
+  let item: VaultItem?
+  let now: () -> Date
+  let hide: () -> Void
+
+  var body: some View {
+    TimelineView(.periodic(from: .now, by: 1)) { _ in
+      ShownValues(shown: shown, item: item, now: now())
+    }
+    .safeAreaBar(edge: .top, spacing: 0) {
+      HeaderBar {
+        RoundButton("Hide", "xmark", id: "show.hide", action: hide)
+      }
+    }
+    .background(Tint.canvas.ignoresSafeArea())
+    .accessibilityElement(children: .contain).accessibilityIdentifier("show")
+    .accessibilityAction(.escape, hide)
+  }
+}
+
+/// The values in large letters, how long they stay, and "Copy".
+struct ShownValues: View {
+  let shown: ShownItem
+  let item: VaultItem?
+  let now: Date
+  @State private var showsSeed = false
+  @State private var copied: String?
+  @AppStorage("vault.pictures.said") private var saidPictures = false
+  @State private var saysPictures = false
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  private struct Value: Identifiable {
+    let id: String
+    let name: String
+    let text: String
+    /// What the large letters are when they are not the value itself.
+    var drawn: String?
+  }
+
+  var body: some View {
+    let values = values
+    let left = max(0, Int(shown.until.timeIntervalSince(now).rounded(.up)))
+    VStack(spacing: Space.xl) {
+      Spacer(minLength: 0)
+      if let item {
+        Text(verbatim: item.title).exactly().font(Letters.message.medium)
+          .foregroundStyle(Tint.text2).accessibilityAddTraits(.isHeader)
+      }
+      ViewThatFits(in: .vertical) {
+        list(values)
+        ScrollView { list(values) }
+      }
+      VStack(spacing: Space.ten) {
+        ProgressBar(Double(left) / Double(max(1, shown.seconds))).frame(width: Size.tableColumn)
+          .accessibilityHidden(true)
+        Text("Hides in \(left) seconds").font(Letters.small).monospacedDigit()
+          .foregroundStyle(Tint.text2).accessibilityIdentifier("show.left")
+      }
+      Spacer(minLength: 0)
+      VStack(spacing: Space.m) {
+        if values.count == 1, let value = values.first {
+          Pill(size: .large, id: "show.copy") {
+            copy(value)
+          } words: {
+            Text(copied == value.id ? "Copied" : "Copy")
+          }
+        }
+        Text("Only you can see this.").font(Letters.small).foregroundStyle(Tint.text2)
+        if saysPictures, let words = VaultWords.pictures() {
+          Text(verbatim: words).font(Letters.small).foregroundStyle(Tint.text2)
+            .accessibilityIdentifier("show.pictures")
+        }
+      }
+    }
+    .multilineTextAlignment(.center)
+    .foregroundStyle(Tint.ink)
+    .padding(.horizontal, Space.composer).padding(.vertical, Space.page)
+    .frame(maxWidth: Size.column).frame(maxWidth: .infinity)
+    .sensoryFeedback(.success, trigger: copied) { $1 != nil }
+    .onAppear {
+      saysPictures = !saidPictures
+      saidPictures = true
+    }
+    .task(id: copied) {
+      try? await Task.sleep(for: .seconds(2))
+      if !Task.isCancelled { copied = nil }
+    }
+  }
+
+  private var values: [Value] {
+    let kind = item?.kind ?? .note
+    return shown.fields.filter(\.secret).flatMap { field -> [Value] in
+      guard let text = shown.text(field.name) else { return [] }
+      let name = VaultWords.field(field.name)
+      guard field.name == "seed", let code = TimeCode(text) else {
+        let drawn = VaultWords.grouped(field.name, kind, text)
+        return [Value(id: field.name, name: name, text: text, drawn: drawn)]
+      }
+      let digits = code.digits(at: now)
+      let half = digits.count / 2
+      let now = Value(
+        id: field.name, name: name, text: digits,
+        drawn: "\(digits.prefix(half)) \(digits.dropFirst(half))")
+      return showsSeed ? [now, Value(id: "seed.itself", name: "Its seed", text: text)] : [now]
+    }
+  }
+
+  private func list(_ values: [Value]) -> some View {
+    VStack(spacing: Space.xl) {
+      ForEach(values) { value in
+        VStack(spacing: Space.s) {
+          Text(verbatim: value.name).font(Letters.second).foregroundStyle(Tint.text2)
+          Text(verbatim: value.drawn ?? value.text).exactly()
+            .font(value.text.count > Self.long ? Letters.code : Letters.secret)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .fixedSize(horizontal: false, vertical: true)
+            .keptOutOfPictures()
+            .privacySensitive()
+            .accessibilityIdentifier("show.value.\(value.id)")
+          if values.count > 1 {
+            WordButton(copied == value.id ? "Copied" : "Copy", .ink, id: "show.copy.\(value.id)") {
+              copy(value)
+            }
+          }
+          if value.id == "seed", !showsSeed {
+            WordButton("Show its seed", id: "show.seed") { showsSeed = true }
+          }
+        }
+        .frame(maxWidth: .infinity)
+      }
+    }
+  }
+
+  private func copy(_ value: Value) {
+    Compat.copySecret(value.text, for: Self.copyTime)
+    copied = value.id
+  }
+
+  /// So long the pasteboard has it (rule 13).
+  static let copyTime = Duration.seconds(60)
+  /// Longer ones are read and not typed.
+  private static let long = 60
+}
+
+/// Lays the open item over everything, on every page of the app.
+struct ShowLayer: ViewModifier {
+  let workspace: Workspace
+
+  func body(content: Content) -> some View {
+    content.cover(item: shown) { shown in
+      ShowPage(
+        shown: shown, item: workspace.secrets.item(shown.id), now: workspace.now,
+        hide: workspace.secrets.hide
+      )
+      .tint(Tint.ink)
+    }
+  }
+
+  private var shown: Binding<ShownItem?> {
+    Binding(
+      get: { workspace.secrets.shown }, set: { if $0 == nil { workspace.secrets.hide() } })
+  }
+}

@@ -30,6 +30,7 @@ import XinuSync
   @Test func signIn() { #expect(check(SignInModule.self) == []) }
   @Test func proposal() { #expect(check(ProposalModule.self) == []) }
   @Test func grantRenewal() { #expect(check(GrantRenewalModule.self) == []) }
+  @Test func secretForm() { #expect(check(SecretFormModule.self) == []) }
   @Test func notice() { #expect(check(NoticeModule.self) == []) }
 
   @Test func aKindFromTheFutureGetsTheFallback() {

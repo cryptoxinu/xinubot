@@ -31,6 +31,8 @@ public enum Letters {
   /// Read letter by letter.
   public static let address = Compat.letters(.title3, phone: 19, mac: 19).monospaced().weight(
     .semibold)
+  /// A value of the vault while it is shown.
+  public static let secret = Compat.letters(.title, phone: 28, mac: 24).monospaced().weight(.medium)
   public static let code = Compat.letters(.subheadline, phone: 14, mac: 13).monospaced()
   public static let codeSmall = small.monospaced()
 
@@ -44,6 +46,7 @@ public enum Letters {
   public static let fileKind = Compat.letters(.caption2, phone: 8.5, mac: 8.5).weight(.bold)
   public static let siteLetter = Compat.letters(.caption2, phone: 10, mac: 10).weight(.bold)
   public static let faceLetter = Compat.letters(.title3, phone: 20, mac: 16).semibold
+  public static let faceLetterPage = Compat.letters(.largeTitle, phone: 32, mac: 32).semibold
   public static let faceLetterSmall = Compat.letters(.subheadline, phone: 15, mac: 15).semibold
 }
 

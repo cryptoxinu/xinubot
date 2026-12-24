@@ -1,0 +1,370 @@
+import Foundation
+import Observation
+import XinuPlatform
+import XinuProtocol
+import XinuStore
+import XinuVaultBox
+
+public enum VaultProblem: Error, Equatable {
+  /// This device holds no key of the vault: it cannot approve, or another device has not let it in yet.
+  case cannotOpen
+  /// The Mac is still closing this item for the owner, or Xinu Host does not answer.
+  case notReady
+  case needsLink
+  /// The item changed since the screen drew it.
+  case changed
+  /// What came does not open, or is another item than the one that was asked for.
+  case broken
+}
+
+/// What the owner wants bots to be allowed with an item.
+public struct VaultWish: Sendable, Equatable {
+  public var choice: VaultChoice
+  public var places: [VaultPlace]
+  public var everyBot: Bool
+  public var bots: [Slug]
+  public var limit: CardLimit?
+
+  public init(
+    choice: VaultChoice, places: [VaultPlace] = [], everyBot: Bool = true, bots: [Slug] = [],
+    limit: CardLimit? = nil
+  ) {
+    self.choice = choice
+    self.places = places
+    self.everyBot = everyBot
+    self.bots = bots
+    self.limit = limit
+  }
+
+  public init(of item: VaultItem) {
+    self.init(
+      choice: item.choice, places: item.places, everyBot: item.everyBot, bots: item.bots,
+      limit: item.limit)
+  }
+
+  /// Lets bots do more than this item does now, so the owner signs it. The Mac decides that again for itself.
+  public func isWider(than item: VaultItem) -> Bool {
+    let now = VaultWish(of: item)
+    if choice.rank != now.choice.rank { return choice.rank > now.choice.rank }
+    guard choice == .always else { return false }
+    return !places.allSatisfy(now.places.contains)
+      || !now.everyBot && (everyBot || !bots.allSatisfy(now.bots.contains))
+      || !(limit.isWithin(now.limit))
+  }
+}
+
+extension VaultChoice {
+  fileprivate var rank: Int {
+    switch self {
+    case .always: 2
+    case .ask: 1
+    case .never, .unknown: 0
+    }
+  }
+}
+
+extension CardLimit? {
+  fileprivate func isWithin(_ other: CardLimit?) -> Bool {
+    guard let other else { return true }
+    guard let self, self.currency == other.currency else { return false }
+    func holds(_ new: Int?, _ old: Int?) -> Bool { old.map { (new ?? .max) <= $0 } ?? true }
+    return holds(self.perPurchase, other.perPurchase) && holds(self.perMonth, other.perMonth)
+  }
+}
+
+/// The value of an item on the owner's screen. The bytes are overwritten when nobody shows them any more.
+public struct ShownItem: Sendable, Identifiable {
+  public let id: ItemId
+  public let fields: [VaultFieldBytes]
+  /// From then on it is gone from the screen.
+  public let until: Date
+  public let seconds: Int
+
+  public func text(_ name: String) -> String? {
+    fields.first { $0.name == name }.flatMap { try? $0.value.text() }
+  }
+}
+
+/// The vault for the screens: the list from the mirror, one value for a short while after Face ID, and the choice. No
+/// value goes from here into the store, the outbox, an unsent text or a log.
+@MainActor @Observable
+public final class VaultDesk {
+  /// So long a value stays, and what the owner can set instead.
+  public nonisolated static let usualTime = 60
+  public nonisolated static let times = [15, 30, 60, 120]
+
+  public private(set) var content = VaultContent()
+  /// The last try to read the list failed.
+  public private(set) var hasFailed = false
+  public private(set) var shown: ShownItem?
+  /// Goes up when the app is no longer in front. A form that holds typed secrets clears itself then.
+  public private(set) var leaves = 0
+
+  @ObservationIgnored private weak var workspace: Workspace?
+  @ObservationIgnored private let store: Store
+  @ObservationIgnored private let engine: SyncEngine
+  @ObservationIgnored private let clock: any Clock<Duration>
+  @ObservationIgnored private var hiding: Task<Void, Never>?
+  @ObservationIgnored private var watching: Task<Void, Never>?
+  @ObservationIgnored private var reading: Task<Void, Never>?
+  @ObservationIgnored private var readUpTo = -1
+
+  init(workspace: Workspace, store: Store, engine: SyncEngine, clock: any Clock<Duration>) {
+    self.workspace = workspace
+    self.store = store
+    self.engine = engine
+    self.clock = clock
+  }
+
+  public func item(_ id: ItemId) -> VaultItem? { content.items.first { $0.id == id } }
+
+  // MARK: The list
+
+  func open() {
+    watching = Task { [weak self, store] in
+      for await content in store.observeVault() {
+        guard let self else { return }
+        self.content = content
+        if content.changes != readUpTo { refresh() }
+      }
+    }
+  }
+
+  func close() {
+    watching?.cancel()
+    reading?.cancel()
+    hide()
+  }
+
+  /// The app is not in front any more, or the screen is dark.
+  func left() {
+    leaves += 1
+    hide()
+  }
+
+  /// Reads the list again. It is asked for with every new link and with every event that names an item.
+  public func refresh() {
+    guard workspace?.link.isLive == true else { return }
+    reading?.cancel()
+    reading = Task { [weak self] in await self?.read() }
+  }
+
+  func read() async {
+    let changes = content.changes
+    do {
+      let answer: VaultItemsAnswer = try await get("/vault/items")
+      try await store.replaceVault(answer)
+      for item in try await store.outdated() { try? await keep(item) }
+      (readUpTo, hasFailed) = (changes, false)
+    } catch {
+      if !Task.isCancelled { hasFailed = true }
+    }
+  }
+
+  /// What bots did with an item, the newest first.
+  public func log(of item: ItemId) async throws -> [VaultUse] {
+    let answer: VaultItemAnswer = try await get("/vault/items/\(item)")
+    return answer.log
+  }
+
+  private func get<A: Decodable>(_ path: String) async throws -> A {
+    do { return try JSONDecoder().decode(A.self, from: await engine.read(path)) } catch {
+      throw Self.problem(error)
+    }
+  }
+
+  private static func problem(_ error: any Error) -> any Error {
+    if error is TransportError { return VaultProblem.needsLink }
+    return switch (error as? DaemonError)?.code {
+    case .vaultUnavailable: VaultProblem.notReady
+    case .needsDevice: VaultProblem.cannotOpen
+    case .conflict: VaultProblem.changed
+    default: error
+    }
+  }
+
+  // MARK: Showing
+
+  /// Asks for the face once and shows the item for a while. Nothing of it goes back to the Mac.
+  public func show(_ item: VaultItem, for seconds: Int = usualTime) async throws {
+    hide()
+    let before = leaves
+    let fields = try await opened(item, .open, reason: "Show \(item.title)") { owner, sealed, _ in
+      try owner.open(sealed.envelope)
+    }
+    // The app went away while the face was asked for. A value never waits for its return.
+    guard leaves == before, let workspace else { return }
+    let until = workspace.now().addingTimeInterval(Double(seconds))
+    shown = ShownItem(id: item.id, fields: fields, until: until, seconds: seconds)
+    hiding = Task { [weak self, clock] in
+      try? await clock.sleep(for: .seconds(seconds))
+      if !Task.isCancelled { self?.hide() }
+    }
+  }
+
+  public func hide() {
+    hiding?.cancel()
+    hiding = nil
+    shown = nil
+  }
+
+  /// Opens an item under one gesture. Before the vault is set up the same gesture signs that first.
+  private func opened<T: Sendable>(
+    _ item: VaultItem, _ use: GestureUse, reason: String,
+    _ work: @escaping @Sendable (OwnerKey, VaultEnvelopeAnswer, any OwnerGesture) throws -> T
+  ) async throws -> T {
+    guard let workspace else { throw VaultProblem.needsLink }
+    guard content.isSetUp else {
+      let (owner, gesture) = try await workspace.setUpVault(reason: reason)
+      await read()
+      return try await Self.apart { try work(owner, $0, $1) }(sealedSoon(item), gesture)
+    }
+    guard content.opens else { throw VaultProblem.cannotOpen }
+    // First what is opened, then the face: nobody is asked for one in vain.
+    let sealed = try await sealed(item)
+    let gesture = try await workspace.gesture(use, reason: reason)
+    return try await Self.apart {
+      try work(OwnerKey($0.ownerWrap, for: $0.ownerPub, with: $1), $0, $1)
+    }(sealed, gesture)
+  }
+
+  /// Beside the main actor: a key of the Enclave takes its time, and the system may ask there once more.
+  private nonisolated static func apart<T: Sendable>(
+    _ work: @escaping @Sendable (VaultEnvelopeAnswer, any OwnerGesture) throws -> T
+  ) -> @Sendable (VaultEnvelopeAnswer, any OwnerGesture) async throws -> T {
+    { sealed, gesture in
+      do {
+        return try await Task.detached { try work(sealed, gesture) }.value
+      } catch is VaultBroken { throw VaultProblem.broken }
+    }
+  }
+
+  private func sealed(_ item: VaultItem) async throws -> VaultEnvelopeAnswer {
+    let sealed: VaultEnvelopeAnswer
+    if workspace?.link.isLive == true {
+      sealed = try await get("/vault/items/\(item.id)/envelope")
+    } else if let kept = try await store.kept(item.id) {
+      sealed = kept
+    } else {
+      throw VaultProblem.needsLink
+    }
+    guard sealed.envelope.item == item.id else { throw VaultProblem.broken }
+    return sealed
+  }
+
+  /// Right after the set-up the Mac still seals what it held for itself.
+  private func sealedSoon(_ item: VaultItem) async throws -> VaultEnvelopeAnswer {
+    for _ in 0..<20 {
+      do { return try await sealed(item) } catch VaultProblem.notReady {
+        try await clock.sleep(for: .milliseconds(500))
+      }
+    }
+    return try await sealed(item)
+  }
+
+  // MARK: The choice
+
+  /// Holds at the Mac before it returns. What lets bots do more is signed; the rest needs no face.
+  public func choose(_ wish: VaultWish, for item: VaultItem, reason: String) async throws {
+    if !wish.isWider(than: item) {
+      do { return try await sendChoice(item, fields(wish)) } catch let error as DaemonError
+        where error.code == .needsApproval
+      {
+        // Something changed in between, so that the same wish lets bots do more by now.
+      }
+    }
+    guard let workspace else { throw VaultProblem.needsLink }
+    let signed: OwnerSigned
+    if wish.choice == .always {
+      let (wrap, gesture) = try await opened(item, .openAndSign, reason: reason) {
+        owner, sealed, gesture in
+        guard sealed.envelope.version == item.version else { throw VaultProblem.changed }
+        guard let hostPub = sealed.hostPub else { throw VaultProblem.notReady }
+        return (try owner.hostWrap(of: sealed.envelope, for: hostPub), gesture)
+      }
+      signed = try await workspace.sign(body(wish, item, hostWrap: wrap), with: gesture)
+    } else {
+      signed = try await workspace.sign(body(wish, item, hostWrap: nil), reason: reason)
+    }
+    try await sendChoice(item, ["authority": workspace.json(signed)])
+  }
+
+  private func body(_ wish: VaultWish, _ item: VaultItem, hostWrap: String?) -> OwnerBody {
+    .vaultChoice(
+      OwnerVaultChoice(
+        expiresAt: 0, epoch: 0, deviceId: "", nonce: "", item: item.id, version: item.version,
+        choice: .init(rawValue: wish.choice.rawValue) ?? .never, places: wish.places,
+        everyBot: wish.everyBot, bots: wish.everyBot ? [] : wish.bots, limit: wish.limit,
+        hostWrap: hostWrap))
+  }
+
+  private func fields(_ wish: VaultWish) throws -> JSONObject {
+    guard let workspace else { throw VaultProblem.needsLink }
+    var fields: JSONObject = [
+      "choice": .string(wish.choice.rawValue), "places": try workspace.json(wish.places),
+      "everyBot": .bool(wish.everyBot),
+      "bots": try workspace.json(wish.everyBot ? [] : wish.bots),
+    ]
+    if let limit = wish.limit { fields["limit"] = try workspace.json(limit) }
+    return fields
+  }
+
+  private func sendChoice(_ item: VaultItem, _ body: JSONObject) async throws {
+    let answer = try await post("/vault/items/\(item.id)/choice", body, as: VaultItemAnswer.self)
+    try await store.put(answer.item)
+    // An item that left "Always" has a new key, so the sealed form that is kept here opens no more.
+    for id in try await store.outdated() { try? await keep(id) }
+  }
+
+  private func post<A: Decodable>(_ path: String, _ body: JSONObject = [:], as: A.Type)
+    async throws -> A
+  {
+    do {
+      let data = try await engine.now(Mutation(kind: .other, route: "POST \(path)", body: body))
+      return try JSONDecoder().decode(A.self, from: data)
+    } catch {
+      if (error as? DaemonError)?.code == .needsApproval { throw error }
+      throw Self.problem(error)
+    }
+  }
+
+  // MARK: Keeping and removing
+
+  /// "Available offline": the sealed item lies on this device too, and only its own key opens it.
+  public func keep(_ item: ItemId) async throws {
+    let sealed: VaultEnvelopeAnswer = try await get("/vault/items/\(item)/envelope")
+    guard sealed.envelope.item == item else { throw VaultProblem.broken }
+    try await store.keep(sealed)
+  }
+  public func dropKept(_ item: ItemId) async throws { try await store.dropKept(item) }
+
+  /// Everything of it goes, here and on the Mac.
+  public func remove(_ item: ItemId) async throws {
+    if shown?.id == item { hide() }
+    _ = try await post("/vault/items/\(item)/forget", as: VaultForgetAnswer.self)
+    try await store.forgetVaultItem(item)
+  }
+
+  // MARK: Typing
+
+  /// What was typed into a form. It goes to the Mac at once or not at all, and is kept nowhere here.
+  @discardableResult
+  public func save(_ given: VaultGivenItem) async throws -> VaultChip {
+    try await add(["item": try json(given)]).chip
+  }
+
+  /// A message with something that was typed under the lock. The thread gets its stand-in.
+  public func say(before: String, secret: String, after: String, in thread: ThreadId) async throws {
+    let words = VaultGivenWords(threadId: thread, before: before, secret: secret, after: after)
+    _ = try await add(["words": try json(words)])
+  }
+
+  private func add(_ body: JSONObject) async throws -> VaultAddAnswer {
+    try await post("/secrets/vault", body, as: VaultAddAnswer.self)
+  }
+
+  private func json(_ value: some Encodable) throws -> JSONValue {
+    guard let workspace else { throw VaultProblem.needsLink }
+    return try workspace.json(value)
+  }
+}

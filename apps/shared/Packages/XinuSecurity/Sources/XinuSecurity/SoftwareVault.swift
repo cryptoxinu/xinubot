@@ -4,6 +4,7 @@
   import Synchronization
   import XinuPlatform
   import XinuSigning
+  import XinuVaultBox
 
   /// Keys in memory, for tests, previews and the simulator. No release build holds it, and only a development daemon
   /// accepts it.
@@ -11,6 +12,7 @@
     public struct State: Sendable {
       public var device: [KeyRef: P256.Signing.PrivateKey] = [:]
       public var approval: [KeyRef: P256.Signing.PrivateKey] = [:]
+      public var opening: [KeyRef: P256.KeyAgreement.PrivateKey] = [:]
       /// What the next Face ID prompt does.
       public var nextPrompt: Prompt = .accept
       /// Happens once while the next prompt is up, after the bytes to sign were made.
@@ -61,10 +63,47 @@
       }
     }
 
+    public func vaultKey(_ ref: KeyRef) throws -> String {
+      try state.withLock {
+        guard $0.approval[ref] != nil, !$0.dead.contains(ref) else {
+          throw KeyVaultError.approvalKeyDead
+        }
+        let key = $0.opening[ref] ?? P256.KeyAgreement.PrivateKey()
+        $0.opening[ref] = key
+        return base64url(key.publicKey.x963Representation)
+      }
+    }
+
+    public func ask(_ ref: KeyRef, for use: GestureUse, reason: String) async throws
+      -> any OwnerGesture
+    {
+      let (approval, opening) = state.withLock { ($0.approval[ref], $0.opening[ref]) }
+      guard let approval else { throw KeyVaultError.approvalKeyDead }
+      guard let opening else { throw KeyVaultError.noKeys }
+      try await prompt(ref, reason)
+      return SoftwareGesture(signer: approval, opener: opening)
+    }
+
+    /// Face ID, as the next one is told to end.
+    fileprivate func prompt(_ ref: KeyRef, _ reason: String) async throws {
+      try state.withLock {
+        $0.prompts.append(reason)
+        defer { $0.nextPrompt = .accept }
+        if $0.dead.contains(ref) { throw KeyVaultError.approvalKeyDead }
+        if $0.nextPrompt == .cancel { throw KeyVaultError.cancelled }
+      }
+      let meanwhile = state.withLock { state in
+        defer { state.whileAsked = nil }
+        return state.whileAsked
+      }
+      await meanwhile?()
+    }
+
     public func destroy(_ ref: KeyRef) {
       state.withLock {
         $0.device[ref] = nil
         $0.approval[ref] = nil
+        $0.opening[ref] = nil
       }
     }
 
@@ -72,6 +111,7 @@
       state.withLock {
         $0.device = $0.device.filter { $0.key == ref }
         $0.approval = $0.approval.filter { $0.key == ref }
+        $0.opening = $0.opening.filter { $0.key == ref }
       }
     }
   }
@@ -93,20 +133,29 @@
     var keyId: String { base64url(Data(SHA256.hash(data: pair.publicKey.x963Representation))) }
 
     func sign(_ bodies: [SignedBody], reason: String) async throws -> [String] {
-      try vault.state.withLock {
-        $0.prompts.append(reason)
-        defer { $0.nextPrompt = .accept }
-        if $0.dead.contains(ref) { throw KeyVaultError.approvalKeyDead }
-        if $0.nextPrompt == .cancel { throw KeyVaultError.cancelled }
-      }
-      let meanwhile = vault.state.withLock { state in
-        defer { state.whileAsked = nil }
-        return state.whileAsked
-      }
-      await meanwhile?()
-      return try bodies.map {
-        base64url(try pair.signature(for: Data($0.canonicalText().utf8)).rawRepresentation)
-      }
+      try await vault.prompt(ref, reason)
+      return try XinuSecurity.sign(bodies, with: pair)
+    }
+  }
+
+  private struct SoftwareGesture: OwnerGesture {
+    let signer: P256.Signing.PrivateKey
+    let opener: P256.KeyAgreement.PrivateKey
+    var keyId: String { base64url(Data(SHA256.hash(data: signer.publicKey.x963Representation))) }
+
+    func sign(_ bodies: [SignedBody]) throws -> [String] {
+      try XinuSecurity.sign(bodies, with: signer)
+    }
+
+    func recipient(encapsulated: Data, info: Data) throws -> HPKE.Recipient {
+      try HPKE.Recipient(
+        privateKey: opener, ciphersuite: VaultBox.suite, info: info, encapsulatedKey: encapsulated)
+    }
+  }
+
+  private func sign(_ bodies: [SignedBody], with pair: P256.Signing.PrivateKey) throws -> [String] {
+    try bodies.map {
+      base64url(try pair.signature(for: Data($0.canonicalText().utf8)).rawRepresentation)
     }
   }
 

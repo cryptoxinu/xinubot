@@ -29,6 +29,7 @@ enum NeedWords {
     case .question(let question): return first(question.prompt) ?? "A question for you"
     case .draft(let draft): return "A draft to \(recipient(draft) ?? "look at")"
     case .challenge(let challenge): return "A check on \(challenge.site)"
+    case .secretForm(let form): return "Fill in: \(VaultWords.kind(form.itemKind).lowercased())?"
     case .signIn(let account): return "Sign in to \(account.accountId)?"
     case .grantRenewal(let renewal):
       return renewal.grants.count == 1
@@ -45,6 +46,7 @@ enum NeedWords {
       }
     case .draft(let draft): return first(draft.text)
     case .challenge(let challenge): return challenge.reason
+    case .secretForm(let form): return first(form.why)
     case .signIn: return "Its bot cannot go on without it"
     default: return nil
     }

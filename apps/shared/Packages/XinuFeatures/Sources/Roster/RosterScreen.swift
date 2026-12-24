@@ -44,6 +44,13 @@ public struct RosterScreen: View {
       if isEmpty, !textSize.isAccessibilitySize { empty.padding(.bottom, Size.emptyLift) }
     }
     .overlay(alignment: .bottom) { if model.needsCount > 0 { needs } }
+    .overlay(alignment: .bottomLeading) {
+      // On the phone it is on the owner's own page.
+      if !Compat.isPhone {
+        RoundButton("Vault", "lock", id: "roster.vault") { go(.vault) }
+          .padding(.leading, Space.m).padding(.bottom, Space.composer)
+      }
+    }
     .safeAreaBar(edge: .top, spacing: 0) {
       VStack(spacing: Space.hair) {
         header

@@ -18,6 +18,10 @@ enum OwnerWords {
       resolve.outcome == .confirmed ? "Say that this happened" : "Say that this did not happen"
     case .device: "Add a device"
     case .release(let release): "Release version \(release.version)"
+    case .vaultSetup: "Set up your vault"
+    case .vaultChoice: "Choose what bots may use"
+    case .vaultDevice: "Let a device open your vault"
+    case .vaultRekey: "Change the key of your vault"
     }
   }
 
@@ -35,6 +39,10 @@ enum OwnerWords {
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
     case .device: "Add device"
     case .release: "Release"
+    case .vaultSetup: "Set up"
+    case .vaultChoice: "Allow"
+    case .vaultDevice: "Let it open"
+    case .vaultRekey: "Change the key"
     }
   }
 
@@ -65,6 +73,14 @@ enum OwnerWords {
         ]
       case .release(let release):
         [("Version", release.version), ("Commit", release.commit), ("Its digest", release.digest)]
+      case .vaultSetup: []
+      case .vaultChoice(let choice):
+        [
+          ("Item", choice.item),
+          ("Bots may use", VaultWords.word(.init(rawValue: choice.choice.rawValue))),
+        ]
+      case .vaultDevice(let device): [("Device", device.forDevice)]
+      case .vaultRekey(let rekey): [("Items", rekey.items.formatted())]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }

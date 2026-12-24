@@ -123,6 +123,11 @@
       case .card(let kind): await DemoTalks(daemon).show(kind, all: false)
       case .cards(let kind): await DemoTalks(daemon).show(kind, all: true)
       }
+      if scenario != .unpaired {
+        let vaultPub = try vault.vaultKey(KeyRef(with: daemon.publicKey))
+        try await daemon.setUpVault(for: Self.device, vaultPub: vaultPub)
+      }
+      if scenario != .empty, scenario != .scene("one") { try await DemoVault(daemon).fill() }
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       let answers = DemoAnswers(pace: pace)
       await daemon.turn { daemon in

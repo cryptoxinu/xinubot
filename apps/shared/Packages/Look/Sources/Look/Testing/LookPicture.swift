@@ -2,6 +2,7 @@
   import ImageIO
   import SwiftUI
   import UniformTypeIdentifiers
+  import XinuCompat
 
   /// Compares a view with the picture of it that lies beside the tests, one for each platform and mode. Movement is off
   /// and glass is solid, because neither can be drawn twice alike. `XINU_RECORD_LOOK=1` (for `xcodebuild` with the
@@ -43,6 +44,7 @@
         content: view.frame(width: width).fixedSize(horizontal: false, vertical: true)
           .background(Tint.canvas)
           .environment(\.avatarsHoldStill, true).environment(\.glassIsSolid, true)
+          .environment(\.secretsAreDrawn, true)
           .environment(\.colorScheme, scheme).environment(\.locale, Locale(identifier: "en_GB"))
           .environment(\.timeZone, .gmt).dynamicTypeSize(size))
       renderer.scale = 1

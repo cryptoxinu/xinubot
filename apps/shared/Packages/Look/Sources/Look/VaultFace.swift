@@ -6,21 +6,51 @@ public struct VaultFace: View {
     /// A login: the first letter of the site on the site's own colour, as 0xRRGGBB.
     case letter(Character, UInt32)
     case card, paper, code, form
+
+    /// The letter of a site that has sent no icon, on the ground that it has everywhere.
+    public static func site(_ host: String) -> Kind {
+      .letter(SiteIcon.letter(host).first ?? "?", SiteIcon.rgb(host))
+    }
+  }
+
+  public enum Place: Sendable {
+    case small, row, page
+
+    var side: CGFloat {
+      switch self {
+      case .small: 32
+      case .row: 44
+      case .page: 72
+      }
+    }
+    var corner: CGFloat {
+      switch self {
+      case .small: Corner.tileSmall
+      case .row: Corner.face
+      case .page: Corner.pinned
+      }
+    }
+    var letter: Font {
+      switch self {
+      case .small: Letters.faceLetterSmall
+      case .row: Letters.faceLetter
+      case .page: Letters.faceLetterPage
+      }
+    }
   }
 
   private let kind: Kind
-  private let isSmall: Bool
+  private let place: Place
 
-  public init(_ kind: Kind, isSmall: Bool = false) {
+  public init(_ kind: Kind, _ place: Place = .row) {
     self.kind = kind
-    self.isSmall = isSmall
+    self.place = place
   }
 
   public var body: some View {
-    let side: CGFloat = isSmall ? 32 : 44
     face
-      .frame(width: side, height: side)
-      .clipShape(.rect(cornerRadius: hasGround ? (isSmall ? Corner.tileSmall : Corner.face) : 0))
+      .frame(width: place.side, height: place.side)
+      .clipShape(.rect(cornerRadius: hasGround ? place.corner : 0))
       .accessibilityHidden(true)
   }
 
@@ -35,7 +65,7 @@ public struct VaultFace: View {
     switch kind {
     case .letter(let letter, let ground):
       Text(verbatim: String(letter).uppercased())
-        .font(isSmall ? Letters.faceLetterSmall : Letters.faceLetter).dynamicTypeSize(.large)
+        .font(place.letter).dynamicTypeSize(.large)
         .foregroundStyle(Color.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(rgb: ground))

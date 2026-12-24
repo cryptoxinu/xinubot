@@ -1,5 +1,6 @@
 import Foundation
 import XinuSigning
+import XinuVaultBox
 
 /// Signs every request of this device. Works after the first unlock, without Face ID.
 public protocol DeviceSigner: Sendable {
@@ -16,6 +17,17 @@ public protocol ApprovalSigner: Sendable {
   var publicKey: String { get }
   func sign(_ bodies: [SignedBody], reason: String) async throws -> [String]
 }
+
+/// One yes of the owner by face or finger, and what it may do until it is let go: sign with the approval key, and open
+/// what is sealed for the vault key of this device.
+public protocol OwnerGesture: VaultKeyHolder, Sendable {
+  /// The id of the approval key.
+  var keyId: String { get }
+  func sign(_ bodies: [SignedBody]) throws -> [String]
+}
+
+/// What a gesture is wanted for.
+public enum GestureUse: Sendable { case open, openAndSign }
 
 public enum Biometry: Sendable { case faceID, touchID, none }
 
@@ -47,7 +59,7 @@ public struct KeyRef: Codable, Hashable, Sendable, CustomStringConvertible {
   public var description: String { "\(pairing).\(id)" }
 }
 
-/// The two signing keys of this device.
+/// The keys of this device: two that sign, and one that opens the vault.
 public protocol KeyVault: Sendable {
   var biometry: Biometry { get }
   /// "enclave", or "software" in a test build.
@@ -58,6 +70,11 @@ public protocol KeyVault: Sendable {
   func makeApprovalKey(_ ref: KeyRef) throws -> any ApprovalSigner
   /// `approval` is nil when there is none or when it is dead.
   func signers(_ ref: KeyRef) throws -> (device: any DeviceSigner, approval: (any ApprovalSigner)?)
+  /// The public half of the key that the owner's key is sealed for on this device, as it travels. It is made when it is
+  /// first asked for, under the face or the fingers of the approval key, and never without that key.
+  func vaultKey(_ ref: KeyRef) throws -> String
+  /// Asks for the face or the finger once, with no way around it by a code.
+  func ask(_ ref: KeyRef, for use: GestureUse, reason: String) async throws -> any OwnerGesture
   func destroy(_ ref: KeyRef) throws
   /// Removes all keys but these. Nil removes all.
   func destroy(allBut ref: KeyRef?) throws

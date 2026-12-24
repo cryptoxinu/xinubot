@@ -94,6 +94,7 @@
 
     private var devices: [String: String] = [:]
     private var policy = FakePolicy()
+    var room = FakeVault()
     private var prepared: [ActionId: FakePolicy.Offer] = [:]
     private var claim: (key: String, approval: String?, id: DeviceId, said: Bool)?
     private var needsLedger: Set<String> = []
@@ -453,6 +454,7 @@
         let sha = sha256Hex(body)
         blobs[sha] = body
         return try json(BlobAnswer(sha256: sha, size: body.count))
+      case ("GET", "vault", _): return try json(vault(words, device))
       default: return try once(words, body, device)
       }
     }
@@ -547,6 +549,37 @@
           signed.actionId == words[1]
         else { throw refusal(.approvalMismatch) }
       case ("devices", "revoke"): try drop(words[1])
+      case ("vault", "setup"):
+        guard case .vaultSetup(let signed) = try owner(fields, [.vaultSetup], device) else {
+          throw refusal(.approvalMismatch)
+        }
+        try room.setUp(signed)
+      case ("vault", "choice"):
+        if fields["authority"] == nil {
+          try room.choose(words[2], read(VaultChoiceRequest.self, body))
+        } else if case .vaultChoice(let signed) = try owner(fields, [.vaultChoice], device) {
+          try room.choose(words[2], signed)
+        }
+        return try json(vault(["vault", "items", words[2]], device))
+      case ("vault", "forget"):
+        room.kept.remove(at: try room.index(words[2]))
+        room.ways[words[2]] = nil
+        append(.vaultRemoved(VaultRemoved(item: words[2], why: .forgotten)), in: nil)
+        return try json(VaultForgetAnswer(tombstoneId: id("tmb")))
+      case ("secrets", "vault"):
+        let request = try read(VaultAddRequest.self, body)
+        let chip = try add(request)
+        if let id = request.item?.cardId, let card = cards.first(where: { $0.id == id }) {
+          try requireOpen(card)
+          update(id) {
+            if case .secretForm(var form) = $0.body {
+              form.saved = chip
+              $0.body = .secretForm(form)
+            }
+          }
+          resolve(id, by: device)
+        }
+        return try json(VaultAddAnswer(chip: chip))
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       default: break
       }
@@ -593,6 +626,7 @@
     /// Trust in a device ends: its keys, its streams, and a signed line of the ledger that every device keeps.
     public func drop(_ id: DeviceId) throws {
       guard devices.removeValue(forKey: id) != nil else { throw refusal(.notFound) }
+      room.wraps[id] = nil
       let refs = policy.drop(id)
       var entry = ClientEntry(kind: .device, id: id, refs: refs, proof: Proof(keyId: "", sig: ""))
       entry.proof = Proof(

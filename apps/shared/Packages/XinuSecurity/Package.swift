@@ -20,8 +20,14 @@ let package = Package(
     // Holds the keys. No screen may import it (`FrameworkContract` checks that).
     .target(
       name: "XinuSecurity",
-      dependencies: ["XinuVerify", .product(name: "XinuPlatform", package: "XinuPlatform")]),
-    .testTarget(name: "XinuSecurityTests", dependencies: ["XinuSecurity"]),
+      dependencies: [
+        "XinuVerify", .product(name: "XinuPlatform", package: "XinuPlatform"),
+        .product(name: "XinuCompat", package: "XinuPlatform"),
+        .product(name: "XinuVaultBox", package: "XinuProtocol"),
+      ]),
+    .testTarget(
+      name: "XinuSecurityTests",
+      dependencies: ["XinuSecurity", .product(name: "XinuVaultBox", package: "XinuProtocol")]),
   ],
   swiftLanguageModes: [.v6]
 )

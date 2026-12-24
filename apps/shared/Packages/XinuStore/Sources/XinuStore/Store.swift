@@ -109,6 +109,19 @@ public final class Store: Sendable {
           CREATE TABLE history (thread_id TEXT PRIMARY KEY, first_seq INTEGER NOT NULL);
           """)
     }
+    migrator.registerMigration("3") { db in
+      // No value is here. `vault_kept` holds the sealed items that the owner wants without a connection; only the face
+      // opens one.
+      try db.execute(
+        sql: """
+          CREATE TABLE vault_items (id TEXT PRIMARY KEY, position INTEGER NOT NULL, json TEXT NOT NULL);
+          CREATE TABLE vault_kept (id TEXT PRIMARY KEY, version INTEGER NOT NULL, json TEXT NOT NULL);
+          CREATE TABLE vault_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1), is_read INTEGER NOT NULL DEFAULT 0, set_up INTEGER NOT NULL DEFAULT 0,
+            opens INTEGER NOT NULL DEFAULT 0, changes INTEGER NOT NULL DEFAULT 0);
+          INSERT INTO vault_state (id) VALUES (1);
+          """)
+    }
     return migrator
   }
 }

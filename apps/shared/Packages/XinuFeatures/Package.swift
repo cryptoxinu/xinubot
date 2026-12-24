@@ -38,7 +38,9 @@ let package = Package(
     .testTarget(
       name: "XinuFeaturesTests",
       dependencies: [
-        "XinuFeatures", "XinuDemo", "Look", "XinuSync", "XinuCards",
+        "XinuFeatures", "XinuDemo", "Look", "XinuProtocol", "XinuStore", "XinuSync", "XinuCards",
+        .product(name: "XinuCompat", package: "XinuPlatform"),
+        .product(name: "XinuVaultBox", package: "XinuProtocol"),
         .product(name: "XinuCardsTesting", package: "XinuCards"),
       ], exclude: ["Pictures"]),
   ],

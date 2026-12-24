@@ -25,7 +25,8 @@
       let kind = CardRecord(
         id: id, threadId: thread, state: state, createdBy: .bot, body: body
       ).kind
-      let fromBot = ["text", "question", "file", "progress", "table", "trip"].contains(kind)
+      let fromBot = ["text", "question", "file", "progress", "table", "trip", "secret_form"]
+        .contains(kind)
       return CardRecord(
         id: id, threadId: thread, runId: kind == "approval" ? Self.run : nil, state: state,
         createdBy: creator ?? (fromBot ? .bot : .engine), body: body)
@@ -52,6 +53,18 @@
         prompt: "Which train should I look at for Friday?",
         options: ["The one at 8:12, direct", "The one at 9:40, one change", "Neither"],
         allowFreeText: true))
+
+    public static let secretForm = CardRecord.Body.secretForm(
+      SecretFormCard(
+        itemKind: .login,
+        fields: [
+          VaultFieldShown(name: "user", secret: false),
+          VaultFieldShown(name: "password", secret: true),
+        ], why: "To sign in at rail.example for the Sunday train.", bot: "poppy"))
+    public static let outsideForm = CardRecord.Body.secretForm(
+      SecretFormCard(
+        itemKind: .code, fields: [VaultFieldShown(name: "code", secret: true)],
+        why: "For the gate at the cabin.", bot: "poppy", outside: true))
 
     public static let table = CardRecord.Body.table(
       TableCard(
@@ -292,6 +305,19 @@
           .question(QuestionCard(prompt: "?", allowFreeText: true, answer: trick)),
           .question(
             QuestionCard(prompt: Self.lookAlike, options: ["Approve", trick], allowFreeText: false)),
+        ]
+      case .secretForm:
+        return [
+          Self.secretForm, Self.outsideForm,
+          .secretForm(SecretFormCard(itemKind: .note, fields: [], why: "")),
+          .secretForm(
+            SecretFormCard(
+              itemKind: .unknown("retina"),
+              fields: [VaultFieldShown(name: word, secret: true)], why: long, bot: trick)),
+          .secretForm(
+            SecretFormCard(
+              itemKind: .login, fields: [], why: trick,
+              saved: VaultChip(item: "itm_1", kind: .login, title: trick, hint: VaultHint()))),
         ]
       case .draft:
         var many = Self.mail

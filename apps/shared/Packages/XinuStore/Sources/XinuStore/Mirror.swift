@@ -107,6 +107,7 @@ extension Store {
           UPDATE link SET last_seq = 0, state_seq = 0, ledger_n = 0, epoch = 0, next_expected_at = NULL,
             last_contact = NULL, paused = 0, needs_snapshot = 1, needs_ledger = 0, inbox = NULL
           """)
+      try dropVault(db)
     }
     files.dropAll()
   }
@@ -159,6 +160,10 @@ extension Store {
     case .deviceChanged(let change):
       // Kept as the daemon signed it, so that this device can bring it back after a restore.
       if let entry = change.entry { try keep(entry, n: 0, db) }
+    case .vaultSaved, .vaultChanged: try vaultChanged(db)
+    case .vaultRemoved(let change):
+      try dropFromVault(change.item, db)
+      try vaultChanged(db)
     default: break
     }
   }
@@ -302,6 +307,7 @@ extension Store {
       try db.execute(
         sql: "DELETE FROM owner_state WHERE key = ? OR key = ?",
         arguments: ["unsent:\(ref)", "read:\(ref)"])
+      try dropFromVault(ref, db)
       files.drop(ref)
     }
   }

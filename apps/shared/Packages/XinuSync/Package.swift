@@ -18,11 +18,14 @@ let package = Package(
         "XinuStore",
         .product(name: "XinuProtocol", package: "XinuProtocol"),
         .product(name: "XinuSigning", package: "XinuProtocol"),
+        .product(name: "XinuVaultBox", package: "XinuProtocol"),
         .product(name: "XinuPlatform", package: "XinuPlatform"),
         .product(name: "XinuSecurity", package: "XinuSecurity"),
         .product(name: "XinuVerify", package: "XinuSecurity"),
       ]),
-    .testTarget(name: "XinuSyncTests", dependencies: ["XinuSync"]),
+    .testTarget(
+      name: "XinuSyncTests",
+      dependencies: ["XinuSync", .product(name: "XinuVaultBox", package: "XinuProtocol")]),
   ],
   swiftLanguageModes: [.v6]
 )

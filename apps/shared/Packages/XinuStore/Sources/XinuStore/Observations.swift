@@ -318,7 +318,7 @@ private func order(_ summary: ThreadSummary) -> String {
   position(summary.last?.id ?? summary.thread.id)
 }
 
-private func rows<T: Decodable>(
+func rows<T: Decodable>(
   _ db: Database, _ sql: String, _ arguments: StatementArguments = []
 ) throws -> [T] {
   try String.fetchAll(db, sql: sql, arguments: arguments).map { try decoded(T.self, $0) }

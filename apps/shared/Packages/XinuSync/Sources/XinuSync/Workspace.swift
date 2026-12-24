@@ -5,6 +5,7 @@ import XinuProtocol
 import XinuSecurity
 import XinuSigning
 import XinuStore
+import XinuVaultBox
 import XinuVerify
 
 public enum WorkspaceError: Error, Equatable {
@@ -39,6 +40,8 @@ public final class Workspace {
   public let outbox: any Outbox
   public let live: LiveTexts
   public let deviceId: DeviceId
+  /// The vault. It is there for as long as the workspace.
+  public private(set) var secrets: VaultDesk!
   public private(set) var link: LinkState = .connecting
   public private(set) var lastContact: Date?
   /// False when there is no approval key or when the enrolled face changed.
@@ -81,6 +84,7 @@ public final class Workspace {
       onRevoked: onRevoked)
     ownerState = OwnerState(store: store, engine: engine, clock: clock)
     outbox = StoreOutbox(store: store, engine: engine, now: now)
+    secrets = VaultDesk(workspace: self, store: store, engine: engine, clock: clock)
   }
 
   func open() async {
@@ -94,7 +98,11 @@ public final class Workspace {
     let states = await engine.state
     watching = [
       Task { [weak self] in
-        for await state in states { self?.link = state }
+        for await state in states {
+          let wasLive = self?.link.isLive == true
+          self?.link = state
+          if state.isLive, !wasLive { self?.secrets.refresh() }
+        }
       },
       Task { [weak self] in
         for await link in store.observeLink() {
@@ -109,6 +117,7 @@ public final class Workspace {
         for await _ in changes.map({ _ in }) { await engine.clockChanged() }
       },
     ]
+    secrets.open()
     await engine.start()
     await touched()
   }
@@ -116,11 +125,15 @@ public final class Workspace {
   func close() async {
     for task in watching { task.cancel() }
     idling?.cancel()
+    secrets.close()
     await engine.stop()
     try? store.close()
   }
 
-  func pauseSync() async { await engine.stop() }
+  func pauseSync() async {
+    secrets.left()
+    await engine.stop()
+  }
   func resumeSync() async {
     canApprove = (try? vault.signers(keys).approval) != nil
     await engine.start()
@@ -140,6 +153,7 @@ public final class Workspace {
 
   /// The app is no longer in front.
   func left() async {
+    secrets.left()
     idling?.cancel()
     await engine.set(presence: .idle)
   }
@@ -251,7 +265,17 @@ public final class Workspace {
     canApprove = approval != nil
     guard let approval else { throw WorkspaceError.cannotApprove }
     let epoch = try await store.link().epoch
-    return ApprovalGate(signer: approval, deviceId: deviceId, epoch: epoch, now: now)
+    return ApprovalGate(
+      signer: approval, deviceId: deviceId, epoch: epoch, rider: try? rider(epoch), now: now)
+  }
+
+  /// The first signature after the pairing also sets up the vault, so that the owner is asked once.
+  private func rider(_ epoch: Int) throws -> ApprovalGate.Rider? {
+    guard link.isLive, secrets.content.isRead, !secrets.content.isSetUp else { return nil }
+    let body = try fill(setUp(OwnerKey()), epoch: epoch)
+    return ApprovalGate.Rider(body, words: "This also sets up your vault.") { signed in
+      Task { @MainActor [weak self] in try? await self?.sendSetUp(signed) }
+    }
   }
 
   /// Whether what the sheet shows is still what is asked. The face takes a while, and an answer from another device can
@@ -262,18 +286,71 @@ public final class Workspace {
   private func signing<T>(
     ifStill isAsked: StillAsked, _ sign: (ApprovalGate) async throws -> T
   ) async throws -> T {
-    isAskingOwner = true
-    defer { isAskingOwner = false }
-    do {
+    try await asking {
       let signed = try await sign(gate())
       guard try await isAsked() else { throw WorkspaceError.askedNoLonger }
       return signed
-    } catch KeyVaultError.cancelled {
+    }
+  }
+
+  private func asking<T>(_ work: () async throws -> T) async throws -> T {
+    isAskingOwner = true
+    defer { isAskingOwner = false }
+    do { return try await work() } catch KeyVaultError.cancelled {
       throw WorkspaceError.notSigned
     } catch KeyVaultError.approvalKeyDead {
       canApprove = false
       throw WorkspaceError.cannotApprove
     }
+  }
+
+  // MARK: The vault
+
+  /// The private half goes with the wrap alone. It is in memory for as long as the caller holds the key.
+  private func setUp(_ owner: OwnerKey) throws -> OwnerBody {
+    let pub = try vault.vaultKey(keys)
+    return .vaultSetup(
+      OwnerVaultSetup(
+        expiresAt: 0, epoch: 0, deviceId: "", nonce: "", ownerPub: owner.pub,
+        wraps: [
+          OwnerKeyWrap(deviceId: deviceId, vaultPub: pub, wrap: try owner.wrapped(for: pub))
+        ]))
+  }
+
+  private func sendSetUp(_ signed: OwnerSigned) async throws {
+    try await now(
+      Mutation(kind: .other, route: "POST /vault/setup", body: ["authority": try json(signed)]))
+    secrets.refresh()
+  }
+
+  /// Makes the owner's key, signs its set-up and answers with both, for the item that is wanted at once.
+  func setUpVault(reason: String) async throws -> (OwnerKey, any OwnerGesture) {
+    guard link.isLive, secrets.content.isRead else { throw VaultProblem.needsLink }
+    let owner = OwnerKey()
+    let body = try setUp(owner)
+    let gesture = try await gesture(.openAndSign, reason: reason)
+    try await sendSetUp(sign(body, with: gesture))
+    return (owner, gesture)
+  }
+
+  /// The face or the finger, once.
+  func gesture(_ use: GestureUse, reason: String) async throws -> any OwnerGesture {
+    try await asking {
+      do {
+        _ = try vault.vaultKey(keys)
+        return try await vault.ask(keys, for: use, reason: reason)
+      } catch KeyVaultError.noKeys { throw VaultProblem.cannotOpen }
+    }
+  }
+
+  func sign(_ body: OwnerBody, with gesture: any OwnerGesture) async throws -> OwnerSigned {
+    let gate = try await gate()
+    return try gate.sign(try fill(body, epoch: await store.link().epoch), with: gesture)
+  }
+
+  func sign(_ body: OwnerBody, reason: String) async throws -> OwnerSigned {
+    let filled = try fill(body, epoch: await store.link().epoch)
+    return try await asking { try await gate().sign(filled, reason: reason) }
   }
 
   /// One Face ID for the decision and the grant shown with it. The signed answer then waits in the outbox like any
@@ -367,6 +444,11 @@ public final class Workspace {
         "POST /proposals/\(proposal.proposalId)/resolve",
         ["decision": .string("accept"), "confirmReplace": .bool(proposal.confirmReplace)]
       )
+    case .vaultSetup: ("POST /vault/setup", [:])
+    case .vaultChoice(let choice): ("POST /vault/items/\(choice.item)/choice", [:])
+    case .vaultDevice: ("POST /vault/device", [:])
+    // Lane L81b makes a new key for the vault.
+    case .vaultRekey: throw GateError.notOffered
     // Lane L35a sends it, with the tag and the proof of the scanned offer.
     case .device: throw GateError.notOffered
     // It is published beside the release and goes to no route. Lane L33 builds that step.

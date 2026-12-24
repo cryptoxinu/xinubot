@@ -158,7 +158,7 @@ public final class Catalog {
   /// Who may make which kind (contracts, section 5).
   static func creators(of body: CardRecord.Body) -> [CardFields.CreatedBy] {
     switch body {
-    case .text, .question, .file, .progress, .table, .trip, .digest: [.bot]
+    case .text, .question, .file, .progress, .table, .trip, .digest, .secretForm: [.bot]
     case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker:
       [.engine]
     case .view: [.bot, .engine]

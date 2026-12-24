@@ -13,6 +13,9 @@ public enum Place: Hashable, Sendable {
   case you
   case mac
   case device
+  case vault
+  case vaultItem(ItemId)
+  case vaultAdd
 }
 
 /// The phone: one page at a time. The bars of the system are hidden; every page brings its own header.
@@ -85,6 +88,9 @@ struct PhoneShell: View {
       case "you": return showsYou ? nil : .you
       case "mac": return .mac
       case "device": return .device
+      case "vault": return .vault
+      case "vault.add": return .vaultAdd
+      case _ where name.hasPrefix("vault."): return .vaultItem(String(name.dropFirst(6)))
       case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
       default: return roster.entry(name)?.toOpen.map { .thread($0.id) }
       }
@@ -95,7 +101,7 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "you", "mac", "device",
-    /// or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
+    /// "vault", "vault.<item>", "vault.add", or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
 #endif
@@ -108,6 +114,7 @@ struct PlaceView: View {
   let roster: RosterModel
   let go: (Place) -> Void
   let replace: (Place) -> Void
+  @Environment(\.dismiss) private var dismiss
 
   var body: some View {
     switch place {
@@ -125,6 +132,14 @@ struct PlaceView: View {
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
     case .mac: MacPage(workspace: workspace, roster: roster)
     case .device: DevicePage(workspace: workspace)
+    case .vault: VaultPlaceView(workspace: workspace, roster: roster, go: go)
+    case .vaultItem(let id):
+      if Compat.isPhone {
+        VaultItemPage(id: id, workspace: workspace, bots: roster.faces) { dismiss() }.id(id)
+      } else {
+        VaultPlaceView(workspace: workspace, roster: roster, opened: id, go: go)
+      }
+    case .vaultAdd: VaultAdd(workspace: workspace) { replace(.vaultItem($0)) }
     }
   }
 }

@@ -21,6 +21,7 @@ struct Composer: View {
   @State private var picksPhotos = false
   @State private var picksFiles = false
   @State private var photos: [PhotosPickerItem] = []
+  @State private var isLocked = false
   @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
@@ -37,7 +38,18 @@ struct Composer: View {
       GlassEffectContainer(spacing: Space.s) {
         HStack(alignment: .bottom, spacing: Space.s) {
           add
-          field
+          VStack(alignment: .leading, spacing: Space.s) {
+            if isLocked {
+              LockedEntry { secret in
+                try await model.say(secret: secret)
+                sent += 1
+                didSend()
+              } close: {
+                isLocked = false
+              }
+            }
+            field
+          }
         }
       }
     }
@@ -75,6 +87,9 @@ struct Composer: View {
     Menu {
       Button("Photo", systemImage: "photo") { picksPhotos = true }
       Button("File", systemImage: "doc") { picksFiles = true }
+      Divider()
+      Button("Something secret", systemImage: "lock") { isLocked = true }
+        .disabled(!model.workspace.link.isLive)
     } label: {
       RoundLabel("Add", "plus")
     }

@@ -20,6 +20,9 @@ struct YouPage: View {
           } mark: {
             AvatarStack(bots: roster.needing, size: Size.Avatar.sentence)
           }
+          PageCard(
+            "lock", "Vault", line: VaultWords.summary(workspace.secrets.content), id: "you.vault"
+          ) { go(.vault) }
           PageCard("display", "This Mac", line: mac, id: "you.mac") { go(.mac) }
           PageCard(
             "faceid", "This \(Compat.deviceWord)", line: device,

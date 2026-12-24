@@ -25,6 +25,7 @@ public enum Words {
     case .notice: "Notice"
     case .modelPicker: "Model"
     case .view: "Overview"
+    case .secretForm: "For the vault"
     case .unknown:
       kind.hasPrefix("unreadable:") ? Self.kind(String(kind.dropFirst(11))) : "New kind of card"
     }
@@ -122,6 +123,7 @@ public enum Words {
     case WorkspaceError.notSigned: "You did not sign. Nothing was done."
     case WorkspaceError.askedNoLonger:
       "This was answered or changed in the meantime. Nothing was done."
+    case let problem as VaultProblem: vault(problem)
     case WorkspaceError.wrongBytes, is VerifyError:
       "What came back is not what was asked for. Nothing was done."
     case DaemonError.refused(let body): body.maxBytes.map(tooLong) ?? refusal(body.code)
@@ -131,6 +133,17 @@ public enum Words {
     case TransportError.noInternet: "No internet. Nothing was done."
     case is TransportError, is DaemonError: "Cannot reach your bot’s computer. Nothing was done."
     default: "That did not work. Nothing was done."
+    }
+  }
+
+  private static func vault(_ problem: VaultProblem) -> String {
+    switch problem {
+    case .cannotOpen:
+      "This \(Compat.deviceWord) cannot open the vault yet. Use the device you set it up with."
+    case .notReady: "The vault on your Mac does not answer right now. Try again in a moment."
+    case .needsLink: "This needs a connection to your Mac. Nothing was done."
+    case .changed: "This changed since you opened it. Look at it again."
+    case .broken: "This does not open. Nothing was shown."
     }
   }
 

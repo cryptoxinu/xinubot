@@ -2,10 +2,12 @@ import CryptoKit
 import Foundation
 import LocalAuthentication
 import Security
+import XinuCompat
 import XinuPlatform
 import XinuSigning
+import XinuVaultBox
 
-/// Both signing keys in the Secure Enclave. The Keychain holds only the sealed blobs that the Enclave gave out.
+/// All keys in the Secure Enclave. The Keychain holds only the sealed blobs that the Enclave gave out.
 public struct EnclaveVault: KeyVault {
   private let service: String
   private let group: String?
@@ -20,6 +22,7 @@ public struct EnclaveVault: KeyVault {
     case device = "device-key"
     case approval = "approval-key"
     case faces = "approval-key-faces"
+    case vault = "vault-key"
   }
 
   private func item(_ part: Part, _ ref: KeyRef) -> KeychainItem {
@@ -41,7 +44,7 @@ public struct EnclaveVault: KeyVault {
   }
 
   public func makeDeviceKey(_ ref: KeyRef) throws -> any DeviceSigner {
-    let access = try accessControl(
+    let access = try Self.accessControl(
       kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, .privateKeyUsage)
     let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
     try item(.device, ref).write(key.dataRepresentation)
@@ -50,8 +53,7 @@ public struct EnclaveVault: KeyVault {
 
   public func makeApprovalKey(_ ref: KeyRef) throws -> any ApprovalSigner {
     guard biometry != .none else { throw KeyVaultError.noBiometry }
-    let access = try accessControl(
-      kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .biometryCurrentSet])
+    let access = try Self.presence()
     let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
     try item(.approval, ref).write(key.dataRepresentation)
     if let state = Self.enrolledState() { try item(.faces, ref).write(state) }
@@ -67,15 +69,56 @@ public struct EnclaveVault: KeyVault {
   }
 
   private func approvalSigner(_ ref: KeyRef) throws -> (any ApprovalSigner)? {
-    // The Enclave refuses a key of an earlier enrolment only when it signs. Comparing the enrolment says so before the
-    // owner has read a whole sheet.
-    guard let sealed = try item(.approval, ref).read(),
-      try item(.faces, ref).read() == Self.enrolledState()
-    else { return nil }
-    let access = try accessControl(
-      kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .biometryCurrentSet])
+    guard let sealed = try approvalKey(ref) else { return nil }
     let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: sealed)
-    return EnclaveApprovalSigner(key: key, access: access)
+    return EnclaveApprovalSigner(key: key, access: try Self.presence())
+  }
+
+  /// The Enclave refuses a key of an earlier enrolment only when it signs. Comparing the enrolment says so before the
+  /// owner has read a whole sheet.
+  private func approvalKey(_ ref: KeyRef) throws -> Data? {
+    guard try item(.faces, ref).read() == Self.enrolledState() else { return nil }
+    return try item(.approval, ref).read()
+  }
+
+  public func vaultKey(_ ref: KeyRef) throws -> String {
+    guard try approvalKey(ref) != nil else { throw KeyVaultError.approvalKeyDead }
+    if let sealed = try item(.vault, ref).read() {
+      return base64url(try Self.opener(sealed).publicKey.x963Representation)
+    }
+    let key = try SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: Self.presence())
+    try item(.vault, ref).write(key.dataRepresentation)
+    return base64url(key.publicKey.x963Representation)
+  }
+
+  public func ask(_ ref: KeyRef, for use: GestureUse, reason: String) async throws
+    -> any OwnerGesture
+  {
+    guard let approval = try approvalKey(ref) else { throw KeyVaultError.approvalKeyDead }
+    guard let vault = try item(.vault, ref).read() else { throw KeyVaultError.noKeys }
+    let access = try Self.presence()
+    let (signing, opening): (LAContext, LAContext)
+    switch use {
+    case .open:
+      opening = try await Owner.asked(access, .useKeyKeyExchange, reason)
+      signing = opening
+    case .openAndSign:
+      signing = try await Owner.asked(access, .useKeySign, reason)
+      opening =
+        DeviceFacts.oneFaceSignsAndOpens
+        ? signing : try await Owner.asked(access, .useKeyKeyExchange, reason)
+    }
+    return EnclaveGesture(
+      signer: try SecureEnclave.P256.Signing.PrivateKey(
+        dataRepresentation: approval, authenticationContext: signing),
+      opener: try Self.opener(vault, opening))
+  }
+
+  private static func opener(_ sealed: Data, _ context: LAContext? = nil) throws
+    -> SecureEnclave.P256.KeyAgreement.PrivateKey
+  {
+    try SecureEnclave.P256.KeyAgreement.PrivateKey(
+      dataRepresentation: sealed, authenticationContext: context)
   }
 
   public func destroy(_ ref: KeyRef) throws {
@@ -96,7 +139,13 @@ public struct EnclaveVault: KeyVault {
     return context.domainState.biometry.stateHash
   }
 
-  private func accessControl(
+  /// The owner in person, as enrolled now, with no way around it by a code.
+  private static func presence() throws -> SecAccessControl {
+    try accessControl(
+      kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .biometryCurrentSet])
+  }
+
+  private static func accessControl(
     _ accessible: CFString, _ flags: SecAccessControlCreateFlags
   ) throws -> SecAccessControl {
     guard let access = SecAccessControlCreateWithFlags(nil, accessible, flags, nil) else {
@@ -126,16 +175,41 @@ private struct EnclaveApprovalSigner: ApprovalSigner, @unchecked Sendable {
   /// One prompt for the whole list: every signature uses the context that Face ID opened.
   func sign(_ bodies: [SignedBody], reason: String) async throws -> [String] {
     let texts = try bodies.map { try $0.canonicalText() }
+    let context = try await Owner.asked(access, .useKeySign, reason)
+    let open = try SecureEnclave.P256.Signing.PrivateKey(
+      dataRepresentation: key.dataRepresentation, authenticationContext: context)
+    return try texts.map { base64url(try open.signature(for: Data($0.utf8)).rawRepresentation) }
+  }
+}
+
+/// Every use goes with the context that the face opened.
+private struct EnclaveGesture: OwnerGesture {
+  let signer: SecureEnclave.P256.Signing.PrivateKey
+  let opener: SecureEnclave.P256.KeyAgreement.PrivateKey
+  var keyId: String { base64url(Data(SHA256.hash(data: signer.publicKey.x963Representation))) }
+
+  func sign(_ bodies: [SignedBody]) throws -> [String] {
+    try bodies.map {
+      base64url(try signer.signature(for: Data($0.canonicalText().utf8)).rawRepresentation)
+    }
+  }
+
+  func recipient(encapsulated: Data, info: Data) throws -> HPKE.Recipient {
+    try HPKE.Recipient(
+      privateKey: opener, ciphersuite: VaultBox.suite, info: info, encapsulatedKey: encapsulated)
+  }
+}
+
+private enum Owner {
+  static func asked(
+    _ access: SecAccessControl, _ operation: LAAccessControlOperation, _ reason: String
+  ) async throws -> LAContext {
     let context = LAContext()
     context.localizedFallbackTitle = ""
     do {
       _ = try await context.evaluateAccessControl(
-        access, operation: .useKeySign, localizedReason: reason)
-      let open = try SecureEnclave.P256.Signing.PrivateKey(
-        dataRepresentation: key.dataRepresentation, authenticationContext: context)
-      return try texts.map {
-        base64url(try open.signature(for: Data($0.utf8)).rawRepresentation)
-      }
+        access, operation: operation, localizedReason: reason)
+      return context
     } catch let error as LAError {
       switch error.code {
       case .userCancel, .appCancel, .systemCancel: throw KeyVaultError.cancelled
