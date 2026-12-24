@@ -37,8 +37,11 @@ export class Fence {
   }
 
   check(t: Pick<Tx, 'prepare'>, a: { id: string; runId: string }, gen: NonNullable<Gen>): void {
-    if ('run' in gen) this.run(t, a.runId, gen.run);
-    else this.#action(t, a.id, gen.actionLease);
+    if (!('run' in gen)) this.#action(t, a.id, gen.actionLease);
+    else {
+      if (gen.runId !== undefined && gen.runId !== a.runId) throw new LeaseLost();
+      this.run(t, a.runId, gen.run);
+    }
   }
 
   #action(t: Pick<Tx, 'prepare'>, actionId: string, leaseId: string): void {

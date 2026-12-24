@@ -39,14 +39,14 @@ test('fake_engine.pause', async (t) => {
   const e = fakeEngine();
   await f.start([e.module]);
   assert.equal(e.busy.size, 3);
-  const paused = e.pause('dev');
+  const paused = e.pause(DEVICE);
   await f.clock.advance(2000);
   await paused;
   assert.deepEqual([e.busy.size, e.paused], [0, true]);
   f.abandon();
   await f.start([e.module]);
   assert.deepEqual([e.busy.size, e.paused], [0, true]);
-  await e.resume('dev');
+  await e.resume(DEVICE);
   assert.deepEqual([e.busy.size, e.paused], [0, false]);
   assert.deepEqual(events(f), ['system.paused', 'system.resumed']);
 });

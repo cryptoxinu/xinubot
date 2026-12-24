@@ -4,7 +4,7 @@ import type { SqlValue, Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { failPart, fault } from './fault.ts';
 import { dropUnknown } from './health.ts';
-import { hooksOf, sentByEngine } from './registry.ts';
+import { byOwner, hooksOf, sentByEngine } from './registry.ts';
 import { findRun, isBlanked, isPaused, policyItem, readAction } from './rows.ts';
 import { pushInput } from './run-states.ts';
 import type { Action, ActionStates, Gen, Receipt } from './types.ts';
@@ -167,7 +167,7 @@ export class StoredActionStates implements ActionStates {
   }
 
   #isAnswer(a: Action): boolean {
-    if (a.state === 'approved') return a.authorisedBy?.startsWith('approval:') === true;
+    if (a.state === 'approved') return byOwner(a);
     return a.state !== 'superseded' || !UNTOLD.has(a.stateReason ?? '');
   }
 }

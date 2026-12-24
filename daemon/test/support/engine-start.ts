@@ -22,7 +22,7 @@ import type { FakeClock } from './fake-clock.ts';
 import { FakeGate, decision } from './fake-gate.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
 import { ScriptedWorker } from './scripted-worker.ts';
-import { DEVICE, NO_LABELS, typed } from './temp-store.ts';
+import { CARD, DEVICE, NO_LABELS, typed } from './temp-store.ts';
 
 export const GB = 1024 ** 3;
 const decoder = new TextDecoder();
@@ -247,7 +247,7 @@ export async function engineStart(t: TestContext, o: EngineOptions = {}): Promis
     x.tx((tx) => {
       tx.prepare(
         `INSERT INTO approvals (id, action_id, decision, device_id, body, key_id, signature, expires_at, created_at)
-         VALUES (?, ?, 'once', 'dev', '{}', 'k', 's', ?, ?)`,
+         VALUES (?, ?, 'once', '${DEVICE}', '{}', 'k', 's', ?, ?)`,
       ).run([approval, id, f.clock.now() + 60 * 60_000, f.clock.now()]);
       x.e.states.approve(tx, id, `approval:${approval}`, null);
     });
@@ -377,7 +377,7 @@ export async function draftSend(
         `INSERT INTO drafts (id, card_id, thread_id, run_id, intent_id, bot, space, channel, account_id, target, text_blob,
            with_signature, language, claims, voice, voice_version, voice_reason, exemplar_ids, model, model_revision,
            lint_version, lint, state, action_id, edited_at, rev, created_at)
-         VALUES (?, 'crd', ?, ?, ?, 'primary', 'work', 'text', ?, '{}', 'b', 0, 'en', '[]', 'v', 1, 'r', '[]', 'm', '1', 1,
+         VALUES (?, '${CARD}', ?, ?, ?, 'primary', 'work', 'text', ?, '{}', 'b', 0, 'en', '[]', 'v', 1, 'r', '[]', 'm', '1', 1,
            '[]', 'open', ?, 0, 1, 0)`,
       )
       .run([draftId, ctx.run.threadId, ctx.run.id, action.intentId ?? '', x.account, action.id]),
@@ -391,6 +391,18 @@ export function setPolicy(x: EngineTest, key: string, value: unknown): void {
     t.prepare(
       `INSERT INTO policy_items (id, kind, key, value, state, created_at) VALUES (?, 'thing_setting', ?, ?, 'in_force', 0)`,
     ).run([`set-${key}`, key, JSON.stringify(value)]);
+  });
+}
+
+/** The owner's phone, whose time zone days and months follow. */
+export function phone(x: EngineTest, zone: string): void {
+  x.tx((t) => {
+    t.prepare('DELETE FROM devices').run();
+    t.prepare(
+      `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities,
+         last_seen_at, time_zone, created_at) VALUES ('dev_00000000000000000000000001', 'p', 'phone', 0, 'enrolled', 'p', 'k',
+         '[]', '[]', 1, ?, 1)`,
+    ).run([zone]);
   });
 }
 

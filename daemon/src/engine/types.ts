@@ -170,8 +170,8 @@ export interface Effects {
   reconcile(actionId: string): Promise<Action>;
 }
 
-/** The lease behind a transition, if any. */
-export type Gen = { run: number } | { actionLease: string } | null;
+/** The lease behind a transition, if any. With `runId` it is good for the actions of that run alone. */
+export type Gen = { run: number; runId?: string } | { actionLease: string } | null;
 
 /** The only writer of `actions.state`. Any other transition throws `conflict`. */
 export interface ActionStates {
