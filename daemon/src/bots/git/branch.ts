@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { fault } from '../../engine/fault.ts';
 import { FRESH, OID, Objects, putFile } from './objects.ts';
+import { type RefLock, lockFile } from './ref-lock.ts';
 import { filesUnder } from './trees.ts';
 
 const BRANCH = 'refs/heads/main';
@@ -48,7 +50,7 @@ export class Repository {
   }
   #read(file: string): string {
     const path = join(this.dir, file);
-    return existsSync(path) ? readFileSync(path, 'utf8') : '';
+    return lstatSync(path, { throwIfNoEntry: false })?.isFile() ? readFileSync(path, 'utf8') : '';
   }
   #commitOf(ref: string): string | null {
     const oid = this.#read(ref).trim();
@@ -63,9 +65,10 @@ export class Repository {
   /** Where somebody can have committed: on the branch, and where HEAD stands when it was moved from there. */
   heads(): string[] {
     const head = this.#read('HEAD').trim();
-    const ref = /^ref: (refs\/heads\/[\w./-]+)$/.exec(head)?.[1];
-    const isInside = ref !== undefined && !ref.split('/').includes('..');
-    const at = isInside ? this.#commitOf(ref) : OID.test(head) ? head : null;
+    const ref = /^ref: (refs\/heads\/.+)$/.exec(head)?.[1];
+    // No name of git's has two dots in a row or a character of control, and one with them could lead out of the folder.
+    const isName = ref !== undefined && !/\.\.|\p{Cc}/u.test(ref);
+    const at = isName ? this.#commitOf(ref) : OID.test(head) ? head : null;
     return [...new Set([this.branch(), at])].filter((x) => x !== null);
   }
 
@@ -112,13 +115,34 @@ export class Repository {
 
   /**
    * Moves the branch, and the index with it, so that `git status` shows what the owner changed and nothing else.
-   * The index is made anew each time, so it may get lost. A commit that somebody made by hand is kept first.
+   * The index is made anew each time, so it may get lost. A commit that somebody made by hand is kept first, and none is
+   * made between the two, because git waits for the same locks. While git holds one the branch stays where it is, and
+   * the next look moves it.
    */
   moveTo(commit: string, tree: string, isOurs: (commit: string) => boolean): void {
-    putFile(join(this.dir, 'index'), indexOf(filesUnder(this.objects, tree)), false);
-    this.keepHeads((head) => head === commit || isOurs(head));
-    if (this.changedByHand().head) putFile(join(this.dir, 'HEAD'), `ref: ${BRANCH}\n`);
-    putFile(join(this.dir, BRANCH), `${commit}\n`);
+    const branch = this.#lock(BRANCH, commit);
+    // Only who puts HEAD back has to keep others from committing where it stands.
+    const isElsewhere = this.changedByHand().head;
+    const head = isElsewhere && branch !== null ? this.#lock('HEAD', `ref: ${BRANCH}`) : null;
+    try {
+      if (branch === null || (isElsewhere && head === null)) return;
+      this.keepHeads((at) => at === commit || isOurs(at));
+      putFile(join(this.dir, 'index'), indexOf(filesUnder(this.objects, tree)), false);
+      FAULT: fault('home_locked');
+      head?.put();
+      branch.put();
+    } finally {
+      head?.release();
+      branch?.release();
+    }
+  }
+  /** Nobody commits here any more: the folder is about to go. */
+  close(): void {
+    this.#lock(BRANCH, '');
+    this.#lock('HEAD', '');
+  }
+  #lock(ref: string, says: string): RefLock | null {
+    return lockFile(join(this.dir, ref), `${says}\n`);
   }
 }
 

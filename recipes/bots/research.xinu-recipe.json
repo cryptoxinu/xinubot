@@ -86,6 +86,8 @@
   "plugins": [],
   "gettingStarted": "Ask me something you would like to be sure about. If you want me to watch a page or a list of companies, name them.\n",
   "tools": [
-    "browser"
+    "browser",
+    "files_write",
+    "schedule"
   ]
 }
