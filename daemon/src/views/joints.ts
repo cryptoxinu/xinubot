@@ -1,7 +1,17 @@
-import type { Action, Block, Filter, JsonObject, Value, View } from '@xinu/proto';
+import type { Action, Block, Filter, JsonObject, Operand, Rule, Value, View, Worked } from '@xinu/proto';
 import { nearest } from './form.ts';
-import { fieldAsksForSecret, isEngineStep, namesSignedAct } from './labels.ts';
-import { amountOf } from './numbers.ts';
+import { checkAxis } from './charts.ts';
+import {
+  asAsk,
+  asksBefore,
+  asksForSecret,
+  fieldAsksForSecret,
+  isEngineStep,
+  signedAct,
+  speaksAsApp,
+} from './labels.ts';
+import { amountOf, dayIn } from './numbers.ts';
+import { isOfTwo, standsOn } from './operands.ts';
 import type { Report } from './report.ts';
 import { isEmpty, isWorked, omit } from './rows.ts';
 
@@ -24,6 +34,12 @@ const WITH_ROWS = [
   'choice',
   'picker',
 ];
+
+const SIDES: Partial<Record<Rule, string>> = {
+  left: '`left` is `a` minus `b`: {"rule":"left","a":"1200 EUR","b":"id of a stat"}',
+  per: '`per` is `a` for each `b`: {"rule":"per","a":"id of a stat","b":"4 people"}',
+  until: '`until` is the days from today to `a`: {"rule":"until","a":"2027-03-23"}',
+};
 
 const quoted = (names: Iterable<string>): string => [...names].slice(0, 40).join(', ');
 
@@ -93,7 +109,7 @@ class Joints {
   value(v: Value | undefined, path: string): Value | undefined {
     if (!isWorked(v)) return v;
     if (v.from !== undefined) this.source(v.from.source, `${path}.from`);
-    const asked = omit(v, 'result', 'total', 'missing');
+    const asked = this.#sides(omit(v, 'result', 'total', 'missing'), path);
     if (v.of === undefined) return asked;
     if (v.of.source !== undefined) this.source(v.of.source, `${path}.of`);
     if (v.of.block === undefined) return asked;
@@ -101,6 +117,31 @@ class Joints {
     if (block === undefined) return asked;
     const field = v.of.field === undefined ? undefined : this.#field(block, v.of.field, `${path}.of`);
     return { ...asked, of: { ...v.of, block, ...(field === undefined ? {} : { field }) } };
+  }
+
+  /** The two sides of `left`, `per` and `until`, and whether what a rule needs is there. */
+  #sides(w: Worked, path: string): Worked {
+    const { rule } = w;
+    const lacks = (key: 'of' | 'a' | 'b', says: string): undefined =>
+      this.#report.fault(`${path}.${key}`, 'missing', says);
+    if (rule === undefined) return w;
+    if (!isOfTwo(w)) {
+      if (w.of === undefined) lacks('of', 'a rule needs its rows: "of":"block.field"');
+      return w;
+    }
+    if (w.a === undefined) lacks('a', SIDES[rule] ?? '');
+    if (w.b === undefined && rule !== 'until') lacks('b', SIDES[rule] ?? '');
+    const side = (o: Operand | undefined, key: string): Operand | undefined => {
+      if (typeof o === 'object') return this.value(o, `${path}.${key}`) as Operand;
+      if (typeof o !== 'string' || amountOf(o) !== null || dayIn(o) !== null) return o;
+      const dot = o.indexOf('.');
+      const name = dot < 0 ? o : o.slice(0, dot);
+      const id = this.#ids.includes(name) ? name : this.#sameName(name);
+      if (id === undefined || id === name) return o;
+      return this.#report.mended(`${path}.${key}`, 'named', id + (dot < 0 ? '' : o.slice(dot)));
+    };
+    const [a, b] = [side(w.a, 'a'), side(w.b, 'b')];
+    return { ...w, ...(a === undefined ? {} : { a }), ...(b === undefined ? {} : { b }) };
   }
 
   /** The field of the rows of a block, in the letters the rows have. */
@@ -202,6 +243,7 @@ export function checkReferences(view: View, bad: Bad, report: Report): View {
         if (e.action !== undefined) j.action(e.action, `${path}.events[${i}].action`);
     return out as unknown as Block;
   });
+  goingRound(blocks, report);
   const actions = view.actions?.map((a) => checkedAction(a, j));
   const aside = j.value(view.aside, 'aside');
   const now = {
@@ -211,6 +253,29 @@ export function checkReferences(view: View, bad: Bad, report: Report): View {
     ...(aside === undefined ? {} : { aside }),
   };
   return now.lead === undefined || view.blocks.some((b) => b.id === now.lead) ? now : withLead(now, report);
+}
+
+/** Stats that stand on each other never come to a number. */
+function goingRound(blocks: readonly Block[], report: Report): void {
+  const on = new Map(
+    blocks.flatMap((b): [string, string[]][] =>
+      b.type === 'stat' && isWorked(b.value) ? [[b.id, standsOn(b.value)]] : [],
+    ),
+  );
+  const reaches = (from: string, to: string, seen: Set<string>): boolean =>
+    (on.get(from) ?? []).some((next) => {
+      if (next === to) return true;
+      if (seen.has(next)) return false;
+      seen.add(next);
+      return reaches(next, to, seen);
+    });
+  for (const id of on.keys())
+    if (reaches(id, id, new Set()))
+      report.fault(
+        `blocks.${id}.value`,
+        'going_round',
+        'it stands on itself; name another block, or the rows',
+      );
 }
 
 /** `when` names a control by its field. */
@@ -250,30 +315,109 @@ function checkedAction(a: Action, j: Joints): Action {
   return a;
 }
 
-/** Labels that could pass for the app's own acts, and fields that ask for what belongs in the vault (rules 15, 16). */
-export function checkLabels(view: View, ctx: { by: 'bot' | 'engine' }, report: Report): void {
-  for (const a of view.actions ?? []) {
-    if (ctx.by === 'engine' && isEngineStep(a)) continue;
+const NOT_THE_APP =
+  'only the app asks for an approval, a finger or a code, and only the app says what it has checked. Say in your own words what the owner may ask you to do';
+
+/**
+ * Labels that could pass for the app's own acts, texts that speak as the app, and fields that ask for what belongs in
+ * the vault (rules 15 and 16). An act that leaves the house may be asked for: it is then called what it is, a question.
+ */
+export function checkLabels(view: View, ctx: { by: 'bot' | 'engine' }, report: Report): View {
+  const actions = view.actions?.map((a): Action => {
+    const path = `actions.${a.id}`;
+    if (ctx.by === 'engine' && isEngineStep(a)) return a;
     if (isEngineStep(a))
-      report.fault(
-        `actions.${a.id}.does`,
-        'signed_act',
-        'this act is the app’s own; ask for it with a tool instead',
-      );
-    if (namesSignedAct(a.label))
-      report.fault(
-        `actions.${a.id}.label`,
-        'signed_act',
-        'a view cannot pay, send, sign in or approve. Name what the tap asks you to do, such as "Find a date"',
-      );
-  }
+      report.fault(`${path}.does`, 'signed_act', 'this act is the app’s own; ask for it with a tool instead');
+    const act = signedAct(a.label);
+    if (act === null) return a;
+    if (act === 'outward' && a.does.ask !== undefined)
+      return report.mended(`${path}.label`, 'asks', { ...a, label: asAsk(a.label) });
+    const says =
+      act === 'approval'
+        ? `${NOT_THE_APP}, such as "Find a date"`
+        : 'a view cannot pay, buy, book or send. Let the tap ask you, {"ask":"Book the table"}, and the app shows the approval';
+    report.fault(`${path}.label`, 'signed_act', says);
+    return a;
+  });
+  if (ctx.by === 'bot') for (const b of view.blocks) checkWords(b, report);
+  if (ctx.by === 'bot')
+    for (const key of ['title', 'aside'] as const) {
+      const said = view[key];
+      if (typeof said === 'string' && speaksAsApp(said)) report.fault(key, 'speaks_as_app', NOT_THE_APP);
+    }
+  checkFields(view, report);
+  return actions === undefined ? view : { ...view, actions };
+}
+
+/** Everything that a tap can choose is a label too, and no text is the app's. */
+function checkWords(b: Block, report: Report): void {
+  const path = `blocks.${b.id}`;
+  const word = (v: unknown, at: string): void => {
+    if (typeof v === 'string' && speaksAsApp(v)) report.fault(`${path}.${at}`, 'speaks_as_app', NOT_THE_APP);
+  };
+  const tap = (v: string | undefined, at: string): void => {
+    if (v !== undefined && signedAct(v) === 'approval')
+      report.fault(`${path}.${at}`, 'speaks_as_app', NOT_THE_APP);
+    else word(v, at);
+  };
+  const own = b as unknown as Record<string, unknown>;
+  for (const key of ['title', 'label', 'aside', 'note', 'means', 'strong', 'text', 'placeholder'])
+    word(own[key], key);
+  if (b.type === 'stat') word(b.value, 'value');
+  if (b.type === 'choice' && b.kind !== 'quiz')
+    for (const [i, o] of (b.options ?? []).entries()) tap(o.title, `options[${i}].title`);
+  if (b.type === 'picker')
+    for (const [i, o] of (b.options ?? []).entries()) tap(o.title, `options[${i}].title`);
+  if (b.type === 'tabs') for (const [i, t] of b.tabs.entries()) tap(t.title, `tabs[${i}].title`);
+  if (b.type === 'list')
+    for (const [i, r] of b.rows.entries()) {
+      (r.action === undefined ? word : tap)(r.title, `rows[${i}].title`);
+      for (const key of ['detail', 'endNote', 'end', 'tag'] as const) word(r[key], `rows[${i}].${key}`);
+    }
+  if (b.type === 'table')
+    for (const [i, r] of b.rows.entries())
+      for (const [key, v] of Object.entries(r.cells))
+        (r.action === undefined ? word : tap)(
+          typeof v === 'string' ? v : undefined,
+          `rows[${i}].cells.${key}`,
+        );
+  if (b.type === 'timeline' || b.type === 'calendar')
+    for (const [i, e] of (b.events ?? []).entries()) {
+      (e.action === undefined ? word : tap)(e.title, `events[${i}].title`);
+      word(e.detail, `events[${i}].detail`);
+    }
+}
+
+function checkFields(view: View, report: Report): void {
+  const before = wordsBefore(view);
   for (const b of view.blocks)
-    if (b.type === 'field' && fieldAsksForSecret(b))
+    if (b.type === 'field' && (fieldAsksForSecret(b) || (before.get(b.id) ?? false)))
       report.fault(
         `blocks.${b.id}.label`,
         'asks_secret',
         'a view never asks for a password, a code, a card or a key. Leave the field out; the vault has its own form',
       );
+}
+
+/** The fields before which a text or a heading asks for a secret. */
+function wordsBefore(view: View): Map<string, boolean> {
+  const byId = new Map(view.blocks.map((b) => [b.id, b]));
+  const out = new Map<string, boolean>();
+  const walk = (ids: readonly string[], heading: string | undefined): void => {
+    let asked = heading !== undefined && asksForSecret(heading);
+    for (const id of ids) {
+      const b = byId.get(id);
+      if (b?.type === 'field' && asked) out.set(id, true);
+      asked = b?.type === 'text' ? asksBefore(`${b.strong ?? ''} ${b.text}`) : false;
+    }
+  };
+  walk([...byId.keys()], undefined);
+  for (const b of view.blocks) {
+    if (b.type === 'section') walk(b.blocks, b.title);
+    if (b.type === 'columns' || b.type === 'strip') walk(b.blocks, undefined);
+    if (b.type === 'tabs') for (const t of b.tabs) walk(t.blocks, t.title);
+  }
+  return out;
 }
 
 /** What the schema cannot say of a block by itself. */
@@ -304,6 +448,7 @@ export function checkShape(view: View, report: Report): void {
 const MAX_CONTROLS = 8;
 
 function checkChart(b: Extract<Block, { type: 'chart' }>, path: string, report: Report): void {
+  const before = report.count;
   const { x = [] } = b;
   if (x.length === 0) {
     report.fault(
@@ -331,6 +476,7 @@ function checkChart(b: Extract<Block, { type: 'chart' }>, path: string, report: 
         `no row has a number under ${JSON.stringify(s.field ?? s.name)}`,
       );
   }
+  if (report.count === before) checkAxis(b, path, report);
 }
 
 function checkColumns(b: Extract<Block, { type: 'table' }>, path: string, report: Report): void {

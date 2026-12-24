@@ -119,7 +119,11 @@ class BotViews {
     if (found.whole === undefined) return this.#sendBack('change', ctx, found);
     // What was not sent again is as old as it was.
     const fresh = allFresh(before.whole, found.whole);
-    const whole: View = { ...found.whole, ...(fresh ? {} : { asOf: before.whole.asOf ?? ctx.clock.now() }) };
+    const asOf = Math.min(
+      found.whole.asOf ?? around.now,
+      fresh ? Infinity : (before.whole.asOf ?? around.now),
+    );
+    const whole: View = { ...found.whole, asOf };
     this.#sentBack.delete(`change ${ctx.runId}`);
     if (sameView(before.whole, whole)) return said(answerOf(found, before.whole, before.cardId));
     const page = this.#isPage(before);
@@ -175,6 +179,7 @@ class BotViews {
     const pictures = await picturesFor({ store: h.store, blobs: ctx.blobs }, raw, ctx.threadId);
     const { labels } = h.port('labels').read(ctx.threadId);
     return h.store.readTx((r) => ({
+      zone: ownerZone(r),
       ...{ ...o, by: 'bot', bot: { id: ctx.bot, name: nameOf(h, r, ctx.bot) } },
       ...{ now, today: dayOf(now, ownerZone(r)).name, untrusted: labels.untrusted, drawn: DRAWN },
       picture: (blob) => pictures.has(blob),

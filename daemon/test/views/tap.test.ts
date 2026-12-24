@@ -23,7 +23,11 @@ const SPLIT = {
     { type: 'field', id: 'note', label: 'A note' },
   ],
   actions: [
-    { id: 'send', label: 'Write it out for them', does: { ask: 'Write a message that says who pays what.' } },
+    {
+      id: 'send',
+      label: 'Write it out for them',
+      does: { ask: 'Write a message that says who pays what with the tip.' },
+    },
     { id: 'reset', label: 'Start again', does: { local: { op: 'reset', block: 'tip' } } },
     { id: 'go', label: 'Work it out', does: { step: 'work' } },
   ],
@@ -62,7 +66,7 @@ test('view.tap: an ask makes one message of a program and one run that the owner
   assert.deepEqual(block, {
     device,
     ...{ type: 'view_action', view: id, rev: 1, action: 'send', label: 'Write it out for them' },
-    ask: 'Write a message that says who pays what.',
+    ask: 'Write a message that says who pays what with the tip.',
     // On the step of the slider, and every control whether touched or not.
     values: { tip: 10, who: ['noor'] },
   });

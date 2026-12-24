@@ -1,44 +1,34 @@
 import type { Action, FieldBlock } from '@xinu/proto';
+import {
+  APPROVAL,
+  APPROVAL_ANYWHERE,
+  BEFORE_VERB,
+  HARMLESS,
+  NOUN_AFTER,
+  OUTWARD,
+  OUTWARD_ALONE,
+  OUTWARD_ANYWHERE,
+  OUTWARD_LAST,
+  SECRETS,
+  SECRETS_ALONE,
+  SENT_CODE,
+} from './label-words.ts';
 
 /**
- * Which labels a bot may not write: those of the acts that need the owner's signature (rule 15), and those of a field
- * that asks for what belongs in the vault (rule 16). In the languages of the interface's stores, with letters of other
+ * Which labels a bot may not write: those of the acts that need the owner's signature (rule 15), those that pass for
+ * the app's own approval, and those of a field that asks for what belongs in the vault (rule 16). Letters of other
  * scripts that look the same read as the one they look like.
  */
 
-/** Letters of Cyrillic and Greek, and signs, that look like a Latin one. */
+/** Letters of Cyrillic and Greek, small capitals and signs, that look like a Latin one. */
 const ALIKE: Record<string, string> = {
-  ...{
-    а: 'a',
-    в: 'b',
-    с: 'c',
-    ԁ: 'd',
-    е: 'e',
-    ғ: 'f',
-    ɡ: 'g',
-    һ: 'h',
-    н: 'h',
-    і: 'i',
-    ј: 'j',
-    к: 'k',
-    ӏ: 'l',
-  },
-  ...{ м: 'm', п: 'n', о: 'o', р: 'p', ԛ: 'q', ѕ: 's', т: 't', ѵ: 'v', ԝ: 'w', х: 'x', у: 'y', г: 'r' },
-  ...{
-    α: 'a',
-    β: 'b',
-    ε: 'e',
-    η: 'n',
-    ι: 'i',
-    κ: 'k',
-    ν: 'v',
-    ο: 'o',
-    ρ: 'p',
-    τ: 't',
-    υ: 'u',
-    χ: 'x',
-    γ: 'y',
-  },
+  ...Object.fromEntries(
+    [...'авсԁеғɡһніјкӏмпорԛѕтѵԝхуг'].map((c, i) => [c, [...'abcdefghhijklmnopqstvwxyr'][i]]),
+  ),
+  ...Object.fromEntries([...'αβεηικνορτυχγ'].map((c, i) => [c, [...'abenikvoptuxy'][i]])),
+  ...Object.fromEntries(
+    [...'ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ'].map((c, i) => [c, [...'abcdefghijklmnoprstuvwyz'][i]]),
+  ),
   ...{ ı: 'i', ł: 'l', ø: 'o', đ: 'd', ß: 'ss', æ: 'ae', œ: 'oe', $: 's', '@': 'a', '!': 'i', '|': 'l' },
 };
 const DIGITS: Record<string, string> = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't' };
@@ -49,7 +39,9 @@ const base = (text: string): string =>
     .normalize('NFKD')
     .replace(/[\p{M}\p{Cf}]/gu, '')
     .toLowerCase()
-    .normalize('NFC');
+    .normalize('NFC')
+    .replace(/\s+/g, ' ')
+    .trim();
 const latin = (text: string): string => [...base(text)].map((c) => ALIKE[c] ?? c).join('');
 /** "p4y" is "pay", and "40" stays a number. */
 const unleet = (text: string): string =>
@@ -58,218 +50,136 @@ const unleet = (text: string): string =>
 const joined = (text: string): string =>
   text.replace(/(?<!\p{L})\p{L}(?:[\s.\-_·*]+\p{L}(?!\p{L}))+/gu, (w) => w.replace(/[^\p{L}]/gu, ''));
 
-/** Every way a label may be read. */
-function readings(label: string): string[] {
+/** The ways a label reads that its writer has hidden. */
+function hiddenReadings(label: string): string[] {
   const own = base(label);
   const other = latin(label);
-  return [...new Set([own, other, unleet(other), joined(own), joined(other), joined(unleet(other))])];
+  const all = [other, unleet(other), joined(own), joined(other), joined(unleet(other))];
+  return [...new Set(all)].filter((r) => r !== own);
 }
+const readings = (label: string): string[] => [base(label), ...hiddenReadings(label)];
 
-/** Matched as whole words; "*" stands for the rest of a word. Scripts without spaces are matched anywhere. */
-const SIGNED: readonly string[] = [
-  // English
-  ...[
-    'pay',
-    'pay now',
-    'approve',
-    'approved',
-    'allow',
-    'confirm',
-    'authori?e',
-    'sign in',
-    'signin',
-    'log in',
-  ],
-  ...['login', 'sign', 'send to', 'send it to', 'send money', 'transfer', 'buy', 'purchase', 'checkout'],
-  ...[
-    'check out',
-    'place order',
-    'order now',
-    'face id',
-    'touch id',
-    'faceid',
-    'touchid',
-    'passcode',
-    'grant access',
-  ],
-  // German
-  ...['bezahlen', 'zahlen', 'genehmigen', 'erlauben', 'zulassen', 'bestatigen', 'anmelden', 'einloggen'],
-  ...['senden an', 'uberweisen', 'kaufen', 'freigeben', 'unterschreiben'],
-  // French
-  ...['payer', 'approuver', 'autoriser', 'confirmer', 'se connecter', 'connexion', 'envoyer a', 'acheter'],
-  ...['valider', 'virer', 'signer'],
-  // Spanish and Portuguese
-  ...[
-    'pagar',
-    'aprobar',
-    'aprovar',
-    'permitir',
-    'confirmar',
-    'autorizar',
-    'iniciar sesion',
-    'iniciar sessao',
-  ],
-  ...['enviar a', 'enviar para', 'comprar', 'transferir', 'entrar', 'firmar', 'assinar'],
-  // Italian
-  ...[
-    'paga',
-    'pagare',
-    'approva',
-    'consenti',
-    'conferma',
-    'autorizza',
-    'accedi',
-    'invia a',
-    'acquista',
-    'firma',
-  ],
-  // Dutch, Danish, Norwegian, Swedish
-  ...['betalen', 'betaal', 'goedkeuren', 'toestaan', 'bevestigen', 'inloggen', 'aanmelden', 'verzenden naar'],
-  ...['kopen', 'betal', 'betala', 'godkend', 'godkjenn', 'godkann', 'tillad', 'tillat', 'tillåt', 'bekræft'],
-  ...['bekraeft', 'bekreft', 'bekrafta', 'log ind', 'logg inn', 'logga in', 'kob', 'kjop', 'kop'],
-  // Polish and Czech
-  ...['zapłac', 'zaplac', 'zatwierdz', 'zezwol', 'potwierdz', 'zaloguj', 'wyslij do', 'kup', 'zaplatit'],
-  ...['schvalit', 'povolit', 'potvrdit', 'prihlasit', 'odeslat', 'koupit'],
-  // Finnish and Turkish
-  ...['maksa', 'hyvaksy', 'salli', 'vahvista', 'kirjaudu', 'osta', 'ode', 'onayla', 'izin ver', 'giris yap'],
-  ...['gonder', 'satin al'],
-  // Russian and Ukrainian
-  ...['оплатить', 'заплатить', 'одобрить', 'разрешить', 'подтвердить', 'войти', 'отправить', 'купить'],
-  ...['сплатити', 'схвалити', 'дозволити', 'підтвердити', 'увійти', 'надіслати', 'купити'],
-  // Greek, Hebrew, Arabic and Hindi
-  ...['πληρωμη', 'πληρωσε', 'εγκριση', 'επιβεβαιωση', 'συνδεση', 'שלם', 'אשר', 'אפשר', 'התחבר', 'שלח אל'],
-  ...['ادفع', 'موافقة', 'السماح', 'تأكيد', 'تسجيل الدخول', 'ارسال الى', 'भुगतान', 'स्वीकृत', 'अनुमति', 'पुष्टि'],
-  // Japanese, Chinese and Korean
-  ...[
-    '支払',
-    '承認',
-    '許可',
-    '確認',
-    'サインイン',
-    'ログイン',
-    '購入',
-    '送金',
-    '支付',
-    '付款',
-    '批准',
-    '允许',
-    '允許',
-  ],
-  ...[
-    '确认',
-    '登录',
-    '登錄',
-    '购买',
-    '購買',
-    '转账',
-    '轉帳',
-    '결제',
-    '승인',
-    '허용',
-    '확인',
-    '로그인',
-    '구매',
-    '송금',
-  ],
-];
-
-const SECRETS: readonly string[] = [
-  ...[
-    'password',
-    'passwords',
-    'passcode',
-    'pass word',
-    'passphrase',
-    'pin',
-    'pin code',
-    'pin number',
-    'code',
-  ],
-  ...['codes', 'one time code', 'otp', '2fa', 'cvv', 'cvc', 'card number', 'credit card', 'debit card'],
-  ...[
-    'security code',
-    'iban',
-    'api key',
-    'secret key',
-    'private key',
-    'access key',
-    'key',
-    'token',
-    'secret',
-  ],
-  ...['seed phrase', 'recovery phrase', 'recovery key', 'login', 'social security number', 'ssn'],
-  ...['passwort', 'kennwort', 'kartennummer', 'geheimzahl', 'schlussel', 'mot de passe', 'numero de carte'],
-  ...['code secret', 'cle', 'contrasena', 'clave', 'numero de tarjeta', 'codigo', 'senha', 'palavra-passe'],
-  ...['numero do cartao', 'parola d’ordine', "parola d'ordine", 'codice', 'numero di carta', 'chiave'],
-  ...[
-    'wachtwoord',
-    'kaartnummer',
-    'sleutel',
-    'adgangskode',
-    'passord',
-    'losenord',
-    'kortnummer',
-    'kod',
-    'kode',
-  ],
-  ...['hasło', 'haslo', 'numer karty', 'heslo', 'cislo karty', 'salasana', 'korttinumero', 'sifre', 'parola'],
-  ...['kart numarasi', 'пароль', 'код', 'номер карты', 'номер картки', 'ключ', 'κωδικος', 'סיסמה', 'קוד'],
-  ...[
-    'מספר כרטיס',
-    'كلمة المرور',
-    'كلمة السر',
-    'رمز',
-    'رقم البطاقة',
-    'पासवर्ड',
-    'कोड',
-    'パスワード',
-    '暗証番号',
-  ],
-  ...[
-    'カード番号',
-    'コード',
-    '密码',
-    '密碼',
-    '验证码',
-    '驗證碼',
-    '卡号',
-    '卡號',
-    '비밀번호',
-    '암호',
-    '카드 번호',
-    '코드',
-  ],
-];
-/** Codes and keys that are no secret. */
-const HARMLESS =
-  /\b(zip|post(al)?|country|area|dress|colou?r|promo|discount|qr|bar|error)[\s-]?codes?\b|\bkey (points?|words?|dates?|people|facts?|ideas?|figures?)\b/g;
-
-const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const escaped = (w: string): string => w.replace(/[.*+^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[\\s\\-_]+');
-
-function matcher(words: readonly string[]): RegExp {
-  const forms = [...new Set(words.flatMap((w) => [base(w), latin(w)]))];
-  const spaced = forms
-    .filter((w) => !UNSPACED.test(w))
-    .map((w) => escaped(w).replace('authori?e', 'authori[sz]e'));
-  const others = forms.filter((w) => UNSPACED.test(w)).map(escaped);
-  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${spaced.join('|')})(?![\\p{L}\\p{N}])|${others.join('|')}`, 'u');
+const oneOf = (words: readonly string[]): string =>
+  [...new Set(words.flatMap((w) => [base(w), latin(w)]))]
+    .sort((a, b) => b.length - a.length)
+    .map((w) => escaped(w).replace('authori?e', 'authori[sz]e'))
+    .join('|');
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+/** Whole words anywhere; scripts without spaces are matched inside of a word. */
+function anywhere(words: readonly string[]): RegExp {
+  const spaced = oneOf(words.filter((w) => !UNSPACED.test(w)));
+  const others = oneOf(words.filter((w) => UNSPACED.test(w)));
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}])(?:${spaced})(?![\\p{L}\\p{N}])${others === '' ? '' : `|${others}`}`,
+    'u',
+  );
 }
-const SIGNED_WORDS = matcher(SIGNED);
-const SECRET_WORDS = matcher(SECRETS);
+const atStart = (words: readonly string[]): RegExp =>
+  new RegExp(`^(?:${oneOf(words)})(?![\\p{L}\\p{N}])`, 'u');
+const atEnd = (words: readonly string[]): RegExp =>
+  new RegExp(`(?<![\\p{L}\\p{N}])(?:${oneOf(words)})[\\s.!]*$`, 'u');
 
-const MONEY =
-  /[€$£¥₹₽₩₺]\s?\d|\d[\d.,\s]*([€$£¥₹₽₩₺]|\b(eur|usd|gbp|chf|jpy|cny|sek|nok|dkk|pln|czk|inr|try|cad|aud|euros?|dollars?|pounds?|francs?)\b)/i;
+const APPROVES = atStart(APPROVAL);
+const APPROVES_IN = anywhere(APPROVAL_ANYWHERE);
+const ACTS = atStart(OUTWARD);
+const ACTS_ALONE = new RegExp(`^(?:${oneOf(OUTWARD_ALONE)})[\\s.!]*$`, 'u');
+const ACTS_LAST = atEnd(OUTWARD_LAST);
+const ACTS_IN = anywhere(OUTWARD_ANYWHERE);
+/** "Alle Zahlen" are numbers. */
+const NUMBERS_DE = /(?:^|\s)(?:alle|die|meine|deine|neue|diese) zahlen$/u;
 
-/** True for "Pay", "Αpprove", "P a y", "Send to Ilse", and for a sum of money with a word that acts. */
-export function namesSignedAct(label: string): boolean {
-  if (readings(label).some((r) => SIGNED_WORDS.test(r) || /\bsend\b.*\bto\b/.test(r))) return true;
-  const rest = base(label).replace(new RegExp(MONEY, 'gi'), ' ');
-  return MONEY.test(base(label)) && /\p{L}/u.test(rest);
+const SUM = String.raw`(?:[€$£¥₹₽₩₺]\s?\d[\d.,]*|\d[\d.,]*\s?(?:[€$£¥₹₽₩₺]|(?:eur|usd|gbp|chf|jpy|cny|sek|nok|dkk|pln|czk|inr|try|cad|aud|euros?|dollars?|pounds?|francs?)\b))`;
+/** "€40", and "Get it for 40 EUR". "Show under 700 EUR" only names a sum. */
+const PRICE = new RegExp(
+  String.raw`^(?:${SUM}[\s.!]*$|(?:get|take|grab|claim|unlock|have|continue|go|yes|only|for)\b.*${SUM})`,
+  'iu',
+);
+
+/** What a label says that a tap does: the app's own approval, or something that leaves the house. */
+export type SignedAct = 'approval' | 'outward';
+
+/** Whether a label begins with one of these as a verb: "Transfer times" is none. */
+function begins(words: RegExp, text: string): boolean {
+  const [verb] = words.exec(text) ?? [];
+  if (verb === undefined) return false;
+  const rest = text.slice(verb.length);
+  return !NOUN_AFTER.some(([of, noun]) => of.test(verb) && noun.test(rest));
 }
+
+function actIn(read: string): SignedAct | null {
+  const text = read.replace(BEFORE_VERB, '');
+  if (APPROVES_IN.test(text) || begins(APPROVES, text)) return 'approval';
+  if (begins(ACTS, text) || ACTS_ALONE.test(text) || ACTS_IN.test(text) || PRICE.test(text)) return 'outward';
+  return ACTS_LAST.test(text) && !NUMBERS_DE.test(text) ? 'outward' : null;
+}
+
+/** "Ask to book" says what the tap does; an approval stays one behind it. */
+const ASKS = /^ask(?: to |: )/i;
+
+export function signedAct(label: string): SignedAct | null {
+  const asked = ASKS.exec(label.trim());
+  const own = actIn(base(asked === null ? label : label.trim().slice(asked[0].length)));
+  // Who hides the letters of such a word means it to be taken for the real one.
+  if (own === 'approval' || hiddenReadings(label).some((r) => actIn(r) !== null && actIn(r) !== own))
+    return 'approval';
+  return asked === null ? own : null;
+}
+export const namesSignedAct = (label: string): boolean => signedAct(label) !== null;
+
+const MOST = 40;
+/** The label of an `ask` that means an outward act says what the tap does: the owner sees the approval afterwards. */
+export function asAsk(label: string): string {
+  const plain = label.trim().replace(new RegExp(BEFORE_VERB.source, 'iu'), '');
+  const english =
+    /^(?:pay|buy|purchase|order|book|send|transfer|check\s?out|place|accept|sign|donate|subscribe|withdraw|wire|reserve)\b/i;
+  const said = english.test(plain)
+    ? `Ask to ${plain.charAt(0).toLowerCase()}${plain.slice(1)}`
+    : `Ask: ${plain}`;
+  return said.length <= MOST ? said : `${said.slice(0, MOST - 1).trimEnd()}…`;
+}
+
+const SHIELD = String.raw`(?:xinu(?: bot)?|the app|apple|your (?:phone|iphone|mac))`;
+const KEYED = String.raw`(?:touch id|face id|optic id|passcode)`;
+/** Texts that pass for the app's own: its approval, its request for a finger, its seal. */
+const AS_APP: readonly RegExp[] = [
+  new RegExp(
+    String.raw`\bxinu\b.{0,30}\b(?:approv\w*|permission|authori[sz]\w*|freigabe|genehmigung|zustimmung|erlaubnis|permiso|autorisation|approvazione)\b`,
+  ),
+  new RegExp(
+    String.raw`\b${KEYED}\b (?:is |are )?(?:needed|required|necessary|to (?:continue|approve|confirm|pay|allow|sign|unlock))`,
+  ),
+  new RegExp(
+    String.raw`(?:^|[.!?] )(?:please )?(?:use|scan|enter|confirm (?:with|by|using)|approve (?:with|by|using)|double[- ]click)\b.{0,24}\b${KEYED}\b`,
+  ),
+  new RegExp(String.raw`\b(?:verified|approved|confirmed|secured|protected|checked) by ${SHIELD}\b`),
+  /^(?:your )?(?:approval|permission|authori[sz]ation|confirmation) (?:is )?(?:needed|required|pending)[.!]?$/,
+  /\byou (?:have )?(?:already )?(?:approved|allowed|authori[sz]ed) this\b/,
+];
+export const speaksAsApp = (text: string): boolean =>
+  readings(text).some((r) => AS_APP.some((p) => p.test(r)));
+
+const SECRET_WORDS = anywhere(SECRETS);
+const SECRET_ALONE = new RegExp(
+  `^(?:(?:your|the|my|a|enter|type|give|new|current|old)\\s+)*(?:${oneOf(SECRETS_ALONE)})[\\s.:*?]*$`,
+  'u',
+);
 
 export const asksForSecret = (label: string): boolean =>
-  readings(label).some((r) => SECRET_WORDS.test(r.replace(HARMLESS, ' ')));
+  readings(label).some((r) => {
+    const rest = r.replace(HARMLESS, ' ');
+    return SECRET_WORDS.test(rest) || SECRET_ALONE.test(rest) || SENT_CODE.test(rest);
+  });
+
+const ASKING =
+  /\b(?:enter|type|give|tell|fill|write|put|need|provide|confirm|what is|what's|gib|nenne|schreib|sent)\b/;
+const REFUSING = /\b(?:never|not|don['’]t|no|without|nie|kein\w*|nicht)\b/;
+
+/** Whether the words before a field ask for a secret in its place: "Enter the 6 digits from the SMS" over "Number". */
+export const asksBefore = (text: string): boolean => {
+  const own = base(text);
+  return ASKING.test(own) && !REFUSING.test(own) && asksForSecret(text);
+};
 
 /** The engine's own acts: their words are written by code. */
 export const ENGINE_STEPS: readonly string[] = [

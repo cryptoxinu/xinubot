@@ -183,13 +183,4 @@ describe('view.owner_words', () => {
       assert.deepEqual(mended, [{ path: 'aside', code: 'age' }]);
     });
   }
-
-  it('drops the sentences that only code says and keeps the others', () => {
-    const text = 'Rent is paid. As of 9:12. The split didn’t add up. The last run was 3 days ago.';
-    const { view } = checkView(plainJson({ title: 'Today', blocks: [{ type: 'text', text }] }), context());
-    assert.equal(
-      view?.blocks[0]?.type === 'text' && view.blocks[0].text,
-      'Rent is paid. The last run was 3 days ago.',
-    );
-  });
 });

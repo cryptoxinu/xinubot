@@ -109,6 +109,8 @@ describe('view.help: the fields of a block', () => {
             : { type: 'text', id, text: `About ${id}.` },
         );
       const actions = [{ id: 'plan', label: 'Plan my day', does: { ask: 'Plan my day.' } }];
+      if (kind === 'slider')
+        others.push({ type: 'stat', id: 'good', value: { rule: 'left', a: 10, b: 'bad' } } as never);
       const view = viewOf([block, ...others], kind === 'button' ? { actions } : {});
       const found = checkView(JSON.parse(JSON.stringify(view)) as Json, context());
       assert.deepEqual([kind, found.faults, found.leftOut], [kind, [], []]);

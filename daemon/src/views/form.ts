@@ -1,7 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import views from '@xinu/proto/views.json' with { type: 'json' };
 import type { Report } from './report.ts';
-import { cleaned } from './words.ts';
+import { cleaned, shortened } from './words.ts';
 
 /** One node of `proto/schema/views.json`, as far as it is read here. */
 export interface Node {
@@ -151,13 +151,6 @@ const NAMES = new Set([
   'range',
   'blob',
 ]);
-
-export function shortened(text: string, max: number): string {
-  const cut = text.slice(0, max - 1);
-  const word = cut.lastIndexOf(' ');
-  // Never half of a character that is two units long.
-  return `${(word > max / 2 ? cut.slice(0, word) : cut).replace(/[\ud800-\udbff]$/, '').trimEnd()}…`;
-}
 
 const kindOf = (v: Json): string =>
   v === null ? 'nothing' : Array.isArray(v) ? 'a list' : isObject(v) ? 'an object' : `a ${typeof v}`;

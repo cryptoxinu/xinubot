@@ -13,6 +13,7 @@ import {
 } from './numbers.ts';
 import { failed, workOut } from './derive.ts';
 import type { Report } from './report.ts';
+import { type Sum, between, moneySums } from './sums.ts';
 import { type Row, blockRows, fold, isEmpty, isWorked, same, stateOf, textOf } from './rows.ts';
 
 /**
@@ -101,7 +102,8 @@ function countables(view: View): Countable[] {
       if (typeof from === 'number' && typeof to === 'number')
         add(to - from, '', ['night'], '', b.kind !== 'month');
     }
-    if (b.type === 'table') for (const [key, sum] of totals(b)) add(sum.n, sum.unit, [`sum ${key}`]);
+    if (b.type === 'table')
+      for (const [key, sum] of totals(b)) add(sum.n, sum.unit, [`sum ${key}`], '', true);
   }
   for (const { value, label } of workedIn(view)) {
     const { result, unit = '' } = value;
@@ -180,8 +182,27 @@ const TOKEN = new RegExp(
 const ALL_BEFORE = /\b(all|all of the|all the|in all|in total|a total of|altogether|there (are|were))\s*$/i;
 const ALL_AFTER = /^\s*(in all|in total|altogether|together|all told)\b/i;
 const ENDS = /^\s*([.,;:!?)]|$)/;
-const TOTAL_WORDS =
-  /\b(in all|in total|the total|total of|altogether|all told|adds? up to|sum of|comes? to)\b/i;
+const TOTAL_WORDS = new RegExp(
+  [
+    String.raw`\b(?:in all|in total|(?:the |grand )?total(?: of)?|altogether|all told|all together|together|overall|adds? up to|sum(?: of)?|comes? to)\b`,
+    // "You have spent", and not "Kim paid": what one person gave is a row.
+    String.raw`\b(?:you|we|i|you['’]ve|we['’]ve|i['’]ve)\b[^.!?]{0,20}\b(?:spent|paid)\b`,
+    String.raw`(?<!\p{L})(?:summe|insgesamt|gesamt\p{L}*|zusammen|alles in allem)(?!\p{L})`,
+    String.raw`(?<!\p{L})(?:du|ihr|wir|ich|sie|es)(?!\p{L}).{0,60}(?<!\p{L})(?:ausgegeben|bezahlt|gezahlt)(?!\p{L})`,
+    String.raw`(?<!\p{L})(?:au total|en tout|en total|totale|totaal|in totaal|in tutto|somme)(?!\p{L})`,
+  ].join('|'),
+  'iu',
+);
+/** Words that make a total of more, or of less, than the rows beside it. */
+const OF_OTHERS =
+  /(?<!\p{L})(?:with|including|incl|inclusive|plus|without|excluding|excl|except|left|remain\p{L}*|over budget|under budget|if|would|could|more than|less than|yesterday|mit|ohne|inklusive|inkl|wenn|übrig|gestern)(?!\p{L})/iu;
+const OF_ALL = String.raw`(?:the |this |that |diese[nrs]? |die |der |das |den )?(?:all|alles?|total|sum|average|moment|trip|reise|month|monat|week|woche|year|jahr|whole|everything|it|them|us|you|far|now|march|january|february|april|may|june|july|august|september|october|november|december|\d{4})`;
+/** "300 EUR on food" is of food, "900 EUR for the trip" of all. */
+const OF_ONE = new RegExp(
+  String.raw`^\s*(?:(?:for|on|in|at|by|to|from|für|im|bei|von|an) (?!${OF_ALL}(?!\p{L}))|per |each |an? (?!all)|pro |je |days? |\/)`,
+  'iu',
+);
+const ABOUT = /(?:about|around|roughly|nearly|almost|some|circa|ca\.|etwa|rund|fast|ungefähr|~)\s*[€$£¥]?$/iu;
 const OF_IT = /^\s*(of (it|the total|the whole|all|the (money|spending|sum|budget|costs?)|everything))\b/i;
 
 interface Token {
@@ -226,14 +247,47 @@ const rounded = (n: number, places: number): number => {
 
 type Verdict = { now: string } | { fault: string } | null;
 
+const ofOthers = (t: Token): boolean => OF_OTHERS.test(t.sentence) || OF_ONE.test(t.after);
+function contradicts(t: Token, what: string, right: number[]): Verdict {
+  const all = [...new Set(right)].slice(0, 3).map((n) => `${sayNumber(Math.abs(n), t.unit)} ${t.unit}`);
+  return {
+    fault: `it says ${t.text} ${t.unit}, and ${what} ${all.join(' or ')}. Leave the number out or put it right`,
+  };
+}
+
 /** The numbers of a view that its texts are held against. */
 export class Agreement {
   readonly #all: Countable[];
   readonly #given: Set<string>;
+  readonly #sums: Sum[];
+  /** The numbers that the bot typed into stats, by the id of the block. */
+  readonly #stats: ReadonlyMap<string, Amount>;
+  /** What two of its amounts make, which code would have worked out. */
+  readonly #between: Amount[];
 
   constructor(view: View) {
     this.#all = countables(view);
     this.#given = given(view);
+    this.#sums = moneySums(view);
+    this.#stats = new Map(
+      view.blocks.flatMap((b): [string, Amount][] => {
+        const v = b.type === 'stat' && !isWorked(b.value) ? amountOf(b.value) : null;
+        if (v === null || b.type !== 'stat') return [];
+        return [[b.id, { n: v.n, unit: canonical(v.unit === '' ? (b.unit ?? '') : v.unit) }]];
+      }),
+    );
+    const whole = this.#sums.filter((x) => x.whole);
+    this.#between = between([...this.#stats.values(), ...whole]).filter((a) => a.unit !== '');
+  }
+
+  /** Marks a stat over what one of the others leaves of a sum, or over a sum itself. */
+  stat(id: string, path: string, report: Report): void {
+    const own = this.#stats.get(id);
+    if (own === undefined || own.unit === '') return;
+    const others = [...this.#stats].filter(([k, a]) => k !== id && a.unit === own.unit).map(([, a]) => a.n);
+    const sums = this.#sums.filter((x) => x.whole && x.unit === own.unit).map((x) => x.n);
+    const made = [...sums, ...sums.flatMap((n) => others.map((o) => tidy(o - n)))];
+    if (made.includes(own.n)) report.typed(path);
   }
 
   /** A text with its numbers put right. A number that contradicts the rows is a fault. */
@@ -241,7 +295,7 @@ export class Agreement {
     let out = text;
     // From the last to the first, so that the places of the others stay.
     for (const t of [...tokens(text)].reverse()) {
-      const v = t.unit === '' ? this.#count(t) : this.#amount(t);
+      const v = t.unit === '' ? this.#count(t) : this.#amount(t, path, report);
       if (v === null) continue;
       if ('now' in v)
         out = report.mended(path, 'counted', out.slice(0, t.at) + v.now + out.slice(t.at + t.text.length));
@@ -250,28 +304,28 @@ export class Agreement {
     return out;
   }
 
-  #amount(t: Token): Verdict {
+  #amount(t: Token, path: string, report: Report): Verdict {
     if (this.#given.has(`${tidy(t.n)} ${t.unit}`)) return null;
-    const alike = this.#all.filter((c) => c.unit === t.unit);
-    const equals = (c: Countable): boolean => rounded(c.n, t.decimals) === t.n;
-    if (alike.some(equals)) return null;
-    const near = alike.find((c) => Math.abs(Math.abs(c.n) - t.n) < 10 ** -t.decimals);
-    if (near !== undefined) return { now: sayNumber(rounded(near.n, t.decimals), t.unit, t.decimals) };
-    const says = (found: Countable[], what: string): Verdict => {
-      const [one] = found;
-      if (one === undefined) return null;
-      const now = sayNumber(Math.abs(one.n), t.unit);
-      return {
-        fault: `it says ${t.text} ${t.unit}, and ${what} ${now} ${t.unit}. Leave the number out or put it right`,
-      };
-    };
-    if (t.unit === '%') {
-      const shares = alike.filter((c) => c.nouns.some((x) => x.startsWith('share')));
-      return OF_IT.test(t.after) ? says(shares, 'the rows make') : null;
+    const alike = [
+      ...this.#all.filter((c) => c.unit === t.unit),
+      ...this.#sums.filter((c) => c.unit === t.unit).map((c) => ({ ...c, nouns: ['sum'] })),
+    ];
+    const equals = (c: { n: number }): boolean => rounded(c.n, t.decimals) === t.n;
+    if (alike.some(equals) || this.#between.some((c) => c.unit === t.unit && equals(c))) {
+      report.typed(path);
+      return null;
     }
-    const sums = alike.filter((c) => c.nouns.some((x) => x.startsWith('sum')));
-    if (TOTAL_WORDS.test(t.sentence)) return says(sums, 'the rows add up to');
-    return this.#range(t);
+    const near = alike.find((c) => c.whole !== false && Math.abs(Math.abs(c.n) - t.n) < 10 ** -t.decimals);
+    if (near !== undefined) return { now: sayNumber(rounded(near.n, t.decimals), t.unit, t.decimals) };
+    if (t.unit === '%') {
+      const [share] = alike.filter((c) => c.nouns.some((x) => x.startsWith('share')));
+      return OF_IT.test(t.after) && share !== undefined ? contradicts(t, 'the rows make', [share.n]) : null;
+    }
+    const sums = alike.filter((c) => c.whole && c.nouns.some((x) => x.startsWith('sum'))).map((c) => c.n);
+    const [sum] = sums;
+    if (sum === undefined || !TOTAL_WORDS.test(t.sentence) || ofOthers(t)) return this.#range(t);
+    if (ABOUT.test(t.before) && sums.some((n) => Math.abs(n - t.n) <= Math.abs(n) * 0.05)) return null;
+    return contradicts(t, 'the rows add up to', sums);
   }
 
   /** "from 240 to 301 EUR": where one end is a value of the rows, so must be the other. */
@@ -351,24 +405,30 @@ const unitOf = (unit: string | undefined): { unit?: string } =>
 
 /** Words of a label that name what is worked out. */
 const RULE_WORDS: readonly [RegExp, Rule][] = [
-  [/\b(total|sum|altogether|in all|all together|adds up)\b/i, 'sum'],
+  [
+    /(?<!\p{L})(total|sum|altogether|in all|all together|adds up|summe|insgesamt|gesamt\p{L}*|zusammen|totale|totaal)(?!\p{L})/iu,
+    'sum',
+  ],
   [/\b(cheapest|lowest|least|smallest|minimum)\b/i, 'min'],
   [/\b(dearest|highest|largest|biggest|most expensive|maximum)\b/i, 'max'],
   [/\b(average|mean)\b/i, 'mean'],
 ];
+/** Words that make a sum only where nothing beside them says of what: "Spent so far", and not "Spent on food". */
+const SPENT = /(?<!\p{L})(spent|spending|paid|costs?|ausgegeben|bezahlt|gezahlt|ausgaben|kosten)(?!\p{L})/iu;
 const RULE_WORD =
-  /^(total|sum|altogether|adds?|up|cheapest|lowest|least|smallest|minimum|dearest|highest|largest|biggest|most|expensive|maximum|average|mean|price|cost|spent|amount|value|on)$/;
+  /^(total|sum|altogether|adds?|up|cheapest|lowest|least|smallest|minimum|dearest|highest|largest|biggest|most|expensive|maximum|average|mean|price|costs?|spent|spending|paid|amount|value|on|so|far|until|now|yet|summe|insgesamt|gesamt\p{L}*|zusammen|bisher|bis|jetzt|ausgegeben|bezahlt|gezahlt|ausgaben|kosten|totale|totaal)$/u;
+/** Whether a label says nothing but what is worked out, so that it is of all the rows. */
+const isPlain = (label: string, things: readonly string[]): boolean =>
+  wordsOf(label).every((w) => EMPTY_WORDS.has(w) || RULE_WORD.test(w) || things.includes(stem(w)));
 
 /** A typed total becomes the rule. Where its label says that it is of a part of the rows, the bot has to say which. */
 function byRule(b: Extract<Block, { type: 'stat' }>, value: Worked, view: View, report: Report): Block {
   const path = `blocks.${b.id}.value`;
   const list = view.blocks.find((x) => x.id === value.of?.block);
-  const got = workOut(value, (list && blockRows(view, list)) ?? []);
+  const got = workOut(value, (list && blockRows(view, list)) ?? [], {}, list);
   const typed = amountOf(isWorked(b.value) ? undefined : b.value)?.n;
   const things = list === undefined ? [] : nounOf(ownTitle(list));
-  const plain = wordsOf(b.label ?? '').every(
-    (w) => EMPTY_WORDS.has(w) || RULE_WORD.test(w) || things.includes(stem(w)),
-  );
+  const plain = isPlain(b.label ?? '', things);
   if (plain || (!failed(got) && got.result === typed)) return report.mended(path, 'counted', { ...b, value });
   const says = `it is worked out from the rows: send ${JSON.stringify({ ...value, where: { field: '...', is: '...' } })}, or without \`where\` for all of them`;
   return report.fault(path, 'typed_count', says) ?? b;
@@ -416,12 +476,17 @@ export function countedByCode(view: View, report: Report): View {
     if (typed === null) return b;
     const unit = typed.unit === '' ? (b.unit ?? '') : typed.unit;
     const words = `${b.label ?? ''} ${b.unit ?? ''}`;
-    const rule = RULE_WORDS.find(([w]) => w.test(words))?.[1];
+    const own = RULE_WORDS.find(([w]) => w.test(words))?.[1];
+    const rule = own ?? (SPENT.test(b.label ?? '') && isPlain(b.label ?? '', []) ? 'sum' : undefined);
     if (rule !== undefined && (rule === 'sum' || unit !== '')) {
-      const fields = lists.flatMap((l) => sumsOf(l, unit).map((field) => ({ block: l.id, field })));
-      const [of] = fields;
-      if (of !== undefined && fields.length === 1)
-        return byRule(b, { rule, of, ...unitOf(unit) }, view, report);
+      const sums = moneySums(view).filter((x) => x.whole && (unit === '' || x.unit === canonical(unit)));
+      const fields =
+        rule === 'sum'
+          ? sums.map(({ block, field }) => ({ block, field }))
+          : lists.flatMap((l) => sumsOf(l, unit).map((field) => ({ block: l.id, field })));
+      const same = sums.find((x) => x.n === typed.n);
+      const of = fields.length === 1 ? fields[0] : same && { block: same.block, field: same.field };
+      if (of !== undefined) return byRule(b, { rule, of, ...unitOf(unit) }, view, report);
     }
     if (!Number.isInteger(typed.n) || amountUnit(unit)) return b;
     return countOf(b, view, report);

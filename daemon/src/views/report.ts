@@ -49,8 +49,10 @@ export type MendCode =
   | 'named'
   | 'counted'
   | 'marks'
+  | 'in_order'
   | 'plain'
   | 'one_main'
+  | 'asks'
   | 'age'
   | 'fault_talk'
   | 'fixed_note'
@@ -77,6 +79,8 @@ export interface Mend {
 export class Report {
   readonly faults: Fault[] = [];
   readonly mends: Mend[] = [];
+  /** Where the bot typed a number that is right and that code could have worked out (R-405). */
+  readonly #typed = new Set<string>();
 
   get count(): number {
     return this.faults.length;
@@ -85,6 +89,13 @@ export class Report {
   fault(path: string, code: FaultCode, says: string): undefined {
     this.faults.push({ path, code, says });
     return undefined;
+  }
+
+  get typedAt(): string[] {
+    return [...this.#typed];
+  }
+  typed(path: string): void {
+    this.#typed.add(path);
   }
 
   /** Notes a mend and gives back what now stands there. */

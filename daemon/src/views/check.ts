@@ -3,14 +3,19 @@ import { overLimit } from '@xinu/proto/validator';
 import { validateView } from '@xinu/proto/validators';
 import { Agreement, checkCopies, checkShares, countedByCode, withRange, withoutTotalRows } from './agree.ts';
 import { accepted } from './accept.ts';
+import { withAge } from './ages.ts';
+import { checkChanges, inOrder } from './charts.ts';
 import { composed, cutToLimits, leftOutText, shown, without, withoutActions } from './compose.ts';
 import { type DeriveFault, derive } from './derive.ts';
+import { standsOn } from './operands.ts';
 import { KINDS, isObject, nodeOf, readAs } from './form.ts';
 import { checkLabels, checkReferences, checkShape } from './joints.ts';
+import { checkSliders } from './readers.ts';
 import { type Fault, type Mend, Report, blockOf } from './report.ts';
 import { type Row, isWorked, omit } from './rows.ts';
 import { withForms, withSources } from './sources.ts';
-import { isAge, isFaultTalk, withoutCodeTalk } from './words.ts';
+import { checkUnits } from './sums.ts';
+import { withoutCodeTalk } from './words.ts';
 
 export interface CheckContext {
   id: string;
@@ -21,6 +26,8 @@ export interface CheckContext {
   /** The time the view was made, and the day it is where the owner is. */
   now: number;
   today: string;
+  /** The name of the time zone that the owner is in. */
+  zone: string;
   /** Made in a run that read outside text. */
   untrusted: boolean;
   /** The rows of a source, or null where no lane has registered it. */
@@ -42,6 +49,8 @@ export interface ViewCheck {
   /** As it is stored: with the parts that no app draws yet. */
   whole?: View;
   mended: Mend[];
+  /** Where the bot typed what code could have worked out. It is right, and stands. */
+  typed?: string[];
   leftOut: BlockId[];
   /** For the bot and the record of the run, never for a screen. */
   faults: Fault[];
@@ -76,7 +85,7 @@ function checkWhole(raw: unknown, ctx: CheckContext): ViewCheck {
   const first = pass(raw, ctx, { blocks: new Map(), head: new Set() });
   const { faults } = first.report;
   if (faults.length === 0 && first.view !== null)
-    return done(first.view, first.report.mends, [], first.kinds);
+    return done(first.view, first.report.mends, [], first.kinds, first.report.typedAt);
   if (!ctx.last) return { ok: false, mended: first.report.mends, leftOut: [], faults, kinds: first.kinds };
 
   // Leaving one part out may take the rows from another, so it is done until nothing is at fault.
@@ -89,7 +98,7 @@ function checkWhole(raw: unknown, ctx: CheckContext): ViewCheck {
     const fresh = blocks.length > 0 || head.some((h) => !out.head.has(h));
     if (!fresh || head.includes('') || head.includes('blocks') || blocks.includes(now.lead ?? '')) {
       const view = plainAnswer(now, ctx);
-      return { ...done(view, first.report.mends, [...now.kinds.keys()], first.kinds), faults };
+      return { ...done(view, first.report.mends, [...now.kinds.keys()], first.kinds, []), faults };
     }
     for (const h of head) out.head.add(h);
     for (const id of blocks)
@@ -100,7 +109,10 @@ function checkWhole(raw: unknown, ctx: CheckContext): ViewCheck {
     now = pass(raw, ctx, out);
   }
   if (now.view === null) throw new Error('a view without a fault has a body');
-  return { ...done(now.view, now.report.mends, [...out.blocks.keys()], first.kinds), faults };
+  return {
+    ...done(now.view, now.report.mends, [...out.blocks.keys()], first.kinds, now.report.typedAt),
+    faults,
+  };
 }
 
 /** A kind that there is, and never whatever stood in its place. */
@@ -129,7 +141,8 @@ const done = (
   mended: Mend[],
   leftOut: string[],
   kinds: ReadonlyMap<string, string>,
-): ViewCheck => ({ ok: true, whole, mended, leftOut, faults: [], kinds });
+  typed: string[],
+): ViewCheck => ({ ok: true, whole, mended, typed, leftOut, faults: [], kinds });
 
 function pass(raw: unknown, ctx: CheckContext, out: LeftOut): Pass {
   const report = new Report();
@@ -158,15 +171,19 @@ function pass(raw: unknown, ctx: CheckContext, out: LeftOut): Pass {
   if (blocks.gone.size > 0) view = without(view, blocks.gone);
   if (actions.gone.size > 0) view = withoutActions(view, actions.gone);
   view = checkReferences(view, { blocks: bad, actions: actions.bad }, report);
-  checkLabels(view, ctx, report);
+  view = checkLabels(view, ctx, report);
+  checkSliders(view, bad, report);
   view = withPictures(view, ctx, report);
   view = withSources(view, bad, ctx, report);
   if (ctx.by === 'bot') view = inOwnWords(view, report);
+  view = withAge(view, ctx, report);
   view = withForms(view, ctx, report);
   view = withoutTotalRows(view, report);
+  view = inOrder(view, report);
   view = countedByCode(view, report);
-  const derived = derive(view);
+  const derived = derive(view, {}, ctx.today);
   for (const f of derived.faults) explain(f, view, bad, report);
+  checkUnits(view, ctx.today, report);
   noteMarks(view, derived.view, report);
   view = cutToLimits(derived.view, report);
   checkShape(view, report);
@@ -174,6 +191,7 @@ function pass(raw: unknown, ctx: CheckContext, out: LeftOut): Pass {
     view = agreed(view, report);
     checkShares(view, report);
     checkCopies(view, report);
+    checkChanges(view, report);
   }
   const leads = view.lead ?? composed(view, ctx, new Report()).lead;
   if (report.count > 0) return { view, report, kinds, titles, lead: leads };
@@ -310,7 +328,7 @@ function readHead(sent: JsonObject, out: LeftOut, report: Report): JsonObject | 
 
 /** "Four heat pumps" is "Heat pumps" when four is not what the rows make. */
 function withoutNumbers(title: Json | undefined): string {
-  if (typeof title !== 'string' || isFaultTalk(title)) return NO_TITLE;
+  if (typeof title !== 'string' || withoutCodeTalk(title) !== title) return NO_TITLE;
   const rest = title
     .replace(
       /(?<![\p{L}\p{N}])(\d[\d.,]*\s?%?|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?![\p{L}\p{N}])/giu,
@@ -343,11 +361,16 @@ function explain(
 ): void {
   const [, at, rest = ''] = /^blocks\[(\d+)\](.*)$/.exec(f.path) ?? [];
   const block = at === undefined ? undefined : view.blocks[Number(at)];
-  const path = block === undefined ? f.path : `blocks.${block.id}${rest}`;
-  const value = path.endsWith('.of') ? valueAt(view, block, rest.slice(1, -3)) : undefined;
+  // The foot of a table is written by code: what it cannot add up is named in `total`.
+  const own = rest.replace(/^\.foot\[\d+\]\.of$/, '.total');
+  const path = block === undefined ? f.path : `blocks.${block.id}${own}`;
+  const [, key = '', side] = /^(.*)\.(of|a|b)$/.exec(rest.replace(/^\./, '')) ?? [];
+  const value = side === undefined || own === '.total' ? undefined : valueAt(view, block, key);
   const id = isWorked(value) ? value.of?.block : undefined;
+  // That a side is missing is said already.
+  if (isWorked(value) && (side === 'a' || side === 'b') && value[side] === undefined) return;
   // The rows it counts are at fault themselves, and that is said there.
-  if (id !== undefined && bad.has(id)) return;
+  if (isWorked(value) && [id, ...standsOn(value)].some((x) => x !== undefined && bad.has(x))) return;
   const from = view.blocks.find((b) => b.id === id);
   const fields = from === undefined ? [] : fieldsOf(from);
   const has = f.code === 'no_such_field' && fields.length > 0 ? `: ${fields.join(', ')}` : '';
@@ -366,45 +389,42 @@ function fieldsOf(b: Block): string[] {
   return [...new Set(rows.flatMap((r) => Object.keys(r.cells ?? {})))].slice(0, 12);
 }
 
-/** Takes out what only code may say: how old a view is, and that a part of it is at fault (rules 10 and 14). */
+/** Takes out what only code may say: that a part of the view is at fault (rule 10). */
 function inOwnWords(view: View, report: Report): View {
   const gone = new Set<string>();
-  const kept = <T>(v: T, path: string, head = false): T | undefined => {
-    if (typeof v !== 'string') return v;
-    if (isAge(v, head)) return report.mended(path, 'age', undefined);
-    return isFaultTalk(v) ? report.mended(path, 'fault_talk', undefined) : v;
+  /** The same object with the texts under these names cleaned, or itself where nothing had to go. */
+  const cleaned = <T extends object>(o: T, keys: readonly string[], path: string): T => {
+    const out = { ...o } as Record<string, unknown>;
+    let same = true;
+    for (const key of keys) {
+      const v = out[key];
+      const own = typeof v === 'string' ? withoutCodeTalk(v) : v;
+      if (own === v) continue;
+      report.mended(`${path}.${key}`, 'fault_talk', (same = false));
+      if (own === '') delete out[key];
+      else out[key] = own;
+    }
+    return same ? o : (out as T);
   };
   const blocks = view.blocks.map((b): Block => {
     const path = `blocks.${b.id}`;
     if (b.type === 'text') {
+      const said = [b.strong ?? '', b.text].join('\n');
+      if (withoutCodeTalk(said) === said) return b;
+      const own = cleaned(b, ['strong'], path);
       const text = withoutCodeTalk(b.text);
-      const strong = b.strong === undefined ? '' : withoutCodeTalk(b.strong);
-      if (text === b.text && strong === (b.strong ?? '')) return b;
-      report.mended(path, 'fault_talk', null);
-      if (text === '' && strong === '') gone.add(b.id);
-      return {
-        ...omit(b, 'strong'),
-        text: text === '' ? strong : text,
-        ...(strong === '' || text === '' ? {} : { strong }),
-      };
+      if (text !== b.text) report.mended(`${path}.text`, 'fault_talk', null);
+      if (text !== '') return { ...own, text };
+      if (own.strong === undefined) gone.add(b.id);
+      return { ...omit(own, 'strong'), text: own.strong ?? b.text };
     }
-    const out: Record<string, unknown> = { ...b };
-    for (const key of ['aside', 'note', 'more', 'means']) {
-      if (kept(out[key], `${path}.${key}`) === undefined) delete out[key];
-    }
-    if (b.type === 'list')
-      out['rows'] = b.rows.map((r, i) => {
-        const at = `${path}.rows[${i}]`;
-        const own = Object.entries(r).filter(
-          ([k, v]) => !(k === 'detail' || k === 'endNote') || kept(v, `${at}.${k}`) !== undefined,
-        );
-        return own.length === Object.keys(r).length ? r : Object.fromEntries(own);
-      });
-    return out as unknown as Block;
+    const own = cleaned(b, ['aside', 'note', 'more', 'means'], path);
+    if (own.type !== 'list') return own;
+    const rows = own.rows.map((r, i) => cleaned(r, ['detail', 'endNote'], `${path}.rows[${i}]`));
+    return { ...own, rows };
   });
-  const { aside, ...rest } = view;
-  const own = kept(aside, 'aside', true);
-  const now = { ...rest, blocks, ...(own === undefined ? {} : { aside: own }) };
+  const own = cleaned(view, ['aside'], '');
+  const now = { ...own, blocks };
   return gone.size === 0 || gone.size === blocks.length ? now : without(now, gone);
 }
 
@@ -414,6 +434,7 @@ function agreed(view: View, report: Report): View {
   const say = <T>(v: T, path: string): T =>
     typeof v === 'string' ? (rows.text(withRange(v, view, path, report), path, report) as T) : v;
   const blocks = view.blocks.map((b): Block => {
+    if (b.type === 'stat') rows.stat(b.id, `blocks.${b.id}.value`, report);
     const out: Record<string, unknown> = { ...b };
     const keys = b.type === 'text' ? ['strong', 'text'] : ['title', 'aside', 'label', 'note', 'means'];
     for (const key of keys) if (key in out) out[key] = say(out[key], `blocks.${b.id}.${key}`);

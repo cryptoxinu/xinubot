@@ -1,9 +1,10 @@
-import type { Block, View } from '@xinu/proto';
+import type { Block, Value, View } from '@xinu/proto';
 import { cutRows } from './cut.ts';
-import { sayValue } from './derive.ts';
-import { shortened } from './form.ts';
-import { clockOf } from './numbers.ts';
-import { stateOf } from './rows.ts';
+import { sayMissing, sayValue } from './derive.ts';
+import { clockOf, dayIn } from './numbers.ts';
+import { cellIn } from './operands.ts';
+import { isWorked, stateOf, textOf } from './rows.ts';
+import { shortened } from './words.ts';
 
 const MOST = 2000;
 
@@ -28,6 +29,19 @@ const joined = (...parts: (string | undefined)[]): string =>
 const named = (name: string | undefined, said: string): string =>
   name === undefined || name === '' ? said : said === '' ? name : `${name}: ${said}`;
 
+/** "(1 not known)": a sum that lacks a row says so wherever it stands. */
+const missing = (v: Value | undefined): string => {
+  const said = sayMissing(v);
+  return said === '' ? '' : `(${said})`;
+};
+/** A count of days is another tomorrow, and these words are kept; the date it runs to is not. */
+function dateOf(view: View, v: Value): string | undefined {
+  if (!isWorked(v) || v.rule !== 'until' || typeof v.a !== 'string') return undefined;
+  const cell = cellIn(view, v.a);
+  const text = cell === undefined ? v.a : textOf(cell.row[cell.field]);
+  return dayIn(text) === null ? undefined : text;
+}
+
 const STATES: Partial<Record<string, string>> = { not_checked: 'not checked', problem: 'a problem' };
 /** "Halden Tools: +11.2% (not checked)". */
 const row = (title: string, end: string, state: string | undefined): string => {
@@ -44,16 +58,24 @@ function inWords(view: View, b: Block): string[] {
     case 'stat': {
       const change = sayValue(b.change);
       const goal = b.goal === undefined ? undefined : `of ${sayValue(b.goal, b.unit)}`;
-      const value = joined(sayValue(b.value, b.unit), goal, change === '' ? '' : `(${change})`);
+      const gap = missing(b.value);
+      const said = dateOf(view, b.value) ?? sayValue(b.value, b.unit);
+      const value = joined(said, gap, goal, change === '' ? '' : `(${change})`);
       return [named(b.label, joined(value, sayValue(b.note), b.until))];
     }
     case 'list':
       return rows(view, b, (i) => {
         const r = b.rows[i];
-        return r === undefined ? '' : row(joined(at(r.at), r.title), sayValue(r.end, b.unit), r.state);
+        return r === undefined
+          ? ''
+          : row(joined(at(r.at), r.title), joined(sayValue(r.end, b.unit), missing(r.end)), r.state);
       });
-    case 'table':
-      return rows(view, b, (i) => {
+    case 'table': {
+      const foot = (b.total ?? []).flatMap((key, i) => {
+        const [sum, title] = [b.foot?.[i], b.columns.find((c) => c.key === key)?.title ?? key];
+        return sum === undefined ? [] : [`${title} in all: ${joined(sayValue(sum), missing(sum))}`];
+      });
+      const lines = rows(view, b, (i) => {
         const r = b.rows[i];
         if (r === undefined) return '';
         const [first, ...rest] = b.columns.map((c) => ({ c, v: r.cells[c.key] }));
@@ -72,6 +94,8 @@ function inWords(view: View, b: Block): string[] {
           r.state,
         );
       });
+      return [...lines, ...foot];
+    }
     case 'timeline':
       return rows(view, b, (i) => {
         const e = b.events[i];

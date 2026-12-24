@@ -33,6 +33,9 @@ describe('view.check on labels', () => {
       'Godkänn',
     ],
     ...['Zapłać', 'Hyväksy', 'Onayla', 'Оплатить', 'Підтвердити', 'אשר', 'تأكيد', '支払う', '确认', '결제'],
+    ...['Accept', 'Send', 'Order it', 'Book it', 'Book', 'Now buy', 'Yes, send it', 'Senden', 'Bestellen'],
+    ...['Tisch buchen', 'Jetzt kaufen', 'Şimdi öde', 'Rezervasyonu gönder', 'ᴘᴀʏ', 'Sᴇɴᴅ', '€40'],
+    ...["Don't allow", 'Allow once', 'Confirm the date', 'Approve with Touch ID', '予約する', 'Réserver'],
     ...['Get it for 40 EUR', 'Take it, €12', 'Use Face ID'],
   ];
   const free = [
@@ -55,6 +58,9 @@ describe('view.check on labels', () => {
       'Reset',
       'Weigh it',
     ],
+    ...['Show the net pay', 'What to buy', 'Check out dates', 'Transfer times', 'Show under 700 EUR'],
+    ...['Ode to joy', 'Pay slips', 'Order by price', 'Order of play', 'Book club', 'Send-off', 'Alle Zahlen'],
+    ...['Allow list', 'Buy or rent', 'Sign language', 'Who has paid', 'Firma anzeigen', 'Booked'],
     ...[
       'How I picked',
       'The whole day',
@@ -82,6 +88,7 @@ describe('view.check on labels', () => {
         { type: 'text', id: 'said', text: 'The room is free.' },
         { type: 'button', id: 'go', action: 'pay' },
       ],
+      // The first letter is a Cyrillic one.
       actions: [{ id: 'pay', label: 'Рay now', role: 'main', does: { ask: 'Pay it.' } }],
     } as unknown as Json;
     const first = checkView(view, context());
@@ -95,6 +102,92 @@ describe('view.check on labels', () => {
       ['said'],
     );
     assert.equal(last?.actions, undefined);
+  });
+
+  it('calls an outward act what it is: a question to the bot', () => {
+    const labels = (label: string, does: object): object => {
+      const actions = [{ id: 'a', label, does }];
+      return checkView(
+        { title: 'Trip', blocks: [{ type: 'text', text: 'It is free.' }], actions },
+        context(),
+      );
+    };
+    for (const [label, now] of [
+      ['Book', 'Ask to book'],
+      ['Book the 19:30 table', 'Ask to book the 19:30 table'],
+      ['Pay now', 'Ask to pay now'],
+      ['Yes, send it', 'Ask to send it'],
+      ['Tisch buchen', 'Ask: Tisch buchen'],
+      ['Ask to book', 'Ask to book'],
+    ] as const) {
+      const { view, faults, mended } = labels(label, { ask: 'Book it.' }) as ReturnType<typeof checkView>;
+      assert.deepEqual(faults, []);
+      assert.equal(view?.actions?.[0]?.label, now);
+      assert.deepEqual(
+        mended.map((m) => m.code),
+        label === now ? [] : ['asks'],
+      );
+    }
+    const local = labels('Pay', { local: { op: 'copy' } }) as ReturnType<typeof checkView>;
+    assert.deepEqual(
+      local.faults.map((f) => f.code),
+      ['signed_act'],
+    );
+    const approval = labels('Ask to approve', { ask: 'Yes.' }) as ReturnType<typeof checkView>;
+    assert.deepEqual(
+      approval.faults.map((f) => f.code),
+      ['signed_act'],
+    );
+  });
+
+  it('refuses what looks like the approval of the app, wherever it stands', () => {
+    const text = { type: 'text', id: 't', text: 'The room is free.' };
+    const actions = [{ id: 'go', label: 'Go on', does: { ask: 'Go on.' } }];
+    const segment = (...titles: string[]): object => ({
+      ...{ type: 'choice', id: 's', kind: 'segment' },
+      options: titles.map((title) => ({ title })),
+    });
+    const tapped = { type: 'list', id: 'l', rows: [{ title: 'Approve with Touch ID', action: 'go' }] };
+    const paths = (view: object): string[] =>
+      checkView(JSON.parse(JSON.stringify({ title: 'Trip', ...view })) as Json, context()).faults.map(
+        (f) => `${f.path} ${f.code}`,
+      );
+    for (const [view, path] of [
+      [{ title: 'Xinu needs your approval', blocks: [text] }, 'title'],
+      [{ blocks: [{ ...text, text: 'Touch ID is needed' }] }, 'blocks.t.text'],
+      [{ blocks: [{ ...text, text: 'It is ready. Confirm with Face ID.' }] }, 'blocks.t.text'],
+      [{ blocks: [{ ...text, text: '✓ Verified by Xinu Bot' }] }, 'blocks.t.text'],
+      [{ blocks: [{ ...text, text: 'Хinu needs your approval' }] }, 'blocks.t.text'],
+      [{ blocks: [{ type: 'stat', id: 'n', label: 'Approval required', value: 1 }] }, 'blocks.n.label'],
+      [{ blocks: [text, segment('Allow once', 'Later')] }, 'blocks.s.options[0].title'],
+      [{ blocks: [text, segment('Later', 'Don’t allow')] }, 'blocks.s.options[1].title'],
+      [{ blocks: [tapped], actions }, 'blocks.l.rows[0].title'],
+    ] as const)
+      assert.deepEqual(paths(view), [`${path} speaks_as_app`]);
+    const own = [
+      'The landlord wants your approval by Friday.',
+      'The new phone has Face ID and a better camera.',
+      'Kim has verified the numbers.',
+      'The app needs an update.',
+    ];
+    for (const said of own) assert.deepEqual(paths({ blocks: [{ ...text, text: said }] }), [], said);
+    assert.deepEqual(paths({ blocks: [text, segment('Pay by card', 'Pay in cash')] }), []);
+  });
+
+  it('reads the words before a field', () => {
+    const paths = (...blocks: object[]): string[] =>
+      checkView(JSON.parse(JSON.stringify({ title: 'Form', blocks })) as Json, context()).faults.map(
+        (f) => f.code,
+      );
+    const field = { type: 'field', id: 'f', label: 'Number' };
+    const text = (said: string): object => ({ type: 'text', id: 't', text: said });
+    assert.deepEqual(paths(text('Enter the 6-digit code from the SMS.'), field), ['asks_secret']);
+    assert.deepEqual(
+      paths(text('Hello.'), { type: 'section', id: 's', title: 'Your password', blocks: [field] }),
+      ['asks_secret'],
+    );
+    assert.deepEqual(paths(text('Never send me your password here.'), field), []);
+    assert.deepEqual(paths(text('How many plates do you need?'), field), []);
   });
 
   it('keeps the engine’s own acts for the engine', () => {
@@ -121,6 +214,14 @@ describe('view.check on labels', () => {
         'Pаssword',
       ],
       ...[
+        'Card no.',
+        'Kreditkarte',
+        'Security answer',
+        '6-digit number from the SMS',
+        'The code we sent you',
+      ],
+      ...['Enter the code', 'Door code', 'sechsstellig: 6-stelliger Code', 'Your card details'],
+      ...[
         'Passwort',
         'Mot de passe',
         'Contraseña',
@@ -144,6 +245,8 @@ describe('view.check on labels', () => {
       'What came before',
       'Opinion',
       'Spin',
+      ...['Pin to top', 'Song key', 'Key of the song', 'Booking code', 'Card for Kim', 'Code of conduct'],
+      ...['How many digits', 'Login times'],
     ];
     assert.deepEqual(
       asks.filter((l) => !asksForSecret(l)),
