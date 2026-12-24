@@ -7,6 +7,7 @@ import {
   MemoryStorageDriver,
   Network,
   NodeJsStyleCrypto,
+  Seconds,
   StorageService,
 } from '@matter/general';
 import { Endpoint, type EndpointType, ServerNode } from '@matter/node';
@@ -36,7 +37,7 @@ export class MatterDevice {
   static async make(
     hub: Hub,
     nth: number,
-    o: { name: string; maker?: string; delayMs?: number; memory?: Memory },
+    o: { name: string; maker?: string; delayMs?: number; tellsEveryS?: number; memory?: Memory },
   ): Promise<MatterDevice> {
     const hex = nth.toString(16).padStart(4, '0');
     const mac = `02:00:00:00:${hex.slice(0, 2)}:${hex.slice(2)}`;
@@ -59,7 +60,19 @@ export class MatterDevice {
     service.defaultDriver = 'memory';
     env.set(StorageService, service);
     const node = await ServerNode.create({
-      ...{ environment: env, id: `device-${nth}`, network: { port: 0, ipv4: true } },
+      ...{ environment: env, id: `device-${nth}` },
+      network: {
+        ...{ port: 0, ipv4: true },
+        ...(o.tellsEveryS === undefined
+          ? {}
+          : {
+              subscriptionOptions: {
+                maxInterval: Seconds(o.tellsEveryS),
+                minInterval: Seconds(1),
+                randomizationWindow: Seconds(1),
+              },
+            }),
+      },
       commissioning: { passcode: 20_202_021 + nth, discriminator: (0x100 * (nth % 16) + nth) % 4096 },
       basicInformation: {
         ...{ vendorName: o.maker ?? 'Example', vendorId: 0xfff1 as never },

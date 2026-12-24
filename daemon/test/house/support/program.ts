@@ -11,6 +11,7 @@ import { dialedSigns } from '../../../src/house/local/signs.ts';
 import { Things } from '../../../src/house/local/things.ts';
 import type { SecretSide } from '../../../src/house/ports.ts';
 import type { LogFields, Logger } from '../../../src/log.ts';
+import type { Clock } from '../../../src/ports.ts';
 import { tempRoot } from '../../support/temp-store.ts';
 import { until } from '../../support/scripted-client.ts';
 
@@ -46,7 +47,7 @@ export interface Running {
 }
 
 /** The program of the house as it runs, in this process, against a simulated house on the loopback interface. */
-export async function runningHouse(t: TestContext): Promise<Running> {
+export async function runningHouse(t: TestContext, clock: Clock = systemClock): Promise<Running> {
   const house = await simulatedHouse();
   const dir = tempRoot(t);
   const log = lines();
@@ -57,7 +58,7 @@ export async function runningHouse(t: TestContext): Promise<Running> {
   const start = async (): Promise<void> => {
     const [mine, theirs] = duplexPair();
     const dialer = loopbackDialer({ log, hub: house.hub.port });
-    const base = { clock: systemClock, log };
+    const base = { clock, log };
     program = new HouseProgram({
       ...{ ...base, dialer, stream: theirs, signs: dialedSigns({ ...base, dialer }) },
       drivers: [

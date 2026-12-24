@@ -25,7 +25,8 @@ export interface SimulatedHouse {
   readonly others: Announcer;
   lamp(name: string, o?: { delayMs?: number; lies?: boolean; dims?: boolean }): Promise<MatterDevice>;
   /** A device that is made up by hand and not started yet. */
-  device(name: string, o?: { delayMs?: number; maker?: string }): Promise<MatterDevice>;
+  /** `tellsEveryS`: how long it is silent at most when nothing changes. */
+  device(name: string, o?: { delayMs?: number; maker?: string; tellsEveryS?: number }): Promise<MatterDevice>;
   /** A bridge with lamps behind it, each in a room that the bridge knows. */
   bridge(name: string, children: number, rooms?: readonly string[]): Promise<MatterDevice>;
   addChild(bridge: MatterDevice, nth: number, room?: string): Promise<Endpoint>;
