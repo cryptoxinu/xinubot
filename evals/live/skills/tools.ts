@@ -10,9 +10,9 @@ import { developerTools } from '../../../daemon/src/tools/shell/developer.ts';
 import { shellTool } from '../../../daemon/src/tools/shell/tool.ts';
 import { TOOL_ORDER } from '../../../daemon/src/tools/tool-order.ts';
 import type { Tool } from '../../../daemon/src/tools/types.ts';
-import { registeringAs } from '../../../daemon/src/registry.ts';
 import { fetchTool } from '../../../daemon/src/tools/web/fetch-tool.ts';
 import { searchTool } from '../../../daemon/src/tools/web/search-tool.ts';
+import { registeringAs } from '../../../daemon/src/registry.ts';
 import { viewsModule } from '../../../daemon/src/views/module.ts';
 
 /** Nothing here is run: a model is shown the tools, and what it calls is only looked at. */

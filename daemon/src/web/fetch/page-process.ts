@@ -2,19 +2,21 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { createInterface } from 'node:readline';
 import type { Socket } from 'node:net';
 import type { Clock } from '../../ports.ts';
 import { KeeperLink, type KeeperParts } from '../../tools/shell/keeper-link.ts';
 import { profile } from '../../tools/shell/profile.ts';
 import { type Runtime, ownRuntime } from '../../tools/shell/runtime.ts';
-import type { ExtractAnswer, ExtractJob, Read } from './extract-job.ts';
+import type { ExtractAnswer, ExtractJob, PageJob, Read } from './extract-job.ts';
 
 /** Rule 21. */
 const HEAP_MB = 256;
 const MOST_MS = 10_000;
 /** All of it, with what lies outside the heap. */
 const MOST_BYTES = 640 * 1024 ** 2;
+/** Of one answer. The longest text, with each sign written as six, is shorter. */
+const MOST_ANSWER = 16 * 1024 ** 2;
+const LINE_END = 10;
 const LOOK_MS = 400;
 const START_MS = 10_000;
 const SANDBOX = '/usr/bin/sandbox-exec';
@@ -25,6 +27,18 @@ const isBundled = existsSync(BUNDLED);
 const PROGRAM = isBundled ? BUNDLED : join(import.meta.dirname, 'page-reader.ts');
 /** All that it may read beside the runtime: itself, and from the source also its packages. */
 const OWN_FILES = isBundled ? import.meta.dirname : resolve(import.meta.dirname, '../../../..');
+
+/**
+ * Why we ended it. `keeper`: nobody could have ended it after us. `stray`: it spoke when nothing was asked, or of
+ * something else.
+ */
+export type Ended = 'late' | 'full' | 'keeper' | 'stray';
+const FAILED = { late: 'too_slow', full: 'too_large', keeper: 'no_reader', stray: 'broken' } as const;
+
+export interface ReaderParts extends KeeperParts {
+  /** For tests: the program in the place of the real one. */
+  reader?: string;
+}
 
 let runtime: Runtime | null = null;
 
@@ -49,9 +63,13 @@ const only = (
   names: readonly (keyof Read)[],
   type: 'string' | 'number',
 ): Partial<Read> => Object.fromEntries(names.filter((n) => typeof read[n] === type).map((n) => [n, read[n]]));
-/** What a page may have made of the program that read it is taken for nothing but an answer of this form. */
-function answerIn(line: string): ExtractAnswer {
-  const a = JSON.parse(line) as { read?: Partial<Read>; failed?: unknown };
+/**
+ * What a page may have made of the program that read it is taken for nothing but an answer of this form. Null: it is no
+ * answer to this job.
+ */
+function answerIn(line: string, id: string): ExtractAnswer | null {
+  const a = JSON.parse(line) as { id?: unknown; read?: Partial<Read>; failed?: unknown };
+  if (a.id !== id) return null;
   const { read } = a;
   if (read === undefined) return { failed: a.failed === 'too_large' ? 'too_large' : 'broken' };
   return {
@@ -72,7 +90,12 @@ export class PageProcess {
   readonly #clock: Clock;
   readonly #ended = Promise.withResolvers<void>();
   #heard: ((line: string | null) => void) | null = null;
+  /** The answer as far as it has come. */
+  #parts: Buffer[] = [];
+  #size = 0;
   isGone = false;
+  /** Null when it is there, was stopped, or died of itself. */
+  why: Ended | null = null;
 
   private constructor(child: ChildProcess, keeper: KeeperLink | null, clock: Clock) {
     [this.#child, this.#keeper, this.#clock] = [child, keeper, clock];
@@ -85,12 +108,12 @@ export class PageProcess {
     child.on('error', gone);
     child.on('exit', gone);
     child.stdin?.on('error', () => undefined);
-    createInterface({ input: child.stdout as Socket }).on('line', (l) => this.#heard?.(l));
+    child.stdout?.on('data', (bytes: Buffer) => this.#hear(bytes));
   }
 
   /** Null when it does not work. On a Mac that is also so when nobody could end it after a crash of the daemon. */
-  static async start(o: KeeperParts): Promise<PageProcess | null> {
-    const node = [`--max-old-space-size=${HEAP_MB}`, '--max-semi-space-size=16', PROGRAM];
+  static async start(o: ReaderParts): Promise<PageProcess | null> {
+    const node = [`--max-old-space-size=${HEAP_MB}`, '--max-semi-space-size=16', o.reader ?? PROGRAM];
     let [program, args] = [process.execPath, node];
     let keeper: KeeperLink | null = null;
     if (process.platform === 'darwin') {
@@ -110,18 +133,21 @@ export class PageProcess {
   }
 
   /** `bytes` are sent as they are. Whatever becomes of the program, this answers. */
-  async read(job: Omit<ExtractJob, 'size'>, bytes: Uint8Array): Promise<ExtractAnswer> {
+  async read(job: PageJob, bytes: Uint8Array): Promise<ExtractAnswer> {
     this.#hold(true);
-    this.#child.stdin?.write(`${JSON.stringify({ ...job, size: bytes.length } satisfies ExtractJob)}\n`);
+    const id = randomUUID();
+    this.#child.stdin?.write(`${JSON.stringify({ ...job, id, size: bytes.length } satisfies ExtractJob)}\n`);
     this.#child.stdin?.write(bytes);
-    let isLate = false;
-    const line = this.#line(MOST_MS, () => (isLate = true));
+    const line = this.#line(MOST_MS);
     const looking = new AbortController();
     void this.#watch(looking.signal);
     try {
       const said = await line;
-      if (said === null) return { failed: isLate ? 'too_slow' : 'too_large' };
-      return answerIn(said);
+      const a = said === null ? null : answerIn(said, id);
+      if (a !== null) return a;
+      if (said !== null) this.#kill('stray');
+      // One that dies of itself had no memory left.
+      return { failed: this.why === null ? 'too_large' : FAILED[this.why] };
     } catch {
       this.#kill();
       return { failed: 'broken' };
@@ -137,20 +163,35 @@ export class PageProcess {
   }
 
   /** It has no children, so with it all is gone. */
-  #kill(): void {
+  #kill(why: Ended | null = null): void {
+    if (!this.isGone) this.why = why;
     this.isGone = true;
     this.#child.kill('SIGKILL');
   }
 
+  #hear(bytes: Buffer): void {
+    if (this.isGone) return;
+    if (this.#heard === null) return this.#kill('stray');
+    const at = bytes.indexOf(LINE_END);
+    const part = at < 0 ? bytes : bytes.subarray(0, at);
+    this.#parts.push(part);
+    this.#size += part.length;
+    if (this.#size > MOST_ANSWER) return this.#kill('full');
+    if (at < 0) return;
+    const line = Buffer.concat(this.#parts).toString('utf8');
+    const heard = this.#heard;
+    [this.#parts, this.#size, this.#heard] = [[], 0, null];
+    // Its answer stands, and it gets no other page.
+    if (at + 1 < bytes.length) this.#kill('stray');
+    heard(line);
+  }
+
   /** The next line, or null when it ends before or takes longer, which ends it. */
-  #line(most: number, late: () => void = () => undefined): Promise<string | null> {
+  #line(most: number): Promise<string | null> {
     const { promise, resolve } = Promise.withResolvers<string | null>();
     if (this.isGone) return Promise.resolve(null);
     this.#heard = resolve;
-    const timer = this.#clock.setTimer(most, () => {
-      late();
-      this.#kill();
-    });
+    const timer = this.#clock.setTimer(most, () => this.#kill('late'));
     return promise.finally(() => {
       timer.cancel();
       this.#heard = null;
@@ -166,9 +207,10 @@ export class PageProcess {
       await promise;
       if (signal.aborted || this.isGone) return;
       const now = await this.#keeper.ask('look');
-      if (signal.aborted) return;
-      // Without a keeper nobody could end it any more.
-      if (now === null || now.members.reduce((sum, p) => sum + p.memory, 0) > MOST_BYTES) return this.#kill();
+      // One that has ended has let its keeper go.
+      if (signal.aborted || this.isGone) return;
+      if (now === null) return this.#kill('keeper');
+      if (now.members.reduce((sum, p) => sum + p.memory, 0) > MOST_BYTES) return this.#kill('full');
     }
   }
 
