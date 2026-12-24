@@ -188,6 +188,9 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     try await eventually("loaded") { model.isLoaded }
     await demo.daemon.turn { $0.holds = "/state/unsent" }
     model.text = "one"
+    try await eventually("the first text is on its way") {
+      await demo.daemon.seen.contains { $0.method == "PUT" && $0.path.hasPrefix("/state/unsent") }
+    }
     async let one: Void = model.send()
     await Task.yield()
     try await eventually("the field is empty") { model.text.isEmpty }
@@ -195,18 +198,19 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     async let two: Void = model.send()
     try await eventually("the field is empty again") { model.text.isEmpty }
     model.text = "three"
-    _ = await (one, two)
-    #expect(model.text == "three" && model.problem == nil)
-    try await eventually("kept") {
-      try await workspace.store.composer(id).text.text == "three"
-    }
-    await demo.daemon.letGo()
+    // Neither tap waits for the draft that is still on its way.
     try await eventually("both are sent, in order") {
       await demo.daemon.messages.filter { $0.threadId == id && $0.role == .owner }.suffix(2)
         .flatMap(\.blocks)
         == ["one", "two"].map {
           .text(TextBlock(text: $0, inputKind: .typed))
         }
+    }
+    await demo.daemon.letGo()
+    _ = await (one, two)
+    #expect(model.text == "three" && model.problem == nil)
+    try await eventually("kept") {
+      try await workspace.store.composer(id).text.text == "three"
     }
     #expect(model.text == "three")
   }
@@ -255,6 +259,31 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     let follow = running(model)
     defer { follow.cancel() }
     try await eventually("it is there") { model.text == "not sent yet" }
+  }
+
+  /// The field is empty after Send, so what was written on the other device comes into it. Nothing is asked. The same
+  /// when it is emptied by hand.
+  @Test(arguments: [true, false])
+  func theOtherTextComesIntoTheEmptyField(isSent: Bool) async throws {
+    let (demo, workspace) = try await open()
+    let id = try #require(try await first("sage", workspace))
+    let model = ThreadModel(id, workspace: workspace)
+    let follow = running(model)
+    defer { follow.cancel() }
+    try await eventually("loaded") { model.isLoaded }
+    await demo.daemon.turn { $0.holds = "/state/unsent" }
+    model.text = "mine"
+    try await eventually("mine is kept") {
+      try await workspace.store.composer(id).text.text == "mine"
+    }
+    let theirs = try JSONDecoder().decode(
+      JSONValue.self, from: JSONEncoder().encode(typed("theirs")))
+    await demo.daemon.store("unsent:\(id)", theirs, "dev_other")
+    try await eventually("it is on offer") { model.other?.text == "theirs" }
+    if isSent { await model.send() } else { model.text = "" }
+    try await eventually("it is in the field") { model.text == "theirs" && model.other == nil }
+    await demo.daemon.letGo()
+    #expect(await demo.daemon.state["unsent:\(id)"]?.value == theirs)
   }
 
   @Test func aKeyBeforeTheStoredTextTakesNothingAway() async throws {
@@ -395,6 +424,30 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     try await eventually("stopped") { !model.canStop }
     #expect(!model.stopWaits)
     #expect(await demo.daemon.seen[before].path.hasSuffix("/cancel"))
+  }
+
+  /// The host said that the app is too old and signed nothing, so Stop does not go to it. The thread says that it waits.
+  @Test func stopWaitsForAProof() async throws {
+    let (demo, workspace) = try await open()
+    let id = try #require(try await first("quill", workspace))
+    let model = ThreadModel(id, workspace: workspace)
+    let follow = running(model)
+    defer { follow.cancel() }
+    model.text = "wait"
+    await model.send()
+    try await eventually("the run goes on") { model.isRunning }
+    await demo.daemon.turn {
+      $0.refusalsAreSigned = false
+      $0.refusals["/sync"] = ErrorBody(code: .clientTooOld, message: "", retryable: false)
+      $0.refusals["/runs"] = $0.refusals["/sync"]
+      $0.cut()
+    }
+    try await eventually("it says so") {
+      if case .tooOld = workspace.link { true } else { false }
+    }
+    await model.stop()
+    try await eventually("it waits") { model.isStopping }
+    #expect(model.stopWaits)
   }
 
   // MARK: What got nowhere

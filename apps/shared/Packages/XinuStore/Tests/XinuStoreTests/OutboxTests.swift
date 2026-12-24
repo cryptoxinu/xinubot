@@ -186,7 +186,7 @@ private let hour: Millis = 3_600_000
     #expect(composer.baseRev == 0 && composer.dirty)
   }
 
-  @Test func sendingMineKeepsTheirsOnOffer() async throws {
+  @Test func theirTextComesIntoTheFieldAfterMineIsSent() async throws {
     try await store.applyState([unsentEntry("both", rev: 2)])
     try await store.type(unsent("mine"), in: thread)
     try await store.applyState([unsentEntry("theirs", rev: 3, stateSeq: 2)])
@@ -195,14 +195,36 @@ private let hour: Millis = 3_600_000
       Mutation(kind: .message, route: route, threadId: thread), id: UUID(), at: 0,
       emptying: (unsent("mine"), thread))
     var composer = try await store.composer(thread)
-    #expect(composer.text.isEmpty && composer.other?.text == "theirs")
-    // What the other device writes from here on is what is offered, and what it empties is not.
+    #expect(composer.text.text == "theirs" && composer.other == nil)
+    #expect(composer.baseRev == 3 && !composer.dirty)
+    // The field follows what the other device writes from here on.
     try await store.applyState([unsentEntry("theirs, longer", rev: 4, stateSeq: 3)])
     composer = try await store.composer(thread)
-    #expect(composer.text.isEmpty && composer.other?.text == "theirs, longer")
+    #expect(composer.text.text == "theirs, longer" && composer.other == nil)
     try await store.applyState([unsentEntry(nil, rev: 5, stateSeq: 4)])
     composer = try await store.composer(thread)
-    #expect(composer.other == nil && composer.baseRev == 5)
+    #expect(composer.text.isEmpty && composer.other == nil && composer.baseRev == 5)
+  }
+
+  /// There is nothing here to choose, and "Keep mine" would empty the text there.
+  @Test func anEmptyFieldTakesTheOtherTextWithoutAQuestion() async throws {
+    // Emptied by hand while the other text is on offer.
+    try await store.type(unsent("mine"), in: thread)
+    try await store.applyState([unsentEntry("theirs", rev: 3)])
+    try await store.type(unsent(""), in: thread)
+    var composer = try await store.composer(thread)
+    #expect(composer.text.text == "theirs" && composer.other == nil)
+    #expect(composer.baseRev == 3 && !composer.dirty)
+    // Sent to another thread, so the daemon still has to hear that the field is empty when the other text comes.
+    try await store.type(unsent("elsewhere"), in: thread)
+    try await store.enqueue(
+      Mutation(kind: .message, route: route, threadId: otherThread), id: UUID(), at: 0,
+      emptying: (unsent("elsewhere"), thread))
+    #expect(try await store.composer(thread).dirty)
+    try await store.applyState([unsentEntry("new there", rev: 4, stateSeq: 2)])
+    composer = try await store.composer(thread)
+    #expect(composer.text.text == "new there" && composer.other == nil)
+    #expect(composer.baseRev == 4 && !composer.dirty)
   }
 
   @Test func theOwnersChoiceGoesOnTopOfBoth() async throws {

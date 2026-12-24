@@ -9,8 +9,8 @@ public struct ComposerText: Sendable, Equatable {
   public var baseRev: Int
   /// It changed since the daemon last took it.
   public var dirty: Bool
-  /// What the other device wrote at the same time, and its revision. It stays on offer until the owner chooses, also
-  /// after this device's own text was sent.
+  /// What the other device wrote at the same time, and its revision. It stays on offer until the owner chooses, or
+  /// until this device's own text is gone: then it takes the empty field.
   public var other: UnsentText?
   public var otherRev: Int?
 
@@ -123,7 +123,7 @@ extension Store {
     }
   }
 
-  /// What was typed is on its way now. The revision stays, and so do words typed since and what another device wrote.
+  /// What was typed is on its way now. The revision and words typed since stay. What another device wrote comes in.
   /// The daemon clears its copy with a message of the same thread; for another one this device puts the empty text.
   func emptyComposer(
     _ thread: ThreadId, of text: UnsentText, isCleared: Bool, _ db: Database
@@ -155,6 +155,12 @@ extension Store {
   }
 
   func putComposer(_ value: ComposerText, _ thread: String, _ db: Database) throws {
+    var value = value
+    if value.text.isEmpty, let other = value.other, let rev = value.otherRev {
+      // Nothing here to choose between, and "Keep mine" would empty the text on the other device.
+      (value.text, value.baseRev, value.dirty) = (other, rev, false)
+      (value.other, value.otherRev) = (nil, nil)
+    }
     try db.execute(
       sql: """
         INSERT OR REPLACE INTO composer (thread_id, base_rev, dirty, json, other, other_rev)

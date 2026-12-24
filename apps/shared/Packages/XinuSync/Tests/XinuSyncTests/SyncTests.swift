@@ -542,7 +542,7 @@ import XinuVerify
     #expect(try await one.store.outbox().isEmpty)
   }
 
-  /// Two texts stand against each other. One is sent, and the other stays: on the daemon, there and on offer here.
+  /// Two texts stand against each other. One is sent, and the other stays: on the daemon, there and now in the field here.
   @Test func sendingOneTextNeverClearsTheOther() async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
@@ -562,7 +562,7 @@ import XinuVerify
     #expect(kept.flatMap { Lenient.decode($0) as UnsentText? }?.text == "from two")
     #expect(try await two.store.composer(thread).text.text == "from two")
     let here = try await one.store.composer(thread)
-    #expect(here.text.isEmpty && here.other?.text == "from two")
+    #expect(here.text.text == "from two" && here.other == nil)
   }
 
   /// The daemon takes no text that names a file it does not have, so the file goes first.
@@ -618,10 +618,13 @@ import XinuVerify
     try await eventually("the draft is on its way") {
       await daemon.seen.contains { $0.method == "PUT" }
     }
-    try await workspace.say("first")
-    #expect(try await workspace.store.composer(thread).text.isEmpty)
+    let sent = Task { try await workspace.say("first") }
+    try await eventually("the field is empty") {
+      try await workspace.store.composer(thread).text.isEmpty
+    }
     await workspace.ownerState.type(unsent("second"), in: thread)
     await daemon.letGo()
+    try await sent.value
     try await eventually("sent") { try await workspace.texts() == ["first"] }
     try await eventually("the new text is put") { await words(daemon) == "second" }
     #expect(try await workspace.store.composer(thread).text.text == "second")
@@ -660,6 +663,27 @@ import XinuVerify
     #expect(await daemon.messages.count == 1)
     await one.close()
     await two.close()
+  }
+
+  /// The field was emptied, and the daemon holds a text that no stream told of. The refusal does not say who wrote it:
+  /// what this device sent before stays away, and what the other one wrote comes in.
+  @Test(arguments: ["dev_1", "dev_2"])
+  func aRefusalBringsOnlyTheOtherTextBack(writer: DeviceId) async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await daemon.turn { $0.keepsStateQuiet = true }
+    try await workspace.store.type(unsent("sent"), in: thread)
+    try await workspace.store.type(unsent(""), in: thread)
+    let stored = try JSONDecoder().decode(
+      JSONValue.self, from: JSONEncoder().encode(unsent("sent")))
+    await daemon.store("unsent:\(thread)", stored, writer)
+    await workspace.ownerState.putUnsent(thread)
+    let composer = try await workspace.store.composer(thread)
+    let expected = writer == "dev_1" ? "" : "sent"
+    #expect(composer.text.text == expected && composer.other == nil && !composer.dirty)
+    #expect(await words(daemon) == expected)
+    await workspace.close()
   }
 
   /// Another device was first, and meanwhile the owner changed the list once more here.

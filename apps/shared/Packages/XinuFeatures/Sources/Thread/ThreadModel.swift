@@ -99,14 +99,25 @@ public final class ThreadModel {
   private func followComposer() async {
     await hydrate()
     for await _ in workspace.store.observeComposer(id) {
-      // A change that was announced may be older than the last key. What the store holds now decides.
-      guard let composer = try? await workspace.store.composer(id) else { return }
-      other = composer.other
-      let typed = UnsentText(text: text, ranges: ranges, attachments: attachments)
-      // What is typed here is newer than its own echo. Only another device's text or a sent one comes in.
-      guard !composer.dirty, composer.text != typed, !isBehind else { continue }
-      show(composer.text)
+      guard await takeStored() else { return }
     }
+  }
+
+  /// A change that was announced may be older than the last key. What the store holds now decides. Returns false when
+  /// the store is closed.
+  @discardableResult
+  private func takeStored() async -> Bool {
+    guard let composer = try? await workspace.store.composer(id) else { return false }
+    other = composer.other
+    // While keys are on their way to the store it is behind the field. The last of them looks again.
+    guard !isBehind else {
+      hasNews = true
+      return true
+    }
+    let typed = UnsentText(text: text, ranges: ranges, attachments: attachments)
+    // What is typed here is newer than its own echo. Only another device's text or a sent one comes in.
+    if !composer.dirty, composer.text != typed { show(composer.text) }
+    return true
   }
 
   /// What was typed here before comes back into the field first. Whoever was faster than that has both texts.
@@ -141,6 +152,8 @@ public final class ThreadModel {
   @ObservationIgnored private var saving = 0
   @ObservationIgnored private var lastSave: Task<Void, any Error>?
   private var isBehind: Bool { saving > 0 }
+  /// The store told of a change while it was behind.
+  @ObservationIgnored private var hasNews = false
 
   /// One after the other, so the store sees a tap on Send between the keys before and after it.
   @discardableResult
@@ -149,7 +162,13 @@ public final class ThreadModel {
   ) -> Task<Void, any Error> {
     saving += 1
     let task = Task { [workspace, lastSave] in
-      defer { saving -= 1 }
+      defer {
+        saving -= 1
+        if hasNews, !isBehind {
+          hasNews = false
+          Task { await takeStored() }
+        }
+      }
       _ = await lastSave?.result
       try await work(workspace)
     }

@@ -189,9 +189,11 @@ public actor OwnerState: OwnerStateStore {
       try await store.typed(composer.text, took: answer.rev, in: thread)
       try await store.applyState([entry(key, answer)])
     } catch DaemonError.refused(let body) where body.code == .conflict {
-      guard let stored = Self.stored(key, body) else { return false }
-      _ = try? await store.applyState([stored])
-      return stored.rev > composer.baseRev
+      // The refusal does not say who wrote what is stored. It can be a text of this device that was sent since, and
+      // that one must not come back into the empty field. The list of changes names the device.
+      try? await engine.readState()
+      let rev = (try? await store.composer(thread))?.baseRev
+      return rev ?? 0 > composer.baseRev
     } catch DaemonError.refused(let body) where body.isForNow {
       later(key) { await $0.putUnsent(thread) }
     } catch DaemonError.refused(let body) where body.code == .notFound && !uploaded.isEmpty {
