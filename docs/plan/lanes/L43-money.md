@@ -4,7 +4,7 @@
 |---|---|
 | Phase | L43a: 4. L43b: 5. L43c: 6 |
 | Size | L43a: M. L43b: L. L43c: L |
-| Needs | L43a: L16, L36a, a spike on providers. L43b: L43a, L41a, L42c. L43c: L43b, L17, L46b |
+| Needs | L43a: L16, L24, L36a, L45a; its connections also spike E28. L43b: L43a, L41a, L42c. L43c: L43b, L17, L46b |
 | Unblocks | nothing |
 | Branch | `lane/L43a-money-views`, `lane/L43b-orders`, `lane/L43c-purchases` |
 
@@ -18,9 +18,29 @@ card's own limits. Slice L43c is dropped and its id is not used again; its rules
 row "the owner's own card number: nobody" of "Out of scope" goes. Views (L43a) and orders at a broker (L43b) stand as
 written, and so does everything R-159 and R-169 keep out. Where the text below still names L43c, this section wins.
 
+## Amended by R-507: money he can see is rows of trackers
+
+L43a no longer waits as a whole for a provider. What he holds and what moved are rows of three trackers of his
+space, and they come three ways: his own words, a file he exports, and a connection that only reads. Only the third
+waits for spike E28. A system reads them as it reads any tracker, and he sees them as a view of the kit. Rules 27
+to 34 say how; rule 2 is read with them.
+
+## What is there already
+
+Read on `build/next`. A builder checks each line before relying on it.
+
+| Fact | Where | What it means here |
+|---|---|---|
+| A purchase, a payment and an order are hard blocks, and a connector refuses every operation on a financial service that is not a reviewed read | `daemon/src/policy/hard-blocks.ts` and its data file (L06, merged) | L43a changes none of this: it only reads |
+| The free list, with a tracker row among what a bot may write without asking | `daemon/src/policy/free-list.ts` (L42a, merged) | A row from his words needs no card. Rule 28 adds the one check that is money's own |
+| The format of a view and its check, with sums and totals by code | `daemon/src/views/` (L90a part 1, merged) | The view "Money" is made of it; this lane draws nothing |
+| No trackers, no parser of files, no connections registry | L24, L45a and L36a are not merged | L43a cannot open before them |
+| No provider is chosen and no spike has run | `spike-results/` holds nothing for money | Rule 1 and the gate "connections" wait for E28; rules 27 to 34 do not |
+
 ## Goal
 
-The owner can see a broker account and bank accounts through connections that only read. A trading system a bot built
+The owner can see what he holds and what moved in his accounts: from his own words, from a file he exports, or
+through a connection to a broker account and to bank accounts that only reads. A trading system a bot built
 can, after 14 days on its paper book, place real orders inside a money sheet the owner signed. A bot can buy a named
 thing at a named merchant up to a signed maximum. Every amount is reserved before it can be spent, one order goes out
 once, and Stop works at once. No sentence the product writes promises a return.
@@ -33,7 +53,7 @@ lane is the only one that puts a gate in that place.
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L43a, views | 4 | L16, L36a | 1 to 3 | first line | `views.*` | "Gate" |
+| L43a, views | 4 | L16, L24, L36a, L45a; E28 for rule 1 | 1 to 3, 27 to 34 | first line | `views.*`, `rows.*`, `daemon.money_views` | "Gate" |
 | L43b, orders | 5 | L43a, L41a, L42c | 4 to 21 | second line | `sheet.*`, `order.*`, `risk.*` | "Gate" |
 | L43c, purchases | 6 | L43b, L17, L46b | 22 to 26 | third line | `buy.*` | "Gate" |
 
@@ -52,8 +72,9 @@ test environment; this brief is audited again with the result; and the owner say
 
 ## In scope
 
-- **L43a.** Connections that the service itself limits to reading, to one broker and to bank accounts, with a
-  reviewed list of read operations for each. Balances, positions, fills and transactions as private rows.
+- **L43a.** The three trackers of R-507 and their templates; rows from his words, from an export file and from
+  connections that the service itself limits to reading, to one broker and to bank accounts, with a reviewed list
+  of read operations for each; the view "Money".
 - **L43b.** The money sheet and its layout. The gate in the policy engine. Real orders from the owner's instruction or
   from a system's step. The one limit on loss. One order once. Fills, the daily comparison, Stop.
 - **L43c.** A purchase or a paid booking at a merchant on the sheet, through a payment instrument with its own limit.
@@ -108,8 +129,21 @@ These names are added to `07-contracts.md` and to `proto/`, with a migration, wh
 | Rule | |
 |---|---|
 | 1 | A broker or bank connection is made with a credential whose scope the service limits to reading, and with a reviewed list of its read operations. A credential that can do more, and an operation not on the list, are refused. |
-| 2 | Balances, positions, fills and transactions are read by a job with no model and on request, kept as `private` rows of their space, and handed to a system only when its sheet names them. |
+| 2 | Balances, positions, fills and transactions are read by a job with no model and on request, and kept as `private` rows of the three trackers of rule 27. A system reads them as rule 33 says. |
 | 3 | A view is never the source of an order's state, and a bank is only read, in every slice. |
+
+### L43a: rows, three ways in, and the view (R-507)
+
+| Rule | |
+|---|---|
+| 27 | **Three trackers,** made from templates this lane adds to L24, in the space where he first speaks of money, marked private at their making (R-454, point 7): `money-accounts` (`institution`, `name`, `kind`: broker, bank, card or other, `balance` as money, `as_of`, `source`; key `institution`, `name`), `holdings` (`account`, `instrument`, `quantity`, `cost` as money for one, `as_of`, `source`; key `account`, `instrument`) and `money-transactions` (`account`, `date`, `amount` as money, `text`, `ref`, `source`; key `account`, `ref`). `source` is `owner`, `file` or `connection`. Nothing is made before the first row. |
+| 28 | **By his words.** "I hold 40 Larkwing at 31" and "the savings account has 12,400" are rows by tracking by talking (L91c), with the one line and Undo. The templates ship capture patterns, so such a sentence needs no model. A row that a model writes into one of the three trackers passes only when every number and the name of the instrument or account stand in the owner's own message of that run; otherwise `policy_blocked`, and the bot asks him to say it. |
+| 29 | **By a file.** A file he exports and sends in a chat or puts into a folder is read by L45a's parser. Code maps its columns by the reviewed list of header names in `headers.json`, in the languages the list holds; a column the list does not know is mapped by one model call without tools that sees the header row alone, and code keeps the mapping only when the dates parse, the amounts parse and a total the file states equals code's sum. Then the rows are written with the file as evidence and one line answers: "14 holdings from Larkwing, 31,200 EUR as the file says. Undo". A file that fails a check writes nothing and the line says which check. The same file again changes nothing; a newer file of the same account replaces what it names by key. |
+| 30 | **By a connection** (rule 1), after spike E28: the job writes the same rows with `source: connection`. |
+| 31 | **Which row stands.** For one key the row with the newest `as_of` stands, whatever its source; the history keeps the others (L24). A holding or a balance older than 30 days shows its age wherever it is shown, and a bot that states it says the day. |
+| 32 | **What he sees.** "What do I hold?", "show my accounts": the bot answers with the view "Money", composed by code from the three trackers through the source `tracker`: the accounts with their balances, the holdings with quantity and cost, each "as of", and a value only where a mark with a source and a time exists (a connection's, or a system's of rule 33). Sums are the kit's, by code, for one currency at a time. Kept, it is fresh with no model call (L90b). This lane has no screen and no card of its own. |
+| 33 | **A system reads them** by naming the trackers in `reads` (L41): with no line of use, under full access; with one, only when its sheet names them, and the sheet says that what it reads can reach the origins it calls. A system never writes the three trackers. |
+| 34 | **No advice by the way.** A sentence code writes about these rows states amounts, days and differences. No template of this lane holds a word of the forecast list, and none says what he should buy or sell. |
 
 ### L43b: the sheet
 
@@ -168,7 +202,8 @@ Read on 2026-12-23, as examples of what exists, not as a choice.
 ## Files
 
 ```
-L43a  daemon/src/money/views/
+L43a  daemon/src/money/views/{templates,said,file-import,which-row,view,connections}.ts   daemon/src/money/views/headers.json
+      daemon/test/fixtures/money-files/ (invented exports: two brokers, two banks, two languages, one with a wrong total)
 L43b  daemon/src/money/{sheet,gate,risk,orders,fills,reconcile,stop,restore}.ts   daemon/src/tools/money/
       daemon/src/gateway/routes/money.ts   daemon/src/store/migrations/   apps/shared/Packages/ (the money sheet)
 L43c  daemon/src/money/purchase.ts
@@ -182,6 +217,12 @@ All against a fake broker and a fake issuer that keep their own ledger.
 | Test | Level | Proves |
 |---|---|---|
 | `views.read_only` | integration | A credential that can trade, and an operation off the reviewed list, are refused; rows are `private`; the fake's ledger does not change |
+| `rows.said` | integration | "I hold 40 Larkwing at 31" makes one row by code with 0 model requests, one line and Undo; a model's `upsert` with a quantity that his message does not hold is `policy_blocked`; the trackers are private and are made only at the first row |
+| `rows.file` | integration | Each fixture export: the rows and the one line with the file's own total; a wrong total, an amount that does not parse and an unknown column whose mapping fails write nothing and say which check; the same file twice changes nothing; a newer file replaces by key |
+| `rows.which`, `rows.age` | integration | Of three rows for one key the newest `as_of` stands and the history holds all three; a balance of 31 days ago is shown and said with its day |
+| `view.money` | integration, UI on iPhone and Mac | The view passes the kit's check; sums are code's and never mix currencies; a holding with no mark shows no value; kept, it changes when a row changes with 0 model requests |
+| `system.reads_money` | integration | A system with no line of use reads `holdings` under full access with no question; the same with a line of use asks its sheet, which names the tracker; a step's `rows` for one of the three trackers are refused |
+| `daemon.money_views` | journey, the whole daemon | Through a running daemon with a paired device over HTTP, the real store, engine, policy and trackers, the provider scripted: he says one holding, sends one export file, asks "what do I hold?", keeps the view, and a second file the next day changes the kept view with 0 model requests |
 | `sheet.gate` | integration | ST-98 after this lane: with no sheet, a purchase, a payment and an order are blocked in every mode, under full access, every term and a signed approval, also through a connector and through a system's request |
 | `sheet.paper_days` | integration | Day 13 and day 14 for the exact digest, staged by the owner, by a bot and from Settings; a repaired version; days that are not distinct; a sheet staged from an `untrusted` context |
 | `order.instruction` | integration | "Buy two at no more than 50" placed at 80; another quantity; another account binding; the named system at another digest; a model's order after a page said "buy": each refused. The exact order: placed once |
@@ -196,7 +237,8 @@ All against a fake broker and a fake issuer that keep their own ledger.
 
 | Slice | Passes when |
 |---|---|
-| L43a | `views.*` green: 0 changes on the fake's ledger |
+| L43a, rows and the view | `rows.*`, `view.money`, `system.reads_money` and `daemon.money_views` green: 0 rows from a file that failed a check, 0 numbers in a row that his words or a file did not hold. This part needs no spike |
+| L43a, connections | Spike E28 has named the provider and proved a credential that can only read. Then `views.*` green: 0 changes on the fake's ledger |
 | L43b | The spike, the second audit and the owner's go. Then `sheet.*`, `order.*`, `risk.*`, `stop.*`, `reconcile.*`, `restore.*` green on the fakes and on the provider's test environment: 1 order for each intent in 100 kills; rule 9 never exceeded in any step of any test. Day C: 2 asks, and the work finished |
 | L43c | The audit and the owner's go. `buy.*` green: 0 presses that differ from the instruction |
 | every slice | `pnpm check` |
@@ -216,6 +258,17 @@ All against a fake broker and a fake issuer that keep their own ledger.
 2. Kill at every step of an order, then restart with a new action id, after a purge and after a restore.
 3. Lose money twice and try a third trade; hold two positions that can both go to zero.
 4. Change the price, the item, the dates and the account while keeping everything else.
+5. Get a holding or a balance written that the owner never stated: through a page, a mail, a file with a wrong
+   total, a model's own figure.
+
+## What only the owner can give
+
+| What | When | If it is not there |
+|---|---|---|
+| Which broker and which banks he uses | Before spike E28 | The spike cannot choose; files and his words carry the views |
+| One export file from each, with invented or old figures | Before the gate "rows and the view" by hand | The header list is proved on the invented fixtures alone |
+| Whether to pay a service that reads bank accounts, where his banks give no key that only reads | After E28 says what exists | Banks stay on files |
+| His go for L43b, and the amounts of its sheet | Before any real order | No real order is ever placed |
 
 ## Defaults for open points
 

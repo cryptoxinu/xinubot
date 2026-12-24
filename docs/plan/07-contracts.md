@@ -1171,6 +1171,10 @@ type Change = { field: string; from: JsonValue; to: JsonValue };          // der
 | L41a | type | `Use` | `{ name; origin; operation: { method: 'GET'; pathPrefix }; credential?: { secret; place } }`: one signed line of a sheet's reach |
 | L41a | files, paths | `bots/<bot>/systems/<slug>/`; `systems/<bot>/<slug>/`; `toolchains/` | The manifest, code, tests and `packages.json`: content. A system's `store/`, `keep/`, `out/` and `runs/`: content, written only by that system's steps. The pinned resolver, Python and environments: metadata, read-only for steps |
 | L41a | job | `system` | `automation.json` with `job: { runner: 'system', params: { slug, step, digest } }`, written by code |
+| L41a | manifest, result | `Step.tells`; `StepInput.event.files`; `StepResult.because`, `StepResult.actions`; `book.against` | The sentence of when a step reports, proved by two recorded inputs; the files of the message or file that started a step, as `untrusted` data; what met the sentence; splits and dividends for the paper book; the instrument a book is measured with (R-504, R-505) |
+| L41a | tracker | `sys-<slug>` | The rows a pull keeps, written by the system under full access so that any bot of the space can query them (R-505, point 7) |
+| L43a | tracker templates | `money-accounts`, `holdings`, `money-transactions` | Private. `source`: `owner`, `file`, `connection`. A model's `upsert` passes only when every number stands in the owner's own message of the run; a system never writes them (R-507) |
+| L43a, L24 | evidence | `Evidence.kind` gains `file`, `connection` | The export file a row came from; the connection and its read operation |
 | L41b | routes | pages | `GET /systems/{bot}/{slug}/pages/{page}`; `POST /systems/{bot}/{slug}/pages/{page}/submit` `{form, step, digest, values}`. The page is a `View` (section 13.20) |
 
 ### 13.5 L45 to L48 and L36c: documents, errands, finding a file, pictures (R-170 to R-183)
@@ -1407,6 +1411,8 @@ Names that wait for their lane, as the rest of this section. Those of R-343 are 
 | L02, L09a, L35a | pairing | `PairingOffer.kind` (`phone`, `mac`); event `device.enrolled` | Any enrolled approval key signs an offer; the event goes to every other device with the signer's key id (R-333) |
 | L03 | columns | `runs.step_limit`, `runs.leg` | Set by `RunPlanner`; rule 6 of L03 counts for the leg (R-338). Built, with `steps.leg`; only `EngineSignals.nextLeg` raises the leg |
 | L03, L08 | pause | `expectedBackAt` on pause; `nextExpectedAt` to devices | A planned stop that says when it is back (R-332). Built: `EngineControl.pause` and `PauseSwitch.write` take it, `expectedBackAt(t, now)` of the engine reads it |
+| L87 | event, table | `run.leg` (`runId`, `leg`, `line`, `spentMicro`, `limitMicro`, `deadlineAt`); `run_legs`; `wishes` | The one row of long work and its head; a closed leg with its checkpoint's digest; a wish, with no word of the owner. `GET /wishes`; "Share" is the app's own sheet and no route (R-506) |
+| L87 | defaults | long work | A leg 50 steps; a deadline 8 hours, 24 at most; the limit of a run in legs the owner's limit for a run, else 5 times the usual run, at most what is left of the day; a child is one leg |
 | L05 | tool result | `unsupported.kind`: `not_built`, `not_allowed`, `needs_you`, `no_route`; `what`; `lane?` | Set by code from the tool's own table (R-339). Built: `Tool.notYet`; the step keeps it as `result.unsupported` |
 | L85b | helper | `system.readiness`, `system.power`, `system.keep_awake` | The rows `mains`, `battery`, `sleep`, `lid`, `autorestart`, `os_updates`, `clock`, `login_door` |
 | L85b | route, events, card | `POST /host/restart/prepare`; `host.restarting`, `host.low_power`; card `host_restart` | The signed act before an administrator restarts the Mac. No route restarts it |

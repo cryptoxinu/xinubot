@@ -96,7 +96,7 @@ Trial data only. No real account is connected.
 | L45a | Workbooks and documents: read | todo | | | | | | | |  |
 | L48a | Files and pictures: in the apps | todo | | | | | | | |  |
 | L48b | Files and pictures: reading | todo | | | | | | | |  |
-| L87 | Long work, and "not yet" | todo | | | | | | | | After L03, L05, L07 and L14 (R-338, R-339) |
+| L87 | Long work, and "not yet" | todo | | | | | | | | After L03, L05, L07 and L14 (R-338, R-339). The engine already holds the leg; this lane turns its end into a boundary, on both ways of running (R-506) |
 | L89b | Tasks: run by the plan | todo | | | | | | | | After L89a, L14 and L87. The rule block is the field `task` that L05 holds for it (R-388) |
 | L85b | The host stays up and comes back: the build | todo | | | | | | | | Needs L85a. Part of the Phase 2 gate: no real account on a host that does not come back |
 | E21 | Spotlight from the sandboxed Mac app | todo | | | | | | n/a | | Half a day, when L35a exists; decides whether L47b is built |
@@ -132,7 +132,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | E10 | File jobs by library on the locked host | todo | | | | | | n/a | | Phase 3 prerequisite: must be `done` before L50a. Fixture files only; no app of a vendor is started or probed |
 | L50a | File jobs: the frame and a checked new PDF | todo | | | | | |  | | After L45b, which is designed apart |
 | L50b | File jobs: blacking out, drafts and the hand-off | todo | | | | | |  | | The rows for vendor apps stay switched off (R-192) |
-| L41a | Systems a bot builds | todo | | | | | | | | After L19a and L42c. The auditor reads the brief first |
+| L41a | Systems a bot builds | todo | | | | | | | | After L19a, L42c and L87. The auditor reads the brief first. A paper book alone needs no sheet; the two sentences of the owner are its journeys OJ74 and OJ75 (R-504, R-505) |
 | L90b | Screens that bots compose: kept and live | todo | | | | | | | | After L90a, L19a and L24. Part of the gate "Daily". The model's look ships only if its measure passes (R-408) |
 | L41b | Pages and small apps of a system | todo | | | | | | | | In Phase 3 since R-427, after L41a and L90b. Its page is a view of the kit |
 | L89c | Tasks: routines, a tool, sharing | todo | | | | | | | | After L89b, L19a and L41a. When a routine speaks is section 28 of the rulings |
@@ -166,7 +166,8 @@ E16 must be `done` before L54, and E12 before L52a. L54 and L17 are built and ga
 | L18b | Credential broker: codes read for a sign-in | todo | | | | | | | | After L82a. No sheet in Settings: the source is offered once on the card of a sign-in (R-492) |
 | L52b | The owner's passwords: bring several over | todo | | | | | |  | | Built only if E12 showed that only the chosen entries arrive; otherwise `dropped` |
 | L51a | Documents: compose to PDF | todo | | | | | |  | | After L45b and L50a. Starts with one contract taken through every step |
-| L43a | Money: views | todo | | | | | | | | A provider spike first |
+| E28 | A provider that only reads, for money | todo | | | | | | n/a | | Needs the owner's word on which broker and banks he uses. Before the connections of L43a, and again before L43b |
+| L43a | Money: views | todo | | | | | | | | After L24 and L45a. Rows from his words and from export files and the view need no spike; only the connections wait for E28 (R-507) |
 | L46a | Web errands: a prepared form | todo | | | | | | | | Needs L42c |
 | L46b | Web errands: long forms | todo | | | | | | | | Days B and D of 06, section 4.16, pass here. A sign-in goes the one way of R-499; "Book this" on a row of a comparison starts here (R-502) |
 | L82a | The vault: the release, the card, a page, the log | todo | | | | | | | | Built against L18a as amended; ST-207 runs on a signed build |

@@ -6276,3 +6276,97 @@ asked for "S26 in full", but the codes are L89e's and the third run is L89f's, a
    fills a line whose source is the vault only once L82a is merged; until then such a line is a gap he types.
 3. Between L89d and L89e the codes are not used: the cars are read at their open rate, each such row says
    "without your code", and no card of the vault is raised.
+
+**R-504. "Be my stock picker" is answered in the same run, on paper, with nothing signed.** The plan had the large
+example: a market screen with a data service, a key and one sheet (S14, OJ23), and it began "the owner has a key".
+A man who says five words has no key, and the first thing he met was a sheet.
+
+1. **No question first.** The bot says what it assumed in one line, from his words, from memory rows of origin
+   `owner`, else from the defaults of L41: which companies, how long, how much on paper, his currency. He changes
+   any of them by saying so.
+2. **The first card is the first result of a step.** The bot fetches what it needs (L16), writes the step and
+   runs it once with `try` on those pages. Every figure of the card was written by that step from a page of this
+   run, with its source and its time. The model writes "Why these" and nothing else; code checks its figures
+   against the rows, as for the pick of a comparison (R-380), checks the forecast words (R-284) and sets the line
+   "Past and paper results. Not a forecast."
+3. **"Keep" makes the system, and it is free.** A paper book is the daemon's own ledger and reaches nobody: a
+   system with a book whose only network is fixed addresses that its thread was given is free (this amends L41's
+   rule 5, which asked for a mandate for every book). From then on it runs each market morning with no model
+   request, and the kept page says "as of".
+4. **It is measured against doing nothing.** Each page of a system with a book shows the book beside one
+   instrument held from the same day, the index he named or the default of L41, so "is it any good" is a line on
+   the page and no opinion.
+5. **The larger picker is offered once, in one line:** a screen over a whole market or over filings needs a data
+   service. The line says what it takes: one sheet, and one field for a key where the service wants one. It is
+   never asked before the first card.
+6. **What he holds** is read from his money rows where they exist (R-507) and is never asked for at the start.
+7. Real orders stay L43b's, after 14 paper days and his own sheet.
+
+**R-505. "Pull this data every morning and tell me only when something matters."**
+
+1. **Where the data lies decides what he is asked, and code decides it from facts:**
+
+   | Where | What he is asked | A morning costs |
+   |---|---|---|
+   | An address in his message, or one the thread read | Nothing: a free system | 0 model requests |
+   | A file or a folder of his; a tracker; his money rows | Nothing under full access | 0 |
+   | A mail that arrives with a file | Nothing under full access: the step starts on the message and gets its files | 0 |
+   | A service that wants a key | One sheet with its line of use, and one field for the key | 0 |
+   | A site behind a sign-in with no interface | One sheet; the login on "Always". A taught task as a routine fills the system's feed | 0 from the third morning; one model run before |
+
+2. **The test for "matters" is code, with one sentence.** The step answers `nothing` or `report`. The manifest
+   holds the sentence, `tells`, in his words where he gave a test. A version with `tells` is made only when its
+   tests hold one recorded input on which the step reports and one on which it says nothing.
+3. **He is not asked what matters.** Where his words gave no test, the bot proposes one in the same answer, with
+   what today's pull showed: "I'll tell you when a figure moves more than 10 percent against the week before, or a
+   row is new." It is in force at once. "Also when ...", "only when ..." and "less" change it: a new version, with
+   no question while it stays free or inside its sheet.
+4. **Each report says why:** under its text code sets "Told you because:" and the sentence, with the figures that
+   met it (R-442). Under it one button, "That did not matter": his tap asks the bot for a tighter test, and the
+   answer is one line with Undo.
+5. **Nothing told means pulled and nothing found,** never "could not pull". Every step whose data comes from an
+   address, a feed, a message or a service states `expects` (R-337): an empty or old pull is a failure, said in
+   the next morning card, and a notice at the third. The row of the system shows "Ran 06:30, nothing to tell",
+   and "What did you hold back?" lists it (R-441).
+6. **When it speaks.** "Every morning" with no hour is 30 minutes before his morning card, and a report made
+   then is a section of that card. "Right away" and a stated hour send it by itself, through the one place of
+   R-437.
+7. **So that he can ask later,** with full access on, the rows a pull keeps go into a tracker of the system's
+   own, which any bot of the space can query; without it they stay in the system and on its page.
+8. A model judges only where code cannot test ("when the tone of the reviews turns"): one step marked as a
+   judgement, under a sheet with its budget, called only when the code before it found something (R-166).
+
+**R-506. Long work: both ways of running, what it may spend, what he sees.**
+
+1. **Both lanes.** A leg ends the same way on the native loop and on the owner's subscription (L39): the
+   checkpoint is written, and a new session starts with the checkpoint handed over as a record.
+2. **What it may spend.** A run that works in legs may spend the owner's limit for a run where he set one;
+   otherwise five times the usual limit of a run; never more than is left of the day. "Take up to 5 dollars" and
+   "until six" in his own message set the limit and the deadline, read by code: the figure must stand in his
+   words, and it cannot pass the day's limit, which only a signature raises. The first line of progress says
+   both.
+3. **One row.** The lines of the legs are one folded row in the thread. Its head is code's: the task, the leg,
+   the time, what was spent of what, and Stop. There is no other card while the work goes on.
+4. **The end reaches him.** The answer of a run that worked in more than one leg is his own request answered: it
+   is delivered with a push, through R-437, and is held back only by quiet hours.
+5. **A child is one leg.** A run that another run began ends at its step limit as before. A long build is the
+   work of the owner's run itself, and children do bounded parts (this corrects L41's rule 1).
+6. **"Wishes" can be handed on.** The installation has no way to the builders' tracker. A row offers "Share",
+   the system's own sheet with the list as text: the kind, the tool, the operation, the count. No word of the
+   owner is in it.
+
+**R-507. Money he can see is rows of trackers, and it comes three ways.** L43a kept "private rows" that no other
+lane could read, waited as a whole for a provider spike, and L41 had no way to name them.
+
+1. Three trackers of the space, from templates that L43a brings: `money-accounts`, `holdings`,
+   `money-transactions`. Every row has its source and "as of", as every tracker row has.
+2. **Three ways in.** His words ("I hold 40 Larkwing at 31"), through tracking by talking (R-454). A file he
+   exports from a broker or a bank and drops into a chat or a folder: code reads it (L45a), maps known column
+   names, checks the file's own totals where it states them, and answers with one line and Undo. A connection
+   that the service itself limits to reading, after the spike.
+3. Only the third waits for the spike. The spike is E28, and it names the provider.
+4. **A system reads them** as it reads any tracker: with no line of use, under full access; with one, only when
+   its sheet names them (L41's rule 5). L43a's own wording of this goes.
+5. **He sees them** as a view of the kit, "Money", kept like any other and fresh with no model call. There is no
+   screen of its own.
+6. A view is never the source of an order's state, and a bank is only read, as before.
