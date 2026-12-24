@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 4, first in the phase, built together with L17; in Phase 3 with it if the E5 condition holds |
 | Size | L |
-| Needs | E11, L03, L05, L06, L09b, L35a |
+| Needs | E16, L03, L05, L06, L09b, L35a |
 | Unblocks | L17, L52a |
 | Branch | `lane/L54-computer-view` |
 
@@ -28,7 +28,7 @@ Only these. Do not load the rest of the plan.
 - `06-verification.md` sections 3 (the rows on the view), 4.21 and journey S22
 - "Interfaces" of L02 (`mountSocket`, device sessions, device kinds), L03 (run waits), L05 (the step of a run), L06
   (`checkOwnerSigned`, the re-check at dispatch), L09a (card frame, `Surface`, the signing seam), L09b (push), L35a
-- `spike-results/E11.md`: the figures of the gate and the form of the stream
+- `spike-results/E16.md`: the figures of the gate and the form of the stream
 
 ## In scope
 
@@ -98,14 +98,16 @@ with its holder, `gen`, `takeId` and time, and can play a challenge, a filled fi
 1. "Computer" lists each computer with its name, space, state, the bot at work, the task and who holds control.
 2. A small picture in the list is a subscription of the kind `small`: one frame every 10 seconds, longest edge 320.
    It exists only while that row is on screen, counts as a viewer, and stops with every other viewer at a take.
-3. Opening a computer subscribes. A sleeping one shows "Asleep" and "Wake" and starts only on that tap.
+3. Opening a computer subscribes. A sleeping one shows "Asleep" and "Wake" and starts only on that tap. While it
+   starts the view shows "Starting" with the time its source names (`startsWithinMs`), which can be 30 seconds for
+   a computer that was off; `reason` says why one cannot start, such as `host_busy` or `disk_low`.
 4. The app states what it wants: the longest edge of its view, a frame rate and a bit rate. The gate's rows fix the
-   highest values, from E11.
+   highest values, from E16.
 5. One capture serves every viewer. Each viewer has a queue of at most 2 frames; a frame that a newer one overtook is
    dropped. A slow viewer never slows another.
 6. A frame is sent only when the picture changed. A still page sends none; the two ends exchange a beat every 5
    seconds, and a viewer that is silent for 10 seconds is cut.
-7. On a slow line (E11 fixes the limits) the stream changes to `stills`: one picture for each change, at most one a
+7. On a slow line (E16 fixes the limits) the stream changes to `stills`: one picture for each change, at most one a
    second, and the app says so.
 8. The app draws the bot's cursor from `cursor` and the site's address from `origin`. Neither is taken from pixels.
 9. The panel shows the task, the present step and what comes next. The step is a label code draws from the action in
@@ -183,7 +185,8 @@ with its holder, `gen`, `takeId` and time, and can play a challenge, a filled fi
 
 ### Later, not built
 Recording of a run; picture in picture; H.264 where measurement shows the need; a strip of tabs; a window of its own
-on the Mac; sound; clipboards and files through the view; "Show me once", which needs a kept record of the owner's
+on the Mac; sound; clipboards and files through the view. A strip of tabs needs a call of the source that chooses
+the tab, which the interface does not have yet: the browser shows one tab. Also later: "Show me once", which needs a kept record of the owner's
 own actions and the review of skills (L27).
 
 ## Files
@@ -230,7 +233,7 @@ apps/shared/Packages/XinuFeatures/Tests/ComputerTests/     evals/live/view/
 | `stream.idle_zero` | Pull request | 0 frames, captures and timers with no viewer |
 | `no_timer_resume`, `take.once`, `solve.narrow` | Pull request | 0 cases in which the bot gets control, or input reaches a signed-in page, without the owner's act |
 | `pnpm check`, the parity test of L35a | Pull request | Green; `computer` is registered for both platforms |
-| The view suite of `06-verification.md`, section 4.21, on real Chrome on the locked host, with an iPhone and a Mac | With L17's gate | The figures E11 fixed for first picture, delay, input, processor, memory and the phone's battery are met, each as its own row; until E11 has run, this lane is not `done` |
+| The view suite of `06-verification.md`, section 4.21, on real Chrome on the locked host, with an iPhone and a Mac | With L17's gate | The figures E16 fixed for first picture, delay, input, processor, memory and the phone's battery are met, each as its own row; until E16 has run, this lane is not `done` |
 
 ## Security requirements
 
@@ -260,7 +263,7 @@ apps/shared/Packages/XinuFeatures/Tests/ComputerTests/     evals/live/view/
 
 | Point | Default |
 |---|---|
-| Frame form | JPEG, quality 60 at the start, longest edge at most 1,600, until E11 says otherwise |
-| Rates to start from | 10 frames a second, 15 in control, 5 on mobile data; E11 raises or lowers them |
+| Frame form | JPEG, quality 60 at the start, longest edge at most 1,600, until E16 says otherwise |
+| Rates to start from | 10 frames a second, 15 in control, 5 on mobile data; E16 raises or lowers them |
 | The bot's cursor | A ring in the bot's colour, with its name for 2 seconds after each move |
 | Where "Computer" stands | The third tab on the iPhone, a sidebar entry on the Mac |

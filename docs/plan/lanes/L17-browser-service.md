@@ -28,7 +28,7 @@ The brief is revised as a whole before the lane opens. This lane and L54 are bui
 | "Tier 0" | Is called "by hand". The `sign_in` card also offers "Fill from Passwords" once L52a is built |
 | The classifier of controls | Gains two hard blocks: `hard.sign` (R-193) and `hard.password_change` (R-194). The owner does these by hand in the view |
 | Tests `live.control`, `LiveViewMinimalTests`; ST-26 | The view suite of `06-verification.md`, section 4.21, on this source, on real Chrome on the locked host; ST-26 as amended, ST-128 to ST-131 |
-| The gate | Gains the rows of that suite with the figures spike E11 fixed. L54 is `done` only with them |
+| The gate | Gains the rows of that suite with the figures spike E16 fixed. L54 is `done` only with them |
 
 ## Goal
 

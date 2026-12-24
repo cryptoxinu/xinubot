@@ -1050,14 +1050,14 @@ type Change = { field: string; from: JsonValue; to: JsonValue };          // der
 
 | Slice | Kind | Name | Holds |
 |---|---|---|---|
-| L18a | column | `accounts.tier` goes | `accounts.config` holds `use` (hand, ask, self), `category` (ordinary, bank, primary_mail, unknown), `loginUrl` and `flow` |
+| L18a | column | `accounts.tier` goes | `accounts.config` holds `loginUrl` and `flow`. The login itself, and the owner's choice for it ("Always", "Ask me", "Never"), lie in the vault (R-310 onward) |
 | L18a | policy items | `cred.tier1`, `cred.tier2` go | Nothing takes their place |
 | L18a | helper | `cred.stage_begin`, `cred.stage_put`, `cred.stage_seal` | A login in memory for one device, account, address and attempt, 120 seconds; `seal` answers a token bound to the helper. `cred.account_list` gives names only. `system.secret_put` refuses every name that begins with `site.` |
-| L18a | routes | `POST /secrets/stage/{stageId}/{field}`; `POST /accounts/{id}/fill` **K**; `POST /accounts/keep` **K** | Secure entry into a stage, never stored. One signed fill, with or without keeping. Up to 20 logins kept under one signature |
-| L18a | signed bodies | `site_fill`; `site_keep` | As in the brief of L18, with their cases in the signing vectors |
-| L18b | grant | a `sign_in` term | Subject the account; `scope`: `owner_named`, or `job` with the job's name, version and digest; a count a day |
-| L18b | fact | `runs.sign_in_accounts` | The kept logins the owner's own starting message names, fixed before any tool result |
-| L18a | wording | the row `sign_in` of section 6; "Tier 2 credential uses" of section 11 | "A floor when a kept login is released under 'Ask me each time'"; "releases of a kept login without asking: 4 a day for an account" |
+| L18a | routes | `POST /secrets/stage/{stageId}/{field}`; `POST /accounts/{id}/fill` **K** | Secure entry into a stage, never stored. One signed fill; with "Keep it" the stage is handed to the vault |
+| L18a | signed body | `site_fill` | As in the brief of L18, with its case in the signing vectors |
+| L18b | grant | a `sign_in` term | For a recurring job that uses a login on "Always": the account, the job's name, version and digest, a count a day |
+| L18b | fact | `runs.sign_in_accounts` | The kept logins the owner's own starting message names, fixed before any tool result; only these are released without asking under "Always" |
+| L18a | wording | the row `sign_in` of section 6; "Tier 2 credential uses" of section 11 | "A floor when a kept login is released under 'Ask me'"; "releases of a kept login without asking: 4 a day for an account" |
 | L52a | card | `login_repair` | Account, site, "Fill from Passwords" |
 | L17 | hard blocks | `hard.sign`; `hard.password_change` | Registered with L06 by the lane of the classifier; later lanes add cases |
 
@@ -1089,7 +1089,9 @@ type Holder = 'agent' | 'owner' | 'none';
 interface ControlState { holder: Holder; gen: number; since: number;          // gen rises at every change
   deviceId?: string; takeId?: string; scope?: 'full' | 'challenge' | 'public' }
 interface ComputerInfo { id: ComputerId; source: string; space: string; name: string; machine: Machine;
-  state: 'awake' | 'asleep' | 'starting' | 'unavailable'; reason?: ErrorCode;
+  state: 'awake' | 'asleep' | 'starting' | 'unavailable';
+  reason?: ErrorCode;                                     // host_locked, host_busy, disk_low, node_offline, paused
+  startsWithinMs?: number;                                // how long a start takes at most; shown while `starting`
   size?: { width: number; height: number; scale: number }; control: ControlState; work?: { bot: string; runId: string } }
 interface Viewer { deviceId: string; sessionId: string; kind: 'view' | 'small' }      // who asks, at every call
 interface StreamWant { maxEdge: number; fps: number; kbps: number }
@@ -1109,7 +1111,7 @@ interface ComputerSource {
   start(id: ComputerId, by: 'owner' | { runId: string }): Promise<ComputerInfo>;
   stop(id: ComputerId): Promise<void>;                    // refused while a lease or a holder is there
   subscribe(id: ComputerId, v: Viewer, want: StreamWant, sink: (m: FrameMeta, data: Uint8Array) => void):
-    { want(w: StreamWant): void; close(): void };         // capture runs only while a subscription is open
+    { want(w: StreamWant): void; keyframe(): void; close(): void };   // capture runs only while one is open
   freeze(id: ComputerId, gen: number, keep: Viewer | null): Promise<void>;   // every other observer and mutator stops
   allowed(id: ComputerId, scope: 'challenge' | 'public', e: InputEvent): boolean;   // asked before every event
   input(id: ComputerId, e: InputEvent): Promise<void>;

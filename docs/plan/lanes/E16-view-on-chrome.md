@@ -1,4 +1,4 @@
-# E11. The view, measured on real Chrome
+# E16. The view, measured on real Chrome
 
 | | |
 |---|---|
@@ -6,7 +6,7 @@
 | Size | S |
 | Needs | L00, E3, E7 |
 | Unblocks | L54 |
-| Branch, code, result | `spike/E11-view-on-chrome`, `spikes/E11/`, `docs/plan/spike-results/E11.md` |
+| Branch, code, result | `spike/E16-view-on-chrome`, `spikes/E16/`, `docs/plan/spike-results/E16.md` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
@@ -69,7 +69,7 @@ of L54: the figure to use. It holds no picture and no host detail.
 
 ## Files
 
-`spikes/E11/` (the server, the scenes, the two test apps); `docs/plan/spike-results/E11.md`.
+`spikes/E16/` (the server, the scenes, the two test apps); `docs/plan/spike-results/E16.md`.
 
 ## Tests to write first
 
