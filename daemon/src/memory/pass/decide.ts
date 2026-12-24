@@ -38,7 +38,7 @@ import {
   saysPaid,
 } from './matter.ts';
 import { isIn, namesIn, wordsIn } from './names.ts';
-import { whoOwes } from './over.ts';
+import { isLeftOver, whoOwes } from './over.ts';
 import { type Sentence, isAcknowledgement, sentencesOf, timesOf, withoutNames } from './own-words.ts';
 import { type Phrase, type Place as Spot, isSaidOf, saysLittle } from './phrases.ts';
 
@@ -213,7 +213,10 @@ function one(i: PassItem, t: Turn, { own, said, at, others }: Seen): Decision[] 
   const { subject, key } = aboutOf(i, t, valueAt, row);
   const isNews = i.stance === 'affirmed' && !byBot;
   const isSettling =
-    isNews && (isDebt(key) || (row !== undefined && isDebt(row.predicate))) && saysPaid(t.words, at);
+    isNews &&
+    !isLeftOver(clauseAt(t.words, valueAt, undefined)) &&
+    (isDebt(key) || (row !== undefined && isDebt(row.predicate))) &&
+    saysPaid(t.words, at);
   const isOver = isNews && (isSettling || (row !== undefined && isOnlyOver(i.value)));
   const now: Said = {
     ...{ subject, key, value: i.value, at: valueAt, words: t.words, phrases: t.phrases },
@@ -242,7 +245,8 @@ function one(i: PassItem, t: Turn, { own, said, at, others }: Seen): Decision[] 
   return keeping({ ...i, kind: i.kind, value: kept, stance: as }, t, {
     ...{ own, said, at, others, now: { ...now, value: kept }, end, known, isNews },
     ask,
-    beside: ask.length > 0 && row !== undefined && !isCared(key) ? [over(ask)] : closing,
+    beside:
+      ask.length > 0 && row !== undefined && isCared(row.predicate) && !isCared(key) ? [over(ask)] : closing,
   });
 }
 

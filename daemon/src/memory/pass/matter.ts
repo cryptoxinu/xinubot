@@ -2,7 +2,7 @@ import { type Predicate, amountsIn, predicateOf, secondOf, shownKey, spoken } fr
 import { holds, plain } from '../tombstones.ts';
 import type { Fact } from '../types.ts';
 import { isAtTimes, isIn, namesIn, namesOf, wordsIn } from './names.ts';
-import { type Over, isOfSpeaker, isSo, oversIn, whoOwes, whoPaid } from './over.ts';
+import { type Over, isLeftOver, isOfSpeaker, isSo, oversIn, whoOwes, whoPaid } from './over.ts';
 import { clausesOf, sentencesOf } from './own-words.ts';
 import { type Phrase, type Place, isSaidOf, phrasesIn, saysShare } from './phrases.ts';
 
@@ -31,7 +31,7 @@ export interface End {
 }
 export interface Judged {
   end: End | null;
-  /** A medicine, an allergy or an illness: the owner says whether these have changed or are over. */
+  /** A medicine, an allergy or an illness, or a sum of something else: the owner says whether these have changed or are over. */
   ask: Fact[];
 }
 
@@ -52,12 +52,22 @@ const isOneKind = (a: string, b: string): boolean => headOf(a) === headOf(b);
 export function judge(s: Said, row: Fact | undefined, known: (key: string) => Fact[]): Judged {
   if (isCared(s.key) || (row !== undefined && isCared(row.predicate)))
     return { end: null, ask: changed(s, row, isCared(s.key) ? known(s.key) : []) };
+  if (row !== undefined && isOtherSum(s, row)) return { end: null, ask: [row] };
   const as =
     row === undefined ? null : ((s.over === null ? replaces(s, row) : null) ?? endsPlainly(s, row, known));
   return { end: row === undefined || as === null ? null : ({ row, as } as End), ask: [] };
 }
 
 // -- A new value
+
+/** "I now owe Otto €50 for lunch", where €300 are known: the new sum can be a second debt, and lunch says so. */
+function isOtherSum(s: Said, row: Fact): boolean {
+  const kind = predicateOf(s.key);
+  if (s.over !== null || kind?.many !== true || !isMoney(s.key) || replaces(s, row) === null) return false;
+  const own = [...namesOfRow(row), ...namesIn(`${row.reason ?? ''} ${row.due ?? ''} ${s.subject}`)];
+  return namesIn(clauseAt(s.words, s.at, kind)).some((w) => !isIn(own, w) && !PAYING.test(w));
+}
+const PAYING = /^(?:pay|paid|zahl|bezahl|gezahlt|zurück|refund|instal)/iu;
 
 function replaces(s: Said, row: Fact): 'same' | 'other' | null {
   const kind = predicateOf(s.key);
@@ -149,6 +159,8 @@ const MOVED =
 
 /** Whether the owner's words say that the row is over, and speak of nothing and nobody else in the same clause. */
 function endsPlainly(s: Said, row: Fact, known: (key: string) => Fact[]): 'over' | null {
+  // "€300 of it is left" is said of a sum that was paid in part.
+  if (isMoney(s.key) && isLeftOver(sentenceAt(s.words, s.at))) return null;
   const own = namesOfRow(row);
   const isAll = (text: string): boolean => namesIn(text).every((w) => isIn(own, w));
   const overs = oversIn(s.words, s.over === null ? null : s.at);
@@ -160,7 +172,7 @@ function endsPlainly(s: Said, row: Fact, known: (key: string) => Fact[]): 'over'
   }
   const fits = (o: Over): boolean => {
     // "Paid" and "packed" are said of a trip that takes place.
-    if (o.class === 'paid' && row.kind !== 'promise') return false;
+    if ((o.class === 'paid' && row.kind !== 'promise') || !speaksOf(s, row, o.sentence)) return false;
     if (s.over !== null && namesIn(o.rest).length === 0) return true;
     if (s.over === 'denied' && o.class === 'stopped') return namesIt(o.rest, row);
     if (!isAll(o.rest)) return false;
@@ -169,9 +181,24 @@ function endsPlainly(s: Said, row: Fact, known: (key: string) => Fact[]): 'over'
   // A promise is kept in any words: "I sent the deck".
   const isKept = s.over === 'done' && row.kind === 'promise';
   const clause = clauseAt(s.words, s.at, undefined);
-  return overs.some(fits) || (isKept && isSo(clause) && namesIn(clause).length > 0 && isAll(clause))
+  return overs.some(fits) ||
+    (isKept &&
+      speaksOf(s, row, sentenceAt(s.words, s.at)) &&
+      isSo(clause) &&
+      namesIn(clause).length > 0 &&
+      isAll(clause))
     ? 'over'
     : null;
+}
+/**
+ * Whether the words speak of the row that the reading named. When what it read is of another kind, they have to name the
+ * row, and words about money all of it: "I paid Otto back" is no word about "call Otto".
+ */
+function speaksOf(s: Said, row: Fact, text: string): boolean {
+  if (isOneKind(s.key, row.predicate)) return true;
+  if (!isMoney(s.key)) return namesIt(text, row);
+  const [own, said] = [namesIn(row.value), namesIn(text)];
+  return own.length > 0 && own.every((w) => isIn(said, w));
 }
 /** What a row is called: its subject, its kind and its value. */
 const namesOfRow = (f: Fact): string[] => [

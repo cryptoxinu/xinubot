@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { unsettle } from '../../src/memory/pass/apply.ts';
-import { type CaptureLab, captureLab, item, row } from '../support/capture-lab.ts';
+import { type CaptureLab, captureLab, forget, item, row } from '../support/capture-lab.ts';
 
 /** What ends a row of the owner: the reading names it by its id, and the owner's own words bear that out. */
 
@@ -863,9 +863,15 @@ test('money.undo: one line says what was settled, and its undo brings the row ba
     'I owe Otto €500 for the boat until 2031-05-04',
     grave('debt/otto', '€500', { reason: 'for the boat', due: '2031-05-04' }),
   ];
-  for (const [text, found, line] of [
-    ['I paid Otto back', { stance: 'done', value: '', span: 'I paid Otto back' }, "Otto's €500: settled."],
-    ['I now owe Otto €300 only', { value: '€300' }, "Otto's €500 is now €300."],
+  for (const [text, found, line, left] of [
+    [
+      'I paid Otto back',
+      { stance: 'done', value: '', span: 'I paid Otto back' },
+      "Otto's €500: settled.",
+      ['€500'],
+    ],
+    // What the owner said since is not lost: it stands beside the first.
+    ['I now owe Otto €300 only', { value: '€300' }, "Otto's €500 is now €300.", ['€500', '€300']],
   ] as const) {
     const s = await told(t, otto);
     const [was] = s.facts('valid_to IS NULL');
@@ -875,13 +881,146 @@ test('money.undo: one line says what was settled, and its undo brings the row ba
     const [notice, ...more] = s.notices();
     assert.deepEqual([notice?.body['text'], notice?.body['actions'], more], [line, ['undo', 'ack'], []]);
     s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? ''));
-    assert.deepEqual(open(s), ['€500'], text);
+    assert.deepEqual(open(s), left, text);
     const [now] = s.facts("valid_to IS NULL AND value = '€500'");
     // But for its number: a row that was replaced stays in the history.
     const own = { id: '', n: 0, createdAt: 0 };
     assert.deepEqual({ ...now, ...own }, { ...was, ...own }, text);
     // Once is enough, and what was said since stands.
     assert.throws(() => s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? '')), /changed since/);
+  }
+  // What was forgotten in between does not come back with it.
+  const s = await told(t, OTTO, [
+    'I now owe Otto €250 only',
+    grave('debt/otto', '€250', { updates: row('€300') }),
+  ]);
+  const [now] = s.facts("valid_to IS NULL AND value = '€250'");
+  s.writer = () => [forget('Forget that I owe Otto €250', now?.id ?? null)];
+  await s.say(s.chat(), 'Forget that I owe Otto €250');
+  assert.deepEqual(s.forgotten, [[now?.id]]);
+  s.store.tx((tx) => unsettle(tx, s.ledger, s.notices()[0]?.id ?? ''));
+  assert.deepEqual(open(s), ['€300']);
+});
+
+test('money.other_thing: a new sum for something that the known debt does not name stands beside it, and the owner says', async (t) => {
+  const sum = (value: string, more: JsonObject = {}): JsonObject =>
+    grave('debt/otto', value, { updates: row('€300'), ...more });
+  for (const [text, found] of [
+    ['I now owe Otto €50 for lunch', sum('€50')],
+    ['I now owe Otto €50 for lunch', sum('€50', { reason: 'for lunch' })],
+    ['I owe Otto €50 for the taxi now', sum('€50')],
+    ['Ich schulde Otto jetzt €50 für das Mittagessen', sum('€50')],
+  ] as const)
+    for (const [answer, left] of [
+      ['Keep both', ['€300', '€50']],
+      ['Yes, €50 instead of €300', ['€50']],
+    ] as const) {
+      const s = await told(t, OTTO, [text, found]);
+      const about = `${text}: ${open(s).join(' | ')}`;
+      assert.deepEqual([open(s), s.notices()], [['€300', '€50'], []], about);
+      const [card, ...more] = s.cards();
+      assert.deepEqual([card?.body['options'], more], [['Yes, €50 instead of €300', 'Keep both'], []], about);
+      await s.tap(card?.id ?? '', answer);
+      assert.deepEqual(open(s), left, about);
+    }
+  // The same debt, in other words: no question.
+  const boat: Told = ['I owe Otto €300 for the boat', grave('debt/otto', '€300', { reason: 'for the boat' })];
+  for (const [first, text] of [
+    [OTTO, 'I now owe Otto only €50'],
+    [boat, 'I now owe Otto €50 for the boat'],
+  ] as const) {
+    const s = await told(t, first, [text, sum('€50')]);
+    assert.deepEqual([open(s), s.cards()], [['€50'], []], text);
+  }
+});
+
+test('money.left: a sum of which something is left ends nothing, whatever row the reading names by mistake', async (t) => {
+  const others: Told[] = [
+    PORTO,
+    ['I will call Otto', item({ kind: 'promise', predicate: 'call', value: 'call Otto' })],
+    ['I will pay Otto back', item({ kind: 'promise', predicate: 'pay_back', value: 'pay Otto back' })],
+  ];
+  for (const text of [
+    'I paid Otto back €200, so €300 of the €500 is left',
+    'I paid Otto back €200, so only €300 of the €500 are left',
+    'I paid Otto back €200 and there is €300 left',
+  ])
+    for (const other of others)
+      for (const stance of ['affirmed', 'done']) {
+        const known = textOf(other[1]?.['value']);
+        const s = await told(t, ['I owe Otto €500', grave('debt/otto', '€500')], other, [
+          text,
+          grave('debt/otto', '€300', { stance, span: text, updates: row(known) }),
+        ]);
+        const about = `${text} (${known}, ${stance}): ${open(s).join(' | ')}`;
+        assert.ok(open(s).includes(known), about);
+        assert.ok(has(open(s), '€300'), about);
+      }
+});
+
+// -- Health: the owner says it with a tap, sees what came of it and can take it back
+
+test('health.undo: a button says what it does, one line says what it did, and its undo brings the row back as it was', async (t) => {
+  const over = (i: JsonObject | undefined, span: string): JsonObject => ({
+    ...{ ...i, stance: 'denied', value: '', span },
+    updates: row(textOf(i?.['value'])),
+  });
+  for (const [first, text, yes, line] of [
+    [RAMIPRIL, 'I stopped the ramipril', 'Yes, ramipril is over', 'Ramipril is over.'],
+    [
+      NUTS,
+      'I am no longer allergic to nuts',
+      'Yes, the allergy to nuts is over',
+      'The allergy to nuts is over.',
+    ],
+  ] as const) {
+    const s = await told(t, first);
+    const [was] = s.facts('valid_to IS NULL');
+    s.writer = () => [over(first[1], text)];
+    await s.say(s.chat(), text);
+    const [card, ...more] = s.cards();
+    assert.deepEqual([card?.body['options'], more], [[yes, 'No, it still holds'], []]);
+    await s.tap(card?.id ?? '', yes);
+    assert.deepEqual(open(s), [], text);
+    const [notice] = s.notices();
+    assert.deepEqual([notice?.body['text'], notice?.body['actions']], [line, ['undo', 'ack']]);
+    s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? ''));
+    const own = { id: '', n: 0, createdAt: 0 };
+    const [now, ...others] = s.facts('valid_to IS NULL');
+    assert.deepEqual([{ ...now, ...own }, others], [{ ...was, ...own }, []], text);
+  }
+});
+
+test('health.undo_change: the undo of a new dose or another medicine lets both stand, and asks again', async (t) => {
+  for (const [text, found, options, line] of [
+    [
+      'My ramipril is 10 mg now',
+      grave('medication/ramipril', '10 mg'),
+      ['Yes, 10 mg instead of 5 mg', 'Keep both'],
+      'Ramipril is now 10 mg, not 5 mg.',
+    ],
+    [
+      'I take metformin 500 mg instead of ramipril',
+      grave('medication/metformin', '500 mg'),
+      ['Yes, ramipril is over', 'Keep both'],
+      'Ramipril is over.',
+    ],
+  ] as const) {
+    const s = await told(t, RAMIPRIL, [text, { ...found, updates: row('5 mg') }]);
+    const cards = () => s.cards().filter((c) => c.state === 'open');
+    const both = ['5 mg', textOf(found['value'])];
+    const [card] = cards();
+    assert.deepEqual([open(s), card?.body['options']], [both, options], text);
+    await s.tap(card?.id ?? '', options[0]);
+    assert.deepEqual(open(s), both.slice(1), text);
+    const [notice] = s.notices();
+    assert.equal(notice?.body['text'], line);
+    s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? ''));
+    assert.deepEqual(open(s).sort(), [...both].sort(), text);
+    const [again, ...more] = cards();
+    assert.deepEqual([again?.body['options'], more], [options, []], text);
+    await s.tap(again?.id ?? '', options[0]);
+    assert.deepEqual(open(s), both.slice(1), text);
   }
 });
 
