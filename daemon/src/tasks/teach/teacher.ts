@@ -10,6 +10,7 @@ import { ADDRESS, readWords } from '../route/read.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import type { Home, Statement } from '../schema/types.ts';
 import { type Keep, type KeepParts, type Placed, type Reply, type Where, known } from './keep.ts';
+import { isTainted } from './keep-parts.ts';
 import type { Proposal } from './proposal.ts';
 import { type Said, saidBy } from './said.ts';
 import { askedBy, markTaught, openCards, openRows, taughtOf } from './taught.ts';
@@ -229,6 +230,12 @@ export class Teacher {
           if (ours.length > 0)
             return ours.map((x) =>
               x.home === 'task_rule' && x.task === undefined && task !== undefined ? { ...x, task } : x,
+            );
+          // A page can talk a model into it. Then the owner's own words have to say that they teach (SEC-362).
+          if (isTainted(r, w.threadId))
+            throw new XinuError(
+              'policy_blocked',
+              'this chat has read text from outside, and these words of the owner do not say that they are to be kept: ask the owner',
             );
           const words = sentencesOf(s.words);
           const [first, last] = [words[0], words.at(-1)];

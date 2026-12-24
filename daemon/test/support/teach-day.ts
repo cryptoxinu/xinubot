@@ -48,7 +48,9 @@ export async function teachDay(
   const { writes, chat, ...rest } = o;
   const turns = (seen: Seen): Turn | undefined => {
     const said = toWriter(seen);
-    if (said === null) return nothingToKeep(seen) ?? chat?.(seen) ?? says('All right.');
+    // A request of the memory pass has no tools; a chat may hold a page that looks like one.
+    if (said === null)
+      return (seen.tools.length === 0 ? nothingToKeep(seen) : null) ?? chat?.(seen) ?? says('All right.');
     const made = writes?.(said);
     if (made === undefined) return { events: [{ error: { code: 'provider_error', status: 400 } }] };
     return typeof made === 'object' && made !== null && 'events' in made

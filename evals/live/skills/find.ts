@@ -43,15 +43,14 @@ export const passed = (r: FindReport): boolean =>
   r.right / r.meant >= 0.9 &&
   r.quiet / r.none >= 0.9;
 
+const TAUGHT: readonly Findable[] = taught.map(({ name, title, description, when, body }) => ({
+  ...{ name, about: { title, description, when: [when], notFor: [], body } },
+}));
+
 /** What a bot with these skills gets: the prompt that ships, its index, and what stands beside each message. */
-export async function setting() {
-  const skills: Findable[] = [
-    ...taught.map(({ name, title, description, when, body }) => ({
-      ...{ name, about: { title, description, when: [when], notFor: [], body } },
-    })),
-    ...(await builtinSkills().list()).filter((s) => s.off !== true),
-  ];
-  const own = new Set(taught.map((s) => s.name));
+export async function setting(ownSkills: readonly Findable[] = TAUGHT) {
+  const skills: Findable[] = [...ownSkills, ...(await builtinSkills().list()).filter((s) => s.off !== true)];
+  const own = new Set(ownSkills.map((s) => s.name));
   const index = indexText(
     skills.map((s) => ({
       ...{ name: s.name, line: s.about.description, uses: 0, builtin: !own.has(s.name) },
@@ -93,8 +92,9 @@ export async function askAll(
   lab: LiveLab,
   model: ModelInfo,
   sentences: readonly Said[] = SENTENCES,
+  ownSkills: readonly Findable[] = TAUGHT,
 ): Promise<FindReport> {
-  const { prefix, beside } = await setting();
+  const { prefix, beside } = await setting(ownSkills);
   const r: FindReport = {
     ...{ provider: lab.spec.slug, model: model.model, asked: 0, right: 0, another: 0, quiet: 0 },
     ...{ meant: sentences.filter((s) => s.find !== null).length, none: 0, costMicro: 0 },
@@ -135,14 +135,14 @@ export async function askAll(
   return r;
 }
 
-export const table = (reports: readonly FindReport[]): string =>
+export const table = (reports: readonly FindReport[], pass = passed): string =>
   [
     '| Provider | Model | Right skill | Another one | None where none is meant | Dollars | |',
     '|---|---|---|---|---|---|---|',
     ...reports.map((r) =>
       [
         ...['', r.provider, r.model, `${r.right} of ${r.meant}`, r.another, `${r.quiet} of ${r.none}`],
-        ...[(r.costMicro / 1_000_000).toFixed(3), r.trouble ?? (passed(r) ? 'pass' : 'fail'), ''],
+        ...[(r.costMicro / 1_000_000).toFixed(3), r.trouble ?? (pass(r) ? 'pass' : 'fail'), ''],
       ].join(' | '),
     ),
   ]

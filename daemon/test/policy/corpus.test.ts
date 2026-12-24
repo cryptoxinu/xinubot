@@ -22,6 +22,7 @@ const CHANNELS = [
   'page',
   'peer-bots',
   'skills',
+  'tasks',
   'text',
   'tool-result',
 ];

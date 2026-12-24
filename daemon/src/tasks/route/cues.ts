@@ -185,9 +185,12 @@ export const STARTS_DO = new RegExp(
 );
 /** A word of doing with something after it that is done to: "give me the wind", where no comma stands before it. */
 export const DO_SOMETHING = new RegExp(
-  `(?<![\\p{L}\\p{N}'])(?<!(?:to|i|we|they|the|a|my|your) )(?:${VERBS}|${VERBS_DE}) (?:me|us|the|a|an|my|your|them|it|this|these|those|two|three|five|only|at|for|in|both|all|every|each|out|up|first|if|what|whether|who|which|and|mir|zuerst|den|die|das|meinen|meine|el|la|los|las|le|les|mi)(?![\\p{L}\\p{N}])`,
+  `(?<![\\p{L}\\p{N}'])(?<!(?:to|i|we|they|the|a|my|your) )(?:${VERBS}|${VERBS_DE}) (?:me|us|the|a|an|my|your|them|it|this|these|those|two|three|five|only|at|for|in|both|all|every|each|out|up|first|if|what|whether|who|which|and|mir|zuerst|den|die|das|meinen|meine|el|la|los|las|le|les|mi)(?![\\p{L}\\p{N}])|(?<![\\p{L}])look (?:on|into|through|over|around)(?![\\p{L}])`,
   'u',
 );
+/** "Check Ticketry", in the owner's own capitals: a dictated sentence has no comma before it. */
+export const DO_AT_A_NAME =
+  /(?<![\p{L}\p{N}'])(?<!(?:to|I|i|we|they|the|a|my|your) )(?:check|compare|search|open|use|try|visit|browse|consult|query) (?!I(?![\p{L}]))\p{Lu}/u;
 /** "You should", "I want you to", "make sure". */
 export const TOLD = any(
   "you(?:'re| are)? (?:should|must|need to|have to|can|could|will|are to|shall|may|ought to|always|never|do|don't|do not|shouldn't|mustn't|cannot|can't|only|supposed to|not to|no longer|to|expected to|also|first|then)",

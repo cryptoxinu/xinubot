@@ -107,7 +107,7 @@ function readingOf(sentence: string, around: Around): Reading {
   const all = cue.ALL_BOTS.test(said);
   const asks = QUESTION.test(said) || (said.length === plain.length - 1 && plain.endsWith('?'));
   const timed = timedReading(said);
-  const teaching = teachingReading(said, job, all, timed !== null);
+  const teaching = teachingReading(said, job, all, timed !== null, cue.DO_AT_A_NAME.test(sentence));
   if (teaching !== null) return teaching;
 
   const secret = secretReading(sentence, said);
@@ -225,10 +225,16 @@ const isOwnLife = (said: string): boolean =>
   !cue.WANTS_SHOWN.test(said) &&
   !/(?<![\p{L}])(?:you|your)(?![\p{L}])/u.test(said);
 
-function teachingReading(said: string, job: string | null, all: boolean, timed: boolean): Reading | null {
+function teachingReading(
+  said: string,
+  job: string | null,
+  all: boolean,
+  timed: boolean,
+  atName: boolean,
+): Reading | null {
   const asking = cue.ASKING.exec(said);
   const method = cue.METHOD.exec(said);
-  if (asking !== null && doesSomething(said, asking)) {
+  if (asking !== null && (atName || doesSomething(said, asking))) {
     // "Whenever I ask you something, answer briefly" is how a bot behaves and no job; "never" said of it is a rule.
     if (isManner(said, asking)) return at(all ? 'all_bots_rule' : 'bot_rule', false);
     return at('task', true);

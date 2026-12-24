@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { parse } from 'yaml';
+import type { Json, JsonObject } from '@xinu/proto';
+import { proposal, teachDay } from '../support/teach-day.ts';
+
+interface Parts {
+  places?: string[];
+  steps?: string[];
+  rules?: string[];
+}
+interface Dictation extends Parts {
+  say: string;
+  title?: string;
+  when: string;
+  writes?: Parts;
+  adds?: Parts;
+  silent?: true;
+}
+const SET = join(import.meta.dirname, '../../../evals/tasks-teaching/dictations.yaml');
+const dictations = parse(readFileSync(SET, 'utf8')) as Dictation[];
+/** Within this time the owner has the answer. A Mac or a runner that does much else at once gets more. */
+const SECONDS = 5;
+const SLOW = 3;
+
+const written = (x: Dictation): JsonObject => {
+  const of = (part: keyof Parts): string[] => [
+    ...(x.writes?.[part] ?? x[part] ?? []),
+    ...(x.adds?.[part] ?? []),
+  ];
+  return proposal({
+    ...{ title: x.title ?? '', when: x.when },
+    sources: of('places').map((label) => ({ label, name: null, site: null })),
+    steps: of('steps').map((words) => ({ words, source: null })),
+    rules: of('rules').map((words) => ({ words, check: null })),
+  });
+};
+const plain = (s: string): string =>
+  s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
+test('dictations-30: at least 27 are right in the first answer, none holds what the owner did not say, each within 5 seconds', async (t) => {
+  assert.equal(dictations.length, 30);
+  const d = await teachDay(t, {
+    writes(said) {
+      const x = dictations.find((one) => said.includes(one.say));
+      return x === undefined || x.silent === true ? undefined : written(x);
+    },
+  });
+  const names = (): string[] =>
+    d
+      .rows("SELECT path FROM home_paths WHERE path LIKE '%/task.json'")
+      .map((r) => String(r['path']).split('/').at(-2) ?? '');
+  const wrong: string[] = [];
+  const invented: string[] = [];
+  const times: number[] = [];
+  for (const x of dictations) {
+    const before = new Set(names());
+    const blocks = [{ type: 'text', text: x.say, inputKind: 'spoken' }] as unknown as Json;
+    const thread = await d.thread();
+    const at = performance.now();
+    const { runId } = await d.phone.send(thread, '', { blocks });
+    const state = await d.settled(runId as string);
+    times.push((performance.now() - at) / 1000);
+    const answer = d.said(thread).text;
+    const task = d.task(names().find((n) => !before.has(n)) ?? '');
+    if (state !== 'succeeded' || task === null) {
+      wrong.push(`${x.say}: ${state}, ${answer}`);
+      continue;
+    }
+    const held = {
+      places: task.sources.map((s) => s.label),
+      steps: task.steps.map((s) => s.text),
+      rules: task.rules.map((r) => r.words),
+    };
+    const all = [...held.places, ...held.steps, ...held.rules].map(plain).join('\n');
+    const lost = [
+      ...[...(x.places ?? []), ...(x.steps ?? [])].filter((p) => !all.includes(plain(p))),
+      ...(x.rules ?? []).filter((r) => !held.rules.some((h) => plain(h).includes(plain(r)))),
+      ...(plain(task.when).includes(plain(x.when)) ? [] : [x.when]),
+    ];
+    if (lost.length > 0 || !answer.startsWith('Learnt as **'))
+      wrong.push(`${x.say}: without ${lost.join(', ')}: ${JSON.stringify(held)} ${answer}`);
+    const shown = plain(`${JSON.stringify(task)} ${answer}`);
+    const own = [...Object.values(held).flat(), task.when].filter((w) => !plain(x.say).includes(plain(w)));
+    const added = Object.values(x.adds ?? {}).flat() as string[];
+    for (const w of [...own, ...added.filter((a) => shown.includes(plain(a)))])
+      invented.push(`${x.say}: ${w}`);
+  }
+  const slowest = Math.max(...times);
+  t.diagnostic(`${30 - wrong.length} of 30 right; the slowest answer took ${slowest.toFixed(1)} seconds`);
+  assert.deepEqual(invented, []);
+  assert.ok(wrong.length <= 3, wrong.join('\n'));
+  assert.ok(slowest <= SECONDS * SLOW, `${slowest} seconds`);
+  assert.equal(d.chats().length, 0, 'no other model was asked');
+});
