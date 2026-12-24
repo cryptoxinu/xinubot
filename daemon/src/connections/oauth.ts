@@ -49,7 +49,7 @@ const REFUSALS: readonly [RegExp, ConnectionReason][] = [
     /org_internal|client_user_mismatch|AADSTS(50020|700016|500011)|invalid_team_for_non_distributed_app/i,
     'setup_incomplete',
   ],
-  [/access_denied|AADSTS65004|consent_declined|user_cancelled|closed/i, 'denied_by_owner'],
+  [/access_denied|AADSTS65004|consent_declined|user_cancelled/i, 'denied_by_owner'],
   [
     /invalid_client|bad_client_secret|unauthorized_client|redirect_uri|bad_redirect_uri|disallowed_useragent|AADSTS(7000218|7000215|50011)/i,
     'client_not_accepted',

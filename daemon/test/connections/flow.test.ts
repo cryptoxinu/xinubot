@@ -182,8 +182,66 @@ test('flow.more_access: writing is asked for one part, and the others keep what 
   );
   await x.finish(mail, x.auth.google.consent(url, { as: sam }));
   assert.equal((await x.view(v.id)).parts?.find((p) => p.id === mail)?.reason, undefined);
-  // It is not lost with the next sign-in.
-  assert.ok(new URL((await x.open(v.id)).url).searchParams.get('scope')?.includes('mail.write'));
+  // It is not lost with the next sign-in, and no other part has got it.
+  const next = new URL((await x.open(v.id)).url).searchParams.get('scope')?.split(' ') ?? [];
+  assert.deepEqual(
+    next.filter((s) => s.endsWith('.write')),
+    ['mail.write'],
+  );
+});
+
+test('flow.more_access: writing that the owner left out is not said to be allowed, and changes nothing', async (t) => {
+  const x = await connectionsStart(t);
+  const v = await x.connect('google', x.auth.google, sam);
+  const mail = v.parts?.find((p) => p.name === 'Mail')?.id ?? '';
+  const before = x.keychain.bundle(v.id);
+  const { url } = await x.open(mail, { use: 'read_write' });
+  const without = x.auth.google.consent(url, { as: sam, untick: ['mail.write'] });
+  await assert.rejects(x.finish(mail, without), refused('more_access_needed'));
+  assert.deepEqual(x.keychain.bundle(v.id), before);
+  assert.deepEqual([(await x.view(v.id)).words, (await x.check(v.id)).status], ['working', 'connected']);
+
+  // Allowed once and left out when all of it is signed in again: that part goes on reading, and asks when it writes.
+  await x.finish(mail, x.auth.google.consent((await x.open(mail, { use: 'read_write' })).url, { as: sam }));
+  x.auth.google.end(sam);
+  await assert.rejects(x.check(v.id));
+  await x.signIn(v.id, x.auth.google, sam, { untick: ['mail.write'] });
+  const part = (await x.view(v.id)).parts?.find((p) => p.id === mail);
+  assert.deepEqual([part?.words, part?.reason], ['working', undefined]);
+  assert.ok(!new URL((await x.open(v.id)).url).searchParams.get('scope')?.includes('mail.write'));
+});
+
+test('flow.which_account: a browser that is signed in as somebody else asks who it is, and a repair names its own', async (t) => {
+  const x = await connectionsStart(t);
+  for (const service of ['google', 'microsoft'] as const) {
+    const at = x.auth[service];
+    at.browser = sam;
+    const v = await x.connect(service, at, samAtWork, { space: 'work' });
+    assert.equal(v.label, samAtWork.email);
+    const again = new URL((await x.open(v.id)).url).searchParams;
+    assert.equal(again.get('login_hint'), samAtWork.email);
+    const other = await x.add(service, { space: 'personal' });
+    assert.equal(new URL((await x.open(other.id)).url).searchParams.get('login_hint'), null);
+  }
+});
+
+test('flow.window_closed: a page that leads nowhere ends the sign-in without a reason that nobody knows', async (t) => {
+  const x = await connectionsStart(t);
+  await x.connect('google', x.auth.google, sam);
+  const { id } = await x.add('google', { space: 'work' });
+  const { url, state } = await x.open(id);
+  // Google shows this one on its own page, and the owner can only close the window.
+  assert.throws(() => x.auth.google.consent(url, { as: samAtWork, refuse: 'admin_policy_enforced' }));
+  await assert.rejects(x.finish(id, { state, error: 'closed' }), over);
+  const v = await x.view(id);
+  assert.deepEqual([v.words, v.reason, v.deadlines], ['not_finished', undefined, []]);
+  // Or they say what the page said.
+  const second = await x.open(id);
+  await assert.rejects(
+    x.finish(id, { state: second.state, error: 'admin_consent_required' }),
+    refused('admin_must_approve'),
+  );
+  assert.equal((await x.view(id)).reason, 'admin_must_approve');
 });
 
 test('flow.half, flow.app_closed: what nobody finished says so, goes on, and is gone after seven days', async (t) => {
@@ -241,6 +299,12 @@ test('flow.one_try: a try leaves a week after somebody last went on with it, and
   assert.equal((await x.view(google.id)).parts?.length, 3);
   await x.clock.jump(2 * DAY + 60_000);
   assert.deepEqual(await tidied(), []);
+});
+
+test('flow.unknown_space: nothing is begun for a space that is not there', async (t) => {
+  const x = await connectionsStart(t);
+  await assert.rejects(x.add('lists', { space: 'nowhere' }));
+  assert.deepEqual((await x.list()).accounts, []);
 });
 
 test('flow.two_devices: the later start wins, the first finish wins, and the other device is told', async (t) => {

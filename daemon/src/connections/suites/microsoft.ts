@@ -1,5 +1,6 @@
 import { ConnectionError } from '../oauth.ts';
 import type { OAuthRequest, Suite } from '../types.ts';
+import { hinted } from './hint.ts';
 
 /** `common`: accounts of any organisation and personal ones, as one registration may serve both. */
 export const MICROSOFT = {
@@ -16,6 +17,8 @@ export const microsoftRequest: OAuthRequest = {
   issuer: MICROSOFT.issuer,
   endpoints: { authorize: MICROSOFT.authorize, token: MICROSOFT.token },
   scopes: ['openid', 'profile', 'email', 'offline_access'],
+  // Else it answers for whoever the browser is signed in as, and asks nobody.
+  extra: { prompt: 'select_account' },
   // The page where a program is entered takes this name only, and then any port of it.
   loopbackHost: 'localhost',
   client: { kind: 'own_app' },
@@ -31,7 +34,8 @@ export const microsoftSuite = (): Suite => ({
   signInLasts: { days: LASTS_DAYS, counted: 'from_last_renewal' },
   removeBy:
     'open myapps.microsoft.com for a work account, or account.live.com/consent/Manage for a personal one, and remove Xinu Bot.',
-  oauth: () => microsoftRequest,
+  workNote: 'For a work account your administrator will probably have to allow this first.',
+  oauth: (a) => hinted(microsoftRequest, a),
   identity(_a, c) {
     const { tid, oid, sub, preferred_username: name, email } = c.claims() ?? {};
     const principal = oid ?? sub;

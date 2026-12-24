@@ -58253,7 +58253,7 @@ return errors === 0;
 }
 
 const checkServiceView = validate1517;
-const schema483 = {"type":"object","additionalProperties":false,"required":["id","name","aliases","group","route","setup","available"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"aliases":{"type":"array","items":{"type":"string"}},"group":{"type":"string"},"route":{"type":"string"},"setup":{"type":"string","enum":["none","once","done"]},"minutes":{"type":"integer","minimum":0,"maximum":9007199254740991},"place":{"type":"string"},"signInLasts":{"type":"integer","minimum":0,"maximum":9007199254740991},"available":{"type":"boolean"},"note":{"type":"string"},"signIn":{"type":"string","enum":["oauth","key","code","mac_permission","live_view","none"]},"redirect":{"type":"string","enum":["app_scheme","loopback"]},"can":{"$ref":"#/$defs/ConnectionCan"},"parts":{"type":"array","items":{"$ref":"#/$defs/ServicePart"}},"entries":{"type":"array","items":{"$ref":"#/$defs/ServiceEntry"}},"keyPage":{"type":"string"},"guide":{"$ref":"#/$defs/ServiceGuide"}}};
+const schema483 = {"type":"object","additionalProperties":false,"required":["id","name","aliases","group","route","setup","available"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"aliases":{"type":"array","items":{"type":"string"}},"group":{"type":"string"},"route":{"type":"string"},"setup":{"type":"string","enum":["none","once","done"]},"minutes":{"type":"integer","minimum":0,"maximum":9007199254740991},"place":{"type":"string"},"signInLasts":{"type":"integer","minimum":0,"maximum":9007199254740991},"available":{"type":"boolean"},"note":{"type":"string"},"workNote":{"type":"string"},"signIn":{"type":"string","enum":["oauth","key","code","mac_permission","live_view","none"]},"redirect":{"type":"string","enum":["app_scheme","loopback"]},"can":{"$ref":"#/$defs/ConnectionCan"},"parts":{"type":"array","items":{"$ref":"#/$defs/ServicePart"}},"entries":{"type":"array","items":{"$ref":"#/$defs/ServiceEntry"}},"keyPage":{"type":"string"},"guide":{"$ref":"#/$defs/ServiceGuide"}}};
 
 function validate1517(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -58460,15 +58460,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.signIn !== undefined){
-let data12 = data.signIn;
+if(data.workNote !== undefined){
 const _errs26 = errors;
-if(typeof data12 !== "string"){
-validate1517.errors = [{instancePath:instancePath+"/signIn",schemaPath:"#/properties/signIn/type",keyword:"type",params:{type: "string"},message:"must be string"}];
-return false;
-}
-if(!((((((data12 === "oauth") || (data12 === "key")) || (data12 === "code")) || (data12 === "mac_permission")) || (data12 === "live_view")) || (data12 === "none"))){
-validate1517.errors = [{instancePath:instancePath+"/signIn",schemaPath:"#/properties/signIn/enum",keyword:"enum",params:{allowedValues: schema483.properties.signIn.enum},message:"must be equal to one of the allowed values"}];
+if(typeof data.workNote !== "string"){
+validate1517.errors = [{instancePath:instancePath+"/workNote",schemaPath:"#/properties/workNote/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs26 === errors;
@@ -58477,15 +58472,15 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.redirect !== undefined){
-let data13 = data.redirect;
+if(data.signIn !== undefined){
+let data13 = data.signIn;
 const _errs28 = errors;
 if(typeof data13 !== "string"){
-validate1517.errors = [{instancePath:instancePath+"/redirect",schemaPath:"#/properties/redirect/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+validate1517.errors = [{instancePath:instancePath+"/signIn",schemaPath:"#/properties/signIn/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((data13 === "app_scheme") || (data13 === "loopback"))){
-validate1517.errors = [{instancePath:instancePath+"/redirect",schemaPath:"#/properties/redirect/enum",keyword:"enum",params:{allowedValues: schema483.properties.redirect.enum},message:"must be equal to one of the allowed values"}];
+if(!((((((data13 === "oauth") || (data13 === "key")) || (data13 === "code")) || (data13 === "mac_permission")) || (data13 === "live_view")) || (data13 === "none"))){
+validate1517.errors = [{instancePath:instancePath+"/signIn",schemaPath:"#/properties/signIn/enum",keyword:"enum",params:{allowedValues: schema483.properties.signIn.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
 var valid0 = _errs28 === errors;
@@ -58494,11 +58489,16 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.can !== undefined){
+if(data.redirect !== undefined){
+let data14 = data.redirect;
 const _errs30 = errors;
-if(!(validate1501(data.can, {instancePath:instancePath+"/can",parentData:data,parentDataProperty:"can",rootData}))){
-vErrors = vErrors === null ? validate1501.errors : vErrors.concat(validate1501.errors);
-errors = vErrors.length;
+if(typeof data14 !== "string"){
+validate1517.errors = [{instancePath:instancePath+"/redirect",schemaPath:"#/properties/redirect/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(!((data14 === "app_scheme") || (data14 === "loopback"))){
+validate1517.errors = [{instancePath:instancePath+"/redirect",schemaPath:"#/properties/redirect/enum",keyword:"enum",params:{allowedValues: schema483.properties.redirect.enum},message:"must be equal to one of the allowed values"}];
+return false;
 }
 var valid0 = _errs30 === errors;
 }
@@ -58506,20 +58506,32 @@ else {
 var valid0 = true;
 }
 if(valid0){
+if(data.can !== undefined){
+const _errs32 = errors;
+if(!(validate1501(data.can, {instancePath:instancePath+"/can",parentData:data,parentDataProperty:"can",rootData}))){
+vErrors = vErrors === null ? validate1501.errors : vErrors.concat(validate1501.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs32 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
 if(data.parts !== undefined){
-let data15 = data.parts;
-const _errs31 = errors;
-if(errors === _errs31){
-if(Array.isArray(data15)){
-var valid2 = true;
-const len1 = data15.length;
-for(let i1=0; i1<len1; i1++){
+let data16 = data.parts;
 const _errs33 = errors;
-if(!(validate1511(data15[i1], {instancePath:instancePath+"/parts/" + i1,parentData:data15,parentDataProperty:i1,rootData}))){
+if(errors === _errs33){
+if(Array.isArray(data16)){
+var valid2 = true;
+const len1 = data16.length;
+for(let i1=0; i1<len1; i1++){
+const _errs35 = errors;
+if(!(validate1511(data16[i1], {instancePath:instancePath+"/parts/" + i1,parentData:data16,parentDataProperty:i1,rootData}))){
 vErrors = vErrors === null ? validate1511.errors : vErrors.concat(validate1511.errors);
 errors = vErrors.length;
 }
-var valid2 = _errs33 === errors;
+var valid2 = _errs35 === errors;
 if(!valid2){
 break;
 }
@@ -58530,26 +58542,26 @@ validate1517.errors = [{instancePath:instancePath+"/parts",schemaPath:"#/propert
 return false;
 }
 }
-var valid0 = _errs31 === errors;
+var valid0 = _errs33 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.entries !== undefined){
-let data17 = data.entries;
-const _errs34 = errors;
-if(errors === _errs34){
-if(Array.isArray(data17)){
-var valid3 = true;
-const len2 = data17.length;
-for(let i2=0; i2<len2; i2++){
+let data18 = data.entries;
 const _errs36 = errors;
-if(!(validate1513(data17[i2], {instancePath:instancePath+"/entries/" + i2,parentData:data17,parentDataProperty:i2,rootData}))){
+if(errors === _errs36){
+if(Array.isArray(data18)){
+var valid3 = true;
+const len2 = data18.length;
+for(let i2=0; i2<len2; i2++){
+const _errs38 = errors;
+if(!(validate1513(data18[i2], {instancePath:instancePath+"/entries/" + i2,parentData:data18,parentDataProperty:i2,rootData}))){
 vErrors = vErrors === null ? validate1513.errors : vErrors.concat(validate1513.errors);
 errors = vErrors.length;
 }
-var valid3 = _errs36 === errors;
+var valid3 = _errs38 === errors;
 if(!valid3){
 break;
 }
@@ -58560,34 +58572,35 @@ validate1517.errors = [{instancePath:instancePath+"/entries",schemaPath:"#/prope
 return false;
 }
 }
-var valid0 = _errs34 === errors;
+var valid0 = _errs36 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.keyPage !== undefined){
-const _errs37 = errors;
+const _errs39 = errors;
 if(typeof data.keyPage !== "string"){
 validate1517.errors = [{instancePath:instancePath+"/keyPage",schemaPath:"#/properties/keyPage/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-var valid0 = _errs37 === errors;
+var valid0 = _errs39 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.guide !== undefined){
-const _errs39 = errors;
+const _errs41 = errors;
 if(!(validate1515(data.guide, {instancePath:instancePath+"/guide",parentData:data,parentDataProperty:"guide",rootData}))){
 vErrors = vErrors === null ? validate1515.errors : vErrors.concat(validate1515.errors);
 errors = vErrors.length;
 }
-var valid0 = _errs39 === errors;
+var valid0 = _errs41 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }

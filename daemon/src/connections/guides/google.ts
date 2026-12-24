@@ -56,7 +56,7 @@ export const googleGuide: SetupGuide = {
     },
     {
       ...{ kind: 'check', run: 'registration' },
-      say: 'That was all. Press “Check”, and Xinu Bot asks Google whether it knows the file.',
+      say: 'That was all. Press “Check”. Google will then warn that it has not checked this app. It is your own: go on over “Advanced” and “Go to Xinu Bot”.',
     },
   ],
   check(entered, at) {

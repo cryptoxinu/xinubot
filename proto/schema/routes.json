@@ -1256,6 +1256,7 @@
         "signInLasts": { "type": "integer", "minimum": 0 },
         "available": { "type": "boolean" },
         "note": { "type": "string" },
+        "workNote": { "type": "string" },
         "signIn": {
           "type": "string",
           "enum": ["oauth", "key", "code", "mac_permission", "live_view", "none"]

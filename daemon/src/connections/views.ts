@@ -145,6 +145,8 @@ export class Views {
         const { service } = stateOf(a);
         return (suiteOf(service)?.registration ?? descriptorNamed(service)?.registration) === guide;
       });
+    const has = (service: string, space?: string): boolean =>
+      connected.some((a) => stateOf(a).service === service && (space ?? a.space) === a.space);
     const setup = (guide: string | undefined): Pick<ServiceView, 'setup' | 'minutes' | 'place' | 'guide'> => {
       const g = guideOf(guide);
       if (g === undefined) return { setup: 'none' };
@@ -168,6 +170,9 @@ export class Views {
         ...{ available: true, ...setup(s.registration), can: canOf(partsOf(s.id)), redirect: s.redirect },
         parts: partsOf(s.id).map((d) => ({ id: d.id, name: d.name, can: d.can })),
         ...(s.signInLasts === undefined ? {} : { signInLasts: s.signInLasts.days }),
+        // Whoever has an account of it has met what these two announce.
+        ...(s.note === undefined || has(s.id) ? {} : { note: s.note }),
+        ...(s.workNote === undefined || has(s.id, 'work') ? {} : { workNote: s.workNote }),
       })),
       ...offered().map((d): ServiceView => ({
         ...{

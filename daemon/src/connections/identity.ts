@@ -37,10 +37,13 @@ export function claimsOf(token: string | undefined): JsonObject | null {
   }
 }
 
-/** Whether the token was made by this issuer for this program. `{tenantid}` stands for the claim `tid`. */
-export function madeFor(claims: JsonObject, issuer: string, client: string): boolean {
+/**
+ * Whether the token was made by this issuer for this program. `{tenantid}` stands for the claim `tid`. `also`: another
+ * way in which this one provider writes itself.
+ */
+export function madeFor(claims: JsonObject, issuer: string, client: string, also?: string): boolean {
   const { iss, aud, tid } = claims;
   const expected = issuer.replace('{tenantid}', typeof tid === 'string' ? tid : '');
   const audiences = Array.isArray(aud) ? aud : [aud];
-  return iss === expected && audiences.includes(client);
+  return (iss === expected || (also !== undefined && iss === also)) && audiences.includes(client);
 }

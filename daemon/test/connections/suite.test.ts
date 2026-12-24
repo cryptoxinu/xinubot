@@ -50,6 +50,29 @@ test('suite.unticked: a box that the owner left out is that part alone', async (
   assert.deepEqual(x.keychain.bundle(none.id)?.slots ?? {}, {});
 });
 
+test('suite.repair_part: one part that is repaired while all is lost brings back the others, and never in name alone', async (t) => {
+  const x = await connectionsStart(t);
+  const v = await x.connect('google', x.auth.google, sam, { untick: ['calendar.read'] });
+  const calendar = partOf(v, 'Calendar');
+  const words = async () => (await x.view(v.id)).parts?.map((p) => p.words);
+  x.auth.google.end(sam);
+  await assert.rejects(x.check(v.id));
+  assert.deepEqual(await words(), ['needs_you', 'needs_you', 'needs_you']);
+  const { url } = await x.open(calendar.id);
+  assert.equal(
+    new URL(url).searchParams
+      .get('scope')
+      ?.split(' ')
+      .filter((s) => s.endsWith('.read')).length,
+    3,
+  );
+  // The owner leaves out what worked before: that part waits, whatever the others do.
+  await x.finish(calendar.id, x.auth.google.consent(url, { as: sam, untick: ['mail.read'] }));
+  assert.deepEqual(await words(), ['needs_you', 'working', 'working']);
+  assert.equal((await x.check(v.id)).status, 'connected');
+  assert.deepEqual(await words(), ['needs_you', 'working', 'working']);
+});
+
 test('suite.scopes_omitted: a service that does not say what it gave is asked with one cheap read', async (t) => {
   const x = await connectionsStart(t);
   Object.assign(x.auth.google.profile, { tellsScopes: false });
@@ -135,4 +158,21 @@ test('suite.pause: one part is paused while the others are read', async (t) => {
     [after.words, partOf(after, 'Mail').words, partOf(after, 'Calendar').words],
     ['working', 'paused', 'working'],
   );
+});
+
+test('suite.notes: what only the first account of a service meets is said before that one', async (t) => {
+  const x = await connectionsStart(t);
+  const notes = async (id: string) => {
+    const s = (await x.list()).services.find((one) => one.id === id);
+    return [s?.note !== undefined, s?.workNote !== undefined];
+  };
+  assert.deepEqual(await notes('google'), [true, false]);
+  assert.deepEqual(await notes('microsoft'), [false, true]);
+  await x.connect('google', x.auth.google, sam);
+  await x.connect('microsoft', x.auth.microsoft, sam);
+  assert.deepEqual(await notes('google'), [false, false]);
+  // An account at home says nothing about the administrator of a firm.
+  assert.deepEqual(await notes('microsoft'), [false, true]);
+  await x.connect('microsoft', x.auth.microsoft, samAtWork, { space: 'work' });
+  assert.deepEqual(await notes('microsoft'), [false, false]);
 });

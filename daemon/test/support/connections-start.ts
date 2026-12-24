@@ -46,6 +46,8 @@ class Keychain {
   readonly secrets = new Map<string, string>();
   /** The calls that change something, in order. */
   readonly wrote: string[] = [];
+  /** Waited for before each call; what it throws, the helper answers. */
+  meets: (method: HelperMethod, name: string) => Promise<void> = () => Promise.resolve();
 
   /** `isAlive`: a daemon that was killed calls nothing any more. */
   helper(isAlive: () => boolean): Pick<Helper, 'call'> {
@@ -53,6 +55,7 @@ class Keychain {
       await Promise.resolve();
       if (!isAlive()) return new Promise(() => undefined);
       const { name = '', value: given = '' } = params as Record<string, string>;
+      await this.meets(method, name);
       if (method === 'system.secret_get') {
         const value = this.secrets.get(name);
         if (value === undefined) throw new XinuError('not_found', 'no such secret');

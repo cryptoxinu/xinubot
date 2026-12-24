@@ -63,9 +63,12 @@ import { nameOf } from './words.ts';
 /** How long a consent and a choice are open (07, section 11). */
 export const ATTEMPT_MS = 10 * 60 * 1000;
 const PROOF_LETTERS = 80;
-FAULT: defineFaultPoints('connections.flow', [
-  ...['exchanged', 'proved', 'slot_stored', 'in_force', 'transfer_stored', 'transferred'],
-]);
+/**
+ * What an app says in the place of an error when its window was closed and no answer came. Nobody knows why: the owner
+ * changed their mind, or the page showed an error that leads nowhere. So no reason is written down.
+ */
+const WINDOW_CLOSED = 'closed';
+FAULT: defineFaultPoints('connections.flow', [...['exchanged', 'proved', 'in_force', 'transferred']]);
 
 export interface By {
   deviceId: string;
@@ -81,6 +84,10 @@ interface Target {
 interface Attempt {
   by: By;
   rootId: string;
+  /** The account as it was at the start, for giving back what a sign-in brought when the row is gone. */
+  root: Account;
+  /** The row that the owner asked for. More access is for this one alone. */
+  asked: string;
   parts: string[];
   stamp: Stamp;
   use: Use;
@@ -109,6 +116,8 @@ interface Passed {
   identity: Identity | null;
   key: string | null;
   allowed: Map<string, Allowed>;
+  /** What each of them may do now. */
+  uses: Map<string, Use>;
   proof: Proof;
   lasts: SignInLasts | undefined;
   /** The names of the entries that are no secret. */
@@ -164,11 +173,12 @@ export class Flow {
     if (asked.state === 'removing' || root.state === 'removing')
       throw new XinuError('conflict', 'it is being removed');
     const suite = suiteOf(stateOf(root).service);
-    // For one part more than what is granted already; for the suite all of it.
+    // For one part, what is granted already goes with it, or was granted before the sign-in was lost. For the suite all.
+    const goesOn = (x: Account): boolean => (root.state === 'ok' ? works(x) : stateOf(x).inForce > 0);
     const rows =
       suite === undefined
         ? [root]
-        : parts.filter((x) => x.state !== 'removing' && (isRoot(asked) || x.id === asked.id || works(x)));
+        : parts.filter((x) => x.state !== 'removing' && (isRoot(asked) || x.id === asked.id || goesOn(x)));
     const all = await Promise.all(rows.map(async (row) => ({ row, d: await descriptorOf(row) })));
     if (all.length === 0 || all.some((x) => x.d === null)) throw new ConnectionError('not_supported');
     return { root, suite, parts: all.flatMap(({ row, d }) => (d === null ? [] : [{ row, d }])) };
@@ -176,11 +186,7 @@ export class Flow {
 
   /** One request for everything that is asked: who it is, and what each part reads. */
   #requestOf({ root, suite, parts }: Target, use: Use, asked: string): OAuthRequest {
-    const all = parts.map(({ row, d }) => {
-      // More access is asked for the one part that needs it, and kept where it was given before (rule 44).
-      const wanted = row.id === asked || isRoot(row) ? use : 'read';
-      return d.oauth?.(row, stateOf(row).use === 'read_write' ? 'read_write' : wanted) ?? {};
-    });
+    const all = parts.map(({ row, d }) => d.oauth?.(row, useOf(row, { use, asked })) ?? {});
     const base = suite?.oauth(root) ?? all[0] ?? {};
     const scopes = [...new Set([base, ...all].flatMap((q) => q.scopes ?? []))];
     return { ...base, scopes };
@@ -253,7 +259,8 @@ export class Flow {
       return stampOf(now);
     });
     const attempt = this.#begin(root.id, {
-      ...{ by, parts: parts.map((x) => x.row.id), stamp, use, q, client, secret, phase: 'consent' as const },
+      ...{ by, root, asked: accountId, parts: parts.map((x) => x.row.id), stamp, use, q, client, secret },
+      phase: 'consent',
       ...(registration === undefined ? {} : { registration }),
       ...(guide === undefined ? {} : { guide }),
     });
@@ -290,27 +297,33 @@ export class Flow {
     if (a === undefined) return;
     a.timer.cancel();
     this.#attempts.delete(rootId);
-    if (a.choice !== null) void this.#giveBack(a.rootId, a.choice);
+    if (a.choice !== null) void this.#giveBack(a.root, a.choice);
+  }
+  /** This one is over. Another may have begun after it, and that one goes on. */
+  #drop(attempt: Attempt): void {
+    attempt.timer.cancel();
+    if (this.#attempts.get(attempt.rootId) === attempt) this.#attempts.delete(attempt.rootId);
   }
   /** In the transaction of a removal: a sign-in under way ends with it, and what it was given is given back. */
   endAfter(t: Tx, rootId: string): void {
     openOf(t).afterCommit.push(() => this.#end(rootId));
   }
 
-  async #giveBack(rootId: string, x: Pick<Passed, 'slot' | 'key'>): Promise<void> {
+  /** `key`: whose access it is; null when the service names nobody, undefined when it was not found out. */
+  async #giveBack(root: Account, x: { slot: Slot; key?: string | null | undefined }): Promise<void> {
     if (x.slot.tokens === undefined) return;
     try {
-      const { root, taken } = this.#p.store().readTx((r) => ({
-        root: findRow(r, rootId),
+      const isInUse = this.#p.store().readTx((r) => {
         // To end it at the service would end the access of the connection that holds this identity (rule 47).
-        taken: x.key !== null && holderOf(r, x.key) !== null,
-      }));
-      if (root === null || taken) return;
-      const suite = suiteOf(stateOf(root).service);
-      const by = suite ?? (await descriptorOf(root));
+        if (x.key !== undefined) return x.key !== null && holderOf(r, x.key) !== null;
+        const now = findRow(r, root.id);
+        return now !== null && now.state !== 'removing' && stateOf(now).inForce > 0;
+      });
+      if (isInUse) return;
+      const by = suiteOf(stateOf(root).service) ?? (await descriptorOf(root));
       await by?.revoke?.(root, draftOf(x.slot));
     } catch (e) {
-      this.#p.log().error('connections.give_back', e, { account: rootId });
+      this.#p.log().error('connections.give_back', e, { account: root.id });
     }
   }
 
@@ -325,6 +338,11 @@ export class Flow {
         'this sign-in is over',
         this.finishedBy(root.id) === null ? {} : { reason: 'finished' },
       );
+    if ('error' in q && q.error === WINDOW_CLOSED) {
+      this.#end(root.id);
+      this.#touch(root.id);
+      throw new XinuError('conflict', 'this sign-in is over');
+    }
     // One answer, whatever it is: the first one wins and a repeated one finds nothing.
     attempt.secret = null;
     attempt.phase = 'exchange';
@@ -336,13 +354,16 @@ export class Flow {
       const tokens = await this.#p.tokens.exchange(client, asked, { ...secret, code: q.code });
       FAULT: fault('exchanged');
       const claims = claimsOf(tokens.id);
-      if (claims !== null && client.issuer !== undefined && !madeFor(claims, client.issuer, client.id))
+      if (
+        claims !== null &&
+        client.issuer !== undefined &&
+        !madeFor(claims, client.issuer, client.id, asked.issuerInToken)
+      )
         throw new ConnectionError('issuer_changed');
       const slot: Slot = { tokens };
       return await this.#settle(attempt, slot, registration);
     } catch (e) {
-      this.#attempts.delete(root.id);
-      attempt.timer.cancel();
+      this.#drop(attempt);
       throw this.#failed(root.id, attempt, e);
     }
   }
@@ -396,14 +417,13 @@ export class Flow {
     if (wanted.some((x) => x.optional !== true && given[x.name] === undefined))
       throw new ConnectionError('key_missing');
     const attempt = this.#begin(root.id, {
-      ...{ by, parts: [root.id], stamp: stampOf([root]), use: 'read' as const, q: {}, client: null },
-      ...{ secret: null, phase: 'exchange' as const },
+      ...{ by, root, asked: root.id, parts: [root.id], stamp: stampOf([root]), use: 'read', q: {} },
+      ...{ client: null, secret: null, phase: 'exchange' },
     });
     try {
       return await this.#settle(attempt, { entries: given }, undefined);
     } catch (e) {
-      this.#attempts.delete(root.id);
-      attempt.timer.cancel();
+      this.#drop(attempt);
       const met = reasonOf(e);
       // What was typed and refused is not kept.
       if (met !== 'server_unreachable')
@@ -421,21 +441,33 @@ export class Flow {
     slot: Slot,
     registration: Record<string, string> | undefined,
   ): Promise<SignInAnswer> {
-    const { root, suite, parts } = await this.#targetOf(attempt.rootId);
-    const asked = parts.filter((x) => attempt.parts.includes(x.row.id));
     const c = draftOf(slot);
-    let key: string | null = null;
+    let key: string | null | undefined;
     try {
+      const { root, suite, parts } = await this.#targetOf(attempt.rootId);
+      const asked = parts.filter((x) => attempt.parts.includes(x.row.id));
       const identity =
         suite === undefined
           ? ((await asked[0]?.d.identity?.(root, c)) ?? null)
           : await suite.identity(root, c);
-      key = identity === null ? null : this.#p.store().readTx((r) => identityKey(r, identity));
+      const person = identity === null ? null : this.#p.store().readTx((r) => identityKey(r, identity));
+      key = person;
       const allowed = new Map<string, Allowed>();
+      const uses = new Map<string, Use>();
       const scopes = scopesIn(slot.tokens);
-      for (const { row, d } of asked)
-        allowed.set(row.id, suite === undefined ? 'yes' : ((await d.granted?.(row, c, scopes)) ?? 'unknown'));
-      const missing = asked.find((x) => works(x.row) && allowed.get(x.row.id) !== 'yes');
+      const isWanted = (row: Account): boolean => attempt.use === 'read_write' && row.id === attempt.asked;
+      for (const { row, d } of asked) {
+        const said = async (use: Use): Promise<Allowed> =>
+          (await d.granted?.(row, c, scopes, use)) ?? (suite === undefined ? 'yes' : 'unknown');
+        let use = useOf(row, attempt);
+        let is = await said(use);
+        // Writing was taken back at a sign-in that brings back what was lost: the part goes on reading.
+        if (is !== 'yes' && use === 'read_write' && !isWanted(row) && !works(row))
+          is = await said((use = 'read'));
+        allowed.set(row.id, is);
+        uses.set(row.id, use);
+      }
+      const missing = asked.find(({ row }) => (works(row) || isWanted(row)) && allowed.get(row.id) !== 'yes');
       // A sign-in that would take away what works now is not put in force.
       if (missing !== undefined)
         throw new ConnectionError('more_access_needed', { part: missing.d.id, kept: 'yes' });
@@ -447,20 +479,21 @@ export class Flow {
         ...{
           slot,
           identity,
-          key,
+          key: person,
           allowed,
+          uses,
           lasts: suite === undefined ? good.d.signInLasts : suite.signInLasts,
         },
         open: suite === undefined ? (good.d.entries ?? []).filter((e) => !e.secret).map((e) => e.name) : [],
         ...(registration === undefined ? {} : { registration }),
         proof: shownProof(proof, identity),
       };
-      const claim = this.#p.store().readTx((r) => claims(r, rowOf(r, root.id), identity, key));
+      const claim = this.#p.store().readTx((r) => claims(r, rowOf(r, root.id), identity, person));
       if (claim.kind === 'refused') throw new ConnectionError('already_connected', claim.details);
       if (claim.kind !== 'clear') return this.#ask(attempt, passed, claim);
       return await this.#take(attempt, passed);
     } catch (e) {
-      await this.#giveBack(root.id, { slot, key });
+      await this.#giveBack(attempt.root, { slot, key });
       throw e;
     }
   }
@@ -510,7 +543,7 @@ export class Flow {
     try {
       return await this.#chosen(rootId, attempt, pending, q.choice, by);
     } catch (e) {
-      await this.#giveBack(rootId, pending);
+      await this.#giveBack(attempt.root, pending);
       throw this.#failed(rootId, attempt, e);
     }
   }
@@ -529,7 +562,7 @@ export class Flow {
     }
     if (claim.kind !== 'another') throw new XinuError('conflict', 'there is nothing to choose any more');
     if (choice === 'keep') {
-      await this.#giveBack(rootId, x);
+      await this.#giveBack(attempt.root, x);
       return { status: 'connected' };
     }
     const made = this.#p.store().tx((t) => {
@@ -537,12 +570,13 @@ export class Flow {
       this.guard(root.space, stateOf(root).service);
       return this.#twin(t, root, attempt.parts);
     });
-    const other = { ...attempt, ...made, by };
-    const allowed = new Map([...x.allowed].map(([id, a]) => [made.ids.get(id) ?? id, a]));
+    const { root, ids, parts, stamp } = made;
+    const ofNew = <T>(m: ReadonlyMap<string, T>) => new Map([...m].map(([id, v]) => [ids.get(id) ?? id, v]));
+    const other = { ...attempt, by, root, rootId: root.id, parts, stamp };
     try {
-      return await this.#take({ ...other, rootId: made.rootId }, { ...x, allowed });
+      return await this.#take(other, { ...x, allowed: ofNew(x.allowed), uses: ofNew(x.uses) });
     } catch (e) {
-      await this.#removals.forgetNew(made.rootId);
+      await this.#removals.forgetNew(root.id);
       throw e;
     }
   }
@@ -552,7 +586,7 @@ export class Flow {
     t: Tx,
     root: Account,
     parts: readonly string[],
-  ): { rootId: string; parts: string[]; stamp: Stamp; ids: Map<string, string> } {
+  ): { root: Account; parts: string[]; stamp: Stamp; ids: Map<string, string> } {
     const { clock, newId } = this.#p;
     const ids = new Map<string, string>();
     const made = [root, ...partRows(t, root.id).filter((x) => parts.includes(x.id))].map((from) => {
@@ -570,12 +604,10 @@ export class Flow {
         },
       });
     });
-    const rootId = ids.get(root.id) ?? '';
+    const [first = root, ...others] = made;
     return {
-      rootId,
-      parts: made.filter((x) => x.id !== rootId || made.length === 1).map((x) => x.id),
-      stamp: stampOf(made),
-      ids,
+      ...{ root: first, stamp: stampOf(made), ids },
+      parts: (others.length === 0 ? [first] : others).map((x) => x.id),
     };
   }
 
@@ -592,12 +624,8 @@ export class Flow {
 
   /** Puts new access in force beside the old, and takes the old out (rule 49). */
   async #take(attempt: Attempt, x: Passed, space?: string): Promise<SignInAnswer> {
-    const { rootId } = attempt;
-    const n = await this.#p.bundles.add(rootId, x.slot, x.registration);
-    FAULT: fault('slot_stored');
-    let back: string[];
-    try {
-      back = this.#p.store().tx((t) => {
+    const back = await this.#p.bundles.add(attempt.rootId, x.slot, x.registration, (n) =>
+      this.#p.store().tx((t) => {
         const root = this.#still(t, attempt);
         // A new account is taken in only while the guards let one in. The same person is not a new one.
         if (x.key !== null && root.identityKey !== x.key) {
@@ -606,13 +634,10 @@ export class Flow {
         }
         if (stateOf(root).inForce === 0) this.guard(space ?? root.space, stateOf(root).service);
         return this.#inForce(t, attempt, x, n, space);
-      });
-    } catch (e) {
-      await this.#p.bundles.drop(rootId, n);
-      throw e;
-    }
+      }),
+    );
     FAULT: fault('in_force');
-    return this.#done(attempt, x, n, back);
+    return this.#done(attempt, x, back ?? []);
   }
   #still(t: Tx, attempt: Attempt): Account {
     if (!stillHolds(t, attempt.stamp))
@@ -620,10 +645,9 @@ export class Flow {
     return rowOf(t, attempt.rootId);
   }
 
-  async #done(attempt: Attempt, x: Passed, n: number, back: readonly string[]): Promise<SignInAnswer> {
+  async #done(attempt: Attempt, x: Passed, back: readonly string[]): Promise<SignInAnswer> {
     const { rootId } = attempt;
-    attempt.timer.cancel();
-    if (this.#attempts.get(rootId) === attempt) this.#attempts.delete(rootId);
+    this.#drop(attempt);
     this.#finished.set(rootId, {
       deviceId: attempt.by.deviceId,
       until: this.#p.clock.elapsed() + ATTEMPT_MS,
@@ -632,7 +656,10 @@ export class Flow {
     this.#access.forget(rootId);
     // The sign-in holds without this; a start takes out what is left here.
     await this.#p.bundles
-      .only(rootId, n, { typed: true })
+      .only(rootId, () => {
+        const now = this.#p.store().readTx((r) => findRow(r, rootId));
+        return now === null ? null : { slot: stateOf(now).inForce, typed: true };
+      })
       .catch((e: unknown) => this.#p.log().error('connections.old_slot', e, { account: rootId }));
     this.#health.catchUp(back);
     return { status: 'connected', proof: x.proof };
@@ -651,7 +678,10 @@ export class Flow {
     const entries = Object.fromEntries(
       Object.entries(x.slot.entries ?? {}).filter(([k]) => open.includes(k)),
     );
-    const used = attempt.use === 'read_write' ? { use: attempt.use } : {};
+    const usedBy = (id: string): { use?: Use | undefined } => {
+      const use = x.uses.get(id);
+      return use === undefined ? {} : { use: use === 'read' ? undefined : use };
+    };
     changeRow(t, clock, root.id, {
       ...{ ends: true, identityKey: x.key, ...(space === undefined ? {} : { space }) },
       ...(unsure ? { binding: root.binding + 1 } : {}),
@@ -664,7 +694,7 @@ export class Flow {
           ...(shown === undefined ? {} : { shown }),
         },
         ...(open.length === 0 ? {} : { entries }),
-        ...(isAlone(attempt) ? used : {}),
+        ...usedBy(root.id),
       },
     });
     if (unsure) {
@@ -682,7 +712,7 @@ export class Flow {
       changeRow(t, clock, part.id, {
         ...{ ...moved, state: yes ? ('ok' as const) : ('needs_sign_in' as const), ends: true },
         connection: {
-          ...{ inForce: yes ? n : stateOf(part).inForce, ...(yes ? used : {}) },
+          ...{ inForce: yes ? n : stateOf(part).inForce, ...(yes ? usedBy(part.id) : {}) },
           reason: yes ? undefined : said === 'no' ? 'more_access_needed' : 'access_unknown',
         },
       });
@@ -701,22 +731,15 @@ export class Flow {
     claim: Extract<Claim, { kind: 'elsewhere' }>,
   ): Promise<SignInAnswer> {
     const { rootId } = attempt;
-    const n = await this.#p.bundles.add(rootId, x.slot, x.registration);
-    FAULT: fault('transfer_stored');
-    let back: string[] | null;
-    try {
-      back = this.#p.store().tx((t) => {
+    const back = await this.#p.bundles.add(rootId, x.slot, x.registration, (n) =>
+      this.#p.store().tx((t) => {
         this.#still(t, attempt);
         if (!stillHolds(t, claim.stamp)) return null;
         this.#removals.end(t, rowOf(t, claim.holder), true);
         return this.#inForce(t, attempt, x, n);
-      });
-    } catch (e) {
-      await this.#p.bundles.drop(rootId, n);
-      throw e;
-    }
+      }),
+    );
     if (back === null) {
-      await this.#p.bundles.drop(rootId, n);
       // The other connection was paused or signed in again while the owner thought, so it is asked again.
       const fresh = this.#p.store().readTx((r) => claims(r, rowOf(r, rootId), x.identity, x.key));
       if (fresh.kind === 'refused') throw new ConnectionError('already_connected', fresh.details);
@@ -726,7 +749,7 @@ export class Flow {
     }
     FAULT: fault('transferred');
     this.#removals.begin(claim.holder);
-    return this.#done(attempt, x, n, back);
+    return this.#done(attempt, x, back);
   }
 
   /** Whether this device has a consent open for the row. */
@@ -761,4 +784,6 @@ const shownProof = (p: Proof, i: Identity | null): Proof => ({
 /** What a service with one key asks for. */
 const ONE_KEY: Entry = { name: 'key', label: 'Key', secret: true };
 const works = (a: Account): boolean => a.state === 'ok' && stateOf(a).inForce > 0;
-const isAlone = (a: Attempt): boolean => a.parts.length === 1 && a.parts[0] === a.rootId;
+/** More access is for the one row that needs it, and stays where it was given before (rule 44). */
+const useOf = (row: Account, { use, asked }: { use: Use; asked: string }): Use =>
+  stateOf(row).use ?? (row.id === asked ? use : 'read');

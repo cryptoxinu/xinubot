@@ -36,6 +36,8 @@ export interface Profile {
   tellsScopes: boolean;
   /** Ending one access ends all that this program has to the account. */
   endsAll: boolean;
+  /** Errors that its own page shows. From there nothing leads back to the program. */
+  keeps?: RegExp;
   scopeParam?: string;
   tokensIn?: string;
   claims?(p: Person, client: string): JsonObject;
@@ -76,6 +78,10 @@ export class FakeAuth {
   readonly count = { exchanges: 0, renewals: 0, revocations: 0 };
   /** Nothing answers. */
   down = false;
+  /** Who is signed in there in the browser. It answers for them at once, unless it is told to ask who it is. */
+  browser: Person | null = null;
+  /** Waited for before a code is answered. */
+  beforeExchange: () => Promise<void> = () => Promise.resolve();
   /** Waited for before a renewal is answered. */
   beforeRenewal: () => Promise<void> = () => Promise.resolve();
   /** The same for the end of an access. */
@@ -112,13 +118,16 @@ export class FakeAuth {
     if (!this.#takes(redirect)) throw new Error(`redirect_uri_mismatch ${redirect}`);
     if (q('response_type') !== 'code' || q('code_challenge_method') !== 'S256' || state === '')
       throw new Error('invalid_request');
+    if (o.refuse !== undefined && p.keeps?.test(o.refuse) === true) throw new Error(o.refuse);
     if (o.refuse !== undefined) return { state, error: o.refuse };
     const code = token('code');
+    const isAsked = q('prompt').split(' ').includes('select_account');
+    const person = isAsked ? o.as : (this.browser ?? o.as);
     const scopes = q(p.scopeParam ?? 'scope')
       .split(' ')
       .filter((s) => s !== '' && o.untick?.includes(s) !== true);
     this.#codes.set(code, {
-      ...{ person: o.as, client, scopes, redirect, challenge: q('code_challenge'), used: false },
+      ...{ person, client, scopes, redirect, challenge: q('code_challenge'), used: false },
     });
     return { state, code, ...(p.sendsIss && p.issuer !== undefined ? { iss: p.issuer } : {}) };
   }
@@ -135,6 +144,7 @@ export class FakeAuth {
     const { client_id: client = '', client_secret: secret } = q;
     if (!this.clients.has(client)) return this.#no('invalid_client');
     if (this.profile.needsSecret && this.clients.get(client) !== secret) return this.#no('invalid_client');
+    if (q['grant_type'] !== 'refresh_token') await this.beforeExchange();
     if (this.refuses !== null) return this.#no(this.refuses.error, this.refuses.description);
     return q['grant_type'] === 'refresh_token' ? this.#renew(q, client) : this.#exchange(q, client);
   }
@@ -201,7 +211,9 @@ export class FakeAuth {
     this.count.revocations += 1;
     await this.beforeRevocation();
     const given = new URLSearchParams(r.body).get('token') ?? bearer(r);
-    const grant = this.grants.find((g) => g.access.has(given) || g.refresh.has(given));
+    const now = this.#clock.now();
+    // An access token whose time is over is unknown here, though what it came from may go on.
+    const grant = this.grants.find((g) => (g.access.get(given) ?? 0) > now || g.refresh.has(given));
     if (grant?.alive !== true) return this.#no('invalid_token');
     for (const g of this.grants)
       if (
