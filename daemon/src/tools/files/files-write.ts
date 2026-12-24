@@ -128,7 +128,11 @@ export function filesWriteTool(p: FileParts): Tool {
       await placeAttachments(p, ctx);
       return stated(op, args, ctx);
     },
-    lookup: (op, action) => outcome(op, action),
+    lookup(op, action) {
+      // It is asked first of all after a crash, so the owner reads of the change no later than of the end of the run.
+      void p.kept.resume();
+      return outcome(op, action);
+    },
     summary: (op) =>
       ({ write: 'Writing a file', move: 'Moving a file', trash: 'Moving files to the Trash' })[op] ??
       'Changing a file',

@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import { type TestContext, test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
+import type { ApprovalCard, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { sha256 } from '../../src/tools/files/hash.ts';
+import { textAt } from '../../src/tools/files/parts.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { until } from '../support/model-lab.ts';
+import type { ScriptedDevice } from '../support/scripted-client.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -29,37 +33,125 @@ async function openFolder(d: WholeDaemon, path: string): Promise<void> {
   });
 }
 
-/** On a Mac alone: only there the daemon can find out that a disk is its own. */
+const writes = (args: JsonObject): Turn => ({
+  events: [{ tool_call: { name: 'files_write', args: { op: 'write', ...args } } }, { stop: 'tool_calls' }],
+});
+const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
+const notices = (d: WholeDaemon, code: string) =>
+  d.rows(
+    "SELECT id, state, body FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = ? ORDER BY id",
+    code,
+  );
+const approvals = (d: WholeDaemon) =>
+  d.rows("SELECT state, body FROM cards WHERE kind = 'approval' ORDER BY id");
+const undoes = async (d: WholeDaemon): Promise<void> => {
+  const id = String(notices(d, 'files_changed').at(-1)?.['id']);
+  await d.phone.change('POST', `/cards/${id}/answer`, { answer: { action: 'undo' } });
+  await until('the file is put back', () => notices(d, 'files_put_back').length > 0);
+};
+function plan(t: TestContext) {
+  const folder = join(ownerRoot(t), 'papers');
+  mkdirSync(folder);
+  const path = join(folder, 'plan.md');
+  writeFileSync(path, 'old\n');
+  const change = { path, content: 'new\n', expectedSha256: sha256(Buffer.from('old\n')) };
+  return { folder, path, change, text: () => readFileSync(path, 'utf8') };
+}
+
+/** Free on a Mac alone: only there the daemon can find out that a disk is its own. */
 test(
-  'kept.daemon: the daemon that ships changes a document without a question, and Undo on the phone puts it back',
+  'kept.daemon: a message changes a document unasked, a script waits for the yes, and Undo puts the document back',
   ON_MAC,
   async (t) => {
-    const folder = join(ownerRoot(t), 'papers');
-    mkdirSync(folder);
-    const path = join(folder, 'plan.md');
-    writeFileSync(path, 'old\n');
-    const args: JsonObject = {
-      op: 'write',
-      path,
-      content: 'new\n',
-      expectedSha256: sha256(Buffer.from('old\n')),
-    };
+    const { folder, change, text } = plan(t);
+    const script = join(folder, 'tidy.sh');
     const d = await wholeDaemon(t, [
-      { events: [{ tool_call: { name: 'files_write', args } }, { stop: 'tool_calls' }] },
-      { events: [{ text: 'It is done.' }, { stop: 'end' }] },
+      writes(change),
+      says('It is done.'),
+      writes({ path: script, content: 'echo tidy\n' }),
+      says('The script is there.'),
     ]);
     assert.equal(await d.host.need('core-tools'), 'ready');
     await openFolder(d, folder);
-    assert.equal(await d.ask(await d.thread(), 'Bring my plan up to date.'), 'succeeded');
-    assert.equal(readFileSync(path, 'utf8'), 'new\n');
-    const cards = (code: string) =>
-      d.rows("SELECT id FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = ?", code);
-    assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'approval'"), []);
+    const thread = await d.thread();
+    assert.equal(await d.ask(thread, 'Bring my plan up to date.'), 'succeeded');
+    assert.deepEqual([text(), approvals(d)], ['new\n', []]);
 
-    const id = String(cards('files_changed')[0]?.['id']);
-    await d.phone.change('POST', `/cards/${id}/answer`, { answer: { action: 'undo' } });
-    await until('the file is put back', () => cards('files_put_back').length === 1);
-    assert.equal(readFileSync(path, 'utf8'), 'old\n');
+    assert.equal(await d.ask(thread, 'Make me a script that tidies up.'), 'needs_owner');
+    assert.deepEqual([existsSync(script), approvals(d).length], [false, 1]);
+    assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded');
+    assert.equal(readFileSync(script, 'utf8'), 'echo tidy\n');
+
+    await undoes(d);
+    assert.equal(text(), 'old\n');
     d.script.check();
   },
 );
+
+/** What the phone knows of the cards and the runs, from the events that it fetches. */
+function screen(phone: ScriptedDevice) {
+  const last = new Map<string, JsonObject>();
+  const states = new Map<string, string>();
+  const look = async (): Promise<void> => {
+    await phone.sync();
+    for (const { type, payload } of phone.applied() as unknown as { type: string; payload: JsonObject }[]) {
+      if (type === 'run.state') states.set(textAt(payload, 'runId'), textAt(payload, 'state'));
+      const card = payload['card'] as JsonObject | undefined;
+      if (card !== undefined) last.set(textAt(card, 'id'), card);
+    }
+  };
+  const cards = (kind: string, code?: string): { id: string; body: JsonObject }[] =>
+    [...last.values()]
+      .filter((c) => c['kind'] === kind)
+      .map((c) => ({ id: textAt(c, 'id'), body: c['body'] as JsonObject }))
+      .filter((c) => code === undefined || c.body['code'] === code);
+  return {
+    ...{ cards, states },
+    async shows(what: string, fn: () => boolean): Promise<void> {
+      const end = performance.now() + 60_000;
+      for (await look(); !fn(); await look()) {
+        if (performance.now() > end) throw new Error(`the phone never showed ${what}`);
+        await wait(50);
+      }
+    },
+  };
+}
+
+test('kept.daemon_killed: a daemon that dies as it writes finds out, tells of it once and can still undo', async (t) => {
+  const { folder, change, text } = plan(t);
+  const d = await wholeDaemon(t, [writes(change), says('It is done.')]);
+  assert.equal(await d.host.need('core-tools'), 'ready');
+  await openFolder(d, folder);
+  const thread = await d.thread();
+  const { phone } = d;
+  await phone.snapshot();
+  const see = screen(phone);
+
+  phone.drop();
+  const first = await d.asProcess({ XINU_FAULT: 'file_after_rename:1' });
+  const runId = textAt(await phone.send(thread, 'Bring my plan up to date.'), 'runId');
+  // Elsewhere nobody can say whose disk it is, so the owner is asked. The version before is kept all the same.
+  if (process.platform !== 'darwin') {
+    await see.shows('the question', () => see.cards('approval').length === 1);
+    // The daemon may die before it has answered.
+    await d.approve(see.cards('approval')[0]?.body as unknown as ApprovalCard).catch(() => undefined);
+  }
+  assert.deepEqual(await first.ended, { code: null, signal: 'SIGKILL' });
+  assert.deepEqual([text(), notices(d, 'files_changed')], ['new\n', []]);
+
+  phone.drop();
+  const second = await d.asProcess();
+  await see.shows('the end of the run', () => see.states.get(runId) === 'succeeded');
+  await see.shows('what was changed', () => see.cards('notice', 'files_changed').length === 1);
+  assert.equal(see.cards('approval').length, process.platform === 'darwin' ? 0 : 1);
+  await phone.answer(see.cards('notice', 'files_changed')[0]?.id ?? '', { action: 'undo' });
+  await see.shows('how the undo went', () => see.cards('notice', 'files_put_back').length === 1);
+  assert.equal(text(), 'old\n');
+
+  await second.helper.call('daemon.shutdown', {});
+  await second.ended;
+  const actions = d.rows("SELECT state FROM actions WHERE tool = 'files_write'").map((a) => a['state']);
+  assert.deepEqual(actions, ['confirmed'], 'it was not done twice');
+  assert.equal(notices(d, 'files_changed').length, 1);
+  d.script.check();
+});

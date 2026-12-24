@@ -107,7 +107,11 @@ export function coreToolsModule(o: {
         }),
       );
     },
-    work: () => kept?.resume() ?? Promise.resolve(),
+    work() {
+      // Not waited for: many files to put back must not keep the tools from their start.
+      void kept?.resume();
+      return Promise.resolve();
+    },
     stop: () => kept?.stop() ?? Promise.resolve(),
   };
 }
