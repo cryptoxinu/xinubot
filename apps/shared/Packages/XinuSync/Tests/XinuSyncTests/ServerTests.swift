@@ -9,8 +9,8 @@
 
   @testable import XinuSync
 
-  /// The command that starts a server, such as `node daemon/test/support/scripted-server.ts`. It takes `--data` and
-  /// `--port`, and prints a pairing code for each line `pair` on its input, as a development build of the daemon does.
+  /// The command that starts a server, such as `node daemon/test/support/mac-server.ts`. It takes `--data` and
+  /// `--port`, and prints a pairing code for each line `pair` on its input.
   private let command = ProcessInfo.processInfo.environment["XINU_SERVER"]?
     .split(separator: " ").map(String.init)
 
