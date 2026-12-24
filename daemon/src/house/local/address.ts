@@ -2,7 +2,7 @@ import { BlockList, isIP, isIPv4 } from 'node:net';
 
 /** The network that the owner has called home: its on-link prefixes, and the interface that stands in it. */
 export interface Home {
-  /** `192.168.4.0/22`, `fd12:…::/64`. */
+  /** Each as an address and the number of bits that count, of either family. */
   prefixes: readonly string[];
   /** For link-local addresses, which mean nothing without it. Null: none of them is reached. */
   interface: string | null;
