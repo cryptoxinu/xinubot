@@ -19,12 +19,13 @@ public actor SyncEngine {
   /// So many snapshots while it catches up, and it says that the daemon is not well (contracts section 4).
   private static let snapshotTries = 3
   /// How long a tap waits for a connection that is just coming back.
-  private static let tapPatience: Duration = .seconds(15)
+  static let tapPatience: Duration = .seconds(15)
 
   let store: Store
   private(set) var daemon: Daemon
   private let notifier: any Notifier
   private let live: LiveTexts
+  private let house: HouseFeed
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
   let onEpoch: @Sendable (Int) async -> Void
@@ -54,7 +55,7 @@ public actor SyncEngine {
   private var onLive: [@Sendable () async -> Void] = []
 
   init(
-    store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts,
+    store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, house: HouseFeed,
     clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void
@@ -63,6 +64,7 @@ public actor SyncEngine {
     self.daemon = daemon
     self.notifier = notifier
     self.live = live
+    self.house = house
     self.clock = clock
     self.onEpoch = onEpoch
     self.onRevoked = onRevoked
@@ -286,6 +288,7 @@ public actor SyncEngine {
     connected()
     paused = link.paused
     set(paused ? .paused : .live)
+    await house.say(.linked)
     try await tellPresence()
     for work in onLive { Task { await work() } }
     Task { await flush() }
@@ -439,7 +442,7 @@ public actor SyncEngine {
     }
     switch type {
     case "ping": try await store.noteContact(at: daemon.now().millis)
-    case "message.delta", "state.changed":
+    case "message.delta", "state.changed", "house.now":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
       if fields["seq"] != nil, let event = Lenient.event(value) { try await take([event]) }
@@ -452,6 +455,8 @@ public actor SyncEngine {
     case .messageDelta(let delta):
       if let thread = frame.threadId { await live.add(delta, thread: thread) }
     case .stateChanged(let entry): try await store.applyState([entry])
+    case .unknown("house.now", let value):
+      if let now: HouseNow = Lenient.decode(value) { await house.say(.now(now, at: frame.at)) }
     case .unknown: break
     }
   }
@@ -461,6 +466,10 @@ public actor SyncEngine {
     await withdraw(events.flatMap(Self.handled))
     try await store.apply(events)
     if !events.isEmpty { gotThrough = true }
+    // One word for all of them: the house is read whole.
+    if events.contains(where: { if case .houseChanged = $0.payload { true } else { false } }) {
+      await house.say(.changed)
+    }
     for event in events {
       switch event.payload {
       case .messageCreated(let change):
@@ -618,16 +627,24 @@ public actor SyncEngine {
   }
 
   /// For what may never wait in the outbox: it goes on a live, verified link or not at all. When the link is cut on the
-  /// way, the same operation goes again as soon as the link is back, so that it is carried out once.
-  func now(_ mutation: Mutation) async throws -> Data {
-    guard current.isLive else { throw TransportError.hostSilent }
+  /// way, the same operation goes again as soon as the link is back, so that it is carried out once. `unsent` is thrown
+  /// when nothing left this device. With `waits` it also waits for a link that is being made.
+  func now(
+    _ mutation: Mutation, as op: UUID = UUID(), patience: Duration = SyncEngine.tapPatience,
+    waits: Bool = false, unsent: any Error = TransportError.hostSilent
+  ) async throws -> Data {
+    guard current.isLive || (waits && current == .connecting) else {
+      throw unsent
+    }
     let (method, path) = Self.split(mutation.route)
     var body = mutation.body
-    body["clientOpId"] = .string(UUID().uuidString.lowercased())
+    body["clientOpId"] = .string(op.uuidString.lowercased())
     let bytes = try Daemon.bytes(body)
-    let end = ContinuousClock.now + Self.tapPatience
+    let end = ContinuousClock.now + patience
+    var hasLeft = false
     while true {
       if isLive {
+        hasLeft = true
         do { return try await daemon.send(method, path, bytes, mutation: true) } catch {
           if let side = (error as? DaemonError)?.body?.tooOld {
             await say(tooOld: side, isProven: true)
@@ -641,7 +658,7 @@ public actor SyncEngine {
       try await clock.sleep(for: .milliseconds(200))
       // Another state says that the link will not be back soon.
       guard current.isLive || current == .connecting, ContinuousClock.now < end else {
-        throw TransportError.hostSilent
+        throw hasLeft ? TransportError.hostSilent : unsent
       }
     }
   }

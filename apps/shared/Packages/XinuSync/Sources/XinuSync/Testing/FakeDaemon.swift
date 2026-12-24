@@ -24,7 +24,7 @@
     public nonisolated let code: String
     public nonisolated let publicKey: String
     private let pair: P256.Signing.PrivateKey
-    private let now: @Sendable () -> Date
+    let now: @Sendable () -> Date
 
     // What a test can turn.
     public var epoch = 1
@@ -81,6 +81,8 @@
     /// Another device changes this just before a stream is open.
     public var changesWhileOpening: [String: JSONValue] = [:]
     public var script: Script?
+    /// The devices at home. Nil: the module of the house is off.
+    public var house: FakeHouse?
     /// The bytes one message may have as it is sent.
     public var largestMessage = 1_000_000
     /// What it speaks, and what a client said of itself.
@@ -368,7 +370,7 @@
         body: body)
     }
 
-    private func refusal(_ code: ErrorCode, _ details: JSONObject? = nil) -> Refusal {
+    func refusal(_ code: ErrorCode, _ details: JSONObject? = nil) -> Refusal {
       Refusal(code, nil, details)
     }
 
@@ -409,6 +411,7 @@
       }
       let words = parts[0].split(separator: "/").map(String.init)
       switch (method, words.first ?? "", words.count) {
+      case (_, "house", _): return try await answerHouse(method, words, body, device)
       case ("POST", "pair", _): return try complete(body)
       case ("GET", "pair", _): return try pairStatus(device)
       case ("GET", "snapshot", _): return try snapshot(part: number("part") ?? 0)

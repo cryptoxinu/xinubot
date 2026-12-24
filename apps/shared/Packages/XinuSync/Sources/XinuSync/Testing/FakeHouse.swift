@@ -1,0 +1,165 @@
+#if DEBUG
+  import Foundation
+  import XinuProtocol
+
+  /// The devices of the fake daemon. It answers as the house of the real one does: an act shows at once as asked for,
+  /// and as so only when the device has said it.
+  public struct FakeHouse: Sendable {
+    public var view: HouseView
+    /// These never answer.
+    public var silent: Set<PartId> = []
+    /// So long a device needs.
+    public var delay: Duration = .zero
+    /// What each code adds. Any other code is a wrong one.
+    public var codes: [String: HousePart] = [:]
+    /// What was asked of the devices, in order.
+    public fileprivate(set) var acts: [HouseActRequest] = []
+    public fileprivate(set) var changes: [(route: String, body: JSONObject)] = []
+    public fileprivate(set) var reads = 0
+    fileprivate var answers: [String: Data] = [:]
+
+    public init(_ view: HouseView) { self.view = view }
+  }
+
+  extension FakeDaemon {
+    func answerHouse(
+      _ method: String, _ words: [String], _ body: Data, _ device: DeviceId
+    ) async throws -> Data {
+      guard house != nil else { throw refusal(.notFound) }
+      if method == "GET" {
+        house?.reads += 1
+        house?.view.asOf = time
+        return try encodedHouse(house!.view)
+      }
+      let fields = try JSONDecoder().decode(JSONObject.self, from: body)
+      guard case .string(let op)? = fields["clientOpId"] else { throw refusal(.invalidArgument) }
+      if let stored = house?.answers["\(device) \(op)"] { return stored }
+      let answer: Data
+      switch words.last ?? "" {
+      case "act":
+        answer = try encodedHouse(
+          await act(JSONDecoder().decode(HouseActRequest.self, from: body)))
+      case "read":
+        guard case .string(let id)? = fields["part"], let part = part(id) else {
+          throw refusal(.notFound)
+        }
+        if house?.silent.contains(id) == true { throw refusal(.houseNoAnswer) }
+        tell(id) { part, _ in part.reach = .ok }
+        answer = try encodedHouse(HouseReadAnswer(part: self.part(id) ?? part))
+      case "find": answer = try encodedHouse(HouseFindAnswer(until: time + 30_000))
+      case "pair":
+        answer = try encodedHouse(add(JSONDecoder().decode(HousePairRequest.self, from: body)))
+      default: answer = try change("\(method) /\(words.joined(separator: "/"))", words, fields)
+      }
+      house?.answers["\(device) \(op)"] = answer
+      return answer
+    }
+
+    private var time: Millis { now().millis }
+
+    private func encodedHouse(_ value: some Encodable) throws -> Data {
+      try JSONEncoder().encode(value)
+    }
+
+    private func part(_ id: PartId) -> HousePart? { house?.view.parts.first { $0.id == id } }
+
+    private func act(_ request: HouseActRequest) async throws -> HouseActAnswer {
+      house?.acts.append(request)
+      guard let id = request.part, let part = part(id) else { throw refusal(.notFound) }
+      let isLocking = request.ability == .lock && request.value == .string("locked")
+      guard part.class != .guarded || isLocking else {
+        return HouseActAnswer(
+          outcomes: [HouseActOutcome(part: id, result: .refused, at: time)], code: .houseRefused)
+      }
+      let before = part
+      set(id, request, .assumed)
+      try? await Task.sleep(for: house?.delay ?? .zero)
+      if house?.silent.contains(id) == true {
+        tell(id) {
+          $0 = before
+          ($0.reach, $0.since) = (.noAnswer, $1)
+        }
+        return HouseActAnswer(
+          outcomes: [HouseActOutcome(part: id, result: .noAnswer, at: time)], code: .houseNoAnswer)
+      }
+      set(id, request, .told)
+      return HouseActAnswer(outcomes: [HouseActOutcome(part: id, result: .confirmed, at: time)])
+    }
+
+    private func set(_ id: PartId, _ request: HouseActRequest, _ source: HouseState.Source) {
+      let state = HouseState(
+        ability: request.ability, value: request.value, at: time, source: source)
+      tell(id) { part, _ in
+        part.state.removeAll { $0.ability == state.ability }
+        part.state.append(state)
+      }
+    }
+
+    /// A device says something of itself.
+    public func tell(_ id: PartId, _ change: @Sendable (inout HousePart, Millis) -> Void) {
+      guard let index = house?.view.parts.firstIndex(where: { $0.id == id }) else { return }
+      change(&house!.view.parts[index], time)
+      let part = house!.view.parts[index]
+      sayNow([HousePartNow(id: id, reach: part.reach, since: part.since, state: part.state)])
+    }
+
+    private func sayNow(_ parts: [HousePartNow], again: Bool? = nil) {
+      let now = HouseNow(parts: parts, line: house?.view.line ?? "", on: 0, again: again)
+      guard let data = try? JSONEncoder().encode(now),
+        let value = try? JSONDecoder().decode(JSONValue.self, from: data)
+      else { return }
+      say(LiveFrame(at: time, payload: .unknown("house.now", value)))
+    }
+
+    /// A part, a room or a candidate came or went.
+    public func houseChanged(_ change: @Sendable (inout HouseView) -> Void) {
+      guard house != nil else { return }
+      change(&house!.view)
+      append(.houseChanged(HouseChanged()), in: nil)
+    }
+
+    private func add(_ request: HousePairRequest) -> HousePairAnswer {
+      guard let part = house?.codes[request.proof.code ?? ""] else {
+        return HousePairAnswer(
+          state: .wrongCode,
+          words: "That code did not work. Open pairing mode again; a code lasts 15 minutes.")
+      }
+      houseChanged { view in
+        view.parts.append(part)
+        view.candidates.removeAll { $0.key == request.candidate }
+      }
+      return HousePairAnswer(state: .added, words: "Added: \(part.name). No room yet.")
+    }
+
+    private func change(_ route: String, _ words: [String], _ fields: JSONObject) throws -> Data {
+      house?.changes.append((route, fields))
+      let id = words.last?.removingPercentEncoding ?? ""
+      if route.hasPrefix("DELETE") {
+        houseChanged { view in
+          view.parts.removeAll { $0.device == id || $0.link == id }
+          view.links.removeAll { $0.id == id }
+        }
+        return try encodedHouse(HouseRemoveAnswer(removed: [id], answered: true))
+      }
+      if words.dropFirst().first == "candidates" {
+        houseChanged { $0.candidates.removeAll { $0.key == id } }
+      }
+      if words.dropFirst().first == "parts" { change(part: id, fields) }
+      return Data("{}".utf8)
+    }
+
+    private func change(part id: PartId, _ fields: JSONObject) {
+      houseChanged { view in
+        guard let index = view.parts.firstIndex(where: { $0.id == id }) else { return }
+        if case .string(let name)? = fields["name"] { view.parts[index].name = name }
+        if case .bool(let alone)? = fields["leaveAlone"] { view.parts[index].leaveAlone = alone }
+        if case .string(let room)? = fields["room"] { view.parts[index].room = room }
+        if case .string(let name)? = fields["newRoom"] {
+          let room = HouseRoom(id: "rm_\(view.rooms.count)", name: name, order: view.rooms.count)
+          view.rooms.append(room)
+          view.parts[index].room = room.id
+        }
+      }
+    }
+  }
+#endif

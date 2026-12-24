@@ -38,6 +38,8 @@ public final class Workspace {
   public let ownerState: OwnerState
   public let outbox: any Outbox
   public let live: LiveTexts
+  /// What the stream says of the house.
+  public let house: HouseFeed
   public let deviceId: DeviceId
   public private(set) var link: LinkState = .connecting
   public private(set) var lastContact: Date?
@@ -51,7 +53,7 @@ public final class Workspace {
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
   @ObservationIgnored private let links: any LinkOpener
-  @ObservationIgnored private let clock: any Clock<Duration>
+  @ObservationIgnored let clock: any Clock<Duration>
   @ObservationIgnored private var watching: [Task<Void, Never>] = []
   @ObservationIgnored private var idling: Task<Void, Never>?
 
@@ -72,12 +74,13 @@ public final class Workspace {
     deviceId = identity.deviceId
     canApprove = signers.approval != nil
     live = LiveTexts()
+    house = HouseFeed()
     engine = SyncEngine(
       store: store,
       daemon: Daemon(
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
         daemonPub: identity.daemonPub, epoch: identity.epoch, now: now),
-      notifier: platform.notifier, live: live, clock: clock, onEpoch: onEpoch,
+      notifier: platform.notifier, live: live, house: house, clock: clock, onEpoch: onEpoch,
       onRevoked: onRevoked)
     ownerState = OwnerState(store: store, engine: engine, clock: clock)
     outbox = StoreOutbox(store: store, engine: engine, now: now)
