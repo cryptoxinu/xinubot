@@ -79,6 +79,16 @@ import XinuSync
     #expect(ids(Samples.notice("", code: "x", [NoticeAction(rawValue: "later")])) == [])
   }
 
+  @Test func undoOfFilesStaysAfterTheOK() {
+    let changed = Samples.notice(
+      "Changed plan.md.", code: "files_changed", [.undo, .undoAll, .ack])
+    #expect(ids(changed) == ["undo", "undo_all", "ack"])
+    #expect(ids(changed, CardStatus(state: .resolved)) == ["undo", "undo_all"])
+    #expect(ids(changed, CardStatus(state: .expired)) == [])
+    let other = Samples.notice("A plan was changed.", code: "x", [.undo, .ack])
+    #expect(ids(other, CardStatus(state: .resolved)) == [])
+  }
+
   @Test func aSignatureNeedsALiveLink() {
     var status = CardStatus()
     status.link = .noInternet

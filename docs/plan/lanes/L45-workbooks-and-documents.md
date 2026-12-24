@@ -136,7 +136,8 @@ answers with a new file.
 its own.
 
 **Module** (R-101): `documents`, not core. Provides `workbooks`, `docText` and `formats`. While it is off both tools
-answer `tool_failed`. Helper operation `files.swap` (L45b): an atomic exchange of two paths on one volume.
+answer `tool_failed`. Helper operation `files.swap` (L45b): an atomic exchange of two paths on one volume. L42a has built
+that step as `system.file_publish` (tags and access rules go along); use it, and `KeptFiles`, instead of a second one.
 
 ## Behaviour
 

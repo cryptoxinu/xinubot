@@ -112,10 +112,12 @@ public struct CardAction: Sendable, Identifiable {
   public let confirm: LocalizedStringResource?
   /// Drawn on an expired card, where every other action is gone.
   public let afterExpiry: Bool
+  /// Drawn on a card that has its answer, too, as Undo is for as long as the daemon keeps it on the card.
+  public let afterAnswer: Bool
 
   public init(
     id: String, title: LocalizedStringResource, style: ActionStyle = .plain, effect: ActionEffect,
-    confirm: LocalizedStringResource? = nil, afterExpiry: Bool = false
+    confirm: LocalizedStringResource? = nil, afterExpiry: Bool = false, afterAnswer: Bool = false
   ) {
     self.id = id
     self.title = title
@@ -123,6 +125,7 @@ public struct CardAction: Sendable, Identifiable {
     self.effect = effect
     self.confirm = confirm
     self.afterExpiry = afterExpiry
+    self.afterAnswer = afterAnswer
   }
 }
 

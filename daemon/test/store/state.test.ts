@@ -158,6 +158,23 @@ test('inbox.badge: a thread that is archived no longer counts', (t) => {
   assert.deepEqual([last?.type, last?.payload], ['inbox.changed', { counts: {}, badge: 0 }]);
 });
 
+test('inbox.quiet: what was changed and can be taken back counts nowhere, and any other notice does', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  for (const code of ['files_changed', 'files_put_back'])
+    s.store.tx((tx) =>
+      tx.putCard({
+        ...{ kind: 'notice', threadId, createdBy: 'engine', labels: NO_LABELS },
+        body: { code, text: 'x', actions: ['ack'] },
+      }),
+    );
+  const told = s.store.readEvents({ after: 0, limit: 100 }).filter((e) => e.type === 'inbox.changed');
+  assert.deepEqual(
+    told.map((e) => e.payload),
+    [{ counts: { notice: 1 }, badge: 1 }],
+  );
+});
+
 test('cards: a bot cannot make a card that belongs to the engine', (t) => {
   const s = tempStore(t);
   const threadId = s.thread();
