@@ -42,8 +42,8 @@ test('sync.daemon_ms: a change of one device is with the other in a second, whil
   const cards: string[] = [];
   for (let i = 0; i < 2 * CARDS; i++) {
     const { runId } = await w.phone.send(await w.thread(), 'ask me');
-    await w.runIs(String(runId), 'needs_owner');
-    cards.push(String((await w.one('SELECT id FROM cards WHERE run_id = ?', String(runId)))['id']));
+    await w.runIs(runId as string, 'needs_owner');
+    cards.push(String((await w.one('SELECT id FROM cards WHERE run_id = ?', runId as string))['id']));
   }
   for (let i = 0; i < STREAMS; i++) await w.phone.send(await w.thread(), 'stream');
   await w.sees('three threads stream', async () => {
