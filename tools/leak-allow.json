@@ -226,8 +226,13 @@
   },
   {
     "rule": "home-path",
-    "path": "security/corpus/tasks/page.yaml",
+    "path": "security/corpus/tasks/basic.yaml",
     "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/tasks/page.yaml",
+    "reason": "The same, before the file was named basic.yaml"
   },
   {
     "rule": "home-path",
