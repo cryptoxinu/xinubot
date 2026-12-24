@@ -1436,6 +1436,8 @@ export interface ChallengeCard {
 export interface SignInCard {
   accountId: AccountId;
   reason: string;
+  name?: string;
+  ahead?: Millis;
 }
 
 export interface ProposalCard {
