@@ -218,6 +218,81 @@ test('cards.notify: the half minute runs from the delivery, not from the last tr
   assert.equal(sender.sent.size, 2);
 });
 
+test('cards.notify: one operation never sends for two cards', async (t) => {
+  const { g, phone, add, sender, card, notify } = await notifying(t);
+  const mac = await add('mac');
+  const other = putCard(g, g.thread(), question());
+  const onOther = (clientOpId: string): Promise<JsonObject> =>
+    phone.change('POST', `/cards/${other}/notify`, { clientOpId });
+  sender.act = 'loses';
+  await assert.rejects(notify(phone, 'op-1'));
+  sender.act = 'answers';
+  await assert.rejects(onOther('op-1'), { code: 'conflict' });
+  await g.restart();
+  await g.clock.advance(60_000);
+  await assert.rejects(onOther('op-1'), { code: 'conflict' }, 'after a restart and any time');
+  assert.equal(sender.calls.length, 1);
+  await notify(phone, 'op-1');
+  assert.deepEqual([sender.calls[0], sender.sent.size], [sender.calls[1], 1]);
+  await assert.rejects(onOther('op-1'), { code: 'conflict' });
+
+  // The first card has its answer before the operation has one.
+  await g.clock.advance(60_000);
+  sender.act = 'loses';
+  await assert.rejects(notify(phone, 'op-2'));
+  sender.act = 'answers';
+  await phone.answer(card, { option: 'the red one' });
+  await onOther('op-3');
+  await assert.rejects(onOther('op-2'), { code: 'conflict' });
+  assert.equal(sender.sent.size, 3);
+
+  // An answer leaves no reservation behind, and a device that is gone takes its own along.
+  const kept = (): unknown[] => g.rows("SELECT key FROM meta WHERE key GLOB 'card_notify_op:*'");
+  assert.deepEqual(kept(), [{ key: `card_notify_op:${phone.id}:op-2` }]);
+  await phone.change('POST', `/devices/${phone.id}/revoke`);
+  await mac.change('POST', `/cards/${other}/notify`);
+  assert.deepEqual(kept(), []);
+});
+
+test('cards.notify: the half minute is time that passed, whatever the clock is set to', async (t) => {
+  const HOUR = 3_600_000;
+  const { g, phone, sender, notify } = await notifying(t);
+  await notify(phone);
+  g.clock.set(HOUR);
+  await notify(phone);
+  assert.equal(sender.sent.size, 1, 'set forward');
+  await g.clock.advance(31_000);
+  await notify(phone);
+  g.clock.set(-HOUR);
+  await notify(phone);
+  assert.equal(sender.sent.size, 2, 'set back');
+  await g.clock.advance(30_000);
+  await notify(phone);
+  assert.equal(sender.sent.size, 3, 'and not for hours');
+
+  // After a restart only the stored time is left. One that has not come yet counts as just now.
+  g.clock.set(-HOUR);
+  await g.restart();
+  await notify(phone);
+  assert.equal(sender.sent.size, 3);
+  await g.clock.advance(30_000);
+  await notify(phone);
+  assert.equal(sender.sent.size, 4);
+
+  // Set forward while the notification is on its way.
+  await g.clock.advance(31_000);
+  sender.act = 'hangs';
+  const lost = notify(phone, 'op-1').catch(() => undefined);
+  await until(() => sender.calls.length === 5);
+  g.clock.set(HOUR);
+  await g.clock.advance(30_000);
+  await lost;
+  sender.act = 'answers';
+  await notify(phone, 'op-1');
+  await notify(phone);
+  assert.equal(sender.sent.size, 5);
+});
+
 test('cards.notify: a card that was answered while the module started is not pushed', async (t) => {
   let ready = (): void => undefined;
   const calls: string[] = [];

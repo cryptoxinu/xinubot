@@ -8,7 +8,7 @@ import type {
   JsonObject,
   Operation,
 } from '@xinu/proto';
-import { parseSignedBody } from '@xinu/proto/signing';
+import { canonicalJson, parseSignedBody, sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../../errors.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
@@ -183,7 +183,8 @@ export function mountCards(p: Parts): void {
       h().store.readTx(mustBeOpen);
       const port = await p.owners.port('notify');
       if (port === null) throw new XinuError('unsupported', 'nothing sends notifications yet');
-      const op = { deviceId: c.deviceId, clientOpId: body.clientOpId };
+      const digest = sha256Hex(canonicalJson({ cardId, body: body as unknown as JsonObject }));
+      const op = { deviceId: c.deviceId, clientOpId: body.clientOpId, digest };
       return pushes.send(port, cardId, op, mustBeOpen);
     },
     handle(t, { params, body }, c, sent) {
