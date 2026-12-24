@@ -1,5 +1,5 @@
 import type { Effect, ErrorCode, Json, JsonObject, Labels, Needs, Origin, Receipt } from '@xinu/proto';
-import type { Action, RunContext } from '../engine/types.ts';
+import type { Action, ResumedBy, RunContext } from '../engine/types.ts';
 import type { ContentBlock, JSONSchema } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { LabelStore as PolicyLabels, ProposedAction } from '../policy/types.ts';
@@ -23,6 +23,11 @@ export interface Operation {
   /** May run in the turn before a compaction. */
   flush?: true;
   timeoutMs?: number;
+  /**
+   * Of a read: its result may have `wait`, so it runs alone. Any other read runs beside others, which would have begun
+   * before it is known to wait; the executor drops its wait. What is no read runs alone anyway and need not say it.
+   */
+  waits?: true;
   /** Refused to the model. */
   engineOnly?: true;
   /** Only these are tried again by a transport; never a send (R-102). */
@@ -67,7 +72,8 @@ export interface Tool {
 }
 export interface WaitEnd {
   stepId: string;
-  by: 'answer' | 'child' | 'draft' | 'expired' | 'owner_message';
+  /** Whatever the engine says that it was. A crash ends no wait. */
+  by: Exclude<ResumedBy, 'crash'>;
 }
 
 export interface ToolContext {

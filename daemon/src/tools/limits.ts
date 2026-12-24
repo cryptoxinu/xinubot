@@ -15,20 +15,33 @@ export class NeverBegun extends EffectNotApplied {
 export class Stopped extends Error {}
 
 /**
- * The time and the signal of one call. Everything that is done for it counts: finding the tool, its facts, the policy
- * and the tool itself. Waiting for other calls or for the owner does not.
+ * The time and the signal of one call. Its clock runs from the start and stops for nothing but `outside`, the wait for
+ * other calls. So whatever is done for the call counts, also what nobody thought of here: finding the tool, its facts,
+ * the policy, the proposal, the question to the owner and the tool itself.
  */
 export class CallLimits {
   readonly #clock: Clock;
   readonly #stop: AbortSignal;
   readonly #over = new AbortController();
+  readonly #began: number;
   #ms: number;
-  #used = 0;
+  #outside = 0;
 
   constructor(clock: Clock, stop: AbortSignal, ms: number) {
     this.#clock = clock;
     this.#stop = stop;
     this.#ms = ms;
+    this.#began = clock.now();
+  }
+
+  /** The time of `work` does not count. */
+  async outside<T>(work: () => Promise<T>): Promise<T> {
+    const from = this.#clock.now();
+    try {
+      return await work();
+    } finally {
+      this.#outside += this.#clock.now() - from;
+    }
   }
 
   /** The whole time, once the operation is known. What was used stays used. */
@@ -42,9 +55,8 @@ export class CallLimits {
     const signal = AbortSignal.any([given, this.#over.signal]);
     const late = (): XinuError => new XinuError('timeout', `it took longer than ${this.#ms / 1000} seconds`);
     if (given.aborted) throw new NeverBegun(null);
-    const left = this.#ms - this.#used;
+    const left = this.#ms - (this.#clock.now() - this.#began - this.#outside);
     if (left <= 0) throw new NeverBegun(late());
-    const began = this.#clock.now();
     const done = new AbortController();
     const cut = new Promise<never>((_, reject) => {
       given.addEventListener('abort', () => reject(new Stopped()), { once: true, signal: done.signal });
@@ -57,7 +69,6 @@ export class CallLimits {
       throw e;
     } finally {
       done.abort();
-      this.#used += this.#clock.now() - began;
     }
   }
 }

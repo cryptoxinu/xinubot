@@ -84,6 +84,14 @@ export const waiting = (expiresAt: number): Outcome => ({
   ...{ isError: false, wait: { needs: 'approval', expiresAt } },
 });
 
+/** The result of a call that asked to wait where nothing can: it stands, and the wait does not. */
+export function withoutWait(out: Outcome): Outcome {
+  const rest = { ...out };
+  delete rest.wait;
+  const text = 'This call cannot wait for an answer here, so none will come. Go on without it.';
+  return { ...rest, content: [...out.content, { type: 'text', text }] };
+}
+
 /** What the engine knows a wait by. */
 export const refOf = (stepId: string, w: ToolWait): string =>
   w.needs === 'draft_review' ? w.draftId : stepId;
