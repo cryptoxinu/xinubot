@@ -29,7 +29,7 @@ Only these. Do not load the rest of the plan.
 
 - `08-rulings.md` R-311, R-315, R-319, R-320; R-194 (no file of Apple Passwords), R-191, R-262, R-266, R-304
 - `04-security.md` SEC-056, SEC-111, SEC-296, SEC-322, SEC-329, SEC-334; ST-215, ST-216
-- `07-contracts.md` section 13.15
+- `07-contracts.md` section 13.16
 - "Interfaces" of L80 (`Intake`, `vault.seal`), L81 (`POST /secrets/vault`, `VaultKeys`), L25 (the share extension,
   attachments), L48 (how a picture is described), L20a (masking in mail), L52 (`BringOver`)
 - `spike-results/E15.md` (Q9)

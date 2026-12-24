@@ -31,7 +31,7 @@ Only these. Do not load the rest of the plan.
 - `04-security.md` SEC-033, SEC-046, SEC-052 to SEC-055, SEC-102, SEC-292, SEC-303, SEC-320 to SEC-331; ST-207 to
   ST-214; risks 14 and 30
 - `07-contracts.md` section 7 (`ActionContent`, `SignedAuthority`), section 8 ("Signed operations"), section 13.12,
-  section 13.15
+  section 13.16
 - "Interfaces" of L18 as amended (`cred.stage_*`, `cred.release_for_fill`, the fill, `hold`), L17 (`sign_in`, the
   snapshot), L06 (`registerSubjectRule`, `registerHelperGated`, the floor list), L08 (`AuthorityVerifying`), L81
   (`ChoiceControl`, `VaultKeys`), L50 (the file worker), L20a (the frozen message)
@@ -72,7 +72,7 @@ account's item.
 | `vault.scrub` (L82b) | run, text or picture | The text with each value of that run replaced; for a picture, yes or no |
 | `vault.run_end` | run | Drops what it held for scrubbing |
 
-**The card** is the `approval` card with the body of 13.15: the item by title and hint, the bot, the place in full,
+**The card** is the `approval` card with the body of 13.16: the item by title and hint, the bot, the place in full,
 the reason as code knows it (the tool call, the run's origin), and `ChoiceControl`'s short form: "Allow once",
 "Always for this", "Not now".
 

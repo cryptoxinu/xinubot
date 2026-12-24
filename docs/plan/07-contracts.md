@@ -724,6 +724,9 @@ chat and attachments come from `content.target`. It holds the approval public ke
 `verifyAndConsume` makes the same checks first. Mail and Slack sends are verified by `xinud` only. The helper learns of
 a revocation only from the daemon.
 
+**The vault** adds the namespace `vault` to the helper when lane L80 lands; its operations and names are in section
+13.16. The `cred` namespace keeps the stage of one fill and loses its own store (13.12).
+
 **Secret names.** `daemon.identity`, `push.apns`, `provider.<slug>`, `hook.<hook>`, `connector.<account id>`,
 `mcp.<server id>`, `site.<account id>.<field>` and `backup.key` (a working key made from the recovery key, never the
 recovery key itself). Each `connector.` and `mcp.` name holds one JSON bundle (R-065). `connector.<account id>` of a
@@ -1207,6 +1210,50 @@ Defaults that come with them:
 | A bot's Mac: start and stop | starts only at normal memory pressure, with available memory of its size plus 6 GB and 30 GB of free disk (90 GB to create), while no second installation on the host is in use and no other heavy job runs; otherwise `host_busy`, tried again every 60 seconds for 30 minutes; hello within 180 seconds; stops 10 minutes after the last lease and the last viewer | L60a |
 | A bot's Mac: copies | `setup`, `before_run`, and two named by the owner | L60a |
 | A bot's Mac: picture | a screen of 1,440 by 900 points; `startsWithinMs` 30,000 | L60b |
+
+### 13.16 L80 to L84, the vault (R-310 to R-329)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L80a | table | `vault_items` | `id` (`itm_`), `space`, `kind` (login, card, identity, bank, wifi, code, licence, key, recovery, note, address), `title`, `person?`, `places` (json: `Place[]`), `bots` (json: ids, or `space`), `hint` (json: what a list and a model may see), `plain` (json: the plain fields), `version`, `choice` (always, ask, never), `choice_body?`, `choice_key_id?`, `choice_signature?` (without a valid one the choice is `ask`, R-265), `limit?` (json: `CardLimit`), `state` (in_force, provisional, pending_same, removed), `origin` (owner, sheet, import, scan, received, caught), `seen_by?` (provider and time, for `caught`), `readable?` (json, signed: `local` or one provider), `created_at`, `updated_at` |
+| L80a | table | `vault_versions` | `item_id`, `version`, `envelope` (the sealed fields with the wrap for the owner key), `host_wrap?` (only while the choice is `always`), `blob?` (a sealed file), `fields` (json: names and types, no value), `created_at`. Ten versions an item |
+| L80a | range kind | `vault` on a text block | `{ start, end, kind: 'vault', item }` over the stand-in `[vault: <title and hint>]`; `kept_plain` marks a span the owner put back |
+| L80a | events | `vault.saved`, `vault.changed`, `vault.removed` | The chip's data: item, kind, title, hint, the message and range. Never a value |
+| L80a | interface | `Intake` | As in the brief of L80; called by the gateway before the store on every route that takes the owner's own input |
+| L80a | helper | `vault.seal`, `vault.put_back`, `vault.forget` | As in the brief of L80. Names of the Keychain: `vault.host`, `vault.owner_pub`, `vault.recovery_pub`, `vault.counts`; `system.secret_put` and `secret_get` refuse every name that begins with `vault.` |
+| L80a | routes | `POST /vault/items/{id}/put-back`; `POST /vault/items/{id}/forget`; `POST /vault/save` (a whole message as a note) | Each signed by the device as every request; none answers with a value |
+| L80a | error codes | `vault_unavailable`, `intake_missed` | The helper cannot seal, so the message is not stored; the net found what intake left |
+| L80b | helper, tool | `vault.read`; `vault_catch(message, quote)` | The reader on the host; the late catch of R-312 step 5 |
+| L81a | signed bodies | `vault_setup`, `vault_choice`, `vault_device`, `vault_rekey` | As in the brief of L81, each with its case in the signing vectors |
+| L81a | table | `vault_keys` | `recipient` (a device id, or `recovery`), `wrap` (the owner key's private half for that recipient), `owner_pub`, `generation`, `created_at`, `revoked_at?` |
+| L81a | routes | `GET /vault/items`, `GET /vault/items/{id}`; `GET /vault/items/{id}/envelope`; `POST /vault/items/{id}/choice` (**K** when it widens); `POST /vault/setup` **K**; `POST /secrets/vault` | Lists and items without values; the envelope with this device's wrap, refused for `cli`, `node` and revoked devices; the choice; set-up; typed fields from the lock, a masked form, a scan, a share or an import |
+| L81a | card, tool | `secret_form`; `ask_secret(kind, fields, why)` | Masked fields of one kind; the answer goes by `POST /secrets/vault` and is never a card answer with text |
+| L81a | view | `ChoiceControl` | The one three-way control, for an item and for "Send forms" (R-175) |
+| L82a | tool | `vault`: `find`, `use`, `show` | As in the brief of L82. `sign_in(account)` is the short form of `use` for a login |
+| L82a | types | `Place`; `Subject` gains `{ kind: 'item'; item: string }` | `{ kind: 'site'; origin; loginUrl? }`, `{ kind: 'person'; account; handle }`, `{ kind: 'service'; origin; field }`, `{ kind: 'command'; prefix: string[] }` |
+| L82a | helper | `vault.offer`, `vault.release`, `vault.run_end` | Signed operations in the sense of section 8: the helper recomputes both hashes and checks choice, place, bot and origin itself |
+| L82a | table | `vault_uses` | `item_id`, `version`, `at`, `bot`, `run_id`, `origin` (of the run), `place` (json), `under` (always, approval id, job), `outcome` (released, refused with its reason, expired). No value |
+| L82a | field | `items[]` of a job | Replaces `logins[]` of 13.12: the vault items a job names as the owner set it up, of any kind. "Always in this job" adds one under the owner's signature. Never written from a message that fired the job |
+| L82a | card body | `approval` for `vault use` | The item by title and hint, the bot, the place in full, the reason, a line for a new place or a look-alike; the answers `once`, `always`, `always_here`, `always_in_job`, `not_now` |
+| L82b | helper | `vault.scrub` | Text or a picture of a run that used an item; answers the text with stand-ins, or yes or no for a picture |
+| L83 | table | `purchases` | `id`, `intent` (unique: run, shop, digest of the cart), `item_id` (the card), `run_id`, `shop` (origin), `cart` (json), `total`, `currency`, `state` (reserved, filled, sent, paid, failed, unknown, released), `receipt?` (a file), `service_ref?`, times |
+| L83 | type, card, tool | `CardLimit`; `purchase`; `buy checkout(card)` | `{ perPurchase?, perMonth?, currency, shops? }`; shop, items, sum, the card's last four digits; the gate of R-324 |
+| L83 | file | `daemon/src/checkout/processors.json` | The origins of payment services' field frames, pinned in the signed build |
+| L84a | routes | `POST /vault/attachments/check` (internal to the gateway); the share extension uses `POST /secrets/vault` | A picture or a file is read by the helper before the blob store sees it |
+| L84b | tool, setting | `vault read(item)`; `vault_items.readable` | A value as the result of one call, to the one kind of model the owner signed for |
+
+**Defaults that come with them.**
+
+| Default | Value |
+|---|---|
+| "Put back" without Face ID | 10 minutes after the save, or until the helper restarts |
+| An approval for a use | 5 minutes, one use |
+| A value on screen; on the pasteboard | 60 seconds; 60 seconds, concealed, this device only |
+| The reader is waited for | 2 seconds |
+| A notice for many releases | more than 10 of one item in an hour; one notice a day for an item |
+| Versions kept | 10 |
+| A card's limits as first offered | 100 for one purchase, 500 a month, in the currency of the owner's region |
+| An unclear purchase is looked up | each minute for 10 minutes, then hourly for a day |
 
 ## 14. Installations on one host
 

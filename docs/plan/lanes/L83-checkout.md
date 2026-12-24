@@ -22,7 +22,7 @@ Only these. Do not load the rest of the plan.
 
 - `08-rulings.md` R-323 to R-325, R-316, R-317, R-319; R-158, R-159, R-169, R-175, R-261
 - `04-security.md` SEC-194, SEC-324, SEC-327, SEC-332, SEC-333; ST-98, ST-213, ST-214
-- `07-contracts.md` section 13.15 (`purchases`, `CardLimit`, the `purchase` card)
+- `07-contracts.md` section 13.16 (`purchases`, `CardLimit`, the `purchase` card)
 - "Interfaces" of L82 (`vault.release`, the use card), L46 (the errand record, the final press, `submit`), L17 (the
   snapshot, frames), L43 (rules 15 and 24, which this lane takes over for purchases)
 

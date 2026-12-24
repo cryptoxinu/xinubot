@@ -29,7 +29,7 @@ Only these. Do not load the rest of the plan.
 
 - `08-rulings.md` R-310 to R-315, R-327, R-304, R-013, R-014
 - `04-security.md` SEC-100, SEC-101, SEC-113, SEC-117, SEC-303, SEC-320 to SEC-326; ST-200 to ST-204; risk 14
-- `07-contracts.md` section 1 (ranges), section 2 (`messages`, `owner_state`, `audit_log`), section 8, section 13.15
+- `07-contracts.md` section 1 (ranges), section 2 (`messages`, `owner_state`, `audit_log`), section 8, section 13.16
 - `evals/vault-intake/README.md`, `recognise.ts` and the three sets
 - `daemon/src/redact/`, `daemon/src/store/{tx,messages,owner-state}.ts`
 - "Interfaces" of L02 (the message route, the operation id), L08 (`Helper`, the channel), L12 (rule 3 and `vault.pointer`)
@@ -76,7 +76,7 @@ function suspect(text: string): boolean;                      // hand this messa
 | `vault.forget` | item | Drops what it holds of it |
 | `vault.read` (L80b) | the text of one message | The parts to take out, as offsets. Nothing is kept |
 
-Tables, events, routes and the card are in `07-contracts.md`, section 13.15. Module: `vault`, core from L80a.
+Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Module: `vault`, core from L80a.
 
 ## Behaviour
 

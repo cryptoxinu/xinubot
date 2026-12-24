@@ -29,7 +29,7 @@ Only these. Do not load the rest of the plan.
 
 - `08-rulings.md` R-314 to R-316, R-320, R-321, R-326, R-327; R-265, R-275, R-175 (the choice "Send forms")
 - `04-security.md` SEC-157, SEC-158, SEC-162, SEC-163, SEC-301, SEC-320 to SEC-325, SEC-329; ST-201, ST-205, ST-206
-- `07-contracts.md` section 7 (`OwnerBody`), section 13.15
+- `07-contracts.md` section 7 (`OwnerBody`), section 13.16
 - `01-product.md` section 1.2 and the UI rules of 4.7; "Interfaces" of L09b (secure entry, `ApprovalSigner`), L25
   (`ScreenState`, design tokens), L35a (`KeyVault`, the lock of rule 11), L34 (the recovery key, `backup.key`)
 - `spike-results/E15.md`
@@ -74,7 +74,7 @@ struct OpenedItem: ~Copyable { /* fields as bytes, overwritten when it is droppe
 Routes: `GET /vault/items`, `GET /vault/items/{id}`, `GET /vault/items/{id}/envelope` (the envelope and this
 device's wrap; refused for a `cli` device), `POST /vault/items/{id}/choice` **K** when it widens, `POST /vault/setup`
 **K**, `POST /secrets/vault` (the masked form and the lock: typed fields, never a message). Card: `secret_form`. All
-in `07-contracts.md`, section 13.15.
+in `07-contracts.md`, section 13.16.
 
 **The choice control** is one view, `ChoiceControl`, used by an item, by the approval card of L82 and by "Send
 forms": three segments, one sentence under them that changes with the segment, and the rows that belong to "Always"
