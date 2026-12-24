@@ -160,7 +160,7 @@ test('index.mirror: the index of words and the vectors follow every row', (t) =>
 test('secret.words: what opens something is one in any words, and a number that opens nothing is none', () => {
   const secrets = [
     ...['The door code is 4821', 'garage door code 4821', 'The code for the back gate is 48-21-07'],
-    ...["the alarm's code: 482913#", 'The PIN for my old phone is 4821', 'wifi: Sommer2024!'],
+    ...["the alarm's code: 482913#", 'My old phone PIN is 4821', 'wifi: Sommer2024!'],
   ];
   for (const text of secrets) {
     assert.ok(holdsSecret(text), text);

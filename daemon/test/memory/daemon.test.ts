@@ -41,7 +41,20 @@ const FINDS: Record<string, JsonObject> = {
     ...{ predicate: 'debt/nora', value: '', stance: 'done', span: 'Nora and I are even' },
     ...{ sensitive: true, updates: row('250 euros') },
   }),
+  ...Object.fromEntries(
+    ['ramipril', 'metformin', 'lisinopril'].flatMap((name) => {
+      const dose = (value: string, more: JsonObject = {}): JsonObject =>
+        item({ predicate: `medication/${name}`, value, sensitive: true, ...more });
+      const now = dose('10 mg', { updates: row(`5 mg ${name}`) });
+      return [
+        [`I take 5 mg ${name}`, dose(`5 mg ${name}`)],
+        [`changed my ${name} to 10 mg`, now],
+        [`It is 10 mg ${name}`, now],
+      ];
+    }),
+  ),
   'maybe Porto': item({ predicate: 'trip', value: 'Porto', stance: 'guessed' }),
+  'herons at dawn': item({ subject: 'the harbour', predicate: 'saying', value: 'grey herons at dawn' }),
   'Lisbon in May': item({ predicate: 'trip', value: 'Lisbon in May', updates: row('Porto') }),
 };
 const reading = (seen: Seen): Turn => {
@@ -138,6 +151,120 @@ test('daemon.over: a debt that was paid back and a plan that was only considered
   assert.match(String(told?.['body']), /Nora's 250 euros: settled/);
   await d.phone.answer(String(told?.['id']), { action: 'undo' });
   assert.match(await say(d, owed), /250 euros/);
+});
+
+test('daemon.unsettled: a dose that the owner was asked about is told with both its days until they have answered', async (t) => {
+  const d = await withReader(t);
+  const DAYS = 86_400_000;
+  const question = (state = 'open'): { id: string; options: string[] } => {
+    const all = d.rows(
+      "SELECT id, body FROM cards WHERE kind = 'question' AND state = ? ORDER BY rowid",
+      state,
+    );
+    const { options } = JSON.parse(String(all.at(-1)?.['body'])) as { options: string[] };
+    return { id: String(all.at(-1)?.['id']), options };
+  };
+  const tap = async (n: number): Promise<void> => {
+    const { id, options } = question();
+    await d.phone.answer(id, { option: options.at(n) ?? '' });
+    await until(
+      'the answer',
+      () => d.rows("SELECT 1 FROM memory_audit WHERE op = 'answered' AND target = ?", id).length === 1,
+    );
+  };
+  const both = (name: string): RegExp =>
+    new RegExp(`not settled: "10 mg" since (\\S+) or "5 mg ${name}" since (\\S+)\\. Tell each`);
+  /** What a new talk is given of a dose: the lines that name it, and whether each says that it is not settled. */
+  const dose = async (name: string): Promise<{ lines: string[]; open: boolean[] }> => {
+    const lines = (await say(d, `What is my ${name} dose?`)).split('\n').filter((l) => l.includes(name));
+    for (const l of lines.filter((x) => x.includes('not settled'))) {
+      const [, now = '', then = ''] = both(name).exec(l) ?? assert.fail(l);
+      assert.ok(now > then, 'the newer first, each with its day');
+    }
+    return { lines, open: lines.map((l) => l.includes('not settled')) };
+  };
+  const change = async (name: string): Promise<void> => {
+    await say(d, `I take 5 mg ${name} every day.`);
+    d.later(25 * DAYS);
+    await say(d, `The doctor changed my ${name} to 10 mg.`);
+  };
+
+  await change('ramipril');
+  const before = await dose('ramipril');
+  assert.deepEqual(before.open, [true, true]);
+  assert.match(before.lines.join(), /The owner is asked on a card/);
+  // Another bot is told of it when the owner asks that very bot (rule 34), and in the other space nobody is.
+  assert.match(await say(d, 'What is my ramipril dose?', 'ada'), both('ramipril'));
+  assert.equal(await say(d, 'What is my ramipril dose?', 'primary', 'work'), '');
+  await tap(0);
+  const after = await dose('ramipril');
+  assert.deepEqual([after.open, after.lines.join().includes('5 mg')], [[false], false]);
+
+  await change('metformin');
+  await tap(-1);
+  assert.deepEqual((await dose('metformin')).open, [false, false], 'the owner takes both');
+
+  await change('lisinopril');
+  const { id } = question();
+  d.store.tx((tx) => tx.updateCard(id, { state: 'expired' }));
+  const [once, twice] = [await dose('lisinopril'), await dose('lisinopril')];
+  assert.deepEqual(
+    [once.open, twice.open],
+    [
+      [true, true],
+      [true, true],
+    ],
+    'nobody has answered',
+  );
+  assert.match(once.lines.join(), /has not answered: ask once more, here/);
+  assert.doesNotMatch(twice.lines.join(), /ask once more/);
+
+  // The owner says it in the talk: the question stands there again, for one tap.
+  await say(d, 'It is 10 mg lisinopril.');
+  assert.notEqual(question().id, id);
+  assert.deepEqual((await dose('lisinopril')).open, [true, true]);
+  await tap(0);
+  const settled = await dose('lisinopril');
+  assert.deepEqual([settled.open, settled.lines.join().includes('5 mg')], [[false], false]);
+});
+
+test('daemon.vault: what goes to the vault is in no memory, also when the owner gives it there later', async (t) => {
+  const d = await withReader(t);
+  const memory = (): string =>
+    ['facts', 'chunks', 'recall_log', 'memory_audit', 'tombstones', 'recall_fts']
+      .map((table) => JSON.stringify(d.rows(`SELECT * FROM ${table}`)))
+      .join('\n');
+  await say(d, 'My Netflix login is sam@example.com / Trout77!x and I am saving for a boat.');
+  await say(d, 'Remember that my card is 4111 1111 1111 1111.');
+  await say(d, 'Remember that the door code is 48-21-07.');
+  assert.deepEqual(facts(d), ['a boat']);
+  assert.doesNotMatch(memory(), /Trout77|4111 1111|48-21-07/);
+  // The stand-in of the vault is only in the log of what was asked, as it stands in the message.
+  const texts = d.rows('SELECT value AS text FROM facts UNION ALL SELECT text FROM chunks');
+  assert.doesNotMatch(JSON.stringify(texts), /vault|sam@example/);
+  assert.ok(d.script.seen.every((s) => !/Trout77|4111 1111|48-21-07/.test(JSON.stringify(s))));
+
+  // Nothing in it looks like a secret, so memory keeps it, until the owner says that it is one.
+  await say(d, 'We have a saying about the harbour, grey herons at dawn.');
+  const saying = 'What is our saying about the harbour?';
+  assert.match(await say(d, saying), /"grey herons at dawn"/);
+  const [m] = d.rows("SELECT id FROM messages WHERE blocks LIKE '%a saying about the harbour, grey%'");
+  d.later(60_000);
+  await d.phone.change('POST', '/vault/save', { messageId: String(m?.['id']) });
+  await until('memory lets go of it', () => !/herons/.test(memory()));
+  await d.host.port('purger').idle();
+  assert.equal(await say(d, saying), '');
+  assert.deepEqual(facts(d), ['a boat']);
+  assert.match(await say(d, 'What am I saving for?'), /"a boat"/);
+
+  // "Don't keep that" of the vault is a purge of its own, and none that memory has to end.
+  const [item] = d.rows("SELECT id FROM vault_items WHERE title = 'Netflix'");
+  const id = String(item?.['id']);
+  await d.phone.change('POST', `/vault/items/${id}/forget`);
+  await d.host.port('purger').resume();
+  assert.doesNotMatch(d.lines.join(''), /purge\.waits/);
+  const lines = d.host.port('purger').entries();
+  assert.ok(lines.some((e) => e.kind === 'purge' && e.refs.join() === id));
 });
 
 test('daemon.routes: the memory sheet over the real gateway, from the first look to the purge', async (t) => {

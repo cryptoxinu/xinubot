@@ -233,6 +233,44 @@ test('dose.which: an amount that can be of two medicines is asked about, and the
   }
 });
 
+test('dose.again: a dose that is not settled, said once more, makes no second row, and the question comes to that talk', async (t) => {
+  const dose = (value: string, more: JsonObject = {}): JsonObject =>
+    item({ predicate: 'medication/ramipril', value, sensitive: true, ...more });
+  for (const [text, value, updates, left] of [
+    ['10 mg', '10 mg', '5 mg', '10 mg'],
+    ['It is 10 mg ramipril', '10 mg', null, '10 mg'],
+    ['The 10 mg one holds', '10 mg', '10 mg', '10 mg'],
+    ['5 mg of ramipril is right', '5 mg', '10 mg', '5 mg'],
+  ] as const) {
+    const s = captureLab(t);
+    const open = () => s.cards().filter((c) => c.state === 'open');
+    s.writer = says(dose('5 mg'));
+    await s.say(s.chat(), 'I take ramipril, 5 mg');
+    s.writer = says(dose('10 mg', { updates: row('5 mg') }));
+    await s.say(s.chat(), 'The doctor changed the ramipril to 10 mg');
+    const [first] = open();
+
+    s.writer = says(dose(value, updates === null ? {} : { updates: row(updates) }));
+    const chat = s.chat();
+    for (let twice = 0; twice < 2; twice++) await s.say(chat, text);
+    assert.deepEqual(values(s), ['5 mg', '10 mg'], text);
+    const [card, ...more] = open();
+    assert.deepEqual([card === undefined, card?.id === first?.id, more], [false, false, []], text);
+    await s.tap(card?.id ?? '', (card?.body['options'] as string[])[0] ?? '');
+    assert.deepEqual([values(s), open()], [[left], []], text);
+  }
+
+  // Another medicine with the same amount is no answer to that.
+  const s = captureLab(t);
+  s.writer = says(dose('5 mg'));
+  await s.say(s.chat(), 'I take ramipril, 5 mg');
+  s.writer = says(dose('10 mg', { updates: row('5 mg') }));
+  await s.say(s.chat(), 'The doctor changed the ramipril to 10 mg');
+  s.writer = says(item({ ...dose('10 mg'), predicate: 'medication/metformin', updates: row('5 mg') }));
+  await s.say(s.chat(), 'I take metformin, 10 mg, instead of the ramipril');
+  assert.equal(values(s).length, 3);
+});
+
 test('again.new: the same words said again bring a moved day, a promise that stands again and a guess that is sure', async (t) => {
   const s = captureLab(t);
   const chat = s.chat();

@@ -8,6 +8,7 @@ import {
   UNIT,
   cueOf,
 } from './cues.ts';
+import { isSign } from './figures.ts';
 import type { Found } from './kinds.ts';
 import {
   type Token,
@@ -18,6 +19,7 @@ import {
   isNumber,
   isOdd,
   onlyNumber,
+  span,
   trim,
   trimmed,
   wordSet,
@@ -33,7 +35,7 @@ export const isClockOrSize = (raw: string): boolean =>
 const isTimeLike = (raw: string): boolean => /^(?:[01]?\d|2[0-3])[0-5]\d[?!]*$/.test(trim(raw));
 
 const PRESS =
-  /^(?:types?|enter|press|punch|dial|use|tap|key|put|hit|tippe?|drück(?:e|en)?|gib|nimm|marca|pulsa|teclea|usa|tapez|tape|composez|digita|premi)$/;
+  /^(?:types?|enters?|press(?:es)?|punch(?:es)?|dials?|uses?|taps?|key|put|hit|tippe?|drück(?:e|en)?|gib|nimm|marca|pulsa|teclea|usa|tapez|tape|composez|digita|premi)$/;
 /** "Punch in 4471": here the word before the number belongs to the verb. */
 const isPressed = (list: readonly Token[], i: number): boolean =>
   at(list, i - 1) === 'in' && PRESS.test(at(list, i - 2));
@@ -45,10 +47,16 @@ const NO_COUNT = wordSet(
 /** "1200 visitors", "4 bolts": what comes after the number is counted. */
 const isCounted = (word: string): boolean => /^\p{Ll}{3,}[^\P{L}su]s$/u.test(word) && !NO_COUNT.has(word);
 
+const PERIOD =
+  /^(?:month|year|week|day|night|hour|monat|jahr|woche|tag|mes|año|semana|mois|an|semaine|mese|anno|settimana|mês|ano|maand|jaar)$/;
 const STREET = /^(?:street|st|road|rd|avenue|ave|drive|lane|boulevard|blvd|way)$/;
 /** The number from `from` to `to` is a size, a sum or a time. */
 export function isMeasure(list: readonly Token[], from: number, to: number, cue?: Cue): boolean {
   const next = endsMark(list[to]!) ? '' : at(list, to + 1);
+  // "Alarm off is 2468 pound": the sign of a keypad, where "pounds" would be a weight or a sum.
+  if (cue?.kind === 'code' && next === 'pound') return false;
+  if (next !== '' && /^(?:an?|per|pro|im|al|par|por|por)$/.test(next) && PERIOD.test(at(list, to + 2)))
+    return true;
   if (UNIT.test(at(list, to + 1)) || (cue?.place === true && isCounted(next))) return true;
   // "6613 Main Street"
   if ([2, 3].some((k) => STREET.test(at(list, to + k))) && /^\p{Lu}/u.test(list[to + 1]?.text ?? ''))
@@ -60,7 +68,7 @@ export function isMeasure(list: readonly Token[], from: number, to: number, cue?
 const HOURS =
   /^(?:open|opens|opened|close[sd]?|shuts?|went|rang|rings|geöffnet|offen|abierta|ouverte?|aperto|aperta)$/;
 const COSTS =
-  /^(?:costs?|holds?|weighs?|paid|needs?|fits?|seats?|kostet|wiegt|cuesta|costó|coûte|pesa|costa|costs)$/;
+  /^(?:costs?|charged?|charges|quoted|holds?|weighs?|paid|fits?|seats?|kostet|wiegt|cuesta|costó|coûte|pesa|costa|costs)$/;
 const PREPOSITION =
   /^(?:in|on|under|behind|near|next|inside|outside|beside|opposite|auf|unter|hinter|neben)$/;
 const UP_TO = /^(?:to|until|till|through|-|–|bis|à|a|al|alle|às)$/;
@@ -73,7 +81,11 @@ const CHANGED =
  */
 export function isAboutTheLock(list: readonly Token[], cue: number, i: number, linked: boolean): boolean {
   const between = list.slice(cue + 1, i).map((t) => bare(t.text));
-  if (between.some((w) => COSTS.test(w))) return true;
+  if (between.some((w) => COSTS.test(w)) || (isNewThing(list, cue) && !/:$/.test(list[cue]!.text)))
+    return true;
+  if (PRICED.test(at(list, i + 1))) return true;
+  // "Door number 114": the name of the door.
+  if (/^(?:number|no|nr|nummer|número)$/.test(between.at(-1) ?? '') && between.length === 1) return true;
   const changed = list.slice(Math.max(0, cue - 8), i).some((t) => CHANGED.test(bare(t.text)));
   // "La puerta es de 1998." "Changed from 4471 to 5582" gives two codes.
   if (!changed && /^(?:de|di|from|aus)$/.test(between.at(-1) ?? '')) return true;
@@ -88,6 +100,27 @@ export function isAboutTheLock(list: readonly Token[], cue: number, i: number, l
   const hours = UP_TO.test(at(list, i + 1)) || list[i + 1]?.text === '-' || list[i + 1]?.text === '–';
   if (hours && !changed && isTimeLike(list[i + 2]?.text ?? '')) return true;
   return isWakeUp(list, cue, between);
+}
+
+/** "Plus tax", "2400 installed". */
+const PRICED =
+  /^(?:plus|incl|including|installed|each|fitted|delivered|inkl|zzgl|netto|brutto|installiert|más|instalada?|ttc|ht)$/;
+/** "A new garage door is 1500", "new gate, 2400": what is bought has a price. What one has is "the" or "my" lock. */
+function isNewThing(list: readonly Token[], cue: number): boolean {
+  let from = cue;
+  while (from > 0 && cue - from < 4 && !endsMark(list[from - 1]!)) from--;
+  const lead = list.slice(from, cue).map((t) => bare(t.text));
+  if (
+    lead.some((w) =>
+      /^(?:the|my|our|your|his|her|their|der|die|das|den|dem|mein|unser|el|la|mi|le|il)$/.test(w),
+    )
+  )
+    return false;
+  return lead.some((w) =>
+    /^(?:an?|another|new|ein|eine|einen|neue[rsn]?|una?|nuev[oa]|une|nouve(?:au|lle)|nuov[oa]|nov[oa]|een|nieuwe?)$/.test(
+      w,
+    ),
+  );
 }
 
 /** "Set my alarm to 630" is a wish for a clock. "I set the alarm to 1234" is the code of a house. */
@@ -160,14 +193,37 @@ export function before(text: string, list: readonly Token[]): Found[] {
   const found: Found[] = [];
   for (const [i, t] of list.entries()) {
     const long = digits(t.text).length;
+    // "XJ4K88PL is the code for the locker"
+    if (long >= 2 && /^[A-Z\d]{5,12}$/.test(trim(t.text)) && !isNumber(t.text) && opensOrIs(list, i))
+      found.push({ start: trimmed(t).start, end: trimmed(t).end, kind: 'code', field: 'code', by: 'word' });
+    if (isWayInWithSigns(list, i)) {
+      const { start, end } = trimmed(t);
+      found.push({ start, end, kind: 'code', field: 'code', by: 'word' });
+      continue;
+    }
     if (!isNumber(t.text) || long > MOST_DIGITS || isMeasure(list, i, i) || isNumberOfAnother(list, i))
       continue;
-    if (isTyped(list, i) || opensOrIs(list, i)) {
+    if (isTyped(list, i) || opensOrIs(list, i) || isForLock(list, i)) {
       const { start, end } = onlyNumber(text, trimmed(t));
       found.push({ start, end, kind: 'code', field: 'code', by: 'word' });
     }
   }
   return found;
+}
+
+/** "It is 6613 for the gate", "6613 for the side door". A round sum, or one for a new thing, is a price. */
+function isForLock(list: readonly Token[], i: number): boolean {
+  if (endsMark(list[i]!) || !/^(?:for|für|para|pour|per|voor)$/.test(at(list, i + 1))) return false;
+  const n = digits(list[i]!.text);
+  if (n.length < 4 || n.length > 8 || /00$/.test(n)) return false;
+  if (
+    i > 0 &&
+    !endsMark(list[i - 1]!) &&
+    !/^(?:is|it's|it’s|its|that's|that’s|code|ist|es|est|è|é|c'est|c’est)$/.test(at(list, i - 1))
+  )
+    return false;
+  if (!/^(?:the|my|our|your|die|das|den|der|la|el|le|il|mi)$/.test(at(list, i + 2))) return false;
+  return [3, 4, 5].some((k) => isLock(at(list, i + k)) && !list.slice(i + 2, i + k).some(endsMark));
 }
 
 function isTyped(list: readonly Token[], i: number): boolean {
@@ -180,6 +236,7 @@ function isTyped(list: readonly Token[], i: number): boolean {
     /^(?:with|mit|con|avec|com|met)$/.test(lead.at(-1) ?? '') &&
     lead.some((w) => /^(?:gets?|got|lets?|come|go)$/.test(w)) &&
     lead.some((w) => /^(?:in|into|inside)$/.test(w));
+  if (isWayIn(list, i, lead)) return true;
   // "You need 6613 to get through the gate."
   const [to1, does, where] = [1, 2, 3].map((k) => at(list, i + k));
   const leadsIn =
@@ -199,8 +256,46 @@ function isTyped(list: readonly Token[], i: number): boolean {
     return from + k !== i && (!says || from + k !== verb) && (isLock(w) || ROOM.test(w));
   });
 }
+
+/** "The cleaner gets in with 7788", "die Putzhilfe kommt mit 7788 rein": the way in is a code, though no lock is named. */
+function isWayIn(list: readonly Token[], i: number, lead: readonly string[]): boolean {
+  const n = trim(list[i]!.text);
+  if (!/^\d{4,8}$/.test(n) || /00$/.test(n)) return false;
+  const [verb, by] = [
+    lead.findLast((w) => COMES_IN.test(w)),
+    lead.at(/^(?:the|le|el|il|dem|der|code|código|codice)$/.test(lead.at(-1) ?? '') ? -2 : -1) ?? '',
+  ];
+  if (verb === undefined || !/^(?:with|using|mit|con|avec|com|met)$/.test(by)) return false;
+  const next = endsMark(list[i]!) ? '' : at(list, i + 1);
+  // German and Dutch say the "in" after the number.
+  if (/^(?:komm|kom|geh)/.test(verb))
+    return /^(?:rein|herein|hinein|binnen|naar)$/.test(next) || /^ins?$/.test(next);
+  if (next !== '' && !FOLLOWS.has(next)) return false;
+  return /^(?:entr|accè|acced)/.test(verb) || /^(?:in|inside)$/.test(lead.at(-2) ?? '');
+}
+/** "To get in press star 4471 pound": a way in, a key that is pressed and a sign of a keypad beside the number. */
+function isWayInWithSigns(list: readonly Token[], i: number): boolean {
+  if (!/^\d{3,8}[.,;!?]*$/.test(list[i]!.text)) return false;
+  const after = list.slice(i + 1, i + 3);
+  const isKeyed = isSign(list[i - 1]) || (!endsMark(list[i]!) && after.some(isSign));
+  if (!isKeyed) return false;
+  let from = i;
+  while (from > 0 && i - from < 12 && !endsClause(list[from - 1]!)) from--;
+  const lead = list.slice(from, i).map((t) => bare(t.text));
+  if (!lead.some((w) => PRESS.test(w) || /^(?:pressing|typing|punching|dialling|dialing|entering)$/.test(w)))
+    return false;
+  const said = lead.join(' ');
+  return WAY_IN.test(said) && !NO_DOOR.test(said);
+}
+const WAY_IN =
+  /(?<!\p{L})(?:(?:get|gets|go|come|comes|let) (?:yourself |himself |herself |them |people )?in(?:side)?|to enter|rein\p{L}*|herein\p{L}*|hinein\p{L}*|(?:para|pour|per|om) (?:entrar|entrer|entrare|binnen))(?!\p{L})/u;
+/** "To get in touch", "to get in the meeting": a telephone is dialled there. */
+const NO_DOOR =
+  /(?<!\p{L})(?:touch|line|queue|meeting|call|conference|webinar|contact|besprechung|kontakt|reunión|llamada|réunion|appel|riunione)(?!\p{L})/u;
+const COMES_IN =
+  /^(?:gets?|lets?|comes?|kommt|kommst|kommen|komt|komen|geht|gehen|entra|entran|entras|entre|entrent|entrano|entram|accede|acceden|accède|accedono)$/;
 const FOLLOWS = wordSet(
-  'to for at on in and then if when or but as after once please now by zum für an am und dann para en y pour à et per al',
+  'followed gefolgt seguido suivi seguito twice hash star # * to for at on in and then if when or but as after once please now by zum für an am und dann para en y pour à et per al',
 );
 
 function opensOrIs(list: readonly Token[], i: number): boolean {
@@ -234,16 +329,25 @@ export function isMyPassword(
 ): Token | undefined {
   let from = cue;
   while (from > 0 && cue - from <= 7 && !endsClause(list[from - 1]!)) from--;
-  const [first, is] = [list[from], at(list, from + 1)];
-  if (first === undefined || cue - from < 3 || cue - from > 7 || !IS.test(is)) return undefined;
-  const w = bare(first.text);
-  if (NO_NAME.has(w) || about(w) || cueOf(w) !== undefined || endsMark(first)) return undefined;
-  if (!/^\p{L}{4,}$/u.test(w) && !isOdd(first.text)) return undefined;
-  if (!/^(?:the|my|our|das|mein|unser|mi|la|nuestra|le|mon|notre|mia)$/.test(at(list, from + 2)))
+  // "Sand castle is the wifi password": two or three words can be the value as well.
+  const is = list.findIndex((t, i) => i > from && i <= from + 3 && IS.test(bare(t.text)));
+  const [first, last] = [list[from], list[is - 1]];
+  if (first === undefined || last === undefined || is < 0 || cue - is < 2 || cue - is > 6) return undefined;
+  const value = list.slice(from, is);
+  const isWord = (t: Token): boolean => {
+    const w = bare(t.text);
+    if (NO_NAME.has(w) || about(w) || cueOf(w) !== undefined || endsMark(t)) return false;
+    return /^\p{L}{4,}(?:-\p{L}{3,})*$/u.test(w) || isOdd(t.text);
+  };
+  if (!value.every(isWord)) return undefined;
+  if (!/^(?:the|my|our|das|mein|unser|mi|la|nuestra|le|mon|notre|mia)$/.test(at(list, is + 1)))
     return undefined;
   const after = list[cue + 1];
   const ends = after === undefined || endsMark(list[cue]!);
-  return ends || /^(?:for|to|at|on|für|para|pour|per)$/.test(bare(after.text)) ? trimmed(first) : undefined;
+  return ends ||
+    /^(?:for|to|at|on|für|para|pour|per|of|del?|du|di|do|vom|von|van|voor)$/.test(bare(after.text))
+    ? span(list, from, is - 1)
+    : undefined;
 }
 
 const WH =

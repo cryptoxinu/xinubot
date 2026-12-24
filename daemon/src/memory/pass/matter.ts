@@ -280,9 +280,10 @@ export function isKnownOf(s: Said, rows: readonly Fact[]): boolean {
     )
   );
 }
+type Named = Pick<Fact, 'predicate' | 'value'>;
 /** Whether a row names something that the other does not: "metformin instead of ramipril" is no new dose of ramipril. */
-export function isOtherThing(now: Fact, row: Fact): boolean {
-  const names = (f: Fact): string[] => namesOf(f.predicate, f.value, predicateOf(f.predicate));
+export function isOtherThing(now: Named, row: Named): boolean {
+  const names = (f: Named): string[] => namesOf(f.predicate, f.value, predicateOf(f.predicate));
   return !isWithin(names(now), names(row));
 }
 

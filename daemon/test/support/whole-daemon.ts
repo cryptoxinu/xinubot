@@ -71,6 +71,8 @@ export interface WholeDaemon {
   /** The model: what it was asked, and what it says. */
   script: ScriptedProvider;
   server: WireServer;
+  /** Xinu Host, with the vault that it keeps. */
+  mac: FakeHelper;
   /** The log. */
   lines: string[];
   /** A phone that is paired, and holds an approval key. */
@@ -88,10 +90,9 @@ export interface WholeDaemon {
   approve(shown?: ApprovalCard): Promise<string>;
   stop(): Promise<void>;
   /**
-   * Goes on in a process of its own, started by `main.ts` on the same data, port and keys, which a test can kill. The
-   * daemon before it has ended, so `host` and `store` are of no more use. A daemon keeps its database to itself: `rows`,
-   * and what is made of it, work again when the process has ended. Until then the phone sees what there is,
-   * and `settled` and `ask` go on with it.
+   * Ends what runs here, and starts the real program as a process of its own on the same folder, port, keys and model, so
+   * that a test can kill it. The phone goes on with it, and so do `settled` and `ask`. `host` and `store` have ended, and
+   * the program keeps its database to itself, so `rows` reads only when it has ended too.
    */
   asProcess(env?: NodeJS.ProcessEnv): Promise<DaemonProcess>;
 }
@@ -255,12 +256,9 @@ export async function wholeDaemon(
       serve: (h) => h.port('gateway').listen(),
     },
   });
-  let ended = false;
+  let stopped: Promise<void> | null = null;
   let process: DaemonProcess | null = null;
-  const stop = async (): Promise<void> => {
-    if (!ended) await running.stop();
-    ended = true;
-  };
+  const stop = (): Promise<void> => (stopped ??= running.stop());
   onEnd(t, stop);
   if (o.root === undefined) store.tx(setUp);
 
@@ -268,7 +266,7 @@ export async function wholeDaemon(
     .device('phone')
     .pair(host.port('pairing').begin().qr);
   const rows: WholeDaemon['rows'] = (sql, ...params) => {
-    if (!ended) return store.readTx((r) => r.prepare(sql).all(params));
+    if (stopped === null) return store.readTx((r) => r.prepare(sql).all(params));
     const db = new DatabaseSync(dir.database, { readOnly: true, timeout: 5_000 });
     try {
       return db.prepare(sql).all(...params);
@@ -289,7 +287,7 @@ export async function wholeDaemon(
     await phone.change('POST', `/actions/${actionId}/decision`, { decision: 'once', authority });
   };
   const x: WholeDaemon = {
-    ...{ root, host, store, port, script, server, lines, phone, rows, stop },
+    ...{ root, host, store, port, script, server, mac, lines, phone, rows, stop },
     later: (ms) => void (passed += ms),
     async thread() {
       const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
@@ -331,6 +329,7 @@ export async function wholeDaemon(
         ...{ data: root, port, env },
         helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(mac.secrets) },
       });
+      // Its gateway listens before any module begins to work.
       await child.logged('start.step', { step: 'work' });
       process = child;
       void child.ended.then(() => (process = null));

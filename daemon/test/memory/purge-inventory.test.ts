@@ -68,5 +68,8 @@ for (const point of POINTS)
     );
     assert.equal(x.count("SELECT count(*) FROM memory_audit WHERE op = 'purge_done' AND target = ?", id), 1);
     assert.deepEqual(traces(x.dir.root), []);
-    assert.equal(x.count("SELECT count(*) FROM events WHERE type = 'purge.applied'"), 1);
+    // It is told once. The item of the vault goes by the vault's own purge, which tells of itself.
+    const told = "FROM events WHERE type = 'purge.applied'";
+    assert.equal(x.count(`SELECT count(*) ${told} AND payload ->> 'tombstoneId' = ?`, id), 1);
+    assert.equal(x.count(`SELECT count(*) ${told}`), 2);
   });

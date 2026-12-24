@@ -17,8 +17,9 @@ import type { Capture } from './pass/capture.ts';
 import type { Result } from './pass/apply.ts';
 import { UNAVAILABLE, blockOf, fitting, tokensOf } from './retrieve/block.ts';
 import { type HybridRetriever, LIMITS } from './retrieve/retriever.ts';
+import { ASKED_IN_TALK } from './retrieve/unsettled.ts';
 import { staysInside } from './rounds.ts';
-import { MASK, masked } from './secrets.ts';
+import { masked } from './secrets.ts';
 import { holds, plain } from './tombstones.ts';
 import type { Embedder, Reader, RecallItem, RecallQuery, SpaceContext } from './types.ts';
 import { markWanted } from './wanted.ts';
@@ -126,6 +127,9 @@ export class TurnRecall {
       const items = fitting([...now, ...found.items.filter((i) => !shown.has(i.ref))], { ...FITS, zone });
       const asked = found.asked.filter((ref) => items.some((i) => i.ref === ref));
       if (asked.length > 0) ledger.widen(t, asked, [ctx.bot], 'asked', runId);
+      const asks = items.flatMap(({ unsettled: u }) => (u?.asks === 'talk' ? [u.cardId] : []));
+      for (const target of new Set(asks))
+        ledger.audit(t, { op: ASKED_IN_TALK, target, origin: 'system', runId });
       if (about.byOwner)
         markWanted(t, { ctx, text: o.text, runId, stems: retriever.stems, now: clock.now() });
       this.#logged(t, { runId, text: o.text, items, gated: false });
@@ -136,9 +140,7 @@ export class TurnRecall {
   /** Holds the turn a little when the owner asks for something to be kept, and says only what has happened. */
   async #captured(runId: string, own: string): Promise<string> {
     const { store } = this.#p;
-    const secret = own.includes(MASK);
-    const wanted = phrasesIn(own, { answersBot: false }).some((p) => p.class === 'fact');
-    if (!secret && !wanted) return '';
+    if (!phrasesIn(own, { answersBot: false }).some((p) => p.class === 'fact')) return '';
     const threadId = store().readTx((r) =>
       r
         .prepare(
@@ -146,9 +148,7 @@ export class TurnRecall {
         )
         .get([runId]),
     )?.['id'];
-    if (typeof threadId !== 'string') return '';
-    const kept = wanted ? await this.#waited(threadId, runId) : '';
-    return [kept, ...(secret ? [NO_SECRET] : [])].filter((s) => s !== '').join('\n');
+    return typeof threadId === 'string' ? this.#waited(threadId, runId) : '';
   }
   async #waited(threadId: string, runId: string): Promise<string> {
     const { capture, clock } = this.#p;
@@ -213,9 +213,6 @@ export class TurnRecall {
     ]);
   }
 }
-/** Until the vault keeps such things itself (L80a). */
-const NO_SECRET =
-  '<captured>not kept: a password, code or key that the owner said. Tell them in one sentence that you did not keep it</captured>';
 const FITS = { limit: LIMITS.items, maxTokens: LIMITS.tokens };
 const SAYS: Readonly<Record<Result['status'], string>> = {
   saved: 'saved:',

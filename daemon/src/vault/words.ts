@@ -2,7 +2,6 @@ import { ABOUT_A_VALUE } from '../redact/patterns.ts';
 import {
   type Cue,
   BY_MEANS_OF,
-  ENDS,
   LINK,
   OTHER_AFTER,
   OTHER_BEFORE,
@@ -11,6 +10,7 @@ import {
   STILL,
   cueOf,
   isPasswordWord,
+  isTopic,
 } from './cues.ts';
 import type { Found, Kind } from './kinds.ts';
 import {
@@ -26,11 +26,13 @@ import {
   others,
   saysWhere,
 } from './locks.ts';
+import { clauseRun } from './runs.ts';
 import {
   type Token,
   NUMBER_WORDS,
   SPOKEN_SIGNS,
   bare,
+  endsAt,
   endsClause,
   endsMark,
   hasDigit,
@@ -49,10 +51,16 @@ import {
   span,
   trim,
   trimmed,
+  wordSet,
 } from './text.ts';
 
 /** Words that say something of a password and are none. */
-const isAbout = (word: string): boolean => ABOUT_A_VALUE.has(word) || SAID_OF_IT.has(word);
+const isAbout = (word: string): boolean =>
+  ABOUT_A_VALUE.has(word) || SAID_OF_IT.has(word) || JUDGED.has(word);
+const JUDGED = wordSet(
+  'hard easy difficult tricky simple obvious impossible annoyingly case schwer einfach schwierig leicht difícil fácil',
+  'difficile facile moeilijk makkelijk',
+);
 
 /** Digits, alone or in groups: "4471", "24-08-16", "QQ 12 34 56 C". `null` when they are a size or a time. */
 function digitsAt(list: readonly Token[], i: number, cue: Cue): Token | null | undefined {
@@ -89,13 +97,42 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
   const figures = next !== undefined && (isNumber(next.text) || NUMBER_WORDS.has(bare(next.text)));
   let linked = short && (cue.want === 'number' ? figures : alone);
   /** After "is the", "is wrong": only something that is no word of a sentence can still be the value. */
-  let soft = false;
+  let isEmphasis =
+    !/^(?:senha|palavra)/.test(bare(name.text)) &&
+    /^(?:a|an|ein|eine|una?|une|um|uma|een)$/.test(bare(list[at - 1]?.text ?? ''));
+  let soft = isEmphasis;
   for (let i = at + 1; i < list.length && i <= at + 9; i++) {
     const t = list[i]!;
     const word = bare(t.text);
-    if (/[:=]$/.test(list[i - 1]!.text)) linked = true;
+    if (/[:=]$/.test(list[i - 1]!.text)) [linked, soft] = [true, false];
+    // "… will ask for a password, it is Juniper", "… hasn't changed, still barnacle".
+    if (
+      /,$/.test(list[i - 1]!.text) &&
+      /^(?:it|it's|it’s|its|still|now|es|c'est|c’est|è|é|sie|jetzt|noch|sigue)$/.test(word)
+    ) {
+      [linked, soft, isEmphasis] = [true, false, false];
+      continue;
+    }
+    // After a colon stands the value, whatever its words are.
+    if (cue.want === 'word' && /:$/.test(list[i - 1]!.text) && !SAYS_MORE.has(word) && !hasDigit(t.text)) {
+      const last = wholeRun(list, i);
+      if (last - i >= 2 && !list.slice(i, last + 1).some((x) => IS_RULE.test(bare(x.text))))
+        return span(list, i, last);
+    }
+    if (i === at + 1 && isToSomebody(list, at)) {
+      const to = list[i + 1];
+      return to !== undefined && isOdd(to.text) && !isAddress(to.text) ? trimmed(to) : undefined;
+    }
+    // "Ya no sirve", "is not the one": what is denied is no value, except when it can be nothing else.
+    if (isDenial(list, i) || SAYS_MORE.has(word)) {
+      if (cue.want !== 'number') soft = true;
+      continue;
+    }
+    if (linked && JUST.test(word) && i + 1 < list.length) continue;
     if (LINK.test(t.text.toLowerCase()) || LINK.test(word)) {
       linked = true;
+      // "The password to the laptop is": what stood before the "is" says which one.
+      if (IS.test(word) || IS.test(t.text)) soft = isEmphasis;
       continue;
     }
     // "Should be pelican", "is still pelican". What it must be or has to be is a rule.
@@ -110,7 +147,7 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
     }
     if (linked && STILL.test(word)) continue;
     if (cue.want === 'number') {
-      if (BY_MEANS_OF.test(word)) {
+      if (BY_MEANS_OF.test(word) || (word === 'on' && cue.linked === true && isCodeAfterOn(list, i))) {
         linked = true;
         continue;
       }
@@ -134,28 +171,46 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
     const last = spokenRun(list, i);
     // "The password at Kim's": the name of a sign alone is a word of the sentence.
     if (startsSpoken && cue.want !== 'key' && !soft && (last > i || NUMBER_WORDS.has(word))) {
-      if (cue.want === 'word' || cue.want === 'phrase')
-        return span(list, i, dictated ? wordRun(list, last, true) : last);
+      if (cue.want === 'word' || cue.want === 'phrase') return span(list, i, clauseRun(list, last));
       if (last - i >= 2) return span(list, i, last);
     }
+    if (cue.want === 'word' && ((linked && !soft) || i === at + 1) && /^\d{1,4}$/.test(trim(t.text))) {
+      const last = figureRun(list, i);
+      const figures = list
+        .slice(i, last + 1)
+        .map((x) => x.text)
+        .join('')
+        .replace(/\D/g, '');
+      return figures.length >= 3 && !isMeasure(list, i, last) ? span(list, i, last) : undefined;
+    }
+    if (
+      cue.want === 'key' &&
+      (linked || i === at + 1) &&
+      /^\p{Ll}{3,}(?:-\p{Ll}{2,})+-?\d+$/u.test(trim(t.text))
+    )
+      return trimmed(t);
     if (cue.want === 'key' && isOdd(t.text) && trim(t.text).length >= 6) return trimmed(t);
     if (cue.want === 'word' || cue.want === 'phrase') {
-      if (isOdd(t.text)) return trimmed(t);
+      const linkAhead = list
+        .slice(i + 1, i + 7)
+        .some((x) => LINK.test(bare(x.text)) && !/^(?:to|with|no)$/.test(bare(x.text)));
+      // "Das Passwort vom Gäste-WLAN lautet": what stands before the "is" is the name.
+      const isName = !linked && i > at + 1 && linkAhead && !isStrong(t.text);
+      if (isOdd(t.text) && !isName) return trimmed(t);
+      // "The password is please wipe your feet."
+      const isPhrase = word === 'please' && clauseRun(list, i) - i >= 2;
       const taken =
-        isAbout(word) ||
+        (isAbout(word) && !isPhrase) ||
         bare(list[i + 1]?.text ?? '') === 'than' ||
         word === '' ||
         cueOf(word) !== undefined ||
         !/^[\p{L}\d'’-]+\??$/u.test(trim(t.text));
       if (cue.want === 'phrase' && linked && !soft) {
-        const last = wordRun(list, i, true);
+        const last = clauseRun(list, i);
         if (last - i >= 2) return span(list, i, last);
       }
-      const linkAhead = list
-        .slice(i + 1, i + 7)
-        .some((x) => LINK.test(bare(x.text)) && !/^(?:to|with|no)$/.test(bare(x.text)));
       if (!soft && !taken && (linked || (dictated && !linkAhead))) {
-        const last = wordRun(list, i, dictated);
+        const last = clauseRun(list, i);
         // Spoken without "is": only a run that holds a number or the name of a sign is a value.
         const spoken = list
           .slice(i, last + 1)
@@ -165,10 +220,29 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
       if (linked && taken) soft = true;
     }
     if (cue.want === 'number' && linked && isOdd(t.text) && hasDigit(t.text)) return trimmed(t);
-    if (endsClause(t)) return undefined;
+    // "Digicode 47B12"
+    if (
+      cue.want === 'number' &&
+      i === at + 1 &&
+      /^(?=(?:\D*\d){2})\d*[A-Z]{1,2}\d*[A-Z]?$/.test(trim(t.text)) &&
+      trim(t.text).length >= 4
+    )
+      return trimmed(t);
+    if (cue.want === 'number' && linked && cue.place !== true && isCodeWord(t, bare(name.text)))
+      return trimmed(t);
+    if (endsAt(list, i)) return undefined;
   }
   return undefined;
 }
+
+/** "Send the wifi password to Kim", "never share my password with anyone": who gets it, and not what it is. */
+const isToSomebody = (list: readonly Token[], at: number): boolean =>
+  /^(?:to|with)$/.test(bare(list[at + 1]?.text ?? '')) &&
+  list
+    .slice(Math.max(0, at - 8), at)
+    .some((t, k, near) => HANDS.test(bare(t.text)) && !near.slice(k).some(endsClause));
+const HANDS =
+  /^(?:sen[dt]s?|sending|texts?|texted|texting|gives?|gave|given|giving|shar(?:e|es|ed|ing)|tells?|told|telling|forward(?:s|ed|ing)?|e?-?mail(?:s|ed|ing)?|messaged?|reads?|reading|shows?|showed|showing|hands?|handed|pass|passed|post(?:s|ed)?|whatsapp(?:ed)?|leaks?|leaked|reveal(?:ed)?|sold|sell)$/;
 
 /** "The password is pelican?": the mark belongs to the sentence when the value is a word. */
 const withoutAsking = (list: readonly Token[], last: number, value: Token): Token =>
@@ -180,27 +254,54 @@ function spokenRun(list: readonly Token[], from: number): number {
   while (last + 1 < list.length && isSpoken(bare(list[last + 1]!.text)) && !endsClause(list[last]!)) last++;
   return last;
 }
-/**
- * A value of several plain words runs to the end of its clause, or to a word that starts something else. Without
- * `whole`, one plain word with nothing spoken after it stays one word.
- */
-function wordRun(list: readonly Token[], from: number, whole = false): number {
+/** "4 4 7 1", "55 82 13". */
+function figureRun(list: readonly Token[], from: number): number {
+  let last = from;
+  while (/^\d{1,4}[.,;!?]*$/.test(list[last + 1]?.text ?? '') && !endsMark(list[last]!)) last++;
+  return last;
+}
+/** A code that is a word: "el código es perro-verde" after "clave", "the door code is HERON". */
+const isCodeWord = (t: Token, name: string): boolean =>
+  (/^(?:clave|passcode)$/.test(name) && /^\p{L}{3,}(?:-\p{L}{3,})+$/u.test(trim(t.text))) ||
+  (/^\p{Lu}{4,}$/u.test(trim(t.text)) && !isAbout(bare(t.text)));
+
+const IS = /^(?:is|are|ist|es|est|è|é|lautet|=)$/;
+const IS_RULE =
+  /^(?:characters?|letters?|digits?|symbols?|zeichen|caracteres|caractères|caratteri|required|minimum|optional)$/;
+/** To the end of the clause, small words included. */
+function wholeRun(list: readonly Token[], from: number): number {
   let last = from;
   while (
     last + 1 < list.length &&
     last - from < 14 &&
-    !endsClause(list[last]!) &&
-    !/,$/.test(list[last]!.text)
-  ) {
-    const next = bare(list[last + 1]!.text);
-    if (ENDS.has(next) || (!isSpoken(next) && !/^\p{Ll}+$/u.test(next)) || cueOf(next) !== undefined) break;
+    !endsMark(list[last]!) &&
+    /^\p{L}[\p{L}\d'’-]*[.,;!?]*$/u.test(list[last + 1]!.text)
+  )
     last++;
-  }
-  const spoken = list.slice(from + 1, last + 1).some((t) => isSpoken(bare(t.text)));
-  return whole || spoken || last - from >= 2 ? last : from;
+  return last;
 }
 
-const CARD = /^(?:cards?|debit|credit|visa|mastercard|amex|expires|exp|cvv|karte|tarjeta)$/;
+/** "Opens on 2468", not "opens on 2027". */
+const isCodeAfterOn = (list: readonly Token[], i: number): boolean =>
+  isNumber(list[i + 1]?.text ?? '') &&
+  !/^(?:19|20)\d\d\W*$/.test(list[i + 1]!.text) &&
+  trim(list[i + 1]!.text).length >= 4;
+/** "No" is a number only before one: "clave no 4471", and not "ya no sirve". */
+const isDenial = (list: readonly Token[], i: number): boolean => {
+  const word = bare(list[i]!.text);
+  if (word === 'no') return !hasDigit(list[i + 1]?.text ?? '');
+  return /^(?:not|nicht|ne|non|não|niet|geht)$|n['’]t$|^(?:has|have|does|is|did|do|wo|ca)nt$/.test(word);
+};
+/** What a sentence tells of a password in the place of the password. */
+const SAYS_MORE = wordSet(
+  'must has have had needs need can cannot may might does did do says said expires expired runs ran requires required contains',
+  'went got gets came comes stopped keeps fails failed muss hat wurde kann soll funktioniert läuft gilt tiene debe caduca ha',
+  'a doit expire peut deve scade può precisa expira moet werkt',
+);
+const JUST = /^(?:just|simply|literally|einfach|simplement|semplicemente|simplemente|gewoon)$/;
+
+const CARD =
+  /^(?:cards?|\p{L}*karten?(?:-pin)?|kreditkarte\p{L}*|carte|carta|debit|credit|visa|mastercard|amex|expires|exp|cvv|tarjeta)$/u;
 const WIFI = /^(?:(?:wifi|wi-fi|wify|wlan)(?:-?\p{L}+)?|hotspot|network|ssid)$/u;
 /**
  * What the words around the name of a secret make of it: "Wi-Fi password", "PIN for my debit card", "licence key".
@@ -220,7 +321,7 @@ function named(list: readonly Token[], at: number, value: number, cue: Cue): Pic
     if (cue.kind === 'key' && last(/^(?:recovery|backup)$/)) return as('recovery', 'codes');
   }
   if (cue.kind === 'code') {
-    if (/^(?:pin|pincode)$/.test(word) && says(CARD)) return as('card', 'pin');
+    if (/(?:^|-)(?:pin|pincode)$/.test(word) && says(CARD)) return as('card', 'pin');
     if (/^codes?$/.test(word)) {
       const card = list.slice(Math.max(0, at - 25), at).some((t) => CARD.test(bare(t.text)));
       if (card && (last(/^(?:security|digit)$/) || near.includes('back'))) return as('card', 'code');
@@ -245,7 +346,12 @@ function passwordOf(list: readonly Token[], name: number): Token | undefined {
   if (isUnmistakable(list[name]!.text)) return undefined;
   let i = name + 1;
   while (i < list.length && i <= name + 5 && isJoin(list[i]!)) i++;
-  return i > name + 1 && isPairValue(list[i]?.text ?? '') ? trimmed(list[i]!) : undefined;
+  const value = list[i];
+  if (value === undefined || !isPairValue(value.text)) return undefined;
+  // "wifi BlueHeron trout-lake-77": with nothing between the two, only what is made to be a secret.
+  return i > name + 1 || isStrong(value.text) || /^\p{L}+(?:-\p{L}+)*-\d+$/u.test(trim(value.text))
+    ? trimmed(value)
+    : undefined;
 }
 
 const WORDS_OF_DIGITS = String.raw`(?:(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|double|triple|[a-z])\b ?){3,20}`;
@@ -274,12 +380,131 @@ function memberships(text: string): Found[] {
   return found;
 }
 
-const MI_CLAVE: Cue = { kind: 'login', field: 'password', want: 'word' };
+const A_PASSWORD: Cue = { kind: 'login', field: 'password', want: 'word' };
+const OF_A_LOGIN =
+  /^(?:wi-?fi|wlan|netflix|spotify|correo|email|e-mail|mail|cuenta|banco|móvil|ordenador|portátil|tablet|ipad|iphone|laptop|computer|ordinateur|téléphone|compte|account|konto|router|app|portal)$/;
+/** "La clave del wifi es girasol", "le code wifi est tournesol": the word for a code, and a password by what it opens. */
+function isCodeOfLogin(list: readonly Token[], i: number): boolean {
+  if (!/^(?:clave|codes?|código|codice|schlüssel|clé|chiave|chave|sleutel)$/.test(bare(list[i]!.text)))
+    return false;
+  if (OF_A_LOGIN.test(bare(list[i - 1]?.text ?? ''))) return !hasDigitAfter(list, i);
+  for (let k = i + 1; k < list.length && k <= i + 6 && !endsMark(list[k]!); k++) {
+    if (IS.test(bare(list[k]!.text))) return false;
+    if (OF_A_LOGIN.test(bare(list[k]!.text))) return !hasDigitAfter(list, k);
+  }
+  return false;
+}
+const hasDigitAfter = (list: readonly Token[], i: number): boolean =>
+  list.slice(i + 1, i + 6).some((t) => hasDigit(t.text));
 /** "Mi clave" is a password. "La clave" is a code, or the key to something else. */
 const cueAt = (list: readonly Token[], i: number): Cue | undefined =>
-  bare(list[i]!.text) === 'clave' && /^(?:mi|nuestra)$/.test(bare(list[i - 1]?.text ?? ''))
-    ? MI_CLAVE
-    : cueOf(bare(list[i]!.text));
+  bare(list[i]!.text) === 'question' && !/^(?:security|secret)$/.test(bare(list[i - 1]?.text ?? ''))
+    ? undefined
+    : (bare(list[i]!.text) === 'clave' && /^(?:mi|nuestra)$/.test(bare(list[i - 1]?.text ?? ''))) ||
+        isCodeOfLogin(list, i)
+      ? A_PASSWORD
+      : cueOf(
+          bare(list[i]!.text) === 'box' && /^(?:key|lock)$/.test(bare(list[i - 1]?.text ?? ''))
+            ? 'lockbox'
+            : bare(list[i]!.text),
+        );
+
+/** "The building code is 2018": the year of a rule. */
+const isLaw = (list: readonly Token[], i: number, value: string): boolean =>
+  /^(?:(?:bau)?codes?|código|codice)$/.test(bare(list[i]!.text)) &&
+  /^(?:19|20)\d\d$/.test(value) &&
+  (/^(?:building|zoning|fire|electrical|plumbing|penal|civil|tax|labou?r|housing|safety)$/.test(
+    bare(list[i - 1]?.text ?? ''),
+  ) ||
+    /^(?:from|of|since|de|del|di|von|seit)$/.test(bare(list[i + 1]?.text ?? '')));
+
+/** "Check engine, code P0301", "the dishwasher shows code 4471": what a machine says of itself. */
+const saysOne = (near: readonly Token[], form: RegExp): boolean => near.some((t) => form.test(bare(t.text)));
+const TRIP = /^(?:hotel|flight|airline|booking|reservation|restaurant|airbnb|hostel|trip|car|table)$/;
+function isOfAMachine(list: readonly Token[], i: number): boolean {
+  if (!/^(?:codes?|código|codice)$/.test(bare(list[i]!.text))) return false;
+  const [lead, after] = [list.slice(Math.max(0, i - 4), i), list.slice(i + 1, i + 9)];
+  // "The confirmation code for the hotel": of a booking, and none that a sender made for a sign-in.
+  if (/^(?:confirmation|booking|reservation)$/.test(bare(lead.at(-1)?.text ?? '')))
+    return saysOne([...lead, ...after], TRIP);
+  if (
+    /^(?:shows?|showing|displays?|displaying|flashes|flashing|throws|throwing|threw|zeigt|muestra|affiche|mostra|toont)$/.test(
+      bare(lead.at(-1)?.text ?? ''),
+    ) ||
+    /^(?:engine|fault|trouble|diagnostic|obd2?|motor|moteur|motore)$/.test(bare(lead.at(-1)?.text ?? ''))
+  )
+    return true;
+  return (
+    after.some((t) => /^[PBCU][0-3][\dA-F]{3}[.,;!?]*$/.test(t.text)) &&
+    saysOne(
+      [...lead, ...after],
+      /^(?:engine|motor|car|van|truck|auto|coche|voiture|obd2?|mechanic|garage|check|dashboard|light)$/,
+    )
+  );
+}
+/** "The number on the key safe is 209": what is painted there, and not what opens it. */
+const isOnTheBox = (list: readonly Token[], i: number): boolean =>
+  /^(?:safe|box|lockbox|keybox|keysafe|schlüssel(?:safe|box|kasten|tresor))$/.test(bare(list[i]!.text)) &&
+  /(?:number|nummer|número|numéro|numero|sticker|label) (?:\p{L}+ )?(?:on|auf|en|sur|su|op)(?: \p{L}+){0,3}$/u.test(
+    list
+      .slice(Math.max(0, i - 6), i)
+      .map((t) => bare(t.text))
+      .join(' '),
+  );
+
+/** "WHERE id = 48213": the number of a row. */
+const isInProgram = (list: readonly Token[], i: number): boolean =>
+  bare(list[i]!.text) === 'id' &&
+  (/^(?:where|and|or|on|set|by|select|\{|\()$/i.test(list[i - 1]?.text ?? '') ||
+    /^(?:=|==|===|in)$/i.test(list[i + 1]?.text ?? ''));
+/** "Connect pin 4821 of the board", "solder pin 1204 to ground": the number of a contact. */
+function isOfABoard(list: readonly Token[], i: number): boolean {
+  if (!/^pins?$/.test(bare(list[i]!.text)) || !isShortNumber(list[i + 1]?.text ?? '')) return false;
+  const [lead, after] = [list.slice(Math.max(0, i - 3), i), list.slice(i + 2, i + 8)];
+  return (
+    lead.some((t) => WIRES.test(bare(t.text))) || [...lead, ...after].some((t) => BOARD.test(bare(t.text)))
+  );
+}
+const WIRES =
+  /^(?:connect(?:s|ed)?|solder(?:ed)?|wire[ds]?|bridge|jumper|ground|short|pull|probe|measure|verbinde|löte|messe|conecta|suelda|connecte|soude|collega|salda|ligue|verbind)$/;
+const BOARD =
+  /^(?:board|breadboard|arduino|raspberry|gpio|chip|connector|header|ground|gnd|led|relay|sensor|circuit|socket|microcontroller|esp32|resistor|volt(?:s|age)?|pinout|platine|stecker|masse|placa|conector|carte|broche|scheda|connettore|printplaat)$/;
+/** "Our pin badge order is 5000 pieces", "the lapel pins cost 1200": a pin that one can hold. */
+function isOfMetal(list: readonly Token[], i: number): boolean {
+  if (!/^pins?$/.test(bare(list[i]!.text))) return false;
+  return PIN_OF.test(bare(list[i - 1]?.text ?? '')) || PIN_THING.test(bare(list[i + 1]?.text ?? ''));
+}
+const PIN_OF =
+  /^(?:lapel|enamel|bowling|safety|hair|bobby|drawing|rolling|push|tent|hinge|firing|cotter|tie|shear|locking|souvenir|metal|steel|brass|clevis|dowel)$/;
+const PIN_THING =
+  /^(?:badges?|boards?|orders?|cushions?|stripes?|wheels?|balls?|collections?|makers?|holes?|headers?|connectors?|packs?|trading|designs?|supplier)$/;
+/** "Code 4471 is an error", "code 4471 means low ink": the number is the name of what happened. */
+const isReference = (list: readonly Token[], i: number): boolean => {
+  if (!/^(?:codes?|código|codice)$/.test(bare(list[i]!.text)) || !isNumber(list[i + 1]?.text ?? ''))
+    return false;
+  const [verb, then] = [bare(list[i + 2]?.text ?? ''), bare(list[i + 3]?.text ?? '')];
+  if (endsMark(list[i + 1]!)) return false;
+  if (
+    /^(?:not|means?|meant|keeps?|shows?|appears?|says|came|comes|pops?|bedeutet|heißt|erscheint|significa|aparece|sale|signifie|apparaît|betekent)$/.test(
+      verb,
+    )
+  )
+    return true;
+  return (
+    /^(?:is|was|ist|war|es|est|è|é)$/.test(verb) &&
+    /^(?:an?|not|only|ein|eine|una?|une|kein|the|der|la|el)$/.test(then) &&
+    ERROR.test(
+      list
+        .slice(i + 3, i + 9)
+        .map((t) => bare(t.text))
+        .join(' '),
+    )
+  );
+};
+const ERROR =
+  /(?<!\p{L})(?:errors?|warnings?|faults?|failures?|problems?|jams?|message|fehler\p{L}*|störung|warnung|avería|fallo|aviso|erreur|panne|errore|guasto|erro|fout|storing)(?!\p{L})/u;
+const isTooShort = (name: string, text: string, value: Token): boolean =>
+  !/^(?:ssn|social)$/.test(name) && text.slice(value.start, value.end).replace(/[^\p{L}\d]/gu, '').length < 6;
 
 /** A word that names a secret, and the value after it (R-312, step 2). */
 export function words(text: string, list: readonly Token[]): Found[] {
@@ -302,8 +527,29 @@ export function words(text: string, list: readonly Token[]): Found[] {
     }
     // "The error code on the alarm is 4471."
     if (cue.place === true && i - other <= 4 && !list.slice(other, i).some(endsMark)) continue;
+    if (isOfAMachine(list, i) || isOnTheBox(list, i)) continue;
+    if (isInProgram(list, i) || isReference(list, i) || isOfABoard(list, i) || isOfMetal(list, i)) continue;
     const question = asks(list, i);
     const value = valueAfter(list, i, cue, dictated);
+    // "Car insurance went up to 1320": a paper has a longer number than a year or a price.
+    // "The security question was silly."
+    if (
+      value !== undefined &&
+      cue.field === 'text' &&
+      /(?<!\p{L})was \p{Ll}+$/u.test(text.slice(list[i]!.start, value.end))
+    )
+      continue;
+    if (
+      value !== undefined &&
+      isPasswordWord(bare(list[i]!.text)) &&
+      !endsMark(list[i]!) &&
+      isTopic(bare(list[i + 1]?.text ?? ''), bare(list[i + 2]?.text ?? '')) &&
+      !isStrong(text.slice(value.start, value.end))
+    )
+      continue;
+    if (value !== undefined && isLaw(list, i, text.slice(value.start, value.end))) continue;
+    if (value !== undefined && cue.kind === 'identity' && isTooShort(bare(list[i]!.text), text, value))
+      continue;
     if (question && value !== undefined && !givenInQuestion(list, value, cue, text)) continue;
     if (value !== undefined) {
       const at = list.findIndex((x) => x.start <= value.start && value.start < x.end);
@@ -363,18 +609,24 @@ function unnamed(t: Token): Found {
   };
 }
 
-/** A login as people write it, with nothing that names it (R-312, step 3). */
-export function pairs(list: readonly Token[]): Found[] {
+/**
+ * A login as people write it, with nothing that names it (R-312, step 3). A document writes "X / Y" of anything, so
+ * there only an address before it, or its own form, makes a value of it.
+ */
+export function pairs(list: readonly Token[], isMarked = false): Found[] {
   const found: Found[] = [];
   const take = (t: Token): void => {
     found.push(unnamed(t));
   };
   for (const [i, t] of list.entries()) {
     const next = list[i + 1];
-    if (isUnmistakable(t.text)) take(t);
+    if (isUnmistakable(t.text) && !(isMarked && isCode(t.text))) take(t);
     if (next === undefined) continue;
     // `name / value`, and `name : value` after an address.
-    if (/^[/|]$/.test(t.text) && i > 0 && isPairValue(next.text)) take(next);
+    const isPair = isMarked
+      ? isAddress(list[i - 1]?.text ?? '') && isStrong(next.text)
+      : isPairValue(next.text);
+    if (/^[/|]$/.test(t.text) && i > 0 && isPair) take(next);
     if (t.text === ':' && i > 0 && /@/.test(list[i - 1]!.text) && isOdd(next.text)) take(next);
     // An address or a name, and then a value made to be a secret.
     if (/^[\w.+-]+@[\w-]+\.[\w.]+$/.test(t.text) && isStrong(next.text)) take(next);
@@ -389,6 +641,8 @@ export function pairs(list: readonly Token[]): Found[] {
   return found;
 }
 
+/** "SystemMaxUse=2G", "scale(1→1.15)", "%2e%2e%2f": the signs of a program. */
+const isCode = (s: string): boolean => /[/\\→×–=|]|%[\da-f]{2}|&\w+;|\?\W?$/i.test(s);
 /** A name that a login can have, as far as its form goes. */
 const isName = (s: string): boolean =>
   /^[\p{L}\d._@+-]{2,64}$/u.test(s) &&
@@ -427,9 +681,14 @@ export function names(list: readonly Token[], found: readonly Found[]): Found[] 
 }
 
 /** Where one secret stands, another value that was made to be a secret is one too. */
-export function company(list: readonly Token[], found: readonly Found[]): Found[] {
+export function company(list: readonly Token[], found: readonly Found[], isMarked = false): Found[] {
   if (found.length === 0) return [];
   return list
-    .filter((t) => isStrong(t.text) && !found.some((f) => f.start < t.end && t.start < f.end))
+    .filter(
+      (t) =>
+        isStrong(t.text) &&
+        !(isMarked && isCode(t.text)) &&
+        !found.some((f) => f.start < t.end && t.start < f.end),
+    )
     .map(unnamed);
 }
