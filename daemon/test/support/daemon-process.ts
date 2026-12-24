@@ -11,10 +11,11 @@ const MAIN = join(import.meta.dirname, '..', '..', 'src', 'main.ts');
 export interface DaemonProcess {
   child: ChildProcess;
   helper: FakeHelper;
+  port: number;
   /** Every line the daemon logged so far. */
   lines(): string[];
-  /** Resolves when a line with this event was logged. */
-  logged(event: string): Promise<Record<string, unknown>>;
+  /** Resolves when a line with this event, and with these fields, was logged. */
+  logged(event: string, fields?: Record<string, unknown>): Promise<Record<string, unknown>>;
   ended: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
 }
 
@@ -23,17 +24,24 @@ export async function startDaemon(
   t: TestContext,
   o: {
     data: string;
-    port?: number;
     helper?: Omit<FakeHelperOptions, 'stream'>;
     main?: string;
     env?: NodeJS.ProcessEnv;
+    /** Without it, a free one. */
+    port?: number;
+    /** Options for the runtime. */
+    runtime?: string[];
   },
 ): Promise<DaemonProcess> {
   const port = String(o.port ?? (await freePort()));
-  const child = spawn(process.execPath, [o.main ?? MAIN, '--data', o.data, '--port', port], {
-    stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
-    env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'], ...o.env },
-  });
+  const child = spawn(
+    process.execPath,
+    [...(o.runtime ?? []), o.main ?? MAIN, '--data', o.data, '--port', port],
+    {
+      stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
+      env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'], ...o.env },
+    },
+  );
   killOnEnd(t, child);
   const helper = new FakeHelper({ fixtures: {}, ...o.helper, stream: child.stdio[3] as Duplex });
   let text = '';
@@ -47,14 +55,14 @@ export async function startDaemon(
     child.once('close', (code, signal) => resolve({ code, signal })),
   );
   return {
-    ...{ child, helper, lines, ended },
-    logged(event) {
+    ...{ child, helper, lines, ended, port: Number(port) },
+    logged(event, fields = {}) {
       return new Promise((resolve, reject) => {
         const look = (): void => {
           const found = lines()
             .filter((l) => l.startsWith('{') && l.endsWith('}'))
             .map((l) => JSON.parse(l) as Record<string, unknown>)
-            .find((l) => l['event'] === event);
+            .find((l) => Object.entries({ event, ...fields }).every(([k, v]) => l[k] === v));
           if (found === undefined) return;
           waiting.delete(look);
           resolve(found);
