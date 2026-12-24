@@ -195,7 +195,8 @@ test('migrate.tampered_or_newer: a changed migration or a newer database stops t
   assert.throws(open(shipped.slice(0, -1)), codeIs('conflict'));
   assert.ok(readFileSync(s.dir.database).equals(before));
 
-  const next = (sql: string) => [...shipped, { version: shipped.length + 1, name: 'next.sql', sql }];
+  const highest = Math.max(...shipped.map((m) => m.version));
+  const next = (sql: string) => [...shipped, { version: highest + 1, name: 'next.sql', sql }];
   assert.throws(open(next('CREATE TABLE extra (a) STRICT; SELECT * FROM nothing')));
   s.raw((db) =>
     assert.equal(db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'extra'").get(), undefined),
@@ -203,6 +204,30 @@ test('migrate.tampered_or_newer: a changed migration or a newer database stops t
   s.reopen();
   s.close();
   open(next('CREATE TABLE extra (a TEXT) STRICT'))();
+});
+
+test('migrate.any_order: a migration with a lower number still runs when its lane comes later', (t) => {
+  const s = tempStore(t);
+  s.close();
+  const shipped = shippedMigrations();
+  const highest = Math.max(...shipped.map((m) => m.version));
+  const one = (n: number): (typeof shipped)[number] => ({
+    ...{ version: highest + n, name: `lane-${n}.sql`, sql: `CREATE TABLE lane_${n} (a TEXT) STRICT` },
+  });
+  const open = (...more: number[]) => tempStore(t, { dir: s.dir, migrations: [...shipped, ...more.map(one)] });
+  open(3).close();
+  open(1, 2, 3).close();
+  const again = open(1, 2, 3);
+  again.raw((db) => {
+    const names = db.prepare("SELECT name FROM sqlite_schema WHERE name LIKE 'lane\\_%' ESCAPE '\\' ORDER BY 1");
+    assert.deepEqual(
+      names.all().map((r) => r['name']),
+      ['lane_1', 'lane_2', 'lane_3'],
+    );
+    const version = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
+    assert.equal(version?.['value'], String(highest + 3));
+  });
+  assert.throws(() => open(1, 2), codeIs('conflict'));
 });
 
 test('migrate: a file of another program or a damaged one is refused', (t) => {
