@@ -8,17 +8,22 @@ import XinuStore
 /// One object lives as long as the app, for the system allows one session of a name. A transfer that is still on its
 /// way when the app asks for the same file again is joined and not begun a second time.
 public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecked Sendable {
+  typealias Carried = (answer: WireAnswer, nonce: String)
   private struct Job {
     var body = Data()
     var share: (@Sendable (Double) -> Void)?
-    var waiter: CheckedContinuation<(answer: WireAnswer, nonce: String), any Error>?
+    var waiter: CheckedContinuation<Carried, any Error>?
+  }
+  /// How a transfer ended while nobody waited for it. A failure counts too, for someone may be about to wait.
+  private struct End {
+    let nonce: String
+    let result: Result<Carried, any Error>
   }
   private struct State {
     /// By the nonce of the try, for a new try can begin before the last word about an old one is here.
     var jobs: [String: Job] = [:]
     /// Ended while nobody waited for them, by the name of the file.
-    var ended: [String: (answer: WireAnswer, nonce: String)] = [:]
-    var settled: [CheckedContinuation<Void, Never>] = []
+    var ended: [String: End] = [:]
   }
   /// Written on each transfer, so that it is known again when the app was away.
   private struct Label: Codable {
@@ -60,8 +65,9 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
   func carry(
     _ request: URLRequest, _ file: Store.OwnFile, name: String, nonce: String,
     share: @escaping @Sendable (Double) -> Void
-  ) async throws -> (answer: WireAnswer, nonce: String) {
-    if let ended = state.withLock({ $0.ended.removeValue(forKey: name) }) { return ended }
+  ) async throws -> Carried {
+    let ended = state.withLock { $0.ended.removeValue(forKey: name) }
+    if let carried = try? ended?.result.get() { return carried }
     for old in await background?.allTasks ?? [] where old.state == .running {
       if let label = Self.label(old), label.name == name {
         return try await wait(for: old, label, share)
@@ -83,16 +89,22 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
   /// Whoever waits can go: then a transfer of the system goes on, and its end is kept for the next who asks.
   private func wait(
     for task: URLSessionTask, _ label: Label, _ share: @escaping @Sendable (Double) -> Void
-  ) async throws -> (answer: WireAnswer, nonce: String) {
+  ) async throws -> Carried {
     let staysWithoutUs = task is URLSessionUploadTask && copies != nil
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { continuation in
-        let before = state.withLock { state in
+        let (before, ended) = state.withLock { state in
+          // A transfer that was found on its way can have ended since.
+          if let end = state.ended[label.name], end.nonce == label.nonce {
+            state.ended[label.name] = nil
+            return (Job().waiter, Optional(end.result))
+          }
           let before = state.jobs[label.nonce]?.waiter
           state.jobs[label.nonce, default: Job()].share = share
           state.jobs[label.nonce]?.waiter = continuation
-          return before
+          return (before, nil)
         }
+        if let ended { return continuation.resume(with: ended) }
         before?.resume(throwing: CancellationError())
         task.resume()
         if Task.isCancelled { leave(label, task, staysWithoutUs) }
@@ -122,14 +134,6 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
 
   private func allTasks() async -> [URLSessionTask] {
     await (background?.allTasks ?? []) + plain.allTasks
-  }
-
-  /// Waits until nothing of the system's session is on its way any more.
-  public func settled() async {
-    guard await background?.allTasks.isEmpty == false else { return }
-    await withCheckedContinuation { continuation in
-      state.withLock { $0.settled.append(continuation) }
-    }
   }
 
   // MARK: Copies
@@ -180,26 +184,18 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
   ) {
     guard let label = Self.label(task) else { return }
     if let copies { try? FileManager.default.removeItem(at: copies.appending(path: label.nonce)) }
-    let answer = Result { () throws -> (answer: WireAnswer, nonce: String) in
+    let answer = Result { () throws -> Carried in
       if let error { throw (error as? URLError).map(URLSessionTransport.reason) ?? error }
       let body = state.withLock { $0.jobs[label.nonce]?.body ?? Data() }
       return (try WireAnswer(task.response, body), label.nonce)
     }
     let waiter = state.withLock { state in
       let waiter = state.jobs.removeValue(forKey: label.nonce)?.waiter
-      if waiter == nil, copies != nil, let answer = try? answer.get() {
-        state.ended[label.name] = answer
+      if waiter == nil, copies != nil {
+        state.ended[label.name] = End(nonce: label.nonce, result: answer)
       }
       return waiter
     }
     waiter?.resume(with: answer)
-    Task { [self] in
-      guard await background?.allTasks.isEmpty != false else { return }
-      let settled = state.withLock { state in
-        defer { state.settled = [] }
-        return state.settled
-      }
-      for waiter in settled { waiter.resume() }
-    }
   }
 }
