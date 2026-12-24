@@ -1,8 +1,10 @@
 import type { Json } from '@xinu/proto';
 import type { RedactEdit, RedactHit, RedactKind, Redactor } from '../ports.ts';
-import { PATTERNS, PLACEHOLDERS, SECRET_NAMES, placeholder } from './patterns.ts';
+import { KeptList, type KeptWords, type Span } from './kept.ts';
+import { reading, remembered } from './remembered.ts';
+import { PATTERNS, PLACEHOLDERS, SECRET_NAMES, STAND_IN, placeholder } from './patterns.ts';
 
-interface Found {
+export interface Found {
   start: number;
   end: number;
   kind: RedactKind;
@@ -29,19 +31,25 @@ function findAll(text: string): Found[] {
   return merged;
 }
 
+/** The parts between two stand-ins are short and often the same. */
+const findInShort = remembered(findAll);
+const SHORT = 200;
+
 /** How often what is left of a text is searched again. More only happens in text made for it, which goes as a whole. */
 const ROUNDS = 8;
 
 /**
  * Finds every secret, by its place in `text`. A placeholder parts the text for good: what stands on its two sides is
  * read apart, until no part holds anything to find. So the parts that stay are the parts of the output, and cleaning
- * the output again finds nothing.
+ * the output again finds nothing. A stand-in of the vault parts it too, and the words in it are read as a part.
  */
-function secretsIn(text: string): Found[] {
+export const secretsIn = (text: string): Found[] => reading(() => search(text));
+function search(text: string): Found[] {
   const found: Found[] = [];
-  const search = (start: number, end: number, round: number): void => {
+  const look = (start: number, end: number, round: number): void => {
     if (start === end) return;
-    const here = findAll(text.slice(start, end)).map((f) => ({
+    const part = text.slice(start, end);
+    const here = (part.length <= SHORT ? findInShort : findAll)(part).map((f) => ({
       ...f,
       ...{ start: start + f.start, end: start + f.end },
     }));
@@ -50,29 +58,54 @@ function secretsIn(text: string): Found[] {
     if (round === ROUNDS) return void found.push({ start, end, kind: first.kind });
     let at = start;
     for (const f of here) {
-      search(at, f.start, round + 1);
+      look(at, f.start, round + 1);
       found.push(f);
       at = f.end;
     }
-    search(at, end, round + 1);
+    look(at, end, round + 1);
   };
   let at = 0;
-  for (const m of text.matchAll(PLACEHOLDERS)) {
-    search(at, m.index, 1);
-    at = m.index + m[0].length;
+  for (const [start, end] of borders(text)) {
+    look(at, start, 1);
+    at = end;
   }
-  search(at, text.length, 1);
+  look(at, text.length, 1);
   return found;
+}
+
+/** Where a placeholder stands, and the two ends of each stand-in. */
+function borders(text: string): [start: number, end: number][] {
+  const found = [...text.matchAll(PLACEHOLDERS)].map((m): [number, number] => [
+    m.index,
+    m.index + m[0].length,
+  ]);
+  for (const m of text.matchAll(STAND_IN)) {
+    const inner = m.index + m[0].length;
+    const end = text.indexOf(']', inner);
+    found.push([m.index, inner], [end, end + 1]);
+  }
+  return found.sort((a, b) => a[0] - b[0]);
 }
 
 /** Finds secrets by their form. The same input always gives the same output, and its output holds nothing to find. */
 export class PatternRedactor implements Redactor {
+  readonly #kept = new KeptList();
+
+  /** The owner has said that these words are no secret. What it gives back takes the word back (L80, rule 14). */
+  keep(words: KeptWords): () => void {
+    return this.#kept.add(words);
+  }
+  isKept(text: string, at: Span, thread?: string): boolean {
+    return this.#kept.has(text, at, thread);
+  }
+
   redact(text: string): { text: string; hits: RedactHit[]; edits: RedactEdit[] } {
     const counts = new Map<RedactKind, number>();
     const edits: RedactEdit[] = [];
     let out = '';
     let at = 0;
     for (const { start, end, kind } of secretsIn(text)) {
+      if (this.isKept(text, { start, end })) continue;
       const put = placeholder(kind);
       out += text.slice(at, start) + put;
       at = end;
@@ -108,8 +141,10 @@ export class PatternRedactor implements Redactor {
           const { kind, accept, numbers } = known;
           // A value is judged by what is left of it, so that it gets the same verdict once it is clean.
           const isSecret = (v: string): boolean => {
-            const left = v.replace(PLACEHOLDERS, ' ');
-            return left.trim() !== '' && accept?.(left) !== false;
+            const left = v.replace(PLACEHOLDERS, ' ').replace(/\[vault: [^\][\n]{0,400}\]/g, ' ');
+            return (
+              left.trim() !== '' && accept?.(left) !== false && !this.isKept(v, { start: 0, end: v.length })
+            );
           };
           const hide = (v: Json): Json => {
             if (Array.isArray(v)) return v.map(hide);

@@ -12,6 +12,7 @@ import { putAction, putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
 import { paired } from '../support/paired.ts';
 import { type ScriptedDevice, until } from '../support/scripted-client.ts';
+import { vaultLab } from '../support/vault-lab.ts';
 
 /** All that a request can change, but the stored answers. */
 const effects = (g: FakeGateway): unknown => [
@@ -25,6 +26,9 @@ const effects = (g: FakeGateway): unknown => [
     'approval_keys',
     'push_tokens',
     'audit_log',
+    'vault_items',
+    'vault_versions',
+    'vault_takes',
   ].map((table) => g.rows(`SELECT * FROM ${table}`)),
   // The engine may be told twice, since only a change in the database makes it do anything.
   [...new Set(g.engine.told)],
@@ -43,12 +47,13 @@ const everything = (g: FakeGateway): string =>
 
 test('ops.idempotent: every mutation, twice at once and again after a restart, has one effect and one answer', async (t) => {
   const secrets: string[] = [];
-  const { g, phone, add } = await paired(t, {
+  const x = await vaultLab(t, {
     wire(h) {
       h.provide('notify', { cardAgain: (id) => Promise.resolve([{ deviceId: id, at: 1 }]) });
       h.provide('secretCarrier', { put: (name) => (secrets.push(name), Promise.resolve()) });
     },
   });
+  const { g, phone, add } = x;
   const mac = await add('mac');
   const thread = g.thread();
   const text = (s: string): JsonObject => ({ blocks: [{ type: 'text', text: s, inputKind: 'typed' }] });
@@ -94,6 +99,17 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
       return [`/devices/${other.id}/drop-approval`, { keyId: other.approve?.keyId ?? '' }, other];
     },
     'POST /devices/{id}/revoke': async () => [`/devices/${(await add('cli')).id}/revoke`, {}],
+    'POST /vault/save': () =>
+      Promise.resolve(['/vault/save', { message: { threadId: g.thread(), ...text('under the blue pot') } }]),
+    'POST /vault/items/{id}/put-back': async () => {
+      const { messageId } = await x.say(g.thread(), 'the door code is 4471');
+      return [`/vault/items/${x.items().find((i) => i.kind === 'code')?.id}/put-back`, { messageId }];
+    },
+    'POST /vault/items/{id}/forget': async () => {
+      await x.say(g.thread(), 'the alarm code is 9082');
+      const item = x.items().find((i) => i.kind === 'code' && i.state !== 'removed');
+      return [`/vault/items/${item?.id}/forget`, {}];
+    },
   };
   const mounted = (Object.keys(ROUTES) as RouteId[]).filter(
     (id) => ROUTES[id].mutation && !ROUTES[id].transient && routes.get(id) !== undefined,

@@ -29,10 +29,13 @@ export async function startDaemon(
     helper?: Omit<FakeHelperOptions, 'stream'>;
     main?: string;
     env?: NodeJS.ProcessEnv;
+    /** Options for the runtime. */
+    runtime?: string[];
   },
 ): Promise<DaemonProcess> {
   const port = o.port ?? (await freePort());
-  const args = ['--import', VENDOR_HERE, o.main ?? MAIN, '--data', o.data, '--port', String(port)];
+  const runtime = ['--import', VENDOR_HERE, ...(o.runtime ?? [])];
+  const args = [...runtime, o.main ?? MAIN, '--data', o.data, '--port', String(port)];
   const child = spawn(process.execPath, args, {
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
     env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'], ...o.env },
