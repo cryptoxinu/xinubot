@@ -9,3 +9,11 @@ DROP TRIGGER prices_no_update;
 CREATE TRIGGER prices_no_update BEFORE UPDATE OF provider, model, version, source, input_micro_per_m, cached_micro_per_m,
   cache_write_micro_per_m, output_micro_per_m, unit_prices, tiers, valid_from, created_at, endpoint ON prices
 BEGIN SELECT RAISE (ABORT, 'a price is replaced by a new version'); END;
+-- An UPDATE that names the hidden row number names no column, so no list of columns sees it. In the two logs that number is
+-- `seq` and `n`.
+CREATE TRIGGER prices_no_move BEFORE UPDATE ON prices WHEN NEW.rowid IS NOT OLD.rowid
+BEGIN SELECT RAISE (ABORT, 'a price is replaced by a new version'); END;
+CREATE TRIGGER events_no_move BEFORE UPDATE ON events WHEN NEW.rowid IS NOT OLD.rowid
+BEGIN SELECT RAISE (ABORT, 'events is append-only'); END;
+CREATE TRIGGER audit_log_no_move BEFORE UPDATE ON audit_log WHEN NEW.rowid IS NOT OLD.rowid
+BEGIN SELECT RAISE (ABORT, 'audit_log is append-only'); END;
