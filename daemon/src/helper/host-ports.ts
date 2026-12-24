@@ -199,8 +199,11 @@ export function helperModule(o: {
         },
       };
       const hostStatus: HostStatus = { serving: (p) => void (port = p), health: () => health };
+      const others: (() => HealthComponent[])[] = [];
       const healthParts: HealthParts = {
+        also: (rows) => void others.push(rows),
         components: () => [
+          ...others.flatMap((rows) => rows()),
           ...hostComponents(health),
           ...dates.read().notKnown.map((name) => ({ component: `dates.${name}`, state: 'not_known' })),
         ],

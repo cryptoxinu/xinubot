@@ -84,6 +84,13 @@ export function backupModule(o: { dir: DataDir }): DaemonModule {
           return at === null ? [] : [{ kind: 'restore_drill', name: 'Recovery drill', at, action }];
         }),
       );
+      h.extend('healthParts', (health) =>
+        health.also(() => [
+          { component: 'backup', state: backups.state() },
+          { component: 'ledger', state: h.optional('ledgerCopy')?.state() ?? 'ok' },
+          { component: 'restore_test', state: backups.testState() },
+        ]),
+      );
       h.extend('hostAnswers', (host) => answerHost(host, backups, lossList));
       mountBackup(backups);
       // Each job only begins its work: the jobs of the daemon run one after the other, and none waits for a disk.

@@ -37,6 +37,8 @@ export interface BackupsParts {
 export class Backups {
   readonly #p: BackupsParts;
   readonly #said: Said;
+  /** The last test of this start. */
+  #testFailed = false;
   /** How the last try went; null: well, or none since the start. */
   #last: string | null = null;
   #superseded = false;
@@ -147,7 +149,13 @@ export class Backups {
   beginTest(set?: string): void {
     this.#later(this.test(set));
   }
+  testState(): 'ok' | 'never' | 'failed' | 'drill_due' {
+    if (this.#testFailed) return 'failed';
+    if (this.#p.store().readTx((r) => lastTested(r)) === null) return 'never';
+    return this.#drillLate() ? 'drill_due' : 'ok';
+  }
   #tested(ok: boolean, why: string): void {
+    this.#testFailed = !ok;
     this.#said.say('restore_test', ok ? 'ok' : 'failed', ...(ok ? [] : [why]));
     if (ok) return;
     const { store, clock } = this.#p;

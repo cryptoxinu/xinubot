@@ -123,13 +123,15 @@ export function mountReads(p: Parts): void {
   mount<RouteInput, HealthAnswer>('GET /health', {
     handle() {
       const parts = p.owners.now('healthParts');
+      const own = parts?.components() ?? [];
       const modules = h()
         .health()
+        .filter((m) => m.state !== 'ready' || !own.some((c) => c.component === m.module))
         .map(({ module, state, reason }) => ({
           ...{ component: module, state },
           ...(reason === undefined ? {} : { detail: reason }),
         }));
-      return ok({ components: [...modules, ...(parts?.components() ?? [])], dates: parts?.dates() ?? [] });
+      return ok({ components: [...modules, ...own], dates: parts?.dates() ?? [] });
     },
   });
 

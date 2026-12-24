@@ -190,8 +190,10 @@ export interface HostStatus {
   /** The last health of Xinu Host; null while it could not be asked. */
   health(): HealthResult | null;
 }
-/** L08: what only the helper knows, for `GET /health`. */
+/** L08: what only the helper knows, for `GET /health`, and what the other parts say of themselves. */
 export interface HealthParts {
+  /** Rows of another part, read at each question. One with the name of a module stands for that module once it is ready. */
+  also(rows: () => HealthComponent[]): void;
   components(): HealthComponent[];
   dates(): DateRow[];
 }

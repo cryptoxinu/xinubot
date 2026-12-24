@@ -109,6 +109,7 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
       });
       h.provide('restoreService', tests);
       h.provide('lightTest', tests.light);
+      h.extend('healthParts', (health) => health.also(() => [{ component: 'restore', state: state() }]));
       h.extend('hostAnswers', (x) =>
         x.handle('daemon.restore_status', () => statusOf(files, state()) as unknown as Json),
       );
