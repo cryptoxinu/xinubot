@@ -40,10 +40,14 @@ test('sync.daemon_ms: a change of one device is with the other in a second, whil
   await w.phone.connect();
   await w.mac.connect();
   const cards: string[] = [];
+  const threadOf = new Map<string, string>();
   for (let i = 0; i < 2 * CARDS; i++) {
-    const { runId } = await w.phone.send(await w.thread(), 'ask me');
+    const thread = await w.thread();
+    const { runId } = await w.phone.send(thread, 'ask me');
     await w.runIs(runId as string, 'needs_owner');
-    cards.push(String((await w.one('SELECT id FROM cards WHERE run_id = ?', runId as string))['id']));
+    const card = String((await w.one('SELECT id FROM cards WHERE run_id = ?', runId as string))['id']);
+    cards.push(card);
+    threadOf.set(card, thread);
   }
   for (let i = 0; i < STREAMS; i++) await w.phone.send(await w.thread(), 'stream');
   await w.sees('three threads stream', async () => {
@@ -52,30 +56,57 @@ test('sync.daemon_ms: a change of one device is with the other in a second, whil
   });
 
   const from = [w.phone, w.mac].map((d) => d.frames().length);
-  const change = async (d: ScriptedDevice, mine: string[]): Promise<void> => {
+  const change = async (d: ScriptedDevice, mine: string[]): Promise<Made> => {
     const talk = await w.thread(d);
+    const made: Made = { threads: new Set([talk]), states: [] };
+    for (const card of mine) made.threads.add(threadOf.get(card) ?? assert.fail(card));
+    const put = async (key: string, value: JsonObject): Promise<void> => {
+      const { rev } = await d.putState(key, value);
+      made.states.push({ key, rev: Number(rev) });
+    };
     let { seq } = await d.send(talk, 'the first');
     for (let i = 0; i < CHANGES - 1; i++) {
       const card = i % 20 === 7 ? mine.pop() : undefined;
       if (card !== undefined) await d.answer(card, { option: 'Yes' });
       else if (i % 10 === 3) ({ seq } = await d.send(talk, `message ${i}`));
-      else if (i % 10 === 5) await d.putState(`read:${talk}`, { seq: Number(seq) });
-      else if (i % 10 === 9) await d.putState('roster', { sections: [], pinned: [], hidden: [] }).catch(late);
-      else await d.putState(`unsent:${talk}`, unsent(`word ${i}`));
+      else if (i % 10 === 5) await put(`read:${talk}`, { seq: Number(seq) });
+      else if (i % 10 === 9) await put('roster', { sections: [], pinned: [], hidden: [] }).catch(late);
+      else await put(`unsent:${talk}`, unsent(`word ${i}`));
     }
+    return made;
   };
-  await Promise.all([change(w.phone, cards.slice(0, CARDS)), change(w.mac, cards.slice(CARDS))]);
+  const [byPhone, byMac] = await Promise.all([
+    change(w.phone, cards.slice(0, CARDS)),
+    change(w.mac, cards.slice(CARDS)),
+  ]);
   const running = await w.one("SELECT count(*) AS n FROM runs WHERE state = 'running'");
   assert.ok(Number(running['n']) >= STREAMS, 'they stream until the last change');
   const head = Number((await w.one('SELECT max(seq) AS n FROM events'))['n']);
   await w.sees('both have all', () => w.phone.cursor >= head && w.mac.cursor >= head);
 
-  const waits = [w.phone, w.mac]
-    .flatMap((d, i) => d.frames().slice(from[i]))
-    .filter(({ frame }) => typeof frame['at'] === 'number' && frame['type'] !== 'message.delta')
-    .map(({ at, frame }) => at - Number(frame['at']))
-    .sort((a, b) => a - b);
-  assert.ok(waits.length >= 2 * CHANGES, String(waits.length));
+  // What a device has done itself says nothing of how fast the other one hears of it.
+  const waitsOf = async (name: string, d: ScriptedDevice, by: Made, start = 0): Promise<number[]> => {
+    const newest = (): Map<string, number> =>
+      new Map(statesIn(d.frames('state.changed')).map((s) => [s.key, s.rev]));
+    // One that a newer one of the same key overtook need not come, and the newest has to.
+    const hasAll = (): boolean => by.states.every((s) => (newest().get(s.key) ?? 0) >= s.rev);
+    await w.sees('the last states', hasAll).catch(() => assert.fail(`${name} has not heard of each state`));
+    const keys = new Set(by.states.map((s) => s.key));
+    const revs = new Set(by.states.map((s) => `${s.key} ${s.rev}`));
+    const theirs = d.frames().slice(start);
+    const states = theirs.filter((f) => statesIn([f]).some((s) => revs.has(`${s.key} ${s.rev}`)));
+    const events = theirs.filter(
+      ({ frame }) => frame['type'] !== 'message.delta' && by.threads.has(frame['threadId'] as string),
+    );
+    assert.ok(states.length >= keys.size && events.length >= CHANGES / 10, `${name}: ${events.length}`);
+    return [...states, ...events].map(({ at, frame }) => at - Number(frame['at']));
+  };
+  const heard = [
+    ...(await waitsOf('the Phone', w.phone, byMac, from[0])),
+    ...(await waitsOf('the Mac', w.mac, byPhone, from[1])),
+  ];
+  const waits = heard.sort((a, b) => a - b);
+  assert.ok(waits.length >= CHANGES, String(waits.length));
   const p95 = waits[Math.ceil(waits.length * 0.95) - 1] ?? Infinity;
   sayMetric(t, 'sync.daemon_ms', p95, waits.length);
   // The provider still has much to say, and nobody waits for it.
@@ -86,6 +117,15 @@ test('sync.daemon_ms: a change of one device is with the other in a second, whil
   }
   assert.ok(p95 <= 1000, String(p95));
 });
+/** What a device changed: threads that only it wrote in, and states with the number that each got. */
+interface Made {
+  threads: Set<string>;
+  states: { key: string; rev: number }[];
+}
+const statesIn = (frames: readonly { frame: JsonObject }[]): { key: string; rev: number }[] =>
+  frames.flatMap(({ frame }) =>
+    frame['type'] === 'state.changed' ? [frame['payload'] as { key: string; rev: number }] : [],
+  );
 /** Both change the one order of the roster, so one of them may come second. */
 const late = (e: unknown): void => {
   if ((e as { code?: string }).code !== 'conflict') throw e;
