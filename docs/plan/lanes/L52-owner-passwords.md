@@ -34,7 +34,7 @@ Only these. Do not load the rest of the plan.
 - `04-security.md` section 3.4, SEC-046 to SEC-056, SEC-239 to SEC-243; ST-124 to ST-126; accepted risks 14 and 30
 - `07-contracts.md` section 13 (the names of L18 and of this lane)
 - `06-verification.md` section 4.7 ("Credentials") and journey S21
-- "Interfaces" of L18 as amended at the head of its brief (`cred.stage_*`, `site_fill`, the fill, the
+- "Interfaces" of L18, revised as a whole under R-490 to R-493 (`cred.stage_*`, `site_fill`, the fill, the
   hold), L17 (the `sign_in` card), L54 (the cover of a tab), L09b and L08 (secure entry), L35a
 - `spike-results/E12.md`
 
@@ -48,7 +48,8 @@ Only these. Do not load the rest of the plan.
 
 | Do not add | Owner |
 |---|---|
-| Staging in the helper, the release against a signature, the fill into the page, the hold | L18a and L18b, as amended |
+| Staging in the helper, the release of a stage against a signature, the fill into the page, the hold, a typed code | L18a |
+| The use of a kept login under the owner's choice | L82a |
 | Keeping anything: kinds of items, how they get in, encryption, which bot may use one, showing one after Face ID, any limit on number or kind | The vault (R-310 onward, lanes L80 to L84). This lane has no store |
 | Any reading of Apple Passwords, a keychain or another app's store; a script; a private call; an exported file | nobody |
 | Apple's extension in the bot's Chrome; a shared group with a second Apple Account | nobody (D61) |
@@ -184,7 +185,7 @@ apps/shared/Packages/XinuFeatures/Tests/PasswordsTests/
 | SEC-240 | Rules 5, 7 and 12; `once.dropped`, `keep.all_or_nothing`. |
 | SEC-241 | Rules 9 to 11 and 20 to 25; `keep.on_by_itself`, `keep.any_login`, `bring.*`. |
 | SEC-242 | Rule 16. |
-| SEC-243 | Rule 17; L18b's tests of R-195. |
+| SEC-243 | Rule 17; `origin.*` of L18a and `always.origin` of L82a. |
 
 ## Audit notes
 

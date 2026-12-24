@@ -5952,3 +5952,91 @@ Vacuums with Matter: https://www.matteralpha.com/explainer/best-matter-compatibl
 for Hue, Sonos, LIFX, Nanoleaf, WLED, ESPHome, Tasmota, Tuya, Ring, Lutron and MQTT rest on what their makers and
 projects document and were not read again that day; `makers.json` carries the day each row was checked, and the
 builder of L92d reads each maker's page before the row ships.
+
+## 30. The next lanes, read against what is built
+
+On 2026-12-24 the briefs of the lanes that open next were read once more: each against the code that is merged
+or about to be, each against its neighbours, and all of them against what the owner asked for in `01-product.md`.
+Where two briefs said different things, or a brief relied on something nobody builds, a rule here settles it. The
+briefs named are changed in the same commits (`CHANGES.md`, entries 550 onward). Nothing here adds a screen with
+fields to fill, a question that code can answer, a word to learn, or work that runs while nothing happened.
+
+**R-490. A kept login has one owner for each part.** The brief of L18 gave out a kept login on "Ask me", and its
+second slice the one on "Always"; the brief of L82 did both as well, through `vault.release`, and needed L18a
+before it. Two lanes held the same rule, and each waited for the other.
+
+| Part | Lane |
+|---|---|
+| The sheet with the system's picker, "Keep it", the repair card | L52a |
+| The masked field in the view | L54 |
+| The stage of one fill, the body `site_fill`, the one module of the daemon that types a value into a page, the cover of the tab, the recorded flow, the hand-over of a stage to the vault | L18a |
+| The item, its envelope, the owner's choice for it, its screens | L80, L81 |
+| Every release of something kept, under "Never", "Ask me" and "Always"; the place, the bot, where the run comes from; the card; a job's `items[]`; the log; the notice after a burst | L82a |
+| A code that is computed or read | L18b |
+
+1. `cred.release_for_fill` gives out a stage and nothing that is kept. L18 has no rule about a choice.
+2. L82a hands the fill of L18a a value through `registerKeptRelease` and nothing else; the fill types it under its
+   own rules, the recorded flow included where nobody is present.
+3. A stage is sealed inside the helper (`cred.stage_keep`): the value does not come back to the daemon to be
+   kept. The vault's module writes the rows through `VaultPort.keep`.
+4. The sentence "until L18b has passed its audit, 'Always' is treated as 'Ask me'" goes. "Always" holds from the
+   day L82a has passed its audit, as that lane's gate shows it to the owner.
+5. Between the two merges a kept login is kept and no bot uses it: the sign-in card offers the sheet and the
+   view, as for a login that is not kept. Nothing is refused with a word the owner has to look up.
+6. Needs: L18a needs L17 and L80a. L18b needs L18a, L82a, L20b and L23. L82a is as it was.
+
+**R-491. Where a run comes from is the engine's fact, and one function writes it.** R-195 and R-316 let "Always"
+depend on `runs.origin`. L82a reads it and "adds no writer", the contracts gave the writer to L18b, which comes
+later, and L89d reads it earlier than either (its rule 65). The merged engine has `runs.source` and no origin.
+
+1. `runs.origin` is a column that is never empty: `owner`, `job_fired`, `other`. `originOf(cause, parent)` in
+   `daemon/src/engine/origin.ts` is its one writer, in the transaction that makes the run.
+2. Whoever starts a run names its cause from a closed list: the owner's message or tap; a time the owner set; a
+   thing of the owner's own that changed; a step of a system; the bot's own work that the owner switched on; a
+   mail, a message or a call of another person that fires a job of the owner's; such an event that starts a run
+   by itself; a guest. The first five give `owner`, the sixth `job_fired`, everything else and a start that names
+   no cause `other`.
+3. A child has the origin of its parent whatever it names. A run keeps its origin through a compaction, a crash,
+   a hand-over and a new leg.
+4. A trigger kind says who fires it when it is registered: a time, the owner, or others. One that does not say
+   is fired by others, and so is every kind whose event is a mail, a message, a call or a request from outside.
+5. It is built as the first pull request of L18a and merged by itself. A lane that opens before it is merged
+   reads the fact through the same function with a scripted value; none of them writes it.
+6. A run from the command line has the origin its cause gives it; that it asks under "Always" is its mode
+   (R-264), not its origin.
+
+**R-492. A code for a sign-in: typed once, then read where code found it.** R-194 let a code be read "from the one
+mailbox or chat the owner named for that account on a sheet of its own". The brief made that a sheet in Settings
+with a site, a bot, a number of uses a day, an end and a sender to type: a form, for a thing the owner should
+never have to think about.
+
+1. The first time a site asks for a code, the owner types it on the card. It travels as a login does, through a
+   stage, and needs no second Face ID.
+2. When that sign-in worked, code looks in the mail and chat accounts of the same space for the code that was
+   typed, among messages that arrived since the sign-in began, with the authority of that sign-in. Exactly one
+   match gives a mailbox and an exact sender. Nothing of the message is kept.
+3. The card that says "Signed in" then carries one line, "Next time, read the code from [sender] in [mailbox]".
+   It opens a step that says what is read: that sender's messages only, only while a sign-in to this site waits
+   for a code, only the code. One Face ID signs it (`code_source`). "Not now" ends the offer.
+4. Nothing else offers it: no bot, page, mail or tool, and no run that somebody else started. A sentence of the
+   owner's in a chat opens the same step. There is no page in Settings; the account's row shows the source in
+   one line, with "Stop".
+5. A seed that the vault holds for a login is used before any of this, and never leaves the helper: the helper
+   computes the code.
+6. Read or computed, a code goes to the fill and to nothing else: no model, log, event or card holds it, and a
+   link beside it is never followed. SEC-056 is amended by point 2: for that one comparison the accounts of the
+   space are asked, under the sign-in's authority; ever after, only the signed source.
+
+**R-493. What goes from the credential broker.** Each was a guard for a store the broker no longer has, or a
+question to the owner that the vault's three choices answer.
+
+| Gone | In its place |
+|---|---|
+| Three tiers, `accounts.tier`, the switches `cred.tier1` and `cred.tier2`, "ships switched off" | The owner's choice for the item; the audit of each slice |
+| A class of login (`category`), the list of origins the helper refuses, `category_refused` | Nothing: R-316 bars no kind |
+| The form for a site with label, origin, class, user name and password | The sheet (L52a), the view (L54), or a sentence in the chat, which the vault takes in (L80) |
+| `formOrigins`, added one by one by the owner | A form that sends elsewhere is not filled; the owner signs in by hand and the session is reused |
+| The sheet in Settings that enrols one account, its uses a day and its end; the limit of 4 uses and of 10 attempts a day; the notice after each use | R-492; the use log and the one notice after a burst (L82a); one refusal stops the account |
+| `cred.account_list`, `cred.vault_sync` | Nothing: which account has a login is a row of the vault |
+| Two refusals before an account stops | One (R-195, point 6) |
+| A signed acceptance of risk 14 | One sentence on the first sheet that fills or keeps (L52a) and on the first card (L82a) |

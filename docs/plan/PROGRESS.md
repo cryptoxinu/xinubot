@@ -160,10 +160,10 @@ E16 must be `done` before L54, and E12 before L52a. L54 and L17 are built and ga
 | L54 | The view of a bot's computer | todo | | | | | |  | | First in the phase, built and gated together with L17. Moves to Phase 3 with it if the E5 condition holds |
 | L17 | Browser service | todo | | | | | | | | Moves to Phase 3 if the E5 condition holds. The browser is the first computer of the view; this lane builds no view of its own |
 | L89d | Tasks: sites | todo | | | | | | | | After L17. Built on the fake sites. A site whose terms forbid automated use stays by hand until question 56 of `01-product.md` is answered (R-387) |
-| L18a | Credential broker: a signed fill and "Ask me" | todo | | | | | | | | Ships only after its audit. Its brief is revised as a whole before it opens; a kept login lies in the vault (R-194, R-195) |
+| L18a | Credential broker: the stage, a signed fill, keeping | todo | | | | | | | | Brief revised as a whole (R-490 to R-493). Opens with a pull request of its own for `runs.origin`. Gives out a stage only; what is kept is released by L82a |
 | E12 | The system's doors to Apple Passwords | todo | | | | | | n/a | | Phase 4 prerequisite: must be `done` before L52a. Needs the owner for 30 minutes with an iPhone and a Mac, and logins made for the test |
 | L52a | The owner's passwords: fill, keep, repair | todo | | | | | | | | No file is ever read. Keeping needs the vault's lane that takes an item in |
-| L18b | Credential broker: a login on "Always", and codes | todo | | | | | | | | Ships only after its own audit; until then "Always" is treated as "Ask me" |
+| L18b | Credential broker: codes read for a sign-in | todo | | | | | | | | After L82a. No sheet in Settings: the source is offered once on the card of a sign-in (R-492) |
 | L52b | The owner's passwords: bring several over | todo | | | | | |  | | Built only if E12 showed that only the chosen entries arrive; otherwise `dropped` |
 | L51a | Documents: compose to PDF | todo | | | | | |  | | After L45b and L50a. Starts with one contract taken through every step |
 | L43a | Money: views | todo | | | | | | | | A provider spike first |
@@ -250,7 +250,7 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 | 9 | Nothing to sign apart: accepted risk 14 (`04-security.md`, section 6), that a password passes through the daemon while it is typed into a page, is one sentence on the first sheet that fills or keeps a login (R-194) | L18a, L52a |
 | 10 | For each of the container tier and the vendor runtimes: a real task that failed without it | L31, E2, L32 |
 | 11 | A person's reading of each vendor's current terms, with the date | E2, L32 |
-| 12 | For each kept login the owner wants used without asking: the choice "Always" in the vault (R-195). A mailbox or chat as the source of an account's codes is named on a sheet of its own | L18b, the vault |
+| 12 | For each kept login the owner wants used without asking: the choice "Always", set in passing on the card that asks (R-195, R-316). For an account's codes: one Face ID on the line "Next time, read the code from ...", which the card of a sign-in shows once (R-492). No sheet to fill in | L82a, L18b |
 | 13 | A review of 30 drafts on the phone, five for each of six audiences, once at each of two gates. For channels not connected yet, pasted samples are needed first | The Phase 2 gate and the Phase 3 gate |
 | 14 | Which outside services come first in the directory, and a real sign-in to each | L36b |
 | 15 | The first evening, done once with a watch | The Phase 2 gate |
