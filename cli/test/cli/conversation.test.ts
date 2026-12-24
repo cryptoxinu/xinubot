@@ -4,7 +4,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { FakeClock } from '../../../daemon/test/support/fake-clock.ts';
 import { until } from '../../../daemon/test/support/scripted-client.ts';
-import { inTwoHalves, shipped } from '../../../daemon/test/support/shipped.ts';
+import { inTwoHalves, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
 import { factsOf, fakeTool } from '../../../daemon/test/support/tool-start.ts';
 import { Xinu } from '../support/xinu.ts';
 
@@ -57,7 +57,7 @@ test('cli.conversation: asks, gets a yes from the phone, loses the way in the mi
   );
   const modelClock = new FakeClock();
   const way = new Way();
-  const d = await shipped(
+  const d = await wholeDaemon(
     t,
     [
       {

@@ -11,12 +11,12 @@ export interface Whole {
 }
 
 /**
- * The spans of a text that may be cut. What the owner typed or spoke is in none of them, and neither is the line that
- * names a file.
+ * The spans of a text that may be cut. What the owner typed or spoke is in none of them, and neither are their rules for
+ * a job and the line that names a file.
  */
 function cuttable(p: Part, text: string): readonly Span[] {
   if (p.kind === 'owner') return p.strange ?? [];
-  return p.kind === 'file' ? [] : [{ start: 0, end: text.length }];
+  return p.kind === 'file' || p.kind === 'rules' ? [] : [{ start: 0, end: text.length }];
 }
 
 /** Of what is left of a text, the part that its beginning gets. */

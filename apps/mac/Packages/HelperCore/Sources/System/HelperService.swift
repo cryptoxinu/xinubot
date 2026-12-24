@@ -1,0 +1,311 @@
+import Foundation
+import Synchronization
+import XinuProtocol
+
+/// The operations of one namespace. The lane that owns it registers one.
+public protocol NamespaceHandling: Sendable {
+  func handle(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue
+}
+
+/// Everything the helper is made of. The app makes one; each channel gets a session of it.
+public final class HelperService: Sendable {
+  public struct Parts: Sendable {
+    public var state: StateBox
+    public var secrets: Secrets
+    public var mac: any MacFacts
+    public var sleep: any SleepBlocking
+    public var notices: any Notifying
+    public var prompts: any OwnerPrompts
+    public var permissions: any Permissions
+    public var clock: any HostClock
+    public var appVersion: String
+    /// The last posture, and the dates only this Mac can read. Neither may show a prompt.
+    public var posture: @Sendable () -> [PostureCheck]
+    public var dates: @Sendable () -> [DateRow]
+    public var wantsEnclave: Bool
+    public var handlers: [String: any NamespaceHandling]
+
+    public init(
+      state: StateBox, secrets: Secrets, mac: any MacFacts, sleep: any SleepBlocking,
+      notices: any Notifying, prompts: any OwnerPrompts, permissions: any Permissions,
+      clock: any HostClock, appVersion: String, posture: @escaping @Sendable () -> [PostureCheck],
+      dates: @escaping @Sendable () -> [DateRow], wantsEnclave: Bool,
+      handlers: [String: any NamespaceHandling] = [:]
+    ) {
+      self.state = state
+      self.secrets = secrets
+      self.mac = mac
+      self.sleep = sleep
+      self.notices = notices
+      self.prompts = prompts
+      self.permissions = permissions
+      self.clock = clock
+      self.appVersion = appVersion
+      self.posture = posture
+      self.dates = dates
+      self.wantsEnclave = wantsEnclave
+      self.handlers = handlers
+    }
+  }
+
+  /// How long the daemon has to say its epoch before a signed action.
+  static let epochPatience: Double = 5
+
+  let parts: Parts
+  /// The epoch that the daemon which runs now has named. Nil before that.
+  private let namedEpoch = Mutex<Int?>(nil)
+  public var secrets: Secrets { parts.secrets }
+  public let switches: Switches
+  public let pairing: PairingDesk
+  public let offers: OfferDesk
+  public let enrolment: Enrolment
+
+  public init(_ given: Parts) {
+    let mac = given.mac
+    let isLocked: @Sendable () -> Bool = { mac.session().locked }
+    var parts = given
+    parts.prompts = UnlockedPrompts(inner: given.prompts, clock: given.clock, isLocked: isLocked)
+    self.parts = parts
+    switches = Switches(
+      state: parts.state, permissions: parts.permissions, prompts: parts.prompts)
+    enrolment = Enrolment(state: parts.state)
+    pairing = PairingDesk(
+      state: parts.state, secrets: parts.secrets, prompts: parts.prompts, clock: parts.clock,
+      wantsEnclave: parts.wantsEnclave, isLocked: isLocked)
+    offers = OfferDesk(
+      state: parts.state, secrets: parts.secrets, prompts: parts.prompts, clock: parts.clock,
+      isLocked: isLocked)
+  }
+
+  /// What the daemon says its epoch is. It never changes the one that is stored here.
+  public func noteEpoch(_ epoch: Int?) { namedEpoch.withLock { $0 = epoch } }
+
+  /// The daemon has named another epoch than the one this Mac holds, and Health says so. Before the first pairing this Mac
+  /// holds none, which is no fault, but no signed action runs then either.
+  public var isEpochForeign: Bool {
+    guard let named = namedEpoch.withLock({ $0 }), let own = parts.state.now.epoch else {
+      return false
+    }
+    return named != own
+  }
+
+  /// Throws `stale_epoch` unless both have one and it is the same. A daemon that was not asked yet is asked now.
+  func needEpoch(_ daemon: any DaemonCalling) async throws {
+    if namedEpoch.withLock({ $0 }) == nil {
+      let status: DaemonStatus = try await within(seconds: Self.epochPatience, parts.clock) {
+        try await daemon.call(.daemonStatus, Nothing())
+      }
+      noteEpoch(status.epoch)
+    }
+    guard let own = parts.state.now.epoch, namedEpoch.withLock({ $0 }) == own else {
+      throw AuthorityVerifier.stale
+    }
+  }
+
+  /// Serves a channel to its end, and says why it ended.
+  /// `greeted` is called once the daemon has said which version it speaks; from then on it can be asked.
+  public func serve(
+    _ channel: LineChannel, greeted: @escaping @Sendable (RpcPeer) -> Void = { _ in }
+  ) async -> LineChannel.End {
+    let session = HelperSession(self, greeted)
+    let peer = RpcPeer(channel: channel, clock: parts.clock) { method, params in
+      try await session.answer(method, params)
+    }
+    session.meet(peer)
+    noteEpoch(nil)
+    let end = await peer.run()
+    session.end()
+    noteEpoch(nil)
+    await pairing.lost(peer)
+    await offers.lost(peer)
+    return end
+  }
+}
+
+/// One channel: what it was greeted with, and what it holds.
+final class HelperSession: Sendable {
+  private struct Now {
+    var greeted = false
+    var peer: RpcPeer?
+    /// Ended with the channel, so that no window stays open for a daemon that is gone.
+    var asking: [UUID: Task<Bool, any Error>] = [:]
+  }
+
+  private let service: HelperService
+  private let awake: KeepAwake
+  private let greeted: @Sendable (RpcPeer) -> Void
+  private let now = Mutex(Now())
+
+  init(_ service: HelperService, _ greeted: @escaping @Sendable (RpcPeer) -> Void) {
+    self.service = service
+    self.greeted = greeted
+    awake = KeepAwake(service.parts.sleep)
+  }
+
+  func meet(_ peer: RpcPeer) { now.withLock { $0.peer = peer } }
+
+  func end() {
+    awake.end()
+    let asking = now.withLock { now in
+      now.peer = nil
+      return now.asking.values
+    }
+    for one in asking { one.cancel() }
+  }
+
+  /// The parameters were checked against the schema before this.
+  func answer(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
+    if method == .systemHealth { return try greet(params) }
+    guard now.withLock({ $0.greeted }) else {
+      throw HelperFailure(.conflict, "the first call is system.health")
+    }
+    let name = method.rawValue
+    let namespace = String(name[..<(name.lastIndex(of: ".") ?? name.endIndex)])
+    if namespace == "system" { return try await system(method, params) }
+    guard service.switches.isOn(namespace) else { throw switchedOff(namespace) }
+    if namespace == "cred", hasCriticalFault() {
+      throw HelperFailure(.policyBlocked, "a protection of this Mac is off")
+    }
+    if HelperSchema.shared.isSigned(method) {
+      guard let peer = now.withLock({ $0.peer }) else {
+        throw HelperFailure(.toolFailed, "the channel has ended")
+      }
+      try await service.needEpoch(peer)
+    }
+    guard let handler = service.parts.handlers[namespace] else {
+      throw HelperFailure(.unsupported, "\(name) is not in this build")
+    }
+    return try await handler.handle(method, params)
+  }
+
+  private func hasCriticalFault() -> Bool {
+    service.parts.posture().contains { $0.critical && $0.state == .fault }
+  }
+
+  private func greet(_ params: JSONValue) throws -> JSONValue {
+    guard try fromJSON(HealthParams.self, params).schemaVersion == protocolVersion else {
+      throw HelperFailure(
+        .unsupported, "Xinu Host and the daemon are of different versions", endsChannel: true)
+    }
+    let first = now.withLock { now in
+      defer { now.greeted = true }
+      return now.greeted ? nil : now.peer
+    }
+    if let first { greeted(first) }
+    let parts = service.parts
+    return try jsonValue(
+      HealthResult(
+        schemaVersion: protocolVersion, appVersion: parts.appVersion,
+        macosBuild: parts.mac.macosBuild(), bootTime: parts.mac.bootTime(),
+        epoch: parts.state.now.epoch ?? 0, namespaces: service.switches.rows(),
+        posture: parts.posture(), dates: parts.dates(),
+        loadPerCore: .number(parts.mac.loadPerCore()), freeDiskBytes: parts.mac.freeDiskBytes()))
+  }
+
+  private func system(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
+    let parts = service.parts
+    switch method {
+    case .systemSessionState: return try jsonValue(parts.mac.session())
+    case .systemKeepAwake:
+      let p = try fromJSON(KeepAwakeParams.self, params)
+      return .object([
+        "active": .bool(awake.set(p.on, reason: p.reason.rawValue, seconds: p.ttlSeconds))
+      ])
+    case .systemNotify:
+      let p = try fromJSON(NotifyParams.self, params)
+      return .object([
+        "shown": .bool(
+          await parts.notices.show(title: noticeTitle(p.code), text: plainText(p.text)))
+      ])
+    case .systemSecretGet:
+      return .object(["value": .string(try parts.secrets.get(params.fields["name"]?.text ?? ""))])
+    case .systemSecretPut:
+      try parts.secrets.put(params.fields["name"]?.text ?? "", params.fields["value"] ?? .null)
+      return .object(["stored": .bool(true)])
+    case .systemSecretStore:
+      try parts.secrets.store(
+        params.fields["name"]?.text ?? "", params.fields["value"]?.text ?? "")
+      return .object(["stored": .bool(true)])
+    case .systemSecretDelete:
+      try parts.secrets.delete(params.fields["name"]?.text ?? "")
+      return .object(["deleted": .bool(true)])
+    case .systemLocalAuth:
+      let p = try fromJSON(LocalAuthParams.self, params)
+      return .object(["ok": .bool(try await ask(p.purpose))])
+    case .systemPairingCancel:
+      let id = try fromJSON(PairingCancelParams.self, params).pairingId
+      await service.pairing.cancelled(id)
+      await service.offers.cancelled(id)
+      return .object(["ok": .bool(true)])
+    case .systemDeviceRevoked:
+      let p = try fromJSON(DeviceRevokedParams.self, params)
+      try service.enrolment.deviceRevoked(p.deviceId, keyIds: p.keyIds)
+      return .object(["removed": .bool(true)])
+    case .systemKeyRetired:
+      let p = try fromJSON(KeyRetiredParams.self, params)
+      try service.enrolment.keyRetired(p.keyId, activates: p.activates)
+      return .object(["retired": .bool(true)])
+    case .systemGrantRevoked:
+      try service.enrolment.grantRevoked(try fromJSON(GrantRevokedParams.self, params).grantId)
+      return .object(["recorded": .bool(true)])
+    case .systemDeviceEnrol:
+      try service.enrolment.enrol(try fromJSON(DeviceEnrolParams.self, params))
+      return .object(["stored": .bool(true)])
+    default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
+    }
+  }
+
+  /// A window that ends when the channel does.
+  private func ask(_ purpose: LocalAuthPurpose) async throws -> Bool {
+    let service = service
+    guard let peer = now.withLock({ $0.peer }) else {
+      throw HelperFailure(.toolFailed, "the channel has ended")
+    }
+    let work: @Sendable () async throws -> Bool
+    switch purpose {
+    case .pair(let p): work = { try await service.pairing.confirm(p, peer) }
+    case .resume: work = { try await service.confirm(.resume) }
+    case .start: work = { try await service.confirm(.start) }
+    case .restore, .backupKeep, .unknown:
+      throw HelperFailure(.unsupported, "this question is not in this build")
+    }
+    let id = UUID()
+    let task = Task(operation: work)
+    let open = now.withLock { now in
+      if now.peer != nil { now.asking[id] = task }
+      return now.peer != nil
+    }
+    if !open { task.cancel() }
+    defer { now.withLock { now in _ = now.asking.removeValue(forKey: id) } }
+    return try await task.value
+  }
+}
+
+extension HelperService {
+  /// The one date that nobody can read for the owner.
+  public var membershipEnd: Date? {
+    parts.state.now.membershipEnds.map { Date(timeIntervalSince1970: Double($0) / 1000) }
+  }
+  public func setMembershipEnd(_ date: Date) throws {
+    try parts.state.change { $0.membershipEnds = date.millis }
+  }
+
+  /// Keeps the list the owner was shown, not what the Mac says by the time of the answer.
+  public func confirmAdministrators(_ names: Set<String>) async throws -> Bool {
+    guard try await confirm(.administrators(names)) else { return false }
+    try parts.state.change { $0.administrators = names }
+    return true
+  }
+
+  /// Asks for local authentication, for as long as the daemon would wait.
+  public func confirm(_ question: OwnerQuestion) async throws -> Bool {
+    let parts = parts
+    let locked = HelperFailure(.hostLocked, "the Mac is locked")
+    guard !parts.mac.session().locked else { throw locked }
+    let yes = try await within(seconds: PairingDesk.patience, parts.clock) {
+      try await parts.prompts.confirm(question)
+    }
+    guard !yes || !parts.mac.session().locked else { throw locked }
+    return yes
+  }
+}

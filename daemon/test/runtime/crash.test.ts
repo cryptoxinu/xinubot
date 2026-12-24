@@ -16,7 +16,7 @@ const KILLS = 100;
 /** Only for one that hangs without a turn to say so; the child finds the rest itself. */
 const LONGEST_MS = 60_000;
 const MESSAGES = ['more', 'one', 'three', 'two'];
-const SENDS = ['more-a', 'one-c', 'one-d', 'three-a', 'three-b', 'two-b', 'two-e'];
+const SENDS = ['more-a', 'one-c', 'one-d', 'three-a', 'three-b', 'three-d', 'two-b', 'two-e'];
 const NOTES = ['two-a', 'two-d'];
 
 interface Case {
@@ -175,11 +175,15 @@ async function whole(parent: string, port: string): Promise<(what: string) => nu
   return (what) => Number(end.said.find((l) => l.startsWith(`${what} `))?.split(' ')[1]);
 }
 
-test('crash.each_point: killed at every commit of a request and of an answer, the loop goes on with what follows', async (t) => {
+test('crash.each_point: killed at every commit of a request, an answer, a receipt and a wait, the loop goes on with what follows', async (t) => {
   const parent = dirname(tempRoot(t));
   const port = await startService(t);
   const number = await whole(parent, port);
-  const points = ['before_ask_commit', 'after_ask_commit', 'before_answer_commit', 'after_answer_commit'];
+  const points = ['ask', 'answer', 'park', 'receipt'].flatMap((p) => [
+    `before_${p}_commit`,
+    `after_${p}_commit`,
+  ]);
+  assert.ok(number('after_park_commit') > 0, 'a call waits');
   const cases = points.flatMap((p) =>
     Array.from({ length: number(p) }, (_, i): Case => ({
       ...{ name: `${p} ${i + 1}`, faults: [`${p}:${i + 1}`], canLook: true },

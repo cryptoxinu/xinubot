@@ -1,19 +1,29 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Labels } from '@xinu/proto';
+import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { ModelRef } from '../models/types.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
+import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import type { Tools } from '../tools/registry.ts';
+import { textTokens } from './estimate.ts';
 import { FIELDS, givenParts } from './parts.ts';
 import type { BotModel, PromptSources } from './types.ts';
 
 const NONE: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
 const UNKNOWN: Labels = { ...NONE, private: true, untrusted: true };
 const read = (...path: string[]): string => readFileSync(join(import.meta.dirname, ...path), 'utf8');
+
+/** Recall keeps to its own 150 ms. This is no wait for it, only the end of one by a module that hangs. */
+const RECALL_MS = 5_000;
+/** The most that the owner's rules for a job may take (R-388). */
+export const TASK_TOKENS = 700;
+/** The reason of a run that ended because its rules could not be had. */
+export const NO_RULES = 'task_rules';
 
 export interface OwnTexts {
   harness: string;
@@ -68,6 +78,7 @@ export function modelsInForce(store: Store, space?: string): BotModel | null {
 }
 
 interface Deps {
+  clock: Clock;
   tools: Tools;
   store: () => Store;
   log: () => Logger;
@@ -89,7 +100,7 @@ export function builtInSources(d: Deps): PromptSources {
     },
     memory: () => Promise.resolve({ memory: '', spaceIndex: '' }),
     indexes: () => Promise.resolve({ skills: '', connectors: '' }),
-    volatile: () => Promise.resolve({ recall: '', openLoops: '', labels: NONE }),
+    volatile: () => Promise.resolve({ task: '', recall: '', openLoops: '', labels: NONE }),
     opening: () => Promise.resolve({ text: '', labels: NONE, throughTseq: -1 }),
     kept: () => Promise.resolve({ text: '', labels: NONE }),
   };
@@ -111,6 +122,14 @@ export function builtInSources(d: Deps): PromptSources {
   const failed = (part: string, module: string, e: unknown): void =>
     d.log().error('prompt.part', e, { part, module });
 
+  /** What one owner gives of a part. Of the volatile ones, none can keep a turn waiting. */
+  const ask = async (part: keyof PromptSources, o: ReturnType<typeof given>[number], a: unknown[]) => {
+    if (!d.isOn(o.module)) return {};
+    const asked = Promise.resolve(o.fn(...(a as never[])) as Record<string, unknown>);
+    if (part !== 'volatile') return asked;
+    return withDeadline(d.clock, RECALL_MS, asked, () => new XinuError('timeout', 'it took too long'));
+  };
+
   const merged = <K extends Exclude<keyof PromptSources, 'tools'>>(part: K): PromptSources[K] =>
     (async (...a: unknown[]) => {
       const owners = given(part);
@@ -121,14 +140,15 @@ export function builtInSources(d: Deps): PromptSources {
       const result: Record<string, unknown> = { ...EMPTY, ...mine };
       const labelled = FIELDS[part].some((f) => f === 'labels');
       let labels = (result['labels'] ?? NONE) as Labels;
-      for (const { fn, module, fields } of owners) {
-        let value: Record<string, unknown> = {};
-        try {
-          if (d.isOn(module)) value = (await fn(...(a as never[]))) as Record<string, unknown>;
-        } catch (e) {
-          if (part === 'bot') throw e; // without its models there is no turn, and the caller tells why
-          failed(part, module, e);
+      const answers = await Promise.allSettled(owners.map((o) => ask(part, o, a)));
+      for (const [i, { module, fields }] of owners.entries()) {
+        const answer = answers[i];
+        const value = answer?.status === 'fulfilled' ? answer.value : {};
+        if (answer?.status === 'rejected') {
+          if (part === 'bot') throw answer.reason; // without its models there is no turn, and the caller tells why
+          failed(part, module, answer.reason);
         }
+        if (part === 'volatile' && fields.includes('task')) checkRules(value['task'], answer?.status);
         for (const f of fields) result[f] = value[f] ?? EMPTY[f];
         const says = fields.some((f) => typeof value[f] === 'string' && value[f] !== '');
         // Each speaks for its own text. One that does not say where its text comes from may have it from anywhere.
@@ -158,7 +178,27 @@ export function builtInSources(d: Deps): PromptSources {
     ...{ volatile: merged('volatile'), opening: merged('opening'), kept: merged('kept') },
   };
 }
+/** A run without the rules that the owner set for it would break them, so it does not begin. */
+function checkRules(task: unknown, status: string | undefined): void {
+  const refuse = (why: string): never => {
+    throw new XinuError('invalid_argument', `This could not be started: ${why}`, { reason: NO_RULES });
+  };
+  if (status === 'rejected') refuse('the rules for this job could not be read.');
+  const tokens = typeof task === 'string' ? textTokens(task) : 0;
+  if (tokens > TASK_TOKENS)
+    refuse(`the rules for this job take ${tokens} tokens, and at most ${TASK_TOKENS} may be.`);
+}
+
 const EMPTY: Readonly<Record<string, unknown>> = {
   ...{ profile: '', standing: '', soul: '', voiceCard: '', memory: '', spaceIndex: '' },
-  ...{ skills: '', connectors: '', recall: '', openLoops: '', text: '', labels: NONE, throughTseq: -1 },
+  ...{
+    skills: '',
+    connectors: '',
+    task: '',
+    recall: '',
+    openLoops: '',
+    text: '',
+    labels: NONE,
+    throughTseq: -1,
+  },
 };

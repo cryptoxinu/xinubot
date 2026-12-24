@@ -10,10 +10,11 @@ import {
   type Span,
   labelsOfParts,
   noted,
+  framed,
+  isText,
   part,
-  plainText,
+  saidIn,
   textPart,
-  textsOf,
 } from './history.ts';
 import { fileLine } from './pictures.ts';
 
@@ -119,35 +120,68 @@ const UNHEARD =
   ': the owner wrote the following, and then stopped it before you had read it. It is over. Do nothing about it unless they ask for it.';
 /** What the owner wrote and stopped before any model had read it: it is told, and is no input. */
 const unheard = (parts: readonly Part[]): Part =>
-  noted('stopped', `${UNHEARD}\n${plainText(parts.map((p) => p.block))}`, labelsOfParts(parts));
+  noted(
+    'stopped',
+    `${UNHEARD}\n${saidIn(parts)
+      .map(({ by, text }) => (by === 'owner' || by === 'bot' || by === 'code' ? text : framed(by, text)))
+      .join('\n')}`,
+    labelsOfParts(parts),
+  );
 /** The words in such notes. */
 export const stoppedWords = (e: Entry): string[] =>
-  textsOf(e, 'stopped').flatMap((s) => (s.includes(UNHEARD) ? [s.slice(s.indexOf('\n') + 1)] : []));
+  e.parts.flatMap(({ kind, block: b }) =>
+    kind === 'stopped' && isText(b) && b.text.includes(UNHEARD)
+      ? [b.text.slice(b.text.indexOf('\n') + 1)]
+      : [],
+  );
 export const stoppedNote = (): Part => noted('stopped', OVER, NONE);
 
 /**
  * What the owner wrote after `after` that a run has taken and no model has read, because the run ended first. The next
  * one begins with it, oldest first. The word that stopped a run is no message to a model; what the run had taken in is
- * told as stopped. A message that was refused as too long does not come back, and neither does what was refused with it.
+ * told as stopped. A message that was refused as too long does not come back, and neither does what was refused with
+ * it: that run has read all up to its `input_seq`, so nothing before it is looked at again.
  */
 export function leftOver(r: Reader, o: { threadId: string; after: number }): Part[] {
   const rows = r
     .prepare(
       `SELECT m.blocks, r.state, r.state_reason, json_extract(e.payload, '$.message.runId') IS NOT NULL AS stops
        FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN runs r ON r.id = m.run_id
-       WHERE e.thread_id = ? AND e.type = 'message.created' AND e.seq > ? AND m.role = 'owner' ORDER BY e.seq DESC`,
+       WHERE e.thread_id = ? AND e.type = 'message.created' AND e.seq > ? AND m.role = 'owner' ORDER BY e.seq`,
     )
-    .all([o.threadId, o.after]);
+    .all([o.threadId, Math.max(o.after, refusedTo(r, o.threadId))]);
   const found: Part[][] = [];
   for (const row of rows) {
     const [state, reason] = [row['state'], row['state_reason']];
     if (row['stops'] === 1) continue;
-    if (state === 'failed' && reason === 'context_too_long') break;
     const parts = messageParts(blocksOf(row));
     if (parts.length > 0) found.push(wasStopped({ state, reason }) ? [unheard(parts)] : parts);
   }
-  return found.reverse().flat();
+  return found.flat();
 }
+/** The last event that a run of this thread had read which ended as its input was too long. */
+const refusedTo = (r: Reader, threadId: string): number =>
+  Number(
+    r
+      .prepare(
+        `SELECT max(input_seq) AS seq FROM runs
+         WHERE thread_id = ? AND state = 'failed' AND state_reason = 'context_too_long'`,
+      )
+      .get([threadId])?.['seq'] ?? 0,
+  );
+/** Those of these runs that ended as their input was too long. */
+export const refusedRuns = (r: Reader, ids: readonly string[]): Set<string> =>
+  new Set(
+    ids.length === 0
+      ? []
+      : r
+          .prepare(
+            `SELECT id FROM runs WHERE id IN (SELECT value FROM json_each(?))
+               AND state = 'failed' AND state_reason = 'context_too_long'`,
+          )
+          .all([JSON.stringify(ids)])
+          .map((x) => String(x['id'])),
+  );
 
 /** What the run above has read, also before a reset of its thread: a child was told what to do by it. */
 export function labelsAbove(r: Reader, { parentId }: Pick<Run, 'parentId'>): Labels {
@@ -193,8 +227,9 @@ export function entriesFromRows(
        FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN runs r ON r.id = m.run_id
        WHERE e.thread_id = ? AND e.type = 'message.created' AND e.seq > ? AND (e.seq <= ? OR m.role = 'bot')
          AND (m.role = 'bot' OR m.role = 'owner' AND json_extract(e.payload, '$.message.runId') IS NULL)
-         AND NOT (r.state = 'failed' AND r.state_reason = 'context_too_long' AND NOT EXISTS (
-           SELECT 1 FROM steps s WHERE s.run_id = r.id AND s.session_id IS NOT NULL))
+         AND NOT (m.role = 'owner' AND r.state = 'failed' AND r.state_reason = 'context_too_long' AND NOT EXISTS (
+           SELECT 1 FROM steps s WHERE s.run_id = r.id AND s.session_id IS NOT NULL AND s.status = 'done'
+             AND s.started_at >= m.created_at))
        ORDER BY e.seq DESC LIMIT ${ROWS}`,
     )
     .all([o.threadId, o.after, o.upTo])

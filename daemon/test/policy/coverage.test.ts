@@ -2,8 +2,6 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { registerEffect } from '../../src/engine/module.ts';
 import { idMaker } from '../../src/ids.ts';
-import { modules } from '../../src/modules.ts';
-import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import {
   type Call,
   fixtureSpecs,
@@ -21,6 +19,7 @@ import { fakeModule, fakeStart } from '../support/fake-start.ts';
 import { type PolicyTest, policyStart } from '../support/policy-start.ts';
 import { other, ruleIds, write } from '../support/policy-table.ts';
 import { settled } from '../support/race.ts';
+import { shippedWithHost } from '../support/shipped.ts';
 import { NO_LABELS, typed } from '../support/temp-store.ts';
 
 /** One call for each effect that the fixture tools register, by the name of its place. */
@@ -132,7 +131,7 @@ test('policy.coverage', async (t) => {
 test('policy.reachable: the daemon as it ships asks this policy', async (t) => {
   const f = fakeStart(t);
   const service = new Counting();
-  const [, ...others] = modules({ dir: f.dir, redactor: new PatternRedactor(), address: { port: 0 } });
+  const [, ...others] = (await shippedWithHost(f)).entries;
   const tools = fakeModule('tools', {
     wire() {
       for (const spec of fixtureSpecs(service, () => 0)) registerEffect(spec);

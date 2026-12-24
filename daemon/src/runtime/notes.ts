@@ -1,7 +1,7 @@
 import { bytesFor, textTokens } from '../prompt/estimate.ts';
 import { ends, headOf } from '../tools/cut.ts';
 import { targetOf } from '../tools/outcome.ts';
-import { type Entry, hands, has, plainText, textsOf } from './history.ts';
+import { type Entry, type Hand, WROTE, saidIn } from './history.ts';
 import { type Notes, notesOf } from './log.ts';
 import { stoppedWords } from './input.ts';
 import type { OwnWords } from './session.ts';
@@ -21,9 +21,8 @@ export function clipped(text: string, tokens: number): string {
 
 /** What the owner typed or spoke in an entry, without what they pasted, quoted or attached. */
 const ownIn = (e: Entry): string =>
-  e.parts
-    .flatMap((p) => (p.kind === 'owner' ? [hands(p).own] : []))
-    .filter((s) => s !== '')
+  saidIn(e.parts)
+    .flatMap((s) => (s.by === 'owner' ? [s.text] : []))
     .join('\n');
 
 /**
@@ -68,20 +67,18 @@ export function plainNotes(entries: readonly Entry[], o: { now: number; zone: st
     ),
   );
   const said = entries.flatMap((e): string[] => {
-    const own = [ownIn(e), ...textsOf(e, 'file')].filter((s) => s !== '').join(' ');
-    const strange = e.parts
-      .flatMap((p) => (p.kind === 'owner' ? [hands(p).strange] : []))
-      .join(' ')
-      .trim();
-    const before = stoppedWords(e);
-    const answer = plainText(e.parts.flatMap((p) => (p.kind === 'bot' ? [p.block] : []))).trim();
-    const wrote = e.stopped === true ? 'the owner wrote, and stopped it later' : 'the owner wrote';
+    const words = saidIn(e.parts);
+    const by = (hand: Hand, head: string): string[] => {
+      const text = words.flatMap((s) => (s.by === hand ? [s.text.trim()] : [])).join(' ');
+      return text === '' ? [] : [`${head}: ${oneLine(text)}`];
+    };
+    const later = e.stopped === true ? ', and stopped it later' : '';
     return [
-      ...before.map((s) => `stopped by the owner before it was read: ${oneLine(s)}`),
-      ...textsOf(e, 'task').map((s) => `was asked by a program: ${oneLine(s)}`),
-      ...(own === '' ? [] : [`${wrote}: ${oneLine(own)}`]),
-      ...(strange === '' ? [] : [`the owner pasted words of somebody else: ${oneLine(strange)}`]),
-      ...(answer === '' ? [] : [`answered: ${oneLine(answer)}`]),
+      ...stoppedWords(e).map((s) => `stopped by the owner before it was read: ${oneLine(s)}`),
+      ...by('task', WROTE.task),
+      ...by('owner', `${WROTE.owner}${later}`),
+      ...(['pasted', 'attached', 'described'] as const).flatMap((hand) => by(hand, WROTE[hand])),
+      ...by('bot', 'answered'),
     ].map((s) => line(e.at, s));
   });
   const calls = entries.flatMap((e) =>
@@ -94,7 +91,7 @@ export function plainNotes(entries: readonly Entry[], o: { now: number; zone: st
     }),
   );
   // What another hand wrote is no goal of the owner's, and neither is what they stopped.
-  const goal = entries.findLast((e) => e.stopped !== true && has(e, 'owner') && ownIn(e) !== '');
+  const goal = entries.findLast((e) => e.stopped !== true && ownIn(e) !== '');
   return notesOf({
     Goal: goal === undefined ? [] : [line(goal.at, oneLine(ownIn(goal)))],
     Done: [...said, ...calls],
@@ -105,6 +102,40 @@ export function plainNotes(entries: readonly Entry[], o: { now: number; zone: st
       ),
     ],
   });
+}
+
+/**
+ * The first and the last of these pieces that have room together, by their places. Each stays whole or goes, as one that
+ * is cut in the middle could lose the words that say whose it is.
+ */
+export function bothEnds(pieces: readonly string[], tokens: number): number[] {
+  const sizes = pieces.map((s) => textTokens(`${s}\n`));
+  if (sizes.reduce((n, k) => n + k, 0) <= tokens) return [...pieces.keys()];
+  const take = (places: number[], room: number): number[] => {
+    let left = room;
+    const end = places.findIndex((i) => (left -= sizes[i] ?? 0) < 0);
+    return end < 0 ? places : places.slice(0, end);
+  };
+  const last = take([...pieces.keys()].reverse(), Math.floor(tokens * 0.3));
+  const used = last.reduce((n, i) => n + (sizes[i] ?? 0), 0);
+  const first = take([...pieces.keys()].slice(0, pieces.length - last.length), tokens - used);
+  return [...first, ...last.reverse()];
+}
+
+/** A digest that is too long: whole lines of both ends. One that is too long alone keeps its start, which says whose it is. */
+export function shorter(text: string, tokens: number): string {
+  if (textTokens(text) <= tokens) return text;
+  const most = bytesFor(Math.floor(tokens / 4));
+  const lines = text
+    .split('\n')
+    .map((l) =>
+      Buffer.byteLength(l) <= most
+        ? l
+        : `${headOf(l, Math.floor((most * l.length) / Buffer.byteLength(l)))} …`,
+    );
+  return bothEnds(lines, tokens)
+    .map((i) => lines[i])
+    .join('\n');
 }
 
 /** As many whole lines from the start as the room takes. */

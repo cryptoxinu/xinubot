@@ -96,7 +96,7 @@ worked out from a code.
 | 15 | **Lost and in doubt** are as in R-355, point 2. Requests in flight are made again with the same `clientOpId`, the stream goes on from its cursor. |
 | 16 | **Coming back** to our relay is tried at opening and every 5 minutes, on the side, and never in the middle of a file. |
 | 17 | **The switch** is R-354: dial, signed `/hello`, save over the new way, `link.changed`, let go. Any failure before the saving changes nothing. From the host, `xinu-link` first dials its own key through the new relay from a third endpoint. |
-| 18 | **The page "Connection"** in both apps and in the host's menu: the three choices, the way in use now, our relay's address, and one line of what a relay can see. L09b's Settings opens it; L35a shows the same view. |
+| 18 | **The page "Connection"** in both apps and in the host's menu: the three choices by their names of R-353, the way in use now, our relay's address, and one line of what a relay can see. L09b's Settings opens it; L35a shows the same view. |
 | 19 | **The key list** goes to our relay as in R-356, with the time and the relay's own address signed. A refusal is one line in Health and is tried again after a minute. |
 | 20 | **The free relay** the host is on goes into the signed greeting; when it is gone for 10 minutes the host moves (R-358). |
 | 21 | **The relay's folder** exists from E22 (`relay/`). This slice builds its image in `ci.yml` without publishing it, runs its tests, and adds its version to `check:vulns`. |

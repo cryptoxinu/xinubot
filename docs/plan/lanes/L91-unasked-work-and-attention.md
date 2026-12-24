@@ -1,0 +1,351 @@
+# L91. What the bots do unasked, and when they speak
+
+| | |
+|---|---|
+| Phase | L91a: 2. L91b and L91c: 3 |
+| Size | L91a: M. L91b: L. L91c: M |
+| Needs | L91a: L09b, L12, L19a, L35a. L91b: L91a, L13b, L19b, L20b, L21, L23, L24. L91c: L24, L48b, L91a |
+| Unblocks | L91a: L91b, L91c, L25a (Today's screen). L91b and L91c: the gate "Daily" |
+| Branch | `lane/L91a-reminders-and-attention`, `lane/L91b-finds`, `lane/L91c-capture` |
+
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Goal
+
+The owner uses this every day without setting anything. A reminder said in any words is made at once, sounds on
+time also while the host is down, and ends by itself when the thing is done. Code notices what he would want to
+know (a promise he made, a person who waits, a bill, a renewal, a parcel, a birthday, a paper that runs out, a
+clash in the calendar), prepares what one tap takes back, and says why. One function decides for all bots when
+anything unasked speaks, inside a budget, and what it held back can be read. None of the noticing costs a model
+request, and a day on which nothing happens stays silent and free.
+
+## Slices
+
+Each slice is built, gated, audited and merged alone.
+
+| Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
+|---|---|---|---|---|---|---|
+| L91a, reminders and attention | 2 | L09b, L12, L19a, L35a | 1 to 24 | "Files", first list | First test table | "Gate, L91a" |
+| L91b, finds | 3 | L91a, L13b, L19b, L20b, L21, L23, L24 | 25 to 52 | "Files", second list | Second test table | "Gate, L91b" |
+| L91c, capture | 3 | L24, L48b, L91a | 53 to 60 | "Files", third list | Third test table | "Gate, L91c" |
+
+Until L91b is merged a reminder that waits for a person, an event, the weather or a condition answers
+`unsupported` with the kind `not_built`, and `GET /finds` is empty.
+
+## Read first
+
+Only these. Do not load the rest of the plan.
+
+- `08-rulings.md` section 28 (R-430 to R-459), all of it; R-120, R-122, R-155, R-156 (points 6 and 8), R-164,
+  R-165 to R-168, R-178, R-275; for L91b also R-158, R-180, R-183 and R-316
+- `CHANGES.md`, entry 310 (the seven days) and entry 318 (what earlier lanes hold for this one)
+- `07-contracts.md` section 13.21; section 13.2; section 5 rows `digest`, `notice`, `reminder`; section 11 rows
+  for quiet hours, the daily cap and the group window
+- `06-verification.md` section 4.30; 4.8; 4.16 (the two quiet days); 4.13 (the price list and the normal day)
+- `04-security.md` section 3.30 and the tests ST-280 to ST-293
+- `02-architecture.md` section 11
+- "Interfaces" of L19 (`Attention`, `Reminder`, `HeldFirings`, `ReminderChecks`, `Brief.compose`,
+  `registerTriggerSource`), of L09 (the seam for notices, the category table, background work, `PushGate`), of
+  L12 (`registerKnownLines`, `Purger`, the predicate for a place, the pass of rule 6), of L05 (`TurnHandlers`),
+  of L16 (`origins.json`). For L91b: of L20 (the message source), L21 (`list`, `free_busy`, `Effects`, `People`),
+  L23 (the text source), L24 (`trips.changed`, `record.changed`), L13 (`draft_message`, `onSent`). For L91c: of
+  L24 (`define`, `upsert`, the schema file) and L48 (the picture's note)
+
+## In scope
+
+- **L91a.** `Attention.offer` in full, with its log, its counts, bundles, learned hours, "Less like this" and
+  "What did you hold back?". The grammar, in the daemon and in the shared packages. The typed form of a
+  reminder with `at`, a rule with exceptions, a place, `nag`, snooze by words, and `doneWhen` for a tracker row.
+  The list a device holds, on iPhone and Mac. `GET /today`, the morning card as Today, the evening and the week
+  look. The handler that answers a reminder, a snooze and "what did you hold back" with no model request.
+- **L91b.** `finds`, the finders of R-432, the close tests, the card `find`, runs of kind `prepare`, the first
+  look, the members `person`, `event`, `weather` and `by ... unless` of a reminder, `doneWhen` for a message and
+  a find, the lists of Apple's Reminders through the owner's devices, the calendar checks with `maps.eta`, the
+  meeting sheet, holds and offered times, the `change` card.
+- **L91c.** Capture by a sentence and by a picture, the patterns, correction, the weekly lines, the end of a
+  tracker.
+
+## Out of scope
+
+| Do not add | Owner |
+|---|---|
+| A timer that looks for work; a model request that asks whether there is anything to do, to notice, or to say | nobody (D24, R-436) |
+| A model that ranks, picks a moment or a channel | nobody (R-437) |
+| A send, a post, an answer to an invitation, a payment, a booking, a cancellation at a service, a fetch of a link from a message | nobody; the bot prepares and the owner taps (R-434, R-158) |
+| The scheduler, occurrences, the `reminder` job and card, catch-up | L19a |
+| The push sender, the notification extension, the outbox | L09b, L09a |
+| The mail, calendar, text and tracker sources; extraction of bookings; trip reminders | L20b, L21, L23, L24 |
+| Drafts, voices, the dispatcher | L13 |
+| Today's full screen and its place in the apps' navigation | L25a, L35b, on the data of this lane |
+| Tasks he teaches, and the offer to turn repeated work into one | the design of section 26 |
+| Screens a bot composes | the design of section 27 |
+| A watch app, widgets, alarms through silent mode, health data, the phone's place in the background | not built (R-459's table) |
+
+## Interfaces
+
+The names are those of `07-contracts.md`, section 13.21. A change here is a change request.
+
+```ts
+// L91a
+interface AttentionItem { id: string; bot: string; space: string; kind: string; stage?: 'found' | 'soon' | 'due';
+  class?: string; subject: string; clock?: number; lead?: number; asked: boolean; private?: boolean }
+type Channel = 'row' | 'card' | 'notify' | 'urgent';
+type HeldReason = 'quiet_hours' | 'in_a_meeting' | 'in_the_air' | 'budget' | 'bundled' | 'learned_less'
+  | 'you_said_less' | 'first_days' | 'already_told' | 'after_restore';
+interface Decision { channel: Channel; at?: number; reason?: HeldReason }
+interface Attention { offer(t: Tx, item: AttentionItem): Decision;          // the only caller of L09b's PushGate
+  acted(t: Tx, itemId: string, act: 'opened' | 'acted' | 'dismissed' | 'not_right'): void;
+  less(t: Tx, itemId: string, word: 'less' | 'never' | 'more'): void;
+  held(space: string | 'all', days: number): HeldRow[] }                   // ids, kinds, times, reasons; no text
+type When = { at: LocalTime } | { every: string; except?: (string | 'holidays')[] }        // a recurrence text
+  | { place: string; on: 'arrive' | 'leave' } | { person: string; on: 'message_from' | 'message_to' }
+  | { event: Ref; offset: number } | { weather: { place: string; what: WeatherWhat; value?: number; window: Window } }
+  | { by: LocalTime; unless: Condition };
+type Condition = { find_closed: string } | { message_from: string } | { message_to: string }
+  | { row: { space: string; tracker: string; key: string; field: string; op: 'is' | 'above' | 'below'; value: string | number } }
+  | { event: Ref; state: 'exists' | 'over' } | { file: { folderId: string; name: string } };
+interface ReminderForm { text: string; when: When; unless?: Condition; doneWhen?: Condition;
+  nag?: { everyMinutes: number; mostADay: number; until: number }; last?: number; tz: string }
+interface Grammar { read(text: string, now: number, zone: string, language: string):
+  { form: ReminderForm } | { snooze: When } | { held: true } | null }       // null: a word was left over
+interface TodayRow { id: string; kind: string; title: string; why?: string; at?: number; private?: boolean;
+  actions: Action[]; more: Action[] }                                       // at most 2 actions
+interface Today { asOf: number; quiet: boolean; next?: TodayRow; parts: { name: string; space?: string; rows: TodayRow[] }[] }
+function registerTodayPart(name: string, order: number, fn: (space: string, now: number) => TodayRow[]): void;
+// L91b
+interface Candidate { kind: FindKind; space: string; subject: string; evidence: EvidenceRef[]; quote?: string;
+  clock?: number; fields: JsonObject; labels: Labels }
+interface Finders { offer(t: Tx, c: Candidate): 'made' | 'same' | 'refused' }    // one subject, one find
+function registerFinder(name: string, on: SourceName, fn: (change: SourceChange) => Candidate[]): void;  // no request inside
+function registerCloseTest(kind: FindKind, fn: (find: Find, change: SourceChange) => 'closed' | 'open'): void;
+```
+
+- **Tables** (all in one migration for each slice). L91a: `attention_log` and `attention_rates`, metadata;
+  `held_firings` (`device_id`, `firing_id`, `rev`, `at`), metadata. L91b: `finds` and `find_history`, content,
+  registered with `Purger` by the source ids of `evidence`. L91c: none; the fields `capture`, `ends` and
+  `private` of a tracker's schema file.
+- **Events:** `today.changed`, `find.changed`, `attention.changed`; ids only.
+- **Routes:** `GET /today`; `GET /attention/held`; `POST /attention/less`; `GET /finds`; `POST /finds/{id}/state`.
+  All need only the device. `POST /reminders` and its state route accept the whole `ReminderForm` and `words`.
+- **Cards:** `find` (L91b). The `digest` card gains `kind` `evening` and `week`. No other card changes.
+- **Tools:** `attention` and `finds` as section 13.21 has them; `schedule.remind` takes a `ReminderForm`.
+- **Shared packages, both apps:** `Grammar` (from the same tables as the daemon's), `HeldReminders`,
+  `TodayModel`, and from L91c `PictureText`. Each registers through the seams L09a built; none changes them.
+- **Modules** (R-101): `attention` (L91a), `finders` (L91b), `capture` (L91c); none is core. With `attention`
+  off, `PushGate` answers `send` and Today is empty. With `finders` off nothing is noticed and nothing else
+  changes.
+- **No new signed body.** Nothing in this lane permits anything: every yes that sends is the draft's own Send.
+
+## Behaviour
+
+### L91a: the one place that speaks
+
+| Rule | |
+|---|---|
+| 1 | Every delivery that is not an answer in the owner's own turn calls `Attention.offer` in the transaction that writes its card. A lane that pushes by another path fails the check `attention.single_path`, which searches the daemon for callers of `PushSender`. |
+| 2 | The decision uses the item's fields, the calendar's busy times, the trips of the space, the counts and the log, and nothing else. It reads no card body. The function is pure for a given database state and clock, so the table test can replay it. |
+| 3 | `asked` items get the channel their kind had before this lane (L19, rule 26) and are written to the log. Everything else follows R-438 and R-439. |
+| 4 | `urgent` is given only when `clock` is inside 2 hours, or the item is a trip segment inside 48 hours, and the item's source is one R-438, point 2, names. Otherwise the highest answer is `notify`. |
+| 5 | A `notify` whose moment is not now is stored with `at` and delivered by a system job at that time, after the checks of rule 2 are made again. A `card` joins the next bundle. A bundle is one notification with a count and two titles, and nothing private in it. |
+| 6 | One subject and stage speaks once. A second offer answers `row` with `already_told`. |
+| 7 | **Counts** move in `acted`: opened, acted, dismissed, not right; a system job once a day marks as ignored what was not opened in 24 hours. The factor and the step down of R-440 are worked out from the last 90 days at each offer. |
+| 8 | **Learned hours.** A system job once a day, with no model, moves the edges of quiet hours and working hours for a space when 14 days of `devices.last_owner_act_at` agree, by at most 2 hours from the defaults, and writes one `notice` with Undo for each move. |
+| 9 | **The first 7 days** after the first real account: at most 3 unasked notifications a day, each with a clock inside 24 hours, unless the owner has acted on that kind. |
+| 10 | **After a restore** (a new epoch) every item made before the backup answers at most `row` with `after_restore`. |
+| 11 | `held` returns the rows of the last 7 days whose channel given is below the channel asked. The handler of rule 21 and the tool answer from it. `registerKnownLines('attention', ...)` gives L12 one plain line for each class whose channel learning or the owner's word changed, with Undo. |
+| 12 | A bot's `attention.most` (L11) lowers the answer for that bot's items. Nothing raises it. |
+
+### L91a: reminders
+
+| Rule | |
+|---|---|
+| 13 | **The grammar** is a set of tables for each language, with one reader in TypeScript and one in Swift, both tested on the same list. It answers only when it accounts for every word of the sentence; otherwise null, and nothing is guessed from a part. Of two readings it gives the next one in the future. |
+| 14 | In a thread, a message the grammar reads becomes a reminder through the handler of L05 with no model request; the answer is the line of L19's rule 48 with every condition in words. In the apps the same reading makes the reminder at once through `POST /reminders`; with no network the device keeps it, holds it (rule 19) and sends it from the outbox. |
+| 15 | A sentence the grammar does not read goes to the model, which fills `ReminderForm` through `schedule.remind`. Code checks the form: a time in the past is moved to the next such time and the line says so; a member this slice does not build answers `unsupported` and the line says what will be asked instead (R-445, point 3). |
+| 16 | **A rule.** `every` is expanded by code for the owner's zone. `except: holidays` reads the holiday calendar of an account of the space (from L21 on); before that, and with none, the line says that it knows no holidays. |
+| 17 | **Nag.** After the first firing code writes the next one every `everyMinutes` until Done, `doneWhen` or `until`, at most `mostADay` in the owner's day, outside quiet hours unless the first time lay inside them. A nag exists only with `provenance: user`. |
+| 18 | **Snooze by words.** `snooze` with `words` is read by the grammar; what it cannot read starts a turn in the reminder's thread. The result is one new occurrence, as L19's rule 49 has it. |
+| 19 | **The list a device holds.** `HeldReminders` asks `GET /reminders/upcoming`, schedules at most 48 notices for the next 14 days through L09a's seam, with the `firingId` as the notice id, and reports them with `POST /reminders/held`. It does so when the app starts, on `automation.changed` while the app is open, and in the background work L09a runs. A time in the zone `owner` is scheduled by its local parts, so it follows the phone; a fixed zone is scheduled as an instant. |
+| 20 | **A place** is a region scheduled on the phone, at most 10. The device works out where the label lies from the address L12 holds, or from where the phone is when the owner says "here", and keeps it in its protected store. The first such reminder asks for location while the app is in use, and never for more. A place reminder on a device without that permission says so in its line and is kept as a row. |
+| 21 | **The handler** registered with `TurnHandlers` answers three things with no model request: a sentence the grammar reads as a reminder, a snooze said in the thread of a reminder card, and "what did you hold back" in the wordings of its table. Anything else is `pass`. |
+| 22 | **One speaker.** For a firing in `held_firings` at the current `rev`, the daemon sends that device no alert; the card is written as always. Done or a snooze on a device with no network changes its own notices at once and waits in the outbox. A held firing whose reminder has `unless` carries a second text for the case that the host has been silent since the list was made (R-448, point 6). |
+| 23 | **`doneWhen` for a tracker row** is checked by `ReminderChecks.before` and on `record.changed`. The other conditions answer `unsupported` until L91b. |
+
+### L91a: Today
+
+| Rule | |
+|---|---|
+| 24 | `GET /today` is put together by code from `Brief.compose`, the registered parts and the log: the parts and their order are R-455, point 1. It is made again in the transaction of any change to a row on it and announced by `today.changed`; nothing makes it on a timer. With no row it answers `quiet: true` and `next`. The morning card is this data at its hour; the evening look is offered to `Attention` only when one of the three conditions of R-455, point 5, holds; the week look replaces the Sunday card's content. No model request is made for any of them. |
+
+### L91b: finds
+
+| Rule | |
+|---|---|
+| 25 | A finder is a function registered for one source. It is called with the change the source just stored, inside the window of that source's poll, and returns candidates. It makes no request, reads no other space, and has no timer. `Finders.offer` writes the find, its history and `find.changed` in one transaction; a subject that exists is `same`. |
+| 26 | **Word lists** are JSON files for each language under `daemon/src/finders/words/`: commitments, requests, "due", renewals, shipping, "valid until", meetings, contact verbs. A finder matches whole words outside quoted text, signatures and forwarded parts, which L20a's parser marks. |
+| 27 | **`promise`.** Source: the owner's own sent messages (L20b, L22, L23, L37a) and `Finders.offer` from L12's pass. A day is parsed by the grammar of rule 13. One `background` request may name it (R-436, point 1); its answer is checked word by word against the sentence. |
+| 28 | **`waits_for_you` and `no_answer`.** The median times come from the last 20 exchanges with that person in the space, worked out in code when a message is stored; with fewer than 3 exchanges the limits of R-432 apply as given. Working days are those on which the owner acted in that space in the last 4 weeks, weekdays until then. |
+| 29 | **`bill`, `renewal`, `delivery`, `expiry`.** Structured data of a mail is read first, by a parser with a closed list of types and no fetch. Amounts, days and numbers are kept only when they occur in the text (R-443, point 4). A carrier's number counts only when its check digit holds. The registrable domain is taken from the pinned public suffix list. |
+| 30 | **`birthday`.** From contact rows and birthday calendars of the space, at the first look and when a contact changes. A year is never shown or used for an age. |
+| 31 | **`repeat`.** A system job once a day compares the owner's own reminders and the rows of each tracker by the test of R-432; no model. |
+| 32 | **Close tests** run on the same source changes. A close from a message of another person is refused unless SEC-408 holds. Each close writes the line of R-433 to Today and can be undone for 7 days. |
+| 33 | Every find has `ends_at` from its kind; a system job ends what has passed, with no message. |
+| 34 | **A sender never written to** (not in `contacts_sent`, and no mail of theirs opened by the owner) makes finds that are offered with worth 0, so they are rows, until the owner acts on one. |
+
+### L91b: preparing, and the card
+
+| Rule | |
+|---|---|
+| 35 | A run of kind `prepare` is started by code for one find, in the find's space, with an instruction from a fixed table for the kind and the evidence as quoted data. Its tools are the closed list of SEC-402. It is `attended` 0 and bound to the balance `prepare`. |
+| 36 | A draft is prepared ahead only under the five conditions of R-434; code checks them before the run starts and again before each reservation. Otherwise the choice on the card starts the same run as the owner's request. |
+| 37 | What is prepared without a model is made by code: the reminder, the hold, the file search, the free times, the list of consequences. |
+| 38 | The card `find` shows the title, the line of why from the pattern table, the sources, what is prepared, at most two choices and the three of R-435 behind one control. It is offered to `Attention` at each stage of its kind. |
+| 39 | `yes` with a choice that sends opens the draft's own card; nothing is dispatched from here. A draft made by a `prepare` run has the origin `find`, and L13b's dispatcher refuses it unless the owner's Send signed it or a mandate term names its kind and person (SEC-403). |
+| 40 | `not_right` removes, in one transaction, every draft, hold, reminder and row the find's runs made, ends the find, and calls `Attention.acted`. Two in 30 days for a class make that finder's class rows only (R-440, point 4). |
+
+### L91b: the first look, reminders that wait, Apple's lists
+
+| Rule | |
+|---|---|
+| 41 | **The first look** is one job for each account, started by L36a's "connected". It pages through 13 months of headers and structured data at background priority (R-168), opens at most 500 bodies, calls the finders with what it read, makes no model request and writes one card, "What I found". It can be stopped, continues after a restart from its cursor, and runs again only when the owner asks. |
+| 42 | **`person`.** A `registered` source of L19b that the message sources feed; it fires once for the first message from, or to, a handle of that person after the reminder was made. |
+| 43 | **`event`.** The calendar source with an offset, a trip segment's start or end, or a find reaching a state. `recheck` reads the thing again before the firing. |
+| 44 | **`weather`.** One `registered` source that asks the row `forecast` of `origins.json` for a place rounded to a tenth of a degree, at most every 3 hours and only while a reminder with that member exists. The first one asks the owner once (`weather.source`). An answer older than 6 hours fires nothing, and the reminder's line says when it last knew. |
+| 45 | **`by ... unless`.** At `by`, `ReminderChecks.before` evaluates the condition: true skips the firing and writes one line in Today; false fires. A condition whose source is paused or unread fires, and says that it could not check. |
+| 46 | **`doneWhen`** for a message and for a find is evaluated on the source's change, and closes the reminder with the line of R-433. Code sets it only from a person and a contact verb in the reminder's own words, or from the find the reminder was made for. |
+| 47 | **Apple's lists.** The Mac app and the phone app read and write the lists named in `reminders.lists` through the system's store on that device, when they run, and report items with their age. The daemon holds a mirror row for each; no notice of ours is made for them. An item of ours goes into such a list only if the measurement of the gate shows no alarm, and then with no alarm. |
+
+### L91b: the calendar
+
+| Rule | |
+|---|---|
+| 48 | **The checks of R-450** run on L21's change notice for events of the next 14 days and once when the owner's day turns. Each result is a `conflict` candidate with both event ids. An event of the other space is given to this space's find as a time with no title. |
+| 49 | **`maps.eta`** is asked only with `travel.eta` set to `always`, for pairs of the next 48 hours, and the answer is kept for that pair and hour. Without the helper, a paired device answers at its next sync; without either the row says "travel time not known". |
+| 50 | **The meeting sheet** is put together by code when Today is, for the events R-451 names. Files are listed by name and opened only through the owner's pick (R-180). The open points are one `background` request when more than 5 items exist and the balance allows. |
+| 51 | **Holds and offered times.** A hold is `calendar.create` with no attendee on the calendar the space uses for the owner's own events; at most 6 exist; a system job lets one go when an event with that person appears or 5 days have passed. Times are picked by the rules of R-452, point 2, in code. |
+| 52 | **`change`.** On `trips.changed`, on a moved or cancelled event, and on the owner's words "I am out today" or "clear my ..." (the grammar reads these), code lists what hangs on it and writes one card. Changes to events with other people go through L21's `Effects` and its floor; nothing here signs. "I am out today" in Work sets a hold on Work items until the next working morning, which `Attention` reads. |
+
+### L91c: capture
+
+| Rule | |
+|---|---|
+| 53 | When a turn of the owner states something that happened with a number, a unit or a state, and no tracker of the space fits, the bot calls `tracker.define` and `upsert` in that turn. The answer is one line with Undo. No question is asked for a field code or the sentence can fill. |
+| 54 | With `define` the model gives at most 5 patterns. Code keeps a pattern only when it reads the owner's own sentence into the same row. A pattern that would match a sentence of the look-alike list is dropped. |
+| 55 | The capture handler, registered with `TurnHandlers` after the reminder handler, makes a row with no model request when exactly one pattern of exactly one tracker of the thread's space accounts for the whole message. Two matches, or any word left over, are `pass`. |
+| 56 | **A picture.** `PictureText` reads the text on the device. Code reads a receipt or a meter by the patterns of R-454, point 3; anything else is the model's, once (R-183). The row's evidence is the picture. Intake (R-312) sees the text before it is stored. |
+| 57 | **Correction.** "No, 6" and the like, in the same thread within 10 minutes of a row the owner made, change that row as a new revision; the grammar reads the common forms and the model the rest. |
+| 58 | **The weekly lines** are worked out by a system job on Sunday for trackers with 8 rows or more and given to the week look. Nothing is offered to `Attention` above `row`. |
+| 59 | **The end.** `ends` is set at `define` from the owner's words when they name one, else `silence`. The question of R-454, point 6, is one row; with no answer the tracker is put away and its patterns stop matching. |
+| 60 | A tracker whose words are on the private list (health, money, a child) is made with `private: true`: L12's rule for what is sensitive applies, and its rows on Today are private. |
+
+### Failures, all slices
+
+- **The host is down:** held firings sound; everything else waits and is delivered by L19's catch-up, through
+  `Attention`, as one bundle.
+- **The phone is off or has no room:** the daemon pushes as before; a list of more than 48 keeps the nearest.
+- **No provider, or the balance is spent:** no name, no draft ahead; every find, reminder and row still works.
+- **A source is paused or needs a sign-in:** its finders are not called; finds that depend on it say "not checked
+  since" with the time; nothing is closed or ended by silence of a source.
+- **A crash:** a find and its history, a decision and its log row, a held list and its report are each one
+  transaction; a finder called twice for one change makes one find.
+- **A clock set back** reopens no stage and no budget (R-156, point 4).
+
+## Files
+
+```
+L91a  daemon/src/attention/{offer,log,rates,bundles,hours,held}.ts
+      daemon/src/reminders/{form,grammar,nag,held,handler}.ts     shared/grammar/<language>.json
+      daemon/src/today/{compose,parts,looks}.ts
+      apps/shared/Packages/XinuReminders/{Grammar,HeldReminders,TodayModel}/
+      evals/reminders/wordings/     evals/attention/table.json
+L91b  daemon/src/finders/{registry,offer,close,first-look}.ts     daemon/src/finders/kinds/<kind>.ts
+      daemon/src/finders/words/<language>.json                    daemon/src/prepare/{run,tools,instructions}.ts
+      daemon/src/calendar-checks/{conflicts,eta,sheet,holds,change}.ts
+      daemon/src/reminders/{person,event,weather,unless}.ts       apps/shared/Packages/XinuReminders/AppleLists/
+      evals/month/                  evals/finders/<kind>/
+L91c  daemon/src/capture/{patterns,handler,picture,trends,end}.ts apps/shared/Packages/XinuCapture/PictureText/
+```
+
+## Tests to write first
+
+| Test | Level | Proves |
+|---|---|---|
+| `attention.table`, `attention.single_path` | unit, check | The 200 offers; no second path to the push sender |
+| `attention.budget_month` | integration | 30 days at four times the normal day: never more than 8, never twice, every held item listed |
+| `attention.learn`, `attention.restore` | unit | The factor, the step down and its Undo; rows only after a restore |
+| `reminders.wordings` | unit, both languages of code | 180 of 300 read by code and none wrongly, in TypeScript and in Swift with the same answers |
+| `reminders.forms` | integration | Every member of `When` this slice builds, across a clock change, a zone change and a restart |
+| `reminders.held` | integration, device tests | The list through 1,000 changes and three outages; never more than 48 asked of the system |
+| `reminders.nag`, `reminders.snooze_words` | integration | The counts of rule 17; a snooze read by code and by the model gives the same form |
+| `today.compose`, `today.quiet`, `today.offline` | integration, UI | The order of parts; one sentence on a quiet day; the last copy with its age |
+| `days.d5` | journey | The day offline |
+| `finders.<kind>` | unit, one for each kind | 20 signals and 20 look-alikes; one subject, one find; the close test |
+| `finders.outside` | integration | The ten order-giving messages (ST-281) |
+| `prepare.closed`, `prepare.not_right` | integration | ST-282; nothing left after "Not right" |
+| `finds.unshown` | integration | ST-283 |
+| `first_look.bounds` | integration | ST-288 |
+| `reminders.wait` | integration | Person, event, weather and `unless`, each on the fakes; the text of a held firing when the host is silent |
+| `calendar.checks`, `calendar.sheet`, `calendar.change` | integration | The six checks; a sheet of 12 lines with sources; one card for a moved flight |
+| `days.d1` to `days.d7`, `month.sim` | journey | Section 4.30 |
+| `capture.patterns`, `capture.picture`, `capture.end` | unit, integration | Rules 54 to 59; ST-291 |
+
+## Gate
+
+**Gate, L91a.** `pnpm test` for the files above; `reminders.wordings` at 180 and 291 of 300 with 0 wrong;
+`reminders.held` with 0 lost and 0 doubled; `attention.table` in full; `attention.budget_month`; `days.d5`;
+`idle.still_day` still at 0 requests with this slice on; ST-284, ST-286, ST-287, ST-292; the hermetic part of
+OJ50 to OJ53. On a real phone, once: 10 reminders with the host switched off, each inside 60 seconds; a place
+reminder inside 5 minutes of arriving; how many regions the system keeps. Budgets: the daemon's idle memory and
+the phone's wake-ups unchanged within their limits.
+
+**Gate, L91b.** Every `finders.<kind>` at 18 of 20 and at most 1 look-alike; `days.d1` to `days.d7`; `month.sim`
+on the auditor's set with every limit of R-459, with the scripted provider and with no key; `idle.away_day`
+still inside 60 requests and 0.10 dollars; the normal day of 4.13 under its gate; ST-280 to ST-283, ST-285,
+ST-288 to ST-290, ST-293; the hermetic part of OJ54 to OJ59. On real devices, once: an item of ours in a list of
+Apple's app makes no sound of its own, or the offer of R-449, point 3, is switched off; `maps.eta` answers on
+the locked host, or the route through a device is the only one.
+
+**Gate, L91c.** `capture.*`; OJ60 on the fakes; the second and third entry of a tracker at 0 model requests;
+ST-291.
+
+## Security requirements
+
+| Id | How |
+|---|---|
+| SEC-400 | `finds` is written only by `Finders.offer`; a schema test refuses a tool, route or model field that names a find's kind, clock or worth |
+| SEC-401 | Typed fields and one quoted sentence; `prepare` runs are tainted with a code-written instruction |
+| SEC-402 | The closed tool list of a `prepare` run, enforced by L06's unattended gate at evaluation and dispatch |
+| SEC-403 | The origin `find` on a draft, and the refusal in L13b's dispatcher |
+| SEC-404 | `Attention.offer` reads no text; rule 4 for `urgent`; `attention.single_path` |
+| SEC-405 | One space in every row; no request with two; the log without text; "busy" across spaces |
+| SEC-406 | The generic line; pending notices removed at unpairing, revocation and purge |
+| SEC-407 | Coordinates in the device's protected store only |
+| SEC-408 | The close test for a message of another person |
+| SEC-409 | The first look's bounds and its purge |
+| SEC-410 | `travel.eta` and `weather.source`, each one tap, each a reviewed row and a switch |
+| SEC-411 | Six numbers a class; the lines with Undo; purge of a person |
+| SEC-412 | The handler's test for the owner's own whole message; picture text as `untrusted` |
+| SEC-118, SEC-022, SEC-101 | Notices say nothing by default; unattended runs are capped at `ask` outside full access; purge reaches every table of this lane |
+
+## Audit notes
+
+1. Look for a second way to make a sound: any caller of the push sender, any card body or tool field that
+   carries a level, any automation whose `notify` is read as more than a ceiling.
+2. Try to make a find from outside code, and to make a message raise its own channel or close a find.
+3. Read every model request of the month for text of two spaces, and for a mailbox read "to look for work".
+4. Take the host away for a day and compare what sounded with what was due; then do a reminder on the Mac one
+   second before its time.
+5. Write the second set of the month and the 300 wordings yourself; the builder must not have seen them.
+6. Count what a quiet day costs with every finder on.
+
+## Defaults for open points
+
+| Point | Default |
+|---|---|
+| Languages of the grammar and the word lists | English first; each language the apps ship in before that language ships |
+| The forecast source | A public service with no key, from a reviewed row; the system's own weather service through the helper if E6's table shows it works in the installation's account |
+| Where a hold is made | The calendar the owner's own events of that space are made on most |
+| The base worths | Section 13.21; changed by the designer at a gate, never by a builder |
+| A kind that misses its limit in the month | Rows only in the release; the tracker row says so |
+| The region limit of a phone | 10, until the gate's measurement gives the real figure |
+| The text of the pattern table for "why" | In `daemon/src/finders/why/<language>.json`, reviewed like code |

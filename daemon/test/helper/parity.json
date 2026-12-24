@@ -1,0 +1,109 @@
+{
+  "about": "One script for the fake helper and for the real one. Both start with these switches and secrets, an owner who says yes, and a Mac that is unlocked. `result` holds the fields that must be equal; `error` the code and, where given, the details.",
+  "switches": { "files": true },
+  "secrets": { "provider.example": "made-up", "site.acc1.password": "made-up too" },
+  "steps": [
+    { "method": "system.notify", "params": { "code": "x", "text": "too early" }, "error": { "code": "conflict" } },
+    { "method": "system.health", "params": { "schemaVersion": 1 }, "result": { "schemaVersion": 1, "epoch": 0 } },
+    { "method": "system.health", "params": {}, "error": { "code": "invalid_argument" } },
+    { "method": "system.health", "params": { "schemaVersion": 1, "more": 1 }, "error": { "code": "invalid_argument" } },
+    { "method": "system.run_script", "params": {}, "error": { "code": "unsupported" } },
+    { "method": "daemon.status", "params": {}, "error": { "code": "unsupported" } },
+    {
+      "method": "system.session_state",
+      "params": {},
+      "result": { "loggedIn": true, "onConsole": true, "locked": false, "displayOn": true }
+    },
+    {
+      "method": "system.keep_awake",
+      "params": { "on": true, "reason": "run", "ttlSeconds": 60 },
+      "result": { "active": true }
+    },
+    {
+      "method": "system.keep_awake",
+      "params": { "on": true, "reason": "run", "ttlSeconds": 3601 },
+      "error": { "code": "invalid_argument" }
+    },
+    {
+      "method": "system.keep_awake",
+      "params": { "on": false, "reason": "run", "ttlSeconds": 0 },
+      "result": { "active": false }
+    },
+    { "method": "system.notify", "params": { "code": "date_near", "text": "a text" }, "result": { "shown": true } },
+    { "method": "system.secret_get", "params": { "name": "provider.example" }, "result": { "value": "made-up" } },
+    { "method": "system.secret_get", "params": { "name": "provider.other" }, "error": { "code": "not_found" } },
+    { "method": "system.secret_get", "params": { "name": "site.acc1.password" }, "error": { "code": "policy_blocked" } },
+    { "method": "system.secret_get", "params": { "name": "anything" }, "error": { "code": "policy_blocked" } },
+    {
+      "method": "system.secret_put",
+      "params": { "name": "site.acc1.password", "value": "typed" },
+      "error": { "code": "policy_blocked" }
+    },
+    {
+      "method": "system.secret_put",
+      "params": { "name": "vault.acc1", "value": "typed" },
+      "error": { "code": "policy_blocked" }
+    },
+    {
+      "method": "system.secret_put",
+      "params": { "name": "daemon.identity", "value": "another" },
+      "error": { "code": "policy_blocked" }
+    },
+    { "method": "system.secret_put", "params": { "name": "hook.one", "value": "v" }, "result": { "stored": true } },
+    { "method": "system.secret_get", "params": { "name": "hook.one" }, "result": { "value": "v" } },
+    {
+      "method": "system.secret_store",
+      "params": { "name": "provider.example", "value": "{}" },
+      "error": { "code": "policy_blocked" }
+    },
+    {
+      "method": "system.secret_store",
+      "params": { "name": "connector.acc1", "value": "{\"token\":\"t\"}" },
+      "result": { "stored": true }
+    },
+    {
+      "method": "system.secret_put",
+      "params": { "name": "connector.acc1", "value": { "entry": "client", "value": "c" } },
+      "result": { "stored": true }
+    },
+    {
+      "method": "system.secret_put",
+      "params": { "name": "connector.acc1", "value": "bare" },
+      "error": { "code": "invalid_argument" }
+    },
+    {
+      "method": "system.secret_get",
+      "params": { "name": "connector.acc1" },
+      "bundle": { "token": "t", "entered": { "client": "c" } }
+    },
+    { "method": "system.secret_delete", "params": { "name": "hook.one" }, "result": { "deleted": true } },
+    { "method": "system.secret_delete", "params": { "name": "hook.one" }, "result": { "deleted": true } },
+    { "method": "system.secret_delete", "params": { "name": "backup.key" }, "error": { "code": "policy_blocked" } },
+    { "method": "system.secret_delete", "params": { "name": "daemon.identity" }, "error": { "code": "policy_blocked" } },
+    { "method": "system.local_auth", "params": { "purpose": { "kind": "start" } }, "result": { "ok": true } },
+    { "method": "system.local_auth", "params": { "purpose": { "kind": "other" } }, "error": { "code": "invalid_argument" } },
+    { "method": "system.pairing_cancel", "params": { "pairingId": "unknown" }, "result": { "ok": true } },
+    { "method": "system.pairing_cancel", "params": {}, "error": { "code": "invalid_argument" } },
+    {
+      "method": "system.device_revoked",
+      "params": { "deviceId": "dev_01JZ0000000000000000000000", "keyIds": ["k"] },
+      "result": { "removed": true }
+    },
+    { "method": "system.key_retired", "params": { "keyId": "k" }, "result": { "retired": true } },
+    {
+      "method": "system.grant_revoked",
+      "params": { "grantId": "grt_01JZ0000000000000000000000" },
+      "result": { "recorded": true }
+    },
+    {
+      "method": "apple.notes.list",
+      "params": { "limit": 5 },
+      "error": { "code": "permission_missing", "details": { "reason": "switched_off" } }
+    },
+    {
+      "method": "files.stat",
+      "params": { "place": { "folderId": "fld_01JZ0000000000000000000000", "relPath": "a.txt" } },
+      "error": { "code": "unsupported" }
+    }
+  ]
+}

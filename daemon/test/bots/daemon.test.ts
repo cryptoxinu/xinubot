@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { shipped } from '../support/shipped.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
 
 const SOUL = 'Ada reads what the owner has no time for.\n';
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
@@ -32,7 +32,7 @@ const TURNS: Turn[] = [
 ];
 
 test('the started daemon makes a bot that the owner signed for, and talks as it', async (t) => {
-  const d = await shipped(t, TURNS);
+  const d = await wholeDaemon(t, TURNS);
   assert.equal(await d.host.need('bots'), 'ready', d.lines.slice(-8).join(''));
   const get = (path: string): Promise<JsonObject> => d.phone.call('GET', path);
 

@@ -332,8 +332,9 @@ are taken out again; or a store passes 500,000 rows.
 **Decision.** Every memory row has an origin set by the pipeline: `owner`, `agent`, `untrusted`, `imported` or `system`.
 A fact applies at once only when the owner affirmed it in their own words and the words support its subject, value and
 scope; it then supersedes an agent inference. A question, a denial or a guess is a proposal (R-116). Untrusted text
-supersedes nothing. Background consolidation writes proposals, and a standing rule always needs the owner's confirmation
-(R-041). A proposal is shown where it is wanted: in the answer whose recall it matches, and at most ten on Monday.
+supersedes nothing. Background consolidation writes proposals. A standing rule that the owner states in typed or spoken words of their own
+is in force at once, with a quiet line and Undo; one from any other source is a proposal (R-041 as amended by R-372;
+it always needed the owner's confirmation). A proposal is shown where it is wanted: in the answer whose recall it matches, and at most ten on Monday.
 Nothing is deleted by a job.
 
 **Forget and purge (amended, R-042, R-043).** **Forget** takes an item out of recall at once and out of the frozen
@@ -913,7 +914,7 @@ disagrees with a rule, the rule wins.
 - **Fail-over at any step boundary.** A provider can fail in the middle of a long run. The canonical history is complete
   after each step, so the run continues on another allowed provider and does not start again.
 - **System jobs registered with the run engine before the scheduler exists.** Memory, voices and backup need regular
-  jobs in Phase 2, and the scheduler arrives in Phase 3. They register with L03, and L19a adopts that registry (R-005).
+  jobs in Phase 2, and the scheduler arrives after them (L19a, at the end of Phase 2 since R-458). They register with L03, and L19a adopts that registry (R-005).
 - **Tasks owned by one lane.** L14 holds all task code and L07 has none, so the task board has one writer and one set of
   rules (R-005).
 - **Lane L34 for backup and restore in Phase 2.** Restore must be proven before the first real account is connected, so

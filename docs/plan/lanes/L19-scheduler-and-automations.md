@@ -2,13 +2,41 @@
 
 | | |
 |---|---|
-| Phase | 3 |
+| Phase | L19a: 2 (moved from 3 by R-458; its needs did not change). L19b: 3 |
 | Size | L19a: M. L19b: M |
 | Needs | L19a: L03, L06, L07, L09b, L11, L16, L42c. L19b: L14, L19a |
-| Unblocks | L19a: L19b, L25a, L27, L41a. L19b: L20b, L21, L22, L23, L24, L25b |
+| Unblocks | L19a: L19b, L25a, L27b, L41a, L89c. L19b: L20b, L21, L22, L23, L24, L25b |
 | Branch | `lane/L19a-scheduler`, `lane/L19b-triggers` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Added by section 28 (CHANGES 318)
+
+L19a takes six things before it is built. Each is a seam or a field; the behaviour behind them is lane L91a's.
+
+1. **Delivery asks one module.** Rules 25 to 27 live in `daemon/src/attention/` behind
+   `Attention.offer(item): Decision`, which this lane installs as L09b's `PushGate`. Nothing else in the scheduler
+   decides whether something pushes. The list of what is exempt is data of that module. Every decision writes one
+   row to `attention_log` with ids, a kind, a channel and a reason code, and no text.
+2. **`delivery.notify` is a ceiling.** `push` means "may notify"; the module may answer less. The cost line and
+   the sheet say "may notify you".
+3. **A reminder is stored in a form that can grow.** The record holds `when` as a tagged union with the members
+   `at` and `every`; `every` accepts the calendar standard's recurrence text beside the five words and a cron
+   expression; `unless`, `nag`, `doneWhen` and `last` are optional fields of the schema that answer `unsupported`
+   with the kind `not_built` until L91a.
+4. **Firings have ids a device can hold.** `GET /reminders/upcoming?limit=&days=` lists the next firings of all
+   bots with `firingId` (`rem:<bot>/<slug>:<trigger key>`), `rev`, the time as an instant and as local parts with
+   the zone rule, the text and the card's actions. The `reminder` card and its push carry the same `firingId` as
+   their notice id. `POST /reminders/held` takes `{deviceId, held: [{firingId, rev}]}`. Before the push of a
+   firing the sender asks `HeldFirings.speaks(deviceId, firingId, rev)` and sends that device no alert when the
+   answer is yes. In this lane the table is empty and the answer is no.
+5. **A hook before a reminder fires:** `ReminderChecks.before(firing): 'fire' | 'skip' | { moveTo }`, called in the
+   transaction of the occurrence; the default is `fire`.
+6. **The morning card's parts can be put together at any time:** `Brief.compose(now)` returns the sections of rule
+   44 for each space without sending anything; the 07:30 card calls it.
+
+Rule 51's "up to 30 days late" holds for a firing no device held, and rule 52 is read with R-449: one speaker for
+each reminder.
 
 ## Goal
 
@@ -26,7 +54,7 @@ Each slice is built, gated, audited and merged alone.
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L19a, scheduler | 3 | L03, L06, L07, L09b, L11, L16, L42c | 1 to 32, 44 to 59 | "Files", first list | First test table | "Gate, L19a" |
+| L19a, scheduler | 2 | L03, L06, L07, L09b, L11, L16, L42c | 1 to 32, 44 to 59 | "Files", first list | First test table | "Gate, L19a" |
 | L19b, triggers | 3 | L14, L19a | 33 to 43 | "Files", second list | Second test table | "Gate, L19b" |
 
 Until L19b is merged the schema accepts every trigger, and enabling any but `cron` and `once` answers `unsupported`.
@@ -81,8 +109,9 @@ Only these. Do not load the rest of the plan.
 ```ts
 interface Automation {
   name: string; slug: string;
-  prompt?: string;  script?: Script;                    // exactly one of prompt, script, job; prompt at most 8,000
+    prompt?: string;  script?: Script;                    // exactly one of prompt, script, job, task; prompt at most 8,000
   job?: { runner: string; params: JsonObject };         // code shipped in xinud, registered with registerJob
+  task?: { name: string; inputs: Record<string, string> };   // R-384: a taught task of this bot; run by L89c's runner
   why?: string;                                         // a prompt with no gate: why a model each time, 20 to 200
   trigger: Trigger;  gate?: Script | { builtin: string; params: JsonObject };        // gate only with prompt
   delivery: { space: string; notify: 'push' | 'inbox' | 'log' | 'brief' };           // brief: a section of the morning card
@@ -265,12 +294,12 @@ state route without opening the app (L09b's notification category `reminder`).
 
 | Rule | |
 |---|---|
-| 53 | **Three forms, in this order** (R-166). `code`: a job or a script, or a source that fires by itself, with no prompt. `check`: a prompt behind a gate, or behind a trigger whose source compares values in code, so that a model runs only when the check found something. `model`: a prompt that runs at every firing. Code classes each automation at `propose`. A `model` one needs `why`, and may fire at most once in any 24 hours: a schedule that fires more often is refused as `invalid_argument`, and the answer says to add a check; the 24 hours are also counted at each firing, a manual run and a clock change included. `code` and `check` may fire every 5 minutes. A reminder may be due at any minute. |
+| 53 | **Three forms, in this order** (R-166). `code`: a job or a script, or a source that fires by itself, with no prompt. `check`: a prompt behind a gate, or behind a trigger whose source compares values in code, so that a model runs only when the check found something. `model`: a prompt that runs at every firing. Code classes each automation at `propose`. A `model` one needs `why`, and may fire at most once in any 24 hours: a schedule that fires more often is refused as `invalid_argument`, and the answer says to add a check; the 24 hours are also counted at each firing, a manual run and a clock change included. `code` and `check` may fire every 5 minutes. A reminder may be due at any minute. **A task** (R-384): an automation that names a `task` has the form that L89c's port `taskForm(bot, name)` answers at each change of the task, `code` or `model` with its reason; without the port the field is refused. |
 | 54 | **The cost line.** `costLine` works out, from the trigger, the form, the budget and the price list in force, how often it runs in a month, how many of those runs can call a model, and the most it can cost in a month: the smaller of the daily budget times 31 and the runs times the budget of one. `words` is one sentence in a fixed pattern: "Runs as code. No model. Nothing a month." "Code checks every 15 minutes. A model runs only when the check finds something: at most 5 times a day, at most 4.65 dollars a month." "A model runs each time: 31 runs a month, at most 1.55 dollars." It stands on the card or sheet, in `GET /automations`, in `schedule.list` and in the list of free things. |
 | 55 | **The guide.** `schedule.guide` returns one text of at most 600 tokens, kept in `daemon/src/tools/schedule/guide.md`: use a reminder for a nudge; a source or a job that ships for what they cover; a script for a check or a report; a model behind a check only for judgement or wording; a prompt alone only for a daily piece of writing, with the reason; read one real page first so that `test_gate` has something recorded; give an end date. The `schedule` entry that `tool_search` returns names the order in one sentence. Every refusal of rule 53 names the next form to try. |
-| 56 | **The offer to turn a job into code.** A system job looks once a day at each `check` and `model` automation with at least 10 finished runs over at least 7 days, from `occurrences`, `steps` and `usage` alone, with no model call. It offers one `proposal` when 8 of the last 10 runs ended `nothing_to_do` ("add a check"), or when the last 10 runs made the same tool calls in the same order and no call but reads and the message to the owner ("this can run as code"). The offer states what the job cost in the last 30 days. "Convert" starts a turn of the owner with the bot; "Not now" keeps the offer away for 30 days. |
+| 56 | **The offer to turn a job into code.** A system job looks once a day at each `check` and `model` automation with at least 10 finished runs over at least 7 days, from `occurrences`, `steps` and `usage` alone, with no model call. It offers one `proposal` when 8 of the last 10 runs ended `nothing_to_do` ("add a check"), or when the last 10 runs made the same tool calls in the same order and no call but reads and the message to the owner ("this can run as code"). The offer states what the job cost in the last 30 days. "Convert" starts a turn of the owner with the bot; "Not now" keeps the offer away for 30 days. **A check that fails hands back** (R-384, point 4): when a `script` or a `task` of the form `code` ends with a failed check, that firing is given once to a model run inside the automation's budget, at most once in 24 hours; after that the automation is held with the cause `check_failed` and one notice. The same code is never fired again blindly. |
 | 57 | **The morning card on a quiet morning.** The automation with `brief: true` always has the shipped gate `brief_items`. It counts, for the card's own space, the gathered items and the items of the registered sections. With none, there is no run and no model request, and code writes the card alone (rule 44). The gathers of 07:25 are gated in the same way by their own lanes: no new mail, no model. |
-| 58 | **Quiet days** (R-167). A **still day** is 24 hours with no act of the owner and no change at any source: it makes 0 model requests and costs 0 dollars, and the one push is the morning card. An **away day** is 24 hours with no act of the owner and the inbound mail and messages of the scripted normal day: it makes at most 60 model requests and costs at most 0.10 dollars at the price list. Both are gates, and both count every model request, false wakes included. Two kinds are metered apart and are outside the two numbers: a `model` automation the owner asked for with a reason, and a repair run of a system. When the owner acts again after 24 hours or more, the next morning card, or a `notice` at once if none is due within the hour, carries one line written by code from `Budget.report`: the days away, the dollars, the model runs, and the three causes that used most. |
+| 58 | **Quiet days** (R-167). A **still day** is 24 hours with no act of the owner and no change at any source: it makes 0 model requests and costs 0 dollars, and the one push is the morning card. An **away day** is 24 hours with no act of the owner and the inbound mail and messages of the scripted normal day: it makes at most 60 model requests and costs at most 0.10 dollars at the price list. Both are gates, and both count every model request, false wakes included. Two kinds are metered apart and are outside the two numbers: a `model` automation the owner asked for with a reason, and a repair run of a system. When the owner acts again after 24 hours or more, the next morning card, or a `notice` at once if none is due within the hour, carries one line written by code from `Budget.report`: the days away, the dollars, the model runs, and the three causes that used most. When a routine or a watch of a task speaks is section 28 of the rulings; this lane hands over what changed and never swallows a failure, a limit or a waiting approval. |
 | 59 | **A busy host** (R-168). A gate, a script or a job starts only while the host sample of L03 is under the load mark and memory pressure is normal. Otherwise it stays `due` for at most 10 minutes and then starts anyway, since it runs at background priority (`taskpolicy -b`), with at most 2 worker threads named in its environment, which is no ceiling on processor time. After the wait, the checks of rules 2 and 4 run again and the window of rule 13 is applied: a firing that would start too late is `skipped`. One step of a system runs at a time. After the daemon starts, catch-up waits 2 minutes, and what was missed runs once (rule 13), one job at a time. A job that is still waiting when its next firing comes is folded (rule 11) and never queued twice. |
 
 ### L19b: triggers

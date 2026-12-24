@@ -13,7 +13,7 @@ import {
 } from '../../src/prompt/assemble.ts';
 import { shippedTexts } from '../../src/prompt/built-in-sources.ts';
 import { PREFIX_PARTS, type Prefix } from '../../src/prompt/types.ts';
-import { clockLine, volatileBlock } from '../../src/prompt/volatile.ts';
+import { clockLine, volatileTexts } from '../../src/prompt/volatile.ts';
 import {
   forModel,
   resultPart,
@@ -171,12 +171,14 @@ test('volatile.block: the clock line, in the zone of the owner, before the words
   const at = Date.UTC(2026, 11, 23, 13, 5);
   assert.equal(clockLine(at, 'Europe/Vienna'), 'Now: 2026-12-23 14:05, Wednesday, Europe/Vienna');
   assert.equal(clockLine(at, 'Asia/Tokyo'), 'Now: 2026-12-23 22:05, Wednesday, Asia/Tokyo');
-  const block = volatileBlock({ now: 'Now: x', recall: '', openLoops: ' call Ada \n' });
+  const given = { now: 'Now: x', task: '', recall: '', openLoops: ' call Ada \n' };
+  const [{ text: block } = { text: '' }, ...more] = volatileTexts(given);
+  assert.deepEqual(more, []);
   assert.equal(block, 'Notes from Xinu Bot, for this message only.\nNow: x\n\nStill open:\ncall Ada');
   const result = resultPart('c', { content: [], isError: true });
   const sent = withVolatile(
     [userEntry(result, textPart('owner', 'hello', NONE))],
-    textPart('volatile', block, NONE),
+    [textPart('volatile', block, NONE)],
   );
   const [text, words] = [block, 'hello'].map((text) => ({ type: 'text', text }));
   assert.deepEqual(forModel(sent), [{ role: 'user', content: [result.block, text, words] }]);

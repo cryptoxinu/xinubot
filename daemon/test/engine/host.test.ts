@@ -12,6 +12,7 @@ import {
   engineStart,
   queueRun,
   rest,
+  until,
 } from '../support/engine-start.ts';
 import { fakeModule } from '../support/fake-start.ts';
 import { DEVICE, codeIs } from '../support/temp-store.ts';
@@ -313,10 +314,9 @@ test('host.late_probe', async (t) => {
   };
   x.sample = hangs;
   const started = x.crash();
-  for (let i = 0; i < 4; i++) {
-    await rest();
-    await x.clock.advance(500);
-  }
+  // The time it is given runs from the question on.
+  await until('the host is asked', () => asked === 1);
+  await x.clock.advance(2000);
   await started;
   assert.equal(asked, 1);
   // Nobody waits for it a second time, neither now nor while it is asked again.

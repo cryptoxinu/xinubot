@@ -33,7 +33,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       const { tools, labels, executor } = wireTools(h);
       const isOn = (module: string): boolean =>
         h.health().some((x) => x.module === module && x.state !== 'degraded');
-      h.provide('promptSources', builtInSources({ tools, store, log, texts, isOn }));
+      h.provide('promptSources', builtInSources({ clock, tools, store, log, texts, isOn }));
       const sources = (): PromptSources => h.port('promptSources');
       const sessions = new Sessions({ clock, log, store, blobs, sources, harness: texts.harness });
       const contexts = new Contexts(clock, store, blobs);
