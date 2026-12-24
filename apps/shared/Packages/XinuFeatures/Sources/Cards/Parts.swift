@@ -1,4 +1,5 @@
 import Foundation
+import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
@@ -10,13 +11,14 @@ struct WrongBody: Error {}
 struct NoteLine: View {
   let symbol: String
   let text: Text
-  var tint: Color = Tint.quiet
+  var tint: Color = Tint.text2
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-      Image(systemName: symbol).foregroundStyle(tint).imageScale(.small).accessibilityHidden(true)
-      text.font(Letters.text).fixedSize(horizontal: false, vertical: true)
+      Image(systemName: symbol).accessibilityHidden(true)
+      text.fixedSize(horizontal: false, vertical: true)
     }
+    .font(Letters.small).foregroundStyle(tint)
     .accessibilityElement(children: .combine)
   }
 }
@@ -32,12 +34,31 @@ struct FieldLine: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Space.hair) {
-      Text(name).font(Letters.label).foregroundStyle(Tint.quiet)
-      Text(value).font(Letters.text).exactly().fixedSize(horizontal: false, vertical: true)
+    FactRow(Text(name)) {
+      Text(value).exactly().fixedSize(horizontal: false, vertical: true)
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .accessibilityElement(children: .combine)
+  }
+}
+
+/// Plain words with the usual space between two paragraphs.
+struct Paragraphs: View {
+  let text: String
+  /// How many are shown, each with a few lines. Nil shows everything.
+  let limit: Int?
+  private static let lines = 8
+
+  var body: some View {
+    let all = Self.split(text)
+    VStack(alignment: .leading, spacing: Space.paragraph + Space.hair) {
+      ForEach(Array(all.prefix(limit ?? all.count).enumerated()), id: \.offset) { _, part in
+        Text(MarkedText.attributed(part)).lineLimit(limit == nil ? nil : Self.lines)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+  }
+
+  static func split(_ text: String) -> [String] {
+    text.split(separator: "\n\n").map(String.init).filter { !$0.allSatisfy(\.isWhitespace) }
   }
 }
 
@@ -55,28 +76,25 @@ struct DiffView: View {
         Line(line: String(line))
       }
     }
-    .clipped(to: .well)
+    .clipped(to: .field)
   }
 
   private struct Line: View {
     let line: String
 
-    private var kind: (word: LocalizedStringKey?, tint: Color?) {
-      if line.hasPrefix("+") { return ("Added", Tint.good) }
-      if line.hasPrefix("-") { return ("Removed", Tint.bad) }
-      return (nil, nil)
+    private var word: LocalizedStringKey? {
+      line.hasPrefix("+") ? "Added" : line.hasPrefix("-") ? "Removed" : nil
     }
 
     var body: some View {
       Text(MarkedText.attributed(line.isEmpty ? " " : line)).font(Letters.code)
-        .foregroundStyle(kind.tint ?? .primary)
+        .foregroundStyle(line.hasPrefix("-") ? Tint.danger : Tint.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Space.m)
         .padding(.vertical, Space.hair)
-        .background((kind.tint ?? .clear).opacity(Fade.changedLine))
-        .background(Tint.well)
+        .background(line.hasPrefix("-") ? Tint.dangerSoft : Tint.fillSoft)
         .accessibilityLabel(
-          kind.word.map { Text("\(Text($0)): \(String(line.dropFirst()))") } ?? Text(line))
+          word.map { Text("\(Text($0)): \(String(line.dropFirst()))") } ?? Text(line))
     }
   }
 }

@@ -44,13 +44,23 @@ public enum Words {
       .joined(separator: " ")
   }
 
-  public static func timeLeft(until end: Date, now: Date) -> String? {
+  /// "55 minutes left", or "55 min left" where the room is small.
+  public static func timeLeft(until end: Date, now: Date, isShort: Bool = false) -> String? {
     let left = end.timeIntervalSince(now)
     guard left > 0 else { return nil }
-    if left < 60 { return "Less than a minute left" }
+    if left < 60 { return isShort ? "Under 1 min left" : "Less than a minute left" }
     let time = Duration.seconds(left).formatted(
-      .units(allowed: [.days, .hours, .minutes], width: .wide, maximumUnitCount: 1))
+      .units(
+        allowed: [.days, .hours, .minutes], width: isShort ? .abbreviated : .wide,
+        maximumUnitCount: 1))
     return "\(time) left"
+  }
+
+  /// "4:12 left" in the last ten minutes, before that as the short form.
+  public static func countdown(until end: Date, now: Date) -> String? {
+    let left = end.timeIntervalSince(now)
+    guard left > 0, left < 10 * 60 else { return timeLeft(until: end, now: now, isShort: true) }
+    return "\(Duration.seconds(left.rounded(.down)).formatted(.time(pattern: .minuteSecond))) left"
   }
 
   /// The hour today, and the day too when it was earlier.
@@ -62,6 +72,41 @@ public enum Words {
     let day = Date.FormatStyle.dateTime.day().month(.abbreviated).hour().minute()
     return date.formatted(
       calendar.isDate(date, equalTo: now, toGranularity: .year) ? day : day.year())
+  }
+
+  /// Inside a sentence: "at 9:12", "on 12 Dec, 9:12".
+  public static func at(_ date: Date, now: Date) -> String {
+    (Calendar.current.isDate(date, inSameDayAs: now) ? "at " : "on ") + moment(date, now: now)
+  }
+
+  /// How a list says when: the hour today, then "Yesterday", the day of the week, and the date.
+  public static func when(_ date: Date, now: Date) -> String {
+    let calendar = Calendar.current
+    if calendar.isDate(date, inSameDayAs: now) {
+      return date.formatted(date: .omitted, time: .shortened)
+    }
+    if let day = day(date, now) { return day }
+    let format = Date.FormatStyle.dateTime.day().month(.abbreviated)
+    return date.formatted(
+      calendar.isDate(date, equalTo: now, toGranularity: .year) ? format : format.year())
+  }
+
+  /// "Today 8:00", over what was said then.
+  public static func stamp(_ date: Date, now: Date) -> String {
+    let isToday = Calendar.current.isDate(date, inSameDayAs: now)
+    return
+      "\(isToday ? "Today" : when(date, now: now)) \(date.formatted(date: .omitted, time: .shortened))"
+  }
+
+  /// Nil for today and for what is a week ago or more.
+  private static func day(_ date: Date, _ now: Date) -> String? {
+    let calendar = Calendar.current
+    let days =
+      calendar.dateComponents(
+        [.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)
+      ).day ?? 0
+    if days == 1 { return "Yesterday" }
+    return (2..<7).contains(days) ? date.formatted(.dateTime.weekday(.wide)) : nil
   }
 
   // MARK: Failures
@@ -136,6 +181,10 @@ public enum Words {
     case .superseded: return "Replaced by a newer one"
     case .lost: return "This was lost when your Mac restarted"
     case .dismissed: return who("Dismissed", card, thisDevice, status.now)
+    // The picked answer is marked on the card itself.
+    case .resolved
+    where card.isAnswered && (card.resolvedBy == nil || card.resolvedBy == thisDevice):
+      return nil
     case .resolved: return who(done(card), card, thisDevice, status.now)
     }
   }
@@ -164,5 +213,12 @@ public enum Words {
       return "This \(Compat.deviceWord) cannot approve"
     }
     return nil
+  }
+}
+
+extension CardRecord {
+  /// A question that shows its answer.
+  fileprivate var isAnswered: Bool {
+    if case .question(let question) = body { question.answer != nil } else { false }
   }
 }

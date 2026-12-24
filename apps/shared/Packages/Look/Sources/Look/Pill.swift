@@ -1,0 +1,253 @@
+import SwiftUI
+
+public enum PillKind: Sendable {
+  /// The one main act of a screen or a card.
+  case main
+  case pale
+  /// A pale one that stops or forgets.
+  case danger
+
+  var ground: Color { self == .main ? Tint.ink : Tint.fill }
+
+  var words: Color {
+    switch self {
+    case .main: Tint.onInk
+    case .pale: Tint.ink
+    case .danger: Tint.danger
+    }
+  }
+}
+
+public enum PillSize: Sendable {
+  case small, regular
+  /// Across the page or the sheet.
+  case large
+
+  var height: CGFloat {
+    switch self {
+    case .small: Size.pillSmall
+    case .regular: Size.pill
+    case .large: Size.pillLarge
+    }
+  }
+
+  var side: CGFloat {
+    switch self {
+    case .small: Space.m
+    case .regular: Space.l
+    case .large: Space.page
+    }
+  }
+
+  var font: Font {
+    switch self {
+    case .small: Letters.detail.medium
+    case .regular: Letters.second.medium
+    case .large: Letters.note.medium
+    }
+  }
+}
+
+/// A capsule with the name of an act on it.
+public struct Pill<Words: View>: View {
+  private let kind: PillKind
+  private let size: PillSize
+  private let id: String
+  private let action: () -> Void
+  private let words: Words
+
+  public init(
+    _ kind: PillKind = .main, size: PillSize = .regular, id: String, action: @escaping () -> Void,
+    @ViewBuilder words: () -> Words
+  ) {
+    self.kind = kind
+    self.size = size
+    self.id = id
+    self.action = action
+    self.words = words()
+  }
+
+  public var body: some View {
+    Button(action: action) { words }
+      .buttonStyle(PillStyle(kind: kind, size: size))
+      .accessibilityIdentifier(id)
+  }
+}
+
+extension Pill where Words == PillWords {
+  public init(
+    _ title: LocalizedStringKey, symbol: String? = nil, _ kind: PillKind = .main,
+    size: PillSize = .regular, id: String, action: @escaping () -> Void
+  ) {
+    self.init(kind, size: size, id: id, action: action) {
+      PillWords(title: Text(title), symbol: symbol)
+    }
+  }
+}
+
+public struct PillWords: View {
+  private let title: Text
+  private let symbol: String?
+
+  public init(title: Text, symbol: String? = nil) {
+    self.title = title
+    self.symbol = symbol
+  }
+
+  public var body: some View {
+    HStack(spacing: Space.s) {
+      if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
+      title
+    }
+  }
+}
+
+struct PillStyle: ButtonStyle {
+  let kind: PillKind
+  let size: PillSize
+  @Environment(\.isEnabled) private var isEnabled
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.font(size.font)
+      .multilineTextAlignment(.center)
+      .foregroundStyle(kind.words)
+      .padding(.horizontal, size.side).padding(.vertical, Space.tight)
+      .frame(maxWidth: size == .large ? .infinity : nil, minHeight: size.height)
+      .background(kind.ground, in: .rect(cornerRadius: size.height / 2))
+      .opacity(isEnabled ? (configuration.isPressed ? Fade.pressed : 1) : Fade.disabled)
+      .animation(Motion.unless(reduceMotion, Motion.press), value: configuration.isPressed)
+      .target(drawn: size.height)
+  }
+}
+
+public enum WordKind: Sendable {
+  case quiet, danger
+  /// A line that leads on: "Undo", "Always at shop.example".
+  case ink
+
+  var colour: Color {
+    switch self {
+    case .quiet: Tint.text2
+    case .danger: Tint.danger
+    case .ink: Tint.ink
+    }
+  }
+}
+
+/// An act that is only a word.
+public struct WordButton<Words: View>: View {
+  private let kind: WordKind
+  private let id: String
+  private let action: () -> Void
+  private let words: Words
+
+  public init(
+    _ kind: WordKind = .quiet, id: String, action: @escaping () -> Void,
+    @ViewBuilder words: () -> Words
+  ) {
+    self.kind = kind
+    self.id = id
+    self.action = action
+    self.words = words()
+  }
+
+  public var body: some View {
+    Button(action: action) { words }
+      .buttonStyle(WordStyle(kind: kind)).accessibilityIdentifier(id)
+  }
+}
+
+extension WordButton where Words == Text {
+  public init(
+    _ title: LocalizedStringKey, _ kind: WordKind = .quiet, id: String,
+    action: @escaping () -> Void
+  ) {
+    self.init(kind, id: id, action: action) { Text(title) }
+  }
+}
+
+struct WordStyle: ButtonStyle {
+  var kind = WordKind.quiet
+  var font = Letters.second.medium
+  @Environment(\.isEnabled) private var isEnabled
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.font(font).foregroundStyle(kind.colour)
+      .opacity(isEnabled ? (configuration.isPressed ? Fade.pressed : 1) : Fade.disabled)
+      .animation(Motion.unless(reduceMotion, Motion.press), value: configuration.isPressed)
+      .target(drawn: Size.pointer)
+  }
+}
+
+/// A row or a card that can be tapped: it only fades a little under the finger.
+public struct RowStyle: ButtonStyle {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  public init() {}
+
+  public func makeBody(configuration: Configuration) -> some View {
+    configuration.label.contentShape(.rect)
+      .opacity(configuration.isPressed ? Fade.pressed : 1)
+      .animation(Motion.unless(reduceMotion, Motion.press), value: configuration.isPressed)
+  }
+}
+
+/// A word that offers more than one thing.
+public struct WordMenu<Words: View, Items: View>: View {
+  private let id: String
+  private let items: Items
+  private let words: Words
+
+  public init(id: String, @ViewBuilder items: () -> Items, @ViewBuilder words: () -> Words) {
+    self.id = id
+    self.items = items()
+    self.words = words()
+  }
+
+  public var body: some View {
+    Menu {
+      items
+    } label: {
+      words.font(Letters.second.medium).foregroundStyle(Tint.text2).target(drawn: Size.pointer)
+    }
+    .buttonStyle(.plain).accessibilityIdentifier(id)
+  }
+}
+
+/// The acts at the foot of a card or a block: a word far left, then the words and the pill at the right. At the
+/// largest text sizes they stand below each other with the pill on top.
+public struct Acts<Far: View, Words: View, Main: View>: View {
+  private let far: Far
+  private let words: Words
+  private let main: Main
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  public init(
+    @ViewBuilder far: () -> Far = { EmptyView() }, @ViewBuilder words: () -> Words,
+    @ViewBuilder main: () -> Main
+  ) {
+    self.far = far()
+    self.words = words()
+    self.main = main()
+  }
+
+  public var body: some View {
+    if textSize.isAccessibilitySize {
+      VStack(alignment: .leading, spacing: Space.l) {
+        main
+        words
+        far
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    } else {
+      HStack(spacing: Space.l) {
+        far
+        Spacer(minLength: 0)
+        words
+        main
+      }
+    }
+  }
+}

@@ -1,0 +1,145 @@
+#if DEBUG
+  import ImageIO
+  import SwiftUI
+  import UniformTypeIdentifiers
+
+  /// Compares a view with the picture of it that lies beside the tests, one for each platform and mode. Movement is off
+  /// and glass is solid, because neither can be drawn twice alike. `XINU_RECORD_LOOK=1` (for `xcodebuild` with the
+  /// prefix `TEST_RUNNER_`) takes the pictures anew; look at them before you commit them.
+  @MainActor
+  public enum LookPicture {
+    /// How far one part of a pixel may lie from the picture, of 255, after its neighbours were mixed in.
+    private static let distance = 28
+    /// How many of a thousand pixels may lie further. Letters differ a little from one system to the next.
+    private static let share = 12
+
+    /// Says what differs. Empty when all is well.
+    public static func check(
+      _ view: some View, _ name: String, width: CGFloat? = 393, size: DynamicTypeSize = .large,
+      beside file: String = #filePath
+    ) -> [String] {
+      let folder = URL(filePath: file).deletingLastPathComponent().appending(path: "Pictures")
+        .appending(path: Size.target == Size.touch ? "phone" : "mac")
+      return [ColorScheme.light, .dark].compactMap { scheme in
+        let place = folder.appending(path: "\(name)-\(scheme == .dark ? "dark" : "light").png")
+        guard let image = draw(view, width, size, scheme) ?? draw(view, width, size, scheme),
+          let drawn = Pixels(image)
+        else { return "\(name): no picture" }
+        if ProcessInfo.processInfo.environment["XINU_RECORD_LOOK"] == "1" {
+          return save(image, to: place) ? nil : "\(name): could not be saved"
+        }
+        guard let source = CGImageSourceCreateWithURL(place as CFURL, nil),
+          let kept = CGImageSourceCreateImageAtIndex(source, 0, nil).flatMap(Pixels.init)
+        else { return "\(name): \(place.lastPathComponent) is missing" }
+        return drawn.difference(from: kept, distance: distance, share: share)
+          .map { "\(place.lastPathComponent): \($0)" }
+      }
+    }
+
+    private static func draw(
+      _ view: some View, _ width: CGFloat?, _ size: DynamicTypeSize, _ scheme: ColorScheme
+    ) -> CGImage? {
+      let renderer = ImageRenderer(
+        content: view.frame(width: width).fixedSize(horizontal: false, vertical: true)
+          .background(Tint.canvas)
+          .environment(\.avatarsHoldStill, true).environment(\.glassIsSolid, true)
+          .environment(\.colorScheme, scheme).environment(\.locale, Locale(identifier: "en_GB"))
+          .environment(\.timeZone, .gmt).dynamicTypeSize(size))
+      renderer.scale = 1
+      return renderer.cgImage
+    }
+
+    private static func save(_ image: CGImage, to place: URL) -> Bool {
+      let data = NSMutableData()
+      guard
+        let file = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
+      else { return false }
+      CGImageDestinationAddImage(file, image, nil)
+      guard CGImageDestinationFinalize(file) else { return false }
+      do {
+        try FileManager.default.createDirectory(
+          at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try bare(data as Data).write(to: place)
+        return true
+      } catch { return false }
+    }
+
+    /// Only the picture itself: the system writes a note about it into every file, and `check:leaks` takes no notes.
+    private static func bare(_ png: Data) -> Data {
+      let kept: Set<String> = ["IHDR", "sRGB", "PLTE", "tRNS", "IDAT", "IEND"]
+      var result = png.prefix(8)
+      var place = png.startIndex + 8
+      while place + 12 <= png.endIndex {
+        let length = png[place..<place + 4].reduce(0) { $0 << 8 | Int($1) }
+        let end = min(place + 12 + length, png.endIndex)
+        if let kind = String(bytes: png[place + 4..<place + 8], encoding: .ascii),
+          kept.contains(kind)
+        {
+          result += png[place..<end]
+        }
+        place = end
+      }
+      return result
+    }
+  }
+
+  /// The three parts of light of every pixel, one after the other.
+  private struct Pixels {
+    let width: Int
+    let height: Int
+    private var bytes: [UInt8]
+
+    init?(_ image: CGImage) {
+      (width, height) = (image.width, image.height)
+      bytes = [UInt8](repeating: 0, count: width * height * 4)
+      let (width, height) = (width, height)
+      let isDrawn = bytes.withUnsafeMutableBytes { buffer in
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let context = CGContext(
+            data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return false }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return true
+      }
+      if !isDrawn { return nil }
+    }
+
+    func difference(from kept: Pixels, distance: Int, share: Int) -> String? {
+      guard abs(width - kept.width) <= 1, abs(height - kept.height) <= 2 else {
+        return "\(width) by \(height), was \(kept.width) by \(kept.height)"
+      }
+      let (across, down) = (min(width, kept.width) - 2, min(height, kept.height) - 2)
+      guard across > 0, down > 0 else { return "too small to compare" }
+      var far = 0
+      bytes.withUnsafeBufferPointer { mine in
+        kept.bytes.withUnsafeBufferPointer { theirs in
+          for y in 1...down {
+            for x in 1...across
+            where Self.differs(mine, width, theirs, kept.width, x, y, distance) { far += 1 }
+          }
+        }
+      }
+      return far * 1000 > across * down * share ? "\(far) of \(across * down) pixels differ" : nil
+    }
+
+    /// The nine pixels around a place together, so that a letter may sit half a point beside its old place.
+    private static func differs(
+      _ mine: UnsafeBufferPointer<UInt8>, _ width: Int, _ theirs: UnsafeBufferPointer<UInt8>,
+      _ keptWidth: Int, _ x: Int, _ y: Int, _ distance: Int
+    ) -> Bool {
+      for part in 0..<3 {
+        var sum = 0
+        for row in (y - 1)...(y + 1) {
+          for column in (x - 1)...(x + 1) {
+            sum += Int(mine[(row * width + column) * 4 + part])
+            sum -= Int(theirs[(row * keptWidth + column) * 4 + part])
+          }
+        }
+        if abs(sum) > distance * 9 { return true }
+      }
+      return false
+    }
+  }
+#endif
