@@ -20,7 +20,8 @@ const STATES: Record<Cause, BreakerState> = {
 export const profileKey = (p: Pick<Profile, 'provider' | 'profile'>): string => `${p.provider}/${p.profile}`;
 /** An outage belongs to the address, so that two servers under one slug do not cool each other. */
 const keyOf = (p: Profile, cause: Cause): string => {
-  if (cause === 'vendor') return `${p.provider}@${new URL(p.baseUrl).host}`;
+  if (cause === 'vendor')
+    return `${p.provider}@${p.kind === 'plan_login' ? p.runtime : new URL(p.baseUrl).host}`;
   return cause === 'limit' ? profileKey(p) : `${profileKey(p)}#${cause}`;
 };
 const HOLDS = ['vendor', 'limit', 'quota'] as const;
@@ -57,6 +58,13 @@ export class Breakers {
       const until = this.#row(keyOf(p, cause))?.until ?? 0;
       return until > now ? [{ cause, until }] : [];
     }).reduce<Hold | null>((last, h) => (last === null || h.until > last.until ? h : last), null);
+  }
+
+  /** Until when a limit of the profile itself holds it back, whatever else does. Null: none does. */
+  limited(p: Profile): number | null {
+    const now = this.#clock.now();
+    const until = Math.max(...(['limit', 'quota'] as const).map((c) => this.#row(keyOf(p, c))?.until ?? 0));
+    return until > now ? until : null;
   }
 
   /** Whether nothing stands against the profile itself. */

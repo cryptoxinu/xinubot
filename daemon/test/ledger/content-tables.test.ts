@@ -27,6 +27,9 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ actions: 'target payload_blob facts receipt', grants: 'subject body', denials: 'subject reason' },
     ...{ policy_items: 'value signature', outward_text: 'origin learned_from', audit_log: 'body salt' },
   },
+  'triggers of the store: with the talk or the message that it was chosen in (L40)': {
+    model_changes: 'steps',
+  },
   // Nothing writes this table before then.
   'nobody yet: the automations (L19a) write it and let it go': { occurrences: 'event_blob' },
 };

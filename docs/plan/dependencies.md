@@ -46,6 +46,12 @@ with the manifests. A version must be at least seven days old; an exception name
 | `yaml` | 2.9.1 | ISC | the checks in `tools/src/`; in the daemon `policy/rules-files.ts` and `policy/rules-text.ts`, for `rules.yaml` and `grants.yaml` (plain data only: no alias, no tag, no key twice) | yes | L00, L06 | 2026-12-23 |
 | `zod` | 4.6.7 | MIT | a peer of the `@ai-sdk` packages; nothing of ours imports it | yes | L04 | 2026-12-23 |
 
+## Swift packages
+
+| Package | Version | Licence | Interface it sits behind | Shipped | Lane | Date |
+|---|---|---|---|---|---|---|
+| `GRDB.swift` | 7.12.1 | MIT | `XinuStore` | yes | L09a | 2026-12-23 |
+
 ## Native programs and model files
 
 Planned by spike E8 and rule R-299; none is in a manifest yet. L12 adds each to `tools/pinned-tools.json` with its

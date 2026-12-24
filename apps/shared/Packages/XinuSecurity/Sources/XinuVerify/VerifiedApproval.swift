@@ -1,0 +1,180 @@
+import Foundation
+import XinuProtocol
+import XinuSigning
+
+public enum VerifyError: Error, Equatable {
+  case notAnApproval
+  case wrongCreator
+  /// `digestInput` is not the canonical text of an `ActionContent`.
+  case unreadableContent
+  /// The payload is too large for the card. Fetch the blob of that name and verify again.
+  case payloadNeeded(Sha256)
+  case payloadMismatch
+  case targetMismatch
+  case digestMismatch
+  case grantMismatch
+}
+
+/// An action whose content was hashed on this device. The signing sheet draws from this and from nothing else.
+/// `verify` and `verify(prepared:)` are the only ways to make one.
+public struct VerifiedApproval: Sendable, Equatable {
+  public let actionId: ActionId
+  public let digest: Sha256
+  public let content: ActionContent
+  public let payload: Data
+  public let choices: [ApprovalDecision]
+  /// The task that asks. "For this task" is offered only when it is known, for the grant names it.
+  public let runId: RunId?
+  private let grant: GrantBody?
+  public let covers: [GrantSwitch]
+  public let policyVersion: Int
+  public let epoch: Int
+  public let expiresAt: Date
+  public let floor: Bool
+  public let rule: String
+  public let taintSource: String?
+  public let disclosure: String?
+  public let earlier: [EarlierCopy]
+
+  fileprivate init(
+    actionId: ActionId, digest: Sha256, content: ActionContent, payload: Data,
+    choices: [ApprovalDecision], runId: RunId?, grant: GrantBody?, covers: [GrantSwitch],
+    policyVersion: Int,
+    epoch: Int, expiresAt: Millis, floor: Bool, rule: String, taintSource: String?,
+    disclosure: String?, earlier: [EarlierCopy]
+  ) {
+    self.actionId = actionId
+    self.digest = digest
+    self.content = content
+    self.payload = payload
+    let standing: Set<ApprovalDecision> = [.task, .always]
+    self.choices = choices.filter {
+      !standing.contains($0) || (!floor && grant != nil && ($0 != .task || runId != nil))
+    }
+    self.runId = runId
+    self.grant = floor ? nil : grant
+    self.covers = covers
+    self.policyVersion = policyVersion
+    self.epoch = epoch
+    self.expiresAt = Date(millis: expiresAt)
+    self.floor = floor
+    self.rule = rule
+    self.taintSource = taintSource
+    self.disclosure = disclosure
+    self.earlier = earlier
+  }
+
+  /// The permission that a decision signs too, in the form in which it is shown and signed. Nil when it makes none.
+  /// The daemon offers it as a standing one, and "for this task" narrows it to the task (rule 15).
+  public func grant(
+    for decision: ApprovalDecision, covering: Set<GrantSwitch> = []
+  ) -> GrantBody? {
+    guard choices.contains(decision), var grant else { return nil }
+    switch decision {
+    case .always: break
+    case .task:
+      grant.scope = .task
+      grant.runId = runId
+    default: return nil
+    }
+    grant.coversTainted = covering.contains(.tainted)
+    grant.coversDisclosure = covering.contains(.disclosure)
+    return grant
+  }
+
+  /// Nil when the payload is no text, so it cannot be shown in full.
+  public var payloadText: String? { String(data: payload, encoding: .utf8) }
+}
+
+/// Hashes payload and content again and compares both. Throws on any difference.
+public func verify(_ card: CardRecord, payload fetched: Data? = nil) throws -> VerifiedApproval {
+  guard case .approval(let body) = card.body else { throw VerifyError.notAnApproval }
+  guard card.createdBy == .engine else { throw VerifyError.wrongCreator }
+  guard
+    let content = try? parseCanonical(body.digestInput, as: ActionContent.self, whole: true)
+  else { throw VerifyError.unreadableContent }
+  let payload = try checkedPayload(body.payload, fetched, content.payloadSha256)
+  guard content.target == body.target, content.machine == body.machine,
+    body.account == nil || content.target["account"] == body.account.map(JSONValue.string)
+  else { throw VerifyError.targetMismatch }
+  try check(body.grant, against: content, epoch: body.epoch)
+  return VerifiedApproval(
+    actionId: body.actionId, digest: sha256Hex(body.digestInput), content: content,
+    payload: payload, choices: body.choices, runId: card.runId, grant: body.grant,
+    covers: body.covers,
+    policyVersion: body.policyVersion, epoch: body.epoch, expiresAt: body.expiresAt,
+    floor: body.floor, rule: body.rule, taintSource: body.taintSource,
+    disclosure: body.disclosure, earlier: body.earlier)
+}
+
+private func checkedPayload(
+  _ inline: String, _ fetched: Data?, _ expected: Sha256
+) throws -> Data {
+  let bytes = fetched ?? Data(inline.utf8)
+  if sha256Hex(bytes) == expected { return bytes }
+  // The card then holds the name of the blob instead of the text.
+  if fetched == nil, inline == expected { throw VerifyError.payloadNeeded(expected) }
+  throw VerifyError.payloadMismatch
+}
+
+/// A grant may never reach further than the action that is shown with it.
+private func check(_ grant: GrantBody?, against content: ActionContent, epoch: Int) throws {
+  guard let grant else { return }
+  guard grant.tool == content.tool, grant.operation == content.operation, grant.bot == content.bot,
+    grant.space == content.space, grant.binding == content.binding, grant.epoch == epoch,
+    grant.scope == .standing, grant.runId == nil, !grant.coversTainted, !grant.coversDisclosure
+  else { throw VerifyError.grantMismatch }
+}
+
+/// What the daemon froze differently from what the editor held.
+public enum DraftDifference: Sendable, Equatable, Hashable {
+  case account, recipients, copies, subject, attachments, conversation
+  case other(String)
+}
+
+/// Checks the answer of `/drafts/{id}/prepare`. The text must be byte for byte the owner's; a difference in the target
+/// is returned, and the sheet shows it.
+public func verify(
+  prepared answer: PrepareAnswer, text: String, target: SendTarget, rule: String = ""
+) throws -> (approval: VerifiedApproval, differences: [DraftDifference]) {
+  guard try actionDigest(answer.content) == answer.digest else { throw VerifyError.digestMismatch }
+  guard sha256Hex(text) == answer.content.payloadSha256 else { throw VerifyError.payloadMismatch }
+  try check(answer.grant, against: answer.content, epoch: answer.epoch)
+  let held = try object(target)
+  let approval = VerifiedApproval(
+    actionId: answer.actionId, digest: answer.digest, content: answer.content,
+    // The answer names no task, so nothing is offered for one.
+    payload: Data(text.utf8), choices: answer.choices, runId: nil, grant: answer.grant,
+    covers: answer.covers,
+    policyVersion: answer.policyVersion, epoch: answer.epoch, expiresAt: answer.expiresAt,
+    floor: answer.floor, rule: rule, taintSource: nil, disclosure: nil, earlier: answer.earlier)
+  return (approval, differences(held, answer.content.target))
+}
+
+private func object(_ value: some Encodable) throws -> JSONObject {
+  try JSONDecoder().decode(JSONObject.self, from: JSONEncoder().encode(value))
+}
+
+private func differences(_ held: JSONObject, _ frozen: JSONObject) -> [DraftDifference] {
+  let changed = Set(held.keys).union(frozen.keys).filter { held[$0] != frozen[$0] }
+  var seen: Set<DraftDifference> = []
+  return changed.sorted().compactMap { key in
+    let difference: DraftDifference =
+      switch key {
+      case "account": .account
+      case "to", "participants": .recipients
+      case "cc", "bcc": .copies
+      case "subject": .subject
+      case "attachments": .attachments
+      case "conversation", "chat", "threadTs", "replyTo", "audienceDigest", "membersDigest":
+        .conversation
+      default: .other(key)
+      }
+    return seen.insert(difference).inserted ? difference : nil
+  }
+}
+
+extension Date {
+  public init(millis: Millis) { self.init(timeIntervalSince1970: Double(millis) / 1000) }
+  public var millis: Millis { Millis((timeIntervalSince1970 * 1000).rounded(.down)) }
+}

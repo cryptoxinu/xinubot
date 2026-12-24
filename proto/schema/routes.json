@@ -94,6 +94,17 @@
         "part": { "type": "string", "maxLength": 64 }
       }
     },
+    "SnapshotRun": {
+      "description": "A run that has not ended, as run.state tells it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "startedAt", "run"],
+      "properties": {
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "startedAt": { "$ref": "common.json#/$defs/Millis" },
+        "run": { "$ref": "events.json#/$defs/RunStateChanged" }
+      }
+    },
     "Snapshot": {
       "type": "object",
       "additionalProperties": false,
@@ -109,6 +120,7 @@
         "bots",
         "inbox",
         "cards",
+        "runs",
         "state",
         "next"
       ],
@@ -124,6 +136,7 @@
         "bots": { "type": "array", "items": { "$ref": "entities.json#/$defs/BotRecord" } },
         "inbox": { "$ref": "events.json#/$defs/InboxChanged" },
         "cards": { "type": "array", "items": { "$ref": "cards.json#/$defs/CardRecord" } },
+        "runs": { "type": "array", "items": { "$ref": "#/$defs/SnapshotRun" } },
         "state": { "type": "array", "items": { "$ref": "entities.json#/$defs/OwnerStateEntry" } },
         "next": { "type": "string", "x-nullable": true }
       }
@@ -1200,6 +1213,79 @@
         "profile": { "$ref": "common.json#/$defs/AccountId" }
       }
     },
+    "ModelRole": { "type": "string", "enum": ["talk", "write_out", "background", "vision"] },
+    "ModelScope": {
+      "type": "string",
+      "enum": ["message", "thread", "automation", "bot", "space", "everyone"]
+    },
+    "Selection": {
+      "description": "An ordered chain of refs and the switching mode for it (L40). An absent choice means clear.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["refs", "mode"],
+      "properties": {
+        "refs": { "type": "array", "items": { "$ref": "cards.json#/$defs/ModelRef" }, "maxItems": 20 },
+        "mode": { "type": "string", "enum": ["fixed", "balanced"] },
+        "headroomPct": { "type": "integer", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "ModelChoiceQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "scope"],
+      "properties": {
+        "role": { "$ref": "#/$defs/ModelRole" },
+        "scope": { "$ref": "#/$defs/ModelScope" },
+        "id": { "type": "string", "maxLength": 128 },
+        "space": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "ModelChoiceRequest": {
+      "description": "Set a scoped model choice, or clear it by leaving `choice` out. One for everyone is shown first (`EveryonePreviewRequest`).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "role", "scope"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "role": { "$ref": "#/$defs/ModelRole" },
+        "scope": { "$ref": "#/$defs/ModelScope" },
+        "id": { "type": "string", "maxLength": 128 },
+        "choice": { "$ref": "#/$defs/Selection" }
+      }
+    },
+    "EveryonePreviewRequest": {
+      "description": "What a choice for every bot would do, or what taking it away would do when `choice` is left out.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "role", "keepPerBot"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "role": { "$ref": "#/$defs/ModelRole" },
+        "choice": { "$ref": "#/$defs/Selection" },
+        "keepPerBot": { "type": "boolean" }
+      }
+    },
+    "EveryoneApplyRequest": {
+      "description": "Puts a change in force as the preview with this id showed it; `conflict` when something of it has changed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "id", "digest"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "id": { "type": "string", "maxLength": 64 },
+        "digest": { "$ref": "common.json#/$defs/Sha256" }
+      }
+    },
+    "EveryoneUndoRequest": {
+      "description": "Takes back the change with this id, once. The daemon holds what was there before.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "id"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "id": { "type": "string", "maxLength": 64 }
+      }
+    },
     "ModelInfo": {
       "type": "object",
       "additionalProperties": false,
@@ -1794,6 +1880,37 @@
       "request": { "$ref": "#/$defs/PriceRequest" },
       "response": { "x-json": true }
     },
+    "GET /models/choice": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/ModelChoiceQuery" },
+      "response": { "x-json": true }
+    },
+    "POST /models/choice": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ModelChoiceRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /models/everyone/preview": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/EveryonePreviewRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /models/everyone/apply": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/EveryoneApplyRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /models/everyone/undo": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/EveryoneUndoRequest" },
+      "response": { "x-json": true }
+    },
+    "GET /models/usage": { "auth": "device", "mutation": false, "response": { "x-json": true } },
     "GET /health": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/HealthAnswer" } },
     "POST /pause": {
       "auth": "device",

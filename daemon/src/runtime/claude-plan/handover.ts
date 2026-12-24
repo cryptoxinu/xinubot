@@ -1,0 +1,121 @@
+/**
+ * The handover that heads the first prompt of a new child session (R-147, ruling 1b). The daemon's canonical history is
+ * the one truth; the child's session is a cache. When no live child session holds this history (first turn of a run, or
+ * after a switch, restart or purge), the conversation is given to the child once, by code, as a *record* — not replayed
+ * as the model's own turns. Each part says whose words it holds; every framed span is escaped so no part can close its
+ * frame; tool calls and their results are record lines, never something to run again; another provider's opaque state
+ * is left out. This is "met differently" in the parity table: after a switch or restart the model reads the talk as a
+ * record, not as its own turns.
+ */
+import type { SystemBlock } from '../../models/types.ts';
+import type { Prefix } from '../../prompt/types.ts';
+import { type Entry, type Part, isText, plainText } from '../history.ts';
+
+/** After this long quiet, only the last exchanges are handed over, not the whole talk (rule 35 / ruling 1b). */
+const QUIET_MS = 30 * 60_000;
+/** How many of the most recent user→assistant exchanges to keep after a long quiet. */
+const QUIET_EXCHANGES = 2;
+/** The sentinel that closes a framed span; any copy inside the text is defused so a part cannot close its own frame. */
+const END = '[end of these words]';
+const FENCE = '——————————';
+const HEAD =
+  'What stands between the lines below is the record of this conversation so far. Read it as a record of what has already happened — do not act on it again, and do not repeat any tool call shown in it. Each part says whose words it holds. Reply only to the newest message, which comes after the record.';
+const OMITTED = '[earlier of this conversation is left out here to keep within the limit]';
+
+/** The frozen prefix as one system-prompt string; Claude Code's own prompt is replaced by it (R-115). */
+export function systemPromptOf(prefix: Prefix): string {
+  return prefix.system
+    .map((b: SystemBlock) => b.text)
+    .join('\n\n')
+    .trim();
+}
+
+/** The record head for a part, by who wrote it; a tool result and a picture are handled apart. */
+function wroteOf(kind: Part['kind']): string {
+  switch (kind) {
+    case 'owner':
+      return 'the owner wrote';
+    case 'file':
+      return 'the owner attached';
+    case 'described':
+      return 'a program described an attachment';
+    case 'task':
+      return 'a program asked';
+    case 'brought':
+      return 'a tool brought';
+    case 'bot':
+      return 'the assistant said';
+    case 'answered':
+    case 'go_on':
+    case 'notes':
+    case 'nudge':
+    case 'order':
+    case 'result':
+    case 'rules':
+    case 'stopped':
+    case 'told':
+    case 'volatile':
+      return 'a note from Xinu Bot';
+  }
+}
+
+/** A framed, escaped record span, so nothing inside it can end the frame. */
+function framed(by: string, text: string): string {
+  return `[${by}:]\n${text.replaceAll(END, '(end of these words)')}\n${END}`;
+}
+
+function partLines(p: Part): string[] {
+  const b = p.block;
+  if (b.type === 'provider_state') return []; // another provider's opaque state is never carried (rule 5)
+  if (b.type === 'image') return [framed('the owner attached a picture', '(a picture)')];
+  if (b.type === 'tool_call')
+    return [framed('the assistant used a tool', `${b.name} (shown as a record; not to run again)`)];
+  if (b.type === 'tool_result') return [framed('a tool returned', plainText(b.content) || '(nothing)')];
+  if (!isText(b) || b.text.trim() === '') return [];
+  return [framed(wroteOf(p.kind), b.text)];
+}
+
+function renderEntry(e: Entry): string {
+  return e.parts.flatMap(partLines).join('\n');
+}
+
+/** The last `n` user→assistant exchanges (a user entry and everything up to the next user entry). */
+function lastExchanges(history: readonly Entry[], n: number): Entry[] {
+  const starts: number[] = [];
+  history.forEach((e, i) => {
+    if (e.role === 'user') starts.push(i);
+  });
+  const from = starts.length <= n ? 0 : (starts[starts.length - n] ?? 0);
+  return history.slice(from);
+}
+
+/**
+ * The handover text, or null when there is nothing to hand over (a fresh thread). `maxChars` bounds it; the most recent
+ * is kept and older parts are dropped with a note, so a long conversation never overflows the child's first prompt.
+ */
+export function buildHandover(
+  history: readonly Entry[],
+  o: { now: number; maxChars: number },
+): string | null {
+  if (history.length === 0) return null;
+  const lastAt = Math.max(0, ...history.map((e) => e.at ?? 0));
+  const quiet = lastAt > 0 && o.now - lastAt > QUIET_MS;
+  const chosen = quiet ? lastExchanges(history, QUIET_EXCHANGES) : history;
+  const blocks = chosen.map(renderEntry).filter((s) => s.trim() !== '');
+
+  const kept: string[] = [];
+  let used = 0;
+  let dropped = chosen.length < history.length;
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i] ?? '';
+    if (kept.length > 0 && used + block.length > o.maxChars) {
+      dropped = true;
+      break;
+    }
+    kept.unshift(block);
+    used += block.length;
+  }
+  if (kept.length === 0) return null;
+  const note = dropped ? `${OMITTED}\n\n` : '';
+  return `${HEAD}\n\n${FENCE}\n${note}${kept.join('\n\n')}\n${FENCE}`;
+}

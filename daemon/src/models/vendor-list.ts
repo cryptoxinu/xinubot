@@ -1,6 +1,6 @@
 import shipped from '../../data/vendor-models.json' with { type: 'json' };
 import { EXPIRED_MS, NO_PRICE, OLD_MS, type PriceSet } from './prices.ts';
-import type { Profile } from './profiles.ts';
+import type { EndpointProfile } from './profiles.ts';
 import type { Early } from './wire.ts';
 import type { Capability, Effort, Wire } from './types.ts';
 
@@ -55,7 +55,7 @@ const rates = (d: Dollars) => ({
   ...{ writeLong: micro(d.cacheWriteLong), output: micro(d.output) },
 });
 
-type Place = Pick<Profile, 'wire' | 'baseUrl'>;
+type Place = Pick<EndpointProfile, 'wire' | 'baseUrl'>;
 /** What a vendor publishes holds at its own address only: a proxy may have other limits and charge something else. */
 const vendorOf = (l: VendorList, p: Place): Vendor | undefined =>
   l.vendors.find((v) => v.wire === p.wire && v.hosts.includes(new URL(p.baseUrl).host));
@@ -99,7 +99,7 @@ export const assumedFree = (status: number | null): boolean =>
 /** The published prices. They hold at the vendor's own address only: a proxy may charge something else. */
 export function publishedPrices(
   l: VendorList,
-  p: Profile,
+  p: EndpointProfile,
 ): { model: string; validFrom: number; checkedAt: number; set: PriceSet }[] {
   const v = vendorOf(l, p);
   if (v === undefined) return [];

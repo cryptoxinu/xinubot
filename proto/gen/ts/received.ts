@@ -538,6 +538,7 @@ export interface DeviceChanged {
   device: DeviceRecord;
   change: "paired" | "revoked" | "renamed" | "approval_key_replaced" | "approval_key_dropped" | "unknown";
   proof?: Proof;
+  entry?: ClientEntry;
 }
 
 /** To every device but the new one. signedBy: the approval key that let it in; absent when it was let in at Xinu Host. */
@@ -575,7 +576,7 @@ export interface PausedOrResumed {
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
 export type Withheld = Record<string, never>;
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "unknown";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "unknown";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost" | "unknown";
 
@@ -587,6 +588,7 @@ export interface CardFields {
   createdBy: "bot" | "engine" | "unknown";
   resolvedBy?: DeviceId;
   resolvedAt?: Millis;
+  fallback?: string;
 }
 
 export interface TextCard {
@@ -808,6 +810,36 @@ export interface NoticeCard {
   actions: NoticeAction[];
 }
 
+export interface ModelRef {
+  provider: string;
+  model: string;
+  profile?: string;
+}
+
+export interface PickerOption {
+  ref: ModelRef;
+  label: string;
+}
+
+export type ModelPickerAction = "set" | "change_for_everyone" | "unknown";
+
+/** A change for everyone that waits for a yes: its preview, and what it changes, a line for each bot. */
+export interface ModelPickerChange {
+  id: string;
+  digest: Sha256;
+  lines: string[];
+}
+
+export interface ModelPickerCard {
+  role: "talk" | "write_out" | "background" | "vision" | "unknown";
+  scope: "message" | "thread" | "automation" | "bot" | "space" | "everyone" | "unknown";
+  title: string;
+  current: string;
+  options: PickerOption[];
+  actions: ModelPickerAction[];
+  change?: ModelPickerChange;
+}
+
 /** A mutation that needs no more than its id. */
 export interface Operation {
   clientOpId: ClientOpId;
@@ -868,6 +900,13 @@ export interface SnapshotQuery {
   part?: string;
 }
 
+/** A run that has not ended, as run.state tells it. */
+export interface SnapshotRun {
+  threadId: ThreadId;
+  startedAt: Millis;
+  run: RunStateChanged;
+}
+
 export interface Snapshot {
   epoch: number;
   seq: number;
@@ -880,6 +919,7 @@ export interface Snapshot {
   bots: BotRecord[];
   inbox: InboxChanged;
   cards: CardRecord[];
+  runs: SnapshotRun[];
   state: OwnerStateEntry[];
   next: string | null;
 }
@@ -1580,6 +1620,54 @@ export interface ModelsQuery {
   provider: Slug;
   spaces: string;
   profile?: AccountId;
+}
+
+export type ModelRole = "talk" | "write_out" | "background" | "vision" | "unknown";
+
+export type ModelScope = "message" | "thread" | "automation" | "bot" | "space" | "everyone" | "unknown";
+
+/** An ordered chain of refs and the switching mode for it (L40). An absent choice means clear. */
+export interface Selection {
+  refs: ModelRef[];
+  mode: "fixed" | "balanced" | "unknown";
+  headroomPct?: number;
+}
+
+export interface ModelChoiceQuery {
+  role: ModelRole;
+  scope: ModelScope;
+  id?: string;
+  space?: string;
+}
+
+/** Set a scoped model choice, or clear it by leaving `choice` out. One for everyone is shown first (`EveryonePreviewRequest`). */
+export interface ModelChoiceRequest {
+  clientOpId: ClientOpId;
+  role: ModelRole;
+  scope: ModelScope;
+  id?: string;
+  choice?: Selection;
+}
+
+/** What a choice for every bot would do, or what taking it away would do when `choice` is left out. */
+export interface EveryonePreviewRequest {
+  clientOpId: ClientOpId;
+  role: ModelRole;
+  choice?: Selection;
+  keepPerBot: boolean;
+}
+
+/** Puts a change in force as the preview with this id showed it; `conflict` when something of it has changed. */
+export interface EveryoneApplyRequest {
+  clientOpId: ClientOpId;
+  id: string;
+  digest: Sha256;
+}
+
+/** Takes back the change with this id, once. The daemon holds what was there before. */
+export interface EveryoneUndoRequest {
+  clientOpId: ClientOpId;
+  id: string;
 }
 
 export interface ModelInfo {
@@ -2424,6 +2512,7 @@ export type CardRecord =
   | (CardFields & { kind: "proposal"; body: ProposalCard })
   | (CardFields & { kind: "grant_renewal"; body: GrantRenewalCard })
   | (CardFields & { kind: "notice"; body: NoticeCard })
+  | (CardFields & { kind: "model_picker"; body: ModelPickerCard })
   | (CardFields & { kind: 'unknown'; raw: JsonObject });
 
 export interface ReceivedTypes {
@@ -2610,6 +2699,11 @@ export interface ReceivedTypes {
   "GrantRenewalCard": GrantRenewalCard;
   "NoticeAction": NoticeAction;
   "NoticeCard": NoticeCard;
+  "ModelRef": ModelRef;
+  "PickerOption": PickerOption;
+  "ModelPickerAction": ModelPickerAction;
+  "ModelPickerChange": ModelPickerChange;
+  "ModelPickerCard": ModelPickerCard;
   "Operation": Operation;
   "SignedOperation": SignedOperation;
   "SignedPairing": SignedPairing;
@@ -2619,6 +2713,7 @@ export interface ReceivedTypes {
   "HelloAnswer": HelloAnswer;
   "MissedEntry": MissedEntry;
   "SnapshotQuery": SnapshotQuery;
+  "SnapshotRun": SnapshotRun;
   "Snapshot": Snapshot;
   "SyncQuery": SyncQuery;
   "SyncPage": SyncPage;
@@ -2736,6 +2831,14 @@ export interface ReceivedTypes {
   "SignInAnswer": SignInAnswer;
   "ReauthRequest": ReauthRequest;
   "ModelsQuery": ModelsQuery;
+  "ModelRole": ModelRole;
+  "ModelScope": ModelScope;
+  "Selection": Selection;
+  "ModelChoiceQuery": ModelChoiceQuery;
+  "ModelChoiceRequest": ModelChoiceRequest;
+  "EveryonePreviewRequest": EveryonePreviewRequest;
+  "EveryoneApplyRequest": EveryoneApplyRequest;
+  "EveryoneUndoRequest": EveryoneUndoRequest;
   "ModelInfo": ModelInfo;
   "SuggestedEntry": SuggestedEntry;
   "ModelsAnswer": ModelsAnswer;

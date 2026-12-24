@@ -170,7 +170,8 @@ export class BackupRunner {
         throw abort.signal.aborted ? trouble('stopped') : diskError(e);
       } finally {
         await worker.end();
-        emptyFolders(this.#backup);
+        // A destination that hung may end this long after the stop, when nobody works in the data folder any more.
+        if (existsSync(this.#backup)) emptyFolders(this.#backup);
       }
     });
     if (kind === 'run') this.#running = running;

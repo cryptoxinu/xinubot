@@ -4,6 +4,7 @@ import { Client } from './client.ts';
 import { backupRun, backupStatus, backupVerify } from './commands/backup.ts';
 import { answer, deny } from './commands/cards.ts';
 import { chat } from './commands/chat.ts';
+import { model } from './commands/model.ts';
 import { pair } from './commands/pair.ts';
 import { inspect, restoreStatus, restoreTest } from './commands/restore.ts';
 import { cancel, devices, diagnose, pause, revoke, stop, usage as costs } from './commands/system.ts';
@@ -15,8 +16,8 @@ import { KeyFile } from './keys.ts';
 interface Command {
   /** The names of its arguments, each of which must be given. */
   args: string[];
-  /** One more, which may be left out. */
-  may?: string;
+  /** One more, which can be left out. */
+  optional?: string;
   does: string;
   /** Takes `--op`. */
   changes?: true;
@@ -57,6 +58,10 @@ const COMMANDS: Record<string, Command> = {
     ...{ args: ['device'], does: 'end the trust in a device', changes: true },
     run: (c, out, [id = ''], op) => revoke(c, out, id, op),
   },
+  model: {
+    ...{ args: [], optional: 'thread', does: 'which model answers, why, and what is left' },
+    run: (c, out, [id]) => model(c, out, id),
+  },
   usage: { args: [], does: 'what it has cost', run: (c, out) => costs(c, out) },
   'backup status': { args: [], does: 'whether the backups are good', run: (c, out) => backupStatus(c, out) },
   'backup run': {
@@ -64,7 +69,7 @@ const COMMANDS: Record<string, Command> = {
     run: (c, out, _, op) => backupRun(c, out, op),
   },
   'backup verify': {
-    ...{ args: [], may: 'set', does: 'check that a backup is whole' },
+    ...{ args: [], optional: 'set', does: 'check that a backup is whole' },
     run: (c, out, [set]) => backupVerify(c, out, set),
   },
   'restore test': {
@@ -76,16 +81,17 @@ const COMMANDS: Record<string, Command> = {
   diagnose: { args: [], does: 'health, devices, link and audit log', run: (c, out) => diagnose(c, out) },
 };
 
+/** The command as it is typed. */
+const form = (name: string, { args, optional }: Command): string =>
+  [name, ...args.map((a) => `<${a}>`), ...(optional === undefined ? [] : [`[${optional}]`])].join(' ');
+
 /** What needs the approval key, which a command line never has. */
 const APP_ONLY = ['approve', 'resume', 'policy'];
-
-const wordsOf = (name: string, { args, may }: Command): string =>
-  [name, ...args.map((a) => `<${a}>`), ...(may === undefined ? [] : [`[${may}]`])].join(' ');
 
 function help(): string {
   const rows = [
     ['pair', 'pair this command line. The text of the code comes on stdin'],
-    ...Object.entries(COMMANDS).map(([name, c]) => [wordsOf(name, c), c.does]),
+    ...Object.entries(COMMANDS).map(([name, c]) => [form(name, c), c.does]),
     ['restore inspect <folder>', 'what lies in a folder of backups. It needs no key'],
     ['stop', 'end Xinu Bot on this Mac, also when it does not answer'],
   ];
@@ -139,8 +145,8 @@ async function main(argv: string[], out: (json: boolean) => Output): Promise<voi
   }
   const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (command === undefined) throw usage(`there is no command ${name}. See xinu --help`);
-  const most = command.args.length + (command.may === undefined ? 0 : 1);
-  if (args.length < command.args.length || args.length > most) throw usage(`xinu ${wordsOf(name, command)}`);
+  const most = command.args.length + (command.optional === undefined ? 0 : 1);
+  if (args.length < command.args.length || args.length > most) throw usage(`xinu ${form(name, command)}`);
   if (values.op !== undefined && command.changes !== true) throw usage(`xinu ${name} takes no --op`);
   const client = new Client(file.read(), (p) => (p === null ? file.remove() : file.write(p)));
   try {

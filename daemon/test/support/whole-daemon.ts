@@ -5,7 +5,6 @@ import { systemClock } from '../../src/clock.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
 import { type DaemonModule, type Host, start } from '../../src/host.ts';
 import { createLogger } from '../../src/log.ts';
-import { NO_PRICE, PriceBook } from '../../src/models/prices.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
 import type { Clock } from '../../src/ports.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
@@ -27,11 +26,12 @@ import { ScriptedProvider, type Turn } from './scripted-provider/script.ts';
 import { type WireServer, wireServer } from './scripted-provider/wire-server.ts';
 import { shipped } from './shipped.ts';
 import { type Signer, signerOf } from './signer.ts';
+import { type SignIn, putSignIn } from './sign-in.ts';
 import { tempRoot } from './temp-store.ts';
 
-const ACCOUNT = 'acc_00000000000000000000000000';
 /** The short form of the name: Xinu Host does not take the one with an account yet (contracts, section 8). */
 const KEY = 'provider.fake';
+const keyOf = (id: string): string => `provider.${id.toLowerCase()}`;
 
 /** An answer of one block that pauses in the middle, in the words of the wire, until the clock of the model has moved. */
 export const inTwoHalves = (first: string, second: string): Turn => {
@@ -81,6 +81,8 @@ export interface WholeDaemon {
   rows(sql: string, ...params: (string | number)[]): Record<string, unknown>[];
   /** A new thread, made as an app makes one. */
   thread(): Promise<string>;
+  /** So much time has passed at once. Timers that were set before go on as they are. */
+  later(ms: number): void;
   /** Waits until a run has ended or waits for the owner, and gives its state. */
   settled(runId: string, but?: string): Promise<string>;
   /** Sends a message from the phone and waits until its run rests. */
@@ -95,13 +97,14 @@ export interface WholeDaemon {
 /**
  * The daemon with the modules that ship, all of them real, on a port of its own, started by a Xinu Host that the test plays. The model is a server on loopback that
  * speaks a vendor's format and plays a script; `modelClock` is what its pauses wait for. `name`: where the pairing code
- * says the daemon is, when that is not its own port.
+ * says the daemon is, when that is not its own port. `rules`: registers what the policy knows of the tools of the test.
  */
 export async function wholeDaemon(
   t: TestContext,
   turns: Turn[],
   o: {
     tools?: Tool[];
+    rules?: () => void;
     modelClock?: Clock;
     name?: (port: number) => Promise<string>;
     /** Puts another module in the place of one that ships. */
@@ -110,6 +113,8 @@ export async function wholeDaemon(
     backup?: { root: string; key: string };
     /** A data folder that is there already, and what Xinu Host keeps for it. Nothing is written into its database. */
     again?: { root: string; secrets?: Record<string, string> };
+    /** More sign-ins than the one of `fake`, whose model is `main`. */
+    signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     secrets?: Record<string, string>;
@@ -123,19 +128,33 @@ export async function wholeDaemon(
   const dir = dataDir(root);
   const redactor = new PatternRedactor();
   const lines: string[] = [];
-  const clock = systemClock;
+  let passed = 0;
+  const clock: Clock = {
+    now: () => systemClock.now() + passed,
+    elapsed: () => systemClock.elapsed() + passed,
+    setTimer: (ms, fn) => systemClock.setTimer(ms, fn),
+  };
   const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
   const main = { model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
+  const more = o.signIns ?? [];
+  const known = more.map((s) => ({
+    ...{ ...main, provider: s.slug, model: s.model, capabilities: s.capabilities ?? ['cache' as const] },
+  }));
   const script = new ScriptedProvider(
-    { models: [{ provider: 'fake', ...main, capabilities: ['cache'] }], turns },
+    { models: [{ provider: 'fake', ...main, capabilities: ['cache'] }, ...known], turns },
     clock,
   );
   const server = await wireServer(t, {
-    ...{ script, clock: o.modelClock ?? clock, provider: { anthropic: 'fake' } },
+    ...{
+      script,
+      clock: o.modelClock ?? clock,
+      provider: { ...Object.fromEntries(more.map((s) => [s.wire, s.slug])), anthropic: 'fake' },
+    },
   });
   const mac = new FakeHelper({
     fixtures: {},
     secrets: {
+      ...Object.fromEntries(more.map((s) => [keyOf(s.id), `the-key-of-${s.id}`])),
       [KEY]: 'a-key-of-the-test',
       ...(o.backup === undefined ? {} : { 'backup.key': o.backup.key }),
       ...o.secrets,
@@ -160,6 +179,7 @@ export async function wholeDaemon(
           registerFacts(tool.name, '*', []);
         }
       });
+      o.rules?.();
     },
   });
   const web = o.web === undefined ? undefined : { net: o.web.net, ca: o.web.ca };
@@ -195,36 +215,20 @@ export async function wholeDaemon(
   });
   onEnd(t, () => running.stop());
 
-  const provider = {
-    ...{ slug: 'fake', wire: 'anthropic', baseUrl: server.baseUrl('anthropic'), keyName: KEY },
-    models: [{ id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }].map(
-      (m) => ({ ...m, efforts: [] }),
-    ),
-  };
-  /** What the owner signs, so that a model may be asked. */
-  const allow = (tx: Tx, by?: Signer): void => {
-    const at = clock.now();
-    const value = {
-      ...{ slug: 'fake', kind: 'model', dataClasses: ['public', 'personal'], trains: 'no' },
-      ...{ models: [{ model: 'main', role: 'primary' }], profiles: { [ACCOUNT]: true } },
+  /** What the owner sets up and signs, so that a model may be asked. `by`: once more, after a restore. */
+  const signIns = (tx: Tx, by?: Signer): void => {
+    const first: Omit<SignIn, 'baseUrl' | 'keyName'> = {
+      ...{ id: '', label: 'A key', slug: 'fake', wire: 'anthropic', model: 'main', role: 'primary' },
     };
-    signed(tx, { kind: 'provider_entry', key: 'personal/fake', value, at }, by);
+    for (const s of [first, ...more]) {
+      const keyName = s === first ? KEY : keyOf(s.id);
+      const at = { baseUrl: server.baseUrl(s.wire), keyName };
+      putSignIn(tx, { ...s, ...at, store: () => store, clock, ...(by === undefined ? {} : { by }) });
+    }
     for (const key of ['day', 'month'])
-      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at }, by);
+      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at: clock.now() }, by);
   };
-  const setUp = (tx: Tx): void => {
-    tx.prepare(
-      `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
-       VALUES (?, 'personal', 'provider', 'A key', 'ok', 0, 1, 1, 1, ?, 0)`,
-    ).run([ACCOUNT, JSON.stringify({ provider })]);
-    allow(tx);
-    new PriceBook(() => store, clock).put(tx, {
-      ...NO_PRICE,
-      ...{ provider: 'fake', model: 'main', source: 'owner', validFrom: 0 },
-      ...{ input: 1_000_000, cached: 100_000, write: 1_000_000, output: 5_000_000 },
-    });
-  };
-  if (o.again === undefined) store.tx(setUp);
+  if (o.again === undefined) store.tx((tx) => signIns(tx));
 
   const clients = new ScriptedClients(t, { port, clock });
   const phone = clients.device('phone');
@@ -232,13 +236,11 @@ export async function wholeDaemon(
   const rows: WholeDaemon['rows'] = (sql, ...params) => store.readTx((r) => r.prepare(sql).all(params));
   const x: WholeDaemon = {
     ...{ host, store, port, script, server, mac, root, lines, phone, clients, rows },
+    later: (ms) => void (passed += ms),
     stop: () => running.stop(),
     signIn: () =>
       store.tx((tx) => {
-        tx.prepare("UPDATE accounts SET state = 'ok', config = ? WHERE id = ?").run([
-          ...[JSON.stringify({ provider }), ACCOUNT],
-        ]);
-        if (phone.approve !== null) allow(tx, signerOf(phone.id, phone.approve));
+        if (phone.approve !== null) signIns(tx, signerOf(phone.id, phone.approve));
       }),
     async thread() {
       const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
