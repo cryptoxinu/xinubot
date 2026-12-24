@@ -19,6 +19,7 @@ import {
   targetOfMove,
   targetOfTrash,
 } from './relocate.ts';
+import { treeDigest } from './tree.ts';
 
 /** Above so many files, folder contents counted, the owner signs each time (contracts, section 11). */
 const BULK = 20;
@@ -79,11 +80,11 @@ export function filesWriteTool(p: FileParts): Tool {
     const common = { risks: [], account: null, machine: 'host' };
     if (op === 'move') {
       const m = await planMove(p, args as MoveArgs, ctx);
-      const says = `Move ${m.from.real}\nto ${m.to.real}${m.sha256 === null ? `\n(${m.files} files and folders)` : ''}`;
+      const says = `Move ${m.from.real}\nto ${m.to.real}${m.files > 1 ? `\n(${m.files} files and folders)` : ''}`;
       return { ...common, ...aimed(targetOfMove(m)), payload: bytes(says) };
     }
     if (op === 'trash') {
-      const t = planTrash(p, args as TrashArgs, ctx);
+      const t = await planTrash(p, args as TrashArgs, ctx);
       const isOutside = folderIdsOf(t.all).length > 0;
       return {
         ...{ ...common, ...aimed(targetOfTrash(t)) },
@@ -148,9 +149,8 @@ async function outcome(op: string, { target }: Action): Promise<'applied' | 'not
     if (op === 'move') {
       const [from, to] = [textAt(t, 'from'), textAt(t, 'to')];
       if (!isThere(to)) return isThere(from) ? 'not_applied' : 'unknown';
-      // Anybody could have put something there. Of a folder no digest was taken, so nothing proves it.
-      if (isThere(from) || typeof t['sha256'] !== 'string') return 'unknown';
-      return (await digestAt(to)) === t['sha256'] ? 'applied' : 'unknown';
+      // Anybody could have put something there.
+      return !isThere(from) && (await treeDigest(to)) === t['tree'] ? 'applied' : 'unknown';
     }
     if (op === 'trash') {
       // One that is gone may be in the Trash, or the owner deleted it.
