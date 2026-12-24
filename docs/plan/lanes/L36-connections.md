@@ -23,6 +23,7 @@ official MCP servers that were checked to work, so a service is found by name an
 | L36a, connections | 2 | E5, L09b, L11, L35a | 1 to 30, 41 to 51 | group A | table A | list A |
 | L36b, directory | 3 | L28a, L36a | 31 to 40 | group B | table B | list B |
 | L36c, cloud files: read | 3 | L07, L36a | 52 to 56 | group C | table C | list C |
+| L36d, from a sentence | 2 | L36a | 57 to 60 | group D | table D | list D |
 
 ## Read first
 - `08-rulings.md` rules R-005, R-018, R-020 to R-029, R-061, R-065, R-095 to R-101, R-105, R-110, R-114, R-115, R-118,
@@ -42,6 +43,30 @@ official MCP servers that were checked to work, so a service is found by name an
 - `spike-results/E5.md`: the redirect each provider accepted, whether scopes and `iss` come back, and whether one
   registration serves several accounts.
 
+## What is there already
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+This part is for L36b, L36c and L36d; L36a is in work on its own branch and is not merged.
+
+| Fact | Where | What follows |
+|---|---|---|
+| L36a is not merged. Its branch holds the registry, the flow, the suites, the guides and the cards | `daemon/src/connections/` on the branch of L36a | The three slices start after its merge and read its code then. None copies a file of it, and none names a function of it that the merged code does not have |
+| The card `sign_in` is built and names an account: `{ accountId, reason }` | `proto/schema/cards.json` | It cannot offer a service that has no row yet. The offer of rule 58 is a `notice` with the built action `open` |
+| The tool `sign_in` of the schema is `sign_in(account)` for an account of a site that exists | `proto/schema/tools.json` (lane L17) | It starts no connection. The tool `connections` of rule 57 is another one and is added by L36d |
+| A tool answers what it cannot do in a typed way: `Unsupported` with `needs_you`, `not_allowed`, `not_built`, `no_route` | `daemon/src/tools/types.ts`, `executor.ts` | A guard of rule 4 that would refuse is told by `offer` as `needs_you` with the guard's sentence, before any card |
+| A question about an account is answered by the tool that reads its kind, and an account that waits says so | `daemon/src/web/accounts.ts` (`registerAccountTool`, `accountAnswer`) | `connections.state` reads the same rows and says the same words. It is not a second way to read what an account holds |
+| A download enters a workspace only through `Workspace.place(runId, { quarantine }, name)`, with its record of origin and labels | `daemon/src/engine/workspace.ts` | Rule 55 is right as it stands. `CloudFiles.download` writes into the quarantine of the data root and nowhere else |
+| Outside requests of the daemon go through the guarded dialer, and a page is asked whether it may be read | `daemon/src/web/` (`guardedDialer`, `fetchPage`, `robots`) | The probe at connect (rule 38) and the fetch of the published document (rule 37) use that dialer. Neither is a page read for its content, so `robots` is not asked |
+| The MCP client is not merged (L28a) | no `daemon/src/mcp/` | L36b waits for `stageServer` and `ToolsSheet`. Until then a directory entry of kind `oauth` is listed and answers "not yet" with its lane (R-339) |
+
+## What only the owner can give
+| What | When | Without it |
+|---|---|---|
+| The names of the few services the directory starts with (rule 31) | When L36b starts. One sentence: "I use these" | The directory ships with no entry, a search answers "Not in the list", and every server is L28a's two signatures |
+| A test account at each of them, for `pnpm directory:record`. A maintainer's own, never his real one | Before an entry is recorded | The entry is not shipped: nothing is recorded from documentation alone |
+| The public address where the project's client document is published (rule 37) | Before the first entry with `metadata_document` | Those entries use `dynamic` where the server offers it, otherwise they are `closed` with the reason |
+| Google's review of the read scope for files, asked for by the one who owns the app registration (E5) | Before L36c is checked live | Rule 52's second way: only files he picked are searched, and the screen says so. Recommended as the start in any case: it needs no review and shows nothing he did not pick |
+| L36d: nothing | | |
+
 ## In scope
 - **L36a.** The descriptor registry and its build check; the `oauth` module and the account routes; the Connections
   screen and connect flow in `XinuFeatures`, for iPhone and Mac; the guide runner with the guides for both suites
@@ -51,6 +76,8 @@ official MCP servers that were checked to work, so a service is found by name an
 - **L36b.** `directory.json` with its tools and probe, search by name, one-tap connect, the client metadata document.
 - **L36c.** The part "Files" of both suites, read only: search, facts, who can open a file, download. L45c adds
   writing to sheets, and L47a searches through it.
+- **L36d.** The tool `connections`: a bot that hears "connect my work mail" offers the service on a card, and
+  answers "is my calendar connected?" from the rows. The taps, the guards and the sign-in stay those of L36a (R-521).
 
 ## Out of scope
 | Not here | Owner |
@@ -62,6 +89,8 @@ official MCP servers that were checked to work, so a service is found by name an
 
 ## Interfaces
 No table, event, route, card kind or signed body is added. What the routes of 07 section 4 carry is fixed here.
+L36d adds the tool `connections` (`state`, `offer`) and the field `opens` of the `notice` card, with the place
+`connection_sheet`, the service and the space (07 section 13.25).
 
 ```ts
 // daemon/src/connections/registry.ts (L36a). A connector kind without a descriptor fails `pnpm check`.
@@ -282,6 +311,15 @@ interface CloudFile { fileId: string; name: string; mediaType: string; size: num
 | 55 | **Download** is at most 50 MB, lands through `Workspace.place` with the account's labels, `private` and `untrusted` when another person can edit the file, and is quarantined as any download. A native Google sheet is not converted by a download: it is read through the sheets interface by L45. An uploaded Excel file is never converted to a native sheet. |
 | 56 | **A sign-in that ended** is `needs_sign_in` and the one "needs you" card. Requests share the account's queue of 60 a minute. |
 
+**L36d** (R-521)
+
+| Rule | |
+|---|---|
+| 57 | **A sentence starts it.** The deferred tool `connections` has two operations. `state { service? }` (read) answers from the rows of the bot's own space what the screen shows: name, state in words, last sync, and for a service without a row that it can be connected. It never tells of another space. `offer { service }` (internal_write) offers a service by name. The name is matched by code against `name` and `aliases` of the registered descriptors and, once L36b is merged, of the directory, with the matcher of rule 40. An argument that holds an address, or anything that is not a name, is refused as `not_allowed`: a server by address stays L28a's two signatures and is never started from a conversation. |
+| 58 | **The offer is a card, and the taps stay his.** One match raises a `notice` with the code `connect_offer`, the text "{s} can be connected to {space}." and the one action `open`. It opens that service's sheet in Connections with the space of the bot chosen, so the next tap is "Connect to {space}" of rule 3, and from there everything is rule 3 onward: guards, row, sign-in. Before that tap there is no row, no start and no request to the service, so an offer that nobody taps leaves nothing behind. At most one open offer for each service and space: a second call answers the open card. It closes when the account is connected by any way, and expires after 24 hours. Where a row exists, no offer is made: `ok` answers `already_connected` with the state in words, `needs_sign_in` answers the one `sign_in` card of rule 20, and a paused row says so (resume is signed on the row, rule 25). A guard of rule 4 that would refuse is answered as `needs_you` with the guard's sentence, and no card is raised. |
+| 59 | **More than one, or none.** A word that names a group ("my mail", "my calendar") or matches several services answers their names, at most five, and the bot asks which one in a sentence: no card of choices is built for it. A name that matches nothing answers `not_in_list` with the three nearest names. A `closed` entry answers its `note`. Nothing is ever looked up outside the build. |
+| 60 | **Who may ask.** Only a run that a message of the owner started. An automation, a bot's unattended day and a child run are answered `not_allowed`. When the run has read `untrusted` content, the offer is still made, since the tap and the sign-in are his, but the card says "Asked while reading {source}." and is not pushed. No operation of this tool creates, pauses, resumes or removes a row (ST-10 stays as it is: every change of a connection is a route with his device behind it). |
+
 ## Files
 ```
 A  daemon/src/connections/{registry,oauth,flow,choice,bundle,identity,guides,renewal,health,remove,views,module}.ts
@@ -292,6 +330,8 @@ A  apps/shared/Packages/XinuFeatures/Tests/Connections/{ConnectionsTests,Connect
 B  daemon/src/connections/{directory,probe,client-metadata}.ts    daemon/src/connections/directory.json
 B  daemon/src/connections/client-metadata.json    site/oauth/client.json    tools/directory/{probe,record}.ts
 B  daemon/test/connections/directory/**    .../XinuFeatures/Sources/Connections/Search.swift    a job in evals.yml
+C  daemon/src/connections/files/{google,microsoft,module}.ts    daemon/test/connections/files/**
+D  daemon/src/connections/tool.ts    daemon/test/connections/offer/**    .../Sources/Connections/Offer.swift
 ```
 Fake profiles: `google`, `microsoft`, `slack`, `mcp-open`, `mcp-own-app`, `key`. Each mimics that provider's redirect
 rule, token lifetime, rotation, scope answer and refusals. All data is synthetic (SEC-142).
@@ -325,7 +365,20 @@ rule, token lifetime, rotation, scope answer and refusals. All data is synthetic
 | `directory.connect`, `directory.drift`, `directory.age`, `directory.pending` | integration, UI | Rules 34 and 35: three own taps through L28a's sheet; a changed description or a new tool is `block` in the signed set; an entry of exactly 180 days, or dated in the future, gets two signatures (ST-58). Before the signature the fake saw only discovery, consent, identity and the tool list; declined, or after an hour, the fake sees the revocation and no row or bundle is left (ST-66) |
 | `directory.dead`, `directory.moved`, `client_metadata.equal`, `client_metadata.changed` | integration | Rules 38 and 39: nothing is created; a redirect or a new issuer is never followed. Rule 37: the document names its own address; a changed published copy is not used and the fallback works |
 | `directory.search`, `directory.closed` | UI | Rule 40 offline; a closed entry explains itself |
+| `daemon.directory` | whole daemon | The daemon as `modules.ts` starts it, with the fake server `mcp-open` and a directory of one entry: the owner says "connect" and the entry's name, taps the offer, signs in at the fake and signs the sheet; a bot of that space calls one tool of the server and the result carries the server's labels; a bot of the other space finds no such tool; after Remove the fake shows the access revoked and the tool is gone |
 | `files.search`, `files.access`, `files.download` (table C) | integration, both fakes | One request a query and no content read; a public link and a refused answer are not `only_owner`; 51 MB is refused; a file another person can edit lands `untrusted`; no conversion |
+| `daemon.cloud_files` (table C) | whole daemon | The daemon as `modules.ts` starts it, with a suite connected at each fake: one search is one request, the download stands in the workspace of the run with the account's labels after passing the quarantine, a pause of the part stops every request, and a day of the fake clock with nobody asking makes none |
+
+**Table D, slice L36d**
+
+| Test | Level | Proves |
+|---|---|---|
+| `offer.one_tap`, `offer.no_row` | integration, UI | Rules 57 and 58: "connect my work mail" with one mail service registered gives one `notice`; its `open` shows the sheet with Work chosen on iPhone and Mac; the database holds no row, no start and the fake saw no request before the tap; a card left alone for 24 hours is `expired` and nothing remains |
+| `offer.existing`, `offer.guard` | integration | Rule 58: a connected account answers `already_connected`, one that waits answers its one `sign_in` card and no second card, a paused one says so; with the guard `restore_not_proven` the bot is told the guard's sentence and no card exists |
+| `offer.names`, `offer.no_address` | unit, integration | Rule 59: a group answers its names, an unknown name the three nearest, a closed entry its note. Rule 57: an address, a name with a path and a name of another space's account are refused and nothing leaves the host |
+| `offer.who` | integration | Rule 60: an automation, an unattended day and a child run get `not_allowed`; a run that read a web page gets a card that names the page and no push; a scripted model that is refused tries every other tool and no row appears (ST-10) |
+| `state.own_space` | integration | Rule 57: the answer equals what `GET /accounts` shows for the bot's space, word for word, and holds nothing of the other space |
+| `daemon.connect_by_sentence` | whole daemon | The daemon as `modules.ts` starts it, with the fake authorisation server: the owner writes "connect my work mail" to a bot of Work, taps the card and "Connect to Work", signs in at the fake, and the row is `ok` with its proof; "is my mail connected?" is then answered from the row without a model call to anything but the bot's own turn; the same sentence again raises no card |
 
 ## Gate
 **List A, slice L36a**
@@ -342,6 +395,13 @@ rule, token lifetime, rotation, scope answer and refusals. All data is synthetic
 |---|---|
 | `pnpm test:area connections-directory`, `mcp`; `pnpm check`; `pnpm directory:probe` | All green; ST-58 and ST-66 for directory entries; every entry passes the probe of its kind or is removed before the release |
 | The owner's live check of Phase 3 | One directory service connected by name in at most three own taps, then removed |
+
+**List D, slice L36d**
+
+| Command | Passing result |
+|---|---|
+| `pnpm test:area connections -- offer`; `pnpm check`; `ParityTests` | Green; the offer opens the same sheet on iPhone and Mac; ST-10 passes with the tool in the registry |
+| The owner, once, with the fake only | Says "connect my work mail" to a bot and is connected after two taps of his own and the fake's page |
 
 **List C, slice L36c**
 
