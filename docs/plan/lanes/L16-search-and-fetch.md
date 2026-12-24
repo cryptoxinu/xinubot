@@ -101,6 +101,7 @@ interface AddressRecord {
   add(threadId: string, sessionNo: number, url: string, source: 'owner' | 'search_result' | 'page_link'): void;
   facts(threadId: string, sessionNo: number, url: string): AddressFacts;                        // type from L06
   handles(threadId: string): Promise<Set<string>>;                      // names on X that the owner or a link of a source gave
+  addresses(threadId: string): Promise<ReadonlySet<string>>;            // all that was written or read, for a document (L42a rule 7)
 }
 function checkQuery(redacted: string): { sent: string; cut: boolean; contact: ('email' | 'phone' | 'digits')[] };
 interface CircuitBreaker {
