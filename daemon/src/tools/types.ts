@@ -70,6 +70,8 @@ export interface Tool {
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;
   /** Subject, target, account, risks. A tool without it cannot have an external effect. */
   facts?(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts>;
+  /** Arguments that only the call itself needs: once it has ended, they are not kept with its result. */
+  forgets?: readonly string[];
   /** All that this tool may say of what it cannot do, by a name of its own. */
   notYet?: Readonly<Record<string, Unsupported>>;
   /** A read-only check of the outcome. */

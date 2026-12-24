@@ -534,7 +534,7 @@ export class Executor implements ToolExecutor {
         if (!late || result.wait !== undefined) return;
         const { code, isError = false, content, origin, labels = NONE } = result;
         const kept = { content, isError, origin, labels, ...(code === undefined ? {} : { code }) };
-        this.#steps.replace(t, at, { ...this.#steps.of(at), result: kept }, labels);
+        this.#steps.replace(t, at, { ...this.#steps.over(at), result: kept }, labels);
       },
     };
   }

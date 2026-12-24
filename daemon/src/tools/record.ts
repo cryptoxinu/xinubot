@@ -1,4 +1,4 @@
-import type { Json, Labels } from '@xinu/proto';
+import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import type { RunContext } from '../engine/types.ts';
@@ -12,6 +12,7 @@ import type { CallLimits } from './limits.ts';
 import { type Outcome, called, refused } from './outcome.ts';
 import { type StoredCall, type StoredResult, jsonBlob } from './stored.ts';
 import type { Called, LabelStore, Operation, ToolWait } from './types.ts';
+import type { Tools } from './registry.ts';
 
 FAULT: defineFaultPoints('tools', ['before_park_commit', 'after_park_commit']);
 
@@ -38,6 +39,7 @@ export interface RecordParts {
   blobs: () => BlobStore;
   redactor: () => Redactor;
   labels: LabelStore;
+  tools: Pick<Tools, 'all'>;
 }
 
 /** Writes what a tool step holds: the call while it waits, then its result. */
@@ -51,6 +53,27 @@ export class StepRecords {
   of(at: At): StoredCall {
     const { callId, name, operation, args } = at;
     return { v: 1, callId, call: { name, operation, args } };
+  }
+
+  /** The call once it has ended. Nothing starts from it again, so it keeps no secret and nothing that its tool forgets. */
+  over(at: At): StoredCall {
+    const whole = this.of(at);
+    // The model has read that it still waits, and it does.
+    if (at.late === 'waiting') return whole;
+    const { tools, redactor, log } = this.#p;
+    const forgets = tools.all().find((t) => t.name === at.name)?.forgets ?? [];
+    const { args } = whole.call;
+    try {
+      if (!isObject(args))
+        return { ...whole, call: { ...whole.call, args: redactor().redactJson(args, 'store').value } };
+      const left = forgets.filter((name) => Object.hasOwn(args, name));
+      const rest = Object.fromEntries(Object.entries(args).filter(([name]) => !left.includes(name)));
+      const { value } = redactor().redactJson(rest, 'store');
+      return { ...whole, call: { ...whole.call, args: value, ...(left.length === 0 ? {} : { left }) } };
+    } catch (e) {
+      log().error('tools.redact', e, { step: at.stepId });
+      return { ...whole, call: { ...whole.call, args: {}, left: isObject(args) ? Object.keys(args) : [] } };
+    }
   }
 
   /** Notes the call before anything can come of it, so that a crash leaves enough to go on. */
@@ -119,7 +142,7 @@ export class StepRecords {
       ...(out.unsupported === undefined ? {} : { unsupported: out.unsupported }),
       ...(full === undefined ? {} : { full }),
     };
-    const value: StoredCall = { ...this.of(at), result, ...lateOf(at) };
+    const value: StoredCall = { ...this.over(at), result, ...lateOf(at) };
     const blob = jsonBlob(blobs(), value, { origin, labels: flags });
     const keep = (t: Tx): void => {
       if (long !== null && full !== undefined) {
@@ -147,3 +170,4 @@ export class StepRecords {
 }
 
 const lateOf = ({ late }: At): Pick<StoredCall, 'late'> => (late === undefined ? {} : { late });
+const isObject = (v: Json): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);

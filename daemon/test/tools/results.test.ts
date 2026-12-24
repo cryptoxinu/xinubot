@@ -48,6 +48,49 @@ test('redaction.tool_results: a secret in a result reaches no step, blob, event 
   await w.end();
 });
 
+test('redaction.tool_args: a call that waits keeps what it was given, and one that has ended no secret of it', async (t) => {
+  const secret = `sk-ant-api03-${'aB3'.repeat(20)}`;
+  const wait = { needs: 'limit', expiresAt: 9e12 } as const;
+  const tool = fakeTool(
+    't',
+    {
+      ask: { waits: true, does: () => words('', { wait }) },
+      go: {},
+    },
+    { forgets: ['text'], resume: () => Promise.resolve(words('it goes on')) },
+  );
+  const other = fakeTool('other', { go: {} });
+  const x = await toolStart(t, [tool, other]);
+  x.policy.usual = decision('allow');
+  const w = await atWork(x);
+  const kept = async (n: number): Promise<Json> => (await x.stored(x.steps(w.run.id)[n]?.blob ?? '')).call;
+  const args = { text: 'only for the call', n: 1 };
+
+  await x.call(w.ctx, 't', { op: 'ask', ...args });
+  assert.deepEqual(await kept(0), { name: 't', operation: 'ask', args });
+  const ref = x.steps(w.run.id)[0]?.id ?? '';
+  await x.executor.resume({ ...w.ctx, resumed: { ref, by: 'limit' } });
+  const ended = { args: { n: 1 }, left: ['text'] };
+  assert.deepEqual(await kept(0), { name: 't', operation: 'ask', ...ended });
+  await w.end();
+
+  const y = await atWork(x);
+  const last = async (): Promise<Json> => (await x.stored(x.steps(y.run.id).at(-1)?.blob ?? '')).call;
+  await x.call(y.ctx, 't', { op: 'go', ...args });
+  assert.deepEqual(await last(), { name: 't', operation: 'go', ...ended });
+  // Refused before its operation is known, and called the other way.
+  await x.call(y.ctx, 't', { op: 'none', ...args });
+  assert.deepEqual(await last(), { name: 't', operation: 'none', ...ended });
+  await x.call(y.ctx, 'tool_call', wrapped('t', 'go', args));
+  assert.deepEqual(await last(), { name: 't', operation: 'go', ...ended });
+  // Of any other tool all is kept but a secret. The tool itself gets what it was given.
+  await x.call(y.ctx, 'other', { op: 'go', text: `with ${secret}` });
+  assert.ok(!JSON.stringify(await last()).includes(secret));
+  assert.match(JSON.stringify(await last()), /"text":"with /);
+  assert.deepEqual(other.ran[0]?.args, { text: `with ${secret}` });
+  await y.end();
+});
+
 test('tool_search.labels: words of a stranger mark the context, those of a shipped entry do not', async (t) => {
   const vendor = 'canary_vendor_words';
   const found = (

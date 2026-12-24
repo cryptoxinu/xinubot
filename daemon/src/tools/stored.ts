@@ -8,7 +8,8 @@ import type { ToolWait, Unsupported } from './types.ts';
 export interface StoredCall {
   v: 1;
   callId: string;
-  call: { name: string; operation: string; args: Json };
+  /** The arguments as they were given while the call waits; afterwards without secrets and without those in `left`. */
+  call: { name: string; operation: string; args: Json; left?: string[] };
   /** What the tool itself waits for. An action that waits is found by its step. */
   wait?: ToolWait;
   result?: StoredResult;
