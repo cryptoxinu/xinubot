@@ -60,7 +60,7 @@ them works inside a hosted installation and nowhere else.
 - `xinu-install` with its eight acts, the registry, the log of acts and the receipt.
 - `xinu-warden`: measuring, the level, stopping a hosted account, switching it off.
 - The hosted helper's start on its record, its status file and its giving way by level.
-- The forward check and the invitation; the listener that waits for it.
+- The invitation, with the installation's own link.
 - The hosted profile: what is refused at dispatch and again in the helper.
 - Joining: the invitation in the app, the role on both screens, the notice and the gateway's list before it.
 - Recovery for a hosted person: the key on the phone, the relay, the carrying device, the proof for a new device.
@@ -84,7 +84,7 @@ them works inside a hosted installation and nowhere else.
 | Two bots in one app | D83. "Later" |
 | A client for remote storage in the daemon | D87. "Later" |
 | The client's single pairing, the pinned connection, the restore that names its source | L09a, L02, L34, by CHANGES 84, 82 and 87. This lane tests them between two installations |
-| Changing the network's rules, sharing the machine or publishing the port | The operator, by hand: the command prints the steps and checks the result |
+| The way from outside to the installation | L88 (R-360): its own `xinu-link` in its own account. The operator shares and publishes nothing |
 | A hosting service: sign-up, billing, a list of people | R-251. Not this product |
 
 ## Interfaces
@@ -102,7 +102,6 @@ interface Installation {
   notice(): 'none' | 'pending' | 'signed';
   beforeNotice(route: string): boolean;        // true for the routes of the list; the gateway asks before a body
   offered(feature: HostedOff): boolean;        // false for what R-250 switches off
-  reach(): 'ok' | 'open' | 'unchecked';
   operatorActs(since: number): { n: number; kind: OperatorAct; askedAt: number; appliedAt?: number }[];
 }
 type HostedOff = 'desktop' | 'apple' | 'files' | 'host_approval' | 'node' | 'container' | 'guest' | 'local_model';
@@ -113,7 +112,7 @@ Module entry (R-101): `installation`, core. It provides `installation` and `setu
 `recovery` of a hosted installation) and requires `helper`, `store`, `audit`, `push` and `backupService`.
 
 Swift, in `apps/mac/Packages/Installations`: `Registry` (read only in the helper), `StatusWriter`, `LevelReader`,
-`ActsReader`, `ForwardCheck`, `HostedProfile`, and the two tool targets `xinu-install` and `xinu-warden`.
+`ActsReader`, `HostedProfile`, and the two tool targets `xinu-install` and `xinu-warden`.
 
 New signed bodies, each with a case in `proto/vectors/`: `OwnerBody` of kind `hosted_notice` `{ version, textDigest,
 daemonKeyHash, host }` and of kind `retire` `{ choice, set? }`.
@@ -121,7 +120,7 @@ daemonKeyHash, host }` and of kind `retire` `{ choice, set? }`.
 Phone and Mac surfaces: "Join a hosted bot" from an invitation; "A new version is ready", which signs the `release`
 body for `POST /installation/ready`; "Who runs this computer", shown before pairing and
 kept in Settings with the operator's acts; the rows `notice` and `recovery` in "Set up"; "Backup copy" with the place
-and its age; "Leave this computer"; the lines of Health for level, reach, push and the test build.
+and its age; "Leave this computer"; the lines of Health for level, the link, push and the test build.
 
 No new table. `devices` gains `continuity` (CHANGES 84). `meta.hosted_notice`, `meta.retire`, `meta.operator_acts_n`
 and `meta.carried_at` are `metadata`.
@@ -133,13 +132,13 @@ and `meta.carried_at` are `metadata`.
 | 1 | **Only hosted installations are registered** (R-242). The helper asks for its record once at start. In an account with no record and no stored generation it is the operator's own installation and runs on the defaults; nothing below applies. In an account whose Keychain holds a generation, a record that is missing, unreadable, doubled or names another account, volume or generation stops the start with the reason `registry`. No folder is made. It is not counted as a crash and not tried again until the record changes. |
 | 2 | **First start.** At the first start on a record the helper stores `generation` and `volumeUUID` in its Keychain, and reports its install id in its status file. |
 | 3 | **Volume and paths** (R-260, SEC-271). The helper gives the daemon and every child `HOME`, the temporary folder and the cache folder under `dataRoot`. It checks the volume again at every mount and before it reopens a path. Without the separate volume a hosted installation does not start. |
-| 4 | **Listener.** The gateway listens on `record.port`, with TLS under the daemon's own key (CHANGES 82). It opens only while `record.reach` is present and the helper's own reading of the forward has the same digest. A taken port stops the start as today (SEC-010). |
+| 4 | **Listener.** The gateway listens on its socket under `dataRoot`, and the helper starts this installation's own `xinu-link` with its own key (R-351, R-360). No port, forward or listener is shared with another account. The two hosts' keys are both in the setting of our relay, which tells nobody that they are on one Mac. |
 | 5 | **Level** (R-246). The helper hands the warden's level to the daemon within 5 seconds of a change; a level that cannot be read counts as `red`. At `amber` the installation starts no background work and no heavy job. At `red` it also closes its browser after the current step and starts no longer job. A message of the owner is answered at every level, and the thread shows the fixed sentence of R-246 once for each change to a worse level. Work goes on by itself after the calm period. The run engine asks `level()` before it starts a run that is not an answer to the owner; the scheduler and the browser ask it when their lanes land (CHANGES 88, 92). |
 | 5a | **One heavy job.** Before a heavy job (conversion and parsing, an index run, a backup, a large shell job) the helper opens the host's lock file for reading and takes the system's lock, for slices of at most 2 minutes. A waiter waits at most 10 minutes, then goes on at `green` and postpones otherwise. The file is never written. A missing file means no waiting. No daemon is started in the system's background class; a heavy job of a hosted installation runs with a lower `nice`. |
 | 6 | **Status.** The helper writes `status.json` at each change of state and every 5 minutes, with the fields of section 14 and nothing else. It holds no name, count or text. |
 | 7 | **Hosted profile** (R-250). The daemon asks `offered` before it hands out work of the kinds in `HostedOff` and answers `unsupported`. The helper answers `unsupported` for the same kinds before it reads any permission. Their switches are not shown. |
 | 8 | **`add`.** Under the host's lock, each step undone if a later one fails: install the warden and the empty lock file for heavy jobs if absent, and stop with "measuring, come back after [time]" until the warden holds a measurement that admits; refuse a second hosted record with "This computer has room for one hosted bot."; check the start disk's floor with the new limit counted in full; make the standard account with a home of 0700; make the encrypted volume with its size limit; write the record with the next generation; place a copy of the operator's current build in `releases/<generation>/`; register its start at sign-in for that account; print the generation and the steps for the operator. |
-| 9 | **`reach`.** Reads the forward from the private-network client as JSON. Exact means: one published port, forwarding plain TCP to `127.0.0.1:<record.port>`, no second forward to that port, nothing public. Then it writes `reach` with a digest and prints the invitation from the status file's two hashes. Otherwise it removes `reach` and prints what differs. |
+| 9 | **`invite`.** Prints the invitation from the status file's public link key, the relays and the daemon's hash. It reads and changes nothing else (R-360). |
 | 10 | **`list`** changes nothing. State comes from `warden.json` first: signed in, volume mounted, helper alive. Fields of the status file are added only when the file is younger than 10 minutes. A value that is not on its list, not a well-formed time, version or hash, or longer than 64 characters is printed as `?`. |
 | 11 | **`stop` and `start`.** `stop` writes its line, sets `off`, ends every process of that account by its number, and completes the line. It waits for nothing. `start` runs admission, clears `off`, and says when the account is not signed in. Neither can name the operator's own account. |
 | 12 | **`limits`** runs admission with the new figures, then changes the record. A disk limit under the space in use is refused. |
@@ -147,7 +146,7 @@ and `meta.carried_at` are `metadata`.
 | 14 | **`remove --discard`**, in this slice, for an installation with no owner: rule 32 without its steps 1 and 3. |
 | 15 | **The warden.** It follows section 14 exactly and has no other act. It ends processes by the account's number only, never by a name or a path, and never an account that is not in the registry. With no hosted record it measures and does nothing else. |
 | 16 | **One owner in the names** (R-240). A test reads the schema inventory, the protocol and the file formats and fails on a field whose meaning is which owner, tenant or installation a row belongs to. Fields for contacts, senders and the users of a connected account are on an allow list. |
-| 17 | **Joining** (R-255). The app opens "Join a hosted bot" only from an invitation. It shows the notice, then accepts only a code whose `daemonKeyHash` and `tlsKeyHash` are the invitation's. After the handshake and `/hello` it reads `GET /installation` and goes on only when `hosted` and `fresh` are true. Otherwise it answers "No" to the pairing and keeps nothing. An app that scanned a code without an invitation and finds `hosted` shows the notice before it completes. |
+| 17 | **Joining** (R-255). The app opens "Join a hosted bot" only from an invitation. It shows the notice, then accepts only a code whose `daemonKeyHash` and `link.id` are the invitation's. After the handshake and `/hello` it reads `GET /installation` and goes on only when `hosted` and `fresh` are true. Otherwise it answers "No" to the pairing and keeps nothing. An app that scanned a code without an invitation and finds `hosted` shows the notice before it completes. |
 | 18 | **The role on both screens.** Beside the six digits Xinu Host shows "A hosted bot, number [n]" or "Your own bot on this Mac", and the app shows "A bot that [name] hosts for you" or "Your own bot". Xinu Host shows a pairing code only when the checks of R-267 pass in that account. |
 | 19 | **The list before the notice** (R-247). The gateway asks `beforeNotice` after the device is known and before a body is read, for every route, upload and stream. Off the list the answer is `notice_pending`. While the notice is not valid the scheduler starts nothing, no provider is asked and `POST /secrets/{name}` is off the list. |
 | 20 | **The words** are a resource of the app with a version. The body the owner signs names the version, the digest of what was shown, the daemon's key and the host. The daemon accepts it only for its own key and host and at least `minNoticeVersion`. Whatever words the daemon sends are ignored. |
@@ -162,9 +161,9 @@ and `meta.carried_at` are `metadata`.
 | 29 | **Who pays** (R-248). A provider entry of a hosted installation records `payer`, `self` or `operator`, inside its signed body. After a key or a sign-in is entered the set-up shows the account the service reports, or "this service does not say", and the owner confirms before first use. A new sign-in asks again. A vendor runtime is installed inside the data volume and signed in there; nothing reads a settings folder outside it (R-272). |
 | 30 | **Push.** A hosted installation reports `push: off` until the helper holds a key whose id no other installation of the host uses and one test push has arrived. A registration belongs to its device row and ends with it and after 30 days without contact. |
 | 31 | **Leaving.** "Leave this computer" in the app: a last backup run, carried and checked; the list of what a set leaves out; then the owner signs `retire` with `copy` and that set, or with `discard`. The daemon then starts no new run and holds its automations. |
-| 32 | **`remove`.** After the operator typed the account, the first eight characters of the volume's identifier and the generation, and with a signed `retire` in the status file, or `--discard` and a typed sentence: (1) write the line and the act `removing`; (2) check that the published port forwards nowhere, else stop and say so; (3) let the daemon end each connection at its service, for the minutes of section 14; (4) stop the account's processes; (5) delete its Keychain, start item, volume, home, account, release folder, status and drop folders; (6) replace the record by its marker; (7) ask the operator to confirm that the share and the rule are gone; (8) write the receipt. A step that fails is recorded with its number, and a second run goes on from it. |
+| 32 | **`remove`.** After the operator typed the account, the first eight characters of the volume's identifier and the generation, and with a signed `retire` in the status file, or `--discard` and a typed sentence: (1) write the line and the act `removing`; (2) end this installation's link, and say which key to take out of the relay's `HOST_KEYS`; (3) let the daemon end each connection at its service, for the minutes of section 14; (4) stop the account's processes; (5) delete its Keychain, start item, volume, home, account, release folder, status and drop folders; (6) replace the record by its marker; (7) ask the operator to confirm that the key is out of the relay's setting; (8) write the receipt. A step that fails is recorded with its number, and a second run goes on from it. |
 | 33 | **The receipt** lists what was removed with times, what a service did not confirm, and what stays with others: the person's own copy and key, their accounts at providers, the tester record, the system's own diagnostics and any backup of the host the operator made. |
-| 34 | **Apart** (R-249). No route, event, card or tool takes or returns an install id other than its own, and no tool can name another installation's port: the proxy refuses the host's own addresses. |
+| 34 | **Apart** (R-249). No route, event, card or tool takes or returns an install id other than its own, and no tool can reach another installation's socket or a port of the host: the proxy refuses the host's own addresses. |
 | 35 | **Ready** (R-254). After its owner signed the release (SEC-291) the helper pauses, waits up to 30 seconds for dispatches, runs a backup of kind `pre_update`, and writes `ready` with the version and digest in its status file. A failure in any step writes no `ready`. From L70c it also takes L33's snapshot before it writes `ready`. |
 | 36 | **`place` with an owner.** As rule 13, and only when `ready` names exactly this build. The journal records each step and whether the installation ran before. A build that does not say `running` within 3 minutes is stopped and left as `needs_operator`. Nothing goes back by itself. Until L70c the way back from a build that changed the schema is a restore of the `pre_update` set by its owner. |
 | 37 | **`place --back`.** Moves `current` to the build before and starts it. That helper sees the journal and, when the schema had changed, restores its snapshot through L33's rollback. It starts paused. An installation that was `off` before stays `off`. |
@@ -174,7 +173,7 @@ and `meta.carried_at` are `metadata`.
 
 | Slice | Path |
 |---|---|
-| a | `apps/mac/Packages/Installations/Sources/{Registry,Status,Level,Forward,HostedProfile}/`, `apps/mac/Tools/xinu-install/` (`add`, `reach`, `list`, `stop`, `start`, `limits`, `place`, `remove --discard`), `apps/mac/Tools/xinu-warden/`, `daemon/src/installation/{index,record,level,offered}.ts`, `daemon/test/installation/`, `apps/mac/Packages/Installations/Tests/` |
+| a | `apps/mac/Packages/Installations/Sources/{Registry,Status,Level,HostedProfile}/`, `apps/mac/Tools/xinu-install/` (`add`, `invite`, `list`, `stop`, `start`, `limits`, `place`, `remove --discard`), `apps/mac/Tools/xinu-warden/`, `daemon/src/installation/{index,record,level,offered}.ts`, `daemon/test/installation/`, `apps/mac/Packages/Installations/Tests/` |
 | b | `daemon/src/installation/{notice,acts,relay,retire,payer}.ts`, `apps/shared/Packages/*/Sources/Installation/` (join, the notice, recovery, the copy, leaving, the Health lines), `apps/mac/Packages/Installations/Sources/Acts/`, `apps/mac/Tools/xinu-install/` (`remove`, the receipt, `place` with `ready`), `proto/` (the routes, the two bodies, their vectors) |
 | c | `apps/mac/Packages/Installations/Sources/Release/` (the snapshot, the way back), `apps/mac/Tools/xinu-install/` (the journal after a power cut) |
 
@@ -184,7 +183,7 @@ and `meta.carried_at` are `metadata`.
 |---|---|---|---|
 | a | `registry.own_untouched`, `registry.fail_closed`, `registry.generation_once`, `registry.rebind` | integration, macOS, against a fake of the system calls | Rules 1 and 2 (ST-168) |
 | a | `volume.required`, `paths.on_volume` | integration | Rule 3 |
-| a | `listener.waits_for_reach`, `forward.exact` | integration | Rules 4 and 9 (ST-169; the host part is L71's) |
+| a | `listener.own_socket`, `invite.fields` | integration | Rules 4 and 9 (ST-169; the host part is L71's) |
 | a | `level.gives_way`, `level.unreadable_is_red`, `chat.answers_at_red`, `heavy.one_at_a_time`, `heavy.crashed_holder`, `heavy.waiter_goes_on`, `daemon.not_background_class` | integration; the lock also between two test accounts | Rules 5 and 5a (ST-164) |
 | a | `status.fixed_fields`, `list.hostile_status`, `list.old_status`, `operator.no_role` | unit and integration, Swift | Rules 6, 10 and 11 (ST-165): the command opens no connection to a gateway |
 | a | `hosted.unsupported` | integration, both sides | Rule 7 (ST-172) |
@@ -207,9 +206,9 @@ and `meta.carried_at` are `metadata`.
 | Slice | Command, and where | Passes when |
 |---|---|---|
 | a | Pull request: `pnpm test:area installation`, `pnpm test:area isolation`, `pnpm check`, `mac.yml` | Green. L71's rows for slice a pass. `list.hostile_status` prints zero bytes from the status file other than listed words, times, versions and hashes |
-| a | Local, on the host, invented data: `add`, sign in, `reach`, `list`, `limits`, `stop`, `start`, `remove --discard` | A fake-model answer in the hosted installation through the forward; the operator's own installation unchanged by L71's fixed query and with no file written; after removal L71's sweep is clean |
+| a | Local, on the host, invented data: `add`, sign in, `invite`, `list`, `limits`, `stop`, `start`, `remove --discard` | A fake-model answer in the hosted installation over its own link; the operator's own installation unchanged by L71's fixed query and with no file written; after removal L71's sweep is clean |
 | b | Pull request: `pnpm test:area installation`, `pnpm test:area isolation`, `pnpm test:area push`, the UI tests of both apps | Green. L71's rows for slice b pass |
-| b | Local: journey S30 in full on invented data, with a spare phone on a second private network | Every step of S30 passes, the leaving included. The timed part is within its limits |
+| b | Local: journey S30 in full on invented data, with a spare phone on another network and no other app on it | Every step of S30 passes, the leaving included. The timed part is within its limits |
 | c | Pull request: `pnpm test:area installation`, `mac.yml` | Green |
 | c | Local, on the host, invented data: place a build for each installation while the other runs; cut the power once; go back | ST-171 passes |
 
@@ -224,7 +223,7 @@ Real data is not part of a slice's gate. It needs every line of R-256, checked b
 | SEC-271 | Rules 3 and 8 |
 | SEC-272 | Rules 1, 2, 8, 10 and 32 |
 | SEC-273 | Rules 3, 29 and 34; rule 5a is its one exception; the host rehearsal is L71's |
-| SEC-274 | Rules 4 and 9; the connection itself is L02's and L09a's (CHANGES 82, 84) |
+| SEC-274 | Rules 4 and 9; the connection itself is L88's (R-360) |
 | SEC-275 | Rules 5, 5a, 8, 12 and 15 |
 | SEC-276 | Rules 6, 10, 11 and 23 |
 | SEC-277 | Rules 19 to 22 |

@@ -56,6 +56,9 @@ Trial data only. No real account is connected.
 | L07 | Core tools | todo | | | | | | | | |
 | L08 | Mac app shell | todo | | | | | | | | |
 | L09a | Phone app, first version: chat and approvals | todo | | | | | | | | |
+| E22 | The connection without a VPN | done | | | | | | n/a | | Built and measured (`lanes/E22-connection-without-vpn.md`). What a real phone and the host must still show is in E7 and L88a's gate |
+| L88a | The link | todo | | | | | | | | After L02, L08 and L09a, before L09b. The library is seven days old on 2026-12-28 |
+| L88b | Our relay and the switch | todo | | | | | | | | After L88a. The relay's folder exists; the owner puts it on Railway at this gate (row 90) |
 | L09b | Phone app, first version: inbox, push and delivery | todo | | | | | | | | Holds the screen "Set up" |
 | L10 | Evals and metrics | todo | | | | | | | | Owns the Phase 1 composition suite |
 | E14 | The separate encrypted volume | todo | | | | | | n/a | | Must have a result before any real data; needs the signing identity, an administrator once and the owner's go-ahead for the host (R-260) |
@@ -83,7 +86,7 @@ Trial data only. No real account is connected.
 | L87 | Long work, and "not yet" | todo | | | | | | | | After L03, L05, L07 and L14 (R-338, R-339) |
 | L85b | The host stays up and comes back: the build | todo | | | | | | | | Needs L85a. Part of the Phase 2 gate: no real account on a host that does not come back |
 | E21 | Spotlight from the sandboxed Mac app | todo | | | | | | n/a | | Half a day, when L35a exists; decides whether L47b is built |
-| E13 | A hosted installation beside the operator's own | todo | | | | | | n/a | | Needs the owner as administrator of the host for about an hour and one restart, a second test private network and real test devices. Invented data. An open question is a no |
+| E13 | A hosted installation beside the operator's own | todo | | | | | | n/a | | Needs the owner as administrator of the host for about an hour and one restart, and real test devices on another network. Invented data. An open question is a no |
 | L70a | Hosted installation: the host side | todo | | | | | | | | Never before a ready lane of the owner's own phase (R-251). Invented data and a fake model |
 | L70b | Hosted installation: join, recover and leave | todo | | | | | | | | Runs S30 on invented data. Real data waits for R-256 |
 | L71 | The isolation suite | todo | | | | | | | | The harness comes before L70a; cases land with each slice; the host rows run before any hosted person's real data |
@@ -229,7 +232,7 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 | 22 | An hour with the host, an iPhone and a Mac for the measurement of the view; half an hour with the host for the file jobs | E16, E10 |
 | 23 | The pass through "Permissions" on the host, once with a watch; and one template of the owner's, confirmed once | L53; L51a |
 | 30 | For a hosted person: about an hour and one restart as administrator of the host for E13; signing in to the hosted account after each restart; the friend added as a tester and the first beta review; a test build uploaded at least every 60 days; placing the builds the person agreed to. Decided: hosted on the owner's host, paid by the owner in the friend's own name. Open: how the friend keeps the app after the beta (`01-product.md`, question 42) | E13, L70a, L70b |
-| 31 | The hosted person's own part: a private network of their own, a plan, seat or key in their own name, their own registrations, the recovery key written down from their phone, a place for the backup copy that is not only on the phone, and the signed notice | L70b, journey S30 |
+| 31 | The hosted person's own part: a plan, seat or key in their own name, their own registrations, the recovery key written down from their phone, a place for the backup copy that is not only on the phone, and the signed notice | L70b, journey S30 |
 | 60 | Go-ahead for spike E11 on the host, one step at a time; one download of Apple's restore image and 90 GB of free disk while it runs; ten minutes at the host's own screen; the picture opened once on the phone | E11 |
 | 61 | Confirmation of Apple's licence sentence for a macOS guest, shown in Xinu Host before the first guest is made: personal, non-commercial use on a Mac the owner owns | L60a |
 | 62 | Only if E11 fails, or the host's memory allows no guest: whether to give the bot a second Mac of its own. The owner has none for it now, and no Apple Account for the bot | L60 |
@@ -239,6 +242,8 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 | 88 | For a hosted person: where their sealed backup sets go (the operator's own destination is offered first), and their one word "Keep my bot current" (R-342) | L70b |
 | 89 | The owner's journeys of `06-verification.md`, section 4.27, run at each gate; those marked "away" with the phone on mobile data and the Mac on another network | Every phase gate from 1 on |
 | 63 | About 40 minutes with the host and the iPhone for spike E15; one small real purchase at L83's gate (questions 50 to 54 of `01-product.md` are decided) | E15, L80, L81, L83 |
+| 90 | Our relay on Railway by the steps of `relay/README.md`, on the plan the owner has: one project, one domain, the host's public key as its setting, an e-mail alert for its usage and no hard limit; the day of its bill. Until then the free relay carries what cannot go directly | L88b |
+| 91 | An hour with the phone on mobile data and once on a guest Wi-Fi with a sign-in page; the yes to "Local Network" on the phone and the Mac; the answer on encryption in App Store Connect ("standard encryption outside the system's own") | E7, L88a |
 
 ## Notes for the next session
 
@@ -249,5 +254,5 @@ brief.
 
 The plan was then judged as one product (R-330 to R-343, D107 to D111): thirty journeys of the owner are the
 acceptance table of `06-verification.md`, section 4.27. L85 to L87 are new, L27 is in Phase 3 and L41b in Phase 4.
-What the lanes in work take in now is `CHANGES.md`, entry 181. The way to the host is built into the apps and the daemon, as the owner chose; spike E22 measures it and writes the
-change, and the journeys OJ5 to OJ10 are open until then.
+What the lanes in work take in now is `CHANGES.md`, entry 181. and entry 191. The way to the host is built into the apps and the host, as the owner chose (R-350 to R-362, D22): spike
+E22 measured it, L88 builds it in Phase 1, and the journeys OJ5 to OJ10 run at its gate.

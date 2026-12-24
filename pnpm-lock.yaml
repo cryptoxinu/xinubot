@@ -71,6 +71,8 @@ importers:
         specifier: 8.20.0
         version: 8.20.0
 
+  relay: {}
+
   tools:
     devDependencies:
       esbuild:

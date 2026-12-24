@@ -26,7 +26,7 @@ given and asks only what a second account adds.
   where their timing allows. The spike records which steps needed the administrator.
 - One test account left signed in for a day with nothing of ours in it, for the first figure of Q6. It needs no
   one at the host in between.
-- A second test private network that receives the share, and a spare phone and a Mac on it.
+- A spare phone and a Mac on another network than the host's.
 - No real account, no real data, no real model key, no key of the developer account. Every value is invented.
 - Not in this hour: a live push with a key of its own and the review of an external test build. Each has its own
   lead time and runs with disposable test credentials in L09b's gate.
@@ -39,8 +39,8 @@ given and asks only what a second account adds.
 |---|---|---|---|
 | Q1 | Do two copies of the signed app, each in its own folder that root owns, start side by side, one in each account, each with its own helper, start item and Keychain items? Does replacing one copy leave the other running? | Yes to both | Nobody is hosted until it is solved (R-254). One shared copy is not the fallback |
 | Q2 | With `HOME`, the temporary folder and the cache folder set to the volume: how many places outside the volume, the status folder and the account's Keychain does the hosted copy write in an hour of the scripted trace, its children included? | 0 | Each place is named; the helper closes it or the feature is off for a hosted installation (R-243) |
-| Q3 | A test daemon ends TLS with its own key behind a plain TCP forward. From a real iPhone and a real Mac: do a request, the stream, an upload and a background transfer each fail in the handshake when the key is not the pinned one, and work when it is, also after a reconnect and a change of network? How many request bytes reach a daemon with the wrong key? | Yes; 0 bytes | The sealed channel inside the connection, as D86 names it, and its cost is measured here |
-| Q4 | Does the private-network client forward exactly one TCP port to one loopback port, and can its state be read as data: by an administrator, and by a standard account? From a device that holds only the share, how many of the host's ports answer? | One port; readable by an administrator | If a standard account cannot read it, the warden reads it and the helper takes the digest from the level file. If more than one port answers, no invitation is printed until the rule is right |
+| Q3 | Two test daemons, one in each account, each behind its own `xinu-link` (R-360). From a real iPhone and a real Mac: do a request, the stream and an upload each fail in the handshake when the key is not the pinned one, and work when it is, also after a reconnect and a change of network? How many request bytes reach a daemon with the wrong key? | Yes; 0 bytes | The sealed channel inside the connection, as D86 names it, and its cost is measured here |
+| Q4 | Do two `xinu-link` run side by side, one in each account, each with its own key, UDP port and socket? From a device paired with one, does the other answer, and which programs of ours listen beyond loopback? | Yes; no; the two links alone | Nobody is hosted until it is solved |
 | Q5 | Can a root service read the footprint of every process of one account every 5 seconds, and what does that cost? Can it end every process of that account, children that fork included, within 30 seconds, and leave every other account's processes alone? | Yes; under 1 percent of one core; 0 others ended | No hosted installation: without the warden the operator's own cannot be kept from harm (R-246) |
 | Q6 | **Taken first.** What does the signed-in session of the hosted account cost with nothing of ours in it, after one hour and after one day? Then: with an idle installation, and with every part at its limit and the browser at three tabs. On a calm and on a busy host. Count every process of the account and the change in compressed memory and swap. | The session alone at or under 2.5 GB; with it the budget of R-246 holds: 1.7 GB at rest, 3.5 GB at the limits | Above 2.5 GB the whole budget is worked out again before anybody is invited. The first hosted installation then gets smaller limits, down to chat without a browser; under that, nobody is hosted on this host |
 | Q7 | With the hosted account signed in but not at the screen, and the screen locked: do its helper, its Keychain reads, its open volume and its daemon go on? Does a browser start there? | Yes for the first four | No hosted installation. A browser that does not start only switches the browser off for it |
@@ -56,8 +56,7 @@ given and asks only what a second account adds.
 - `04-security.md` SEC-271 to SEC-275, SEC-283; accepted risks 12 and 60.
 - `07-contracts.md` section 14.
 - `spike-results/E3.md`, `spike-results/E6.md` and `spike-results/E14.md`.
-- The current documentation of the private-network client for forwarding a TCP port and reading its state, and
-  Apple's for start items of an app in two places. Do not work from memory.
+- `08-rulings.md` R-350 to R-360, and the current documentation of Apple's for start items of an app in two places. Do not work from memory.
 
 ## In scope
 
@@ -90,10 +89,10 @@ the time (calm or busy), and what it sets. It holds no account, address, host na
 | 3 | Every figure of Q5 and Q6 is taken three times on a calm host and three times on a busy one, and the result gives the median and the worst. "Busy" is the host's other work at its usual peak, not a load made for the test. |
 | 4 | A heavy step starts only while the host's memory pressure is normal and is stopped at once when it is not. That run then counts as no. |
 | 5 | The two test accounts are standard accounts with homes of 0700. Nothing is installed for the whole machine beyond the two test copies and the root script, and both are removed. |
-| 6 | The scan of Q4 is run from the second network's device against the host alone. No other machine is scanned. |
+| 6 | The scan of Q4 is run from a device on the host's own network against the host alone. No other machine is scanned. |
 | 7 | Q9 reads nothing: it records whether an open would succeed, and counts. No content of another account is read. |
 | 8 | The pin test of Q3 runs on real devices. A simulator's answer does not count. |
-| 9 | At the end both accounts, both volumes, both copies, the root script, the forward, the share and the rule are removed, and the result says how each was checked. |
+| 9 | At the end both accounts, both volumes, both copies and the root script are removed, and the result says how each was checked. |
 
 ## Files
 
@@ -103,11 +102,11 @@ the time (calm or busy), and what it sets. It holds no account, address, host na
 
 | Test | Level | Proves |
 |---|---|---|
-| `e13.clean` | script | After the run no test account, volume, copy, root script, forward, share or rule is left |
+| `e13.clean` | script | After the run no test account, volume, copy, or root script is left |
 | `e13.two_copies` | script | Q1 |
 | `e13.writes` | script | Q2: the list of places written, from the system's file events for the account |
 | `e13.pin` | device | Q3: bytes received by the wrong-key daemon after the handshake |
-| `e13.scan` | script | Q4: one port answers |
+| `e13.scan` | script | Q4: no port of ours answers but the two links |
 | `e13.warden` | script | Q5 |
 | `e13.memory` | script | Q6, with the load stated beside every figure |
 | `e13.lock` | script | Q12, with one process in each account |
