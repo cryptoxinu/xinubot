@@ -54,8 +54,8 @@ struct SetUpPage: View {
     guard model.isUnfinished else {
       return model.next == nil ? "Nothing is left to do." : "There is more they could do."
     }
-    let left = model.rows.count { $0.state == .next }
-    return left == 1 ? "One thing is left." : "\(left) things are left. It takes a few minutes."
+    return model.left == 1
+      ? "One thing is left." : "\(model.left) things are left. It takes a few minutes."
   }
 
   /// Done, or not possible yet. Only its name and a mark.

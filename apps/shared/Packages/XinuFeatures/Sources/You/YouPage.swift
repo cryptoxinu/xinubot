@@ -50,7 +50,7 @@ struct YouPage: View {
 
   private var mac: String {
     switch workspace.link {
-    case .live: "Everything works."
+    case .live: "Connected"
     case .connecting: "Connecting"
     case .paused: "Paused"
     case .tooOld, .clock, .notVerified, .revoked: "Needs a look"

@@ -170,9 +170,9 @@ struct SavedFromFile: View {
 
   var body: some View {
     ForEach(chips, id: \.item) { chip in
-      HStack(spacing: Space.s) {
+      Abreast(spacing: Space.s) {
         SavedMark(chip.symbol, Text(verbatim: chip.name), on: .bot)
-        Spacer(minLength: 0)
+          .frame(maxWidth: .infinity, alignment: .leading)
         WordButton("Undo", .ink, id: "saved.undo") {
           context.perform(VaultAct.undo(chip.item, on: context.card.id))
         }

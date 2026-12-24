@@ -16,6 +16,8 @@ final class SetUpModel {
   var next: SetupRow? { rows.first { $0.state == .next } }
   /// Until a bot answered for the first time the page opens by itself.
   var isUnfinished: Bool { rows.contains { $0.name == .ask && $0.state != .done } }
+  /// The steps up to the first answer. The last of them waits for the others, and is one of them all the same.
+  var left: Int { rows.count { $0.state == .next || ($0.name == .ask && $0.state != .done) } }
   /// The Mac itself is not ready, so nothing that is written would be answered.
   var isBlocked: Bool { rows.contains { $0.name == .host && $0.state != .done } }
   func isDone(_ name: SetupRow.Name) -> Bool {

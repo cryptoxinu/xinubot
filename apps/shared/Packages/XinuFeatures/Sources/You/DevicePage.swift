@@ -74,9 +74,19 @@ struct SidePage<Content: View, Buttons: View>: View {
       .padding(.bottom, Space.tight)
     }
     .safeAreaInset(edge: .bottom) {
-      if !textSize.isAccessibilitySize { StepButtons { buttons } }
+      if !textSize.isAccessibilitySize { foot }
     }
     .background(Tint.canvas)
     .accessibilityElement(children: .contain).accessibilityIdentifier(id)
+  }
+
+  /// What scrolls ends above the buttons: a pale one would let it shine through.
+  private var foot: some View {
+    Group(subviews: buttons) { all in
+      if !all.isEmpty {
+        StepButtons { all }
+          .padding(.top, Space.ten).frame(maxWidth: .infinity).background(Tint.canvas)
+      }
+    }
   }
 }

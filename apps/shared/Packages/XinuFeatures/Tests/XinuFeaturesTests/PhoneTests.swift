@@ -42,7 +42,7 @@ import XinuVerify
     let first = samples.card(Samples.question, id: "crd_1")
     await demo.daemon.add(card: first)
     try await eventually("one") { roster.needsCount == 1 }
-    #expect(demo.notifier.state.withLock { $0.badge } == 1)
+    try await eventually("one on the badge") { demo.notifier.state.withLock { $0.badge } == 1 }
 
     await demo.daemon.turn {
       $0.unreachable = .noInternet
@@ -244,6 +244,8 @@ import XinuVerify
     #expect(!setUp.isBlocked)
     #expect(setUp.next?.name == .limits)
     #expect(setUp.isUnfinished)
+    // The amounts, a model and the first question.
+    #expect(setUp.left == 3)
     await demo.daemon.set {
       $0.limits = ["day": .init(10), "month": .init(100)]
       $0.answers = ["personal"]

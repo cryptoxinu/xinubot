@@ -77,8 +77,10 @@ import XinuSync
     await stage.perform(VaultAct.undo(chip.item, in: message), card: nil)
     #expect(stage.problem == nil)
     try await eventually("the words") { try await text(message, workspace, id) == said }
-    let after = try await workspace.store.thread(id).messages.first { $0.id == message }
-    #expect(after?.chips?.isEmpty != false)
+    try await eventually("no chip") {
+      try await workspace.store.thread(id).messages.first { $0.id == message }?.chips?.isEmpty
+        != false
+    }
   }
 
   /// After ten minutes only the Mac knows how to go on, so its own sentence is shown.
@@ -112,8 +114,14 @@ import XinuSync
     let (demo, workspace, id) = try await talk()
     let stage = Stage(host: workspace, catalog: Catalog(registrations))
     try await workspace.send([.text(TextBlock(text: "the blue pot", inputKind: .typed))], in: id)
-    try await eventually("sent") { await demo.daemon.messages.last?.role == .owner }
-    let message = try #require(await demo.daemon.messages.last?.id)
+    var sent: MessageId?
+    try await eventually("sent") {
+      // The bot may have answered already.
+      sent = await demo.daemon.messages.last { MarkedText.words(of: $0.blocks) == "the blue pot" }?
+        .id
+      return sent != nil
+    }
+    let message = try #require(sent)
     await stage.perform(VaultAct.save(message), card: nil)
     #expect(stage.problem == nil)
     try await eventually("the chip") {
