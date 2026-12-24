@@ -173,7 +173,7 @@ struct VaultItemView: View {
         Text(verbatim: note).font(Letters.small).foregroundStyle(Tint.text2)
           .padding(.top, Space.s).accessibilityIdentifier("vault.note")
       }
-      if !item.fields.isEmpty { facts.padding(.top, Space.l) }
+      if !shownFields.isEmpty { facts.padding(.top, Space.l) }
       choice.padding(.top, Space.xl)
       use.padding(.top, Space.xl)
     }
@@ -211,11 +211,8 @@ struct VaultItemView: View {
   private var title: some View {
     VStack(alignment: .leading, spacing: Space.hair) {
       Text(verbatim: item.title).exactly().titleLetters().accessibilityAddTraits(.isHeader)
-      if let site = VaultWords.site(item), site != item.title {
-        ScrollView(.horizontal) {
-          Text(verbatim: site).exactly().font(Letters.second).foregroundStyle(Tint.text2)
-        }
-        .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+      if let line = VaultWords.line(item) {
+        unbroken(Text(verbatim: line).exactly()).font(Letters.second).foregroundStyle(Tint.text2)
       }
     }
   }
@@ -227,15 +224,28 @@ struct VaultItemView: View {
     }
   }
 
+  /// An address or a name is never cut or broken: what is too long goes sideways (rule 23a).
+  private func unbroken(_ text: Text) -> some View {
+    ScrollView(.horizontal) { text.lineLimit(1) }
+      .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+  }
+
   private func value(_ name: String) -> String? { item.fields.first { $0.name == name }?.value }
+
+  /// The date of a card stands on its face and under its name.
+  private var shownFields: [VaultFieldShown] {
+    item.fields.filter { item.kind != .card || $0.name != "expiry" }
+  }
 
   private var facts: some View {
     Facts {
-      ForEach(item.fields, id: \.name) { field in
+      ForEach(shownFields, id: \.name) { field in
         let name = VaultWords.field(field.name)
         FactRow(Text(verbatim: name)) {
           if field.secret {
             Text(verbatim: Self.dots).accessibilityLabel("hidden")
+          } else if let value = field.value, !value.contains(where: \.isWhitespace) {
+            unbroken(Text(verbatim: value).exactly()).textSelection(.enabled)
           } else {
             Text(verbatim: field.value ?? "").exactly().textSelection(.enabled)
           }
@@ -387,12 +397,21 @@ struct VaultItemView: View {
     VStack(alignment: .leading, spacing: Space.s) {
       if item.kind == .card, !log.isEmpty {
         let sums = VaultWords.thisMonth(log, now: now)
-        FactRow(Text("This month")) {
-          Text(
-            verbatim: sums.isEmpty ? VaultWords.money(0, currency) : sums.joined(separator: ", ")
-          )
-          .font(Letters.second.medium).monospacedDigit()
+        let sum = Text(
+          verbatim: sums.isEmpty ? VaultWords.money(0, currency) : sums.joined(separator: ", ")
+        ).monospacedDigit()
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: Space.m) {
+            Text("This month").fixedSize()
+            Spacer(minLength: 0)
+            sum.fixedSize()
+          }
+          VStack(alignment: .leading, spacing: Space.hair) {
+            Text("This month")
+            sum
+          }
         }
+        .font(Letters.second.medium).accessibilityElement(children: .combine)
         rows(VaultWords.month(log, now: now))
       } else {
         rows(Array(log.prefix(Self.shownUses)))

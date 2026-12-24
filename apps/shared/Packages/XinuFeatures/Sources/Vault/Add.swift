@@ -63,7 +63,7 @@ struct VaultAddView: View {
           self.kind = kind
         } label: {
           ListRow(Text(verbatim: VaultWords.kind(kind))) {
-            VaultFace(Self.face(kind), .small)
+            VaultFace(VaultWords.face(kind, VaultWords.kind(kind)), .small)
           } end: {
             Image(systemName: "chevron.right").font(Letters.chevron).foregroundStyle(Tint.faint)
               .accessibilityHidden(true)
@@ -71,15 +71,6 @@ struct VaultAddView: View {
         }
         .buttonStyle(RowStyle()).accessibilityIdentifier("vault.kind.\(kind.rawValue)")
       }
-    }
-  }
-
-  private static func face(_ kind: VaultKind) -> VaultFace.Kind {
-    switch kind {
-    case .login: .site(VaultWords.kind(kind))
-    case .card, .bank: .card
-    case .wifi, .code, .key, .recovery: .code
-    default: .paper
     }
   }
 

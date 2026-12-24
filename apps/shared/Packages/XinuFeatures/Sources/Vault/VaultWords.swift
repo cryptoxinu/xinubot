@@ -41,7 +41,7 @@ enum VaultWords {
     case .wifi: "Wi-Fi"
     case .code: "Code"
     case .licence: "Licence key"
-    case .key: "Key"
+    case .key: "Access key"
     case .recovery: "Recovery codes"
     case .note: "Note"
     case .address: "Address"
@@ -74,11 +74,16 @@ enum VaultWords {
   }
 
   static func face(_ item: VaultItem) -> VaultFace.Kind {
-    switch item.kind {
-    case .login: .site(site(item) ?? item.title)
+    face(item.kind, site(item) ?? item.title)
+  }
+
+  static func face(_ kind: VaultKind, _ title: String) -> VaultFace.Kind {
+    switch kind {
+    case .login: .site(title)
     case .card, .bank: .card
-    case .wifi, .code, .key, .recovery: .code
-    default: .paper
+    case .identity: .paper
+    case .wifi, .code, .key, .licence, .recovery: .code
+    default: .form
     }
   }
 
@@ -95,6 +100,13 @@ enum VaultWords {
     let brand = item.hint.brand == item.title ? nil : item.hint.brand
     let line = [brand, ending].compactMap(\.self).joined(separator: " ")
     return line.isEmpty ? kind(item.kind) : line
+  }
+
+  /// Under the title on the page of the item: where it belongs, and of a card what tells it from another.
+  static func line(_ item: VaultItem) -> String? {
+    guard item.kind == .card else { return site(item).flatMap { $0 == item.title ? nil : $0 } }
+    let date = item.fields.first { $0.name == "expiry" }?.value
+    return [hint(item), date.map { "valid to \($0)" }].compactMap(\.self).joined(separator: ", ")
   }
 
   static func matches(_ item: VaultItem, _ words: String) -> Bool {
