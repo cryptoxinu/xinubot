@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type ClientRequest, request } from 'node:http';
 import { type TestContext, test } from 'node:test';
 import { Turns } from '../../src/gateway/heavy.ts';
+import { fakeModule } from '../support/fake-start.ts';
 import { paired } from '../support/paired.ts';
 import { type ScriptedDevice, until } from '../support/scripted-client.ts';
 
@@ -12,7 +13,7 @@ interface Stalled {
   read(): void;
 }
 function stalled(t: TestContext, d: ScriptedDevice): Stalled {
-  const path = `/v1/sync?after=${d.cursor}&epoch=1`;
+  const path = '/v1/audit';
   const state: Stalled = { answered: false, ended: false, read: () => undefined };
   const headers = d.headers('GET', path, '');
   const req: ClientRequest = request({ host: '127.0.0.1', port: d.port, path, headers, agent: false });
@@ -34,9 +35,8 @@ test('load.heavy_reads: few at a time, one device leaves room for the others, an
   const mac = await add('mac');
   const cli = await add('cli');
   // More than all buffers between the two hold.
-  g.host.store.tx((x) => x.append({ type: 'system.resumed', payload: { by: 'z'.repeat(16 * 1024 * 1024) } }));
+  g.host.store.tx((x) => g.audit.append(x, { kind: 'large', body: { text: 'z'.repeat(16 * 1024 * 1024) } }));
   const { seq } = g.host.store.head();
-  phone.cursor = seq - 1;
   const old = `/sync?after=${seq}&epoch=1`;
   const reads = Array.from({ length: 5 }, () => stalled(t, phone));
   await until(() => reads.filter((r) => r.answered).length >= 2);
@@ -80,4 +80,36 @@ test('load.turns: in the order they came, past a device that has its share, and 
   turns.close();
   await settle();
   assert.deepEqual(got.slice(5), ['c1']);
+});
+
+test('load.gone: who leaves the line or the wait for a module costs nothing more', async (t) => {
+  const turns = new Turns({ most: 1, each: 1 });
+  const end = await turns.take('a');
+  const left = new AbortController();
+  const waits = turns.take('b', left.signal);
+  left.abort(new Error('gone'));
+  await assert.rejects(waits, /gone/);
+  const next = turns.take('c');
+  end();
+  (await next)();
+
+  let ready = (): void => undefined;
+  let lists = 0;
+  const bots = fakeModule('bots', {
+    work: () => new Promise((resolve) => (ready = resolve)),
+    wire: (h) => h.provide('botList', { list: () => (lists++, []) }),
+  });
+  const { phone } = await paired(t, { modules: [bots] });
+  for (let i = 0; i < 4; i++) {
+    const gone = phone.call('GET', '/snapshot').catch(() => undefined);
+    // Far enough that it waits for the module.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    phone.drop();
+    await gone;
+  }
+  const stays = phone.call('GET', '/snapshot');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  ready();
+  await stays;
+  assert.equal(lists, 1);
 });

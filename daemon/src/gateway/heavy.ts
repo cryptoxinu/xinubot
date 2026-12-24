@@ -23,10 +23,11 @@ export class Turns {
     this.#each = o.each;
   }
 
-  /** Resolves when it is the caller's turn, with what ends it. */
-  async take(who: string): Promise<() => void> {
-    if (!this.#free(who)) await new Promise<void>((go) => this.#waiting.push({ who, go }));
-    else this.#count(who, 1);
+  /** Resolves when it is the caller's turn, with what ends it. Rejects as soon as `gone` says that nobody waits. */
+  async take(who: string, gone?: AbortSignal): Promise<() => void> {
+    gone?.throwIfAborted();
+    if (this.#free(who)) this.#count(who, 1);
+    else await this.#wait(who, gone);
     let ended = false;
     return () => {
       if (ended) return;
@@ -34,6 +35,22 @@ export class Turns {
       this.#count(who, -1);
       this.#next();
     };
+  }
+
+  #wait(who: string, gone?: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const leave = (): void => {
+        this.#waiting = this.#waiting.filter((w) => w !== mine);
+        reject(gone?.reason as Error);
+      };
+      const go = (): void => {
+        gone?.removeEventListener('abort', leave);
+        resolve();
+      };
+      const mine = { who, go };
+      this.#waiting.push(mine);
+      gone?.addEventListener('abort', leave, { once: true });
+    });
   }
 
   #free(who: string): boolean {

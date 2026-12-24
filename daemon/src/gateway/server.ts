@@ -386,13 +386,17 @@ export class GatewayServer {
     const send = (a: OpAnswer): void => this.#send(res, a.status, a.response, claims.nonce);
     if (route.transient) send(await this.#transient(caller, q, c));
     else if (route.mutation) send(await this.#mutation(req, caller, q, c));
-    else send(await this.#plain(caller, q, c));
+    else send(await this.#plain(res, caller, q, c));
   }
 
   /** Waits until this device may load a page, and holds its place until the answer has been taken. */
   async #turn(res: ServerResponse, deviceId: string): Promise<void> {
-    const end = await this.#reads.take(deviceId);
-    if (this.#stopping || res.closed || res.destroyed || res.socket?.destroyed !== false) {
+    const gone = new AbortController();
+    const leave = (): void => gone.abort(new CutOff());
+    res.once('close', leave);
+    const end = await this.#reads.take(deviceId, gone.signal);
+    res.off('close', leave);
+    if (this.#stopping || isGone(res)) {
       end();
       throw new CutOff();
     }
@@ -413,13 +417,15 @@ export class GatewayServer {
     return now;
   }
 
-  async #plain(caller: Caller, q: RouteInput, c: CallContext): Promise<OpAnswer> {
+  async #plain(res: ServerResponse, caller: Caller, q: RouteInput, c: CallContext): Promise<OpAnswer> {
     const { id, route } = caller.match;
     const h = routes.get(id);
     if (h === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
     const { owners } = this.#p;
     await (route.method === 'GET' ? owners.forRead(routes.moduleOf(id)) : owners.need(routes.moduleOf(id)));
     const prepared = await h.prepare?.(q, c);
+    // A read that nobody waits for any more is not made, and ends no snapshot of the same device.
+    if (route.method === 'GET' && isGone(res)) throw new CutOff();
     return this.#h.store.tx((t) => {
       const { status, response } = h.handle(t, q, c, prepared);
       return { status, response: h.present === undefined ? (response as Json) : h.present(t, response, c) };
@@ -606,6 +612,9 @@ function mayLackKey({ id, route }: Match, body: JsonObject): boolean {
   return Array.isArray(body['grants']) && body['grants'].length > 0;
 }
 
+/** Whether nobody can get this answer any more. */
+const isGone = (res: ServerResponse): boolean =>
+  res.closed || res.destroyed || res.socket?.destroyed !== false;
 const hasBody = (req: IncomingMessage): boolean =>
   req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) > 0;
 
