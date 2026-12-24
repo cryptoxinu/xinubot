@@ -291,6 +291,11 @@ good('owner, purge', 'OwnerBody', owner('purge', { refs: [id('msg'), id('fct')] 
 good('owner, resume', 'OwnerBody', owner('resume'));
 good('owner, remove the house', 'OwnerBody', owner('house_remove'));
 good(
+  'owner, a plug that does not heat',
+  'OwnerBody',
+  owner('house_no_heat', { part: id('prt'), name: 'Größe 5, desk' }),
+);
+good(
   'owner, folder',
   'OwnerBody',
   owner('folder', { folderId: 'folder-1', path: '/work/Größe/日本語', access: 'read', space: 'work' }),

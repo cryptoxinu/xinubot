@@ -1546,9 +1546,10 @@
         "t_ack": { "type": "integer", "optional": true, "mark": "metadata" },
         "result": {
           "type": "text",
-          "values": ["told", "sent", "confirmed", "no_answer", "refused", "replaced"],
+          "values": ["told", "sent", "confirmed", "no_answer", "refused", "replaced", "failed"],
           "mark": "metadata"
         },
+        "left_out": { "type": "integer", "optional": true, "mark": "metadata" },
         "card_id": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },

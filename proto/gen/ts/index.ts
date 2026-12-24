@@ -347,6 +347,18 @@ export interface OwnerHouseRemove {
   nonce: string;
 }
 
+/** What the thing runs does not heat, so it goes on without a signature again. name is what the owner read: the daemon refuses it when the thing has another name by then. */
+export interface OwnerHouseNoHeat {
+  v: 1;
+  kind: "house_no_heat";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  part: string;
+  name: string;
+}
+
 export interface OwnerResume {
   v: 1;
   kind: "resume";
@@ -412,7 +424,7 @@ export interface OwnerDevice {
   hostInstalled: boolean;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerDevice | OwnerHouseRemove;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerDevice | OwnerHouseRemove | OwnerHouseNoHeat;
 
 export interface PairingOffer {
   v: 1;
@@ -1413,7 +1425,7 @@ export interface HouseLimits {
   tellsOnly?: HouseAbility[];
 }
 
-/** since is when the reach began. A name can come from the device: it is shown as text and never read as a command. */
+/** since is when the reach began. A name can come from the device: it is shown as text and never read as a command. asked, for a thing that is safer when it is done (a lock, a door, an alarm, what heats): what is being asked of it now, while state stays the last word of the thing itself. */
 export interface HousePart {
   id: PartId;
   device: DeviceId;
@@ -1433,6 +1445,7 @@ export interface HousePart {
   room?: RoomId;
   link?: HouseLinkId;
   runs?: string;
+  asked?: HouseSetting;
 }
 
 export interface HouseRoom {
@@ -1708,7 +1721,7 @@ export interface PausedOrResumed {
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
 export type Withheld = Record<string, never>;
 
-/** What parts are now, whole. line and on are those of GET /house. again: more than values is another; the client reads GET /house. */
+/** What parts are now, whole: one without asked is asked nothing any more. line and on are those of GET /house. again: more than values is another; the client reads GET /house. */
 export interface HouseNow {
   parts: HousePartNow[];
   line: string;
@@ -1721,6 +1734,7 @@ export interface HousePartNow {
   reach: HouseReach;
   since: Millis;
   state: HouseState[];
+  asked?: HouseSetting;
 }
 
 /** Ids only, never a value. For what the owner or a bot did, for a part that came or went, and for on or off, open or closed, locked, somebody there and an alarm. A reading is no event: it is in house.now alone. */
@@ -3013,10 +3027,10 @@ export interface HouseActRequest {
   tTap?: Millis;
 }
 
-/** confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first. */
+/** confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first. failed: it tried and says that it did not get there, as a lock that jams. */
 export interface HouseActOutcome {
   part: PartId;
-  result: "confirmed" | "sent" | "no_answer" | "refused" | "away" | "replaced";
+  result: "confirmed" | "sent" | "no_answer" | "refused" | "away" | "replaced" | "failed";
   at: Millis;
   words?: string;
 }
@@ -4079,6 +4093,7 @@ export const ROUTES = {
   "DELETE /house/devices/{id}": {"method":"DELETE","path":"/house/devices/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/scenes": {"method":"POST","path":"/house/scenes","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/remove": {"method":"POST","path":"/house/remove","auth":"device","approvalKey":["house_remove"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /house/parts/{id}/no-heat": {"method":"POST","path":"/house/parts/{id}/no-heat","auth":"device","approvalKey":["house_no_heat"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "PATCH /house/parts/{id}": {"method":"PATCH","path":"/house/parts/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PATCH /house/rooms/{id}": {"method":"PATCH","path":"/house/rooms/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PATCH /house/groups/{id}": {"method":"PATCH","path":"/house/groups/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

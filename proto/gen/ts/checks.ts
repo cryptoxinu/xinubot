@@ -128,6 +128,7 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "DELETE /house/devices/{id}": { body: validateOperation, query: null, whole: [] },
   "POST /house/scenes": { body: validateHouseSceneRequest, query: null, whole: [] },
   "POST /house/remove": { body: validateSignedOperation, query: null, whole: [] },
+  "POST /house/parts/{id}/no-heat": { body: validateSignedOperation, query: null, whole: [] },
   "PATCH /house/parts/{id}": { body: validateHousePartPatch, query: null, whole: [] },
   "PATCH /house/rooms/{id}": { body: validateHouseRoomPatch, query: null, whole: [] },
   "PATCH /house/groups/{id}": { body: validateHouseGroupPatch, query: null, whole: [] },

@@ -563,7 +563,7 @@
       }
     },
     "HousePart": {
-      "description": "since is when the reach began. A name can come from the device: it is shown as text and never read as a command.",
+      "description": "since is when the reach began. A name can come from the device: it is shown as text and never read as a command. asked, for a thing that is safer when it is done (a lock, a door, an alarm, what heats): what is being asked of it now, while state stays the last word of the thing itself.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -601,7 +601,8 @@
         "order": { "type": "integer", "minimum": 0 },
         "room": { "$ref": "common.json#/$defs/RoomId" },
         "link": { "$ref": "common.json#/$defs/HouseLinkId" },
-        "runs": { "type": "string", "maxLength": 40 }
+        "runs": { "type": "string", "maxLength": 40 },
+        "asked": { "$ref": "#/$defs/HouseSetting" }
       }
     },
     "HouseRoom": {

@@ -427,7 +427,7 @@ public struct Withheld: Codable, Sendable, Equatable {
   }
 }
 
-/// What parts are now, whole. line and on are those of GET /house. again: more than values is another; the client reads GET /house.
+/// What parts are now, whole: one without asked is asked nothing any more. line and on are those of GET /house. again: more than values is another; the client reads GET /house.
 public struct HouseNow: Codable, Sendable, Equatable {
   public var parts: [HousePartNow]
   public var line: String
@@ -447,12 +447,14 @@ public struct HousePartNow: Codable, Sendable, Equatable {
   public var reach: HouseReach
   public var since: Millis
   public var state: [HouseState]
+  public var asked: HouseSetting?
 
-  public init(id: PartId, reach: HouseReach, since: Millis, state: [HouseState]) {
+  public init(id: PartId, reach: HouseReach, since: Millis, state: [HouseState], asked: HouseSetting? = nil) {
     self.id = id
     self.reach = reach
     self.since = since
     self.state = state
+    self.asked = asked
   }
 }
 

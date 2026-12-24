@@ -1550,7 +1550,7 @@ public struct HouseLimits: Codable, Sendable, Equatable {
   }
 }
 
-/// since is when the reach began. A name can come from the device: it is shown as text and never read as a command.
+/// since is when the reach began. A name can come from the device: it is shown as text and never read as a command. asked, for a thing that is safer when it is done (a lock, a door, an alarm, what heats): what is being asked of it now, while state stays the last word of the thing itself.
 public struct HousePart: Codable, Sendable, Equatable {
   public var id: PartId
   public var device: DeviceId
@@ -1570,8 +1570,9 @@ public struct HousePart: Codable, Sendable, Equatable {
   public var room: RoomId?
   public var link: HouseLinkId?
   public var runs: String?
+  public var asked: HouseSetting?
 
-  public init(id: PartId, device: DeviceId, name: String, nameBy: NameBy, kind: HouseKind, icon: String, abilities: [HouseAbility], state: [HouseState], reach: HouseReach, since: Millis, `class`: HouseClass, choice: Choice, limits: HouseLimits, leaveAlone: Bool, order: Int, room: RoomId? = nil, link: HouseLinkId? = nil, runs: String? = nil) {
+  public init(id: PartId, device: DeviceId, name: String, nameBy: NameBy, kind: HouseKind, icon: String, abilities: [HouseAbility], state: [HouseState], reach: HouseReach, since: Millis, `class`: HouseClass, choice: Choice, limits: HouseLimits, leaveAlone: Bool, order: Int, room: RoomId? = nil, link: HouseLinkId? = nil, runs: String? = nil, asked: HouseSetting? = nil) {
     self.id = id
     self.device = device
     self.name = name
@@ -1590,6 +1591,7 @@ public struct HousePart: Codable, Sendable, Equatable {
     self.room = room
     self.link = link
     self.runs = runs
+    self.asked = asked
   }
 
   public enum NameBy: OpenEnum {
