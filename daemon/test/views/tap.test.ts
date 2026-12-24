@@ -230,8 +230,8 @@ test('view.tap: a tap answers no question that waits, and the bot is not told th
   await x.ask(thread, 'And then?');
   assert.equal(x.cards('question')[0]?.state, 'open');
 
-  const { runId } = await lab.tap(only(lab).id, { rev: 1, action: 'send' });
-  await x.settled(String(runId));
+  const answer = await lab.tap(only(lab).id, { rev: 1, action: 'send' });
+  await x.settled(textAt(answer, 'runId'));
   const [card] = x.cards('question');
   assert.equal(card?.state, 'superseded');
   const told = textOf(x.script.seen.at(-1));
@@ -244,8 +244,8 @@ test('view.tap: the next session begins with what was tapped, and not as words o
   const lab = await shownView(t);
   const { x, thread } = lab;
   x.script.add(says('Noor pays 44.'));
-  const { runId } = await lab.tap(lab.id, { rev: 1, action: 'send' });
-  await x.settled(String(runId));
+  const answer = await lab.tap(lab.id, { rev: 1, action: 'send' });
+  await x.settled(textAt(answer, 'runId'));
   await x.clock.advance(31 * 60_000);
   x.script.add(says('Yes.'));
   await x.ask(thread, 'Is that with the tip?');
