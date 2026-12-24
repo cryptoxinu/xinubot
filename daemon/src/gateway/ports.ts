@@ -170,10 +170,6 @@ export interface NotifyPort {
    */
   cardAgain(cardId: string, deliveryId: string): Promise<{ deviceId: string; at: number }[]>;
 }
-/** L03: `GET /usage`. It leaves out the lines of a thread that is private to another device (R-127). */
-export interface UsageReporter {
-  report(deviceId: string): object;
-}
 /** The lane that keeps the bots: those of a snapshot, read in its transaction. */
 /** Of which a snapshot holds `MAX_BOTS_BYTES`, so who keeps the bots refuses one that would go beyond. */
 export interface BotList {
@@ -246,7 +242,6 @@ declare module '../host.ts' {
     ledgerPort: LedgerPort;
     nextDelivery: NextDelivery;
     notify: NotifyPort;
-    budget: UsageReporter;
     botList: BotList;
     healthParts: HealthParts;
     hostStatus: HostStatus;

@@ -2246,7 +2246,7 @@ card's own limits in place of the issuer's.
 ## D106. The phone shows a value and keeps none
 
 **Decision.** A paired device holds titles and hints. To show a value it fetches the envelope and opens it itself
-after Face ID; "Keep on this device" stores the envelope for one item (R-315, R-320).
+after Face ID; "Available offline" stores the envelope for one item (R-315, R-320).
 
 **Why.** A phone is lost more often than a server. With nothing at rest there, a lost phone needs no hurry. Opening
 on the device keeps the shown value out of the daemon, the model and the log, and the answer to "what is my passport

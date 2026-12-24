@@ -103,8 +103,8 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
 
 ### L80a: the chip and its taps
 12. The event of the message carries the chip's data: item, kind, title, hint.
-13. "Put back as text" (`POST /vault/items/{id}/put-back`) says under it "Shows the text in the chat again and
-    removes it from the vault." It writes the owner's text into the message again, marks that span
+13. "Undo save" (`POST /vault/items/{id}/put-back`) says under it "Removes it from the vault and
+    shows it in chat again." It writes the owner's text into the message again, marks that span
     as kept plain, removes the item, and starts the turn again. Within 10 minutes it needs the device only;
     afterwards the device opens the item (L81).
 14. A span kept plain is not taken again by this lane, and the redactor leaves it; it is the owner's word that it is

@@ -3,9 +3,8 @@ import { join } from 'node:path';
 import { type SigningKey, keyIdOf, newKey, readKey } from '@xinu/proto/keys';
 import type { IdentityKey, PairingHost } from '../gateway/ports.ts';
 import type { DaemonModule, Host } from '../host.ts';
-import { type AuditSink, type EngineControl, type PauseSwitch, STUB } from '../ports.ts';
+import { type AuditSink, STUB } from '../ports.ts';
 import type { DataDir } from '../store/datadir.ts';
-import type { Tx } from '../store/index.ts';
 
 // What stands in for parts of later lanes while a development build runs without them. A release build refuses to
 // start with one of these, and its bundle holds none. The lane that brings the real part deletes its stand-in here.
@@ -37,47 +36,6 @@ class FileIdentity implements IdentityKey {
 
   sign(data: Uint8Array): Uint8Array {
     return Buffer.from(this.#load().sign(data), 'base64url');
-  }
-}
-
-/** The run engine is L03. This one runs nothing; it only ends what the owner cancels. */
-class NoEngine implements EngineControl {
-  readonly #h: () => Host;
-
-  constructor(host: () => Host) {
-    this.#h = host;
-  }
-
-  notify(): void {}
-  steer(): void {}
-  stopsRun(): null {
-    return null;
-  }
-
-  cancel(runId: string): void {
-    this.#h().store.tx((t) => {
-      const row = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([runId]);
-      if (row === undefined) return;
-      t.prepare("UPDATE runs SET state = 'cancelled' WHERE id = ?").run([runId]);
-      const payload = { runId, state: 'cancelled' } as const;
-      t.append({ type: 'run.state', threadId: String(row['thread_id']), payload });
-    });
-  }
-}
-
-/** The switch without anything that it could stop. */
-class NoPauseSwitch implements PauseSwitch {
-  begin(): void {}
-  after(): Promise<void> {
-    return Promise.resolve();
-  }
-
-  write(t: Tx, on: boolean, by: string): void {
-    const value = on ? '1' : '0';
-    const { changes } = t
-      .prepare("UPDATE meta SET value = ? WHERE key = 'paused' AND value <> ?")
-      .run([value, value]);
-    if (changes > 0) t.append({ type: on ? 'system.paused' : 'system.resumed', payload: { by } });
   }
 }
 
@@ -132,8 +90,6 @@ export function standIns(o: { dir: DataDir }): DaemonModule {
     wire(host) {
       const h = (): Host => host;
       host.provide('identity', marked(new FileIdentity(o.dir)));
-      host.provide('engine', marked(new NoEngine(h)));
-      host.provide('pauseSwitch', marked(new NoPauseSwitch()));
       host.provide('audit', marked(new NoAudit()));
       host.provide('pairingHost', marked(new SelfConfirmingHost(h)));
     },

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { ROUTES, type JsonObject, type RouteId } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
+import type { Budget } from '../../src/engine/types.ts';
 import { mountTransient } from '../../src/gateway/mount.ts';
 import { routes } from '../../src/routes.ts';
 import { putAction, putCard, question } from '../support/cards.ts';
@@ -312,8 +313,7 @@ test('runs.device_kinds: a run and its family tell which kinds of devices spoke 
 });
 
 test('usage.report: the one of the budget, for the device that asks', async (t) => {
-  const { phone } = await paired(t, {
-    wire: (h) => h.provide('budget', { report: (deviceId) => ({ deviceId, today: 7 }) }),
-  });
+  const report = (deviceId?: string): object => ({ deviceId, today: 7 });
+  const { phone } = await paired(t, { wire: (h) => h.provide('budget', { report } as Budget) });
   assert.deepEqual(await phone.call('GET', '/usage'), { deviceId: phone.id, today: 7 });
 });

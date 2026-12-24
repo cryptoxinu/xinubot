@@ -18,7 +18,8 @@ import { type Row, cardRecord, cardWaits, eventRow, fitting } from '../../store/
 import { proofHolds } from '../identity.ts';
 import { formerKeys } from '../meta.ts';
 import { type Parts, asJson } from '../parts.ts';
-import type { BotList, UsageReporter } from '../ports.ts';
+import type { BotList } from '../ports.ts';
+import type { Budget } from '../../engine/module.ts';
 import { Visibility, frameFor, hidden } from '../private.ts';
 import { putOwnerState } from '../state.ts';
 import { PAGE_BYTES } from '../sync.ts';
@@ -159,7 +160,7 @@ export function mountReads(p: Parts): void {
       await p.owners.forRead(module);
       return h().port('budget');
     },
-    handle: (_t, _q, c, budget) => ok(asJson((budget as UsageReporter).report(c.deviceId))),
+    handle: (_t, _q, c, budget) => ok(asJson((budget as Budget).report(c.deviceId))),
   });
 
   mount<RouteInput, HealthAnswer>('GET /health', {
