@@ -204,7 +204,7 @@ function build(h: Host, dir: DataDir) {
     store().tx((t) => {
       const broken = [...new Set(brokenItems(t).map(nameOf))];
       const more = broken.length > MOST_NAMED ? ` and ${broken.length - MOST_NAMED} more` : '';
-      const detail = `not signed as they stand, so they do not count: ${broken.slice(0, MOST_NAMED).join(', ')}${more}`;
+      const detail = `these do not count, as they are not signed as they stand or a newer change was signed: ${broken.slice(0, MOST_NAMED).join(', ')}${more}`;
       if (broken.length === 0) health.report(t, 'policy', 'ok');
       else health.report(t, 'policy', 'degraded', detail);
     });
