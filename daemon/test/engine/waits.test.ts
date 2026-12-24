@@ -310,7 +310,8 @@ test('wait.draft_review', async (t) => {
 });
 
 test('race.wait_answer', async (t) => {
-  type Answer = (x: EngineTest) => void;
+  let ended: Promise<unknown> = Promise.resolve();
+  type Answer = (x: EngineTest) => unknown;
   const cases: Record<
     string,
     (x: EngineTest, w: Awaited<ReturnType<typeof atWork>>) => Promise<[RunOutcome, Answer]>
@@ -333,7 +334,7 @@ test('race.wait_answer', async (t) => {
       const child = await atWork(x, () =>
         queueRun(x, { thread: x.thread(), parent: w.run.id, source: 'delegate' }),
       );
-      return [waitFor(x, 'child', child.run.id), () => void child.end()];
+      return [waitFor(x, 'child', child.run.id), () => (ended = child.end())];
     },
     owner_message: (x, w) =>
       Promise.resolve([waitFor(x, 'question', CARD), () => void x.say(w.run.threadId, 'At noon')]),
@@ -349,8 +350,9 @@ test('race.wait_answer', async (t) => {
         if (point === 'long before') {
           answer(x);
           await rest();
-        } else at(point, () => answer(x));
+        } else at(point, () => void answer(x));
         await w.end(outcome);
+        await ended;
         await rest();
         assert.equal(x.run(w.run.id).state, 'succeeded');
         assert.equal(x.worker.seen.length, workers + 1, 'one resume');
