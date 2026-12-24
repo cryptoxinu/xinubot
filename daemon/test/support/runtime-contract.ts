@@ -6,7 +6,7 @@ import { plainText } from '../../src/runtime/history.ts';
 import { runtimes } from '../../src/runtime/runtimes.ts';
 import type { AgentRuntime, RuntimeEvent, TurnInput } from '../../src/runtime/types.ts';
 import type { Tool } from '../../src/tools/types.ts';
-import { until } from './engine-start.ts';
+import { soon, until } from './engine-start.ts';
 import type { LoopTest } from './loop-lab.ts';
 import { type FakeTool, fakeTool, words } from './tool-start.ts';
 
@@ -146,16 +146,8 @@ export function runtimeContract(lane: Run['lane'], open: OpenLab): void {
     lab.x.policy.allow('desk.read');
     return { ...lab, desk, turns: recorded(t, lane), thread: lab.x.thread() };
   }
-  /** Lets time go on until something is so. */
-  const soon = async ({ x }: Started, what: string, fn: () => boolean): Promise<void> => {
-    for (let i = 0; i < 400; i++) {
-      if (fn()) return;
-      await x.clock.advance(100);
-    }
-    throw new Error(`it never happened: ${what} ${x.f.lines.slice(-6).join('')}`);
-  };
   const over = (l: Started, run: string): Promise<void> =>
-    soon(l, 'the run ends', () => !['queued', 'running', 'needs_owner'].includes(l.x.run(run).state));
+    soon(l.x, 'the run ends', () => !['queued', 'running', 'needs_owner'].includes(l.x.run(run).state));
   const shown = (l: Started): string[] =>
     l.x
       .messages(l.thread)
