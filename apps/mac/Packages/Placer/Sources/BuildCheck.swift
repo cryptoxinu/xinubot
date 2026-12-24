@@ -1,0 +1,89 @@
+import Foundation
+import HelperCore
+import XinuProtocol
+
+/// Says whether a build is one of ours. It throws a `PlaceFault` when it is not, or when nobody knows.
+public protocol BuildChecking: Sendable {
+  /// Before anything opens it.
+  func image(_ image: URL) async throws
+  func app(_ app: URL, _ release: ReleaseEntry, over runs: URL) async throws
+}
+
+/// The checks of `scripts/verify-release.sh`, with the tools of macOS: signed for release by this team, whole, notarised,
+/// and the build that was signed for. The origin is checked by the daemon, against the attestation of the workflow.
+public struct SystemBuildCheck: BuildChecking {
+  let team: String
+  let bundleId: String
+  let commands: any CommandRunner
+
+  /// Nil when a name could change the meaning of a rule.
+  public init?(team: String, bundleId: String, commands: any CommandRunner) {
+    let isPlain = { (text: String) in
+      !text.isEmpty && text.utf8.allSatisfy { $0 == 45 || $0 == 46 || Self.isLetter($0) }
+    }
+    guard isPlain(team), isPlain(bundleId) else { return nil }
+    self.team = team
+    self.bundleId = bundleId
+    self.commands = commands
+  }
+  private static func isLetter(_ c: UInt8) -> Bool {
+    (48...57).contains(c) || (65...90).contains(c) || (97...122).contains(c)
+  }
+
+  private var ours: String {
+    "anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists"
+      + " and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+      + " and certificate leaf[subject.OU] = \"\(team)\""
+  }
+
+  public func image(_ image: URL) async throws {
+    try await codesign("--verify", "--strict", "-R=\(ours)", path(image))
+  }
+
+  public func app(_ app: URL, _ release: ReleaseEntry, over runs: URL) async throws {
+    try await codesign("--verify", "--strict", "--deep", path(app))
+    try await codesign("--verify", "-R=\(ours) and identifier \"\(bundleId)\"", path(app))
+    try await codesign("--verify", "--check-notarization", "-R=notarized", path(app))
+    // From here on its own words count.
+    guard release.bundleId == bundleId, text("CFBundleIdentifier", of: app) == bundleId,
+      text("CFBundleShortVersionString", of: app) == release.version,
+      text("CFBundleVersion", of: app) == String(release.build),
+      text("LSMinimumSystemVersion", of: app) == release.minMacos
+    else { throw PlaceFault.wrongDigest }
+    // A build of the same number is another one, and an older one may have a fault that was mended since.
+    guard let old = text("CFBundleVersion", of: runs).flatMap(Int.init), release.build > old else {
+      throw PlaceFault.notNewer
+    }
+  }
+
+  private func codesign(_ words: String...) async throws {
+    guard await commands.run("/usr/bin/codesign", words)?.status == 0 else {
+      throw PlaceFault.badSignature
+    }
+  }
+}
+
+/// Starts Xinu Host in the account of this installation.
+public protocol Starting: Sendable {
+  /// Whether that account is logged in at the screen. Nothing of it can run before that.
+  func canStart() async -> Bool
+  func start(ends: Bool) async -> Bool
+}
+
+public struct LaunchdStarter: Starting {
+  let account: uid_t
+  let label: String
+  let commands: any CommandRunner
+  public init(account: uid_t, label: String, commands: any CommandRunner) {
+    self.account = account
+    self.label = label
+    self.commands = commands
+  }
+  public func canStart() async -> Bool {
+    await commands.run("/bin/launchctl", ["print", "gui/\(account)/\(label)"])?.status == 0
+  }
+  public func start(ends: Bool) async -> Bool {
+    let words = ["kickstart"] + (ends ? ["-k"] : []) + ["gui/\(account)/\(label)"]
+    return await commands.run("/bin/launchctl", words)?.status == 0
+  }
+}
