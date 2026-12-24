@@ -496,6 +496,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       onStarted: (callId: string, name: string, summary: string) =>
         this.#queue.push({ type: 'tool', callId, name, phase: 'started', summary }),
       onFinished: (report: ToolReport) => this.#onToolFinished(report),
+      fatal: () => this.#abortTurn(),
     };
     const { server, expected } = buildToolServer(spec.prefix.tools, host);
     this.#expected = new Set(expected);

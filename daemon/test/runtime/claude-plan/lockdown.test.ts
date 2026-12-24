@@ -22,7 +22,8 @@ test('claude-plan.lockdown: everything of Claude Code’s own is switched off', 
   assert.equal(o.model, 'claude-sonnet-5-6', 'the bot’s chosen model is carried to the SDK options');
   assert.deepEqual(o.settingSources, [], 'no user/project/local settings are read');
   assert.equal(o.strictMcpConfig, true);
-  assert.deepEqual(o.disallowedTools, BUILTIN_TOOLS, 'every built-in is removed from context');
+  assert.deepEqual(o.tools, [], 'the built-in allow-list is empty, so none of Claude Code’s own tools loads (N18)');
+  assert.deepEqual(o.disallowedTools, BUILTIN_TOOLS, 'every known built-in is also named in the deny list');
   assert.deepEqual(o.allowedTools, [], 'nothing is pre-approved; every call falls through the gate');
   assert.deepEqual(o.hooks, {}, 'no hooks');
   assert.deepEqual(o.agents, {}, 'no sub-agents');

@@ -9,10 +9,11 @@
  * Docs read 2026-12-23 (code.claude.com/docs/en/agent-sdk/typescript): `query({ prompt, options })` where a streaming
  * `AsyncIterable<SDKUserMessage>` prompt is streaming-input mode; `createSdkMcpServer`/`tool`; `canUseTool`;
  * `includePartialMessages`; `systemPrompt` string replaces the built-in prompt; `settingSources: []`; `setModel`;
- * `interrupt`. Every Xinu MCP tool takes the same `{ operation, args }` input, so one Zod shape serves all of them.
+ * `interrupt`. Each Xinu MCP tool is given its own flat `{ op, …fields }` input shape, built from its `inputSchema`,
+ * so the child sees the real operations and fields rather than a blind wrapper (N5).
  */
 import { XinuError } from '../../errors.ts';
-import type { JsonObject } from '@xinu/proto';
+import type { Json, JsonObject } from '@xinu/proto';
 import type {
   SdkMcpServerConfig,
   SdkMessage,
@@ -26,12 +27,15 @@ import type {
 const SDK_SPECIFIER = '@anthropic-ai/claude-agent-sdk';
 const ZOD_SPECIFIER = 'zod';
 
-/** The minimal Zod surface this adapter uses to describe the shared `{ operation, args }` tool input. */
+/** The minimal Zod surface this adapter uses to describe each tool's flat `{ op, …fields }` input (N5). */
 interface ZodType {
   optional(): ZodType;
 }
 interface ZodLike {
   string(): ZodType;
+  number(): ZodType;
+  boolean(): ZodType;
+  enum(values: [string, ...string[]]): ZodType;
   record(key: ZodType, value: ZodType): ZodType;
   unknown(): ZodType;
 }
@@ -83,14 +87,55 @@ async function load(): Promise<{ sdk: Sdk; z: ZodLike }> {
   }
 }
 
-/** Builds the SDK MCP server from the lockdown-built config, keeping each Xinu handler behind the shared Zod shape. */
+const isObject = (v: unknown): v is JsonObject =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** One JSON-Schema field as the Zod type shown to the child, so the model sees the real shape of each field (N5). */
+function zodField(z: ZodLike, field: Json): ZodType {
+  if (!isObject(field)) return z.unknown();
+  const en = field['enum'];
+  if (Array.isArray(en) && en.length > 0 && en.every((v) => typeof v === 'string'))
+    return z.enum(en as [string, ...string[]]);
+  const type = typeof field['type'] === 'string' ? field['type'] : '';
+  if (type === 'string') return z.string();
+  if (type === 'number' || type === 'integer') return z.number();
+  if (type === 'boolean') return z.boolean();
+  // Objects, arrays and unions keep their JSON in the executor's own check; the child need only pass them through.
+  return z.unknown();
+}
+
+/**
+ * Each tool's flat input shape, from its own `inputSchema` (the `{ op, …fields }` schema `modelSchema` builds): a
+ * required `op` carrying the operations, and every operation's fields as optional ones, so the child calls each tool
+ * in the native form rather than a blind `{ operation, args }` wrapper (N5). The executor still checks the exact
+ * arguments; this only tells the model the shape.
+ */
+function shapeOf(z: ZodLike, inputSchema: JsonObject): ZodRawShape {
+  const props = isObject(inputSchema['properties']) ? inputSchema['properties'] : {};
+  const required = new Set(
+    Array.isArray(inputSchema['required'])
+      ? inputSchema['required'].filter((x): x is string => typeof x === 'string')
+      : [],
+  );
+  const shape: ZodRawShape = {};
+  for (const [name, field] of Object.entries(props)) {
+    const t = zodField(z, field);
+    shape[name] = required.has(name) ? t : t.optional();
+  }
+  // A tool with no readable schema still accepts a call; the executor is the authority on its arguments.
+  if (Object.keys(shape).length === 0) {
+    shape['op'] = z.string().optional();
+    shape['args'] = z.record(z.string(), z.unknown()).optional();
+  }
+  return shape;
+}
+
+/** Builds the SDK MCP server from the lockdown-built config, each Xinu handler behind its own flat input shape (N5). */
 function buildServer(sdk: Sdk, z: ZodLike, config: SdkMcpServerConfig): SdkServerHandle {
-  const shape: ZodRawShape = {
-    operation: z.string().optional(),
-    args: z.record(z.string(), z.unknown()).optional(),
-  };
   const tools = config.tools.map((t) =>
-    sdk.tool(t.name, t.description, shape, (args) => t.handler(args), { annotations: t.annotations }),
+    sdk.tool(t.name, t.description, shapeOf(z, t.inputSchema), (args) => t.handler(args), {
+      annotations: t.annotations,
+    }),
   );
   return sdk.createSdkMcpServer({
     name: config.name,

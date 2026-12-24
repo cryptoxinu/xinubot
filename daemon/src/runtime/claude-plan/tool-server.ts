@@ -11,7 +11,7 @@
  * counter (ruling 2a), so a retry of the same model turn is the same call.
  */
 import type { Json, JsonObject, Labels } from '@xinu/proto';
-import type { RunContext } from '../../engine/types.ts';
+import { LeaseLost, LegEnded, type RunContext } from '../../engine/types.ts';
 import type { Redactor } from '../../ports.ts';
 import { plainText } from '../history.ts';
 import { refOf } from '../../tools/outcome.ts';
@@ -57,13 +57,23 @@ export interface ToolHost {
   nextCallId(): string;
   onStarted(callId: string, name: string, summary: string): void;
   onFinished(report: ToolReport): void;
+  /** A lost lease or an ended leg is fatal to the whole turn: end it and close the child, don't let it keep calling (N16). */
+  fatal(e: unknown): void;
 }
 
 const errorResult = (text: string): SdkToolResult => ({ content: [{ type: 'text', text }], isError: true });
 const okResult = (text: string): SdkToolResult => ({ content: [{ type: 'text', text }] });
 
-/** The operation and inner args the model sent under the wrapper schema `{ operation, args }`. */
+/**
+ * The operation and the inner fields of a call. The child is shown each tool's own flat schema — a required `op` and the
+ * fields of every operation (tools/schema.ts `modelSchema`) — so it calls in the native form `{ op, …fields }` (N5). An
+ * older `{ operation, args }` wrapper is still accepted, so neither shape arrives as `op: ""`.
+ */
 function unwrap(args: JsonObject): { op: string; inner: JsonObject } {
+  if (typeof args['op'] === 'string') {
+    const inner = Object.fromEntries(Object.entries(args).filter(([k]) => k !== 'op'));
+    return { op: args['op'], inner };
+  }
   const op = typeof args['operation'] === 'string' ? args['operation'] : '';
   const raw = args['args'];
   const inner = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {};
@@ -86,8 +96,14 @@ function makeHandler(host: ToolHost, tool: string): (args: JsonObject) => Promis
     let called: Called;
     try {
       called = await host.executor.call(call, host.run());
-    } catch {
-      // The executor never throws for a policy block or a tool error; a throw here is a real failure of the call.
+    } catch (e) {
+      // A lost lease or an ended leg is not this call's failure: the run is being taken over or run in legs. End the
+      // whole turn and close the child, rather than report a tool error and let it keep calling (N16).
+      if (e instanceof LeaseLost || e instanceof LegEnded) {
+        host.fatal(e);
+        throw e;
+      }
+      // The executor never throws for a policy block or a tool error; any other throw is a real failure of the call.
       host.onFinished({ callId, name: tool, outcome: 'error', summary, args: call.args, result: null });
       return errorResult('tool_failed');
     }

@@ -1,7 +1,8 @@
 /**
  * Builds the SDK `query()` options that switch everything of Claude Code's own off and leave only Xinu's tools behind
  * the policy gate. A pure function, so `lockdown_golden` pins it. The measurements (spike-results/L39.md) show the
- * built-ins survive `--restricted`, so `disallowedTools` here is belt-and-suspenders; the real guarantee is the
+ * built-ins survive `--restricted`, so the empty built-in allow-list (`tools: []`) is the lever that keeps them all
+ * out — even ones a later SDK adds — and `disallowedTools` is a named belt-and-suspenders; the real guarantee is the
  * tool-list check and the gate in `runtime.ts`/`gate.ts` (R-147).
  */
 import { XinuError } from '../../errors.ts';
@@ -28,6 +29,8 @@ export const BUILTIN_TOOLS: readonly string[] = [
   'ToolSearch',
   'ListMcpResources',
   'ReadMcpResource',
+  'Workflow',
+  'Monitor',
 ] as const;
 
 export interface LockdownInput {
@@ -81,6 +84,9 @@ export function lockdown(spec: PlanSpec, o: LockdownInput): TransportOptions {
     systemPrompt: spec.systemPrompt,
     settingSources: [],
     strictMcpConfig: true,
+    // An empty built-in allow-list: none of Claude Code's own tools loads, including any (Workflow, Monitor, …) that a
+    // later SDK adds and that a fixed deny list would miss (N18). The deny list below stays as a named backstop.
+    tools: [],
     disallowedTools: BUILTIN_TOOLS,
     allowedTools: [],
     mcpServers: { xinu: o.server },

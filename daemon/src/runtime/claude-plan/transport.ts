@@ -41,7 +41,12 @@ export interface TransportOptions {
   /** `[]`: no user, project or local settings are read. */
   settingSources: readonly string[];
   strictMcpConfig: true;
-  /** Built-in tool names removed from context. */
+  /**
+   * The allow-list of Claude Code's own built-in tools to load: empty, so none loads, whatever new ones a later SDK
+   * adds (N18). This is the real limit; `disallowedTools` stays as a named belt-and-suspenders for the known ones.
+   */
+  tools: readonly string[];
+  /** Built-in tool names removed from context (belt-and-suspenders beside the empty `tools` allow-list). */
   disallowedTools: readonly string[];
   /** Nothing is pre-approved; every call falls through to `canUseTool`. */
   allowedTools: readonly string[];
