@@ -15,6 +15,9 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     XINU_PUSH_ENVIRONMENT: development
     XINU_MADE_AT: ''
+    # The build for TestFlight has its own. Without one the system refuses to install the extension.
+    MARKETING_VERSION: 0.0.0
+    CURRENT_PROJECT_VERSION: 1
 targets:
   XinuPhone:
     type: application
@@ -51,6 +54,8 @@ targets:
     info:
       path: Config/XinuPhone-Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleURLTypes:
           - CFBundleURLName: dev.example.xinubot
             CFBundleURLSchemes: [xinubot]
@@ -82,12 +87,15 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(XINU_NOTICES_ID)
         PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]: $(XINU_NOTICES_PROFILE)
         PRODUCT_NAME: XinuNotices
+        TARGETED_DEVICE_FAMILY: '1'
         GENERATE_INFOPLIST_FILE: YES
         SKIP_INSTALL: YES
     info:
       path: Config/XinuNotices-Info.plist
       properties:
         CFBundleDisplayName: Xinu Bot
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         XinuSharedGroup: $(XINU_SHARED_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
