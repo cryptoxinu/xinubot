@@ -1,5 +1,5 @@
 import type { EventRow, OwnerStateRow } from '../store/index.ts';
-import type { JsonObject } from '@xinu/proto';
+import type { HouseNow, JsonObject } from '@xinu/proto';
 import { validateStreamPresence } from '@xinu/proto/validators';
 import type { RawData, WebSocket } from 'ws';
 import type { Host } from '../host.ts';
@@ -104,13 +104,13 @@ class Client {
     this.#pump();
   }
 
-  /** Goes ahead of all that waits. Of one key only the newest is kept. */
-  state(r: OwnerStateRow): void {
+  /** Goes ahead of all that waits. Of one key only the newest is kept, in the place of the newest. */
+  latest(key: string, text: string): void {
     if (this.#closed) return;
-    const text = JSON.stringify({ type: 'state.changed', payload: stateEntry(r), at: r.at });
     const item = { text, size: Buffer.byteLength(text), delta: false };
-    const more = item.size - (this.#states.get(r.key)?.size ?? 0);
-    this.#states.set(r.key, item);
+    const more = item.size - (this.#states.get(key)?.size ?? 0);
+    this.#states.delete(key);
+    this.#states.set(key, item);
     this.#waiting += more;
     this.#stateBytes += more;
     this.#pump();
@@ -198,6 +198,14 @@ export class Streams implements DeltaSink {
     this.#text.push(d);
   }
 
+  house(key: string, make: () => HouseNow | null): void {
+    const apps = [...this.#clients].filter((c) => isApp(c.device.kind));
+    const payload = apps.length === 0 ? null : make();
+    if (payload === null) return;
+    const text = JSON.stringify({ type: 'house.now', payload, at: this.#h.clock.now() });
+    for (const client of apps) client.latest(`house ${key}`, text);
+  }
+
   /** After the signed first frame. Null when the client was sent away for a snapshot. */
   open(ws: WebSocket, device: Device, hello: { epoch: number; after: number }): void {
     const { store, clock } = this.#h;
@@ -261,7 +269,12 @@ export class Streams implements DeltaSink {
 
   #states(rows: readonly OwnerStateRow[]): void {
     this.#each((client, seen) => {
-      for (const r of rows) if (seen.stateKey(r.key)) client.state(r);
+      for (const r of rows)
+        if (seen.stateKey(r.key))
+          client.latest(
+            `state ${r.key}`,
+            JSON.stringify({ type: 'state.changed', payload: stateEntry(r), at: r.at }),
+          );
     });
   }
 

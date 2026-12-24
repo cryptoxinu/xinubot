@@ -46,6 +46,26 @@ Only these. Do not load the rest of the plan.
   `registerGrantLimit`, rules 9, 11, 14, 23, 30, 31), L09 (`CardPart`, `SigningRequest.draft`, rule 47), L20a
   (`sendFacts`, `grantLimit`).
 
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact. This
+section is for L13b; L13a is in work on its own branch and not merged.
+
+| Fact | Where | What follows |
+|---|---|---|
+| The engine already sends an owner's message the way rules 27 and 47 say: an `EffectSpec` with `by: 'engine'` and `send`, `precheck`, `run` with the approved bytes, the undo time and "Send now" | `daemon/src/engine/types.ts` (`EffectSpec`, `EngineSignals.sendNow`, `reviewEnded`), `engine/undo.ts`, `engine/freeze.ts` | L13b registers one effect and writes no timer, no lease and no undo of its own. The brief is right as it stands here |
+| The wait of a run for a draft is built | `daemon/src/tools/types.ts`, `engine/signals.ts` (`draft_review`) | Rule 46 returns it; nothing is added to the engine |
+| A floor is registered with `registerFloor(tool, operation, kind, fn)`; several lanes may state one for the same operation | `daemon/src/policy/registries.ts` | Rule 37 as written. `registerGrantLimit(tool, operation, fn)` for rule 32 |
+| `draft_message` is in the schema with `draft` and `send`, and has no code yet | `proto/schema/tools.json`, `daemon/src/tools/tool-order.ts` | L13a registers `draft`, and `send` with `engineOnly`, so the model can never call it; L13b registers its effect |
+| No channel is built: mail, Slack and texts come after this slice | `PROGRESS.md` | Every test of L13b runs on the test channel of `daemon/test/support/`, which is a `Sender` and a `TargetBuilder` and nothing more. The first real mail leaves in L20b |
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| L13a: his own sent messages as samples, and the review of 30 drafts on the host and the phone (rule 22) | At the gate of Phase 2 and again at the gate of Phase 3 | The style gate is not passed; synthetic threads prove the harness only |
+| L13b: nothing. Send is his tap on the card, and the tests need no account of his | | |
+
 ## In scope
 - **L13a.** Voice folders, starter voices, `audiences.yaml`, the resolver with thread-only audiences, exemplar
   selection, the writing call with the owner's own last messages, language, the lint, one revision, claims, `drafts` and
@@ -302,6 +322,7 @@ a `TargetBuilder` with a signature block, a `PeopleSource` and, in L13b, a `Send
 | `floors.registered`, `outbound.frozen` | integration | ST-74 for this slice's four reasons: attended and unattended, in every mode, under a planted grant for exactly that subject; a reply to exactly its thread's people follows mode and grant. ST-75 on the fixture: the service gets the frozen payload with the block as shown; a changed attachment source, a changed provider copy and a raised `binding` change or stop nothing they should not |
 | `messaging.rules` | integration | Ambiguous name, first contact, an address added to a reply, a group, changed membership after approval, the fifth recipient of one text, a new mail to two people, a locked host before and after approval (ST-43) |
 | `reply.fresh_context`, `reply_grant.real_path` | integration | A reply started from a fixture digest item carries only that conversation's labels. ST-63 through the real path: sent in (a), asks in (b) |
+| `daemon.outbound` | whole daemon | The daemon as `modules.ts` starts it, with L13a's module, this one and the test channel. He asks for a message to a known person, changes one word on the card and taps Send: the channel's record holds exactly the text of the card, once. A second draft is undone inside the undo time: nothing leaves. A third is killed between dispatch and receipt: after the start one card offers "It went" and "It did not go" and nothing is sent again. A draft the bot may send under a grant leaves without a card to tap, and a first contact does not |
 | `pause.mid_send`, `DraftSendTests` | integration; UI, both platforms | Pause before, during and after `send`; nothing goes out after a resume without a new tap (ST-47). Send signs once; "Send anyway" signs `despite`; each refusal is shown; no Send while `sending` or `handed_off` |
 
 ## Gate
