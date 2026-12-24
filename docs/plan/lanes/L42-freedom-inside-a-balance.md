@@ -271,3 +271,24 @@ Days B, C and D are gates of L46b, of L41a and L43b, and of L46b, where the work
 | An account whose Sent folder cannot be listed | Nobody is known there until the owner confirms people on one card |
 | The pattern for an amount of money | A currency sign or code beside a number, and number words beside a currency word, in the lint's languages |
 | How long a kept version lasts | 30 days, counted against the workspace quota |
+
+## Later
+
+What the second audit of L42a found and what may wait. Paths are under `daemon/src/tools/files/`.
+
+1. **The marker `.dropbox` in the home folder.** `~/.dropbox` holds the settings of the Dropbox app, so every folder of
+   the home folder counts as copied and an owner with Dropbox is always asked. Do not look for this marker in the home
+   folder itself.
+2. **A save beside an approved write.** Such a write has no row in `kept_files`. If Xinu Host fails just after the
+   exchange, and the owner saved at that very moment, the save stays in a hidden `.name.….new` and nobody says so. When
+   `publish` fails in `settle`, give the save its `(saved)` name.
+3. **A file with "deny delete" in its access list** cannot be exchanged. The rule was copied to the temporary file, which
+   then cannot be removed either: a hidden copy of the new text stays.
+4. **More names that agents or tools read:** `CRUSH.md`, `SOUL.md`, `MEMORY.md`, `HEARTBEAT.md`, and the folders `rules`,
+   `instructions`, `steering`, `hooks` and `plugins`. For a new `.json` from the owner's own words: `hooks`, `plugin`,
+   `nx`, `turbo`, `keybindings` and `wrangler`.
+5. **`isBesideBuild` looks no higher than the open folder.** With `src` opened and `CMakeLists.txt` above it, a
+   stranger's `.txt` is free.
+6. **Forms that load only with a plug-in:** `plantuml` with `!include`, `vega`, `leaflet`, `embed`, `banner:` in the
+   front matter, `image-set` in Mermaid's `themeCSS`, and `$=` in double backticks. One rule would cover most: a new block
+   in a drawing language with an outside address asks.
