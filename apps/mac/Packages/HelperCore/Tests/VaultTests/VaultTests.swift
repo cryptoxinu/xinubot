@@ -202,7 +202,8 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
     let last = VaultSealer(host: b.host, vault: b.vault, clock: b.clock)
     #expect(try await guess("4471", by: last) == .new)
     // What is kept names the item and no value, and after an hour it is compared again.
-    let kept = String(decoding: try #require(try b.vault.read(VaultGuesses.storeName)), as: UTF8.self)
+    let kept = String(
+      decoding: try #require(try b.vault.read(VaultGuesses.storeName)), as: UTF8.self)
     #expect(kept.contains(itemId(1)) && !kept.contains("4471"))
     b.clock.advance(3601)
     let later = VaultSealer(host: b.host, vault: b.vault, clock: b.clock)
@@ -351,7 +352,9 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
 
   @Test func whatCannotBeOpenedKeepsNoOtherFromBeingSealed() async throws {
     let (b, other) = (Bench(), Bench())
-    let good = [try await b.seal(login), try await b.seal([("code", "4471")], item: 4, kind: "code")]
+    let good = [
+      try await b.seal(login), try await b.seal([("code", "4471")], item: 4, kind: "code"),
+    ]
     let foreign = try await other.seal(login, item: 2)
     var damaged = try await b.seal(login, item: 3)
     damaged.envelope?.sealed = try #require(good[0].envelope).sealed
