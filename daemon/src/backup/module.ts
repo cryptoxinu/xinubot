@@ -12,15 +12,13 @@ import { Backups, type LightTest } from './jobs.ts';
 import { drillDueAt, placeOf } from './known.ts';
 import { LossList, ownLosses } from './loss-list.ts';
 import { type KeyBundle, parseBundle } from './recovery-key.ts';
-import { BackupRunner, type LedgerSide } from './service.ts';
+import { BackupRunner } from './service.ts';
 import { readSetName } from './set.ts';
 
 declare module '../host.ts' {
   interface PortMap {
     backupService: Backups;
     lossList: LossList;
-    /** The ledger as a run needs it. */
-    ledgerCopy: LedgerSide & { state(): string };
     /** What tries a set, from the part that restores one. */
     lightTest: LightTest;
   }

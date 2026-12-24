@@ -76,6 +76,10 @@ export class Backups {
   keep(set: string, keep: boolean): Promise<void> {
     return this.#p.runner.keep(set, keep);
   }
+  /** Of the ledger by itself, after a new line. */
+  copyLedger(): Promise<void> {
+    return this.#p.runner.copyLedger();
+  }
   get running(): boolean {
     return this.#p.runner.running;
   }

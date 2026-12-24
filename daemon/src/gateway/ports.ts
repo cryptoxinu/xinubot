@@ -125,6 +125,8 @@ export interface LedgerPort {
   /** The lines after one up to another in their order: the first `limit` of them, and no more are loaded. */
   since(after: number, upTo: number, limit: number): MissedEntry[];
   proof(id: string): Proof | null;
+  /** Of a client, without a proof that holds: nothing is done, and the owner hears of it. */
+  unproven?(t: Tx, deviceId: string, entries: ClientEntry[]): void;
 }
 
 export type OnRevoked = (t: Tx, deviceId: string, o: { approvalOnly: boolean; keyIds: string[] }) => void;
@@ -134,6 +136,8 @@ export interface DeviceService {
   /** Returns once it is committed. A device that is revoked already is done: nothing changes. */
   revoke(deviceId: string, by: string): void;
   dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void;
+  /** A line of the ledger that this copy of the database may be too old to know (L34). An unknown id changes nothing. */
+  endAgain(t: Tx, o: { deviceId: string; key?: { id: string; why: 'dropped' | 'replaced' } }): void;
   /** In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. */
   onRevoked(fn: OnRevoked): void;
   /**

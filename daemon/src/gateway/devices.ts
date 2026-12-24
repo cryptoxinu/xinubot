@@ -224,8 +224,23 @@ export class Devices implements DeviceService {
     );
   }
 
+  endAgain(t: Tx, o: { deviceId: string; key?: { id: string; why: 'dropped' | 'replaced' } }): void {
+    const { deviceId, key } = o;
+    if (key === undefined) {
+      if (this.find(t, deviceId) !== null) this.revokeIn(t, deviceId, 'ledger');
+      return;
+    }
+    const known = t
+      .prepare('SELECT 1 FROM approval_keys WHERE key_id = ? AND device_id = ?')
+      .get([key.id, deviceId]);
+    if (known !== undefined) this.dropIn(t, { deviceId, keyId: key.id, by: 'ledger', why: key.why });
+  }
+
   /** Rule 31: ends an approval key for good and keeps the device. */
-  dropIn(t: Tx, o: { deviceId: string; keyId: string; by: string; hostInstalled?: true }): void {
+  dropIn(
+    t: Tx,
+    o: { deviceId: string; keyId: string; by: string; hostInstalled?: true; why?: 'dropped' | 'replaced' },
+  ): void {
     const { deviceId, keyId, by } = o;
     const row = t
       .prepare('SELECT state FROM approval_keys WHERE key_id = ? AND device_id = ?')
@@ -237,7 +252,7 @@ export class Devices implements DeviceService {
       t.prepare('UPDATE devices SET host_installed = 1 WHERE id = ?').run([deviceId]);
     }
     if (row['state'] === 'retired') return;
-    this.#retire(t, deviceId, keyId, 'dropped');
+    this.#retire(t, deviceId, keyId, o.why ?? 'dropped');
     this.tell(t, deviceId, 'approval_key_dropped', {
       kind: 'revoke',
       by,

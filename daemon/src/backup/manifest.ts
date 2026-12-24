@@ -37,9 +37,12 @@ export interface Kept {
   purges: string[];
 }
 
-const damaged = (what: string): never => {
+export function damaged(what: string): never {
   throw new XinuError('tool_failed', `the ${what} of the backup cannot be read`, { reason: 'set_damaged' });
-};
+}
+export function isNewer(): never {
+  throw new XinuError('conflict', 'this set was made by a newer Xinu Bot', { reason: 'schema_newer' });
+}
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 1000;
 const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && Number(v) >= 0;
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -69,8 +72,7 @@ const isBlob = (v: unknown): boolean =>
  */
 export function readManifest(text: string, set: string): BackupManifest {
   const m = parsed(text, 'manifest');
-  if (isCount(m['v']) && m['v'] > 1)
-    throw new XinuError('conflict', 'this set was made by a newer Xinu Bot', { reason: 'schema_newer' });
+  if (isCount(m['v']) && m['v'] > 1) isNewer();
   const head = m['auditHead'];
   const name = readSetName(set);
   const { files, blobs } = m;
