@@ -2,7 +2,7 @@ import type { BotRecipe, JsonObject, Labels } from '@xinu/proto';
 import { readBot, writeBot } from '../../bots/bot-file.ts';
 import type { Edits } from '../../bots/edits.ts';
 import { draftOfFiles } from '../../bots/file-proposals.ts';
-import { spacesOfFiles } from '../../bots/file-spaces.ts';
+import { spacesOfFiles, spacesOfName } from '../../bots/file-spaces.ts';
 import { frontOf } from '../../bots/front-matter.ts';
 import { originsOf } from '../../bots/home-log.ts';
 import { type HomeKind, kindOf, requirePath } from '../../bots/home-paths.ts';
@@ -26,7 +26,7 @@ import type { Action } from '../../engine/types.ts';
 import type { Workspace } from '../../engine/workspace.ts';
 import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
-import { isFromOutside, labelsOfText } from '../../bots/text-origin.ts';
+import { isFromOutside, isStrangers, labelsOfText } from '../../bots/text-origin.ts';
 import type { PolicyChanges } from '../../policy/changes.ts';
 import { registerFacts } from '../../policy/index.ts';
 import { names } from '../../policy/settings.ts';
@@ -288,7 +288,9 @@ export function botAdmin(o: BotAdminParts): Tool {
       const found = files.includes(path) ? textIn(path) : null;
       if (found === null)
         throw new XinuError('not_found', 'there is no such file for this chat', { field: 'path' });
-      const outside = isFromOutside(r, o.repo, path, found) || hasForeignLine(kindOf(path), found);
+      const isTheirs =
+        kindOf(path) === 'skill' ? isStrangers(r, o.repo, path) : isFromOutside(r, o.repo, path, found);
+      const outside = isTheirs || hasForeignLine(kindOf(path), found);
       const labels = labelsOfText({ outside, space: ctx.space });
       return answer(
         { bot: slug, path: path.slice(root.length), commit: commitOf(path), text: found },
@@ -444,7 +446,9 @@ const SUMMARY: Partial<Record<string, string>> = {
  */
 function isReadIn(r: Reader, o: BotAdminParts, path: string, now: string, space: string): boolean {
   const kind = kindOf(path);
-  if (kind === 'soul' || kind === 'bot' || kind === 'skill') return true;
+  if (kind === 'soul' || kind === 'bot') return true;
+  if (kind === 'skill')
+    return spacesOfName(r, { home: o.repo, roster: o.roster }, path)?.includes(space) ?? true;
   if (kind === 'memory') return path.endsWith(`/memory/${space}/MEMORY.md`);
   if (kind === 'note') return spaceOfNote(now) === space;
   if (kind !== 'automation') return false;

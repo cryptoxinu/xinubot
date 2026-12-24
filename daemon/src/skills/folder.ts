@@ -1,6 +1,6 @@
 import { extname } from 'node:path';
-import { frontOf } from '../bots/front-matter.ts';
 import { isScript } from '../bots/needs-proposal.ts';
+import { NO_SUCH_SPACE, metadataOf, skillFront, spacesNamed } from '../bots/skill-front.ts';
 import { XinuError } from '../errors.ts';
 import { NotPlain } from '../plain-yaml.ts';
 import { sha256 } from '../tools/files/hash.ts';
@@ -10,8 +10,6 @@ import type { SkillFiles } from './types.ts';
 export const SKILL_FILE = 'SKILL.md';
 export const MAX_FILES = 200;
 export const MAX_BYTES = 10 * 1024 * 1024;
-/** Longer front matter is no front matter, and nobody reads it. */
-const MAX_FRONT = 16 * 1024;
 const MAX_DESCRIPTION = 1024;
 /** What of a description is used (R-032). */
 const USED = 200;
@@ -59,10 +57,7 @@ export function plainLine(text: string, max: number): string {
  * for the owner, and never repeats what the file says.
  */
 export function readSkill(text: string, folder?: string): SkillText {
-  const all = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-  const found = /^---[^\S\n]*\n([\s\S]*?)\n---[^\S\n]*(?:\n|$)/.exec(all.slice(0, MAX_FRONT));
-  if (found === null) return wrong(`${SKILL_FILE} does not begin with a name and a description`);
-  const front = frontIn(found[1] ?? '');
+  const { front, body: raw } = frontIn(text);
   const { name, description } = front;
   if (typeof name !== 'string' || !isSkillName(name))
     return wrong('its name is not made of small letters, digits and single hyphens');
@@ -71,7 +66,9 @@ export function readSkill(text: string, folder?: string): SkillText {
     return wrong('it has no description, so nobody knows when to use it');
   if ([...description].length > MAX_DESCRIPTION)
     return wrong(`its description has more than ${MAX_DESCRIPTION} characters`);
-  const metadata = isObject(front['metadata']) ? front['metadata'] : {};
+  const metadata = metadataOf(front);
+  const { spaces, hasUnknown } = spacesNamed(front);
+  if (hasUnknown) return wrong(NO_SUCH_SPACE);
   const words = (key: string): string[] => {
     const value = metadata[key];
     return typeof value === 'string' ? value.split(/\s+/).filter((w) => w !== '') : [];
@@ -80,32 +77,21 @@ export function readSkill(text: string, folder?: string): SkillText {
     const value = metadata[key];
     return typeof value === 'string' ? value.split(/[;\n]/).filter((x) => x.trim() !== '') : [];
   };
-  const { text: body, hidden } = seen(all.slice(found[0].length));
+  const { text: body, hidden } = seen(raw);
   return {
     ...{ name, description: plainLine(description, USED), body: body.trim(), hidden },
-    ...{ declaredTools: words('xinu-tools'), spaces: words('xinu-spaces') },
+    ...{ declaredTools: words('xinu-tools'), spaces },
     ...{ when: sentences('xinu-when'), notFor: sentences('xinu-not-for') },
     off: String(metadata['xinu-enabled']) === 'false',
     onlyByName: front['disable-model-invocation'] === true,
   };
 }
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
-function frontIn(yaml: string): Record<string, unknown> {
+function frontIn(text: string): { front: Record<string, unknown>; body: string } {
   try {
-    return frontOf(`---\n${yaml}\n---\n`);
+    return skillFront(text) ?? wrong(`${SKILL_FILE} does not begin with a name and a description`);
   } catch (e) {
-    if (!(e instanceof NotPlain)) throw e;
-    // Many skills written elsewhere have a colon in a sentence without quotes, which other readers let pass.
-    const quoted = yaml.replace(/^([A-Za-z][\w-]*): +(?!["'|>[{&*!])(.*(?:: | #).*)$/gm, (_, key, value) => {
-      return `${String(key)}: ${JSON.stringify(String(value).trim())}`;
-    });
-    try {
-      return frontOf(`---\n${quoted}\n---\n`);
-    } catch {
-      return wrong(`${SKILL_FILE} cannot be read: ${e.message}`);
-    }
+    if (e instanceof NotPlain) return wrong(`${SKILL_FILE} cannot be read: ${e.message}`);
+    throw e;
   }
 }
 

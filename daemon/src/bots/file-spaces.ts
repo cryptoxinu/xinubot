@@ -4,6 +4,7 @@ import { diffOf } from './git/lines.ts';
 import { botOf, kindOf, spaceOf } from './home-paths.ts';
 import type { HomeFile, HomeRepo } from './home-repo.ts';
 import type { Roster } from './roster.ts';
+import { mainFileOf, shownIn, spacesOfSkillText } from './skill-front.ts';
 
 /** The space that a line of `corrections.md` or of a journal names: `- 09:30 [work] ...`. */
 export const spaceOfLine = (line: string): string | null =>
@@ -56,19 +57,14 @@ export const spacesOfName = (
   path: string,
 ): readonly string[] | null => spacesOfPath(r, o, path, textsOf(r, o, []));
 
-/** A skill belongs to the spaces that its first lines name, before the change and after it, and to all when they name none. */
+/** A skill belongs to the spaces that its first lines name, before the change and after it, and so does each file of it. */
 function spacesOfSkill(path: string, both: Both, works: readonly string[] | null): readonly string[] | null {
-  const folder = /^(?:bots\/[^/]+\/)?skills\/[^/]+/.exec(path)?.[0] ?? '';
-  let all = works;
-  for (const text of both(`${folder}/SKILL.md`)) {
-    const [named] = said(text, (t) => {
-      const { metadata } = frontOf(t) as { metadata?: { 'xinu-spaces'?: unknown } };
-      return { space: metadata?.['xinu-spaces'] };
-    });
-    const some = named?.split(/\s+/).filter((s) => s !== '') ?? [];
-    if (some.length > 0) all = all === null ? some : all.filter((s) => some.includes(s));
-  }
-  return all;
+  const texts = both(mainFileOf(path)).filter((x) => x !== null);
+  const [first = null, ...more] = texts;
+  return more.reduce(
+    (all: readonly string[] | null, text) => shownIn(spacesOfSkillText(text), all),
+    shownIn(spacesOfSkillText(first), works),
+  );
 }
 
 /** What could be of either space, and says of neither that it is, is of none: no chat shows it. */

@@ -1,10 +1,10 @@
-import type { Origin } from '@xinu/proto';
-import { changesOf, originsOf } from '../bots/home-log.ts';
 import type { HomeRepo, HomeView } from '../bots/home-repo.ts';
+import { spacesOfSkillText } from '../bots/skill-front.ts';
+import { isStrangers } from '../bots/text-origin.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
-import { requireSize } from './folder.ts';
+import { SKILL_FILE, requireSize } from './folder.ts';
 import { listed } from './listed.ts';
 import { type SkillSettings, isVouched, settingsOf } from './settings.ts';
 import type { BrokenSkill, ListedSkill, SkillFiles, SkillSource } from './types.ts';
@@ -78,30 +78,15 @@ export class HomeSkills implements SkillSource {
     return found;
   }
 
-  /**
-   * Whether somebody else's words are in a file. Once there they stay, whatever is changed around them, until the owner
-   * writes a text in its place that keeps no line of it.
-   */
+  /** Whether a file counts as somebody else's words. Looked at anew when it has changed. */
   #isForeign(r: Reader, path: string): boolean {
-    if (!originsOf(r, path).some(isStrange)) return false;
     const last = this.#home().lastChange(r, path)?.changeId ?? '';
     const there = this.#foreign.get(path);
     if (there?.last === last) return there.is;
-    const is = this.#stillForeign(r, path);
+    const is = isStrangers(r, this.#home(), path);
     this.#foreign.set(path, { last, is });
     return is;
   }
-  #stillForeign(r: Reader, path: string): boolean {
-    for (const c of changesOf(r, path, MAX_CHANGES)) {
-      // What was taken back can be anybody's.
-      if (isStrange(c.origin) || c.verb === 'revert') return true;
-      if (c.verb !== 'edit' || c.origin !== 'owner' || c.proposalId !== undefined) continue;
-      const { before, after } = this.#home().sides(r, c.commit);
-      if (isWritten(before?.read(path) ?? '', after.read(path) ?? '')) return false;
-    }
-    return true;
-  }
-
   #read(
     view: HomeView,
     o: { name: string; folder: string; bot: string; paths: string[]; foreign: boolean },
@@ -114,7 +99,8 @@ export class HomeSkills implements SkillSource {
       });
     } catch (e) {
       if (!(e instanceof XinuError)) throw e;
-      return { qualifiedName: `${this.origin}:${o.name}`, problem: e.message };
+      const spaces = spacesOfSkillText(view.read(`${o.folder}/${SKILL_FILE}`));
+      return { qualifiedName: `${this.origin}:${o.name}`, problem: e.message, spaces };
     }
   }
 
@@ -127,21 +113,6 @@ export class HomeSkills implements SkillSource {
       }),
     );
   }
-}
-
-/** Of one file. Behind so many nobody looks for the one that made it the owner's. */
-const MAX_CHANGES = 200;
-const isStrange = (o: Origin): boolean => o === 'untrusted' || o === 'imported';
-/** Whether a text keeps no line of the one before. The name has to stay, and so do lines without a word. */
-function isWritten(before: string, after: string): boolean {
-  const lines = (text: string): string[] =>
-    text
-      .split('\n')
-      .map((line) => line.trim().toLowerCase())
-      .filter((line) => /[\p{L}\p{N}]/u.test(line) && !/^(?:name|metadata):/.test(line));
-  const old = new Set(lines(before));
-  const now = lines(after);
-  return now.length > 0 && !now.some((line) => old.has(line));
 }
 
 function bytesOf(view: HomeView, folder: string, paths: readonly string[]): SkillFiles {

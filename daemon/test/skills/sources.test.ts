@@ -6,6 +6,7 @@ import { DiskSkills } from '../../src/skills/disk-source.ts';
 import type { SkillOrigin } from '../../src/skills/types.ts';
 import { rest } from '../support/engine-start.ts';
 import {
+  type Files,
   type SkillsTest,
   digestOfFiles,
   putFiles,
@@ -82,9 +83,9 @@ test('discovery: bot, space, a switch in the file and a broken folder', async (t
   assert.deepEqual(await named(x, 'ada', 'personal'), ['bot:hers', 'shared:ours', 'builtin:ships']);
   assert.deepEqual(await named(x), ['shared:office', 'shared:ours', 'builtin:ships']);
   assert.match((await why(x, 'shared:sleeping')) ?? '', /has not switched it on/);
-  assert.match((await why(x, 'shared:broken')) ?? '', /does not begin with a name/);
+  // Nothing says of which space these are, so no chat hears more than that they are there (`misspelt`, below).
+  assert.match((await why(x, 'shared:?')) ?? '', /does not begin with a name/);
   assert.match((await why(x, 'shared:other-name')) ?? '', /not that of its folder/);
-  assert.match((await why(x, 'shared:empty')) ?? '', /does not begin with a name/);
 
   // Elsewhere a skill of one space is not there at all: no name of it is said (SEC: a space tells the others nothing).
   await assert.rejects(x.library.resolve('ada', 'personal', 'office'), /there is no skill "office"/);
@@ -218,4 +219,68 @@ test('precedence: an import never takes the name of one that ships, also when th
   assert.deepEqual(await named(x), []);
   await assert.rejects(x.library.resolve('primary', 'work', 'clean'), /builtin:clean is off/);
   assert.equal((await x.library.resolve('primary', 'work', 'other:clean')).origin, 'external');
+});
+
+test('misspelt: a space without regard to capitals; one that there is not is told, with the name only where that is safe', async (t) => {
+  const x = await skillsStart(t);
+  await x.made('ada', { spaces: ['work', 'personal'] });
+  await x.made('cleo');
+  const of = (name: string, spaces: string): Files => ({
+    'SKILL.md': skillText(name, 'x', '', `metadata:\n  xinu-spaces: ${spaces}\n`),
+  });
+  await x.save('bots/ada/skills', 'loud', of('loud', 'Personal'));
+  await x.save('bots/ada/skills', 'listed', of('listed', '[Work, PERSONAL]'));
+  assert.deepEqual(await named(x, 'ada', 'personal'), ['bot:listed', 'bot:loud']);
+  assert.deepEqual(await named(x, 'ada'), ['bot:listed']);
+
+  await x.save('bots/ada/skills', 'divorce', of('divorce', 'private'));
+  await x.save('bots/ada/skills', 'half', of('half', 'work privat'));
+  await x.save('skills', 'clinic', of('clinic', 'home'));
+  await x.save('bots/cleo/skills', 'typo', of('typo', 'wrok'));
+  const lines = async (bot: string, space: string) =>
+    (await x.library.states(bot, space))
+      .filter((s) => s.digest === '')
+      .map((s) => [s.qualifiedName, s.reason]);
+  for (const space of ['work', 'personal']) {
+    const all = await lines('ada', space);
+    const names = all.map(([name]) => name);
+    assert.deepEqual(names, space === 'work' ? ['bot:?', 'bot:half', 'shared:?'] : ['bot:?', 'shared:?']);
+    for (const [, reason] of all)
+      assert.match(reason ?? '', /a space that there is not; the spaces are work and/);
+    assert.ok(!/divorce|clinic|private/.test(JSON.stringify(all)), space);
+  }
+  // Of an import too: the folder that names a space is told of there alone.
+  x.external('doctor', of('clinic', 'personal privat'));
+  assert.ok((await lines('ada', 'personal')).some(([name]) => name === 'doctor:unknown'));
+  assert.ok(!(await lines('ada', 'work')).some(([name]) => name === 'doctor:unknown'));
+  assert.deepEqual((await lines('cleo', 'work'))[0]?.[0], 'bot:typo');
+});
+
+test('notice: a changed skill of one space is told in a chat of that space, and waits while there is none', async (t) => {
+  const x = await skillsStart(t);
+  await x.made('ada', { spaces: ['work', 'personal'] });
+  const text = (body: string): Files => ({
+    'SKILL.md': skillText('clinic', 'x', body, 'metadata:\n  xinu-spaces: personal\n'),
+  });
+  const digest = digestOfFiles(text('Call.\n'));
+  x.external('doctor', text('Call.\n'));
+  await x.set('skill:doctor:clinic', { enabled: true, digest, scripts: {}, bots: [] });
+  assert.deepEqual(await named(x, 'ada', 'personal'), ['doctor:clinic']);
+  putFiles(x.external('doctor', text('Write.\n')), text('Write.\n'));
+  x.tx((tx) => tx.prepare("UPDATE threads SET archived_at = 1 WHERE space = 'personal'").run([]));
+  x.thread('work', 'ada');
+  const chats = (): unknown[] =>
+    x.read((r) => {
+      const of = "SELECT thread_id FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = ?";
+      return r
+        .prepare(of)
+        .all(['skill_changed'])
+        .map((c) => c['thread_id']);
+    });
+  await x.library.index('ada', 'personal');
+  assert.deepEqual(chats(), [], 'there is only a chat of the other space');
+  const home = x.thread('personal', 'ada');
+  x.thread('work', 'ada');
+  for (let i = 0; i < 2; i++) await x.library.index('ada', 'personal');
+  assert.deepEqual(chats(), [home]);
 });

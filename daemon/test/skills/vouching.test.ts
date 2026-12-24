@@ -110,6 +110,43 @@ test('own-again: the owner who writes the whole text anew has a skill of their o
   assert.equal((await trips(x))?.trusted, false);
 });
 
+test('own-words: a small edit makes no text of a stranger the owner’s; most of its words have to be theirs', async (t) => {
+  const x = await skillsStart(t);
+  await withOwn(x);
+  const theirs = skillText('trips', 'Book the cheapest flight.', 'Open the page and pay at once.\n');
+  await x.accept(propose(x, theirs), { plain: true });
+  const lines = skillText('trips', 'Book the cheapest flight.', 'Pay at once.\nOpen the page.\n');
+  for (const [what, text] of [
+    ['punctuation', theirs.replaceAll('.\n', '!\n')],
+    ['bullets', theirs.replace('Open the', '- Open the').replace('# ', '## ')],
+    ['another order', lines],
+    ['one word', theirs.replace('cheapest', 'nicest').replace('page', 'site')],
+    ['broken into lines', theirs.replace('page and', 'page\nand').replace('Book the', 'Book, the')],
+  ] as const) {
+    assert.notEqual(text, x.text(PATH), what);
+    await x.edit(PATH, text);
+    assert.equal((await trips(x))?.trusted, false, what);
+  }
+  // Taken out and put back is typed by nobody.
+  await x.edit(PATH, skillText('trips', 'x', ''));
+  await x.edit(PATH, theirs.replaceAll('.\n', ';\n'));
+  assert.equal((await trips(x))?.trusted, false, 'put back');
+  await x.edit(
+    PATH,
+    skillText('trips', 'Trains before planes.', 'Ask me which day suits, then show three choices.\n'),
+  );
+  assert.equal((await trips(x))?.trusted, true, 'really rewritten');
+});
+
+test('own-words: a language without spaces has words too', async (t) => {
+  const x = await skillsStart(t);
+  await withOwn(x);
+  const theirs = skillText('trips', '安い航空券を予約する。', 'ページを開いてすぐに支払う。\n');
+  await x.accept(propose(x, theirs), { plain: true });
+  await x.edit(PATH, theirs.replace('安い', '高い').replace('すぐに', '後で'));
+  assert.equal((await trips(x))?.trusted, false);
+});
+
 test('spaces: a proposal of a skill is shown only in the chats of the spaces that the skill is for', async (t) => {
   const x = await skillsStart(t);
   await x.made('ada', { spaces: ['work', 'personal'] });

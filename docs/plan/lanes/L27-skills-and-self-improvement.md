@@ -74,7 +74,7 @@ A skill is a folder with a `SKILL.md`: YAML front matter, then Markdown. The pub
 | `description` | required, 1 to 1,024 characters in the file. Of the owner's own and starter skills the first 200 as plain text are used (R-032); of any other, none reaches the prompt (rule 5) |
 | `license`, `compatibility`, `allowed-tools` | optional, shown to the owner. `allowed-tools` is a request; it never grants or pre-approves anything |
 | `metadata.xinu-tools` | space-separated tool names the skill expects. It can narrow a run's tools, never widen them |
-| `metadata.xinu-spaces` | space-separated space slugs; absent means every space of the bot |
+| `metadata.xinu-spaces` | space-separated space slugs, in any capitals; absent means every space of the bot; a name that is no space makes the skill unusable, with the reason in `skill_admin.list` |
 | `metadata.xinu-enabled` | `"false"` on a skill that came in with an import, and on `learn-loop` until L27b; it is off until the owner enables it |
 | `metadata.xinu-when`, `metadata.xinu-not-for` | sentences, each ended by `;`: what a person says who means it, and what sounds like it and is something else. The finder alone reads them; no prompt holds them |
 | `disable-model-invocation` | `true`: it loads only when the owner's latest typed or spoken message holds `/<name>` |
@@ -116,7 +116,8 @@ force after the signed `POST /policy/confirm`. L28b writes the same rows for the
 `vouched` is the digest of the text that the owner has signed as their own. It holds for exactly those bytes. It comes
 from the signed acceptance of a proposal whose card showed the whole change and that line (`draftOfSkill` makes it), or
 from a signed setting of its own. It is refused for an import and for a text that holds invisible characters or an HTML
-comment, and no model sets it. An edit by the owner that keeps no line of the old `SKILL.md` makes the text theirs too.
+comment, and no model sets it. A text that the owner has written anew is theirs too: no line of
+the stranger's text is left, and more than half of the words are ones that they typed and that text did not have.
 A vouched text is trusted in the finder and the index; a run that read the web keeps its own labels.
 
 **Module** (R-101): `skills`, not core. Provides `skills` (`SkillLibrary`, and the list that takes a `SkillSource`);

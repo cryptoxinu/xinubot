@@ -1,8 +1,9 @@
 import { constants, existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import { type SkillSpaces, spacesOfSkillText } from '../bots/skill-front.ts';
 import { XinuError } from '../errors.ts';
 import { openReal } from '../tools/paths/open.ts';
-import { requireSize } from './folder.ts';
+import { SKILL_FILE, requireSize } from './folder.ts';
 import { listed } from './listed.ts';
 import type { BrokenSkill, ListedSkill, SkillFiles, SkillOrigin, SkillSource } from './types.ts';
 
@@ -14,7 +15,13 @@ export interface SkillPlace {
   /** Its name, where the folder has it. */
   folder?: string;
 }
-type Known = { as: string; skill: ListedSkill | null; problem: string; place: SkillPlace };
+type Known = {
+  as: string;
+  skill: ListedSkill | null;
+  problem: string;
+  place: SkillPlace;
+  spaces?: SkillSpaces;
+};
 
 /**
  * Skills in folders of the app or of an extension. Nothing in them is run, no link in them is followed, and what is
@@ -34,9 +41,10 @@ export class DiskSkills implements SkillSource {
     return (await this.#look()).flatMap((k) => k.skill ?? []);
   }
   async broken(): Promise<BrokenSkill[]> {
-    return (await this.#look()).flatMap(({ skill, place, problem }) =>
-      skill === null ? [{ qualifiedName: `${place.source}:${place.folder ?? 'unknown'}`, problem }] : [],
-    );
+    return (await this.#look()).flatMap(({ skill, place, problem, spaces }) => {
+      const qualifiedName = `${place.source}:${place.folder ?? 'unknown'}`;
+      return skill === null ? [{ qualifiedName, problem, ...(spaces === undefined ? {} : { spaces }) }] : [];
+    });
   }
 
   /** The bytes of one skill, each read once. */
@@ -60,13 +68,19 @@ export class DiskSkills implements SkillSource {
   }
   async #at(place: SkillPlace): Promise<Known> {
     let as = '';
+    let spaces: SkillSpaces | undefined;
     try {
       as = filesIn(place.path)
         .map((f) => f.state)
         .join('\n');
       const there = this.#known.get(place.path);
       if (there?.as === as) return there;
-      const skill = listed(await this.#bytes(place.path), {
+      const files = await this.#bytes(place.path);
+      const text = files.get(SKILL_FILE);
+      const of = text === undefined ? 'unsure' : spacesOfSkillText(Buffer.from(text).toString('utf8'));
+      // The name of a broken import is told to nobody, so one that names no space is told of everywhere.
+      if (of !== 'unsure') spaces = of;
+      const skill = listed(files, {
         ...{ origin: this.origin, source: place.source, key: `skill:${place.source}` },
         ...{ trusted: this.origin === 'builtin' },
         ...(place.folder === undefined ? {} : { folder: place.folder }),
@@ -74,7 +88,7 @@ export class DiskSkills implements SkillSource {
       return this.#keep({ as, skill, problem: '', place });
     } catch (e) {
       const problem = e instanceof XinuError ? e.message : 'it cannot be read';
-      return this.#keep({ as, skill: null, problem, place });
+      return this.#keep({ as, skill: null, problem, place, ...(spaces === undefined ? {} : { spaces }) });
     }
   }
   #keep(k: Known): Known {

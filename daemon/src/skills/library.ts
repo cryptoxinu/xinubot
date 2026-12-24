@@ -1,4 +1,6 @@
 import type { HomeRepo, HomeView } from '../bots/home-repo.ts';
+import { shownIn } from '../bots/skill-front.ts';
+import type { Reader } from '../engine/rows.ts';
 import type { Workspace } from '../engine/workspace.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
@@ -29,7 +31,7 @@ import {
   whyOff,
 } from './settings.ts';
 import { type Similar, nearness } from './similar.ts';
-import type { ListedSkill, SkillFiles, SkillOrigin, SkillRef, SkillSource } from './types.ts';
+import type { BrokenSkill, ListedSkill, SkillFiles, SkillOrigin, SkillRef, SkillSource } from './types.ts';
 import { noteUse, usesOf } from './uses.ts';
 
 /** A longer body is cut at the end of a line; the whole of it is in the copy (rule 8). */
@@ -94,6 +96,9 @@ const WHY: Readonly<Record<OffReason, string>> = {
   not_enabled: 'the owner has not switched it on yet',
 };
 
+const UNNAMED =
+  'Its name is not told here, since it may be of the other space; the files of the bots are in Settings.';
+
 export interface LibraryParts {
   store: () => Store;
   clock: Clock;
@@ -101,8 +106,10 @@ export interface LibraryParts {
   workspaces: () => Workspace;
   builtin: DiskSkills;
   external: DiskSkills;
-  /** Tells the owner, once for each skill and digest. */
-  tell: (t: Tx, ref: SkillRef, runId: string | null) => void;
+  /** The spaces of a bot. */
+  worksIn: (r: Reader, bot: string) => readonly string[] | null;
+  /** Tells the owner, once for each skill and digest. False: there is no chat that may show it. */
+  tell: (t: Tx, ref: ListedSkill, runId: string | null) => boolean;
   similar: () => Similar | null;
   failed: (e: unknown) => void;
 }
@@ -237,8 +244,7 @@ export class Library implements SkillLibrary {
   #tellChanged(skill: ListedSkill, runId: string | null): void {
     const which = `${skill.key} ${skill.digest}`;
     if (this.#told.has(which)) return;
-    this.#told.add(which);
-    this.#o.store().tx((t) => this.#o.tell(t, skill, runId));
+    if (this.#o.store().tx((t) => this.#o.tell(t, skill, runId))) this.#told.add(which);
   }
 
   async materialise(ref: SkillRef, runId: string): Promise<Loaded> {
@@ -323,10 +329,26 @@ export class Library implements SkillLibrary {
     const broken = await Promise.all(this.#sources.map(async (s) => (await s.broken?.(bot)) ?? []));
     return [
       ...good,
-      ...broken.flat().map(({ qualifiedName, problem }) => ({
-        ...{ qualifiedName, line: '', enabled: false, digest: '', reason: problem, uses30d: 0 },
-      })),
+      ...broken.flat().flatMap((b) => {
+        const told = this.#toldHere(b, bot, space);
+        return told === null ? [] : [{ ...told, ...{ line: '', enabled: false, digest: '', uses30d: 0 } }];
+      }),
     ];
+  }
+
+  /**
+   * What is said here of a folder that is no skill. One that names another space is not there. Where nobody can tell of
+   * which space it is, the reason is told and its name is not.
+   */
+  #toldHere(b: BrokenSkill, bot: string, space: string): { qualifiedName: string; reason: string } | null {
+    const { qualifiedName, problem: reason, spaces = 'all' } = b;
+    const works = qualifiedName.startsWith('bot:')
+      ? this.#o.store().readTx((r) => this.#o.worksIn(r, bot))
+      : null;
+    if (shownIn(spaces, works)?.includes(space) ?? true) return { qualifiedName, reason };
+    if (spaces !== 'unsure') return null;
+    const [origin = ''] = qualifiedName.split(':');
+    return { qualifiedName: `${origin}:?`, reason: `${reason}. ${UNNAMED}` };
   }
 
   /** Refuses a setting that the owner could not mean: one too many, or a yes to words that they were not shown. */

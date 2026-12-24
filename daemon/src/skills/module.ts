@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { putNotice } from '../engine/health.ts';
+import { noticeThread, putNotice } from '../engine/health.ts';
 import type { DaemonModule } from '../host.ts';
 import { onPolicyChange, onPolicyConfirm, registerFacts } from '../policy/index.ts';
 import { putSkillSetting } from '../policy/skill-items.ts';
@@ -42,18 +42,23 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
       const made = new Library({
         ...{ store, clock: h.clock, home: () => h.port('homeRepo'), workspaces: () => h.port('workspace') },
         ...{ builtin: o.builtin ?? builtinSkills(), external: externalSkills(join(o.folder, 'extensions')) },
-        tell(t, { qualifiedName }, runId) {
+        worksIn: (r, bot) => h.port('roster').find(r, bot)?.rights.spaces ?? null,
+        tell(t, { qualifiedName, spaces }, runId) {
           const run =
             runId === null ? undefined : t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([runId]);
           const text = `The skill ${qualifiedName} is off: its files are not those that you allowed.`;
           // After a new start it is seen again, and the owner may have the card still before them.
           const open =
             "SELECT 1 FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.text') = ?";
-          if (t.prepare(open).get([text]) !== undefined) return;
-          putNotice(t, {
-            ...{ code: 'skill_changed', text },
-            ...(run === undefined ? {} : { threadId: String(run['thread_id']) }),
-          });
+          if (t.prepare(open).get([text]) !== undefined) return true;
+          // Its name belongs into the chats of its spaces, wherever it was first seen.
+          const threadId =
+            run === undefined
+              ? noticeThread(t, spaces.length === 0 ? undefined : spaces)
+              : String(run['thread_id']);
+          if (threadId === null) return false;
+          const labels = { ...NONE, spaces: spaces.length === 1 ? [...spaces] : [] };
+          return putNotice(t, { code: 'skill_changed', text, threadId, labels }) !== null;
         },
         similar: () => h.optional('similar'),
         failed: (e) => h.log.error('skills.similar', e),

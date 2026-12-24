@@ -1,4 +1,5 @@
 import type { Labels } from '@xinu/proto';
+import type { SkillSpaces } from '../bots/skill-front.ts';
 import type { Hidden } from './hidden.ts';
 
 export type SkillOrigin = 'bot' | 'shared' | 'external' | 'plugin' | 'builtin';
@@ -49,6 +50,8 @@ export interface ListedSkill extends SkillRef {
 export interface BrokenSkill {
   qualifiedName: string;
   problem: string;
+  /** For which spaces it is, as far as its text says. */
+  spaces?: SkillSpaces;
 }
 
 export type SkillFiles = ReadonlyMap<string, Uint8Array>;
