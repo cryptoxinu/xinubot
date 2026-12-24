@@ -490,8 +490,12 @@ export class Updates {
   /** What the last process left. It is judged by what lies on the disk and what Xinu Host says, never by a guess. */
   async settle(): Promise<void> {
     await this.see();
-    if (this.#p.waits !== null) return this.sayWaits();
     const back = this.files.back();
+    if (this.#p.waits !== null) {
+      // The one that was asked for before this start had no yes that is known: the owner signs again.
+      if (back !== null) this.files.done('back');
+      return this.sayWaits();
+    }
     if (back !== null) {
       if (!isTaken(back, this.#p.version())) await this.#stays(back.to, 'interrupted');
       else this.#isBack(back);

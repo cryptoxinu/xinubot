@@ -45,6 +45,13 @@ test('update.back_signed: after a schema change nothing switches by itself, two 
     [],
   );
 
+  // Xinu Host does not take it: it goes on waiting, and a next signature counts.
+  mac.refuses = { back: 'not_placed' };
+  await mac.goBack(s.previous);
+  await mac.settledBack();
+  mac.refuses = {};
+  assert.equal((await mac.status()).state?.state, 'waits_for_owner');
+
   // A restart changes nothing: it still waits.
   await mac.down();
   await mac.up();

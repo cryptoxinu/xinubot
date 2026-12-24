@@ -116,10 +116,13 @@ export class UpdateFiles {
     rmSync(this.staging, { recursive: true, force: true });
     mkdirSync(this.staging, { recursive: true, mode: 0o700 });
   }
-  /** Everything of an update that has ended. The journals go last. */
+  /**
+   * An update that has ended leaves nothing here, and its journal goes last. A way back that was not taken leaves the
+   * listener where it is, as that one goes on and asks again.
+   */
   done(which: 'journal' | 'back'): void {
-    rmSync(this.staging, { recursive: true, force: true });
-    rmSync(this.listener, { recursive: true, force: true });
+    if (which === 'journal')
+      for (const path of [this.staging, this.listener]) rmSync(path, { recursive: true, force: true });
     if (!existsSync(this.folder)) return;
     rmSync(join(this.folder, `${which}.json`), { force: true });
     flushFolder(this.folder);
