@@ -221,7 +221,7 @@ test('deps.policy: a pinned program with a wrong digest is neither kept nor run'
 
 test('deps.policy: every pinned program has an https address and a digest for each platform', () => {
   for (const tool of pinnedTools()) {
-    assert.match(tool.url, /^https:\/\/(github\.com|nodejs\.org)\//);
+    assert.match(tool.url, /^https:\/\/(github\.com|nodejs\.org|huggingface\.co)\//);
     assert.match(tool.sha256, /^[0-9a-f]{64}$/);
     assert.ok(tool.url.includes(tool.version));
   }

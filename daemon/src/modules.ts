@@ -6,7 +6,10 @@ import { type Address, loopback } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { ModuleEntry } from './host.ts';
+import { memoryModule } from './memory/module.ts';
+import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
+import { houseModule } from './house/module.ts';
 import { modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
 import type { Redactor } from './ports.ts';
@@ -45,8 +48,12 @@ export const modules = (o: {
   // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
   { module: claudePlanModule() },
   { module: botsModule({ dir: o.dir }), whenPaused: true },
+  { module: purgeModule({ dir: o.dir }), whenPaused: true },
+  { module: memoryModule({ dir: o.dir }) },
   { module: coreToolsModule({ folder: o.dir.root }) },
   { module: coreShellModule({ folder: o.dir.root }) },
+  // A switch on the wall and its tile stay in step while the bots are paused.
+  { module: houseModule({ dir: o.dir }), whenPaused: true },
   { module: skillsModule({ folder: o.dir.root }) },
   { module: documentsModule({ folder: o.dir.root }) },
   { module: webModule({ folder: o.dir.root, ...o.web }) },

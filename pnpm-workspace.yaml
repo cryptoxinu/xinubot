@@ -5,6 +5,7 @@ packages:
   - evals
   - tools
   - relay
+  - fakes
 
 # Exact versions only, and nothing younger than seven days (SEC-137).
 saveExact: true
