@@ -10,7 +10,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
@@ -318,7 +318,7 @@ async function killed(t: TestContext, point: string | null, was: string | null) 
   const kept = keeperOf({ store: () => s.store, blobs: s.blobs, clock: s.clock, log: s.log });
   const rows = () => s.store.readTx((r) => r.prepare('SELECT * FROM kept_files').all());
   const now = (): string | null => (existsSync(file) ? textOf(file) : null);
-  return { s, kept, rows, now, child };
+  return { s, kept, rows, now, child, file };
 }
 
 test('kept.killed', async (t) => {
@@ -343,6 +343,38 @@ test('kept.killed', async (t) => {
       }),
     ),
   );
+  const texts = (s: Awaited<ReturnType<typeof killed>>['s'], code: string): string[] =>
+    s.store
+      .readTx((r) =>
+        r
+          .prepare(
+            "SELECT json_extract(body, '$.text') AS text FROM cards WHERE json_extract(body, '$.code') = ? ORDER BY id",
+          )
+          .all([code]),
+      )
+      .map((r) => String(r['text']));
+  await t.test('and the owner saved since: it is told all the same, with Undo', async (t) => {
+    const { s, kept, rows, now, file } = await killed(t, 'file_before_rename', 'old');
+    writeFileSync(file, 'by the owner');
+    await kept.resume();
+    assert.deepEqual([now(), rows()[0]?.['state']], ['by the owner', 'crossed']);
+    assert.match(texts(s, 'files_changed').join('|'), /got another change while Xinu Bot was at it/);
+    s.store.tx((tx) => kept.undo(tx, String(rows()[0]?.['card_id']), false));
+    await kept.resume();
+    assert.equal(now(), 'by the owner');
+    assert.match(texts(s, 'files_put_back').join('|'), /^Left as it is: .* It was changed since\.$/);
+    assert.deepEqual(readdirSync(dirname(file)), ['a.txt']);
+  });
+  await t.test('and the exchange had displaced a save: that save goes back into its place', async (t) => {
+    const { s, kept, now, file } = await killed(t, 'file_after_rename', 'old');
+    const beside =
+      readdirSync(dirname(file)).find((f) => f !== 'a.txt') ?? assert.fail('nothing is beside it');
+    writeFileSync(join(dirname(file), beside), 'saved at the last moment');
+    await kept.resume();
+    assert.equal(now(), 'saved at the last moment');
+    assert.deepEqual(readdirSync(dirname(file)), ['a.txt']);
+    assert.equal(texts(s, 'files_changed').length, 1);
+  });
   await t.test('while it is put back', async (t) => {
     const { s, kept, rows, now, child } = await killed(t, null, 'old');
     const cardId = String(rows()[0]?.['card_id']);
