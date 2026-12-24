@@ -25,6 +25,16 @@ interface ScreenParts {
 /** Well under what the store takes for one block, as it cleans each of them once more. */
 const BLOCK = 90_000;
 
+/** All blocks of one message, as they are sent. The gateway refuses a message of 1 MB. */
+const MESSAGE_BYTES = 900_000;
+const sizeOf = (b: MessageBlock): number => Buffer.byteLength(JSON.stringify(b)) + 1;
+
+/** One message of an answer as it is stored: each block at its index. */
+interface Part {
+  id: string;
+  blocks: MessageBlock[];
+  bytes: number;
+}
 /** A text on its way, and how much of it was told. The blocks of an answer come one after the other. */
 interface OpenBlock {
   text: string;
@@ -49,11 +59,11 @@ function pieces(text: string, most: number): string[] {
 export class Screen {
   readonly #p: ScreenParts;
   readonly #ctx: RunContext;
-  /** The message that is being written. One that is made again keeps its id, so that it takes the old one's place. */
-  #messageId: string | null = null;
+  /** The ids given to the present answer. One that is made again keeps them, so that it takes the old one's place. */
+  #ids: string[] = [];
   readonly #open = new Map<number, OpenBlock>();
-  /** The blocks of the present message as they are stored, each at its index. */
-  #settled: MessageBlock[] = [];
+  /** The messages of the present answer: more than one only when it is too long for one. */
+  #parts: Part[] = [];
 
   constructor(p: ScreenParts, ctx: RunContext) {
     this.#p = p;
@@ -66,27 +76,32 @@ export class Screen {
    */
   repair(answers: readonly string[][]): void {
     const { run } = this.#ctx;
-    const { written, open } = this.#p.store().readTx((r) => {
+    let { written, open } = this.#p.store().readTx((r) => {
       const bots = r
         .prepare("SELECT count(*) AS n FROM messages WHERE run_id = ? AND role = 'bot'")
         .get([run.id]);
-      const last = r
+      const told = r
         .prepare(
-          `SELECT json_extract(payload, '$.messageId') AS id FROM events
-           WHERE thread_id = ? AND type = 'message.block' AND created_at >= ? ORDER BY seq DESC LIMIT 1`,
+          `SELECT DISTINCT json_extract(payload, '$.messageId') AS id FROM events
+           WHERE thread_id = ? AND type = 'message.block' AND created_at >= ?
+             AND json_extract(payload, '$.messageId') NOT IN (SELECT id FROM messages) ORDER BY seq`,
         )
-        .get([run.threadId, run.createdAt])?.['id'];
-      const there = r.prepare('SELECT 1 AS n FROM messages WHERE id = ?').get([String(last)]);
-      return {
-        written: Number(bots?.['n']),
-        open: typeof last === 'string' && there === undefined ? last : null,
-      };
+        .all([run.threadId, run.createdAt]);
+      return { written: Number(bots?.['n']), open: told.map((e) => String(e['id'])) };
     });
-    this.#messageId = open;
-    for (const texts of answers.slice(written)) {
-      texts.forEach((text, i) => this.#open.set(i, { text, told: 0 }));
-      this.end();
+    for (const texts of answers) {
+      // An answer and all its messages are written together.
+      this.again();
+      for (const text of texts) this.#settle(text);
+      if (this.#parts.length > 0 && written >= this.#parts.length) written -= this.#parts.length;
+      else {
+        this.#parts.forEach((p, i) => (p.id = open[i] ?? p.id));
+        open = open.slice(this.#parts.length);
+        this.#store();
+      }
     }
+    this.again();
+    this.#ids = open;
   }
 
   text(index: number, piece: string, done: boolean): void {
@@ -98,67 +113,78 @@ export class Screen {
     if (!done) return;
     this.#open.delete(index);
     const { threadId } = this.#ctx.run;
-    const messageId = this.#id();
-    const from = this.#settled.length;
-    const blocks = this.#settle(block.text);
-    if (blocks.length === 0) return;
-    this.#write((t) =>
-      blocks.forEach((b, i) => {
-        t.append({
-          type: 'message.block',
-          ...{ threadId, payload: { messageId, blockIndex: from + i, block: b } },
-        });
-      }),
-    );
+    const settled = this.#settle(block.text);
+    if (settled.length === 0) return;
+    this.#write((t) => {
+      for (const payload of settled) t.append({ type: 'message.block', threadId, payload });
+    });
   }
 
   /** What was shown of the present message does not count; the next one takes its place. */
   again(): void {
     this.#open.clear();
-    this.#settled = [];
+    this.#parts = [];
   }
 
-  /** The present message is whole. */
+  /** The present answer is whole. */
   end(): void {
     for (const { text } of this.#open.values()) this.#settle(text);
-    const blocks = this.#settled;
+    this.#store();
+  }
+  #store(): void {
+    const parts = this.#parts;
     this.again();
-    if (blocks.length === 0) return;
-    this.#put({ role: 'bot', source: 'bot', origin: 'agent', blocks });
+    if (parts.length === 0) return;
+    this.#ids = [];
+    const { id: runId, threadId } = this.#ctx.run;
+    this.#write((t) => {
+      for (const { id, blocks } of parts)
+        t.putMessage({ role: 'bot', source: 'bot', origin: 'agent', id, threadId, runId, blocks });
+    });
   }
 
   /** A sentence written by code, in the place of an answer that did not come. */
   say(text: string): void {
     this.again();
-    this.#put({ role: 'system', source: 'system', origin: 'system', blocks: [{ type: 'text', text }] });
+    const id = this.#id(0);
+    this.#ids = [];
+    const { id: runId, threadId } = this.#ctx.run;
+    const blocks: MessageBlock[] = [{ type: 'text', text }];
+    this.#write((t) =>
+      t.putMessage({ role: 'system', source: 'system', origin: 'system', id, threadId, runId, blocks }),
+    );
   }
 
-  #put(m: Omit<Parameters<Tx['putMessage']>[0], 'id' | 'threadId' | 'runId'>): void {
-    const id = this.#id();
-    this.#messageId = null;
-    const { id: runId, threadId } = this.#ctx.run;
-    this.#write((t) => t.putMessage({ ...m, id, threadId, runId }));
-  }
-  #id(): string {
-    return (this.#messageId ??= this.#p.newId('msg'));
+  /** The id of the n-th message of the present answer. */
+  #id(n: number): string {
+    return (this.#ids[n] ??= this.#p.newId('msg'));
   }
   #tell(block: OpenBlock): void {
     const { threadId } = this.#ctx.run;
     const text = block.text.slice(block.told);
     block.told = block.text.length;
     if (text === '') return;
-    this.#p.deltas()?.push({ threadId, messageId: this.#id(), blockIndex: this.#settled.length, text });
+    const at = Math.max(0, this.#parts.length - 1);
+    const blockIndex = this.#parts[at]?.blocks.length ?? 0;
+    this.#p.deltas()?.push({ threadId, messageId: this.#id(at), blockIndex, text });
   }
   /**
-   * The blocks that a finished text makes. Cleaning can make it longer, so it is cut afterwards, and what is told now
-   * is the same as what the message holds in the end.
+   * Puts a finished text behind what is there, as blocks. Cleaning can make it longer, so it is cut afterwards, and
+   * what is told now is the same as what the messages hold in the end. A new message begins before one is too large.
    */
-  #settle(text: string): MessageBlock[] {
+  #settle(text: string): { messageId: string; blockIndex: number; block: MessageBlock }[] {
     if (text.trim() === '') return [];
     const clean = this.#p.redactor().redact(text, 'store').text;
-    const blocks = pieces(clean, BLOCK).map((t): MessageBlock => ({ type: 'text', text: t }));
-    this.#settled = [...this.#settled, ...blocks];
-    return blocks;
+    return pieces(clean, BLOCK).map((piece) => {
+      const block: MessageBlock = { type: 'text', text: piece };
+      const bytes = sizeOf(block);
+      let part = this.#parts.at(-1);
+      if (part === undefined || part.bytes + bytes > MESSAGE_BYTES)
+        this.#parts.push((part = { id: this.#id(this.#parts.length), blocks: [], bytes: 0 }));
+      part.blocks.push(block);
+      part.bytes += bytes;
+      return { messageId: part.id, blockIndex: part.blocks.length - 1, block };
+    });
   }
 
   /** What was said before a stop is still written while the run ends; nothing is once another worker has it. */

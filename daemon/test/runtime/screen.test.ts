@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
 import { until } from '../support/engine-start.ts';
 import { calls, loopLab, says } from '../support/loop-lab.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 
 interface Shown {
@@ -35,6 +36,67 @@ test('screen: long and blank texts: what is told block by block is what the mess
   // Lines are left whole, and the pieces that came first name the block they became a part of.
   assert.ok(texts.slice(1, -1).every((s) => s.endsWith('\n')));
   assert.deepEqual([...new Set(x.deltas.map((d) => d.blockIndex))], [0, 1]);
+});
+
+const bytesOf = (blocks: readonly MessageBlock[]): number => Buffer.byteLength(JSON.stringify(blocks));
+const written = (x: Awaited<ReturnType<typeof loopLab>>) =>
+  x
+    .events('message.created')
+    .flatMap((e) => (e as Shown).message ?? [])
+    .filter((m) => m.role === 'bot');
+
+test('screen: an answer over 1 MB becomes several messages, cut between blocks, each under the limit', async (t) => {
+  // Two bytes a character once it is JSON, and most of it in many blocks of one answer.
+  const line = 'a "quoted" line\n';
+  const texts = Array.from({ length: 9 }, (_, i) => `part ${i}\n${line.repeat(9_500)}`);
+  const long: Turn = { events: [...texts.map((text) => ({ text })), { stop: 'end' }] };
+  const x = await loopLab(t, [long]);
+  const thread = x.thread();
+  const run = await x.ask(thread, 'tell me everything');
+  assert.equal(x.run(run).state, 'succeeded', x.f.lines.slice(-6).join(''));
+  const messages = written(x);
+  assert.ok(messages.length >= 2, `${messages.length}`);
+  for (const m of messages) assert.ok(bytesOf(m.blocks) <= 1_000_000, `${bytesOf(m.blocks)}`);
+  assert.ok(messages.slice(0, -1).every((m) => bytesOf(m.blocks) > 700_000));
+  // What was told on the way is what the messages hold, block for block.
+  assert.deepEqual(
+    x.events('message.block').map((e) => [e['messageId'], e['blockIndex'], e['block']]),
+    messages.flatMap((m) => m.blocks.map((b, i) => [m.id, i, b])),
+  );
+  assert.deepEqual(
+    [...new Set(x.deltas.map((d) => d.messageId))],
+    messages.map((m) => m.id),
+  );
+  assert.equal(
+    messages.flatMap((m) => m.blocks.map((b) => (b.type === 'text' ? b.text : ''))).join(''),
+    texts.join(''),
+  );
+  // For the model it stays the one answer that it was.
+  const [step, ...more] = await x.modelSteps(run);
+  assert.equal(step?.output?.content.length, texts.length);
+  assert.equal(more.length, 0);
+});
+
+test('screen: a crash before such an answer is written: it is written once, under the ids that were told', async (t) => {
+  const line = 'a "quoted" line\n';
+  const texts = Array.from({ length: 9 }, (_, i) => `part ${i}\n${line.repeat(9_500)}`);
+  const long: Turn = { events: [...texts.map((text) => ({ text })), { stop: 'end' }] };
+  const x = await loopLab(t, [long]);
+  const thread = x.thread();
+  const run = x.say(thread, 'tell me everything');
+  // The step has the whole answer, and nobody has written a message yet.
+  await until('all of it was told', () => x.events('message.block').length === texts.length * 2);
+  const early = written(x).length;
+  await x.crash();
+  await x.settled(run);
+  assert.equal(x.run(run).state, 'succeeded', x.f.lines.slice(-6).join(''));
+  const messages = written(x);
+  const told = new Set(x.events('message.block').map((e) => e['messageId'] as string));
+  assert.deepEqual([...told].toSorted(), messages.map((m) => m.id).toSorted(), `${early}`);
+  assert.equal(
+    messages.flatMap((m) => m.blocks.map((b) => (b.type === 'text' ? b.text : ''))).join(''),
+    texts.join(''),
+  );
 });
 
 test('background.silent: a run that nobody watches says nothing, and ends with nothing to do unless it made a card', async (t) => {
