@@ -1334,6 +1334,87 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       }
     },
+    "vault_items": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["login", "card", "identity", "bank", "wifi", "code", "licence", "key", "recovery", "note", "address", "membership"],
+          "mark": "metadata"
+        },
+        "title": { "type": "text", "mark": "content" },
+        "title_by": { "type": "text", "values": ["code", "model", "owner"], "mark": "metadata" },
+        "person": { "type": "text", "optional": true, "mark": "content" },
+        "places": { "type": "json", "mark": "content" },
+        "bots": { "type": "json", "mark": "metadata" },
+        "hint": { "type": "json", "mark": "content" },
+        "plain": { "type": "json", "mark": "content" },
+        "version": { "type": "integer", "mark": "metadata" },
+        "choice": { "type": "text", "values": ["always", "ask", "never"], "mark": "metadata" },
+        "choice_body": { "type": "text", "optional": true, "mark": "metadata" },
+        "choice_key_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "choice_signature": { "type": "text", "optional": true, "mark": "metadata" },
+        "card_limit": { "type": "json", "optional": true, "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["in_force", "provisional", "pending_same", "removed"],
+          "mark": "metadata"
+        },
+        "origin": {
+          "type": "text",
+          "values": ["owner", "sheet", "import", "scan", "received", "caught"],
+          "mark": "metadata"
+        },
+        "seen_by": { "type": "json", "optional": true, "mark": "metadata" },
+        "readable": { "type": "json", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "updated_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "vault_versions": {
+      "columns": {
+        "item_id": { "type": "text", "mark": "metadata" },
+        "version": { "type": "integer", "mark": "metadata" },
+        "envelope": { "type": "json", "mark": "content" },
+        "host_wrap": { "type": "json", "optional": true, "mark": "content" },
+        "blob": { "type": "text", "optional": true, "mark": "content" },
+        "fields": { "type": "json", "mark": "metadata" },
+        "hint": { "type": "json", "mark": "content" },
+        "plain": { "type": "json", "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["item_id", "version"]
+    },
+    "vault_takes": {
+      "columns": {
+        "source": { "type": "text", "mark": "metadata" },
+        "item_id": { "type": "text", "mark": "metadata" },
+        "version": { "type": "integer", "mark": "metadata" },
+        "how": { "type": "text", "values": ["new", "version", "same", "pending"], "mark": "metadata" },
+        "said": { "type": "text", "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["source", "item_id"]
+    },
+    "vault_kept": {
+      "columns": {
+        "source": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      }
+    },
+    "vault_files": {
+      "columns": {
+        "source": { "type": "text", "mark": "metadata" },
+        "item_id": { "type": "text", "mark": "metadata" },
+        "path": { "type": "text", "mark": "metadata" },
+        "stand_in": { "type": "text", "mark": "content" },
+        "kept": { "type": "json", "optional": true, "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["source", "item_id"]
+    },
     "model_choices": {
       "columns": {
         "scope_kind": { "type": "text", "values": ["message", "thread", "everyone"], "mark": "metadata" },

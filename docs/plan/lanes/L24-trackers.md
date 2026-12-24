@@ -4,9 +4,9 @@
 |---|---|
 | Phase | 3 |
 | Size | M |
-| Needs | L11, L13b, L19b, L20b, L21 |
-| Unblocks | L25b |
-| Branch | `lane/L24-trackers` |
+| Needs | L07, L11, L12, L45a |
+| Unblocks | L93, L91c, L43a, L41a, L46a, L51a, L90b, L25c |
+| Branch | `lane/L24-tracker-rows` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
@@ -15,9 +15,37 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 The bots keep track of things in typed tables the owner can see, correct and undo. Three come ready to use: an investor
 pipeline that stays current from mail and calendar and says when an investor asks for something, trips built from
 booking mail with reminders for the rental car, and the company's figures, which a bot quotes only when the owner
-approved them. Each value shows where it came from.
+approved them. Each value shows where it came from. A row he says in a chat is his, a list he already keeps is taken
+from its file by code, and nothing here has a form.
+
+## One design, two lanes
+
+This text is the design of trackers as a whole. It is built by two lanes, each gated, audited and merged alone
+(R-508): L24 builds the rows, and L93 (`lanes/L93-trackers-that-fill.md`) builds the three trackers that fill
+themselves, from the rules of this text that the table gives it. The rows, the tool and Undo need nothing of mail,
+calendar or sending, and seven lanes wait for them; what fills the three needs all of those.
+
+| Lane | Needs | Behaviour rules | Tests | Gate |
+|---|---|---|---|---|
+| L24, rows | L07, L11, L12, L45a | 1 to 12, 29, 30, 33 to 44 | `schema.*`, `records.*`, `origin.*`, `rights.table`, `evidence.fields`, `protected.proposal`, `answers.*`, `said.owner`, `private.tracker`, `template.fits`, `fill.*`, `templates.no_empty`, `trigger.rows`, `daemon.trackers`, K21 | The rows "Gate" gives to L24 |
+| L93, the three that fill themselves | L24, L13b, L19b, L20b, L21 | 13 to 28, 31, 32 | the rest | the rest |
+
+## What is there already
+
+Read on `build/next` at `8cb0fa9e`. Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| Nothing of trackers is built: no table, tool or route | `daemon/src/` | Both lanes start from the contracts |
+| L11 is merged, with the proposal kinds and their appliers | `daemon/src/bots/proposals.ts` (`ProposalApplier`) | `tracker_field` registers its applier there. The schema file is a file of `home/`, so an edit on disk is a `home_edit` proposal (rule 8) |
+| What code answers before a model has one seam with an order, and 200 ms for each answer | `daemon/src/runtime/turn-handlers.ts` (`registerTurnHandler(name, order, handler)`) | L91c's capture registers there at 30 (R-509) and writes through rule 38. This lane registers no handler |
+| `send_card` and the registry of file previews are built | `daemon/src/tools/` | The cards `table`, `trip` and `proposal` go through them |
+| L12 is in work and not merged | its branch | `Purger` is taken from its "Interfaces"; L24 opens after its merge |
+| L13b, L19b, L20b and L21 are not built | `PROGRESS.md` | Only L93 waits for them |
 
 ## Read first
+
+- `08-rulings.md` R-508 to R-511 (section 30); R-454 and R-507 for what the rows of rules 38 to 44 serve
 
 - `02-architecture.md` sections 5 (labels), 7.6, 8; `03-decisions.md` entries D09, D12, D24
 - `01-product.md` scenarios S1 (steps 4, 10 and 11), S3 and S4
@@ -36,7 +64,9 @@ approved them. Each value shows where it came from.
 ## In scope
 
 - `collections`, `records`, `record_history`; schema files, field types, views; the tracker routes and undo.
-- The `tracker` tool: query, upsert, remove, define. The rows behind L19b's `tracker` trigger.
+- The `tracker` tool: query, upsert, remove, define, fill. The rows behind L19b's `tracker` trigger.
+- A row from the owner's own sentence, a private tracker, a template that is taken when it fits, and rows from a file
+  or a pasted list (rules 38 to 44).
 - Evidence for each revision and each protected field; `tracker_field` proposals.
 - Extraction as a code step: one model call without tools, a schema check, code checks, then the write.
 - The three templates of R-054, and automations, all created switched off: booking mail, pipeline, Friday review,
@@ -69,6 +99,9 @@ views:
 writers: [fundraising]       # bot slugs that may change rows
 # trips.yaml only: booking_domains: [airline.example]   registrable domains, edited by the owner
 owner_only: [status, as_of]  # fields no tool can write in any run: only a route called from a device (rule 34)
+private: true                # rule 39; set at the making, cleared by the owner only
+# in a template under recipes/trackers/ only: when: [paid, spent, bought]   rule 40
+# a field may carry also: [Company, Firma]: other names of its column in a file (rule 43)
 ```
 
 | Field type | JSON value |
@@ -88,21 +121,24 @@ owner_only: [status, as_of]  # fields no tool can write in any run: only a route
 | `query` | `collection: string`, `where?: Condition[]`, `sort?: {field, dir}[]`, `fields?: string[]`, `includeDraft?: boolean (false)`, `limit?: integer 1..100 (25)`, `after?: string` | `{records: TrackerRecord[], total, draftsLeftOut, next?}` | read |
 | `upsert` | `collection: string`, `key: object`, `values: object`, `source?: string` (a reference that a result of this run returned); or `extractor: 'booking' \| 'pipeline'`, `source: string` | `{records: {id, rev, change}[], proposals: string[], empty: string[]}` | internal_write |
 | `remove` | `collection: string`, `recordId: string`, `reason: string` | `{ok}` | internal_write |
-| `define` | `collection: string`, `fields: FieldDef[]`, `key: string[]`, `protected?: string[]`, `views?: ViewDef[]` | `{state: 'in_force' \| 'pending'}` | internal_write |
+| `define` | `collection: string`, `fields: FieldDef[]`, `key: string[]`, `protected?: string[]`, `views?: ViewDef[]` | `{state: 'in_force' \| 'pending', template?: string}` | internal_write |
+| `fill` | `collection: string`, `source: string` (a file or pasted text of this run), `columns: {[column: string]: string}` (column to field) | `{written, changed, leftOut, emptied, proposals: string[], undo: string}` | internal_write |
 
 ```ts
 interface Condition { field: string; value?: JsonValue;
   op: 'eq' | 'ne' | 'lt' | 'lte' | 'gt' | 'gte' | 'contains' | 'in' | 'empty' | 'not_empty' }
 interface TrackerRecord { id: string; collection: string; data: JsonObject; rev: number; origin: Origin;
   updatedAt: number; quote?: string }                                       // quote: rule 18
-interface Evidence { kind: 'mail' | 'event' | 'slack' | 'text' | 'web' | 'send' | 'owner' | 'errand'; ref: string;
+interface Evidence { kind: 'mail' | 'event' | 'slack' | 'text' | 'web' | 'send' | 'owner' | 'errand' | 'file'
+    | 'picture' | 'connection'; ref: string;       // owner: the id of his message; file: the blob and the line
   senderDomain?: string; digest: string; observedAt: number; field?: string }   // field: set for a protected field
 interface SourceItem { kind: 'mail' | 'event'; ref: string; senderDomain?: string; authenticated: boolean; at: number;
   text: string; labels: Labels }                                            // masked text
 interface Extractor<T> { name: string; schema: JSONSchema; writes: { collection: string; fields: string[] }[];
   validate(raw: T, item: SourceItem): { ok: T; empty: string[] } | { reject: string } }
 function writeRecord(t: Tx, w: { space: string; collection: string; key: JsonObject; values: JsonObject; rev?: number;
-  origin: Origin; labels: Labels; evidence: Evidence[]; runId?: string }): WriteResult;   // the only writer of records
+  origin: Origin; labels: Labels; evidence: Evidence[]; runId?: string;
+  said?: string }): WriteResult;       // the only writer of records. said: the owner's own message, rule 38
 interface Claim { recordId: string; rev: number; metric: string; period: string; value: number | string; unit: string;
   asOf: string }                                                            // kept in drafts.claims
 interface MetricClaims {                                                    // L13a at drafting and edit, L13b at dispatch
@@ -158,8 +194,8 @@ hours?, status}[], gaps: {date, problem}[]}`, built by code from `send_card.trip
 | 4 | Row, `record_history` row and the `record.changed` event, which carries ids and no values, are written in one transaction. Every write raises `rev`. An owner edit or undo made against an old `rev` is `conflict`, and the answer holds the current row. |
 | 5 | `remove` sets `deleted_at`. A run that removes more rows than the bulk-delete limit of contracts section 11 gets a floor prompt. |
 | 6 | **Undo** restores the previous revision as a new revision with origin `owner`, brings back a removed row and marks the undone one in `undone_by`. The history shows both. |
-| 7 | **Rights.** A bot sees the trackers of its run's space; others are `not_found`. It writes only when `writers` lists it and its mode is not `read_only`; otherwise `policy_blocked`. A permitted row write never asks. |
-| 8 | A bot's `define` of a new slug takes effect at once with that bot as the only writer. On an existing tracker, new fields and views take effect at once. Removing or retyping a field, changing `options`, `key`, `protected` or `writers`, and any edit on disk are pending until the owner confirms. |
+| 7 | **Rights.** A bot sees the trackers of its run's space that are not private to others (rule 39); others are `not_found`. It writes only when `writers` lists it and its mode is not `read_only`; otherwise `policy_blocked`. A permitted row write never asks. |
+| 8 | A bot's `define` of a new slug takes effect at once with that bot as the only writer, after rule 40 has looked for a template. On an existing tracker, new fields and views take effect at once. Removing or retyping a field, changing `options`, `key`, `protected` or `writers`, and any edit on disk are pending until the owner confirms. |
 
 ### Origin, evidence and proposals
 
@@ -230,6 +266,18 @@ hours?, status}[], gaps: {date, problem}[]}`, built by code from `send_card.trip
 | 36 | **Finding and pairing.** `find` is code: the words of a label against `topic`, `asked_as` and the text. `paired` answers only when the owner signed that answer for that same question before; `pair` is called by L46 when an errand's sheet is signed and by nothing else. |
 | 37 | **Age and sensitivity.** An answer older than 180 days is offered with its date and is shown again before use. Health, money, identity numbers, home addresses and other people's details are `sensitive` (R-025), and the owner can mark any row. |
 
+### His own words, a private tracker, a template, a file (R-510, R-511)
+
+| Rule | |
+|---|---|
+| 38 | **A row he says is his.** A row that L91c's capture or a correction writes from the owner's own message has origin `owner` and his device as the actor, in whichever thread of the space he said it. `writers` names bots and is not asked. `writeRecord` takes `said`, the id of that message, and checks in its own transaction that the message is the owner's own, typed or spoken, of that space (L05's test for his own words); any other caller that passes `said` gets `policy_blocked`. No tool operation has the parameter. |
+| 39 | **A private tracker.** With `private: true` only the bots in `writers` and the primary bot see the tracker; for every other bot it is `not_found` in `query`, in the list of trackers and in a trigger's input. Its rows are sensitive for L12's rule and private on Today (R-454, point 7). A bot's `define` may set the mark and never clears it. |
+| 40 | **A template that fits is taken.** A file under `recipes/trackers/` may carry `when`, the words that say what it is for, and capture patterns. Before a `define` of a new slug takes effect, code asks whether the `when` of a template that is not yet a tracker of the space stands in the sentence that caused the call, and whether a tracker made from a template already covers it. A template that fits gives the fields, key, protected list and patterns, and the model's own schema is dropped; a tracker that covers it answers `conflict` with its slug, and the bot writes the row there. So there is one tracker for trips, one for the pipeline and one for what he paid. L43a's three files ship in this folder. |
+| 41 | **Filled from a file or a pasted list.** `fill` takes a sheet, a CSV or pasted lines of this run, and a map from column to field. Code reads the file through L45a's reader, checks every value by its field's type, and writes all rows in one transaction as one change with one Undo. The model sees the header and at most 3 rows and copies no value: what is written is what code read. A row whose key exists changes only the fields the file gives. The evidence is the file and the row's line. A value that fails its type leaves that field empty and is counted in `emptied`; a key that fails leaves the row out, counted in `leftOut`. More than 2,000 rows is `invalid_argument` and writes nothing. |
+| 42 | **What a file may change.** Rows from a file carry the file's labels (L48). In a new row every field is filled, protected ones too, when the file is one the owner attached to the message that asked for it: giving it is his acceptance. A value the owner wrote before is never replaced (rule 12): all such changes of one `fill` are one `proposal` card, each to tick, with "Take all" and "Take none". A file that came by mail or from a page fills no protected field. |
+| 43 | **No question for a column code can match.** A column whose header equals a field's name or one of its `also` names, case and spaces ignored, is mapped by code. The model maps only the columns left, in the turn that is running anyway, and an unmapped column is named in the answer. The answer is one line: "38 rows into Pipeline from the file. 2 left out, 3 would change what you wrote. Undo". |
+| 44 | **No tracker without rows.** A template makes no collection before its first row. The list of trackers holds only those with a row, or with an automation that is on. A tracker that capture made and whose only row is undone goes with that Undo. |
+
 ## Files
 
 ```
@@ -263,11 +311,20 @@ daemon/test/trackers/   evals/test/{journey-s3,journey-s4}/   security/corpus/bo
 | `trigger.rows`, `records.purge` | integration | A missed firing; the next one hands over the current rows. A canary purged from a row is in no revision |
 | `journey.S3`, `journey.S4` | journey | The acceptance checks of S3 and S4 |
 | `daemon.trackers` | integration, macOS | The built daemon starts; an owner edit through `POST /trackers/{space}/{slug}/records` shows in the tracker's `GET` and in the history |
+| `records.remove_bulk`, `records.crash` | integration | Rule 5: one more removal than the limit of contracts section 11 raises the floor prompt and removes nothing before the answer. Rule 30: a kill at each step leaves row and history together or neither; a run over budget names the item it left |
+| `said.owner` | integration | Rule 38: his own sentence in the thread of a bot that is no writer makes a row of origin `owner`; the same words pasted, forwarded, in a bot's message, in a tool call and from the other space are `policy_blocked` and write nothing |
+| `private.tracker` | integration | Rule 39: the writer and the primary bot read it; a third bot gets `not_found` from `query`, the list and a trigger; a `define` that clears the mark is pending; its rows are private on Today |
+| `template.fits` | integration | Rule 40: "paid the plumber 240" makes `money-transactions` from its template and no tracker of the model's own; a second payment sentence after that answers `conflict` and writes into it; a sentence no template fits keeps the model's schema; the trips and the pipeline are never doubled |
+| `fill.file`, `fill.checks`, `fill.owner_values` | integration | Rules 41 to 43: 200 rows from a sheet and from pasted lines are one change and one Undo, with one model request that saw 3 rows; the obedient model's wrong number changes nothing, since code copies; a wrong type, a missing key and 2,001 rows; headers that match by name and by `also` cost no model request at all; three values he wrote stay and stand on one card; a file from a mail fills no protected field |
+| `templates.no_empty` | integration | Rule 44: a clean install lists no tracker; Undo of the only row removes the tracker capture made |
+| `pipeline.friday`, `trips.gaps`, `answers.age` | integration | Rule 22: the Friday table from seeded rows and history, with no model call. Rule 27: a night without lodging, a landing after the desk's hours and an overlap, one draft to the company and nothing bought. Rule 37: an answer of 181 days is offered with its date and shown again before use |
 | `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K21, K24, K29 and K30. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ## Gate
 
 Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected branch) for S1, S3, S4 and `cost.day`.
+L24 passes on its own tests in `pnpm test:area trackers`, on `answers.owner_only`, on the `query` time, on
+`fill.file` with 0 values written that the file does not hold, and on `pnpm check`. Every other row is L93's.
 
 | Command or check | Passes when |
 |---|---|
@@ -280,6 +337,15 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
 | `cost.day`, share "Automations" with L19a to L22 | At most 0.06 dollars |
 | Idle hour with all automations on; `query` over 10,000 rows | Zero model calls; under 100 ms |
 | Live, with the owner | One real booking becomes a correct trip; the pipeline is compared with the owner's own list |
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| Nothing for this lane | | |
+| The list of investors he keeps today, as any sheet or pasted list | When he wants the pipeline; at the latest at L93's live gate | The pipeline starts empty and grows from mail and meetings |
+| One real booking mail in his own account | L93's live gate | The gate stays on invented mail |
+| His approval of each company figure a bot may quote | When a bot first wants to quote one | The bot sends a question card and quotes none |
 
 ## Security requirements
 
@@ -301,6 +367,10 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
    Both are proposals.
 5. Write a wrong figure in words, in another unit and in a table, and look for a draft that a grant still sends.
 6. Let two automations write to each other's trackers. Budgets must stop the loop.
+7. Pass `said` from a tool, a pasted sentence and a child run. Read a private tracker as a third bot, through a view,
+   a trigger and a find.
+8. Give `fill` a file whose cells hold orders, a formula and a number the header row contradicts; look for a value
+   in a row that the file does not hold.
 
 ## Defaults for open points
 
