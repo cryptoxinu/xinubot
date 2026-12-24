@@ -5,6 +5,9 @@ import XCTest
 class DemoCase: XCTestCase {
   let app = XCUIApplication()
   static let patience: TimeInterval = 20
+  static let largeText = [
+    "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM",
+  ]
   static let largestText = [
     "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
   ]

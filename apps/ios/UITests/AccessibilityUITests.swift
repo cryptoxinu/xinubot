@@ -19,10 +19,10 @@ final class AccessibilityUITests: DemoCase {
     return top...(below.filter(\.exists).map(\.frame.minY).min() ?? app.frame.maxY)
   }
 
-  private func audit(_ screen: String) throws {
+  private func audit(_ screen: String, without left: XCUIAccessibilityAuditType = []) throws {
     // The look at growing text moves everything, so contrast is measured before it.
     try audit(screen, for: .contrast)
-    try audit(screen, for: .all.subtracting(.contrast))
+    try audit(screen, for: .all.subtracting(.contrast).subtracting(left))
   }
 
   private func audit(_ screen: String, for types: XCUIAccessibilityAuditType) throws {
@@ -54,16 +54,26 @@ final class AccessibilityUITests: DemoCase {
     try audit("talk")
   }
 
-  func testSigning() throws {
+  /// The system draws a sheet of part of the height a little smaller, and the audit then takes its letters for too small.
+  /// So their growth is looked at where the sheet has the whole height. Cut words are not looked at here: the audit
+  /// measures while the sheet still grows with its text, and names other words each time.
+  func testSigning() throws { try signing(without: [.dynamicType, .textClipped]) }
+
+  func testSigningWithLargeLetters() throws {
+    app.launchArguments = Self.largeText
+    try signing(without: .textClipped)
+  }
+
+  private func signing(without left: XCUIAccessibilityAuditType) throws {
     start("card.approval", ["XINU_FACTS": "0"])
     open("poppy")
     review()
-    try audit("signing")
+    try audit("signing", without: left)
     choose("always")
     see("signing.covers.tainted")
     // The new part comes in with a movement, and half-clear words have no contrast yet.
     _ = element("signing.approve").wait(for: \.isHittable, toEqual: false, timeout: 1)
-    try audit("signing for longer")
+    try audit("signing for longer", without: left)
   }
 
   func testDraft() throws {

@@ -11,11 +11,12 @@ import XinuSync
 struct Composer: View {
   @Bindable var model: ThreadModel
   let botName: String
+  /// How much of the screen the system keeps at the bottom: the home bar, or the keyboard. The screen measures it: from
+  /// here it would depend on the very gap that is made of it.
+  let kept: CGFloat
   let openThread: (ThreadId) -> Void
   let didSend: () -> Void
   @State private var isFocused = false
-  /// How much of the screen the system keeps at the bottom: the home bar, or the keyboard.
-  @State private var kept: CGFloat = 0
   @State private var sent = 0
   @State private var picksPhotos = false
   @State private var picksFiles = false
@@ -45,11 +46,6 @@ struct Composer: View {
     .padding(.bottom, gap)
     .frame(maxWidth: Size.column + 2 * Space.xl)
     .frame(maxWidth: .infinity)
-    .background {
-      GeometryReader { place in
-        Color.clear.onChange(of: place.safeAreaInsets.bottom, initial: true) { kept = $1 }
-      }
-    }
     .photosPicker(
       isPresented: $picksPhotos, selection: $photos, maxSelectionCount: 10, matching: .images
     )

@@ -21,6 +21,7 @@ public struct ThreadScreen: View {
   @State private var follows = true
   @State private var scroll = ScrollPhase.idle
   @State private var place = KeptPlace()
+  @State private var kept: CGFloat = 0
   @State private var position = ScrollPosition(edge: .bottom)
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dismiss) private var dismiss
@@ -53,9 +54,10 @@ public struct ThreadScreen: View {
         .padding(.bottom, Space.s)
       }
       .safeAreaBar(edge: .bottom, spacing: 0) {
-        Composer(model: model, botName: bot.name, openThread: openThread) { toEnd() }
+        Composer(model: model, botName: bot.name, kept: kept, openThread: openThread) { toEnd() }
       }
       .background(Tint.canvas)
+      .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.bottom) { kept = $0 }
       .task { await model.follow() }
       .task(id: ReadKey(seq: model.content.lastSeq, isAtEnd: isAtEnd, phase: scenePhase)) {
         guard isAtEnd, scenePhase == .active else { return }
