@@ -49,9 +49,11 @@ export class CallLimits {
     this.#ms = ms;
   }
 
-  /** Between the look at the signal and the time and the start of `work` there is no pause (rule 19). */
-  async run<T>(work: (signal: AbortSignal) => Promise<T>, also?: AbortSignal): Promise<T> {
-    const given = also === undefined ? this.#stop : AbortSignal.any([this.#stop, also]);
+  /**
+   * Between the look at the signal and the time and the start of `work` there is no pause (rule 19). `given` stands in
+   * place of the signal of the run.
+   */
+  async run<T>(work: (signal: AbortSignal) => Promise<T>, given = this.#stop): Promise<T> {
     const signal = AbortSignal.any([given, this.#over.signal]);
     const late = (): XinuError => new XinuError('timeout', `it took longer than ${this.#ms / 1000} seconds`);
     if (given.aborted) throw new NeverBegun(null);

@@ -410,8 +410,10 @@ export class Executor implements ToolExecutor {
     const outside = ready.effect === 'external_effect';
     let ran: Outcome | null = null;
     try {
-      const a = await at.ctx.effects.dispatch(actionId, async (key, signal, { target }, payload) => {
+      const a = await at.ctx.effects.dispatch(actionId, async (key, given, { target }, payload) => {
         const effect = outside ? { key, approved: { target, payload } } : {};
+        // The signal of the engine leaves what goes outside the time to end. The rest hears of a stop at once.
+        const signal = outside ? given : AbortSignal.any([given, at.ctx.signal]);
         ran = await this.#attempt(at, ready, { signal, effect });
         this.#parkEarly(at, ready.op, ran);
         if (ran.receipt !== undefined) return ran.receipt;
