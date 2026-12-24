@@ -47,11 +47,13 @@ jobs:
             echo "$name=$changed" | tee -a "$GITHUB_OUTPUT"
           }
           look daemon daemon proto tools
-          look host apps/mac apps/shared proto
+          # A changed contract alone is tried in the shared packages; the pull request builds both apps with it.
+          others=(apps/shared ':(exclude)apps/shared/Packages/XinuProtocol')
+          look host apps/mac "${others[@]}"
           look shared apps/shared proto
-          look phone apps/ios apps/shared proto
+          look phone apps/ios "${others[@]}"
           if [ -e apps/mac-client/project.yml ]; then
-            look mac_client apps/mac-client apps/shared proto
+            look mac_client apps/mac-client "${others[@]}"
           else
             echo 'mac_client=false' | tee -a "$GITHUB_OUTPUT"
           fi
@@ -90,10 +92,11 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm test --part "$PART"
 
+  # Needs no Xcode, and there are far more machines of this kind. The pull request runs it on the newer system too.
   daemon:
     needs: [changes, static, test]
     if: needs.changes.outputs.daemon == 'true'
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
