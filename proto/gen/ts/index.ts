@@ -851,6 +851,7 @@ export interface RecordChanged {
 
 export interface PausedOrResumed {
   by: string;
+  nextExpectedAt?: Millis;
 }
 
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */

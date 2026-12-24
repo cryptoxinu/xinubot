@@ -22,7 +22,7 @@ export function runOf(r: Row): Run {
     ...(some(r, {
       ...{ parentId: 'parent_id', automation: 'automation', occurrenceId: 'occurrence_id' },
       ...{ stateReason: 'state_reason', waitRef: 'wait_ref', waitUntil: 'wait_until' },
-      deadlineAt: 'deadline_at',
+      ...{ deadlineAt: 'deadline_at', leg: 'leg' },
     }) as Partial<Run>),
     ...(r['needs'] === null ? {} : { needs: r['needs'] as Needs }),
     ...{ id: String(r['id']), rootId: String(r['root_id']), threadId: String(r['thread_id']) },
@@ -31,6 +31,7 @@ export function runOf(r: Row): Run {
     ...{ model: String(r['model']), lane: r['lane'] as Run['lane'] },
     ...{ budgetMicro: Number(r['budget_micro']), spentMicro: Number(r['spent_micro']) },
     ...{ generation: Number(r['generation']), recoveries: Number(r['recoveries']) },
+    stepLimit: Number(r['step_limit']),
     ...{ inputSeq: Number(r['input_seq']), createdAt: Number(r['created_at']) },
   };
 }
@@ -74,6 +75,7 @@ export const actionsWhere = (r: Reader, where: string, p: readonly (string | num
 export const runsWhere = (r: Reader, where: string, p: readonly (string | number)[] = []): Run[] =>
   r.prepare(`SELECT * FROM runs WHERE ${where} ORDER BY id`).all(p).map(runOf);
 
+export const EXPECTED_BACK = 'expected_back_at';
 export function meta(r: Reader, key: string): string | null {
   const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([key]);
   return row === undefined ? null : String(row['value']);
@@ -81,4 +83,14 @@ export function meta(r: Reader, key: string): string | null {
 export const epochOf = (r: Reader): number => Number(meta(r, 'epoch'));
 export const isPaused = (r: Reader): boolean => meta(r, 'paused') !== '0';
 
+/**
+ * When the Mac is expected back after the pause that stands: what devices get as `nextExpectedAt` until then (R-332).
+ * Null without one, and once it is over.
+ */
+export function expectedBackAt(r: Reader, now: number): number | null {
+  const at = Number(meta(r, EXPECTED_BACK) ?? 0);
+  return at > now && isPaused(r) ? at : null;
+}
+
+/** A purge took the content of this action and left a marker. */
 export const isBlanked = (a: Action): boolean => 'purged' in a.target;

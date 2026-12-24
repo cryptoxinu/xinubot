@@ -31,6 +31,7 @@ import type {
 } from './types.ts';
 
 export { actionContent } from './freeze.ts';
+export { expectedBackAt } from './rows.ts';
 export { onActionState, onArchive, registerDesktopTarget, registerEffect } from './registry.ts';
 export { registerSystemJob, setAutomationGate } from './registry.ts';
 export * from './types.ts';

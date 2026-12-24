@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
 import { STOP_WORDS } from '@xinu/proto/stop-words';
+import { expectedBackAt } from '../../src/engine/module.ts';
 import { stopWordIn } from '../../src/engine/stop-words.ts';
 import {
   type EngineTest,
@@ -111,6 +112,79 @@ test('pause.barrier', async (t) => {
       x.audit.entries.map((e) => e.kind),
       ['pause', 'resume'],
     );
+  });
+});
+
+test('pause.expected_back', async (t) => {
+  const MINUTE = 60_000;
+  const back = (x: EngineTest): number | null => x.store.readTx((r) => expectedBackAt(r, x.clock.now()));
+  const paused = async (x: EngineTest, at?: number): Promise<void> => {
+    const ended = x.e.pause(DEVICE, at);
+    await x.clock.advance(2000);
+    await ended;
+  };
+
+  await t.test('told with the pause, kept over a restart, gone with the resume', async (t) => {
+    const x = await engineStart(t);
+    const at = x.clock.now() + 10 * MINUTE;
+    assert.equal(back(x), null);
+    await paused(x, at);
+    assert.equal(back(x), at);
+    assert.deepEqual(x.events('system.paused'), [{ by: DEVICE, nextExpectedAt: at }]);
+    assert.deepEqual(x.audit.entries.at(-1), { kind: 'pause', body: { by: DEVICE, expectedBackAt: at } });
+    await x.crash();
+    assert.equal(back(x), at);
+    await x.e.resume(DEVICE);
+    assert.equal(back(x), null);
+    // The next pause says nothing of the time of the last one.
+    await paused(x);
+    assert.equal(back(x), null);
+    assert.deepEqual(x.events('system.paused').at(-1), { by: DEVICE });
+    assert.deepEqual(x.events('system.resumed'), [{ by: DEVICE }]);
+  });
+  await t.test('while it is paused already', async (t) => {
+    const x = await engineStart(t);
+    await paused(x);
+    const first = x.clock.now() + 10 * MINUTE;
+    await paused(x, first);
+    // The same again, and one without a time, as a repeat is: neither changes anything.
+    await paused(x, first);
+    await paused(x);
+    assert.equal(back(x), first);
+    await paused(x, first + MINUTE);
+    assert.equal(back(x), first + MINUTE);
+    assert.deepEqual(x.events('system.paused'), [
+      ...[{ by: DEVICE }, { by: DEVICE, nextExpectedAt: first }],
+      { by: DEVICE, nextExpectedAt: first + MINUTE },
+    ]);
+  });
+  await t.test('a time that is over is no longer given out', async (t) => {
+    const x = await engineStart(t);
+    await paused(x, x.clock.now() + MINUTE);
+    await x.clock.advance(MINUTE);
+    assert.equal(back(x), null);
+  });
+  await t.test('a time that is no use does not stand in the way of the pause', async (t) => {
+    for (const at of [0, -1, 1.5 + 2 ** 41, NaN, Infinity]) {
+      const x = await engineStart(t);
+      await paused(x, at);
+      assert.deepEqual([x.e.barrier, back(x)], [true, null]);
+      assert.deepEqual(x.events('system.paused'), [{ by: DEVICE }]);
+    }
+  });
+  await t.test('it commits with the operation that asked for it', async (t) => {
+    const x = await engineStart(t);
+    const at = x.clock.now() + 10 * MINUTE;
+    const both = (): void =>
+      x.tx((tx) => {
+        x.e.pauseSwitch.write(tx, true, DEVICE, at);
+        throw new Error('on purpose');
+      });
+    assert.throws(both, /on purpose/);
+    assert.deepEqual([x.e.barrier, back(x), x.events('system.paused')], [false, null, []]);
+    x.tx((tx) => x.e.pauseSwitch.write(tx, true, DEVICE, at));
+    await x.e.pauseSwitch.after();
+    assert.deepEqual([x.e.barrier, back(x)], [true, at]);
   });
 });
 
