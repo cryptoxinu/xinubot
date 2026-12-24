@@ -15,7 +15,8 @@ import { sha256Hex } from '@xinu/proto/signing';
 import type { RunContext } from '../../src/engine/types.ts';
 import { EffectNotApplied } from '../../src/engine/types.ts';
 import { proposalRecord } from '../../src/gateway/records.ts';
-import type { Host } from '../../src/host.ts';
+import type { DaemonModule, Host } from '../../src/host.ts';
+import type { DataDir } from '../../src/store/datadir.ts';
 import { botCards } from '../../src/tools/bot-cards.ts';
 import type { ToolContext, ToolResult } from '../../src/tools/types.ts';
 import { FakeDevices } from './devices.ts';
@@ -81,11 +82,14 @@ export const RECIPE: BotRecipe = {
 export async function botsStart(
   t: TestContext,
   wire: (h: Host) => void = () => undefined,
+  /** The real tools and what else stands on them; `wire` provides the registry and the labels then. */
+  tools?: (dir: DataDir) => DaemonModule[],
 ): Promise<BotsTest> {
   const devices = new FakeDevices();
   const p = devices.of(
     await policyStart(t, {
       bots: 'real',
+      ...(tools === undefined ? {} : { tools }),
       wire(h) {
         devices.wire(h);
         wire(h);

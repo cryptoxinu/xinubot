@@ -200,8 +200,9 @@ export async function policyStart(
       for (const spec of fixtureSpecs(service, () => clock.now())) registerEffect(spec);
       fixtureSubjects();
       o.wire?.(h);
-      if (o.bots === 'real') h.provide('toolRegistry', new Tools());
-      else h.provide('botList', { list: o.bots ?? (() => BOTS) });
+      if (o.bots === 'real') {
+        if (o.tools === undefined) h.provide('toolRegistry', new Tools());
+      } else h.provide('botList', { list: o.bots ?? (() => BOTS) });
     },
   });
   const port = <K extends keyof PortMap>(k: K): PortMap[K] => {
