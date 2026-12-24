@@ -5,7 +5,8 @@ import XinuPlatform
 /// What the system says about sleep and the lock of this Mac. A window that is merely behind another stays as it is.
 final class MacSession: SessionGuard {
   let events: AsyncStream<SessionEvent>
-  private let watching: [Task<Void, Never>]
+  /// Each with the centre that it belongs to. Nothing changes them after `init`.
+  nonisolated(unsafe) private let watching: [(NotificationCenter, any NSObjectProtocol)]
 
   @MainActor init(
     workspace: NotificationCenter = NSWorkspace.shared.notificationCenter,
@@ -21,13 +22,16 @@ final class MacSession: SessionGuard {
       (lock, Notification.Name("com.apple.screenIsLocked"), .locked),
       (lock, Notification.Name("com.apple.screenIsUnlocked"), .unlocked),
     ]
+    // On the spot, not in a task of its own: a wake must not overtake its sleep.
     watching = names.map { center, name, event in
-      let notices = center.notifications(named: name).map { _ in event }
-      return Task { for await event in notices { continuation.yield(event) } }
+      let observer = center.addObserver(forName: name, object: nil, queue: nil) { _ in
+        continuation.yield(event)
+      }
+      return (center, observer)
     }
   }
 
-  deinit { for task in watching { task.cancel() } }
+  deinit { for (center, observer) in watching { center.removeObserver(observer) } }
 
   /// Touch ID, a watch or the password of the account. It opens the app and signs nothing.
   func authenticateOwner(reason: String) async -> Bool {
