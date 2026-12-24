@@ -3,10 +3,11 @@ import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
-import type { BackupStatus, Json } from '@xinu/proto';
+import type { BackupStatus, Json, JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { type KeyBundle, deriveBundle } from '../../src/backup/recovery-key.ts';
 import { RestoreFiles } from '../../src/restore/journal.ts';
+import type { Tool } from '../../src/tools/types.ts';
 import { startDaemon } from './daemon-process.ts';
 import type { NewMac } from './new-mac.ts';
 import type { ScriptedDevice } from './scripted-client.ts';
@@ -51,7 +52,11 @@ export interface UsedDaemon {
 }
 
 /** A daemon that has talked, read a picture, sent one thing and asked for another, with a set of all that. It is stopped. */
-export async function usedDaemon(t: TestContext): Promise<UsedDaemon> {
+export async function usedDaemon(
+  t: TestContext,
+  /** Before the set is made, and after it while the daemon still runs. */
+  o: { before?: (d: WholeDaemon) => void; after?: (d: WholeDaemon) => Promise<void> } = {},
+): Promise<UsedDaemon> {
   const disk = join(dirname(tempRoot(t)), 'disk');
   mkdirSync(disk);
   const key = await deriveBundle(randomBytes(32));
@@ -76,10 +81,12 @@ export async function usedDaemon(t: TestContext): Promise<UsedDaemon> {
   await d.settled(await d.approve(), 'needs_owner');
   const stolen = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
   await d.ask(thread, 'And once more.');
+  o.before?.(d);
   await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
   const [set = ''] = (await rested(d)).sets.map((s) => s.name);
   await d.host.port('backupService').idle();
   await d.phone.change('POST', `/devices/${stolen.id}/revoke`);
+  await o.after?.(d);
   await d.host.port('backupService').idle();
   await d.stop();
   return { d, key, disk, set, thread, post, stolen };
@@ -91,6 +98,34 @@ export interface Tried {
   /** The answer to `daemon.restore_status`, once the restore had ended. */
   status: { state: string; journal: null; report: Record<string, unknown> } | null;
 }
+/** The daemon of a new Mac in this process, with everything real but the outside world. */
+export const onNewMac = (
+  t: TestContext,
+  mac: NewMac,
+  turns: Turn[],
+  tools: Tool[] = [],
+): Promise<WholeDaemon> =>
+  wholeDaemon(t, turns, {
+    ...{ tools, backup: { root: mac.backup.root, key: mac.secrets['backup.key'] ?? '' } },
+    again: { root: mac.root, secrets: mac.secrets },
+  });
+
+/** The owner's phone again, with the key that it had. It hands in what it knows and takes a snapshot. */
+export async function pairAgain(
+  d: WholeDaemon,
+  was: ScriptedDevice,
+  entries: JsonObject[] = [],
+): Promise<ScriptedDevice> {
+  const phone = d.clients.device('phone');
+  phone.sign = was.sign;
+  await phone.pair(d.host.port('pairing').begin().qr, { rePair: { deviceId: was.id, epoch: was.epoch } });
+  await phone.call('POST', '/sync/ledger', { entries });
+  await phone.snapshot();
+  return phone;
+}
+export const resume = (phone: ScriptedDevice): Promise<JsonObject> =>
+  phone.change('POST', '/resume', { authority: phone.own({ kind: 'resume' }) as unknown as JsonObject });
+
 /** Starts the real program in the folder of a new Mac: until it is killed, or the restore has ended or been refused. */
 export async function tryRestore(t: TestContext, mac: NewMac, env: NodeJS.ProcessEnv = {}): Promise<Tried> {
   const run = await startDaemon(t, {
