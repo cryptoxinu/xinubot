@@ -120,7 +120,7 @@ struct VaultAddView: View {
     let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
     let given = VaultGivenItem(
       kind: kind, title: name.isEmpty ? nil : name,
-      site: origin.flatMap { URL(string: $0)?.host() }, fields: typed.given(fields), space: space)
+      site: origin, fields: typed.given(fields), space: space)
     (isSaving, problem) = (true, nil)
     Task {
       defer { isSaving = false }

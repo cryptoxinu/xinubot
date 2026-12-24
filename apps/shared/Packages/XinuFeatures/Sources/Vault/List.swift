@@ -2,6 +2,7 @@ import Look
 import SwiftUI
 import XinuCompat
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// What the vault keeps, and beside each thing whether bots may use it. No value is ever here.

@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// How long a value stays on the screen. The owner sets it on the page of this device.
@@ -12,6 +13,26 @@ enum ShowTime {
   /// What is kept there can be anything, and only the times that are offered count.
   static func seconds(_ stored: Int) -> Int {
     VaultDesk.times.contains(stored) ? stored : VaultDesk.usualTime
+  }
+}
+
+/// Why an item cannot be shown now, in one line.
+struct InTheWay: Equatable {
+  let words: String
+  /// Whether asking would be for nothing. Without a connection the owner may still try.
+  let stops: Bool
+
+  init?(_ item: VaultItem, _ content: VaultContent, isLive: Bool) {
+    if content.isSetUp, !content.opens {
+      (words, stops) = (Words.problem(VaultProblem.cannotOpen), true)
+    } else if content.isSetUp, item.isProvisional {
+      // Before the set-up every item is, and the first one that is shown sets the vault up.
+      (words, stops) = ("Your Mac is still locking this. It takes a moment.", true)
+    } else if !isLive, !content.kept.contains(item.id) {
+      (words, stops) = ("Showing this needs a connection to your Mac.", false)
+    } else {
+      return nil
+    }
   }
 }
 
@@ -46,7 +67,8 @@ struct VaultItemPage: View {
       if let item = desk.item(id) {
         VaultItemView(
           item: item, log: log, bots: bots, chooser: chooser, now: workspace.now(),
-          isOpening: isOpening, note: note(item)
+          canShow: !isOpening && inTheWay(item)?.stops != true,
+          note: problem ?? inTheWay(item)?.words
         ) { show(item) }
         .padding(.bottom, Space.xxl)
       } else if desk.content.isRead {
@@ -81,14 +103,8 @@ struct VaultItemPage: View {
     }
   }
 
-  /// One line under the face when something is in the way.
-  private func note(_ item: VaultItem) -> String? {
-    if let problem { return problem }
-    if item.isProvisional { return "Your Mac is still locking this. It takes a moment." }
-    if !workspace.link.isLive, !desk.content.kept.contains(item.id) {
-      return "Showing this needs a connection to your Mac."
-    }
-    return nil
+  private func inTheWay(_ item: VaultItem) -> InTheWay? {
+    InTheWay(item, desk.content, isLive: workspace.link.isLive)
   }
 
   private func menu(_ item: VaultItem) -> some View {
@@ -96,7 +112,7 @@ struct VaultItemPage: View {
       let isKept = desk.content.kept.contains(item.id)
       Toggle(
         isOn: Binding(get: { isKept }) { on in
-          act { on ? try await desk.keep(id) : try await desk.dropKept(id) }
+          act { if on { try await desk.keep(id) } else { try await desk.dropKept(id) } }
         }
       ) {
         Text("Available offline")
@@ -143,7 +159,7 @@ struct VaultItemView: View {
   let bots: [BotFace]
   let chooser: Chooser
   let now: Date
-  var isOpening = false
+  var canShow = true
   var note: String?
   let show: () -> Void
   @State private var isAddingPlace = false
@@ -207,7 +223,7 @@ struct VaultItemView: View {
   @ViewBuilder private var open: some View {
     if item.fields.contains(where: \.secret) {
       Pill("Show", symbol: Compat.isPhone ? "faceid" : "touchid", id: "vault.show", action: show)
-        .disabled(isOpening || item.isProvisional)
+        .disabled(!canShow)
     }
   }
 

@@ -2,6 +2,7 @@ import Foundation
 import Look
 import XinuCompat
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 enum VaultGroup: CaseIterable {

@@ -133,6 +133,25 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
   }
 }
 
+@Suite struct InTheWayTests {
+  @Test func theFirstOneCanBeShownBeforeTheVaultIsSetUp() {
+    var item = DemoVault.items(now: Date(timeIntervalSince1970: 1_798_800_000))[0]
+    item.isProvisional = true
+    var content = VaultContent()
+    #expect(InTheWay(item, content, isLive: true) == nil)
+    // Afterwards it is a matter of a moment, and a device without the key cannot help itself.
+    (content.isSetUp, content.opens) = (true, true)
+    #expect(InTheWay(item, content, isLive: true)?.stops == true)
+    item.isProvisional = false
+    #expect(InTheWay(item, content, isLive: true) == nil)
+    #expect(InTheWay(item, content, isLive: false)?.stops == false)
+    content.kept = [item.id]
+    #expect(InTheWay(item, content, isLive: false) == nil)
+    content.opens = false
+    #expect(InTheWay(item, content, isLive: true)?.stops == true)
+  }
+}
+
 @Suite struct TypedTests {
   @Test func onlyWhatWasTypedGoes() {
     let fields = VaultWords.fields(.login)

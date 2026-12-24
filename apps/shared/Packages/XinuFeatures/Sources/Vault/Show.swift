@@ -100,16 +100,16 @@ struct ShownValues: View {
     return shown.fields.filter(\.secret).flatMap { field -> [Value] in
       guard let text = shown.text(field.name) else { return [] }
       let name = VaultWords.field(field.name)
-      guard field.name == "seed", let code = TimeCode(text) else {
+      guard field.name == "seed", let clock = TimeCode(text) else {
         let drawn = VaultWords.grouped(field.name, kind, text)
         return [Value(id: field.name, name: name, text: text, drawn: drawn)]
       }
-      let digits = code.digits(at: now)
+      let digits = clock.digits(at: now)
       let half = digits.count / 2
-      let now = Value(
+      let code = Value(
         id: field.name, name: name, text: digits,
         drawn: "\(digits.prefix(half)) \(digits.dropFirst(half))")
-      return showsSeed ? [now, Value(id: "seed.itself", name: "Its seed", text: text)] : [now]
+      return showsSeed ? [code, Value(id: "seed.itself", name: "Its seed", text: text)] : [code]
     }
   }
 
