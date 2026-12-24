@@ -57,6 +57,7 @@ Everything is an addition or makes a rule exact; the brief is corrected where it
 | `DataDir.startPaused` is `run/start-paused`. The engine reads it before the recovery, writes the pause `by: 'host'`, and removes the file | L08, which drops its own copy of the path |
 | `HostProbe.sample` has 2 seconds; a later answer is dropped, and it is asked again once a minute | L08 |
 | A send target may be `SiteTarget`, `{kind: 'site', origin, formKey}`, with binding 0. An intent may be `errand:<id>:<n>` or `errand:<id>:final`. The intent is compared whole. `proto/vectors/send-keys-v1.json` fixes the keys of every kind of target | L46a, L06 |
+| `check:secrets` knows two contents of the history, by their full blob id and for one rule, that hold made-up digests in fields named `…Key` (`HARMLESS` in `tools/src/secrets.ts`). Commits keep their ids, so a new commit could not take them away. The file as it is now, and every other version, is scanned as before | L00 |
 
 ## Entry 13: where each finding went
 
