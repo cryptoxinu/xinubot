@@ -89,9 +89,11 @@ public enum KitSize {
   public static let meter: CGFloat = 6
   public static let meterSmall: CGFloat = 44
   public static let score: CGFloat = 22
-  /// The room that the names of a table need beside its numbers.
+  /// More than two screens of a phone. What is longer is laid out as it comes near the screen.
+  public static let manyRows = 40
   /// A table that is no wider by its letters has room in the smallest window of the Mac.
   public static let tableSure: CGFloat = 400
+  /// The room that the names of a table need beside its numbers.
   public static let tableName: CGFloat = 160
   public static let triangle = CGSize(width: 10, height: 9)
 
@@ -126,7 +128,7 @@ public enum KitSize {
   public static let lineDots: [CGFloat] = [0.5, 5]
   public static let lineDashDot: [CGFloat] = [8, 5, 0.5, 5]
   public static let lineLong: [CGFloat] = [14, 5]
-  /// The longest name at the end of a line.
+  /// The longest name at the end of a line, where a chart is not wide.
   public static let endName: CGFloat = 74
 
   public static let eventTime: CGFloat = 40

@@ -123,7 +123,8 @@ private struct ChartPicture: View {
   private func endNames(_ place: CGSize) -> CGFloat {
     guard words.hasEndNames else { return 0 }
     let longest = CGFloat(words.lines.map(\.name.count).max() ?? 0) * KitSize.digit * letter
-    let wide = min(longest, KitSize.endName * letter) + Space.tight
+    let most = max(KitSize.endName * letter, place.width / 5)
+    let wide = min(longest, most) + Space.tight
     return wide <= place.width / 3 ? wide : 0
   }
 

@@ -43,6 +43,26 @@ import Testing
     #expect(size(word.environment(\.targetSide, 44)).width == size(word).width)
   }
 
+  /// A stack or a grid asks how wide a part would be with all the room there is, and shares the width by the answer.
+  @Test func aButtonThatFillsItsWidthLeavesRoomForItsNeighbour() {
+    let name = Button {
+    } label: {
+      Text(verbatim: String(repeating: "W", count: 80)).frame(maxWidth: .infinity)
+    }
+    .buttonStyle(RowStyle()).target(least: 44)
+    let grid = Grid(horizontalSpacing: 0) {
+      GridRow {
+        name
+        Color.red.frame(width: 250, height: 10)
+      }
+    }
+    let renderer = ImageRenderer(content: grid)
+    renderer.proposedSize = ProposedViewSize(width: 400, height: nil)
+    var width: CGFloat = 0
+    renderer.render { size, _ in width = size.width }
+    #expect(width == 400)
+  }
+
   @Test func aMenuTakesTheRoomOfItsWords() {
     let words = InlineWords(title: "Trips")
     let menu = Menu {

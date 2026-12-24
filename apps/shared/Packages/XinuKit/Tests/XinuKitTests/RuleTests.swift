@@ -195,6 +195,29 @@ import XinuProtocol
     #expect(ListRowWords.saidOnce([[row("1", "peak")]]).word == nil)
   }
 
+  /// On the Mac a table too wide for its columns becomes rows, and no heading stands ready to say their word for them.
+  @Test func aRowKeepsTheWordThatNoHeadingSays() throws {
+    let block = TableBlock(
+      id: "t", title: "Flats",
+      columns: [
+        Column(key: "n", title: "Name"), Column(key: "rent", title: "Rent", kind: .money),
+        Column(key: "fit", title: "Fit", kind: .score),
+      ],
+      rows: [
+        TableRow(id: "a", cells: ["n": .string("A"), "rent": .integer(900), "fit": .integer(80)]),
+        TableRow(id: "b", cells: ["n": .string("B"), "rent": .integer(700), "fit": .integer(60)]),
+      ], sort: "rent")
+    let model = KitModel(
+      KitView(id: "v", rev: 1, title: "Flats", lead: "t", blocks: [.table(block)]))
+    let words = TableWords(
+      block, Drawn.clock, model.parts(of: .table(block), in: .page, Drawn.clock))
+    let (bare, said) = (
+      words.rows(isNarrow: false, once: false), words.rows(isNarrow: false, once: true)
+    )
+    #expect(bare.word == nil && bare.rows.joined().allSatisfy { $0.endNote == "rent" })
+    #expect(said.word == "rent" && said.rows.joined().allSatisfy { $0.endNote == nil })
+  }
+
   // MARK: Entries
 
   @Test func anEntryThatIsThereIsOneLine() throws {

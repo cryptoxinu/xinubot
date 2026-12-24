@@ -341,9 +341,9 @@ import XinuProtocol
   }
 
   /// 200 rows of ten amounts, four sliders, twenty sums and a field.
-  static func heavy() throws -> KitView {
+  static func heavy(rows count: Int = 200) throws -> KitView {
     let columns = (0..<10).map { #"{"key":"c\#($0)","title":"C\#($0)","kind":"money"}"# }
-    let rows = (0..<200).map { row in
+    let rows = (0..<count).map { row in
       let cells = (0..<10).map { #""c\#($0)":"\#(row + $0).50 EUR""# }
       return "{\"cells\":{\(cells.joined(separator: ","))}}"
     }

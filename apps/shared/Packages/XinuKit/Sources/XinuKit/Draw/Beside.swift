@@ -32,7 +32,10 @@ struct Beside: Layout {
   }
 
   private func plan(_ proposal: ProposedViewSize, _ subviews: Subviews) -> Plan {
-    let ideals = subviews.map { $0.sizeThatFits(.unspecified).width.rounded(.up) }
+    // One part alone has all of the width, however wide it wants to be.
+    let isAlone = subviews.count == 1 && proposal.width?.isFinite == true
+    let ideals =
+      isAlone ? [0] : subviews.map { $0.sizeThatFits(.unspecified).width.rounded(.up) }
     let gaps = gap * CGFloat(max(subviews.count - 1, 0))
     let first = ideals.first ?? 0
     var widths = ideals
@@ -46,13 +49,11 @@ struct Beside: Layout {
     } else if proposal.width != nil {
       widths = [.infinity] + ideals.dropFirst()
     }
-    let sizes = Swift.zip(subviews, widths).map {
-      $0.sizeThatFits(ProposedViewSize(width: $1, height: nil))
+    let measured = Swift.zip(subviews, widths).map {
+      $0.dimensions(in: ProposedViewSize(width: $1, height: nil))
     }
-    let lines = Swift.zip(subviews, widths).map {
-      $0.dimensions(in: ProposedViewSize(width: $1, height: nil))[
-        VerticalAlignment.firstTextBaseline]
-    }
+    let sizes = measured.map { CGSize(width: $0.width, height: $0.height) }
+    let lines = measured.map { $0[VerticalAlignment.firstTextBaseline] }
     let above = lines.max() ?? 0
     let height =
       isOnLine

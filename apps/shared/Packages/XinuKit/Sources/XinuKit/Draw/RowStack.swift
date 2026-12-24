@@ -8,11 +8,8 @@ struct RowStack<Content: View>: View {
   @Environment(\.kitForm) private var form
   @Environment(\.kitIsPicture) private var isPicture
 
-  /// More than two screens of a phone.
-  private static var many: Int { 40 }
-
   var body: some View {
-    if count > Self.many, form != .card, !isPicture {
+    if count > KitSize.manyRows, form != .card, !isPicture {
       LazyVStack(alignment: .leading, spacing: 0) { content }
     } else {
       VStack(alignment: .leading, spacing: 0) { content }

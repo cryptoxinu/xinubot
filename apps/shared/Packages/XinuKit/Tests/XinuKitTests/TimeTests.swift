@@ -30,20 +30,31 @@ import XinuProtocol
   #if os(macOS)
     /// One letter into a field beside a table of 200 rows by 10 columns, until the window stands again.
     @Test(.enabled(if: isMeasured)) func aLetterIsDrawnWithinAFrame() throws {
-      let model = KitModel(try TrustTests.heavy())
+      let letter = try letter(rows: 200)
+      print("a letter | \((letter * 10).rounded() / 10) ms")
+      #expect(letter < 16)
+    }
+
+    /// What nobody touched is not measured again for a letter, however long it is.
+    @Test func aLetterBesideManyRowsIsALetterBesideFew() throws {
+      let (few, many) = (try letter(rows: 4), try letter(rows: 200))
+      #expect(many < few * 5, "\(few) ms beside 4 rows, \(many) ms beside 200")
+    }
+
+    /// The middle one of nine.
+    private func letter(rows: Int) throws -> Double {
+      let model = KitModel(try TrustTests.heavy(rows: rows))
       let page = ScrollView { KitPage(model, bot: .app) { _ in } }.frame(height: 900)
       let seen = Seen(page, width: 920, isRead: false)
       RunLoop.main.run(until: .now.addingTimeInterval(1))
-      let all = (1...9).map { count in
+      return (1...9).map { count in
         time {
           model.set("f", to: .string(String(repeating: "a", count: count)))
           seen.host.layoutSubtreeIfNeeded()
           seen.window.displayIfNeeded()
           RunLoop.main.run(until: .now.addingTimeInterval(0.03))
         }
-      }.sorted()
-      print("a letter | \(all.map { ($0 * 10).rounded() / 10 }) ms")
-      #expect(all[4] < 16, "\(all)")
+      }.sorted()[4]
     }
 
     /// Only what is near the screen of a long page is laid out.

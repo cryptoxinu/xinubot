@@ -57,6 +57,11 @@ extension VerticalAlignment {
 private struct RoomLayout: Layout {
   let least: CGFloat
 
+  /// Asked for its size with all the room there is, a part that fills its width leaves none on either side.
+  private static func missing(_ own: CGFloat, in whole: CGFloat) -> CGFloat {
+    own.isFinite && whole.isFinite ? (whole - own) / 2 : 0
+  }
+
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let own = subviews.first?.sizeThatFits(proposal) ?? .zero
     return CGSize(width: max(own.width, least), height: max(own.height, least))
@@ -74,7 +79,7 @@ private struct RoomLayout: Layout {
     subviews: Subviews, cache: inout ()
   ) -> CGFloat? {
     guard let own = subviews.first?.dimensions(in: proposal) else { return nil }
-    let missing = (bounds.width - own.width) / 2
+    let missing = Self.missing(own.width, in: bounds.width)
     switch guide {
     case .drawnLeading: return missing
     case .drawnTrailing: return missing + own.width
@@ -87,7 +92,7 @@ private struct RoomLayout: Layout {
     subviews: Subviews, cache: inout ()
   ) -> CGFloat? {
     guard let own = subviews.first?.dimensions(in: proposal) else { return nil }
-    let missing = (bounds.height - own.height) / 2
+    let missing = Self.missing(own.height, in: bounds.height)
     switch guide {
     case .drawnTop: return missing
     case .drawnBottom: return missing + own.height

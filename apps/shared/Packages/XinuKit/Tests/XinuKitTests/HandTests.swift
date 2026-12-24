@@ -75,5 +75,28 @@ import XinuProtocol
         #expect(read.contains { $0.words.contains(cell) }, "\(said)")
       }
     }
+
+    /// A long table is not laid out as a whole, and still its columns are columns: heads, cells and sums end together.
+    @Test func theColumnsOfALongTableStandUnderTheirHeads() throws {
+      let rows = (0..<60).map {
+        #"{"id":"r\#($0)","cells":{"n":"Row \#($0)","tax":\#($0),"cost":\#($0 == 7 ? 1_234_567 : $0 * 9)}}"#
+      }
+      let view = try TrustTests.view(
+        """
+        {"type":"table","id":"t","title":"Bills","total":["cost"],
+         "columns":[{"key":"n","title":"Name"},{"key":"tax","title":"Tax","kind":"number"},
+          {"key":"cost","title":"Cost","kind":"money","unit":"EUR"}],
+         "rows":[\(rows.joined(separator: ","))]}
+        """)
+      let page = KitPage(KitModel(view), bot: .app) { _ in }.environment(\.kitIsPicture, false)
+      let parts = Seen(ScrollView { page.drawnStill(at: .now) }.frame(height: 900), width: 640)
+        .parts
+      for (head, cell) in [("Tax", "Tax: "), ("Cost, EUR", "Cost: ")] {
+        let end = try #require(parts.first { $0.words == head }).frame.maxX
+        let cells = parts.filter { $0.words.hasPrefix(cell) }
+        #expect(cells.count > 9 && cells.count < 60, "\(cells.count)")
+        #expect(cells.allSatisfy { abs($0.frame.maxX - end) < 1 }, "\(cells.map(\.frame))")
+      }
+    }
   #endif
 }

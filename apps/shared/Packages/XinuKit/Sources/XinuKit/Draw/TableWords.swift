@@ -14,6 +14,9 @@ struct TableWords {
   let notes: [TableRow]
   /// The foot of each column that the bot wants added up, over the rows that a filter leaves.
   let totals: [String: Total]
+  /// The column that the row is judged by: a score, a sum, or the last one with numbers.
+  let total: Column?
+  private let best: Double?
 
   struct Group {
     let name: String?
@@ -30,6 +33,8 @@ struct TableWords {
     self.block = block
     self.totals = totals
     self.clock = clock
+    total = Self.total(of: block)
+    best = Self.best(of: block, total)
     let key = (sort ?? block.sort).map { $0.hasPrefix("-") ? String($0.dropFirst()) : $0 }
     ranked = block.columns.dropFirst().first { $0.key == key && Self.isNumber($0) }
     let facts = block.columns.dropFirst().filter { $0.kind != nil && $0.kind != .text }
@@ -50,21 +55,25 @@ struct TableWords {
 
   var name: Column? { block.columns.first }
 
-  /// The column that the row is judged by: a score, a sum, or the last one with numbers.
-  var total: Column? {
+  private static func total(of block: TableBlock) -> Column? {
     block.columns.dropFirst().first { $0.kind == .score }
       ?? block.columns.dropFirst().last { $0.kind == .sum }
-      ?? block.columns.dropFirst().last { Self.isNumber($0) }
+      ?? block.columns.dropFirst().last { isNumber($0) }
   }
 
   /// The best of a table with a score is its pick, and it moves when the owner weighs anew.
   func isPick(_ row: TableRow) -> Bool {
     if row.pick == true { return true }
-    guard hasScore, let key = total?.key, !block.rows.contains(where: { $0.pick == true }),
-      let score = row.cells[key]?.double
-    else { return false }
-    return score == block.rows.compactMap { $0.cells[key]?.double }.max()
-      && block.rows.count { $0.cells[key]?.double == score } == 1
+    guard let best, let key = total?.key else { return false }
+    return row.cells[key]?.double == best
+  }
+
+  /// The highest score, where one row alone has it and the bot named no pick.
+  private static func best(of block: TableBlock, _ total: Column?) -> Double? {
+    guard let total, total.kind == .score, !block.rows.contains(where: { $0.pick == true })
+    else { return nil }
+    let scores = block.rows.compactMap { $0.cells[total.key]?.double }
+    return scores.max().flatMap { best in scores.count { $0 == best } == 1 ? best : nil }
   }
 
   /// A second price, or a number of years, does not say what it is of: "610 EUR a year", "7 years cover".
@@ -159,20 +168,38 @@ struct TableWords {
     "\(column.title): \(cell ?? KitWords.nothingKnown)"
   }
 
-  /// About how wide the table is with its numbers under each other, from the letters of its longest cells. To measure it
-  /// by laying it out twice takes longer than a large table may take.
-  var width: CGFloat {
-    numbers.reduce(KitSize.tableName) { width, column in
-      let cells = block.rows.compactMap { cell($0, column, withUnit: false).map(Self.digits) }
-      return width + KitSpace.row
-        + max(Self.digits(head(column)), cells.max() ?? 0) * KitSize.digit
+  /// A column of numbers and the longest things in it, by their letters. To find them by laying every cell out takes
+  /// longer than a large table may take.
+  struct Span {
+    let column: Column
+    /// Whoever lays these out knows how wide the column is.
+    let longest: [String]
+    fileprivate let digits: CGFloat
+  }
+
+  /// Every column that stands under a head of its own.
+  func spans() -> [Span] {
+    numbers.map { column in
+      let cells = Set(block.rows.compactMap { cell($0, column, withUnit: false) })
+        .map { (words: $0, digits: Self.digits($0)) }
+        .sorted { ($0.digits, $0.words) > ($1.digits, $1.words) }
+      return Span(
+        column: column, longest: cells.prefix(4).map(\.words),
+        digits: max(Self.digits(head(column)), cells.first?.digits ?? 0))
     }
+  }
+
+  /// About how wide the table is with its numbers under each other.
+  static func width(_ spans: [Span]) -> CGFloat {
+    spans.reduce(KitSize.tableName) { $0 + KitSpace.row + $1.digits * KitSize.digit }
   }
 
   /// How wide a word is, in digits. Capitals are wider, and the letters of many scripts as wide as two.
   private static func digits(_ text: String) -> CGFloat {
     text.reduce(0) { width, letter in
-      let isWide = letter.isASCII ? "MW@%".contains(letter) : !letter.isNumber
+      // The numbers of Chinese and Japanese are letters like the others there.
+      let isLatin = letter.unicodeScalars.allSatisfy { $0.value < 0x1100 }
+      let isWide = letter.isASCII ? "MW@%".contains(letter) : !(isLatin && letter.isNumber)
       return width + (isWide ? 2 : letter.isUppercase ? 1.3 : 1)
     }
   }
@@ -253,6 +280,18 @@ struct TableWords {
     words.facts = rest.enumerated().map { $0 == 0 ? $1.begun : $1 }
     words.detail = rest.isEmpty ? nil : words.facts.joined(separator: " · ")
     return words
+  }
+
+  /// The rows of each group. `once`: a word under every number is said in the heading and by no row, where the heading
+  /// has room for it.
+  func rows(isNarrow: Bool, once: Bool) -> (rows: [[ListRowWords]], word: String?) {
+    let rows = groups.map { group in
+      group.rows.map { row($0.row, number: hasScore ? $0.number : nil, isNarrow: isNarrow) }
+    }
+    let hasRoom =
+      once && block.title != nil && block.aside == nil && block.action == nil
+      && groups.allSatisfy { $0.name == nil }
+    return hasRoom ? ListRowWords.saidOnce(rows) : (rows, nil)
   }
 
   /// "42,000 pts + 96" is too long for the end of a row: "42,000 pts", and under it "and 96 EUR".

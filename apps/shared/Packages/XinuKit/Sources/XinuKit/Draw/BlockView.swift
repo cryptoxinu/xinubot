@@ -10,23 +10,23 @@ struct BlockView: View {
   var body: some View {
     switch block {
     case .text(let block): TextBlock(block: block)
-    case .stat(let block): StatView(block: block)
-    case .chart(let block): ChartGroup(block: block)
-    case .list(let block): ListView(block: block)
-    case .table(let block): TableView(block: block)
-    case .timeline(let block): TimelineRail(block: block)
-    case .calendar(let block): CalendarView(block: block)
-    case .media(let block): MediaView(block: block)
+    case .stat(let block): Settled { StatView(block: block) }
+    case .chart(let block): Settled { ChartGroup(block: block) }
+    case .list(let block): Settled { ListView(block: block) }
+    case .table(let block): Settled { TableView(block: block) }
+    case .timeline(let block): Settled { TimelineRail(block: block) }
+    case .calendar(let block): Settled { CalendarView(block: block) }
+    case .media(let block): Settled { MediaView(block: block) }
     case .choice(let block): ChoiceView(block: block)
     case .slider(let block): SliderView(block: block)
     case .stepper(let block): StepperView(block: block)
     case .picker(let block): PickerView(block: block)
     case .field(let block): FieldView(block: block)
-    case .tabs(let block): TabsView(block: block)
+    case .tabs(let block): Settled { TabsView(block: block) }
     case .strip(let block): StripView(block: block)
     case .button(let block): ButtonView(block: block)
-    case .section(let block): SectionView(block: block)
-    case .columns(let block): ColumnsView(block: block)
+    case .section(let block): Settled { SectionView(block: block) }
+    case .columns(let block): Settled { ColumnsView(block: block) }
     case .leftOut(let block): LeftOutView(block: block)
     // They reach no screen: the model has made lists of their words.
     case .map, .board, .tree, .drawing, .timer, .unknown: EmptyView()
