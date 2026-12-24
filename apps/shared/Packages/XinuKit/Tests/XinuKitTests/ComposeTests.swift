@@ -101,19 +101,23 @@ import XinuProtocol
   }
 
   @Test func whatIsNotDrawnYetIsReadAsAList() {
-    func rows(_ number: Int, _ id: BlockId) -> [XinuProtocol.ListRow] {
-      guard case .list(let list)? = Drawn.id(number).model().view.block(id) else { return [] }
-      return list.rows
+    func list(_ number: Int, _ id: BlockId) -> ListBlock {
+      guard case .list(let list)? = Drawn.id(number).model().view.block(id) else {
+        return ListBlock(id: id, rows: [])
+      }
+      return list
     }
+    func rows(_ number: Int, _ id: BlockId) -> [XinuProtocol.ListRow] { list(number, id).rows }
+    let room = list(5, "room")
     #expect(rows(4, "map").map(\.title).prefix(2) == ["Airport", "Rondo"])
     #expect(rows(4, "map").map(\.state).prefix(3) == [.done, .now, nil])
-    #expect(rows(5, "room").count == 8 && rows(5, "room")[1].detail == "Kim has the birthday")
+    #expect(room.rows.count == 8 && room.detail(room.rows[1]) == "Kim has the birthday")
     #expect(rows(6, "tiers").map(\.group).prefix(3) == ["S", "S", "A"])
     #expect(rows(7, "fold").map(\.title) == ["until the third fold"])
     let cup = Drawn.all.lazy.map { $0.model().view }.compactMap { $0.block("cup") }.first
     guard case .list(let pairs)? = cup else { return #expect(Bool(false)) }
     #expect(pairs.rows.first?.title == "Kim – Tam" && pairs.rows.first?.end == .text("3 – 1"))
-    #expect(pairs.rows[5].detail == "Today at 12:30 · The next match")
+    #expect(pairs.detail(pairs.rows[5]) == "Today at 12:30 · The next match")
     let timers = [(720, "12 min"), (4500, "1 h 15"), (45, "45 s")]
     for (seconds, said) in timers {
       let timer = Block.timer(TimerBlock(id: "t", label: "Eggs", seconds: seconds))

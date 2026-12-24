@@ -11,8 +11,11 @@ struct KitPart {
 
   let name: String?
   let rows: [Row]
+  /// Without a row that is a total of others, as everything that is counted here.
   let count: Int
   let more: String?
+  /// The totals at its end stand below the line for what is not shown.
+  let rowsBelowMore: Int
 }
 
 extension KitModel {
@@ -45,16 +48,28 @@ extension KitModel {
   /// Sorted, filtered, shuffled and, in a card, cut.
   func parts(of block: Block, in form: KitForm, _ clock: Clock) -> [KitPart] {
     let order = Rules.standing(view, block, state: ruling)
-    let numbers = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1.index, $0 + 1) })
-    let groups =
-      form == .card
-      ? cut(block, clock)
-      : Rules.cut(view, block, state: ruling, limit: .max, now: clock.written, hand: clock.hand)
+    let totals = Set(order.filter { $0.row["isTotal"] == .bool(true) }.map(\.index))
+    let counted = order.filter { !totals.contains($0.index) }
+    let numbers = Dictionary(uniqueKeysWithValues: counted.enumerated().map { ($1.index, $0 + 1) })
+    let groups = form == .card ? cut(block, clock) : Self.whole(order)
     return groups.map { group in
       KitPart(
         name: group.group.isEmpty ? nil : group.group,
         rows: group.rows.map { KitPart.Row(index: $0, number: numbers[$0] ?? $0 + 1) },
-        count: group.rows.count + (group.more?.count ?? 0), more: group.line)
+        count: group.rows.count { !totals.contains($0) } + (group.more?.count ?? 0),
+        more: group.line,
+        rowsBelowMore: group.rows.reversed().prefix { totals.contains($0) }.count)
+    }
+  }
+
+  /// Every row, in its group.
+  private static func whole(_ rows: [(index: Int, row: KitRow)]) -> [CutGroup] {
+    let named = rows.map { (index: $0.index, name: $0.row["group"]?.text ?? "") }
+    var names: [String] = []
+    for row in named where !names.contains(row.name) { names.append(row.name) }
+    return names.map { name in
+      CutGroup(
+        group: name, rows: named.filter { $0.name == name }.map(\.index), more: nil, line: nil)
     }
   }
 }

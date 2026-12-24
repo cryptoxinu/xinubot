@@ -65,11 +65,6 @@ extension Block {
   }
 }
 
-/// "Kim has the birthday" says why one row stands out.
-private func detail(_ parts: String?..., pick: Bool?, means: String?) -> String? {
-  (parts + [pick == true ? means : nil]).compactMap(\.self).nonEmpty?.joined(separator: " · ")
-}
-
 extension MapBlock {
   fileprivate var plain: ListBlock {
     let lead: ListBlock.Lead? =
@@ -94,11 +89,11 @@ extension BoardBlock {
       rows: lanes.flatMap { lane in
         lane.tokens.map {
           ListRow(
-            id: $0.id, title: $0.title, detail: detail(pick: $0.pick, means: means),
-            emoji: $0.emoji, letters: $0.letters, group: lane.title, pick: $0.pick,
+            id: $0.id, title: $0.title, emoji: $0.emoji, letters: $0.letters, group: lane.title,
+            pick: $0.pick,
             cells: $0.cells)
         }
-      }, more: more)
+      }, more: more, means: means)
   }
 }
 
@@ -118,12 +113,12 @@ extension TreeBlock {
       let next = sides.isEmpty ? node.to.flatMap { names[$0] ?? nil }.map { "→ \($0)" } : nil
       return ListRow(
         id: node.id, title: title,
-        detail: detail(node.detail, won, next, pick: node.pick, means: means),
+        detail: [node.detail, won, next].compactMap(\.self).nonEmpty?.joined(separator: " · "),
         end: score.map { .text($0) }, group: node.round, pick: node.pick)
     }
     return ListBlock(
       id: id, when: when, title: title, aside: aside, lead: kind == .chain ? .number : nil,
-      rows: rows)
+      rows: rows, means: means)
   }
 }
 
@@ -136,11 +131,9 @@ extension DrawingBlock {
       id: id, when: when, title: title, aside: aside,
       rows: named.compactMap { shape in
         shape.title.map {
-          ListRow(
-            id: shape.id, title: $0, detail: detail(pick: shape.pick, means: means),
-            pick: shape.pick)
+          ListRow(id: shape.id, title: $0, pick: shape.pick)
         }
-      })
+      }, means: means)
   }
 }
 

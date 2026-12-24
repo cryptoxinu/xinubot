@@ -39,11 +39,15 @@ struct ListView: View {
               }
               let ends =
                 rows[place].contains { $0.spark != nil } ? ListRowWords.Ends(rows[place]) : nil
-              ForEach(Array(rows[place].enumerated()), id: \.offset) { _, row in
-                RowView(row: row, ends: ends)
+              let above = rows[place].count - part.rowsBelowMore
+              ForEach(Array(rows[place].prefix(above).enumerated()), id: \.offset) {
+                RowView(row: $1, ends: ends)
               }
               if let more = part.more ?? (place == parts.count - 1 ? block.more : nil) {
                 MoreLine(words: more, indent: moreIndent)
+              }
+              ForEach(Array(rows[place].dropFirst(above).enumerated()), id: \.offset) {
+                RowView(row: $1, ends: ends)
               }
             }
           }
@@ -55,7 +59,7 @@ struct ListView: View {
   /// Who stands first in an order that is drawn anew by a tap: where such a list leads, that is what it says.
   private func first(_ parts: [KitPart]) -> String? {
     guard leads, block.lead == .number, parts.count == 1, block.rows.count > 1,
-      let first = parts[0].rows.first,
+      let first = parts[0].rows.first(where: { block.rows[$0.index].isTotal != true }),
       model.view.actions?.contains(where: {
         $0.does.onDevice?.op == .shuffle && $0.does.onDevice?.block == block.id
       }) == true
@@ -89,7 +93,14 @@ extension ListBlock {
       return [word, own].compactMap(\.self).joined(separator: " · ")
     }
     if let own { return own }
-    return title == nil || rows.count < 2 ? nil : "\(parts.map(\.count).reduce(0, +))"
+    let isOne = rows.count { $0.isTotal != true } < 2
+    return title == nil || isOne ? nil : "\(parts.map(\.count).reduce(0, +))"
+  }
+
+  /// "Seat 1 · Has the birthday": a row that stands out says why.
+  func detail(_ row: ListRow) -> String? {
+    [row.detail, row.pick == true ? means : nil].compactMap(\.self).nonEmpty?
+      .joined(separator: " · ")
   }
 }
 
@@ -160,6 +171,8 @@ struct ListRowWords {
   var lead: Lead
   var tag: String?
   var isDone = false
+  /// A total of other rows: nothing leads it, and what the rows are counted for leaves it out.
+  var isTotal = false
   /// What failed or was not checked: as many lines as it takes.
   var isWarning = false
   var isWaiting = false
@@ -179,7 +192,8 @@ struct ListRowWords {
     action = row.action
     tag = row.tag
     spark = row.spark
-    isDone = row.done == true
+    isTotal = row.isTotal == true
+    isDone = row.done == true && !isTotal
     isWarning = row.keep == true || row.state == .problem || row.state == .notChecked
     end = row.end?.amount(unit: block.unit, clock)
     endNote = row.endNote?.amount(clock)
@@ -189,7 +203,7 @@ struct ListRowWords {
     }
     let at = row.at.map(clock.stamp)
     lead =
-      switch block.lead {
+      switch isTotal ? nil : block.lead {
       case .tick: .tick(row.done == true)
       case .number: .number(number)
       case .state: .state(row.state ?? .next)
@@ -200,9 +214,9 @@ struct ListRowWords {
       case .picture: row.picture.map { .picture($0) } ?? .none
       case .avatar: .avatar
       case .unknown, nil:
-        isWarning ? .warning : row.done.map { .tick($0) } ?? .none
+        isWarning ? .warning : isTotal ? .none : row.done.map { .tick($0) } ?? .none
       }
-    detail = row.detail
+    detail = block.detail(row)
     if case .tick = lead, !isDone, let at, let date = at.date {
       let day = clock.calendar.startOfDay(for: clock.now)
       isUrgent = at.minute == nil ? date < day : date < clock.now
@@ -219,14 +233,14 @@ struct ListRowWords {
 
   /// A word that stands under the number of every row says itself once, over all of them.
   static func saidOnce(_ groups: [[ListRowWords]]) -> (rows: [[ListRowWords]], word: String?) {
-    let all = groups.joined()
+    let all = groups.joined().filter { !$0.isTotal }
     guard all.count > 1, let word = all.first?.endNote, !word.contains(where: \.isNumber),
       all.allSatisfy({ $0.end != nil && $0.endNote == word })
     else { return (groups, nil) }
     let rows = groups.map { rows in
       rows.map { row in
         var row = row
-        (row.endNote, row.sharedNote) = (nil, word)
+        if row.endNote == word { (row.endNote, row.sharedNote) = (nil, word) }
         return row
       }
     }

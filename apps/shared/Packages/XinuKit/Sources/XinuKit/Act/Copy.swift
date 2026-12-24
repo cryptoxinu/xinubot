@@ -21,7 +21,7 @@ enum KitCopy {
       lines(
         block.title,
         block.rows.map { row in
-          [row.title, row.detail, row.end?.amount(unit: block.unit, clock)]
+          [row.title, block.detail(row), row.end?.amount(unit: block.unit, clock)]
             .compactMap(\.self).joined(separator: "\t")
         })
     case .table(let block):

@@ -64,10 +64,12 @@ struct TableView: View {
   @ViewBuilder private func rows(
     _ group: TableWords.Group, _ rows: [ListRowWords], _ words: TableWords, isLast: Bool
   ) -> some View {
-    ForEach(Array(rows.enumerated()), id: \.offset) { RowView(row: $1) }
+    let above = rows.count - group.rowsBelowMore
+    ForEach(Array(rows.prefix(above).enumerated()), id: \.offset) { RowView(row: $1) }
     if let more = group.more ?? (isLast ? block.more : nil) {
       MoreLine(words: more, indent: words.hasScore ? KitSize.rowNumber + KitSpace.row : 0)
     }
+    ForEach(Array(rows.dropFirst(above).enumerated()), id: \.offset) { RowView(row: $1) }
     if isLast, let foot = words.foot(isNarrow: form == .card) { RowView(row: foot) }
   }
 }
@@ -228,10 +230,11 @@ private struct TableGrid: View {
     }
     .padding(.leading, Space.m)
     ForEach(columns, id: \.key) { column in
-      let isTotal = column == words.total
       let cell = words.cell(row, column, withUnit: false)
-      Text(verbatim: cell ?? "\u{2013}")
-        .letters(isTotal ? .cellTotal : .cellNumber).foregroundStyle(Tint.ink)
+      // A total has nothing to say in a column that cannot be added up.
+      Text(verbatim: cell ?? (row.isTotal == true ? "" : "\u{2013}"))
+        .letters(column == words.total || row.isTotal == true ? .cellTotal : .cellNumber)
+        .foregroundStyle(Tint.ink)
         .lineLimit(1).fixedSize()
         .accessibilityLabel(
           Text(verbatim: words.spoken(column, words.cell(row, column, withUnit: true)))

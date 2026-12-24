@@ -25,6 +25,7 @@ struct TableWords {
     let rows: [(row: TableRow, number: Int)]
     let count: Int
     let more: String?
+    let rowsBelowMore: Int
   }
 
   /// `sort` is the order that stands now: "-fit".
@@ -44,7 +45,7 @@ struct TableWords {
     ranked = block.columns.dropFirst().first { $0.key == key && Self.isNumber($0) }
     let facts = block.columns.dropFirst().filter { $0.kind != nil && $0.kind != .text }
     let isNote = { (row: TableRow) in
-      (row.keep == true || row.state == .notChecked || row.state == .problem)
+      row.isTotal != true && (row.keep == true || row.state == .notChecked || row.state == .problem)
         && facts.allSatisfy { row.cells[$0.key]?.double == nil }
     }
     notes = parts.flatMap(\.rows).map { block.rows[$0.index] }.filter(isNote)
@@ -53,8 +54,9 @@ struct TableWords {
         .filter { !isNote($0.row) }
       guard !rows.isEmpty else { return nil }
       return Group(
-        name: part.name, rows: rows, count: part.count - part.rows.count + rows.count,
-        more: part.more)
+        name: part.name, rows: rows,
+        count: part.count - part.rows.count { isNote(block.rows[$0.index]) },
+        more: part.more, rowsBelowMore: part.rowsBelowMore)
     }
   }
 
@@ -68,6 +70,7 @@ struct TableWords {
 
   /// The best of a table with a score is its pick, and it moves when the owner weighs anew.
   func isPick(_ row: TableRow) -> Bool {
+    if row.isTotal == true { return false }
     if row.pick == true { return true }
     guard let best, let key = total?.key else { return false }
     return row.cells[key]?.double == best
@@ -75,9 +78,10 @@ struct TableWords {
 
   /// The highest score, where one row alone has it and the bot named no pick.
   private static func best(of block: TableBlock, _ total: Column?) -> Double? {
-    guard let total, total.kind == .score, !block.rows.contains(where: { $0.pick == true })
+    guard let total, total.kind == .score,
+      !block.rows.contains(where: { $0.pick == true && $0.isTotal != true })
     else { return nil }
-    let scores = block.rows.compactMap { $0.cells[total.key]?.double }
+    let scores = block.rows.filter { $0.isTotal != true }.compactMap { $0.cells[total.key]?.double }
     return scores.max().flatMap { best in scores.count { $0 == best } == 1 ? best : nil }
   }
 
@@ -88,7 +92,9 @@ struct TableWords {
     let isTime = ["min", "h", "day", "days", "week", "weeks", "month", "months", "year", "years"]
       .contains(unit)
     let same = block.columns.first { ($0.unit ?? "") == unit && Self.isNumber($0) }
-    return Self.isNumber(column) && column.kind != .score && (isTime || same?.key != column.key)
+    let isBare = column.kind == .number && unit.isEmpty
+    return Self.isNumber(column) && column.kind != .score
+      && (isTime || isBare || same?.key != column.key)
   }
 
   var hasScore: Bool { total?.kind == .score }
@@ -231,6 +237,7 @@ struct TableWords {
     let ends = ranked ?? (isNarrow ? deciding : total)
     guard let main = added.first(where: { $0 == ends }) ?? added.last else { return nil }
     var words = ListRowWords(title: KitWords.total)
+    words.isTotal = true
     words.end = sum(main, withUnit: true)
     if main != ends { words.endNote = main.title.lowercased(with: clock.locale) }
     words.facts =
@@ -254,10 +261,11 @@ struct TableWords {
   /// A row of the table as a row of a list, for the phone, a card and the largest text.
   func row(_ row: TableRow, number: Int?, isNarrow: Bool) -> ListRowWords {
     var words = ListRowWords(title: title(row), lead: number.map { .number($0) } ?? .none)
+    words.isTotal = row.isTotal == true
     words.id = row.id
     words.tag = row.tag ?? (isPick(row) ? KitWords.pick : nil)
     words.action = row.action
-    if let state = row.state { words.lead = .state(state) }
+    if let state = row.state, !words.isTotal { words.lead = .state(state) }
     var used = Set([name?.key].compactMap(\.self))
     // What the order goes by stands at the right, and what decides is the first thing under the name.
     let last = ranked ?? (isNarrow ? deciding : total)
@@ -294,7 +302,10 @@ struct TableWords {
   /// has room for it.
   func rows(isNarrow: Bool, once: Bool) -> (rows: [[ListRowWords]], word: String?) {
     let rows = groups.map { group in
-      group.rows.map { row($0.row, number: hasScore ? $0.number : nil, isNarrow: isNarrow) }
+      group.rows.map {
+        row(
+          $0.row, number: hasScore && $0.row.isTotal != true ? $0.number : nil, isNarrow: isNarrow)
+      }
     }
     let hasRoom =
       once && block.title != nil && block.aside == nil && block.action == nil

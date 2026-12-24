@@ -134,6 +134,8 @@ struct OddViews {
       if hasGroups { row["group"] = pick(["First", "Second", word(80)]) }
       if one(in: 9) { row["tag"] = word(24) }
       if one(in: 9) { row["keep"] = true }
+      if one(in: 9) { row["pick"] = true }
+      if one(in: 9) { row["isTotal"] = true }
       if one(in: 5) { row["cells"] = ["kind": pick(["a", "b"]), "n": number()] }
       if one(in: 5), !actions.isEmpty { row["action"] = pick(actions) }
       return row
@@ -145,6 +147,7 @@ struct OddViews {
     if !one(in: 4) { block["title"] = heading() }
     if one(in: 3) { block["aside"] = heading() }
     if one(in: 3) { block["unit"] = pick(Self.units) }
+    if one(in: 5) { block["means"] = word(120) }
     if one(in: 2) {
       block["lead"] = pick(["tick", "number", "state", "time", "emoji", "letters", "avatar"])
     }
@@ -177,6 +180,7 @@ struct OddViews {
       if one(in: 7) { row["state"] = pick(Self.states) }
       if one(in: 9) { row["tag"] = word(24) }
       if one(in: 5), !actions.isEmpty { row["action"] = pick(actions) }
+      if one(in: 9) { row["isTotal"] = true }
       return row
     }
     var block: Object = [
