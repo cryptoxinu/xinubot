@@ -446,6 +446,16 @@ export class Workers {
           fenced(t);
           fn(t);
         }),
+      endHandled: ({ by, readTo }, fn) => {
+        FAULT: fault('before_terminal_commit');
+        store.tx((t) => {
+          const run = fenced(t);
+          fn(t);
+          endRun(e, t, run, { state: 'succeeded', readTo, handledBy: by });
+        });
+        FAULT: fault('after_terminal_commit');
+        this.#forget(h);
+      },
     };
   }
 }

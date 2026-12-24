@@ -5,6 +5,8 @@
 ALTER TABLE sessions ADD COLUMN from_seq INTEGER NOT NULL DEFAULT 0;
 -- The session that a model step is a part of. Null: a step that saves notes or writes a log, and one that kept nothing.
 ALTER TABLE steps ADD COLUMN session_id TEXT;
+-- The code that answered the message in the place of a model. Null: a model did, or nobody.
+ALTER TABLE runs ADD COLUMN handled_by TEXT;
 
 CREATE INDEX steps_by_session ON steps (session_id, id) WHERE session_id IS NOT NULL;
 CREATE INDEX sessions_by_thread ON sessions (thread_id, session_no);

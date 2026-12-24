@@ -2121,7 +2121,9 @@ finds one) and visible (the notice within 10 minutes).
 ## D109. A page of a system stays data; the blocks grow, HTML does not come
 
 **Decision.** R-270 and L41b's rule 37 stand: a page is typed blocks that the apps draw. Two blocks are added,
-`picture` and `section` (R-335), and L41b moves to Phase 4.
+`picture` and `section` (R-335), and L41b moves to Phase 4. Since R-427 the blocks are those of the kit of section
+27 of the rulings and L41b is in Phase 3; the one exception to "HTML does not come" is the free page of R-421,
+which is no page of a system.
 
 **Why.** The owner asked for small apps and dashboards. The same apps hold the approval keys and draw the approval
 cards. A page that could draw anything could draw a card that looks like ours, and a script in it would run beside

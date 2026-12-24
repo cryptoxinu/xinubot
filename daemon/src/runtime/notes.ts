@@ -3,7 +3,7 @@ import { ends, headOf } from '../tools/cut.ts';
 import { targetOf } from '../tools/outcome.ts';
 import { type Entry, type Hand, WROTE, saidIn } from './history.ts';
 import { type Notes, notesOf } from './log.ts';
-import { stoppedWords } from './input.ts';
+import { answeredWords, stoppedWords } from './input.ts';
 import type { OwnWords } from './session.ts';
 
 /** `2026-12-23 14:05` in that zone. */
@@ -78,6 +78,7 @@ export function plainNotes(entries: readonly Entry[], o: { now: number; zone: st
       ...by('task', WROTE.task),
       ...by('owner', `${WROTE.owner}${later}`),
       ...(['pasted', 'attached', 'described'] as const).flatMap((hand) => by(hand, WROTE[hand])),
+      ...answeredWords(e).map((s) => `code answered, without a model: ${oneLine(s)}`),
       ...by('bot', 'answered'),
     ].map((s) => line(e.at, s));
   });

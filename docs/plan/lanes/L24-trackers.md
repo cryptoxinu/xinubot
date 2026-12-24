@@ -51,7 +51,8 @@ approved them. Each value shows where it came from.
 | Tracker screens beyond the two of rules 32 and 33; the `digest` card in the app | L25b; L20b |
 | Firing of the `tracker` trigger; schedules and gates as a framework | L19b; L19a |
 | Drafting a message; showing `claim_open` on a draft and refusing its automatic send; writing `contacts_sent` | L13a; L13a, L13b; L13b |
-| Formulas, charts, files in fields; live flight status | nobody |
+| Formulas, files in fields; live flight status | nobody |
+| Charts, pages and kept views of a tracker | L90b: the source `tracker` over this lane's routes, drawn by the kit of `08-rulings.md`, section 27. This lane keeps `GET /trackers/{space}/{slug}` stable for it and draws nothing more than rules 32 and 33 |
 | Booking, buying or cancelling anything | the owner |
 
 ## Interfaces
