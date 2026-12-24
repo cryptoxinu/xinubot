@@ -19,6 +19,7 @@ import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
 import type { ResolveModels } from './resolve-models.ts';
 import { runtimes } from './runtimes.ts';
+import type { Citations } from '../web/citations.ts';
 import { Screen } from './screen.ts';
 import type { Opening, Session, SessionReason } from './session.ts';
 import type { TurnHandlers } from './turn-handlers.ts';
@@ -36,6 +37,7 @@ export interface WorkerParts extends OpeningParts {
   deltas: () => DeltaSink | null;
   resolveModels: ResolveModels;
   newId: (p: IdPrefix) => string;
+  citations?: () => Pick<Citations, 'load' | 'render'> | null;
 }
 
 /** Runs the turns of a run on the runtime of its lane, and shows and stores what comes of them. */
@@ -74,6 +76,11 @@ export class Worker implements RunWorker {
     if ((await need('models')) === 'off')
       throw new XinuError('provider_error', whyOff('models') ?? 'The models are switched off.');
     const chain = await resolveModels('talk', run);
+    // Without them a mark stays a mark, and that is no reason not to answer.
+    await this.#p
+      .citations?.()
+      ?.load(run.id)
+      .catch((e: unknown) => log().error('runtime.citations', e));
 
     let session = await this.#session(ctx);
     const history = await contexts.load(session, run.id).catch(async (e: unknown) => {

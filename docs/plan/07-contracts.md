@@ -473,7 +473,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `tool_search` | A | read: `search` | per_result: untrusted when a hit holds the vendor's own text of a server added by address; none for a shipped entry, which carries the project's descriptions (R-115) | L05 |
 | `tool_call` | A | as the target operation: `call` | as the target tool | L05 |
 | `tracker` | deferred | read: `query`. internal_write: `upsert`, `remove`, `define` | per_result; private | L24 |
-| `house` | deferred | read: `find`, `read`, `explain`. external_effect: `act`, `scene`, on parts named by id, with their kinds and classes from the rows. internal_write: `name`, `room`, `group`, `rule` (answers `not_built` until L92b) | per_result: untrusted when it holds a name that a device gave itself | L92a |
+| `house` | deferred | read: `find`, `read`, `explain`. external_effect, or internal_write by parts: `act` (internal_write where it means more than 8 parts and only puts the card "Do it" before the owner). external_effect: `scene`. Both on parts named by id, with their kinds and classes from the rows. internal_write: `name`, `room`, `group`, `rule` (answers `not_built` until L92b) | per_result: untrusted when it holds a name that a device gave itself | L92a |
 | `schedule` | deferred | read: `list`, `test_gate`. internal_write: `disable` (always allowed), `run_now` (the approved version). `test_gate` runs a script that is not yet approved without network, on recorded input, in every mode (R-120). external_effect, floor: `create`, `update`, `enable` | `test_gate`: untrusted; others none | L19 |
 | `mail` | deferred | read: `search`, `read`, `thread`. external_effect: `label`, `archive` | private, untrusted | L20 |
 | `calendar` | deferred | read: `list`, `free_busy`. external_effect: `create`, `update`, `delete`, `respond` | private, untrusted | L21 |
@@ -722,6 +722,19 @@ interface Embedder { embed(texts: string[], signal: AbortSignal): Promise<Int8Ar
 //        Provider-side search never appears in the main request, so the cached prefix does not change.
 interface SearchProvider { name: string; costClass: 'free' | 'paid';
   search(q: string, o: SearchOpts): Promise<SearchResult[]> }
+// Installs with a network (CHANGES 362 and 423). Not built yet: L27b builds it on L16's guarded dialer. No job ever
+// reaches a source of packages; the proxy refuses such a host in every credential. The daemon fetches the package.
+interface ApprovedPackage { manager: string; name: string; version: string;    // PackageRef of tools/shell/packages.ts,
+  source: string;                                        // never without a version; source: an origin fixed in our code
+  integrity: string }                                    // `sha256-` or `sha512-` and the digest, frozen in the action
+interface PackageFetcher {
+  // Before the card: what would come, its dependencies included. It reads the lists of the source and no package.
+  resolve(ref: PackageRef, signal: AbortSignal): Promise<ApprovedPackage[]>;
+  // After the approval: takes the packages from the action itself, never from a command or a model. Name, version and
+  // digest of each file are checked against it. One that differs fails the whole call and leaves no file behind.
+  // The job gets the files read-only and installs from them, still without a way to the source.
+  fetch(actionId: string, signal: AbortSignal): Promise<{ of: ApprovedPackage; path: string }[]>;
+}
 // connectors/
 type AccountKind = string;   // one of the values of accounts.kind, section 2
 type CanSend = 'ok' | 'host_locked' | 'permission_missing' | 'unsupported' | 'reply_window' | 'out_of_scope'
@@ -1608,7 +1621,8 @@ what the owner judged; a builder does not.
 ### 13.22 L92, the house (R-460 to R-489)
 
 Names that wait for their lane, as the rest of this section. None of them stands in the tables of sections 2 to 8
-before its slice is merged.
+before its slice is merged. **The rows of L92a are in force**: they stand in sections 2 to 8, in `proto/schema/` and in
+`daemon/src/house/ports.ts`, which hold where a row here says it otherwise (CHANGES 435 to 439).
 
 | Slice | Kind | Name | Holds |
 |---|---|---|---|

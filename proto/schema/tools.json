@@ -314,7 +314,7 @@
         "find": { "effect": "read" },
         "read": { "effect": "read" },
         "explain": { "effect": "read" },
-        "act": { "effect": "external_effect" },
+        "act": { "effect": "by_parts" },
         "scene": { "effect": "external_effect" },
         "name": { "effect": "internal_write" },
         "room": { "effect": "internal_write" },

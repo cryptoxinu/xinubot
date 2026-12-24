@@ -8,6 +8,7 @@ import type { Readable } from 'node:stream';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
+import type { EgressCredential } from '../../web/egress/proxy.ts';
 import { KeeperLink, type KeeperParts, type Order } from './keeper-link.ts';
 import { isMark } from './members.ts';
 import { type Reach, profile } from './profile.ts';
@@ -37,6 +38,8 @@ export interface Job {
   reach: Reach;
   env: Record<string, string>;
   limits: Limits;
+  /** The one way out of the sandbox (L16). Without it the job has no network at all. */
+  proxy?: EgressCredential;
 }
 export type StoppedBy = 'time' | 'output' | 'memory' | 'processes' | 'disk';
 export interface JobResult {
@@ -155,6 +158,13 @@ export class MacSandbox implements SandboxRunner {
   }
 }
 
+/** As the common programs look for it, in both spellings. */
+function wayOut({ host, port, username, password }: EgressCredential): Record<string, string> {
+  const url = `http://${username}:${password}@${host}:${port}`;
+  const names = ['http_proxy', 'https_proxy', 'all_proxy'].flatMap((n) => [n, n.toUpperCase()]);
+  return { ...Object.fromEntries(names.map((n) => [n, url])), no_proxy: '', NO_PROXY: '' };
+}
+
 export const unavailable = (): XinuError =>
   new XinuError(
     'sandbox_unavailable',
@@ -236,7 +246,8 @@ class RunningJob {
   }
 
   async #launch(over: (why: StoppedBy) => void): Promise<void> {
-    const { folder, reach, commandFile, cwd, env, limits } = this.#job;
+    const { folder, reach, commandFile, cwd, limits, proxy } = this.#job;
+    const env = { ...this.#job.env, ...(proxy === undefined ? {} : wayOut(proxy)) };
     const [rules, start] = [join(folder, 'profile.sb'), join(folder, 'start.sh')];
     const { developer, runtime } = this.#p;
     // The job cannot change this folder, so the name leads where it should.
@@ -244,7 +255,11 @@ class RunningJob {
     if (runtime !== null) symlinkSync(runtime.program, node);
     const seen = { ...reach, readFiles: [...reach.readFiles, start, commandFile, node] };
     // Paths can name what is private, so they stand in this file and not among the arguments (S2).
-    writeFileSync(rules, profile(seen, { developer, runtime, mark: this.#mark }), { mode: 0o600 });
+    writeFileSync(
+      rules,
+      profile(seen, { developer, runtime, mark: this.#mark, ...(proxy && { proxy: proxy.port }) }),
+      { mode: 0o600 },
+    );
     writeFileSync(start, START, { mode: 0o600 });
     writeFileSync(join(folder, NOTE), JSON.stringify({ mark: this.#mark } satisfies Note), { mode: 0o600 });
     // It must be there before the job, so that at no moment a job runs which nobody would end.
