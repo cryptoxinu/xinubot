@@ -184,6 +184,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #textIndex = 0;
   /** The tool calls and their results made in this turn, recorded in the step's history so a later session is told (N3). */
   #toolParts: Part[] = [];
+  /** The turn in flight, so each tool call can be written into its open step as it finishes (LN-8), not only at close. */
+  #current: Turn | null = null;
   /** The idle deadline: it fires if the child sends no frame for `idleMs`, failing the turn as stalled (N8). */
   #idle: { cancel(): void } | null = null;
   /** The grace timer that force-closes a child that did not stop on its own after an owner interrupt (N8). */
@@ -335,6 +337,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
     // One persisted model step for the whole turn (ruling 2): input blob kept before any prompt leaves.
     const turn = this.#begin(input, ctx, resumed);
+    this.#current = turn;
     // The new input carries its own labels; a space it widened to may forbid this provider, so admission runs once
     // more now that those labels are known, before any prompt leaves (audit N6).
     const after = admit(this.#factsFor(ctx), this.#deps.admit);
@@ -643,6 +646,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
       part('bot', { type: 'tool_call', id: report.callId, name: report.name, args: report.args }, labels),
     );
     if (report.result !== null) this.#toolParts.push(resultPart(report.callId, report.result));
+    // Write the call (and its result) into the open step now, not only when the whole turn closes (LN-8): if the daemon
+    // dies between a tool's send and the turn's end, the step already records it, so a resumed turn hands the next child
+    // the finished call rather than issuing it a second time (N3). Best-effort — a lost lease ends the turn anyway.
+    if (this.#current !== null) this.#persistProgress(this.#current);
     if (report.privateWithheld === true) {
       this.#privateWithheld = true;
       if (report.withheld !== undefined) this.#withheld = report.withheld;
@@ -1074,7 +1081,33 @@ export class ClaudePlanRuntime implements AgentRuntime {
   }
 
   /** Settle the budget and store the step's answer, so a crash changes nothing of what follows from it. */
+  /**
+   * Rewrite the open step's output to the tool calls recorded so far (LN-8), so a crash mid-turn leaves them on disk.
+   * No words and no `ref` yet: the turn has not answered. Best-effort; a lost lease is swallowed, as the turn then ends.
+   */
+  #persistProgress(turn: Turn): void {
+    if (this.#toolParts.length === 0) return;
+    const labels = this.#deps.labels.read(turn.ctx.run.threadId).labels;
+    const output: Entry = {
+      role: 'assistant',
+      parts: this.#toolParts,
+      at: this.#deps.clock.now(),
+      run: turn.ctx.run.id,
+    };
+    const next: StoredStep = { ...turn.step, input: turn.step.input.map(bare), output };
+    const blob = this.#deps.contexts.blob(next, labels);
+    const before = turn.blob;
+    try {
+      turn.ctx.commit((t) => this.#deps.contexts.swap(t, turn.stepId, before, blob));
+    } catch (e) {
+      if (!(e instanceof LeaseLost)) throw e;
+      return;
+    }
+    turn.blob = blob.sha256;
+  }
+
   #close(turn: Turn, status: 'done' | 'failed', reason: EndReason | null): void {
+    this.#current = null;
     const { ctx, stepId } = turn;
     if (turn.ticket !== null) {
       const usage: NewUsage | null =

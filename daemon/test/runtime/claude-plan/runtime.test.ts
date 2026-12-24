@@ -23,6 +23,7 @@ import type {
   SdkResultMessage,
 } from '../../../src/runtime/claude-plan/transport.ts';
 import { type Entry, part, textPart, userEntry } from '../../../src/runtime/history.ts';
+import type { StoredStep } from '../../../src/runtime/context.ts';
 import type { RuntimeEvent, SessionSpec } from '../../../src/runtime/types.ts';
 import { FakeClock, settle } from '../../support/fake-clock.ts';
 import { FakeTransport, type TurnScript, defaultInit } from '../../support/fake-subscription-transport.ts';
@@ -463,6 +464,28 @@ test('a tool call runs through the executor and its result is redacted at the pr
     tool.map((e) => (e as { phase: string }).phase),
     ['started', 'finished'],
   );
+});
+
+test('LN-8: a finished tool call is written into the open step before the turn ends', async () => {
+  const executor = new FakeExecutor((_, stepId) => okCalled(stepId, 'done'));
+  const m = makeRuntime({
+    executor,
+    onTurn: async () => {
+      await toolHandler(m, 'files')({ operation: 'read', args: { path: 'a' } });
+      return [say('All set.'), resultOk()];
+    },
+  });
+  await turn(m);
+  const blockTypes = (s: StoredStep): string[] => (s.output?.parts ?? []).map((p) => p.block.type);
+  // The interim write (LN-8): a step holding the tool call and its result but not yet the closing words. Without
+  // per-call persistence the only write with a tool call would be the final close, which also holds the text.
+  const interim = m.contexts.written.find(
+    (w) => blockTypes(w.step).includes('tool_call') && !blockTypes(w.step).includes('text'),
+  );
+  assert.ok(interim, 'the finished call was written into the open step before the turn closed');
+  // And the final step holds the call and the words together.
+  const last = m.contexts.last();
+  assert.ok(last !== null && blockTypes(last).includes('tool_call') && blockTypes(last).includes('text'));
 });
 
 test('a private result is withheld from a provider that may train (R-114)', async () => {
