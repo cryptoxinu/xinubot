@@ -894,7 +894,23 @@
           "maxItems": 1000,
           "items": { "$ref": "#/$defs/LinkKey" }
         },
-        "code": { "$ref": "#/$defs/LinkKey" }
+        "code": { "$ref": "#/$defs/LinkKey" },
+        "gone": {
+          "description": "The devices that were revoked last. A call with such a key is closed with the daemon's own word on it.",
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/LinkGone" }
+        }
+      }
+    },
+    "LinkGone": {
+      "description": "`word` is the signature of the daemon over the proof body of the revoked device, without refs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "word"],
+      "properties": {
+        "key": { "$ref": "#/$defs/LinkKey" },
+        "word": { "type": "string", "maxLength": 128 }
       }
     },
     "PairingBeginParams": {

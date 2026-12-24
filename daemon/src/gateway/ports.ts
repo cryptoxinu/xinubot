@@ -69,9 +69,15 @@ export interface LinkAdmission {
   /** Called after each commit, or step of a pairing, that changed the list. */
   changed(fn: () => void): void;
 }
+/** L88a: who may call. `gone` has the daemon's signed word for each device that was revoked. */
+export interface LinkList {
+  devices: string[];
+  code?: string;
+  gone?: { key: string; word: string }[];
+}
 /** L88a: who starts `xinu-link`, and so passes the list on to it. */
 export interface LinkHost {
-  admit(list: { devices: string[]; code?: string }): Promise<void>;
+  admit(list: LinkList): Promise<void>;
 }
 
 /** Built in L08. `confirm` is true once its key is active. */

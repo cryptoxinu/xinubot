@@ -2656,6 +2656,13 @@ export interface LinkPlace {
 export interface LinkAdmitParams {
   devices: LinkKey[];
   code?: LinkKey;
+  gone?: LinkGone[];
+}
+
+/** `word` is the signature of the daemon over the proof body of the revoked device, without refs. */
+export interface LinkGone {
+  key: LinkKey;
+  word: string;
 }
 
 export interface PairingBeginParams {

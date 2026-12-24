@@ -1540,10 +1540,23 @@ public struct LinkPlace: Codable, Sendable, Equatable {
 public struct LinkAdmitParams: Codable, Sendable, Equatable {
   public var devices: [LinkKey]
   public var code: LinkKey?
+  public var gone: [LinkGone]?
 
-  public init(devices: [LinkKey], code: LinkKey? = nil) {
+  public init(devices: [LinkKey], code: LinkKey? = nil, gone: [LinkGone]? = nil) {
     self.devices = devices
     self.code = code
+    self.gone = gone
+  }
+}
+
+/// `word` is the signature of the daemon over the proof body of the revoked device, without refs.
+public struct LinkGone: Codable, Sendable, Equatable {
+  public var key: LinkKey
+  public var word: String
+
+  public init(key: LinkKey, word: String) {
+    self.key = key
+    self.word = word
   }
 }
 

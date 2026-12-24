@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { linkKeyOf, linkSecretOfCode } from '@xinu/proto/keys';
+import { canonicalJson, verifySignature } from '@xinu/proto/signing';
 import { waysIn } from '../../src/gateway/link.ts';
 import type { LinkHost } from '../../src/gateway/ports.ts';
 import { settle } from '../support/fake-clock.ts';
@@ -116,7 +117,15 @@ test('link.revoked: the list changes with the revocation, and Xinu Host hears it
   assert.equal(changes, 1);
   await p.g.clock.advance(1000);
   await until(() => p.told.last?.devices.length === 1, 'the shorter list');
-  assert.deepEqual(p.told.last, { devices: [other] });
+  const gone = p.told.last?.gone ?? [];
+  assert.deepEqual(p.told.last, { devices: [other], gone });
+  assert.deepEqual(
+    gone.map((g) => g.key),
+    [key],
+  );
+  // The device has this key pinned, so it knows whose word that is, and clears itself.
+  const body = canonicalJson({ v: 1, kind: 'device', id: phone.id, refs: [] });
+  assert.equal(verifySignature(body, gone[0]?.word ?? '', phone.daemonPub), true);
 });
 
 test('link.revoked: a restart gives the whole list again', async (t) => {

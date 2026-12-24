@@ -2318,6 +2318,13 @@ export interface LinkPlace {
 export interface LinkAdmitParams {
   devices: LinkKey[];
   code?: LinkKey;
+  gone?: LinkGone[];
+}
+
+/** `word` is the signature of the daemon over the proof body of the revoked device, without refs. */
+export interface LinkGone {
+  key: LinkKey;
+  word: string;
 }
 
 export interface PairingBeginParams {
@@ -2981,6 +2988,7 @@ export interface ReceivedTypes {
   "LinkRelay": LinkRelay;
   "LinkPlace": LinkPlace;
   "LinkAdmitParams": LinkAdmitParams;
+  "LinkGone": LinkGone;
   "PairingBeginParams": PairingBeginParams;
   "PairingBegun": PairingBegun;
   "PauseParams": PauseParams;

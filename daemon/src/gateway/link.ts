@@ -6,7 +6,8 @@ import { systemClock } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import { type Address, loopback } from './loopback.ts';
-import type { Door, LinkAdmission, LinkHost, Listener } from './ports.ts';
+import { signProof } from './identity.ts';
+import type { Door, IdentityKey, LinkAdmission, LinkHost, LinkList, Listener } from './ports.ts';
 
 /** The name under which every request of the link comes, whatever carried it. */
 export const LINK_NAME = 'xinu';
@@ -16,6 +17,8 @@ const PAIRING = 'pairing.sock';
 const MAX_PATH = 103;
 /** How long a connection of an ended code has for the answer that is on its way. */
 const LAST_WORDS_MS = 500;
+/** So many revoked devices still hear that they were. */
+const MAX_GONE = 200;
 const RETRY_MS = [100, 250, 500, 1000, 5000];
 const LINK_KEY = /^[0-9a-f]{64}$/;
 
@@ -113,11 +116,17 @@ export function waysIn(o: { run: string; address: Address | null }): Listener {
   };
 }
 
+/** The daemon's word that this device was revoked, for whoever has its key pinned. */
+export const goneWord = (key: IdentityKey, id: string): string =>
+  signProof(key, { v: 1, kind: 'device', id, refs: [] }).sig;
+
 /** The list behind the link: read from the rows each time, so it cannot differ from them. */
 export class Admission implements LinkAdmission {
   readonly #h: () => Host;
   readonly #fns: (() => void)[] = [];
   #code: string | null = null;
+  /** By device. A signature is made once. */
+  readonly #words = new Map<string, string>();
 
   constructor(host: () => Host) {
     this.#h = host;
@@ -143,8 +152,9 @@ export class Admission implements LinkAdmission {
     this.#fns.push(fn);
   }
 
-  list(): { devices: string[]; code?: string } {
-    const rows = this.#h().store.readTx((r) =>
+  list(): LinkList {
+    const { store } = this.#h();
+    const rows = store.readTx((r) =>
       r
         .prepare(
           "SELECT link_pub FROM devices WHERE state = 'enrolled' AND link_pub IS NOT NULL ORDER BY link_pub",
@@ -152,7 +162,39 @@ export class Admission implements LinkAdmission {
         .all(),
     );
     const devices = rows.map((r) => String(r['link_pub']));
-    return { devices, ...(this.#code === null ? {} : { code: this.#code }) };
+    const gone = this.#gone(new Set(devices));
+    return {
+      devices,
+      ...(this.#code === null ? {} : { code: this.#code }),
+      ...(gone.length === 0 ? {} : { gone }),
+    };
+  }
+
+  /**
+   * A device that was revoked gets no byte through, so it could not hear the refusal that makes it clear itself. Its
+   * call is closed with the daemon's own word on it instead. One that only a restore revoked pairs again and keeps what
+   * it has.
+   */
+  #gone(listed: ReadonlySet<string>): { key: string; word: string }[] {
+    const ledger = this.#h().optional('ledgerPort');
+    const rows = this.#h().store.readTx((r) =>
+      r
+        .prepare(
+          `SELECT id, sign_key_id, link_pub FROM devices WHERE state = 'revoked' AND link_pub IS NOT NULL
+           ORDER BY revoked_at DESC, id LIMIT ${MAX_GONE}`,
+        )
+        .all(),
+    );
+    return rows
+      .map((r) => ({ id: String(r['id']), key: String(r['link_pub']), sign: String(r['sign_key_id']) }))
+      .filter((d) => !listed.has(d.key) && (ledger === null || ledger.revoked(d.id, d.sign)))
+      .map((d) => ({ key: d.key, word: this.#word(d.id) }));
+  }
+
+  #word(id: string): string {
+    const word = this.#words.get(id) ?? goneWord(this.#h().port('identity'), id);
+    this.#words.set(id, word);
+    return word;
   }
 
   /** The key of the code that is open now, or null when none is. */
