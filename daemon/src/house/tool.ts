@@ -1,0 +1,378 @@
+import type { JsonObject, Labels, MessageBlock } from '@xinu/proto';
+import { canonicalJson } from '@xinu/proto/signing';
+import type { Reader } from '../engine/rows.ts';
+import { EffectNotApplied } from '../engine/types.ts';
+import { XinuError } from '../errors.ts';
+import { modeOf } from '../policy/settings.ts';
+import { saidIn } from '../runtime/history.ts';
+import { messageParts } from '../runtime/input.ts';
+import type { Store } from '../store/index.ts';
+import type { ActionFacts, Tool, ToolContext, ToolResult } from '../tools/types.ts';
+import type { Target } from './acts.ts';
+import { labelsOf } from './cards.ts';
+import { classOf } from './classes.ts';
+import { grammarOf } from './commands.ts';
+import type { House } from './house.ts';
+import { ABILITIES, type Ability, type Value, isAct } from './model.ts';
+import { MAX_ALIAS, Names, asWords, wordsOf } from './names.ts';
+import { type PartRow, readGroups, readPart, readParts, readRooms } from './rows.ts';
+import { type HouseTalk, MOST_AT_ONCE } from './talk.ts';
+import { refusal, saying } from './words.ts';
+
+const NAME = 'house';
+/** What is heard comes within this after a question. */
+const LISTEN_MS = 4_000;
+const MOST_LOG = 30;
+const AROUND_MS = 30 * 60_000;
+/** Of his words, for finding the names in them. */
+const MOST_WORDS = 200;
+const LONGEST_NAME = 6;
+
+const id = (prefix: string) => ({ type: 'string', pattern: `^${prefix}_[0-9A-Z]{26}$` });
+const text = (maxLength: number) => ({ type: 'string', minLength: 1, maxLength });
+const form = (properties: JsonObject, required: string[] = []): JsonObject => ({
+  ...{ type: 'object', properties, required, additionalProperties: false },
+});
+const PARTS = { type: 'array', items: id('prt'), minItems: 1, maxItems: 100 };
+const VALUE = {
+  description:
+    'power: "on" or "off". level: 0 to 100. white: kelvin. colour: {hue, saturation}. target: tenths of a degree, 215 is 21.5°. cover: 0 closed to 100 open, or "stop". lock: "locked". media: "playing", "paused" or {volume}. vacuum: "cleaning", "paused", "docked". mode: one of the modes of the part',
+};
+const ACT = form(
+  { parts: PARTS, group: id('grp'), ability: { type: 'string', enum: [...ABILITIES] }, value: VALUE },
+  ['ability', 'value'],
+);
+
+interface ActArgs {
+  parts?: string[];
+  group?: string;
+  ability: Ability;
+  value: Value;
+}
+/** What an act does, as the owner allows it: from the rows of the house and nothing a model said of them. */
+interface Aim extends JsonObject {
+  what: string;
+  parts: { id: string; name: string; kind: string; class: string; ability: string; value: Value }[];
+}
+
+export interface HouseToolParts {
+  house: House;
+  talk: HouseTalk;
+  store: () => Store;
+}
+
+export function houseTool(p: HouseToolParts): Tool {
+  const read = <T>(fn: (r: Reader) => T): T => p.store().readTx(fn);
+  const { house, talk } = p;
+
+  /** What an act is, checked. Throws for what no signature can allow yet, before anything is asked (R-475). */
+  function targetsOf(r: Reader, op: string, args: unknown): Target[] {
+    let targets: Target[];
+    if (op === 'scene') {
+      const name = asWords((args as { name: string }).name);
+      const scene = readGroups(r).find((g) => g.kind === 'scene' && asWords(g.name) === name);
+      if (scene === undefined) throw new XinuError('invalid_argument', 'no scene of the house has this name');
+      targets = house.targetsOf(r, scene.id);
+    } else {
+      const { parts, group, ability, value } = args as ActArgs;
+      if ((parts === undefined) === (group === undefined))
+        throw new XinuError('invalid_argument', 'name parts or a group');
+      targets =
+        group === undefined
+          ? [...new Set(parts)].map((part) => ({ part, ability, value }))
+          : house.targetsOf(r, group, ability, value);
+    }
+    for (const { part, ability, value } of targets) {
+      const row = readPart(r, part);
+      if (row === null)
+        throw new XinuError('invalid_argument', 'no such part in the house; read it for its ids');
+      if (!row.abilities.includes(ability) || !isAct(ability, value, row.limits))
+        throw new XinuError('invalid_argument', `a ${row.kind} takes no such value for ${ability}`);
+      if (classOf(row.kind, ability, value, row.limits) === 'guarded')
+        throw new XinuError('house_refused', refusal(row.kind));
+    }
+    return targets;
+  }
+
+  /** Whether the parts are listed first, with "Do it" (rule 24). */
+  function asksFirst(r: Reader, op: string, targets: readonly Target[], ctx: ToolContext): boolean {
+    if (op !== 'act' || !ctx.attended || modeOf(r, ctx.bot) === 'run_everything') return false;
+    if (targets.length > MOST_AT_ONCE) return true;
+    const named = namedIn(house, r, ownWords(r, ctx.runId));
+    return targets.some((x) => !named.has(x.part));
+  }
+
+  function aimOf(r: Reader, targets: readonly Target[]): Aim {
+    const rows = targets.map((x) => ({ ...x, row: readPart(r, x.part) }));
+    const names = [...new Set(rows.map((x) => x.row?.name ?? ''))];
+    const [first] = targets;
+    const what = first === undefined ? '' : `${names.join(', ')}: ${saying(first.ability, first.value)}`;
+    return {
+      what,
+      parts: rows.map(({ part, ability, value, row }) => ({
+        ...{ id: part, name: row?.name ?? '', kind: row?.kind ?? 'other', ability, value },
+        class: row === null ? 'guarded' : classOf(row.kind, ability, value, row.limits),
+      })),
+    };
+  }
+
+  async function act(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult> {
+    const at = { threadId: ctx.threadId, runId: ctx.runId };
+    if (ctx.approved === undefined) {
+      const { ability, value } = args as ActArgs;
+      return p.store().tx((t) => {
+        const targets = targetsOf(t, op, args);
+        talk.askFirst(
+          t,
+          at,
+          targets.map((x) => x.part),
+          ability,
+          value,
+        );
+        return answer(
+          { asked: true, note: 'A card lists the parts. Nothing is done until the owner taps "Do it".' },
+          labelsOf([]),
+        );
+      });
+    }
+    // What was allowed, and nothing that has come since.
+    const targets = (ctx.approved.target as unknown as Aim).parts.map((x) => ({
+      ...{ part: x.id, ability: x.ability as Ability, value: x.value },
+    }));
+    const { started } = p.store().tx((t) => talk.do(t, at, { targets, cause: `bot:${ctx.runId}` }));
+    const outcomes = await house.ended(started);
+    const rows = read((r) => targets.flatMap((x) => readPart(r, x.part) ?? []));
+    const result = answer({ outcomes: outcomes as unknown as JsonObject[] }, labelsOf(rows));
+    const done = outcomes.filter((o) => o.result === 'confirmed').length;
+    // Refused or out of reach: it never left, and that is proved.
+    if (done === 0 && outcomes.every((o) => o.result === 'refused' || o.result === 'away')) {
+      const { code = 'house_refused', words = '' } = house.answerOf(outcomes);
+      return { ...answer({ error: code, words }, labelsOf(rows)), isError: true, applied: false };
+    }
+    if (outcomes.length === 0) throw new EffectNotApplied();
+    const receipt = {
+      level: 'read_back' as const,
+      at: ctx.clock.now(),
+      ref: { confirmed: done, of: outcomes.length },
+    };
+    return {
+      ...result,
+      receipt: { ...receipt, level: done === outcomes.length ? 'read_back' : 'submitted' },
+    };
+  }
+
+  async function find(ctx: ToolContext): Promise<ToolResult> {
+    const until = await house.find();
+    await new Promise<void>((resolve) => {
+      const timer = ctx.clock.setTimer(LISTEN_MS, resolve);
+      ctx.signal.addEventListener('abort', () => (timer.cancel(), resolve()), { once: true });
+    });
+    const { candidates, counts } = read((r) => house.view(r));
+    // The key is for the app, which can hide one; a model has no use for it.
+    const heard = candidates.map((c) => ({
+      ...{ shown: c.shown, says: c.says, way: c.way, isNew: c.isNew },
+      ...(c.maker === undefined ? {} : { maker: c.maker }),
+    }));
+    return answer({ until, heard, hubs: counts.hubs }, labelsOf([], true));
+  }
+
+  async function show({
+    room,
+    part,
+    group,
+  }: {
+    room?: string;
+    part?: string;
+    group?: string;
+  }): Promise<ToolResult> {
+    if (part !== undefined) {
+      const row = read((r) => readPart(r, part));
+      if (row !== null && !row.tells) await house.read(part);
+    }
+    return read((r) => {
+      const view = house.view(r);
+      const members = view.groups.find((g) => g.id === group)?.members.map((m) => String(m.part));
+      const rows = readParts(r).filter(
+        (x) =>
+          (room === undefined || x.room === room) &&
+          (part === undefined || x.id === part) &&
+          (group === undefined || members?.includes(x.id) === true),
+      );
+      return answer(
+        {
+          ...{ place: view.place, line: view.line },
+          rooms: view.rooms.map((x) => ({ id: x.id, name: x.name })),
+          groups: view.groups.map((g) => ({ id: g.id, name: g.name, kind: g.kind })),
+          parts: rows.map((x) => brief(x, view.asOf)),
+        },
+        labelsOf(
+          rows,
+          view.links.some((l) => l.kind === 'bridge'),
+        ),
+      );
+    });
+  }
+
+  function explain({ part, around }: { part: string; around?: number }): ToolResult {
+    return read((r) => {
+      const row = readPart(r, part);
+      if (row === null) throw new XinuError('not_found', 'no such part in the house');
+      const [from, to] =
+        around === undefined ? [0, Number.MAX_SAFE_INTEGER] : [around - AROUND_MS, around + AROUND_MS];
+      const log = r
+        .prepare(
+          `SELECT at, ability, value_from, value_to, cause, result FROM house_log
+           WHERE part_id = ? AND at BETWEEN ? AND ? ORDER BY at DESC, id DESC LIMIT ?`,
+        )
+        .all([part, from, to, MOST_LOG]);
+      const changes = log.map((l) => ({
+        ...{ at: Number(l['at']), ability: String(l['ability']), result: String(l['result']) },
+        ...{ from: parsed(l['value_from']), to: parsed(l['value_to']), by: byOf(String(l['cause'])) },
+      }));
+      return answer({ part: row.name, reach: row.reach, changes }, labelsOf([row]));
+    });
+  }
+
+  /** A name, a room, a group: only in words that the owner said himself in this run (R-470). */
+  function write(op: string, args: unknown, ctx: ToolContext): ToolResult {
+    return p.store().tx((t) => {
+      const own = ` ${asWords(ownWords(t, ctx.runId))} `;
+      const his = (name: string): string => {
+        if (asWords(name) === '' || !own.includes(` ${asWords(name)} `))
+          throw new XinuError('policy_blocked', 'the owner has not said this name in this chat');
+        return name.trim();
+      };
+      if (op === 'name') {
+        const { part, alias } = args as { part: string; alias: string };
+        house.patchPart(t, part, { name: his(alias) });
+        house.alias(t, alias, part);
+      } else if (op === 'room') {
+        const { part, room } = args as { part: string; room: string };
+        const there = readRooms(t).find((x) => x.id === room || asWords(x.name) === asWords(room));
+        house.patchPart(t, part, there === undefined ? { newRoom: his(room) } : { room: there.id });
+      } else {
+        const { name, parts } = args as { name: string; parts: string[] };
+        house.group(t, his(name), parts);
+      }
+      return answer({ ok: true }, labelsOf([]));
+    });
+  }
+
+  const inside = (schema: JsonObject) => ({
+    schema,
+    effect: 'internal_write' as const,
+    labels: 'per_result' as const,
+  });
+  const look = (schema: JsonObject) => ({ schema, effect: 'read' as const, labels: 'per_result' as const });
+  const outside = (schema: JsonObject) => ({
+    ...{ schema, labels: 'per_result' as const },
+    effect: (args: unknown, ctx: ToolContext) =>
+      read((r) =>
+        asksFirst(r, 'act', targetsOf(r, 'act', args), ctx) ? 'internal_write' : 'external_effect',
+      ),
+  });
+
+  return {
+    name: NAME,
+    load: 'deferred',
+    description:
+      'The things of the home: lamps, plugs, locks, blinds, heating, sensors. Read it for the ids of parts, rooms and groups, set a part to a value, find devices that can be added, and see what changed and who did it. It cannot unlock, open or disarm.',
+    localSummary: 'Lamps, plugs, blinds, heating and sensors of the home: read, set, find, name',
+    operations: {
+      find: { ...look(form({})), timeoutMs: 30_000 },
+      read: look(form({ room: id('rm'), part: id('prt'), group: id('grp') })),
+      explain: look(form({ part: id('prt'), around: { type: 'integer', minimum: 0 } }, ['part'])),
+      act: outside(ACT),
+      scene: { ...look(form({ name: text(64) }, ['name'])), effect: 'external_effect' },
+      name: inside(form({ part: id('prt'), alias: text(MAX_ALIAS) }, ['part', 'alias'])),
+      room: inside(form({ part: id('prt'), room: text(64) }, ['part', 'room'])),
+      group: inside(form({ name: text(64), parts: PARTS }, ['name', 'parts'])),
+      rule: {
+        ...inside(form({ name: text(64), rule: { type: 'object' } }, ['name', 'rule'])),
+        notYet: 'rule',
+      },
+    },
+    notYet: {
+      rule: { kind: 'not_built', what: 'Rules for the home are not built yet.', lane: 'L92b' },
+    },
+    facts(op, args): Promise<ActionFacts> {
+      return Promise.try(() => {
+        const target = ['act', 'scene'].includes(op) ? read((r) => aimOf(r, targetsOf(r, op, args))) : {};
+        const payload = new TextEncoder().encode(
+          canonicalJson(op === 'act' || op === 'scene' ? target : (args as JsonObject)),
+        );
+        return { subject: null, risks: [], target, account: null, machine: 'host', payload };
+      });
+    },
+    run(op, args, ctx) {
+      if (op === 'act' || op === 'scene') return act(op, args, ctx);
+      if (op === 'find') return find(ctx);
+      if (op === 'read') return show(args as { room?: string; part?: string; group?: string });
+      return Promise.try(() =>
+        op === 'explain' ? explain(args as { part: string; around?: number }) : write(op, args, ctx),
+      );
+    },
+    summary: (op) =>
+      ({
+        ...{
+          find: 'Listening for devices at home',
+          read: 'Looking at the home',
+          explain: 'Reading what changed',
+        },
+        ...{ act: 'Setting something at home', scene: 'Setting a scene' },
+      })[op] ?? 'Changing the home',
+  };
+}
+
+const answer = (value: JsonObject, labels: Labels): ToolResult => ({
+  ...{ content: [{ type: 'text', text: JSON.stringify(value) }], origin: 'system', labels },
+});
+const parsed = (v: unknown): Value => (typeof v === 'string' ? (JSON.parse(v) as Value) : null);
+
+function brief(p: PartRow, now: number): JsonObject {
+  return {
+    ...{ id: p.id, name: p.name, kind: p.kind, class: p.class, reach: p.reach },
+    ...(p.room === undefined ? {} : { room: p.room }),
+    ...(p.nameBy === 'device' ? { nameByDevice: true } : {}),
+    ...(p.leaveAlone ? { leaveAlone: true } : {}),
+    abilities: p.abilities,
+    state: Object.fromEntries(
+      p.state.map((s) => [
+        s.ability,
+        { value: s.value, source: s.source, secondsAgo: Math.max(0, Math.round((now - s.at) / 1000)) },
+      ]),
+    ),
+  };
+}
+const byOf = (cause: string): string => {
+  const [who] = cause.split(':');
+  const said: Record<string, string> = {
+    ...{ you: 'the owner, in Xinu Bot', bot: 'a bot', rule: 'a rule' },
+    ...{ switch: 'a switch, or another app', maker: 'the maker or the device itself' },
+  };
+  return said[who ?? ''] ?? 'unknown';
+};
+
+/** What the owner typed or spoke himself in this run. */
+export function ownWords(r: Reader, runId: string): string {
+  return r
+    .prepare("SELECT blocks FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY id")
+    .all([runId])
+    .flatMap((m) => saidIn(messageParts(JSON.parse(String(m['blocks'])) as MessageBlock[])))
+    .filter((s) => s.by === 'owner')
+    .map((s) => s.text)
+    .join('\n');
+}
+
+/** The parts that a text of his names: by their name, by a room with a kind, by a group, or as "all the lights". */
+export function namedIn(house: House, r: Reader, said: string): Set<string> {
+  const names = new Names(house.view(r), grammarOf('en'));
+  const words = wordsOf(said).slice(0, MOST_WORDS);
+  const found = new Set<string>();
+  for (let from = 0; from < words.length; from++)
+    for (let n = 1; n <= LONGEST_NAME && from + n <= words.length; n++) {
+      const m = names.resolve(words.slice(from, from + n));
+      for (const part of m === null ? [] : 'ask' in m ? m.ask : m.parts) found.add(part);
+    }
+  return found;
+}

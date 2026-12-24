@@ -66,6 +66,12 @@ export const done = (names: readonly string[], ability: Ability, value: Value): 
   names.length <= 3
     ? `${names.join(', ')}: ${saying(ability, value)}.`
     : `${names.length} things: ${saying(ability, value)}.`;
+/** Before anything is done: how many, and to what. */
+export const wouldDo = (n: number, ability: Ability, value: Value): string =>
+  `${n} things to ${saying(ability, value)}. Do it?`;
+/** Sent, and nothing has said yet that it is so. */
+export const sent = (names: readonly string[], ability: Ability, value: Value): string =>
+  `${names.length <= 3 ? names.join(', ') : `${names.length} things`}: ${saying(ability, value)}, not confirmed yet.`;
 /** What "everything" did not touch, by name (rule 25). */
 export const leftOut = (names: readonly string[]): string =>
   names.length === 0

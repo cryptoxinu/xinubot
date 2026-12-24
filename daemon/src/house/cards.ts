@@ -6,13 +6,12 @@ import type {
   HouseCardPart,
   HouseRoom,
   Labels,
-  PartId,
 } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Ability, Value } from './model.ts';
 import { stateOf } from './model.ts';
 import { type PartRow, readParts, readRooms } from './rows.ts';
-import { done } from './words.ts';
+import { done, sent } from './words.ts';
 
 /** As many tiles as a card shows (R-474, point 6). */
 const MOST = 6;
@@ -74,29 +73,22 @@ export function houseCard(r: Reader, c: CardParts): { body: HouseCard; labels: L
   };
 }
 
-/** What was done, and then by name what was not. */
+/** What was done, then what nothing has confirmed yet, and then by name what was not. */
 export function outcomeLine(
   parts: readonly Pick<PartRow, 'id' | 'name'>[],
   outcomes: readonly HouseActOutcome[],
-  ability: Ability,
-  value: Value,
-  /** Those whose end is still to come count as done: their tiles have the ring. */
-  waiting: readonly PartId[] = [],
+  { ability, value, says }: { ability: Ability; value: Value; says?: { sent: string; done: string } },
+  waiting: readonly string[] = [],
 ): string {
   const failed = outcomes.filter((o) => o.result !== 'confirmed');
-  const good = parts.filter(
-    (p) => waiting.includes(p.id) || outcomes.some((o) => o.part === p.id && o.result === 'confirmed'),
-  );
+  const good = parts.filter((p) => outcomes.some((o) => o.part === p.id && o.result === 'confirmed'));
+  const names = (of: readonly Pick<PartRow, 'name'>[]): string[] => of.map((p) => p.name);
+  const open = names(parts.filter((p) => waiting.includes(p.id)));
   const said = [
-    ...(good.length === 0
+    ...(good.length === 0 || (says !== undefined && open.length > 0)
       ? []
-      : [
-          done(
-            good.map((p) => p.name),
-            ability,
-            value,
-          ),
-        ]),
+      : [says?.done ?? done(names(good), ability, value)]),
+    ...(open.length === 0 ? [] : [says?.sent ?? sent(open, ability, value)]),
     ...(failed.length > 3
       ? [`${failed.length} things did not do it.`]
       : new Set(failed.flatMap((o) => (o.words === undefined ? [] : [o.words])))),

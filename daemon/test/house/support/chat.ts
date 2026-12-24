@@ -1,0 +1,126 @@
+import type { TestContext } from 'node:test';
+import type { CardRecord, HouseCard, Json, Labels, MessageBlock } from '@xinu/proto';
+import type { Tx } from '../../../src/store/index.ts';
+import { HouseTalk } from '../../../src/house/talk.ts';
+import { houseTool } from '../../../src/house/tool.ts';
+import type { ActionFacts, Tool, ToolContext, ToolResult } from '../../../src/tools/types.ts';
+import { signed } from '../../support/engine-start.ts';
+import { NO_LABELS, typed } from '../../support/temp-store.ts';
+import { type FakeDriver, fakeHouse } from './fake-house.ts';
+
+const pad = (n: number): string => String(n).padStart(26, '0');
+const PHONE = `dev_${pad(77)}`;
+const THREAD = `thr_${pad(1)}`;
+export const SCENE = `grp_${pad(9)}`;
+
+export interface Shown {
+  id: string;
+  body: HouseCard;
+  labels: Labels;
+}
+
+/** The house in a chat of the owner's: what he writes, what a bot calls, and the cards that come of it. */
+export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
+  const h = await fakeHouse(t, { has });
+  const parts = { house: h.house, clock: h.clock, log: () => h.log, store: () => h.store };
+  const talk = new HouseTalk(parts);
+  const tool = houseTool({ house: h.house, talk, store: () => h.store });
+  let n = 0;
+  h.store.tx((x) =>
+    x
+      .prepare(
+        `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
+         VALUES (?, 'main', 'personal', 'A thread', 1, ?, '[]', 1)`,
+      )
+      .run([THREAD, JSON.stringify(NO_LABELS)]),
+  );
+
+  /** A message of his with its run, as the engine has it once the run has taken it. */
+  function wrote(words: string, blocks: MessageBlock[] = typed(words)) {
+    n += 1;
+    return h.store.tx((x) => {
+      x.prepare("UPDATE runs SET state = 'succeeded'").run([]);
+      const said = { deviceId: PHONE, clientOpId: `op_${n}`, threadId: THREAD, blocks };
+      const { messageId: id, runId } = x.acceptOwnerMessage(said);
+      x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([runId, id]);
+      return { id, runId, threadId: THREAD };
+    });
+  }
+  const cards = (): Shown[] =>
+    h.store
+      .readTx((r) => r.prepare('SELECT id, body, labels FROM cards ORDER BY rowid').all([]))
+      .map((c) => ({
+        id: String(c['id']),
+        body: JSON.parse(String(c['body'])) as HouseCard,
+        labels: JSON.parse(String(c['labels'])) as Labels,
+      }));
+  const last = (): Shown => {
+    const card = cards().at(-1);
+    if (card === undefined) throw new Error('there is no card');
+    return card;
+  };
+  const ctxOf = (runId: string, o: Partial<ToolContext> = {}): ToolContext => ({
+    ...{ runId, stepId: `stp_${pad(1)}`, threadId: THREAD, bot: 'main', space: 'personal', attended: true },
+    ...{ signal: new AbortController().signal, clock: h.clock, progress: () => undefined },
+    cards: { create: () => '', update: () => undefined },
+    blobs: undefined as never,
+    ...o,
+  });
+  const effectOf = (op: string, args: unknown, ctx: ToolContext): string => {
+    const { effect } = tool.operations[op] ?? { effect: 'none' };
+    return typeof effect === 'function' ? effect(args, ctx) : effect;
+  };
+  return {
+    ...h,
+    ...{ talk, tool: tool, wrote, cards, last, ctxOf, effectOf, thread: THREAD },
+    /** The owner writes. True: code has answered, and no model is asked. */
+    says(words: string): boolean {
+      const at = wrote(words);
+      const answer = talk.handle(
+        { ...at, words, bot: 'main', space: 'personal' },
+        { signal: new AbortController().signal, read: (fn) => h.store.readTx(fn) },
+      );
+      if (answer === 'pass') return false;
+      h.store.tx((x) => answer.handled(x));
+      return true;
+    },
+    /** He taps a button of a card. */
+    taps(id: string, answer: Json): void {
+      h.store.tx((x: Tx) => {
+        const card = {
+          ...{ id, kind: 'house', body: cards().find((c) => c.id === id)?.body },
+        } as unknown as CardRecord;
+        const said = talk.answer(x, card, answer, { deviceId: PHONE } as never);
+        if (said !== 'stays') x.updateCard(id, { state: 'resolved', resolvedBy: PHONE, body: said.final });
+      });
+    },
+    /** A bot calls the tool, with what the policy would hand on to it. */
+    async calls(op: string, args: unknown, o: { said?: string; attended?: boolean } = {}) {
+      const { runId } = wrote(o.said ?? 'hello');
+      const ctx = ctxOf(runId, { attended: o.attended ?? true });
+      const effect = effectOf(op, args, ctx);
+      const facts = await (tool.facts as NonNullable<Tool['facts']>)(op, args, ctx);
+      const more = effect === 'external_effect' ? { approved: facts } : {};
+      const work = tool.run(op, args, { ...ctx, ...more });
+      work.catch(() => undefined);
+      await h.clock.advance(5_000);
+      const result = await work;
+      return { effect, facts, result, json: jsonOf(result) };
+    },
+    runsEverything: (): void =>
+      h.store.tx((x) =>
+        signed(x, { kind: 'bot_permission', key: 'main.mode', value: 'run_everything', at: h.clock.now() }),
+      ),
+    scene: (name: string, members: unknown): void =>
+      h.store.tx((x) => {
+        x.prepare("INSERT INTO house_groups VALUES (?, ?, 'scene', ?, 1)").run([
+          ...[SCENE, name, JSON.stringify(members)],
+        ]);
+      }),
+  };
+}
+export type { ActionFacts };
+export const jsonOf = (r: ToolResult): Record<string, unknown> => {
+  const [first] = r.content;
+  return first?.type === 'text' ? (JSON.parse(first.text) as Record<string, unknown>) : {};
+};
