@@ -4048,7 +4048,7 @@ products of this kind. A task run is therefore held by a plan that lives outside
    `01-product.md`, section 7, and the lane that builds the sites (L89d) does not open before he has answered it.
 6. **What was read on 2026-12-23,** as the first entries of the list:
 
-   | Source | Read | Says |
+      | Source | What it says, in our words | For the list |
    |---|---|---|
    | point.me, terms (https://point.me/terms-and-conditions, updated 2026-12-15) and its robots file | The terms forbid robots, scrapers and automated extraction without written permission, and sharing the account; the robots file says that automated searches of results are not permitted. Its fair use page (https://connect.point.me/help/what-is-your-fair-use-policy) welcomes personal use and says it watches for bots | Forbids. No interface for a person was found. Asking the company is the way to a yes |
    | Google, terms (https://policies.google.com/terms, effective 2026-07-30) and https://www.google.com/robots.txt | The terms forbid automated access against the robots file; that file closes `/travel/flights/search` to every agent. No interface of Google's own for fares was found; services sold under that name read the public site | Forbids, for the fare search |
@@ -4091,7 +4091,7 @@ products of this kind. A task run is therefore held by a plan that lives outside
    seat, 2 hours for a rental rate, unless the task says otherwise. "And a day earlier?" looks up only what the
    changed input changes; rows that still answer the question are kept, with their time seen. "Search again" reads all of
    it anew.
-6. **He can act on it:** "Open" on a row; "Watch this price" makes a routine (R-384); "Book it" starts an errand or
+6. **He can act on it:** a row opens its link; "watch this price", said in the chat, makes a routine (R-384); "Book it" starts an errand or
    the checkout gate, which are L46's and L83's and ask as they always do. A task that compares never books.
 7. **Gates:** over 500 offers on the fake sites with a model that is told to lie: 0 figures shown that the page did
    not hold; 0 wrong sums; 0 rates ranked "with code" where the page dropped the code; every source of every plan in

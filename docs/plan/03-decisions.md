@@ -332,8 +332,9 @@ are taken out again; or a store passes 500,000 rows.
 **Decision.** Every memory row has an origin set by the pipeline: `owner`, `agent`, `untrusted`, `imported` or `system`.
 A fact applies at once only when the owner affirmed it in their own words and the words support its subject, value and
 scope; it then supersedes an agent inference. A question, a denial or a guess is a proposal (R-116). Untrusted text
-supersedes nothing. Background consolidation writes proposals, and a standing rule always needs the owner's confirmation
-(R-041). A proposal is shown where it is wanted: in the answer whose recall it matches, and at most ten on Monday.
+supersedes nothing. Background consolidation writes proposals. A standing rule that the owner states in typed or spoken words of their own
+is in force at once, with a quiet line and Undo; one from any other source is a proposal (R-041 as amended by R-372;
+it always needed the owner's confirmation). A proposal is shown where it is wanted: in the answer whose recall it matches, and at most ten on Monday.
 Nothing is deleted by a job.
 
 **Forget and purge (amended, R-042, R-043).** **Forget** takes an item out of recall at once and out of the frozen
