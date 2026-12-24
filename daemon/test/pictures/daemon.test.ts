@@ -119,10 +119,12 @@ test('daemon.pictures: a picture that had left before a crash leaves again and c
 
 test('pictures.count: a request that goes to another model after the first has failed counts again', async (t) => {
   const busy: Turn = {
-    expect: { provider: 'eyes' },
+    expect: { provider: 'fake' },
     events: [{ error: { code: 'provider_capacity', retryAfterMs: 3_600_000 } }],
   };
-  const d = await pictureDaemon(t, [busy, answers('A cat.')], { signIns: [{ ...SEER, role: 'primary' }] });
+  // It stands behind `main`, so that the order is given.
+  const behind = { signIns: [{ ...SEER, role: 'background' as const }] };
+  const d = await pictureDaemon(t, [busy, answers('A cat.', 'eyes')], behind);
   const { bytes, blob } = d.eyes.picture({ text: 'CAT', coverage: 3 });
   await d.shows(await d.thread(), 'What is it?', { bytes, name: 'cat.png' });
   assert.deepEqual(d.pixels(), [[copied(blob)], [copied(blob)]]);
