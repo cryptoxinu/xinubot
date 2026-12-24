@@ -307,6 +307,86 @@ public struct Settles: Codable, Sendable, Equatable {
   }
 }
 
+/// Why nothing but the owner's own Send may send it (R-119).
+public enum NoGrant: OpenEnum {
+  case lint
+  case exemplars
+  case language
+  case claim
+  case samePerson
+  case otherDraft
+  case unknown(String)
+
+  public static let known: [Self] = [.lint, .exemplars, .language, .claim, .samePerson, .otherDraft]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "lint": self = .lint
+    case "exemplars": self = .exemplars
+    case "language": self = .language
+    case "claim": self = .claim
+    case "same_person": self = .samePerson
+    case "other_draft": self = .otherDraft
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .lint: "lint"
+    case .exemplars: "exemplars"
+    case .language: "language"
+    case .claim: "claim"
+    case .samePerson: "same_person"
+    case .otherDraft: "other_draft"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// One line for the owner about a flag, with the time, the bot or the figure it is about.
+public struct DraftNote: Codable, Sendable, Equatable {
+  public var flag: DraftFlag
+  public var text: String
+
+  public init(flag: DraftFlag, text: String) {
+    self.flag = flag
+    self.text = text
+  }
+}
+
+/// Who the first person is whose audience the owner has not confirmed: what code took them for, and what else they can be. An answer names `entity`, or `handle` where there is none.
+public struct DraftAudience: Codable, Sendable, Equatable {
+  public var handle: String
+  public var entity: String?
+  public var name: String?
+  public var taken: String?
+  public var choices: [String]
+
+  public init(handle: String, entity: String? = nil, name: String? = nil, taken: String? = nil, choices: [String]) {
+    self.handle = handle
+    self.entity = entity
+    self.name = name
+    self.taken = taken
+    self.choices = choices
+  }
+}
+
+/// "Same person as {name}, {known}?" Only the answer `join` joins them.
+public struct SamePerson: Codable, Sendable, Equatable {
+  public var handle: String
+  public var entity: String
+  public var name: String
+  public var known: String
+
+  public init(handle: String, entity: String, name: String, known: String) {
+    self.handle = handle
+    self.entity = entity
+    self.name = name
+    self.known = known
+  }
+}
+
 public struct DraftCard: Codable, Sendable, Equatable {
   public var draftId: DraftId
   public var rev: Int
@@ -329,9 +409,14 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var handoff: Handoff?
   public var settles: Settles?
   public var canSend: CanSend?
+  public var accountName: String?
+  public var noGrant: NoGrant?
+  public var notes: [DraftNote]?
+  public var audience: DraftAudience?
+  public var samePerson: SamePerson?
   public var earlier: [EarlierCopy]
 
-  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, earlier: [EarlierCopy]) {
+  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, accountName: String? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
     self.draftId = draftId
     self.rev = rev
     self.state = state
@@ -353,6 +438,11 @@ public struct DraftCard: Codable, Sendable, Equatable {
     self.handoff = handoff
     self.settles = settles
     self.canSend = canSend
+    self.accountName = accountName
+    self.noGrant = noGrant
+    self.notes = notes
+    self.audience = audience
+    self.samePerson = samePerson
     self.earlier = earlier
   }
 }

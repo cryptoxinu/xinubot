@@ -200,7 +200,9 @@
         "action_id": { "type": "text", "optional": true, "mark": "metadata" },
         "edited_at": { "type": "integer", "mark": "metadata" },
         "rev": { "type": "integer", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "step_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "context": { "type": "json", "mark": "content" }
       },
       "primaryKey": ["id"]
     },

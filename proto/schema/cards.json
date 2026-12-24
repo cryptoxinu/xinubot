@@ -123,6 +123,43 @@
         "actionId": { "$ref": "common.json#/$defs/ActionId" }
       }
     },
+    "NoGrant": {
+      "description": "Why nothing but the owner's own Send may send it (R-119).",
+      "type": "string",
+      "enum": ["lint", "exemplars", "language", "claim", "same_person", "other_draft"]
+    },
+    "DraftNote": {
+      "description": "One line for the owner about a flag, with the time, the bot or the figure it is about.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["flag", "text"],
+      "properties": { "flag": { "$ref": "#/$defs/DraftFlag" }, "text": { "type": "string" } }
+    },
+    "DraftAudience": {
+      "description": "Who the first person is whose audience the owner has not confirmed: what code took them for, and what else they can be. An answer names `entity`, or `handle` where there is none.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["handle", "choices"],
+      "properties": {
+        "handle": { "type": "string" },
+        "entity": { "type": "string" },
+        "name": { "type": "string" },
+        "taken": { "type": "string" },
+        "choices": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "SamePerson": {
+      "description": "\"Same person as {name}, {known}?\" Only the answer `join` joins them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["handle", "entity", "name", "known"],
+      "properties": {
+        "handle": { "type": "string" },
+        "entity": { "type": "string" },
+        "name": { "type": "string" },
+        "known": { "type": "string" }
+      }
+    },
     "DraftCard": {
       "type": "object",
       "additionalProperties": false,
@@ -166,6 +203,11 @@
         "handoff": { "$ref": "entities.json#/$defs/Handoff" },
         "settles": { "$ref": "#/$defs/Settles" },
         "canSend": { "$ref": "entities.json#/$defs/CanSend" },
+        "accountName": { "description": "The account it goes out from, as the owner calls it.", "type": "string" },
+        "noGrant": { "$ref": "#/$defs/NoGrant" },
+        "notes": { "type": "array", "items": { "$ref": "#/$defs/DraftNote" } },
+        "audience": { "$ref": "#/$defs/DraftAudience" },
+        "samePerson": { "$ref": "#/$defs/SamePerson" },
         "earlier": { "type": "array", "items": { "$ref": "#/$defs/EarlierCopy" } }
       }
     },

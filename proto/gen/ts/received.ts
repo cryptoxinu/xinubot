@@ -638,6 +638,32 @@ export interface Settles {
   actionId?: ActionId;
 }
 
+/** Why nothing but the owner's own Send may send it (R-119). */
+export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "unknown";
+
+/** One line for the owner about a flag, with the time, the bot or the figure it is about. */
+export interface DraftNote {
+  flag: DraftFlag;
+  text: string;
+}
+
+/** Who the first person is whose audience the owner has not confirmed: what code took them for, and what else they can be. An answer names `entity`, or `handle` where there is none. */
+export interface DraftAudience {
+  handle: string;
+  entity?: string;
+  name?: string;
+  taken?: string;
+  choices: string[];
+}
+
+/** "Same person as {name}, {known}?" Only the answer `join` joins them. */
+export interface SamePerson {
+  handle: string;
+  entity: string;
+  name: string;
+  known: string;
+}
+
 export interface DraftCard {
   draftId: DraftId;
   rev: number;
@@ -660,6 +686,11 @@ export interface DraftCard {
   handoff?: Handoff;
   settles?: Settles;
   canSend?: CanSend;
+  accountName?: string;
+  noGrant?: NoGrant;
+  notes?: DraftNote[];
+  audience?: DraftAudience;
+  samePerson?: SamePerson;
   earlier: EarlierCopy[];
 }
 
@@ -2714,6 +2745,10 @@ export interface ReceivedTypes {
   "RecipientName": RecipientName;
   "EarlierCopy": EarlierCopy;
   "Settles": Settles;
+  "NoGrant": NoGrant;
+  "DraftNote": DraftNote;
+  "DraftAudience": DraftAudience;
+  "SamePerson": SamePerson;
   "DraftCard": DraftCard;
   "ApprovalCard": ApprovalCard;
   "GrantSwitch": GrantSwitch;
