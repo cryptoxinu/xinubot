@@ -86,6 +86,17 @@ test('plain.loads: no note that gains what a viewer loads or runs by itself (F3)
     ],
     ...['<a href="#" onmouseover="x()">a</a>', '<%* await x() %>', '<% tp.date.now() %>'],
     ...['```dataviewjs\nx()\n```', '~~~ DataviewJS\nx()\n~~~', '`$= x()`', '```js-engine\nx()\n```'],
+    ...['1. ```dataviewjs\n   x()\n\n   y()\n   ```', '> 2) - ~~~js-engine\nx()\n~~~'],
+    // An address in a style, however the word before it is written, and one in a drawing.
+    ...[
+      `<p style="background-image:image-set('${url}' 1x)">`,
+      `background: -webkit-image-set("${url}" 1x)`,
+      '<p style="background:&#117;rl(//evil.example/p)">',
+      '<p style="background:u\\72l(//evil.example/p)">',
+    ],
+    ...[`\`\`\`mermaid\nflowchart\nA@{ img: "${url}" }\n\`\`\``, `A@{ "img" : "${url}" }`],
+    // However long the words of a picture are.
+    ...[`![${'a '.repeat(600)}][r]\n\n[r]: ${url}`, `![${'a '.repeat(600)}[b] c][r]\n\n[r]: ${url}`],
   ];
   for (const gain of gains) {
     const next = `${was}\n${gain}\n`;
@@ -110,7 +121,13 @@ test('plain.loads: no note that gains what a viewer loads or runs by itself (F3)
       '![[a.png]]',
       '![[Other note]]',
     ],
-    ...['<img src="a.png" width="200">', 'Wow![1] and [more][2]', '1 < 2 and a <b>bold</b> word'],
+    ...[
+      '<img src="a.png" width="200">',
+      '<p style="color: red">Red</p>',
+      '1. One\n2. Two',
+      'Wow![1] and [more][2]',
+      '1 < 2 and a <b>bold</b> word',
+    ],
     ...[
       '```js\nx()\n```',
       '```dataview\nLIST\n```',
@@ -203,6 +220,12 @@ test('plain.big_note: a note is read once too', () => {
       spaces: ' '.repeat(5e6),
     },
     ...{ addresses: '![a]\n[a]:\n'.repeat(500_000), text: 'Some words, a [link](a.md).\n'.repeat(180_000) },
+    ...{ pictures: `![${'a'.repeat(40)}`.repeat(110_000), 'one long name': `![${'a'.repeat(5e6)}` },
+    ...{
+      digits: '1'.repeat(5e6),
+      'numbered lines': '1. '.repeat(1_650_000),
+      styles: 'style='.repeat(830_000),
+    },
     ...{ brackets: '['.repeat(5e6), quotes: '`$'.repeat(2_500_000), equals: 'src='.repeat(1_250_000) },
   };
   for (const [what, note] of Object.entries(notes)) {
