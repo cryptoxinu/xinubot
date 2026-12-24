@@ -1,0 +1,293 @@
+{
+  "id": 1,
+  "on": [
+    {
+      "rowId": "talk.ask",
+      "kind": "operation",
+      "tool": "ask_owner",
+      "operation": "ask",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L07"
+    },
+    {
+      "rowId": "talk.card_model",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "model",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L40"
+    },
+    {
+      "rowId": "talk.card_text",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "text",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L07"
+    },
+    {
+      "rowId": "talk.card_file",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "file",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L07"
+    },
+    {
+      "rowId": "talk.card_progress",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "progress",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L07"
+    },
+    {
+      "rowId": "talk.card_table",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "table",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L07"
+    },
+    {
+      "rowId": "talk.card_digest",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "digest",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L07"
+    },
+    {
+      "rowId": "tools.search",
+      "kind": "operation",
+      "tool": "tool_search",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L05"
+    },
+    {
+      "rowId": "tools.call",
+      "kind": "operation",
+      "tool": "tool_call",
+      "operation": "call",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L05"
+    },
+    {
+      "rowId": "files.read",
+      "kind": "operation",
+      "tool": "files",
+      "operation": "read",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L07"
+    },
+    {
+      "rowId": "files.list",
+      "kind": "operation",
+      "tool": "files",
+      "operation": "list",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L07"
+    },
+    {
+      "rowId": "files.search",
+      "kind": "operation",
+      "tool": "files",
+      "operation": "search",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L07"
+    },
+    {
+      "rowId": "files.write",
+      "kind": "operation",
+      "tool": "files_write",
+      "operation": "write",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L07"
+    },
+    {
+      "rowId": "files.edit",
+      "kind": "operation",
+      "tool": "files_write",
+      "operation": "edit",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L07"
+    },
+    {
+      "rowId": "files.move",
+      "kind": "operation",
+      "tool": "files_write",
+      "operation": "move",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L07"
+    },
+    {
+      "rowId": "files.trash",
+      "kind": "operation",
+      "tool": "files_write",
+      "operation": "trash",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L07"
+    },
+    {
+      "rowId": "shell.run",
+      "kind": "operation",
+      "tool": "shell",
+      "operation": "run",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L07"
+    },
+    {
+      "rowId": "web.search",
+      "kind": "operation",
+      "tool": "web_search",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L16"
+    },
+    {
+      "rowId": "web.x_search",
+      "kind": "operation",
+      "tool": "web_search",
+      "operation": "x_search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L16"
+    },
+    {
+      "rowId": "web.fetch",
+      "kind": "operation",
+      "tool": "web_fetch",
+      "operation": "fetch",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L16"
+    },
+    {
+      "rowId": "skills.load",
+      "kind": "operation",
+      "tool": "skill",
+      "operation": "load",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L12"
+    },
+    {
+      "rowId": "skills.list",
+      "kind": "operation",
+      "tool": "skill_admin",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L12"
+    },
+    {
+      "rowId": "skills.show",
+      "kind": "operation",
+      "tool": "skill_admin",
+      "operation": "show",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L12"
+    },
+    {
+      "rowId": "bots.read",
+      "kind": "operation",
+      "tool": "bot_admin",
+      "operation": "read",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L11"
+    },
+    {
+      "rowId": "bots.propose",
+      "kind": "operation",
+      "tool": "bot_admin",
+      "operation": "propose_edit",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L11"
+    },
+    {
+      "rowId": "bots.export",
+      "kind": "operation",
+      "tool": "bot_admin",
+      "operation": "export",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L11"
+    }
+  ],
+  "never": [
+    {
+      "what": "money",
+      "rule": "R-154"
+    },
+    {
+      "what": "sign_in",
+      "rule": "R-195"
+    },
+    {
+      "what": "connect",
+      "rule": "R-154"
+    },
+    {
+      "what": "delete_for_good",
+      "rule": "R-154"
+    },
+    {
+      "what": "other_space",
+      "rule": "R-154"
+    },
+    {
+      "what": "house_guarded",
+      "rule": "R-474"
+    },
+    {
+      "what": "outside_text",
+      "rule": "R-163"
+    },
+    {
+      "what": "earlier_copy",
+      "rule": "R-154"
+    },
+    {
+      "what": "failed_check",
+      "rule": "R-154"
+    },
+    {
+      "what": "authority",
+      "rule": "R-154"
+    },
+    {
+      "what": "bot_admin.create",
+      "rule": "R-154"
+    },
+    {
+      "what": "command_line",
+      "rule": "R-264"
+    },
+    {
+      "what": "always_ask",
+      "rule": "R-154"
+    }
+  ]
+}

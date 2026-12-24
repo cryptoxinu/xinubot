@@ -1143,7 +1143,7 @@ export interface Inbox {
 }
 
 export interface SetupRow {
-  name: "host" | "pair" | "limits" | "model_key" | "ask" | "backup" | "accounts" | "voices" | "unknown";
+  name: "host" | "pair" | "limits" | "model_key" | "ask" | "access" | "permissions" | "backup" | "accounts" | "voices" | "unknown";
   state: "done" | "next" | "later" | "unknown";
   reason?: string;
 }

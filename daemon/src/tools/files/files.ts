@@ -153,7 +153,7 @@ export function filesTool(p: FileParts): Tool {
       return 'external_effect'; // the facts say what is wrong with it, and nobody is asked
     }
   };
-  const common = { effect, labels: 'per_result' as const, idempotent: true as const };
+  const common = { effect, reach: 'own' as const, labels: 'per_result' as const, idempotent: true as const };
 
   return {
     name: 'files',

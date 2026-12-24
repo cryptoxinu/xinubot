@@ -171,6 +171,7 @@ export function shellTool(p: ShellParts): Tool {
     operations: {
       run: {
         effect,
+        reach: 'own',
         labels: { readsPrivate: false, returnsUntrusted: true },
         timeoutMs: MAX_SECONDS * 1000 + AROUND_MS,
         schema: {

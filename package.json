@@ -25,7 +25,9 @@
     "check:seams": "node tools/check-seams.ts",
     "check:parity": "node tools/check-parity.ts",
     "check:vulns": "node tools/src/vulns.ts",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm codegen:check && pnpm check:licences && pnpm check:secrets && pnpm check:leaks && pnpm check:workflows && pnpm check:seams && pnpm check:parity && pnpm check:vulns",
+    "check:manifest": "node tools/src/manifest-check.ts",
+    "manifest:write": "node tools/src/manifest-check.ts --write",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm codegen:check && pnpm check:licences && pnpm check:secrets && pnpm check:leaks && pnpm check:workflows && pnpm check:seams && pnpm check:parity && pnpm check:manifest && pnpm check:vulns",
     "hooks:install": "node tools/src/install-hook.ts",
     "xcode:generate": "node tools/src/xcode-generate.ts"
   },

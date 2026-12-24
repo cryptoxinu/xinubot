@@ -104,7 +104,7 @@ export function filesWriteTool(p: FileParts): Tool {
   const operations = Object.fromEntries(
     Object.entries(SCHEMAS).map(([op, schema]): [string, Operation] => [
       op,
-      { schema, effect, labels: { readsPrivate: false, returnsUntrusted: false } },
+      { schema, effect, reach: 'own', labels: { readsPrivate: false, returnsUntrusted: false } },
     ]),
   );
 

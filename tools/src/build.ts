@@ -16,6 +16,7 @@ const PROGRAMS = [
 
 const FILES = [
   ['daemon/src/store', 'migrations'],
+  ['daemon/src/access', 'manifests'],
   ['daemon/src/prompt', 'harness.md'],
   ['daemon/src/prompt', 'default-bot'],
   ['.', 'recipes/bots'],

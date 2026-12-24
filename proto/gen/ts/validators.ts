@@ -33106,7 +33106,7 @@ return errors === 0;
 }
 
 const checkSetupRow = validate882;
-const schema281 = {"type":"object","additionalProperties":false,"required":["name","state"],"properties":{"name":{"type":"string","enum":["host","pair","limits","model_key","ask","backup","accounts","voices"]},"state":{"type":"string","enum":["done","next","later"]},"reason":{"type":"string"}}};
+const schema281 = {"type":"object","additionalProperties":false,"required":["name","state"],"properties":{"name":{"type":"string","enum":["host","pair","limits","model_key","ask","access","permissions","backup","accounts","voices"]},"state":{"type":"string","enum":["done","next","later"]},"reason":{"type":"string"}}};
 
 function validate882(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -33135,7 +33135,7 @@ if(typeof data0 !== "string"){
 validate882.errors = [{instancePath:instancePath+"/name",schemaPath:"#/properties/name/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((((((data0 === "host") || (data0 === "pair")) || (data0 === "limits")) || (data0 === "model_key")) || (data0 === "ask")) || (data0 === "backup")) || (data0 === "accounts")) || (data0 === "voices"))){
+if(!((((((((((data0 === "host") || (data0 === "pair")) || (data0 === "limits")) || (data0 === "model_key")) || (data0 === "ask")) || (data0 === "access")) || (data0 === "permissions")) || (data0 === "backup")) || (data0 === "accounts")) || (data0 === "voices"))){
 validate882.errors = [{instancePath:instancePath+"/name",schemaPath:"#/properties/name/enum",keyword:"enum",params:{allowedValues: schema281.properties.name.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

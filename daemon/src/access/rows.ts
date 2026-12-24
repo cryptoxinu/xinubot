@@ -1,0 +1,65 @@
+import type { Manifest, NeverRow, OnRow, RowEffect, RowReach } from './manifest.ts';
+
+const op = (
+  rowId: string,
+  place: `${string}.${string}`,
+  effect: RowEffect,
+  lane: string,
+  reach: RowReach = 'own',
+): OnRow => {
+  const [tool = '', operation = ''] = place.split('.');
+  return { rowId, kind: 'operation', tool, operation, reach, effect, lane };
+};
+
+/**
+ * The present manifest. A lane that registers an operation or installs a namespace adds its row here, with its sentence
+ * in `words.ts`, and writes the file with `pnpm manifest:write`. An operation that becomes wider, or takes on a new
+ * target, gets a new `rowId`: its old one stays in the manifests that were shipped, and is never used for anything else.
+ */
+const ON: OnRow[] = [
+  op('talk.ask', 'ask_owner.ask', 'internal_write', 'L07'),
+  op('talk.card_model', 'send_card.model', 'internal_write', 'L40'),
+  op('talk.card_text', 'send_card.text', 'internal_write', 'L07'),
+  op('talk.card_file', 'send_card.file', 'internal_write', 'L07'),
+  op('talk.card_progress', 'send_card.progress', 'internal_write', 'L07'),
+  op('talk.card_table', 'send_card.table', 'internal_write', 'L07'),
+  op('talk.card_digest', 'send_card.digest', 'internal_write', 'L07'),
+  op('tools.search', 'tool_search.search', 'read', 'L05'),
+  op('tools.call', 'tool_call.call', 'by_call', 'L05'),
+  op('files.read', 'files.read', 'by_call', 'L07'),
+  op('files.list', 'files.list', 'by_call', 'L07'),
+  op('files.search', 'files.search', 'by_call', 'L07'),
+  op('files.write', 'files_write.write', 'by_call', 'L07'),
+  op('files.edit', 'files_write.edit', 'by_call', 'L07'),
+  op('files.move', 'files_write.move', 'by_call', 'L07'),
+  op('files.trash', 'files_write.trash', 'by_call', 'L07'),
+  op('shell.run', 'shell.run', 'by_call', 'L07'),
+  op('web.search', 'web_search.search', 'read', 'L16'),
+  op('web.x_search', 'web_search.x_search', 'read', 'L16'),
+  op('web.fetch', 'web_fetch.fetch', 'read', 'L16'),
+  op('skills.load', 'skill.load', 'read', 'L12'),
+  op('skills.list', 'skill_admin.list', 'read', 'L12'),
+  op('skills.show', 'skill_admin.show', 'read', 'L12'),
+  op('bots.read', 'bot_admin.read', 'read', 'L11'),
+  op('bots.propose', 'bot_admin.propose_edit', 'internal_write', 'L11'),
+  op('bots.export', 'bot_admin.export', 'internal_write', 'L11'),
+];
+
+const NEVER: NeverRow[] = [
+  { what: 'money', rule: 'R-154' },
+  { what: 'sign_in', rule: 'R-195' },
+  { what: 'connect', rule: 'R-154' },
+  { what: 'delete_for_good', rule: 'R-154' },
+  { what: 'other_space', rule: 'R-154' },
+  { what: 'house_guarded', rule: 'R-474' },
+  { what: 'outside_text', rule: 'R-163' },
+  { what: 'earlier_copy', rule: 'R-154' },
+  { what: 'failed_check', rule: 'R-154' },
+  { what: 'authority', rule: 'R-154' },
+  // The signature on the page of a new bot is what makes it, and what gives it its rights (R-265).
+  { what: 'bot_admin.create', rule: 'R-154' },
+  { what: 'command_line', rule: 'R-264' },
+  { what: 'always_ask', rule: 'R-154' },
+];
+
+export const PRESENT: Manifest = { id: 1, on: ON, never: NEVER };

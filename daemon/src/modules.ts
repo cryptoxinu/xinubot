@@ -1,3 +1,4 @@
+import { accessModule } from './access/module.ts';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
 import { engineModule } from './engine/module.ts';
@@ -48,6 +49,8 @@ export const modules = (o: {
   { module: webModule({ folder: o.dir.root, ...o.web }) },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
+  // What the owner's choice "Full access" turns on (L53).
+  { module: accessModule(), whenPaused: true },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },
   { module: gatewayModule({ listener: loopback(o.address), release: BUILD_KIND === 'release' }) },
 ];

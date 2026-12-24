@@ -1,0 +1,69 @@
+import type { OnRow } from './manifest.ts';
+
+const TALK = 'Ask you things and show you cards, files and progress in your chats';
+const TOOLS = 'Look up its own tools and skills, and use them';
+const FILES = 'Read, list and search the folders you opened';
+const CHANGE = 'Write, change, rename and move files in the folders you opened for writing';
+const WEB = 'Search the web and read pages';
+const BOTS = 'Read and export your bots, and suggest changes to them';
+
+/**
+ * What the sheet says of each row, by its `rowId`. A row of a manifest that was shipped keeps its sentence for good.
+ * Rows with one sentence are shown once.
+ */
+const ROWS: Readonly<Record<string, string>> = {
+  'talk.ask': TALK,
+  'talk.card_model': TALK,
+  'talk.card_text': TALK,
+  'talk.card_file': TALK,
+  'talk.card_progress': TALK,
+  'talk.card_table': TALK,
+  'talk.card_digest': TALK,
+  'tools.search': TOOLS,
+  'tools.call': TOOLS,
+  'skills.load': TOOLS,
+  'skills.list': TOOLS,
+  'skills.show': TOOLS,
+  'files.read': FILES,
+  'files.list': FILES,
+  'files.search': FILES,
+  'files.write': CHANGE,
+  'files.edit': CHANGE,
+  'files.move': CHANGE,
+  'files.trash': 'Move your files to the Trash, up to 20 at once and 100 a day',
+  'shell.run': 'Run commands in a closed workspace of its own. A package it has not used before still asks',
+  'web.search': WEB,
+  'web.x_search': WEB,
+  'web.fetch': WEB,
+  'bots.read': BOTS,
+  'bots.propose': BOTS,
+  'bots.export': BOTS,
+};
+
+const NEVER: Readonly<Record<string, string>> = {
+  money: 'Spending real money',
+  sign_in: 'Using a saved sign-in you set to "Ask me" or "Never"',
+  connect: 'Installing something new, or connecting an account',
+  delete_for_good: 'Deleting anything for good',
+  other_space: 'Taking something from one space to another',
+  house_guarded: 'Locks, garage doors, alarms, valves and heating at home',
+  outside_text:
+    'What text from outside leads to, such as a web page or a mail, unless it stays with you and can be undone',
+  earlier_copy: 'Sending again when an earlier copy may have gone',
+  failed_check: 'Sending a draft that failed its check twice',
+  authority: 'Giving a bot more rights, or raising a limit',
+  'bot_admin.create': 'Making a new bot. You sign its page once',
+  command_line: 'Reaching outside from a chat that the command line started',
+  always_ask: 'Anything you set to "Always ask" or "Never"',
+};
+
+/** Undefined for a row that nobody has put into words, which the check refuses. */
+export const wordsOfRow = (rowId: string): string | undefined => ROWS[rowId];
+export const wordsOfNever = (what: string): string | undefined => NEVER[what];
+
+const said = (words: string | undefined, name: string): string => {
+  if (words === undefined) throw new Error(`no words for ${name}`);
+  return words;
+};
+export const rowWords = (row: OnRow): string => said(wordsOfRow(row.rowId), row.rowId);
+export const neverWords = (what: string): string => said(wordsOfNever(what), what);
