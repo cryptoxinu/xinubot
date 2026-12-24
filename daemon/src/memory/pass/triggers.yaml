@@ -1,0 +1,40 @@
+# Phrases of the owner that change what happens to a sentence. Nothing has to be said for a thing to be kept: the pass
+# reads every turn. `*` stands for one to six words. `after_bot`: only at the start of a message that answers the bot.
+fact:
+  [
+    remember that,
+    remember this,
+    please remember,
+    'remember:',
+    don't forget,
+    do not forget,
+    keep in mind,
+    note that,
+    for future reference,
+  ]
+correction: [changed to, is no longer, "it's * now", 'is * now', not * but, no longer true]
+after_bot: [no, that's wrong, that is wrong, that's not right, actually, I meant, I said]
+standing: [from now on, going forward, always, never, stop doing, every time you, by default]
+task:
+  - whenever I ask
+  - when I ask you to
+  - when I say
+  - every time I want
+  - this is how I
+  - the way I do
+  - do it like that next time
+  - save what you just did
+  - learn this
+forget:
+  [forget that, forget about, forget what I said, remove that from your memory, delete that from your memory]
+only_you:
+  [
+    only you,
+    just between us,
+    keep this to yourself,
+    keep that to yourself,
+    that is only for you,
+    that's only for you,
+  ]
+everyone: [tell everyone, all of you should know, tell the others, everyone should know, "why doesn't * know"]
+both_spaces: [in both spaces, in every space]

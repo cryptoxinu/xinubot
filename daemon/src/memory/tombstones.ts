@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import type { Row } from '../store/driver.ts';
 import type { Tx } from '../store/index.ts';
 import type { Key, Reader } from './types.ts';
 
@@ -17,6 +18,11 @@ export const plain = (text: string): string =>
     .replace(/[“”„«»"'‘’`]/g, '')
     .replace(/\s+/g, ' ')
     .replace(/^[\s.,;:!?]+|[\s.,;:!?]+$/g, '');
+
+/** Whether the words of `part` stand in `text` one after another, and not inside other words. */
+export const holds = (text: string, part: string): boolean =>
+  part !== '' &&
+  ` ${text.replace(/[^\p{L}\p{N}]+/gu, ' ')} `.includes(` ${part.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `);
 
 const digestKey = (r: Reader): string =>
   String(r.prepare("SELECT value FROM meta WHERE key = 'digest_key'").get()?.['value']);
@@ -38,15 +44,46 @@ export function putTombstone(
   ).run([o.id, o.kind, JSON.stringify(o.match), o.reason, o.mode, o.at]);
 }
 
-/** Whether the owner has had this forgotten. Only a new statement of the owner brings it back. */
-export function isTombstoned(r: Reader, f: Key & { value: string }): boolean {
+/**
+ * What a tombstone over these ids names: the rows, the messages they come from with the round of talk around each, and
+ * the digests by which the same thing is known again. A session that is read later finds none of it.
+ */
+export function matchOf(r: Reader, refs: readonly string[]): Match {
+  const digest = digests(r);
+  const facts = r
+    .prepare('SELECT * FROM facts WHERE id IN (SELECT value FROM json_each(?))')
+    .all([JSON.stringify(refs)]);
+  const messages = facts.flatMap((f) => (typeof f['source_msg'] === 'string' ? [f['source_msg']] : []));
+  const rounds = r
+    .prepare(
+      `SELECT DISTINCT c.path FROM messages m JOIN chunks c ON c.kind = 'round' AND c.file_sha = m.run_id
+       WHERE m.id IN (SELECT value FROM json_each(?))`,
+    )
+    .all([JSON.stringify([...refs, ...messages])])
+    .map((c) => String(c['path']));
+  const key = (f: Row): string =>
+    keyText({
+      ...{ scope: String(f['scope']), subject: String(f['subject']), predicate: String(f['predicate']) },
+    });
+  return {
+    refs: [...new Set([...refs, ...messages, ...rounds])],
+    keyDigests: [...new Set(facts.map((f) => digest(key(f))))],
+    valueDigests: [...new Set(facts.map((f) => digest(String(f['value']))))],
+  };
+}
+
+/**
+ * Whether the owner has had this forgotten. Only a new statement of the owner brings it back: `saidAt` is when the
+ * owner said it, and what they had forgotten after that stays forgotten.
+ */
+export function isTombstoned(r: Reader, f: Key & { value: string }, saidAt = 0): boolean {
   const digest = digests(r);
   return (
     r
       .prepare(
         `SELECT 1 AS n FROM tombstones t WHERE EXISTS (SELECT 1 FROM json_each(t.match, '$.keyDigests') WHERE value = ?)
-           AND EXISTS (SELECT 1 FROM json_each(t.match, '$.valueDigests') WHERE value = ?) LIMIT 1`,
+           AND EXISTS (SELECT 1 FROM json_each(t.match, '$.valueDigests') WHERE value = ?) AND t.created_at >= ? LIMIT 1`,
       )
-      .get([digest(keyText(f)), digest(f.value)]) !== undefined
+      .get([digest(keyText(f)), digest(f.value), saidAt]) !== undefined
   );
 }

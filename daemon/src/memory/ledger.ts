@@ -78,6 +78,11 @@ export class Ledger {
     return plain(withIsoDays(a, day)) === plain(withIsoDays(b, day));
   }
 
+  /** Forgotten: kept for an undo and shown to nobody. */
+  isHidden(r: Reader, id: string): boolean {
+    return r.prepare(`SELECT 1 AS n WHERE ? IN (${HIDDEN})`).get([id]) !== undefined;
+  }
+
   /**
    * Keeps one fact. What the owner said replaces whatever is in force under its key. Anything of a lesser origin that
    * would stand in the place of a fact, or beside one of the owner's, waits as a proposal and names it.
@@ -85,9 +90,12 @@ export class Ledger {
   write(t: Tx, f: NewFact): Kept {
     const clean = this.#cleaned(f);
     const owner = clean.origin === 'owner';
-    if (!owner && isTombstoned(t, clean)) throw new XinuError('conflict', 'the owner had this forgotten');
+    if (isTombstoned(t, clean, owner ? clean.validFrom : 0))
+      throw new XinuError('conflict', 'the owner had this forgotten');
     const there = this.inForce(t, clean);
     if (there !== null && clean.validTo === undefined && this.same(t, there.value, clean.value)) {
+      // Said again by the owner, a forgotten thing is back, as a row that no tombstone names.
+      if (owner && this.isHidden(t, there.id)) return this.#replace(t, there, clean);
       if (owner || there.origin !== 'owner') return this.#again(t, there, clean);
       return { status: 'duplicate', id: there.id };
     }
@@ -173,7 +181,7 @@ export class Ledger {
       .all([f.space, f.subject])
       .map((e) => String(e['name']));
     const day = dayIn(f.validFrom, this.#p.zone(r));
-    return [...(predicateOf(f.predicate)?.synonyms ?? []), ...new Set(names), whenWords(day)].join(' ');
+    return [...(predicateOf(f.predicate)?.words ?? []), ...new Set(names), whenWords(day)].join(' ');
   }
 
   #insert(t: Tx, f: NewFact, validTo: number | null): string {

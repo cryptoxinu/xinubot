@@ -6,7 +6,7 @@ import type { Store } from '../../store/index.ts';
 import { type Range, dayIn, startOf } from '../dates.ts';
 import { factOf } from '../ledger.ts';
 import { predicateOf } from '../predicates.ts';
-import { plain } from '../tombstones.ts';
+import { holds, plain } from '../tombstones.ts';
 import type { Embedder, Fact, Reader, RecallItem, RecallQuery, Retriever } from '../types.ts';
 import { fitting } from './block.ts';
 import { type Question, namesIn, questionOf, searches } from './question.ts';
@@ -285,11 +285,6 @@ const better = (a: Candidate, b: Candidate): number =>
   b.item.score - a.item.score ||
   b.item.validFrom - a.item.validFrom ||
   (a.item.ref < b.item.ref ? -1 : a.item.ref > b.item.ref ? 1 : 0);
-
-/** Whether the words of `part` stand in `text` one after another, and not inside other words. */
-export const holds = (text: string, part: string): boolean =>
-  part !== '' &&
-  ` ${text.replace(/[^\p{L}\p{N}]+/gu, ' ')} `.includes(` ${part.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `);
 
 /** A text that says little more than a row that is there already. */
 const repeats = (text: RecallItem, row: RecallItem): boolean =>

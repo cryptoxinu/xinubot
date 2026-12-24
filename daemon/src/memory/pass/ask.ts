@@ -1,0 +1,194 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Json, JsonObject, Labels } from '@xinu/proto';
+import type { Budget } from '../../engine/types.ts';
+import type { AllowedChain, ModelClient, ModelRef } from '../../models/types.ts';
+import type { Clock, Redactor } from '../../ports.ts';
+import { BudgetGate } from '../../runtime/budget-gate.ts';
+import { checked, contextPolicy } from '../../runtime/provider-check.ts';
+import { PREDICATES } from '../predicates.ts';
+import type { About } from '../place.ts';
+import type { Fact } from '../types.ts';
+
+const MOST_OUTPUT = 400;
+const MOST_MS = 60_000;
+/** The end of what the bot had said, where its question stands. */
+const PREVIOUS = 2_000;
+const MOST_WORDS = 12_000;
+
+export type Stance = 'affirmed' | 'guessed' | 'asked' | 'past' | 'denied' | 'done';
+export interface PassItem {
+  kind: 'fact' | 'decision' | 'promise' | 'preference' | 'rule' | 'procedure';
+  by: 'owner' | 'assistant';
+  about?: About;
+  subject: string;
+  predicate: string;
+  value: string;
+  reason?: string;
+  due?: string;
+  stance: Stance;
+  sensitive: boolean;
+  updates?: string;
+  span: string;
+}
+
+export interface Asked {
+  runId: string;
+  /** Names the request in what it cost. */
+  key: string;
+  bot: string;
+  space: string;
+  threadId: string;
+  /** Of all that is sent. */
+  labels: Labels;
+  previous: string;
+  words: string;
+  today: string;
+  shown: readonly Fact[];
+}
+export interface AskParts {
+  clock: Clock;
+  redactor: () => Redactor;
+  client: () => ModelClient;
+  allowed: () => AllowedChain;
+  budget: () => Budget;
+  chain: (of: { bot: string; threadId: string; space: string }) => Promise<ModelRef[]>;
+}
+/** `items`: null when no model answered as it should; `why` says so. */
+export type Read = { items: PassItem[] } | { items: null; why: string };
+
+const text = { type: ['string', 'null'] };
+const one = (...values: string[]): JsonObject => ({ type: 'string', enum: values });
+const ITEM: JsonObject = {
+  type: 'object',
+  properties: {
+    kind: one('fact', 'decision', 'promise', 'preference', 'rule', 'procedure'),
+    by: one('owner', 'assistant'),
+    about: one('person', 'bot', 'work'),
+    ...{ subject: { type: 'string' }, predicate: { type: 'string' }, value: { type: 'string' } },
+    ...{ reason: text, due: text },
+    stance: one('affirmed', 'guessed', 'asked', 'past', 'denied', 'done'),
+    ...{ sensitive: { type: 'boolean' }, updates: text, span: { type: 'string' } },
+  },
+  required: [
+    ...['kind', 'by', 'about', 'subject', 'predicate', 'value', 'reason', 'due', 'stance', 'sensitive'],
+    ...['updates', 'span'],
+  ],
+  additionalProperties: false,
+};
+const OUTPUT: JsonObject = {
+  type: 'object',
+  properties: { items: { type: 'array', items: ITEM } },
+  required: ['items'],
+  additionalProperties: false,
+};
+const SYSTEM = `${readFileSync(join(import.meta.dirname, 'prompt.md'), 'utf8').trim()}
+
+Known words for \`predicate\`: ${PREDICATES.map((p) => p.slug).join(', ')}.`;
+
+/** Quoted text cannot end its own marks. */
+const marked = (name: string, body: string): string =>
+  `<${name}>\n${body.replace(/<(?=\/?\s*(?:assistant_said|stored_rows|owner_said))/gi, '(')}\n</${name}>`;
+
+/** One request without tools for what is worth keeping. Its cost is quiet: nobody waits for it. */
+export async function readTurn(p: AskParts, q: Asked, signal: AbortSignal): Promise<Read> {
+  const policy = contextPolicy(q.labels, q.space);
+  const all = await p.chain(q);
+  const { chain, refusal } = checked(p.allowed(), all, policy);
+  if (refusal !== null) return { items: null, why: refusal };
+  const gate = new BudgetGate(p.budget().quiet());
+  gate.step = { runId: q.runId, stepId: `memory:${q.key}` };
+  const rows = q.shown.map((f) => `[${f.id}] ${f.kind} | ${f.subject} | ${f.predicate} | ${f.value}`);
+  const body = [
+    ...(q.previous.trim() === '' ? [] : [marked('assistant_said', q.previous.slice(-PREVIOUS))]),
+    ...(rows.length === 0 ? [] : [marked('stored_rows', rows.join('\n'))]),
+    `Today is ${q.today}.`,
+    marked('owner_said', q.words.slice(-MOST_WORDS)),
+  ].join('\n\n');
+  const stop = new AbortController();
+  const timer = p.clock.setTimer(MOST_MS, () => stop.abort());
+  let said = '';
+  try {
+    const answer = p.client().stream(
+      {
+        ...{ chain, policy, tools: [], maxOutputTokens: MOST_OUTPUT, cacheTtl: 'long', attempts: gate },
+        system: [{ text: SYSTEM, cacheMark: true }],
+        messages: [
+          {
+            role: 'user',
+            content: [{ type: 'text', text: p.redactor().redact(body, 'provider').text }],
+          },
+        ],
+        output: OUTPUT,
+      },
+      AbortSignal.any([signal, stop.signal]),
+    );
+    for await (const e of answer) {
+      if (e.type === 'text') said += e.text;
+      else if (e.type === 'error') return { items: null, why: e.code };
+      else if (e.type === 'stop' && e.reason === 'refused') return { items: null, why: 'refused' };
+    }
+  } catch (e) {
+    if (signal.aborted || stop.signal.aborted) return { items: null, why: 'timeout' };
+    throw e;
+  } finally {
+    timer.cancel();
+  }
+  const items = itemsIn(said);
+  return items === null ? { items: null, why: 'no_items' } : { items };
+}
+
+/** The items of an answer, also of one that was cut in the middle: those that are whole count. */
+export function itemsIn(said: string): PassItem[] | null {
+  const start = said.indexOf('{');
+  if (start < 0) return null;
+  const whole = parsed(said.slice(start, said.lastIndexOf('}') + 1));
+  if (isRecord(whole) && Array.isArray(whole['items'])) return whole['items'].flatMap(itemOf);
+  const list = said.indexOf('[', start);
+  if (list < 0) return null;
+  const found: PassItem[] = [];
+  let [depth, from, quoted] = [0, 0, false];
+  for (let i = list + 1; i < said.length; i++) {
+    const c = said[i];
+    if (c === '\\') i++;
+    else if (c === '"') quoted = !quoted;
+    else if (quoted) continue;
+    else if (c === '{' && depth++ === 0) from = i;
+    else if (c === '}' && --depth === 0) found.push(...itemOf(parsed(said.slice(from, i + 1))));
+  }
+  return found;
+}
+function parsed(s: string): Json {
+  try {
+    return JSON.parse(s) as Json;
+  } catch {
+    return null;
+  }
+}
+const isRecord = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+const KINDS = ['fact', 'decision', 'promise', 'preference', 'rule', 'procedure'];
+const STANCES = ['affirmed', 'guessed', 'asked', 'past', 'denied', 'done'];
+
+/** An answer is data of an unknown maker: what does not have the form of an item is none. */
+function itemOf(v: Json): PassItem[] {
+  if (!isRecord(v)) return [];
+  const words = (k: string): string => {
+    const s = v[k];
+    return typeof s === 'string' ? s.trim() : '';
+  };
+  const { kind, stance, about, by } = v;
+  if (typeof kind !== 'string' || !KINDS.includes(kind)) return [];
+  if (typeof stance !== 'string' || !STANCES.includes(stance)) return [];
+  return [
+    {
+      ...{ kind: kind as PassItem['kind'], stance: stance as Stance, by: by === 'assistant' ? by : 'owner' },
+      ...(about === 'person' || about === 'bot' || about === 'work' ? { about } : {}),
+      ...{ subject: words('subject'), predicate: words('predicate'), value: words('value') },
+      ...(words('reason') === '' ? {} : { reason: words('reason') }),
+      ...(words('due') === '' ? {} : { due: words('due') }),
+      ...(words('updates') === '' ? {} : { updates: words('updates') }),
+      // Without a clear no, it is.
+      ...{ sensitive: v['sensitive'] !== false, span: words('span') },
+    },
+  ];
+}

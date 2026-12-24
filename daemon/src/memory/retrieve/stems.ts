@@ -34,7 +34,7 @@ export class Stems {
 
   /** The predicates that a text names, by their own words or by a synonym with all of its words. */
   predicates(text: string, more: readonly string[] = []): string[] {
-    this.#spoken ??= this.#phrases(PREDICATES.map((p) => [p.slug, [spoken(p.slug), ...p.synonyms]]));
+    this.#spoken ??= this.#phrases(PREDICATES.map((p) => [p.slug, [spoken(p.slug), ...p.words]]));
     const known = more.length === 0 ? [] : this.#phrases(more.map((slug) => [slug, [spoken(slug)]]));
     const have = new Set(this.of([text])[0]);
     return [...this.#spoken, ...known]

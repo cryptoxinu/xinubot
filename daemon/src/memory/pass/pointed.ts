@@ -1,0 +1,79 @@
+import { withIsoDays } from '../dates.ts';
+import type { Ledger } from '../ledger.ts';
+import { spoken } from '../predicates.ts';
+import { HIDDEN, holds, plain } from '../tombstones.ts';
+import type { Fact, Reader } from '../types.ts';
+
+/** The rows that the last blocks of a thread showed, the newest block first. */
+export function recalled(r: Reader, ledger: Ledger, threadId: string, blocks: number): Fact[] {
+  const rows = r
+    .prepare(
+      `SELECT DISTINCT i.value ->> 'ref' AS id FROM (SELECT l.items FROM recall_log l JOIN runs r ON r.id = l.run_id
+         WHERE r.thread_id = ? AND l.gated = 0 ORDER BY l.created_at DESC, l.rowid DESC LIMIT ${blocks}) l,
+         json_each(l.items) i WHERE i.value ->> 'ref' GLOB 'fct_*'`,
+    )
+    .all([threadId]);
+  return rows.flatMap((x) => inForce(ledger.read(r, String(x['id']))));
+}
+const inForce = (f: Fact | null): Fact[] => (f === null || f.validTo !== null ? [] : [f]);
+
+/** The rows kept from the messages of the owner just before this one. */
+export function justKept(
+  r: Reader,
+  threadId: string,
+  before: number,
+  messages: number,
+  ledger: Ledger,
+): Fact[] {
+  return r
+    .prepare(
+      `SELECT f.id FROM facts f WHERE f.valid_to IS NULL AND f.id NOT IN (${HIDDEN}) AND f.source_msg IN (
+         SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND created_at < ?
+         ORDER BY created_at DESC, id DESC LIMIT ?) ORDER BY f.n DESC LIMIT 10`,
+    )
+    .all([threadId, before, messages])
+    .flatMap((x) => inForce(ledger.read(r, String(x['id']))));
+}
+
+const FILLER = new Set(
+  `that this it them what i said told you about from your memory please just the a an and to of is was my me be have all
+  no yes ok okay know should you can could may would like keep us between for also`.split(/\s+/),
+);
+
+/**
+ * The rows that a sentence such as "forget that" or "only you" is about: those it names, else those just kept, else
+ * those just shown. Whoever asks acts only on exactly one.
+ */
+export function pointedAt(
+  r: Reader,
+  ledger: Ledger,
+  o: { threadId: string; at: number; rest: string },
+): Fact[] {
+  const kept = justKept(r, o.threadId, o.at, 1, ledger);
+  const shown = recalled(r, ledger, o.threadId, 2);
+  const all = [...new Map([...kept, ...shown].map((f) => [f.id, f])).values()];
+  const today = ledger.today(r);
+  const words = (plain(withIsoDays(o.rest, today)).match(/[\p{L}\p{N}-]+/gu) ?? []).filter(
+    (w) => !FILLER.has(w),
+  );
+  if (words.length === 0) return kept.length > 0 ? kept : shown;
+  const scored = all.map((f) => {
+    const text = plain(withIsoDays(`${f.subject} ${spoken(f.predicate)} ${f.value}`, today));
+    return { f, n: words.filter((w) => holds(text, w)).length };
+  });
+  const best = Math.max(0, ...scored.map((s) => s.n));
+  return best === 0 ? [] : scored.filter((s) => s.n === best).map((s) => s.f);
+}
+
+/** A row in a few words, as an option on a card. Two that read the same get their day. */
+export function namesOf(rows: readonly Fact[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of rows) {
+    const name = `${f.subject === 'owner' ? '' : `${f.subject}: `}${spoken(f.predicate)}, ${f.value}`.slice(
+      0,
+      90,
+    );
+    out[name in out ? `${name} (${f.id.slice(-4)})` : name] = f.id;
+  }
+  return out;
+}

@@ -162,9 +162,9 @@ test('dates: code reads the days in what people say', () => {
 });
 
 test('predicates: a synonym is its predicate, and no word stands for two of them', () => {
-  assert.equal(predicateKey('Boss'), 'reports_to');
-  assert.equal(predicateKey('allergic to/Peanut Butter'), 'allergic_to/peanut_butter');
-  assert.equal(predicateKey('lease renewal'), 'lease_renewal');
+  assert.equal(predicateKey('Boss', 'x'), 'reports_to');
+  assert.equal(predicateKey('allergic to/Peanut Butter', 'x'), 'allergic_to/peanut_butter');
+  assert.equal(predicateKey('lease renewal', 'x'), 'lease_renewal');
   assert.equal(new Set(PREDICATES.map((p) => p.slug)).size, PREDICATES.length);
   assert.ok(PREDICATES.every((p) => !(p.everywhere && p.sensitive !== null)));
 });

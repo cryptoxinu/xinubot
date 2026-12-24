@@ -119,7 +119,7 @@ export function searches(q: Question, rare = true): string[] {
   const names = anyOf(q.names.flatMap((n) => n.all));
   const other = [
     ...q.terms.filter((t) => !own.has(t)),
-    ...PREDICATES.filter((p) => q.predicates.includes(p.slug)).flatMap((p) => p.synonyms),
+    ...PREDICATES.filter((p) => q.predicates.includes(p.slug)).flatMap((p) => p.words),
   ];
   const [a = '', b = a] = q.terms;
   return [
