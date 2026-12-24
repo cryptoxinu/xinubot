@@ -1,0 +1,209 @@
+import XinuProtocol
+
+/// What the house says of itself in words. Every one of them is made here, from what the parts have told.
+enum HouseWords {
+  static let notHome = "The server is not at home."
+  static let reconnecting = "Reconnecting to the house"
+  static let noWay = "No way to the server."
+
+  static func degrees(_ tenths: Int) -> String {
+    tenths % 10 == 0
+      ? "\(tenths / 10)°" : "\(tenths < 0 ? "-" : "")\(abs(tenths) / 10).\(abs(tenths) % 10)°"
+  }
+
+  // MARK: What a thing is
+
+  /// One line, the shortest that is true: "On · 62%", "Locked", "21.5° · set to 21°".
+  static func state(_ part: HousePart) -> String {
+    var words = facts(part)
+    if part.leaveAlone { words = [words.first, "leave alone"].compactMap(\.self) }
+    return words.isEmpty ? "Not known yet" : words.joined(separator: " · ")
+  }
+
+  /// What it was when it was last heard: only what can be so at one moment. "Set to" and "leave alone" cannot.
+  static func was(_ part: HousePart) -> String? {
+    let words = part.temperature != nil ? Array(facts(part).prefix(1)) : facts(part)
+    let state = words.joined(separator: " · ")
+    return words.isEmpty ? nil : "Was \(state.prefix(1).lowercased())\(state.dropFirst())"
+  }
+
+  private static func facts(_ part: HousePart) -> [String] {
+    if let lock = part.told(.lock)?.word { return [capital(lock)] }
+    if let position = part.position { return [part.isMoving ? "Moving" : open(position)] }
+    if let target = part.target { return heating(part, target) }
+    if let isPowered = part.isPowered {
+      return [isPowered ? "On" : "Off"] + (isPowered ? more(part) : [])
+    }
+    if let mode = part.told(.mode)?.word { return [capital(mode)] }
+    if let play = part.told(.media)?.fields["play"]?.word { return [capital(play)] }
+    if let vacuum = part.told(.vacuum)?.word { return [capital(vacuum)] }
+    return readings(part)
+  }
+
+  private static func heating(_ part: HousePart, _ target: Int) -> [String] {
+    if part.told(.mode)?.word == "off" || part.isPowered == false {
+      return ["Off"] + (part.temperature.map { [degrees($0)] } ?? [])
+    }
+    guard let now = part.temperature else { return ["Set to \(degrees(target))"] }
+    return [degrees(now), "set to \(degrees(target))"]
+  }
+
+  /// What is said beside "On", at most one thing.
+  private static func more(_ part: HousePart) -> [String] {
+    if let level = part.level { return ["\(level)%"] }
+    if let volume = part.told(.media)?.fields["volume"]?.whole { return ["\(volume)%"] }
+    if let watts = part.told(.energy)?.fields["watts"]?.whole { return ["\(watts) W"] }
+    return []
+  }
+
+  static func open(_ position: Int) -> String {
+    position == 0 ? "Closed" : position == 100 ? "Open" : "\(position)% open"
+  }
+
+  /// What a sensor tells, the urgent first and two at most.
+  private static func readings(_ part: HousePart) -> [String] {
+    let told = part.told(.sensor)?.fields ?? [:]
+    var words: [String] = []
+    for (name, yes, no) in [
+      ("smoke", "Smoke", "No smoke"), ("gas", "Gas", "No gas"), ("leak", "Leak", "Dry"),
+      ("contact", "Closed", "Open"), ("motion", "Motion", "No motion"),
+    ] {
+      if let isTrue = told[name]?.isTrue { words.append(isTrue ? yes : no) }
+    }
+    if let temperature = told["temperature"]?.whole { words.append(degrees(temperature)) }
+    if let humidity = told["humidity"]?.whole { words.append("\(humidity)% humid") }
+    if let light = told["light"]?.whole { words.append("\(light) lx") }
+    if words.isEmpty, told["press"]?.word != nil { words.append("Pressed") }
+    if words.isEmpty, part.told(.camera) != nil { words.append("Watching") }
+    return Array(words.prefix(2))
+  }
+
+  fileprivate static func capital(_ word: String) -> String {
+    word.prefix(1).uppercased() + word.dropFirst()
+  }
+
+  // MARK: What is asked of a thing
+
+  /// It is on its way and not so yet, and the words say no more than that.
+  static func doing(_ setting: HouseSetting) -> String {
+    let (value, fields) = (setting.value, setting.value.fields)
+    switch setting.ability {
+    case .power: return value.word == "on" ? "Turning on" : "Turning off"
+    case .level: return "To \(value.whole ?? 0)%"
+    case .colour, .white: return "Changing its colour"
+    case .target: return "To \(degrees(value.whole ?? 0))"
+    case .mode: return "To \(value.word ?? "")"
+    case .lock: return value.word == "locked" ? "Locking" : "Unlocking"
+    case .cover:
+      switch value.whole ?? fields["position"]?.whole {
+      case nil: return "Stopping"
+      case 0: return "Closing"
+      case 100: return "Opening"
+      case let position?: return "To \(position)% open"
+      }
+    case .media:
+      switch value.word ?? fields["play"]?.word {
+      case "playing": return "Starting"
+      case "paused": return "Pausing"
+      default: return "Volume to \(fields["volume"]?.whole ?? 0)%"
+      }
+    case .vacuum:
+      return value.word == "cleaning"
+        ? "Starting" : value.word == "docked" ? "Going back" : "Pausing"
+    default: return "Asked"
+    }
+  }
+
+  /// The words of a button that does it: "Turn on", "Pause".
+  static func act(_ setting: HouseSetting) -> String? {
+    switch (setting.ability, setting.value.word) {
+    case (.power, "on"): "Turn on"
+    case (.power, "off"): "Turn off"
+    case (.media, "playing"): "Play"
+    case (.media, "paused"): "Pause"
+    case (.vacuum, "cleaning"): "Start"
+    case (.vacuum, "docked"): "Send it back"
+    default: nil
+    }
+  }
+
+  /// "On since 18:42", for what turns from one word to another. What is only measured has no such moment.
+  static func since(_ part: HousePart, _ time: HouseTime) -> String? {
+    for ability in [HouseAbility.lock, .cover, .target, .power, .mode, .media, .vacuum] {
+      guard let state = part.state.first(where: { $0.ability == ability }) else { continue }
+      let words = time.words(state.at)
+      switch ability {
+      case .target: return "Set to \(degrees(state.value.whole ?? 0)) \(time.at(state.at))"
+      case .cover:
+        return part.isMoving ? nil : "\(open(part.position ?? 0)) since \(words)"
+      case .media: return state.value.fields["play"]?.word.map { "\(capital($0)) since \(words)" }
+      default: return state.value.word.map { "\(capital($0)) since \(words)" }
+      }
+    }
+    return nil
+  }
+
+  // MARK: The house in one sentence
+
+  /// "The front door" for a lock or a gate, whose name is a thing. A name of the owner's own stays as it is.
+  static func thing(_ part: HousePart) -> String {
+    let isThing =
+      [.lock, .garage, .gate].contains(part.kind)
+      && part.name.wholeMatch(of: /[A-Z][a-z]+( [a-z]+)*/) != nil
+    return isThing ? "The \(part.name.prefix(1).lowercased())\(part.name.dropFirst())" : part.name
+  }
+}
+
+extension HouseWords {
+  /// What a card says was done to a thing.
+  static func done(_ setting: HouseSetting) -> String {
+    let value = setting.asTold(before: nil)
+    switch setting.ability {
+    case .power: return value.word == "on" ? "On" : "Off"
+    case .level: return "\(value.whole ?? 0)%"
+    case .target: return "Set to \(degrees(value.whole ?? 0))"
+    case .cover: return value.fields["position"]?.whole.map(open) ?? "Stopped"
+    case .colour, .white: return "New colour"
+    case .media:
+      return value.fields["play"]?.word.map(capital)
+        ?? "Volume \(value.fields["volume"]?.whole ?? 0)%"
+    default: return value.word.map(capital) ?? ""
+    }
+  }
+}
+
+// MARK: What is heard at home
+
+extension HouseWords {
+  /// "plug", "light": the kind in a sentence.
+  static func kind(_ kind: HouseKind) -> String {
+    switch kind {
+    case .garage: "garage door"
+    case .vacuum: "robot vacuum"
+    case .other, .unknown: "thing"
+    default: kind.rawValue
+    }
+  }
+
+  /// What a thing of this kind is often called.
+  static func names(_ kind: HouseKind) -> [String] {
+    switch kind {
+    case .light: ["Lamp", "Ceiling light", "Reading lamp"]
+    case .plug, .switch: ["Lamp", "Fan", "Coffee machine"]
+    case .lock: ["Front door", "Back door"]
+    case .thermostat: ["Heating"]
+    default: []
+    }
+  }
+
+  /// What a device calls itself is its own word, so it stands in quotation marks.
+  static func ownWords(_ thing: HouseCandidate) -> String {
+    let how = thing.sign.hasPrefix("matter") ? "speaks Matter" : nil
+    if thing.shown.isEmpty { return how.map { "It \($0)." } ?? "It has not said what it is." }
+    return "It calls itself “\(thing.shown)”" + (how.map { " and \($0)." } ?? ".")
+  }
+
+  static func title(_ thing: HouseCandidate) -> String {
+    thing.kind.map { capital(kind($0)) } ?? thing.maker ?? "Something at home"
+  }
+}
