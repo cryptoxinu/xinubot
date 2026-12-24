@@ -10,6 +10,7 @@
 import type { SystemBlock } from '../../models/types.ts';
 import type { Prefix } from '../../prompt/types.ts';
 import { type Entry, type Part, isText, plainText } from '../history.ts';
+import type { NoteOf } from '../pictures.ts';
 
 /** After this long quiet, only the last exchanges are handed over, not the whole talk (rule 35 / ruling 1b). */
 const QUIET_MS = 30 * 60_000;
@@ -64,10 +65,15 @@ function framed(by: string, text: string): string {
   return `[${by}:]\n${text.replaceAll(END, '(end of these words)')}\n${END}`;
 }
 
-function partLines(p: Part): string[] {
+function partLines(p: Part, noteOf: NoteOf): string[] {
   const b = p.block;
   if (b.type === 'provider_state') return []; // another provider's opaque state is never carried (rule 5)
-  if (b.type === 'image') return [framed('the owner attached a picture', '(a picture)')];
+  if (b.type === 'image') {
+    // Carry the picture's note (what the native lane keeps for it) so it is not lost once a new child opens — each
+    // turn opens one, and without this the next turn reads only "(a picture)" (LN-19). No note yet: the bland line.
+    const note = noteOf(b.blob);
+    return [framed('the owner attached a picture', note ?? '(a picture)')];
+  }
   if (b.type === 'tool_call')
     return [framed('the assistant used a tool', `${b.name} (shown as a record; not to run again)`)];
   if (b.type === 'tool_result') return [framed('a tool returned', plainText(b.content) || '(nothing)')];
@@ -75,8 +81,8 @@ function partLines(p: Part): string[] {
   return [framed(wroteOf(p.kind), b.text)];
 }
 
-function renderEntry(e: Entry): string {
-  return e.parts.flatMap(partLines).join('\n');
+function renderEntry(e: Entry, noteOf: NoteOf): string {
+  return e.parts.flatMap((p) => partLines(p, noteOf)).join('\n');
 }
 
 /** The last `n` user→assistant exchanges (a user entry and everything up to the next user entry). */
@@ -93,21 +99,19 @@ function lastExchanges(history: readonly Entry[], n: number): Entry[] {
  * The handover text, or null when there is nothing to hand over (a fresh thread). `maxChars` bounds it; the most recent
  * is kept and older parts are dropped with a note, so a long conversation never overflows the child's first prompt.
  *
- * N25 (deferred, not done): this is a bounded char-cut, not the native runtime's summarizing compaction. The native
- * Compactor is wired into Session/ask/fit and summarizes dropped turns with a model call; it does not fit this lane's
- * design without substantial work, and it would add a model call on the subscription on every overflow. The char-cut
- * keeps the child's prompt within budget safely (newest kept, older dropped with an explicit OMITTED note); it loses
- * the detail of old turns that a summary would keep. Tracked open in the L39 parity table.
+ * The char-cut here is the last guard; the worker runs L05's Compactor before the runtime starts when the history is
+ * over the context limit, so what reaches here is already summarized rather than merely truncated (N25/LN-17).
  */
 export function buildHandover(
   history: readonly Entry[],
-  o: { now: number; maxChars: number },
+  o: { now: number; maxChars: number; noteOf?: NoteOf },
 ): string | null {
   if (history.length === 0) return null;
+  const noteOf = o.noteOf ?? (() => undefined);
   const lastAt = Math.max(0, ...history.map((e) => e.at ?? 0));
   const quiet = lastAt > 0 && o.now - lastAt > QUIET_MS;
   const chosen = quiet ? lastExchanges(history, QUIET_EXCHANGES) : history;
-  const blocks = chosen.map(renderEntry).filter((s) => s.trim() !== '');
+  const blocks = chosen.map((e) => renderEntry(e, noteOf)).filter((s) => s.trim() !== '');
 
   const kept: string[] = [];
   let used = 0;

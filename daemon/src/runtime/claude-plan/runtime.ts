@@ -45,6 +45,7 @@ import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput 
 import { type AdmitDeps, type TurnFacts, admit } from './admission.ts';
 import { buildHandover, systemPromptOf } from './handover.ts';
 import { toolGate } from './gate.ts';
+import type { NoteOf } from '../pictures.ts';
 import type { Ready } from './install.ts';
 import { lockdown } from './lockdown.ts';
 import { buildUserMessage } from './message.ts';
@@ -101,6 +102,8 @@ export interface RuntimeDeps {
   trains: (profile: string) => 'no' | 'yes' | 'unknown';
   /** Reads an image blob's bytes as base64 for the SDK; absent, or null, means the picture cannot be passed (N12). */
   image?: ((blob: string, mediaType: string) => Promise<{ base64: string } | null>) | undefined;
+  /** The note that stands for a picture in the handover, so it survives across children (LN-19). Absent: "(a picture)". */
+  noteOf?: NoteOf | undefined;
   /** Reports a reached plan limit to the L04 breaker, so the next message is held back, not sent to a fresh child (N9). */
   reportLimit: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
   /** Reports a bad or missing login to the L04 breaker's sign-in cause, so the owner is shown a sign-in card (N17). */
@@ -474,6 +477,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       handover: buildHandover(spec.history, {
         now: this.#deps.clock.now(),
         maxChars: this.#deps.handoverMaxChars ?? DEFAULT_HANDOVER_CHARS,
+        ...(this.#deps.noteOf === undefined ? {} : { noteOf: this.#deps.noteOf }),
       }),
       fresh: true,
     };

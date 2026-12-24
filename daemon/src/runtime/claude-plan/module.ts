@@ -23,6 +23,7 @@ import type { BlobStore } from '../../store/index.ts';
 import type { GuardedDialer } from '../../web/egress/dialer.ts';
 import { Http } from '../../web/http.ts';
 import { Contexts } from '../context.ts';
+import { noteReader } from '../pictures.ts';
 import { registerRuntime } from '../runtimes.ts';
 import type { AgentRuntime } from '../types.ts';
 import type { AdmitDeps, BillingStatus } from './admission.ts';
@@ -196,6 +197,12 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       const image =
         o.image ??
         ((blob: string): Promise<{ base64: string } | null> => readBlobBase64(h.port('blobs'), blob));
+      // The note L48 keeps for a picture, so the handover carries it across children rather than dropping it (LN-19).
+      const noteOf = noteReader({
+        log: () => h.log,
+        redactor: () => h.port('redactor'),
+        pictures: () => h.optional('pictures'),
+      });
       // A reached plan limit is reported to the L04 breaker table, keyed by this sign-in with the vendor's own reset
       // time, so the next message is held back rather than sent to a fresh child of a vendor that already said no (N9).
       const breakers = new Breakers(() => h.store, h.clock);
@@ -262,6 +269,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           workDir,
           trains,
           image,
+          noteOf,
           reportLimit,
           reportSignInLost,
           reportSignInOk,

@@ -51,6 +51,22 @@ test('a fresh thread with nothing to carry has no handover', () => {
   assert.equal(buildHandover([], { now: 0, maxChars: 100_000 }), null);
 });
 
+test('LN-19: a picture carries its note across children, not a bare "(a picture)"', () => {
+  const history: Entry[] = [
+    userEntry(part('owner', { type: 'image', blob: 'sha-pic', mediaType: 'image/png' }, HOME)),
+  ];
+  // With a note (what the native lane keeps for the picture), the record carries it so the next child still knows it.
+  const withNote = buildHandover(history, {
+    now: 0,
+    maxChars: 100_000,
+    noteOf: (blob) => (blob === 'sha-pic' ? 'a photo of a dog on a beach' : undefined),
+  });
+  assert.match(withNote ?? '', /a photo of a dog on a beach/, 'the picture note is carried');
+  // Without a note the bland line stands, as before.
+  const noNote = buildHandover(history, { now: 0, maxChars: 100_000 });
+  assert.match(noNote ?? '', /\(a picture\)/);
+});
+
 test('after a long quiet only the last exchanges are carried', () => {
   const entries: Entry[] = [];
   for (let i = 0; i < 6; i++) {
