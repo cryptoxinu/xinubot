@@ -9,6 +9,7 @@ import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import type { PictureRows } from './rows.ts';
+import { judge } from './secrets.ts';
 import type { ModelCopy, PictureNote } from './types.ts';
 
 /** A copy of 1,568 pixels has a tenth of that. */
@@ -40,9 +41,9 @@ interface Waiting {
   go: () => void;
 }
 const keyOf = (blob: string, page: number, want: Want): string => `${blob} ${page} ${want}`;
-/** A picture with a secret in it gets no copy, as no model may see one. */
+/** After the quick reader nothing is done. A picture with a secret in it gets no copy, as no model may see one. */
 const isDone = (n: PictureNote, want: Want): boolean =>
-  want === 'words' || n.copy !== undefined || n.fault !== undefined || n.hides.length > 0;
+  n.careful && (want === 'words' || n.copy !== undefined || n.fault !== undefined || n.hides.length > 0);
 
 /**
  * Has pictures drawn and read by Xinu Host, one at a time and never while the Mac has more to do than it can (rule 26).
@@ -68,7 +69,10 @@ export class PictureDesk {
     await Promise.allSettled(this.#jobs.values());
   }
 
-  /** The note, made now when there is none. It throws only what may be otherwise the next time. */
+  /**
+   * The note, made now when there is none. It throws only what may be otherwise the next time. A note that is not
+   * `careful` is no more than a hint: the careful reader did not come to an end, and is asked again the next time.
+   */
   make(blob: string, page = 0, want: Want = 'copy', urgent = true): Promise<PictureNote> {
     const there = this.#p.rows.note(blob, page);
     if (there !== null && isDone(there, want)) return Promise.resolve(there);
@@ -167,8 +171,9 @@ export class PictureDesk {
     this.#begun.add(keyOf(blob, page, want));
     const { log, rows } = this.#p;
     try {
-      const words = there ?? (await this.#words(blob, page));
-      const drawn = isDone(words, want) ? null : await this.#copy(blob, page);
+      const words = there?.careful === true ? there : await this.#words(blob, page);
+      // No copy before the careful reader has looked for secrets.
+      const drawn = !words.careful || isDone(words, want) ? null : await this.#copy(blob, page);
       const note = drawn === null ? words : { ...words, ...drawn };
       if (!rows.keep(note)) throw new XinuError('not_found', 'the file is gone');
       return note;
@@ -178,7 +183,10 @@ export class PictureDesk {
         throw e;
       }
       const fault = e.code as NonNullable<PictureNote['fault']>;
-      const note = { ...{ blob, page, text: '', hides: [], confidence: 0, coverage: 0 }, fault };
+      const note = {
+        ...{ blob, page, text: '', hides: [], careful: true, confidence: 0, coverage: 0 },
+        fault,
+      };
       rows.keep(note);
       return note;
     }
@@ -186,9 +194,9 @@ export class PictureDesk {
 
   async #words(blob: string, page: number): Promise<PictureNote> {
     const read = await this.#p.helper().call('media.text', { blob, ...(page === 0 ? {} : { page }) });
-    const { text, hits } = this.#p.redactor().redact(read.text.slice(0, MAX_TEXT), 'store');
+    const { text, hides } = judge(read.text.slice(0, MAX_TEXT), this.#p.redactor());
     return {
-      ...{ blob, page, text: text.trim(), hides: hits.map((h) => h.kind) },
+      ...{ blob, page, text, hides, careful: read.careful },
       ...{ confidence: Math.round(read.confidence), coverage: Math.round(read.coverage) },
       ...(read.pages === undefined ? {} : { pages: read.pages }),
     };

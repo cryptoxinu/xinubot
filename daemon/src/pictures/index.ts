@@ -4,6 +4,22 @@ import type { Store, Tx } from '../store/index.ts';
 import { asData, type PictureRef, type PictureRows } from './rows.ts';
 
 const PREVIEW = 120;
+/** The search takes 2,000 characters in one entry, the title among them, and drops a longer one. */
+const TITLE = 200;
+const PART = 1_800;
+const AT_ONCE = 100;
+
+/** Pieces that end where a line does, or a word. */
+function partsOf(text: string): string[] {
+  const parts: string[] = [];
+  for (let rest = text; ;) {
+    if (rest.length <= PART) return [...parts, rest];
+    const head = rest.slice(0, PART);
+    const at = [head.lastIndexOf('\n'), head.lastIndexOf(' ')].find((n) => n > PART / 2) ?? PART;
+    parts.push(rest.slice(0, at));
+    rest = rest.slice(at).trimStart();
+  }
+}
 
 /** What the search of the memory (L12) knows of pictures: one entry for each, with its words and what it shows (rule 20). */
 export class PictureIndex {
@@ -25,7 +41,10 @@ export class PictureIndex {
     const index = search();
     const ref = rows.byId(id);
     if (index === null || ref === null) return;
-    const text = [ref.description ?? '', rows.note(ref.blob, ref.page)?.text ?? '']
+    const note = rows.note(ref.blob, ref.page);
+    // The words of a scan are entries of its pages, or of the document that it is.
+    if (note === null && ref.page === 0 && rows.pages(ref.blob).length > 0) return;
+    const text = [ref.description ?? '', note?.careful === true ? note.text : '']
       .filter((s) => s !== '')
       .join('\n\n');
     if (text === '' && ref.name === '') return;
@@ -33,7 +52,12 @@ export class PictureIndex {
       ...{ id, space: ref.space, labels: asData(ref.labels), at: ref.at },
       ...(ref.threadId === null ? {} : { thread: ref.threadId }),
     });
-    index.add(version, [{ locator: ref.page === 0 ? 'picture' : `page ${ref.page}`, title: ref.name, text }]);
+    const where = ref.page === 0 ? 'picture' : `page ${ref.page}`;
+    const title = ref.name.slice(0, TITLE);
+    const parts = partsOf(text).map((part, i) => ({
+      ...{ locator: i === 0 ? where : `${where}, part ${i + 1}`, title, text: part },
+    }));
+    for (let i = 0; i < parts.length; i += AT_ONCE) index.add(version, parts.slice(i, i + AT_ONCE));
     index.commit(version, { coverage: 'full' });
   }
   drop(t: Tx, id: string): void {
@@ -45,8 +69,12 @@ export class PictureIndex {
     const { rows, store } = this.#p;
     const all = (sql: string, ...args: string[]): Record<string, unknown>[] =>
       store().readTx((r) => r.prepare(sql).all(args));
+    // What is known of a file stands for its pages too, of which each has words of its own.
     const wordsOf = (ref: PictureRef): string =>
-      [ref.name, ref.description ?? '', rows.note(ref.blob, ref.page)?.text ?? ''].join('\n');
+      [
+        ...[ref.name, ref.description ?? '', rows.note(ref.blob, ref.page)?.text ?? ''],
+        ...(ref.page === 0 ? rows.pages(ref.blob).map((n) => n.text) : []),
+      ].join('\n');
     const itemOf = (ref: PictureRef): PlaceItem => ({
       ...{ ref: ref.id, kind: 'picture', at: ref.at, preview: wordsOf(ref).trim().slice(0, PREVIEW) },
     });
@@ -57,7 +85,10 @@ export class PictureIndex {
       });
     const idsOf = (found: Record<string, unknown>[]): string[] => found.map((row) => String(row['id']));
     return {
-      ...{ name: 'picture_refs.name picture_refs.description blob_notes.text', ids: ['pic_'] },
+      ...{
+        name: 'picture_refs.name picture_refs.description blob_notes.text blob_notes.taken_at',
+        ids: ['pic_'],
+      },
       find: (text) =>
         Promise.resolve(
           refs(idsOf(all('SELECT id FROM picture_refs')))
@@ -69,23 +100,33 @@ export class PictureIndex {
         store().tx((t) => rows.remove(t, ids, (id) => this.drop(t, id)));
         return Promise.resolve();
       },
-      // The pictures that came with these messages, and all of these conversations.
+      // The pictures that came with these messages, as their own conversation knows them, and all of these conversations.
+      // One that another message there still has stays. Their words and copies go with the last that knows them.
       derived: (ids) => {
-        const found = refs(
-          idsOf(
-            all(
-              `SELECT p.id FROM picture_refs p WHERE p.thread_id IN (SELECT value FROM json_each(?1)) OR p.blob IN (
-                 SELECT b.value ->> 'blob' FROM messages m, json_each(m.blocks) b
-                 WHERE m.id IN (SELECT value FROM json_each(?1)) AND b.value ->> 'type' = 'attachment')`,
-              JSON.stringify(ids),
-            ),
-          ),
+        const gone = JSON.stringify(ids);
+        const GONE = '(SELECT value FROM json_each(?1))';
+        const went = all(
+          `SELECT DISTINCT p.id, p.blob, p.space, ifnull(p.thread_id, '') AS own
+           FROM messages m JOIN threads t ON t.id = m.thread_id, json_each(m.blocks) b
+             JOIN picture_refs p ON p.blob = b.value ->> 'blob' AND p.space = t.space
+               AND ifnull(p.thread_id, '') = iif(t.private_to IS NULL, '', t.id)
+           WHERE m.id IN ${GONE}`,
+          gone,
         );
-        const copies = found.flatMap((ref) => {
-          const copy = rows.note(ref.blob, ref.page)?.copy;
-          return copy === undefined ? [] : [copy.blob];
-        });
-        return Promise.resolve({ items: found.map(itemOf), digests: [...new Set(copies)] });
+        const isElsewhere = (row: Record<string, unknown>): boolean =>
+          all(
+            `SELECT 1 AS n FROM messages m JOIN threads t ON t.id = m.thread_id
+             WHERE instr(m.blocks, ?2) > 0 AND t.space = ?3 AND iif(t.private_to IS NULL, '', t.id) = ?4
+               AND m.id NOT IN ${GONE} AND t.id NOT IN ${GONE} LIMIT 1`,
+            ...[gone, String(row['blob']), String(row['space']), String(row['own'])],
+          ).length > 0;
+        const found = refs([
+          ...new Set([
+            ...idsOf(went.filter((row) => !isElsewhere(row))),
+            ...idsOf(all(`SELECT id FROM picture_refs WHERE thread_id IN ${GONE}`, gone)),
+          ]),
+        ]);
+        return Promise.resolve({ items: found.map(itemOf), digests: [] });
       },
     };
   }

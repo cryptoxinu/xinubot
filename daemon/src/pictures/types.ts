@@ -16,6 +16,11 @@ export interface PictureNote {
   page: number;
   /** Every word that was read on the host, with a mark in the place of each secret. */
   text: string;
+  /**
+   * Whether the reader that takes its time has read it. The quick one misses words, a card number among them, so after it
+   * alone the picture counts as not read: nobody gets a copy, and it is read again.
+   */
+  careful: boolean;
   /** Of 100: how sure the reader was, and how much of the picture the words take. */
   confidence: number;
   coverage: number;
@@ -67,8 +72,13 @@ export interface Pictures {
    * their words. Never throws: what could not be read in time says so in its note.
    */
   admit(pictures: readonly PlacedPicture[], at: PicturePlace, signal: AbortSignal): Promise<Set<string>>;
-  /** Counts pictures that a model is about to see, and gives those for which the day has room. */
+  /** Takes room of the day for pictures that a model is about to see, and gives those for which there is some. */
   claim(blobs: readonly string[], at: PicturePlace, kind: 'turn' | 'reader'): Set<string>;
+  /**
+   * A request of this run with these pictures goes out. Each sending counts, also the second to another model and the one
+   * after a crash. `blobs`: the pictures, or their copies. Never throws.
+   */
+  sent(runId: string, blobs: readonly string[]): void;
   /** What a model said of a picture. `shown`: it was the one that answers in the conversation. */
   described(blob: string, at: PicturePlace, o: { state: PictureState; text?: string; by?: ModelRef }): void;
   /** What another model has said of it for this run, which a crash has not taken. */

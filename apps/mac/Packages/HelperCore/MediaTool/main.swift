@@ -6,7 +6,7 @@ import MediaWork
 // A file can be made to break whoever opens it, and Xinu Host holds the keys, so Xinu Host never opens one itself.
 // `copy` and `draw` open what came from outside, in a sandbox that has nothing but the two ends. `read` and
 // `skim` find the words, with care or quickly; the reader of the system works in no such sandbox, so it is only ever
-// given what `draw` has made.
+// given what `draw` has made, and takes a JPEG alone.
 
 /// Frameworks print what they like, so the answer has an end of its own.
 let answer = FileHandle(fileDescriptor: dup(1))
@@ -46,8 +46,7 @@ do {
       jpeg(
         drawn.image, quality: forWords ? MediaLimits.readingQuality : MediaLimits.quality))
   case "read", "skim":
-    let drawn = try MediaWork.open(data, page: nil, side: MediaLimits.readingSide)
-    let found = try words(in: drawn.image, quick: arguments.first == "skim")
+    let found = try words(in: openOwn(data), quick: arguments.first == "skim")
     try say(
       Said(text: found.text, confidence: found.confidence, coverage: found.coverage))
   default: exit(2)

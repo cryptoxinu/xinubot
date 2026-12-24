@@ -186,7 +186,8 @@ export async function wholeDaemon(
   }));
   const own = (o.background === true ? ['main', BACKGROUND] : ['main']).map((model) => ({
     ...{ ...main, provider: 'fake', model },
-    capabilities: o.sees === true && model === 'main' ? ['cache' as const, 'images' as const] : ['cache' as const],
+    capabilities:
+      o.sees === true && model === 'main' ? ['cache' as const, 'images' as const] : ['cache' as const],
   }));
   const script = new ScriptedProvider(
     {

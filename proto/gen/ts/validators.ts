@@ -57893,7 +57893,7 @@ return errors === 0;
 }
 
 const checkMediaText = validate1504;
-const schema499 = {"type":"object","additionalProperties":false,"required":["text","confidence","coverage"],"properties":{"text":{"type":"string"},"confidence":{"type":"integer","minimum":0,"maximum":100},"coverage":{"type":"integer","minimum":0,"maximum":100},"pages":{"type":"integer","minimum":1,"maximum":9007199254740991}}};
+const schema499 = {"type":"object","additionalProperties":false,"required":["text","confidence","coverage","careful"],"properties":{"text":{"type":"string"},"confidence":{"type":"integer","minimum":0,"maximum":100},"coverage":{"type":"integer","minimum":0,"maximum":100},"careful":{"type":"boolean"},"pages":{"type":"integer","minimum":1,"maximum":9007199254740991}}};
 
 function validate1504(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -57901,14 +57901,14 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((((data.text === undefined) && (missing0 = "text")) || ((data.confidence === undefined) && (missing0 = "confidence"))) || ((data.coverage === undefined) && (missing0 = "coverage"))){
+if(((((data.text === undefined) && (missing0 = "text")) || ((data.confidence === undefined) && (missing0 = "confidence"))) || ((data.coverage === undefined) && (missing0 = "coverage"))) || ((data.careful === undefined) && (missing0 = "careful"))){
 validate1504.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((key0 === "text") || (key0 === "confidence")) || (key0 === "coverage")) || (key0 === "pages"))){
+if(!(((((key0 === "text") || (key0 === "confidence")) || (key0 === "coverage")) || (key0 === "careful")) || (key0 === "pages"))){
 validate1504.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -57981,31 +57981,44 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.pages !== undefined){
-let data3 = data.pages;
+if(data.careful !== undefined){
 const _errs8 = errors;
-if(!(((typeof data3 == "number") && (!(data3 % 1) && !isNaN(data3))) && (isFinite(data3)))){
+if(typeof data.careful !== "boolean"){
+validate1504.errors = [{instancePath:instancePath+"/careful",schemaPath:"#/properties/careful/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs8 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.pages !== undefined){
+let data4 = data.pages;
+const _errs10 = errors;
+if(!(((typeof data4 == "number") && (!(data4 % 1) && !isNaN(data4))) && (isFinite(data4)))){
 validate1504.errors = [{instancePath:instancePath+"/pages",schemaPath:"#/properties/pages/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
-if(errors === _errs8){
-if((typeof data3 == "number") && (isFinite(data3))){
-if(data3 > 9007199254740991 || isNaN(data3)){
+if(errors === _errs10){
+if((typeof data4 == "number") && (isFinite(data4))){
+if(data4 > 9007199254740991 || isNaN(data4)){
 validate1504.errors = [{instancePath:instancePath+"/pages",schemaPath:"#/properties/pages/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
 return false;
 }
 else {
-if(data3 < 1 || isNaN(data3)){
+if(data4 < 1 || isNaN(data4)){
 validate1504.errors = [{instancePath:instancePath+"/pages",schemaPath:"#/properties/pages/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
 return false;
 }
 }
 }
 }
-var valid0 = _errs8 === errors;
+var valid0 = _errs10 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }

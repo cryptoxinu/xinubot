@@ -48,6 +48,12 @@ export interface PictureTest extends WholeDaemon {
   replies(): string[];
 }
 
+const NOWHERE: FilesPlace = {
+  ...{ name: 'none', ids: [], remove: () => Promise.resolve(), read: () => Promise.resolve([]) },
+  find: () => assert.fail('the memory has the place'),
+  derived: () => assert.fail('the memory has the place'),
+};
+
 /** What a request holds of pictures, whatever the wire: base64 of each. */
 const imagesIn = (s: Seen): string[] =>
   s.blocks.flatMap((b) =>
@@ -58,9 +64,13 @@ const imagesIn = (s: Seen): string[] =>
 export async function pictureDaemon(
   t: TestContext,
   turns: Turn[],
-  o: Omit<NonNullable<Parameters<typeof wholeDaemon>[2]>, 'fixtures' | 'swap'> & { blind?: true } = {},
+  o: Omit<NonNullable<Parameters<typeof wholeDaemon>[2]>, 'fixtures' | 'swap'> & {
+    blind?: true;
+    /** With the search and the purge of the memory, as it ships. `index` and `place` see nothing then. */
+    joined?: true;
+  } = {},
 ): Promise<PictureTest> {
-  const { blind, ...more } = o;
+  const { blind, joined, ...more } = o;
   const eyes = new Eyes();
   const index = new IndexDouble();
   let place: FilesPlace | undefined;
@@ -70,7 +80,7 @@ export async function pictureDaemon(
     swap: (m, folder) =>
       m.name === 'documents' && ON_MAC.skip
         ? documentsModule({ folder, sandbox: new PlainRunner() })
-        : m.name === 'pictures'
+        : m.name === 'pictures' && joined !== true
           ? picturesModule({ folder, search: () => index, places: (_, p) => (place = p) })
           : m,
   });
@@ -92,7 +102,7 @@ export async function pictureDaemon(
     return (await d.phone.change('POST', `/threads/${thread}/messages`, body))['runId'] as string;
   };
   return Object.assign(d, {
-    ...{ eyes, index, sends, place: place ?? assert.fail('the module has no place for a purge') },
+    ...{ eyes, index, sends, place: place ?? NOWHERE },
     async shows(thread: string, text: string, ...files: File[]) {
       const run = await sends(thread, text, ...files);
       // Sixty pages take a busy Mac longer than `settled` waits.

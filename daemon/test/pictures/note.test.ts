@@ -8,7 +8,7 @@ import { page } from './support/eyes.ts';
 
 const BLOB = 'ab'.repeat(32);
 const note = (o: Partial<PictureNote> = {}): PictureNote => ({
-  ...{ blob: BLOB, page: 0, text: page('A page'), confidence: 90, coverage: 50, hides: [] },
+  ...{ blob: BLOB, page: 0, text: page('A page'), confidence: 90, coverage: 50, hides: [], careful: true },
   ...o,
 });
 
@@ -32,6 +32,8 @@ test('note.text: a name cannot end the frame, long words are cut, and unsure one
   assert.match(said, /more characters: `look` gives them/);
   assert.ok(said.length < 7_000);
   assert.match(noteText(BLOB, null, ref), /not read yet.*do not guess/);
+  const hint = noteText(BLOB, note({ careful: false, text: 'HARB0UR ' }), ref);
+  assert.match(hint, /not read yet.*do not guess.*unsure and others are missing.*HARB0UR/s);
   assert.match(
     noteText(BLOB, note({ hides: ['password', 'card_number'] }), ref),
     /a password and the number of a card/,

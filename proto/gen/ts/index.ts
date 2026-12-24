@@ -3001,11 +3001,12 @@ export interface MediaCopy {
   pages?: number;
 }
 
-/** The words that the system reads in a picture, by lines. confidence: 0 to 100, how sure it is. coverage: 0 to 100, how much of the picture the lines take. */
+/** The words that the system reads in a picture, by lines. confidence: 0 to 100, how sure it is. coverage: 0 to 100, how much of the picture the lines take. careful: false when only the quick reader has answered, which misses words; then nothing may be concluded from what is not there. */
 export interface MediaText {
   text: string;
   confidence: number;
   coverage: number;
+  careful: boolean;
   pages?: number;
 }
 

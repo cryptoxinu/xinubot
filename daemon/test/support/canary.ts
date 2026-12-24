@@ -73,6 +73,10 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   vault_versions: { item_id: ITEM, version: 1 },
   vault_takes: { source: ulid('msg', 9), item_id: ITEM, version: 1, how: 'new' },
   vault_files: { source: ulid('crd', 9), item_id: ITEM },
+  doc_files: { kind: 'text' },
+  picture_refs: { state: 'described', blob: 'a-picture' },
+  blob_notes: { blob: 'a-picture', hides: '[]' },
+  picture_reads: { kind: 'turn' },
   kept_files: { state: 'undone', not_after: 8e15, card_id: ulid('crd', 9) },
 };
 const PREFIX: Readonly<Record<string, string>> = {
@@ -107,6 +111,8 @@ const PREFIX: Readonly<Record<string, string>> = {
     imports: 'imp',
     memory_audit: 'mad',
     recall_log: 'rcl',
+    doc_files: 'dfl',
+    picture_refs: 'pic',
     sessions: 'ses',
   },
 };

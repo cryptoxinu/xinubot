@@ -11,7 +11,7 @@ import { XinuError } from '../../errors.ts';
 import type { ModelClient, ModelRef } from '../../models/types.ts';
 import type { PictureDesk } from '../../pictures/desk.ts';
 import type { PictureIndex } from '../../pictures/index.ts';
-import { VAULT, faultOf, isBare, isEnough, secretsOf } from '../../pictures/note.ts';
+import { HINT_CHARS, VAULT, faultOf, isBare, isEnough, secretsOf } from '../../pictures/note.ts';
 import { lookedAt, parted } from '../../pictures/reader.ts';
 import { type PictureRows, asData } from '../../pictures/rows.ts';
 import { PAGE_QUESTION, type Scan, pagesOf, readScan } from '../../pictures/scan.ts';
@@ -90,12 +90,20 @@ export function lookTool(p: LookParts): Tool {
     if (!isPdf && args.page !== undefined)
       throw new XinuError('invalid_argument', 'a picture has no pages. Leave page out');
     const at: Subject = { blob, name, labels, ctx };
+    // By this a purge finds what is read of the file, its pages too, and the message that it came with.
+    p.rows.refer({ blob, labels, ...(isDigest(name) ? {} : { name }) }, ctx);
     if (isPdf && args.page === undefined) return answer(await scan(at, args.file));
 
     const page = args.page ?? 0;
     const note = await p.desk.within(WAIT_MS, blob, page, 'words');
-    if (note === null)
-      return answer({ error: 'timeout: this Mac is busy, so it is not read yet. Try again later' }, true);
+    if (note === null || (!note.careful && note.hides.length === 0))
+      return answer(
+        {
+          error: 'timeout: this Mac is busy, so it is not read yet. Try again later',
+          ...(note === null || note.text === '' ? {} : { unsure: headOf(note.text, HINT_CHARS) }),
+        },
+        true,
+      );
     if (note.fault !== undefined) return answer({ error: `${note.fault}: ${faultOf(note)}` }, true);
     if (note.pages !== undefined && page > note.pages)
       throw new XinuError('not_found', `the file has ${note.pages} pages`);
@@ -105,7 +113,7 @@ export function lookTool(p: LookParts): Tool {
     if (args.question === undefined && isEnough(note)) return answer({ ...words });
     const got = await byModel(at, [{ page, note }], args.question ?? QUESTION);
     if ('none' in got) return answer({ ...words, notLookedAt: got.none });
-    const [said = ''] = got.said;
+    const said = got.said.get(page) ?? '';
     describe(at, page, said, got.by, args.question === undefined);
     return answer({ text: headOf(said, TEXT_CHARS), readBy: nameOf(got.by), note: false });
   }
@@ -118,8 +126,8 @@ export function lookTool(p: LookParts): Tool {
   }
 
   /**
-   * What was said of a picture is found again. An answer to one question does not take the place of a description, and
-   * it is never the text of a page: the bot has put the question, so it could have written the answer.
+   * What was said of a whole picture or page is found again. An answer to one question is not kept: it describes nothing,
+   * and as the text of a page the bot itself could have written it.
    */
   function describe(
     { blob, name, labels, ctx }: Subject,
@@ -128,23 +136,26 @@ export function lookTool(p: LookParts): Tool {
     by: ModelRef,
     whole: boolean,
   ): void {
-    const ref = p.rows.refer({ blob, page, labels, ...(isDigest(name) ? {} : { name }) }, ctx);
-    if (!whole && (page > 0 || ref.description !== null)) return;
-    const text = p.redactor().redact(said, 'store').text;
-    p.rows.mark(ref.id, {
-      ...{ state: ref.state === 'shown' ? 'shown' : page === 0 ? ref.state : 'described', text },
-      readBy: nameOf(by),
-      runId: ctx.runId,
-    });
+    const known = { blob, page, ...(isDigest(name) ? {} : { name }) };
+    // What this conversation has read may have found its way into the question, and so into the answer (SEC-025).
+    const ref = p.rows.refer(
+      { ...known, labels: whole ? unionLabels(labels, p.labels(ctx.threadId)) : labels },
+      ctx,
+    );
+    if (whole)
+      p.rows.mark(ref.id, {
+        ...{ state: 'described', text: p.redactor().redact(said, 'store').text },
+        ...{ readBy: nameOf(by), runId: ctx.runId },
+      });
     p.index.give(ref.id);
   }
 
-  /** Has one of the allowed models look at some copies, within what a day has room for. */
+  /** Has one of the allowed models look at some copies: at as many as the day has room for, in their order. */
   async function byModel(
     { blob, labels, ctx }: Subject,
     pages: { page: number; note?: PictureNote }[],
     question: string,
-  ): Promise<{ said: string[]; by: ModelRef } | Refused> {
+  ): Promise<{ said: Map<number, string>; by: ModelRef; why: string } | Refused> {
     const { runId, stepId, signal, space } = ctx;
     const policy = contextPolicy(unionLabels(p.labels(ctx.threadId), labels), space);
     const chain = await p.pictures.seeing(policy, ctx);
@@ -160,12 +171,13 @@ export function lookTool(p: LookParts): Tool {
       { space, runId, stepId },
       'look',
     );
-    if (granted.size < pages.length)
-      return {
-        none: `the ${PER_DAY} looks of a day in this space are used up. It can be looked at tomorrow`,
-      };
+    const why = `the ${PER_DAY} looks of a day in this space are used up. It can be looked at tomorrow`;
+    const seen = pages
+      .map(({ page }) => page)
+      .filter((page) => granted.has(page === 0 ? blob : String(page)));
+    if (seen.length === 0) return { none: why };
     const copies: string[] = [];
-    for (const { page } of pages) copies.push((await p.pictures.modelCopy(blob, page)).blob);
+    for (const page of seen) copies.push((await p.pictures.modelCopy(blob, page)).blob);
     const { text, by } = await lookedAt(p, {
       pictures: copies,
       question,
@@ -175,7 +187,8 @@ export function lookTool(p: LookParts): Tool {
       stepId,
       signal,
     });
-    return { said: parted(text, pages.length), by };
+    const each = parted(text, seen.length);
+    return { said: new Map(seen.map((page, i) => [page, each[i] ?? ''])), by, why };
   }
 
   async function scan(at: Subject, file: string): Promise<JsonObject> {

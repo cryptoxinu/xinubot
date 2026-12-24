@@ -2,6 +2,7 @@ import type { Budget } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { ContentBlock, ContextPolicy, ModelClient, ModelRef } from '../models/types.ts';
 import { BudgetGate } from '../runtime/budget-gate.ts';
+import type { Pictures } from './types.ts';
 
 /** Beside a picture that a model answers to in the conversation. It goes with that one request and is not kept. */
 export const ONCE =
@@ -34,7 +35,7 @@ export function parted(text: string, count: number): string[] {
 
 /** Asks one model about some pictures, on the budget of the step of a tool. */
 export async function lookedAt(
-  p: { client: () => ModelClient; budget: () => Budget },
+  p: { client: () => ModelClient; budget: () => Budget; pictures: Pick<Pictures, 'sent'> },
   o: {
     /** The digest of each copy. */
     pictures: readonly string[];
@@ -48,6 +49,7 @@ export async function lookedAt(
 ): Promise<{ text: string; by: ModelRef }> {
   const gate = new BudgetGate(p.budget());
   gate.step = { runId: o.runId, stepId: o.stepId };
+  gate.leaves = () => p.pictures.sent(o.runId, o.pictures);
   const content: ContentBlock[] = [
     ...o.pictures.flatMap((blob, i): ContentBlock[] => [
       { type: 'text', text: numbered(i + 1) },

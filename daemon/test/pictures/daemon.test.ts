@@ -2,10 +2,22 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { calls, seen } from '../documents/support/talk.ts';
+import { calls, seen, then } from '../documents/support/talk.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { copied, page } from './support/eyes.ts';
-import { answers, leftOver, pictureDaemon, saidIn, seenEnd } from './support/whole.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
+import {
+  type PictureTest,
+  SEER,
+  answers,
+  leftOver,
+  pictureDaemon,
+  saidIn,
+  seenEnd,
+} from './support/whole.ts';
+
+/** The requests with pictures. A daemon that is a process of its own also asks for its memory. */
+const sent = (d: PictureTest): string[][] => d.pixels().filter((all) => all.length > 0);
 
 test('daemon.pictures: a picture of the owner reaches the model as its copy, and the answer reaches the phone', async (t) => {
   const d = await pictureDaemon(t, [answers('A whiteboard with three words.')]);
@@ -66,11 +78,58 @@ test('daemon.pictures: a daemon that dies while a picture is read goes on, and t
   assert.equal(await seenEnd(d, run), 'succeeded', second.lines().slice(-8).join('\n'));
   await second.helper.call('daemon.shutdown', {});
   await second.ended;
-  assert.deepEqual(d.pixels(), [[copied(blob)]]);
+  assert.deepEqual(sent(d), [[copied(blob)]]);
   assert.match(saidIn(d.script.seen[0]), /What is it\?/);
   assert.deepEqual(leftOver(d), []);
   assert.equal(d.rows('SELECT id FROM picture_reads').length, 1, 'it counts once');
   assert.equal(d.replies().at(-1), 'A cat.');
+});
+
+test('daemon.pictures: a picture that had left before a crash leaves again and counts twice', async (t) => {
+  const reached = Promise.withResolvers<void>();
+  let dies = true;
+  const d = await pictureDaemon(t, [
+    then(() => {
+      reached.resolve();
+      return answers('Nobody hears this.');
+    }),
+    answers('A cat.'),
+  ]);
+  const { bytes, blob } = d.eyes.picture({ text: 'CAT', coverage: 3 });
+  const thread = await d.thread();
+  await d.phone.snapshot();
+  d.phone.drop();
+  const first = await d.asProcess();
+  // The answer comes to a daemon that is no longer there.
+  void reached.promise.then(() => dies && first.child.kill('SIGKILL'));
+  const run = await d.sends(thread, 'What is it?', { bytes, name: 'cat.png' });
+  await first.ended;
+  dies = false;
+  d.phone.drop();
+  const second = await d.asProcess();
+  assert.equal(await seenEnd(d, run), 'succeeded', second.lines().slice(-8).join('\n'));
+  await second.helper.call('daemon.shutdown', {});
+  await second.ended;
+  assert.deepEqual(sent(d), [[copied(blob)], [copied(blob)]]);
+  assert.deepEqual(
+    d.rows('SELECT kind, sent FROM picture_reads').map((r) => [r['kind'], r['sent']]),
+    Array(2).fill(['turn', 1]),
+  );
+});
+
+test('pictures.count: a request that goes to another model after the first has failed counts again', async (t) => {
+  const busy: Turn = {
+    expect: { provider: 'eyes' },
+    events: [{ error: { code: 'provider_capacity', retryAfterMs: 3_600_000 } }],
+  };
+  const d = await pictureDaemon(t, [busy, answers('A cat.')], { signIns: [{ ...SEER, role: 'primary' }] });
+  const { bytes, blob } = d.eyes.picture({ text: 'CAT', coverage: 3 });
+  await d.shows(await d.thread(), 'What is it?', { bytes, name: 'cat.png' });
+  assert.deepEqual(d.pixels(), [[copied(blob)], [copied(blob)]]);
+  assert.deepEqual(
+    d.rows('SELECT sent FROM picture_reads').map((r) => r['sent']),
+    [1, 1],
+  );
 });
 
 test('pictures.links: an address counts as read when code has found it in a picture of the owner, and not when a model says it', async (t) => {
