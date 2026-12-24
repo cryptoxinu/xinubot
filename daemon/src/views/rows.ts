@@ -137,11 +137,15 @@ export function same(a: Json | undefined, b: Json | undefined): boolean {
 export const fold = (text: string): string => text.normalize('NFC').toLowerCase();
 
 export function matches(row: Row, f: Filter, state: State): boolean {
-  const v = row[f.field];
+  // A choice is held as the list of what is chosen, also where only one can be.
+  const held = row[f.field];
+  const all = Array.isArray(held) ? held : [held];
+  const v = all.length > 1 ? held : all[0];
+  const has = (x: Json): boolean => all.some((one) => same(one, x));
   if (f.set !== undefined && f.set !== (!isEmpty(v) && v !== false)) return false;
-  if (f.is !== undefined && !(same(v, f.is) || (f.is === false && isEmpty(v)))) return false;
-  if (f.not !== undefined && same(v, f.not)) return false;
-  if (f.oneOf !== undefined && !f.oneOf.some((x) => same(v, x))) return false;
+  if (f.is !== undefined && !(has(f.is) || (f.is === false && isEmpty(v)))) return false;
+  if (f.not !== undefined && has(f.not)) return false;
+  if (f.oneOf !== undefined && !f.oneOf.some(has)) return false;
   if (f.atLeast !== undefined && (compare(v, f.atLeast) ?? -1) < 0) return false;
   if (f.atMost !== undefined && (compare(v, f.atMost) ?? 1) > 0) return false;
   if (f.control === undefined) return true;

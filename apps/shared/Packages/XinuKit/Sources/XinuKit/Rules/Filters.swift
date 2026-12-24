@@ -30,12 +30,16 @@ extension Rules {
   }
 
   static func matches(_ row: KitRow, _ f: Filter, _ state: KitState) -> Bool {
-    let v = row[f.field]
+    // A choice is held as the list of what is chosen, also where only one can be.
+    let held = row[f.field]
+    let all: [JSONValue?] = if case .array(let list) = held { list } else { [held] }
+    let v = all.count > 1 ? held : all.first ?? nil
+    let has = { (one: JSONValue) in all.contains { same($0, one) } }
     let wanted = { (scalar: Scalar) in JSONValue(scalar) }
     if let set = f.set, set != (!isEmpty(v) && v != .bool(false)) { return false }
-    if let x = f.is.map(wanted), !(same(v, x) || (x == .bool(false) && isEmpty(v))) { return false }
-    if let x = f.not.map(wanted), same(v, x) { return false }
-    if let list = f.oneOf, !list.contains(where: { same(v, wanted($0)) }) { return false }
+    if let x = f.is.map(wanted), !(has(x) || (x == .bool(false) && isEmpty(v))) { return false }
+    if let x = f.not.map(wanted), has(x) { return false }
+    if let list = f.oneOf, !list.contains(where: { has(wanted($0)) }) { return false }
     if let x = f.atLeast.map(wanted), compare(v, x) ?? -1 < 0 { return false }
     if let x = f.atMost.map(wanted), compare(v, x) ?? 1 > 0 { return false }
     guard let control = f.control else { return true }

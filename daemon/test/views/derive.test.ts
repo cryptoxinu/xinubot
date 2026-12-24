@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Rule, Scalar, View, Worked } from '@xinu/proto';
+import { cardBlocks } from '../../src/views/cut.ts';
 import { derive, sayValue } from '../../src/views/derive.ts';
 import { amountOf, sayAmount, saySpan } from '../../src/views/numbers.ts';
 import { bareView, fixtures, viewOf } from './support.ts';
@@ -238,4 +239,29 @@ test('view.derive: numbers are read as people write them, and said one way', () 
   assert.equal(sayAmount(-6.2, '%'), '−6.2%');
   assert.equal(sayAmount(1200, '€'), '€1,200');
   assert.deepEqual([255, 45, 240].map(saySpan), ['4 h 15', '45 min', '4 h']);
+});
+
+test('view.compose: a part stands when its choice is the one that it asks for', () => {
+  const block = (id: string, is: Scalar): View['blocks'][number] => ({
+    type: 'text',
+    id,
+    text: id,
+    when: { field: 'how', is },
+  });
+  const options = [
+    { title: 'Train', id: 'train' },
+    { title: 'Car', id: 'car' },
+  ];
+  const view = {
+    ...viewOf([]),
+    blocks: [
+      { type: 'choice', id: 'how', kind: 'segment', options },
+      block('platform', 'train'),
+      block('garage', 'car'),
+    ],
+  } as View;
+  const texts = (how: string[]): string[] => cardBlocks(view, { how }).filter((id) => id !== 'how');
+  assert.deepEqual(texts(['train']), ['platform']);
+  assert.deepEqual(texts(['car']), ['garage']);
+  assert.deepEqual(texts([]), []);
 });
