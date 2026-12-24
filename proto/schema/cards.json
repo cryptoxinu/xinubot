@@ -18,7 +18,8 @@
         "sign_in",
         "proposal",
         "grant_renewal",
-        "notice"
+        "notice",
+        "view"
       ]
     },
     "CardState": { "type": "string", "enum": ["open", "resolved", "expired", "superseded", "dismissed", "lost"] },
@@ -373,6 +374,22 @@
         "text": { "type": "string" },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } }
       }
+    },
+    "ViewCard": {
+      "description": "A view that a bot made (R-401). The view itself is read with GET /views/{id}.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["viewId", "rev", "fallback"],
+      "properties": {
+        "viewId": { "$ref": "common.json#/$defs/ViewId" },
+        "rev": { "type": "integer", "minimum": 1 },
+        "fallback": {
+          "description": "The title and the lead in words, made by code: for an app that does not know this kind, and while the view is not there.",
+          "type": "string",
+          "maxLength": 2000
+        },
+        "page": { "description": "There is more behind the card than it shows.", "type": "boolean" }
+      }
     }
   },
   "cards": {
@@ -389,6 +406,7 @@
     "sign_in": { "$ref": "#/$defs/SignInCard" },
     "proposal": { "$ref": "#/$defs/ProposalCard" },
     "grant_renewal": { "$ref": "#/$defs/GrantRenewalCard" },
-    "notice": { "$ref": "#/$defs/NoticeCard" }
+    "notice": { "$ref": "#/$defs/NoticeCard" },
+    "view": { "$ref": "#/$defs/ViewCard" }
   }
 }

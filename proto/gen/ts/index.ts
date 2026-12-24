@@ -1093,7 +1093,19 @@ export interface CardBlock {
   cardId: CardId;
 }
 
-export type MessageBlock = TextBlock | AttachmentBlock | CardBlock;
+/** A tap on a view that asks the bot something. Code writes it from the stored view. It is the word of a program and never the owner's (R-414). */
+export interface ViewActionBlock {
+  type: "view_action";
+  view: ViewId;
+  rev: number;
+  action: ViewActionId;
+  label: string;
+  ask: string;
+  values: Json;
+  device: DeviceId;
+}
+
+export type MessageBlock = TextBlock | AttachmentBlock | CardBlock | ViewActionBlock;
 
 export type RunState = "queued" | "running" | "needs_owner" | "succeeded" | "nothing_to_do" | "failed" | "cancelled" | "outcome_unknown" | "out_of_budget";
 
@@ -1504,6 +1516,13 @@ export interface RecordChanged {
   rev: number;
 }
 
+/** Ids only: an open app reads the new revision and moves the blocks that are named here. */
+export interface ViewChanged {
+  viewId: ViewId;
+  rev: number;
+  blocks: BlockId[];
+}
+
 export interface PausedOrResumed {
   by: string;
   nextExpectedAt?: Millis;
@@ -1512,7 +1531,7 @@ export interface PausedOrResumed {
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
 export type Withheld = Record<string, never>;
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "view";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -1729,6 +1748,14 @@ export interface NoticeCard {
   actions: NoticeAction[];
 }
 
+/** A view that a bot made (R-401). The view itself is read with GET /views/{id}. */
+export interface ViewCard {
+  viewId: ViewId;
+  rev: number;
+  fallback: string;
+  page?: boolean;
+}
+
 /** A mutation that needs no more than its id. */
 export interface Operation {
   clientOpId: ClientOpId;
@@ -1925,6 +1952,45 @@ export interface MessageRequest {
   clientOpId: ClientOpId;
   blocks: MessageBlock[];
   composerRev?: number;
+}
+
+export interface ViewQuery {
+  rev?: number;
+}
+
+export interface ViewAnswer {
+  view: View;
+  cardId: CardId;
+  state?: Json;
+  changed?: ViewLastChange;
+}
+
+/** The last change, when the bot made it: the foot of the card offers to undo it. */
+export interface ViewLastChange {
+  at: Millis;
+  line: string;
+}
+
+/** A tap whose action is a step or a question. A change of the view itself never leaves the app. */
+export interface ViewActRequest {
+  clientOpId: ClientOpId;
+  rev: number;
+  action: ViewActionId;
+  values?: Json;
+  digest?: Sha256;
+}
+
+/** Either a message and the run that reads it, or held: nothing was started and nothing waits. */
+export interface ViewActAnswer {
+  messageId?: MessageId;
+  runId?: RunId;
+  seq?: number;
+  held?: ViewHeld;
+}
+
+export interface ViewHeld {
+  why: "at_work" | "too_many";
+  until?: Millis;
 }
 
 export interface MessageAccepted {
@@ -3251,6 +3317,7 @@ export type EventFrame =
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
+  | (EventFields & { type: "view.changed"; payload: ViewChanged })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
   | (EventFields & { type: "system.resumed"; payload: PausedOrResumed })
   | (EventFields & { type: "withheld"; payload: Withheld });
@@ -3273,7 +3340,8 @@ export type CardRecord =
   | (CardFields & { kind: "sign_in"; body: SignInCard })
   | (CardFields & { kind: "proposal"; body: ProposalCard })
   | (CardFields & { kind: "grant_renewal"; body: GrantRenewalCard })
-  | (CardFields & { kind: "notice"; body: NoticeCard });
+  | (CardFields & { kind: "notice"; body: NoticeCard })
+  | (CardFields & { kind: "view"; body: ViewCard });
 
 /** The events that are stored in `events`. */
 export type EventType = keyof EventPayloads;
@@ -3309,6 +3377,7 @@ export interface EventPayloads {
   "connection.changed": ConnectionChanged;
   "automation.changed": AutomationChanged;
   "record.changed": RecordChanged;
+  "view.changed": ViewChanged;
   "system.paused": PausedOrResumed;
   "system.resumed": PausedOrResumed;
   "withheld": Withheld;
@@ -3321,7 +3390,7 @@ export interface LiveEventPayloads {
   "state.changed": OwnerStateEntry;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","system.paused","system.resumed","withheld"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","withheld"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","client_too_old","daemon_too_old"] as const satisfies ErrorCode[];
 
@@ -3366,6 +3435,8 @@ export const ROUTES = {
   "POST /cards/{id}/answer": {"method":"POST","path":"/cards/{id}/answer","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /cards/{id}/notify": {"method":"POST","path":"/cards/{id}/notify","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /cards/{id}/seen": {"method":"POST","path":"/cards/{id}/seen","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /views/{id}": {"method":"GET","path":"/views/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /views/{id}/act": {"method":"POST","path":"/views/{id}/act","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /drafts/{id}/prepare": {"method":"POST","path":"/drafts/{id}/prepare","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /actions/{id}/decision": {"method":"POST","path":"/actions/{id}/decision","auth":"device","approvalKey":["approval","grant"],"approvalKeyWhen":"any decision but deny","mutation":true,"transient":false},
   "POST /actions/{id}/resolve": {"method":"POST","path":"/actions/{id}/resolve","auth":"device","approvalKey":["resolve"],"approvalKeyWhen":"always","mutation":true,"transient":false},

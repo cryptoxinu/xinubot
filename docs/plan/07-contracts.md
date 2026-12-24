@@ -70,6 +70,9 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `messages` | `id`, `thread_id`, `role` (owner, bot, system, peer), `source` (owner, automation, bot, system), `blocks` (json), `device_id?`, `client_op_id?`, `run_id?`, `origin`; unique (`device_id`, `client_op_id`) |
 | `client_ops` | `device_id`, `client_op_id`, `route`, `body_digest?`, `status`, `response?` (json), `account_id?`, `generation?`; primary key (`device_id`, `client_op_id`). A repeated mutation of any kind returns its first result. When that result holds content to hand back, `response` is only a reference `{ ref, id }`, expanded again at each repeat, or `not_found` once the thing it names has ended (R-144). For a route marked **T** only the state, the account id and the generation are stored, `body_digest` and `response` stay empty, and a repeat answers with the present state (R-110) |
 | `cards` | `id`, `thread_id`, `run_id?`, `kind`, `state` (open, resolved, expired, superseded, dismissed, lost), `body` (json), `created_by` (bot, engine), `action_id?`, `labels` (json), `resolved_by?` (device id), `resolved_at?` |
+| `views` | `id` (prefix `vw`), `bot`, `space`, `thread_id`, `card_id` (the card that shows it), `rev`, `title`, `body` (json, the `View` as code has checked it), `labels` (json, of the thread it was made in), `origin` (trusted, untrusted), `kept_at?`, `name?`, `places` (json), `shared_with` (json, bots), `removed_at?` (R-401) |
+| `view_revs` | `view_id`, `rev`, `body` (json), `by` (bot, owner, code), `change` (one line made by code) |
+| `view_state` | `view_id`, `state` (json, at most 64 KB), `rev` |
 | `drafts` | `id`, `card_id`, `thread_id`, `run_id`, `intent_id`, `bot`, `space`, `channel`, `account_id`, `target` (json, `SendTarget`), `text_blob`, `with_signature` (the signature block stored at the provider follows the text), `language`, `newest_message_id?` (of the thread answered, R-109), `claims` (json: each approved metric used, with record id, `rev`, value, unit and date; and each fact still missing, R-125), `voice`, `voice_version`, `voice_reason`, `thread_audience?` (an audience chosen for this conversation only), `exemplar_ids` (json), `model`, `model_revision`, `lint_version`, `lint` (json), `state` (open, prepared, handed_off, sending, sent, discarded, expired), `handoff_id?` (the open one), `action_id?`, `edited_at` (R-017), `rev` (rises with every stored edit; an edit, and a model's rewrite, carries the `rev` it began from, and a stale one answers `conflict` with the stored draft) |
 | `handoffs` | `id`, `draft_id`, `intent_id`, `account_id`, `target_key`, `text_digest` (both as for a send in `actions`), `device_id`, `rev`, `at`, `state` (open, reported, seen, not_sent, unknown), `ended_at?`. No content, so it outlives its draft, a purge and the retention; the duplicate check reads it beside `actions` (R-130) |
 | `owner_state` | `key` (`read:<threadId>`, `unsent:<threadId>` or `roster`), `value` (json), `rev`, `state_seq` (one counter for the table), `device_id`, `updated_at`. What the owner expects to find on the other device and is not in `events` (R-096). `read` holds `{seq}` and is only raised. `unsent` holds `{text, ranges, attachments}`, passes the redactor and is read by no model, index or memory. A message sent from the composer names its `rev`: only that revision is cleared, and the row stays with the value `null` and a higher `rev` (R-112). `roster` holds `{sections: [{id, name, bots[]}], pinned[], hidden[]}` |
@@ -203,6 +206,7 @@ revoked, since its signature no longer checks.
 | Memory and voices | `entities.name`, `.handles`, `contacts_sent.handle`, `facts.subject`, `.predicate`, `.value`, `.search_terms`, `chunks.path`, `.heading`, `.text`, `proposals.target`, `.diff`, `.source`, `imports.source_blob`, `.report`, `memory_audit.target`, `.before`, `.after`, `tombstones.reason`, `style_events.draft_blob`, `.final_blob`, `.diff`, `.lint`, `recall_log.query`, `.items` |
 | Wiki | `wiki_pages.title`, `.aliases`, `wiki_sources.ref`, `.title`, `.blob`, `.text`, `wiki_lines.text` |
 | Work | `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |
+| Views | `views.title`, `.body`, `.name`, `view_revs.body`, `.change`, `view_state.state` |
 
 ## 3. Events
 
@@ -238,6 +242,7 @@ and `state.changed` are the two exceptions: they are sent live without a `seq` a
 | `connection.changed` | `accountId`, `rev`: sent at every change of a connection's row, step or deadline; clients read `GET /accounts` (R-110) |
 | `automation.changed` | bot, slug, version, approved version, enabled, holds |
 | `record.changed` | space, collection, record id, `rev` (drives the `tracker` trigger and phone views) |
+| `view.changed` | `viewId`, `rev`, `blocks[]`: the ids of the blocks that are new, changed or gone. Ids only: an open app reads the revision with `GET /views/{id}` and moves those blocks (R-410) |
 | `system.paused`, `system.resumed` | `by`; on `system.paused` also `nextExpectedAt?`, when the Mac is expected back after a planned stop (R-332). The event comes once more when that time comes or changes while the pause stands |
 | `withheld` | nothing: what a device gets, under the same `seq`, in place of any event of a thread that is private to another device (R-127) |
 
@@ -297,6 +302,8 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /cards/{id}/answer` | Act on a card: answer a `question`, acknowledge or undo a `notice`, give up a `challenge`, report "done at the Mac" on a `sign_in`, act on one item of a `digest`, any action of a `draft` that section 5 lists without a signature, and `ask_again` on an expired `approval`, for the time in section 11, which makes a new action under the same intent. When another device was first, `conflict` carries `details.resolvedBy` and `details.resolvedAt`; the decision routes do the same |
 | `POST /cards/{id}/notify` | Push an open card again to the devices that can answer it, at most once in 30 seconds; answers which devices and when |
 | `POST /cards/{id}/seen` | The client reports that a card was shown to the owner; this is the read signal that ends the hold `unread`. On a `draft` the daemon also reads the thread again and sets the flags of section 5 (R-109) |
+| `GET /views/{id}?rev=` | A view, the newest revision or the one named: `{view, cardId, state?, changed?}`. `state` is what stood in its controls when a tap last reached the host. `changed` (`at`, `line`) is there while the newest revision is the bot's change of an earlier one, for "Changed · Undo" |
+| `POST /views/{id}/act` | A tap that is a `step` or an `ask`: `{rev, action, values?, digest?}`. Only an action of the stored revision, and only the newest one; a stale `rev` is `conflict` with `details.rev`. The answer of an `ask` is `{messageId, runId, seq}`, or `{held: {why, until?}}`: `at_work` while the run of an earlier tap on this view goes on, `too_many` after 30 in an hour; a tap that is held starts nothing and waits nowhere, and the card says so. A `step` is refused unless its `digest` is in force (L41b). `local` and `record` are no business of this route |
 | `POST /drafts/{id}/prepare` | The owner's final text and target, with the `rev` the device saw. The engine reads the thread again, freezes text and target, creates the action and returns its id, the `ActionContent`, the expiry, the `epoch` and the `policyVersion`. The phone then signs and calls `/actions/{id}/decision`. The owner taps Send once. A later edit moves that action to `superseded`; once it is dispatched the answer is `conflict` (R-017) |
 | `POST /actions/{id}/decision` **K** | Approval (once, task, always) or "never"; `task` and `always` also carry the signed `GrantBody`, both under one Face ID (R-106). An approval on a card that shows earlier copies names them in `despite`. Answers `undoUntil` for a send. A plain deny needs only the authenticated device request |
 | `POST /actions/{id}/resolve` **K** | The owner states whether an `unconfirmed` action took effect |
@@ -405,6 +412,7 @@ of its draft (R-144).
 | `proposal` | proposal id, diff, `contradicts?` (the fact in force), `oneLine?` (shown inside an answer whose recall matched it) | engine | accept (keep), reject (drop) |
 | `grant_renewal` | the new `GrantBody` of every helper-gated grant that nears its age limit (R-016) | engine | renew all (signed once), dismiss |
 | `notice` | code, text (budget, held automation, health, a date), `actions[]` from `ack`, `undo`, `keep`, `raise`, `open` | engine | those listed; `ack` always |
+| `view` | `viewId`, `rev`, `fallback` (the title and the lead in words, made by code, for an app that does not know this kind), `page?` (there is more behind the card). The view is read with `GET /views/{id}` | bot, engine | the view's own through `POST /views/{id}/act`; `undo_change` with `rev`: the body before the bot's last change is the next revision; `keep` (L90b) |
 
 **Draft flags.** `first_contact`, `tainted`, `unknown_audience`, `cross_space`, `other_language`, `same_person` (an
 unknown address bears a known person's name), `claim_open` (a figure does not match or a fact is missing),
@@ -430,7 +438,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | Tool | Load | Effect of each operation | Labels | Lane |
 |---|---|---|---|---|
 | `ask_owner` | A | internal_write: `ask` | none | L07 |
-| `send_card` | A | internal_write: `text`, `file`, `progress`, `table`, `trip`, `digest` | none | L07 |
+| `send_card` | A | internal_write: `text`, `file`, `progress`, `table`, `trip`, `digest`, `view`, `page`, `change`. read: `help` | none | L07; the last four L90a |
 | `draft_message` | A | internal_write: `draft` (channel: mail, slack, text). external_effect: `send`, which only the engine calls, for a prepared draft | none | L13a; `send` L13b |
 | `files` | A | read: `read`, `list`, `search` | per_result: private outside the workspace; otherwise the labels of the file | L07 |
 | `files_write` | A | by zone: `write`, `edit`, `move` (both ends), `trash` | none | L07 |

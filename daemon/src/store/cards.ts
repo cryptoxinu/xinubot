@@ -51,6 +51,7 @@ const BODIES: Readonly<Record<CardKind, Check>> = {
   proposal: valid.validateProposalCard,
   grant_renewal: valid.validateGrantRenewalCard,
   notice: valid.validateNoticeCard,
+  view: valid.validateViewCard,
 };
 
 /** Room that a new body leaves, so that the card can still be settled. */

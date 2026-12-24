@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json } from '@xinu/proto';
 import { textTokens } from '../../src/prompt/estimate.ts';
 import { checkView } from '../../src/views/check.ts';
 import { DRAWN } from '../../src/views/compose.ts';

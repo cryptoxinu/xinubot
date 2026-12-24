@@ -44,11 +44,33 @@
       "required": ["type", "cardId"],
       "properties": { "type": { "const": "card" }, "cardId": { "$ref": "common.json#/$defs/CardId" } }
     },
+    "ViewActionBlock": {
+      "description": "A tap on a view that asks the bot something. Code writes it from the stored view. It is the word of a program and never the owner's (R-414).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "view", "rev", "action", "label", "ask", "values", "device"],
+      "properties": {
+        "type": { "const": "view_action" },
+        "view": { "$ref": "common.json#/$defs/ViewId" },
+        "rev": { "type": "integer", "minimum": 1 },
+        "action": { "$ref": "views.json#/$defs/ViewActionId" },
+        "label": { "type": "string", "maxLength": 40 },
+        "ask": {
+          "description": "What the action asks, as the view says it.",
+          "type": "string",
+          "maxLength": 400
+        },
+        "values": { "description": "What stands in the controls of the view, by their ids.",
+          "x-maxSize": 65536, "x-json": true },
+        "device": { "$ref": "common.json#/$defs/DeviceId" }
+      }
+    },
     "MessageBlock": {
       "oneOf": [
         { "$ref": "#/$defs/TextBlock" },
         { "$ref": "#/$defs/AttachmentBlock" },
-        { "$ref": "#/$defs/CardBlock" }
+        { "$ref": "#/$defs/CardBlock" },
+        { "$ref": "#/$defs/ViewActionBlock" }
       ]
     },
     "RunState": {

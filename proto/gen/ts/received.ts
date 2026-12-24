@@ -760,7 +760,19 @@ export interface CardBlock {
   cardId: CardId;
 }
 
-export type MessageBlock = TextBlock | AttachmentBlock | CardBlock | UnknownMember;
+/** A tap on a view that asks the bot something. Code writes it from the stored view. It is the word of a program and never the owner's (R-414). */
+export interface ViewActionBlock {
+  type: "view_action";
+  view: ViewId;
+  rev: number;
+  action: ViewActionId;
+  label: string;
+  ask: string;
+  values: Json;
+  device: DeviceId;
+}
+
+export type MessageBlock = TextBlock | AttachmentBlock | CardBlock | ViewActionBlock | UnknownMember;
 
 export type RunState = "queued" | "running" | "needs_owner" | "succeeded" | "nothing_to_do" | "failed" | "cancelled" | "outcome_unknown" | "out_of_budget" | "unknown";
 
@@ -1171,6 +1183,13 @@ export interface RecordChanged {
   rev: number;
 }
 
+/** Ids only: an open app reads the new revision and moves the blocks that are named here. */
+export interface ViewChanged {
+  viewId: ViewId;
+  rev: number;
+  blocks: BlockId[];
+}
+
 export interface PausedOrResumed {
   by: string;
   nextExpectedAt?: Millis;
@@ -1179,7 +1198,7 @@ export interface PausedOrResumed {
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
 export type Withheld = Record<string, never>;
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "unknown";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "view" | "unknown";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost" | "unknown";
 
@@ -1396,6 +1415,14 @@ export interface NoticeCard {
   actions: NoticeAction[];
 }
 
+/** A view that a bot made (R-401). The view itself is read with GET /views/{id}. */
+export interface ViewCard {
+  viewId: ViewId;
+  rev: number;
+  fallback: string;
+  page?: boolean;
+}
+
 /** A mutation that needs no more than its id. */
 export interface Operation {
   clientOpId: ClientOpId;
@@ -1592,6 +1619,45 @@ export interface MessageRequest {
   clientOpId: ClientOpId;
   blocks: MessageBlock[];
   composerRev?: number;
+}
+
+export interface ViewQuery {
+  rev?: number;
+}
+
+export interface ViewAnswer {
+  view: View;
+  cardId: CardId;
+  state?: Json;
+  changed?: ViewLastChange;
+}
+
+/** The last change, when the bot made it: the foot of the card offers to undo it. */
+export interface ViewLastChange {
+  at: Millis;
+  line: string;
+}
+
+/** A tap whose action is a step or a question. A change of the view itself never leaves the app. */
+export interface ViewActRequest {
+  clientOpId: ClientOpId;
+  rev: number;
+  action: ViewActionId;
+  values?: Json;
+  digest?: Sha256;
+}
+
+/** Either a message and the run that reads it, or held: nothing was started and nothing waits. */
+export interface ViewActAnswer {
+  messageId?: MessageId;
+  runId?: RunId;
+  seq?: number;
+  held?: ViewHeld;
+}
+
+export interface ViewHeld {
+  why: "at_work" | "too_many" | "unknown";
+  until?: Millis;
 }
 
 export interface MessageAccepted {
@@ -2918,6 +2984,7 @@ export type EventFrame =
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
+  | (EventFields & { type: "view.changed"; payload: ViewChanged })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
   | (EventFields & { type: "system.resumed"; payload: PausedOrResumed })
   | (EventFields & { type: "withheld"; payload: Withheld })
@@ -2943,6 +3010,7 @@ export type CardRecord =
   | (CardFields & { kind: "proposal"; body: ProposalCard })
   | (CardFields & { kind: "grant_renewal"; body: GrantRenewalCard })
   | (CardFields & { kind: "notice"; body: NoticeCard })
+  | (CardFields & { kind: "view"; body: ViewCard })
   | (CardFields & { kind: 'unknown'; raw: JsonObject });
 
 export interface ReceivedTypes {
@@ -3092,6 +3160,7 @@ export interface ReceivedTypes {
   "TextBlock": TextBlock;
   "AttachmentBlock": AttachmentBlock;
   "CardBlock": CardBlock;
+  "ViewActionBlock": ViewActionBlock;
   "MessageBlock": MessageBlock;
   "RunState": RunState;
   "Needs": Needs;
@@ -3154,6 +3223,7 @@ export interface ReceivedTypes {
   "ConnectionChanged": ConnectionChanged;
   "AutomationChanged": AutomationChanged;
   "RecordChanged": RecordChanged;
+  "ViewChanged": ViewChanged;
   "PausedOrResumed": PausedOrResumed;
   "Withheld": Withheld;
   "CardKind": CardKind;
@@ -3188,6 +3258,7 @@ export interface ReceivedTypes {
   "GrantRenewalCard": GrantRenewalCard;
   "NoticeAction": NoticeAction;
   "NoticeCard": NoticeCard;
+  "ViewCard": ViewCard;
   "Operation": Operation;
   "SignedOperation": SignedOperation;
   "SignedPairing": SignedPairing;
@@ -3219,6 +3290,12 @@ export interface ReceivedTypes {
   "ThreadEventsPage": ThreadEventsPage;
   "ThreadModelRequest": ThreadModelRequest;
   "MessageRequest": MessageRequest;
+  "ViewQuery": ViewQuery;
+  "ViewAnswer": ViewAnswer;
+  "ViewLastChange": ViewLastChange;
+  "ViewActRequest": ViewActRequest;
+  "ViewActAnswer": ViewActAnswer;
+  "ViewHeld": ViewHeld;
   "MessageAccepted": MessageAccepted;
   "SteerRequest": SteerRequest;
   "CardAnswerRequest": CardAnswerRequest;

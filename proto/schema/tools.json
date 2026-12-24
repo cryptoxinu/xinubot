@@ -16,7 +16,11 @@
         "progress": { "effect": "internal_write" },
         "table": { "effect": "internal_write" },
         "trip": { "effect": "internal_write" },
-        "digest": { "effect": "internal_write" }
+        "digest": { "effect": "internal_write" },
+        "view": { "effect": "internal_write" },
+        "page": { "effect": "internal_write" },
+        "change": { "effect": "internal_write" },
+        "help": { "effect": "read" }
       }
     },
     "draft_message": {
