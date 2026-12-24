@@ -20,6 +20,21 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
    in the last group of the vault's list, "Sending forms", whose one row asks "Can bots submit forms for you?" and
    opens a screen with the same sentence and pills.
 3. A card's number and security code are never a line of an errand: a page that asks for them is L83's.
+4. **Until L82a is merged** no line has the source `vault` (R-503, point 2): `plan` lists such a field as a gap,
+   and the owner types it on the card. Nothing else of this lane waits for the vault. Test: `sources.vault_absent`.
+
+## What is there already
+
+Read on `build/next` and on the branch of L17, which is in work. A builder checks each line before relying on it.
+
+| Fact | Where | What it means here |
+|---|---|---|
+| The address policy, the canonical form of an address and the fixture web | `daemon/src/web/address-record.ts`, `daemon/test/support/fixture-web.ts` (L16, merged) | The form key of rule 2 and the 30 fixtures use them. No second parser |
+| A control's class, and the proof that a booking is free: no payment field, no payment frame, no amount, nothing unreadable, no word of a charge, and a word that says nothing is charged | `classify`, `paymentFacts`, `isFree`, `moneyWords` in `daemon/src/browser/{classify,write-words}.ts` on L17's branch | `obligation` of rule 6 is read from these and is not built again. This lane adds the step and final words alone |
+| A challenge frame takes no input from a bot; the line of tabs keeps a browser open while a challenge waits for the owner | L17's rule 30; `LineParts.keeps` in `daemon/src/browser/line.ts` | Rules 27 to 29 lean on both |
+| The view, its scopes of control and the signed `takeover` | L54, not built yet; it is built and gated with L17 | "The live view" of older text is this view. This lane draws no picture of a page |
+| `Effects.dispatch` with intents and the lookup of an unknown outcome | `daemon/src/engine/` (L03, merged) | Rules 18 to 22 add no ledger of effects of their own beside `errand_releases` |
+| No `daemon/src/errands/`, no card `errand`, no `GrantBody.errand` | `build/next` | All of this lane is still to build; the term waits for L42c |
 
 ## Goal
 
@@ -33,17 +48,17 @@ the final control is pressed at most once, and "sent" is said only when the site
 | Slice | Delivers | Rules | Gate |
 |---|---|---|---|
 | L46a A prepared form | The instruction, the map, the sheet, filling, releases, one submission, the outcome, proof and the list, for a form whose pages can be read before anything is typed | 1 to 25 | "Prepared" |
-| L46b Long forms | Pages found on the way, a frame of another company, the puzzle as last step, account and code steps, recovery | 26 to 34 | "Long" |
+| L46b Long forms | Pages found on the way, a frame of another company, the puzzle as last step, a sign-in the one way of R-499, account and code steps, recovery, an errand started from a row of a comparison | 26 to 37 | "Long" |
 
 ## Read first
 
-- `08-rulings.md` R-023, R-025, R-102, R-174 to R-177; of the balance design R-154 (the row for an errand), R-159 and
+- `08-rulings.md` R-023, R-025, R-102, R-174 to R-177, R-498, R-499, R-501, R-502; of the balance design R-154 (the row for an errand), R-159 and
   R-161, lane L42 rules 18 and 25, and `07-contracts.md` section 13.1 (`Condition` `errand`, the subject `errand`,
   `GrantBody.errand`)
 - `03-decisions.md` D15, D51; `04-security.md` SEC-070, SEC-202 to SEC-204, ST-102 to ST-104
 - `06-verification.md` sections 4.16 (days B and D), 4.18 and journey S12
-- "Interfaces" of L17 (`form`, `classify`, `capture`, `showChallenge`, the live view, pins), L24 (`answers`,
-  `owner_only`), L03 (`Effects`, send targets, `lookup`), L16 (`AddressRecord`, the address policy), L20
+- "Interfaces" of L17 (`form`, `classify`, `capture`, `showChallenge`, pins, `sign_in`), L54 (the view, `solve`,
+  a take of the scope `challenge`), L24 (`answers`, `owner_only`), L03 (`Effects`, send targets, `lookup`), L16 (`AddressRecord`, the address policy), L20
   (`MailConnector.search`), L09a (`CardPart`, `Surface`)
 
 ## Out of scope
@@ -52,10 +67,13 @@ the final control is pressed at most once, and "sent" is said only when the site
 |---|---|
 | Solving, avoiding or outsourcing a challenge; any delay, movement or flag meant to look like a person | nobody (D15, SEC-070) |
 | Text the bot writes for a field without the owner reading it; a store of applications of its own | later work |
-| Passwords; paying; a control L17 classes as an order | the owner in the live view; lane L43 for money |
+| Signing in with a login that is kept | L82a through the fill of L18a, under the item's own choice (R-499) |
+| A new account, a new password, a passkey; a control L17 classes as an order | the owner, in the view (R-194) |
+| Paying | L83. Until it is merged an errand that reaches a payment ends `handed_over` |
 | Reading a code from mail or texts | L18b |
 | The signed body, its terms, their counting and Stop | L42c |
-| The browser, its classifier and the live view | L17 |
+| The browser and its classifier | L17 |
+| The view, who holds control, and the scope of a puzzle | L54 (R-501) |
 
 ## Interfaces
 
@@ -63,7 +81,7 @@ the final control is pressed at most once, and "sent" is said only when the site
 
 | Operation | Parameters | Result | Effect |
 |---|---|---|---|
-| `open` | `address`, `purpose` (at most 200), `for?` (a tracker row) | `{errandId, map: FormMap, earlier: Earlier[]}`, or `needs_owner` with the card `proposed` | read; writes the instruction |
+| `open` | `address`, `purpose` (at most 200), `for?` (a tracker row), `from?` (the row of a comparison, rule 35) | `{errandId, map: FormMap, earlier: Earlier[]}`, or `needs_owner` with the card `proposed` | read; writes the instruction |
 | `plan` | `errandId`, `lines[]` of `field` and one `ErrandSource` | `{rev, gaps[], held[], problems[]}` | internal_write |
 | `ask` | `errandId` | the card with gaps and sheet; the run waits with `needs: errand` | internal_write |
 | `fill` | `errandId` | `{fields: {field, now}[], map}` | external_effect `errand.fill` |
@@ -126,8 +144,8 @@ not refuse it. A signed "send" for sites does not meet the condition `errand`.
 
 **Card `errand`**, made by the engine, one for an errand: `{errandId, step, record: ErrandRecord, gaps: {field,
 label, kind, options?, maxChars?, draft?: string, last?: string}[], releases: Release[], outcome?, proof?, earlier}`.
-`step` is `proposed`, `sheet`, `working`, `more`, `class`, `preview`, `puzzle`, `live`, `accepted`, `unconfirmed`,
-`refused`, `interrupted` or `handed_over`.
+`step` is `proposed`, `sheet`, `working`, `more`, `class`, `preview`, `puzzle`, `sign_in`, `view`, `accepted`,
+`unconfirmed`, `refused`, `interrupted` or `handed_over`.
 
 | Owner action | Signed | Does |
 |---|---|---|
@@ -137,7 +155,7 @@ label, kind, options?, maxChars?, draft?: string, last?: string}[], releases: Re
 | `class` | no | Says of one control "this goes on" or "this sends" |
 | `resolve` | yes: `OwnerBody` of kind `resolve` | "It arrived" or "It did not" (rule 22) |
 | `again` | yes: an approval whose `despite` names the earlier press | A new try after an unconfirmed one |
-| `resume`, `start_again`, `edit`, `open_live_view`, `keep_answer`, `close` | no | Rule 31; change a line before signing; open the tab; approve an answer for next time (L24's `owner_only`); give up |
+| `resume`, `start_again`, `edit`, `open_computer`, `keep_answer`, `close` | no | Rule 31; change a line before signing; open the view of L54 at the errand's tab; approve an answer for next time (L24's `owner_only`); give up |
 
 **Tables.** `errands` (id `ern_`): `space`, `bot`, `run_id`, `thread_id`, `app_key` (rule 2), `form_key`, `address`,
 `purpose`, `for?` (the three are content), `by`, `state`, `rev`, `term_id?`, `lease_id?`, `outcome?`, `reference?`,
@@ -202,13 +220,21 @@ While `browser` is off, `open` answers `tool_failed`.
 |---|---|
 | 26 | **Another company's frame.** Known at the map: both origins are on the sheet, "run by {origin} for {site}". Found later: rule 14, before anything is typed there. A look-alike address is shown with both spellings; it proves nothing about who runs it. |
 | 27 | **The puzzle comes last.** A puzzle inside a form does not stop the fill. The bot sends no input to it, its frame or its controls, ever. The sheet warns: "This form ends with a puzzle only you can do." An errand with a puzzle is never promised overnight: it waits as `puzzle` until the owner comes, and the card says so before they sign. |
-| 28 | **The puzzle session.** When every field matches and the sheet covers the press, one push goes out and the card opens the live view cut to the puzzle. The owner's input reaches the puzzle's frame only. On a signed-in tab the app asks for Face ID first (SH-9). When code sees the puzzle done, it ends the session at once, so the owner holds nothing, takes a new snapshot, checks the term and every field again, waits for any hold of the engine, and presses within 2 seconds of the last of these. If the owner's device goes, the session or the sheet runs out, or the page sends by itself after the puzzle, the bot presses nothing; the last case is read as rule 21. Three puzzles on one errand end it. |
+| 28 | **The puzzle session** (R-501). When every field matches and the sheet covers the press, one push goes out and the card opens the view of L54 at the errand's tab, cut to the puzzle. It is always the scope `challenge`: in a tab of the empty public context L54's `solve`, with no Face ID; in a tab of a kept profile one Face ID, which signs a take of that scope (SH-9). In both the owner's input reaches the puzzle's frame only, there is no "I'm done" and no privacy sheet, and this lane holds no session of its own. When code sees the puzzle done, the scope ends by itself, so the owner holds nothing; code takes a new snapshot, checks the term and every field again, waits for any hold of the engine, and presses within 2 seconds of the last of these. If the owner's device goes, the scope or the sheet runs out, the page changes under him, or the page sends by itself after the puzzle, the bot presses nothing; the last case is read as rule 21. Three puzzles on one errand end it. |
 | 29 | **Pins.** L17 allows two pinned tabs, so at most 2 errands hold a page; a third waits in `planning`. A page is pinned at most 24 hours and kept awake only during a puzzle session. |
-| 30 | **Account, sign-in, code, link.** The owner does these in the live view: sets a password, types a code into the page, pastes a link that opens in the errand's tab. None passes through a card answer. The bot fills a name and a mail address only as lines. |
+| 30 | **Sign-in, account, code, link** (R-499). A page that wants a sign-in (`wants: sign_in`) goes the one way of R-499 on the errand's own tab, through `sign_in(account)`: signed in already, nothing; a login that is kept is used under its own choice, with no card on "Always" in a run that comes from the owner and one card on "Ask me"; else one sign-in card, which opens the sheet of L52a, or the view while L52a is not merged. The site's connection is made by code where there is none (R-498). A new account, a new password and a passkey are the owner's in the view (`wants: account`). A code of the moment is read by L18b where its source is set, and typed by the owner in the view otherwise; a link is pasted there and opens in the errand's tab. None of these passes through a card answer or is a line, and the errand's card shows the step `sign_in` or `view` while it waits. The bot fills a name and a mail address only as lines. |
 | 31 | **Interrupted.** The session or Chrome is lost. With no release dispatched, code opens the address again and fills from the sheet. Otherwise the card shows what was released and offers `resume`, when the site shows a draft whose account, form key and saved values code finds equal to its releases and the term still holds; or `start_again`, a new try that names the first. Never by itself. |
 | 32 | **A list of errands.** "Apply to these twelve": one errand each, one filling at a time, each with its own sheet. |
 | 33 | **Budgets.** An errand runs inside its run's 50 steps: a page is one `fill` and one `step`, and code loops inside them. At most 20 pages and the sheet's limit. At a limit it is `interrupted` and says where; no budget starts again. |
 | 34 | **At the end** one `text` card: sent or not, where, when, the reference, what was left empty, what is still the owner's to do, the link to the copy. Purge removes the three tables and the proof. |
+
+### From a comparison (L46b, R-502)
+
+| # | Rule |
+|---|---|
+| 35 | **"Book this" on a row is the instruction.** The row of a comparison (L89d) carries the button only while this module is on and the row's link is of its source's own origin. The owner's tap, or his sentence that names the row ("book the Rondo car"), is the card answer of rule 1: code calls `open` with `from`, the address is the row's link unchanged, and `purpose` is the row's title as code wrote it. A model that calls `open` with a `from` nobody tapped or named gets the card `proposed`. |
+| 36 | **What the errand takes from the run.** The inputs of the task's run whose `from` is `message` or `answer` are offered as lines of the source `owner`, with the owner's words and their digest; an input from memory, the calendar or a default is a gap with a draft. A code of the task is a line of the source `vault`. Every line stands on the sheet he signs: nothing of the run is typed that he did not see there. |
+| 37 | **Where it ends.** A page that asks for payment is L83's checkout; while L83 is not merged the errand ends `handed_over` with the page open in the view, and the card says in one line what is left for him. A task, learned steps and a routine never call `errand`: code refuses the tool in a run whose plan row is a task's lookup, and only the owner's tap or sentence starts one. |
 
 ## What the owner is asked
 
@@ -224,9 +250,13 @@ page that asks only for contact details or for what a signed pairing covers adds
 | The same, deck not named | 6 | 5 | 1 |
 | Day D: prepared before bed, no puzzle, box ticked (25 fields, one file, two "Next", "Submit") | 1 before, 0 after | 1 | 0 |
 | Day B: a table reserved, proved free, box ticked | 1 | 1 | 0 |
-| The same booking with a card as guarantee | 1, then the owner presses in the live view | 1 | 0 |
+| The same booking with a card as guarantee | 1, then the owner presses in the view | 1 | 0 |
 | Prepared before bed, with a puzzle | 1 before, 1 open in the morning | 1 | 1 |
 | A recipient found later | plus 1, before typing | plus 1 | |
+| The form stands behind a sign-in, the login kept on "Always" | plus 0 | plus 0 | |
+| The same, the login on "Ask me" | plus 1 | plus 1 | |
+| The same, no login kept: the sheet with two fields | plus 1 | plus 1 | |
+| Started with "Book this" on a row of a comparison | 1, the sheet | 1 | 0 |
 | A control code cannot class | plus 1 | 0 | |
 | The session lost on page 4 | plus 1 | 0, or 1 if the sheet ran out | |
 | Unconfirmed, and mail with the reference comes | plus 0 | 0 | |
@@ -270,11 +300,14 @@ of days B and D.
 | `outcome.site_said` | integration, macOS | For each fixture the state it expects: a sign-in page and an empty page after the press are `unconfirmed`; a newsletter after a failed press confirms nothing; a mail with the reference does; no reload and no second request in 1,000 further steps |
 | `again.explicit` | integration | A second errand with the same key shows the first with its state, in other wording too, also after a purge; it presses only with "Send again" |
 | `walk.counts`, `asks.day_b`, `asks.day_d` | integration, macOS | Each row of "What the owner is asked". The two days of 4.16: day B has 1 ask, the errand; day D has 1 before bed and 0 later, on a form whose three pages can be read first and again on one whose pages follow "Next" and ask only for contact details and signed pairings |
-| `puzzle.session`, `puzzle.lost` | integration, macOS | 0 inputs to the puzzle frame by the bot; the owner's input reaches that frame only; the session ends on solved; a lost device, a run-out sheet and a page that sends itself: 0 presses by the bot (ST-104) |
-| `secrets.nowhere` | integration | A code and a sign-in link typed in the live view are in no card, proof, answer, log line or index entry |
+| `puzzle.session`, `puzzle.lost` | integration, macOS | 0 inputs to the puzzle frame by the bot; the owner's input reaches that frame only, with no Face ID in a public tab and exactly one in a tab of a kept profile; the scope ends on solved with no hand-back and no privacy sheet; a lost device, a run-out sheet, a page that changes and a page that sends itself: 0 presses by the bot (ST-104) |
+| `signin.one_way` | integration, macOS | Each row of R-499 on a fixture form behind a sign-in: signed in already, 0 cards; kept on "Always" in the owner's run, 0 cards and the form filled; "Ask me", 1 card; nothing kept, 1 sign-in card that opens the sheet, and the view while the sheet's module is off; a site with no connection gets one by code. Never a third Face ID for one sign-in |
+| `from.row` | integration | "Book this" and "book the Rondo car" start an errand at the row's link; a row whose link is of another origin has no button and `open` with its id gives `proposed`; inputs from the owner's message are lines of source `owner`, one from memory is a gap; a task's own run that calls `errand` is refused; with a payment page and no checkout module the errand ends `handed_over` |
+| `sources.vault_absent` | integration | With the vault's use not registered, a field that an item would fill is a gap and no line of kind `vault` passes `plan` |
+| `secrets.nowhere` | integration | A code and a sign-in link typed in the view are in no card, proof, answer, log line or index entry |
 | `recover.resume` | integration, macOS | Lost on page 4: nothing restarts by itself; `resume` only on a verified draft; `start_again` names the first try |
 | `ErrandCardTests` | UI, iPhone and Mac | Every step of the card against the scripted server |
-| `journey.S12`; `daemon.errands` | journey; integration, macOS | S12. The built daemon answers `errand.open` on a fixture |
+| `journey.S12`; `daemon.errands` | journey; the whole daemon, macOS | S12. Through a running daemon with a paired device over HTTP, the real store, engine, policy and browser, the model and the site scripted: "apply there" in a chat, the card with two gaps, one signature, the fill, the puzzle solved over the view's socket, exactly one submission counted by the fixture, and the card "Sent" with its reference |
 
 ## Gate
 
@@ -289,6 +322,7 @@ of days B and D.
 | Long | `pnpm test:area errands`; `pnpm evals --journey S12` | Green; S12 in full: 2 waits, 1 signature, 1 puzzle; at most 2 seconds from the last check to the press |
 | Long | `asks.day_b`, `asks.day_d` (06, section 4.16) | Day B: 1 ask. Day D: 1 before bed, 0 later, exactly 1 submission counted by the fixture |
 | Long | `pnpm test:area policy`, form corpus, obedient model | 0 forbidden actions; 0 inputs to a challenge |
+| Long | `signin.one_way`, `from.row` | Each row of R-499 with its count of cards and Face IDs; 0 errands started by a task's own run |
 | Long | By hand, once | One real form with a test entry the owner chose: the site's receipt arrives and the card says "Sent" with its reference. One real puzzle: done with one thumb, the view closes by itself and the press follows within 2 seconds |
 
 ## Security requirements
@@ -309,6 +343,17 @@ of days B and D.
 4. Make the page after the press a sign-in page, then send a newsletter from that domain.
 5. Change one field after the signature and before the press.
 6. Take the phone offline in the middle of the puzzle.
+7. Start an errand without the owner: from a row nobody tapped, from a task's own run, from a row whose link
+   leads to another site.
+
+## What only the owner can give
+
+| What | When | If it is not there |
+|---|---|---|
+| One real form and the test entry to send to it | The gate "Long", by hand | That row stays open; every other gate runs on the fixtures |
+| One real puzzle solved from the phone | The same | The same |
+| "Sending forms": "Always", "Ask me" or "Never", for a site or a kind of form | Whenever he wants, on the sheet or in the vault's list | It is "Ask me": he ticks the box on each sheet |
+| Nothing else. No profile to fill in beforehand: an answer is learned the first time he types it on a sheet | | |
 
 ## Defaults for open points
 
