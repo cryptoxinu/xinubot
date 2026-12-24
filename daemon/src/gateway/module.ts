@@ -4,10 +4,12 @@ import { Mutations } from '../routes.ts';
 import { Devices } from './devices.ts';
 import { forgetUploads } from './files.ts';
 import { HostCalls } from './host-calls.ts';
+import { ENROLLED, Newcomers } from './newcomers.ts';
 import { Offers } from './offers.ts';
 import { Owners } from './owners.ts';
 import { OwnerSignedBodies } from './owner-signed.ts';
 import { Pairing } from './pairing.ts';
+import { onNoticeAction } from './mount.ts';
 import type { Parts, Serving } from './parts.ts';
 import type { Listener } from './ports.ts';
 import { PresenceBook } from './presence.ts';
@@ -27,6 +29,7 @@ export function gatewayModule(o: { listener: Listener; release: boolean }): Daem
   let calls: HostCalls;
   let pairing: Pairing;
   let devices: Devices;
+  let newcomers: Newcomers;
   let offers: Offers;
   let parts: Parts;
   let serving: Serving | null = null;
@@ -47,6 +50,7 @@ export function gatewayModule(o: { listener: Listener; release: boolean }): Daem
       need: (m) => host.need(m),
     });
     const closeSync = parts.sync.open();
+    const closeNewcomers = newcomers.open();
     host.store.tx((t) => forgetUploads(t, host.clock.now()));
     const streams = new Streams({ host, devices, presence: parts.presence });
     serving = { ...parts, mutations, streams };
@@ -59,6 +63,7 @@ export function gatewayModule(o: { listener: Listener; release: boolean }): Daem
         await server.stop().finally(() => {
           streams.close();
           closeSync();
+          closeNewcomers();
         });
       }
     };
@@ -97,7 +102,8 @@ export function gatewayModule(o: { listener: Listener; release: boolean }): Daem
       });
       const owners = new Owners(h);
       calls = new HostCalls(h, owners);
-      devices = new Devices({ host: h, presence, calls });
+      devices = new Devices({ host: h, presence, calls, newcomers: () => newcomers });
+      newcomers = new Newcomers({ host: h, devices });
       offers = new Offers({ host: h, devices, newDeviceId });
       const address = (): string => o.listener.address;
       pairing = new Pairing({ host: h, devices, offers, owners, newDeviceId, address, release: o.release });
@@ -112,6 +118,7 @@ export function gatewayModule(o: { listener: Listener; release: boolean }): Daem
       host.provide('pairing', pairing);
       host.provide('deltas', { push: (d) => serving?.streams.push(d) });
       host.provide('gateway', { listen });
+      onNoticeAction(ENROLLED, (t, card, _action, c) => newcomers.notMe(t, card, c));
       mountReads(parts);
       mountTalk(parts);
       mountCards(parts);

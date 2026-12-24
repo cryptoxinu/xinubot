@@ -587,8 +587,13 @@ export class GatewayServer {
       ...{ 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
       [HEADERS.daemonSignature]: this.#sign(claims.nonce, 200, sha),
     });
+    const { devices } = this.#p;
     async function* all(): AsyncGenerator<Uint8Array> {
-      for (let part = head; part.done !== true; part = await parts.next()) yield part.value;
+      for (let part = head; part.done !== true; part = await parts.next()) {
+        // A large file takes long, and nothing goes on to a device that has ended.
+        if (store.readTx((r) => devices.find(r, device.id))?.revoked !== false) return void res.destroy();
+        yield part.value;
+      }
     }
     await pipeline(Readable.from(all()), res);
   }

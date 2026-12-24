@@ -43,7 +43,7 @@ export function visibleCard(r: Pick<SqlDriver, 'prepare'>, id: string, deviceId:
   const row = r.prepare('SELECT * FROM cards WHERE id = ?').get([id]);
   if (row === undefined) return hidden('card');
   const card = cardRecord(row);
-  return new Visibility(r, deviceId).thread(card.threadId) ? card : hidden('card');
+  return new Visibility(r, deviceId).card(card) ? card : hidden('card');
 }
 
 /** Tells a device that came second who was first, and when (rule 21). */
@@ -87,12 +87,14 @@ function noticeAction(card: CardRecord, answer: Json) {
 function answerNotice(t: Tx, card: CardRecord, answer: Json, c: CallContext): 'final' | 'stays' {
   const action = noticeAction(card, answer);
   if (card.kind !== 'notice' || action === undefined) return wrongForm();
+  // A command line can take a device's rights away. That it was the owner is said on an app.
+  if (card.body.device !== undefined && c.kind === 'cli' && action !== 'not_me')
+    throw new XinuError('policy_blocked', 'say on a phone or a Mac that this was you');
   if (action === 'ack' || action === 'keep') return 'final';
   if (action === 'open') return 'stays';
   const act = noticeActs.get(card.body.code);
   if (act === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
-  act(t, card, action, c);
-  return 'final';
+  return act(t, card, action, c) ?? 'final';
 }
 
 type Settled = Record<string, { by: string; at: number }>;
@@ -121,7 +123,8 @@ export function mountCards(p: Parts): void {
     await p.owners.need(cardAnswers.moduleOf(card.kind));
     const action = noticeAction(card, answer);
     if (card.kind !== 'notice' || action === undefined || action === 'open') return;
-    if (action === 'undo' || action === 'raise') await p.owners.need(noticeActs.moduleOf(card.body.code));
+    if (action === 'undo' || action === 'raise' || action === 'not_me')
+      await p.owners.need(noticeActs.moduleOf(card.body.code));
     await p.owners.need(acknowledged.moduleOf(card.body.code));
   }
 

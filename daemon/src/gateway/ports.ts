@@ -224,8 +224,13 @@ export type CardAnswer = (
   c: CallContext,
 ) => 'final' | { final: CardContent['body'] } | 'stays' | { stays: AnswerRef };
 export type ExpandRef = (t: Tx, id: string, deviceId: string) => Json;
-/** Does what a button of a `notice` asks, in the transaction of the answer. */
-export type NoticeAct = (t: Tx, card: CardRecord, action: 'undo' | 'raise', c: CallContext) => void;
+/** Does what a button of a `notice` asks, in the transaction of the answer. 'stays': the act saw to the card itself. */
+export type NoticeAct = (
+  t: Tx,
+  card: CardRecord,
+  action: 'undo' | 'raise' | 'not_me',
+  c: CallContext,
+) => 'final' | 'stays' | undefined;
 /**
  * What follows when the owner has answered a notice for good, by its code. It runs in the transaction of the answer,
  * after the card is resolved: both hold, or neither.

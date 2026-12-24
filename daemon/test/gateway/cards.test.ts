@@ -44,7 +44,11 @@ test("cards.answer: a question takes one of its options or the owner's own words
 test('cards.answer: a notice is acknowledged, or does what its button says', async (t) => {
   const done: string[] = [];
   const { g, phone } = await paired(t, {
-    wire: () => onNoticeAction('raised', (_t, card, action) => done.push(`${action} ${card.id}`)),
+    wire: () =>
+      onNoticeAction('raised', (_t, card, action) => {
+        done.push(`${action} ${card.id}`);
+        return undefined;
+      }),
   });
   const notice = (code: string, ...actions: ('undo' | 'raise' | 'open' | 'keep')[]): string =>
     putCard(g, g.thread(), { kind: 'notice', body: { code, text: 'The day is at its limit', actions } });

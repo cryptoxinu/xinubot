@@ -5,6 +5,7 @@ import type { Row, SqlDriver, Tx } from '../store/index.ts';
 import { signProof } from './identity.ts';
 import type { DeviceService, OnRevoked } from './ports.ts';
 import type { HostCalls } from './host-calls.ts';
+import type { Newcomers } from './newcomers.ts';
 import type { PresenceBook } from './presence.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -52,6 +53,8 @@ export interface NewDevice {
   signKeyId: string;
   hostInstalled: boolean;
   hostTag?: string;
+  /** The device that signed for it; none for one that paired at Xinu Host. */
+  letInBy?: string;
 }
 
 /** The rows of `devices` and `approval_keys`: who is paired, which keys are in force, and how trust ends. */
@@ -59,14 +62,16 @@ export class Devices implements DeviceService {
   readonly #h: () => Host;
   readonly #presence: PresenceBook;
   readonly #calls: HostCalls;
+  readonly #newcomers: () => Newcomers;
   readonly #hooks: OnRevoked[] = [];
   readonly #seen = new Map<string, number>();
   #late: { cancel(): void } | null = null;
 
-  constructor(o: { host: () => Host; presence: PresenceBook; calls: HostCalls }) {
+  constructor(o: { host: () => Host; presence: PresenceBook; calls: HostCalls; newcomers: () => Newcomers }) {
     this.#h = o.host;
     this.#presence = o.presence;
     this.#calls = o.calls;
+    this.#newcomers = o.newcomers;
   }
 
   onRevoked(fn: OnRevoked): void {
@@ -148,12 +153,13 @@ export class Devices implements DeviceService {
     const now = this.#h().clock.now();
     t.prepare(
       `INSERT INTO devices (id, name, kind, host_installed, host_tag, state, sign_pub, sign_key_id, namespaces,
-         capabilities, last_seen_at, created_at) VALUES (?, ?, ?, ?, ?, 'enrolled', ?, ?, '[]', '[]', ?, ?)
+         capabilities, last_seen_at, let_in_by, created_at)
+       VALUES (?, ?, ?, ?, ?, 'enrolled', ?, ?, '[]', '[]', ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET name = excluded.name, host_tag = excluded.host_tag,
          host_installed = max(host_installed, excluded.host_installed)`,
     ).run([
       ...[d.id, t.clean(d.name), d.kind, d.hostInstalled ? 1 : 0, d.hostTag ?? null],
-      ...[d.signPub, d.signKeyId, now, now],
+      ...[d.signPub, d.signKeyId, now, d.letInBy ?? null, now],
     ]);
   }
 
@@ -179,12 +185,17 @@ export class Devices implements DeviceService {
   }
 
   /** Each enrolment, a new key of a known device included: every other device can say that it was not the owner. */
-  tellEnrolled(t: Tx, id: string, { by, signedBy }: { by: string; signedBy?: string }): void {
+  tellEnrolled(
+    t: Tx,
+    id: string,
+    { by, signedBy, isNew }: { by: string; signedBy?: string; isNew: boolean },
+  ): void {
     this.tell(t, id, 'paired', { kind: 'pairing', by });
     const d = this.find(t, id);
     if (d === null) throw new XinuError('not_found', 'no such device');
     const payload = { device: this.record(t, d), ...(signedBy === undefined ? {} : { signedBy }) };
     t.append({ type: 'device.enrolled', payload });
+    this.#newcomers().arrived(t, { id, by, isNew });
   }
 
   revoke(deviceId: string, by: string): void {
@@ -214,6 +225,7 @@ export class Devices implements DeviceService {
     const entry = this.#entry({ kind: 'device', id: deviceId, refs: keyIds });
     this.tell(t, deviceId, 'revoked', { kind: 'revoke', by, entry });
     this.#calls.add(t, { op: 'forget', deviceId, keyIds });
+    this.#newcomers().left(t);
   }
 
   dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void {

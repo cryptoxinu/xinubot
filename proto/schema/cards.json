@@ -411,7 +411,7 @@
         "dueAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
-    "NoticeAction": { "type": "string", "enum": ["ack", "undo", "keep", "raise", "open"] },
+    "NoticeAction": { "type": "string", "enum": ["ack", "undo", "keep", "raise", "open", "not_me"] },
     "NoticeCard": {
       "type": "object",
       "additionalProperties": false,
@@ -419,7 +419,18 @@
       "properties": {
         "code": { "type": "string" },
         "text": { "type": "string" },
-        "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } }
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } },
+        "device": { "$ref": "#/$defs/NoticeDevice" }
+      }
+    },
+    "NoticeDevice": {
+      "description": "The device that a notice is about. Only those in `shownTo` get the notice, and answer it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "shownTo"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/DeviceId" },
+        "shownTo": { "type": "array", "items": { "$ref": "common.json#/$defs/DeviceId" } }
       }
     },
     "ModelRef": {

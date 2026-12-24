@@ -1792,12 +1792,19 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "keep" | "raise" | "open";
+export type NoticeAction = "ack" | "undo" | "keep" | "raise" | "open" | "not_me";
 
 export interface NoticeCard {
   code: string;
   text: string;
   actions: NoticeAction[];
+  device?: NoticeDevice;
+}
+
+/** The device that a notice is about. Only those in `shownTo` get the notice, and answer it. */
+export interface NoticeDevice {
+  id: DeviceId;
+  shownTo: DeviceId[];
 }
 
 export interface ModelRef {

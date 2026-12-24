@@ -154,8 +154,8 @@ public enum ProposalModule: CardModule {
 
 public enum NoticeModule: CardModule {
   public static let kind = CardKind.notice
-  /// The answer to the notice of a new device (R-333), until the contract's list of actions names it.
-  static let notMe = "not_me"
+  /// The answer to the notice of a new device (R-333).
+  static let notMe = NoticeAction.notMe.rawValue
 
   public static func model(_ card: CardRecord) throws -> NoticeCard {
     guard case .notice(let body) = card.body else { throw WrongBody() }
@@ -177,7 +177,7 @@ public enum NoticeModule: CardModule {
         case .keep: "Keep"
         case .raise: "Raise"
         case .open: "Open"
-        case .unknown: nil
+        case .notMe, .unknown: nil
         }
       return title.map {
         CardAction(

@@ -95,7 +95,15 @@ test('sync.snapshot_cases: a snapshot and what came after it equal a full replay
   await phone.send(threads[0] ?? '', 'one more');
   await mac.sync();
   await phone.sync();
-  assert.deepEqual(plain(mirrorOf(mac)), plain(mirrorOf(phone)));
+  const [ofMac, ofPhone] = [mirrorOf(mac), mirrorOf(phone)];
+  // The one card that the two do not share: the phone is asked about the Mac.
+  const about = [...ofPhone.cards.values()].filter((c) => c.kind === 'notice');
+  assert.deepEqual(
+    about.map((c) => c.kind === 'notice' && c.body.device?.id),
+    [mac.id],
+  );
+  for (const c of about) ofPhone.cards.delete(c.id);
+  assert.deepEqual(plain(ofMac), plain(ofPhone));
   assert.equal(mirrorOf(mac).messages.size, 8);
   assert.equal(mirrorOf(mac).cards.size, 2);
   assert.ok(mac.applied().length < phone.applied().length);

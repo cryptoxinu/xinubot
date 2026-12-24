@@ -10,6 +10,7 @@ const MAIN = join(import.meta.dirname, '..', '..', 'src', 'main.ts');
 
 export interface DaemonProcess {
   child: ChildProcess;
+  port: number;
   helper: FakeHelper;
   /** Every line the daemon logged so far. */
   lines(): string[];
@@ -23,8 +24,8 @@ export async function startDaemon(
   t: TestContext,
   o: { data: string; helper?: Omit<FakeHelperOptions, 'stream'>; main?: string; env?: NodeJS.ProcessEnv },
 ): Promise<DaemonProcess> {
-  const port = String(await freePort());
-  const child = spawn(process.execPath, [o.main ?? MAIN, '--data', o.data, '--port', port], {
+  const port = await freePort();
+  const child = spawn(process.execPath, [o.main ?? MAIN, '--data', o.data, '--port', String(port)], {
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
     env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'], ...o.env },
   });
@@ -41,7 +42,7 @@ export async function startDaemon(
     child.once('close', (code, signal) => resolve({ code, signal })),
   );
   return {
-    ...{ child, helper, lines, ended },
+    ...{ child, port, helper, lines, ended },
     logged(event) {
       return new Promise((resolve, reject) => {
         const look = (): void => {

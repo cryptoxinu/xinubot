@@ -300,6 +300,7 @@ export class Pairing implements PairingService {
     const { deviceId, offer, request } = w;
     try {
       h.store.tx((t) => {
+        const isNew = this.#devices.find(t, deviceId) === null;
         this.#devices.enrol(t, {
           ...{
             id: deviceId,
@@ -313,7 +314,7 @@ export class Pairing implements PairingService {
           const pub = request?.body.approvePub ?? '';
           this.#devices.addApprovalKey(t, { deviceId, keyId: w.approveKeyId, pub, state: 'active' });
         }
-        this.#devices.tellEnrolled(t, deviceId, { by: 'host' });
+        this.#devices.tellEnrolled(t, deviceId, { by: 'host', isNew });
         this.#offers.clearNote(t, deviceId);
       });
     } catch (e) {

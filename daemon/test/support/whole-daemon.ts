@@ -1,5 +1,5 @@
 import type { TestContext } from 'node:test';
-import type { ApprovalBody, ApprovalCard, JsonObject } from '@xinu/proto';
+import type { ApprovalBody, ApprovalCard, DeviceKind, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { systemClock } from '../../src/clock.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
@@ -82,8 +82,10 @@ export interface WholeDaemon {
   settled(runId: string, but?: string): Promise<string>;
   /** Sends a message from the phone and waits until its run rests. */
   ask(threadId: string, text: string): Promise<string>;
-  /** The yes of the owner on the phone, for the one action that waits. Gives its run. */
-  approve(): Promise<string>;
+  /** The yes of the owner on the phone, or on another device, for the one action that waits. Gives its run. */
+  approve(by?: ScriptedDevice): Promise<string>;
+  /** Another device of the owner; it is not paired yet. */
+  device(kind: DeviceKind): ScriptedDevice;
 }
 
 /**
@@ -207,9 +209,8 @@ export async function wholeDaemon(
       signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at });
   });
 
-  const phone = await new ScriptedClients(t, { port, clock })
-    .device('phone')
-    .pair(host.port('pairing').begin().qr);
+  const clients = new ScriptedClients(t, { port, clock });
+  const phone = await clients.device('phone').pair(host.port('pairing').begin().qr);
   const rows: WholeDaemon['rows'] = (sql, ...params) => store.readTx((r) => r.prepare(sql).all(params));
   const x: WholeDaemon = {
     ...{ root, host, store, port, script, server, lines, phone, rows },
@@ -226,7 +227,8 @@ export async function wholeDaemon(
     async ask(threadId, text) {
       return x.settled((await phone.send(threadId, text))['runId'] as string);
     },
-    async approve() {
+    device: (kind) => clients.device(kind),
+    async approve(by = phone) {
       const [card] = rows(
         `SELECT c.action_id, c.run_id, c.body, a.digest FROM cards c JOIN actions a ON a.id = c.action_id
          WHERE c.kind = 'approval' AND c.state = 'open'`,
@@ -236,13 +238,13 @@ export async function wholeDaemon(
       const [actionId, digest] = [String(card['action_id']), String(card['digest'])];
       const said: ApprovalBody = {
         ...{ v: 1, kind: 'approval', actionId, digest, decision: 'once', expiresAt, epoch, policyVersion },
-        ...{ deviceId: phone.id, nonce: phone.nonce() },
+        ...{ deviceId: by.id, nonce: by.nonce() },
       };
       const body = canonicalJson(said as unknown as JsonObject);
-      if (phone.approve === null) throw new Error('this device cannot approve');
-      const { keyId } = phone.approve;
-      const authority = { kind: 'approval', body, keyId, signature: phone.approve.sign(body) };
-      await phone.change('POST', `/actions/${actionId}/decision`, { decision: 'once', authority });
+      if (by.approve === null) throw new Error('this device cannot approve');
+      const { keyId } = by.approve;
+      const authority = { kind: 'approval', body, keyId, signature: by.approve.sign(body) };
+      await by.change('POST', `/actions/${actionId}/decision`, { decision: 'once', authority });
       return String(card['run_id']);
     },
   };

@@ -56,7 +56,7 @@ export function mountDevices(p: Parts): void {
       }
       devices.enrol(t, {
         ...{ id: deviceId, name: offer.name, kind: offer.kind, signPub: offer.signPub, signKeyId },
-        ...{ hostInstalled: offer.hostInstalled, hostTag: body.hostTag },
+        ...{ hostInstalled: offer.hostInstalled, hostTag: body.hostTag, letInBy: c.deviceId },
       });
       if (keyId !== undefined && offer.approvePub !== undefined) {
         devices.addApprovalKey(t, {
@@ -64,7 +64,7 @@ export function mountDevices(p: Parts): void {
           ...{ owner: JSON.stringify(body.owner), offer: JSON.stringify(offer) },
         });
       }
-      devices.tellEnrolled(t, deviceId, { by: c.deviceId, signedBy: body.owner.keyId });
+      devices.tellEnrolled(t, deviceId, { by: c.deviceId, signedBy: body.owner.keyId, isNew: !existed });
       offers.clearNote(t, deviceId);
       return { status: 201, response: { deviceId } };
     },
