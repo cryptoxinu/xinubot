@@ -111,7 +111,8 @@ public struct NamePill: View {
   private var beside: some View {
     HStack(spacing: Space.paragraph) {
       Avatar(bot, state: state, size: Size.Avatar.macHeader, isHead: true)
-      Text(verbatim: title ?? bot.name).font(Letters.row).foregroundStyle(Tint.ink).layoutPriority(1)
+      Text(verbatim: title ?? bot.name).font(Letters.row).foregroundStyle(Tint.ink)
+        .layoutPriority(1)
       if let line {
         Text(verbatim: line).font(Letters.row.weight(.regular)).foregroundStyle(Tint.text2)
           .transition(.opacity)

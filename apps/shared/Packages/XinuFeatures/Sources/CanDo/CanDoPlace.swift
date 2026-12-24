@@ -193,7 +193,7 @@ struct TaskNote: View {
             "\(version.time)\(Text(verbatim: " · \(version.change)").foregroundStyle(Tint.text2))"
           )
           .font(Letters.row.weight(.regular)).frame(maxWidth: .infinity, alignment: .leading)
-          WordButton("Bring back", id: "can_do.back.\(index)") {
+          QuietAction(.bringBack, id: "can_do.back.\(index)") {
             act?(.bringBack(index, task: task.id))
           }
           .disabled(act == nil)

@@ -78,7 +78,7 @@ public struct ComparisonPanel: View {
       Pill("Search again", .pale, id: "comparison.again", action: searchAgain)
         .padding(.leading, Space.xs)
       Spacer(minLength: 0)
-      WordButton("Copy", id: "comparison.copy") { Compat.copy(comparison.asText) }
+      QuietAction(.copy, id: "comparison.copy") { Compat.copy(comparison.asText) }
         .padding(.trailing, Space.xs)
     }
   }

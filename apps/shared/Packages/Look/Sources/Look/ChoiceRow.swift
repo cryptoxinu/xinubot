@@ -27,6 +27,12 @@ public struct ChoiceRow: View {
     return String(Character(letter))
   }
 
+  /// The place in the list that a letter stands for. Capitals or not, it is the same key.
+  static func index(of key: Character) -> Int? {
+    guard key.isLetter, let code = key.asciiValue else { return nil }
+    return Int(code & 0b1101_1111) - 65
+  }
+
   public var body: some View {
     Button(action: action) {
       HStack(spacing: Space.m) {
@@ -53,6 +59,29 @@ public struct ChoiceList<Rows: View>: View {
 
   public var body: some View {
     VStack(spacing: 0) { rows }.padding(.top, -Space.xs).padding(.bottom, -Space.s)
+  }
+}
+
+extension View {
+  /// On the Mac the letters pick, once the list has the keyboard: a click beside the rows or the Tab key gives it that.
+  /// While the owner writes in the composer a letter stays a letter.
+  @ViewBuilder public func pickedByLetters(_ count: Int, pick: @escaping (Int) -> Void)
+    -> some View
+  {
+    if Compat.isPhone {
+      self
+    } else {
+      contentShape(.focusEffect, .rect(cornerRadius: Corner.tile).inset(by: -Space.xs))
+        .contentShape(.interaction, .rect)
+        .focusable()
+        .onKeyPress(characters: .letters, phases: .down) { press in
+          guard press.modifiers.isSubset(of: [.shift, .capsLock]),
+            let index = press.characters.first.flatMap(ChoiceRow.index), index < count
+          else { return .ignored }
+          pick(index)
+          return .handled
+        }
+    }
   }
 }
 

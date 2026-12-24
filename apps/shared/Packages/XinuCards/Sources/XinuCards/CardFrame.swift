@@ -221,6 +221,7 @@ struct ActionBar: View {
         ) { tap(action) }
       }
     }
+    .pickedByLetters(actions.count) { tap(actions[$0]) }
   }
 
   private var row: some View {
