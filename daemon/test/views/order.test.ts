@@ -9,8 +9,8 @@ const FORWARD = ['forward', (n: number): number[] => Array.from({ length: n }, (
 const BACK = ['back', (n: number): number[] => FORWARD[1](n).reverse()] as const;
 
 /** The order of the labels, as their places from the first to the last. */
-const orderOf = (labels: string[], along = true): number[] | null => {
-  const places = placesIn(labels, along);
+const orderOf = (labels: string[]): number[] | null => {
+  const places = placesIn(labels);
   return places === null ? null : [...places.keys()].sort((a, b) => (places[a] ?? 0) - (places[b] ?? 0));
 };
 
@@ -19,7 +19,6 @@ describe('view.order: which of some labels came first', () => {
     ['Oct Nov Dec', FORWARD],
     ['Dec Nov Oct', BACK],
     ['Dezember November Oktober', BACK],
-    ['Jän Feb März Mai', FORWARD],
     ['Nov Dec Jan Feb', FORWARD],
     ['Feb Jan Dec Nov', BACK],
     ['Dec Jan', FORWARD],
@@ -32,12 +31,12 @@ describe('view.order: which of some labels came first', () => {
     ['2025/26 2024/25', BACK],
     ['2026/12 2026/11', BACK],
     ['Q3 Q4 Q1 Q2', FORWARD],
+    ['Q4 Q3', BACK],
+    ['Jan Nov Sep', BACK],
+    ['Mon Tue Wed Thu Fri Sat Sun Mon Tue', FORWARD],
     ['Fri Sat Sun Mon', FORWARD],
     ['Mi Di Mo', BACK],
-    ['M T W T F S S', FORWARD],
-    ['22:00 23:00 0:00 1:00', FORWARD],
     ['2027-03-11 2027-03-10', BACK],
-    ['3 2 1', BACK],
   ] as const)
     it(`${labels} is ${name}`, () => {
       const list = labels.split(' ');
@@ -46,18 +45,14 @@ describe('view.order: which of some labels came first', () => {
 
   for (const [labels, [name, expected]] of [
     [['Jan 2027', 'Dec 2026'], BACK],
+    [['Oct ’25', 'Jan ’26'], FORWARD],
+    [['KW 1 2027', 'KW 53 2026'], BACK],
+    [['11.03.2027', '4.03.2027'], BACK],
+    [["Jan '26", "Dec '25"], BACK],
     [["Dec '26", "Jan '27", "Feb '27"], FORWARD],
-    [['1 Mar', '8 Mar', '15 March'], FORWARD],
     [['11. März 2027', '4. März 2027'], BACK],
-    [['Mon 8 Mar', 'Tue 9 Mar'], FORWARD],
-    [['24.12.', '31.12.', '07.01.'], FORWARD],
-    [['KW 51', 'KW 52', 'KW 1'], FORWARD],
-    [['Week 3', 'Week 2', 'Week 1'], BACK],
     [['Q1 2027', 'Q4 2026'], BACK],
-    [['Run 1', 'Run 2', 'Run 10'], FORWARD],
-    [['5 km', '10 km'], FORWARD],
     [['2024', '2025', '2026 (so far)'], FORWARD],
-    [['9 am', '12 pm', '3 pm'], FORWARD],
   ] as const)
     it(`${labels.join(', ')} is ${name}`, () => {
       assert.deepEqual(orderOf([...labels]), expected(labels.length));
@@ -68,7 +63,7 @@ describe('view.order: which of some labels came first', () => {
     ['Oct', 'Jan'],
     ['Jan', 'Jun', 'Feb', 'Nov'],
     ['2025', '2025', '2024'],
-    ["Jan '26", "Dec '25"],
+    ['11.03.2027', '12.02.2027'],
     ['Start', 'Now'],
     ['3 days ago', '2 days ago'],
     ['T-3', 'T-2'],
@@ -76,17 +71,35 @@ describe('view.order: which of some labels came first', () => {
     ['Flat 3', 'Flat 1', 'Flat 2'],
   ])
     it(`${labels.join(', ')} can stand either way`, () => {
-      assert.equal(placesIn(labels, true), null);
+      assert.equal(placesIn(labels), null);
     });
 
-  it('takes neither an amount nor a number behind a word for a time where nothing says that it is one', () => {
-    for (const labels of [
-      ['11.03', '12.04'],
-      ['r1', 'r2'],
-      ['5', '7'],
-    ])
-      assert.equal(placesIn(labels, false), null, labels.join());
-  });
+  for (const labels of [
+    ['Jan', 'Feb', 'May'],
+    ['January', 'December', 'February'],
+    ['Mar', 'Jan'],
+    ['Aug', 'Jan'],
+    ['Q1', 'Q4'],
+    ['Q1', 'Q3', 'Q1'],
+    ['Mon', 'Sun'],
+    ['30 days', '20 days', '10 days'],
+    ['4 weeks', '3 weeks', '2 weeks'],
+    ['5', '4', '3', '2'],
+    ['1', '2', '3'],
+    ['Run 1', 'Run 2', 'Run 3'],
+    ['5 km', '10 km'],
+    ['1 Mar', '8 Mar', '15 Mar'],
+    ['24.12.', '31.12.', '07.01.'],
+    ['KW 51', 'KW 52', 'KW 1'],
+    ['Week 1', 'Week 2', 'Week 3'],
+    ['9:00', '12:00', '15:00'],
+    ['9 am', '12 pm', '3 pm'],
+    ['M', 'T', 'W', 'T', 'F', 'S', 'S'],
+    ['24 Dec 18', '25 Dec 10'],
+  ])
+    it(`${labels.join(', ')} has no order that code knows`, () => {
+      assert.equal(placesIn(labels), null);
+    });
 });
 
 const check = (blocks: object[]): ViewCheck =>
@@ -126,6 +139,43 @@ describe('view.order: a rise is never told as a fall', () => {
     );
     assert.equal(view, undefined);
     assert.deepEqual(check([chart(x)]).faults, []);
+  });
+
+  for (const x of [
+    ['30 days', '20 days', '10 days'],
+    ['4 weeks', '3 weeks', '2 weeks'],
+    ['5', '4', '3'],
+    ['January', 'December', 'February'],
+  ])
+    it(`leaves ${x.join(', ')} as the bot gave it, and says no change and no last`, () => {
+      const drawn = check([chart(x)]);
+      assert.deepEqual([drawn.faults, drawn.mended], [[], []]);
+      const [line] = drawn.view?.blocks ?? [];
+      assert.ok(line?.type === 'chart');
+      assert.deepEqual([line.x, line.series[0]?.values], [x, [300, 200, 100]]);
+      const last = { type: 'stat', id: 'now', value: { rule: 'last', of: 'c.Saved' } };
+      assert.deepEqual(
+        check([since('c.Saved'), last, chart(x)]).faults.map((f) => [f.path, f.code]),
+        [
+          ['blocks.grew.value.of', 'no_dates'],
+          ['blocks.now.value.of', 'no_dates'],
+        ],
+      );
+    });
+
+  it('says nothing where two fields of the rows give two orders', () => {
+    const table = {
+      ...{ type: 'table', id: 't' },
+      columns: ['month', 'season', 'cost'].map((key) => ({ key, title: key })),
+      rows: [
+        { cells: { month: 'Mar', season: '2025/26', cost: 3 } },
+        { cells: { month: 'Feb', season: '2026/27', cost: 1 } },
+      ],
+    };
+    assert.deepEqual(
+      check([since('t.cost'), table]).faults.map((f) => f.code),
+      ['no_dates'],
+    );
   });
 
   it('reads bare years and months in a table', () => {

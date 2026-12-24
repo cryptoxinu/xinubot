@@ -294,11 +294,13 @@ test('view.derive: a change goes by dates that code can read, or is a fault', ()
   const dated = months('2026-12', '2026-11', '2026-10');
   assert.equal(result('change', dated, 'n', { as: 'percent' }), 200);
   assert.equal(result('last', dated, 'n'), 300);
+  // Rows that stand by the size of the amount say nothing of when.
+  assert.equal(faultOf('change', months('January', 'December', 'February'), 'n'), 'no_dates');
   const clock = [
     { at: '18:00', cells: { n: 9 } },
     { at: '9:30', cells: { n: 4 } },
   ];
-  assert.equal(result('change', clock, 'n'), 5);
+  for (const day of [clock, clock.toReversed()]) assert.equal(faultOf('change', day, 'n'), 'no_dates');
   // What is drawn along an axis stands in its order.
   const chart = viewOf([
     { type: 'stat', value: { rule: 'change', of: { block: 'chart', field: 'Slept' } } },

@@ -45,8 +45,7 @@ private struct Vectors: Decodable {
   }
   struct OrderCase: Decodable {
     let labels: [String]
-    let along: Bool
-    let `is`: [Double]?
+    let `is`: [Int]?
   }
   struct TextCase: Decodable {
     let text: String
@@ -183,7 +182,7 @@ struct VectorTests {
       #expect(amount?.n == c.n && amount?.unit == c.unit, "\(c.text)")
     }
     for c in vectors.orders {
-      #expect(Order.places(c.labels, along: c.along) == c.is, "\(c.labels) \(c.along)")
+      #expect(Order.places(c.labels) == c.is, "\(c.labels)")
     }
     for c in vectors.moments {
       let moment = Moment(c.text)

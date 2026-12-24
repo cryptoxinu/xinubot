@@ -63,27 +63,19 @@ interface Given {
 
 const DATED = ['at', 'day', 'date', 'x'];
 
-/** Where each row stands in time: by the fields that say when, else by the first field that does so in every row. */
+/** Where each row stands in time: by the fields that say when, else by its labels, where all that have an order agree. */
 function placesOf(rows: Row[]): number[] | null {
   const own = rows.map((row) => DATED.map((k) => dayIn(row[k])).find((m) => m !== null) ?? null);
   if (own.every((m) => m !== null)) return own.map(instant);
-  // A day in which nothing names its date.
-  const clocks = rows.flatMap((row) => {
-    const at = momentOf(row['at']);
-    return at?.day === null ? [at.minute ?? 0] : [];
-  });
-  if (clocks.length === rows.length) return clocks;
-  const labels = (k: string, along: boolean): number[] | null => {
+  const labels = (k: string): number[] | null => {
     const texts = rows.map((row) => (NAMES_YEAR.test(k) || typeof row[k] === 'string' ? textOf(row[k]) : ''));
-    return texts.includes('') ? null : placesIn(texts, along);
+    return texts.includes('') ? null : placesIn(texts);
   };
   // A plan or an axis.
-  for (const k of ['at', 'x']) if (rows.every((row) => k in row)) return labels(k, true);
-  for (const k of Object.keys(rows[0] ?? {}).sort()) {
-    const found = k === 'id' ? null : labels(k, false);
-    if (found !== null) return found;
-  }
-  return null;
+  for (const k of ['at', 'x']) if (rows.every((row) => k in row)) return labels(k);
+  const found = Object.keys(rows[0] ?? {}).flatMap((k) => (k === 'id' ? [] : [labels(k)]));
+  const [one = null, ...others] = found.filter((p) => p !== null);
+  return others.every((o) => String(o) === String(one)) ? one : null;
 }
 const NAMES_YEAR = /^(year|jahr|season|saison)/i;
 

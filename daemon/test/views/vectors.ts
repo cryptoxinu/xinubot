@@ -150,8 +150,7 @@ const SAYS: [number, string, number?][] = [
   ] as [number, string, number?][]),
 ];
 
-/** Labels, and whether they stand along an axis. */
-const LABELS: [string[], boolean][] = [
+const LABELS: string[][] = [
   ...[
     'Dec Nov Oct',
     'Dec Jan',
@@ -186,7 +185,22 @@ const LABELS: [string[], boolean][] = [
     '13/3 1/4',
     'Dec Dec',
     'Dec',
-  ].map((l): [string[], boolean] => [l.split(' '), true]),
+    'Jan Dec Feb',
+    'Jan Feb May',
+    'Mar Jan',
+    'Aug Jan',
+    'Jan Jul',
+    'Jan Jul Jan',
+    'Jan May Sep Jan',
+    'Q1 Q3',
+    'Q3 Q1',
+    'Q1 Q4',
+    'Q1 Q4 Q3',
+    'Mon Sun',
+    'Mon Wed Fri Sun',
+    'Mon Tue Wed Thu Fri Sat Sun Mon Tue',
+    '5 4 3 2',
+  ].map((l) => l.split(' ')),
   ...[
     'Jan 2027|Dec 2026',
     '2026 Dec|2027 Jan',
@@ -220,10 +234,18 @@ const LABELS: [string[], boolean][] = [
     '2027-03-11|2027-03-10T09:00',
     '32 Mar|1 Apr',
     'Q5|Q1',
-  ].map((l): [string[], boolean] => [l.split('|'), true]),
-  ...['11.03 12.04', 'r1 r2', '5 7', 'Dec Nov', '2026 2025', '9:00 8:00', 'KW1 KW2'].map(
-    (l): [string[], boolean] => [l.split(' '), false],
-  ),
+    '30 days|20 days|10 days',
+    '4 weeks|3 weeks|2 weeks',
+    'Oct ’25|Jan ’26',
+    "Dec'26|Jan'27",
+    '24 Dec 18|25 Dec 10',
+    '3/11/2027|4/11/2027',
+    '3/11/2027|11/3/2027',
+    '11 3 2027|11 2 2027',
+    'KW 53 2026|KW 1 2027',
+    '2010/11|2011/12',
+    '2024/06|2024/05',
+  ].map((l) => l.split('|')),
 ];
 
 const rows = (...list: object[]): object => ({
@@ -325,6 +347,31 @@ const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
   {
     name: 'years as numbers',
     view: viewOf([...undated('n'), rows(...[2026, 2025].map((year, i) => ({ cells: { year, n: 9 - i } })))]),
+  },
+  {
+    name: 'months by the size of the amount',
+    view: viewOf([...undated('n'), months('January', 'December', 'February')]),
+  },
+  {
+    name: 'two fields that say when',
+    view: viewOf([
+      ...undated('n'),
+      rows(
+        { cells: { month: 'Mar', season: '2025/26', n: 3 } },
+        { cells: { month: 'Feb', season: '2026/27', n: 1 } },
+      ),
+    ]),
+  },
+  {
+    name: 'an axis that runs down to now',
+    view: viewOf([
+      stat('change', {}, 'n'),
+      stat('last', {}, 'n'),
+      {
+        ...{ type: 'chart', id: 'rows', kind: 'line', x: ['30 days', '20 days', '10 days'] },
+        series: [{ name: 'n', values: [60, 45, 20] }],
+      },
+    ]),
   },
   {
     name: 'an axis without an order',
@@ -647,7 +694,7 @@ export function buildVectors(): JsonObject {
   const wave = Array.from({ length: 2000 }, (_, i) => (i % 97 === 5 ? null : ((i * 7919) % 1009) - 500));
   return {
     amounts: AMOUNTS.map((text) => ({ text, ...(json(amountOf(text) ?? { n: null }) as JsonObject) })),
-    orders: LABELS.map(([labels, along]) => ({ labels, along, is: json(placesIn(labels, along)) })),
+    orders: LABELS.map((labels) => ({ labels, is: json(placesIn(labels)) })),
     moments: MOMENTS.map((text) => ({ text, is: json(momentOf(text)) })),
     clocks: ['2027-03-11T18:30', '05:40', 'noon'].map((text) => ({ text, is: clockOf(text) })),
     says: SAYS.map(([n, unit, decimals]) => ({

@@ -73,30 +73,25 @@ extension Rules {
     return (now, [DeriveFault(path: "blocks", code: .goingRound)])
   }
 
-  /// Where each row stands in time: by the fields that say when, else by the first field that does so in every row.
-  private static func places(_ rows: [KitRow]) -> [Double]? {
+  /// Where each row stands in time: by the fields that say when, else by its labels, where all that have an order
+  /// agree.
+  private static func places(_ rows: [KitRow]) -> [Int]? {
     let own = rows.compactMap { row in
       ["at", "day", "date", "x"].lazy.compactMap { Moment.day(row[$0]) }.first
     }
-    if own.count == rows.count { return own.map { Double($0.instant) } }
-    // A day in which nothing names its date.
-    let clocks = rows.compactMap { Moment($0["at"]) }.filter { $0.day == nil }
-    if clocks.count == rows.count { return clocks.map { Double($0.minute ?? 0) } }
-    let labels = { (key: String, along: Bool) -> [Double]? in
+    if own.count == rows.count { return own.map(\.instant) }
+    let labels = { (key: String) -> [Int]? in
       let year = ["year", "jahr", "season", "saison"].contains { key.lowercased().hasPrefix($0) }
       let texts = rows.map { row in
         if case .string(let label) = row[key] { label } else { year ? text(row[key]) : "" }
       }
-      return texts.contains("") ? nil : Order.places(texts, along: along)
+      return texts.contains("") ? nil : Order.places(texts)
     }
     // A plan or an axis.
-    for key in ["at", "x"] where rows.allSatisfy({ $0[key] != nil }) { return labels(key, true) }
-    for key in (rows.first?.keys).map(Array.init)?.sorted(by: {
-      $0.utf16.lexicographicallyPrecedes($1.utf16)
-    }) ?? [] where key != "id" {
-      if let found = labels(key, false) { return found }
-    }
-    return nil
+    for key in ["at", "x"] where rows.allSatisfy({ $0[key] != nil }) { return labels(key) }
+    let found = (rows.first ?? [:]).keys.compactMap { $0 == "id" ? nil : labels($0) }
+    guard let one = found.first else { return nil }
+    return found.allSatisfy { $0 == one } ? one : nil
   }
 
   /// Oldest first, or nil where code cannot tell which of them came first.

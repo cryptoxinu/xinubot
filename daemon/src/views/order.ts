@@ -1,8 +1,10 @@
 import { dayIn, instant } from './numbers.ts';
 
 /**
- * Which of some labels came first: "Dec 2026", "März", "2025", "Fri", "Q4", "KW 51", "22:30". `Rules/Order.swift` in
- * XinuKit does the same. A month without its year turns into the next year only where the labels leave no other way.
+ * Which of some labels came first (R-405). Code knows it in two cases only: each label is a date with its year ("Dec
+ * 2026", "2025/26", "KW 51 2026"), or they are months, days of the week or quarters in even steps ("Dec", "Nov",
+ * "Oct"). Nothing else has an order, plain numbers and clocks neither: a wrong guess turns a fall into a rise.
+ * `Rules/Order.swift` in XinuKit does the same.
  */
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -48,10 +50,6 @@ const WEEKDAY = new Map<string, number>([
 const WEEK = new Set(['week', 'wk', 'w', 'kw', 'cw', 'woche']);
 /** Words that say nothing of when: "1st", "2026 so far". */
 const IDLE = new Set(['st', 'nd', 'rd', 'th', 'of', 'so', 'far', 'est', 'bisher']);
-const HALF = new Map([
-  ['am', 0],
-  ['pm', 12],
-]);
 
 /** One label in parts: each is a letter for what it is, with its number. "11 March 2027" is N, M and Y. */
 interface Label {
@@ -62,6 +60,8 @@ interface Label {
 function labelOf(text: string): Label | null {
   const parts =
     text
+      // "Dec '26"
+      .replace(/(^|\s)['’‘]([0-9]{2})(?![0-9])/g, '$120$2')
       .toLowerCase()
       .normalize('NFC')
       .match(/\p{L}+|[0-9]+/gu) ?? [];
@@ -93,12 +93,8 @@ interface Reading {
   turn: number;
   at: (n: readonly number[]) => number | null;
 }
-const inYear = (month: number, day: number): number | null =>
-  month >= 0 && month < 12 && day >= 1 && day <= 31 ? month * 31 + day - 1 : null;
-const dated = (year: number, month: number, day: number): number | null => {
-  const at = inYear(month, day);
-  return at === null ? null : (year < 100 ? 2000 + year : year) * 372 + at;
-};
+const dated = (year: number, month: number, day: number): number | null =>
+  month >= 0 && month < 12 && day >= 1 && day <= 31 ? year * 372 + month * 31 + day - 1 : null;
 const readings = (form: string): Reading[] => {
   const [y, m, d] = [form.indexOf('Y'), form.indexOf('M'), form.indexOf('N')];
   const of = (n: readonly number[], i: number): number => n[i] ?? 0;
@@ -119,23 +115,8 @@ const readings = (form: string): Reading[] => {
     case 'NMY':
     case 'MNY':
       return [{ turn: 0, at: (n) => dated(of(n, y), of(n, m), of(n, d)) }];
-    case 'NMN':
-      return [{ turn: 0, at: (n) => dated(of(n, 2), of(n, 1), of(n, 0)) }];
-    case 'NM':
-      return [{ turn: 372, at: (n) => inYear(of(n, 1), of(n, 0)) }];
-    case 'MN':
-      // "Dec 25" is a day to one writer and a year to another.
-      return [
-        { turn: 372, at: (n) => inYear(of(n, 0), of(n, 1)) },
-        { turn: 0, at: (n) => (of(n, 1) < 100 ? of(n, 1) * 12 + of(n, 0) : null) },
-      ];
-    case 'NN':
-      // "3/11" is a day in March and one in November.
-      return [
-        { turn: 372, at: (n) => inYear(of(n, 1) - 1, of(n, 0)) },
-        { turn: 372, at: (n) => inYear(of(n, 0) - 1, of(n, 1)) },
-      ];
     case 'NNY':
+      // "3/11/2027" is a day in March and one in November.
       return [
         { turn: 0, at: (n) => dated(of(n, 2), of(n, 1) - 1, of(n, 0)) },
         { turn: 0, at: (n) => dated(of(n, 2), of(n, 0) - 1, of(n, 1)) },
@@ -148,8 +129,6 @@ const readings = (form: string): Reading[] => {
       return [{ turn: 0, at: (n) => of(n, 1) * 4 + of(n, 0) }];
     case 'YQ':
       return [{ turn: 0, at: (n) => of(n, 0) * 4 + of(n, 1) }];
-    case 'WN':
-      return [{ turn: 52, at: (n) => (of(n, 1) >= 1 && of(n, 1) <= 53 ? Math.min(of(n, 1), 52) - 1 : null) }];
     case 'WNY':
       return [{ turn: 0, at: (n) => of(n, 2) * 53 + of(n, 1) }];
     default:
@@ -157,32 +136,26 @@ const readings = (form: string): Reading[] => {
   }
 };
 
-/** How well places that turn stand from the first to the last: 3 where each follows the one before, 0 where they do not. */
-function fits(places: readonly number[], turn: number): number {
-  const steps = places.slice(1).map((p, i) => (p - (places[i] ?? 0) + turn) % turn);
-  if (steps.every((s) => s === 1)) return 3;
-  if (steps.includes(0) || steps.reduce((a, b) => a + b, 0) >= turn) return 0;
-  const turns = places.slice(1).flatMap((p, i) => (p < (places[i] ?? 0) ? [steps[i]] : []));
-  return turns.every((s) => s === 1) ? 2 : 1;
-}
-
-/** Numbers that put the labels in their order, or null where they could stand either way. */
+/** The place of each label among all, or null where they could stand either way. */
 function ordered(places: readonly number[], turn: number): number[] | null {
   // Of two rows with one year, either may be the older one.
-  if (turn === 0) return new Set(places).size === places.length ? [...places] : null;
-  const [there, back] = [fits(places, turn), fits(places.toReversed(), turn)];
-  if (there > back) return places.map((_, i) => i);
-  return back > 0 && (there === 0 || back - there > 1) ? places.map((_, i) => -i) : null;
-}
-
-const CLOCK = /^(\d{1,2})(?::(\d\d))?\s?(am|pm|uhr|h)?$/;
-function minutesOf(text: string): number | null {
-  const [, hour, minute = '0', half] = CLOCK.exec(text.trim().toLowerCase()) ?? [];
-  if (hour === undefined || Number(hour) > 24 || Number(minute) > 59) return null;
-  const twelve = HALF.get(half ?? '');
-  if (twelve === undefined)
-    return text.includes(':') || half !== undefined ? Number(hour) * 60 + Number(minute) : null;
-  return ((Number(hour) % 12) + twelve) * 60 + Number(minute);
+  if (turn === 0) return new Set(places).size === places.length ? ranks(places) : null;
+  const [first = 0, second] = places;
+  if (second === undefined) return [0];
+  const steps = places.slice(1).map((p, i) => (p - (places[i] ?? 0) + turn) % turn);
+  const [step = 0] = steps;
+  if (step === 0 || steps.some((s) => s !== step)) return null;
+  const there = places.map((_, i) => i);
+  const back = there.toReversed();
+  if (step === 1) return there;
+  if (places.length === 2) {
+    // "Jan", "Jun" rise in one year. "Jan", "Dec" may be a year, or a month and the one before it.
+    if (second > first) return 2 * step <= turn ? there : null;
+    return step === turn - 1 ? back : null;
+  }
+  const small = Math.min(step, turn - step);
+  if (2 * step === turn || (small > 1 && small * steps.length >= turn)) return null;
+  return 2 * step < turn ? there : back;
 }
 
 const all = <T>(list: readonly (T | null)[]): T[] | null => {
@@ -190,54 +163,24 @@ const all = <T>(list: readonly (T | null)[]): T[] | null => {
   return found.length === list.length ? found : null;
 };
 
-/**
- * Where each label stands in time, as numbers to sort by. Null where they do not say, or where they fit two orders.
- * `along` is an axis: there "Run 1" and "Run 2", and bare numbers, stand in their order too.
- */
-export function placesIn(labels: readonly string[], along: boolean): number[] | null {
+/** The place of each label, 0 for the first in time. Null where they do not say, or where they fit two orders. */
+export function placesIn(labels: readonly string[]): number[] | null {
   if (labels.length === 0) return [];
   const days = all(labels.map((l) => dayIn(l)));
-  if (days !== null) return days.map(instant);
-  const plain = labels.map((l) => l.replace(/\s*(\([^()]*\)|\*+)\s*$/, '').trim());
-  if (along) {
-    const clock = all(plain.map(minutesOf));
-    if (clock !== null) return ordered(clock, 1440);
-  }
-  const read = all(plain.map(labelOf));
+  if (days !== null) return ranks(days.map(instant));
+  const read = all(labels.map((l) => labelOf(l.replace(/\s*(\([^()]*\)|\*+)\s*$/, '').trim())));
   const [first] = read ?? [];
-  if (read !== null && first !== undefined && read.every((l) => l.form === first.form)) {
-    // A bare "11.03" in a cell may be an amount.
-    const ways = first.form === 'NN' && !along ? [] : readings(first.form);
-    const found = ways.flatMap(({ turn, at }) => {
-      const places = all(read.map((l) => at(l.n)));
-      return places === null ? [] : [ordered(places, turn)];
-    });
-    const [one, ...others] = found.map((p) => (p === null ? null : ranks(p)));
-    if (one !== undefined) return others.every((o) => String(o) === String(one)) ? one : null;
-  }
-  return along ? counted(plain) : null;
+  if (read === null || first === undefined || read.some((l) => l.form !== first.form)) return null;
+  const found = readings(first.form).flatMap(({ turn, at }) => {
+    const places = all(read.map((l) => at(l.n)));
+    return places === null ? [] : [ordered(places, turn)];
+  });
+  const [one = null, ...others] = found;
+  return others.every((o) => String(o) === String(one)) ? one : null;
 }
 
 /** 0 for the first, 1 for the next: two readings that give the same order are one. */
 function ranks(places: readonly number[]): number[] {
   const sorted = [...new Set(places)].sort((a, b) => a - b);
   return places.map((p) => sorted.indexOf(p));
-}
-
-/** The first letters of the days and of the months. */
-const LETTERS = ['mtwtfss', 'smtwtfs', 'mdmdfss', 'jfmamjjasond'];
-/** Where a count runs down to now: "3 days ago", "T-3". */
-const DOWN = /(^|\P{L})(ago|vor|before|left|to go|bis|until)(\P{L}|$)|[-−–]\s?$/u;
-
-/** "Run 1", "Run 2", "5 km": the same words around a number. */
-function counted(labels: readonly string[]): number[] | null {
-  if (LETTERS.includes(labels.join('').toLowerCase())) return labels.map((_, i) => i);
-  const parts = all(labels.map((l) => /^(\D*)(\d{1,9}(?:\.\d{1,9})?)(\D*)$/.exec(l.toLowerCase())));
-  const words = new Set(parts?.map((p) => `${p[1]}\n${p[3]}`));
-  if (parts === null || words.size !== 1 || parts.some((p) => DOWN.test(p[1] ?? '') || DOWN.test(p[3] ?? '')))
-    return null;
-  const numbers = parts.map((p) => Number(p[2]));
-  const up = numbers.every((n, i) => i === 0 || n > (numbers[i - 1] ?? 0));
-  const down = numbers.every((n, i) => i === 0 || n < (numbers[i - 1] ?? 0));
-  return up || down ? numbers : null;
 }

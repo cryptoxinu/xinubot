@@ -13,7 +13,7 @@ type Chart = Extract<Block, { type: 'chart' }>;
 export function inOrder(view: View, report: Report): View {
   const blocks = view.blocks.map((b): Block => {
     if (b.type !== 'chart' || b.rows !== undefined || b.x === undefined) return b;
-    const at = (placesIn(b.x, b.kind === 'line') ?? []).map((n, i) => ({ i, at: n }));
+    const at = (placesIn(b.x) ?? []).map((n, i) => ({ i, at: n }));
     const sorted = at.toSorted((p, q) => p.at - q.at || p.i - q.i);
     if (sorted.every((d, i) => d.i === i) || b.series.some((s) => s.values?.length !== at.length)) return b;
     const moved = <T>(list: readonly T[]): T[] => sorted.flatMap(({ i }) => list.slice(i, i + 1));
