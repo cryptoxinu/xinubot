@@ -920,7 +920,7 @@
         "after_tag": { "type": "text", "mark": "metadata" },
         "diff": { "type": "json", "mark": "content" },
         "labels": { "type": "json", "mark": "metadata" },
-        "own_flag": { "type": "integer", "mark": "metadata" },
+        "own_flag": { "type": "flag", "mark": "metadata" },
         "state": {
           "type": "text",
           "values": ["staged", "settled", "conflict", "overwritten", "undone"],
