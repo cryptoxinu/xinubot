@@ -117,6 +117,15 @@ export class DocFiles {
     });
   }
 
+  /** More is known of these bytes than when their entries were made. Gives the name of the kept file, where it is one. */
+  outdate(tag: string): string | null {
+    return this.#p.store().tx((t) => {
+      t.prepare('UPDATE doc_files SET indexed_tag = NULL WHERE tag = ?').run([tag]);
+      const row = t.prepare('SELECT name FROM doc_files WHERE place = ? LIMIT 1').get([`blob:${tag}`]);
+      return row === undefined ? null : String(row['name']);
+    });
+  }
+
   /** The new entries take the place of the old ones at once, and only while the reference is still there. */
   give(id: string, f: Read, { entries, isWhole }: Entries): void {
     const { clock, store } = this.#p;

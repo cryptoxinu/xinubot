@@ -58,8 +58,6 @@ export interface ClaudePlanOptions {
   dataDir?: string;
   loginDir?: (profile: string) => string;
   workDir?: (threadId: string) => string;
-  /** Resolves an image blob to base64 for the SDK; omitted means images are left out of the prompt. */
-  image?: (blob: string) => Promise<{ base64: string; mediaType: string } | null>;
   /** Observes the child session identity as it changes (session.json); optional. */
   onSession?: (s: SessionState) => void;
 }
@@ -115,10 +113,10 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           loginDir,
           workDir,
           trains,
+          pictures: () => h.optional('pictures'),
           ...(o.executable === undefined ? {} : { executable: o.executable }),
           ...(o.startupMs === undefined ? {} : { startupMs: o.startupMs }),
           ...(o.handoverMaxChars === undefined ? {} : { handoverMaxChars: o.handoverMaxChars }),
-          ...(o.image === undefined ? {} : { image: o.image }),
           ...(o.onSession === undefined ? {} : { onSession: o.onSession }),
         };
         return new ClaudePlanRuntime(deps);

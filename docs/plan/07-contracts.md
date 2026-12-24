@@ -123,6 +123,9 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `kept_files` | `id`, `run_id`, `folder_id`, `path`, `temporary?` (the file beside it, while the two change places), `old_blob?` (none: the bot made the file), `new_digest`, `card_id?` (the `notice` with Undo), `not_after` (30 days), `state` (`kept`, `written`, `crossed`: stopped while it wrote and changed by somebody since, `undo`, `undone`, `left`), `asked_at?` (one press of Undo), `back_card?` (the notice that says how it went), `why?` (why a file is not back). The row and the reference to the old bytes are written before the file is. All versions together have at most 2 GB: the oldest runs make room once they are older than 7 days, and otherwise the change asks. The old bytes are content, so a purge drops them (L42a) |
 | `cursors` | `account_id` (an account id, or `aut:<bot>/<slug>` for a watcher's saved state), `stream`, `position` (where "new item" detection has reached) |
 | `doc_files` | `id`, `space`, `thread_id?` (the only conversation that finds it: for a file of its workspace, and for what a private one has read), `kind` (xlsx, xlsm, csv, tsv, docx, pptx, pdf, html, text), `place` (`blob:<digest>`, `folder:<id>/<path>` or a path in the workspace), `name`, `tag` (the digest of the bytes read last), `labels` (json), `indexed_tag?` (of the bytes whose entries the search holds), `created_at`: one reference to a document that a bot has read (L45a) |
+| `blob_notes` | `blob`, `page` (0: the picture itself), `copy_version`, `copy?` (the JPEG that a model may see; the row holds its reference), `width?`, `height?`, `taken_at?` (as the camera wrote it, without a zone), `pages?` (of the PDF), `text` (the words read on the host, without secrets), `hides` (json: the kinds of secrets that stood in it; with one no model sees the picture), `confidence`, `coverage` (both of 100), `fault?` (invalid_file, too_large), `created_at`. Key: `blob`, `page`, `copy_version`. It says no more than the bytes do and is kept once for the same bytes; it is read by reference to the blob (L48b) |
+| `picture_refs` | `id`, `space`, `thread_id?` (the only conversation that finds it: a private one), `blob`, `page`, `name`, `labels` (json), `state` (new, words, shown, described, no_model, not_allowed, day_limit), `description?` (what a model said of it), `read_by?`, `run_id?`, `created_at`: one picture as one space knows it (L48b) |
+| `picture_reads` | `id`, `space`, `run_id`, `step_id?`, `blob`, `page`, `kind` (turn, reader, look), `created_at`: each time that a model was to see a picture; the bound of a day counts them (L48b) |
 | `cache` | `key` (covers the space), `space`, `kind` (search, fetch), `blob`, `labels` (json), `fetched_at`, `ttl` |
 | `breakers` | `provider`, `state`, `until`, `reason`. For a model provider the key is `<slug>@<host>` for an outage of the vendor, and for one profile `<slug>/<account id>` for a limit, the same with `#quota` for an empty account and with `#sign_in` for a lost sign-in: each has its own end, and none shortens another. For a search provider it is the slug |
 | `model_choices` | `scope_kind` (message, thread, everyone), `scope_id` (a thread; for a message `<device>:<client op>`; the empty string for `everyone`), `role` (talk, write_out, background, vision), `choice` (json: the `Selection` `{ refs, mode, headroomPct? }`), `updated_at`. What the owner chose for one message, one talk and everyone. The choice for a bot stands in its `BOT.yaml`, and that for a space in the `chosen` of its signed provider entries, so each place holds its choice once (R-148, L40). A row goes with its talk or message. Primary key (`scope_kind`, `scope_id`, `role`) |
@@ -211,6 +214,7 @@ revoked, since its signature no longer checks.
 | Model choices | `model_changes.steps` |
 | Work | `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |
 | Documents | `doc_files.place`, `.name` |
+| Pictures | `blob_notes.text`, `.taken_at`, `picture_refs.name`, `.description` |
 
 ## 3. Events
 
@@ -470,6 +474,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `mail` | deferred | read: `search`, `read`, `thread`. external_effect: `label`, `archive` | private, untrusted | L20 |
 | `sheet` | deferred | read: `describe`, `sample`, `query`, `find` | per_result: those of the file, as with `files` | L45a |
 | `doc` | deferred | read: `read` | per_result: those of the file, as with `files` | L45a |
+| `look` | deferred | read: `at` | per_result: those of the file, always `untrusted` | L48b |
 | `calendar` | deferred | read: `list`, `free_busy`. external_effect: `create`, `update`, `delete`, `respond` | private, untrusted | L21 |
 | `contacts` | deferred | read: `search`, `get`. internal_write: `set_audience_proposal` | per_result; private | L21 |
 | `slack` | deferred | read: `channels`, `history`, `thread`, `search`. external_effect: `react`, `delete_own` (a message Xinu Bot posted, within the time of section 11) | private, untrusted | L22 |
@@ -1223,7 +1228,7 @@ type Change = { field: string; from: JsonValue; to: JsonValue };          // der
 | L07, with L48a | tool, card | `ask_owner.ask` gains `missing?`; `question` carries it | At most 4 of `{kind, name}`; kinds `connection`, `permission`, `file`, `fact`, `decision`, `tool`, `machine`, `refused` |
 | L48a | defaults | attachments | 30 items a Send, 50 MB each, 10 uploads at a time; a picture copy of at most 2,048 pixels; an unsent message tries for 24 hours |
 | L48b | tool | `look` | deferred. read: `at`, one model request under the space's provider rules |
-| L48b | table | `blob_notes` | `text` and `description` are `content`; read by reference to the blob |
+| L48b | tables | `blob_notes`, `picture_refs`, `picture_reads` | id prefix `pic`. `text`, `taken_at`, `name` and `description` are `content`; read by reference to the blob |
 | L48b | interface, helper | `Pictures`; `media.convert`, `media.text`, `media.page` | `modelCopy`, `note`, `seeing`, `attachmentNote`. Blobs in and out, never paths; a model copy of at most 1,568 pixels |
 | L48b | defaults | pictures | 40 model reads a day for a space; a scan in batches of 10 pages, at most 100; 5 pictures a request |
 

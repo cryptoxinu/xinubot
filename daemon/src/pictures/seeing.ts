@@ -1,0 +1,64 @@
+import type { ModelChoice } from '../model-control/module.ts';
+import type {
+  AllowedChain,
+  ContextPolicy,
+  ModelClient,
+  ModelControl,
+  ModelRef,
+  Prices,
+} from '../models/types.ts';
+
+/** What a reading is about: one picture, a question and a short answer. */
+const USUAL = { requestBytes: 2_000, ratio: null, images: 1, maxOutputTokens: 400 };
+/** More are not tried for one picture. */
+const MOST = 4;
+
+export interface SeeingParts {
+  client: () => ModelClient;
+  allowed: () => AllowedChain;
+  control: () => ModelControl | null;
+  choice: () => ModelChoice | null;
+  prices: () => Prices;
+}
+
+/**
+ * The models that could look at a picture now, under the rules of the space (rules 15 and 16): what the owner has chosen
+ * for pictures, then the cheapest.
+ */
+export async function seeingModels(
+  p: SeeingParts,
+  policy: ContextPolicy,
+  at: { bot: string; threadId: string; space: string },
+): Promise<ModelRef[] | { none: 'no_model' | 'not_allowed' }> {
+  const known = await p.client().catalogue();
+  const sees = (r: ModelRef): boolean =>
+    known.some((m) => m.provider === r.provider && m.model === r.model && m.capabilities.includes('images'));
+  const cost = (r: ModelRef): number => {
+    try {
+      return p.prices().worstCase(r, USUAL).micro;
+    } catch {
+      return Infinity; // without a price it is not asked
+    }
+  };
+  const chosen = p.choice()?.resolve('vision', at, policy);
+  const cheap = known
+    .filter((m) => m.capabilities.includes('images'))
+    .map(({ provider, model }): ModelRef => ({ provider, model }))
+    .map((ref) => ({ ref, cost: cost(ref) }))
+    .filter((x) => x.cost < Infinity)
+    .sort((a, b) => a.cost - b.cost)
+    .map((x) => x.ref);
+  const wanted = [...(chosen?.role === 'vision' ? chosen.chosen.filter(sees) : []), ...cheap];
+  if (wanted.length === 0) return { none: 'no_model' };
+  const allowed = p.allowed()(wanted, policy);
+  if (allowed.length === 0) return { none: 'not_allowed' };
+  const control = p.control();
+  const open =
+    control === null
+      ? allowed
+      : control
+          .choices(allowed, policy)
+          // A plan is used by the program of its vendor alone, which reads no picture for somebody else.
+          .flatMap((c) => (c.skipped === undefined && control.runtimeOf(c.ref) === null ? [c.ref] : []));
+  return open.length === 0 ? { none: 'no_model' } : open.slice(0, MOST);
+}

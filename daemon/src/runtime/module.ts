@@ -67,6 +67,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
             allowed: () => h.port('allowedChain'),
             control,
             resolveModels,
+            pictures: () => h.optional('pictures'),
           }),
       );
       h.provide('planner', new Planner({ store, clock, models: () => h.optional('botModels') }));

@@ -20,7 +20,10 @@ export const placedName = ({ blob, name }: Pick<Attached, 'blob' | 'name'>): str
 /** What the model is told of an attachment: where it is and, when nothing here reads it, that nobody has (rule 29). */
 export function whereabouts(b: Attached): string {
   const at = `at in/${placedName(b)}`;
-  if (unreadKind(b.name, b.mediaType) === null) return at;
+  const kind = unreadKind(b.name, b.mediaType);
+  if (kind === null) return at;
+  if (kind === 'sound')
+    return `${at}, not read: nothing here can watch a film or listen to a recording yet. Say so, and ask for a still picture of it or for its words`;
   const by = readerOf(extname(b.name));
   return `${at}, not read${by === undefined ? ': no tool here can read this kind yet' : `; ${by} reads it`}`;
 }

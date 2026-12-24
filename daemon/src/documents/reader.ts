@@ -22,7 +22,13 @@ export interface Workbooks {
 /** The text of Word files, decks and PDF files (L45). */
 export interface DocText {
   read(path: string, o: ReadArgs, ctx: ToolContext): Promise<Answer>;
+  /** The pages of a PDF that are pictures. Null for a file that says nothing of its pages, as one with a password. */
+  bare(path: string, ctx: ToolContext): Promise<{ pages: number[]; total: number } | null>;
+  /** The words of its scanned pages are there now, so its entries for the search are made again. */
+  again(tag: string, at: Pick<ToolContext, 'space' | 'threadId' | 'blobs'>): void;
 }
+/** Gives the words of scanned pages, where a part of the daemon reads such (L48b). */
+export type ScansOf = (tag: string, at: Pick<ToolContext, 'space' | 'threadId'>) => Record<number, string>;
 
 export interface ReaderParts {
   files: () => FileParts;
@@ -31,6 +37,7 @@ export interface ReaderParts {
   references: DocFiles;
   /** Makes something after this, for which nobody waits. */
   later: (job: (signal: AbortSignal) => Promise<void>) => void;
+  scans?: ScansOf;
 }
 
 const NOTHING: Known = {
@@ -51,6 +58,22 @@ export class DocumentReader implements Workbooks, DocText {
   read(path: string, o: ReadArgs, ctx: ToolContext): Promise<Answer> {
     return this.#answer(path, { op: 'read', ...o }, ctx);
   }
+  async bare(path: string, ctx: ToolContext): Promise<{ pages: number[]; total: number } | null> {
+    const file = await docFile(this.#p.files(), path, ctx);
+    try {
+      const o = { ask: { op: 'bare' }, withEntries: false, isUrgent: true, signal: ctx.signal } as const;
+      return (await this.#p.parser.ask(file, o)).answer as unknown as { pages: number[]; total: number };
+    } catch (e) {
+      if (!(e instanceof Unread)) throw e;
+      return null;
+    }
+  }
+
+  /** Gives the words of scanned pages to a question about these bytes. */
+  #scans(at: Pick<ToolContext, 'space' | 'threadId'>): { scans?: (tag: string) => Record<number, string> } {
+    const { scans } = this.#p;
+    return scans === undefined ? {} : { scans: (tag) => scans(tag, at) };
+  }
 
   async #answer(path: string, ask: Ask, ctx: ToolContext): Promise<Answer> {
     const file = await docFile(this.#p.files(), path, ctx);
@@ -59,11 +82,13 @@ export class DocumentReader implements Workbooks, DocText {
     const withEntries = ask.op === 'describe';
     const reading = this.#p.references.begin();
     try {
-      const got = await this.#p.parser.ask(file, { ask, withEntries, isUrgent: true, signal });
+      const got = await this.#p.parser.ask(file, {
+        ...{ ask, withEntries, isUrgent: true, signal, ...this.#scans(ctx) },
+      });
       const known = file.knownOf(got.tag);
       const made = this.#note(file, got, ctx.space, reading);
       if (ask.op === 'read' && made?.wantsEntries === true)
-        this.#p.later((s) => this.#index(file, ctx.space, s, made.id));
+        this.#p.later((s) => this.#index(file, ctx, s, made.id));
       return { known, answer: got.answer };
     } catch (e) {
       if (!(e instanceof Unread)) throw e;
@@ -74,15 +99,20 @@ export class DocumentReader implements Workbooks, DocText {
   }
 
   /** Reads a file once for the search alone. `id`: the reference that it is for, which may be gone by now. */
-  async #index(file: DocFile, space: string, signal: AbortSignal, id?: string): Promise<void> {
+  async #index(
+    file: DocFile,
+    at: Pick<ToolContext, 'space' | 'threadId'>,
+    signal: AbortSignal,
+    id?: string,
+  ): Promise<void> {
     const { parser, references } = this.#p;
     if (id !== undefined && !references.isKept(id)) return;
     const reading = references.begin();
     try {
       const got = await parser.ask(file, {
-        ...{ ask: { op: 'index' }, withEntries: true, isUrgent: false, signal },
+        ...{ ask: { op: 'index' }, withEntries: true, isUrgent: false, signal, ...this.#scans(at) },
       });
-      this.#note(file, got, space, reading);
+      this.#note(file, got, at.space, reading);
     } catch (e) {
       // A file that cannot be read has nothing to find. Whoever asks for it is told why.
       if (!(e instanceof Unread)) throw e;
@@ -117,6 +147,12 @@ export class DocumentReader implements Workbooks, DocText {
     const isMissing = (): boolean =>
       reference !== null && this.#p.references.lacks(o.space, reference, o.digest);
     if (isMissing())
-      this.#p.later((signal) => (isMissing() ? this.#index(file, o.space, signal) : Promise.resolve()));
+      this.#p.later((signal) => (isMissing() ? this.#index(file, o, signal) : Promise.resolve()));
+  }
+
+  again(tag: string, at: Pick<ToolContext, 'space' | 'threadId' | 'blobs'>): void {
+    // A file that lies elsewhere gets its new entries with the next reading.
+    const name = this.#p.references.outdate(tag);
+    if (name !== null) this.arrived({ ...at, digest: tag, name });
   }
 }

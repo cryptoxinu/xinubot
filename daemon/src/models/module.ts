@@ -1,3 +1,4 @@
+import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { onPolicyConfirm } from '../policy/registries.ts';
 import type { AuditSink } from '../ports.ts';
@@ -66,7 +67,11 @@ export function modelsModule(
       const client = new FallbackClient({
         ...{ ...parts, list, catalogue, chain, load: o.load ?? loadAdapter, log },
         redactor: () => h.port('redactor'),
-        blobs: () => h.port('blobs'),
+        picture: (blob) => {
+          const pictures = h.optional('pictures');
+          if (pictures === null) throw new XinuError('unsupported', 'nothing here reads pictures now');
+          return pictures.open(blob);
+        },
         redacted: (hits) => {
           const counts = Object.fromEntries(hits.map((r) => [r.kind, r.count]));
           log().info('models.redacted', counts);

@@ -8,6 +8,7 @@ import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { ModuleEntry } from './host.ts';
 import { modelControlModule } from './model-control/module.ts';
 import { modelsModule } from './models/module.ts';
+import { picturesModule } from './pictures/module.ts';
 import { policyModule } from './policy/module.ts';
 import type { Redactor } from './ports.ts';
 import { agentLoopModule } from './runtime/module.ts';
@@ -47,6 +48,7 @@ export const modules = (o: {
   { module: coreShellModule({ folder: o.dir.root }) },
   { module: skillsModule({ folder: o.dir.root }) },
   { module: documentsModule({ folder: o.dir.root }) },
+  { module: picturesModule({ folder: o.dir.root }) },
   { module: webModule({ folder: o.dir.root, ...o.web }) },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },

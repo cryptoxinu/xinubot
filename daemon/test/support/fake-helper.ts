@@ -180,7 +180,7 @@ export class FakeHelper {
       throw new Refusal('conflict', 'the first call is system.health');
     this.#greeted = true;
     const namespace = name.slice(0, name.lastIndexOf('.'));
-    if (namespace !== 'system' && this.#o.switches?.[namespace] !== true)
+    if (!['system', 'media'].includes(namespace) && this.#o.switches?.[namespace] !== true)
       throw new Refusal('permission_missing', `${namespace} is switched off`, { reason: 'switched_off' });
     const given = this.#o.fixtures[method];
     const fixture = typeof given === 'function' ? await given(params) : given;

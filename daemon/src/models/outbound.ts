@@ -117,13 +117,15 @@ export const sealState = (p: EndpointProfile, model: string, to: string, state: 
 export function toWire(
   messages: readonly CanonicalMessage[],
   to: string,
-  images: ReadonlyMap<string, Uint8Array>,
+  images: ReadonlyMap<string, { bytes: Uint8Array; mediaType: string }>,
 ): WireMessage[] {
   const names = new Map<string, string>();
   const one = (b: ContentBlock): WireBlock[] => {
     if (b.type === 'tool_call') names.set(b.id, b.name);
     if (b.type === 'image')
-      return [{ type: 'image', bytes: images.get(b.blob) ?? new Uint8Array(), mediaType: b.mediaType }];
+      return [
+        { type: 'image', ...(images.get(b.blob) ?? { bytes: new Uint8Array(), mediaType: b.mediaType }) },
+      ];
     if (b.type === 'tool_result') {
       const name = names.get(b.callId) ?? 'unknown';
       return [{ ...b, name, content: b.content.flatMap(one) }];

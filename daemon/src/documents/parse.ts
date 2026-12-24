@@ -11,7 +11,7 @@ import { openText } from './plain/text.ts';
 import { openSlides } from './pptx/read.ts';
 import { type FindArgs, type SampleArgs, find, sample } from './query/look.ts';
 import { runQuery } from './query/run.ts';
-import { type Doc, type ReadArgs, readDoc } from './text.ts';
+import { type Doc, type ReadArgs, barePages, readDoc, withScans } from './text.ts';
 import type { FileFacts, SheetQuery } from './types.ts';
 import { type Book, openWorkbook } from './xlsx/workbook.ts';
 
@@ -19,15 +19,21 @@ import { type Book, openWorkbook } from './xlsx/workbook.ts';
 interface Parted {
   separator?: Separator;
 }
+/** The words of pages that are pictures, as they were recognised before (L48b), by the number of the page. */
+interface Scanned {
+  scans?: Record<number, string>;
+}
 /** What is asked of one file. */
 export type Ask =
   | ({ op: 'describe'; after?: string } & Parted)
   | ({ op: 'sample' } & SampleArgs & Parted)
   | ({ op: 'query'; query: SheetQuery } & Parted)
   | ({ op: 'find' } & FindArgs & Parted)
-  | ({ op: 'read' } & ReadArgs)
+  | ({ op: 'read' } & ReadArgs & Scanned)
   /** Nothing but the entries for the search. */
-  | { op: 'index' };
+  | ({ op: 'index' } & Scanned)
+  /** Which pages of a PDF have no text of their own. */
+  | { op: 'bare' };
 
 /** Entries for the search, and whether all that the file holds is in them. */
 export interface Entries {
@@ -136,7 +142,8 @@ async function answer(
   ask: Ask,
 ): Promise<Omit<Parsed, 'kind'>> {
   if ('doc' in opened) {
-    const { doc } = opened;
+    if (ask.op === 'bare') return { answer: json(await barePages(opened.doc)) };
+    const doc = 'scans' in ask ? withScans(opened.doc, ask.scans) : opened.doc;
     if (ask.op === 'index') return { answer: {}, entries: await docEntries(doc, name) };
     if (ask.op !== 'read')
       throw new DocFault(
@@ -165,6 +172,7 @@ async function answer(
     case 'find':
       return { answer: json(await find(book, ask)) };
     case 'read':
+    case 'bare':
       throw new DocFault(
         'unsupported',
         `this is a ${book.kind} file. Use the tool sheet, which works out its figures`,

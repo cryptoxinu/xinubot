@@ -4,6 +4,7 @@ import type { ResumedBy, Run } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { whereabouts } from '../tools/files/attachments.ts';
+import { isPictureFile } from '../tools/files/kinds.ts';
 import { NONE } from '../tools/labels.ts';
 import {
   type Entry,
@@ -21,7 +22,6 @@ import { fileLine } from './pictures.ts';
 import { shorter } from './notes.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
-const PICTURES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const FILE: Labels = { ...NONE, private: true, untrusted: true, privateSources: ['attachment'] };
 
 /**
@@ -42,7 +42,7 @@ export function messageParts(
     }
     const labels = unionLabels(about, FILE);
     const line = textPart('file', fileLine({ ...b, where: whereabouts(b) }), labels);
-    return PICTURES.has(b.mediaType)
+    return isPictureFile(b.name, b.mediaType)
       ? [line, part('file', { type: 'image', blob: b.blob, mediaType: b.mediaType }, labels)]
       : [line];
   });

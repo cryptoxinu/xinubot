@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { symlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import type { Json } from '@xinu/proto';
+import { MAX_LOAD } from '../../src/engine/disk.ts';
+import { XinuError } from '../../src/errors.ts';
+import { idMaker } from '../../src/ids.ts';
+import { PictureDesk } from '../../src/pictures/desk.ts';
+import { PictureRows } from '../../src/pictures/rows.ts';
+import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import { settle } from '../support/fake-clock.ts';
+import { NO_LABELS, tempStore } from '../support/temp-store.ts';
+import { Eyes } from './support/eyes.ts';
+
+function lab(t: TestContext) {
+  const s = tempStore(t);
+  const eyes = new Eyes();
+  eyes.folder = s.dir.blobs;
+  let load = 0;
+  const { clock } = s;
+  const parts = { clock, store: () => s.store, blobs: () => s.blobs };
+  const rows = new PictureRows({ ...parts, newId: idMaker(clock) });
+  const desk = new PictureDesk({
+    ...{ ...parts, rows, folder: s.dir.blobs, log: () => s.log, redactor: () => new PatternRedactor() },
+    helper: () => ({
+      call: async (method, params) => {
+        const answer = eyes.fixtures[method];
+        assert.ok(typeof answer === 'function');
+        const got = (await answer(params as unknown as Json)) as { error?: 'invalid_file' };
+        if (got.error !== undefined) throw new XinuError(got.error, 'as the fixture says');
+        return got as never;
+      },
+    }),
+    probe: () => ({ sample: () => Promise.resolve({ loadPerCore: load, freeDiskBytes: 1e12 }) }),
+  });
+  const put = async (bytes: Buffer): Promise<void> => {
+    const about = { mediaType: 'image/png', origin: 'owner', labels: NO_LABELS, maxBytes: 1e6 } as const;
+    await s.blobs.put(
+      (async function* () {
+        yield await Promise.resolve(bytes);
+      })(),
+      about,
+    );
+  };
+  const picture = async (text = ''): Promise<string> => {
+    const { bytes, blob } = eyes.picture({ text });
+    await put(bytes);
+    return blob;
+  };
+  return { s, eyes, desk, rows, clock, picture, put, busy: (n: number) => (load = n) };
+}
+
+test('scan.late: who waits hears that it is not done in time, and the reading goes on and is there the next time', async (t) => {
+  const { eyes, desk, rows, clock, picture } = lab(t);
+  const go = Promise.withResolvers<void>();
+  eyes.before = () => go.promise;
+  const blob = await picture('LATE');
+  const waiting = desk.within(5_000, blob, 0, 'words');
+  await clock.advance(5_000);
+  assert.equal(await waiting, null);
+  assert.equal(rows.note(blob), null);
+  go.resolve();
+  assert.equal((await desk.make(blob, 0, 'words')).text, 'LATE');
+  assert.equal(rows.note(blob)?.text, 'LATE');
+  assert.equal(eyes.calls.length, 1);
+});
+
+test('pictures.load: nothing is drawn while the Mac has more to do than it can, and nobody waits for that', async (t) => {
+  const { eyes, desk, clock, picture, busy } = lab(t);
+  busy(MAX_LOAD);
+  const blob = await picture();
+  const waiting = desk.within(90_000, blob);
+  await clock.advance(30_000);
+  assert.equal(await waiting, null, 'thirty seconds are enough to know that it does not begin');
+  assert.deepEqual(eyes.calls, []);
+  busy(0);
+  await clock.advance(5_000);
+  assert.notEqual((await desk.make(blob)).copy, undefined);
+  assert.equal(clock.waiting, 0);
+});
+
+test('pictures.order: one at a time, and what somebody waits for before the pages of a long scan', async (t) => {
+  const { eyes, desk, picture } = lab(t);
+  const blobs = [await picture(), await picture(), await picture(), await picture()];
+  let most = 0;
+  let now = 0;
+  eyes.before = async () => {
+    most = Math.max(most, ++now);
+    await settle();
+    now -= 1;
+  };
+  const [a = '', b = '', c = '', d = ''] = blobs;
+  await Promise.all([
+    desk.make(a, 0, 'words', false),
+    desk.make(b, 0, 'words', false),
+    desk.make(c, 0, 'words', false),
+    desk.make(d, 0, 'words', true),
+  ]);
+  assert.equal(most, 1);
+  assert.deepEqual(
+    eyes.calls,
+    [a, d, b, c].map((x) => `text ${x.slice(0, 6)} 0`),
+  );
+});
+
+test('pictures.takeover: a copy that is not what Xinu Host has named, or that is a link, becomes nothing', async (t) => {
+  const { s, eyes, desk, rows, picture } = lab(t);
+  const blob = await picture();
+  const { 'media.convert': real } = eyes.fixtures;
+  assert.ok(typeof real === 'function');
+  eyes.fixtures['media.convert'] = async (params) => ({
+    ...((await real(params)) as object),
+    blob: 'a'.repeat(64),
+  });
+  await assert.rejects(desk.make(blob));
+  assert.equal(rows.note(blob), null);
+  await symlink('/etc/hosts', join(s.dir.blobs, `.up-media-${'a'.repeat(64)}`));
+  await assert.rejects(desk.make(blob), { code: 'ELOOP' });
+  assert.equal(existsSync(join(s.dir.blobs, `.up-media-${'a'.repeat(64)}`)), false);
+  assert.equal(rows.note(blob), null);
+});

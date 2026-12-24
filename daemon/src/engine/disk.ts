@@ -12,7 +12,8 @@ const SPARE = GB;
 const EVERY_MS = 60_000;
 /** The owner's question does not wait longer than this for what the host has free. */
 const ANSWER_MS = 2000;
-const MAX_LOAD = 1.5;
+/** The load of each core from which on nothing new begins that can wait. */
+export const MAX_LOAD = 1.5;
 
 /** `low`: only the owner's own questions are answered. `none`: nothing new starts. */
 export type Room = 'enough' | 'low' | 'none';

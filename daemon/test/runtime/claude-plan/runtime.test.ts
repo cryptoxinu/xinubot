@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import type { ErrorBody, JsonObject } from '@xinu/proto';
 import type { Logger } from '../../../src/log.ts';
 import type { ModelRef } from '../../../src/models/types.ts';
+import type { Pictures } from '../../../src/pictures/types.ts';
 import type { RedactPlace, Redactor } from '../../../src/ports.ts';
 import type { AdmitDeps } from '../../../src/runtime/claude-plan/admission.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from '../../../src/runtime/claude-plan/runtime.ts';
@@ -19,8 +20,10 @@ import type {
   SdkResultMessage,
 } from '../../../src/runtime/claude-plan/transport.ts';
 import { type Entry, part, userEntry } from '../../../src/runtime/history.ts';
+import { fileLine } from '../../../src/runtime/pictures.ts';
 import type { RuntimeEvent } from '../../../src/runtime/types.ts';
 import { FakeClock } from '../../support/fake-clock.ts';
+import { openEyes } from '../../support/open-eyes.ts';
 import { FakeTransport, type TurnScript, defaultInit } from '../../support/fake-subscription-transport.ts';
 import {
   FakeBudget,
@@ -74,6 +77,7 @@ function makeRuntime(o: {
   redactor?: MarkingRedactor;
   trains?: 'no' | 'yes' | 'unknown';
   log?: Logger;
+  pictures?: Pictures;
 }): Made {
   const transport = new FakeTransport({
     init: o.init === undefined ? defaultInit(EXPECTED) : o.init,
@@ -98,6 +102,7 @@ function makeRuntime(o: {
     loginDir: (p) => `/login/${p}`,
     workDir: (t) => `/work/${t}`,
     trains: () => o.trains ?? 'no',
+    pictures: () => o.pictures ?? null,
   };
   const rt = new ClaudePlanRuntime(deps);
   return { rt, transport, executor, redactor, contexts, labels, clock };
@@ -161,6 +166,46 @@ test('usage carries a zero cost even though the SDK reports a vendor total', asy
   const { events } = await turn(m);
   const u = events.find((e) => e.type === 'usage') as Extract<RuntimeEvent, { type: 'usage' }>;
   assert.equal(u.costMicro, 0);
+});
+
+// -- Pictures (L48b)
+
+test('pictures.plan: a plan gets the copy of a picture that has to be seen, and the note of every other one', async () => {
+  const said: string[] = [];
+  const pictures = openEyes(
+    { port: () => assert.fail('the bytes come from the copy') },
+    {
+      admit: (all) => Promise.resolve(new Set(all.map((p) => p.blob).filter((b) => b !== 'card'))),
+      attachmentNote: (blob) => `[Picture, file ${blob}: a note]`,
+      open: (blob) => Promise.resolve({ bytes: Buffer.from(`copy of ${blob}`), mediaType: 'image/jpeg' }),
+      described: (blob, _, { state, text = '' }) => void said.push(`${blob} ${state} ${text}`),
+    },
+  );
+  const sends = (blob: string) => [
+    part('file', { type: 'text', text: fileLine({ mediaType: 'image/png', blob }) }, HOME),
+    part('file', { type: 'image', blob, mediaType: 'image/png' }, HOME),
+  ];
+  const input = [
+    userEntry(part('owner', { type: 'text', text: 'and this?' }, HOME), ...sends('board'), ...sends('card')),
+  ];
+  const m = makeRuntime({ onTurn: () => [say('A board.'), resultOk()], pictures });
+  await turn(m, { input });
+  const sent = JSON.stringify(m.transport.sessions[0]?.pushed);
+  assert.equal(sent.split('"type":"image"').length, 2);
+  assert.ok(sent.includes(Buffer.from('copy of board').toString('base64')));
+  assert.ok(sent.includes('file card: a note') && !sent.includes('file board: a note'));
+  assert.deepEqual(said, ['board shown A board.']);
+
+  // More than one request may hold, and nobody there who reads pictures.
+  const many = makeRuntime({ onTurn: () => [say('ok'), resultOk()], pictures });
+  await turn(many, { input: [userEntry(...['a', 'b', 'c', 'd', 'e', 'f'].flatMap(sends))] });
+  const six = JSON.stringify(many.transport.sessions[0]?.pushed);
+  assert.equal(six.split('"type":"image"').length, 6);
+  assert.ok(six.includes('file f: a note'));
+  const off = makeRuntime({ onTurn: () => [say('ok'), resultOk()] });
+  await turn(off, { input });
+  assert.ok(!JSON.stringify(off.transport.sessions[0]?.pushed).includes('"type":"image"'));
+  assert.ok(pushedText(off).includes('nobody has seen this one'));
 });
 
 // -- The one truth: handover and no disk resume (ruling 1)

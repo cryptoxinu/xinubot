@@ -39,7 +39,7 @@ const ENV = { PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8', TZ: 'UTC' };
 /** Bytes that are read once, into a file of ours, so that what is read is what was hashed. */
 export interface Source {
   name: string;
-  copy(to: string): Promise<{ tag: string; size: number }>;
+  copy: (to: string) => Promise<{ tag: string; size: number }>;
 }
 export interface Answered {
   tag: string;
@@ -120,7 +120,14 @@ export class ParserProcess {
   /** `isUrgent`: somebody waits for the answer. Throws `Unread` for a file that cannot be read or is over a limit. */
   async ask(
     source: Source,
-    o: { ask: Ask; withEntries: boolean; isUrgent: boolean; signal: AbortSignal },
+    o: {
+      ask: Ask;
+      withEntries: boolean;
+      isUrgent: boolean;
+      signal: AbortSignal;
+      /** The words of scanned pages that are known of these bytes. */
+      scans?: (tag: string) => Record<number, string>;
+    },
   ): Promise<Answered> {
     await this.#turn(o.isUrgent, o.signal);
     try {
@@ -159,7 +166,7 @@ export class ParserProcess {
     first?.go();
   }
 
-  async #read(source: Source, o: { ask: Ask; withEntries: boolean; signal: AbortSignal }): Promise<Answered> {
+  async #read(source: Source, o: Omit<Parameters<ParserProcess['ask']>[1], 'isUrgent'>): Promise<Answered> {
     const sandbox = await this.#p.sandbox();
     if (!(await sandbox.available())) throw unavailable();
     const place = join(this.#p.folder, PLACE, randomUUID());
@@ -170,7 +177,12 @@ export class ParserProcess {
       const input = join(folder, INPUT);
       const { tag, size } = await source.copy(input);
       if (o.signal.aborted) throw stopped();
-      const request: Request = { name: source.name, tag, withEntries: o.withEntries, ask: o.ask };
+      const { ask: asked, scans } = o;
+      const ask =
+        scans !== undefined && (asked.op === 'read' || asked.op === 'index')
+          ? { ...asked, scans: scans(tag) }
+          : asked;
+      const request: Request = { name: source.name, tag, withEntries: o.withEntries, ask };
       writeFileSync(join(folder, REQUEST), JSON.stringify(request), { mode: 0o600 });
       const result = await this.#run(sandbox, folder, o.signal);
       try {

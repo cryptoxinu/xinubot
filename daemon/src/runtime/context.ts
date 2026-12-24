@@ -27,8 +27,8 @@ export interface StoredStep {
   output: Entry | null;
   /** Why the answer ended. It is kept with it, so that a crash changes nothing of what follows from it. */
   reason?: EndReason;
-  /** No part of the conversation: a turn that saves notes, or one that writes the log of a compaction. */
-  aside?: 'flush' | 'log';
+  /** No part of the conversation: a turn that saves notes, one that writes the log of a compaction, or one that looks at pictures. */
+  aside?: 'flush' | 'log' | 'picture';
   /** What the estimate said of the whole request, and what the provider did. */
   size?: { estimate: number; reported: number };
 }

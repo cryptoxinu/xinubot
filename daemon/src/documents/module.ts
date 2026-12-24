@@ -108,6 +108,7 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
       o.places?.(h, references.purgePlace());
       const made = new DocumentReader({
         ...{ files: parts, store: () => h.store, references, later: (job) => later(h, job) },
+        scans: (tag, at) => h.optional('pictures')?.pageTexts(tag, at) ?? {},
         parser: new ParserProcess({ folder: o.folder, sandbox: () => o.sandbox ?? proven(h) }),
       });
       reader = made;

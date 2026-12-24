@@ -176,6 +176,12 @@
       "labels": ["per_result"],
       "operations": { "read": { "effect": "read" } }
     },
+    "look": {
+      "load": "deferred",
+      "lane": "L48b",
+      "labels": ["per_result"],
+      "operations": { "at": { "effect": "read" } }
+    },
     "tracker": {
       "load": "deferred",
       "lane": "L24",

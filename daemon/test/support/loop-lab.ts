@@ -11,6 +11,7 @@ import type { ModelRequest, Wire } from '../../src/models/types.ts';
 import type { AdapterLoader } from '../../src/models/wire.ts';
 import { Contexts, type StoredStep } from '../../src/runtime/context.ts';
 import { type Entry, plainText } from '../../src/runtime/history.ts';
+import type { Pictures } from '../../src/pictures/types.ts';
 import { agentLoopModule } from '../../src/runtime/module.ts';
 import { type Session, Sessions } from '../../src/runtime/session.ts';
 import { type RouteHandler, routes } from '../../src/routes.ts';
@@ -23,6 +24,7 @@ import { fakeModule } from './fake-start.ts';
 import { dayPrice } from './model-lab.ts';
 import { type WireServer, wireServer } from './scripted-provider/wire-server.ts';
 import { DEVICE } from './temp-store.ts';
+import { openEyes } from './open-eyes.ts';
 import { inProcess } from './scripted-provider/in-process.ts';
 import {
   type ScriptEvent,
@@ -100,6 +102,8 @@ export interface LoopOptions extends EngineOptions {
   wire_?: Wire;
   modules?: DaemonModule[];
   extend?: (h: Host) => void;
+  /** What is other than eyes that see everything. `null`: a module of the test reads pictures, or none does. */
+  pictures?: Partial<Pictures> | null;
   /** How many sign-ins a provider has, when it is not one. */
   signIns?: Record<string, number>;
   /** The names of the limits that the sign-ins of every provider draw on, one for each. */
@@ -136,6 +140,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
       if (o.policy === undefined) h.provide('policy', policy);
       h.provide('secretSource', { get: (name) => Promise.resolve(`key of ${name}`) });
       h.provide('deltas', { push: (d) => void deltas.push(d) });
+      if (o.pictures !== null) h.provide('pictures', openEyes(h, o.pictures));
       o.extend?.(h);
     },
   });

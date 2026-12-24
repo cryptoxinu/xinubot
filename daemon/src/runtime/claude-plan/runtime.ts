@@ -19,6 +19,7 @@ import { LeaseLost, LegEnded, type NewUsage, type RunContext } from '../../engin
 import { XinuError, errorFields } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { ContextPolicy, ModelRef, TokenUsage } from '../../models/types.ts';
+import type { PicturePlace, Pictures } from '../../pictures/types.ts';
 import type { LabelStore } from '../../policy/types.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import type { Tx } from '../../store/index.ts';
@@ -35,6 +36,7 @@ import {
   withVolatile,
 } from '../history.ts';
 import { readTo } from '../input.ts';
+import { noteReader, picturesIn, readAs } from '../pictures.ts';
 import { contextPolicy } from '../provider-check.ts';
 import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from '../types.ts';
 import { type AdmitDeps, type TurnFacts, admit } from './admission.ts';
@@ -42,6 +44,7 @@ import { buildHandover, systemPromptOf } from './handover.ts';
 import { toolGate } from './gate.ts';
 import { lockdown } from './lockdown.ts';
 import { type PlanSpec, type SessionState, sameSession } from './plan.ts';
+import { type PlanPicture, picturesFor } from './pictures.ts';
 import { TurnSpend } from './spend.ts';
 import { type ToolReport, buildToolServer, mcpName } from './tool-server.ts';
 import type {
@@ -87,8 +90,8 @@ export interface RuntimeDeps {
   workDir: (threadId: string) => string;
   /** Whether this profile's provider may train on what it is sent (R-114); `unknown` is treated as yes. */
   trains: (profile: string) => 'no' | 'yes' | 'unknown';
-  /** Resolves an image blob to base64 for the SDK; absent means images are left out of the prompt. */
-  image?: ((blob: string) => Promise<{ base64: string; mediaType: string } | null>) | undefined;
+  /** L48. Without it a picture is a file that nobody reads. */
+  pictures: () => Pictures | null;
   /** Char budget for the handover record. Default 120k. */
   handoverMaxChars?: number | undefined;
   /** Persists the session identity (session.json) for observability; optional. */
@@ -169,6 +172,8 @@ interface Turn {
   ref: ModelRef;
   /** The assistant text streamed so far, kept so the step's output is stored and a kill can restart it. */
   said: string;
+  /** The pictures that went out with it. */
+  shown: string[];
   usage: TokenUsage | null;
   cost: number;
 }
@@ -288,7 +293,6 @@ export class ClaudePlanRuntime implements AgentRuntime {
   }
 
   async *#turn(input: TurnInput, ctx: RunContext, signal: AbortSignal): AsyncGenerator<RuntimeEvent> {
-    void signal;
     // Attendance, the space policy and billing can change between turns, so admission runs on every turn (A4, A7).
     const decision = admit(this.#factsFor(ctx), this.#deps.admit);
     if (!decision.ok) {
@@ -311,7 +315,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
     const session = this.#session;
     if (session === null) throw new XinuError('provider_error', 'claude-plan has no session');
-    session.push(await this.#userMessage(handover, turn));
+    session.push(await this.#userMessage(handover, turn, signal));
 
     yield* this.#drain(turn);
   }
@@ -353,7 +357,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     await this.#open(ctx);
     this.#identity = want;
     this.#deps.onSession?.(want);
-    return buildHandover(spec.history, {
+    return buildHandover(this.#noted(spec.history), {
       now: this.#deps.clock.now(),
       maxChars: this.#deps.handoverMaxChars ?? DEFAULT_HANDOVER_CHARS,
     });
@@ -638,6 +642,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       labels: k.labels,
       ref,
       said: '',
+      shown: [],
       usage: null,
       cost: 0,
     };
@@ -748,6 +753,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
       return;
     }
     turn.blob = blob.sha256;
+    if (output !== null)
+      for (const shown of turn.shown)
+        this.#deps
+          .pictures()
+          ?.described(shown, placeOf(ctx), { state: 'shown', text: turn.said, by: turn.ref });
     if (this.#identity !== null) {
       this.#identity = { ...this.#identity, lastStepTold: stepId };
       this.#deps.onSession?.(this.#identity);
@@ -763,26 +773,44 @@ export class ClaudePlanRuntime implements AgentRuntime {
     });
   }
 
-  async #userMessage(handover: string | null, turn: Turn): Promise<SdkUserMessage> {
+  async #userMessage(handover: string | null, turn: Turn, signal: AbortSignal): Promise<SdkUserMessage> {
     const content: SdkUserMessage['message']['content'] = [];
     const redact = (s: string): string => this.#deps.redactor.redact(s, 'provider').text;
     if (handover !== null) content.push({ type: 'text', text: redact(handover) });
-    for (const e of turn.step.input) {
+    const seen = await this.#picturesOf(turn, signal);
+    turn.shown = [...seen.keys()];
+    for (const e of this.#noted(turn.step.input, (blob) => seen.has(blob)))
       for (const p of e.parts) {
         const b = inWords(p);
-        if (b.type === 'text') {
-          if (b.text.trim() !== '') content.push({ type: 'text', text: redact(b.text) });
-        } else if (b.type === 'image' && this.#deps.image !== undefined) {
-          const img = await this.#deps.image(b.blob);
-          if (img !== null)
-            content.push({
-              type: 'image',
-              source: { type: 'base64', media_type: img.mediaType, data: img.base64 },
-            });
-        }
+        const picture = b.type === 'image' ? seen.get(b.blob) : undefined;
+        if (b.type === 'text' && b.text.trim() !== '') content.push({ type: 'text', text: redact(b.text) });
+        else if (picture !== undefined)
+          content.push({
+            type: 'image',
+            source: { type: 'base64', media_type: picture.mediaType, data: picture.base64 },
+          });
       }
-    }
     if (content.length === 0) content.push({ type: 'text', text: '(no message)' });
     return { type: 'user', message: { role: 'user', content } };
   }
+
+  /** What the owner attached may be nothing for this provider, which was admitted before it was known. */
+  async #picturesOf(turn: Turn, signal: AbortSignal): Promise<Map<string, PlanPicture>> {
+    const { log } = this.#deps;
+    const pictures = this.#deps.pictures();
+    const { ctx } = turn;
+    if (pictures === null || !admit(this.#factsFor(ctx), this.#deps.admit).ok) return new Map();
+    return picturesFor({ pictures, log }, picturesIn(turn.step.input), placeOf(ctx), signal);
+  }
+  /** Entries with the note of each picture that is not shown. */
+  #noted(entries: readonly Entry[], isShown: (blob: string) => boolean = () => false): Entry[] {
+    const { log, redactor } = this.#deps;
+    const pictures = this.#deps.pictures();
+    const noteOf = noteReader({ log: () => log, redactor: () => redactor, pictures: () => pictures });
+    const { threadId } = this.#here().spec;
+    return readAs(entries, isShown, pictures === null ? null : (blob) => noteOf(blob, threadId));
+  }
 }
+const placeOf = ({ run }: RunContext): PicturePlace => ({
+  ...{ threadId: run.threadId, space: run.space, runId: run.id },
+});

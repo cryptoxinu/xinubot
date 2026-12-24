@@ -34,10 +34,9 @@ async function lab(t: TestContext, o: { models?: ScriptModel[]; notes?: boolean 
     wire_: 'anthropic',
     models: [...models, { ...BACKGROUND, provider: 'notes' }],
     tools: [camera],
-    extend(h) {
+    ...(o.notes === true && { pictures: { attachmentNote: (blob) => notes.get(blob) ?? '' } }),
+    extend() {
       promptPart('bot', () => Promise.resolve({ model }), ['model']);
-      if (o.notes === true)
-        h.provide('pictures', { attachmentNote: (blob: string) => notes.get(blob) ?? '' });
     },
   });
   x.policy.allow('camera.read', 'camera.look');

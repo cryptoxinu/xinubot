@@ -7,6 +7,7 @@ import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
 import { type DaemonModule, type Host, start } from '../../src/host.ts';
 import { createLogger } from '../../src/log.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
+import type { Capability } from '../../src/models/types.ts';
 import type { Clock } from '../../src/ports.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
@@ -100,11 +101,13 @@ export function knowsModel(
   clock: Clock,
   baseUrl: WireServer['baseUrl'],
   more: readonly Omit<SignIn, 'baseUrl' | 'keyName'>[] = [],
+  capabilities: Capability[] = ['cache'],
 ): void {
   store.tx((tx) => {
     const at = clock.now();
     const first: Omit<SignIn, 'baseUrl' | 'keyName'> = {
       ...{ id: '', label: 'A key', slug: 'fake', wire: 'anthropic', model: 'main', role: 'primary' },
+      capabilities,
     };
     for (const s of [first, ...more]) {
       const keyName = s === first ? KEY : keyOf(s.id);
@@ -130,6 +133,8 @@ export async function wholeDaemon(
     name?: (port: number) => Promise<string>;
     /** Puts another module in the place of one that ships. `folder`: the data folder. */
     swap?: (m: DaemonModule, folder: string) => DaemonModule;
+    /** The model `main` can see pictures. */
+    sees?: true;
     /** More sign-ins than the one of `fake`, whose model is `main`. */
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
     /** The internet that the module `web` reaches, and the keys of the services on it. */
@@ -159,8 +164,9 @@ export async function wholeDaemon(
   const known = more.map((s) => ({
     ...{ ...main, provider: s.slug, model: s.model, capabilities: s.capabilities ?? ['cache' as const] },
   }));
+  const can: ('cache' | 'images')[] = o.sees === true ? ['cache', 'images'] : ['cache'];
   const script = new ScriptedProvider(
-    { models: [{ provider: 'fake', ...main, capabilities: ['cache'] }, ...known], turns },
+    { models: [{ provider: 'fake', ...main, capabilities: can }, ...known], turns },
     clock,
   );
   const server = await wireServer(t, {
@@ -227,7 +233,7 @@ export async function wholeDaemon(
   const stop = (): Promise<void> => (stopped ??= running.stop());
   onEnd(t, stop);
 
-  knowsModel(store, clock, (wire) => server.baseUrl(wire), more);
+  knowsModel(store, clock, (wire) => server.baseUrl(wire), more, can);
 
   const phone = await new ScriptedClients(t, { port, clock })
     .device('phone')
