@@ -71,6 +71,13 @@ export class ThreadLabels implements LabelStore {
     );
   }
 
+  inherit(t: Tx, threadId: string, from: string): void {
+    const [mine, above] = [this.#row(t, threadId), this.#row(t, from)];
+    const there = new Set(partsOf(mine.labels));
+    const sources = above.sources.filter((s) => !there.has(s.label));
+    this.#write(t, threadId, unionLabels(mine.labels, above.labels), [...mine.sources, ...sources]);
+  }
+
   #row(r: Pick<Tx, 'prepare'>, threadId: string): { labels: Labels; sources: Source[] } {
     const row = r.prepare('SELECT labels, taint_sources FROM threads WHERE id = ?').get([threadId]);
     if (row === undefined) throw new XinuError('not_found', 'no such thread');

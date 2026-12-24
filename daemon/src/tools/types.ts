@@ -162,4 +162,6 @@ export interface LabelStore {
   read(threadId: string): { labels: Labels; sources: { stepId: string; tool: string; label: string }[] };
   /** `carried`: what a new session starts with; nothing for a reset. */
   startSession(t: Tx, threadId: string, carried: Labels): void;
+  /** Adds what marks another thread, each label with the step that set it there. For a child, of its parent's. */
+  inherit(t: Tx, threadId: string, from: string): void;
 }
