@@ -285,7 +285,7 @@ public struct LeaseChanged: Codable, Sendable, Equatable {
   }
 }
 
-/// Where an update of Xinu Bot stands. version: the build that is meant. reason: a code, for refused, went_back and waits_for_owner.
+/// Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. reason: a code, for refused, went_back and waits_for_owner; went_back has none when the owner signed for it.
 public struct UpdateState: Codable, Sendable, Equatable {
   public var state: State
   public var at: Millis

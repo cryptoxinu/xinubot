@@ -21,7 +21,7 @@ test('update.back_auto, journey.OJ17: a build that does not start is left for th
   await mac.hostGoesOn();
   const s = await mac.rests('went_back');
   assert.equal(s.current.version, '1.0.0');
-  assert.equal(s.state?.reason, 'not_good');
+  assert.deepEqual([s.state?.version, s.state?.reason], ['1.1.0', 'not_good']);
   assert.equal(s.previous, undefined);
   await mac.down();
   assert.deepEqual(mac.rows(PAUSED), ['0']);

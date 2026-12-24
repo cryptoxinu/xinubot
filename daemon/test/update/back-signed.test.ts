@@ -64,6 +64,7 @@ test('update.back_signed, journey.OJ17: after a schema change nothing switches b
   mac.phone.epoch = Number((await mac.daemon.helper.call('daemon.status', {})).epoch);
   const after = await mac.rests('went_back');
   assert.equal(after.current.version, '1.0.0');
+  assert.deepEqual([after.state?.version, after.state?.reason], ['2.0.0', undefined]);
   assert.equal(after.previous, undefined);
   await mac.phone.snapshot();
   await mac.down();

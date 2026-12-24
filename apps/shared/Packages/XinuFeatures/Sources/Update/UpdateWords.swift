@@ -120,16 +120,18 @@ struct UpdateLook: Equatable {
     }
     if let last = status.state, let said = ended(last) {
       look.text = [said, look.text].compactMap(\.self).joined(separator: " ")
-      look.tone = .warn
+      if last.reason != nil { look.tone = .warn }
     }
     return look
   }
 
-  /// How the last update ended, when it did not end well.
+  /// How the last update ended, when it did not stay.
   private static func ended(_ state: UpdateState) -> String? {
     let version = state.version.map { "Version \($0)" } ?? "The last update"
     let why = state.reason.map(reason) ?? ""
     return switch state.state {
+    case .wentBack where state.reason == nil:
+      "You went back from \(state.version.map { "version \($0)" } ?? "the last update")."
     case .wentBack: "\(version) did not stay, and the one before runs again. \(why)"
     case .refused: "\(version) was not installed. \(why)"
     default: nil

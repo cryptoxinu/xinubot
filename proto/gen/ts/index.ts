@@ -1548,7 +1548,7 @@ export interface LeaseChanged {
   lease: LeaseRecord;
 }
 
-/** Where an update of Xinu Bot stands. version: the build that is meant. reason: a code, for refused, went_back and waits_for_owner. */
+/** Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. reason: a code, for refused, went_back and waits_for_owner; went_back has none when the owner signed for it. */
 export interface UpdateState {
   state: "checking" | "verified" | "installing" | "good" | "went_back" | "waits_for_owner" | "refused";
   at: Millis;

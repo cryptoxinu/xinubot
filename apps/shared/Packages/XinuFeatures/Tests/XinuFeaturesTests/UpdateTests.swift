@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import XinuDemo
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 @testable import XinuCards
@@ -9,7 +10,7 @@ import XinuSync
 
 /// The page about updates, on a daemon that is played.
 @MainActor @Suite struct UpdateTests {
-  private static let offer = UpdateOffer(
+  nonisolated private static let offer = UpdateOffer(
     version: "1.1.0", commit: String(repeating: "b", count: 40),
     digest: String(repeating: "c", count: 64), notes: "Faster")
 
@@ -130,5 +131,10 @@ import XinuSync
     #expect(look().step == .install(Self.offer))
     status.previous = UpdatePrevious(version: "0.9.0", until: 2)
     #expect(look().other?.version == "0.9.0")
+    // The owner signed for this one, so it is no fault.
+    status.state = UpdateState(state: .wentBack, at: 1, version: "1.1.0")
+    status.available = nil
+    #expect(look().text?.hasPrefix("You went back from version 1.1.0. ") == true)
+    #expect(look().tone == .good)
   }
 }

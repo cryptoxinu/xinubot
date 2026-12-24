@@ -366,7 +366,7 @@ export class Updates {
     dropSnapshot(this.#p.root);
     this.#h.store.tx((t) => {
       const now = this.#h.clock.now();
-      this.#say(t, { state: 'went_back', version: j.from, reason: why });
+      this.#say(t, { state: 'went_back', version: j.to, reason: why });
       this.#audit(t, { what: 'went_back', version: j.from, from: j.to, reason: why });
       // The build before this one went when the new one was put in place.
       rows.putKept(t, null, now);
@@ -511,7 +511,7 @@ export class Updates {
     dropSnapshot(this.#p.root);
     this.#h.store.tx((t) => {
       const now = this.#h.clock.now();
-      this.#say(t, { state: 'went_back', version: back.to });
+      this.#say(t, { state: 'went_back', version: back.from });
       this.#audit(t, { what: 'back', version: back.to, from: back.from, dataFrom: back.dataFrom ?? 0 });
       rows.putKept(t, null, now);
       // It always starts paused, and only the owner ends that.
