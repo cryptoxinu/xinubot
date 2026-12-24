@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Labels, Mode } from '@xinu/proto';
+import type { Json, Labels, Mode } from '@xinu/proto';
 import { validateMode } from '@xinu/proto/validators';
 import type { Decision, ProposedAction, Risk } from '../../src/policy/types.ts';
-import { type Call, mail, mcp, post, read, reply, send } from '../fakes/fixture-tools.ts';
+import { type Call, mail, mcp, open, post, read, reply, send } from '../fakes/fixture-tools.ts';
 import { BOTH, PRIVATE, type PolicyTest, TAINTED } from '../support/policy-start.ts';
-import { ruleIds, table, write } from '../support/policy-table.ts';
+import { other, ruleIds, table, write } from '../support/policy-table.ts';
+import { putItem } from '../support/signer.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
+const NOTES = 'com.example.notes';
 const MODES: readonly Mode[] = ['read_only', 'ask', 'run_everything'];
 
 test('policy.table', async (t) => {
@@ -252,6 +254,89 @@ test('policy.table', async (t) => {
       assert.equal(p.port('policy').refusalCode(d), 'paused');
       p.tx((t) => t.prepare('UPDATE accounts SET paused = 0 WHERE id = ?').run([id]));
     }
+  });
+
+  await t.test('a tool of which nobody has said what it states', async (t) => {
+    const { judge } = await table(t);
+    for (const mode of MODES)
+      for (const effect of ['read', 'external_effect'] as const) {
+        const d = await judge({ ...read(), tool: 'new_tool', effect }, NO_LABELS, { mode });
+        assert.deepEqual([d.answer, ruleIds(d)], ['block', ['hard.facts']]);
+      }
+  });
+
+  await t.test('a click goes by the mode only where it can reach nobody', async (t) => {
+    const { judge } = await table(t);
+    const click = (canShare?: boolean): Call => ({
+      ...other({ tool: 'computer', operation: 'act', target: { app: NOTES }, apps: [NOTES] }),
+      subject: { kind: 'app', bundleId: NOTES, nodeId: 'host' },
+      ...(canShare === undefined ? {} : { canShare }),
+    });
+    const everything = { mode: 'run_everything' };
+    assert.equal((await judge(click(false), NO_LABELS, everything)).answer, 'allow');
+    assert.equal((await judge(click(false), PRIVATE, everything)).answer, 'allow');
+    const asks: [string, Call, Labels, Record<string, string>][] = [
+      ['an app that can share', click(true), NO_LABELS, {}],
+      ['a tool that does not say', click(), NO_LABELS, {}],
+      ['a tool that says it in another way', click(0 as unknown as boolean), NO_LABELS, {}],
+      ['after something from outside', click(false), TAINTED, {}],
+      ['a run that the owner did not start', click(false), NO_LABELS, { source: 'automation' }],
+    ];
+    for (const [why, call, labels, run] of asks) {
+      const d = await judge(call, labels, { ...everything, ...run });
+      assert.deepEqual([d.answer, d.floor], ['ask', false], why);
+      assert.ok(ruleIds(d).includes('mode.computer'), why);
+    }
+    assert.equal((await judge(click(false))).answer, 'ask', 'the mode asks');
+  });
+
+  await t.test('a look into the account of another space is an ordinary question', async (t) => {
+    const { p, judge } = await table(t);
+    p.tx((t) => t.prepare("UPDATE accounts SET space = 'personal' WHERE id = ?").run([p.mail]));
+    const look = (account: string): Call => ({ ...read(), account, target: { account } });
+    for (const mode of MODES) {
+      const d = await judge(look(p.mail), NO_LABELS, { mode });
+      assert.deepEqual([d.answer, d.floor, ruleIds(d)], ['ask', false, ['other_space']], mode);
+      assert.ok(d.choices.includes('never'));
+    }
+    assert.equal((await judge(look(p.slack))).answer, 'allow');
+  });
+
+  await t.test('of a space that stays on this Mac nothing goes to a search or a page reader', async (t) => {
+    const { p, judge } = await table(t);
+    const search: Call = {
+      ...{ ...read(), tool: 'fixture_search', operation: 'search', target: { query: 'x' } },
+      sink: { kind: 'listed_search', names: 'a search provider', query: 'x' },
+    };
+    const reader = open('https://a.example/', {
+      ...{ given: 'unchanged', sink: { kind: 'listed_reader', names: 'a page reader' } },
+    });
+    const both = async (labels = NO_LABELS, run = {}): Promise<string[]> => [
+      ...ruleIds(await judge(search, labels, run)),
+      ...ruleIds(await judge(reader, labels, run)),
+    ];
+    const stays = ['setting.local_only', 'setting.local_only'];
+    const free = await both();
+    assert.ok(!free.includes('setting.local_only'));
+    // On, though nobody signed it; and what a personal chat brought along stays as well.
+    const unsigned = (value: Json): void =>
+      p.tx((t) =>
+        putItem(t, {
+          ...{ kind: 'thing_setting', key: 'local_only.personal', value, signature: null },
+          at: p.clock.now(),
+        }),
+      );
+    unsigned(true);
+    assert.deepEqual(await both(NO_LABELS, { space: 'personal' }), stays);
+    assert.deepEqual(await both({ ...NO_LABELS, spaces: ['personal'] }), stays);
+    assert.deepEqual(await both(), free);
+    // A direct fetch goes to no provider.
+    const direct = open('https://a.example/', { given: 'unchanged' });
+    assert.equal((await judge(direct, NO_LABELS, { space: 'personal' })).answer, 'allow');
+    unsigned(false);
+    assert.deepEqual(await both(NO_LABELS, { space: 'personal' }), stays, 'off counts only as signed');
+    p.item('thing_setting', 'local_only.personal', false);
+    assert.deepEqual(await both(NO_LABELS, { space: 'personal' }), free);
   });
 });
 
