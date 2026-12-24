@@ -413,12 +413,7 @@ export class McpHub implements DeferredSource, HubPart {
   }
   /** Servers of which something is signed and that have no row. */
   #orphans(t: Tx): string[] {
-    const named = t
-      .prepare(
-        "SELECT DISTINCT key FROM policy_items WHERE kind = 'thing_setting' AND substr(key, 1, 4) = 'mcp:'",
-      )
-      .all()
-      .map((x) => String(x['key']).split(':')[1] ?? '');
+    const named = settingKeysOf(t, 'mcp').map((key) => key.split(':')[1] ?? '');
     const offered = t
       .prepare(
         `SELECT json_extract(source, '$.about') AS about FROM proposals
