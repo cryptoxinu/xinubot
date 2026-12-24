@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { deflateSync } from 'node:zlib';
 import { type TestContext, test } from 'node:test';
 import type { Ask } from '../../src/documents/parse.ts';
 import {
@@ -275,6 +276,12 @@ test(
       assert.match(await refusal(x.ask(BOOK)), says, name);
       assert.deepEqual(x.jobs(), [], `${name}: its scratch is gone`);
     }
-    assert.equal((await lab(t, sandbox).ask(BOOK)).kind, 'xlsx');
+    // A page of 1 MB in the file and of 1 GB in the program. Its library knows no limit of its own.
+    const packed = deflateSync(Buffer.alloc(1024 ** 3, ' '));
+    const page = { name: 'a.pdf', ask: { op: 'read', part: 'text' } } as const;
+    const x = lab(t, sandbox);
+    assert.match(await refusal(x.ask(makePdf([[]], { packed }), page)), /^too_large: .*512 MB of memory/);
+    assert.deepEqual(x.jobs(), []);
+    assert.equal((await x.ask(BOOK)).kind, 'xlsx');
   },
 );

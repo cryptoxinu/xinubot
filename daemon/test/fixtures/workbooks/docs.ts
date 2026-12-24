@@ -116,23 +116,29 @@ export function makePdf(
     more?: string;
     /** The font, in place of a Latin one. */
     font?: string;
+    /** What the first page draws, packed, in place of its texts. */
+    packed?: Buffer;
   } = {},
 ): Buffer {
   const { titles = [], size = '0 0 595 842' } = o;
   const objects: string[] = [];
   const add = (body: string): number => objects.push(body);
-  const stream = (text: string): string =>
-    `<< /Length ${Buffer.byteLength(text, 'latin1')} >>\nstream\n${text}\nendstream`;
+  const stream = (text: string, filter = ''): string =>
+    `<< /Length ${Buffer.byteLength(text, 'latin1')}${filter} >>\nstream\n${text}\nendstream`;
   const [catalog, tree, font] = [
     add(''),
     add(''),
     add(o.font ?? '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'),
   ];
-  const sheets = pages.map((texts) => {
+  const sheets = pages.map((texts, i) => {
     const drawn = texts
       .map(([x, y, t]) => `BT /F1 10 Tf ${x} ${y} Td (${t.replaceAll(/[\\()]/g, '\\$&')}) Tj ET`)
       .join('\n');
-    const content = add(stream(drawn));
+    const content = add(
+      i === 0 && o.packed !== undefined
+        ? stream(o.packed.toString('latin1'), ' /Filter /FlateDecode')
+        : stream(drawn),
+    );
     return add(
       `<< /Type /Page /Parent ${tree} 0 R /MediaBox [${size}] /Contents ${content} 0 R /Resources << /Font << /F1 ${font} 0 R >> >> >>`,
     );
