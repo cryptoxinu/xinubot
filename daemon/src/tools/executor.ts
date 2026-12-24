@@ -60,7 +60,8 @@ import type {
 const HOUR_MS = 60 * 60_000;
 const CREDENTIAL_MS = 5 * 60_000;
 const MAX_LINE = 200;
-const SAFE_NAME = /^[\w.:-]{1,64}$/;
+/** Long enough for `mcp:<server>:<tool>`. */
+const SAFE_NAME = /^[\w.:-]{1,200}$/;
 
 /** What the executor needs of the policy engine. */
 export type Judge = Pick<Policy, 'evaluate' | 'refusalCode' | 'refusalText' | 'requestApproval'>;

@@ -1,0 +1,186 @@
+import type { Json, JsonObject } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import {
+  type ChangedItem,
+  onPolicyChange,
+  onPolicyConfirm,
+  registerServerTools,
+} from '../policy/registries.ts';
+import type { Setting } from '../policy/types.ts';
+import type { Tx } from '../store/index.ts';
+import type { LocalServer, Place, RemoteServer } from './config.ts';
+import {
+  type Server,
+  type SignedServer,
+  type SignedTool,
+  findServer,
+  isInForce,
+  isSame,
+  openTool,
+  partsOfKey,
+} from './rows.ts';
+import { type OfferedTool, RESOURCES, isSummary } from './tools.ts';
+
+const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+const wrong = (why: string): never => {
+  throw new XinuError('invalid_argument', why);
+};
+const changed = (why: string): never => {
+  throw new XinuError('conflict', why);
+};
+
+/** In `wire`. `after`: once the owner has signed something of these servers. */
+export function registerSettings(o: {
+  after: (t: Tx, servers: { server: string; tools: boolean }[], deviceId: string) => void;
+}): void {
+  onPolicyChange(
+    'thing_setting',
+    {
+      check,
+      words,
+      after(t, items, deviceId) {
+        const servers = new Map<string, boolean>();
+        for (const { key } of items) {
+          const at = partsOfKey(key);
+          if (at !== null) servers.set(at.server, (servers.get(at.server) ?? false) || at.tool !== null);
+        }
+        o.after(
+          t,
+          [...servers].map(([server, tools]) => ({ server, tools })),
+          deviceId,
+        );
+      },
+    },
+    'mcp:',
+  );
+  // What is stored is all there is to it: whoever reads a tool looks at the item each time.
+  onPolicyConfirm('thing_setting', 'mcp:', () => undefined);
+  registerServerTools({
+    settingOf,
+    loosens(key, value) {
+      if (value === null) return false;
+      const v = value as Partial<SignedServer & SignedTool>;
+      return partsOfKey(key)?.tool === null ? v.enabled !== false : v.setting !== 'block';
+    },
+  });
+}
+
+/** Of a tool, or of what its server publishes. What is not signed exactly as it is now is for nobody. */
+function settingOf(r: Reader, name: string): Setting {
+  const at = partsOfKey(name);
+  const s = at === null ? null : findServer(r, at.server);
+  if (at === null || at.tool === null || s === null || !isInForce(r, s)) return 'block';
+  if (at.tool === RESOURCES) return s.tools?.hasResources === true ? 'allow' : 'block';
+  const open = openTool(r, s, at.tool);
+  if (open === null) return 'block';
+  const { setting = 'allow' } = open.signed;
+  // It may be another account since, so what was let go for the one before is asked about (rule 32).
+  const isOther = s.toolsBinding !== undefined && s.toolsBinding !== s.account.binding;
+  return setting === 'allow' && open.signed.setting !== undefined && isOther ? 'always_ask' : setting;
+}
+
+const SERVER_FIELDS = new Set(['digest', 'issuer', 'resource', 'enabled', 'localSummary']);
+const TOOL_FIELDS = new Set([
+  ...['toolDigest', 'localSummary', 'description', 'effect', 'setting', 'readsPrivate'],
+]);
+
+/** An item stands for what is there now. The app can change the words of ours, the effect, the setting and the bots. */
+function check(t: Tx, { key, value }: ChangedItem, all: readonly ChangedItem[]): void {
+  const at = partsOfKey(key) ?? wrong('this names no connector');
+  // To take something away is always possible, also when the server is gone.
+  if (value === null) return;
+  if (!isObject(value)) return wrong('this says nothing of a connector');
+  const s = findServer(t, at.server) ?? changed('this connector is gone');
+  if (s.account.state === 'removing') changed('this connector is being removed');
+  if (at.tool === null) {
+    if (Object.keys(value).some((k) => !SERVER_FIELDS.has(k))) wrong('this field is unknown');
+    if (typeof value['enabled'] !== 'boolean') wrong('a connector is on or off');
+    if (!isSummary(value['localSummary'])) wrong('its line has letters, digits and spaces, at most 100');
+    if (!isSame(s, value as unknown as SignedServer)) changed('the connector is not what it was any more');
+    return;
+  }
+  if (Object.keys(value).some((k) => !TOOL_FIELDS.has(k))) wrong('this field is unknown');
+  const { toolDigest, localSummary, description, effect, setting, readsPrivate } = value;
+  if (!isSummary(localSummary)) wrong('the line of a tool has letters, digits and spaces, at most 100');
+  if (effect !== undefined && effect !== 'read' && effect !== 'external_effect')
+    wrong('a tool reads, or it does something outside');
+  if (setting !== undefined && setting !== 'allow' && setting !== 'always_ask' && setting !== 'block')
+    wrong('a setting is allow, always_ask or block');
+  if (typeof readsPrivate !== 'boolean') wrong('it says whether the tool reads something private');
+  const offered = s.tools?.list.find((x) => x.name === at.tool);
+  if (offered === undefined || offered.digest !== toolDigest)
+    return changed('this tool is not what it was any more');
+  if (description !== offered.description && description !== ownWords(s, offered))
+    wrong('these are not the words of the tool');
+  const server = all.find((i) => i.key === `mcp:${at.server}`)?.value;
+  const isOn = isObject(server) ? server['enabled'] === true : server === undefined && isInForce(t, s);
+  if (!isOn) changed('the connector itself is signed first');
+}
+/** Of a service of our own list: what we wrote of exactly this tool. */
+const ownWords = (s: Server, tool: OfferedTool): string | undefined =>
+  s.entry?.tools.find((x) => x.name === tool.name && x.toolDigest === tool.digest)?.description;
+
+/** What the owner signs beside the values themselves. */
+function words(r: Reader, { key, value }: ChangedItem): string[] {
+  const at = partsOfKey(key);
+  const s = at === null ? null : findServer(r, at.server);
+  if (at === null || s === null || value === null) return [];
+  if (at.tool === null)
+    return s.definition.kind === 'local' ? localWords(r, s.definition) : remoteWords(s, s.definition);
+  const tool = s.tools?.list.find((x) => x.name === at.tool);
+  return tool === undefined ? [] : toolWords(tool);
+}
+const list = (all: readonly string[], none: string): string => (all.length === 0 ? none : all.join(', '));
+
+function localWords(r: Reader, d: LocalServer): string[] {
+  const place = ({ folderId, relPath }: Place): string => {
+    const row = r.prepare('SELECT label FROM folders WHERE id = ?').get([folderId]);
+    return `${row === undefined ? 'a folder that is gone' : String(row['label'])}/${relPath}`;
+  };
+  return [
+    `Runs on this Mac: ${[d.command, ...d.args].map((w) => (/^[\w./:=@-]+$/.test(w) ? w : JSON.stringify(w))).join(' ')}`,
+    `Copied from: ${place(d.folder)}`,
+    `Network: ${list(d.networkHosts, 'none')}`,
+    ...(d.readPaths.length === 0 ? [] : [`Reads: ${d.readPaths.map(place).join(', ')}`]),
+    ...(d.writePaths.length === 0 ? [] : [`Writes: ${d.writePaths.map(place).join(', ')}`]),
+    ...pairs('Set', d.env),
+    ...(d.envSecretKeys.length === 0 ? [] : [`Gets these secrets of its own: ${d.envSecretKeys.join(', ')}`]),
+  ];
+}
+function remoteWords(s: Server, d: RemoteServer): string[] {
+  return [
+    `Address: ${d.url}`,
+    s.signIn === undefined ? 'Sign-in: none' : `Sign-in at: ${s.signIn.issuer}`,
+    ...(s.signIn === undefined ? [] : [`Asks there for: ${list(s.signIn.scopes, 'nothing by name')}`]),
+    ...pairs('Header', d.headers),
+    ...(d.headerSecretKeys.length === 0 ? [] : [`Gets your key as: ${d.headerSecretKeys.join(', ')}`]),
+  ];
+}
+const pairs = (what: string, all: Record<string, string>): string[] =>
+  Object.entries(all).map(([k, v]) => `${what}: ${k} = ${JSON.stringify(v)}`);
+
+const CLAIMS = {
+  read_only: 'it only reads',
+  destructive: 'it can destroy something',
+  idempotent: 'twice is the same as once',
+  closed_world: 'it stays inside the service',
+};
+export function toolWords(tool: OfferedTool): string[] {
+  const fields = isObject(tool.schema['properties']) ? tool.schema['properties'] : {};
+  const required = Array.isArray(tool.schema['required']) ? tool.schema['required'] : [];
+  const shape = (v: Json): string => {
+    const type = isObject(v) ? v['type'] : undefined;
+    const all = (Array.isArray(type) ? type : [type]).filter((x) => typeof x === 'string');
+    return all.length === 0 ? 'anything' : all.join(' or ');
+  };
+  const takes = Object.entries(fields).map(
+    ([name, v]) => `${name}${required.includes(name) ? '' : '?'} (${shape(v)})`,
+  );
+  return [
+    `Takes: ${list(takes, 'nothing')}`,
+    ...(tool.claims === undefined
+      ? []
+      : [`It says of itself: ${tool.claims.map((c) => CLAIMS[c]).join(', ')}`]),
+  ];
+}

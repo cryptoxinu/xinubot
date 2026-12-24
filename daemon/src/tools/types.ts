@@ -107,7 +107,9 @@ export interface ToolContext {
 }
 
 export type ToolWait =
-  | { needs: Exclude<Needs, 'draft_review'>; expiresAt: number }
+  | { needs: Exclude<Needs, 'draft_review' | 'sign_in'>; expiresAt: number }
+  /** With an account the run goes on when that works again, whichever card or device brought it back. */
+  | { needs: 'sign_in'; accountId?: string; expiresAt: number }
   | { needs: 'draft_review'; draftId: string; expiresAt: number };
 
 export interface ToolResult {

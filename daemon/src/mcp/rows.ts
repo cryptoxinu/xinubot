@@ -1,0 +1,153 @@
+import type { Json, JsonObject } from '@xinu/proto';
+import { accountOf, changeRow, findRow, stateOf } from '../connections/rows.ts';
+import type { Account } from '../connections/types.ts';
+import type { Reader } from '../engine/rows.ts';
+import type { Clock } from '../ports.ts';
+import { signedItem } from '../policy/signed-items.ts';
+import type { Row, Tx } from '../store/index.ts';
+import type { Definition } from './config.ts';
+import type { SignInFacts } from './discovery.ts';
+import type { Known } from './entry.ts';
+import type { LeftOut, OfferedTool } from './tools.ts';
+
+/** The tools as the server offered them last. */
+export interface ToolsNow {
+  at: number;
+  /** How long the server says that its list holds. */
+  ttlMs: number | null;
+  list: OfferedTool[];
+  leftOut: LeftOut[];
+  /** It publishes something that can be read. */
+  hasResources: boolean;
+}
+/** What `accounts.config` holds of a server beside `connection`. No secret is in it. */
+export interface ServerConfig {
+  server: string;
+  definition: Definition;
+  /** Of the pinned copy with the definition; for a remote server of the definition alone. */
+  digest: string;
+  signIn?: SignInFacts;
+  /** The names of the values that the owner types into the secure form. */
+  asks?: string[];
+  tools?: ToolsNow;
+  /** The binding under which the owner signed the tools. */
+  toolsBinding?: number;
+  /** What our own list says of this service, as it was when the owner chose it (L36b). */
+  entry?: Known;
+}
+export interface Server extends ServerConfig {
+  account: Account;
+  id: string;
+  space: string;
+  /** What the owner calls it. */
+  label: string;
+}
+
+const KIND = 'mcp';
+const PREFIX = 'mcp:';
+export const keyOf = (server: string, tool?: string): string =>
+  tool === undefined ? `${PREFIX}${server}` : `${PREFIX}${server}:${tool}`;
+/** Server and tool of `mcp:<server>` or `mcp:<server>:<tool>`; null for anything else. */
+export function partsOfKey(key: string): { server: string; tool: string | null } | null {
+  const [, server, tool] = /^mcp:([a-z0-9][a-z0-9-]{0,63})(?::([A-Za-z0-9_.-]{1,128}))?$/.exec(key) ?? [];
+  return server === undefined ? null : { server, tool: tool ?? null };
+}
+
+export function serverOf(a: Account): Server | null {
+  const { server, definition, digest } = a.config;
+  if (a.kind !== KIND || typeof server !== 'string' || typeof definition !== 'object') return null;
+  if (typeof digest !== 'string') return null;
+  const config = a.config as unknown as ServerConfig;
+  return { ...config, account: a, id: a.id, space: a.space, label: a.label };
+}
+
+/** The config of each row as it was read last: a long list of tools would else be read again for every one of them. */
+const read = new Map<string, { text: string; config: JsonObject }>();
+const KEPT = 100;
+function serverIn(row: Row): Server | null {
+  const [id, text] = [String(row['id']), String(row['config'])];
+  return serverOf(
+    accountOf(row, () => {
+      const known = read.get(id);
+      if (known?.text === text) return known.config;
+      const config = JSON.parse(text) as JsonObject;
+      const [oldest] = read.keys();
+      if (read.size >= KEPT && oldest !== undefined) read.delete(oldest);
+      read.set(id, { text, config });
+      return config;
+    }),
+  );
+}
+/** Every server that has a row, also one that is paused or not connected yet. */
+export const allServers = (r: Reader, space?: string): Server[] =>
+  r
+    .prepare(`SELECT * FROM accounts WHERE kind = '${KIND}' AND (? IS NULL OR space = ?) ORDER BY id`)
+    .all([space ?? null, space ?? null])
+    .flatMap((x) => serverIn(x) ?? []);
+export function findServer(r: Reader, server: string): Server | null {
+  const row = r
+    .prepare(`SELECT * FROM accounts WHERE kind = '${KIND}' AND json_extract(config, '$.server') = ?`)
+    .get([server]);
+  return row === undefined ? null : serverIn(row);
+}
+export const serverById = (r: Reader, accountId: string): Server | null => {
+  const a = findRow(r, accountId);
+  return a === null ? null : serverOf(a);
+};
+
+/** The one way in which this lane writes into a row. What the rest of the row says stays. */
+export function changeServer(t: Tx, clock: Clock, accountId: string, p: Partial<ServerConfig>): void {
+  changeRow(t, clock, accountId, { config: p as unknown as JsonObject });
+}
+
+// -- What the owner has signed
+
+export interface SignedServer {
+  digest: string;
+  issuer?: string;
+  resource?: string;
+  enabled: boolean;
+  localSummary: string;
+}
+export interface SignedTool {
+  toolDigest: string;
+  localSummary: string;
+  description: string;
+  effect?: 'read' | 'external_effect';
+  setting?: 'allow' | 'always_ask' | 'block';
+  readsPrivate: boolean;
+}
+export const signedServer = (r: Reader, server: string): SignedServer | null =>
+  (signedItem(r, 'thing_setting', keyOf(server)) as SignedServer | undefined) ?? null;
+export const signedTool = (r: Reader, server: string, tool: string): SignedTool | null =>
+  (signedItem(r, 'thing_setting', keyOf(server, tool)) as SignedTool | undefined) ?? null;
+
+/** What the first signature is about, as the row says it now. */
+export const factsOf = (s: Server): Pick<SignedServer, 'digest' | 'issuer' | 'resource'> => ({
+  digest: s.digest,
+  ...(s.signIn === undefined ? {} : { issuer: s.signIn.issuer, resource: s.signIn.resource }),
+});
+export function isSame(s: Server, i: Pick<SignedServer, 'digest' | 'issuer' | 'resource'>): boolean {
+  const now = factsOf(s);
+  return now.digest === i.digest && now.issuer === i.issuer && now.resource === i.resource;
+}
+/** Whether the owner has signed exactly this server, and has not switched it off. */
+export function isInForce(r: Reader, s: Server): boolean {
+  const i = signedServer(r, s.server);
+  return i?.enabled === true && isSame(s, i);
+}
+export const isConnected = (s: Server): boolean => s.account.state === 'ok' && stateOf(s.account).inForce > 0;
+
+/** A tool that a bot can find: signed as the server offers it now, and not blocked. */
+export interface OpenTool {
+  offered: OfferedTool;
+  signed: SignedTool;
+}
+export function openTool(r: Reader, s: Server, name: string): OpenTool | null {
+  const offered = s.tools?.list.find((x) => x.name === name);
+  const signed = offered === undefined ? null : signedTool(r, s.server, name);
+  if (offered === undefined || signed?.toolDigest !== offered.digest || signed.setting === 'block')
+    return null;
+  return { offered, signed };
+}
+export const jsonOf = (v: SignedServer | SignedTool): Json => v as unknown as Json;
