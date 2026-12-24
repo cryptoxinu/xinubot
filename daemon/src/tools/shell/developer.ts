@@ -29,6 +29,10 @@ export function developerTools(places: readonly string[] = PLACES): string | nul
   );
 }
 
+/** What a script can be written in besides bash, for the model. Python comes with the tools of Apple; the rest is there. */
+export const interpreters = (developer: string | null): string =>
+  ['node', ...(developer === null ? [] : ['python3']), 'perl'].join(', ');
+
 /** The whole environment of a job (rule 22). Nothing of the daemon's own is in it. */
 export function jobEnvironment(home: string, developer: string | null): Record<string, string> {
   const folders = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];

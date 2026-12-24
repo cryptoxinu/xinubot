@@ -8,7 +8,7 @@ import { type FileParts, bytes, facts, joined, labelsOutside, provably } from '.
 import { NONE } from '../labels.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 import { classify } from './classify.ts';
-import { jobEnvironment } from './developer.ts';
+import { interpreters, jobEnvironment } from './developer.ts';
 import { takeOutput } from './output.ts';
 import type { ShellParser } from './parse.ts';
 import { type JobPlan, type RunArgs, planJob } from './plan.ts';
@@ -137,8 +137,7 @@ export function shellTool(p: ShellParts): Tool {
 
   return {
     name: 'shell',
-    description:
-      'Run a bash command. It reads and writes your workspace, reads the `folders` you name by id, and has no network.',
+    description: `Run a bash command (with ${interpreters(p.developer)}). It reads and writes your workspace, reads \`folders\` named by id, and has no network.`,
     load: 'always',
     operations: {
       run: {

@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { createWriteStream, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { readdir, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -9,6 +9,7 @@ import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import { type Proc, endExactly, processes, startOf } from './processes.ts';
 import { type Reach, profile } from './profile.ts';
+import type { Runtime } from './runtime.ts';
 import { SUPERVISOR } from './supervisor.ts';
 
 export interface Limits {
@@ -74,13 +75,16 @@ export class MacSandbox implements SandboxRunner {
   readonly #clock: Clock;
   readonly #log: Logger;
   readonly #developer: string | null;
+  readonly #runtime: Runtime | null;
   readonly #running = new Set<{ stop: () => void; ended: Promise<unknown> }>();
   #holds = false;
 
-  constructor(o: { clock: Clock; log: Logger; developer: string | null }) {
+  /** `runtime`: what a job gets as `node`. */
+  constructor(o: Parts) {
     this.#clock = o.clock;
     this.#log = o.log;
     this.#developer = o.developer;
+    this.#runtime = o.runtime;
   }
 
   available(): Promise<boolean> {
@@ -100,7 +104,7 @@ export class MacSandbox implements SandboxRunner {
   async start(job: Job, signal: AbortSignal): Promise<JobResult> {
     if (process.platform !== 'darwin' || !existsSync(SANDBOX)) throw unavailable();
     const stop = new AbortController();
-    const parts = { clock: this.#clock, log: this.#log, developer: this.#developer };
+    const parts = { clock: this.#clock, log: this.#log, developer: this.#developer, runtime: this.#runtime };
     const run = new RunningJob(job, parts).run(AbortSignal.any([signal, stop.signal]));
     const mine = { stop: () => stop.abort(), ended: run.catch(() => undefined) };
     this.#running.add(mine);
@@ -129,6 +133,7 @@ interface Parts {
   clock: Clock;
   log: Logger;
   developer: string | null;
+  runtime: Runtime | null;
 }
 
 /** One job from its start to the proof that nothing of it is left. */
@@ -196,16 +201,21 @@ class RunningJob {
   async #launch(over: (why: StoppedBy) => void): Promise<void> {
     const { folder, reach, commandFile, cwd, env, limits } = this.#job;
     const [rules, supervisor] = [join(folder, 'profile.sb'), join(folder, 'supervisor.sh')];
-    const seen = { ...reach, readFiles: [...reach.readFiles, supervisor, commandFile] };
+    const { developer, runtime } = this.#p;
+    // The job cannot change this folder, so the name leads where it should.
+    const node = join(folder, 'node');
+    if (runtime !== null) symlinkSync(runtime.program, node);
+    const seen = { ...reach, readFiles: [...reach.readFiles, supervisor, commandFile, node] };
     // Paths can name what is private, so they stand in this file and not among the arguments (S2).
-    writeFileSync(rules, profile(seen, this.#p.developer), { mode: 0o600 });
+    writeFileSync(rules, profile(seen, developer, runtime), { mode: 0o600 });
     writeFileSync(supervisor, SUPERVISOR, { mode: 0o600 });
     // The system counts all processes of this account, not those of the job.
     const most = (await processes()).length + limits.processes;
     const blocks = Math.ceil(limits.writtenBytes / BLOCK);
     const args = ['-f', rules, BASH, '--noprofile', '--norc', supervisor, commandFile];
     const child = spawn(SANDBOX, [...args, String(blocks), String(most)], {
-      ...{ cwd, env, detached: true },
+      ...{ cwd, detached: true },
+      env: runtime === null ? env : { ...env, PATH: `${env['PATH'] ?? ''}:${folder}` },
       stdio: ['ignore', 'pipe', 'ignore', 'pipe', 'pipe'],
     });
     this.#child = child;

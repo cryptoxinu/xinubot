@@ -9,6 +9,7 @@ import type { FileParts } from '../files/parts.ts';
 import { canary } from './canary.ts';
 import { developerTools } from './developer.ts';
 import { type ShellParser, shellParser } from './parse.ts';
+import { ownRuntime } from './runtime.ts';
 import { MacSandbox, type SandboxRunner, endLeftovers } from './runner.ts';
 import { commandSubjects, shellTool } from './tool.ts';
 
@@ -35,7 +36,7 @@ export function coreShellModule(o: { folder: string; canary?: Canary }): DaemonM
     core: false,
     requires: ['toolRegistry', 'fileParts'],
     wire(h) {
-      const mac = new MacSandbox({ clock: h.clock, log: h.log, developer });
+      const mac = new MacSandbox({ clock: h.clock, log: h.log, developer, runtime: ownRuntime() });
       sandbox = mac;
       h.provide('sandbox', mac);
       let parts: FileParts | null = null;

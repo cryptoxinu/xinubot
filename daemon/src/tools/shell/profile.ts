@@ -1,4 +1,5 @@
 import { sensitivePatterns } from '../paths/sensitive.ts';
+import type { Runtime } from './runtime.ts';
 
 /** What one job may touch. Every path is a real one. */
 export interface Reach {
@@ -38,12 +39,14 @@ const rule = (says: string, filters: string): string => (filters === '' ? '' : `
  * The macOS sandbox of one job (rule 19). It denies by default, the last rule that fits wins, and every process that
  * the job starts is in it for good. No network, no service, no other process: only what is listed.
  */
-export function profile(r: Reach, developer: string | null): string {
+export function profile(r: Reach, developer: string | null, runtime: Runtime | null = null): string {
   const tools = developer === null ? [] : [developer];
   const sensitive = sensitivePatterns()
     .map((p) => `(regex #"${p}")`)
     .join('\n  ');
   const reading = [...r.readRoots, ...r.writeRoots];
+  const program = runtime === null ? [] : [runtime.program];
+  const libraries = runtime?.libraries ?? [];
   return [
     '(version 1)',
     '(deny default)',
@@ -62,14 +65,14 @@ export function profile(r: Reach, developer: string | null): string {
     '(allow file-read* file-write-data (subpath "/dev/fd"))',
     rule(
       'allow file-read-metadata',
-      each('path-ancestors', [...reading, ...r.readFiles, ...SETTINGS, ...tools]),
+      each('path-ancestors', [...reading, ...r.readFiles, ...SETTINGS, ...tools, ...program, ...libraries]),
     ),
     // The links by which the system folders are known.
     '(allow file-read-metadata (literal "/etc") (literal "/tmp") (literal "/var"))',
     '',
     rule(
       'allow file-read*',
-      [each('literal', r.readFiles), each('subpath', reading)].filter(Boolean).join(' '),
+      [each('literal', r.readFiles), each('subpath', [...reading, ...libraries])].filter(Boolean).join(' '),
     ),
     rule('allow file-write*', each('subpath', r.writeRoots)),
     // A file that is locked, belongs to another list of rights or is a device could not be cleared away.
@@ -80,6 +83,8 @@ export function profile(r: Reach, developer: string | null): string {
     rule('deny file-read* file-link', each('literal', r.noRead)),
     '',
     `(deny file-read* file-write* file-link process-exec\n  ${sensitive})`,
+    // The runtime that ships lies in our own app, which is on that list. This one file is open, and nothing beside it.
+    rule('allow file-read* process-exec', each('literal', program)),
     // A process that leaves the group of its job would be harder to find at the end.
     '(deny syscall-unix (syscall-number SYS_setsid) (syscall-number SYS_setpgid))',
     '',
