@@ -1,0 +1,35 @@
+import Foundation
+import XinuProtocol
+import XinuStore
+
+public protocol Outbox: Sendable {
+  /// Kept on this device first, then sent. Returns the `clientOpId`.
+  @discardableResult
+  func enqueue(_ mutation: Mutation) async throws -> UUID
+  func observe() -> AsyncStream<[OutboxItem]>
+  /// "Send again", and the tap on an item from before a restore.
+  func resend(_ id: String) async throws
+  func discard(_ id: String) async throws
+}
+
+struct StoreOutbox: Outbox {
+  let store: Store
+  let engine: SyncEngine
+  let now: @Sendable () -> Date
+
+  func enqueue(_ mutation: Mutation) async throws -> UUID {
+    let id = UUID()
+    try await store.enqueue(mutation, id: id, at: now().millis)
+    Task { await engine.flush() }
+    return id
+  }
+
+  func observe() -> AsyncStream<[OutboxItem]> { store.observeOutbox() }
+
+  func resend(_ id: String) async throws {
+    try await store.resend(id, at: now().millis)
+    Task { await engine.flush() }
+  }
+
+  func discard(_ id: String) async throws { try await store.discard(id) }
+}

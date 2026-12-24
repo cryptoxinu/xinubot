@@ -1,0 +1,153 @@
+#if DEBUG
+  import Foundation
+  import Synchronization
+  import XinuCards
+  import XinuFeatures
+  import XinuPlatform
+  import XinuProtocol
+  import XinuSecurity
+  import XinuSigning
+  import XinuSync
+
+  /// The app on a daemon in its own process, with invented bots and talks. For the simulator, the UI tests and the
+  /// screenshots.
+  @MainActor
+  public final class Demo {
+    /// What the app starts with.
+    public enum Scenario: Equatable, Sendable {
+      case talks
+      case empty
+      case unpaired
+      /// One thread with the first sample of a kind, or with all of them, the hostile ones included.
+      case card(CardKind)
+      case cards(CardKind)
+
+      /// Nil when nobody asked for the demo.
+      public init?(_ name: String) {
+        switch name {
+        case "talks": self = .talks
+        case "empty": self = .empty
+        case "unpaired": self = .unpaired
+        case _ where name.hasPrefix("card."):
+          self = .card(CardKind(rawValue: String(name.dropFirst(5))))
+        case _ where name.hasPrefix("cards."):
+          self = .cards(CardKind(rawValue: String(name.dropFirst(6))))
+        default: return nil
+        }
+      }
+    }
+
+    /// What goes wrong from the start, by the names that a UI test puts into the environment.
+    public struct Trouble: OptionSet, Sendable {
+      public let rawValue: Int
+      public init(rawValue: Int) { self.rawValue = rawValue }
+      /// The person at the Mac says no to the six digits, or nothing.
+      public static let macSaysNo = Trouble(rawValue: 1)
+      public static let macIsSilent = Trouble(rawValue: 2)
+      /// Another program answers in place of the daemon.
+      public static let impostor = Trouble(rawValue: 4)
+      public static let noInternet = Trouble(rawValue: 8)
+      /// The first answers get lost after the daemon did what was asked.
+      public static let lostAnswers = Trouble(rawValue: 16)
+      /// The enrolled face changed.
+      public static let otherFace = Trouble(rawValue: 32)
+      /// The code on the Mac has been used, or its time is over.
+      public static let oldCode = Trouble(rawValue: 64)
+      /// What an earlier pairing left goes only at the second try.
+      public static let stuckData = Trouble(rawValue: 128)
+      /// There is internet, and no way to the Mac.
+      public static let noWay = Trouble(rawValue: 256)
+
+      private static let names: [String: Trouble] = [
+        "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
+        "no-internet": .noInternet, "no-way": .noWay, "lost-answers": .lostAnswers,
+        "other-face": .otherFace,
+        "old-code": .oldCode, "stuck-data": .stuckData,
+      ]
+
+      public init(_ text: String) {
+        self = text.split(separator: ",").reduce(into: []) {
+          $0.formUnion(Self.names[String($1)] ?? [])
+        }
+      }
+    }
+
+    public let daemon: FakeDaemon
+    /// Only its code is ever seen.
+    public let otherMac = FakeDaemon(host: "other.example.net")
+    public let client: Client
+    public let vault: SoftwareVault
+    let identities = MemoryIdentityStore()
+    public let notifier = TestNotifier()
+    public let links = TestLinks()
+    private static let device = "dev_01JZ0000000000000000000001"
+
+    public init(
+      _ scenario: Scenario = .talks, trouble: Trouble = [],
+      session: any SessionGuard = TestSession(),
+      mirror: any MirrorVault = MemoryVault(), biometry: Biometry = .faceID,
+      pace: Duration = .milliseconds(60), clock: any Clock<Duration> = ContinuousClock()
+    ) async throws {
+      let daemon = FakeDaemon()
+      self.daemon = daemon
+      vault = SoftwareVault(biometry: biometry)
+      if scenario != .unpaired {
+        let keys = KeyRef(with: daemon.publicKey)
+        let signer = vault.makeDeviceKey(keys)
+        let approval = try vault.makeApprovalKey(keys)
+        await daemon.enrol(Self.device, signPub: signer.publicKey, approvePub: approval.publicKey)
+        identities.save(
+          .paired(
+            Identity(
+              host: "mac.example.net", daemonPub: daemon.publicKey, deviceId: Self.device, epoch: 1,
+              keys: keys)))
+      }
+      client = Client(
+        platform: Platform(
+          keys: vault,
+          mirror: trouble.contains(.stuckData) ? StuckVault(inner: mirror) : mirror,
+          notifier: notifier, links: links, session: session),
+        identities: identities, transport: { _ in daemon.transport }, clock: clock)
+      switch scenario {
+      case .empty: await daemon.turn { $0.bots = [] }
+      case .talks, .unpaired: await DemoTalks(daemon).fill()
+      case .card(let kind): await DemoTalks(daemon).show(kind, all: false)
+      case .cards(let kind): await DemoTalks(daemon).show(kind, all: true)
+      }
+      if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
+      let answers = DemoAnswers(pace: pace)
+      await daemon.turn { daemon in
+        daemon.script = { await answers.answer($0, $1, $2) }
+        daemon.macSaysYes =
+          trouble.contains(.macSaysNo) ? false : trouble.contains(.macIsSilent) ? nil : true
+        daemon.impostor = trouble.contains(.impostor)
+        daemon.unreachable =
+          trouble.contains(.noInternet)
+          ? .noInternet : trouble.contains(.noWay) ? .hostSilent : nil
+        if trouble.contains(.oldCode) {
+          daemon.refusals["/pair"] = ErrorBody(
+            code: .notFound, message: "no such code", retryable: false)
+        }
+        daemon.lostRoutes = trouble.contains(.lostAnswers) ? ["/decision": 2, "/messages": 2] : [:]
+      }
+    }
+  }
+
+  /// Fails to remove its folder once.
+  private final class StuckVault: MirrorVault {
+    private let inner: any MirrorVault
+    private let tries = Mutex(0)
+    init(inner: any MirrorVault) { self.inner = inner }
+    var persistent: Bool { inner.persistent }
+    func open(_ pairing: PairingId) throws -> StoreLocation { try inner.open(pairing) }
+    func lock() { inner.lock() }
+    func destroy() throws {
+      let isFirst = tries.withLock {
+        $0 += 1
+        return $0 == 1
+      }
+      if isFirst { throw CocoaError(.fileWriteNoPermission) }
+      try inner.destroy()
+    }
+  }
+#endif

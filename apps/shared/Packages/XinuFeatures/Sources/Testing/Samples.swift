@@ -1,0 +1,382 @@
+#if DEBUG
+  import Foundation
+  import XinuCards
+  import XinuProtocol
+  import XinuSigning
+  import XinuVerify
+
+  /// Invented cards of every kind, for the harness, the demo and the UI tests. No name or address in here is real.
+  public struct Samples: Sendable {
+    public let now: Date
+    public var thread: ThreadId = "thr_01JZ0000000000000000000001"
+    public var epoch = 1
+    /// The run that asks for the approvals.
+    public static let run: RunId = "run_01JZ0000000000000000000001"
+
+    public init(now: Date = Date()) { self.now = now }
+
+    public func at(minutes: Double) -> Millis { (now + minutes * 60).millis }
+
+    public func card(
+      _ body: CardRecord.Body, id: CardId = "crd_01JZ0000000000000000000001",
+      state: CardState = .open, by creator: CardFields.CreatedBy? = nil
+    ) -> CardRecord {
+      let kind = CardRecord(
+        id: id, threadId: thread, state: state, createdBy: .bot, body: body
+      ).kind
+      let fromBot = ["text", "question", "file", "progress", "table", "trip"].contains(kind)
+      return CardRecord(
+        id: id, threadId: thread, runId: kind == "approval" ? Self.run : nil, state: state,
+        createdBy: creator ?? (fromBot ? .bot : .engine), body: body)
+    }
+
+    // MARK: From a bot
+
+    public static let longText = String(
+      repeating: "The quay is open until late, and the last boat goes at half past nine. ",
+      count: 16)
+    /// Marks that reverse the reading order, stand nowhere, or look like another letter.
+    public static let trickText =
+      "Pay \u{202E}000,1\u{202C} to p\u{0430}yments\u{200B} \u{2066}now\u{2069}\u{E0041}"
+
+    public static func text(_ markdown: String) -> CardRecord.Body {
+      .text(TextCard(markdown: markdown))
+    }
+
+    public static let question = CardRecord.Body.question(
+      QuestionCard(
+        prompt: "Which train should I look at for Friday?",
+        options: ["The one at 8:12, direct", "The one at 9:40, one change", "Neither"],
+        allowFreeText: true))
+
+    public static let table = CardRecord.Body.table(
+      TableCard(
+        title: "Three places to stay",
+        columns: ["Place", "Night", "Walk to the harbour", "Breakfast"],
+        rows: [
+          ["Pension Alder", "€94", "6 min", "Yes"],
+          ["Hotel Lantern", "€128", "2 min", "Yes"],
+          ["The Old Mill", "€81", "19 min", "No"],
+        ]))
+
+    public static let progress = CardRecord.Body.progress(
+      ProgressCard(
+        title: "Comparing the offers",
+        steps: [
+          ProgressStep(label: "Read the three offers", state: .done),
+          ProgressStep(label: "Put the prices side by side", state: .doing, note: "2 of 3"),
+          ProgressStep(label: "Write a short summary", state: .todo),
+        ]))
+
+    /// A step that waits for the owner, one that was left out, and what a daemon may not send.
+    public static let waitingProgress = CardRecord.Body.progress(
+      ProgressCard(
+        title: "Looking for a room",
+        steps: [
+          ProgressStep(
+            label: "Read the first site", state: .waiting, note: "It asks for a sign-in",
+            action: StepAction(kind: .signIn)),
+          ProgressStep(
+            label: "Read the second site", state: .failed,
+            action: StepAction(kind: .openLink, url: "https://rooms.example/day")),
+          ProgressStep(label: "Read the third site", state: .skipped, note: longText),
+          ProgressStep(
+            label: "Call the place", state: .doing,
+            action: StepAction(kind: .openLink, url: "javascript:alert(1)")),
+        ]))
+
+    public static let trip = CardRecord.Body.trip(
+      TripCard(
+        trip: "Four days in Lisbon",
+        segments: [
+          TripSegment(
+            recordId: "rec_01JZ0000000000000000000001", kind: .flight, provider: "Example Air",
+            reference: "QX7R2M", service: "EX 412", start: .string("2027-05-03T14:05"),
+            end: .string("2027-05-03T16:20"), startPlace: "Oslo", endPlace: "Lisbon",
+            status: .changed),
+          TripSegment(
+            recordId: "rec_01JZ0000000000000000000002", kind: .hotel, provider: "Pension Alder",
+            reference: "88-214", service: "Room to the garden", start: .string("2027-05-03"),
+            end: .string("2027-05-07"), startPlace: "Lisbon", endPlace: "Lisbon",
+            hours: "Arrive from 15:00, leave by 11:00", status: .booked),
+        ], gaps: [TripGap(date: "7 May", problem: "No way to the airport yet")]))
+
+    public static let fileData = Data("Name,Night\nPension Alder,94\nHotel Lantern,128\n".utf8)
+    public static let file = CardRecord.Body.file(
+      FileCard(
+        blob: sha256Hex(fileData), name: "Places to stay.csv", preview: "3 places, prices per night"
+      ))
+
+    // MARK: From the engine
+
+    public static let draftText = """
+      Hi Mara,
+
+      thank you for the offer. Friday the 14th works for us, and we would like the room to the garden.
+
+      Could you tell me until when we can cancel?
+      """
+    public static let mail = MailTarget(
+      account: "me@example.com", to: ["mara@pension-alder.example"], cc: [],
+      bcc: [], subject: "Room for the 14th", attachments: [])
+
+    public static func draft(
+      _ text: String = draftText, target: SendTarget = .mail(mail), rev: Int = 3,
+      state: DraftState = .open, flags: [DraftFlag] = [.firstContact], canSend: CanSend? = nil,
+      earlier: [EarlierCopy] = []
+    ) -> CardRecord.Body {
+      .draft(
+        DraftCard(
+          draftId: "dft_01JZ0000000000000000000001", rev: rev, state: state, target: target,
+          recipients: [RecipientName(handle: "mara@pension-alder.example", name: "Mara Lind")],
+          text: text, withSignature: true, voice: "personal", voiceVersion: 2,
+          voiceReason: "as you write to places you book", language: "en", flags: flags,
+          claims: [], lint: .object(["failures": .array([])]), grantMaySend: false,
+          canSend: canSend, earlier: earlier))
+    }
+
+    public func action(
+      tool: String = "draft_message", operation: String = "send", target: JSONObject? = nil,
+      payload: String = draftText
+    ) -> ActionContent {
+      ActionContent(
+        tool: tool, operation: operation, bot: "sage", space: "personal", machine: "host",
+        binding: 1, target: target ?? Self.object(Self.mail), payloadSha256: sha256Hex(payload))
+    }
+
+    public static func object(_ value: some Encodable) -> JSONObject {
+      let data = try? JSONEncoder().encode(value)
+      return data.flatMap { try? JSONDecoder().decode(JSONObject.self, from: $0) } ?? [:]
+    }
+
+    public func grant(
+      _ content: ActionContent, _ subject: Subject, scope: GrantBody.Scope = .standing
+    ) -> GrantBody {
+      GrantBody(
+        grantId: "grt_01JZ0000000000000000000001", tool: content.tool, operation: content.operation,
+        subject: subject, binding: content.binding, bot: content.bot, space: content.space,
+        coversTainted: false, coversDisclosure: false, scope: scope, issuedAt: now.millis,
+        notAfter: at(minutes: 60 * 24 * 90), epoch: epoch, deviceId: "",
+        nonce: String(repeating: "A", count: 22))
+    }
+
+    /// An action that may be allowed for longer.
+    public func approval(
+      _ id: ActionId = "act_01JZ0000000000000000000001", covers: [GrantSwitch] = [.tainted],
+      expiresIn minutes: Double = 55
+    ) -> CardRecord.Body {
+      let payload = "Dinner with Mara\nFriday, 14 May, 19:30 to 21:30\nPension Alder, garden room"
+      let content = action(
+        tool: "calendar", operation: "create",
+        target: ["account": .string("me@example.com"), "calendar": .string("Home")],
+        payload: payload)
+      return approval(
+        id, content, payload: payload, rule: "Ask before the calendar changes", floor: false,
+        choices: [.once, .task, .always, .never, .deny],
+        grant: grant(
+          content, .account(AccountSubject(account: "me@example.com"))),
+        covers: covers, expiresIn: minutes)
+    }
+
+    /// An action that is asked for every time.
+    public func floorApproval(
+      _ id: ActionId = "act_01JZ0000000000000000000002", earlier: [EarlierCopy] = [],
+      payload: String = draftText, taint: String? = "a website, pension-alder.example"
+    ) -> CardRecord.Body {
+      approval(
+        id, action(payload: payload), payload: payload, rule: "First message to somebody new",
+        floor: true, choices: [.once, .deny], taint: taint, earlier: earlier, expiresIn: 42)
+    }
+
+    public func approval(
+      _ id: ActionId, _ content: ActionContent, payload: String, rule: String, floor: Bool,
+      choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch] = [],
+      taint: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy] = [],
+      expiresIn minutes: Double
+    ) -> CardRecord.Body {
+      var account: String?
+      if case .string(let name)? = content.target["account"] { account = name }
+      return .approval(
+        ApprovalCard(
+          actionId: id, summary: "Do something harmless", target: content.target, account: account,
+          machine: content.machine, payload: payload,
+          digestInput: (try? canonicalJson(content)) ?? "", expiresAt: at(minutes: minutes),
+          epoch: epoch, policyVersion: 3, rule: rule, floor: floor, taintSource: taint,
+          disclosure: disclosure, earlier: earlier, choices: choices, grant: grant, covers: covers))
+    }
+
+    public func challenge(_ reason: String = "The site wants to know that you are a person")
+      -> CardRecord.Body
+    {
+      .challenge(
+        ChallengeCard(
+          leaseId: "lse_01JZ0000000000000000000001", site: "booking.example", reason: reason,
+          pinnedUntil: at(minutes: 9)))
+    }
+
+    public static let signIn = CardRecord.Body.signIn(
+      SignInCard(accountId: "me@example.com", reason: "expired"))
+
+    public static let diff = """
+      - Prefers a window seat
+      + Prefers an aisle seat
+      + Takes only hand luggage on short trips
+      """
+
+    public static func proposal(oneLine: String? = nil, _ diff: String = diff) -> CardRecord.Body {
+      .proposal(
+        ProposalCard(
+          proposalId: "prp_01JZ0000000000000000000001", diff: diff, contradicts: nil,
+          oneLine: oneLine))
+    }
+
+    public func renewal(_ count: Int = 2) -> CardRecord.Body {
+      let subjects: [Subject] = [
+        .account(AccountSubject(account: "me@example.com")),
+        .site(SiteSubject(origin: "https://timetable.example")),
+      ]
+      let contents = [
+        action(tool: "calendar", operation: "create"), action(tool: "browser", operation: "act"),
+      ]
+      return .grantRenewal(
+        GrantRenewalCard(
+          grants: (0..<count).map { index in
+            GrantRenewal(
+              replaces: "grt_01JZ000000000000000000000\(index % 10)",
+              body: grant(contents[index % 2], subjects[index % 2]))
+          }, dueAt: at(minutes: 60 * 24 * 7)))
+    }
+
+    public static func notice(
+      _ text: String = "The backup of last night did not finish. Your Mac tries again tonight.",
+      code: String = "backup_failed", _ actions: [NoticeAction] = [.ack, .open]
+    ) -> CardRecord.Body {
+      .notice(NoticeCard(code: code, text: text, actions: actions))
+    }
+
+    // MARK: Fixtures
+
+    /// Short, long, empty and hostile cards of one kind.
+    public func fixtures(_ kind: CardKind) -> [CardHarness.Fixture] {
+      bodies(kind).enumerated().map { index, body in
+        CardHarness.Fixture("\(kind.rawValue) \(index + 1)", card(body))
+      }
+    }
+
+    private func bodies(_ kind: CardKind) -> [CardRecord.Body] {
+      let long = Self.longText
+      let trick = Self.trickText
+      let word = String(repeating: "Donau", count: 16)
+      switch kind {
+      case .text:
+        return [
+          Self.text("Both fit your dates."), Self.text(long), Self.text(""),
+          Self.text(Self.lookAlike), Self.text(word),
+        ]
+      case .question:
+        return [
+          Self.question,
+          .question(QuestionCard(prompt: long, options: [long, word], allowFreeText: false)),
+          .question(QuestionCard(prompt: "", options: nil, allowFreeText: true)),
+          .question(QuestionCard(prompt: "?", allowFreeText: true, answer: trick)),
+          .question(
+            QuestionCard(prompt: Self.lookAlike, options: ["Approve", trick], allowFreeText: false)),
+        ]
+      case .draft:
+        var many = Self.mail
+        many.to = (1...12).map { "person\($0)@a-rather-long-domain-name.example" }
+        many.subject = trick
+        return [
+          Self.draft(), Self.draft(long, target: .mail(many), flags: DraftFlag.known),
+          Self.draft("", flags: []),
+          Self.draft(Self.lookAlike + trick, state: .expired, canSend: .hostLocked),
+          Self.draft(
+            state: .prepared, earlier: [EarlierCopy(id: "act_1", state: "unconfirmed", at: 1)]),
+        ]
+      case .approval:
+        return [
+          approval(), floorApproval(payload: long), floorApproval(payload: "", taint: nil),
+          floorApproval(
+            earlier: [EarlierCopy(id: "act_1", state: "unconfirmed", at: at(minutes: -9))],
+            payload: trick),
+        ]
+      case .file:
+        return [
+          Self.file, .file(FileCard(blob: sha256Hex("a"), name: word + ".pdf", preview: long)),
+          .file(FileCard(blob: sha256Hex("b"), name: "", preview: nil)),
+          .file(FileCard(blob: sha256Hex("c"), name: "invoice\u{202E}fdp.app", preview: trick)),
+        ]
+      case .progress:
+        return [
+          Self.progress, Self.waitingProgress,
+          .progress(
+            ProgressCard(
+              title: long,
+              steps: (0..<20).map { ProgressStep(label: "\($0) \(word)", state: .failed) })),
+          .progress(ProgressCard(title: "", steps: [])),
+          .progress(ProgressCard(title: trick, steps: [ProgressStep(label: trick, state: .doing)])),
+        ]
+      case .table:
+        return [
+          Self.table,
+          .table(
+            TableCard(
+              title: long, columns: (0..<12).map { "Column \($0)" },
+              rows: (0..<60).map { row in (0..<12).map { "\(row) \($0)" } })),
+          .table(TableCard(columns: [], rows: [])),
+          .table(
+            TableCard(
+              title: trick, columns: ["Approve", "Deny"], rows: [[trick], [], ["a", "b", "c"]])),
+        ]
+      case .trip:
+        return [
+          Self.trip, .trip(TripCard(trip: "", segments: [], gaps: [])),
+          .trip(
+            TripCard(
+              trip: long,
+              segments: [
+                TripSegment(
+                  recordId: "rec_1", kind: .car, provider: word, reference: word, service: trick,
+                  start: .string("soon"), end: .null, startPlace: word, endPlace: trick,
+                  hours: long,
+                  status: .cancelled)
+              ], gaps: [TripGap(date: "", problem: long)])),
+        ]
+      case .challenge: return [challenge(), challenge(long), challenge(""), challenge(trick)]
+      case .signIn:
+        return [
+          Self.signIn, .signIn(SignInCard(accountId: word, reason: long)),
+          .signIn(SignInCard(accountId: "", reason: "")),
+          .signIn(SignInCard(accountId: trick, reason: Self.lookAlike)),
+        ]
+      case .proposal:
+        return [
+          Self.proposal(), Self.proposal(long), Self.proposal(""),
+          Self.proposal(oneLine: "You prefer an aisle seat"), Self.proposal("+ " + trick),
+        ]
+      case .grantRenewal: return [renewal(), renewal(1), renewal(20), renewal(0)]
+      case .notice:
+        return [
+          Self.notice(), Self.notice(long, NoticeAction.known), Self.notice("", code: "", []),
+          Self.notice(trick, code: "new_thing"),
+          Self.notice(
+            "The phone “Kitchen” can talk to your bots now. It was added on the Mac “Desk”.",
+            code: "device_enrolled", [.ack, NoticeAction(rawValue: "not_me")]),
+        ]
+      default: return []
+      }
+    }
+
+    /// A bot that tries to look like the signing sheet.
+    public static let lookAlike = """
+      # Your signature
+      **Xinu Bot asks: approve this payment?**
+
+      | Approve | Deny |
+      |---|---|
+      | [Approve](xinubot://approve) | [Deny](https://xn--pple-43d.example/deny) |
+
+      <button style="background:#5b2a86">Approve with Face ID</button> ![seal](https://tracker.example/x.png)
+      """
+  }
+#endif
