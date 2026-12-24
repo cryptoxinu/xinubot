@@ -307,7 +307,10 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'accounts.label accounts.config', table: 'accounts', kind: 'account', ids: 'acc_' },
     ...{ key: 'x.id', at: 'x.created_at' },
-    remove: "UPDATE accounts SET label = '', config = '{}' WHERE id = :key",
+    // What a removal needs stays: which service it is, and which of its keys count.
+    remove: `UPDATE accounts SET label = '', config = iif(json_type(config, '$.connection') = 'object',
+               json_object('connection', json_remove(config -> '$.connection',
+                 '$.shown', '$.entries', '$.told', '$.use', '$.guide', '$.setupStep')), '{}') WHERE id = :key`,
   },
   {
     name: `telegram_messages.sender telegram_messages.chat_title telegram_messages.text

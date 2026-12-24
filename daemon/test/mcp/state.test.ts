@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { removeRows, rowPlaces } from '../../src/memory/purge/rows.ts';
 import { fakeServer } from '../fakes/mcp-server.ts';
+import { until } from '../support/model-lab.ts';
 import { mcpStart, withTool, words } from '../support/mcp-start.ts';
 
 const reads = withTool('list_tasks', { effect: 'read' });
@@ -85,6 +87,26 @@ test('remove: nothing of a server stays, and its name can be given again', async
   assert.equal((await x.call(w, 'mcp:tasks:list_tasks')).isError, true);
   assert.equal(s.calls.length, 0);
   assert.equal(x.mcp((await x.put({ url: s.url })).id).server, 'tasks');
+});
+
+test('purge: a server whose words were purged is called no more, and its row can still be removed', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { tools: [{ name: 'list_tasks' }] });
+  const id = await x.ready(s, { change: reads });
+  const w = await x.atWork();
+  const place = rowPlaces({} as Parameters<typeof rowPlaces>[0]).find((p) => p.table === 'accounts');
+  assert.ok(place !== undefined);
+  const about = { refs: [id], tombstoneId: 'tmb_1', now: x.clock.now(), digest: (text: string) => text };
+  x.tx((t) => removeRows(t, place, about));
+  assert.doesNotMatch(JSON.stringify(x.row(id)), /list_tasks|a\.example\.com/);
+  assert.equal((await x.call(w, 'mcp:tasks:list_tasks')).isError, true);
+  assert.equal(s.calls.length, 0);
+  assert.equal((await x.list()).accounts.length, 1);
+  await x.restart();
+  const left = x.read((r) => r.prepare("SELECT key FROM policy_items WHERE key LIKE 'mcp:%'").all());
+  assert.deepEqual(left, []);
+  await x.route('DELETE /accounts/{id}', { params: { id }, body: {} });
+  await until('the row is gone', () => x.row(id)['id'] === undefined);
 });
 
 test('add: "Not now" to a server that never was there leaves nothing', async (t) => {
