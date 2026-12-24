@@ -210,6 +210,7 @@ export function lintSchema(raw: RawSchema): Problem[] {
   for (const [id, m] of Object.entries(schema.methods)) {
     if (!/^[a-z]+(\.[a-z]+)?\.[a-z_]+$/.test(id)) say('method-name', id);
     if (!['daemon', 'helper', 'node'].includes(m.from)) say('method-from', id);
+    if (typeof m.changes !== 'boolean') say('method-changes', id);
     use(m.params, `${id} params`, 'helper');
     use(m.result, `${id} result`, 'helper');
     needBounds(m.params, id, false);
@@ -240,7 +241,7 @@ function checkRoute(
 
 const SIGNED_KINDS = [
   ...['approval', 'grant', 'policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder'],
-  ...['resolve', 'device'],
+  ...['resolve', 'release', 'device'],
 ] as const;
 
 const COLUMN_TYPES = ['text', 'integer', 'real', 'json', 'flag'];

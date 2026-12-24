@@ -1,0 +1,1 @@
+cosine 0.40 share 1.01 | right item within 6: 0.914 (without 0.932) | items given 5.0 | nothing given: no-answer 0.17 (24), small talk 0.92 (12)

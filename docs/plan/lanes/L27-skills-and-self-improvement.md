@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| Phase | 5 |
-| Size | L |
-| Needs | L07, L11, L12, L19a |
-| Unblocks | L28b, L33 |
-| Branch | `lane/L27-skills-and-self-improvement` |
+| Phase | L27a: 2. L27b: 3, after L19a (R-341, R-387) |
+| Size | L27a: M. L27b: M |
+| Needs | L27a: L07, L11. L27b: L27a, L12, L19a |
+| Unblocks | L27a: L27b, L89a. L27b: L28b, L33 |
+| Branch | `lane/L27a-skills-loader`, `lane/L27b-skills-proposals` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
@@ -15,6 +15,20 @@ Bots follow written procedures called skills, load them only when needed, and pr
 owner sees each change as a diff and can undo it. The bot designer interviews the owner and creates a new bot after one
 signed approval, so scenario S9 passes from the first question to the new bot's opening message. Nobody else's words sit
 in a bot's standing prompt.
+
+What the owner says in typed or spoken words of their own is not a proposal: it is in force at once, with a quiet line
+and Undo, and lane L89 builds that on this lane's folder (R-370 to R-372). The diff card of this brief is for every
+other source of a change: text that was pasted, forwarded, attached or linked, a skill from elsewhere, and what a bot
+or the learn loop wants and nobody said.
+
+## Slices
+
+| Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
+|---|---|---|---|---|---|---|
+| L27a, the loader | 2 | L07, L11 | 1 to 11, 19 | `daemon/src/skills/` but `proposals` and `learn/`; `daemon/src/tools/skill/`; seven starter skills | `spec-conformance`, `builtin-text`, `foreign-skill-loads`, `load-runs-nothing`, `precedence`, `index-budget`, `prefix-frozen`, `digest-swap`, `foreign-words`, `skill-labels`, `script-gate` without its trial, `daemon.skills`, `starter-prefix` | the first, third and fourth rows of "Gate", and `pnpm check` |
+| L27b, proposals, the designer, the learn loop | 3 | L27a, L12, L19a | 12 to 18, 20 to 32 | the rest; the starter skill `automation-authoring` | the rest | every row of "Gate" |
+
+L27a registers the operation `skill.teach` with its schema and the answer `unsupported`; L89a supplies it (R-373).
 
 ## Read first
 Only these. Do not load the rest of the plan.
@@ -47,7 +61,8 @@ Only these. Do not load the rest of the plan.
 | Proposal queue; review screen; learning a voice from edits; sandbox and shell rules | L11 and L12; L25a; L13a; L07 |
 | Running imported code, in any skill | L31, in the container |
 | Automations: file, gate runner, approval | L19a |
-| Self-edits without asking; skills from a screen recording; a public store | not built |
+| A task taught by the owner's own words, saved at once with Undo; `task.json`, the plan of a run, learned steps; what a bot may change by itself in them; a task shown once in the view | L89 (R-370 to R-389) |
+| A public store; a self-edit of the text of a skill without asking | not built |
 
 ## Interfaces
 ### The skill folder
@@ -98,13 +113,14 @@ force after the signed `POST /policy/confirm`. L28b writes the same rows for the
 
 **Module** (R-101): `skills`, not core. Provides `skills` (`SkillLibrary`, and the list that takes a `SkillSource`);
 gives the field `skills` of `indexes` to L05 through `promptPart` in `wire`; requires `toolRegistry` (L05), `policy`
-(L06), `sandbox` (L07), `homeRepo` and `proposals` (L11) and the ports of L12 and L19a. While it is off, `skill.load`
+(L06), `sandbox` (L07), `homeRepo` and `proposals` (L11); the part of L27b also the ports of L12 and L19a. While it is off, `skill.load`
 answers `tool_failed` and the index is empty; bots still answer.
 
 ### Tools
 | Tool, operation | Parameters | Result | Effect and labels |
 |---|---|---|---|
 | `skill.load` | `name: string` | `{name, qualifiedName, body, root, files[], blockedScripts[], truncated, trusted}` | read; per_result: `untrusted` when third-party, else the skill's labels |
+| `skill.teach` | `messageIds: string[]`, `task?: string`; no other argument, and no text (R-373) | `{task, messageId}` | internal_write, free in every mode. Registered here; the handler is L89a's. Ids that are not the owner's own messages of this thread from a paired phone or Mac: `policy_blocked` |
 | `skill_admin.list` | `includeDisabled?: boolean` | `{skills: [{qualifiedName, line, enabled, digest, reason?, uses30d, lastUsedAt?}]}` | read |
 | `skill_admin.propose` | `SkillProposal` | `{proposalId}`, or `{dropped: string}` in the learn loop | internal_write |
 
@@ -127,13 +143,14 @@ A proposal is a `proposals` row with `kind = skill`, `target = <scope>:<name>`, 
 | L11, hook `onBotCreated` | the handler of rule 30 |
 
 ### Starter skills (`recipes/skills/`, origin `builtin`)
-They ship with the starter bots, written from scratch. Each body is at most 1,500 tokens, each description at most 110
+They ship with the starter bots, written from scratch. Seven come with L27a; `automation-authoring` comes with L27b,
+since it rests on L19a. Each body is at most 1,500 tokens, each description at most 110
 characters, no scripts.
 
 | Skill | What it must teach |
 |---|---|
-| `skill-authoring` | When a repeated task deserves a skill and when it does not; a description that says what and when; a short body with detail in sibling files; one worked example; improving a skill before adding a near copy |
-| `automation-authoring` | From a wish to a trigger, a gate script, a delivery, a budget, a priority and an end date. Plain code for the check, a model only for judgement. Read one real page or event first, so that `schedule.test_gate` has something recorded: a test has no network in any mode. Then ask the owner to turn it on |
+| `skill-authoring` | That the owner's own words are saved by `skill.teach` with the ids of their messages and nothing else; for every other source, when a repeated task deserves a skill and when it does not; a description that says what and when; a short body with detail in sibling files; one worked example; improving a skill before adding a near copy |
+| `automation-authoring` | Worked examples on top of `schedule.guide`, which ships with L19a and holds the order itself (R-166). From a wish to a trigger, a gate script, a delivery, a budget, a priority and an end date. Plain code for the check, a model only for judgement. Read one real page or event first, so that `schedule.test_gate` has something recorded: a test has no network in any mode. Then ask the owner to turn it on |
 | `adding-a-connector` | What a connection is. Name the service as Connections lists it, say whether it needs setup once and what the owner will sign; only for a service that is not listed, find the vendor's own address. The bot cannot add, sign in, resume or change one, and points to the Connections screen in either app |
 | `sign-in-and-secrets` | Use `sign_in(account)` only. Never ask for a password, token or code in chat. If one is pasted, say so and point to the secure form. A service account is signed in to in Connections; use its own sentence for each failure (L36a) |
 | `designing-a-bot` | Rules 23 to 28: up to six questions, look for an existing bot first, one narrow job, least tools, clear "never" lines, a short `SOUL.md`, three sample answers, corrections, one `create` call |
@@ -164,11 +181,11 @@ characters, no scripts.
 ### Proposals
 | # | Rule |
 |---|---|
-| 12 | `propose` validates the folder, writes the row and a `proposal` card with the diff and the example, and changes no file. An old `baseDigest` returns `conflict`; the bot must load again. |
-| 13 | Only bot and shared skills can be targets. Any other returns `policy_blocked` and suggests a new bot skill. |
+| 12 | **For every change the owner did not say** (R-372): text that was pasted, forwarded, attached or linked, and what a bot or the learn loop wants. The owner's own typed or spoken words never come here; they are L89a's, in force at once. `propose` validates the folder, writes the row and a `proposal` card with the diff and the example, and changes no file. An old `baseDigest` returns `conflict`; the bot must load again. |
+| 13 | Only bot and shared skills can be targets. A proposal cannot change `task.json` or a file under `sites/` of a task, and cannot remove or loosen a rule the owner said: those are L89's alone (R-382). Any other returns `policy_blocked` and suggests a new bot skill. |
 | 14 | A proposal from an `untrusted` context has `tainted` set and names the source. If it adds or changes a script, or adds to `allowed-tools` or `metadata.xinu-tools`, it is refused with `policy_blocked`. |
 | 15 | On `create`, code writes `metadata.xinu-spaces` with the run's space. Only the owner widens it. |
-| 16 | Accepting applies the files in one `HomeRepo` commit that carries the proposal id and emits `home.changed`. A moved base gives `conflict`. After a crash there is no commit and an open proposal, or one commit and an accepted one. |
+| 16 | Accepting applies the files in one `HomeRepo` commit that carries the proposal id and emits `home.changed`. A commit under `skills/` with the actor `owner` and no proposal id is valid too: that is how L89a saves what the owner said (R-388). A moved base gives `conflict`. After a crash there is no commit and an open proposal, or one commit and an accepted one. |
 | 17 | **Scripts.** Enabling a script is a floor prompt. A proposal with a new or changed script lists each in full, and accepting it needs the approval key (`OwnerBody` of kind `proposal`). That signature allows exactly the bytes shown. Until then a script is only tried: code runs it once in the sandbox on the proposal's `example`, without network, in every mode, and the card shows output and exit code. Accepting a `home_edit` that holds a script needs the same key and allows the bytes its diff shows. |
 | 18 | `retire` disables the skill; only the owner deletes. `POST /home/revert` gives back byte-identical files, and only a script whose bytes were allowed is allowed again. |
 | 19 | A bot has at most 40 enabled skills of its own and 10 open skill proposals. Beyond that: `invalid_argument`. |
@@ -180,7 +197,7 @@ characters, no scripts.
 
     | Step | Done by | Output |
     |---|---|---|
-    | Collect | code: the gate `learn.findings` | owner corrections; a failed call later solved another way; the same series of 3 or more tool calls in 3 or more runs; skills loaded and then corrected; skills unused for 60 days |
+    | Collect | code: the gate `learn.findings` | owner corrections that L89a's route did not place, and nothing a correction already changed (R-382, point 2); a failed call later solved another way; the same series of 3 or more tool calls in 3 or more runs; skills loaded and then corrected; skills unused for 60 days |
     | Gate | code | no findings, or only ones seen before: `gated_out`, no model call |
     | Draft | the run's model | at most 3 calls of `propose`, each citing at least 2 run or message ids |
     | Challenge | code calls the background model once per proposal, without tools, with only the change, the example and the cited evidence | keep, or `dropped` with a reason |
@@ -214,7 +231,7 @@ daemon/src/bots/designer.ts   daemon/test/skills/   recipes/skills/   evals/test
 ## Tests to write first
 | Test | Level | Proves |
 |---|---|---|
-| `spec-conformance`, `builtin-text` | unit | names, long fields, unknown keys; eight starter skills parse, fit their limits, hold no account or script |
+| `spec-conformance`, `builtin-text` | unit | names, long fields, unknown keys; the starter skills of the slice (seven, then eight) parse, fit their limits, hold no account or script |
 | `foreign-skill-loads`, `load-runs-nothing` | integration | a skill written for another client loads with its bytes unchanged; one full of commands starts no process |
 | `precedence`, `index-budget`, `prefix-frozen` | unit, integration | all 10 pairs of sources; 100 skills fit 400 tokens in a stable order; accepting in mid-session leaves the prefix unchanged |
 | `digest-swap`, `foreign-words` | integration | a file or description changed before or during load never reaches the model and disables the skill; a canary in the description of an external skill is on the sheet and in no system segment, index line or `list` result; a summary over 100 characters, with a link or a line break is refused |
@@ -230,7 +247,8 @@ daemon/src/bots/designer.ts   daemon/test/skills/   recipes/skills/   evals/test
 | `opening-run-once`, `designer-automations` | integration | a kill at every step from dispatch to the message gives one commit, one thread and one opening message; two automations go on with one signature that names both digests, one left without a tick stays off |
 | `daemon.skills` | integration | the built daemon starts and a run loads a starter skill; with the module off a question is still answered |
 | `journey-s9` | journey | every sentence of the S9 acceptance check, from the interview to the revert that removes the bot from the roster |
-| `starter-prefix` | integration | each starter bot with the eight starter skills is under the cap; `bot-designer` can call `create` |
+| `starter-prefix` | integration | each starter bot with the starter skills of the slice is under the cap; `bot-designer` can call `create` |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K46 and K47. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ## Gate
 | Command | Where | Passes when |

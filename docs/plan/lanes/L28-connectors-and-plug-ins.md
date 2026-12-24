@@ -4,7 +4,7 @@
 |---|---|
 | Phase | L28a: 3. L28b: 5 |
 | Size | L28a: M. L28b: M |
-| Needs | L28a: L05, L06, L07, L16, L36a. L28b: L27, L28a |
+| Needs | L28a: L05, L06, L07, L16, L36a. L28b: L27b, L28a |
 | Unblocks | L28a: L28b, L32, L36b. L28b: the executable plug-in parts of L31. Both: L33 |
 | Branch | `lane/L28a-connectors`, `lane/L28b-plug-ins` |
 
@@ -20,7 +20,7 @@ HTTPS). A **plug-in** is a folder that brings skills, connectors or both.
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
 | L28a, connectors | 3 | L05, L06, L07, L16, L36a | 1 to 32 | group A | table A | list A |
-| L28b, plug-ins | 5 | L27, L28a | 33 to 46 | group B | table B | list B |
+| L28b, plug-ins | 5 | L27b, L28a | 33 to 46 | group B | table B | list B |
 
 ## Read first
 - `08-rulings.md` rules R-005, R-013, R-018, R-020 to R-023, R-030, R-032, R-063, R-065, R-067, R-072, R-081, R-095,
@@ -254,6 +254,15 @@ refers to a variable; an undefined name is an error.
 | 45 | No model can start an import, accept one, or change a setting; the routes refuse any caller but a paired app. |
 | 46 | A crash during import leaves `failed` and no copy, or `ready` with a complete copy and an open proposal. |
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **A local server is a child like any other (SEC-303).** It gets no secret and no private text in an argument or an environment value: a token reaches it through its standard input or a file in its own folder on the data volume, with mode 0600. |
+| S2 | **What a server returns can call out (R-270).** A file or page that a tool result brings is treated as made in an `untrusted` context: stored without outward references and shown as text or as a picture. |
+
 ## Files
 ```
 A  daemon/src/mcp/{hub,client,local,remote,discovery,tools,config,env-policy,results,pinned-copy,descriptors}.ts
@@ -282,6 +291,7 @@ Each screen is one line in `Registry/Registrations.swift`, for iPhone and Mac, w
 | `effects.once` | integration | a crash, timeout or tool error gives `unconfirmed` and no second call |
 | `secrets.canary`, `no_model_admin` | integration | a canary key is in no log, event, row, argument, error or prompt (ST-30); no tool adds, enables or signs in (ST-10) |
 | `ConnectorSheetTests` | UI, iPhone and Mac | both sheets and the single one; long command lines and odd characters in full; the change sheet of rule 20 |
+| `mcp.child_args` | integration | A canary token and a canary sentence given to a local server are found in no argument and no environment value of its process; an HTML result with a remote picture is stored without it |
 
 **Table B, slice L28b**
 

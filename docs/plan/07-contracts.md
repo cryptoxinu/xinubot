@@ -61,7 +61,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 
 | Table | Columns |
 |---|---|
-| `meta` | `key`, `value` (holds `epoch`, `paused`, `policy_version`, schema version, daemon identity key id, `home_commit`, `digest_key`, the random key of the digests in tombstones and the ledger, `former_identity_keys`, the public halves of earlier daemon keys, `spent_offers`, the ids of pairing offers used or declined until they lapse, and the backup and restore values that the L34 brief lists) |
+| `meta` | `key`, `value` (holds `epoch`, `paused`, `expected_back_at` (of a pause before a planned stop), `policy_version`, schema version, daemon identity key id, `home_commit`, `digest_key`, the random key of the digests in tombstones and the ledger, `former_identity_keys`, the public halves of earlier daemon keys, `spent_offers`, the ids of pairing offers used or declined until they lapse, and the backup and restore values that the L34 brief lists) |
 | `devices` | `id`, `name`, `kind` (phone, mac, cli, node), `host_installed` (a chat app on a Mac where Xinu Host is installed; its approval key is refused unless the policy item `mac_approval_on_host` is in force, SEC-159), `host_tag?` (kept only until the device's first signed request), `state` (enrolled, revoked), `sign_pub`, `sign_key_id`, `namespaces` (json, for a node), `capabilities` (json, for a node), `revoked_at?`, `last_seen_at`, `time_zone?` (from its last contact; that of the phone last used is the owner's zone), `build_expires_at?` (the installed phone build, R-090), `last_owner_act_at?` (a message, a card answer, a `seen` report or a decision; the silence limit reads it, R-084). Pairing states before enrolment live in memory only (R-080) |
 | `approval_keys` | `key_id` (primary key, never used again), `device_id`, `pub`, `state` (pending, active, retired), `owner?` (json: the `OwnerSigned` that enrolled it; empty when it was confirmed at Xinu Host), `offer?` (json), `replaces?` (key id), `activated_at?`, `retired_at?`, `retired_why?` (dropped, replaced, revoked). At most one `active` for each device. A row is never deleted, so that no id comes back (R-111) |
 | `push_tokens` | `device_id`, `kind` (alert, live_activity), `token` (unique), `environment`, `topic`, `push_key`, `run_id?` |
@@ -73,25 +73,26 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `drafts` | `id`, `card_id`, `thread_id`, `run_id`, `intent_id`, `bot`, `space`, `channel`, `account_id`, `target` (json, `SendTarget`), `text_blob`, `with_signature` (the signature block stored at the provider follows the text), `language`, `newest_message_id?` (of the thread answered, R-109), `claims` (json: each approved metric used, with record id, `rev`, value, unit and date; and each fact still missing, R-125), `voice`, `voice_version`, `voice_reason`, `thread_audience?` (an audience chosen for this conversation only), `exemplar_ids` (json), `model`, `model_revision`, `lint_version`, `lint` (json), `state` (open, prepared, handed_off, sending, sent, discarded, expired), `handoff_id?` (the open one), `action_id?`, `edited_at` (R-017), `rev` (rises with every stored edit; an edit, and a model's rewrite, carries the `rev` it began from, and a stale one answers `conflict` with the stored draft) |
 | `handoffs` | `id`, `draft_id`, `intent_id`, `account_id`, `target_key`, `text_digest` (both as for a send in `actions`), `device_id`, `rev`, `at`, `state` (open, reported, seen, not_sent, unknown), `ended_at?`. No content, so it outlives its draft, a purge and the retention; the duplicate check reads it beside `actions` (R-130) |
 | `owner_state` | `key` (`read:<threadId>`, `unsent:<threadId>` or `roster`), `value` (json), `rev`, `state_seq` (one counter for the table), `device_id`, `updated_at`. What the owner expects to find on the other device and is not in `events` (R-096). `read` holds `{seq}` and is only raised. `unsent` holds `{text, ranges, attachments}`, passes the redactor and is read by no model, index or memory. A message sent from the composer names its `rev`: only that revision is cleared, and the row stays with the value `null` and a higher `rev` (R-112). `roster` holds `{sections: [{id, name, bots[]}], pinned[], hidden[]}` |
-| `sessions` | `id`, `thread_id`, `session_no`, `reason` (new, idle, reset, compaction, purge), `prefix_sha`, `prefix_blob`, `started_at`, `compacted_from?`, `observation_blob?` (the digest the session opened with), `labels` (json, of the digest and compaction output). A session that starts after an idle time opens with the prefix, that digest and the last two exchanges word for word (R-117) |
-| `blobs` | `sha256`, `size`, `media_type`, `origin`, `labels` (json), `refs` |
-| `runs` | `id`, `root_id`, `parent_id?`, `thread_id`, `bot`, `space`, `source`, `automation?`, `occurrence_id?`, `mode`, `attended`, `state`, `state_reason?`, `needs?`, `wait_ref?` (the waiting step, or the draft for `draft_review`), `wait_until?`, `model`, `lane` (native, runtime), `deadline_at?`, `budget_micro`, `spent_micro`, `generation`, `lease_owner?`, `lease_until?` (both empty while the run waits, R-015) |
-| `steps` | `id`, `run_id`, `n`, `kind` (model, tool), `tool?`, `operation?`, `args_digest?`, `result_blob?`, `labels` (json, of the result), `status`, `started_at`, `ended_at?` |
+| `sessions` | `id`, `thread_id`, `session_no`, `reason` (new, idle, reset, compaction, purge), `prefix_sha`, `prefix_blob`, `started_at`, `compacted_from?`, `observation_blob?` (the digest the session opened with), `labels` (json, of the digest and compaction output), `from_seq` (the last event before the newest reset: what is older belongs to another conversation). A session that starts after an idle time opens with the prefix, that digest and the last two exchanges word for word (R-117) |
+| `blobs` | `sha256`, `size`, `media_type`, `origin`, `labels` (json), `refs`. A row is about the bytes, whoever has them: its `labels` are those of the first time and decide nothing, and equal bytes join nothing on it. What counts are the labels, the space and the thread of each row that refers to it |
+| `runs` | `id`, `root_id`, `parent_id?`, `thread_id`, `bot`, `space`, `source`, `automation?`, `occurrence_id?`, `mode`, `attended`, `state`, `state_reason?`, `needs?`, `wait_ref?` (the waiting step, or the draft for `draft_review`), `wait_until?` (empty while it waits: no time ends the wait), `model`, `lane` (native, runtime), `deadline_at?`, `budget_micro`, `spent_micro`, `generation`, `lease_owner?`, `lease_until?` (both empty while the run waits, R-015), `input_seq` (the last event the run has read), `inputs` (json, ids only: what waits to be read that is no owner message), `recoveries` (how often a start found it running, in its present leg), `step_limit` (of the plan; 50), `leg?` (from 1; empty where a limit of its steps ends the run, R-343), `waiting_since?`, `handled_by?` (the turn handler that answered in the place of a model, R-445), `ended_at?`, `archived_at?` |
+| `steps` | `id`, `run_id`, `n`, `kind` (model, tool), `tool?`, `operation?`, `args_digest?`, `result_blob?`, `labels` (json, of the result), `status`, `leg` (in which it was made), `started_at`, `ended_at?`, `session_id?` (of a model step that is a part of the conversation; empty for a turn aside) |
 | `leases` | `id`, `kind` (tab, desktop, runtime_session, container, vm, live_view, action), `run_id?`, `resource` (an action id for `action`), `pinned`, `expires_at` |
-| `actions` | `id`, `run_id`, `step_id`, `intent_id?` (every send has one), `bot`, `space`, `tool`, `operation`, `account?`, `binding` (that of the account, 0 with no account), `target` (json), `target_key?`, `machine`, `payload_blob`, `text_digest?`, `digest` (of the `ActionContent`, section 7), `labels` (json, of the context when it was proposed), `facts` (json, what step 1 to 7 need to run again: subject, risks and sources, as L06 stores them), `policy_version`, `decision` (json: `answer`, `floor`, `rules`, `covers`), `epoch`, `state` (proposed, approved, dispatched, confirmed, unconfirmed, failed, refused, expired, superseded), `authorised_by?` (`policy`, `grant:<id>` or `approval:<id>`), `undo_until?`, `idempotency_key?`, `receipt?` (json), `receipt_level?` (submitted, read_back), `expires_at`. For a send, `target_key` is an HMAC under `digest_key` over account and destination alone (all recipients of a mail, or the conversation, or the chat), and `text_digest` one over the normalised text, so both outlive a purge |
+| `actions` | `id`, `run_id`, `step_id`, `intent_id?` (every send has one), `bot`, `space`, `tool`, `operation`, `account?`, `binding` (that of the account, 0 with no account), `target` (json), `target_key?`, `machine`, `payload_blob`, `text_digest?`, `digest` (of the `ActionContent`, section 7), `labels` (json, of the context when it was proposed), `facts` (json, what step 1 to 7 need to run again: subject, risks and sources, as L06 stores them), `policy_version`, `decision` (json: `answer`, `floor`, `rules`, `covers`), `epoch`, `state` (proposed, approved, dispatched, confirmed, unconfirmed, failed, refused, expired, superseded), `state_reason?`, `dispatched_at?`, `confirmed_at?`, `offer?` (json: what the owner was last offered, without content), `authorised_by?` (`policy`, `grant:<id>` or `approval:<id>`), `undo_until?`, `idempotency_key?`, `receipt?` (json), `receipt_level?` (submitted, read_back), `expires_at`. For a send, `target_key` is an HMAC under `digest_key` over account and destination alone (all recipients of a mail, or the conversation, or the chat), and `text_digest` one over the normalised text, so both outlive a purge |
 | `approvals` | `id`, `action_id`, `decision` (once, task, always, never, deny), `device_id`, `body?` (the signed canonical JSON), `key_id?`, `signature?` (all three empty only for deny), `consumed_at?`, `expires_at` |
-| `grants` | `id`, `tool`, `operation`, `subject` (json), `bot`, `space`, `covers_tainted`, `covers_disclosure`, `scope` (standing, task), `run_id?`, `state` (in_force, suspended, revoked), `max_uses?`, `uses`, `issued_at`, `not_after`, `device_id`, `body`, `key_id`, `signature`, `binding`, `revoked_at?` |
+| `grants` | `id`, `tool`, `operation`, `subject` (json), `bot`, `space`, `covers_tainted`, `covers_disclosure`, `scope` (standing, task), `run_id?`, `state` (in_force, suspended, revoked), `max_uses?`, `uses`, `issued_at`, `not_after`, `device_id`, `body`, `key_id`, `signature`, `binding`, `revoked_at?`, `state_reason?` |
 | `denials` | `id`, `tool`, `operation`, `subject` (json), `bot?`, `reason?` |
-| `policy_items` | `id`, `kind` (thing_setting, text_rule, limit, provider_entry, bot_permission), `key`, `value` (json), `state` (in_force, pending), `confirmed_by?`, `signature?`. Fixed keys that more than one lane reads: `mac_approval_on_host`, `undo_seconds`, `cred.tier1`, `cred.tier2`, `connection.<account id>.paused`, `telegram.<account id>.setup`, `wiki.<space>` (the wiki of that space is on, and which kinds of source it reads, R-145), `skill:<name>` with its `localSummary` (thing_setting) and `text_grants` (text_rule). The item `mcp:<server>:<tool>` holds the tool's digest, effect and `localSummary` (R-115) |
+| `policy_items` | `id`, `kind` (thing_setting, text_rule, limit, provider_entry, bot_permission), `key`, `value` (json), `state` (in_force, pending), `confirmed_by?`, `signature?` (the signed body, its key and signature, and the diff whose digest was signed). An item that lets a bot do more than without it counts only while that signature is good (rule 35 of L06). Fixed keys that more than one lane reads: `mac_approval_on_host`, `host_admins` (the administrators of the host that the owner confirmed, SEC-016), `local_only.<space>` ("this Mac only": on without a signature, off again only with one, SEC-294), `undo_seconds`, `cred.tier1`, `cred.tier2`, `connection.<account id>.paused`, `telegram.<account id>.setup`, `wiki.<space>` (the wiki of that space is on, and which kinds of source it reads, R-145), `skill:<name>` with its `localSummary` (thing_setting) and `text_grants` (text_rule). The item `mcp:<server>:<tool>` holds the tool's digest, effect and `localSummary` (R-115) |
 | `policy_log` | `id`, `action_id?`, `run_id`, `step` (1 to 7), `rule_id`, `answer`, `at` |
+| `outward_text` | `id`, `root_id` (the run a task began with), `step_id`, `origin`, `how`, `characters`, `learned_from?`: what a task sent to one site, counted and never kept as text. `how` is `given` (written by the model itself to a site that a page gave), `named` (the same to a site that the owner named), `chosen` (sent through a page), or `learned` (an address taken unchanged from outside, counted as one, with its source in `learned_from`: the origin of the page, the id of the mail, message or file, `search`, `owner` or `unknown`). Gone when the task has ended |
 | `audit_log` | `n`, `prev_hash`, `hash`, `kind`, `body` (json), `salt`, `body_digest`, `at`. Append-only. `body_digest` is SHA-256 over `salt` and `body`; `hash` is SHA-256 over `prev_hash`, `n`, `kind`, `at` and `body_digest`. A purge replaces `body` and `salt` by a marker and the chain still checks (R-014). |
-| `usage` | `id`, `run_id`, `step_id`, `attempt`, `reservation_id`, `bot`, `space`, `source`, `automation?`, `provider`, `model`, `input`, `cached_read`, `cache_write`, `output`, `units` (json: billable units by name), `request_bytes`, `cost_micro`, `estimated`. The highest ratio of input tokens to `request_bytes` seen for a model is what a reservation uses (R-117) |
-| `reservations` | `id`, `run_id`, `step_id`, `attempt`, `limits` (json: every limit it counts against), `amount_micro`, `price_version`, `state` (held, settled, released), `settled_at?`; one per model or paid-tool attempt. At restart an open one whose request may have gone out is settled in full on the day of the request, with usage marked `estimated` (R-070) |
-| `prices` | `provider`, `model`, `version`, `source` (catalogue, owner), `input_micro_per_m?`, `cached_micro_per_m?`, `cache_write_micro_per_m?`, `output_micro_per_m?`, `unit_prices?` (json: micro-dollars for `search_call`, `x_post`, `image`, `second`), `tiers?` (json, for prices that change with context length), `valid_from`. A price of zero exists only with source `owner` (R-117) |
-| `credits` | `provider`, `loaded_micro`, `loaded_at`: what the owner says was paid in advance. The rest is that sum less the usage since the first row |
+| `usage` | `id`, `run_id`, `step_id`, `attempt`, `reservation_id`, `bot`, `space`, `source`, `automation?`, `provider`, `model`, `profile?` (the sign-in, an id of `accounts`), `input`, `cached_read`, `cache_write`, `output`, `units` (json: billable units by name), `request_bytes`, `cost_micro`, `estimated`, `assumed_free_micro?` (what a request refused before any answer would have cost; its `cost_micro` is 0). The highest ratio of input tokens to `request_bytes` seen for a model is what a reservation uses (R-117) |
+| `reservations` | `id`, `run_id`, `step_id`, `attempt`, `limits` (json: every limit it counts against), `amount_micro`, `price_version`, `provider?`, `model?`, `profile?`, `request_bytes?`, `state` (held, settled, released), `settled_at?`; one per model or paid-tool attempt. At restart an open one whose request may have gone out is settled in full on the day of the request, with usage marked `estimated` and the hold's own provider, model and profile (R-070) |
+| `prices` | `provider`, `model`, `version`, `source` (catalogue, owner), `input_micro_per_m?`, `cached_micro_per_m?`, `cache_write_micro_per_m?`, `output_micro_per_m?`, `unit_prices?` (json: micro-dollars for `search_call`, `x_post`, `image`, `second`), `tiers?` (json, for prices that change with context length), `valid_from`, `endpoint?` (the base address a catalogue price was stated for: it counts only while the slug has that address), `checked_at?` (when a catalogue price was last seen at its source, changed or not; the only column that is written again; one older than 180 days counts no more). The price version told with a cost is the owner's row and the catalogue's together, since a price can take its parts from both. A price of zero exists only with source `owner` (R-117) |
+| `credits` | `provider`, `profile?`, `loaded_micro`, `loaded_at`: what the owner says was paid in advance, for one profile or for the provider as a whole. The rest is that sum less the usage since the first row |
 | `entities` | `id`, `space`, `kind` (person, org, place, channel, other), `name`, `handles` (json), `audience?`, `audience_confirmed`, `voice_pin?`, `merged_into?`, `origin`, `labels` (json). An `audience` with `audience_confirmed` 0 is a suggestion |
 | `contacts_sent` | `account_id`, `handle`, `first_confirmed_at`, `last_confirmed_at`, `count`; primary key (`account_id`, `handle`). Counts actions in `confirmed`, or resolved by the owner as sent. For Slack the handle is the conversation id. No row means a first contact, unless the message replies in a thread where that address wrote to the owner (R-024) |
-| `facts` | `id`, `scope`, `space?` (empty only for scope `owner`), `subject`, `predicate`, `value`, `valid_from`, `valid_to?`, `superseded_by?`, `origin`, `labels` (json), `sensitivity` (normal, sensitive), `source_msg?`, `confidence`, `search_terms` (synonyms for the index) |
+| `facts` | `id`, `scope`, `space?` (empty only for scope `owner`), `subject`, `predicate`, `value`, `valid_from`, `valid_to?`, `superseded_by?`, `origin`, `labels` (json), `sensitivity` (normal, sensitive), `source_msg?`, `confidence`, `search_terms` (synonyms for the index). With L12's migration (R-291, R-295, R-304): `kind` (fact, decision, promise, preference), `known_to?` (json, bot slugs; null: every bot of the space; read only for a space scope), `known_by` (rule, owner, told_again, asked, removed), `reason?`, `due?`, `open`, `unsure`, `vault_ref?` (a reference to a vault item, never a value). One row in force for a scope, subject and predicate |
 | `chunks` | `id`, `scope`, `space?`, `path`, `heading`, `text`, `origin`, `labels` (json), `file_sha` |
 | `wiki_pages` | `id`, `space`, `kind` (person, company, project, trip), `anchor?` (an `entities` id, for a person), `title_key` (HMAC of the title in lower case under `meta.digest_key`), `title`, `aliases` (json; for a company its mail domains), `rev`, `state` (candidate, live, closed), `closed_by?` (tombstone id), `labels` (json: those of every source worked into it), `written_at?`; unique (`space`, `anchor`), and (`space`, `title_key`) among rows without an anchor. A page is rows, not a file (R-145) |
 | `wiki_sources` | `id`, `space`, `kind` (mail; from L38b also added, said), `account_id?`, `binding?`, `item_digest` (HMAC under `meta.digest_key` of `mail:<account id>:<message id>`, `added:<sha256 of the stored text>`, `msg:<message id>`, or of the row's own id while it is `fetching`), `ref?` (json: the whole `MailRef`; every address and chat message it came from), `title?` and `blob?` (an added file or page: its name and its one stored copy), `text?` (the owner's words of a said one), `at`, `by_owner`, `text_digest?` (of the masked text at its first read), `labels` (json), `state` (present, gone, refused, blocked, fetching), `blocked_by?` (the tombstone of a purge, or the origins in `ref` that are forgotten); unique (`space`, `item_digest`). Mail is never copied. A purged row keeps `id`, `space`, `item_digest`, `blocked_by`, `state` and `created_at`; its `kind` reads `mail`, `at` equals `created_at`, `by_owner` is 0, `labels` are empty lists and false, and the rest is null (L38 rule 22). Code, not the table, keeps a link and a line's sources inside one space |
@@ -103,7 +104,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `imports` | `id`, `kind` (recipe, folder, extension, samples, people), `state` (reading, ready, failed), `source_blob?`, `report` (json: each item with its proposal or the reason it was skipped) |
 | `tombstones` | `id`, `kind`, `match` (json), `reason`, `mode` (suppress, purge), `git_objects?` (json: object ids removed from `home/`) (R-042) |
 | `commit_map` | `old_commit`, `new_commit`, `tombstone_id`; written when a purge rewrites the history of `home/` |
-| `memory_audit` | `id`, `op`, `target`, `before?`, `after?`, `origin`, `run_id?` |
+| `memory_audit` | `id`, `op` (among them `capture`, `audience`), `target`, `before?`, `after?`, `origin`, `run_id?` |
 | `style_events` | `id`, `draft_id`, `run_id`, `bot`, `space`, `channel`, `kind` (accepted, edited, rewritten, discarded), `voice`, `voice_version`, `exemplar_ids` (json), `model`, `model_revision`, `draft_blob`, `final_blob?`, `diff?`, `changed_share?` (part of the characters the owner changed), `recipient_audience`, `lint` (json), `origin`, `labels` (json) |
 | `recall_log` | `id`, `run_id`, `query`, `gated`, `items` (json), `tokens`, `origin`, `labels` (json) |
 | `tasks` | `id`, `space`, `title`, `body`, `state` (open, claimed, done, cancelled), `origin`, `labels` (json), `spaces` (json: every space that contributed), `mode` (the strictest mode of the senders), `root_run_id?`, `from_bot?`, `to_bot?`, `claimed_by?`, `lease_until?`, `thread_id?` |
@@ -119,7 +120,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `folders` | `id`, `space`, `label`, `path` (the real path the owner chose), `opened_by` (daemon, helper), `access` (read, write), `device_id`, `body`, `key_id`, `signature`, `revoked_at?`. `Subject.folder` and helper places name a folder by this `id`; the helper keeps its own copy of the folders it opens |
 | `cursors` | `account_id` (an account id, or `aut:<bot>/<slug>` for a watcher's saved state), `stream`, `position` (where "new item" detection has reached) |
 | `cache` | `key` (covers the space), `space`, `kind` (search, fetch), `blob`, `labels` (json), `fetched_at`, `ttl` |
-| `breakers` | `provider`, `state`, `until`, `reason` |
+| `breakers` | `provider`, `state`, `until`, `reason`. For a model provider the key is `<slug>@<host>` for an outage of the vendor, and for one profile `<slug>/<account id>` for a limit, the same with `#quota` for an empty account and with `#sign_in` for a lost sign-in: each has its own end, and none shortens another. For a search provider it is the slug |
 
 **Action states** (R-012). Any other transition answers `conflict`.
 
@@ -179,6 +180,16 @@ row has kind `restore` and names the set and the head it resumed from. A purge t
 `unconfirmed`, here or in daily use, blanks its content columns and its draft's and keeps the row with `intent_id`,
 `target_key`, `text_digest` and state, so that a second send is still stopped (R-113).
 
+**Owed by lane L12** (CHANGES 162; R-290, R-293, R-298, R-305). These join `proto/` and this section's tables in the
+change that builds them, with one forward migration: the table `vectors` (`item`, the id of a fact, a chunk or the
+owner's message that begins a round; `model`, the number of the pinned model file; `v`, 384 whole numbers in a BLOB,
+marked `content`), made by the installation's own embedder and never by a provider, deleted with its item and left out
+of backup sets and exports; the columns of `facts` named in its row above, with `facts.reason` marked `content`; the
+event `memory.kept` (`threadId`, `messageId`, `refs[]`, `undone?`; ids only), on which the apps show "Noted" under a
+message; and the routes `POST /memory/audience` (`refs[]` with `to`, which is `bot` with its slug or `all`, or `undo`
+with an audit id; no signature, since it stays inside one space) and `POST /memory/facts` (a thing the owner adds by
+hand, read as the owner's own words).
+
 **Content marks** (R-042). These columns are `content`; every other column is `metadata`. A purge covers all of them,
 the FTS mirrors and the files marked in section 12, and its test walks the inventory. A purged grant or folder is also
 revoked, since its signature no longer checks.
@@ -188,7 +199,7 @@ revoked, since its signature no longer checks.
 | Conversation | `threads.title`, `events.payload`, `messages.blocks`, `client_ops.response`, `cards.body`, `drafts.target`, `.text_blob`, `.claims`, `.lint`, `owner_state.value`, `sessions.prefix_blob`, `.observation_blob`, the bytes behind `blobs` |
 | Channels | `telegram_messages.sender`, `.chat_title`, `.text`, `.attachment` |
 | Runs and effects | `steps.result_blob`, `leases.resource`, `actions.target`, `.payload_blob`, `.facts`, `.receipt`, `audit_log.body`, `.salt`, `cache.blob`, `cursors.position` |
-| Policy and access | `grants.subject`, `.body`, `denials.subject`, `.reason`, `policy_items.value`, `accounts.label`, `.config`, `folders.label`, `.path`, `.body` |
+| Policy and access | `grants.subject`, `.body`, `denials.subject`, `.reason`, `policy_items.value`, `.signature`, `outward_text.origin`, `.learned_from`, `accounts.label`, `.config`, `folders.label`, `.path`, `.body` |
 | Memory and voices | `entities.name`, `.handles`, `contacts_sent.handle`, `facts.subject`, `.predicate`, `.value`, `.search_terms`, `chunks.path`, `.heading`, `.text`, `proposals.target`, `.diff`, `.source`, `imports.source_blob`, `.report`, `memory_audit.target`, `.before`, `.after`, `tombstones.reason`, `style_events.draft_blob`, `.final_blob`, `.diff`, `.lint`, `recall_log.query`, `.items` |
 | Wiki | `wiki_pages.title`, `.aliases`, `wiki_sources.ref`, `.title`, `.blob`, `.text`, `wiki_lines.text` |
 | Work | `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |
@@ -223,10 +234,11 @@ and `state.changed` are the two exceptions: they are sent live without a `seq` a
 | `lease.changed` | lease (the phone shows open tabs and the live-view address) |
 | `health.changed` | component, state, detail. The component `setup` says that a row of `GET /setup` changed |
 | `device.changed` | device (paired, revoked, renamed, approval key replaced or dropped); `proof?` on a revocation or a retired key |
+| `device.enrolled` | device; `signedBy?`, the id of the approval key that let it in, absent when that was done at Xinu Host. Sent after `device.changed` at every enrolment, a new key of a known device included. It goes to every device but the one it is about, which gets `withheld` (R-333) |
 | `connection.changed` | `accountId`, `rev`: sent at every change of a connection's row, step or deadline; clients read `GET /accounts` (R-110) |
 | `automation.changed` | bot, slug, version, approved version, enabled, holds |
 | `record.changed` | space, collection, record id, `rev` (drives the `tracker` trigger and phone views) |
-| `system.paused`, `system.resumed` | `by` |
+| `system.paused`, `system.resumed` | `by`; on `system.paused` also `nextExpectedAt?`, when the Mac is expected back after a planned stop (R-332). The event comes once more when that time comes or changes while the pause stands |
 | `withheld` | nothing: what a device gets, under the same `seq`, in place of any event of a thread that is private to another device (R-127) |
 
 **Run states.** Active: `queued`, `running`, `needs_owner`. Terminal: `succeeded`, `nothing_to_do`, `failed`,
@@ -239,21 +251,22 @@ and ends `out_of_budget` if the wait expires; an unattended run ends `out_of_bud
 action in `unconfirmed` is `outcome_unknown`.
 
 **`needs`** is one of `approval`, `question`, `challenge`, `unlock`, `sign_in`, `child` (a child run is working),
-`owner_takeover` (the owner is using the machine), `limit` (a spending limit must be raised) (R-015) and `draft_review`
-(the run's job is to send, and its draft waits for the owner; it goes on once, with the result, when the draft is sent,
-discarded or expired; a draft made only for review holds no run, R-109).
+`owner_takeover` (the owner is using the machine; it has no end time, and only `EngineSignals.handedBack`, a cancel or
+a stop ends it, never a message, a card or an approval), `limit` (a spending limit must be raised) (R-015) and
+`draft_review` (the run's job is to send, and its draft waits for the owner; it goes on once, with the result, when the
+draft is sent, discarded or expired; a draft made only for review holds no run, R-109).
 
 ## 4. Routes
 
-All under `https://<host>/v1`. Every route is signed by the device key (`04-security.md`, SEC-009) except the four in
+All under `/v1`, over the link (R-350): one request, or one WebSocket, for each stream. Every route is signed by the device key (`04-security.md`, SEC-009) except the four in
 the first table (R-080). R-065 and R-081 list the account and later routes. Mutations carry `clientOpId`.
 
 | Unauthenticated route | Purpose |
 |---|---|
-| `POST /pair/complete` | Claim a pairing code with the device's keys. The QR code carries the one-time code and the hash of the daemon's key; the phone checks the reply against that hash and pins the key. After a restore the phone adds `rePair: {deviceId, epoch}` (its old id and epoch) and does not unpair: it drops its mirror, keeps its device key, outbox, ledger ids and last audit head, and brings a new approval key (R-044, R-135). The new device shows the same six digits and sends its own answer to them here; no row or key is active before both answers (R-111). |
+| `POST /pair/complete` | Claim a pairing code with the device's keys. The QR code carries the one-time code, the hash of the daemon's key and `link` (13.18); the phone checks the reply against that hash and pins the key. After a restore the phone adds `rePair: {deviceId, epoch}` (its old id and epoch) and does not unpair: it drops its mirror, keeps its device key, outbox, ledger ids and last audit head, and brings a new approval key (R-044, R-135). The new device shows the same six digits and sends its own answer to them here; no row or key is active before both answers (R-111). |
 | `GET /pair/status` | Signed with the key the device claimed the code with. Answers `pairing_pending` until the owner has matched the six digits at the Mac and on the new device, then the device id and `epoch`. A device that showed an offer (R-097) polls here too, signed with the offered key; once enrolled, the answer carries `hostTag`, which it checks against its secret before it pins the daemon's key. |
-| `POST /hello` | The client sends a nonce; the daemon returns its signature over it. The client sends nothing private until this checks against the pinned key. Rate-limited. |
-| `POST /hooks/{hook}` | Webhook trigger. It carries a per-hook HMAC signature, a timestamp and a delivery id, and is reachable only by machines the owner lists on the private network |
+| `POST /hello` | `{nonce, protocol: {min, max}}` with the versions the client speaks; the daemon returns `{daemonPub, protocol, refused?, signature}`, signed over the nonce, its own range and `refused`. The client sends nothing private until this checks against the pinned key, in every installation and whoever carries the bytes. Rate-limited. `refused` is `client_too_old` or `daemon_too_old` when the ranges share no version (R-334). The key is proven all the same, and the connection still takes the deny of an action, `/pause`, the cancel of a run or a task, the revocations of a grant, a device or an approval key, the pause of an account and `/sync/ledger`. The form of these, of the greeting and of a socket's first frame never changes. Any other request on it is answered with that code |
+| `POST /hooks/{hook}` | Webhook trigger. It carries a per-hook HMAC signature, a timestamp and a delivery id, and is reachable on loopback only, or by a way in that the owner runs (R-351) |
 
 Pairing states: code issued, claimed, waiting for the six-digit match, enrolled, revoked. A revocation closes the
 device's live sockets.
@@ -267,13 +280,13 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 
 | Route | Purpose |
 |---|---|
-| `GET /snapshot?ledger=<n>` | `{epoch, seq, stateSeq, ledgerN, missed[], nextExpectedAt, ...}`: current threads, bots, inbox, open cards and owner state. `seq` is the last event the snapshot includes; the client then reads `/sync?after=<seq>` (R-011). `missed` holds a `MissedEntry` (section 7) for each purge, revoked device and retired key since the client's last ledger line, proof included. The client treats each like its live event, before it writes anything else or moves a cursor: content goes from composer, queue, mirror, caches and notifications, and the entry is kept (R-112, R-133) |
-| `GET /sync?after=<seq>&epoch=<n>` | Page of events after a cursor with `nextExpectedAt`, the time of the next delivery the phone may expect (R-122), or `snapshot_required`. A client whose `epoch` differs discards its mirror of the data first and keeps its outbox. Outbox items made under the earlier epoch are shown and go only when the owner taps them; a decision is never sent again |
+| `GET /snapshot?ledger=<n>` | `{epoch, seq, stateSeq, ledgerN, missed[], nextExpectedAt, ..., next}`: current threads, bots, inbox, open cards and owner state, as one cut in parts of about 1 MB; `next` names the following part, asked for with `?part=<next>`, and is `null` in the last one ("What a client may count as read", below). `seq` is the last event the snapshot includes; the client then reads `/sync?after=<seq>` (R-011). `missed` holds a `MissedEntry` (section 7) for each purge, revoked device and retired key since the client's last ledger line, proof included. The client treats each like its live event, before it writes anything else or moves a cursor: content goes from composer, queue, mirror, caches and notifications, and the entry is kept (R-112, R-133) |
+| `GET /sync?after=<seq>&epoch=<n>` | Page of events after a cursor, at most 500 and about 1 MB, with `next`, `more` and `nextExpectedAt`, the time of the next delivery the phone may expect (R-122), or `snapshot_required`. A client whose `epoch` differs discards its mirror of the data first and keeps its outbox. Outbox items made under the earlier epoch are shown and go only when the owner taps them; a decision is never sent again |
 | `POST /sync/ledger` | `{entries[]}`, each a `ClientEntry` (section 7): the ledger entries a re-paired client holds, an empty list included; a `cli` device hands in an empty one. The daemon applies the union, also from a client that pairs later, and only entries whose proof checks against its present or a former key. Answers `{applied[], open[]}`: an entry whose proof cannot be checked is `open`, never merged. Until this call every other route answers that client `conflict` (R-044, R-112) |
-| `GET /state?after=<stateSeq>` | Owner state changed after a counter value; `after=0` gives all |
+| `GET /state?after=<stateSeq>` | `{stateSeq, entries[], more}`: owner state changed after a counter value, about 1 MB a page; `after=0` gives all |
 | `PUT /state/{key}` | `{baseRev, value}`. A `read` key takes the higher `seq` and never answers `conflict`. Any other key whose `rev` is not `baseRev` answers `conflict` with the stored `value` and `rev`. A value from an earlier epoch answers `stale_epoch`. Sends `state.changed` to every stream |
 | `GET /backup`, `POST /backup/run`, `POST /backup/test` | Last good set, last light test, last drill, the sets with their marks, the state of destination and ledger; start a run; check a set or run the light restore test. A start answers `conflict` while one runs |
-| `WS /stream` | Live events. The daemon's first frame is `{challenge}`; the client answers `{epoch, after, signature}` signed by the device key; then events flow. The client may then send `{presence: 'active' \| 'idle', timeZone}`: `active` while the app is in front with input in the last 60 seconds. Presence is kept in memory only, for the push hold; the zone goes to `devices.time_zone` |
+| `WS /stream` | Live events. The daemon's first frame is `{challenge}`; the client answers `{epoch, after, protocol, signature}` signed by the device key; when the ranges share no version the daemon sends the `ErrorBody` and closes with 4426; otherwise a `ping` says that the stream is open, and events flow. The client may then send `{presence: 'active' \| 'idle', timeZone}`: `active` while the app is in front with input in the last 60 seconds. Presence is kept in memory only, for the push hold; the zone goes to `devices.time_zone` |
 | `WS /node` | A device of role `node` only (R-068). Same signed challenge, then the helper operations of section 8 as JSON-RPC. It never carries conversation events |
 | `POST /threads` | New thread with a bot in a space |
 | `GET /threads/{id}/events?before=&limit=` | Older history of one thread |
@@ -291,7 +304,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /limits/raise` **K** | A one-time raise of a spending limit for one run, or a change to a limit |
 | `GET /audit?after=<n>&q=`, `GET /audit/head` | Read or search the audit log; the latest entry number and hash, which the phone stores |
 | `GET /inbox` | Everything waiting on the owner |
-| `GET /setup` | The rows of the screen "Set up" in order (`pair`, `limits`, `model_key`, `ask`, `backup`, `accounts`, `voices`), each `{state: done \| next \| later, reason?}`. Derived from the tables at each call; nothing is stored for it (R-118) |
+| `GET /setup` | The rows of the screen "Set up" in order (`host`, `pair`, `limits`, `model_key`, `ask`, `backup`, `accounts`, `voices`), each `{state: done \| next \| later, reason?}`. Derived from the tables at each call; nothing is stored for it (R-118). `host` is done when the helper reports account, volume and posture as good, or the owner has read the fallback sentence (R-267); until then no pairing code is shown |
 | `GET /tasks`, `POST /tasks/{id}/cancel` | The task board; cancel a task and the run that holds it. To change a task the owner tells the bot |
 | `GET /bots`, `GET /bots/{slug}`, `POST /bots/{slug}/files` | Read bots; edit a file in a bot folder (commits) |
 | `POST /bots/{slug}/archive`, `DELETE /bots/{slug}` | `{archived}`: out of the roster and the prefix, automations off, memory kept; no signature. Removing takes `{keepKnowledge}`: "Keep what it knew for the other bots of this space" (R-122) |
@@ -299,8 +312,8 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /imports`, `GET /imports/{id}` | Import a bot recipe, an exported folder, an extension, samples of the owner's writing or the list of people the owner writes to most (L13a); read its report. An import is data and arrives as proposals; imported code runs only in the container tier, except a local MCP server the owner installed and approved (R-005, R-067) |
 | `GET /extensions`, `DELETE /extensions/{id}` | List or remove extensions |
 | `GET /proposals`, `POST /proposals/{id}/resolve` | Review queue. Accepting needs **K** for the kinds `rule`, `automation`, `bot`, `recipe` and `extension`, and for a `skill` or `home_edit` that holds a script or changes one of these. The signature of a changed bot also names the new digest of each of its automations (R-120). An `exemplar` batch takes `drop[]`. `confirmReplace` is required when the proposal, edited or not, contradicts a fact in force (`contradicts`); without it the answer is `conflict` (R-116) |
-| `GET /policy`, `POST /policy/pending`, `POST /policy/confirm` **K** | Read policy; stage a change; confirm a diff. `pending` takes `items[]`, 1 to 20 of one kind, which are one change: one id, one diff, one signature, one rise of the policy version, all or nothing (R-143). **K** applies to `confirm`. `confirm` also takes the signed `GrantBody` of a grant the owner adds in Settings, one subject at a time, or of every grant on a `grant_renewal` card, and the `folder` body of a folder the owner adds |
-| `GET /memory/search`, `POST /memory/forget`, `POST /memory/purge` **K** | Owner memory tools. `search` with `places=1&refs=` answers what a purge card shows: the items, the other places found, and what cannot be searched. `forget` takes `refs[]`, or `undo` with a tombstone id. **K** applies to `purge` |
+| `GET /policy`, `POST /policy/pending`, `POST /policy/pending/{id}/decline`, `POST /policy/confirm` **K** | Read policy; stage a change; put one away; confirm a diff. `pending` takes `items[]`, 1 to 20 of one kind, which are one change: one id, one diff, one signature, one rise of the policy version, all or nothing (R-143). **K** applies to `confirm`. `confirm` also takes the signed `GrantBody` of a grant the owner adds in Settings, one subject at a time, or of every grant on a `grant_renewal` card, at most 50, and the `folder` body of a folder the owner adds. An item of kind `denial` with the value `null` takes one "Never" back. The edits of one rules file on the disk are one change with up to 20 `lines[]`; `decline` takes `lines[]`, their keys, or puts the whole change away, and needs no signature; its `confirm` also carries the signed `GrantBody` of each new grant beside `authority` |
+| `GET /memory/search`, `POST /memory/forget`, `POST /memory/purge` **K** | Owner memory tools. `search` with `places=1&refs=` answers what a purge card shows: the items, the other places found, and what cannot be searched. `forget` takes `refs[]`, or `undo` with a tombstone id. **K** applies to `purge`. Without `q`, `search` lists what one bot knows, newest first, by day, each thing with its source and who knows it |
 | `GET /entities?space=&q=` | People, organisations and places of one space |
 | `POST /entities/{id}/merge`, `/split`, `/voice` | Join or separate people records; pin a voice to a person |
 | `GET /trackers/{space}/{slug}`, `POST /trackers/{space}/{slug}/records` | Tracker views and owner edits; an edit carries `rev` and answers `conflict` when it is old |
@@ -316,19 +329,54 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `GET /accounts`, `POST /accounts`, `DELETE /accounts/{id}` | List connections as `ConnectionView` (section 7) and the services that can be connected (`choices=<account id>` adds what the owner may list for one account); add one (`service`, space, label; for a suite its `parts`, or `suite` to add one part; for a server added by address or by a plug-in its `definition`), which starts as `needs_sign_in`; remove one: access is ended at the service where it allows, then the stored secret is deleted; removing one part of a suite keeps the suite's secret (R-098) |
 | `POST /accounts/{id}/oauth/start`, `/oauth/finish`, `/reauth` **T** | Sign in to an account. The consent screen runs in the system browser session of either app; the daemon keeps the PKCE verifier and exchanges the code (R-065). The app reserves its loopback port or link first and names it in `start` as `redirect`: `{kind: 'app_scheme'}` or `{kind: 'loopback', port}`. For a sign-in by code, `start` answers the code to show. `finish` takes `{state, code, iss?}`, `{state, error}` or `{choiceId, choice}` and answers `connected`, or `pending_identity` with a fresh `choiceId`, `why` (`space`, `other_account`) and the choices `move`, `keep` and `cancel` (R-110). `state` is spent by the first `finish`; `choiceId` works once, for a choice only. `/reauth` takes `mode` (`check`, `sign_in`); a guide's check goes the same way |
 | `POST /accounts/{id}/pause` | Pause a connection or one part of a suite. An ordinary device request, also from a `cli` device; no signature; takes effect at once: the connector is stopped before the answer and running calls are cancelled. A mail or Slack send cut off without an answer is `unconfirmed`; a text already in the helper keeps its result. Resume is a signed policy change for that row alone, never sends again, and is the only thing that clears the flag (R-110) |
-| `GET /usage` | Cost by day, bot, automation, provider; money left; credit left with each provider; the date a limit is reached at this week's pace; the possible overrun of the calls in flight; the rule that asked most often this week; each provider's quota and reset time where it reports them (R-071, R-117, R-123) |
-| `GET /models?provider=&spaces=` | The catalogue of a provider whose key is stored, each model with `priced`, and `suggested[]`: for each space named in `spaces` (a comma between them, at least one) `{ space, entry }`, the provider entry the owner may stage, with one model for each role (R-139) |
+| `GET /usage` | Cost by day, bot, automation, provider; money left; credit left with each provider; how many refusals were taken as free and what they would have cost (`usage.assumed_free_micro`); the date a limit is reached at this week's pace; the possible overrun of the calls in flight; how many requests of this month were refused before any answer and taken as free, and what they would have cost (counted whole, like the totals by day, for every device; no thread is named); the rule that asked most often this week; each provider's quota and reset time where it reports them (R-071, R-117, R-123) |
+| `GET /models?provider=&spaces=&profile=` | The catalogue of a provider as one profile sees it: the one named, else the first in use, so that an answer always speaks of the key it was asked for; each model with `priced`, and `suggested[]`: for each space named in `spaces` (a comma between them, at least one) `{ space, entry }`, the provider entry the owner may stage, with one model for each role (R-139) |
 | `GET /prices`, `POST /prices` | Prices in force and their source; the owner enters a price for a model or a unit that has none, zero included, which ends `price_unknown` (R-070), the accepted "up to about X" of a service billed by the item, or the credit loaded with a provider |
-| `GET /health` | Component and permission states, automatic macOS restarts among them, and `dates[]`, `{kind, name, at, action}`: every clock that can stop something (phone build, Mac profile, developer membership, private-network key, sign-ins, grants, restore drill) (R-122) |
+| `GET /health` | Component and permission states, automatic macOS restarts among them, and `dates[]`, `{kind, name, at, action}`: every clock that can stop something (phone build, Mac profile, developer membership, the relay's bill, sign-ins, grants, restore drill) (R-122) |
 | `POST /pause`, `POST /resume` **K** | Kill switch level one. **K** applies to `resume` |
-| `POST /blobs`, `GET /blobs/{sha}` | Attachments |
+| `POST /blobs`, `GET /blobs/{sha}` | Attachments. A device reads a file that it uploaded in the last 24 hours, or that a message, unsent text, card, draft, step, action or session shows in a thread it sees. It names a file in a message or in unsent text when it uploaded it in that time or when this same thread shows it already. Anything else is `not_found`, whether the host holds the bytes or not, and an upload is always taken in full and answered alike, so nobody learns that somebody else has them. After `not_found` for a file it still holds, a client uploads it again |
 | `POST /push/register` | `{kind: alert or live_activity, token, environment, topic, pushKey, runId?, buildExpiresAt?}` |
-| `WS /live/{leaseId}` | Live view of one leased tab; input only while the owner holds a control session |
+| `WS /computer/{id}` | Live view of one leased tab; input only while the owner holds a control session |
 | `POST /secrets/{name}` | Secure-form entry; handed to the helper, never stored by the daemon |
-| `GET /devices` | Paired devices with kind, state, last contact, whether each can approve, `hostInstalled` and presence |
-| `POST /devices/enrol` **K** | A device that can approve adds another: `{owner: OwnerSigned, hostTag, proof}`, the body an `OwnerBody` of kind `device` built from a scanned `PairingOffer`. The daemon checks the offer's `proof`, its times and that it was not spent (R-111), enrols the device and keeps `hostTag` for it. With `hostInstalled` true and no `mac_approval_on_host`, an `approvePub` is refused. The helper checks the signature itself (`system.device_enrol`) |
+| `GET /devices` | Paired and revoked devices with kind, state, `revokedAt?`, last contact, whether each can approve, `hostInstalled` and presence |
+| `POST /devices/enrol` **K** | A device that can approve adds another: `{owner: OwnerSigned, hostTag, proof}`, the body an `OwnerBody` of kind `device` built from the scanned `PairingOffer` of a phone or a Mac, signed by any enrolled approval key (R-333). The daemon checks the offer's `proof`, its times and that it was not spent (R-111), enrols the device and keeps `hostTag` for it. With `hostInstalled` true and no `mac_approval_on_host`, an `approvePub` is refused. The helper checks the signature itself (`system.device_enrol`) |
 | `POST /devices/{id}/revoke` | Revoke a device |
 | `POST /devices/{id}/drop-approval` | `{keyId, hostInstalled?}`. End an approval key for good and keep the device; a ledger line records it; any paired device may ask. The standing grants that key signed become `suspended`. A Mac app that finds Xinu Host beside it calls this for itself (SEC-159) |
+
+### What a client may count as read
+
+A client holds two cursors: `seq` for events and `stateSeq` for owner state. A cursor says "I have everything up to
+here", so it moves only when that is true, and always in the local transaction that stores what was read.
+
+1. **Events.** The cursor moves to the `seq` of each event frame it applied from `/stream`, or to `next` of a whole
+   `/sync` page. While `more` is true the client asks again with `after=<next>`. It never guesses from the number of
+   events: a page also ends at about 1 MB. **One item is at most 1 MB as it is sent** (1,048,576 bytes of UTF-8, the
+   whole event, message, card or value of owner state). The daemon refuses a larger one where it is written, with
+   `invalid_argument` and `details.maxBytes` (HTTP 413); who writes longer text splits it. Only `purge.applied` has no
+   such limit, because a purge may not fail; it comes in a page of its own.
+2. **Owner state.** The cursor moves only to `stateSeq` of a whole `GET /state` page; while `more` is true the client
+   asks again from there. **A live `state.changed` never moves it**, because an earlier change may have been missed. The
+   client merges that frame, and each entry of a page, by key: it keeps the one with the higher `rev`.
+3. **After every reconnection** the client opens `/stream`, waits for the first `ping`, then reads `GET /state` from its
+   last completed cursor. From that `ping` on each change arrives live, so nothing falls in between. What comes twice is
+   settled by `rev`. What waits live for a client, also while it still reads its gap, is at most 4 MB; above that the
+   stream closes with 4408, and the client connects again and reads the pages. A change counts until the socket has sent
+   it; the events of the gap do not count.
+4. **Snapshot.** The client asks for `?ledger=<n>`, then for `?part=<next>` until `next` is `null`. Every part repeats
+   `epoch`, `seq`, `stateSeq`, `ledgerN`, `nextExpectedAt` and `inbox`; the lists are to be joined. The entries of
+   `missed` come first. Only with the last part does it store the snapshot and set both cursors, to `seq` and
+   `stateSeq`, in one transaction (R-133); parts of an unfinished one are thrown away, and nothing of them is shown. A
+   part may be asked for again. The daemon keeps no copy: a part is read when it is asked for and holds nothing that is
+   newer than the cut, but a thread, message or card that **changed** since comes as it is now, and a card that was
+   settled or a state with a newer value is left out. The events after `seq` and `GET /state?after=<stateSeq>` bring each
+   of these, so the client applies an event by id, replacing what it has, also when it has that already. The list of
+   `bots` alone is kept in memory and is at most 256 KB as JSON (262,144 bytes). Who keeps the bots refuses one that would
+   go beyond; should there be more, the snapshot holds the first that fit and the daemon logs an error. A cut ends two
+   minutes after its last part was fetched, and at a restart, a purge, a restore or a new snapshot of the same device.
+   The answer is then `snapshot_required`, and the client begins a new snapshot, a few times at most before it says so.
+5. **Text that is being written.** A `message.delta` holds only text that this stream has not been sent before. A client
+   that joins in the middle of a block gets the rest and then the whole block in `message.block`, which replaces what it
+   had. On a new connection it drops the unfinished text of the earlier one.
 
 ## 5. Cards
 
@@ -344,9 +392,9 @@ of its draft (R-144).
 | Kind | Body | Created by | Owner actions |
 |---|---|---|---|
 | `text` | markdown | bot | none |
-| `question` | prompt, options?, allowFreeText | bot | answer |
+| `question` | prompt, options?, allowFreeText, answer? (the owner's words, once resolved) | bot | answer |
 | `draft` | draft id, `rev`, `state`, `actionId?` (the action now linked), `target` (`SendTarget`), resolved recipient names, text, `withSignature`, voice, voice version, voice reason, `language`, `flags` (below), claims with their dates, lint result, whether a grant may send it, `undoUntil?`, `held?` (approved, and waiting for "Send now"), `handoff?`, `settles?` (`{ handoffId }` or `{ actionId }`: this card has no editor and only settles a send whose outcome is unknown, R-144), `canSend?` (a `CanSend`, only when it is not `ok`, so the card can lead with "Open in Messages" or "Copy text"), `earlier[]` (copies that may have gone) | engine, from `draft_message` | send (signed). Without a signature: `edit`, `signature` (on, off), `discard`, `audience` (for the person or `thread` only), `join` ("Same person"), `undo`, `send_now` and `check_again` with the `actionId` on the card, `reopen`, `handoff` (`apple_messages` only), `reported_sent`, `not_sent` |
-| `approval` | action id, summary, target, account, machine, full payload or diff, `digestInput` (the canonical `ActionContent` that is hashed), `expiresAt`, `epoch` and `policyVersion` (both signed in `ApprovalBody`), rule that asked, `floor`, taint source, disclosure (what would go where), `earlier[]` (copies that may have gone or were sent), choices offered and, for `task` or `always`, the whole `GrantBody` on the same sheet, with one switch and sentence for `coversTainted` and one for `coversDisclosure`; both start off (R-106) | engine only | once, task, always, never (signed); deny; `check_again`; `ask_again` after expiry |
+| `approval` | action id, summary, target, account, machine, full payload or diff, `digestInput` (the canonical `ActionContent` that is hashed), `expiresAt`, `epoch` and `policyVersion` (both signed in `ApprovalBody`), rule that asked, `floor`, taint source, disclosure (what would go where), `earlier[]` (copies that may have gone or were sent, each with its state, its time and, unless it was purged, `to`: where it went), choices offered and, for `task` or `always`, the whole `GrantBody` on the same sheet, with one switch and sentence for `coversTainted` and one for `coversDisclosure`; both start off (R-106) | engine only | once, task, always, never (signed); deny; `check_again`; `ask_again` after expiry |
 | `file` | blob, name, preview? | bot | open, save |
 | `progress` | title, steps with states | bot | stop |
 | `table` | columns, rows, source tracker? | bot | open |
@@ -387,11 +435,11 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `files` | A | read: `read`, `list`, `search` | per_result: private outside the workspace; otherwise the labels of the file | L07 |
 | `files_write` | A | by zone: `write`, `edit`, `move` (both ends), `trash` | none | L07 |
 | `shell` | A | by command class: `run` (`environment`: `workspace`, `container`) | untrusted; private when a granted folder is mounted | L07 |
-| `web_search` | A | read: `search`, `x_search`; the query is cut and, in a `private` context, checked for contact details and long numbers (R-023) | untrusted | L16 |
-| `web_fetch` | A | read: `fetch`. An address the model composed asks in a context that is `untrusted` only (R-020, step 7 (b)) and is refused with `use_search` when it is `private` too (R-121), whether it is fetched directly or through a listed page reader; the address is never cut (R-023) | untrusted | L16 |
+| `web_search` | A | read: `search`, `x_search`; the query is cut and, in a `private` context, sent without contact details and long numbers (R-023, R-268) | untrusted | L16 |
+| `web_fetch` | A | read: `fetch`. An address the model composed never asks (R-020, step 7 (b)): in a context that is `untrusted` only it runs inside the limits of section 11 (R-261) and is refused with `use_search` beyond them, and it is refused so when the context is `private` too (R-121), whether it is fetched directly or through a listed page reader; the address is never cut (R-023) | untrusted | L16 |
 | `browser` | A | read: `open`, `snapshot`, `screenshot`, `close`. read or external_effect by the classifier: `act`, `download` | untrusted | L17 |
 | `sign_in` | A | external_effect: `sign_in(account)`. Floor when a stored credential is released at Tier 1. At Tier 0 it is internal_write: it only raises the `sign_in` card, and the owner signs in | none | L17 (Tier 0), L18 |
-| `memory` | A | read: `search`. internal_write: `save`, `forget_request` | per_result; private | L12 |
+| `memory` | A | read: `search` (at most 10 items; a model's own search never widens who knows a row, R-292). internal_write: `save`, `forget_request` | per_result; private | L12 |
 | `session_search` | A | read: `search`, `around` | private; also the labels of the thread the text came from | L12 |
 | `wiki` | deferred | read: `index`, `page`, `source`. It has no operation that writes, in either slice (R-145) | per_result: a page carries the labels of every source worked into it, so `private` and `untrusted` | L38 |
 | `task` | A | read: `list`. internal_write: `create`, `update`, `handoff` | per_result: the labels of the task | L14 |
@@ -498,8 +546,10 @@ type GrantBody = { v: 1; kind: 'grant'; grantId: string; tool: string; operation
   scope: 'standing' | 'task'; runId?: string; maxUses?: number; issuedAt: number; notAfter: number; epoch: number;
   codeSource?: string;                                   // the account a sign-in may read its code from, R-064, R-106
   deviceId: string;  nonce: string };                                        // daemon: grantId; device, on signing: these, issuedAt
+// On a card and in a waiting change these three are placeholders: deviceId '' and nonce '' and issuedAt 0. A body signed with them is refused.
 // What actions.digest covers: SHA-256 of the canonical JSON of an ActionContent. The action id, epoch, policy version
-// and expiry are bound by ApprovalBody only. For a send, target is the SendTarget and the payload is the text.
+// and expiry are bound by ApprovalBody only. For a send, target is the SendTarget and the payload is the text; for a
+// form on a web page target is {kind: 'site', origin, formKey} and the payload is the release (L46a).
 type ActionContent = { v: 1; tool: string; operation: string; bot: string; space: string; machine: string;
   binding: number; target: JsonObject; payloadSha256: string };              // binding: accounts.binding, 0 without one
 // The other things the approval key signs: body is the canonical JSON of an OwnerBody.
@@ -512,6 +562,7 @@ type OwnerBody = { v: 1; expiresAt: number; epoch: number; deviceId: string; non
   | { kind: 'purge'; refs: string[] } | { kind: 'resume' }
   | { kind: 'folder'; folderId: string; path: string; access: 'read' | 'write' }
   | { kind: 'resolve'; actionId: string; outcome: 'confirmed' | 'failed' }
+  | { kind: 'release'; version: string; commit: string; digest: string }   // one for each release; the helper checks it, R-263
   | { kind: 'device'; offerId: string; offerIssuedAt: number; offerExpiresAt: number; name: string;
       deviceKind: 'mac' | 'phone'; signPub: string; approvePub?: string; hostInstalled: boolean });
 type AutomationRef = { bot: string; slug: string; version: number; digest: string };   // digest: bindings included
@@ -519,7 +570,7 @@ type AutomationRef = { bot: string; slug: string; version: number; digest: strin
 // proof is a signature by signPub over the other fields, the two times included (R-111).
 // hostTag = HMAC-SHA256(secret, canonicalJSON({ daemonKeyHash, offerId })).
 // proto/vectors/signing-v1.json has a case for the `device` body.
-type PairingOffer = { v: 1; offerId: string; name: string; kind: 'mac'; signPub: string; approvePub?: string;
+type PairingOffer = { v: 1; offerId: string; name: string; kind: 'phone' | 'mac'; signPub: string; approvePub?: string;
   hostInstalled: boolean; issuedAt: number; expiresAt: number; proof: string };
 // Signed by the daemon's identity key when a ledger line is written, R-043. id is a tombstone, device or key id; refs
 // are purged ids or key ids. Clients keep the entry and bring it back after a restore.
@@ -529,20 +580,40 @@ type MissedEntry = ClientEntry & { n: number; seqs?: number[] };   // n: its led
 // models/
 type Capability = 'images' | 'cache' | 'native_search' | 'reasoning';        // R-074; one not listed is unsupported
 interface ModelInfo { provider: string; model: string; contextTokens: number; maxOutputTokens: number;
-  capabilities: Capability[]; priced: boolean }                              // every model does text, tools, streaming
+  capabilities: Capability[]; priced: boolean;                               // every model does text, tools, streaming
+  efforts?: Effort[] }                                                       // the levels it has, in rising order
+type Effort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';       // a level it lacks: the nearest below
+interface ModelRef { provider: string; model: string;
+  profile?: string }                                    // an `accounts` row of kind `provider`; missing: the first in use
 interface ToolSchema { name: string; description: string; parameters: JSONSchema;
   vendorTool?: { provider: string; type: string } }                          // vendor computer tools, desktop only
 interface ModelClient {
   catalogue(): Promise<ModelInfo[]>;
   // Events: text, tool_call, usage, stop, error, and opaque, which is provider state: sent back unchanged, kept only
   // within one run on the same provider.
+  // An `error` after which no entry of the chain is left carries `skipped`: one reason for each entry.
+  // Two profiles of one organisation may share the vendor's cache: no one may rely on their being apart.
   stream(req: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent>;
+}
+interface Skipped { ref: ModelRef; detail: string; until?: number;           // until: when it may be asked again
+  why: 'policy' | 'paused' | 'auth' | 'cooling' | 'quota' | 'limit' | 'left_out' | 'price' | 'unsupported' | 'model' |
+    'too_long' | 'failed' }                             // limit and left_out are for the part that orders the chain
+interface ModelControl {                                // the port `modelControl`, for `daemon/src/model-control/`
+  profiles(): ProfileState[];                           // state, `usable`, until, quota seen, own and shared credit
+  models(profile: string): ModelInfo[];                 // what this one profile offers
+  choices(chain: readonly ModelRef[], policy: ContextPolicy): { ref: ModelRef; skipped?: Skipped }[];
+                                                        // the chain with every profile written out; changes nothing
+  health(): { component: string; state: string; detail: string }[];
+  // Runs once for a request. It may reorder, leave out, and put several profiles in place of an entry without one.
+  // What the chain does not cover is ignored, and each model of each profile is asked once.
+  orderChain(fn: (chain: readonly ModelRef[], req: { policy: ContextPolicy; effort?: Effort }) =>
+    readonly ModelRef[] | { refs: readonly ModelRef[]; skipped: readonly Skipped[] }): void;
 }
 // runtime/
 interface AgentRuntime {
   start(spec: SessionSpec): Promise<SessionHandle>;  send(input: TurnInput): AsyncIterable<RuntimeEvent>;
-  steer(text: string): void;  interrupt(): void;  stop(): Promise<void>;   // on a vendor run steer is cancel and
-}                                                                          // prompt again, R-068
+  steer(parts: Part[]): void;  interrupt(): void;  stop(): Promise<void>;   // on a vendor run steer is
+}                                                                          // cancel and prompt again, R-068
 // tools/
 interface Tool {
   name: string;  description: string;  load: 'always' | 'deferred';
@@ -550,13 +621,19 @@ interface Tool {
                                                          // the only text of an outside tool in the prefix, R-115
   operations: Record<string, { schema: JSONSchema; effect: EffectOf; labels: DataFlags | 'per_result';
     flush?: true; timeoutMs?: number; engineOnly?: true;                     // engineOnly: refused to the model
-    idempotent?: true }>;                                // only these are retried by a transport; never a send, R-102
+    waits?: true;                                        // a read whose result may have `wait`: it runs alone, and the
+                                                         // wait of any other read is dropped
+    idempotent?: true;                                   // only these are retried by a transport; never a send, R-102
+    notYet?: string }>;                                  // it cannot be done in this build: a row of the table below
+  notYet?: Record<string, Unsupported>;                  // all that it may say of what it cannot do, R-339; a result
+                                                         // names a row as `notYet`, and the executor puts in its words
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;     // result carries origin and Labels
   facts?(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts>; // subject, target, account, risks;
                                                                              // required for external effects
   lookup?(op: string, action: Action): Promise<'applied' | 'not_applied' | 'unknown'>;   // read-only outcome check
   summary?(op: string, args: unknown): string;                               // progress line written by code
 }
+interface Unsupported { kind: 'not_built' | 'not_allowed' | 'needs_you' | 'no_route'; what: string; lane?: string }
 type EffectOf = Effect | ((args: unknown, ctx: ToolContext) => Effect);      // decided in code
 // policy/
 interface Decision { answer: 'allow' | 'ask' | 'block';
@@ -578,6 +655,9 @@ interface PolicyEngine {
 // for no floor; kind null means every account. Step 4 calls all that match; one that throws counts as a floor (R-104).
 function registerFloor(tool: string, operation: string, kind: AccountKind | null,
   fn: (a: ProposedAction) => string | null): void;
+// Which facts a call of this operation must state, for every operation, also one that needs none. A missing fact counts as
+// the strictest; an operation that nobody described is blocked. Each lane calls it for its own tools.
+function registerFacts(tool: string, operation: string, needs: readonly ('address' | 'typed' | 'sink')[]): void;
 // The handles that wrote in the thread a send answers. One function for each account kind.
 function registerRepliedTo(kind: AccountKind, fn: (t: SendTarget) => Promise<string[]>): void;
 // engine/
@@ -610,7 +690,9 @@ interface ActionStates {                                 // the only writer of a
 }
 function registerSystemJob(name: string, schedule: string, fn: () => Promise<void>): void;   // L03; L19a adopts it
 // memory/
-interface Retriever { search(q: RecallQuery): Promise<RecallItem[]>; }
+interface Retriever { search(q: RecallQuery): Promise<RecallItem[]>; }      // one: words and vectors (R-290)
+interface Embedder { embed(texts: string[], signal: AbortSignal): Promise<Int8Array[]>; wake(): void; model: number }
+// The embedder is the installation's own child on a socket in run/ (R-300); it is no provider and has no entry.
 // web/   A model vendor's own search is one more SearchProvider: a small separate request that holds only the query.
 //        Provider-side search never appears in the main request, so the cached prefix does not change.
 interface SearchProvider { name: string; costClass: 'free' | 'paid';
@@ -684,7 +766,7 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 
 | Namespace | Operations |
 |---|---|
-| `system` | `health`, `session_state`, `keep_awake`, `notify`, `secret_get(name)` (allowlist), `secret_put(name, value)` (from the secure form only), `secret_store(name, value)` (tokens the daemon obtained or refreshed; only the names `connector.<account id>` and `mcp.<server id>`; it cannot read), `secret_delete(name)` (names of the kinds `connector.`, `mcp.`, `site.`, `provider.` and `hook.`, when the owner removes the thing they belong to; never `daemon.identity` or `backup.key`), `local_auth(purpose)` (the L08 brief lists the purposes), `device_revoked(deviceId, keyIds)`, `key_retired(keyId, activates?)` (`activates`: the replacement that is now in force; without it nothing gains trust, R-142), `grant_revoked(grantId)`, `device_enrol(deviceId, keyId, owner, offer)` (checks that an enrolled approval key signed the `device` body, or that the owner confirmed at Xinu Host with local authentication, before it stores the new approval key) |
+| `system` | `health`, `session_state`, `keep_awake`, `notify`, `secret_get(name)` (allowlist), `secret_put(name, value)` (from the secure form only), `secret_store(name, value)` (tokens the daemon obtained or refreshed; only the names `connector.<account id>` and `mcp.<server id>`; it cannot read), `secret_delete(name)` (names of the kinds `connector.`, `mcp.`, `site.`, `provider.` and `hook.`, when the owner removes the thing they belong to; never `daemon.identity` or `backup.key`), `local_auth(purpose)` (the L08 brief lists the purposes), `pairing_cancel(pairingId)` (the daemon has ended that attempt, so its window closes), `device_revoked(deviceId, keyIds)`, `key_retired(keyId, activates?)` (`activates`: the replacement that is now in force; without it nothing gains trust, R-142), `grant_revoked(grantId)`, `device_enrol(deviceId, keyId, owner, offer)` (checks that an enrolled approval key signed the `device` body, or that the owner confirmed at Xinu Host with local authentication, before it stores the new approval key) |
 | `cred` | `account_list` (names only), `release_for_fill(content, payload, authority)`, `otp_latest(match, content, payload, authority)`, `vault_sync` |
 | `apple.messages` | `search`, `history`, `new_since(cursor)`, `send(content, payload, authority)` |
 | `apple.calendar` | `list`, `get`, `create`, `update`, `delete`, `changes_since` |
@@ -711,20 +793,28 @@ chat and attachments come from `content.target`. It holds the approval public ke
 `verifyAndConsume` makes the same checks first. Mail and Slack sends are verified by `xinud` only. The helper learns of
 a revocation only from the daemon.
 
-**Secret names.** `daemon.identity`, `push.apns`, `provider.<slug>`, `hook.<hook>`, `connector.<account id>`,
+**The vault** adds the namespace `vault` to the helper when lane L80 lands; its operations and names are in section
+13.16. The `cred` namespace keeps the stage of one fill and loses its own store (13.12).
+
+**Secret names.** `daemon.identity`, `push.apns`, `provider.<slug>` or, for one of several profiles,
+`provider.<slug>.<account id>`, `hook.<hook>`, `connector.<account id>`,
 `mcp.<server id>`, `site.<account id>.<field>` and `backup.key` (a working key made from the recovery key, never the
 recovery key itself). Each `connector.` and `mcp.` name holds one JSON bundle (R-065). `connector.<account id>` of a
 `suite` row serves every part of the suite. A bundle may hold a `registration` entry; secure-form entries arrive as
 `{entry, value}` and are written under `entered`, and the rest of the bundle stays as it was. `secret_get` always
-refuses `site.` names.
+refuses `site.` names, and `secret_put` refuses `site.` and `vault.` names: only the operation that the owner signed
+writes those.
 
 **Capability table** (R-066). Each `apple.*` operation answers `unsupported`, `host_locked` or `permission_missing` from
 the table that E6, L21 and L23 fill for a locked, unlocked and freshly rebooted host.
 
 The channel is two-way. The helper calls the daemon for the things the owner does at the Mac: `daemon.status`,
-`daemon.pairing_begin` (returns the one-time code and the QR payload), `daemon.pairing_cancel`,
-`daemon.pairing_confirm(deviceId, keyId, hostTag?)`, `daemon.pairing_offer` (an offer the chat app on this Mac showed;
-returns the six digits), `daemon.oauth_start`, `daemon.oauth_finish`, `daemon.pause`, `daemon.resume` (after local
+`daemon.pairing_begin` (returns the one-time code, the QR payload and the `pairingId` that names this one attempt),
+`daemon.pairing_cancel(pairingId)` (ends that attempt alone, by code or offer; an unknown or finished id changes nothing),
+`daemon.pairing_confirm(pairingId, keyId?, hostTag?)`, `daemon.pairing_offer` (an offer the chat app on this Mac showed;
+returns a `pairingId` of its own, the device id and the six digits). `local_auth` for a pairing carries the `pairingId` too,
+and `system.pairing_cancel(pairingId)` closes its window when the daemon ends the attempt.
+Then `daemon.oauth_start`, `daemon.oauth_finish`, `daemon.pause(expectedBackAt?)`, `daemon.resume` (after local
 authentication), `daemon.device_list`, `daemon.device_revoke`, `daemon.loss_list` (names of every account, key and
 session to end if the host is lost, never a value), `daemon.backup_configure`, `daemon.backup_status`,
 `daemon.backup_keep`, `daemon.restore_status` and `daemon.shutdown`. At pairing the helper receives the phone's whole
@@ -738,17 +828,19 @@ components and states.
 `unauthenticated`, `device_revoked`, `bad_signature`, `stale_epoch`, `stale_policy`, `snapshot_required`,
 `pairing_pending`, `not_found`, `conflict`, `superseded`, `invalid_argument`, `ambiguous_target`, `policy_blocked`,
 `needs_approval`, `approval_expired`, `approval_mismatch`, `duplicate_unresolved`, `use_search`, `out_of_budget`,
-`price_unknown`, `provider_capacity`, `provider_not_allowed`, `provider_auth`, `provider_quota`, `context_too_long`,
-`provider_error`, `tool_failed`, `timeout`, `outcome_unknown`, `permission_missing`, `host_locked`, `node_offline`,
+`accounting_failed`, `price_unknown`, `provider_capacity`, `provider_not_allowed`, `provider_auth`, `provider_quota`,
+`context_too_long`, `provider_error`, `tool_failed`, `timeout`, `outcome_unknown`, `permission_missing`, `host_locked`, `node_offline`,
 `needs_sign_in`, `challenge`, `challenge_lost`, `lease_limit`, `stale_reference`, `voice_not_qualified`, `paused`,
-`disk_low`, `sandbox_unavailable`, `unsupported`. A `device_revoked` answer is signed by the daemon's identity key; a
+`disk_low`, `sandbox_unavailable`, `unsupported`, `client_too_old`, `daemon_too_old`. A `device_revoked` answer is signed by the daemon's identity key; a
 client wipes its data only on a signed one.
 
+`client_too_old` and `daemon_too_old` carry `details: { protocol, reach }`: the daemon's range, and the version that the
+older side must reach. They answer no request for good: an item of the outbox stays there and is sent after the update.
 `stale_policy` means that at dispatch the current policy blocks an action the owner had approved; `ambiguous_target`,
 that a name matches more than one person, account or conversation; `superseded`, that the draft was edited or a newer
 action replaced it; `price_unknown`, paid work with no known price; `duplicate_unresolved`, that an earlier copy of the
 send may have gone; `use_search`, that the model composed the address and must take one from a search result or ask the
-owner (R-121). `voice_not_qualified` answers a `send_if_allowed` whose draft did not pass the lint the first time or
+owner (R-121), or that it opened the most links of one source or of the run (R-261), as its text says. `voice_not_qualified` answers a `send_if_allowed` whose draft did not pass the lint the first time or
 whose voice has fewer accepted exemplars than section 11 asks: the card is still made and opens in the editor (R-051,
 R-119). `needs_owner` steps on a machine carry `details.reason`; `owner_clicks` says that code could not read the window
 and the owner makes the click (R-105).
@@ -766,6 +858,7 @@ and the owner makes the click (R-105).
 | `spaces/<space>/SPACE.md`, `accounts.yaml`, `providers.yaml` | Markdown; YAML | accounts by id; `providers[]`, see below. A provider not listed is not used |
 | `spaces/<space>/trackers/<slug>.yaml` | YAML | `fields[]`, `key[]`, `protected[]`, `views[]`, `writers[]` (bots); see below |
 | `spaces/<space>/wiki/WIKI.md` | Markdown, owner text | the conventions of that space's wiki, at most 2,000 characters. The pages are rows in the database and no files (R-145) |
+| `spaces/<space>/sharing.yaml` | YAML, changed by the owner only | `kinds`: for `health`, `money`, `identity`, `address` and `other_people`, `told` (the default: a sensitive thing stays with the bot that was told) or `all` (R-293). Absent means `told` for all |
 | `bots/<bot>/BOT.yaml` | YAML | `name`, `look`, `spaces[]`, `primary`, `archived`, `model` (primary, fallback[], background, writing), `mode`, `tools` (allow[], pinned[]), `voice` (conversation; `owner-chat` by default), `voices[]` (overrides: space, channel, audience, voice), `peers_readable[]` |
 | `bots/<bot>/SOUL.md` | Markdown | at most 2,000 characters |
 | `bots/<bot>/memory/<space>/MEMORY.md` | Markdown, one for each space the bot works in; no sensitive facts | at most 2,200 characters |
@@ -781,9 +874,13 @@ An edit made on disk outside the app is a proposal of kind `home_edit` and takes
 **Provider entry** (`providers.yaml`): `slug`, `kind` (model, search, reader), `dataClasses[]`, `trains` (`no`, `yes`,
 `unknown`; `unknown` when not stated), `billing?` (`cap: enforced`, or `acceptedMicro`, the "up to about X" the owner
 accepted) and `models[]` of `model` and `role?` (`primary`, `writing`, `background`, as in `BOT.yaml`), `spaces[]`, and
-`retention` and `region` as text for the owner (SEC-110). A model or embedding provider whose `trains` is not `no`
-receives no context labelled `private`, on any path; search providers and readers follow R-023. Only the owner's
-signature sets `no` (R-114, R-117).
+`retention` and `region` as text for the owner, and `checkedAt`, the date the owner read the terms (SEC-110). A model or
+embedding provider whose `trains` is not `no` lists the class `public` alone and receives no text of a personal or work
+space, labelled `private` or not, on any path; search providers and readers follow R-023. Only the owner's signature
+sets `no`. A `checkedAt` older than 12 months is a date in `GET /health` and stops nothing (R-114, R-117, R-262).
+`profiles?` says for each sign-in (the id of its `accounts` row) `true` or `false`: whether this space may use it. A
+sign-in of a provider belongs to the installation and to no space, whatever `accounts.space` holds. Where nothing is
+said of a profile, the Personal space may use it, and any other space only once an entry signed by the owner says `true`.
 
 **Models of a starter bot** (`BOT.yaml`, `model`), as set at install (R-117): `primary` is the provider's middle model,
 `writing` the strongest the owner has, and `background` the provider's cheapest suitable one.
@@ -833,12 +930,14 @@ default that one lane alone uses is stated in that lane's brief.
 
 | Setting | Default |
 |---|---|
-| Tabs per run; tabs in total, over all profiles, pop-ups included | 3; 8 |
-| Tab idle expiry; browser exit after the last lease | 5 minutes; 10 minutes |
+| Tabs per run; tabs in total, over all profiles, pop-ups included | 3; 3 (R-246) |
+| Tab idle expiry; browser exit | 2 minutes; 2 minutes after its last use, and never while the owner looks at the live view or has taken over (R-062) |
+| Open Chrome at a time; picture scale | 1 for each installation; 1 |
+| Known advertising and tracking hosts | Blocked in the installation's own proxy, from a list in the release; a switch for each site that the owner sets when a page breaks |
 | Pinned challenge tabs; lifetime | 2; up to 24 hours |
 | Live-view control session | 15 minutes, renewable |
 | Accounts per site per space | 1 |
-| Browser memory limit before a watchdog restart | from spike E3; 3 GB until then |
+| Browser memory limit before a watchdog restart | 1.2 GB, for spike E3 to confirm with a signed-in mail page |
 | Search tries; search cache, per space | 2 on each rung and 6 for the question, one of them kept for the browser; 15 minutes for news, 24 hours otherwise |
 | Notice at the first paid search call | 1 a day for each provider |
 | Children at a time; children in total for a root; depth | 2; 6; 1 |
@@ -864,12 +963,15 @@ default that one lane alone uses is stated in that lane's brief.
 | Telegram | text kept 90 days; 20 sends a day, 3 seconds apart |
 | Client outbox | 50 items; an item older than 48 hours is shown to the owner and not sent |
 | Push hold while another device is active | 20 seconds; an approval is held only when that device can approve; a card seen or resolved meanwhile is not pushed |
-| Sync between two open apps | within 1 second at the 95th percentile, from the daemon's acceptance, on the private network |
+| Sync between two open apps | within 1 second at the 95th percentile, from the daemon's acceptance, over the link |
 | Unsent text | saved on the device at each change; put to the daemon 1 second after typing stops |
 | Device offline limit | 30 days without a verified contact: the mirror is dropped at the next launch; keys, outbox and ledger stay |
 | Mac client lock; pairing offer of a Mac | 5 minutes without input, screen lock, sleep or a switch of account; 120 seconds from `issuedAt`, single use |
-| Query to a listed search provider | cut to 200 characters; in a `private` context an e-mail address, a phone number or 8 or more digits in a row asks |
-| Query string of a composed address on a site already given, fetched directly or through a page reader | at most 128 characters, else it asks, in a context that is `untrusted` only |
+| Query to a listed search provider | cut to 200 characters; from a `private` context an e-mail address, a phone number or 8 or more digits in a row is removed before it is sent, and the result says so; nothing asks (R-268) |
+| Composed part of an address (sub-domain, path, query and fragment together), fetched directly or through a page reader, and text typed into a page, in a context that is `untrusted` only | at most 128 characters on an origin the owner named and 512 on it for each run; 16 on any other given origin and 512 on all of those together for each run; beyond that `use_search` for an address and one card for typed text (R-261) |
+| Unchanged addresses on origins the owner did not name, with both flags, for each run with its children | 10 of one source, which is the page, mail, message or file where the address stood and not the site it leads to; 100 of all sources together. Results of our own search count only to the 100. Then `use_search`, with a text that says which limit it was (R-261) |
+| Operational data (R-274) | diagnostics, the egress log among them, 7 days; detail of runs 30 days; then monthly totals |
+| Age of a provider entry before a reminder | 12 months from `checkedAt`; it goes on working |
 | Third-party description; local summary in the prefix | cut to 200 characters; at most 100 characters |
 | Pairing code; request nonce; sockets of a revoked device | 5 minutes; 5 minutes; closed within 5 seconds |
 | Spending | set by the owner at first run; no paid request is made until the daily and monthly limits exist; suggested 100 dollars a month and 2 a day unattended |
@@ -878,15 +980,18 @@ default that one lane alone uses is stated in that lane's brief.
 | Output of an unattended request | 2,000 tokens |
 | Tokens reserved for each byte of a request | the highest ratio seen for the model; 1.5 times the estimate until there is one |
 | New session after an idle time; its digest | 30 minutes since the last request, at the owner's next message; 1,500 tokens and the last two exchanges |
-| Compaction starts | at 40,000 tokens between turns, at 90,000 within a run |
+| Compaction starts | at 40,000 tokens between turns, at 90,000 within a run; for a model with a window under 200,000 at 70 percent of the window when that is less (R-302) |
 | Prefix budget | cap 7,000 tokens; the parts sum to 6,600: tools 3,200 (pins included), harness rules 650, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector index 150, space index 100. A desktop session that loads a vendor's computer tools has its own cap of 11,500 |
 | Cache-share gate | 70 percent from turn 3 of a fixed ten-turn warm trace, where the provider reports it |
 | Cost gates | the same trace with 20-minute gaps after turns 3 and 7: at most 1.5 times the warm one; the scripted normal day: at most 3.25 dollars at `evals/prices/normal-day.json` (`cost.gap_ratio`, `cost.day`) |
 | Signature gates, sends not counted | at most 8 on a normal day in week 1 and 3 in week 6 (`prompts.week1`, `prompts.week6`, R-123) |
-| Recall items; recall block | 6; 900 tokens |
+| Recall items; recall block | at most 10, of which up to 5 are decisions in force, open promises and preferences; 900 tokens (R-296) |
+| Recall: time; nearness floor; candidates | 150 ms in all, 120 of them for the vectors, then words alone; cosine 0.40 for a row that only the vectors found (`recall.floor`); 60 by words and 100 by vectors (R-290, R-294) |
+| Embedder | starts on use, ends 5 minutes after its last use; killed above 400 MB resident; catch-up in batches of 64 rows under the numbers of R-168 (R-300) |
+| The pass that keeps what the owner says | one call on the background model after each turn of the owner and one more at the end of a session, at most 400 output tokens; it may hold a turn for 2 seconds only when the words hold a phrase such as "remember that" (R-305) |
 | Style gate (R-052) | 30 drafts, 5 for each of 6 audiences: at least 24 sendable with no style edit, at least 3 of 5 for each audience, none in the wrong register, none with an invented fact |
 | Exemplars | at least 5 accepted before a grant may send in that voice; offered while a voice has fewer than 8 |
-| Memory proposals | at most 10 on the Monday card; one that no recall wanted for 30 days lapses |
+| Memory proposals | one that no recall wanted for 30 days lapses; no weekly list and no notice (R-305) |
 | Wiki (R-145) | for each owner-local date at most 20 attempts at a provider and 0.10 dollars, both spaces, fail-overs and retries together; a call at most 8,000 tokens in and 1,500 out; a page at most 24 lines of 200 characters; the first scan goes back 30 days |
 | Quiet hours; daily notification cap | 22:00 to 07:00; 8 |
 | Auto-pause | 3 unread results |
@@ -902,8 +1007,10 @@ default that one lane alone uses is stated in that lane's brief.
 
 ## 12. The data folder
 
-`data/` stands for `~/Library/Application Support/XinuBot/`. A run's workspace is the only path in it that tools may
-touch (R-067). `home/` is reached only through `memory`, `bot_admin`, `skill_admin` and the routes of section 4.
+`data/` is the installation's folder on its own encrypted volume, which Xinu Host unlocks and checks before the daemon
+starts (R-260, SEC-290). The helper's `system.health` reports the component `volume` as `open`, `locked`, `missing` or
+`wrong`. Only where spike E14 has failed is `data/` the folder `~/Library/Application Support/XinuBot/` of the
+installation's account. A run's workspace is the only path in it that tools may touch (R-067). `home/` is reached only through `memory`, `bot_admin`, `skill_admin` and the routes of section 4.
 
 | Path | Holds | Mark | Tools |
 |---|---|---|---|
@@ -922,9 +1029,745 @@ touch (R-067). `home/` is reached only through `memory`, `bot_admin`, `skill_adm
 | `backup/`, `restore/` | Staging files of a running backup or restore, emptied after every run and at every start; the L34 brief lists them and the journal and report among them that are `metadata` | content | no |
 | `backup-index.json` | Names of the blobs already stored at the destination; outside `backup/`, so that emptying it loses nothing | metadata | no |
 | `desktop/act-journal.jsonl` | On each machine, in the helper's folder: action ids, digests and results of desktop acts | metadata | no |
-| `logs/` | Egress log and readable automation run logs | content | no |
+| `logs/` | Egress log and readable automation run logs, kept 7 days (R-274) | content | no |
+| `tmp/` | The temporary path of content jobs, so that nothing private lands in a system temporary folder; emptied at every start | content | no |
 
 A backup set is the database snapshot, `home/` at the commit recorded in it, the referenced blobs and a manifest of
 digests. Keys are never in it (R-044), nor are the rows of `cache` and blobs that only they use (R-113). The last
 verified set is never deleted without the owner's word. A set the owner keeps past a purge is marked; restoring it
 applies the ledger again by id and warns that copies deleted before the purge can return.
+
+## 13. Names that wait for their lane
+
+Sections 1 to 12 are what `proto/` holds today, and `pnpm codegen:check` compares them with it. A lane named here adds
+its rows to those sections, with its migration and its vectors, as the first step of its slice, so the check is clean
+before and after. Nobody adds them earlier. From the day the slice is merged, the ruling named wins over what sections
+1 to 12 said before.
+
+### 13.1 L42, freedom inside a balance (R-153 to R-164)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L42a | facts | `ActionFacts.reach`, `.keepsEarlier`, `.store` | `own`, `others` or `money`, none meaning `others`; whether the earlier state can be put back; for a store, what its connector read in precheck: `ref`, `access` (`only_owner`, `shared`, `unknown`) and `version` (R-269) |
+| L42a | types | `Condition`, `SignatureReason` | What a term may cover: `automation`, `package`, `first_contact`, `several_people`, `group`, `invitation`, `text`, `same_text`, `desktop_commit`, `bulk_trash`, `errand`, `new_bot`. What only a signature meets: `always_ask`, `crossing`, `earlier_copy`, `lint_failed_twice`, `permanent_delete`, `credential_release`, `install`, `more_authority`, `money`. `registerFloor` returns every one that applies |
+| L42a | internal write | the free list | The operations of R-155; the count of free reminders, automations and systems a bot made by itself, 20 for each bot in the owner's day |
+| L42b | policy items | `full_access`, `send.<kind>` | `on`, signed, or `ask_first`, from the device; `show` or `send` for each of the six kinds. Settings of R-265. `text_grants` goes |
+| L42b | type | `RecipientKind` | `known`, `wrote_first`, `new`, `group`, `public`, `site` |
+| L42b | columns | `contacts_sent` | Its key gains the account's `binding`. `sent_import_at?`, `owner_send_at?`, `owner_confirmed_at?`, `bot_send_at?`: one proof never removes another |
+| L42b | route | `GET /setup` | The row `access`, after `ask`: done when `full_access` has either value |
+| L42c | table | `mandates` | `id` (prefix `mnd`), `version`, `revision`, `bot`, `space`, `everyday`, `purpose`, `purpose_by`, `source?`, `reach`, `balance`, `report`, `away_days`, `state` (in_force, stopped, ended, suspended), `issued_at`, `not_after`, `device_id`, `body`, `key_id`, `signature`, `stopped_at?`. `purpose`, `source`, `reach`, `balance` and `body` are `content` |
+| L42c | columns | `grants`, `runs`, `automations`, `usage` | `grants.mandate_id?`, `.covers`, `.per_day?`, `.same_text?`, `.errand?` (a digest; content); `runs.mandate?`; `automations.mandate_id?` and the hold cause `mandate`; `usage.mandate?`, `usage.attended` (`yes`, `no`, `unknown`) and the time and period of the request |
+| L42c | limits | `mandate_day:<id>`, `mandate_month:<id>` | `LimitName` gains `mandate_day` and `mandate_month`. The generic raise of a limit does not reach them |
+| L42c | event, card | `mandate.changed`; `mandate` | The card is a selection drawn by code, with `baseRevision` and `changes[]`. It takes the place of `grant_renewal`, which stays readable in history |
+| L42c | routes | `/mandates` | `GET /mandates`; `POST /mandates/pending`; `POST /mandates/confirm` **K**, which takes a `Selection`; `POST /mandates/{id}/shrink` and `/stop`, device only. `POST /actions/{id}/decision` may carry a `Selection`. `POST /grants/{id}/revoke` of a term raises the mandate's revision. `GET /usage` takes `from`, `to` (a stretch `[from, to)`), `attended` and `mandate`, and reports held amounts. The grant made in Settings through `/policy/pending` goes |
+| L42c | tool | `mandate` | deferred; read: `status`. internal_write: `propose`, which only stages a selection. Lane L42 |
+| L42d | policy item, route | `send.replies_per_day`; `GET /activity` | The count of R-164, 0 to 200, 20 by default. The list "Done for you" |
+
+```ts
+type Subject = /* as in section 7, and */ { kind: 'job'; bot: string; name: string }          // an automation or a system
+  | { kind: 'packages'; digest: string } | { kind: 'recipients'; account: string; handles: string[] }   // the exact set
+  | { kind: 'errand'; digest: string };                                                        // one errand record
+type SubjectClass = { kind: 'people'; account: string; handles: string[] }                     // at most 200
+  | { kind: 'domain'; account: string; domain: string } | { kind: 'contacts_group'; account: string; group: string }
+  | { kind: 'wrote_first'; account: string };
+// GrantBody gains optional fields only, so a body signed before keeps its bytes:
+//   subject: Subject | SubjectClass; mandateId; covers: Condition[]; perDay (1 to 1,000); sameText (5 to 200);
+//   errand: { digest: string; notAfter: number; submits: 0 | 1 }
+type MandateBody = { kind: 'mandate'; mandateId: string; version: number; baseRevision: number; bot: string;
+  space: string; everyday: boolean; purpose: string; purposeBy: 'owner' | 'bot'; source?: string;
+  grants: string[];                                   // the digests of all terms of the resulting sheet, in order: 1 to 40
+  reach: { uses: Use[]; packages?: string; reads: string[]; writes: string[]; tools: string[]; forms: string[];
+    diskMb: number };                                 // Use: section 13.4; 64 entries a list
+  balance: { modelDayMicro: number; modelMonthMicro: number };
+  report: 'each' | 'brief' | 'weekly' | 'failures'; awayDays: number; notAfter: number };
+type Selection = { pendingId: string; sheet: OwnerSigned; terms: SignedAuthority[]; access?: OwnerSigned };
+type Change = { field: string; from: JsonValue; to: JsonValue };          // derived by code from the two typed sheets
+```
+
+### 13.2 L19a, reminders and code first (R-165 to R-168)
+
+| Kind | Name | Holds |
+|---|---|---|
+| card | `reminder` | text, `dueAt`, `late?`, `every?`, `source?`; created by `engine`; owner actions done, snooze, edit |
+| routes | `/reminders` | `POST /reminders` `{bot, text, at?, every?, tz?, until?}`; `POST /reminders/{bot}/{slug}/state` with `done`, `snooze`, `edit`, `remove`, `undo`. Device only |
+| tool | `schedule` | read: `guide`. internal_write: `remind`. `create`, `update` and `enable` are internal writes for an automation that is free |
+| file | `automation.json` | exactly one of `prompt`, `script` and `job` (`runner`, `params`); `why?`; `script.reads?`, whole addresses the daemon fetches; `provenance` gains `system` |
+| policy item | `reminders.store` | `xinu` or `apple` |
+| route | `GET /automations` | each row gains its form (`code`, `check`, `model`) and its cost line |
+
+### 13.3 Defaults that change with them
+
+| Default | Value | From |
+|---|---|---|
+| A mandate | ends after 90 days, 365 at most; a term the helper checks, 30 days; renewal card 7 days before; `awayDays` 3, from 1 to 365; 1 to 40 terms; purpose 200 characters; 64 entries in a list of reach; 200 people in a list | L42c. It replaces "Length of a standing grant" |
+| Free things a bot may make by itself | 20 new reminders, automations and systems for each bot in the owner's day | L42a |
+| Full access | recommended at set-up; "send" for people the owner has written to, "show me first" for the other five kinds; a package pinned by digest and proved 7 days old; Sent history read for 12 months and 2,000 addresses an account; a move to the Trash of at most 20 items, 100 in the owner's day; an earlier version of a changed file kept 30 days | L42a, L42b |
+| Replies inside their thread | `send.replies_per_day` 20, for the owner; the undo time of every send, 10 seconds | L42d |
+| Ask gates | the days of `06-verification.md`, section 4.16 | L42. They replace "Signature gates" |
+| Shortest interval of an automation | 5 minutes for code and for a model behind a check; once in 24 hours for a prompt alone | L19a |
+| Reminders | text 500 characters; 200 not done for each bot; a single one is delivered up to 30 days late; snooze 10 minutes, 1 hour, tomorrow at 09:00 | L19a |
+| Quiet days | a still day: 0 model requests and 0 dollars; an away day: at most 60 and 0.10 dollars | L19a |
+| Jobs on a busy host | background priority, 2 worker threads; wait for the host at most 10 minutes; 2 gates or scripts and 1 step of a system at once; catch-up 2 minutes after a start, once, one at a time | L19a |
+| A step of a system | 300 seconds and 1,024 MB, at most 1,800 and 4,096; 2,000 requests and 200 MB a run; a system's folder 500 MB, at most 5,000; all systems 10 GB | L41a |
+
+### 13.4 L41, systems, pages and small apps (R-280 to R-284)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L41a | tables | `systems`, `system_orders`, `system_marks` | As the L41 brief lists them. The orders and marks are `content` |
+| L41a | routes | `/systems` | `GET /systems`; `GET /systems/{bot}/{slug}`; `POST /systems/{bot}/{slug}/state` (`pause`, `resume`, `stop`, `rollback`, `remove`, `restore`; device only); `POST /systems/{bot}/{slug}/steps/{step}/run` |
+| L41a | event | `system.changed` | bot, slug, version, digest, state, health |
+| L41a | tool | `system` | deferred. read: `list`, `status`, `logs`, `resolve`, `try`. internal_write: `checkout`, `run_step`, `pause`, `rollback`, `remove`, and `propose` for a system that is free. external_effect with the condition `automation`: `propose` otherwise. Lane L41 |
+| L41a | type | `Use` | `{ name; origin; operation: { method: 'GET'; pathPrefix }; credential?: { secret; place } }`: one signed line of a sheet's reach |
+| L41a | files, paths | `bots/<bot>/systems/<slug>/`; `systems/<bot>/<slug>/`; `toolchains/` | The manifest, code, tests and `packages.json`: content. A system's `store/`, `keep/`, `out/` and `runs/`: content, written only by that system's steps. The pinned resolver, Python and environments: metadata, read-only for steps |
+| L41a | job | `system` | `automation.json` with `job: { runner: 'system', params: { slug, step, digest } }`, written by code |
+| L41b | routes | pages | `GET /systems/{bot}/{slug}/pages/{page}`; `POST /systems/{bot}/{slug}/pages/{page}/submit` `{form, step, digest, values}`. The page is a `View` (section 13.20) |
+
+### 13.5 L45 to L48 and L36c: documents, errands, finding a file, pictures (R-170 to R-183)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L12, with L45a | interface, type | `Indexer`, `DocEntry`; `RecallKind` gains `document` | `begin`, `add`, `commit`, `drop`. An entry carries labels, space and the thread of its reference. At most 500 entries, 200 KB of text and 2,000 characters an entry for a file (R-173) |
+| L45a | tools | `sheet`, `doc` | deferred. read: `sheet.describe`, `.sample`, `.query`, `.find`; `doc.read` |
+| L45a | table | `doc_files` | id prefix `dfl`. `place` and `name` are `content` |
+| L45a | defaults | the parser | one at a time; 30 seconds, 20 of processor time, 512 MB, 1 GB of scratch; a file of 50 MB by transfer and 100 MB read in place; 2,000 parts; 400 MB unpacked; 2 million cells; 4,000 tokens a result |
+| L45b | tools | `sheet.edit`, `.create`, `.undo`; `doc.edit`, `.create`, `.pdf` | an internal write in the workspace, an external effect in a folder the owner chose; a local file states the reach `own` and `keepsEarlier` |
+| L45b | table | `doc_edits` | id prefix `dce`. `diff` and `temp` are `content`; `earlier?` names the kept earlier version |
+| L45b | interface | `Preserver`, `ChangedSpan` | The seam spike E20 fills, and the change manifest. `Formats` is stated by the apps design and provided by this slice |
+| L45b | helper | `files.swap` | Exchanges two paths of one volume in one step, or answers `unsupported`; it never deletes |
+| L45c | tool | `sheet.edit` online, with `append` and `structure` | external_effect; the reach is what the connector read (R-269) |
+| L36c | interface | `CloudFiles` | `search`, `meta`, `access`, `download`. Read only |
+| L20a | interface | `MailConnector.attachments` | Message and attachment ids, name, kind, size, date and sender. It reads no body |
+| L24 | interface, field | `Answers`; `owner_only` on a template | `find`, `paired`, `value`, `learn`, `pair`. A column listed in `owner_only` is set by the owner alone (R-177). `Evidence.kind` gains `owner` and `errand` |
+| L17 | type, operations | `FormFacts`; `form`, `capture`, `showChallenge` | Fields with their frame's origin and standard word, controls with their class, `payment`, the form's last request. `ControlClass` is unchanged; `book` and `reserve` are a write on the proof of R-159 |
+| L46a | tool | `errand` | deferred, `returns_untrusted`. read: `open`, `status`. internal_write: `plan`, `ask`, `close`. external_effect with the condition `errand`: `fill`, `operate`, `step`, `submit` |
+| L46a | tables | `errands`, `errand_lines`, `errand_releases` | id prefix `ern`. `address`, `purpose`, `for`, a line's `label` and `value` are `content` |
+| L46a | card | `errand` | made by the engine; body `{errandId, step, record, gaps, releases, outcome?, proof?, earlier}`. The record at one revision is what the term of section 13.1 names by digest |
+| L46a | route | `GET /errands` | The list "What I sent", by space |
+| L46a | send target | `{kind: 'site', origin, formKey}`; intent `errand:<id>:<n>` | One for each release; the final press is `errand:<id>:final` |
+| L46a | defaults | an errand | 0.50 dollars of model use and 24 hours on its record; 20 pages; 2 pinned pages at once; a follow-up 14 days after the press; "Send again" inside 180 days |
+| L47a | tool | `find_file` | deferred. read: `search`. `hand_over` takes a pick and nothing else |
+| L47a | tables | `find_picks`, `find_pending` | id prefix `fpk`. A pick lasts 10 minutes and is used once. `words`, `name` and `query` are `content` |
+| L47a | card | `files` | made by the engine; at most 3 candidates; owner actions `pick`, `more`, `none`, `look_when_on`, none signed |
+| L47a | interface, helper | `FileSource`; `files.find` | `search`, `check`, `fetch`; a Spotlight query inside one chosen folder, at most 200 hits and 3 seconds |
+| L47b | live event, route | `files.request`; `POST /files/answers` | `find` or `send` with a request id, to one Mac on its stream; the signed answer. A file goes up through `POST /blobs` |
+| L47b | setting of a device | "Let my bots find files on this Mac" | Off by default; the chosen folders, each with its space; signed, and gone when the device is revoked |
+| L07, with L48a | tool, card | `ask_owner.ask` gains `missing?`; `question` carries it | At most 4 of `{kind, name}`; kinds `connection`, `permission`, `file`, `fact`, `decision`, `tool`, `machine`, `refused` |
+| L48a | defaults | attachments | 30 items a Send, 50 MB each, 10 uploads at a time; a picture copy of at most 2,048 pixels; an unsent message tries for 24 hours |
+| L48b | tool | `look` | deferred. read: `at`, one model request under the space's provider rules |
+| L48b | table | `blob_notes` | `text` and `description` are `content`; read by reference to the blob |
+| L48b | interface, helper | `Pictures`; `media.convert`, `media.text`, `media.page` | `modelCopy`, `note`, `seeing`, `attachmentNote`. Blobs in and out, never paths; a model copy of at most 1,568 pixels |
+| L48b | defaults | pictures | 40 model reads a day for a space; a scan in batches of 10 pages, at most 100; 5 pictures a request |
+
+L45a adds three error codes to section 9: `invalid_file`, `too_large` and `needs_app`. The other answers of these
+lanes are codes that exist.
+
+### 13.10 L50, file jobs (R-190 to R-192)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L50a | tool | `file_job` | deferred. read: `status`. internal_write: `start` while the result stays a blob, `cancel`. By zone: `start` with `saveTo`. Labels: `private`, and those of every input |
+| L50a | table | `file_jobs` | `id` (prefix `fjb`), `run_id`, `bot`, `space`, `kind`, `route` (library, owner), `state` (queued, running, review, stopping, done, declined, failed, cancelled, unknown), `draft`, `action_id?`, `args`, `checks`, `outputs`, `created_at`, `ended_at?`. `args`, `checks` and `outputs` are `content` |
+| L50a | event | `file_job.changed` | `jobId`, `state` |
+| L50a | helper | `docs.start`, `docs.status`, `docs.cancel` | Work on the files of one job's folder in a worker without network: `render`, `read`, `ocr`, `rebuild`, `print`. `start` answers at once; `status` is kept for 24 hours |
+| L50a | folder | `work/file-jobs/<job id>/` | In the data folder, mode 0700, removed when the job ends; `content` |
+| L50a | error | `route_unavailable` | No row of the table can do this kind now; the hand-off is offered |
+| L50b | cards | `redact_review`; `file_handoff` | Each place found, with "These are all" and "One is missing". The file, what is wanted, "Open in {app}", "Give back the file" |
+
+### 13.11 L51, documents (R-193)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L51a | tool | `document` | deferred. read: `render`, `versions`, `compare`. internal_write: `start`, `write`, `set_field`, `restore`. By zone: `deliver`. Labels: those of every source and input |
+| L51a | tables | `documents`; `doc_versions` | `id` (prefix `doc`), `space`, `bot`, `kind`, `template?`, `template_digest?`, `style_digest`, `current`, `state` (draft, finished, delivered), `rounds`, `spent`, `title` (content), `created_at`. `doc_id`, `n`, `parent?`, `made_by`, `sha256`, `tree`, `fields`, `file`, `findings` (the last four content), `created_at`; never updated |
+| L51a | event, card | `document.changed`; `document` | `docId`, `version`, `state`. The card: title, version and digest, page pictures, findings, fields with their sources, rounds and cost |
+| L51a | files in `home/` | `spaces/<space>/style/house.yaml`; `spaces/<space>/templates/<slug>/template.yaml` | The house style with its fonts beside it. A template: kind, fields with types, blocks, which are fixed |
+| L51a | error | `edit_spill` | A change of one field changed something else, and the version was discarded |
+| L51b | card | `sign_request` | A returned file compared with what was delivered: "nothing else changed", or each other change. No word on the mark |
+
+### 13.12 L18 and L52, the owner's logins (R-194, R-195)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L18a | column | `accounts.tier` goes | `accounts.config` holds `loginUrl` and `flow`. The login itself, and the owner's choice for it ("Always", "Ask me", "Never"), lie in the vault (R-310 onward) |
+| L18a | policy items | `cred.tier1`, `cred.tier2` go | Nothing takes their place |
+| L18a | helper | `cred.stage_begin`, `cred.stage_put`, `cred.stage_seal` | A login in memory for one device, account, address and attempt, 120 seconds; `seal` answers a token bound to the helper. `cred.account_list` gives names only. `system.secret_put` refuses every name that begins with `site.` |
+| L18a | routes | `POST /secrets/stage/{stageId}/{field}`; `POST /accounts/{id}/fill` **K** | Secure entry into a stage, never stored. One signed fill; with "Keep it" the stage is handed to the vault |
+| L18a | signed body | `site_fill` | As in the brief of L18, with its case in the signing vectors |
+| L18b | fact | `runs.origin` | `owner`, `job_fired` or `other`, written when the run starts from the event that started it and inherited by its child runs. Under "Always" a run of the origin `owner` is released a login without asking; one of `job_fired`, a job of the owner's that another person's message fired, only for the items of that job's `items[]` |
+| L18b | field | `items[]` of a job | The vault items a job names as the owner set it up, of any kind: a login, a card, a paper. "Always in this job" on a card adds one. Never written from a message that fired the job |
+| L18a | wording | the row `sign_in` of section 6; "Tier 2 credential uses" of section 11 | "A floor when a kept login is released under 'Ask me'"; the default of 4 uses a day goes, since "Always" has no count that refuses |
+| L52a | card | `login_repair` | Account, site, "Fill from Passwords" |
+| L17 | hard blocks | `hard.sign`; `hard.password_change` | Registered with L06 by the lane of the classifier; later lanes add cases |
+
+### 13.13 L53, everything on (R-196)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L53 | files | `daemon/src/access/manifests/<digest>.json` | Every manifest a release shipped, unchanged |
+| L53 | policy item | `full_access.manifest` | The digest the owner saw; checked at every use |
+| L53 | route | `GET /setup` | The row `permissions`, after `access`: done when every row that a namespace in force needs is granted on the host |
+| L53 | notice | `access_new` | The rows a newer manifest adds, with "Turn on" |
+
+### 13.14 L54, the view of a bot's computer (R-197 to R-199)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L54 | routes | `GET /computers`; `POST /computers/{id}/start`, `/stop`; `WS /computer/{id}` | The list; wake and sleep; the picture and the owner's control. The socket takes a paired phone or Mac only and stores nothing. `WS /live/{leaseId}` goes |
+| L54 | event, card | `computer.changed`; `screen_help` | `id`, `state`, `holder`, `gen`, `deviceId?`. The card: computer, run, the bot's question, "Open" |
+| L54 | signed body | `takeover` | `computer`, `takeId`, `gen`, `resumeHash`, `force`; used once |
+| L54 | run wait | `owner_takeover` | No end time; ended only by the control gate |
+| L54 | lease kind | `live_view` goes | Control is the gate's state, not a lease |
+| L54 | errors | `owner_in_control`; `stale_control` | A bot's act or look while the owner or nobody holds the computer; one that names an old `gen` |
+
+What any computer fills, so that the view is the same for each:
+
+```ts
+type ComputerId = `cmp_${string}`;
+type Holder = 'agent' | 'owner' | 'none';
+interface ControlState { holder: Holder; gen: number; since: number;          // gen rises at every change
+  deviceId?: string; takeId?: string; scope?: 'full' | 'challenge' | 'public' }
+interface ComputerInfo { id: ComputerId; source: string; space: string; name: string; machine: Machine;
+  state: 'awake' | 'asleep' | 'starting' | 'unavailable';
+  reason?: ErrorCode;                                     // host_locked, host_busy, disk_low, node_offline, paused
+  startsWithinMs?: number;                                // how long a start takes at most; shown while `starting`
+  size?: { width: number; height: number; scale: number }; control: ControlState; work?: { bot: string; runId: string } }
+interface Viewer { deviceId: string; sessionId: string; kind: 'view' | 'small' }      // who asks, at every call
+interface StreamWant { maxEdge: number; fps: number; kbps: number }
+interface FrameMeta { n: number; t: number; gen: number; width: number; height: number; key: boolean;
+  origin?: string;                                        // read by code from the source, drawn by the app
+  sensitive: boolean; secureFocus: boolean; cursor?: { x: number; y: number } }
+type InputEvent = { kind: 'pointer'; phase: 'down' | 'move' | 'up'; x: number; y: number; button?: 'left' | 'right' }
+  | { kind: 'scroll'; x: number; y: number; dx: number; dy: number }
+  | { kind: 'key'; code: string; down: boolean } | { kind: 'text'; text: string };    // text at most 4,000
+interface InputBatch { gen: number; takeId: string; seq: number; frame: number; events: InputEvent[] }
+interface InputAnswer { applied: number; refused: number[] }                // every seq is in one of the two
+interface LookCheck { ok: boolean; why: ('filled_field' | 'password_field' | 'owner_tab')[] }
+interface ChangeNote { fromGen: number; toGen: number; before: string[]; after: string[] }  // origins or app names only
+interface ComputerSource {
+  readonly source: string;
+  list(): ComputerInfo[];
+  start(id: ComputerId, by: 'owner' | { runId: string }): Promise<ComputerInfo>;
+  stop(id: ComputerId): Promise<void>;                    // refused while a lease or a holder is there
+  subscribe(id: ComputerId, v: Viewer, want: StreamWant, sink: (m: FrameMeta, data: Uint8Array) => void):
+    { want(w: StreamWant): void; keyframe(): void; close(): void };   // capture runs only while one is open
+  freeze(id: ComputerId, gen: number, keep: Viewer | null): Promise<void>;   // every other observer and mutator stops
+  allowed(id: ComputerId, scope: 'challenge' | 'public', e: InputEvent): boolean;   // asked before every event
+  input(id: ComputerId, e: InputEvent): Promise<void>;
+  releaseAll(id: ComputerId): Promise<void>;              // every held key and button goes up
+  lookCheck(id: ComputerId): Promise<LookCheck>;
+  closeOwnerItems(id: ComputerId): Promise<void>;         // only after the owner chose "Close it"
+  note(id: ComputerId, fromGen: number): Promise<ChangeNote>;
+  onChange(fn: (c: ComputerInfo) => void): void }
+interface Computers { register(s: ComputerSource): void; list(): ComputerInfo[]; gate(id: ComputerId): ControlGate }
+```
+
+### 13.15 L17 and L60, a bot's own computer (R-220 to R-226)
+
+Two sources fill `ComputerSource`: `browser`, registered by L17, with the ids `cmp_browser_<space>`; and `mac`,
+registered by L60b, with the ids `cmp_mac_<space>`. The Linux container of L31 is no computer and is on no list. The
+life of a bot's Mac (its checks, start and stop, copies) is the interface `OwnMac` in the brief of L60; no other lane
+calls it.
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L60a | helper namespace | `vm` | `precheck(space, op)`, `start(space, by)`, `stop(space, force?)`, `status`, `copy(space, name)`. Carried out by `xinu-vm`, one process for each guest, inside the signed bundle. No operation creates a guest, goes back to a copy or deletes one: those are pages of Xinu Host, after local authentication |
+| L60a | routes | `GET /computers/{id}/copies`; `POST /computers/{id}/copies` | The copies of a bot's Mac, each with name, time and run; `{name}` takes one under a name of the owner's, two at most. Going back has no route |
+| L60a | error | `host_busy` | The host has no room for a bot's Mac now. Retryable; nothing was started |
+| L60a | settings | `mac:<space>:enabled`; `mac:licence_confirmed` | Policy items of the kind `thing_setting`; the second holds the date and the sentence of Apple's terms that was shown |
+| L60a | lease | `kind = vm`, `resource = vm:<space>` | The kind is in the baseline; the resource names the space |
+| L60a | data folder | `vm/<space>/` | The disk, the start files and the copies of a bot's Mac; `content`; in no backup set. It replaces the row `vm/` |
+| L60b | helper namespace | `vm`, more | The calls a source needs, one for one: `subscribe`, `want`, `keyframe`, `close`, `freeze`, `input`, `release_all`, `look_check`, `close_owner_items`, `note` |
+| L60b | device role | `vm` | The helper inside a guest: a device of the kind `node`, paired by the host over the guest's link. It offers `desktop`, `screen`, `input`, `guestfiles` and `system` (`health`, `session_state`) and nothing else |
+
+Defaults that come with them:
+
+| Default | Value | From |
+|---|---|---|
+| The browser on a shared host | picture scale 1; at most 3 tabs and one open Chrome for a person; closed 2 minutes after its last use, never while the owner looks or holds control; known advertising hosts blocked, with a switch for each site | L17. They replace "Tabs per run; tabs in total" and the 10 minutes after the last lease |
+| A bot's Mac: size by the host's memory | under 24 GB none; from 24 GB, 4 GB and 2 cores; from 32 GB, 8 GB and 4 cores; one awake at a time, two from 64 GB; a sparse disk of 60 GB | L60a |
+| A bot's Mac: start and stop | starts only at normal memory pressure, with available memory of its size plus 6 GB and 30 GB of free disk (90 GB to create), while no second installation on the host is in use and no other heavy job runs; otherwise `host_busy`, tried again every 60 seconds for 30 minutes; hello within 180 seconds; stops 10 minutes after the last lease and the last viewer | L60a |
+| A bot's Mac: copies | `setup`, `before_run`, and two named by the owner | L60a |
+| A bot's Mac: picture | a screen of 1,440 by 900 points; `startsWithinMs` 30,000 | L60b |
+
+### 13.16 L80 to L84, the vault (R-310 to R-329)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L80a | table | `vault_items` | `id` (`itm_`), `space`, `kind` (login, card, identity, bank, wifi, code, licence, key, recovery, note, address), `title`, `person?`, `places` (json: `Place[]`), `bots` (json: ids, or `space`), `hint` (json: what a list and a model may see), `plain` (json: the plain fields), `version`, `choice` (always, ask, never), `choice_body?`, `choice_key_id?`, `choice_signature?` (without a valid one the choice is `ask`, R-265), `limit?` (json: `CardLimit`), `state` (in_force, provisional, pending_same, removed), `origin` (owner, sheet, import, scan, received, caught), `seen_by?` (provider and time, for `caught`), `readable?` (json, signed: `local` or one provider), `created_at`, `updated_at` |
+| L80a | table | `vault_versions` | `item_id`, `version`, `envelope` (the sealed fields with the wrap for the owner key), `host_wrap?` (only while the choice is `always`), `blob?` (a sealed file), `fields` (json: names and types, no value), `created_at`. Ten versions an item |
+| L80a | range kind | `vault` on a text block | `{ start, end, kind: 'vault', item }` over the stand-in `[vault: <title and hint>]`; `kept_plain` marks a span the owner put back |
+| L80a | events | `vault.saved`, `vault.changed`, `vault.removed` | The chip's data: item, kind, title, hint, the message and range. Never a value |
+| L80a | interface | `Intake` | As in the brief of L80; called by the gateway before the store on every route that takes the owner's own input |
+| L80a | helper | `vault.seal`, `vault.put_back`, `vault.forget` | As in the brief of L80. Names of the Keychain: `vault.host`, `vault.owner_pub`, `vault.recovery_pub`, `vault.counts`; `system.secret_put` and `secret_get` refuse every name that begins with `vault.` |
+| L80a | routes | `POST /vault/items/{id}/put-back`; `POST /vault/items/{id}/forget`; `POST /vault/save` (a whole message as a note) | Each signed by the device as every request; none answers with a value |
+| L80a | error codes | `vault_unavailable`, `intake_missed` | The helper cannot seal, so the message is not stored; the net found what intake left |
+| L80b | helper, tool | `vault.read`; `vault_catch(message, quote)` | The reader on the host; the late catch of R-312 step 5 |
+| L81a | signed bodies | `vault_setup`, `vault_choice`, `vault_device`, `vault_rekey` | As in the brief of L81, each with its case in the signing vectors |
+| L81a | table | `vault_keys` | `recipient` (a device id, or `recovery`), `wrap` (the owner key's private half for that recipient), `owner_pub`, `generation`, `created_at`, `revoked_at?` |
+| L81a | routes | `GET /vault/items`, `GET /vault/items/{id}`; `GET /vault/items/{id}/envelope`; `POST /vault/items/{id}/choice` (**K** when it widens); `POST /vault/setup` **K**; `POST /secrets/vault` | Lists and items without values; the envelope with this device's wrap, refused for `cli`, `node` and revoked devices; the choice; set-up; typed fields from the lock, a masked form, a scan, a share or an import |
+| L81a | card, tool | `secret_form`; `ask_secret(kind, fields, why)` | Masked fields of one kind; the answer goes by `POST /secrets/vault` and is never a card answer with text |
+| L81a | view | `ChoiceControl` | The one three-way control, for an item and for "Sending forms" (R-175) |
+| L82a | tool | `vault`: `find`, `use`, `show` | As in the brief of L82. `sign_in(account)` is the short form of `use` for a login |
+| L82a | types | `Place`; `Subject` gains `{ kind: 'item'; item: string }` | `{ kind: 'site'; origin; loginUrl? }`, `{ kind: 'person'; account; handle }`, `{ kind: 'service'; origin; field }`, `{ kind: 'command'; prefix: string[] }` |
+| L82a | helper | `vault.offer`, `vault.release`, `vault.run_end` | Signed operations in the sense of section 8: the helper recomputes both hashes and checks choice, place, bot and origin itself |
+| L82a | table | `vault_uses` | `item_id`, `version`, `at`, `bot`, `run_id`, `origin` (of the run), `place` (json), `under` (always, approval id, job), `outcome` (released, refused with its reason, expired). No value |
+| L82a | field | `items[]` of a job | As 13.12 names it; L82a reads it at each release. "Always in this job" adds an item under the owner's signature |
+| L82a | card body | `approval` for `vault use` | The item by title and hint, the bot, the place in full, the reason, a line for a new place or a look-alike; the answers `once`, `always` (for the place and the bot the card names), `always_in_job`, `not_now`; for a look-alike only `not_now` and, through "It is the right site" and then the ordinary sheet, `once_anyway`, which is logged; never `always` |
+| L82b | helper | `vault.scrub` | Text or a picture of a run that used an item; answers the text with stand-ins, or yes or no for a picture |
+| L83 | table | `purchases` | `id`, `intent` (unique: run, shop, digest of the cart), `item_id` (the card), `run_id`, `shop` (origin), `cart` (json), `total`, `currency`, `state` (reserved, filled, sent, paid, failed, unknown, released), `receipt?` (a file), `service_ref?`, times |
+| L83 | type, card, tool | `CardLimit`; `purchase`; `buy checkout(card)` | `{ perPurchase?, perMonth?, currency, shops? }`; shop, items, sum, the card's last four digits; the gate of R-324 |
+| L83 | file | `daemon/src/checkout/processors.json` | The origins of payment services' field frames, pinned in the signed build |
+| L84a | routes | `POST /vault/attachments/check` (internal to the gateway); the share extension uses `POST /secrets/vault` | A picture or a file is read by the helper before the blob store sees it |
+| L84b | tool, setting | `vault read(item)`; `vault_items.readable` | A value as the result of one call, to the one kind of model the owner signed for. On the screen: "Let bots see the password", named by the kind |
+
+**Defaults that come with them.**
+
+| Default | Value |
+|---|---|
+| "Put back" without Face ID | 10 minutes after the save, or until the helper restarts |
+| An approval for a use | 5 minutes, one use |
+| A value on screen; on the pasteboard | 60 seconds; 60 seconds, concealed, this device only |
+| The reader is waited for | 2 seconds |
+| A notice for many releases | more than 10 of one item in an hour; one notice a day for an item |
+| Versions kept | 10 |
+| A card's limits as first offered | 100 for one purchase, 500 a month, in the currency of the owner's region |
+| An unclear purchase is looked up | each minute for 10 minutes, then hourly for a day |
+
+### 13.17 L85 to L87 and the changes of R-330 to R-343
+
+Names that wait for their lane, as the rest of this section. Those of R-343 are taken in by the lanes in work.
+
+| Lane | Kind | Name | Holds |
+|---|---|---|---|
+| L02, L09a, L08 | interfaces | `Listener` (daemon), `Transport` (apps) | The one seam for the way to the host: the gateway accepts connections from `Listener`, the apps dial through `Transport`; no other code names a maker. The daemon's key is checked inside it in every installation (R-331, R-343) |
+| L02, L09a | greeting | `protocol: { min, max }` in `POST /hello` and the first frame | The range each side speaks (R-334) |
+| L02 | errors | `client_too_old`, `daemon_too_old` | With the version to reach; the mirror, the outbox, Deny and Stop stay usable. The first is no longer a hosted installation's alone |
+| L02, L09a, L35a | pairing | `PairingOffer.kind` (`phone`, `mac`); event `device.enrolled` | Any enrolled approval key signs an offer; the event goes to every other device with the signer's key id (R-333) |
+| L03 | columns | `runs.step_limit`, `runs.leg` | Set by `RunPlanner`; rule 6 of L03 counts for the leg (R-338). Built, with `steps.leg`; only `EngineSignals.nextLeg` raises the leg |
+| L03, L08 | pause | `expectedBackAt` on pause; `nextExpectedAt` to devices | A planned stop that says when it is back (R-332). Built: `EngineControl.pause` and `PauseSwitch.write` take it, `expectedBackAt(t, now)` of the engine reads it |
+| L05 | tool result | `unsupported.kind`: `not_built`, `not_allowed`, `needs_you`, `no_route`; `what`; `lane?` | Set by code from the tool's own table (R-339). Built: `Tool.notYet`; the step keeps it as `result.unsupported` |
+| L85b | helper | `system.readiness`, `system.power`, `system.keep_awake` | The rows `mains`, `battery`, `sleep`, `lid`, `autorestart`, `os_updates`, `clock`, `login_door` |
+| L85b | route, events, card | `POST /host/restart/prepare`; `host.restarting`, `host.low_power`; card `host_restart` | The signed act before an administrator restarts the Mac. No route restarts it |
+| L85b | "Set up" row | `host` | After `permissions` |
+| L86 | routes, events | `GET /update`, `POST /update/start`, `POST /update/back`; `update.state` | Signed with an `OwnerBody` of kind `release` or `rollback` |
+| L86 | helper | `system.update.verify`, `install`, `back` | The helper checks the signed body itself (SEC-291) |
+| L87 | tables | `run_legs`, `wishes` | Content, by the labels of the run's thread |
+| L87 | events, tool, route | `run.leg`; `run.waits` with `needs: limit` and a reason; tool `wish`; `GET /wishes` | One line for each leg; the list "Wishes" |
+| L41a | manifest | `Step.trigger.kind = manual`; `Step.expects`; `Use.operation` with `POST`, `path`, `kind: query`; `System.feeds` | Rules 44 to 47 of L41's brief |
+| L41a | errors | `stale_result`, `empty_result` | Reasons of a failed occurrence |
+| L41a, L07 | toolchain | the environment `base` in `toolchain.json`; packages digest `base` | Asked about nowhere (R-336) |
+| L41b | page blocks | `picture`, `section` | Rule 50 of L41's brief |
+| L11 | `BOT.yaml` | `look: { shape, colour, picture?: <blob digest> }` | A picture is scaled and stripped by the helper and stored in the bot's folder (R-340) |
+| L70b | record, setting | `backup.destination: operator` or `own`; `release.keep_current` | R-342, points 1 and 3 |
+
+Defaults that come with them:
+
+| Default | Value | From |
+|---|---|---|
+| A leg; the deadline of long work | 50 steps; 8 hours, at most 24 | L87 |
+| Children of long work | 2 at a time, 6 for each leg, depth 1 | L87 |
+| Battery marks | no new background work under 20 percent; pause under 10; back above 15 | L85b |
+| The quiet notice after a planned stop | 10 minutes after `nextExpectedAt` | L85b |
+| Ages that work together | apps two releases behind the daemon; a daemon one release either side of an app | L86 |
+| Going back by itself | after 2 minutes without a good health check, only when no migration ran | L86 |
+| A body of a `query` line; a feed | 16 KB; 20 MB a file, 30 files | L41a |
+| A `picture` block | PNG, 2 MB | L41b |
+
+### 13.18 L88, the link (R-350 to R-362)
+
+| Lane | Kind | Name | Holds |
+|---|---|---|---|
+| L02, L08, L09a | QR code | `{ v: 1, link: { id, relays: { kind: 'own' \| 'free', url }[] }, daemonKeyHash, code }` | `id` is the host's link key, 64 hexadecimal digits. Replaces `host`; a development build may carry `host` in place of `link` |
+| L02, L09a | signed body | `PairingBody.linkPub` | The device's link key. The same field in a `PairingOffer` |
+| L02 | column | `devices.link_pub?` | That key, `metadata`; it joins section 2 with L02's migration. Empty for a device paired without the link |
+| L02 | interface | `Listener`: a Unix socket `run/gateway.sock`, or `127.0.0.1` in a development build | The gateway does not know which. While a code is open, `run/pairing.sock` beside it takes the connections of the code's key and serves the pairing routes only |
+| L02, L88a | interface | `LinkAdmission { keys(): string[]; changed(cb); }` | The link keys of enrolled devices, and the code's own key while a code is open. A revocation calls `changed` in its transaction's end |
+| L88a | program | `xinu-link` | Reads its key from a pipe, then lines: `allow` (the whole list), `relays`, `probe`. Writes lines: `ready { id }`, `state { own, free, open }`, counts. No address and no key in any line that is logged |
+| L88a | package | `XinuLink`: `LinkTransport: Transport`, `LinkState` | `state`: `direct`, `own`, `free`, `none`; `offline`, `signInPage` |
+| L88b | routes | `GET /link`; `PUT /link/choice` `{ choice, rev }`; `PUT /link/relay` **K** `{ url \| null, rev }` | `choice`: `auto`, `own`, `free`. Accepted only over the new way, after the daemon saw a signed `/hello` on it (R-354) |
+| L88b | event | `link.changed` `{ choice, relays, rev }` | Also in the signed greeting, so a device that was away learns the free relay's present address |
+| L88b | relay | `POST /keys`: body `{ v: 1, kind: 'relay_keys', relay, at, keys }`, headers `x-xinu-host`, `x-xinu-signature` | Ed25519 by the host's link key over `XINU1RELAYKEYS`, a line end and the body. 204 or 403. At most 64 keys; two minutes |
+| L88b | "Set up" row, Health | `relay`; dates `relay_bill` | "Add your own relay", after `pair`; which relay answers, since when |
+
+| Default | Value |
+|---|---|
+| Start of the second way at first connecting; after a loss | 2.5 s; at once |
+| In doubt after; the present way's last word | 4 s without an answer; 3 s |
+| One way's time to answer | 5 s |
+| Back to our relay | at opening, and every 5 minutes |
+| The key list to the relay | at each change, when the relay is back, every minute |
+| Handshakes with strangers at `xinu-link` | 200 a second, 64 at once |
+
+### 13.19 L89, L27 and the changes of R-370 to R-389: tasks the owner teaches
+
+Names that wait for their lane, as the rest of this section. Those of R-388 are taken in by the lanes in work and
+next. How a card is drawn is section 27 of the rulings: the rows below say what each holds.
+
+| Lane | Kind | Name | Holds |
+|---|---|---|---|
+| L27a, L89a | tool operation | `skill.teach` (`messageIds[]`, `task?`) | Ids of the owner's own messages of this thread and no text. `internal_write`, free in every mode; `policy_blocked` for any other id (R-373) |
+| L89a | files in `home/` | `skills/<name>/task.json`; `SKILL.md` with `metadata.xinu-task: "1"` | The typed parts of a task (R-370): `when`, `notFor`, `inputs`, `sources`, `steps`, `exact`, `rules`, `result`, `tool?`. At most 32 KB, 12 inputs, 12 sources, 40 steps, 30 rules. References to vault items and accounts only, never a value |
+| L89a | events | `task.saved` (`bot`, `task`, `version`, `messageId`, `change`: `learnt`, `changed`, `picked_up`, `undone`; ids only) | The apps show the quiet line under the message from it |
+| L89a | routes | `GET /tasks?bot=`, `GET /tasks/{bot}/{name}`, `POST /tasks/{bot}/{name}/undo`, `POST /tasks/{bot}/{name}/bring-back` (`version`), `DELETE /tasks/{bot}/{name}/lines/{id}` | The list "What [bot] can do" and the note of a task. Undo, bringing back and removing a line need the device key only, since each makes a bot do less or restores what the owner said |
+| L89a | message part | `receipt` on a bot message: `task`, `version`, `lines[]` (at most three, each with one action) | The short answer that is the receipt, made by code (R-371, point 6) |
+| L12 | interface, phrase class | `MemoryService.onTeaching`; class `task` in `triggers.yaml`; pass kinds `rule`, `procedure` | Sentences that teach are handed over with their span and stored by memory nowhere (R-374) |
+| L05 | prompt | `PromptSources.volatile().task` | The block of the owner's rules for this job: at most 700 tokens, set by code, never shortened, never given to a compaction (R-376) |
+| L89b | tables | `task_runs` (`id` with prefix `trn`, `run_id`, `bot`, `task`, `version`, `rev`, `plan`, `end`, `ended_at`); `task_rule_results` (`run_id`, `rule_id`, `state`, `by`) | The plan of a run and what became of each rule. Content, by the labels of the run's thread; 90 days |
+| L89b | run end | `task_runs.end`: `done`, `partly`, `needs_you`, `stopped`, `failed`; `missing[]`; `go_on[]` | Every end but `done` carries a reason, what is missing and how to go on (R-376, point 7) |
+| L89b | errors | `rule_forbids` (with the rule's words), `step_out_of_order`, `second_question` | Refusals by code |
+| L07, L09a | card | `progress`: step states `waiting`, `skipped`; `note` (80 characters); `action` (`sign_in`, `open_computer`, `open_link`) | What the run card needs (R-378, point 8); replaced by the kit of section 27 where that lands first |
+| L19a, L89c | `automation.json` | `task: { name, inputs }`; hold cause `check_failed` | Exactly one of `prompt`, `script`, `job`, `task` (R-384) |
+| L89c | file | `<name>.xinu-task.json` | A task for another installation: words, inputs, steps, rules, learned steps marked unproved. No value, item, account, memory or run |
+| L16 | function, test support | `robots(origin, path)`; a fixture behaviour as a function of the call count | R-379, R-389 |
+| L17 | interface | `registerSiteRules`, `registerPlanned`, `locate`, `text`, `line`, `holdAccount`; `ControlFacts.form.allTypedPlanned`; `open` with `wait` | The planned search, reading by meaning, the fair line, one actor in a signed-in session (R-378) |
+| L17 | event, folder | `lease.changed` gains `line: { place }`; `profiles/<space>/<account>/` | The place in line; a second account of a site (R-377) |
+| L89d | repository files | `recipes/sites/sites.json`, `recipes/sites/search-words.json` | The site list: `origin`, `terms` (`allows`, `forbids`, `not_read`), `link`, `readOn`, `official?`, `pace?`, `searchPath?`. Changed by pull request only |
+| L89d | tables | `task_offers` (`id` with prefix `ofr`, `run_id`, `source`, `account`, `seen_at`, `age`, `kind`, `fields`, `total`, `points`, `cash`, `code`, `link`, `capture`, `fresh_until`); `site_pace` (`person`, `origin`, `last_at`, `day`, `count`, `in_work`, `refusals`) | The rows of a comparison, content, 30 days with their proof; the pace of a site for a person |
+| L89d | result part | `comparison`: `groups[]` of `title` and `rows[]` (`offerId`, `pick`), `notChecked[]` (`source`, `reason`), `rules[]`, `seen: { from, to }` | What the comparison holds (R-380); every figure in it is a field of a `task_offers` row |
+| L89d | reasons | `blocked`, `sign_in`, `by_hand`, `timed_out`, `page_changed`, `nothing_found`, `busy`, `budget`, `no_answer`, `code_refused` | The closed list of "Not checked" |
+| L80a | vault kind | `membership`: programme or company, what it is, holder, *the number or code* | R-377; its place is that company's site |
+| L89e | audit action | `task.site_terms` (`origin`, `line`, `messageId`) | The line the owner was shown for a site that forbids, and the sentence that named the site (R-379) |
+| L89f | files in `home/` | `skills/<name>/sites/<host>.json` | Learned steps and notes of one site: typed steps, no value, no script (R-381). 64 KB |
+| L89f | tables | `task_shapes` (`bot`, `task`, the last three good runs as counts); `task_picks` (`bot`, `task`, `reason`, `count`) | Counts only; no content |
+| L54, L89g | signed body | `takeover.record: true` | "Show me": the steps of one tab kept as a list until the task is made (R-385) |
+
+Defaults that come with them:
+
+| Default | Value | From |
+|---|---|---|
+| Tasks for a bot; saved by itself | 40; at most one a day, and not again for 90 days after an Undo | L89a |
+| The answer after a teaching message | within 5 seconds | L89a |
+| The task block | at most 700 tokens | L05, L89b |
+| Questions in a run | 1 | L89a |
+| Sources in work at once for a run; time for a source; time in line | 2; 3 minutes; 15 minutes | L89d, L17 |
+| Tabs while another run waits; the other space's turn | 2; within 5 minutes | L17 |
+| Pace for a site and person; at a site that forbids | 10 seconds apart and 30 a day; 30 seconds apart and 10 a day, in a run the owner started | L89d |
+| Refusals that set a site to "by hand"; rest of learned steps after one | 3 in 7 days; 24 hours | L89d |
+| Fresh rows | fare or award seat 30 minutes; rental rate 2 hours; any other kind 24 hours | L89d |
+| Proof of a page | 30 days | L89d |
+| Repair of learned steps | 0.25 USD, once for a site in a run, twice in a week | L89f |
+| A note for a site | 300 characters, 5 for a site, dropped after 2 failures | L89f |
+| Picks before one question; a "no" is kept | 3; 90 days | L89f |
+| A recording of "Show me" | in memory and one sealed row, at most 30 minutes | L89g |
+
+### 13.20 L90, L41b and the changes of R-400 to R-429: screens that bots compose
+
+Names that wait for their lane, as the rest of this section; L90a adds the card `view` and its four operations of
+`send_card` to the tables of the cards and the tools together with their schemas. How a view looks is `docs/design/DESIGN.md`, section
+15; the rows below say what each name holds. The run card and the comparison of section 13.19 and the parts of
+Today of section 13.21 are drawn through these names and keep what those sections say they hold.
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L90a | schema | `View`, `Block`, `Value`, `Rule`, `Action`, `Source`, `FixedNote` in `proto/` | R-401, version `v: 1`. At most 256 KB and the limits of R-404. No field for a size, a colour, a font, a distance, a position or a style; every string plain text. Validators in TypeScript and types in Swift are generated from the one source, with the fixture views of `06-verification.md`, section 4.29, as vectors |
+| L90a | tool operations | `send_card.view` (`view`), `send_card.page` (`view`), `send_card.change` (`viewId`, `baseRev`, `ops[]`), `send_card.help` (`blocks[]?`, `words?`) | The first three: `internal_write`, free in every mode. `help`: read. Result of the three: `{viewId, rev, cardId, mended[], leftOut[]}`, or `{faults[]}` with `path`, `code`, the schema of the block at fault and one example. `ops`: `set`, `put_after`, `remove`, `title`, `lead`, `action`. No tool is added: the always-loaded tools stay 18 (R-407) |
+| L90a | card | `view` | `{viewId, rev}`. Created by `bot` through `send_card`, or by `engine` for the run card and the comparison (13.19), Today's card (13.21) and the `table`, `progress` and `trip` of L07. Fallback text: the title and the lead in words, made by code. Owner actions: those of the view, `keep`, `undo_change` |
+| L90a | tables | `views` (`id` with prefix `vw`, `bot`, `space`, `thread_id`, `message_id?`, `rev`, `title`, `body`, `labels`, `origin`: `trusted` or `untrusted`, `kept_at?`, `name?`, `places`, `shared_with[]`, `removed_at?`); `view_revs` (`view_id`, `rev`, `body`, `by`: `bot`, `owner` or `code`, `change`, `at`); `view_state` (`view_id`, `state`, `rev`) | Content, with the labels of the thread the view was made in; registered with `Purger` by bot, space and source and with `PurgePlace`. A kept view holds its last ten revisions for 90 days; a view that is not kept goes with its message. `view_state` is at most 64 KB a view |
+| L90a | routes, event | `GET /views/{id}?rev=`; `POST /views/{id}/act` (`rev`, `action`, `values`, `opId`); `view.changed` (`viewId`, `rev`, `blocks[]`, ids only) | `act` carries the classes `step` and `ask`; `local` never reaches the host. Signed by the device; one effect for each `opId` |
+| L90a | block of a run | `view_action` | `{view, rev, action, label, values, device}`, made by code from an `ask` and told to the model as the words of a program (R-414, SEC-388) |
+| L90a | files | `daemon/src/views/examples/*.json`, `daemon/src/views/guide.md` | The eight examples of R-407, each with its wish, and the short guide of at most 700 tokens. Shipped with the release, the same for every bot |
+| L90a | package | `XinuKit` in the shared packages | Every block, control and layout, the composition and the states, for iPhone, Mac and the widget extension. It depends on `Look` and links nothing of the signing sheet (SEC-385) |
+| L90b | interface | `registerViewSource(name, querySchema, read(query, ctx), changedOn[])` | A source is a typed query with no code of a bot in it. `read` answers rows under the view's labels and space and under the rights of the view's bot. `changedOn` names the events on which the host sends `view.changed`; there is no timer |
+| L19a, L21, L24, L91a, L89d, L41b, L90a | sources | `reminders`, `calendar`, `tracker`, `today`, `task`, `system`, `state` | R-411: L89d and L41b register their own; for L19a, L21, L24 and L91a, which are built first, L90b registers the source over that lane's own way of reading; a view that names a source that is not registered shows that part as "not yet" and the rest whole |
+| L90b | routes | `POST /views/{id}/record` (`block`, `row`, `rowRev`, `op`, `opId`); `POST /views/{id}/keep` (`name?`); `POST /views/{id}/places` (`pin`, `home`, `widget`, each on or off); `GET /views?bot=&kept=`; `GET /views/{id}/revs`; `POST /views/{id}/bring-back` (`rev`); `POST /views/{id}/simpler`; `POST /views/{id}/share` (`bots[]`); `DELETE /views/{id}` and `POST /views/{id}/restore` | The device key only: each is the owner's own act on his own things. `record` is handed to the route of the lane that owns the row and falls under its checks (R-413) |
+| L90b; the widget L25c | device | `KeptViews` in the shared packages; the App Shortcut `OpenView`; the widget kinds `view.small` and `view.medium` | The last answer of each kept view and its age, in the sealed store. The widget's file in the app group holds what R-420 allows: with previews off, the title and the name of the bot's look and nothing else |
+| L90b | interface | `ViewPicture.draw(view, rows): png` at Xinu Host | The picture for the model's look (R-408), drawn off screen from `XinuKit` in at most 2 seconds, at the phone's size, light; it holds only rows the run has read (SEC-391) |
+| L90b | table | `view_examples` (`bot`, `view_id`, `wish`, `worth`) | At most six examples a bot learnt from what he kept or brought back (R-419). Content, purged with the bot |
+| L41b | file, source | `out/pages/<name>.json` is a `View`; the source `system` (`system`, `page`) | Replaces the `Page` of L41's brief. `media` takes a PNG the step wrote under `out/` (rule 50); a form is controls and one `button` whose action is `{ step }`; the routes of section 13 for pages stay as they are |
+| L90c | bundle, table | `free: { files[] }` on `send_card.page`: each file `{name, kind: 'html' \| 'css' \| 'js', text}`, at most 8 files and 512 KB; `view_bundles` (`view_id`, `rev`, `digest`, `files`) | R-425. Content, purged with its view. Refused when the check of SEC-397 finds an address, a scheme, an import, a worker, a frame, a hidden field or the mark's colour |
+| L90c | bridge | `page.get()`, `page.set(state)`, `page.act(id, values)`, `page.size(height)` | R-424. The only names a free page's script can reach; `act` is a tap on the view beside the page |
+
+### 13.21 L91, what the bots do unasked (R-430 to R-459)
+
+Names that wait for their lane, as the rest of this section. Sections 13.19 and 13.20 are kept for other designs.
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L91a | interface | `Attention.offer(item): Decision` | `item`: `{id, bot, space, kind, stage?, class?, subject, clock?, lead?, asked, private?}`. `Decision`: `{channel: 'row' \| 'card' \| 'notify' \| 'urgent', at?, reason?}`. The one function of R-437; L19a installs its first form as L09b's `PushGate` (`CHANGES.md`, entry 318) |
+| L91a | tables | `attention_log`, `attention_rates` | The log: item id, kind, class digest, channel asked and given, reason, times; metadata, kept 30 days. The rates: space, kind, class digest, six counts over 90 days; metadata. Neither holds text |
+| L91a | routes | `GET /attention/held?days=`, `POST /attention/less` | The list of R-441, made by code. `less` takes `{itemId, word: 'less' \| 'never' \| 'more'}` and needs only the device |
+| L91a | tool | `attention` | read: `held`, `rates`. internal_write: `less`, only with words of the owner's own message of this turn, which code compares |
+| L91a | reminder | `Reminder.when`, `unless?`, `nag?`, `doneWhen?`, `last?` | `when`: `{at}` \| `{every: rule, except?: (date \| 'holidays')[]}` \| `{place: label, on: 'arrive' \| 'leave'}` \| `{person: id, on: 'message_from' \| 'message_to'}` \| `{event: ref, offset}` \| `{weather: {place, what, value?, window}}` \| `{by, unless: Condition}`. `Condition`: `find_closed` \| `message_from` \| `message_to` \| `row` \| `event` \| `file`, each with ids and no text. `nag`: `{everyMinutes: 5..1440, mostADay: 2..12, until}`. `rule` is the calendar standard's recurrence text |
+| L91a | grammar | `shared/grammar/<language>.json`, `Grammar.read(text, now, zone)` | One reader in TypeScript and one in Swift from the same tables and the same test list; the answer is the typed form or nothing |
+| L91a | routes | `GET /reminders/upcoming`, `POST /reminders/held` (L19a); `POST /reminders/{bot}/{slug}/state` gains `snooze` with `words` | The list a device holds (R-448): `firingId`, `rev`, the instant and the local parts, the text, the actions |
+| L91a | device | `HeldReminders` in the shared packages | At most 48 pending notices and 10 regions; the store of the rest; acts that wait in the outbox |
+| L91a | route, event | `GET /today`, `today.changed` | `{asOf, quiet, next?, parts[]}`; a part is `{name, space?, rows[]}`; a row is `{id, kind, title, why?, at?, private?, actions[], more[]}` with at most 2 actions. Made by code on change |
+| L91a | card | `digest` | The morning card is Today at its hour; `kind: 'evening'` and `'week'` are the two looks of R-455 |
+| L91b | tables | `finds`, `find_history` | A find as R-431 has it: `kind`, `space`, `subject` (unique in a space), `state`, `stage`, `clock`, `evidence` (ids and labels), `quote?` (200 characters, content), `name?`, `named_by` (`code` or `model`), `prepared[]` with their undo, `ends_at`. Content, registered with `Purger` by source |
+| L91b | interfaces | `registerFinder(name, kinds, on: source, fn)`, `Finders.offer(candidate)`, `registerCloseTest(kind, fn)` | A finder runs on a change at its source inside that source's transaction window and makes no request. `offer` is the port L12's pass uses |
+| L91b | routes, event | `GET /finds?space=&state=`, `POST /finds/{id}/state`, `find.changed` | States a device may set: `yes` with the choice, `later`, `not_right`, `dismissed`, `undo`. Device only; a choice that sends opens the draft and signs nothing here |
+| L91b | card | `find` | `{findId, kind, title, why, from[], named_by, prepared[], choices[] (at most 2), more[]}`; created by `engine`; owner actions: the choices, `not_right`, `less`, `open_source` |
+| L91b | tool | `finds` | read: `list`, `why`. internal_write: `act`, with a choice that prepares or closes; no operation creates a find |
+| L91b | run | `runs.kind = 'prepare'` | The closed tool list of R-434; origin `find` on every draft it makes |
+| L91b | policy items | `prepare.day`, `prepare.ahead`, `travel.eta`, `weather.source`, `reminders.lists` | 300,000 micro-dollars; 4; `always` or `not_now`; the same; the names of the lists of Apple's app he chose |
+| L91b | helper | `maps.eta(from, to, at)` | The system's map service; answers minutes or `unknown`. No other caller |
+| L91b | file | `daemon/src/sources/origins.json` | The row `forecast` (L16) |
+| L91b | files | `daemon/src/finders/words/<language>.json` | The word lists of R-432, reviewed like code |
+| L91c | tracker schema | `capture[]`, `ends?`, `private?` | At most 5 patterns: `{words[], slots[{field, type, unit?}]}`. `ends`: `{on}` \| `{goal: {field, op, value}}` \| `{silence: true}` |
+| L91c | device | `PictureText` in the shared packages | Text read from a picture on the device, sent with it as `untrusted` |
+
+**Base worth** (R-438), by kind and stage. The designer changes these at a gate from the month's result and from
+what the owner judged; a builder does not.
+
+| Kind | Found | Due soon | On the day or overdue |
+|---|---|---|---|
+| `promise` | 25 | 50, the day before | 70 |
+| `waits_for_you` | 55 | 65, after twice the wait | 70 |
+| `no_answer` | 40 | | 45 |
+| `bill` | 30 | 65, 3 days before | 80; overdue 85 |
+| `renewal` | 35; 55 when it is yearly or 50 dollars and more | 60, the day before | |
+| `delivery` | 20 | 35, "arrives today" | |
+| `birthday` | 25 | | 60 for a person he wrote to in 90 days, else 30 |
+| `expiry` | 50 | 70, the last 14 days | 80 |
+| `conflict` | 45; 70 inside 24 hours | | 85 inside 2 hours |
+| `change` | 70; 90 inside 48 hours | | |
+| `meeting` | 45; 60 for a first meeting | | |
+| `repeat` | 30 | | |
+
+**Defaults.**
+
+| Default | Value |
+|---|---|
+| Channels by worth | under 30 `row`; 30 to 59 `card`; 60 and more `notify`; `urgent` only with a proved clock |
+| Unasked notifications | 8 in his day (section 11); 20 minutes between two; 3 a day in the first 7 days |
+| Bundles | the morning card; 12:30 when 3 wait or a clock would pass; 18:30 when R-455 allows an evening look |
+| Learned hours | quiet hours and working hours move by at most 2 hours, after 14 days |
+| Counts | 90 days; three ignored in a row lower a class for 30 days |
+| A device holds | 48 firings of the next 14 days; 10 places |
+| A nag | 30 minutes; at most 12 in his day; at most 14 days |
+| A reminder that waits | 90 days, then one line |
+| Preparing ahead | he acted in 24 hours; worth 50 or more; 4 drafts and 0.30 dollars a day |
+| A find is kept | 90 days after it ended |
+| The first look | 13 months of headers; 500 bodies; 30 days of calendar |
+| Offered times | 3, in 10 working days; 6 holds alive; a hold lasts 5 days |
+| A tracker put away | after silence of 3 times its usual distance, at least 14 days, then 14 days with no answer |
+
+**What Today needs of the screens** (for the design of section 27, and for L25a and L35a).
+
+1. Today is drawn from `GET /today` alone. No bot composes it, and a bot adds to it only through a registered
+   part that returns rows.
+2. A row has a title of at most 80 characters, one line of why, a time, at most two actions, and one control
+   that opens "Not right", "Less like this" and "Open the source".
+3. The order of the parts is fixed by code and is the same on iPhone and Mac.
+4. It has four states beside the full one: quiet ("Nothing needs you" and the next thing), offline (its age),
+   the Mac cannot be reached (the reminders this device holds are still right), and the first day.
+5. A row can be acted on with no network; the act waits in the outbox and the row shows that it waits.
+6. A locked device, a widget and a notification show counts and no text of a row; a private row shows no detail
+   even where previews are on.
+7. An open app shows a change inside 1 second; nothing on the screen polls.
+8. Each row is one element for VoiceOver with its actions as actions; it reads right at the largest text size.
+9. No control on it sets anything: no switch, no picker, no form.
+10. The same data makes the morning card, the evening look and the week look, so the three and the screen never
+    disagree.
+
+### 13.22 L92, the house (R-460 to R-489)
+
+Names that wait for their lane, as the rest of this section. None of them stands in the tables of sections 2 to 8
+before its slice is merged.
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L92a | process | `xinu-house` | The program of R-462, with its ports: `HelperPort` (the mark, secrets by name, start and stop), `SignSource` (what was heard) and `LocalDialer`. In L92a the tests start it, the ports have fakes behind them and the dialer is given the loopback prefixes |
+| L92j | process | `xinu-house` on the host | The second child of the helper, inside its profile. Its bundle path and digest stand in the sealed manifest beside the daemon's |
+| L92j | helper | `system.network_mark`; `house.start`, `house.stop`, `house.state` | The mark: `{mark, link: 'wifi' \| 'ethernet', since}`, no name of a network. `house.start` hands `xinud` one end of a socket pair to the child and answers `not_this_installation` where R-486 says so, `permission_missing` when Local Network was refused |
+| L92a | secret names | `house.fabric`; from L92d `house.link.<link id>` for a bridge or hub with a key of its own | The fabric's root key and our controller's keys; with the driver `hue`, a bridge's key, which the bridge gives after its button was pressed. A bridge that speaks Matter has no key of its own. `xinu-house` writes and reads them through the helper by name and never through `xinud`. No connection of L36 and no form is involved |
+| L92d | secret names | `connector.<account id>` for a maker's account, a Home Assistant's token, a relay's password | What he typed on the secure form of L36. A local driver reads it through the helper by name |
+| L92a | channel | `find`, `pair`, `unpair`, `act`, `read`, `describe`, `stop`; events `candidate`, `state`, `reach`, `paired` | JSON lines over the socket pair, typed in `proto/house/`. `act`: `{id, part, ability, value, authority?, deadlineMs}`, answered by `{id, result: 'confirmed' \| 'sent' \| 'no_answer' \| 'refused', at}` |
+| L92a | interface | `HouseDriver` | `{ name; find?(signs): Candidate[]; pair(c: Candidate, proof: PairProof): Promise<Paired>; unpair(device): Promise<void>; parts(device): Part[]; act(part, ability, value, signal): Promise<ActResult>; read(part): Promise<State[]>; watch(device, tell: (s: State) => void, reach: (r: Reach) => void): Stop }`. Registered in `xinu-house` by name; a cloud driver registers in `xinud` with the same shape |
+| L92a | types | `Candidate`, `PairProof`, `Part`, `State`, `Reach` | `Candidate`: `{key, sign, driver, kind?, maker?, shown, known: boolean}`; `shown` is untrusted text of at most 64 characters. `PairProof`: `{code}` \| `{button: true}` \| `{entries}` \| `{}`. `State`: `{part, ability, value, at, source: 'told' \| 'read' \| 'set' \| 'assumed'}`. `Reach`: `{device, state: 'ok' \| 'no_answer' \| 'sleeping' \| 'away' \| 'unconfirmed', since}`; `away` is a local thing while the host is not at home, `unconfirmed` a guarded part whose act got no report |
+| L92a | tables | `house`, `house_rooms`, `house_links`, `house_devices`, `house_parts`, `house_groups`, `house_names` | `house`: `name`, `place_label`, `lat_tenths`, `lon_tenths`, `tz`, `marks` (json, at most 2), `keeper` (the bot of the composer). Rooms: `id` (`rm_`), `name`, `ord`. Links: `id` (`hl_`), `driver`, `kind` (bridge, hub, fabric), `name`, `reach`, `reach_since`, `added_at`; no key. Devices: `id` (`dev_`), `link_id?`, `account_id?` (from L92d, for a maker's cloud), `driver`, `maker`, `model`, `room_id`, `kind`, `reach`, `reach_since`, `added_at`. Parts: `id` (`prt_`), `device_id`, `name`, `name_by` (device, owner), `runs?` (what he says a plug runs; its icon), `kind`, `abilities` (json), `class_floor`, `choice` (always, ask, never), `choice_body?`, `limits` (json), `leave_alone`, `ord`. Groups: `id`, `name`, `kind` (group, scene), `members` (json: parts, with values for a scene). Names: `part_id` or `group_id`, `alias`, `uses`. All content; purged with the house |
+| L92a | tables | `house_state`, `house_log` | State: `part_id`, `ability`, `value`, `at`, `source`; one row a part and ability. Log: `id`, `at`, `part_id`, `ability`, `from`, `to`, `cause` (`you:<device>`, `bot:<run>`, `rule:<occurrence>`, `switch`, `maker`), `t_tap?`, `t_in?`, `t_out?`, `t_ack?`, `result`. Content; rows 30 days, then `house_days` (`part_id`, `day`, counts, a meter's sum) for 13 months |
+| L92j | signed body | `house_network` | `{mark, at}`, on the signing sheet, with its case in `proto/vectors/` |
+| L92c | signed bodies | `house_act`; `house_choice` | `{part, ability, value, at, nonce}`, good for 30 seconds and one use, asked by the part's own sheet or by the proposal card with the system's Face ID or Touch ID and no signing sheet; the line the system shows is made by code from the same fields ("Unlock Front door"). `{part, choice: 'always', limits?}`, on the signing sheet. Each with its case in `proto/vectors/` |
+| L92a | routes | `GET /house`; `POST /house/act`; `POST /house/read`; `POST /house/find`; `POST /house/pair`; `DELETE /house/devices/{id}`; `POST /house/network` **K**; `PATCH /house/parts/{id}`, `/house/rooms/{id}`, `/house/groups/{id}` | `GET /house`: `{asOf, place: 'here' \| 'away' \| 'unknown', line, rooms[], parts[], groups[], candidates[], counts}`; a part is `{id, room, name, kind, icon, abilities, state[], reach, class, choice?}`. `act`: `{part \| group, ability, value, tTap, signed?}`, answered when the device confirmed or after its deadline. `pair`: `{candidate, proof}`; a code is read from the body and written nowhere. All need the device; `act` on a `guarded` part needs `house_act` |
+| L92a | event | `house.changed` | Ids of parts, rooms or candidates; never a value |
+| L92a | card | `house` | `{line, parts[] (at most 6), more?, undo?}`; typed data that the app draws with `RoomsTile` (L92i). Created by `engine` and by the tool; its fallback text is the line |
+| L92a | tool | `house` (deferred) | read: `find`, `read(room? \| part? \| group?)`, `explain(part, around?)`. external_effect: `act(parts \| group, ability, value)`, `scene(name)`. internal_write: `name(part, alias)`, `room(part, room)`, `group(name, parts)`, `rule(HouseRule, name)` from L92b, which proposes through L19's `Automations.propose`. A model is given ids and names, never a key or a code |
+| L92a | grammar | `shared/grammar/house.<language>.json`, `HouseCommands.read(text, house): Command \| null` | One reader in TypeScript (L92a) and one in Swift (L92e, for Siri) from the same tables; null when a word is left over. The handler `house` of `TurnHandlers` calls it (R-475). From L92c on it reads "unlock", "open" and "disarm" with a name, and code makes the proposal card with no model |
+| L92i | Swift | `RoomsTile`, `RoomsPartSheet`, `RoomsModel`, `RoomsAdd` in the shared package `XinuRooms` | The tile, the thing held, the data of Rooms and the screens for adding a device; used by the card `house`, the page, the strip on Home and, from L92e, the widget. Nothing of `XinuKit` is used, and no view's schema names them |
+| L92a | files | `daemon/src/house/signs.json`; `home/house/` | The Bonjour types and SSDP targets that are listened for; reviewed, in the signed build. `home/house/` holds what he may read and version: `rooms.json` (names and order) and, from L92d, `connectors/` |
+| L92a | error codes | `house_away`, `house_no_answer`, `house_refused`, `house_not_home` | The process is not running; the device did not confirm; the class or the choice forbids it; no confirmed home network |
+| L92a | module | `house`, not core (R-101) | Requires the ports `policy`, `cards`, `purge`, `turnHandlers`; provides `house`. L92d adds `connections`. With it off there is no process, `GET /house` answers `{place: 'unknown', parts: []}` and nothing else changes |
+| L92b | automation | `job: { runner: 'house', params: HouseRule }`; `Trigger` gains `{ kind: 'house'; when: HouseWhen }` | `HouseRule`: `{ when: HouseWhen \| null; onlyIf?: Cond[]; do: Act[]; except?: PartId[]; then?: { after?: seconds; at?: 'sunrise' \| 'sunset'; do: Act[] }; window?: seconds }`; `when` is null when the trigger is one of L19's own. `Act`: `{ part \| group \| scene, ability?, value? }`. `HouseWhen`: `{sun: 'rise' \| 'set', offset}` \| `{presence: 'i_arrive' \| 'i_leave' \| 'first_arrives' \| 'last_leaves'}` \| `{sensor: part, what, op?, value?, margin?}` \| `{state: part, ability, is, for?: seconds}` \| `{scene: id}` \| `{button: part, press}`. `Cond`: `{between: [time, time]}` \| `{sun: 'up' \| 'down'}` \| `{home: 'somebody' \| 'nobody'}` \| `{state: ...}` \| `{sensor: ...}` |
+| L92b | functions | `checkRule(rule, house): Fault[]`; `sentence(rule, house): Span[]`; `replay(rule, days): { looked: days, runs: instant[] }`; `overlaps(rule, others): Overlap[]` | All code. `Span` is text or a pill with the field it edits; the sentence of R-479 is made from it on both apps |
+| L92b | table, route | `house_presence`; `POST /house/presence` | `device_id`, `state` (home, away), `at`; 30 days. The body is signed by the device as every request and refused when older than 2 minutes for a rule of R-478, point 4 |
+| L92b | finder | `house_repeat` | A kind of `repeat` (R-432); registered with `registerFinder` on the source `house_log` |
+| L92b | view source | `house` | `registerViewSource('house', ...)`: state, daily sums, counts of the log; read only |
+| L92c | view | `ChoiceControl` of L81a, on a part | The same control; a widening posts `house_choice` |
+| L92c | policy | `Risk` gains `house_guarded`, a floor; `registerSubjectRule('house', 'act', ...)` | Set by the tool's facts from `house_parts`; the unattended gate refuses it. For an act that carries it the rule reads the context's labels as the daemon recorded them: with `untrusted` among them it answers `refuse` with `house_refused` and the sources, before any ask, card or notice is made. The same check stands in `Automations.propose` for a rule with a `guarded` act and in the action of a view |
+| L92c | card | `approval` of the subject `house` | Made only in a run whose labels hold no `untrusted`. The main button is the refusal in the part's own words ("Keep locked", "Keep closed", "Keep armed"); the quiet one is the act, once ("Unlock once"), and it asks for his face at once |
+| L92d | file | `daemon/src/house/makers.json`; `home/house/connectors/<slug>.json` | The makers' list of R-463, reviewed, with `checked` for each row. A described connector: `{ name, maker, base: {device} \| {origin}, auth, requests[], abilities[], stream?, readEverySeconds? }`, checked by `checkDescription` |
+| L92d | connection | descriptors `house_maker`, `house_hass`, `house_relay` | A maker's account, a Home Assistant's token, a relay's password: each a row of `accounts`, entered on the secure form. A bridge's button is no sign-in of L36: the house waits for it itself, with the driver `hue` of this slice |
+| L92e | intents | `SetPartIntent`, `RunSceneIntent`; the control `PartControl`; widgets `RoomsSmall`, `RoomsMedium` | App Intents in the shared package; a `guarded` part asks for authentication |
+| L92g | node | namespace `house` of `node.capabilities` | The channel of `xinu-house`, carried over `WS /node` |
+| L92h | system | `Use` gains `{ device: DeviceId; ... }` | A request of a built connector that the daemon hands to `xinu-house` for that device alone |
+
+**Defaults that come with it.**
+
+| Default | Value |
+|---|---|
+| A search stays open | 30 seconds |
+| A tile goes back when nothing confirms | 3 seconds; a `guarded` act says so after 10 |
+| An act is tried | 10 seconds, then twice more, for a rule; once, for 3 seconds, for a tap |
+| A device that cannot tell is read | on opening a screen that shows it; at most every 5 minutes for a waiting rule |
+| A missed firing is still run | inside 5 minutes of its time |
+| Acts from bots and rules | 30 a minute for a part, 120 for the house |
+| A thermostat's limits | 16 and 25 degrees |
+| A phone's word on presence counts for an unlock | 2 minutes |
+| The log in full; the days as counts; presence | 30 days; 13 months; 30 days |
+| `xinu-house` | 150 MB with 40 devices; restarted after 1 to 60 seconds |
+| New devices offered | one card; three or more in an hour as one |
+| A habit offered | after 3 equal days; one a week; worth 20 |
+
+**What Rooms needs of the screens** (for `DESIGN.md`, section 16, and for L25a and L35b).
+
+1. Rooms is drawn from `GET /house` alone. No bot composes it, and no view of a bot carries a tile that acts.
+2. A tile has a name of at most 24 characters, on one line where it fits and on two where it does not, one line
+   of state, an icon by kind and five looks: on, off, waiting for the device, not answering (or out of reach),
+   and not known, for a guarded part that did not confirm.
+3. A tap sends a value and never "toggle". The tile shows it at once only where R-472 says so.
+4. Every value on the screen can say its age; an old one is never shown as fresh.
+5. A `guarded` part acts only on his signature: from its own sheet, which the app draws and no bot can raise or
+   draw on, with the system's Face ID or Touch ID at once. Nothing in Rooms imitates the signing sheet of section 11.
+6. An open app shows a change inside 1 second; nothing on the screen polls.
+7. The same data makes the strip on Home, the card `house`, the widget and the control, so they never disagree.
+8. A locked device, a widget and a notification show no history and no line of the log.
+9. It has four states beside the full one: nothing paired, the host is not at home, reconnecting, and the Mac
+   cannot be reached (the last values with their age).
+10. Every word or pill that acts has a touch area of at least 44 by 44, and neighbours that act are 12 apart.
+11. Each tile is one element for VoiceOver ("Big lamp, on, 62 percent") with "Turn off" and "Adjust" as actions.
+
+## 14. Installations on one host
+
+The names of lanes L70 and L71 (R-240 to R-256). Nothing here adds a field whose meaning is which owner or
+installation a row belongs to. Everything under `/Library/Application Support/XinuHost/` belongs to root, is written
+only by `xinu-install` or `xinu-warden` unless a row says otherwise, and is `metadata`.
+
+**The registry.** `registry/<generation>.json`, readable by root and by the account it names. One record for each
+hosted installation. The operator's own installation has none and reads none.
+
+```ts
+type HostedRecord = {
+  v: 1;  generation: number;                 // used once on this host, never again
+  role: 'hosted';
+  accountUUID: string;  uid: number;  account: string;   // the system account; the name is only shown
+  volumeUUID: string;  dataRoot: string;     // the data volume and the data folder on it
+  installId?: string;                        // as the installation first reported it; see "Reconciling"
+  releaseDir: string;                        // releases/<generation>/
+  operatorName: string;                      // what the operator calls themselves in the notice
+  limits: { diskGB: number; peakMB: number; runs: number };
+  nightlyHour: number;                       // 0 to 23, local time
+  off?: { at: number; why: 'operator' | 'warden' };       // stopped, and not to be started by itself
+};
+type Removed = { v: 1; generation: number; removedAt: number };   // replaces the record; holds nothing else
+```
+
+A hosted helper stores `generation` and `volumeUUID` in its Keychain at its first start and starts only when the
+record still names them, its own account and its own volume. **Reconciling:** each act first reads every status file.
+A reported `installId` is written into a record that has none. A different one is taken only with `restoredFrom`
+equal to the recorded one; otherwise that record is `identity_mismatch` and no act but `list` and `stop` runs on it.
+
+**Files beside it.**
+
+| Path | Written by | Holds |
+|---|---|---|
+| `acts.jsonl` | `xinu-install` | One line for each act that changes something: `{ op, generation, kind, askedAt, appliedAt?, failedAt?, result }`, `kind` one of `add`, `invite`, `stop`, `start`, `limits`, `place`, `place_back`, `remove`. A line is written before the act and completed after |
+| `drop/<generation>/acts.jsonl` | `xinu-install` | The lines of that installation, for its helper to hand to its daemon |
+| `drop/<generation>/level.json` | `xinu-warden` | `{ level: 'green' \| 'amber' \| 'red', at }` |
+| `status/<generation>/status.json` | That installation's helper; the folder belongs to its account and is outside its volume | `{ v, at, state, appVersion, installId, daemonKeyHash, linkId, startedAt, carriedAt?, actsWritten, ready?: { version, digest }, retire?: { choice: 'copy' \| 'discard', set? }, restoredFrom? }`. `state` is one of `running`, `starting`, `stopped`, `locked`, `waiting`, `retiring`, `needs_operator`, `fault:<health component>`. Read as untrusted input: only values from these lists, well-formed times, versions and hashes, at most 64 characters each. A file older than 10 minutes is shown as old, never as the present state |
+| `warden.json` | `xinu-warden` | For each generation: signed in or not, volume mounted or not, helper alive or not, memory now and at its peak, stops with their times; for the host: the level and the measurements of the last 30 days as hourly lows of free memory and free disk. No name of a process and no path |
+| `host.json` | `xinu-warden`; every account may read it | `{ at, level, shortDays: string[] }`: the host's level and the days of the last week with `red`. Nothing about an installation. The operator's own helper reads it for its Health notice and for nothing else |
+| `heavy.lock` | `xinu-install add`; every account may read it, nobody can write it | Empty, owned by root, mode 0444. A helper opens it for reading and takes the system's lock while its installation runs a heavy job (R-246). It holds no byte and says taken or free |
+| `releases/<generation>/` | `xinu-install` | `<version>/Xinu Host.app`, the link `current`, and `journal.json`: `{ op, from, to, step: 'ready' \| 'stopped' \| 'placed' \| 'healthy' \| 'back', ranBefore: boolean }` |
+| `receipts/<generation>.txt` | `xinu-install remove` | What was removed and when, what was not confirmed, what stays with others. No content of the installation |
+
+**The command.** `/Applications/Xinu Host.app/Contents/MacOS/xinu-install`, run by an administrator, from the
+operator's own copy of the app. It talks to no daemon and opens no connection to a gateway.
+
+| Act | Does | Prints |
+|---|---|---|
+| `add --name <operator's name>` | Installs the warden if it is not there. Admission (R-246). Then account, volume with its limit, record, app copy, start at sign-in; each step undone if a later one fails | The generation and the four steps only the operator can do |
+| `invite <n>` | Reads the status file. Replaces `reach` (R-360) | The invitation |
+| `list` | Reads records, `warden.json` and status files. Changes nothing | For each record the fields of R-247 |
+| `stop <n>`, `start <n>` | Stops every process of that account and sets `off`; clears it after admission | The new state |
+| `limits <n> ...` | Changes the limits after admission; a disk limit under the space in use is refused | The limits |
+| `place <n> <build>`, `place --back <n>` | R-254 | `healthy`, `needs_operator` or `back` |
+| `remove <n>`, `remove --discard <n>` | R-249, rule 6, after the operator typed the account, the volume's first characters and the generation | The receipt |
+
+**The warden.** `xinu-warden`, started by the system as root from the operator's copy of the app. It opens no socket
+and reads nothing an installation wrote. Every 5 seconds it reads the memory of all processes of each hosted account,
+free memory with the file cache, what was written to swap, and the free start disk; it writes `level.json`,
+`warden.json` and `host.json`; by the
+figures of R-246 it stops the processes of a hosted account, ending them 3 seconds after asking, and sets `off` with
+`warden` after the third stop in 24 hours. It never touches a process of another account.
+
+**The invitation.** Text for the operator to send: `{ v: 1, link, daemonKeyHash, hosted: true, operatorName,
+generation }`, with `link` as in 13.18. It holds no secret and pairs nothing by itself.
+
+**Routes.**
+
+| Route | What it does |
+|---|---|
+| `GET /installation` | `{ hosted, fresh, notice: 'none' \| 'pending' \| 'signed', noticeVersion, minNoticeVersion, operatorName?, level?, push: 'on' \| 'off', carriedAt?, operatorActs: { kind, askedAt, appliedAt? }[] }`. `fresh` is true while no owner device was ever enrolled and no thread exists |
+| `POST /installation/notice` **K** | An `OwnerBody` of kind `hosted_notice` with `{ version, textDigest, daemonKeyHash, host }`. Accepted when the version is at least `minNoticeVersion` and the key and host are this daemon's; a repeat returns the stored answer |
+| `POST /installation/ready` **K** | An `OwnerBody` of kind `release` for a build the helper found and checked (SEC-144). The helper checks the signature itself, pauses, runs the backup of kind `pre_update` and, once the release lane has it, the snapshot, then writes `ready` in its status file. A failure in any step writes none. In the operator's own installation the release lane's own flow is used and this route answers `unsupported` |
+| `POST /installation/retire` **K** | An `OwnerBody` of kind `retire` with `{ choice: 'copy' \| 'discard', set? }`. With `copy` the set must be one the device reported as carried and checked. Sets the state `retiring`: no new run, automations held |
+| `POST /devices/continuity` | `{ secret }`, 32 random bytes from a paired device, stored with its row; `content`. Sent once after pairing |
+| `POST /pair/successor` | Before a device says who it is to a daemon it did not pin: `{ nonce }`, answered with `{ proofs: string[] }`, one HMAC-SHA-256 for each restored device under its continuity secret over `{ nonce, daemonKeyHash }`. Only on a match does the device send `rePair` |
+| `POST /recovery/proof` | For a new device of an installation that has an owner and no device to approve: the daemon's challenge, answered with an HMAC under the backup's `macKey`, which the new device derived from the typed recovery key. On success the pairing may complete, and every earlier device, approval key and push address ends |
+| `GET /backup/relay`, `GET /backup/relay/{name}` | The sealed files of the relay with name, size and SHA-256, and one file, by range |
+| `POST /backup/relay/carried` | `{ set, files: number, checked: true }` from a device that stored and checked a whole set; sets `carriedAt` |
+| `PUT /restore/staging/{name}` | Into a `fresh` installation only, after its notice: the files of a carried copy, for the restore of R-253 |
+
+**Before the notice.** While a hosted installation has no valid signed notice, the gateway answers only: `POST
+/hello`, `POST /pair/complete`, `GET /pair/status`, `POST /pair/successor`, `POST /recovery/proof`, `GET
+/installation`, `POST /installation/notice`, `GET /health` cut to its component states, `POST /devices/{id}/revoke`
+for the asking device itself, and `POST /pause`. Every other route, `POST /blobs`, `GET /sync`, `POST /sync/ledger`
+and the stream included, answers `notice_pending`. The check is one step of the gateway, after the device is known and
+before a body is read, so no handler and no upload path can miss it.
+
+New error codes in section 9: `notice_pending`; `client_too_old`; `already_paired` is a state of the app, not an
+answer of a daemon. The event `installation.changed` follows a signed notice, a change of level or of push,
+and each operator act. Audit kinds: `notice.signed`, `retire.signed`, `operator.stopped`, `operator.started`,
+`operator.limits`, `operator.placed`, `operator.removing`. The removal itself is in the receipt, which the installation
+cannot write. `meta` gains `hosted_notice`, `retire`, `operator_acts_n` and `carried_at`, all `metadata`.
+
+**The connection.** Each installation has its own `xinu-link` with its own link key and its own socket (R-360, 13.18). The
+QR payload and the invitation carry `link`. A client pins that key and accepts no other in the handshake of any
+connection.
+
+**Push.** `POST /push/register` is stored under the asking device, ends with that device's pairing and after 30 days
+without contact. A push body is sealed for that pairing. In a hosted installation `push` is `off` until the helper
+holds a key whose id is not in use by another installation of the host and one test push has been delivered.
+
+**Helper operations.** `system.record` returns the installation's own record, or nothing in the operator's own.
+`system.level` returns the warden's level. `system.operator_acts(after)` returns the lines of its acts file after that
+number. In a hosted installation the helper and the daemon both answer `unsupported` for: every operation of
+`desktop`, `apple` and `files`; storing an approval key for a Mac that runs Xinu Host; enrolling a device of kind
+`node`; a container, a guest and a local model.
+
+**The app.** The words of the notice are a resource of the app with a version. The client keeps a journal of its
+pairing: `{ pairing, step: 'paired' \| 'refreshing' \| 'moving' \| 'wiping' \| 'unpaired', to? }`, written before
+each step. Every local store carries the pairing it belongs to and is opened under no other.
+
+**Defaults for a hosted installation.** The figures of R-246 are kept here. They come from the measurement of the
+first host; another host is measured before it hosts.
+
+| Default | Value |
+|---|---|
+| Hosted installations on a host | 1 |
+| Size limit of the data volume; floor inside it | 30 GB; 2 GB, except that a question of the owner is accepted while 500 MB are free |
+| Storage quotas inside it | blobs 8 GB, each browser profile 3 GB, logs 1 GB, backup relay 6 GB |
+| Free start disk under which it is stopped; its home there | 100 GB; at most 1 GB |
+| One installation at rest; with every part at its limit; the host's reserve for both | 1.7 GB; 3.5 GB; 8 GB with one heavy job of 1 GB |
+| Daemon restarted above; browser stopped above | 400 MB; 1.2 GB |
+| A measurement that admits | at most 30 days old, at least 24 hours long |
+| `amber`; `red` | free memory with the file cache under 9 GB for 3 minutes; under 7 GB for 3 minutes, or more than 200 MB written to swap in 10 minutes |
+| Stop of the account; calm period; stops that switch it off | over its working budget for 30 seconds; 10 minutes; 3 in 24 hours |
+| Heavy job: slice with the lock; wait for it | at most 2 minutes; at most 10 minutes |
+| Runs at once | 2 |
+| Nightly hour | 03:00 plus the generation, so that it never starts with the operator's own |
+| Relay: sets kept in full; `late` after | 2; 3 days without a carried copy |
+| Wait for connections to end at their services during removal | 15 minutes |
+| A test build: upload by; notice before it stops | day 60; 14 days |

@@ -2,7 +2,10 @@ import type { DeviceKind, Json, JsonObject, MessageBlock, OwnerBody } from '@xin
 import type { Tx } from './store/index.ts';
 
 export interface Clock {
+  /** The time of day in milliseconds. It can be set, also backwards. */
   now(): number;
+  /** Milliseconds since a moment of this process. For how long something takes: it only goes forward. */
+  elapsed(): number;
   setTimer(ms: number, fn: () => void): { cancel(): void };
 }
 
@@ -36,7 +39,8 @@ export interface EngineControl {
   cancel(runId: string, by: string): void;
   /** The run that this owner message stops, if it does. */
   stopsRun(threadId: string, blocks: MessageBlock[]): string | null;
-  pause(by: string): Promise<void>;
+  /** `expectedBackAt`: when the Mac is expected back, where the pause comes before a planned stop (R-343). */
+  pause(by: string, expectedBackAt?: number): Promise<void>;
   resume(by: string): Promise<void>;
 }
 

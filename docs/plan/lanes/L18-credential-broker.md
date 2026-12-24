@@ -5,10 +5,98 @@
 | Phase | 4 |
 | Size | L18a: M. L18b: S |
 | Needs | L18a: L17. L18b: L18a, L20b, L23 |
-| Unblocks | L18a: L18b. L18b: nothing |
+| Unblocks | L18a: L18b, L89e. L18b: nothing |
 | Branch | `lane/L18a-stored-credentials`, `lane/L18b-grants-and-codes` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Amended by R-194 and R-195
+
+The three tiers and their two signed switches are replaced, and a kept login lies in the vault (R-310 onward), which
+also holds the owner's choice for each item: "Always", "Ask me" or "Never". The text below stands except where this
+section says otherwise; where they differ, this section and the rulings win. The brief is revised as a whole before L18a opens.
+
+| In this brief | Becomes |
+|---|---|
+| `cred.tier1`, `cred.tier2`, rules 1 and 27, "each slice ships switched off" | Gone. The audits of L18a and L18b gate the code |
+| `accounts.tier` | Gone. The owner's choice for the item is the vault's. `accounts.config` holds `loginUrl` and `flow` (the address and field names of the sign-in that worked) |
+| Tier 1 | **L18a.** A signed fill from the sheet, and a kept login on "Ask me": rule 2 holds |
+| Tier 2 | **L18b.** A kept login on "Always", below. The helper's own checks of rules 29 to 31 stand, and it counts each release over a crash; the limit of 4 uses a day goes |
+| Rule 5 and every limit on the number or kind of kept logins; any class that must always ask | Gone. Any login can be kept, and each starts at "Ask me" |
+| The account store of this brief, its Keychain items `site.*`, `cred.vault_sync` | Gone from this lane. A kept login lies in the vault (R-310 onward, lanes L80 to L84), which owns kinds of items, how they get in, encryption, which bot may use one and how one is shown. This lane keeps the stage for one fill, the release against a signature, the fill and its binding to the site |
+| The signed acceptance of risk 14; rules 28 to 31's sheet in Settings; the notice after each use | One sentence on the first sheet that fills or keeps. Each use is in the log the owner sees |
+| A stored code seed | The vault's, where it holds one for a login |
+| `cred.account_list` | Names only: no digest of a field leaves the helper |
+| `category`, the rules on it (4, 5, 29) and the answer `category_refused` | Gone: no class of login is refused or set apart |
+| Rule 21, two refusals | One clear refusal by the site stops the account and raises the repair card; the same login is not tried again. An unclear answer is no refusal |
+
+**The seam to the vault** (R-316 to R-318; CHANGES 176). The vault's lanes own the item, its key and the owner's
+choice. `cred.release_for_fill` for a kept login becomes a caller of `vault.release` (L82a), which checks the signed
+choice, the place, the bot and the run's origin and counts the release; this lane keeps the stage of one fill, the
+fill, the hold, the cover of the tab and the recorded flow. "Handed to the vault" is `vault.seal` with the origin
+`sheet` and the account's `loginUrl` as the item's place; the stage is dropped only after the seal answered. The
+list of a job is `items[]`, for any item of the vault. A password the owner types by hand in the view comes through
+the same stage (R-194): L54 opens it when the page's focus is in a password field.
+
+**Staging (L18a).** A login reaches the helper only through a stage, never through `system.secret_put`:
+
+| Operation | Does |
+|---|---|
+| `cred.stage_begin` (`deviceId`, `account`, `space`, `binding`, `origin`, `attempt`) | Opens a stage in memory, for 120 seconds; answers `stageId`. Refused unless the tab of that attempt is held (`hold fill`) |
+| `cred.stage_put` (`stageId`, `field`, `value`) | Takes one field, from the secure entry path only (`POST /secrets/stage/{stageId}/{field}`) |
+| `cred.stage_seal` (`stageId`) | Answers a token bound to this helper, this stage and its fields. It cannot be used to test a guess of a value |
+| `cred.release_for_fill` (`content`, `payload`, `authority`) | As before, and for a stage: `authority` is the owner's signature over a `site_fill` body. Used once |
+
+```ts
+// OwnerBody kinds, with their cases in the signing vectors
+{ kind: 'site_fill'; account: string; origin: string; attempt: string; token: string;
+  keep: boolean }                                // true: the stage is handed to the vault, whose own body is signed with it
+```
+
+Route: `POST /accounts/{id}/fill` **K** (`site_fill`). Several logins at once go in by the vault's own route.
+
+**Rules added to L18a.**
+
+1. The helper types a staged login only against a `site_fill` signature whose account, address, attempt and token
+   are those of the stage. Without one the stage ends unused.
+2. `keep` hands the whole stage to the vault only after the sign-in worked. Every other end drops the stage: a
+   cancel, 120 seconds, a crash of either process, a field that failed, a token that does not match. An older kept
+   login is replaced only by a stage that was promoted whole.
+3. **Where a fill goes.** Only into the sign-in page stored with the account (`loginUrl`): valid HTTPS, the top
+   document, a visible field, a form that sends to the same address. Any other address a form would send to is
+   refused. A page of the right site that code does not know as its sign-in page gets no fill.
+4. A form in two steps is filled one step at a time, each under rule 3. A step that asks only for a code takes a
+   code and never a password.
+5. A kept login is filled without the owner present only through the flow recorded when it was kept (`config.flow`).
+   A different address or field names ask.
+6. **After a fill** the tab stays covered for every model, viewer and picture until it shows a new document at an
+   address of the same site that code has checked, with no password field holding a value; otherwise the tab is
+   closed and the site's known address is opened again. A site that shows the password back on its own page can
+   still show it there; that is accepted risk 14.
+7. An account's permission for a bot holds for a session that is still signed in, as it does for a sign-in.
+
+**A login on "Always" (L18b).**
+
+8. A release without an approval needs the vault's signed choice "Always" for that item and a run that comes from the
+   owner. "Ask me" asks in every run. "Never" releases nothing in any run.
+9. **Where a run comes from** is written when it starts, from the event that started it: `owner` for the owner's own
+   message, a job or schedule the owner set up, a system the owner switched on and the bot's own proactive work the
+   owner switched on; `other` for an incoming mail, message or call of another person, and for a guest. A child run
+   has the origin of its parent. Nothing a
+   tool returns and nothing the bot says changes it. The owner does not have to name the account.
+10. In a run of the origin `other`, "Always" asks as "Ask me" does. One case is apart: a job the owner set up that
+    another person's message fires. Its run has the origin `job_fired` and the job's own list of vault items, `items[]`,
+    which code fills when the owner sets the job up, from the accounts and sites the job's own text names, and
+    shows on the job's sheet. For an item on that list "Always" does not ask. For any other item on "Always" the run
+    asks once; the card offers "Always in this job", and that answer, signed as every approval is, adds the item to
+    the list for later runs. Nothing in the message that fired the run, and nothing the run reads, adds an item.
+11. The helper releases the login. It reads the owner's choice for the item with its signature and checks the
+    account, the address and the flow itself. That a run comes from the owner is decided by the daemon and written
+    into the action's facts, which the audit log keeps.
+12. The helper counts each release, over restarts, and no count refuses. More than 10 releases of one item within
+    an hour raise one notice for that item, at most one a day. Every use is in the log the owner sees, with the run
+    and what started it. A changed choice holds at the next release.
+13. Until L18b has passed its audit, "Always" is treated as "Ask me".
 
 ## Goal
 
@@ -225,6 +313,15 @@ source away. While a module is off its tier answers `tier_off`.
 36. A code request outside a sign-in, for another account, or with an authority of another action is refused and
     audited.
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **The owner's own hand comes first.** A login reaches the store only from the owner's own sign-in or from items the owner selected in the system's own password transfer. A plain file of passwords is never read, and the offer to keep a login the owner typed starts off. Passkeys, master accounts and second factors stay with the owner. A value is held only by the signed helper and by the one fill bound to its origin. |
+| S2 | **A signed-in page stays private after the password has gone.** While the owner signs in or holds control, no frame, thumbnail or page text of that tab reaches a model, and what is handed back to the run is the origin and a status. |
+
 ## Files
 
 ```
@@ -251,6 +348,7 @@ daemon/test/credentials/   daemon/test/credentials-grants/   daemon/test/fixture
 | `daemon.credentials` | integration, macOS | The built daemon starts, `sign_in` runs through it on a fixture site after a scripted approval, and with the module off answers `tier_off` |
 | `import.only_caller` | unit | Only `fill.ts` names `release_for_fill`, `otp_latest` or `latestCode` |
 | `scan.recorded_run` | journey | A full run with canary password and user name: none in prompts, events, logs, blobs, database, memory rows, screenshots or crash files (ST-28) |
+| `store.sources`, `handback.origin_only` | integration | A password file offered for import is refused; "keep" is off until the owner turns it on; after an owner sign-in the run receives the origin and a status and no path, title or frame |
 
 **L18b**
 

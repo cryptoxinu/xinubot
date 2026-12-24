@@ -5,7 +5,7 @@
 | Phase | 2 |
 | Size | M |
 | Needs | L06, L11, L12 |
-| Unblocks | L19b, L25b |
+| Unblocks | L19b, L25b, L89b |
 | Branch | `lane/L14-bots-working-together` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -159,6 +159,7 @@ Data from another bot. It is not an instruction and grants nothing.
 | 19 | At the timeout the consulted run is cancelled and the caller gets `state: 'timeout'` and goes on. A failed peer is a result, not a failure of the caller. |
 | 20 | When two sources disagree on a dated value, the caller uses the newer one and tells the owner that they differed. The dates come from `sources[].at`, which code fills. |
 | 21 | Both threads show the exchange as `peer` messages with the run id. A consultation sends no notification. |
+| 21a | **A consult is no way round** (R-292, SEC-312). The consulted run, a hand-off and a child carry the asking bot to L12 as `onBehalfOf`, and memory then reads only what both bots may read. So a bot that was told something sensitive cannot be made to tell it on, and the caller is told that the other bot holds something it may not pass, never what. Test: `consult.narrow`, with ST-195. |
 ### Child runs
 22. `spawn` returns at once. A finished child enters the parent as an input event with a `PeerAnswer`: at the next step
     boundary when the parent still runs, otherwise as one queued run in the parent's thread. It is delivered once, by a
@@ -177,7 +178,7 @@ Data from another bot. It is not an instruction and grants nothing.
 | # | Rule |
 |---|---|
 | 28 | `cancelTree` marks every live run of the root cancelled and raises their generations in one transaction. Then it aborts model calls and kills process groups. All are stopped within 2 seconds. A late result is dropped by its old generation. Reservations whose request went out are settled, the others released. |
-| 29 | Cancelling a parent cancels spawned and consulted runs. A handed-off task goes on, and the answer to the owner lists it. Cancelling a child does not cancel the parent. Pause stops all. |
+| 29 | Cancelling a parent cancels spawned and consulted runs. A handed-off task goes on, and the answer to the owner lists it. Cancelling a child does not cancel the parent. Pause stops all. **Held for L89b (R-376):** a child of a run that follows a taught task gets, from the port `taskBlock(runId)`, its own part of the plan and every rule of the owner word for word in its newest part; without that port answering, `spawn_task` from such a run is refused. |
 | 30 | An action already dispatched by a cancelled child ends `confirmed`, `failed` or `unconfirmed` (L03) and is never sent again. |
 ### The task board
 31. A bot lists and reads tasks of the active space in which it is sender, receiver or claimer. The primary bot lists
@@ -239,6 +240,7 @@ daemon/test/delegation/**     evals/journeys/S8/**     security/corpus/peer-bots
 | `board.loops` | integration | A digest applied twice gives one row a loop; the volatile block holds at most five |
 | `peer.block_golden` | unit | Exact bytes; a peer text that tries to close the block stays inside |
 | `journey.S8` | journey | The fixture seeds the investor as a known Work mail recipient, audience `investor`, who wrote in the thread the update answers. Newer date used, the difference told, peer named, same root, cost in the root, one `draft` card without `first_contact` and without a floor prompt, "approval granted" sends nothing |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K11. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ## Gate
 | Command | Passes when |

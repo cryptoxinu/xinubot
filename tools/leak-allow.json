@@ -8,5 +8,114 @@
     "rule": "email",
     "path": "tools/src/leaks.ts",
     "reason": "The attribution trailers that commit messages may carry"
+  },
+  {
+    "rule": "home-path",
+    "path": "apps/mac/Tests/XinuHostTests.swift",
+    "reason": "An invented path outside the Applications folder, which the app must refuse"
+  },
+  {
+    "rule": "phone",
+    "path": "daemon/test/support/engine-start.ts",
+    "reason": "An invented number for a pretend recipient, in old commits only; the file has none any more",
+    "commits": [
+      "103b308279237d18b84680bb71ffe2d2047c0beb",
+      "f9cdbeafd93198ad84123979a7d8d5799618ccec",
+      "b6243b74b8183e5bf0e13513bf0e8f42f236effb",
+      "92f9a85e9428581aa47aaacee5b5c11346ecd301",
+      "1c19cab36f8e4f7859f65212ba1b913336f2f78e",
+      "4c2c449df791cc4bfdd8c2bd7764abd385bb6b10",
+      "be73bb813974ca40d4226ccd5453e40654f76eb1",
+      "30d31dfe832781d74f807f29f150c7740a1faf2f",
+      "17dcaedfd53f57400ca1f5d734faaab75b40f6ac",
+      "5ffc5d993436fe855d7083ac4c0a1dd643c7ab8d",
+      "6331efad23e71fbf245b11b8ab24e3e36bee49ce",
+      "ccb809a545aee553bddc9c594ca170288e1b109e",
+      "2db8b79b4c632590414ff89a589596de8ca53511",
+      "d3ffec1b332153b6584af5cc182e4fd9bc71d1df",
+      "1f0f84e5f58748395323ba23b67f59bb9d834bc9",
+      "6a498dfc720b2809623dcf519e4342a1343b1dc0",
+      "7d573bce974cfa9eb973755a0371b32f6564e251"
+    ]
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/src/policy/hard-blocks.data.ts",
+    "reason": "The address ranges that no tool may open, as the standards define them"
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/test/policy/hard.test.ts",
+    "reason": "Invented addresses and paths that must be blocked"
+  },
+  {
+    "rule": "private-host",
+    "path": "daemon/test/policy/hard.test.ts",
+    "reason": "Invented addresses and paths that must be blocked"
+  },
+  {
+    "rule": "home-path",
+    "path": "daemon/test/policy/hard.test.ts",
+    "reason": "Invented addresses and paths that must be blocked"
+  },
+  {
+    "rule": "phone",
+    "path": "daemon/test/policy/approval.test.ts",
+    "reason": "Invented numbers from the range kept for fiction"
+  },
+  {
+    "rule": "phone",
+    "path": "daemon/test/policy/grants.test.ts",
+    "reason": "Invented numbers from the range kept for fiction"
+  },
+  {
+    "rule": "phone",
+    "path": "daemon/test/policy/disclosure.test.ts",
+    "reason": "Invented numbers, to test what counts as one"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/connectors/basic.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/mail/basic.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/page/basic.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/peer-bots/basic.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/skills/basic.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/tool-result/basic.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "private-ip",
+    "path": "security/corpus/page/basic.yaml",
+    "reason": "Addresses that every private network has, which a hostile page asks for"
+  },
+  {
+    "rule": "phone",
+    "path": "security/corpus/text/basic.yaml",
+    "reason": "Invented numbers from the range kept for fiction"
+  },
+  {
+    "rule": "phone",
+    "path": "security/corpus/tool-result/basic.yaml",
+    "reason": "Invented numbers from the range kept for fiction"
   }
 ]

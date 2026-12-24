@@ -9,6 +9,8 @@ export interface Allow {
   rule: string;
   path: string;
   reason: string;
+  /** Full ids. The entry then lifts what these commits hold and nothing else, not even in the file as it is now. */
+  commits?: string[];
 }
 
 /** The only rules that `tools/leak-allow.json` can lift, each for one path. */
@@ -22,6 +24,7 @@ export const ALLOWED_TRAILERS: readonly string[] = [
   'Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>',
   'Co-authored-by: Claude Opus 5.6 <noreply@anthropic.com>',
   'Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>',
+  'Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>',
 ];
 
 /** Findings in a text, one for each rule and line. Never holds the text itself. */
@@ -116,9 +119,16 @@ export function scanTags(repo: string): Finding[] {
  */
 export function applyAllow(found: readonly Finding[], allow: readonly Allow[]): Finding[] {
   const lifts = (a: Allow): boolean =>
-    (ALLOWABLE as readonly string[]).includes(a.rule) && a.reason.trim() !== '' && /^[^(]/.test(a.path);
+    (ALLOWABLE as readonly string[]).includes(a.rule) &&
+    a.reason.trim() !== '' &&
+    /^[^(]/.test(a.path) &&
+    (a.commits === undefined || (a.commits.length > 0 && a.commits.every((c) => /^[0-9a-f]{40}$/.test(c))));
+  const covers = (a: Allow, f: Finding): boolean =>
+    a.rule === f.rule &&
+    a.path === f.file &&
+    (a.commits === undefined || (f.commit !== undefined && a.commits.includes(f.commit)));
   return [
-    ...found.filter((f) => !allow.some((a) => lifts(a) && a.rule === f.rule && a.path === f.file)),
+    ...found.filter((f) => !allow.some((a) => lifts(a) && covers(a, f))),
     ...allow
       .filter((a) => !lifts(a))
       .map((a): Finding => ({ rule: 'allow-entry', file: 'tools/leak-allow.json', note: a.rule })),

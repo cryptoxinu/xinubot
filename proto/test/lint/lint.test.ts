@@ -31,6 +31,10 @@ test('the committed schema is clean', () => {
   assert.deepEqual(lintSchema(readRaw(ROOT)), []);
 });
 
+test('each operation of the helper says whether it changes something', () => {
+  assert.ok(withChange(['helper', 'methods', 'files.move', 'changes'], undefined).includes('method-changes'));
+});
+
 test('each rule on types refuses its case', () => {
   const cases: [string, string[]][] = [
     ['type-refused', common({ type: 'number' })],

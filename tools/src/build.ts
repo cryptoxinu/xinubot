@@ -10,6 +10,16 @@ const PROGRAMS = [
   { entry: 'cli/src/main.ts', out: 'xinu.mjs' },
 ];
 
+const FILES = [
+  ['daemon/src/store', 'migrations'],
+  ['daemon/src/prompt', 'harness.md'],
+  ['daemon/src/prompt', 'default-bot'],
+] as const;
+
+/** A package written as CommonJS asks for Node's own modules with `require`, which a module file does not have. */
+const REQUIRE = `import { createRequire as xinuRequire } from 'node:module';
+const require = xinuRequire(import.meta.url);`;
+
 /** The commit the tree is at, or 'uncommitted' when it holds changes or is no checkout. */
 function currentCommit(): string {
   try {
@@ -33,14 +43,19 @@ export async function buildBundles(o: { kind: BuildKind; outDir: string }): Prom
         format: 'esm',
         target: 'node26',
         logLevel: 'warning',
+        banner: { js: REQUIRE },
+        // The named places where a test stops the process are not in what the owner runs.
+        dropLabels: o.kind === 'release' ? ['FAULT'] : [],
         define: { __XINU_BUILD_KIND__: JSON.stringify(o.kind), __XINU_COMMIT__: JSON.stringify(commit) },
       }),
     ),
   );
-  // The daemon reads its migrations as files, beside the bundle.
-  const migrations = join(o.outDir, 'migrations');
-  rmSync(migrations, { recursive: true, force: true });
-  cpSync(join(ROOT, 'daemon/src/store/migrations'), migrations, { recursive: true });
+  // The daemon reads these as files, beside the bundle.
+  for (const [from, name] of FILES) {
+    const to = join(o.outDir, name);
+    rmSync(to, { recursive: true, force: true });
+    cpSync(join(ROOT, from, name), to, { recursive: true });
+  }
 }
 
 if (isMain(import.meta.url)) {

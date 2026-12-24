@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { PACKAGES, runTests, selectTests } from '../../src/run-tests.ts';
+import { PACKAGES, partOf, runTests, selectTests } from '../../src/run-tests.ts';
 import { scratchDir } from '../helpers.ts';
 
 const GOOD = "import { test } from 'node:test'; test('a', () => {});";
@@ -51,6 +51,21 @@ test('runner: a package or an area without a test file, and a file left behind, 
   assert.equal(runTests(root, selectTests(root, { area: 'area' }), { stdio: 'ignore' }), 1);
 });
 
+test('runner: an area that ends in -long runs when it is named, and never among all the others', (t) => {
+  const root = scratchDir(t);
+  const put = (file: string): string => {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), GOOD);
+    return file;
+  };
+  const usual = PACKAGES.map((p) => put(`${p}/test/area/a.test.ts`)).sort();
+  const long = put('proto/test/area-long/deep/a.test.ts');
+  assert.deepEqual(selectTests(root, {}), usual);
+  assert.deepEqual(selectTests(root, { package: 'proto' }), ['proto/test/area/a.test.ts']);
+  assert.deepEqual(selectTests(root, { area: 'area' }), usual);
+  assert.deepEqual(selectTests(root, { area: 'area-long' }), [long]);
+});
+
 test('runner: a name picks tests, and one that no test has fails', (t) => {
   const root = scratchDir(t);
   const file = 'proto/test/area/a.test.ts';
@@ -62,4 +77,45 @@ test('runner: a name picks tests, and one that no test has fails', (t) => {
   assert.equal(runTests(root, [file], { stdio: 'ignore' }), 1);
   assert.equal(runTests(root, [file], { stdio: 'ignore', name: 'a.good' }), 0);
   assert.equal(runTests(root, [file], { stdio: 'ignore', name: 'c' }), 1);
+});
+
+test('runner: the files with many sockets run after the others, one at a time, and count like them', (t) => {
+  const root = scratchDir(t);
+  const log = join(root, 'log.txt');
+  const area = 'proto/test/area';
+  mkdirSync(join(root, area), { recursive: true });
+  const names = ['a', 'flood', 'port', 'stream', 'z'];
+  const put = (name: string, end: string): void =>
+    writeFileSync(
+      join(root, area, `${name}.test.ts`),
+      `import { appendFileSync } from 'node:fs'; import { test } from 'node:test';
+       test('a', async () => {
+         const say = (x) => appendFileSync(${JSON.stringify(log)}, '${name} ' + x + '\\n');
+         say('begins'); await new Promise((r) => setTimeout(r, 300)); say('ends'); ${end}
+       });`,
+    );
+  for (const name of names) put(name, '');
+  const files = selectTests(root, { area: 'area', package: 'proto' });
+  assert.equal(runTests(root, files, { stdio: 'ignore' }), 0);
+  const lines = readFileSync(log, 'utf8').trim().split('\n');
+  const alone = ['flood', 'port', 'stream'];
+  assert.deepEqual(
+    lines.slice(4),
+    alone.flatMap((n) => [`${n} begins`, `${n} ends`]),
+  );
+  for (const bad of ['a', 'port']) {
+    put(bad, "throw new Error('on purpose');");
+    assert.equal(runTests(root, files, { stdio: 'ignore' }), 1, bad);
+    put(bad, '');
+  }
+});
+
+test('runner: the parts together are all files, each of them once', () => {
+  const files = Array.from({ length: 11 }, (_, i) => `f${i}`);
+  const parts = ['1/4', '2/4', '3/4', '4/4'].map((p) => partOf(files, p));
+  assert.deepEqual(parts.flat().sort(), [...files].sort());
+  assert.ok(parts.every((p) => p.length === 2 || p.length === 3));
+  for (const wrong of ['0/4', '5/4', '1/0', '1', 'a/b', '1/4 '])
+    assert.throws(() => partOf(files, wrong), /not a valid part/, wrong);
+  assert.throws(() => partOf(['a'], '2/2'), /has no test/);
 });

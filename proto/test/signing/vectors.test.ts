@@ -7,6 +7,7 @@ import {
   canonicalJson,
   hostTag,
   offerProofText,
+  parsePairing,
   parseSignedBody,
   sha256Hex,
   verifySignature,
@@ -18,13 +19,24 @@ const vectors = readJson('proto/vectors/signing-v1.json') as Vector[];
 const KINDS: Record<string, SignedKind[]> = {
   ApprovalBody: ['approval'],
   GrantBody: ['grant'],
-  OwnerBody: ['policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder', 'resolve', 'device'],
+  OwnerBody: [
+    ...(['policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder', 'resolve'] as const),
+    ...(['release', 'device'] as const),
+  ],
 };
 
 function accepts(body: string, type: string): boolean {
   try {
     parseSignedBody(body, KINDS[type] ?? []);
     return true;
+  } catch {
+    return false;
+  }
+}
+
+function parsesAsPairing(body: string, type: string): boolean {
+  try {
+    return parsePairing(body).kind === (type === 'PairingBody' ? 'pairing' : 'pairing_answer');
   } catch {
     return false;
   }
@@ -46,6 +58,9 @@ function verdict(v: Vector): boolean {
       assert.equal(offer.proof, signature);
       return validatorOf(v.type)(value) && verifySignature(offerProofText(offer), offer.proof, offer.signPub);
     }
+    case 'PairingBody':
+    case 'PairingAnswer':
+      return parsesAsPairing(text, v.type) && verifySignature(text, signature, publicKey);
     case 'ProofBody':
       return validatorOf(v.type)(value) && verifySignature(text, signature, publicKey);
     default:

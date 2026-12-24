@@ -1,0 +1,133 @@
+import type { DaemonModule, Host } from '../host.ts';
+import { idMaker } from '../ids.ts';
+import { Mutations } from '../routes.ts';
+import { Devices } from './devices.ts';
+import { forgetUploads } from './files.ts';
+import { HostCalls } from './host-calls.ts';
+import { Offers } from './offers.ts';
+import { Owners } from './owners.ts';
+import { OwnerSignedBodies } from './owner-signed.ts';
+import { Pairing } from './pairing.ts';
+import type { Parts, Serving } from './parts.ts';
+import type { Listener } from './ports.ts';
+import { PresenceBook } from './presence.ts';
+import { mountCards } from './routes/cards.ts';
+import { mountDevices } from './routes/devices.ts';
+import { mountReads } from './routes/read.ts';
+import { mountSystem } from './routes/system.ts';
+import { mountTalk } from './routes/talk.ts';
+import { GatewayServer } from './server.ts';
+import { Streams } from './stream.ts';
+import { Sync } from './sync.ts';
+
+/** The one way into the daemon from outside: devices, their requests and their streams. */
+export function gatewayModule(o: { listener: Listener; release: boolean }): DaemonModule {
+  let host: Host;
+  let startedAt = 0;
+  let calls: HostCalls;
+  let pairing: Pairing;
+  let devices: Devices;
+  let offers: Offers;
+  let parts: Parts;
+  let serving: Serving | null = null;
+  const h = (): Host => host;
+
+  /** Who watches the listener cannot keep it from opening or closing. */
+  function tellStatus(port: number | null): void {
+    try {
+      host.optional('hostStatus')?.serving(port);
+    } catch (e) {
+      host.log.error('gateway.status', e);
+    }
+  }
+
+  async function listen(): Promise<() => Promise<void>> {
+    const mutations = new Mutations({
+      ...{ store: host.store, clock: host.clock },
+      need: (m) => host.need(m),
+    });
+    const closeSync = parts.sync.open();
+    host.store.tx((t) => forgetUploads(t, host.clock.now()));
+    const streams = new Streams({ host, devices, presence: parts.presence });
+    serving = { ...parts, mutations, streams };
+    const server = new GatewayServer({ parts: serving, listener: o.listener, startedAt });
+    const stop = async (): Promise<void> => {
+      try {
+        tellStatus(null);
+        pairing.close();
+      } finally {
+        await server.stop().finally(() => {
+          streams.close();
+          closeSync();
+        });
+      }
+    };
+    await server.listen();
+    try {
+      tellStatus(o.listener.port);
+      devices.watchLate();
+      devices.sendHostCalls();
+    } catch (e) {
+      await stop();
+      throw e;
+    }
+    return stop;
+  }
+
+  return {
+    name: 'gateway',
+    core: true,
+    requires: ['identity', 'engine', 'pauseSwitch', 'audit'],
+    wire(given) {
+      host = given;
+      startedAt = host.clock.now();
+      const newId = idMaker(host.clock);
+      const newDeviceId = (): string => newId('dev');
+      const ownerSigned = new OwnerSignedBodies({
+        clock: host.clock,
+        hostApproval: () => host.optional('hostApproval'),
+      });
+      const presence: PresenceBook = new PresenceBook({
+        clock: () => host.clock,
+        canApprove: (id) =>
+          host.store.readTx((r) => {
+            const d = devices.find(r, id);
+            return d !== null && devices.approvalKey(r, d) !== null;
+          }),
+      });
+      const owners = new Owners(h);
+      calls = new HostCalls(h, owners);
+      devices = new Devices({ host: h, presence, calls });
+      offers = new Offers({ host: h, devices, newDeviceId });
+      const address = (): string => o.listener.address;
+      pairing = new Pairing({ host: h, devices, offers, owners, newDeviceId, address, release: o.release });
+      parts = {
+        ...{ host: h, devices, offers, owners, ownerSigned, pairing, presence },
+        sync: new Sync({ host: h, owners }),
+      };
+
+      host.provide('devices', devices);
+      host.provide('ownerSigned', ownerSigned);
+      host.provide('presence', presence);
+      host.provide('pairing', pairing);
+      host.provide('deltas', { push: (d) => serving?.streams.push(d) });
+      host.provide('gateway', { listen });
+      mountReads(parts);
+      mountTalk(parts);
+      mountCards(parts);
+      mountDevices(parts);
+      mountSystem(parts);
+    },
+    /** What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). */
+    reconcile() {
+      offers.settle();
+      devices.dropLate();
+      return Promise.resolve();
+    },
+    stop() {
+      calls.close();
+      devices.close();
+      return Promise.resolve();
+    },
+  };
+}

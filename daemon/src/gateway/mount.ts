@@ -1,0 +1,44 @@
+import { ROUTES, type CardKind, type RouteId } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
+import {
+  type CardAnswer,
+  type ExpandRef,
+  type NoticeAct,
+  type SocketHandler,
+  type SocketRoute,
+  type TransientHandler,
+  answerRefs,
+  cardAnswers,
+  noticeActs,
+  sockets,
+  transients,
+} from './ports.ts';
+
+// What later lanes register with the gateway, in `wire` only. Ordinary routes go through `mount` of `routes.ts`.
+
+export function mountTransient<Q>(route: RouteId, h: TransientHandler<Q>): void {
+  if (!ROUTES[route].transient) throw new XinuError('invalid_argument', `${route} is not a transient route`);
+  transients.add(route, h);
+}
+
+export function mountSocket(route: SocketRoute, h: SocketHandler): void {
+  sockets.add(route, h);
+}
+
+/**
+ * 'final' resolves the card, or that item of a digest, and `{ final }` does so with this as its body, in one change that
+ * clients see as one event; 'stays' leaves it open. It throws `conflict` for what is stale.
+ */
+export function onCardAnswer(kind: CardKind, fn: CardAnswer): void {
+  cardAnswers.add(kind, fn);
+}
+
+/** `expand` only reads, and throws `not_found` when the thing has ended (R-144). */
+export function registerAnswerRef(ref: string, expand: ExpandRef): void {
+  answerRefs.add(ref, expand);
+}
+
+/** The buttons "Undo" and "Raise" of the notices with this code. */
+export function onNoticeAction(code: string, fn: NoticeAct): void {
+  noticeActs.add(code, fn);
+}

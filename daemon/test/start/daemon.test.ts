@@ -4,7 +4,10 @@ import { once } from 'node:events';
 import { chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import type { Duplex, Readable } from 'node:stream';
 import { type TestContext, test } from 'node:test';
+import { FakeHelper } from '../support/fake-helper.ts';
+import { freePort } from '../support/program.ts';
 import { tempRoot } from '../support/temp-store.ts';
 
 const MAIN = join(import.meta.dirname, '..', '..', 'src', 'main.ts');
@@ -34,17 +37,18 @@ const stepsIn = (lines: readonly string[]): string[] =>
   lines.flatMap((l) => /"event":"start\.step","step":"(\w+)"/.exec(l)?.[1] ?? []);
 
 /** The real program, as Xinu Host starts it. */
-function daemon(t: TestContext, root: string, ...flags: string[]): Daemon {
+async function daemon(t: TestContext, root: string, ...flags: string[]): Promise<Daemon> {
   const env = { ...process.env };
   delete env['NODE_TEST_CONTEXT'];
-  const p = spawn(process.execPath, [...flags, MAIN, '--data', root], {
+  const p = spawn(process.execPath, [...flags, MAIN, '--data', root, '--port', String(await freePort())], {
     env,
-    stdio: ['ignore', 'ignore', 'pipe'],
+    stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
   });
+  new FakeHelper({ fixtures: {}, stream: p.stdio[3] as Duplex });
   t.after(() => p.kill('SIGKILL'));
   const lines: string[] = [];
   const waiting = new Map(STEPS.map((s) => [s, Promise.withResolvers<void>()]));
-  createInterface(p.stderr).on('line', (l) => {
+  createInterface(p.stderr as Readable).on('line', (l) => {
     lines.push(l);
     const step = /"event":"start\.step","step":"(\w+)"/.exec(l)?.[1];
     waiting.get(step ?? '')?.resolve();
@@ -59,10 +63,12 @@ function daemon(t: TestContext, root: string, ...flags: string[]): Daemon {
 
 test('start.order: the program starts with its own list, refuses a second one, and stops when told', async (t) => {
   const root = tempRoot(t);
-  const first = daemon(t, root);
+  const first = await daemon(t, root);
   await first.reached('work');
-  const second = daemon(t, root);
-  assert.equal(await second.ended, 1);
+  const second = await daemon(t, root);
+  // Xinu Host waits after 75 and does not count it as a fall.
+  assert.equal(await second.ended, 75);
+  assert.match(second.lines.join('\n'), /"event":"start\.failed","step":"restore","reason":"writer_taken"/);
   assert.match(second.lines.join('\n'), /stopped at the step restore\. another process holds the database/);
   first.process.kill('SIGTERM');
   assert.equal(await first.ended, 0);
@@ -70,7 +76,7 @@ test('start.order: the program starts with its own list, refuses a second one, a
   assert.ok(!existsSync(join(root, 'xinu.db-wal')));
 
   chmodSync(join(root, 'blobs'), 0o755);
-  const refused = daemon(t, root);
+  const refused = await daemon(t, root);
   assert.equal(await refused.ended, 1);
   assert.match(refused.lines.join('\n'), /stopped at the step guard\. .*blobs has the mode 755/);
 });
@@ -78,12 +84,12 @@ test('start.order: the program starts with its own list, refuses a second one, a
 test('start.order: killed at each step, the next start does the same steps and ends in the same state', async (t) => {
   const root = tempRoot(t);
   for (const [i, step] of STEPS.entries()) {
-    const d = daemon(t, root, '--import', dyingAt(step));
+    const d = await daemon(t, root, '--import', dyingAt(step));
     await d.ended;
     assert.equal(d.process.signalCode, 'SIGKILL', d.lines.join('\n'));
     assert.deepEqual(stepsIn(d.lines), STEPS.slice(0, i + 1));
   }
-  const last = daemon(t, root);
+  const last = await daemon(t, root);
   await last.reached('work');
   assert.deepEqual(stepsIn(last.lines), STEPS);
   assert.equal(last.lines.filter((l) => l.includes('store.opened')).length, 1);
@@ -94,7 +100,7 @@ test('start.order: killed at each step, the next start does the same steps and e
 test('start.isolated: an error that nobody caught ends the program and is logged without its message', async (t) => {
   const canary = 'the words of the owner';
   const hook = `process.on('SIGUSR2', () => void Promise.reject(new RangeError('${canary}')))`;
-  const d = daemon(t, tempRoot(t), '--import', `data:text/javascript,${encodeURIComponent(hook)}`);
+  const d = await daemon(t, tempRoot(t), '--import', `data:text/javascript,${encodeURIComponent(hook)}`);
   await d.reached('work');
   d.process.kill('SIGUSR2');
   assert.equal(await d.ended, 1);

@@ -5,14 +5,22 @@
 | Phase | 6 |
 | Size | M |
 | Needs | L29 |
-| Unblocks | the macOS guest tier of L31, L33 |
+| Unblocks | L60b, L33 |
 | Branch | `lane/L30-nodes` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
+## To settle when this lane is opened (R-197, R-199)
+
+This lane stays in Phase 6 and is not changed now. Before a node's screen is shown in the view of L54, its brief must
+say how frames and the owner's input travel on the node link within bounds, how the node itself enforces the screen
+grant, the holder and a lost line, and how a viewer is cut within one second: the 30 seconds after which a node counts
+as offline are too long for that. The view suite of L54 is then run on two Macs.
+
+
 ## Goal
 Desktop control runs on a second Mac, because the host is normally locked. A **node** is
-Xinu Host, the same signed app, on that Mac, dialling in to `xinud` over the private network and lending its screen and
+Xinu Host, the same signed app, on that Mac, dialling in to `xinud` over the link (R-350) and lending its screen and
 apps. The owner approves what each node offers, sees the machine's name on every approval and can revoke it at once. The
 node checks every signature itself, against keys it holds.
 
@@ -45,7 +53,7 @@ Only these. Do not load the rest of the plan.
 - A second daemon, a copy of the database, or any failover of `xinud` to a node.
 - A shell, files, Apple data or a browser on a node, and credentials: rule 7 lists what is never offered.
 - A phone as a node, and any camera, microphone or location: no node offers them at launch (SEC-063).
-- Creating or running a guest: L31. Any new desktop operation: L29. The phone's own unreachable-host notice: L09b.
+- Creating or running a guest: L60. Any new desktop operation: L29. The phone's own unreachable-host notice: L09b.
 
 ## Interfaces
 **Transport.** `WS /v1/node`, for devices of `kind = node` only. It opens with the signed challenge of `/stream`: the
@@ -172,10 +180,10 @@ also writes `devices.namespaces`.
     identity key.
 25. On that signed answer, and on no other, the node deletes its key, the approved list and the journal, and shows that
     it is no longer paired. It can return only by pairing again, as a new device id with every namespace blocked.
-26. **Watching the host.** A node that is awake and on the private network and cannot reach the daemon shows one local
+26. **Watching the host.** A node that is awake and online and cannot reach the daemon shows one local
     notification: when the host was last seen, and that it may be off, offline or waiting for a login. It clears on
     contact.
-27. If the node itself is off the private network it says that instead and does not blame the host. If something answers
+27. If the node itself is offline, or no way answers, it says that instead and does not blame the host. If something answers
     but fails the daemon's identity check, the notice says the host could not be verified, and the node sends nothing.
 
 ## Files
@@ -209,6 +217,7 @@ also writes `devices.namespaces`.
 | `never_offered` | integration | Every operation in the "Never" column is refused even if a hostile daemon or node offers it |
 | `host_watch` | unit, fake clock | One notice after the limit, none while asleep or off the network, a different one for a failed identity check |
 | `daemon.nodes` | integration | The built daemon starts, a fake node pairs, connects and answers `computer.apps`; with the module off the socket is refused and the daemon serves |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K48. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ## Gate
 | Command or step | Where | Passes when |

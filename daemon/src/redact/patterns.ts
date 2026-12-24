@@ -48,7 +48,11 @@ const HEADER = String.raw`(?<![\w-])(?:Proxy-)?Authorization${QUOTE}\s{0,3}(?:=>
 const CREDENTIAL = String.raw`[\w.~+/:-]{4,}={0,2}`;
 const COOKIE = String.raw`[\w!#$%&*+.^|~-]{1,100}=`;
 
-function isCard(text: string): boolean {
+/** A random id begins with sixteen digits now and then, and one in ten of those would pass as a card. */
+const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}(?![\w-])/i;
+
+function isCard(text: string, { input, index }: RegExpExecArray): boolean {
+  if (UUID.test(input.slice(index, index + 37))) return false;
   const digits = text.replace(/\D/g, '');
   const known =
     /^(4(\d{12}|\d{15}|\d{18})|(5[1-5]\d{2}|222[1-9]|22[3-9]\d|2[3-6]\d{2}|27[01]\d|2720)\d{12}|3[47]\d{13}|3(0[0-5]|[689]\d)\d{11}|(6011|65\d{2}|64[4-9]\d)\d{12}|35(2[89]|[3-8]\d)\d{12}|62\d{14,17})$/;

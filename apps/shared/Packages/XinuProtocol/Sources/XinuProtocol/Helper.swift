@@ -259,27 +259,33 @@ public struct DeletedResult: Codable, Sendable, Equatable {
   }
 }
 
+/// Names one attempt to pair, by a code or by an offer. A device can have several.
+public typealias PairingId = String
+
 public struct PairPurpose: Codable, Sendable, Equatable {
   public let kind: String
+  public var pairingId: PairingId
   public var request: SignedPairing
   public var deviceId: DeviceId
   public var daemonPub: String
 
-  public init(request: SignedPairing, deviceId: DeviceId, daemonPub: String) {
+  public init(pairingId: PairingId, request: SignedPairing, deviceId: DeviceId, daemonPub: String) {
     self.kind = "pair"
+    self.pairingId = pairingId
     self.request = request
     self.deviceId = deviceId
     self.daemonPub = daemonPub
   }
 
   private enum CodingKeys: String, CodingKey {
-    case kind, request, deviceId, daemonPub
+    case kind, pairingId, request, deviceId, daemonPub
   }
 
   public init(from decoder: any Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.kind = try values.decode(String.self, forKey: .kind)
     try decoder.require(self.kind == "pair", "kind")
+    self.pairingId = try values.decode(PairingId.self, forKey: .pairingId)
     self.request = try values.decode(SignedPairing.self, forKey: .request)
     self.deviceId = try values.decode(DeviceId.self, forKey: .deviceId)
     self.daemonPub = try values.decode(String.self, forKey: .daemonPub)
@@ -1483,33 +1489,43 @@ public struct NodeCapabilities: Codable, Sendable, Equatable {
 }
 
 public struct PairingBegun: Codable, Sendable, Equatable {
+  public var pairingId: PairingId
   public var code: String
   public var qr: String
   public var expiresAt: Millis
 
-  public init(code: String, qr: String, expiresAt: Millis) {
+  public init(pairingId: PairingId, code: String, qr: String, expiresAt: Millis) {
+    self.pairingId = pairingId
     self.code = code
     self.qr = qr
     self.expiresAt = expiresAt
   }
 }
 
-public struct PairingCancelParams: Codable, Sendable, Equatable {
-  public var deviceId: DeviceId?
+public struct PauseParams: Codable, Sendable, Equatable {
+  public var expectedBackAt: Millis?
 
-  public init(deviceId: DeviceId? = nil) {
-    self.deviceId = deviceId
+  public init(expectedBackAt: Millis? = nil) {
+    self.expectedBackAt = expectedBackAt
+  }
+}
+
+public struct PairingCancelParams: Codable, Sendable, Equatable {
+  public var pairingId: PairingId
+
+  public init(pairingId: PairingId) {
+    self.pairingId = pairingId
   }
 }
 
 /// For an offer, no hostTag means that the owner declined.
 public struct PairingConfirmParams: Codable, Sendable, Equatable {
-  public var deviceId: DeviceId
+  public var pairingId: PairingId
   public var keyId: String?
   public var hostTag: String?
 
-  public init(deviceId: DeviceId, keyId: String? = nil, hostTag: String? = nil) {
-    self.deviceId = deviceId
+  public init(pairingId: PairingId, keyId: String? = nil, hostTag: String? = nil) {
+    self.pairingId = pairingId
     self.keyId = keyId
     self.hostTag = hostTag
   }
@@ -1556,12 +1572,14 @@ public struct PairingOfferParams: Codable, Sendable, Equatable {
 }
 
 public struct PairingOpened: Codable, Sendable, Equatable {
+  public var pairingId: PairingId
   public var deviceId: DeviceId
   public var daemonPub: String
   public var sixDigits: String
   public var expiresAt: Millis
 
-  public init(deviceId: DeviceId, daemonPub: String, sixDigits: String, expiresAt: Millis) {
+  public init(pairingId: PairingId, deviceId: DeviceId, daemonPub: String, sixDigits: String, expiresAt: Millis) {
+    self.pairingId = pairingId
     self.deviceId = deviceId
     self.daemonPub = daemonPub
     self.sixDigits = sixDigits
@@ -1631,13 +1649,15 @@ public struct DaemonStatus: Codable, Sendable, Equatable {
   public var paused: Bool
   public var epoch: Int
   public var counts: JSONObject
+  public var components: [HealthComponent]?
 
-  public init(serving: Bool, port: Int, paused: Bool, epoch: Int, counts: JSONObject) {
+  public init(serving: Bool, port: Int, paused: Bool, epoch: Int, counts: JSONObject, components: [HealthComponent]? = nil) {
     self.serving = serving
     self.port = port
     self.paused = paused
     self.epoch = epoch
     self.counts = counts
+    self.components = components
   }
 }
 
@@ -1702,6 +1722,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemSecretStore = "system.secret_store"
   case systemSecretDelete = "system.secret_delete"
   case systemLocalAuth = "system.local_auth"
+  case systemPairingCancel = "system.pairing_cancel"
   case systemDeviceRevoked = "system.device_revoked"
   case systemKeyRetired = "system.key_retired"
   case systemGrantRevoked = "system.grant_revoked"

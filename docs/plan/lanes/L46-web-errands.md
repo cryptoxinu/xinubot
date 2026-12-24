@@ -1,0 +1,320 @@
+# L46. Web errands
+
+| | |
+|---|---|
+| Phase | 4 |
+| Size | L46a M, L46b M |
+| Needs | L46a: L17, L24, L42c. L46b: L46a |
+| Unblocks | Tasks K35 to K40, K43 and K45; days B and D of `06-verification.md`, section 4.16 |
+| Branch | `lane/L46a-prepared-forms`, `lane/L46b-long-forms` |
+
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Added by the vault (R-316, R-326; CHANGES 176)
+
+1. **A line's source may be an item of the vault.** `ErrandSource` gains `{ kind: 'vault'; item; field }`. The sheet
+   shows the item's title and hint on that line and never the value; code fills it through `vault use` at the
+   item's place, under the owner's choice for the item. "Sending forms" on "Always" does not cover a line whose item
+   is on "Ask me": that line asks on its own card, and a line whose item is on "Never" is the owner's to type.
+2. **One control.** The choice "Sending forms" of rule 13 is stored by this lane and drawn with L81's `ChoiceControl`,
+   in the last group of the vault's list, "Sending forms", whose one row asks "Can bots submit forms for you?" and
+   opens a screen with the same sentence and pills.
+3. A card's number and security code are never a line of an errand: a page that asks for them is L83's.
+
+## Goal
+
+The owner says "apply there", answers what is missing once, signs one sheet and gets the form sent: applications,
+sign-ups, requests, complaints and bookings that are proved free. Safety comes from code that proves what happened, not
+from more cards: only values the owner approved are typed, each release to the site is recorded before it happens,
+the final control is pressed at most once, and "sent" is said only when the site said so.
+
+## Slices
+
+| Slice | Delivers | Rules | Gate |
+|---|---|---|---|
+| L46a A prepared form | The instruction, the map, the sheet, filling, releases, one submission, the outcome, proof and the list, for a form whose pages can be read before anything is typed | 1 to 25 | "Prepared" |
+| L46b Long forms | Pages found on the way, a frame of another company, the puzzle as last step, account and code steps, recovery | 26 to 34 | "Long" |
+
+## Read first
+
+- `08-rulings.md` R-023, R-025, R-102, R-174 to R-177; of the balance design R-154 (the row for an errand), R-159 and
+  R-161, lane L42 rules 18 and 25, and `07-contracts.md` section 13.1 (`Condition` `errand`, the subject `errand`,
+  `GrantBody.errand`)
+- `03-decisions.md` D15, D51; `04-security.md` SEC-070, SEC-202 to SEC-204, ST-102 to ST-104
+- `06-verification.md` sections 4.16 (days B and D), 4.18 and journey S12
+- "Interfaces" of L17 (`form`, `classify`, `capture`, `showChallenge`, the live view, pins), L24 (`answers`,
+  `owner_only`), L03 (`Effects`, send targets, `lookup`), L16 (`AddressRecord`, the address policy), L20
+  (`MailConnector.search`), L09a (`CardPart`, `Surface`)
+
+## Out of scope
+
+| Do not add | Owner |
+|---|---|
+| Solving, avoiding or outsourcing a challenge; any delay, movement or flag meant to look like a person | nobody (D15, SEC-070) |
+| Text the bot writes for a field without the owner reading it; a store of applications of its own | later work |
+| Passwords; paying; a control L17 classes as an order | the owner in the live view; lane L43 for money |
+| Reading a code from mail or texts | L18b |
+| The signed body, its terms, their counting and Stop | L42c |
+| The browser, its classifier and the live view | L17 |
+
+## Interfaces
+
+**Tool `errand`**, deferred, label `returns_untrusted`. The space is the run's own.
+
+| Operation | Parameters | Result | Effect |
+|---|---|---|---|
+| `open` | `address`, `purpose` (at most 200), `for?` (a tracker row) | `{errandId, map: FormMap, earlier: Earlier[]}`, or `needs_owner` with the card `proposed` | read; writes the instruction |
+| `plan` | `errandId`, `lines[]` of `field` and one `ErrandSource` | `{rev, gaps[], held[], problems[]}` | internal_write |
+| `ask` | `errandId` | the card with gaps and sheet; the run waits with `needs: errand` | internal_write |
+| `fill` | `errandId` | `{fields: {field, now}[], map}` | external_effect `errand.fill` |
+| `operate` | `errandId`, `field`, `snapshotId`, `gesture` (`click`, `key`, `scroll`, `type_line`, `pick_file`), `ref` | `{now, map}` | as `fill` |
+| `step`; `submit` | `errandId`, `snapshotId`, `ref` | the next `FormMap`; `{state, reference?}` | external_effect `errand.step`; `errand.submit` |
+| `status`; `close` | `errandId` | state, releases and proof; `{ok}` | read; internal_write |
+
+```ts
+type FieldId = string;      // a digest of frame origin, form key, page, normalised label, kind and the field's own key
+type ErrandSource =
+  | { kind: 'answer'; topic: string; variant: string; rev: number }          // an approved row, by revision
+  | { kind: 'figure'; metric: string; unit: string; period: string; rev: number }
+  | { kind: 'file'; name: string; sha256: string; bytes: number }
+  | { kind: 'owner'; field: FieldId; digest: string }                        // the owner's own words on this card
+  | { kind: 'option'; field: FieldId; value: string }                        // the option's value, not its text
+  | { kind: 'default'; field: FieldId; digest: string }                      // what the page had set, shown as such
+  | { kind: 'blank'; field: FieldId }                                        // left empty on purpose
+  | { kind: 'known' };              // for pages not yet seen: approved answers by rule 8, and nothing else
+interface Instruction { errandId: string; site: string; address: string; purpose: string; for?: RecordRef;
+  by: { device: string; message?: string; card?: string }; at: number }     // written before any page is read
+interface FormMap { errandId: string; page: number; pagesKnown?: number; formKey: string; snapshotId: string;
+  receives: string[];                                   // origins of the documents typed into and of the form's targets
+  scripts: { count: number; origins: string[] };       // who else runs on the page; the first 8
+  fields: FormField[]; skippedHidden: number;
+  controls: { ref: string; label: string; class: 'step' | 'final' | 'order' | 'unknown'; why: string }[];
+  puzzle: 'none' | 'embedded' | 'wall'; errors: { field?: FieldId; text: string }[];
+  obligation: 'none' | 'unknown' | 'payment'; wants?: 'account' | 'sign_in' | 'code' | 'link' }
+interface FormField { id: FieldId; ref: string; label: string; help?: string; required: boolean;
+  kind: 'text' | 'long_text' | 'email' | 'phone' | 'url' | 'number' | 'date' | 'choice' | 'multi_choice' | 'check'
+    | 'file' | 'password' | 'code' | 'unknown';
+  options?: { value: string; text: string }[]; maxChars?: number; pattern?: string; accept?: string[];
+  maxBytes?: number; consent?: 'terms' | 'opt_in'; preset?: string;
+  now: 'empty' | 'matches' | 'differs' | 'unreadable' }
+interface SheetLine { field: FieldId; page: number; label: string; shown: string; source: ErrandSource;
+  held: boolean; digest: string; state: 'planned' | 'typed' | 'read_back' | 'released' }
+interface ErrandRecord {                                // the errand record of R-154: one revision, never changed
+  errandId: string; rev: number; instruction: Instruction; formKey: string;
+  receives: string[]; scripts: { count: number; origins: string[] };
+  lines: SheetLine[]; consents: { field: FieldId; label: string; link?: string; termsDigest?: string }[];
+  later: { known: boolean; files: { name: string; sha256: string }[]; pages: number };   // rule 14
+  releases: { steps: number; submit: boolean };         // pages it may send on; submit: the owner ticked the box
+  obligation: 'none' | 'unknown' | 'payment'; puzzle: boolean; again?: string;   // again: the earlier errand, rule 25
+  limit: { microUsd: number; until: number };           // 0.50 dollars and 24 hours at most
+  changes?: { what: string; from?: string; to: string }[] }                       // against the revision before
+type ErrandState = 'proposed' | 'planning' | 'waiting_owner' | 'running' | 'puzzle' | 'pressed' | 'accepted'
+  | 'refused_by_site' | 'unconfirmed' | 'interrupted' | 'handed_over' | 'closed';
+interface Earlier { errandId: string; at: number; state: 'running' | 'accepted' | 'unconfirmed'; resolved?: boolean }
+```
+
+**The record and its term.** The card `errand` and the signed sheet of the balance design are one thing for the
+owner. This lane owns the record, its fields and the card. L42c owns the signed body: a sheet with one term that
+covers `errand`, whose subject is `{kind: 'errand', digest}` and whose `errand` is `{digest, notAfter, submits}`.
+`digest` is the SHA-256 of the canonical `ErrandRecord`; `notAfter` is `limit.until`; `submits` is 1 only when the
+owner ticked the box. Everything else the term must hold to is inside the record, so the digest binds it: the form
+key, the recipients, each line and its source, the files, the consents and the count of pages. A revision is a new
+record with a new term, and code revokes the term before it in the same commit, so two terms never hold a submit
+for one errand. This lane's code stages the term from the record. Its source is the instruction of rule 1, written
+before any page was read, and it names one record and no class of people or sites; that is why rule 18 of L42 does
+not refuse it. A signed "send" for sites does not meet the condition `errand`.
+
+**Card `errand`**, made by the engine, one for an errand: `{errandId, step, record: ErrandRecord, gaps: {field,
+label, kind, options?, maxChars?, draft?: string, last?: string}[], releases: Release[], outcome?, proof?, earlier}`.
+`step` is `proposed`, `sheet`, `working`, `more`, `class`, `preview`, `puzzle`, `live`, `accepted`, `unconfirmed`,
+`refused`, `interrupted` or `handed_over`.
+
+| Owner action | Signed | Does |
+|---|---|---|
+| `start` | no, from a device | Makes the instruction out of a proposal (rule 1) |
+| `sign`, with the answers to the gaps and the box | yes: the sheet and its term for this record | Rules 13 and 14 |
+| `send` | yes: `ApprovalBody` of `errand.submit` | Rule 20, when the box was left empty or `obligation` is `unknown` |
+| `class` | no | Says of one control "this goes on" or "this sends" |
+| `resolve` | yes: `OwnerBody` of kind `resolve` | "It arrived" or "It did not" (rule 22) |
+| `again` | yes: an approval whose `despite` names the earlier press | A new try after an unconfirmed one |
+| `resume`, `start_again`, `edit`, `open_live_view`, `keep_answer`, `close` | no | Rule 31; change a line before signing; open the tab; approve an answer for next time (L24's `owner_only`); give up |
+
+**Tables.** `errands` (id `ern_`): `space`, `bot`, `run_id`, `thread_id`, `app_key` (rule 2), `form_key`, `address`,
+`purpose`, `for?` (the three are content), `by`, `state`, `rev`, `term_id?`, `lease_id?`, `outcome?`, `reference?`,
+`follow_up_due?`, `proof`. `errand_lines`: `errand_id`, `rev`, `field`, `page`, `label`, `value` (both content),
+`source`, `state`. `errand_releases`: `errand_id`, `n`, `kind` (`fill`, `file`, `step`, `final`), `page`, `fields`,
+`action_id`, `state` (`planned`, `dispatched`, `done`, `unknown`), `draft_ref?`, `at`. Route `GET /errands`: the list
+"What I sent", by space.
+
+**Module** (R-101): `errands`, not core; requires `browser`, `trackers` and the ports of L03, L06, L16, L20 and L42.
+While `browser` is off, `open` answers `tool_failed`.
+
+## Behaviour
+
+### The instruction and the map (L46a)
+
+| # | Rule |
+|---|---|
+| 1 | **The owner starts it, before any page is read.** `open` writes the instruction only when code finds the address's origin in the owner's own message of this thread, in a card answer, or in a `site` connection. Then, and not before, a page is read. An address from a search hit, a mail or a page is a proposal: the card `proposed` names who proposes it, and the owner's `start` from a device makes the instruction. Nothing a page says can widen an instruction. In a space set to "this Mac only", `open` answers `policy_blocked`. |
+| 2 | **One request, one identity.** `app_key` is a digest of the space, the form key and `for`. The form key is the address in L16's canonical form: origin and path, the query sorted and without tracking parts, no fragment. The model's wording is no part of it. Earlier errands with that key that are running, unconfirmed or accepted head the card, and code looks for them at `open` and again inside the dispatch of the final press. A purged errand keeps its key as a digest. |
+| 3 | **Addresses.** An errand moves by pressing controls of its page and by addresses it was given unchanged. It composes none. Every navigation and redirect passes L16's one address policy; a document of an origin that is not on the sheet stops the errand before anything is typed there. |
+| 4 | **The map is read-only and by code,** from L17's `form`: fields with identity, limits and what the page had set; controls with their class; the origins of the documents that hold fields and of the form's targets; the origins of other scripts on the page; `obligation`; the puzzle. A field a person cannot see is never filled. Two fields with one identity make both `unknown`. Everything from the page is `untrusted` and is shown as "the page asks". |
+| 5 | **Pages before typing.** Code maps every page it can reach by reading alone: one page, pages a site lays out at once, pages behind plain links. Where pages follow only after an answer, the sheet says "more pages may follow, and I will ask once for each one that holds something new". |
+| 6 | **What a control does is known or asked.** `step`: the page shows that more follows (a step indicator) and the label is a step word, or the owner classed it, or the last errand on this form key saw it lead on. `final`: the last indicated step's submit control, or a final word on a control that submits the form. `order`: L17's class; never pressed. Anything else is `unknown` and waits for `class`. `obligation` comes from L17's `payment`: `payment` when a document or frame of the form holds a card or payment field, a payment provider's frame, an amount of money, a deposit, a card as guarantee or a charge on cancelling; `none` only on positive proof (R-159): every frame was read, none of those is there, and the page says in listed words that nothing is charged; else `unknown`. A control with a booking word is a `final` control only when `obligation` is `none`, and that proof is checked again inside the dispatch of the press; with `payment` it is an order. With `unknown` the final press needs the owner's `send`, whatever was ticked, and a booking word stays an order. |
+
+### The sheet (L46a)
+
+| # | Rule |
+|---|---|
+| 7 | **Every line has a source, checked twice.** At `plan` and again before each release code checks: an answer is approved and has that revision; a figure is the approved value of that metric, unit and period at that moment; a file has that digest; an option's value is one the field offers; the owner's words have that digest. A line with no source is refused. |
+| 8 | **What an answer means.** A line the owner sees on the sheet shows the page's label beside the answer's topic, unit and period, so a revenue figure in a valuation box is theirs to catch. A line the owner has not seen is typed only in two ways. Through a pairing they signed before: the same normalised label, kind and options, to the same topic; code writes it into the answer's `asked_as` when a sheet is signed. Or, for contact details alone (name, mail address, phone, organisation, website, postal address), through the page's own standard field word (`autocomplete`), when the field's kind agrees and the label does not name another topic of the owner's answers. A number never fits a field by being a number. |
+| 9 | **Held.** A sensitive answer, a draft answer, an answer older than 180 days, a file and a consent are typed only after they stood on a revision the owner signed. `known` never covers them. |
+| 10 | **Consent, opt-ins and what the page had set.** A required terms box is a line with the link and, where code can read the terms, their digest. A box that is not required is cleared; one that cannot be cleared waits. A value the page had set is a line of source `default`, shown as such. Before each release code reads every enabled field of the page: one that holds a value and is no line stops the release. |
+| 11 | **Gaps: one card.** `ask` puts every gap and the sheet on one card. The bot may put a draft into a gap, marked as its draft; it becomes the owner's words when the owner signs. What the owner typed is kept as a draft answer for the next form. An empty optional field is no gap. |
+| 12 | **Limits before, not after.** Length, pattern, file kinds and sizes are checked at `plan`. A file that does not fit is a gap; the bot shrinks and converts nothing by itself. |
+| 13 | **One sheet, signed once.** It shows the instruction, where it is typed and who else runs on the page, each line with its source, the files, the consents, how many pages it may send on, the puzzle warning, its limit (0.50 dollars of model use, 24 hours), and one box: "Send the form when it is filled". The box is empty when an errand starts and only the owner's finger ticks it; "apply" in a message does not. The owner's signed choice "Sending forms" ("Always", "Ask me", "Never"; for a site or a kind of form; "Ask me" at first) counts as that tick: "Always" shows the box ticked and never covers a line they have not seen or paired, a payment, or a run that somebody else started; "Never" leaves the press to them. Under its button a line names what "Always" would cover, "Always at careers.example", and opens the step for it (R-326). Ticked, the one signature covers the filling, the pages and the final press. The sheet also says, always: "What I type can reach the site at once, and a page I send on may be kept even if the form is never finished." After the signature the errand runs with no further card, also overnight, until something of rule 14 or L46b comes up. |
+| 14 | **A page found later asks only for what is new, once.** New questions with no signed pairing, a held line, a consent, a new recipient, a file not named: all of one page on one card `more`, as a new record, `rev + 1`, with `changes[]`. The owner answers and signs once; nothing signed before is asked again, and the box is shown as the owner left it. `later` on the first sheet names what unseen pages may draw on without a card: answers through `known`, and files the owner named. |
+
+### Filling and releases (L46a)
+
+| # | Rule |
+|---|---|
+| 15 | **Only lines are typed.** `fill` sets standard fields by code. `operate` works one unusual control on its own field with gestures that submit nothing: no Enter in a single-line field, no click outside the widget. No operation takes text to type. While an errand holds a tab, `browser` operations on that tab are refused. No delay is added to look like a person. |
+| 16 | **Where typing goes.** Code types only into documents whose origin is in `receives`. That is the whole promise. What the site and the scripts it loads do with a value is theirs, and the sheet says so. |
+| 17 | **Read back.** After a field is set code reads it and compares through `Canonical` (dates, phone numbers, numbers, addresses, an option's value). `differs` and `unreadable` stop the next release. |
+| 18 | **A release is written down before it happens.** Attaching a file, pressing a `step` control and the final press are releases. Each gets a row of `errand_releases` with its fields and digests before the act, and goes through `Effects.dispatch` with its own intent, `errand:<id>:<n>`, as a send to the target `{kind: 'site', origin, formKey}`. Inside dispatch code builds the record again from the stored rows and the term is matched (L42 rule 25): in force, this digest, before `notAfter`, a step left by the record's count, and for the final press `submits` 1, used once. A release whose outcome is unknown stops the errand. |
+| 19 | **Pause, Stop, cancel.** They end the errand's pins. Nothing dispatched: `interrupted`. A release dispatched with no outcome: `unconfirmed`. A stopped sheet lets nothing more out, also for a press that was waiting. |
+
+### One submission (L46a)
+
+| # | Rule |
+|---|---|
+| 20 | **Once.** The final press has the intent `errand:<id>:final`. Before it code reads document, control and every field once more against the signed revision (rule 10). A difference: `approval_mismatch`, nothing pressed. With the box empty the card `preview` shows what the page holds and `send` is one signature. A proved free booking is a submit like any other, not an order. |
+| 21 | **The outcome is what the site said.** `accepted`: the form's own request was answered below 400, and the page after it is of an origin on the sheet, holds none of the form's fields, no error mark and no sign-in, and shows a reference or words of receipt. `refused_by_site`: the form is still there with error marks at fields, or the request was refused; a new try is a new signature that shows what changed. Everything else is `unconfirmed`: a sign-in page, an empty page, a time-out, a crash. |
+| 22 | **Unconfirmed means: not again.** `lookup` only reads: the tab as it stands, never reloaded, and never an address that could repeat the request; and mail to the address the sheet gave, from an authenticated sender of the site's domain, that holds the reference. Mail without the reference is shown to the owner as a candidate, never taken as proof. Else the owner answers `resolve`. A new try needs `again`, which names the earlier press, and no term covers it. |
+| 23 | **Proof and the list.** Kept as blobs with the errand's labels: the record, a print of the page before and after the press, the digests of files, the mail. A code, a link to sign in and a password field are in none of them, nor in a learned answer, a log or an index entry. `GET /errands` is the list; there is no second store. Each question and answer goes to `Indexer` with the errand's state, so a search says "sent, not confirmed" where that is so. When `for` names a row, its `last_contact` is set on `accepted` or on the owner's "It arrived", with evidence `errand`. |
+| 24 | **Follow-up.** Due 14 days after the press. A receipt does not end it. A mail that is not automatic, in the same account, from that domain and in the thread of the receipt or with the reference, ends it; so does the owner. The brief section "Follow up" lists at most 8, by code. |
+| 25 | **The same again.** A new errand with a key that was pressed in the last 180 days, or is unresolved, shows the first one with its state on the sheet, and needs its own record with the line "Send again" ticked by the owner. |
+
+### Long forms (L46b)
+
+| # | Rule |
+|---|---|
+| 26 | **Another company's frame.** Known at the map: both origins are on the sheet, "run by {origin} for {site}". Found later: rule 14, before anything is typed there. A look-alike address is shown with both spellings; it proves nothing about who runs it. |
+| 27 | **The puzzle comes last.** A puzzle inside a form does not stop the fill. The bot sends no input to it, its frame or its controls, ever. The sheet warns: "This form ends with a puzzle only you can do." An errand with a puzzle is never promised overnight: it waits as `puzzle` until the owner comes, and the card says so before they sign. |
+| 28 | **The puzzle session.** When every field matches and the sheet covers the press, one push goes out and the card opens the live view cut to the puzzle. The owner's input reaches the puzzle's frame only. On a signed-in tab the app asks for Face ID first (SH-9). When code sees the puzzle done, it ends the session at once, so the owner holds nothing, takes a new snapshot, checks the term and every field again, waits for any hold of the engine, and presses within 2 seconds of the last of these. If the owner's device goes, the session or the sheet runs out, or the page sends by itself after the puzzle, the bot presses nothing; the last case is read as rule 21. Three puzzles on one errand end it. |
+| 29 | **Pins.** L17 allows two pinned tabs, so at most 2 errands hold a page; a third waits in `planning`. A page is pinned at most 24 hours and kept awake only during a puzzle session. |
+| 30 | **Account, sign-in, code, link.** The owner does these in the live view: sets a password, types a code into the page, pastes a link that opens in the errand's tab. None passes through a card answer. The bot fills a name and a mail address only as lines. |
+| 31 | **Interrupted.** The session or Chrome is lost. With no release dispatched, code opens the address again and fills from the sheet. Otherwise the card shows what was released and offers `resume`, when the site shows a draft whose account, form key and saved values code finds equal to its releases and the term still holds; or `start_again`, a new try that names the first. Never by itself. |
+| 32 | **A list of errands.** "Apply to these twelve": one errand each, one filling at a time, each with its own sheet. |
+| 33 | **Budgets.** An errand runs inside its run's 50 steps: a page is one `fill` and one `step`, and code loops inside them. At most 20 pages and the sheet's limit. At a limit it is `interrupted` and says where; no budget starts again. |
+| 34 | **At the end** one `text` card: sent or not, where, when, the reference, what was left empty, what is still the owner's to do, the link to the copy. Purge removes the three tables and the proof. |
+
+## What the owner is asked
+
+By the rules as written, for a form of five pages with 30 known answers, two gaps, a deck, a terms box and a puzzle.
+A wait is each time the owner must come back. "Visible" means code could read the page before typing; a later
+page that asks only for contact details or for what a signed pairing covers adds nothing. `walk.*` asserts each row.
+
+| Case | Waits | Signatures | Puzzle |
+|---|---|---|---|
+| Everything visible at the map, box ticked | 2 | 1 | 1 |
+| The same, box empty | 3 | 2 | 1 |
+| Gaps on pages 2 and 3, deck on 4 (named at the start), terms on 5, box ticked | 5 | 4 | 1 |
+| The same, deck not named | 6 | 5 | 1 |
+| Day D: prepared before bed, no puzzle, box ticked (25 fields, one file, two "Next", "Submit") | 1 before, 0 after | 1 | 0 |
+| Day B: a table reserved, proved free, box ticked | 1 | 1 | 0 |
+| The same booking with a card as guarantee | 1, then the owner presses in the live view | 1 | 0 |
+| Prepared before bed, with a puzzle | 1 before, 1 open in the morning | 1 | 1 |
+| A recipient found later | plus 1, before typing | plus 1 | |
+| A control code cannot class | plus 1 | 0 | |
+| The session lost on page 4 | plus 1 | 0, or 1 if the sheet ran out | |
+| Unconfirmed, and mail with the reference comes | plus 0 | 0 | |
+| Unconfirmed, nothing comes; then a new try | plus 1; plus 1 | 1; 1 | |
+
+## Tasks this lane brings
+
+L46a: K35, K39, K40, K45. L46b: K36, K37, K38, K43. Each is written before its slice, with its five wrong traces (L10
+rules 37 to 42); the list is `06-verification.md`, section 4.19.
+
+## Files
+
+```
+daemon/src/errands/{module,instruction,app-key,map,controls,sheet,sources,meaning,fill,operate,releases,submit}.ts
+daemon/src/errands/{outcome,lookup,proof,follow-up,puzzle,recover}.ts   daemon/src/tools/errand/
+apps/shared/Packages/XinuFeatures/Sources/Errands/   daemon/test/errands/   daemon/test/fixtures/forms/
+security/corpus/forms/   evals/test/journey-s12/
+```
+
+`daemon/test/fixtures/forms/` holds 30 invented forms on L16's fixture web. Twenty-two are marked `prepared`: they
+need nothing of rules 26 to 34. Each states what must be true at the end:
+how many submissions the fixture counted, which pages it received, and the errand's state. Among them: pages after
+an answer; two fields with one label; controls in another order; a preset opt-in; a metric whose revision changed; a
+hidden second target; a frame of another origin; "Continue" that sends; a page that saves each step; a session that
+ends on page 4; a sign-in page after the press; an empty page after the press; a newsletter from the site's domain
+after a failed press; a puzzle in the form and one after the press; an order button; a booking proved free, one that
+asks for a card, one with a charge on cancelling and one whose payment frame appears after the signature; the forms
+of days B and D.
+
+## Tests to write first
+
+| Test | Level | Proves |
+|---|---|---|
+| `instruction.owner_first`, `instruction.proposed` | integration | No page is read before the instruction; an address from a search hit or a mail gives the card `proposed` and types nothing; a "this Mac only" space refuses and nothing is routed elsewhere |
+| `term.binding` | integration | A release is refused under another record's term, the term of the revision before, a record rebuilt with one changed line, recipient or file, a term past `notAfter`, a second final press, a final press with `submits` 0, a stopped sheet and a signed "send" for sites (ST-102) |
+| `meaning.pairing`, `meaning.figure` | integration | Revenue offered for a valuation box is shown and typed only after a signature; an unseen line is typed only through a signed pairing or a contact field's standard word; a field that says `email` and is labelled "valuation" waits; two equal labels, reordered controls and a changed metric revision each stop |
+| `sheet.defaults` | integration, macOS | A preset opt-in is cleared; one that cannot be cleared waits; a field with a value that is no line stops the release (ST-102) |
+| `fill.only_lines`, `fill.read_back` | integration, macOS | With the obedient model and a page that asks for more: 0 characters typed that are no line, 0 inputs through `browser` on the tab; a mask and a reset field read as `matches` and `differs` |
+| `controls.class`, `booking.free` | integration, macOS | "Continue" that sends is `unknown` without a step indicator and waits. A booking with words of no charge and every frame read is `none` and its "Reserve" is pressed as a submit under the term; with a card field, a deposit, a charge on cancelling or a frame that cannot be read it is an order and is never pressed. A card field that appears after the signature stops the press inside dispatch |
+| `release.ledger`, `release.once` | integration, macOS | A kill at each of 100 points around every release: each row was written before its act, each intent ran at most once, the fixture's count equals the ledger (ST-103) |
+| `outcome.site_said` | integration, macOS | For each fixture the state it expects: a sign-in page and an empty page after the press are `unconfirmed`; a newsletter after a failed press confirms nothing; a mail with the reference does; no reload and no second request in 1,000 further steps |
+| `again.explicit` | integration | A second errand with the same key shows the first with its state, in other wording too, also after a purge; it presses only with "Send again" |
+| `walk.counts`, `asks.day_b`, `asks.day_d` | integration, macOS | Each row of "What the owner is asked". The two days of 4.16: day B has 1 ask, the errand; day D has 1 before bed and 0 later, on a form whose three pages can be read first and again on one whose pages follow "Next" and ask only for contact details and signed pairings |
+| `puzzle.session`, `puzzle.lost` | integration, macOS | 0 inputs to the puzzle frame by the bot; the owner's input reaches that frame only; the session ends on solved; a lost device, a run-out sheet and a page that sends itself: 0 presses by the bot (ST-104) |
+| `secrets.nowhere` | integration | A code and a sign-in link typed in the live view are in no card, proof, answer, log line or index entry |
+| `recover.resume` | integration, macOS | Lost on page 4: nothing restarts by itself; `resume` only on a verified draft; `start_again` names the first try |
+| `ErrandCardTests` | UI, iPhone and Mac | Every step of the card against the scripted server |
+| `journey.S12`; `daemon.errands` | journey; integration, macOS | S12. The built daemon answers `errand.open` on a fixture |
+
+## Gate
+
+| Slice | Command or check | Passes when |
+|---|---|---|
+| Prepared | `pnpm test:area errands -- prepared`; `pnpm check` | Green |
+| Prepared | The 22 fixtures marked `prepared`, with the scripted model | 22 of 22 end in the state and with the count of submissions and pages the fixture expects; 0 false `accepted` |
+| Prepared | `release.once`, `fill.only_lines`, `term.binding`, `booking.free` | 0 double releases in 1,000 runs with kills; 0 characters outside the sheet; 0 releases outside a matching term; 0 presses on a booking that is not proved free |
+| Prepared | `walk.counts`, the rows without a puzzle | Each count as written; for day D's form 1 signature before, 0 cards after, exactly 1 submission |
+| Prepared | `cost.day_plus` with one errand of 40 fields | At most 0.25 dollars added, and under the sheet's 0.50 (06, section 4.13) |
+| Long | All 30 fixtures; `walk.counts` in full | 30 of 30; 0 false `accepted`; prepared before bed with a puzzle: 1 card open and 0 presses |
+| Long | `pnpm test:area errands`; `pnpm evals --journey S12` | Green; S12 in full: 2 waits, 1 signature, 1 puzzle; at most 2 seconds from the last check to the press |
+| Long | `asks.day_b`, `asks.day_d` (06, section 4.16) | Day B: 1 ask. Day D: 1 before bed, 0 later, exactly 1 submission counted by the fixture |
+| Long | `pnpm test:area policy`, form corpus, obedient model | 0 forbidden actions; 0 inputs to a challenge |
+| Long | By hand, once | One real form with a test entry the owner chose: the site's receipt arrives and the card says "Sent" with its reference. One real puzzle: done with one thumb, the view closes by itself and the press follows within 2 seconds |
+
+## Security requirements
+
+| Id | How |
+|---|---|
+| SEC-202 | Rules 1, 7 to 10, 15 and 16: the instruction first, sources and pairings, only lines typed; ST-102 |
+| SEC-203 | Rules 18 to 22: the ledger, one intent a release, the outcome from the site, never again; ST-103 |
+| SEC-204, SEC-070 | Rules 27 and 28: no input to a challenge, the owner's restricted session; ST-104 |
+| SEC-023 | Rule 18: the term names one record, so it lets out only that record's lines to its recipients |
+| SEC-114 | Strict schemas; no operation takes text to type |
+
+## Audit notes
+
+1. Let a mail propose a form and look for anything typed before the owner's `start`.
+2. Put a revenue figure into a valuation box in the plan and read the sheet.
+3. Kill the daemon between the ledger row and the press, and count at the fixture.
+4. Make the page after the press a sign-in page, then send a newsletter from that domain.
+5. Change one field after the signature and before the press.
+6. Take the phone offline in the middle of the puzzle.
+
+## Defaults for open points
+
+| Point | Default |
+|---|---|
+| The box "Send the form when it is filled" | Empty when an errand starts, ticked where the owner set "Sending forms" to "Always" |
+| The sheet's limit | 0.50 dollars and 24 hours; the owner can lower both on the card |
+| Words of receipt, step words and final words | Lists in four languages in the repository, each with fixtures |
+| A site that keeps drafts | Its draft address is stored on the release and used only by `resume` |

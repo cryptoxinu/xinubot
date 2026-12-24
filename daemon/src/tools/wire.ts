@@ -1,0 +1,49 @@
+import { intentOf } from '../engine/module.ts';
+import type { Host } from '../host.ts';
+import { registerFacts } from '../policy/index.ts';
+import { names, toolsOf } from '../policy/settings.ts';
+import type { Store } from '../store/index.ts';
+import { toolCall } from './call.ts';
+import { Executor } from './executor.ts';
+import { ThreadLabels } from './labels.ts';
+import type {} from './ports.ts';
+import { Tools } from './registry.ts';
+import { TOOL_SEARCH, toolSearch } from './search.ts';
+
+/** Whether this bot may propose such an effect outside, by the owner's list of its tools. Without it none is left out. */
+function mayUse(store: Store, bot: string, tool: string, operation: string): boolean {
+  const allowed = store.readTx((r) => toolsOf(r, bot));
+  return allowed === null || names(allowed, tool, operation);
+}
+
+/** The registry with its two own tools, the labels and the executor, on the ports of this host. In `wire` only. */
+export function wireTools(h: Host): { tools: Tools; labels: ThreadLabels; executor: Executor } {
+  const store = (): Store => h.store;
+  const tools = new Tools();
+  const labels = new ThreadLabels(store);
+  h.provide('toolRegistry', tools);
+  h.provide('labels', labels);
+  tools.register(toolCall);
+  tools.register(
+    toolSearch({
+      tools,
+      log: () => h.log,
+      mayUse: (bot, tool, operation) => {
+        const own = tools.all().find((t) => t.name === tool);
+        // Reading is not in that list: the policy judges it by other things.
+        return own?.operations[operation]?.effect === 'read' || mayUse(store(), bot, tool, operation);
+      },
+    }),
+  );
+  // It looks in the list of tools and tells nobody outside. `tool_call` is judged as the tool that it names.
+  registerFacts(TOOL_SEARCH, '*', []);
+  const executor = new Executor({
+    ...{ clock: h.clock, log: () => h.log, store, tools, labels, intent: intentOf },
+    blobs: () => h.port('blobs'),
+    redactor: () => h.port('redactor'),
+    policy: () => h.port('policy'),
+    need: (module) => h.need(module),
+    whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
+  });
+  return { tools, labels, executor };
+}

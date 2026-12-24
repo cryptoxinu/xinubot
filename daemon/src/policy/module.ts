@@ -1,0 +1,263 @@
+import { join } from 'node:path';
+import type { RunState } from '@xinu/proto';
+import { CHECKED_AT_START, type Checked } from '../audit/chain.ts';
+import { StoredAuditLog } from '../audit/log.ts';
+import { HealthReports, putNotice } from '../engine/health.ts';
+import { registerSystemJob } from '../engine/registry.ts';
+import { isActive } from '../engine/rows.ts';
+import type { DaemonModule, Host } from '../host.ts';
+import { idMaker } from '../ids.ts';
+import type { DataDir } from '../store/datadir.ts';
+import type { EventRow, Tx } from '../store/index.ts';
+import { Approvals } from './approvals.ts';
+import { Bots } from './bots.ts';
+import { CardAnswers } from './card-answers.ts';
+import { PolicyChanges } from './changes.ts';
+import { StoredContactsSent } from './contacts-sent.ts';
+import { dropCounts } from './composed.ts';
+import { Decisions } from './decision.ts';
+import { StoredPolicy } from './engine.ts';
+import { CODE as FLOOD, release } from './flood.ts';
+import { acknowledged, cardAnswers } from '../gateway/ports.ts';
+import { StoredGrants } from './grants.ts';
+import { registerFacts } from './registries.ts';
+import { SignedByOwner } from './owner-authority.ts';
+import { Renewal } from './renewal.ts';
+import { mountPolicy } from './routes.ts';
+import { RulesFiles } from './rules-files.ts';
+import { brokenItems, hostMayApprove } from './signed-items.ts';
+import { endedRuns, followActions } from './transitions.ts';
+import { StoredTrustFeed } from './trust-feed.ts';
+import { verifier } from './verify.ts';
+
+export * from './index.ts';
+
+const TRUST_EVENTS: ReadonlySet<string> = new Set(['device.changed', 'grant.changed']);
+
+/** Everything between a bot and an effect outside: the policy, the approvals, the grants and the audit log. */
+export function policyModule(o: { dir: DataDir }): DaemonModule {
+  let parts: ReturnType<typeof build> | null = null;
+  const built = (): ReturnType<typeof build> => {
+    if (parts === null) throw new Error('the policy module is not wired');
+    return parts;
+  };
+  return {
+    name: 'policy',
+    core: true,
+    requires: ['labels', 'actionStates', 'signals', 'effects'],
+    wire(h) {
+      parts = build(h, o.dir);
+    },
+    async reconcile(h) {
+      const p = built();
+      await p.whenBroken(p.auditLog.verifyLast(CHECKED_AT_START));
+      h.store.tx((t) => {
+        for (const run of endedRuns(t)) p.grants.endRun(t, run);
+        // An acknowledged summary whose requests a crash held back.
+        release(t, (t, id) => p.approvals.requestIn(t, id));
+      });
+      h.store.onCommit((events) => p.saw(events));
+    },
+    async work() {
+      const p = built();
+      p.upkeep();
+      await p.whenBroken(p.auditLog.verify());
+      await p.attachHost();
+    },
+    stop() {
+      parts?.trust.close();
+      return Promise.resolve();
+    },
+  };
+}
+
+function build(h: Host, dir: DataDir) {
+  const { clock, log } = h;
+  const store = (): Host['store'] => h.store;
+  const labels = () => h.port('labels');
+  const states = () => h.port('actionStates');
+  const newId = idMaker(clock);
+  const where = { dataRoot: dir.root, blobs: dir.blobs };
+
+  const auditLog = new StoredAuditLog({ store, clock });
+  const audit = auditLog;
+  const approvals = new Approvals({ store, clock, audit, labels, newId, blobs: dir.blobs });
+  const checks = { clock, audit, log, labels, ...where };
+  const policy = new StoredPolicy({
+    ...{ store, clock, log, audit, labels, approvals, dataRoot: dir.root, verify: verifier(checks) },
+  });
+  const bots = new Bots(() => h.optional('botList'));
+  const grants: StoredGrants = new StoredGrants({ audit, now: () => clock.now(), waiting: () => changes });
+  const renewal = new Renewal({ clock, audit, grants, bots, newId });
+  const changes: PolicyChanges = new PolicyChanges({
+    ...{ clock, audit, newId, bots, grants: () => grants },
+    digests: () => h.optional('automationDigests'),
+    ledger: () => h.optional('ledgerPort'),
+  });
+  const health = new HealthReports();
+  const authority = new SignedByOwner(() => h.optional('ownerSigned'));
+  const trust = new StoredTrustFeed({ store, clock, log });
+  const answers = new CardAnswers({ ...checks, store, approvals, effects: () => h.port('effects'), states });
+  const files = new RulesFiles({
+    ...{ store, clock, log, changes, bots, newId, folder: join(dir.root, 'home', 'rules') },
+  });
+
+  h.provide('gate', policy);
+  h.provide('policy', policy);
+  h.provide('audit', auditLog);
+  h.provide('auditLog', auditLog);
+  h.provide('decision', new Decisions({ clock, audit, states, newId }));
+  h.provide('hostApproval', { allowed: () => store().readTx(hostMayApprove) });
+  h.provide('ownerAuthority', authority);
+  h.provide('grants', grants);
+  h.provide('contactsSent', new StoredContactsSent(store));
+  h.provide('trust', trust);
+
+  /** The keys of a Mac beside Xinu Host stop counting with the item, and then they go (rule 28). */
+  function dropHostKeys(): void {
+    const devices = h.optional('devices');
+    if (devices === null) return;
+    const keys = store().readTx((r) =>
+      hostMayApprove(r)
+        ? []
+        : r
+            .prepare(
+              `SELECT k.key_id, k.device_id FROM approval_keys k JOIN devices d ON d.id = k.device_id
+               WHERE d.host_installed = 1 AND d.state = 'enrolled' AND k.state <> 'retired'`,
+            )
+            .all(),
+    );
+    for (const k of keys) devices.dropApproval(String(k['device_id']), String(k['key_id']), 'policy', true);
+  }
+
+  followActions({ clock, audit });
+  // A server's tool is judged as "any other place" by its name alone, so it has nothing to state.
+  registerFacts('mcp:*', '*', []);
+  h.extend('devices', (d) => d.onRevoked((t, _, { keyIds }) => keysGone(t, keyIds)));
+  cardAnswers.add('approval', (t, card, answer) => answers.approval(t, card, answer));
+  cardAnswers.add('grant_renewal', (_, __, answer) => answers.renewal(answer));
+  acknowledged.add(FLOOD, (t) => release(t, (t, id) => approvals.requestIn(t, id)));
+  mountPolicy({
+    ...{ clock, audit, auditLog, authority, changes, grants, renewal, states },
+    signals: () => h.port('signals'),
+    confirmed() {
+      dropHostKeys();
+      files.sync();
+      checkItems();
+    },
+  });
+  registerSystemJob('policy.renewal', 'daily@09:00', () =>
+    Promise.try(() =>
+      store().tx((t) => {
+        renewal.refresh(t);
+        changes.sweep(t);
+        dropCounts(t);
+      }),
+    ),
+  );
+  registerSystemJob('policy.audit_chain', 'daily@04:10', () => whenBroken(auditLog.verify()));
+  registerSystemJob('policy.upkeep', 'every@10m', async () => {
+    upkeep();
+    await attachHost();
+  });
+
+  /** Rule 19: nothing that these keys signed counts any more. */
+  function keysGone(t: Tx, keyIds: readonly string[]): void {
+    for (const keyId of keyIds) {
+      grants.signerGone(t, keyId);
+      const unused = t
+        .prepare(
+          `SELECT a.id FROM actions a JOIN approvals p ON a.authorised_by = 'approval:' || p.id
+           WHERE p.key_id = ? AND p.consumed_at IS NULL AND a.state = 'approved'`,
+        )
+        .all([keyId]);
+      for (const { id } of unused) states().supersede(t, String(id), 'device_revoked');
+    }
+  }
+
+  function upkeep(): void {
+    files.sync();
+    dropHostKeys();
+    checkItems();
+  }
+
+  /** An item without a good signature is as if it were not there, and the owner hears of it (SH-14). */
+  function checkItems(): void {
+    store().tx((t) => {
+      const broken = brokenItems(t);
+      const detail = `not signed as they stand, so they do not count: ${broken.slice(0, 5).join(', ')}`;
+      if (broken.length === 0) health.report(t, 'policy', 'ok');
+      else health.report(t, 'policy', 'degraded', detail);
+    });
+  }
+
+  async function attachHost(): Promise<void> {
+    const send = h.optional('hostTrust');
+    if (send !== null && !trust.isAttached('host')) await trust.attach('host', send);
+  }
+
+  /** Rule 22: a log that is not whole stops everything until the owner has seen it. */
+  async function whenBroken(found: Checked): Promise<void> {
+    if (found.ok) return;
+    log.error('policy.audit_chain', new Error('the audit log is not whole'), { row: found.brokenAt });
+    try {
+      // First: what follows may fail on the very same table.
+      await h.port('engine').pause('audit');
+    } finally {
+      tellBroken(found.brokenAt);
+    }
+  }
+
+  function tellBroken(brokenAt: number): void {
+    store().tx((t) => {
+      const open = (code: string): string[] =>
+        t
+          .prepare(
+            "SELECT id FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ?",
+          )
+          .all([code])
+          .map((c) => String(c['id']));
+      // Where the end is gone the engine cannot write either, and has said so. This says why.
+      for (const id of open('audit_broken')) t.updateCard(id, { state: 'superseded' });
+      t.append({
+        type: 'health.changed',
+        payload: { component: 'audit', state: 'broken', detail: 'the audit log is not whole' },
+      });
+      if (open('audit_changed').length > 0) return;
+      putNotice(t, {
+        code: 'audit_changed',
+        text: `The record of what Xinu Bot did was changed from row ${brokenAt} on. Everything is paused.`,
+      });
+    });
+  }
+
+  /** What a commit of anybody asks of this module. It runs after the commit, so each part has a transaction of its own. */
+  function saw(events: readonly EventRow[]): void {
+    health.saw(events);
+    const has = (fn: (e: EventRow) => boolean): boolean => events.some(fn);
+    const safely = (what: string, fn: () => void): void => {
+      try {
+        fn();
+      } catch (e) {
+        log.error(what, e);
+      }
+    };
+    for (const e of events)
+      if (e.type === 'approval.resolved')
+        safely('policy.decided', () =>
+          h.port('signals').decided((e.payload as { actionId: string }).actionId),
+        );
+    if (has((e) => e.type === 'run.state' && !isActive((e.payload as { state: RunState }).state)))
+      safely('policy.task_grants', () =>
+        store().tx((t) => {
+          for (const run of endedRuns(t)) grants.endRun(t, run);
+        }),
+      );
+    if (has((e) => e.type === 'grant.changed' && (e.payload as { state: string }).state !== 'in_force'))
+      safely('policy.renewal', () => store().tx((t) => renewal.refresh(t)));
+    if (has((e) => e.type === 'grant.changed')) files.sync();
+    if (has((e) => TRUST_EVENTS.has(e.type))) trust.changed();
+  }
+
+  return { auditLog, approvals, grants, trust, saw, upkeep, attachHost, whenBroken };
+}

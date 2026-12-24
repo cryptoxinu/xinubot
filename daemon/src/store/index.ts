@@ -8,12 +8,12 @@ import { type CardPatch, type NewCard, putCard, updateCard } from './cards.ts';
 import { type DataDir, touchPrivate } from './datadir.ts';
 import type { SqlDriver, Statement } from './driver.ts';
 import { openDatabase } from './driver-node-sqlite.ts';
-import { type NewEvent, append, readEvents } from './events.ts';
-import { noteInbox } from './inbox.ts';
+import { type EventQuery, type NewEvent, append, readEvents } from './events.ts';
+import { type InboxCounts, countInbox, noteInbox } from './inbox.ts';
 import { type NewMessage, type OwnerMessage, acceptOwnerMessage, putMessage } from './messages.ts';
 import { type Migration, migrate, shippedMigrations } from './migrate.ts';
 import { type ClientOp, type OpAnswer, type TransientOp, claimOp, findOp, setOp, storeOp } from './ops.ts';
-import { putState, readStates } from './owner-state.ts';
+import { type StateQuery, asStored, putState, readStates, stateHead, unsentWith } from './owner-state.ts';
 import {
   type EventRow,
   MODULE_ACCESS,
@@ -28,10 +28,14 @@ import {
 } from './tx.ts';
 
 export type { BlobStore } from './blobs.ts';
+export { cardRecord } from './cards.ts';
+export { MAX_ITEM_BYTES, eventRow, fitting } from './events.ts';
+export { cardWaits } from './inbox.ts';
 export type { CardContent, CardPatch, NewCard } from './cards.ts';
 export type { DataDir } from './datadir.ts';
 export type { Row, SqlDriver, SqlParams, SqlValue, Statement } from './driver.ts';
 export type { NewEvent } from './events.ts';
+export type { InboxCounts } from './inbox.ts';
 export type { NewMessage, OwnerMessage } from './messages.ts';
 export type { ClientOp, OpAnswer, TransientOp } from './ops.ts';
 export type { EventRow, OwnerStateRow } from './tx.ts';
@@ -47,6 +51,8 @@ export interface Tx {
   putCard(c: NewCard): string;
   updateCard(id: string, patch: CardPatch): void;
   putState(s: { key: string; value: Json | null; deviceId: string }): OwnerStateRow;
+  /** Does `fn` as a part: when it throws, that part alone is taken back, and the error goes on to the caller. */
+  savepoint<T>(fn: () => T): T;
 }
 
 export interface Store {
@@ -58,13 +64,19 @@ export interface Store {
   claimOp(op: Omit<ClientOp, 'bodyDigest'>): { claimed: boolean; op: TransientOp };
   setOp(op: Omit<ClientOp, 'bodyDigest'>, patch: Partial<TransientOp>): void;
   readTx<T>(fn: (r: Pick<SqlDriver, 'prepare'>) => T): T;
-  readEvents(q: { after: number; limit: number; threadId?: string }): EventRow[];
+  readEvents(q: EventQuery): EventRow[];
   head(): { epoch: number; seq: number };
   snapshotInto(path: string): Promise<void>;
   bumpEpoch(reason: 'restore', atLeast: number): number;
   onCommit(fn: (events: EventRow[]) => void): () => void;
-  ownerState(q: { after: number } | { key: string }): OwnerStateRow[];
+  ownerState(q: StateQuery): OwnerStateRow[];
+  /** Where unsent text has this file attached, and as what. */
+  unsentWith(sha256: string): { threadId: string; mediaType: string }[];
+  /** The newest `stateSeq`. */
+  stateHead(): number;
   onState(fn: (rows: OwnerStateRow[]) => void): () => void;
+  /** What waits for the owner, as this device may see it (R-127). */
+  inbox(deviceId: string): InboxCounts;
 }
 export interface OpenedStore extends Store {
   close(): void;
@@ -164,6 +176,9 @@ export function openOf(t: Tx): Open {
   return o;
 }
 
+/** A value of owner state as `putState` would store it, to compare one that is sent again. */
+export const stateAsStored = (t: Tx, value: Json | null): Json => asStored(openOf(t), value);
+
 function txOf(o: Open): Tx {
   const live = <A extends unknown[], R>(fn: (o: Open, ...a: A) => R) => {
     return (...a: A): R => {
@@ -182,6 +197,14 @@ function txOf(o: Open): Tx {
     putCard: operation(putCard),
     updateCard: operation(updateCard),
     putState: operation(putState),
+    savepoint: (fn) => {
+      usable(o);
+      return whole(o, () => {
+        const result = fn();
+        if (result instanceof Promise) throw new TypeError('the work of a transaction must be synchronous');
+        return result;
+      });
+    },
   };
   OPEN.set(t, o);
   return t;
@@ -316,7 +339,7 @@ class SqliteStore implements OpenedStore {
     }
   }
 
-  readEvents(q: { after: number; limit: number; threadId?: string }): EventRow[] {
+  readEvents(q: EventQuery): EventRow[] {
     return readEvents(this.#db, q);
   }
 
@@ -354,13 +377,25 @@ class SqliteStore implements OpenedStore {
     return () => this.#events.delete(fn);
   }
 
-  ownerState(q: { after: number } | { key: string }): OwnerStateRow[] {
+  unsentWith(sha256: string): { threadId: string; mediaType: string }[] {
+    return unsentWith(this.#db, sha256);
+  }
+
+  ownerState(q: StateQuery): OwnerStateRow[] {
     return readStates(this.#db, q);
+  }
+
+  stateHead(): number {
+    return stateHead(this.#db);
   }
 
   onState(fn: (rows: OwnerStateRow[]) => void): () => void {
     this.#states.add(fn);
     return () => this.#states.delete(fn);
+  }
+
+  inbox(deviceId: string): InboxCounts {
+    return countInbox(this.#db, deviceId);
   }
 
   close(): void {

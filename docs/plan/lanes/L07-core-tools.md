@@ -5,7 +5,7 @@
 | Phase | 1 |
 | Size | M |
 | Needs | L05, L06 |
-| Unblocks | L10, L16, L19a, L23, L27, L28a, L31 |
+| Unblocks | L10, L16, L19a, L23, L27a, L28a, L31 |
 | Branch | `lane/L07-core-tools` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -61,10 +61,10 @@ Paths are absolute, or relative to the workspace. `~` and environment variables 
 | `files_write.move` | `from`, `to` | `from`, `to` | by zone, both ends |
 | `files_write.trash` | `paths[]` (1 to 100) | `trashed[]`, `failed[]` | by zone |
 | `shell.run` | `command` (1 to 8000), `environment?` (`workspace` by default, `container`), `cwd?`, `folders?` (folder ids to mount, at most 4), `timeoutSeconds?` (1 to 600), `reason?` (at most 200) | `status` (`exited`, `timed_out`, `killed`, `cancelled`), `exitCode?`, `output`, `omittedBytes`, `outputPath?`, `durationMs` | by command class |
-| `ask_owner.ask` | `prompt` (1 to 1000), `options?` (2 to 6, each at most 80), `allowFreeText?` (default true) | `cardId`, `status` (`answered`, `expired`, `cancelled`), `option?`, `text?` | internal_write |
+| `ask_owner.ask` | `prompt` (1 to 1000), `options?` (2 to 6, each at most 80), `allowFreeText?` (default true), `missing?` (at most 4 of `{kind, name}`; kinds `connection`, `permission`, `file`, `fact`, `decision`, `tool`, `machine`, `refused`; R-178) | `cardId`, `status` (`answered`, `expired`, `cancelled`), `option?`, `text?` | internal_write |
 | `send_card.text` | `markdown` (1 to 20,000) | `cardId` | internal_write |
 | `send_card.file` | `path`, `name?` | `cardId`, `blob`; a handler from `registerFilePreview(suffix, fn)` may check the file and fill the card's `preview` (used by L27) | internal_write |
-| `send_card.progress` | `title`, `steps[]` of `label`, `state` (`todo`, `doing`, `done`, `failed`; 1 to 20), `cardId?` to update | `cardId` | internal_write |
+| `send_card.progress` | `title`, `steps[]` of `label`, `state` (`todo`, `doing`, `done`, `failed`, and for the run card of R-378 `waiting` and `skipped`; 1 to 20), `note?` (at most 80 characters) and `action?` (one of the engine's own: `sign_in`, `open_computer`, `open_link`) for a step, `cardId?` to update | `cardId` | internal_write. Where the kit of `08-rulings.md`, section 27, replaces this card, the same four things hold there and that change is taken in place of this one (R-388) |
 | `send_card.table` | `title?`, `columns[]` (1 to 12), `rows[][]` (at most 200), `tracker?` (slug) | `cardId` | internal_write |
 | `send_card.trip` | `trip` (the trip name in the space's `trips` tracker) | `cardId`; `unsupported` until L24 | internal_write |
 | `send_card.digest` | `title`, `range` (`from`, `to`), `leftOut` (a count), `items[]` (1 to 50) of `title` (at most 120), `summary` (at most 600), `source` (`kind`, `ref`), `asksOwner`, `actions[]` (`draft_reply`, `open`, `dismiss`) | `cardId`, `itemIds[]` | internal_write |
@@ -143,7 +143,7 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 | # | Rule |
 |---|---|
 | 6 | A result from outside the workspace is `private`, with `privateSources` `folder:<folderId>`, or `host-files` for a path in no folder. It is also `untrusted`, unless its content hash is a blob of origin `owner` or `system`. |
-| 7 | A result from the workspace carries the labels in its `FileRecord`. `files_write` records the labels of the thread's context and origin `agent`. `place` records the labels and origin of the blob or download. A file whose hash is not in the record gets both flags and origin `untrusted`. |
+| 7 | A result from the workspace carries the labels in its `FileRecord`. `files_write` records the labels of the thread's context and origin `agent`. `place` records the labels and origin of the row that refers to the blob (never those on the blob's own row), or of the download. A file whose hash is not in the record gets both flags and origin `untrusted`. |
 | 8 | After a job, every file it created or changed gets the labels of the thread and of each mount, plus `untrusted`. Its origin is `agent`, or `untrusted` when the job could reach a file of origin `untrusted` or a mount. |
 | 9 | Shell output is always `untrusted`, and `private` when a folder was mounted. Output passes L01's redactor before it is stored, `outputPath` included. |
 
@@ -201,11 +201,20 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 
 | # | Rule |
 |---|---|
-| 26 | `ask_owner` creates a `question` card and the run waits with `needs: question`. The answer is an input event, so it survives a restart. It is never an approval. |
-| 27 | `send_card` text is plain data with the limits above. The card has `createdBy: bot` and the labels of the thread. No field can name an engine kind, another thread or a creator. `file` copies the file to the blob store with its labels and is allowed only where `files.read` would be allowed without asking. |
+| 26 | `ask_owner` creates a `question` card and the run waits with `needs: question`. The answer is an input event, so it survives a restart. It is never an approval. With `missing` it is the bot's plain account of why it stopped: the card carries the list, and each app shows a line for each item with the action that gives it (R-178). |
+| 27 | `send_card` text is plain data with the limits above. The card has `createdBy: bot` and the labels of the thread. No field can name an engine kind, another thread or a creator. `file` copies the file to the blob store with its labels and is allowed only where `files.read` would be allowed without asking. The kinds are an open list in code, one registration for each with its schema, creator and handler, and the schema of `send_card` in the prefix is built from it: L90a adds `view`, `page`, `change` and the read operation `help` there (R-407), and no payload of a kind names how it looks. |
 | 28 | A digest item's `source.ref` must be a reference that a tool result of this run returned; any other is `invalid_argument`. Code sets the item ids and fills `range.gaps` from `registerDigestGaps`, whatever the model wrote. A digest with a gap, or with `leftOut` above 0, says so on the card and never claims to be complete. |
-| 29 | Attachments in messages the run takes in are placed under `files/in/` by code, with the labels of their blobs. One that cannot be read here (audio, a PDF, an office file) is named to the model with its kind, its size and "not read". |
+| 29 | Attachments in messages the run takes in are placed under `files/in/` by code, with the labels of an upload: the thread's space and `untrusted`. One that cannot be read here (audio, a PDF, an office file) is named to the model with its kind, its size and "not read", and with the tool that reads it once one is registered through `registerFilePreview` (`sheet` or `doc` of L45). |
 | 30 | The sweep is a system job (`registerSystemJob('workspace-sweep', ...)`) with the age and disk floor of contracts section 11. A queued, running or waiting run is never swept. Below the floor every write and job answers `disk_low`; a question of the owner is still answered (L03), without them. |
+
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **Files that load nothing from outside (R-270, SEC-296).** A file written in an `untrusted` context is stored without outward references: remote pictures, styles, scripts, fonts, frames and templates are removed from HTML, SVG and office formats by code, and the result says how many were removed. A `file` card shows such a file as text or as a picture, never in a view that loads. |
+| S2 | **Nothing private in arguments (SEC-303).** A shell job gets its input through standard input or a file in the workspace. No message text, memory or secret is put into an argument or an environment value, since every account on a Mac can read those. The temporary path of a job is `tmp/` on the data volume. |
 
 ## Files
 `daemon/src/tools/{files,cards}/`, `daemon/src/tools/shell/{classify,read-only-list,packages,profile,runner}.ts`,
@@ -230,6 +239,7 @@ command corpus `daemon/test/fixtures/commands.yaml`, new cases in `security/corp
 | `limits`, `clean-env`, `output-redaction` | integration | Each limit stops the job; a canary in the daemon's environment is not visible to it; planted secrets in output are stored nowhere (ST-30) |
 | `question-restart`, `card-origin`, `digest-source`, `digest-gaps`, `not-read`, `workspace-sweep` | integration | Rules 26 to 30: a gap registered inside the range is on the card though the script says "complete"; a voice note is listed as not read; with the fake clock old runs go and waiting runs stay |
 | `module-off` | integration | The canary hangs: the shell answers `tool_failed`, the daemon serves and a question is answered; a late answer of the first try changes nothing |
+| `file.no_outward_refs`, `shell.args_clean` | integration | ST-184: an HTML, an SVG and an office file made from a tainted context hold no outward reference when stored and shown. A canary given to a job is in no argument and no environment value while it runs, and nothing lands in a system temporary folder |
 
 ## Gate
 | Command | Passes when |
