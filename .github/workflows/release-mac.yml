@@ -102,7 +102,12 @@ jobs:
           umask 077
           work=$(mktemp -d)
           keychain="$work/release.keychain-db"
-          trap 'security delete-keychain "$keychain" 2>/dev/null || true; rm -rf "$work"' EXIT
+          # The search list of this account is changed below, and comes back whatever happens.
+          before=()
+          while IFS= read -r line; do before+=("$line"); done \
+            < <(security list-keychains -d user | sed -e 's/^ *"//' -e 's/"$//')
+          trap 'security list-keychains -d user -s ${before[@]+"${before[@]}"} || true
+            security delete-keychain "$keychain" 2>/dev/null || true; rm -rf "$work"' EXIT
           printf %s "$CERTIFICATE" | base64 -d > "$work/certificate.p12"
           printf %s "$PROFILE" | base64 -d > "$work/host.provisionprofile"
           printf %s "$NOTARY_KEY" > "$work/notary.p8"
