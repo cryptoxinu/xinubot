@@ -3107,11 +3107,11 @@ export interface PolicyClosed {
   value?: RefusedForGood;
 }
 
-/** subject: the text of the subject as the daemon keeps it. bot: without one it is every bot. */
+/** subjectSha256: the SHA-256 of the key, a line break and the text of the subject as the daemon keeps it, so that a purge of the daemon leaves nobody's name here. bot: without one it is every bot. */
 export interface RefusedForGood {
   tool: string;
   operation: string;
-  subject: string;
+  subjectSha256: Sha256;
   bot?: string;
 }
 

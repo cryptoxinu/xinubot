@@ -169,10 +169,17 @@ export class HostMemory {
     if (value !== null) return false;
     const one = this.closedOnes.get(`denial ${key}`)?.value;
     if (one === undefined) return true;
-    const what = `${one.tool}.${one.operation} to ${one.subject}`;
-    return diff
-      .split('\n')
-      .includes(`No longer "Never": ${one.bot ?? 'every bot'} may ask again for ${what} (loosens)`);
+    const begin = `No longer "Never": ${one.bot ?? 'every bot'} may ask again for ${one.tool}.${one.operation} to `;
+    const end = ' (loosens)';
+    return diff.split('\n').some((line) => {
+      if (!line.startsWith(begin) || !line.endsWith(end) || line.length < begin.length + end.length)
+        return false;
+      const whom = line.slice(begin.length, -end.length);
+      return (
+        whom === `someone whose details are gone (${key})` ||
+        sha256Hex(`${key}\n${whom}`) === one.subjectSha256
+      );
+    });
   }
 
   #signed(rule: PolicyRule): Signed | null {

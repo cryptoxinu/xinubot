@@ -28,6 +28,8 @@ export {
   setUnattendedGate,
 } from './registries.ts';
 
+export { blankDenial } from './untold.ts';
+
 import type { HostRules, PolicyHost } from './host-rules.ts';
 
 declare module '../host.ts' {

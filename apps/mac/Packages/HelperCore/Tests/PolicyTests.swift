@@ -305,16 +305,19 @@ private struct PolicyCase {
 
   @Test func aRefusalForGoodStandsUntilTheOwnerTakesItBack() throws {
     let c = try PolicyCase()
-    let value = RefusedForGood(
-      tool: "mail", operation: "send", subject: #"{"handle":"a@b.example"}"#, bot: "ada")
+    func value(_ id: String) -> RefusedForGood {
+      RefusedForGood(
+        tool: "mail", operation: "send",
+        subjectSha256: sha256Hex("\(id)\n" + #"{"handle":"a@b.example"}"#), bot: "ada")
+    }
     func never(_ id: String) throws -> PolicyVerdict.Verdict {
-      try c.rules.closed(PolicyClosed(kind: .denial, key: id, value: value), now: c.now)
+      try c.rules.closed(PolicyClosed(kind: .denial, key: id, value: value(id)), now: c.now)
     }
     #expect(try never("act_1") == .current)
     #expect(try closed(c, .folder, "fld_1") == .current)
     #expect(try closed(c, .denial, "act_2") == .refused, "nobody could say what it refuses")
     #expect(c.rules.known.closed.map(\.key) == ["act_1", "fld_1"])
-    #expect(c.rules.known.closed.first?.value == value)
+    #expect(c.rules.known.closed.first?.value == value("act_1"))
     let words =
       #"No longer "Never": ada may ask again for mail.send to {"handle":"a@b.example"} (loosens)"#
     #expect(
@@ -325,9 +328,12 @@ private struct PolicyCase {
     #expect(c.rules.known.closed.map(\.key) == ["fld_1"])
     // The same words, signed before the owner said it anew.
     let late = c.now.addingTimeInterval(120)
-    _ = try c.rules.closed(PolicyClosed(kind: .denial, key: "act_3", value: value), now: late)
+    _ = try c.rules.closed(
+      PolicyClosed(kind: .denial, key: "act_3", value: value("act_3")), now: late)
     let again = try c.rule(.null, version: 1, kind: .denial, key: "act_3", diff: words)
     #expect(try c.rules.seen(again, now: late) == .refused)
+    // Only a digest is kept, so a purge of the daemon leaves nobody's name behind.
+    #expect(!String(describing: c.host.state.now).contains("b.example"))
   }
 
   @Test func whatNeedsNoSignatureIsBounded() throws {

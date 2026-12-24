@@ -9,6 +9,7 @@ import { hardBlock } from './hard-blocks.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
 import { isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
 import type { Decision } from './types.ts';
+import { isAbout } from './untold.ts';
 
 export type Fired = Decision['rules'][number];
 const fired = (step: Fired['step'], ruleId: string): Fired => ({ step, ruleId });
@@ -43,7 +44,7 @@ function refusalOf(c: Case): Fired | null {
       `SELECT id, subject FROM denials WHERE tool = ? AND operation = ? AND (bot IS NULL OR bot = ?) ORDER BY id`,
     )
     .all([a.tool, a.operation, a.run.bot]);
-  const hit = rows.find((r) => mine.has(canonicalJson(JSON.parse(String(r['subject'])) as JsonObject)));
+  const hit = rows.find((r) => isAbout(String(r['id']), String(r['subject']), mine));
   return hit === undefined ? null : fired(2, `denial.${String(hit['id'])}`);
 }
 

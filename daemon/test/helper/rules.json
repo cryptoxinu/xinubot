@@ -5,13 +5,13 @@
   "keys": [
     {
       "deviceId": "dev_01JZ0000000000000000000000",
-      "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-      "pub": "BAHZ2DH-bO8sCsZPwLZIwkawFAtdUlDbwFFbc1EQ50CnRwxYRMrVUZeB7ESEFjbw1EH2W6oAli92awFCfStpGCo"
+      "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+      "pub": "BBXFmuBD_-7sWTV3iapJERCWA_rkqmYA-8gf720KFPCQf-M_eYWB0NFISprp8sgRmkyp-GXkGup8D-7eZk1PTVg"
     },
     {
       "deviceId": "dev_01JZ0000000000000000000001",
-      "keyId": "iEUF9MvQjRDopKlUtXpDufMButhx8-ulfnvoS-5PAqQ",
-      "pub": "BIxrtvNgUQyzceWSHHYUWQxxc0H9r5ozHROXaogtZdwL5RsAOodemVM5re38faTxDQJlB2gI2I62vLCZ50KEJp0"
+      "keyId": "6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU",
+      "pub": "BMsxV_D3bXiGK3EreCiOimdiOybTq7ODUCKollT9n-x2nE2TaaN8Do63QBF0leDb7-5oo2yIS_bq8ko5wHDmyxA"
     }
   ],
   "cases": [
@@ -26,8 +26,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n1\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "r08D69KGLhR0wNVO7VIBdyBEGr6t2EgNKUjxYJzRRrg4bfE2RGfDTFRD19j3anbZK_dE44YzoDQZXoOw5zQCgQ"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "me4uJu6v06JO2oU6N_Pa1G2yoSJloaCot68PLMZjsysBBuVxWeW8siqEbihpEMfJzkMrXskUXO37hVxXrIPaLQ"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -58,8 +58,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n1\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "r08D69KGLhR0wNVO7VIBdyBEGr6t2EgNKUjxYJzRRrg4bfE2RGfDTFRD19j3anbZK_dE44YzoDQZXoOw5zQCgQ"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "me4uJu6v06JO2oU6N_Pa1G2yoSJloaCot68PLMZjsysBBuVxWeW8siqEbihpEMfJzkMrXskUXO37hVxXrIPaLQ"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -90,8 +90,8 @@
             "value": "block",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n2\",\"pendingId\":\"prp_1\",\"policyVersion\":5,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "8tiAazvjEj5VNmUuxsEJzzyvhAbYzy4Z80tr8ENPtLIzeD73KPBKuHAIYQTlnTsJjtYqbWpaYPDbkO-lQk4b5Q"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "8bctqWsEEnG0xbrZWD6E5NyB0VOUelUnKHPoOV0IYA-dDx4usuLm9ODVNdy1-OEyeS7vMjuQGYT7ZXkbKacilw"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -122,8 +122,8 @@
             "value": "block",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n2\",\"pendingId\":\"prp_1\",\"policyVersion\":5,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "8tiAazvjEj5VNmUuxsEJzzyvhAbYzy4Z80tr8ENPtLIzeD73KPBKuHAIYQTlnTsJjtYqbWpaYPDbkO-lQk4b5Q"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "8bctqWsEEnG0xbrZWD6E5NyB0VOUelUnKHPoOV0IYA-dDx4usuLm9ODVNdy1-OEyeS7vMjuQGYT7ZXkbKacilw"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -154,8 +154,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n1\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "r08D69KGLhR0wNVO7VIBdyBEGr6t2EgNKUjxYJzRRrg4bfE2RGfDTFRD19j3anbZK_dE44YzoDQZXoOw5zQCgQ"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "me4uJu6v06JO2oU6N_Pa1G2yoSJloaCot68PLMZjsysBBuVxWeW8siqEbihpEMfJzkMrXskUXO37hVxXrIPaLQ"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -191,8 +191,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n3\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "xpsAB5mzHt0eYlAXhqmlBdG4QT9dKrJT04qUhLaEMvq2YPJZ9eMph8qB9AUj58MejK-EMyUIoEiL2eAFHLi0yQ"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "JCAwRdn7qwK_1UKXPUAtpmPqXar65b4EWE9HJbrsXTh2IfXjOuafDwZioQXnVX-M_We86sG9EoZjxCRqRQPCDw"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -223,8 +223,8 @@
             "value": "block",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n4\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "M8lINgivNV9IdadtFtbseNgRcmW5JEJCUxfNROPAAkThzZTya3gstO5BFxvUFXDAsFeJhc0SKccK05BbYjFrhw"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "KObQRt3TU-qhWVeQcBDV-dO0Uc77zQaFbVyy7Nsz5Jq5vwI0EsI5AbzZJnY-eHBsS9mNsHn_Was4XniMMVj8uA"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -260,8 +260,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n5\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "PvYQqPOiYdqq8MPTXr2E-ree87uwspPNJ3j9XMm0b0G9CmwVBjBFBj1EpsYNDGD8aM1OhbpOCkheLPfpEZ8gWg"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "VEMaBiqydD8JDCtsnjeTdMZDjJ6EnuvyDiJoL7ecmpG1v6MReLoThuKUieDOmeWRdSYULQZN8gXWR-wog5U9nA"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -292,8 +292,8 @@
             "value": null,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"d39c10fe6848a888fdaee899d8f7403f371bf8c98cb3fe7438a8c7305323a78d\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n6\",\"pendingId\":\"prp_1\",\"policyVersion\":4,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "aqUVFi1rW7itIGjw0EfurOyn9FymeJH-E-y1wWokGt-gEWUohDLXLKL-c6LyXLYVfyAOGtJKVGpNdPcyQs7fnw"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "ib5t-IjKUlWJSQFUU0gKKwLpAjZqM-yUE3qD6C4a_WY1lbt6TQDuylEz1-v-ADsz5DB_I5v8EzNkLE5vxhRbhw"
             },
             "diff": "thing_setting */*/mail.send: not set -> not set (loosens)"
           },
@@ -324,8 +324,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n5\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "PvYQqPOiYdqq8MPTXr2E-ree87uwspPNJ3j9XMm0b0G9CmwVBjBFBj1EpsYNDGD8aM1OhbpOCkheLPfpEZ8gWg"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "VEMaBiqydD8JDCtsnjeTdMZDjJ6EnuvyDiJoL7ecmpG1v6MReLoThuKUieDOmeWRdSYULQZN8gXWR-wog5U9nA"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -356,8 +356,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n7\",\"pendingId\":\"prp_1\",\"policyVersion\":5,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "X_l9PWcyQTKS9ON1cjcEKLf2ABIpJEKhaOLqvheoJ8fPdp466TrBVH6wNZTrbQkF3YpZ4z4vL9qf4zE4lB03_A"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "9yBj3BHBSmiSM3E2nGGGQq2as3HUUE4SFE-15eQOPwM8lKR6GL1kbkN9BSnTYKAqYx8DIfH3EFAAj12SlbT_dA"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -393,8 +393,8 @@
             "value": "block",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n8\",\"pendingId\":\"prp_1\",\"policyVersion\":50,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "rNh5ypwL66ZAElSqDaViMpluUkCrf9RtzDSKSJFZjsdsocMJyIFDp2Ol1SqsXK1tJuIaMpTkqVA_9jCltPLUPw"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "-6Kk3pL-S7IF2cdWFkohAkLKYsSffy6_Nb3yNKdYiVeQNP6CA1xmT4elQ1c8_RCFiYdjEY5gjIv3UNdwBzLoDA"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -425,8 +425,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":1800000000,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n9\",\"pendingId\":\"prp_1\",\"policyVersion\":2,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "M69VPDUxY59IyibWpMOwBUB1453NrEg09lpqstiIhtezSudEOv7WWEio1fAtwdKpFA67OXmHCLxGWp4DDbnAcQ"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "3E9LVxvvN32jT5EnIXwN1OuChG8fHKQ2TMsm6S2OSdv7BcQJVae40svCZZ45I5lQpXR9coz5-UyrN6RVo9Fd_Q"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -457,8 +457,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n10\",\"pendingId\":\"prp_1\",\"policyVersion\":60,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "V9pIG8Ohy5jXSZ_VeLPksCS3Zw0yDZnbXQczr9zi0PtSIy4jnQ2iG_6rvffk82XplKmJ1rxlJuuFok63nmG1hA"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "5sHmsWby2zT_vvs-t1pB0FHfvS6H9IyAa2IpBeYkWTzr33uIx8_0VZ6FESGiEdyh_SCAOSL89_gkK6TnFmJGcA"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -489,8 +489,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":6,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n11\",\"pendingId\":\"prp_1\",\"policyVersion\":60,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "gwa0f9Sj6liVRBcb9jAKQW7nspA_IQkmss5dAsWA9xYB2-o8s9lp6KbYWaEOKQFcaTr4myOyirPI1NxSJc-5rg"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "zbTudxp4FKDOhh94eC_w4ZYSmFLZAlH1P-QoBSvXFV1l8qJTgiTZQB3QOr0P0GJ4Tp3NAGyD9yrhw23j5G3kDg"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -521,8 +521,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":1800172800,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n12\",\"pendingId\":\"prp_1\",\"policyVersion\":60,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "4qLYecViii3ItegVVtPLp2YczwKdDUIZRCD59obxDCUESie2tkSZ5sGXhsURrHJRrOmPCZyFgq6RgGFsUTeEXg"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "HjWFST4ZIcmdTCw0Azm9XBbG6X6y2c0IHUYP4OlOTl_ogxAm4KJ9n7R-7QvNcDprJ85-3WQuKBcZE1NcxS-qEA"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -560,8 +560,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":50,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n13\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "9NFMsfhKfXAKV2B3tE7IY9DOFRKeXoZW5oOJxjN1cknqdAGrwMpArRl9wILGLDmeaqusZrm3S7A3plDlqLZw6Q"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "DJ11Y-zNyDi4u6OJXQAaAAohheJGIZaUt3biK3ouqL80JYj1HJowBs2TI1LCdIRwoEqrTxMAs5AYgqi9JsPXQg"
             }
           },
           "verdict": "current",
@@ -593,8 +593,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":10,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060001,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n14\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "ZrQ9ZEuh8aw5mgW9K7eRVtjRyTBUslMfZKmWmAyuIr88NTzSqYATR1CXeSYLSS8FgNCej7DXqoXIndnpPXzsGA"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "_ufo8_da0lBSsFNTLWkxYnpqnfIy8AeDJEw44naL19dWF2hzu8ey3YZPDp9htxj0sZSw_wj5V-WBahZsokt19Q"
             }
           },
           "verdict": "current",
@@ -626,8 +626,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":50,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n13\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "9NFMsfhKfXAKV2B3tE7IY9DOFRKeXoZW5oOJxjN1cknqdAGrwMpArRl9wILGLDmeaqusZrm3S7A3plDlqLZw6Q"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "DJ11Y-zNyDi4u6OJXQAaAAohheJGIZaUt3biK3ouqL80JYj1HJowBs2TI1LCdIRwoEqrTxMAs5AYgqi9JsPXQg"
             }
           },
           "verdict": "old",
@@ -659,8 +659,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":10,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060001,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n14\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "ZrQ9ZEuh8aw5mgW9K7eRVtjRyTBUslMfZKmWmAyuIr88NTzSqYATR1CXeSYLSS8FgNCej7DXqoXIndnpPXzsGA"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "_ufo8_da0lBSsFNTLWkxYnpqnfIy8AeDJEw44naL19dWF2hzu8ey3YZPDp9htxj0sZSw_wj5V-WBahZsokt19Q"
             }
           },
           "verdict": "current",
@@ -692,8 +692,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":70,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060001,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n15\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "BHlo4x6h7WRbf21ieN7wbSMS1WGMp_BlBE58qEKbwtNP4fdP-czsyaddk_ihoEtcJtptIzczETMRNYmRphPHIg"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "lMJt1gmoYgBI0OnFUvjFiMJogI6N_OmuuJ_6r8_Pv0EvlsRPt65YXTbk8q0XB3ZYMjCVl1CU2XLjclC3BXW69g"
             }
           },
           "verdict": "old",
@@ -725,8 +725,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":5,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060002,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n16\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "5lGuDJEh_2RZgEc5Kjd170avTTZpx6JK2Rc9rgkznjbErZllM6peOg3pluQbWErOUKc0rtD0MCxArpMr47POcw"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "DC0gr88nOpUvAh8XMFaLFxoH-5JIeGgjGG8shgFY6xYGjPZiz_fZ-nMWeUdzS3oZPZRH-GKSxYU3m7jLwKhjLg"
             }
           },
           "verdict": "refused",
@@ -758,8 +758,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":5,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060002,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n17\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "HRZOZby2kfNFCaJmHJ3r7Il24foW3YI8efuz1h9he_Z5V4rD10RhzP3NRFhF-lMm9AeOmEPMpzhGb31Es7w6xA"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "GhZtyXVowPuTD9M2J8s_Sg-tC1kgrknToRmsIB53-a6rfW_D5MIdyr362pHukTgn0fsu7PyeI6seENREjm5YLA"
             }
           },
           "verdict": "refused",
@@ -791,8 +791,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":5,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000900001,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n18\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "e5N_pGqFAArGZkPJZgR4IxWEZTHbdh9AQMbm9LO3_oJAKu62yQZcN1uCu9pxXaM0FsR3L_qAAZVEVyVdlk2neg"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "RLOt6cTWRmerQMAjo7tHBnImFMCaAH6yZVEva7IvPX4hBF8884ZpfMbK66fE1FNcGToR5J-v06rxvithrKu0hw"
             }
           },
           "verdict": "refused",
@@ -824,8 +824,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":5,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1831536000000,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n19\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "5cCm0ZH7tAdsqGdRXZ3BBIV37-sMsvLhfIuNcJIN-IlSL_hR3xZcMQU-X3o_p-rv04G1q-ZX1YmcaPDcjDjkXg"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "aFHJhFYq3z6HqL-mFER2HurJwmfk6heVm8Kn-7IWQbIW1H4FIBSWlh5HS0bojKn_X56H6_Z-Lypr7Jo0SncY9Q"
             }
           },
           "verdict": "refused",
@@ -857,8 +857,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":5,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000900000,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n20\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "GHqtqSERVIWqa63nQK5qePWVn82oIW3Q0Geaa9JToUonlKRMDf3Uf3dzFkt20QGi6-M6DjPMFC2ubfY7sQbH1A"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "R3iOsbvhUEIaZnMI12bkDz9tpqRgrcFjhcZ2aLC1V4yn9MTBZCvnq0Bn6uaTyazMXZNhY3-sb9Ao5B0Pwu0Q2w"
             }
           },
           "verdict": "current",
@@ -895,8 +895,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":50,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"limit\",\"limit\":\"run\",\"nonce\":\"n21\",\"runId\":\"run_1\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "JNTaSBqd-D-i5XLK46R6JCLJqEBweWQkTQ2di_3_v9kEdoYUY3Kh1hNsbXAQ28uYg6baVUChvw4VWqgopFGpqA"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "E3s_mIOwcpix-1GqR0vJKbWNGIpC8DFhrEjEmU6wRo99rMHEJ6vxbZb-Sff-7ieXoYRVRsZEtPqsySshIOHiaw"
             }
           },
           "verdict": "current",
@@ -929,8 +929,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":50,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"limit\",\"limit\":\"run\",\"nonce\":\"n21\",\"runId\":\"run_1\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "JNTaSBqd-D-i5XLK46R6JCLJqEBweWQkTQ2di_3_v9kEdoYUY3Kh1hNsbXAQ28uYg6baVUChvw4VWqgopFGpqA"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "E3s_mIOwcpix-1GqR0vJKbWNGIpC8DFhrEjEmU6wRo99rMHEJ6vxbZb-Sff-7ieXoYRVRsZEtPqsySshIOHiaw"
             }
           },
           "verdict": "current",
@@ -963,8 +963,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":50,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"limit\",\"limit\":\"run\",\"nonce\":\"n21\",\"runId\":\"run_1\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "JNTaSBqd-D-i5XLK46R6JCLJqEBweWQkTQ2di_3_v9kEdoYUY3Kh1hNsbXAQ28uYg6baVUChvw4VWqgopFGpqA"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "E3s_mIOwcpix-1GqR0vJKbWNGIpC8DFhrEjEmU6wRo99rMHEJ6vxbZb-Sff-7ieXoYRVRsZEtPqsySshIOHiaw"
             }
           },
           "verdict": "refused",
@@ -997,8 +997,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":60,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1802678460000,\"kind\":\"limit\",\"limit\":\"run\",\"nonce\":\"n22\",\"runId\":\"run_1\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "B2x7OZzVuXhn_PQ_jOzxV0MOYUXhwlFWwFKgHsujOZyPdJcf6X9UNBlgi52oe4xewhmuupCKuaQ94mp3RisLQw"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "CaIy5ZeQiX-xy9vsGwPKcUobcQCl1eVLrQ5shX3pi76z0ptMlxCx_Jarbv8miqR6tXlhWfloXaqXNFzMlpKI7Q"
             }
           },
           "verdict": "current",
@@ -1036,8 +1036,8 @@
             },
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"8102d97620cb1f58636d1c61e03e236c88eec388d6971617b7f41de8b12113df\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"proposal\",\"nonce\":\"n23\",\"proposalId\":\"prp_a\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "CkVxzZDRSGcQ8q8dfymjoetr-sz2freDNhsPZ4WHuYNKwAPkiVulWpleaF7GvxxbmIHrpIzCg9WkZNNv59mo8Q"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "qI9gej_OZiZpEaCWDzSqurjYeu23CTAvPJ30Bouo07qcAcMjLCzBBlbRAqXHOKKcSHDn3fzRZHqvVAo0athMbg"
             },
             "diff": "a\nthing_setting skill:shared/notes: not set -> {\"digest\":\"a\",\"enabled\":true} (loosens)"
           },
@@ -1071,8 +1071,8 @@
             },
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"8102d97620cb1f58636d1c61e03e236c88eec388d6971617b7f41de8b12113df\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"proposal\",\"nonce\":\"n23\",\"proposalId\":\"prp_a\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "CkVxzZDRSGcQ8q8dfymjoetr-sz2freDNhsPZ4WHuYNKwAPkiVulWpleaF7GvxxbmIHrpIzCg9WkZNNv59mo8Q"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "qI9gej_OZiZpEaCWDzSqurjYeu23CTAvPJ30Bouo07qcAcMjLCzBBlbRAqXHOKKcSHDn3fzRZHqvVAo0athMbg"
             },
             "diff": "a\nthing_setting skill:shared/notes: not set -> {\"digest\":\"a\",\"enabled\":true} (loosens)"
           },
@@ -1106,8 +1106,8 @@
             },
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"5fce2783cb0f12696d3ce1136f87c26c3cab57ee5128dc01ba05aca0c5d75fc8\",\"epoch\":7,\"expiresAt\":1800000060001,\"kind\":\"proposal\",\"nonce\":\"n24\",\"proposalId\":\"prp_b\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "cEe7Sh8-A5YCcnrP7_-oAEF8DZFpvNLve-yx0lFUWCf2s2yJh9iPYXeWB-mOZQGSZEK7N2A7ICk3ehA9T3flBQ"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "C7Z511zKxRpSbLM64BNWrKU__tlEueXJGCVlJApcs7WJjFpGanDikBLZpdS1tYFEDv1yy20U5geoxhiE44dETA"
             },
             "diff": "b\nthing_setting skill:shared/notes: not set -> {\"digest\":\"b\",\"enabled\":true} (loosens)"
           },
@@ -1141,8 +1141,8 @@
             },
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"8102d97620cb1f58636d1c61e03e236c88eec388d6971617b7f41de8b12113df\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"proposal\",\"nonce\":\"n23\",\"proposalId\":\"prp_a\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "CkVxzZDRSGcQ8q8dfymjoetr-sz2freDNhsPZ4WHuYNKwAPkiVulWpleaF7GvxxbmIHrpIzCg9WkZNNv59mo8Q"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "qI9gej_OZiZpEaCWDzSqurjYeu23CTAvPJ30Bouo07qcAcMjLCzBBlbRAqXHOKKcSHDn3fzRZHqvVAo0athMbg"
             },
             "diff": "a\nthing_setting skill:shared/notes: not set -> {\"digest\":\"a\",\"enabled\":true} (loosens)"
           },
@@ -1173,8 +1173,8 @@
             "value": null,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"e4257fc5f538dcedd5bd0cbd26de33640c8f786c23675a110d61470d5be92dc9\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n25\",\"pendingId\":\"prp_1\",\"policyVersion\":8,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "bXivA7oUVtTFUlXB1vyOUzoAH-13R6xhJ7LDFYYRxNSfYNOKkyYe0h-SjCkOhsFA_xwIQS_eei6sLkO7qMtB4A"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "TjWFQCNCYw1iJChWZY9BAn7i3J9ZOVK0es_ESgvGyT8ZrbZEMc_HfaLhRib4OKZNGfuG45Ehag6Z2zhfTDmpDg"
             },
             "diff": "thing_setting skill:shared/notes: not set -> not set (loosens)"
           },
@@ -1208,8 +1208,8 @@
             },
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"5fce2783cb0f12696d3ce1136f87c26c3cab57ee5128dc01ba05aca0c5d75fc8\",\"epoch\":7,\"expiresAt\":1800000060001,\"kind\":\"proposal\",\"nonce\":\"n24\",\"proposalId\":\"prp_b\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "cEe7Sh8-A5YCcnrP7_-oAEF8DZFpvNLve-yx0lFUWCf2s2yJh9iPYXeWB-mOZQGSZEK7N2A7ICk3ehA9T3flBQ"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "C7Z511zKxRpSbLM64BNWrKU__tlEueXJGCVlJApcs7WJjFpGanDikBLZpdS1tYFEDv1yy20U5geoxhiE44dETA"
             },
             "diff": "b\nthing_setting skill:shared/notes: not set -> {\"digest\":\"b\",\"enabled\":true} (loosens)"
           },
@@ -1243,8 +1243,8 @@
             },
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"1a3aacbf1428a6099fb57dc73a219cca0c028a3a0ce4f89ec9963de4e28e1651\",\"epoch\":7,\"expiresAt\":1799827200000,\"kind\":\"proposal\",\"nonce\":\"n26\",\"proposalId\":\"prp_c\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "75ElQdcxzomoBDfkYGEOI-gcv7QtNRLxWT8npl_KKpBjmnpY4D7UkshygFLN1SO8-EPxB2OysavOt5uz7rQxRg"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "RFm_5aGVcgwOEGO6gcmdNY4B3d0yU_JLetGOTWZUwbfjjYJBOQv1MvMXuq9tivEc9BZn4Adwg38B_nfO3vYdDA"
             },
             "diff": "c\nthing_setting skill:shared/notes: not set -> {\"digest\":\"c\",\"enabled\":true} (loosens)"
           },
@@ -1278,8 +1278,8 @@
             },
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"345bcb09fb78e6b78d711542fa4e41bb22cfeffda4e0eea94b4a5f64215a072d\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"proposal\",\"nonce\":\"n27\",\"proposalId\":\"prp_d\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "YBkUyAlzIzFDXxei3K5qOR017Xnl3esUQh7x3ibI1tZl4x7CAYMq9pRMM0LQ9ym5XpMKK5IwjdMxjjl16Dg37w"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "KcB78mUQWMJJp4v3-Ex7H9cWyBgPBTqIjKFnMDBxUcLtnwZYQp8QeF_eioJ0zFejYsVRY43sOQjl4r1r2MsZoA"
             },
             "diff": "d\nthing_setting skill:shared/notes: not set -> {\"digest\":\"d\",\"enabled\":true} (loosens)"
           },
@@ -1310,8 +1310,8 @@
             "value": null,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"e4257fc5f538dcedd5bd0cbd26de33640c8f786c23675a110d61470d5be92dc9\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n28\",\"pendingId\":\"prp_1\",\"policyVersion\":8,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "sVEPX8c_8Orh3l6q0jSF4ZZWYT8yAOvYEMN3zhet4YWemvcOb2YIQA2XyJfHnQ7hZ-1Jn3Niu6pp08RsWODvEA"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "KQXqCixs3yho93pPlLcbMqE671GNOZeMvHJsQJQaRXteErpgQZbyCYwofKEgtCAtfxrABe1C50ggh0JgfSzx3Q"
             },
             "diff": "thing_setting skill:shared/notes: not set -> not set (loosens)"
           },
@@ -1347,8 +1347,8 @@
             "value": null,
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"8102d97620cb1f58636d1c61e03e236c88eec388d6971617b7f41de8b12113df\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"proposal\",\"nonce\":\"n29\",\"proposalId\":\"prp_a\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "uSSqrHCqMtT98PK8zWhLKHBi72id6bDD7wcik3_fm-dDVrHKaiqAb71Fp-eZ-IpyM1AMLIvKq0ZRheV1DSQThg"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "4aXxkrtgGRNTNgihOnQp8evw-d7lpTts_bsDVjVyXf6f-2iompRwhKApijME61tQNBBYBq3bcffwdATT_5_nzQ"
             },
             "diff": "a\nthing_setting skill:shared/notes: not set -> {\"digest\":\"a\",\"enabled\":true} (loosens)"
           },
@@ -1373,8 +1373,8 @@
             },
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"8102d97620cb1f58636d1c61e03e236c88eec388d6971617b7f41de8b12113df\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"proposal\",\"nonce\":\"n30\",\"proposalId\":\"prp_a\",\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "f1gO8gH7YAxs6dKqKBhCbyg5nwgM5rxZY6WJ_Kb-lje5647BfjJ13ap1GdPQfHtbxza808K1aBdNBPqXlpMNhA"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "qL65puNu83TTEeiOFYPp21JfhAbqTlWvOGjSJfYzuZuscftVgahJR2m7B7-_l9q-E5r0YxGc5LxHYxmAB1oWQQ"
             },
             "diff": "a\nthing_setting skill:shared/notes: not set -> {\"digest\":\"a\",\"enabled\":true} (loosens)"
           },
@@ -1401,8 +1401,8 @@
             "value": ["work"],
             "signed": {
               "body": "{\"actionId\":\"act_1\",\"decision\":\"never\",\"deviceId\":\"dev_01JZ0000000000000000000000\",\"digest\":\"184ccdf2a11834d2b17d831857fbb7a6d5eb7c56fb5627ca292f1bb68eb59ae1\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"approval\",\"nonce\":\"n31\",\"policyVersion\":0,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "Qqqdwd7kIwqdlbU0iPyW34jlfN3mc2-hVnovR3EzpX00upfSxWDt7G7t5XT7XFnfNwS8jOU37Vz3ELTZT3Fl0Q"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "fTkyG9-lC-tk_buUwirbuu8PwRc-vUWZodb9oNZIqpvAxzuGx3vDXprIk7Yy7r_f6_7ZXFWaNDkJshHdEEAOqQ"
             },
             "diff": "A new bot: ada\nbot_permission ada.spaces: not set -> [\"work\"]",
             "action": {
@@ -1435,8 +1435,8 @@
             "value": ["work"],
             "signed": {
               "body": "{\"actionId\":\"act_1\",\"decision\":\"once\",\"deviceId\":\"dev_01JZ0000000000000000000000\",\"digest\":\"dd6d99de95d8bf35de3e8192fc82cfbbd22a5b01b84dd12c93b076f97668736d\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"approval\",\"nonce\":\"n32\",\"policyVersion\":0,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "FQvT7xwVaI0qdk-brRejBfETkWx8Xvk4eOAgfM9lDZ_4mA5iBnz6aj0sp2N2sX6EIsG_JSO4dJYfWElq5bIOiw"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "s9o3HgYMtoX59AbNl-nonTgvL6kRLAYbTs0HvnD-sgQPeGdoIsI9lmQQ716Lf0cy0yBPGYvjZX8xsqOXNydspw"
             },
             "diff": "A new bot: ada\nbot_permission ada.spaces: not set -> [\"work\"]",
             "action": {
@@ -1469,8 +1469,8 @@
             "value": ["work"],
             "signed": {
               "body": "{\"actionId\":\"act_1\",\"decision\":\"once\",\"deviceId\":\"dev_01JZ0000000000000000000000\",\"digest\":\"184ccdf2a11834d2b17d831857fbb7a6d5eb7c56fb5627ca292f1bb68eb59ae1\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"approval\",\"nonce\":\"n33\",\"policyVersion\":0,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "10aVDVflxGUtIUi49wewVBt8Bb_AP9yRh-MiHN4XF2agc0nOGGm0lgbNqSRM0oqcWkPnYQjxVpZCxR4rviX2xQ"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "ZQKFyy8BDRDOPc228hPvAYKnG464MW5IFDaqwT3bSyHRX7GF943pMxBgvRkQYWlVKq1Ulkfh3yBdOoOzgu4mdg"
             },
             "diff": "A new bot: ada\nbot_permission ada.spaces: not set -> [\"work\"] ",
             "action": {
@@ -1503,8 +1503,8 @@
             "value": ["work"],
             "signed": {
               "body": "{\"actionId\":\"act_1\",\"decision\":\"once\",\"deviceId\":\"dev_01JZ0000000000000000000000\",\"digest\":\"184ccdf2a11834d2b17d831857fbb7a6d5eb7c56fb5627ca292f1bb68eb59ae1\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"approval\",\"nonce\":\"n34\",\"policyVersion\":0,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "ntPLy2u6434Ru6PZqzhzmPmNh5QnHuUx_0gI2f-948c_w16Dyl5klVddDGmhFUvlLZOfPv4y1W9sJB1AE_jEMw"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "1CC3-SOxSoRZ-BIBgHB0gJhILHm2i8TWqoxquWQrak9Jyr1f_cPiRo48mPurK-7UsmZbJDCztoXFUTmXxp4A_A"
             },
             "diff": "A new bot: ada\nbot_permission ada.spaces: not set -> [\"work\"]",
             "action": {
@@ -1537,8 +1537,8 @@
             "value": ["work"],
             "signed": {
               "body": "{\"actionId\":\"act_1\",\"decision\":\"once\",\"deviceId\":\"dev_01JZ0000000000000000000000\",\"digest\":\"184ccdf2a11834d2b17d831857fbb7a6d5eb7c56fb5627ca292f1bb68eb59ae1\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"approval\",\"nonce\":\"n35\",\"policyVersion\":0,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "ILdsN6pYFTgR3x_3yiJzKsUoFs8yBJal1mhlFhlRvBXCdLwUQnyTJDELNIkuO7WbqjkUSzQjjD7HokaOdHeQVg"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "AgYr5pi9nETaLoB0OIKT8eK9x2zOxA-bnQoPzMZx9RvgHFlabJNwnygwvXvnVHy_YpeZitELSJNRE4fL4mDGTQ"
             },
             "diff": "A new bot: ada\nbot_permission ada.spaces: not set -> [\"work\"]",
             "action": {
@@ -1585,8 +1585,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000001\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n36\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "iEUF9MvQjRDopKlUtXpDufMButhx8-ulfnvoS-5PAqQ",
-              "signature": "to0s5ivoLagEbPlFU6D-VOr4all_FWPkO8P-BkmVk5SOxVMLQrrcnmg_x4uQUCFjdvlVPh9FR-xjrMQsgRnXXw"
+              "keyId": "6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU",
+              "signature": "CMzbLjwpq0w3dQV1EYLJr7JQhz0o3mNC3Ysi1q12BCK0By-LC4nv3fZW7PaBPkiGtefoUuyWToKC5dRRnJ7KUg"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -1612,7 +1612,7 @@
         {
           "method": "system.key_retired",
           "params": {
-            "keyId": "iEUF9MvQjRDopKlUtXpDufMButhx8-ulfnvoS-5PAqQ"
+            "keyId": "6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU"
           },
           "known": {
             "remembers": true,
@@ -1629,7 +1629,7 @@
             ],
             "grants": [],
             "devices": [],
-            "keys": ["iEUF9MvQjRDopKlUtXpDufMButhx8-ulfnvoS-5PAqQ"]
+            "keys": ["6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU"]
           }
         },
         {
@@ -1640,8 +1640,8 @@
             "value": "block",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000001\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n37\",\"pendingId\":\"prp_1\",\"policyVersion\":2,\"v\":1}",
-              "keyId": "iEUF9MvQjRDopKlUtXpDufMButhx8-ulfnvoS-5PAqQ",
-              "signature": "CqIJ4H1zLenUGs5Ljcr1nOD6KZKB2mbfHz2-IPa-0pXq8X5Hf6SrN8YRouGQp_UBVNqoF98-LaWXhP6_vLZFoQ"
+              "keyId": "6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU",
+              "signature": "p9jcmTDCF_7pSh7AdGZHjXmSjYfE234V62fK1OSmlropUwVjl7yCt8hl3X1QVNCroYEqzZAS5pSjVRMTQ4TRaw"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -1661,7 +1661,7 @@
             ],
             "grants": [],
             "devices": [],
-            "keys": ["iEUF9MvQjRDopKlUtXpDufMButhx8-ulfnvoS-5PAqQ"]
+            "keys": ["6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU"]
           }
         },
         {
@@ -1672,8 +1672,8 @@
             "value": "block",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n38\",\"pendingId\":\"prp_1\",\"policyVersion\":2,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "6U1EUn0UmsinU9bHJSZ6_bU5fODSfbDKzLau1Hkj3lx6a1qsmgwz6iD1-I5Tw57RWkYn16AzHlN1KTUXphwd0g"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "iePba_PTlTBObDciOtOgZS4MldsLNwsZIRL4szROpayMw5dWXdLPm6_n40EezhU-mABWu-6mGUnBCPQAkidOKA"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -1693,7 +1693,7 @@
             ],
             "grants": [],
             "devices": [],
-            "keys": ["iEUF9MvQjRDopKlUtXpDufMButhx8-ulfnvoS-5PAqQ"]
+            "keys": ["6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU"]
           }
         }
       ]
@@ -1705,7 +1705,7 @@
           "method": "system.device_revoked",
           "params": {
             "deviceId": "dev_01JZ0000000000000000000001",
-            "keyIds": ["iEUF9MvQjRDopKlUtXpDufMButhx8-ulfnvoS-5PAqQ"]
+            "keyIds": ["6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU"]
           },
           "known": {
             "remembers": true,
@@ -1713,7 +1713,7 @@
             "rules": [],
             "grants": [],
             "devices": ["dev_01JZ0000000000000000000001"],
-            "keys": ["iEUF9MvQjRDopKlUtXpDufMButhx8-ulfnvoS-5PAqQ"]
+            "keys": ["6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU"]
           }
         },
         {
@@ -1724,8 +1724,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000001\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n39\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "iEUF9MvQjRDopKlUtXpDufMButhx8-ulfnvoS-5PAqQ",
-              "signature": "U6R_2bT1fYKJBTESqWF1rQZBCC24YxY6K6K054p2_c_P1UPiq7kE0QJVvHwMfQoE2wmcn7Ml2l_Tr33Gi7HGEA"
+              "keyId": "6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU",
+              "signature": "ik5zQUaRuTMeOUN8qUP4PyXkZS4zpvM4W0vt7ANaDYX-NY-0eMLHSS4-mvY-TEmzZ9FZ-tx25FUZ-URfz1zkDw"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -1736,7 +1736,7 @@
             "rules": [],
             "grants": [],
             "devices": ["dev_01JZ0000000000000000000001"],
-            "keys": ["iEUF9MvQjRDopKlUtXpDufMButhx8-ulfnvoS-5PAqQ"]
+            "keys": ["6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU"]
           }
         }
       ]
@@ -1752,8 +1752,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000009\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n40\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "wM00PmVKesPnivOkIYLldhZLXOEsoya7YjUtlu6RI6Q",
-              "signature": "B4ott_3fastW8q3o3PeWs13xBend6aszs2cS4vp8ZcC531Uzgr4HfGvCH9v_GEZPWN2zX0cQ9IFIvAbPgqRaqw"
+              "keyId": "lShPuNuLfkY9CupiB6PvLjsvqgpfyBtuQVrRYYJwH78",
+              "signature": "BSApMr7xLxasKh3NYowtSiw8Yzp-8c73ZfoDAyX0bOxsnZzg814KGgaYanuxc3TyPCAKNAyvTo4Ni2xsbBA95A"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -1775,8 +1775,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000001\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n41\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "fKXStml6aKGoExp0PtDvk4QBHM_BTvPSLLYg6lqaEcqiZ_rBqFsO54YrO7yhAItjdz7CqGfNpkgjjgts_PPWTw"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "keBhDZu1WdEAMpdCyyTT2s5QeKRrtaZXGa1npROcdpJgLSZFV8pj1kSZLCGPUO7feBoIH8nL71setOKjvCcK8w"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -1798,8 +1798,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n42\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "gFMdg_qF5Sie0oCOU7K-tnCTpQjP7VilzHr7htTi2rCH6yFq71mvI8ajpQW-OrYDAI6fnOynCWfvFY7YCRoNjg"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "jEiO4HoodaCvFkUnPTpldz2rKD4hLZqyShZ07LpA6eHepzVMwfWgk2SsSFQMrgrW99l44qrj8P8x_7TcfTtGFw"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -1821,8 +1821,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n43\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "1MsovPR2fWgeruyojy27NG-9TAaX1yvXvyHyTOr2n2iKQO79cyDcUX4-nr5J__HdzlokEAJNxivPUm7NdbLRqA"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "XRHxgkS10hSuB1N9s2JEeenkuctmXr3z7Asdy9Ht_zUqi8zqwwCzvMjBIKgZ9NvI10nV1LXcOHsr0tDYFQ-lLQ"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -1844,8 +1844,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n44\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "xE1EKmpA26ei4eqE4vfgXrFnIGMAe1c4Hi-abFD3fNwEFzmBSvb9we86GJdAxAVUg-CNBP1J-O0akNi07ofGtQ"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "VuZVvvC4PgkwYY-W5Ze087TxCvclHzRhU_Ic2hyFQX3Nnh_xqqYH3ghPVixxBhmLB1JuVsAXwBkuifZ2raz-RQ"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -1867,8 +1867,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"74e589169efb9f4ba9d3f04e07406f44e236b1b2dee375b49d29803576acb33b\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n45\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "QSC7mjHY4oE4KmBGOeBgvx3nkNOLWLJHyU6HSsyFl4Lm2HL5qVvhII-uGGfxqlvI6A_5QOWnkaJGEag3BI6EzQ"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "dASgSw4ItUAs8B2i6su_EJ_wx3tDw_2fnuGJawVEOmbQr1nW4yYWgurk-cQGPpZ9FvRjgYTqW8d6xXvgaOe9uA"
             },
             "diff": "limit day: not set -> \"allow\" (loosens)"
           },
@@ -1890,8 +1890,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"14492097d7a2548dcc6f7a0965aaa1772a0f94c2214d4f258108164bfe382fc3\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n46\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "nRNqpyMNJdl3rD3eonvU3pr8xL6b3_aj0iw3yvBU42ylrwnuDw4b1s7wrk9FGZ06YPSu9_wb6iz0XL3hvxQN_A"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "CKXQ_ddeap_cUy0vyKRllDtIUjhAiZd-gM_MhwbUjel3Fpn3JlsByMAIAZ41umjXxf2Crh0vvLu_IGjg9Yku9A"
             },
             "diff": "a line\nthing_setting b: not set -> \"allow\" (loosens)"
           },
@@ -1927,8 +1927,8 @@
             "value": "block",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n47\",\"pendingId\":\"prp_1\",\"policyVersion\":5,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "9A6MjVDz0PdJthH-i_nPuysOJ-TNsAvPslQfWWYLZAdVvXuUga2MEG-nWXNVZlzN6xlZ1o9Ii0L8bgWJdyrndw"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "-GuANo5lJ4uHgjohrGetaSaNelyySEoS5yVdAniu5U1d0PVtB7ckwDVSWduGPwjJxK1Ip2x8u3lecujt8jfuyA"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -1959,8 +1959,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n48\",\"pendingId\":\"prp_1\",\"policyVersion\":1048582,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "wKlbsVpyV4CR6EKQfBABY1S05E6YYiyuaImD-WyG4qH793b8vavEp66mcoIU7ZlSjHlbMqienUHWKB_nb1zaCA"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "VtXxVBO5Lfr-eWZyPtwh_1DZaPb5zL16hALzvB-GHwP8BpypSrqoykLDz5CFCusg3smCM24-N8-T6lOD8f17PQ"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -1991,8 +1991,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n49\",\"pendingId\":\"prp_1\",\"policyVersion\":1099511627776,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "MsTsESYJ8IYnnWe0k-ppLXzTBc-YgfuoviuqlqI5QbbEMQv5P-kSmGRLxCDAs7skCaRNhYMxduKLs-AIRUDSaA"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "n9Oee0kkakuLRYJyW7ZdFxr6BfvxCtvXsSJF2XrnN96GRFk6H8PwG57GW8b_LlFPv-khYXLVFj2EgZmLc7cT7A"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -2023,8 +2023,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n50\",\"pendingId\":\"prp_1\",\"policyVersion\":9007199254740990,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "FxPq0zUtscC6I6jst6IlxciUukBHZCPApoq7Z6D9nDaBqJ0xK4AzQnkUjuSqgOqfU57ByTJWw20ONKcnYBG5yQ"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "lExwtmlrKZhpk6UX5UZC9lIV_HuxHqdOEwAeD_H-jyQA4vqvDx6LZsuQuFL2XJnmDoXxCdC1-cEbM5hjV4lmTQ"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -2055,8 +2055,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n51\",\"pendingId\":\"prp_1\",\"policyVersion\":1048581,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "gQY7vM8KL_LTmGKw9aJ7XL1WdShEEjW01Xto37fcuW3bzN3nbqztH1qM37iry7UsMTFheKUDbaovHEYDIC8n6g"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "SKzMcGhCjl733a0PG00_E_bg0cLIBRTuiZkdGON540OMybp1bZOixJR-dFAaeiMvvWmh1uEP11NuZgg0zG58CQ"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -2092,8 +2092,8 @@
             "value": false,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n52\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "RbrknFInvsPRcIfUA9I2rJ2kr_LnsLesjS-t7OqLLx2rfd9hXFYyKxnMlgFLM3cj4GDVsH03ejrF5FLW5jQWgg"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "OEp_Vku93mfDav_UUSdApTSqIqrfQANkLWDyGX28cqOe-KEoJghBdMR6pzHtslQOLpnY3z47XEiYXNO3GDdALg"
             },
             "diff": "thing_setting local_only.work: not set -> false (loosens)"
           },
@@ -2176,8 +2176,8 @@
             "value": false,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n52\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "RbrknFInvsPRcIfUA9I2rJ2kr_LnsLesjS-t7OqLLx2rfd9hXFYyKxnMlgFLM3cj4GDVsH03ejrF5FLW5jQWgg"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "OEp_Vku93mfDav_UUSdApTSqIqrfQANkLWDyGX28cqOe-KEoJghBdMR6pzHtslQOLpnY3z47XEiYXNO3GDdALg"
             },
             "diff": "thing_setting local_only.work: not set -> false (loosens)"
           },
@@ -2209,8 +2209,8 @@
             "value": null,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"6fb2ee18fd50c1d18ab219e282b3493ace2451f2b721ad672957c4bf82598223\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n53\",\"pendingId\":\"prp_1\",\"policyVersion\":4,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "b1WB_ZQ-Hh0J6qq9ThajYnP10JxwbBQ6FbbgEP0T0RjTQjNKx4fN-RGJNw9ccvjqDARE5wDZDq5gk1G4DhsV9Q"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "WWzIxA56V07uAEsfJB0Ph12oVtHwTZYgYGl5ii6ca_lBWPLqGw2pjyE9GAH0hD9pS6rQLJfxepwn2XaogfrQog"
             },
             "diff": "thing_setting local_only.work: not set -> not set (loosens)"
           },
@@ -2302,8 +2302,8 @@
             "value": false,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"7a0a9d17f886d000150f2306b607a6dc5f18c60c1ea70bcd87b1c4df7acc67fe\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n54\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "qbBJSLZF1z3fkhlydlQ4VCQVYzYhqDPvevbNHTKvysE1_fB4YAHKC-PvZsD4QnIvY1BWxOsfO-rgJFHti7SPAA"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "yJ53cXhprK-Yb_41k4LiTkSANJQ8ItpTPfropLZCJdoaa5Q-abhEJwzKUrnWFvbzJ4nq6J9lKgheWvKHXJ9kRQ"
             },
             "diff": "thing_setting local_only.home: not set -> false (loosens)"
           },
@@ -2343,8 +2343,8 @@
             "value": false,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n55\",\"pendingId\":\"prp_1\",\"policyVersion\":4,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "KW0_Qw7fQMf40lQKIVl7OyRvYzGpZ1KRDltHHCTQXGUahmChkDg_Rp2PBLMBhDVXEFOTFVofpecQ5ul1dfr4Uw"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "cS5U32Kdp5FdiRz4A-ePrvulU6lxX6GMWy15Gn3yWGkz-JHqg_YqBK8hz5b4um68mWJs2H1C0ksCu5RVqXGyGg"
             },
             "diff": "thing_setting local_only.work: not set -> false (loosens)"
           },
@@ -2384,8 +2384,8 @@
             "value": false,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n56\",\"pendingId\":\"prp_1\",\"policyVersion\":5,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "JQUea2NwPaFy-DkHgVBHbIdwUhy7YRNYKeGGKFB9dSEueqiDi3xuP27yvlBNQQqm2kploiVs2WA0Y_yZdyE8eQ"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "byBfHPK9aWm1bvXz6y7dwcafmcfQSU_68nBpsPLgL0FLFJDGqBWlfksdBSQh5rTNblBl0o3t_7Cs1mUPslBLaw"
             },
             "diff": "thing_setting local_only.work: not set -> false (loosens)"
           },
@@ -2429,8 +2429,8 @@
             "value": "ask",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"c6fd0dd1548b0f0b8e02fb2c3c23a0f4e40e1e34bda1f7084908ff89d0ca3f7c\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n57\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "iohyUMZd7cxbdhMAK9AfyTUAFFPPUJ3gXmb-Te8HlZmUTkJw9UZ9GJw187QS_zaNOXCxo6WFyC5N2_c6gcyX0w"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "y25bvy5K6KgE1Kdh-AJuiUHMd2EhK_znXlNEpGzC070ygGF1HkUxoBWnVhTQt5CXnksAjcRJVItBHduReQLjuA"
             },
             "diff": "bot_permission ada.mode: not set -> \"ask\" (loosens)"
           },
@@ -2461,8 +2461,8 @@
             "value": ["work"],
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"169d2a6c0cb3b753418815eace7c7ebf96ab50af5fe694864bfee3a34de5834c\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n58\",\"pendingId\":\"prp_1\",\"policyVersion\":2,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "JeIO76ZaeUyavuM_P-I7XhvNCAdbi9T-VTs-_yh5ZgRjHCmsd6YtNvTK5yFpAzna6-V8yOIKjb2ku9buzJJICQ"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "xr_beaYF6dTwpGicmRMqhOOhfUYHT2gNuuDKqeSZatqYJRLi2vPIqYXBzrvtZJwN8xYWNT_WSgdxw4dDASdwPw"
             },
             "diff": "bot_permission ada.spaces: not set -> [\"work\"] (loosens)"
           },
@@ -2501,8 +2501,8 @@
             "value": "ask",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"ec83855fce79ef51e649952c34088f2f72f3bbd13d6b161d7ff0af92b161337c\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n59\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "eh2Zsa9JXHR-hqjOt90N_l0cwihIUcqlZaCyCRHOpJBMS0QoexgK9SDomU13TpqbHfPTsWklXL0bZud2ViWrxw"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "GN8JdvDk_Q3CfuKpVEQKBE1zRR76zhd4ucqf1rCClHMCKdUtmf5VGTnCD8SkxCKTgPI8k3J9uTpE1CwKvTNBzw"
             },
             "diff": "bot_permission adam.mode: not set -> \"ask\" (loosens)"
           },
@@ -2592,8 +2592,8 @@
             "value": "ask",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"c6fd0dd1548b0f0b8e02fb2c3c23a0f4e40e1e34bda1f7084908ff89d0ca3f7c\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n57\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "iohyUMZd7cxbdhMAK9AfyTUAFFPPUJ3gXmb-Te8HlZmUTkJw9UZ9GJw187QS_zaNOXCxo6WFyC5N2_c6gcyX0w"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "y25bvy5K6KgE1Kdh-AJuiUHMd2EhK_znXlNEpGzC070ygGF1HkUxoBWnVhTQt5CXnksAjcRJVItBHduReQLjuA"
             },
             "diff": "bot_permission ada.mode: not set -> \"ask\" (loosens)"
           },
@@ -2642,8 +2642,8 @@
             "value": ["work"],
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"169d2a6c0cb3b753418815eace7c7ebf96ab50af5fe694864bfee3a34de5834c\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n58\",\"pendingId\":\"prp_1\",\"policyVersion\":2,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "JeIO76ZaeUyavuM_P-I7XhvNCAdbi9T-VTs-_yh5ZgRjHCmsd6YtNvTK5yFpAzna6-V8yOIKjb2ku9buzJJICQ"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "xr_beaYF6dTwpGicmRMqhOOhfUYHT2gNuuDKqeSZatqYJRLi2vPIqYXBzrvtZJwN8xYWNT_WSgdxw4dDASdwPw"
             },
             "diff": "bot_permission ada.spaces: not set -> [\"work\"] (loosens)"
           },
@@ -2692,8 +2692,8 @@
             "value": "ask",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"ec83855fce79ef51e649952c34088f2f72f3bbd13d6b161d7ff0af92b161337c\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n59\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "eh2Zsa9JXHR-hqjOt90N_l0cwihIUcqlZaCyCRHOpJBMS0QoexgK9SDomU13TpqbHfPTsWklXL0bZud2ViWrxw"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "GN8JdvDk_Q3CfuKpVEQKBE1zRR76zhd4ucqf1rCClHMCKdUtmf5VGTnCD8SkxCKTgPI8k3J9uTpE1CwKvTNBzw"
             },
             "diff": "bot_permission adam.mode: not set -> \"ask\" (loosens)"
           },
@@ -2742,8 +2742,8 @@
             "value": ["work"],
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"169d2a6c0cb3b753418815eace7c7ebf96ab50af5fe694864bfee3a34de5834c\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n60\",\"pendingId\":\"prp_1\",\"policyVersion\":4,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "NmngSbblX__64iMQGU-6181-T-2nacnn-e-JdD2eTy1hj_Sn43j_BvZ9wnaN_NPg6oMkDyKEGoPOqRAxM4SLfg"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "fM_vBTE10hkUh_MvPe8piMmtBVoaINtqecxRKQF7kfdt_l_nTS05jeCxZrinr9u_YWvjfD-fV3BV9oRaJveGAQ"
             },
             "diff": "bot_permission ada.spaces: not set -> [\"work\"] (loosens)"
           },
@@ -2838,8 +2838,8 @@
             "value": {
               "tool": "mail",
               "operation": "send",
-              "subject": "{\"handle\":\"a@b.example\"}",
-              "bot": "ada"
+              "bot": "ada",
+              "subjectSha256": "a5006e0d42c09734a60010146409c2430e215287ba162d4f87212b833c899958"
             }
           },
           "verdict": "current",
@@ -2852,8 +2852,8 @@
                 "value": {
                   "tool": "mail",
                   "operation": "send",
-                  "subject": "{\"handle\":\"a@b.example\"}",
-                  "bot": "ada"
+                  "bot": "ada",
+                  "subjectSha256": "a5006e0d42c09734a60010146409c2430e215287ba162d4f87212b833c899958"
                 }
               },
               {
@@ -2875,8 +2875,8 @@
             "value": {
               "tool": "mail",
               "operation": "send",
-              "subject": "{\"handle\":\"a@b.example\"}",
-              "bot": "ada"
+              "bot": "ada",
+              "subjectSha256": "a5006e0d42c09734a60010146409c2430e215287ba162d4f87212b833c899958"
             }
           },
           "verdict": "current",
@@ -2889,8 +2889,8 @@
                 "value": {
                   "tool": "mail",
                   "operation": "send",
-                  "subject": "{\"handle\":\"a@b.example\"}",
-                  "bot": "ada"
+                  "bot": "ada",
+                  "subjectSha256": "a5006e0d42c09734a60010146409c2430e215287ba162d4f87212b833c899958"
                 }
               },
               {
@@ -2912,8 +2912,8 @@
             "value": null,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"bf0097301fd8aee9880b859191d3c563664e79b85cf601bbff7679aaf48a2c93\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n61\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "oOfmB7jbeA-w1vCACZqFKIjNudvd1UwpwBtN1qPXJTL3akUbsnSmwLJvpuHIlGHABW8S_LqkLehJ2HcP2tw2iQ"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "s_pnP_DTVzRvA3IZC0OjMFK4kOOVuwmyIzhBmLNal5PIO-vn8xwwu6dClkxXdAFVHYHvwGqhkweXE3oBSsko_g"
             },
             "diff": "No longer \"Never\": ada may ask again for mail.send to {\"handle\":\"a@b.example\"} (loosens)!"
           },
@@ -2927,8 +2927,8 @@
                 "value": {
                   "tool": "mail",
                   "operation": "send",
-                  "subject": "{\"handle\":\"a@b.example\"}",
-                  "bot": "ada"
+                  "bot": "ada",
+                  "subjectSha256": "a5006e0d42c09734a60010146409c2430e215287ba162d4f87212b833c899958"
                 }
               },
               {
@@ -2950,8 +2950,8 @@
             "value": true,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"032120b65cca752db45f5ec84b14dfe159cc33da75b02655924b84631f0b4c21\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n62\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "J-jUYHXnoWSnEK60ZCdQ7z3oATiH8Up-6DCrICQcAjEANSeqqNwnjrhBHd35T6kOzgNh2d_meBwgZt9p989iKw"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "UkYSscw6uIiZf0N6_UEv2CFH6XXM5oqCxYfmJIsBjAqXxTXcBbdU46Xz7PRVUWXBhM43Dnf9-3Hf7uh0Cay-LA"
             },
             "diff": "No longer \"Never\": ada may ask again for mail.send to {\"handle\":\"a@b.example\"} (loosens)"
           },
@@ -2965,8 +2965,8 @@
                 "value": {
                   "tool": "mail",
                   "operation": "send",
-                  "subject": "{\"handle\":\"a@b.example\"}",
-                  "bot": "ada"
+                  "bot": "ada",
+                  "subjectSha256": "a5006e0d42c09734a60010146409c2430e215287ba162d4f87212b833c899958"
                 }
               },
               {
@@ -2988,8 +2988,8 @@
             "value": null,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"032120b65cca752db45f5ec84b14dfe159cc33da75b02655924b84631f0b4c21\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n63\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "ME_wzOoViCCRH_ORJySKRrSgxkJFB5BEDrGQke_3MHcY0TBTwVVQyIX5_-M7mrtviY9D4Lj26fWreEEaxnUgzA"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "cQ1JPaPHIPRn13164pZJf7Zx6NgggBGDTprH2VhJZeLBLLy4jEoRBxaBNB9nq7-5w5HbtudW4UkBvBwlUTKwiw"
             },
             "diff": "No longer \"Never\": ada may ask again for mail.send to {\"handle\":\"a@b.example\"} (loosens)"
           },
@@ -3017,8 +3017,8 @@
             "value": {
               "tool": "mail",
               "operation": "send",
-              "subject": "{\"handle\":\"a@b.example\"}",
-              "bot": "ada"
+              "bot": "ada",
+              "subjectSha256": "1c329203f94318966bf6d6f0d864efff04cc53772fed8a5fe83d1bcb1e74f9c3"
             }
           },
           "verdict": "current",
@@ -3031,8 +3031,8 @@
                 "value": {
                   "tool": "mail",
                   "operation": "send",
-                  "subject": "{\"handle\":\"a@b.example\"}",
-                  "bot": "ada"
+                  "bot": "ada",
+                  "subjectSha256": "1c329203f94318966bf6d6f0d864efff04cc53772fed8a5fe83d1bcb1e74f9c3"
                 }
               },
               {
@@ -3054,8 +3054,8 @@
             "value": null,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"032120b65cca752db45f5ec84b14dfe159cc33da75b02655924b84631f0b4c21\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n64\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "oeSwJKY66rYZ0F4FQwSfl8qR1jwXy_8-7BybRpXkVxnXLAr7ytoNt4q1TLLaZ-8_R3sQUhmbkJrOn4Moe4u9qA"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "uAdgXZ1BIz2LG02-DvWhTflASZNJCsa4T15hpjPDAY-hwoByHcpFfdNroD2NGEBhJzywF90f5Akwr8spAathUw"
             },
             "diff": "No longer \"Never\": ada may ask again for mail.send to {\"handle\":\"a@b.example\"} (loosens)"
           },
@@ -3069,8 +3069,8 @@
                 "value": {
                   "tool": "mail",
                   "operation": "send",
-                  "subject": "{\"handle\":\"a@b.example\"}",
-                  "bot": "ada"
+                  "bot": "ada",
+                  "subjectSha256": "1c329203f94318966bf6d6f0d864efff04cc53772fed8a5fe83d1bcb1e74f9c3"
                 }
               },
               {
@@ -3092,10 +3092,151 @@
             "value": null,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"032120b65cca752db45f5ec84b14dfe159cc33da75b02655924b84631f0b4c21\",\"epoch\":7,\"expiresAt\":1800000180000,\"kind\":\"policy\",\"nonce\":\"n65\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "pLc81rEEgF3NjoUyujPwmvapWKjCOIGisYewlA-LelA",
-              "signature": "f2qdfAyfM9MAqMzFBfL3j268wLQPvtErQVpQSRDJKZ_aJOqk_X5260X8DGXGScvoa6SXCVoWtqP-YZnhSPHSsg"
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "rZURStsWDeeS-mTj5xj6vG8aRobI3Md3N806WhqxDkpiNfDtKC71qAjnCdyp1o5aJTW_URCI0Y585PER3TfA4Q"
             },
             "diff": "No longer \"Never\": ada may ask again for mail.send to {\"handle\":\"a@b.example\"} (loosens)"
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [
+              {
+                "kind": "folder",
+                "key": "fld_1"
+              }
+            ],
+            "rules": [],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_closed",
+          "params": {
+            "kind": "denial",
+            "key": "act_4",
+            "value": {
+              "tool": "mail",
+              "operation": "send",
+              "bot": "ada",
+              "subjectSha256": "3725c789d3c561f45af15a06583562eca44d7f2f1698883e0266df1af35ec49d"
+            }
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [
+              {
+                "kind": "denial",
+                "key": "act_4",
+                "value": {
+                  "tool": "mail",
+                  "operation": "send",
+                  "bot": "ada",
+                  "subjectSha256": "3725c789d3c561f45af15a06583562eca44d7f2f1698883e0266df1af35ec49d"
+                }
+              },
+              {
+                "kind": "folder",
+                "key": "fld_1"
+              }
+            ],
+            "rules": [],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "denial",
+            "key": "act_4",
+            "value": null,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"52cff95daebb57691d2b03fd275f121e196d9b57e67f1525c092de4898b4db26\",\"epoch\":7,\"expiresAt\":1800000180000,\"kind\":\"policy\",\"nonce\":\"n66\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "x9TWIyp9FmhG1IeUiX5e7u0hAGLChgCpEvmAjGJt9R6tHkyretAQCgqlIVFxvHmz3xMgJVUi9h7APNSBfMXFiw"
+            },
+            "diff": "No longer \"Never\": ada may ask again for mail.send to {\"handle\":\"b@b.example\"} (loosens)"
+          },
+          "verdict": "refused",
+          "known": {
+            "remembers": true,
+            "closed": [
+              {
+                "kind": "denial",
+                "key": "act_4",
+                "value": {
+                  "tool": "mail",
+                  "operation": "send",
+                  "bot": "ada",
+                  "subjectSha256": "3725c789d3c561f45af15a06583562eca44d7f2f1698883e0266df1af35ec49d"
+                }
+              },
+              {
+                "kind": "folder",
+                "key": "fld_1"
+              }
+            ],
+            "rules": [],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "denial",
+            "key": "act_4",
+            "value": null,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"84d6abda7f52a49f17b3f14c3df029365744c6c2c63fb6de61f92380f58e053a\",\"epoch\":7,\"expiresAt\":1800000180000,\"kind\":\"policy\",\"nonce\":\"n67\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "dOdUeKqHwlA0QnIj9-CCapYXXiyo26CeSB0ow5stySYTcYEDel6G27PptdbBLotUaAl_Pdvwa4BQxQMUbba18Q"
+            },
+            "diff": "No longer \"Never\": ada may ask again for mail.send to someone whose details are gone (act_1) (loosens)"
+          },
+          "verdict": "refused",
+          "known": {
+            "remembers": true,
+            "closed": [
+              {
+                "kind": "denial",
+                "key": "act_4",
+                "value": {
+                  "tool": "mail",
+                  "operation": "send",
+                  "bot": "ada",
+                  "subjectSha256": "3725c789d3c561f45af15a06583562eca44d7f2f1698883e0266df1af35ec49d"
+                }
+              },
+              {
+                "kind": "folder",
+                "key": "fld_1"
+              }
+            ],
+            "rules": [],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "denial",
+            "key": "act_4",
+            "value": null,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"6733b68cccedc0650604ddc11f3463403eeb2fb3828b52786c308c2a9fc4e066\",\"epoch\":7,\"expiresAt\":1800000180000,\"kind\":\"policy\",\"nonce\":\"n68\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
+              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
+              "signature": "C1QxYK-xjUbJ2JACanVEYQ_il_AKsteYdKOs9XHErSKDxj7n6c3QkhHjx1-FlxGNOcovVONGYv_qKeZkTORgsQ"
+            },
+            "diff": "No longer \"Never\": ada may ask again for mail.send to someone whose details are gone (act_4) (loosens)"
           },
           "verdict": "current",
           "known": {

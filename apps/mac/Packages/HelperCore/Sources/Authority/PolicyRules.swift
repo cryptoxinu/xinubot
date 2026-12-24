@@ -217,11 +217,18 @@ public struct PolicyRules: Sendable {
     guard rule.value == .null else { return false }
     // One that is not known here holds nobody back here.
     guard let one = state.closedOnes?["denial \(rule.key)"]?.value else { return true }
-    let line =
-      "No longer \"Never\": \(one.bot ?? "every bot") may ask again for "
-      + "\(one.tool).\(one.operation) to \(one.subject) (loosens)"
-    return diff.utf8.split(separator: 10, omittingEmptySubsequences: false).contains {
-      $0.elementsEqual(line.utf8)
+    let begin = Array(
+      ("No longer \"Never\": \(one.bot ?? "every bot") may ask again for "
+        + "\(one.tool).\(one.operation) to ").utf8)
+    let end = Array(" (loosens)".utf8)
+    let gone = "someone whose details are gone (\(rule.key))"
+    return diff.utf8.split(separator: 10, omittingEmptySubsequences: false).contains { line in
+      guard line.count >= begin.count + end.count, line.starts(with: begin),
+        Array(line).ends(with: end)
+      else { return false }
+      let whom = line.dropFirst(begin.count).dropLast(end.count)
+      return whom.elementsEqual(gone.utf8)
+        || sha256Hex(Data("\(rule.key)\n".utf8) + Data(whom)) == one.subjectSha256
     }
   }
 

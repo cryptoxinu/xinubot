@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { isLocalOnly } from '../../src/policy/settings.ts';
+import { blankDenial } from '../../src/policy/untold.ts';
 import { countingValue, findItem } from '../../src/policy/signed-items.ts';
 import { reply, send } from '../fakes/fixture-tools.ts';
 import { botsStart } from '../support/bots-start.ts';
@@ -10,6 +12,7 @@ import { foldersStart } from '../support/folders.ts';
 import { hostBeside, putBack, rowsOf } from '../support/host-beside.ts';
 import { changesStart, confirm, stage } from '../support/policy-changes.ts';
 import type { PolicyTest } from '../support/policy-start.ts';
+import { ruleIds } from '../support/policy-table.ts';
 
 // What the owner takes away without a signature: Xinu Host hears of it all the same, and an old copy gives nothing back.
 
@@ -157,13 +160,58 @@ test('policy_closed.never: a "Never" whose row is gone still refuses, until the 
     [['denial', row['id'], 'fixture_send']],
   );
 
+  // Xinu Host has no word of whom it is about.
+  const kept = memory.known().closed[0]?.value?.subjectSha256;
+  assert.equal(kept, sha256Hex(`${row['id'] as string}\n${row['subject'] as string}`));
+
   await restart((db) => db.exec('DELETE FROM denials'));
-  const { tool, subject, bot } = rowsOf(p, 'denials')[0] ?? {};
-  assert.deepEqual([tool, subject, bot], [row['tool'], row['subject'], row['bot']]);
+  const back = rowsOf(p, 'denials')[0] ?? {};
+  assert.deepEqual([back['id'], back['tool'], back['bot']], [row['id'], row['tool'], row['bot']]);
+  assert.deepEqual(JSON.parse(back['subject'] as string), { kind: 'gone', sha256: kept });
   assert.equal(refused()[0]?.['refused'], 'missing');
+  const { decision } = await p.propose(w.ctx, send(reply(p.mail, 'th-1')));
+  assert.deepEqual([decision.answer, ruleIds(decision)], ['block', [`denial.${row['id'] as string}`]]);
 
   await confirm(p, await stage(p, { kind: 'denial', key: row['id'] as string, value: null }));
   assert.deepEqual([rowsOf(p, 'denials'), memory.known().closed], [[], []]);
   await restart();
   assert.deepEqual(rowsOf(p, 'denials'), []);
+});
+
+test('policy_closed.purge: a purge takes whom a "Never" is about, everywhere, and the refusal stays', async (t) => {
+  const { wire, meets, memory } = hostBeside();
+  const { p } = await changesStart(t, wire);
+  const { restart, refused } = await meets(p);
+  const w = await p.atWork();
+  const [first, other] = [
+    await p.propose(w.ctx, send(reply(p.mail, 'th-1'))),
+    await p.propose(w.ctx, send(reply(p.mail, 'th-2'))),
+  ];
+  const id = first.action?.id ?? '';
+  p.decide(id, 'never');
+  await rest();
+  const whom = rowsOf(p, 'denials')[0]?.['subject'] as string;
+  assert.equal(memory.known().closed.length, 1);
+
+  p.tx((tx) => blankDenial(tx, id));
+  const holds = async (): Promise<void> => {
+    const rows = rowsOf(p, 'denials');
+    assert.equal(rows.length, 1);
+    assert.equal(JSON.stringify([rows, memory.known()]).includes(JSON.stringify(whom).slice(1, -1)), false);
+    const { decision } = await p.propose(w.ctx, send(reply(p.mail, 'th-1')));
+    assert.deepEqual([decision.answer, ruleIds(decision)], ['block', [`denial.${id}`]]);
+    assert.equal((await p.judge(w.ctx, send(reply(p.mail, 'th-2')))).answer, other.decision.answer);
+  };
+  await holds();
+  // A second purge finds the digest, and leaves it as it is.
+  p.tx((tx) => blankDenial(tx, id));
+  await holds();
+  await restart();
+  await holds();
+  assert.deepEqual(refused(), []);
+
+  const asked = await stage(p, { kind: 'denial', key: id, value: null });
+  assert.match(asked.diff, new RegExp(`to someone whose details are gone \\(${id}\\) \\(loosens\\)$`, 'm'));
+  await confirm(p, asked);
+  assert.deepEqual([rowsOf(p, 'denials'), memory.known().closed], [[], []]);
 });

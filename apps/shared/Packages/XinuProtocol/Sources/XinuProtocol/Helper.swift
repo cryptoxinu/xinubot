@@ -654,17 +654,17 @@ public struct PolicyClosed: Codable, Sendable, Equatable {
   }
 }
 
-/// subject: the text of the subject as the daemon keeps it. bot: without one it is every bot.
+/// subjectSha256: the SHA-256 of the key, a line break and the text of the subject as the daemon keeps it, so that a purge of the daemon leaves nobody's name here. bot: without one it is every bot.
 public struct RefusedForGood: Codable, Sendable, Equatable {
   public var tool: String
   public var operation: String
-  public var subject: String
+  public var subjectSha256: Sha256
   public var bot: String?
 
-  public init(tool: String, operation: String, subject: String, bot: String? = nil) {
+  public init(tool: String, operation: String, subjectSha256: Sha256, bot: String? = nil) {
     self.tool = tool
     self.operation = operation
-    self.subject = subject
+    self.subjectSha256 = subjectSha256
     self.bot = bot
   }
 }

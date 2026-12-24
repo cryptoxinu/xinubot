@@ -111,10 +111,18 @@ function newBot(
 const spoiled = (r: PolicyRule, o: Partial<PolicyRule>): PolicyRule => ({ ...r, ...o });
 const same = <T>(make: () => T, use: (made: T) => Step[]): Step[] => use(make());
 
-const refusal = { tool: 'mail', operation: 'send', subject: '{"handle":"a@b.example"}', bot: 'ada' };
-const WORDS = 'No longer "Never": ada may ask again for mail.send to {"handle":"a@b.example"} (loosens)';
+const WHOM = '{"handle":"a@b.example"}';
+const refusal = (key: string) => ({
+  ...{ tool: 'mail', operation: 'send', bot: 'ada', subjectSha256: sha256Hex(`${key}\n${WHOM}`) },
+});
+const wordsTo = (whom: string): string =>
+  `No longer "Never": ada may ask again for mail.send to ${whom} (loosens)`;
+const WORDS = wordsTo(WHOM);
+const gone = (key: string): string => wordsTo(`someone whose details are gone (${key})`);
 const never = (key: string, at?: number): Step =>
-  closed({ kind: 'denial', key, value: refusal }, 'current', at);
+  closed({ kind: 'denial', key, value: refusal(key) }, 'current', at);
+
+const late: Say = { version: 1, kind: 'denial', key: 'act_4', at: 3 * MINUTE };
 
 const CASES: Record<string, Step[]> = {
   'the newest counts, and again': same(
@@ -254,6 +262,11 @@ const CASES: Record<string, Step[]> = {
     never('act_3', 2 * MINUTE),
     seen(rule(null, { version: 1, kind: 'denial', key: 'act_3', diff: WORDS }), 'refused'),
     seen(rule(null, { version: 1, kind: 'denial', key: 'act_3', diff: WORDS, at: 3 * MINUTE }), 'current'),
+    // Xinu Host holds a digest alone, so it knows somebody else, and the words for one whose details a purge took.
+    never('act_4'),
+    seen(rule(null, { ...late, diff: wordsTo('{"handle":"b@b.example"}') }), 'refused'),
+    seen(rule(null, { ...late, diff: gone('act_1') }), 'refused'),
+    seen(rule(null, { ...late, diff: gone('act_4') }), 'current'),
   ],
 };
 

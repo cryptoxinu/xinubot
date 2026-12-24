@@ -12,7 +12,7 @@ import type { PolicyChanges } from './changes.ts';
 import { heardFrom, hostRule, isSilent, missingRules } from './host-view.ts';
 import { findItem, itemsInForce } from './signed-items.ts';
 import type { Grants } from './types.ts';
-import { type Untold, settle, untold } from './untold.ts';
+import { type Untold, goneSubject, settle, untold } from './untold.ts';
 
 const AGAIN_MS = 30_000;
 /** How long the owner waits for it after a signature. A request is answered within 10 seconds in any case. */
@@ -201,14 +201,17 @@ export class HostRules {
       this.#refuse(t, { refused: 'old', kind, key });
     }
   }
-  /** A "Never" whose row is gone is written again, so that it holds and the owner can take it back. */
+  /** A "Never" whose row is gone is written again, so that it holds and the owner can take it back. Whom it is about is gone. */
   #putDenials(t: Tx, { closed }: PolicyKnown): void {
     const there = idsOf(t, 'SELECT id FROM denials');
     for (const { kind, key, value } of closed) {
       if (kind !== 'denial' || value === undefined || there.has(key)) continue;
       t.prepare(
         `INSERT INTO denials (id, tool, operation, subject, bot, reason, created_at) VALUES (?, ?, ?, ?, ?, 'never', ?)`,
-      ).run([...[key, value.tool, value.operation, value.subject, value.bot ?? null], this.#o.clock.now()]);
+      ).run([
+        ...[key, value.tool, value.operation, goneSubject(value.subjectSha256), value.bot ?? null],
+        this.#o.clock.now(),
+      ]);
       this.#refuse(t, { refused: 'missing', kind, key });
     }
   }

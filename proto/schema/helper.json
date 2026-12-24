@@ -323,14 +323,14 @@
       }
     },
     "RefusedForGood": {
-      "description": "subject: the text of the subject as the daemon keeps it. bot: without one it is every bot.",
+      "description": "subjectSha256: the SHA-256 of the key, a line break and the text of the subject as the daemon keeps it, so that a purge of the daemon leaves nobody's name here. bot: without one it is every bot.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["tool", "operation", "subject"],
+      "required": ["tool", "operation", "subjectSha256"],
       "properties": {
         "tool": { "type": "string", "maxLength": 256 },
         "operation": { "type": "string", "maxLength": 128 },
-        "subject": { "type": "string", "maxLength": 4096 },
+        "subjectSha256": { "$ref": "common.json#/$defs/Sha256" },
         "bot": { "type": "string", "maxLength": 64 }
       }
     },
