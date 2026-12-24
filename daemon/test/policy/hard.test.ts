@@ -123,6 +123,8 @@ test('hard.blocks', async (t) => {
     ],
     ['privacy_pane', onApp('com.apple.systempreferences')],
     ['purchase', { ...send(post(p.slack)), risks: ['purchase'] }],
+    ['sign', { ...at('/work/form'), risks: ['sign'] }],
+    ['password_change', { ...at('/work/form'), risks: ['password_change', 'unclassified_control'] }],
   ];
   for (const [rule, call] of cases)
     for (const mode of ['ask', 'run_everything']) {

@@ -24,9 +24,12 @@ export type { EffectFacts, SignedAuthority, StoreAccess };
 
 /** One of the values of `accounts.kind`. */
 export type AccountKind = string;
-/** What `Tool.facts` states in code. All but the first and the last are a floor (L06). */
+/** What `Tool.facts` states in code. The first three are hard blocks and the last a tightener; the rest are a floor (L06). */
 export type Risk =
   | 'purchase'
+  /** On a page: a signature or a consent that binds, and a new account or password. Both are the owner's alone. */
+  | 'sign'
+  | 'password_change'
   | 'credential_release'
   | 'automation_change'
   | 'new_bot'
@@ -62,6 +65,13 @@ export type Sink =
   | { kind: 'send' | 'own_account_read' | 'listed_reader' | 'other'; names: string }
   | { kind: 'listed_search'; names: string; query: string };
 
+export interface TypedText {
+  origin: string;
+  text: string;
+  /** Code fixed this very text for this site before a page was read, so it is the owner's order (R-378, point 3). */
+  planned?: true;
+}
+
 /** Kept in `actions.facts` and judged again at dispatch. */
 export interface StoredFacts extends EffectFacts {
   subject: Subject | null;
@@ -71,7 +81,7 @@ export interface StoredFacts extends EffectFacts {
   eachAddress?: true;
   sink?: Sink;
   /** Text for a field of a page. The target names the same `origin`, so that it is signed. */
-  typed?: { origin: string; text: string };
+  typed?: TypedText;
   recipients?: { account: string; handle: string }[];
   /** The handles that wrote in the thread a send answers. */
   repliedTo?: string[];

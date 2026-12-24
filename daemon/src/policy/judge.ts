@@ -72,7 +72,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   const step7: [string, boolean, boolean][] = [
     ['tight.untrusted', left.tainted, false],
     ['tight.address', false, tight.address === 'logged'],
-    ['tight.typed', tight.typed === 'ask', false],
+    ['tight.typed', tight.typed === 'ask', tight.typed === 'logged'],
     ['tight.disclosure', left.disclosure, tight.disclosure === 'logged'],
     ['tight.control', tight.control, false],
   ];

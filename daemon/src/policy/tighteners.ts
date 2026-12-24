@@ -12,7 +12,7 @@ export interface Tight {
   address: AddressAnswer;
   disclosure: 'none' | 'logged' | 'ask';
   /** More text for a page than an untrusted context may write there by itself, and whether the owner said no to it. */
-  typed: 'none' | 'ask' | 'refused';
+  typed: 'none' | 'logged' | 'ask' | 'refused';
   control: boolean;
   outward: Outward[];
 }
@@ -26,7 +26,9 @@ export function tightenersOf(c: Case): Tight {
   const marked = labels.untrusted || labels.private;
   const address = addressOf(c);
   const types = typed !== undefined || neededFacts(c.where)?.has('typed') === true;
-  const text = marked && types ? typedInto(c, typed) : null;
+  // What was planned is written down like the rest and counts against no limit.
+  const planned = typed?.planned === true;
+  const text = marked && types && !planned ? typedInto(c, typed) : null;
   // With private content in the context the disclosure asks already.
   // It stays with the owner and can be taken back, so (a) and (c) add nothing (R-155). Addresses and typed text do.
   const isFree = freeRule(c) !== null;
@@ -36,7 +38,7 @@ export function tightenersOf(c: Case): Tight {
     untrusted: labels.untrusted && c.external && !isFree,
     address: address.answer,
     disclosure: isFree && disclosure === 'ask' ? 'logged' : disclosure,
-    typed: !over ? 'none' : answerFor(c, text.origin) === 'no' ? 'refused' : 'ask',
+    typed: planned && marked ? 'logged' : !over ? 'none' : answerFor(c, text.origin) === 'no' ? 'refused' : 'ask',
     control: risks.includes('unclassified_control'),
     outward: [address.outward, text].filter(
       (o) => o !== null && (o.characters > 0 || o.how === 'learned'),

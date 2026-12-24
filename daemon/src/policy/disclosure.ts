@@ -36,6 +36,7 @@ export function disclosureOf(c: Case): 'none' | 'logged' | 'ask' {
     }
     case 'other':
       if (!labels.private) return 'none';
+      if (c.a.typed?.planned === true) return 'logged';
       return labels.untrusted ? 'ask' : 'logged';
   }
 }
