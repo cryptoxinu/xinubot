@@ -17,6 +17,8 @@ export interface Said {
   /** Null: the provider stated no number. */
   value: number | null;
   samples: number;
+  /** The test file that stated it, as the runner of the tests names it. */
+  file?: string;
 }
 
 /** What `sayMetric` wrote; null for any other line. */

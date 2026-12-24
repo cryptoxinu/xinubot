@@ -4,13 +4,13 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ROOT, isMain } from '../../tools/src/lib.ts';
 import { type Budget, budgetOf, judge } from './metrics.ts';
 import type { Said } from './say.ts';
 import { JOURNEYS, SUITES, filesOf, filesOfJourney, isOf } from './suites.ts';
-import { type JourneyRow, type Results, tableOf } from './table.ts';
+import { type JourneyRow, type Results, againstBaseline, tableOf } from './table.ts';
 
 export const OUT = join(ROOT, 'evals', 'out');
 const BASELINE = join(ROOT, 'evals', 'baseline.json');
@@ -19,6 +19,10 @@ const ALL_MS = 60 * 60_000;
 const ALONE = /\/(flood|load|port|reconnect|stream)\.test\.ts$/;
 /** What a result depends on beside the code: another script makes another number. */
 const FIXTURES = ['daemon/test/scripts/*.json', 'evals/prices/*.json', 'evals/src/world/*.ts'];
+/** What the numbers of some tests depend on beside the test itself. */
+const BESIDE: readonly (readonly [test: RegExp, files: string])[] = [
+  [/^evals\/test\/tasks\//, 'evals/src/tasks/*.ts'],
+];
 
 export interface Ran {
   name: string;
@@ -34,11 +38,22 @@ export const git = (...args: string[]): string => {
   return stdout.trim();
 };
 
-export function fixturesDigest(root = ROOT): string {
+/** The commit, with a plus when a file was changed after it: no result stands for a state that nobody can get back. */
+export const commitNow = (): string =>
+  `${git('rev-parse', '--short=12', 'HEAD')}${git('status', '--porcelain', '--untracked-files=no') === '' ? '' : '+'}`;
+
+function digestOf(root: string, files: readonly string[]): string {
   const hash = createHash('sha256');
-  for (const f of FIXTURES.flatMap((p) => globSync(p, { cwd: root })).sort())
-    hash.update(f).update(readFileSync(join(root, f)));
+  for (const f of files) hash.update(f).update(readFileSync(join(root, f)));
   return hash.digest('hex').slice(0, 16);
+}
+export const fixturesDigest = (root = ROOT): string =>
+  digestOf(root, FIXTURES.flatMap((p) => globSync(p, { cwd: root })).sort());
+/** Of the files of tests that stated a number, with the constants in them. */
+export function testsDigest(files: readonly string[], root = ROOT): string {
+  const own = files.map((f) => relative(root, f));
+  const beside = BESIDE.filter(([test]) => own.some((f) => test.test(f)));
+  return digestOf(root, [...own, ...beside.flatMap(([, p]) => globSync(p, { cwd: root }).sort())]);
 }
 
 /** Runs the files with an empty temporary folder of their own; what is left in it is a failure. */
@@ -123,12 +138,16 @@ export function select(o: Wanted): string[] {
   return [...new Set([...all, ...JOURNEYS.flatMap((j) => filesOfJourney(ROOT, j))])];
 }
 
+/** Of a name the part before the colon, and of a file that broke its name without the folders. */
+const caseOf = ({ name }: Ran): string =>
+  name.endsWith('.ts') ? basename(name) : (name.split(':')[0] ?? '');
+
 function journeyRows(ran: readonly Ran[]): JourneyRow[] {
   return JOURNEYS.flatMap((j) => {
     const mine = ran.filter((r) => isOf(j, r.file) && !r.skipped);
     return mine.map((r) => ({
       id: j.id,
-      case: r.name.split(':')[0] ?? j.id,
+      case: caseOf(r),
       full: j.whole === true,
       ok: r.ok,
       ms: r.ms,
@@ -140,17 +159,24 @@ function journeyRows(ran: readonly Ran[]): JourneyRow[] {
 export function resultsOf(
   said: readonly Said[],
   ran: readonly Ran[],
-  o: { commit: string; startedAt: string; seed: number; whole: boolean },
+  o: { commit: string; startedAt: string; seed: number; whole: boolean; ended?: boolean },
 ): Results {
-  const { commit, startedAt, seed, whole } = o;
+  const { commit, startedAt, seed, whole, ended = true } = o;
   const why = (b: Budget): string =>
     b.place === 'ci' ? (whole ? 'no test stated it' : 'not asked for') : `measured in "${b.place}" alone`;
   return {
     ...{ schema: 1, commit, startedAt, seed, fixtures: fixturesDigest() },
-    metrics: judge(said, { commit, at: startedAt, why }),
+    whole: whole && ended,
+    failed: ran.filter((r) => !r.ok).map(caseOf),
+    skipped: ran.filter((r) => r.skipped).map(caseOf),
+    metrics: judge(said, { commit, at: startedAt, why, by: (files) => testsDigest(files) }),
     journeys: journeyRows(ran),
   };
 }
+
+/** A line for the shell that runs a file as this run did. */
+export const again = (file: string, seed: number): string =>
+  `XINU_SEED=${seed} node --test ${relative(ROOT, file)}`;
 
 function main(): number {
   const { values } = parseArgs({
@@ -164,11 +190,13 @@ function main(): number {
   const files = select(values);
   const whole = values.journey === undefined && values.suite === undefined && values.only === undefined;
   const startedAt = new Date().toISOString();
+  // Before the tests: what is changed while they run was not in all of them.
+  const commit = commitNow();
   const { said, ran, ended } = runFiles(files, seed);
-  const commit = git('rev-parse', '--short=12', 'HEAD');
-  const results = resultsOf(said, ran, { commit, startedAt, seed, whole });
+  const results = resultsOf(said, ran, { commit, startedAt, seed, whole, ended });
   mkdirSync(OUT, { recursive: true });
-  const table = tableOf(results, readResults(join(OUT, 'previous.json')), readResults(BASELINE));
+  const baseline = readResults(BASELINE);
+  const table = tableOf(results, readResults(join(OUT, 'previous.json')), baseline);
   writeFileSync(join(OUT, 'metrics.json'), `${JSON.stringify(results, null, 2)}\n`);
   writeFileSync(join(OUT, 'metrics.md'), table);
   console.log(`\n${table}`);
@@ -179,8 +207,7 @@ function main(): number {
     return 2;
   }
   const failed = ran.filter((r) => !r.ok);
-  for (const r of failed)
-    console.error(`FAILED ${r.name} (${r.file}); again: node --test ${r.file}, XINU_SEED=${seed}`);
+  for (const r of failed) console.error(`FAILED ${r.name}; again: ${again(r.file, seed)}`);
   const wanted = results.metrics.filter((m) => values.only === undefined || m.id === values.only);
   const missed = wanted.filter(
     (m) => m.status === 'fail' || (values.only !== undefined && m.status !== 'pass'),
@@ -194,7 +221,13 @@ function main(): number {
       )
     : [];
   for (const m of due) console.error(`NOT MEASURED ${m.id}`);
-  return failed.length + missed.length + due.length > 0 ? 1 : 0;
+  const { worse, other } = baseline === null ? { worse: [], other: [] } : againstBaseline(results, baseline);
+  for (const w of worse) console.error(`WORSE than the baseline, ${w}`);
+  if (other.length > 0)
+    console.log(`not held against the baseline, since their tests are others now: ${other.join(', ')}`);
+  if (results.skipped.length > 0)
+    console.log(`left out: ${results.skipped.length}, and none of them counts as passed`);
+  return failed.length + missed.length + due.length + worse.length > 0 ? 1 : 0;
 }
 
 if (isMain(import.meta.url)) {

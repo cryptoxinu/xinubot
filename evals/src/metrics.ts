@@ -30,6 +30,8 @@ export interface Metric {
   samples: number;
   commit: string;
   at: string;
+  /** A digest of the tests that stated it: with other constants it is another number. */
+  by?: string;
 }
 
 const atMost = (value: number): Gate => ({ op: '<=', value });
@@ -122,14 +124,25 @@ const worse = (gate: Gate | null, a: number, b: number): number =>
  */
 export function judge(
   said: readonly Said[],
-  o: { commit: string; at: string; budgets?: readonly Budget[]; why?: (b: Budget) => string },
+  o: {
+    commit: string;
+    at: string;
+    budgets?: readonly Budget[];
+    why?: (b: Budget) => string;
+    by?: (files: readonly string[]) => string;
+  },
 ): Metric[] {
   const known = o.budgets ?? BUDGETS;
   const stray = said.find((s) => !known.some((b) => b.id === s.id));
   if (stray !== undefined) throw new Error(`no budget has the id ${stray.id}`);
   return known.map((b) => {
     const mine = said.filter((s) => s.id === b.id);
-    const about = { id: b.id, unit: b.unit, gate: b.gate, place: b.place, commit: o.commit, at: o.at };
+    const files = [...new Set(mine.flatMap((s) => s.file ?? []))].sort();
+    const by = files.length === 0 ? undefined : o.by?.(files);
+    const about = {
+      ...{ id: b.id, unit: b.unit, gate: b.gate, place: b.place, commit: o.commit, at: o.at },
+      ...(by === undefined ? {} : { by }),
+    };
     if (mine.length === 0) {
       const reason = b.missing ?? o.why?.(b) ?? 'no test stated it';
       return { ...about, value: null, status: 'not_measured', reason, samples: 0 };
@@ -145,11 +158,11 @@ export function judge(
   });
 }
 
-/** What stands in the way of a phase: a budget that fails, or that is due and was not measured. */
-export function gaps(metrics: readonly Metric[], phase: number, places: readonly Place[]): Metric[] {
+/** What stands in the way of a phase: a budget that fails, or that is due and was not measured, wherever that is. */
+export function gaps(metrics: readonly Metric[], phase: number): Metric[] {
   return metrics.filter((m) => {
     const b = budgetOf(m.id);
-    if (b === undefined || b.gate === null || b.phase > phase || !places.includes(m.place)) return false;
+    if (b === undefined || b.gate === null || b.phase > phase) return false;
     return m.status === 'fail' || m.status === 'not_measured';
   });
 }

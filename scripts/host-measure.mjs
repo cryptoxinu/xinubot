@@ -10,7 +10,7 @@ import { createInterface } from 'node:readline/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs, promisify } from 'node:util';
 import { isComplete, measureHost, refusal } from '../evals/src/host.ts';
-import { fixturesDigest, git, readResults } from '../evals/src/runner.ts';
+import { commitNow, fixturesDigest, readResults } from '../evals/src/runner.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const { values } = parseArgs({
@@ -51,7 +51,7 @@ async function main() {
   };
   try {
     const results = await measureHost(hands, where, {
-      ...{ commit: git('rev-parse', '--short=12', 'HEAD'), fixtures: fixturesDigest() },
+      ...{ commit: commitNow(), fixtures: fixturesDigest() },
       previous: last === undefined ? null : readResults(join(out, last)),
     });
     const text = `${JSON.stringify(results, null, 2)}\n`;

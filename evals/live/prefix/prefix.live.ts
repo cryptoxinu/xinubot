@@ -1,4 +1,5 @@
 // Has each real provider count the fullest prefix once, in the workflow `live.yml` alone. It costs money.
+import { keepLive, prefixFound } from '../../src/live-results.ts';
 import { liveLab } from '../models/lab.ts';
 import { Ledger } from '../models/ledger.ts';
 import { PROVIDERS } from '../models/providers.ts';
@@ -14,6 +15,7 @@ const providers = PROVIDERS.map((spec) => {
   if (key === '') throw new Error(`the environment "live" has no secret ${name}`);
   return { spec, key };
 });
+const startedAt = new Date().toISOString();
 const reports: PrefixReport[] = [];
 // One ledger for all, so that they share the cap. One after the other: a process holds one daemon at a time.
 const capMicro = cap * 1_000_000;
@@ -34,5 +36,6 @@ for (const { spec, key } of providers) {
   }
 }
 console.log(table(reports));
+keepLive('prefix', prefixFound(reports), startedAt);
 console.log(ledger.summary());
 process.exitCode = !ledger.full && reports.every(passed) ? 0 : 1;
