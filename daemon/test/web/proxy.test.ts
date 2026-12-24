@@ -285,6 +285,8 @@ test(
       'files.pythonhosted.org',
       'static.crates.io',
       'NPMJS.org.',
+      ...['codeload.github.com', 'raw.githubusercontent.com', 'api.nuget.org', 'conda.anaconda.org'],
+      ...['cdn.jsdelivr.net', 'unpkg.com', 'quay.io', 'formulae.brew.sh', 'proxy.golang.org'],
     ];
     for (const client of ['child', 'runtime', 'container'] as const)
       for (const host of sources)

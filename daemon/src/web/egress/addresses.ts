@@ -37,6 +37,9 @@ export const ownNetworks = (): OwnNetwork[] =>
 /** A tunnel can name the whole world as its network, and that is no neighbourhood. */
 const WIDEST = { ipv4: 8, ipv6: 32 } as const;
 
+/** A home often gets this much of IPv6 and gives each of its networks, that of the guests too, a part of it. */
+const HOME_SIX = 56;
+
 /** Why this address, as numbers, is never connected to; null for a public one. */
 export function refusedAddress(ip: string, own: readonly OwnNetwork[] = []): string | null {
   const family = isIP(ip);
@@ -49,7 +52,8 @@ export function refusedAddress(ip: string, own: readonly OwnNetwork[] = []): str
     if (isIP(address) !== family) continue;
     const longest = family === 4 ? 32 : 128;
     const known = Number.isInteger(prefix) && prefix >= WIDEST[name] && prefix <= longest;
-    near.addSubnet(address, known ? prefix : longest, name);
+    const most = family === 6 && publicSix.check(address, 'ipv6') ? HOME_SIX : longest;
+    near.addSubnet(address, Math.min(known ? prefix : longest, most), name);
   }
   return near.check(ip, name) ? 'own_network' : null;
 }

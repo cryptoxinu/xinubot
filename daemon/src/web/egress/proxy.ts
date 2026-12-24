@@ -53,7 +53,21 @@ const HOP_HEADERS = new Set([
 const PACKAGE_SOURCES = [
   ...['npmjs.org', 'npmjs.com', 'yarnpkg.com', 'jsr.io', 'deno.land', 'pypi.org', 'pythonhosted.org'],
   ...['crates.io', 'rubygems.org', 'proxy.golang.org', 'sum.golang.org', 'packagist.org', 'maven.org'],
-  ...['maven.apache.org', 'brew.sh', 'ghcr.io', 'docker.io'],
+  ...['maven.apache.org', 'gradle.org', 'nuget.org', 'anaconda.org', 'anaconda.com', 'conda.io', 'hex.pm'],
+  ...[
+    'cocoapods.org',
+    'macports.org',
+    'brew.sh',
+    'pub.dev',
+    'cpan.org',
+    'r-project.org',
+    'hackage.haskell.org',
+  ],
+  ...['ghcr.io', 'docker.io', 'docker.com', 'quay.io', 'gcr.io', 'pkg.dev', 'public.ecr.aws'],
+  ...['mcr.microsoft.com', 'debian.org', 'ubuntu.com', 'alpinelinux.org', 'apps.apple.com'],
+  // They hand out the files of packages and of repositories.
+  ...['github.com', 'githubusercontent.com', 'gitlab.com', 'bitbucket.org', 'codeberg.org', 'huggingface.co'],
+  ...['jsdelivr.net', 'unpkg.com', 'esm.sh', 'skypack.dev', 'cdnjs.cloudflare.com'],
 ];
 const isPackageSource = (host: string): boolean =>
   PACKAGE_SOURCES.some((s) => host === s || host.endsWith(`.${s}`));

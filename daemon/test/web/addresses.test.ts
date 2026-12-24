@@ -131,7 +131,7 @@ const PUBLIC = [
     '223.255.255.255',
     '45.8.8.9',
   ],
-  ...['[2606:4700:4700::1111]', '2001:4860:4860::8888', '[2a02:1234:5678:9abd::1]', '2620:fe::fe'],
+  ...['[2606:4700:4700::1111]', '2001:4860:4860::8888', '[2a02:1234:5678:9bbc::1]', '2620:fe::fe'],
   ...['example.com', 'EXAMPLE.org.', 'localhost.example', 'bücher.example', '10.example', 'local.example'],
 ];
 
@@ -147,6 +147,17 @@ test('addresses.table', () => {
   for (const given of all) assert.notEqual(why(given), null, JSON.stringify(given));
   assert.ok(PUBLIC.length >= 20);
   for (const given of PUBLIC) assert.equal(why(given), null, given);
+});
+
+test('addresses.home: the other networks of a home are its own too', () => {
+  const own = [{ address: '2600:1700:aaaa:9a00::5', prefix: 64 }];
+  for (const near of ['2600:1700:aaaa:9a00::9', '2600:1700:aaaa:9a01::9', '2600:1700:aaaa:9aff::9'])
+    assert.equal(refusedAddress(near, own), 'own_network', near);
+  assert.equal(refusedAddress('2600:1700:aaaa:9b00::9', own), null);
+  assert.equal(
+    refusedAddress('2600:1700:aaaa:9b00::9', [{ address: '2600:1700:aaaa:9a00::5', prefix: 48 }]),
+    'own_network',
+  );
 });
 
 test('addresses.reasons', () => {
