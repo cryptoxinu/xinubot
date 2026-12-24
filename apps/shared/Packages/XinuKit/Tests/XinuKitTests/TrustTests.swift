@@ -115,7 +115,7 @@ import XinuProtocol
       let row = "{\"title\":\"Rail\",\"state\":\"\(state)\",\"detail\":\"\(reason)\"}"
       return card(KitModel(try view(#"{"type":"list","id":"l","rows":["# + row + "]}"))).height
     }
-    let long = "The site asks for a sign-in that nobody has given to me until now, so I left it out."
+    let long = "It asks for a sign-in that nobody has given to me, so I left it out for now."
     #expect(try height("not_checked", long) > height("not_checked", "Closed") + 10)
     #expect(try height("done", long) == height("done", "Closed"))
   }
