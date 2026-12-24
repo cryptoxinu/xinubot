@@ -10,9 +10,9 @@ import { textOf } from '../support/loop-lab.ts';
 import { ownerOf } from '../support/mcp-owner.ts';
 import { until } from '../support/model-lab.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
-import type { Turn } from '../support/scripted-provider/script.ts';
+import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { tempRoot } from '../support/temp-store.ts';
-import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import { BACKGROUND, type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const turn = (name: string, args: JsonObject): Turn => ({
   events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
@@ -175,7 +175,10 @@ test(
         ? readFileSync(join(notes, 'log.txt'), 'utf8').split('\n').filter(Boolean)
         : [];
     const turns = [use('mcp:mine:note'), says('Noted.'), use('mcp:mine:hang'), says('I cannot say.')];
-    const d = await wholeDaemon(t, turns);
+    // Memory reads behind each answer, with a model of its own, and finds nothing here.
+    const nothing = says(JSON.stringify({ items: [] }));
+    const answers = (seen: Seen): Turn | undefined => (seen.model === BACKGROUND ? nothing : turns.shift());
+    const d = await wholeDaemon(t, answers, { background: true });
     assert.equal(await d.host.need('core-tools'), 'ready');
     const owner = ownerOf(d);
     const folderId = await owner.folder(code, 'read');

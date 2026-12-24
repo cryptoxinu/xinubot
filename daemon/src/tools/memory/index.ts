@@ -1,0 +1,281 @@
+import type { JsonObject, Labels, Origin } from '@xinu/proto';
+import { draftOfFiles } from '../../bots/file-proposals.ts';
+import type { HomeRepo } from '../../bots/home-repo.ts';
+import { wayOf } from '../../bots/needs-proposal.ts';
+import type { Proposals } from '../../bots/proposals.ts';
+import type { Roster } from '../../bots/roster.ts';
+import { ownerZone } from '../../engine/zone.ts';
+import { XinuError } from '../../errors.ts';
+import { dayIn, startOf } from '../../memory/dates.ts';
+import { forgetDraft } from '../../memory/fact-proposals.ts';
+import { checkSensitive } from '../../memory/files.ts';
+import type { Ledger } from '../../memory/ledger.ts';
+import { placeOf } from '../../memory/place.ts';
+import { holdsSecret } from '../../memory/secrets.ts';
+import { predicateKey, predicateOf, short, slug, spoken } from '../../memory/predicates.ts';
+import type { HybridRetriever } from '../../memory/retrieve/retriever.ts';
+import { staysInside } from '../../memory/rounds.ts';
+import type { RecallItem, RecallKind, SpaceContext } from '../../memory/types.ts';
+import type { Clock } from '../../ports.ts';
+import type { Store } from '../../store/index.ts';
+import { unionLabels } from '../../store/tx.ts';
+import { NONE } from '../labels.ts';
+import type { LabelStore, Tool, ToolContext, ToolResult } from '../types.ts';
+
+const KINDS: readonly RecallKind[] = [
+  ...(['fact', 'decision', 'promise', 'preference', 'note', 'journal', 'round', 'document'] as const),
+];
+const MOST_ITEMS = 10;
+const MOST_TOKENS = 2_000;
+const MOST_NOTE = 1_500;
+
+export interface MemoryToolParts {
+  clock: Clock;
+  store: () => Store;
+  retriever: Pick<HybridRetriever, 'search' | 'itemsOf' | 'stems'>;
+  ledger: Ledger;
+  contextOf: (runId: string) => SpaceContext;
+  labels: () => Pick<LabelStore, 'read'>;
+  home: () => HomeRepo;
+  roster: () => Roster;
+  proposals: () => Proposals;
+}
+
+interface SearchArgs {
+  query: string;
+  kinds?: RecallKind[];
+  asOf?: string;
+  limit?: number;
+}
+interface SaveArgs {
+  kind: 'fact' | 'note';
+  subject?: string;
+  predicate?: string;
+  value: string;
+  since?: string;
+}
+
+// The schemas stand in every prompt (R-072), so the sizes are checked here and not written there.
+const TEXT = { type: 'string' };
+const DAY = { type: 'string', description: 'YYYY-MM-DD' };
+const MOST = { query: 300, subject: 120, predicate: 60, value: MOST_NOTE, reason: 200 } as const;
+const MOST_REFS = 10;
+/** Refuses what is empty, too long or no day. */
+export function requireSizes(
+  args: Readonly<Record<string, unknown>>,
+  most: Readonly<Record<string, number>>,
+): void {
+  const fail = (field: string, why: string): never => {
+    throw new XinuError('invalid_argument', `${field} ${why}`, { field });
+  };
+  for (const [field, value] of Object.entries(args)) {
+    const size = most[field];
+    if (size === undefined) continue;
+    if (typeof value === 'number' && (value < 0 || value > size)) fail(field, `is at most ${size}`);
+    if (Array.isArray(value) && (value.length === 0 || value.length > size)) fail(field, `are 1 to ${size}`);
+    if (typeof value === 'string' && (value.trim() === '' || value.length > size))
+      fail(field, `has 1 to ${size} characters`);
+  }
+}
+/** The first moment of a day that the model wrote. */
+export function dayFrom(field: string, day: string, zone: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day)))
+    throw new XinuError('invalid_argument', `${field} is a day like 2026-01-31`, { field });
+  return startOf(day, zone);
+}
+const object = (properties: JsonObject, required: string[]) => ({
+  ...{ type: 'object', properties, required, additionalProperties: false },
+});
+
+/** Everything here is private, and names memory as where it comes from. */
+export const ofMemory = (space: string): Labels => ({
+  ...NONE,
+  private: true,
+  privateSources: [`memory:${space}`],
+});
+export const answer = (value: JsonObject, labels: Labels, origin: Origin = 'system'): ToolResult => ({
+  ...{ content: [{ type: 'text', text: JSON.stringify(value) }], origin, labels },
+});
+
+/** The bot's own look into memory, and what it hands in there. Nothing that it says is a fact before the owner says so. */
+export function memoryTool(o: MemoryToolParts): Tool {
+  const { store, clock, ledger } = o;
+
+  async function search(a: SearchArgs, ctx: ToolContext): Promise<ToolResult> {
+    const zone = store().readTx(ownerZone);
+    const from = o.contextOf(ctx.runId);
+    const items = await o.retriever.search({
+      ...{ ctx: from, text: a.query, limit: a.limit ?? MOST_ITEMS, maxTokens: MOST_TOKENS, purpose: 'tool' },
+      ...(a.kinds === undefined ? {} : { kinds: a.kinds }),
+      // The end of that day.
+      ...(a.asOf === undefined ? {} : { asOf: dayFrom('asOf', a.asOf, zone) + 86_400_000 - 1 }),
+      ...(from.askedBy === null ? {} : { onBehalfOf: from.askedBy }),
+    });
+    const outside = items.some((i) => i.origin === 'untrusted' || i.labels.untrusted);
+    return answer(
+      { items: items.map((i) => shown(i, zone)) },
+      items.reduce((l, i) => unionLabels(l, i.labels), ofMemory(ctx.space)),
+      outside ? 'untrusted' : 'system',
+    );
+  }
+
+  function saveFact(a: SaveArgs, ctx: ToolContext): JsonObject {
+    const subject = (a.subject ?? '').trim();
+    const predicate = predicateKey(a.predicate ?? '', a.value);
+    if (subject === '' || predicate === '')
+      throw new XinuError('invalid_argument', 'a fact needs a subject and a predicate');
+    const { labels } = o.labels().read(ctx.threadId);
+    const about = SELF.test(subject) ? 'owner' : subject;
+    const named = o.retriever.stems.predicates(`${spoken(predicate)} ${a.value}`);
+    const sensitive = [predicate, ...named].some((p) => (predicateOf(p)?.sensitive ?? null) !== null);
+    return store().tx((t) => {
+      const now = clock.now();
+      const { status, id } = ledger.write(t, {
+        ...{ kind: 'fact', subject: about, predicate, value: a.value, sensitive, unsure: false },
+        ...placeOf({
+          ...{ ctx, about: 'person', subject: about, predicate: predicateOf(predicate), sensitive },
+          ...{ word: undefined, bothSpaces: false, shared: false },
+        }),
+        validFrom: a.since === undefined ? now : Math.min(now, dayFrom('since', a.since, ownerZone(t))),
+        ...{ origin: labels.untrusted ? 'untrusted' : 'agent', labels, source: ctx.stepId, runId: ctx.runId },
+      });
+      return { status, id };
+    });
+  }
+
+  /** One file for each subject. What is saved under it later stands below, with its day. */
+  function saveNote(a: SaveArgs, ctx: ToolContext): JsonObject {
+    const { bot, space, threadId, runId } = ctx;
+    const title = (a.subject ?? '').replace(/\s+/g, ' ').trim();
+    const name = short(slug(title)).replaceAll('_', '-');
+    if (name === '') throw new XinuError('invalid_argument', 'a note needs a subject', { field: 'subject' });
+    const { labels } = o.labels().read(threadId);
+    return store().tx((t) => {
+      // Other bots may read a note, and what is sensitive stays with the bot that was told.
+      if (holdsSecret(`${title}\n${a.value}`))
+        throw new XinuError('invalid_argument', 'memory keeps no password, code or key', { field: 'value' });
+      if (!checkSensitive(t, o.retriever.stems, `${title}\n${a.value}`).ok)
+        throw new XinuError('invalid_argument', 'something sensitive is saved with the kind fact');
+      if (t.clean(`${title}\n${a.value}`) !== `${title}\n${a.value}`)
+        throw new XinuError('invalid_argument', 'a secret is not kept in a note');
+      const path = `bots/${bot}/notes/${space}-${name}.md`;
+      const before = o.home().view(t)?.read(path) ?? `---\nspace: ${space}\norigin: agent\n---\n# ${title}\n`;
+      const today = dayIn(clock.now(), ownerZone(t));
+      const files = [{ path, text: `${before.trimEnd()}\n\n${today}: ${a.value.trim()}\n` }];
+      if (
+        wayOf({
+          by: 'bot',
+          origin: 'agent',
+          kind: 'note',
+          own: true,
+          forOthers: false,
+          tainted: labels.untrusted,
+          saves: true,
+        }) === 'direct'
+      ) {
+        const { changeId } = o
+          .home()
+          .commitIn(t, { verb: 'edit', files, actor: { kind: 'bot', bot, runId }, origin: 'agent' });
+        return { status: 'applied', id: changeId };
+      }
+      const id = o.proposals().queue(t, {
+        ...{
+          ...draftOfFiles(t, { home: o.home(), roster: o.roster() }, files),
+          kind: 'memory_file',
+          origin: 'agent',
+        },
+        ...{ tainted: labels.untrusted, labels, source: { bot, threadId, runId } },
+        oneLine: `Keep a note on ${title}?`,
+      });
+      return { status: 'queued', id };
+    });
+  }
+
+  function forget(a: { refs: string[]; reason: string }, ctx: ToolContext): JsonObject {
+    const { bot, threadId, runId } = ctx;
+    const seen = o.contextOf(runId);
+    const { labels } = o.labels().read(threadId);
+    const proposalId = store().tx((t) => {
+      const of = forgetDraft(t, o.retriever, seen, a.refs, a.reason);
+      return o.proposals().queue(t, {
+        ...{ ...of, origin: 'agent', tainted: labels.untrusted, source: { bot, threadId, runId } },
+        labels: unionLabels(labels, ofMemory(ctx.space)),
+      });
+    });
+    return { status: 'queued', proposalId };
+  }
+
+  return {
+    name: 'memory',
+    description: 'What is known of the owner. What they say is kept by itself; save what you worked out.',
+    load: 'always',
+    operations: {
+      search: {
+        schema: object(
+          {
+            ...{ query: TEXT, asOf: DAY, limit: { type: 'integer' } },
+            kinds: { type: 'array', items: { type: 'string', enum: [...KINDS] } },
+          },
+          ['query'],
+        ),
+        ...{ effect: 'read', labels: 'per_result' },
+      },
+      save: {
+        schema: object(
+          {
+            kind: { type: 'string', enum: ['fact', 'note'] },
+            ...{ subject: TEXT, predicate: TEXT, value: TEXT, since: DAY },
+          },
+          ['kind', 'value'],
+        ),
+        ...{ effect: 'internal_write', labels: 'per_result', flush: true },
+      },
+      forget_request: {
+        schema: object({ refs: { type: 'array', items: TEXT }, reason: TEXT }, ['refs', 'reason']),
+        ...{ effect: 'internal_write', labels: 'per_result' },
+      },
+    },
+    notYet: {
+      private_chat: {
+        kind: 'not_allowed',
+        what: 'This chat is private to one of your devices, so nothing said here is kept outside it. Say it in another chat to have it kept.',
+      },
+    },
+    async run(op, args, ctx) {
+      requireSizes(args as JsonObject, { ...MOST, limit: MOST_ITEMS, refs: MOST_REFS });
+      if (op === 'search') return search(args as SearchArgs, ctx);
+      const labels = ofMemory(ctx.space);
+      if (store().readTx((r) => staysInside(r, ctx.threadId)))
+        return { ...answer({}, labels), notYet: 'private_chat' };
+      if (op === 'forget_request')
+        return answer(forget(args as { refs: string[]; reason: string }, ctx), labels);
+      const a = args as SaveArgs;
+      return answer(a.kind === 'note' ? saveNote(a, ctx) : saveFact(a, ctx), labels);
+    },
+    summary: (op) => SUMMARY[op] ?? 'Looking at what it knows',
+  };
+}
+const SELF = /^(?:owner|the owner|user|the user|me|you)$/i;
+const SUMMARY: Readonly<Record<string, string>> = {
+  search: 'Looking at what it knows',
+  save: 'Writing something down',
+  forget_request: 'Asking to forget something',
+};
+
+function shown(i: RecallItem, zone: string): JsonObject {
+  const said = [
+    ...(i.subject === undefined ? [] : [`${i.subject}, ${spoken(i.predicate ?? '')}: `]),
+    ...(i.heading === undefined ? [] : [`${i.heading}: `]),
+    i.value,
+    ...(i.reason === undefined ? [] : [`, because ${i.reason}`]),
+    ...(i.due === undefined ? [] : [`, due ${i.due}`]),
+  ].join('');
+  return {
+    ...{ ref: i.ref, kind: i.kind, text: said, since: dayIn(i.validFrom, zone) },
+    ...(i.validTo === undefined ? {} : { until: dayIn(i.validTo, zone) }),
+    ...{ origin: i.origin, source: i.sourceId, knownTo: i.knownTo },
+    ...(i.unsure === true ? { unsure: true } : {}),
+    ...(i.partial === true ? { partial: true } : {}),
+    ...(i.vaultRef === undefined ? {} : { inVault: i.vaultRef }),
+  };
+}
