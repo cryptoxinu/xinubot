@@ -2650,9 +2650,10 @@ export interface VaultWrap {
   sealed: string;
 }
 
-/** One version of an item. Everything beside `sealed` and `owner` is bound into the seal. Without `owner` it is provisional. */
+/** One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional. */
 export interface VaultEnvelope {
   v: 1;
+  installation: string;
   item: ItemId;
   version: number;
   space: Slug;

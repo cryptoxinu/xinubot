@@ -167,6 +167,6 @@ export const SAID_OF_IT = wordSet(
 );
 /** What makes the number a size, a sum or a time. */
 export const UNIT =
-  /^(?:mm|cm|m|km|kg|g|grams?|dollars?|euros?|eur|usd|gbp|percent|%|minutes?|mins?|hours?|days?|weeks?|people|items?|units?|by|x|am|pm|o'clock|years?|months?|seconds?|secs?|lines?|zeilen|líneas|lignes|righe|words?|pages?|bars?|decibels?|db|mb|gb|mbps|kbps|gbps|mah|kwh|kcal|calor(?:ies|ías)|kalorien|mg|ml|l|yen|chf|pesos|watts?|volts?|meters?|metres?|feet|foot|ft|inch|inches|miles|pounds?|litres?|liters?|kilos?|models?|modell|modelo|vintage|grit|uhr|jahre?|minuten|stunden|tage|stück|años?|horas?|minutos|ans|heures?|mètres?|metros?|metri|anni|ore|hoch|breit|lang)$/;
+  /^(?:mm|cm|m|km|kg|g|grams?|dollars?|euros?|eur|usd|gbp|percent|%|minutes?|mins?|hours?|days?|weeks?|people|items?|units?|pieces?|pcs|piezas|pièces|pezzi|stuks|copies|by|x|am|pm|o'clock|years?|months?|seconds?|secs?|lines?|zeilen|líneas|lignes|righe|words?|pages?|bars?|decibels?|db|mb|gb|mbps|kbps|gbps|mah|kwh|kcal|calor(?:ies|ías)|kalorien|mg|ml|l|yen|chf|pesos|watts?|volts?|meters?|metres?|feet|foot|ft|inch|inches|miles|pounds?|litres?|liters?|kilos?|models?|modell|modelo|vintage|grit|uhr|jahre?|minuten|stunden|tage|stück|años?|horas?|minutos|ans|heures?|mètres?|metros?|metri|anni|ore|hoch|breit|lang)$/;
 export const BEFORE_A_TIME =
   /^(?:for|at|by|in|around|until|till|since|before|after|um|ab|gegen|bis|seit|las|alle|às|om)$/;

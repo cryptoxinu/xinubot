@@ -230,6 +230,7 @@ function isTyped(list: readonly Token[], i: number): boolean {
     /^(?:with|mit|con|avec|com|met)$/.test(lead.at(-1) ?? '') &&
     lead.some((w) => /^(?:gets?|got|lets?|come|go)$/.test(w)) &&
     lead.some((w) => /^(?:in|into|inside)$/.test(w));
+  if (isWayIn(list, i, lead)) return true;
   // "You need 6613 to get through the gate."
   const [to1, does, where] = [1, 2, 3].map((k) => at(list, i + k));
   const leadsIn =
@@ -249,6 +250,25 @@ function isTyped(list: readonly Token[], i: number): boolean {
     return from + k !== i && (!says || from + k !== verb) && (isLock(w) || ROOM.test(w));
   });
 }
+
+/** "The cleaner gets in with 7788", "die Putzhilfe kommt mit 7788 rein": the way in is a code, though no lock is named. */
+function isWayIn(list: readonly Token[], i: number, lead: readonly string[]): boolean {
+  const n = trim(list[i]!.text);
+  if (!/^\d{4,8}$/.test(n) || /00$/.test(n)) return false;
+  const [verb, by] = [
+    lead.findLast((w) => COMES_IN.test(w)),
+    lead.at(/^(?:the|le|el|il|dem|der|code|código|codice)$/.test(lead.at(-1) ?? '') ? -2 : -1) ?? '',
+  ];
+  if (verb === undefined || !/^(?:with|using|mit|con|avec|com|met)$/.test(by)) return false;
+  const next = endsMark(list[i]!) ? '' : at(list, i + 1);
+  // German and Dutch say the "in" after the number.
+  if (/^(?:komm|kom|geh)/.test(verb))
+    return /^(?:rein|herein|hinein|binnen|naar)$/.test(next) || /^ins?$/.test(next);
+  if (next !== '' && !FOLLOWS.has(next)) return false;
+  return /^(?:entr|accè|acced)/.test(verb) || /^(?:in|inside)$/.test(lead.at(-2) ?? '');
+}
+const COMES_IN =
+  /^(?:gets?|lets?|comes?|kommt|kommst|kommen|komt|komen|geht|gehen|entra|entran|entras|entre|entrent|entrano|entram|accede|acceden|accède|accedono)$/;
 const FOLLOWS = wordSet(
   'followed gefolgt seguido suivi seguito twice hash star # * to for at on in and then if when or but as after once please now by zum für an am und dann para en y pour à et per al',
 );

@@ -1540,9 +1540,10 @@ public struct VaultWrap: Codable, Sendable, Equatable {
   }
 }
 
-/// One version of an item. Everything beside `sealed` and `owner` is bound into the seal. Without `owner` it is provisional.
+/// One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional.
 public struct VaultEnvelope: Codable, Sendable, Equatable {
   public let v: Int
+  public var installation: String
   public var item: ItemId
   public var version: Int
   public var space: Slug
@@ -1551,8 +1552,9 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
   public var sealed: String
   public var owner: VaultWrap?
 
-  public init(item: ItemId, version: Int, space: Slug, kind: VaultKind, fields: [VaultFieldName], sealed: String, owner: VaultWrap? = nil) {
+  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, fields: [VaultFieldName], sealed: String, owner: VaultWrap? = nil) {
     self.v = 1
+    self.installation = installation
     self.item = item
     self.version = version
     self.space = space
@@ -1563,13 +1565,14 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, item, version, space, kind, fields, sealed, owner
+    case v, installation, item, version, space, kind, fields, sealed, owner
   }
 
   public init(from decoder: any Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
+    self.installation = try values.decode(String.self, forKey: .installation)
     self.item = try values.decode(ItemId.self, forKey: .item)
     self.version = try values.decode(Int.self, forKey: .version)
     self.space = try values.decode(Slug.self, forKey: .space)

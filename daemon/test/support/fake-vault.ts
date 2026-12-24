@@ -28,6 +28,8 @@ const wrap = (key: Buffer, to: Buffer, name: string): VaultWrap => ({
   sealed: lock(to, key.toString('base64url')),
 });
 
+const MOST_GUESSES = 20;
+
 /** Thrown for an answer that names a code. */
 export class VaultRefusal extends Error {
   readonly code = 'needs_device';
@@ -36,6 +38,9 @@ export class VaultRefusal extends Error {
 /** The vault of Xinu Host as `Seal.swift` has it, with keys that live in the test: nothing it gives holds a value. */
 export class FakeVault {
   readonly #host = randomBytes(32);
+  installation = randomBytes(16).toString('base64url');
+  /** Comparisons with each item. The real one forgets them after an hour. */
+  readonly #guesses = new Map<string, number>();
   /** Set once the vault is set up. */
   owner: Buffer | null = null;
   readonly #undo = new Map<string, { key: Buffer; opened: Map<string, string> }>();
@@ -45,6 +50,7 @@ export class FakeVault {
   /** Xinu Host was started again: what it held in memory is gone. */
   restart(): void {
     this.#undo.clear();
+    this.#guesses.clear();
   }
 
   seal({ space, items }: VaultSealParams): { items: VaultSealed[] } {
@@ -54,14 +60,16 @@ export class FakeVault {
 
   #seal(g: VaultSealItem, space: string): VaultSealed {
     const opened = g.known.flatMap((k) =>
-      k.hostWrap === undefined ? [] : [{ k, ...this.#open(k.envelope, k.hostWrap) }],
+      k.hostWrap === undefined || k.envelope.installation !== this.installation
+        ? []
+        : [{ k, ...this.#open(k.envelope, k.hostWrap) }],
     );
     const has = (fields: VaultField[], one: VaultField): boolean =>
       fields.some((f) => f.name === one.name && f.value === one.value);
     const main = g.fields.find((f) => f.secret) ?? g.fields[0]!;
     const ends = g.fields.find((f) => f.ending === true && f.value.length >= 8);
     const ending = ends === undefined ? {} : { ending: ends.value.slice(-4) };
-    const equal = opened.find((o) => has(o.fields, main));
+    const equal = opened.find((o) => this.#mayGuess(o.k.envelope.item) && has(o.fields, main));
     if (equal !== undefined && g.fields.every((f) => has(equal.fields, f))) {
       const { item, version } = equal.k.envelope;
       this.#hold(item, version, equal.key);
@@ -80,6 +88,12 @@ export class FakeVault {
     return { ...this.#write(g, null, g.fields, space, 'new'), ...ending };
   }
 
+  #mayGuess(item: string): boolean {
+    const n = this.#guesses.get(item) ?? 0;
+    if (n < MOST_GUESSES) this.#guesses.set(item, n + 1);
+    return n < MOST_GUESSES;
+  }
+
   #write(
     g: VaultSealItem,
     of: VaultKnown | null,
@@ -90,7 +104,7 @@ export class FakeVault {
     const key = randomBytes(32);
     const [item, version] = [of?.envelope.item ?? g.item, (of?.newest ?? 0) + 1];
     const envelope: VaultEnvelope = {
-      ...{ v: 1, item, version, space, kind: g.kind },
+      ...{ v: 1, installation: this.installation, item, version, space, kind: g.kind },
       fields: fields.map(({ name, secret }) => ({ name, secret })),
       sealed: lock(key, JSON.stringify(fields)),
       ...(this.owner === null ? {} : { owner: wrap(key, this.owner, 'owner') }),

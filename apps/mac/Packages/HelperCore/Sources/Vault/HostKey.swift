@@ -5,7 +5,7 @@ import Synchronization
 import XinuProtocol
 import XinuSigning
 
-/// The key of this Mac, which opens provisional items and those on "Always" (R-314). It never leaves its place, so who
+/// The key of this Mac, which opens provisional items and those on "Always" (R-314). It never leaves this Mac, so who
 /// has one can only ask it to open something. A Mac whose Enclave cannot do this gets another implementation here, and
 /// nothing else changes.
 public protocol VaultHostKey: Sendable {
@@ -14,6 +14,8 @@ public protocol VaultHostKey: Sendable {
 }
 
 /// Made in the Secure Enclave at the first use: this device only, after the first unlock, without the owner there.
+/// The Enclave does not tie the key to this program: whoever reads its handle can use it on this Mac (E15). So the
+/// handle is kept like a secret, in the Keychain access group of the helper and nowhere else.
 public final class EnclaveHostKey: VaultHostKey {
   static let name = "vault.host"
   private let vault: any SecretVault
@@ -34,8 +36,10 @@ public final class EnclaveHostKey: VaultHostKey {
       if let held { return held }
       let key: SecureEnclave.P256.KeyAgreement.PrivateKey
       if let handle = try vault.read(Self.name) {
-        // Never replaced: a new key would open nothing that the old one holds.
-        key = try .init(dataRepresentation: handle)
+        // Never replaced: a new key would open nothing that the old one holds. The error of CryptoKit is not passed on.
+        guard let old = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: handle)
+        else { throw VaultBox.broken }
+        key = old
       } else {
         key = try Self.make()
         try vault.write(Self.name, key.dataRepresentation)

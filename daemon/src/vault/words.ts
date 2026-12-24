@@ -416,6 +416,15 @@ const WIRES =
   /^(?:connect(?:s|ed)?|solder(?:ed)?|wire[ds]?|bridge|jumper|ground|short|pull|probe|measure|verbinde|löte|messe|conecta|suelda|connecte|soude|collega|salda|ligue|verbind)$/;
 const BOARD =
   /^(?:board|breadboard|arduino|raspberry|gpio|chip|connector|header|ground|gnd|led|relay|sensor|circuit|socket|microcontroller|esp32|resistor|volt(?:s|age)?|pinout|platine|stecker|masse|placa|conector|carte|broche|scheda|connettore|printplaat)$/;
+/** "Our pin badge order is 5000 pieces", "the lapel pins cost 1200": a pin that one can hold. */
+function isOfMetal(list: readonly Token[], i: number): boolean {
+  if (!/^pins?$/.test(bare(list[i]!.text))) return false;
+  return PIN_OF.test(bare(list[i - 1]?.text ?? '')) || PIN_THING.test(bare(list[i + 1]?.text ?? ''));
+}
+const PIN_OF =
+  /^(?:lapel|enamel|bowling|safety|hair|bobby|drawing|rolling|push|tent|hinge|firing|cotter|tie|shear|locking|souvenir|metal|steel|brass|clevis|dowel)$/;
+const PIN_THING =
+  /^(?:badges?|boards?|orders?|cushions?|stripes?|wheels?|balls?|collections?|makers?|holes?|headers?|connectors?|packs?|trading|designs?|supplier)$/;
 /** "Code 4471 is an error", "code 4471 means low ink": the number is the name of what happened. */
 const isReference = (list: readonly Token[], i: number): boolean => {
   if (!/^(?:codes?|código|codice)$/.test(bare(list[i]!.text)) || !isNumber(list[i + 1]?.text ?? ''))
@@ -465,7 +474,7 @@ export function words(text: string, list: readonly Token[]): Found[] {
     }
     // "The error code on the alarm is 4471."
     if (cue.place === true && i - other <= 4 && !list.slice(other, i).some(endsMark)) continue;
-    if (isInProgram(list, i) || isReference(list, i) || isOfABoard(list, i)) continue;
+    if (isInProgram(list, i) || isReference(list, i) || isOfABoard(list, i) || isOfMetal(list, i)) continue;
     const question = asks(list, i);
     const value = valueAfter(list, i, cue, dictated);
     // "Car insurance went up to 1320": a paper has a longer number than a year or a price.

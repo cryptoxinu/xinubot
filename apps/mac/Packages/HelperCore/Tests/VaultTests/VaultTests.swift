@@ -94,13 +94,14 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
     let s = try await b.seal(login)
     let e = try #require(s.envelope)
     let key = try VaultBox.unwrap(s.hostWrap!, with: b.host, VaultBox.header(e))
-    var others = [e, e, e, e, e, e]
+    var others = [e, e, e, e, e, e, e]
     others[0].item = itemId(2)
     others[1].version = 2
     others[2].space = "work"
     others[3].kind = .note
     others[4].fields[2].name = "user name"
     others[5].fields[2].secret = false
+    others[6].installation = base64url(Data(repeating: 7, count: 16))
     for other in others {
       #expect(throws: HelperFailure.self) { try VaultBox.open(other, key) }
       #expect(throws: HelperFailure.self) {
@@ -152,6 +153,49 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
       known: [b.known(first, named: false)])
     #expect(more.how == .version && more.item == first.item)
     #expect(try b.values(more) == ["number": "4111111111111111", "code": "123"])
+  }
+
+  @Test func whoGuessesLearnsNothingAfterTwentyTries() async throws {
+    let b = Bench()
+    let pin = try await b.seal([("code", "4471")], kind: "code")
+    let known = [try b.known(pin, named: false)]
+    for n in 0..<20 {
+      let wrong = try await b.seal([("code", "90\(10 + n)")], item: 2, kind: "code", known: known)
+      #expect(wrong.how == .new)
+    }
+    // The right one gets the answer of a value that was never seen, and so does a named item.
+    let right = try await b.seal([("code", "4471")], item: 3, kind: "code", known: known)
+    #expect(right.how == .new && right.item == itemId(3))
+    let named = try await b.seal(
+      [("code", "4471")], item: 3, kind: "code", known: [try b.known(pin)])
+    #expect(named.how == .version && named.version == 2)
+    // Another item has its own count, and after an hour this one is compared again.
+    let other = try await b.seal([("code", "5582")], item: 4, kind: "code")
+    #expect(
+      try await b.seal([("code", "5582")], item: 5, kind: "code", known: [try b.known(other)]).how
+        == .same)
+    b.clock.advance(3601)
+    #expect(
+      try await b.seal([("code", "4471")], item: 6, kind: "code", known: known).how == .same)
+  }
+
+  @Test func anEnvelopeOfAnotherVaultIsNotTakenIn() async throws {
+    let (one, other) = (Bench(), Bench())
+    let theirs = try await other.seal(login)
+    let mine = try await one.seal(login)
+    #expect(theirs.envelope!.installation != mine.envelope!.installation)
+    // The name stays the same after a start, and it is no secret that others may read or replace.
+    let again = VaultSealer(host: one.host, vault: one.vault, clock: one.clock)
+    #expect(try again.ownInstallation() == mine.envelope!.installation)
+    let next = try await one.seal(login, item: 2, known: [try other.known(theirs)])
+    #expect(next.how == .new && next.item == itemId(2))
+    try one.setUp()
+    let params = VaultSettleParams(items: [
+      .init(envelope: theirs.envelope!, hostWrap: theirs.hostWrap!, said: [])
+    ])
+    await #expect(throws: HelperFailure.self) {
+      _ = try await one.sealer.handle(.vaultSettle, try jsonValue(params))
+    }
   }
 
   @Test func whatThisMacCannotOpenGetsAPendingVersion() async throws {
@@ -287,7 +331,8 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
   @Test(.enabled(if: SecureEnclave.isAvailable)) func theEnclaveKeyServesTheSameScheme() throws {
     let vault = MemoryVault()
     let header = VaultBox.header(
-      item: itemId(1), version: 1, space: "personal", kind: .note, fields: [])
+      installation: base64url(Data(repeating: 1, count: 16)), item: itemId(1), version: 1,
+      space: "personal", kind: .note, fields: [])
     let key = SymmetricKey(size: .bits256)
     let wrap = try VaultBox.wrap(key, to: EnclaveHostKey(vault: vault).publicKey(), header)
     // Another start of the helper finds the same key by its handle.

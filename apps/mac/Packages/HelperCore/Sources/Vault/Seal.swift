@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 import XinuProtocol
 import XinuSigning
 
@@ -7,6 +8,7 @@ import XinuSigning
 /// writes nothing of a value anywhere, and its errors name none.
 public final class VaultSealer: NamespaceHandling {
   static let ownerName = "vault.owner_pub"
+  static let installationName = "vault.installation"
   /// A secret shorter than this shows none of its characters.
   static let shortestWithEnding = 8
   static let endingLength = 4
@@ -14,11 +16,14 @@ public final class VaultSealer: NamespaceHandling {
   private let host: any VaultHostKey
   private let vault: any SecretVault
   let undo: VaultUndo
+  let guesses: VaultGuesses
+  private let installation = Mutex<String?>(nil)
 
   public init(host: any VaultHostKey, vault: any SecretVault, clock: any HostClock) {
     self.host = host
     self.vault = vault
     undo = VaultUndo(clock: clock)
+    guesses = VaultGuesses(clock: clock)
   }
 
   public func handle(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
@@ -45,6 +50,24 @@ public final class VaultSealer: NamespaceHandling {
       throw VaultBox.broken
     }
     return key
+  }
+
+  /// The random name of this vault, made once. It is bound into every envelope, so none of another vault is taken in.
+  func ownInstallation() throws -> String {
+    try installation.withLock { held in
+      if let held { return held }
+      let name: String
+      if let data = try vault.read(Self.installationName) {
+        guard let text = String(data: data, encoding: .utf8), bytes(ofBase64url: text)?.count == 16
+        else { throw VaultBox.broken }
+        name = text
+      } else {
+        name = base64url(SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) })
+        try vault.write(Self.installationName, Data(name.utf8))
+      }
+      held = name
+      return name
+    }
   }
 
   // MARK: Seal
@@ -90,18 +113,21 @@ public final class VaultSealer: NamespaceHandling {
   private func seal(_ p: JSONObject) throws -> VaultSealResult {
     let space = p["space"]?.text ?? ""
     let owner = try ownerKey()
+    let installation = try ownInstallation()
     return VaultSealResult(
       items: try (p["items"]?.items ?? []).map { item in
-        try seal(Given(item.fields), space: space, owner: owner)
+        try seal(Given(item.fields), space: space, owner: owner, in: installation)
       })
   }
 
-  private func seal(_ given: Given, space: String, owner: P256.KeyAgreement.PublicKey?) throws
-    -> VaultSealed
-  {
+  private func seal(
+    _ given: Given, space: String, owner: P256.KeyAgreement.PublicKey?, in installation: String
+  ) throws -> VaultSealed {
     var opened: [(known: VaultKnown, key: SymmetricKey, fields: [VaultFieldBytes])] = []
     for known in given.known
-    where known.envelope.space == space && known.envelope.kind == given.kind {
+    where known.envelope.space == space && known.envelope.kind == given.kind
+      && known.envelope.installation == installation
+    {
       guard let wrap = known.hostWrap else { continue }
       do {
         let key = try VaultBox.unwrap(wrap, with: host, VaultBox.header(known.envelope))
@@ -114,7 +140,9 @@ public final class VaultSealer: NamespaceHandling {
     let holds = { (fields: [VaultFieldBytes], one: VaultFieldBytes) in
       fields.contains { $0.name == one.name && $0.value.isEqual(to: one.value) }
     }
-    for (known, key, fields) in opened where holds(fields, given.main) {
+    // Above the limit it answers as for a value that it has never seen.
+    for (known, key, fields) in opened
+    where guesses.allows(known.envelope.item) && holds(fields, given.main) {
       if given.fields.allSatisfy({ holds(fields, $0) }) {
         let e = known.envelope
         undo.hold(key, item: e.item, version: e.version)
@@ -158,10 +186,11 @@ public final class VaultSealer: NamespaceHandling {
   ) throws -> VaultSealed {
     let key = SymmetricKey(size: .bits256)
     let names = fields.map { VaultFieldName(name: $0.name, secret: $0.secret) }
+    let installation = try ownInstallation()
     let header = VaultBox.header(
-      item: item, version: version, space: space, kind: given.kind, fields: names)
+      installation: installation, item: item, version: version, space: space, kind: given.kind, fields: names)
     let envelope = VaultEnvelope(
-      item: item, version: version, space: space, kind: given.kind, fields: names,
+      installation: installation, item: item, version: version, space: space, kind: given.kind, fields: names,
       sealed: try VaultBox.seal(fields, key, header),
       owner: try owner.map { try VaultBox.wrap(key, to: $0, header) })
     let hostWrap = forHost ? try VaultBox.wrap(key, to: try host.publicKey(), header) : nil
@@ -180,9 +209,11 @@ public final class VaultSealer: NamespaceHandling {
     guard let owner = try ownerKey() else {
       throw HelperFailure(.needsDevice, "the vault has no key of the owner yet")
     }
+    let installation = try ownInstallation()
     return VaultSettleResult(
       items: try p.items.map { one in
         let e = one.envelope
+        guard e.installation == installation else { throw VaultBox.broken }
         let header = VaultBox.header(e)
         let old = try VaultBox.unwrap(one.hostWrap, with: host, header)
         let key = SymmetricKey(size: .bits256)
@@ -191,7 +222,7 @@ public final class VaultSealer: NamespaceHandling {
           try VaultBox.sealSaid(try VaultBox.openSaid($0, old, header), key, header)
         }
         let envelope = VaultEnvelope(
-          item: e.item, version: e.version, space: e.space, kind: e.kind, fields: e.fields,
+          installation: installation, item: e.item, version: e.version, space: e.space, kind: e.kind, fields: e.fields,
           sealed: try VaultBox.seal(fields, key, header),
           owner: try VaultBox.wrap(key, to: owner, header))
         undo.replace(key, item: e.item, version: e.version)

@@ -243,10 +243,37 @@ test('intake.pins: a pin of a board is none of a card', () => {
     'Connect pin 4821 of the board',
     'solder pin 1204 to ground',
     'Verbinde Pin 1204 mit Masse',
+    'Our pin badge order is 5000 pieces',
+    'the lapel pin run is 2500',
+    'the pin board costs 1200',
+    'bowling pin number 4821',
   ])
     assert.equal(secretsOf(text), '', text);
   assert.equal(secretsOf('the pin for the board room is 4821'), '4821');
   assert.equal(secretsOf('door pin 4821'), '4821');
+  assert.equal(secretsOf('the pin set on the alarm is 4821'), '4821');
+});
+
+test('intake.way_in: who gets in with a number uses a code, though no lock is named', () => {
+  for (const [text, value] of [
+    ['The cleaner gets in with 7788', '7788'],
+    ['my sister lets herself in with 9034, always has', '9034'],
+    ['the nanny comes in with 5582 on Mondays', '5582'],
+    ['Die Putzhilfe kommt mit 7788 rein', '7788'],
+    ['La limpiadora entra con 7788', '7788'],
+    ['la voisine entre avec le 6613', '6613'],
+  ] as const)
+    assert.equal(secretsOf(text), value, text);
+  for (const text of [
+    'the party got in with 2413 votes',
+    'she gets in with 1450 points to spare',
+    'the bid comes in with 1200',
+    'er kommt mit 2024 Leuten',
+    'the train gets in at 1745',
+    'The code of conduct is from 2024',
+    'the code of practice changed in 2019',
+  ])
+    assert.equal(secretsOf(text), '', text);
 });
 
 test('intake.speed: a million characters of the worst kind are read and put together in under a second', () => {
