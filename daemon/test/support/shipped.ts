@@ -5,12 +5,14 @@ import type { Logger } from '../../src/log.ts';
 import { modules } from '../../src/modules.ts';
 import type { Clock, Redactor } from '../../src/ports.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
+import type { WebOptions } from '../../src/web/module.ts';
 import { FakeHelper } from './fake-helper.ts';
 
 interface Options {
   dir: DataDir;
   redactor: Redactor;
   address?: Address;
+  web?: Pick<WebOptions, 'net' | 'ca'>;
 }
 
 /** The list that `main.ts` starts. Without `link` it can be read, and its helper cannot be wired. */
