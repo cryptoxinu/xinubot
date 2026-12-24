@@ -95,4 +95,5 @@ independent audits and a walk through the owner's days looked at the finished pl
 R-144. R-145 and R-146 follow from the owner's answers to the first open questions and came after those audits. The
 research notes hold private details and stay with the owner. Two security reviews, of the host and of privacy, followed
 during the build; their results are rules R-260 to R-276, and the steps they leave to the owner are in
-`docs/operations/`.
+`docs/operations/`. Spike E8 then measured how memory is searched and what stands in front of a model
+over half a year; rules R-290 to R-305 and decisions D09, D39 and D95 to D97 hold what was taken from it and what was not.

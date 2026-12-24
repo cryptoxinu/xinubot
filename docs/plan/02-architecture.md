@@ -249,7 +249,7 @@ before the daemon accepts a connection.
 | Runs | `runs`, `steps`, `leases` | One active run per thread. A run has a root id, parent, bot, purpose, state, deadline, budget and a lease generation. An expired worker cannot commit. |
 | Effects | `actions`, `approvals`, `drafts`, `contacts_sent` | An action has an immutable id, a content digest, a target and a state (below). An approval is bound to one digest, single use, with an expiry. A draft becomes an action only when it is prepared. |
 | Cost | `usage`, `reservations`, `prices` | Every attempt at a provider request is a row keyed by bot, run, source (`owner`, `automation`, `bot`) and automation id. Worst-case cost is reserved before dispatch. |
-| Memory | `facts`, `entities`, `chunks`, `chunks_fts`, `messages_fts`, `proposals`, `tombstones`, `memory_audit`, `style_events`, `recall_log` | Every row has an `origin` (`owner`, `agent`, `untrusted`, `imported`, `system`) and labels set by the pipeline, never by a model. No job deletes on its own judgement; only an owner's purge removes content. |
+| Memory | `facts`, `entities`, `chunks`, `vectors`, `chunks_fts`, `messages_fts`, `proposals`, `tombstones`, `memory_audit`, `style_events`, `recall_log` | Every row has an `origin` (`owner`, `agent`, `untrusted`, `imported`, `system`) and labels set by the pipeline, never by a model. No job deletes on its own judgement; only an owner's purge removes content. |
 | Channels | `telegram_messages` | Received Telegram text, kept 90 days; a row goes when the message goes at the service. Every other channel is read live. |
 | Work | `tasks`, `automations`, `occurrences`, `deliveries`, `collections`, `records`, `record_history` | An occurrence has a unique id per trigger firing, so a firing runs at most once. A delivery has a unique key, so a result is shown once. |
 | Policy | `grants`, `denials`, `policy_log`, `audit_log` | Standing grants and remembered refusals, keyed by action and subject. `audit_log` is append-only and hash-chained. |
@@ -355,8 +355,8 @@ The phone stores the latest hash, which exposes a rewritten history.
 
 **Sessions are short** (R-117). Sending a long context again after the provider's cache has expired is the largest cost
 of a chat. So the owner's next message in a thread that has been quiet for more than 30 minutes starts a new session. It
-opens with the prefix, the thread's digest (at most 1,500 tokens, with the labels of its sources) and the last two
-exchanges word for word; `session_search` reaches the rest. The thread itself goes on, and the owner sees no break.
+opens with the prefix, the thread's digest (at most 1,500 tokens, put together by code from rows, with the labels of
+its sources) and the last two exchanges word for word; recall and `session_search` reach the rest. The thread itself goes on, and the owner sees no break.
 Within a session, compaction starts at 40,000 tokens between turns and at 90,000 inside a run. It first runs a silent
 flush so the bot can save what must survive, then replaces old turns with a dated observation log and rebuilds the
 prefix.
@@ -532,22 +532,32 @@ This is the feature the owner cares about most, so it is a system and not a prom
   message. A new value closes the old one instead of sitting beside it. The ledger is plain code with no model calls.
 - **Who wins.** `owner`, then `imported` the owner confirmed, then `agent`, then `untrusted`; within a rank the newer
   wins. Accepting a proposal that contradicts a fact in force takes a second, separate confirmation.
-- **Explicit capture.** "Remember", "from now on", "always", "never" and corrections of the bot's last output are caught
-  by a deterministic matcher plus a small-model confirmation. Only words the owner typed or spoke count: pasted and
-  quoted spans are marked on the message. A fact applies at once with origin `owner` only when the owner affirmed it and
-  the words support its subject, value and scope (R-116). A question, a denial, a guess, or anything from an `untrusted`
-  session is a proposal; a standing rule needs the owner's confirmation.
+- **Kept by itself** (R-305). The owner does not have to say "remember". After each turn of the owner one call on the
+  background model reads the owner's own words and returns what will matter after today: facts, people, plans,
+  decisions, promises, tastes and corrections. Code keeps each one whose value stands word for word in what the owner
+  typed or spoke: a row at once, with no card and no question, shown as a small "Noted" that one tap undoes. A known
+  thing is updated and not doubled; a guess is kept as unsure. Pasted and quoted spans never count. The owner is asked
+  in one case: a conversation that has read outside text, and a statement that would replace what they said before.
+- **Who knows it** (R-291 to R-293). A thing is placed by what it is: about the person, in the space, for every bot of
+  it; about one bot's own job, with that bot; about one piece of work, with its thread. A sensitive thing starts with
+  the bot that was told and reaches another only by the owner's act, or when the owner asks that bot for exactly it in
+  a conversation nothing from outside steers. Each bot has "What it knows about you", by day, where one tap or the
+  words "only you" and "tell everyone" change who knows a thing.
 - **Sensitive facts.** Capture marks health, money, identity numbers, home addresses, credentials and other people's
   personal details as sensitive. These are reached by recall only and never written into `MEMORY.md` or the owner
   profile, so the always-loaded files need not make a context `private`.
-- **Recall per turn:** a cheap gate skips recall for self-contained turns. Otherwise full-text search over facts and
-  chunks in the allowed scopes, at most 6 items, each shown with its value, the date it became true, its origin and its
-  source id, placed directly before the new input. Vector search is added behind the same interface only if the
-  regression suite shows paraphrase misses.
-- **Consolidation proposes, the owner disposes.** A session digest extracts candidate facts, open loops and corrections.
-  Whatever it infers lands in a review queue. When a recall matches an open proposal, the answer carries it in one line
-  with "keep" and "drop". The Monday card shows at most ten, the most often wanted first, and a proposal no recall
-  wanted for 30 days closes by itself.
+- **Recall per turn** (R-290, R-294, R-296). On every turn but a bare acknowledgement, one search by words and by the
+  vectors of a small local model, joined by rank, with the scopes inside the search. At most 10 items, each with its
+  value, the date it became true, its origin and its source id, placed directly before the new input; five places are
+  kept for decisions in force, open promises and preferences, and earlier rounds of the same thread may fill the rest.
+  An item is shown only when it is near enough to what is being said, so what is known is not brought up unasked. The
+  embedding program starts when a message begins to arrive and leaves 5 minutes later; without it the words answer
+  alone, and no turn waits for it. Vectors are content: deleted with their row, in no backup set and no log (R-298).
+- **What outside text says is proposed, never believed.** A claim from a mail, a page or an import, and a bot's own
+  inference, lands in a queue that asks nothing. When a recall matches an open proposal, the answer carries it in one
+  line with "keep" and "drop"; one that no recall wanted for 30 days closes by itself. There is no weekly list.
+- **Notes are added to, never written again** (R-297). The digest a session opens with is put together by code from
+  rows. A model adds rows for what is new and is never given an earlier digest or log to shorten.
 - **Forget** suppresses: the item leaves recall at once and the frozen prefix at the next session, a tombstone stops
   digests from learning it again, and its content is kept.
 - **Purge** removes. The owner purges named items, and the card lists other places where an exact-text search finds the

@@ -237,6 +237,7 @@ differ.
 | S1 | **Staging is on the data volume (R-260, SEC-290).** `backup/`, `restore/` and the pre-update snapshot are on the installation's encrypted volume. Only sealed files leave it, through the helper's `backup` operations. The volume's own secret is in no set: a new host makes a new one. |
 | S2 | **A restore without its ledger stays paused and local (R-267, SEC-299).** With `ledgerCopy` `missing` the daemon stays paused, uses no provider, indexes no restored text, runs nothing unattended and exports nothing, until every client that was enrolled has merged its ledger or the owner has signed for each one that will not return. The report names the deletions that are uncertain. No text says "deleted everywhere". |
 | S3 | **One page (R-276).** The checklist of this lane is the page `docs/operations/loss-export-retirement.md`: loss of a phone, a Mac client, the host and one provider key, restore, export, retirement and what cannot be deleted. An export is chosen by the owner, one space at a time, encrypted, with an inventory and no key, cookie or grant in it. |
+| S4 | **Vectors are left out and made again (R-298, SEC-310).** The rows of `vectors` are not in a set, like the rows of `cache`, and no export holds one. After a restore L12's job makes them again in the background while recall answers by words; a restore without its ledger makes none until rule S2 is satisfied. Test: `vectors.not_in_set`: a set and an export hold no row of `vectors`, and a restored store has them again without any request to a provider. |
 
 ## Files
 
