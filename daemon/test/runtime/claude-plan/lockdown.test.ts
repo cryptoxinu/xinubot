@@ -32,6 +32,13 @@ test('claude-plan.lockdown: everything of Claude Code’s own is switched off', 
   assert.deepEqual(Object.keys(o.mcpServers), ['xinu'], 'only Xinu’s server is offered');
 });
 
+test('claude-plan.lockdown: §5.1 the built-ins are kept out — Bash and the rest are denied, the allow-list is empty', () => {
+  const o = lockdown(spec(), base);
+  assert.deepEqual(o.tools, [], 'no built-in may load, whatever a later SDK adds');
+  for (const name of ['Bash', 'Read', 'Write', 'WebFetch', 'Workflow', 'Monitor'])
+    assert.ok(BUILTIN_TOOLS.includes(name), `${name} is named in the deny-list backstop`);
+});
+
 test('claude-plan.lockdown: the custom system prompt replaces the built-in one, and an empty one is refused', () => {
   assert.equal(lockdown(spec({ systemPrompt: 'Prefix.' }), base).systemPrompt, 'Prefix.');
   assert.throws(() => lockdown(spec({ systemPrompt: '' }), base), /prefix is empty/);

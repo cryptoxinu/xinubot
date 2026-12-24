@@ -12,14 +12,15 @@ import type { ModelRef } from '../../../src/models/types.ts';
 import type { RedactPlace, Redactor } from '../../../src/ports.ts';
 import type { AdmitDeps } from '../../../src/runtime/claude-plan/admission.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from '../../../src/runtime/claude-plan/runtime.ts';
+import { type SessionState, sameSession } from '../../../src/runtime/claude-plan/plan.ts';
 import { mcpName } from '../../../src/runtime/claude-plan/tool-server.ts';
 import type {
   SdkInitMessage,
   SdkMessage,
   SdkResultMessage,
 } from '../../../src/runtime/claude-plan/transport.ts';
-import { type Entry, part, userEntry } from '../../../src/runtime/history.ts';
-import type { RuntimeEvent } from '../../../src/runtime/types.ts';
+import { type Entry, part, textPart, userEntry } from '../../../src/runtime/history.ts';
+import type { RuntimeEvent, SessionSpec } from '../../../src/runtime/types.ts';
 import { FakeClock, settle } from '../../support/fake-clock.ts';
 import { FakeTransport, type TurnScript, defaultInit } from '../../support/fake-subscription-transport.ts';
 import {
@@ -32,6 +33,7 @@ import {
   PRIVATE,
   drain,
   fakeAdmit,
+  fakePrefix,
   fakeRun,
   fakeRunContext,
   fakeSpec,
@@ -77,6 +79,7 @@ function makeRuntime(o: {
   reportLimit?: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
   idleMs?: number;
   interruptGraceMs?: number;
+  startupMs?: number;
 }): Made {
   const transport = new FakeTransport({
     init: o.init === undefined ? defaultInit(EXPECTED) : o.init,
@@ -104,6 +107,7 @@ function makeRuntime(o: {
     reportLimit: o.reportLimit ?? ((): void => undefined),
     ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
     ...(o.interruptGraceMs === undefined ? {} : { interruptGraceMs: o.interruptGraceMs }),
+    ...(o.startupMs === undefined ? {} : { startupMs: o.startupMs }),
   };
   const rt = new ClaudePlanRuntime(deps);
   return { rt, transport, executor, redactor, contexts, labels, clock };
@@ -112,13 +116,16 @@ function makeRuntime(o: {
 async function turn(
   m: Made,
   o: { history?: Entry[]; chain?: ModelRef[]; run?: Parameters<typeof fakeRun>[0]; input?: Entry[] } = {},
+  specOverride?: SessionSpec,
 ): Promise<{ events: RuntimeEvent[]; budget: FakeBudget; taken: boolean }> {
-  const spec = fakeSpec({
-    tools: m.executor,
-    toolNames: TOOLS,
-    ...(o.history === undefined ? {} : { history: o.history }),
-    ...(o.chain === undefined ? {} : { chain: o.chain }),
-  });
+  const spec =
+    specOverride ??
+    fakeSpec({
+      tools: m.executor,
+      toolNames: TOOLS,
+      ...(o.history === undefined ? {} : { history: o.history }),
+      ...(o.chain === undefined ? {} : { chain: o.chain }),
+    });
   await m.rt.start(spec);
   const { ctx, budget } = fakeRunContext(o.run === undefined ? {} : { run: fakeRun(o.run) });
   const wrapped = fakeTurnInput({ ctx, ...(o.input === undefined ? {} : { input: o.input }) });
@@ -474,6 +481,77 @@ test('a budget refusal ends the turn out_of_budget and sends nothing', async () 
   assert.equal(d.error?.details?.['limit'], 'day');
   const session = m.transport.sessions[0];
   assert.equal(session?.pushed.length ?? 0, 0, 'no user message was pushed');
+});
+
+// -- The rules §5 found green when broken, each now with a test that bites
+
+test('§5.3: the system prompt is passed through the provider-outbound filter before it reaches the child', async () => {
+  // The marking redactor records that the prompt went through the provider boundary; the whole-daemon N6 test proves
+  // the real PatternRedactor removes a key-shaped secret there, so a secret in the bot's instructions never leaves.
+  const m = makeRuntime({ onTurn: () => [say('ok'), resultOk()] });
+  const prefix = fakePrefix(TOOLS, {
+    system: [{ text: 'You are Xinu.' }, { text: '' }, { text: '' }, { text: '' }],
+  });
+  await turn(m, {}, fakeSpec({ tools: m.executor, toolNames: TOOLS, prefix }));
+  const prompt = m.transport.lastOptions?.systemPrompt ?? '';
+  assert.match(prompt, /^\[provider\]/, 'the system prompt is redacted at the provider boundary, as native does');
+  assert.ok(m.redactor.places.includes('provider'));
+});
+
+test('§5.6: a later frame that changes the tool list breaks the session', async () => {
+  const m = makeRuntime({
+    onTurn: () => [
+      { type: 'system', subtype: 'init', apiKeySource: 'none', model: 'claude-sonnet-5-6', tools: ['mcp__xinu__files'], mcp_servers: [{ name: 'xinu', status: 'connected' }] },
+      resultOk(),
+    ],
+  });
+  const { events } = await turn(m);
+  const d = done(events);
+  assert.equal(d.reason, 'error');
+  assert.match(d.error?.message ?? '', /lockdown/, 'a mid-session tool-list change is treated as a broken lockdown');
+});
+
+test('§5.7: a session that never becomes ready is given up after the start-up deadline', async () => {
+  // No init frame ever arrives (init: null), so start() can only end by the deadline.
+  const m = makeRuntime({ onTurn: () => [resultOk()], init: null, startupMs: 10_000 });
+  const spec = fakeSpec({ tools: m.executor, toolNames: TOOLS });
+  const started = m.rt.start(spec);
+  const { ctx } = fakeRunContext({});
+  const w = fakeTurnInput({ ctx });
+  const ran = drain(m.rt.send(w.input));
+  await m.clock.advance(10_000);
+  const events = (await ran) as RuntimeEvent[];
+  await started.catch(() => undefined);
+  const d = done(events);
+  assert.equal(d.reason, 'error');
+  assert.equal(d.error?.code, 'unsupported');
+  assert.match(d.error?.message ?? '', /did not become ready/);
+});
+
+test('§5.8: words steered in while a turn is under way are carried to the child, not dropped', async () => {
+  const m = makeRuntime({ onTurn: () => [say('ok'), resultOk()] });
+  m.rt.steer([textPart('owner', 'also check the weather', HOME)]);
+  await turn(m, { input: [userEntry(part('owner', { type: 'text', text: 'hello' }, HOME))] });
+  const sent = pushedText(m);
+  assert.match(sent, /hello/);
+  assert.match(sent, /also check the weather/, 'the steered words are in the message to the child');
+});
+
+test('§5.10: an old session is not kept after a model change — the identity differs', () => {
+  const base: SessionState = {
+    threadId: 't',
+    lastStepTold: null,
+    prefixDigest: 'p',
+    model: 'claude-sonnet-5-6',
+    profile: 'anthropic',
+    tools: ['mcp__xinu__files'],
+  };
+  assert.equal(sameSession(base, { ...base }), true, 'the same identity is reused');
+  assert.equal(
+    sameSession(base, { ...base, model: 'claude-opus-5-6' }),
+    false,
+    'a model change makes a new session, so no stale cache is kept',
+  );
 });
 
 /** The handler the SDK would call for a Xinu tool, reached through the lockdown options the runtime built. */
