@@ -79,7 +79,7 @@ test('datadir.temp: SQLite puts its own files there, and none into the folder of
   const system = join(s.dir.root, 'home');
   const long = new Date('2001-01-01');
   for (const path of [system, s.dir.temp]) utimesSync(path, long, long);
-  const p = run(t, s, ['accept', 'never'], { TMPDIR: system, SQLITE_TMPDIR: system });
+  const p = run(t, s, ['spill'], { TMPDIR: system, SQLITE_TMPDIR: system });
   await once(p, 'close');
   assert.equal(p.exitCode, 0);
   // It takes a file away at once, so only the time of the folder tells of it.

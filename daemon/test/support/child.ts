@@ -8,6 +8,7 @@ import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { FileBlobStore } from '../../src/store/blobs.ts';
 import { dataDir } from '../../src/store/datadir.ts';
+import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
 import { openOf, openStore } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import { useOwnTemp } from '../../src/store/temp.ts';
@@ -38,6 +39,14 @@ if (what === 'race') {
       say('refused');
     }
   }
+  process.exit(0);
+}
+if (what === 'spill') {
+  // More than SQLite keeps in memory, so that it needs a file of its own.
+  const db = openDatabase(dir.database, { waitMs: 0 });
+  db.exec(`PRAGMA temp.cache_size = 10; CREATE TEMP TABLE big AS
+    WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000) SELECT randomblob(1000) AS b FROM n`);
+  db.close();
   process.exit(0);
 }
 const lock = takeWriterLock(dir);
