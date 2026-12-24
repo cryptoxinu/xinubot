@@ -49,7 +49,8 @@ L25a and L25b "the phone" and "Face ID" mean either app and its sensor (R-095); 
   with archive and removal; audit search; the full health screen with "Dates".
 - **L25b.** Tracker tables and trip view; the full metrics table and its drafts; the automation editor; the task board;
   live-view polish and the list of open tabs.
-- **L25c.** Live Activity for a running task, the next-trip widget, the share extension, quick capture.
+- **L25c.** Live Activity for a running task, the next-trip widget, the small widget "who needs you", the share
+  extension, quick capture.
 
 ## Out of scope
 | Not here | Owner |
@@ -59,7 +60,8 @@ L25a and L25b "the phone" and "Face ID" mean either app and its sensor (R-095); 
 | The Connections screen: services, accounts, provider keys and consent. The signature sheets of a connector; trust screen; skill files; speech; the phone as a node | L36a. L28a; L28b; L27; L26; nobody |
 | The memory sheet; the import sheet; the form for prices, the lines for pace and credit and the list "Dates" in plain form; the approval of metrics and the list of a record's changes | L12; L15; L09b; L24. This lane restyles or opens them and builds none again |
 | Any daemon rule or route. The app shows and signs; the daemon decides | L06, L11 to L14, L17, L19, L24 |
-| Watch, CarPlay, iPad layout; a widget with the inbox count (the app badge shows it); the surfaces of L25c on a Mac (exception `optional-surfaces` of L35) | not built |
+| Watch, CarPlay, iPad layout; a medium widget; the surfaces of L25c on a Mac (exception `optional-surfaces` of L35) | not built |
+| A task the owner taught: its screens (`docs/design/screens.html`, section 17 and Mac windows M7 and M8; `DESIGN.md` section 9, "A taught task"), reached from "Can do" on a bot's page, from "What it can do" in the chat and from the task's name in the line under the message that taught or changed it | the lane of branch `t3/taught-tasks`, which writes its rules |
 
 ## Interfaces
 ### Screens and their data
@@ -109,24 +111,11 @@ struct AskBotIntent: AppIntent { var bot: BotEntity?; var text: String? }     //
 | Push key (Keychain group of L09b) | app | after first unlock | the agreement key; its public half seals envelopes |
 | `share-outbox/<id>` | share extension | complete unless open | one sealed `ShareEnvelope`; the extension can write but the plain text is never on disk |
 | `next-trip.json`, off by default | app | complete | the next segment: kind, start time and zone, place |
+| `needs-you.json`, off by default | app | complete | for each thing that waits: the bot's name and look, and the kind of thing |
 
 ### Design tokens (`DesignTokens.swift`, extended here; no literal sizes or colours elsewhere)
-| Group | Tokens |
-|---|---|
-| Spacing and shape | `xs` 4, `s` 8, `m` 12, `l` 16 (screen margin), `xl` 24, `xxl` 32; radius `card` 16, `control` 10; targets at least 44 by 44 for touch and 24 by 24 for a pointer |
-| Type (system styles, never fixed sizes) | `screenTitle` largeTitle bold; `sectionTitle` headline; `body` body; `meta` footnote; `number` body with monospaced digits; `code` callout monospaced |
-| Motion | `quick` 0.2 s, `standard` 0.35 s; both become a cross-fade under Reduce Motion |
-
-| Colour | Light | Dark | Use |
-|---|---|---|---|
-| `background`, `surface` | system grouped background and its secondary | same, dark variants | screens, cards |
-| `textPrimary`; `textSecondary` | `#111114`; `#55555C` | `#F5F5F7`; `#B4B4BC` | main text; supporting text |
-| `accent` | `#0B5FBF` | `#6CB0FF` | controls and links |
-| `danger` | `#B3261E` | `#FF8A80` | deny, block, removed lines |
-| `warning`; `success` | `#855000`; `#1E6B34` | `#FFC069`; `#7BD88F` | flags, near a limit; done, added lines |
-
-These pairs are at or over 5.5:1 on the system backgrounds. Meaning is never carried by colour alone: each state also
-has a symbol and a word.
+The tokens are those of `docs/design/DESIGN.md`, sections 2 to 6. There is no accent colour. A state has a pose of the
+avatar and a word.
 
 ## Behaviour
 ### L25a: all screens
@@ -141,15 +130,19 @@ has a symbol and a word.
 ### L25a: inbox and memory
 | # | Rule |
 |---|---|
-| 6 | Sections, in this order: approvals, challenges, sign-ins, questions, drafts, digests, proposals, renewals, notices. Inside a section, what expires first comes first. A row shows the kind, bot, space, time left and one line. Automations on hold, budget notices and dates are `notice` cards that open the related screen. |
-| 7 | A row offers only actions that need no reading: the first two options of a `question` with at most two, "Discard" on a draft, "Undo" on one inside its undo time, "Give up" on a challenge, "Dismiss" on a digest item, "Acknowledge" and "Undo" on a notice. Approvals and renewals open in full. Nothing answers more than one item. |
+| 6 | One list in this order of kinds: approvals, challenges, sign-ins, questions, drafts, digests, proposals, renewals, notices. Inside a kind what expires first comes first; there are no section heads. A block shows the bot with its avatar, the time left, the question and one line; the question says the kind. Automations on hold, budget notices and dates are `notice` cards that open the related screen. |
+| 7 | A row offers only actions that need no reading: the first two options of a `question` with at most two, "Discard" on a draft, "Undo" on one inside its undo time, "Give up" on a challenge, "Dismiss" on a digest item, "Acknowledge" and "Undo" on a notice. Approvals and renewals open in full. Nothing answers more than one item. A swipe to the left answers "Not now" for that item on this device and leaves one line with "Undo" until the list is left. |
 | 8 | Expired items move to "Recently expired". A draft offers "Reopen", which resolves target and voice again; an approval offers "Ask again" for 24 hours, which gives a new card. Both need a new signature: an old approval is never revived. Anything else opens the thread with a prepared request in the composer. A challenge in state `lost` says that the page is gone. |
 | 9 | A proposal shows its target, line diff, source with date and origin. When `tainted` is true it says "Drawn from content you did not write" and names the source. The origin of a `home_edit` reads "Changed on disk". The most wanted come first, and one that lapsed after 30 days without use is gone from the list. |
 | 10 | Accept and reject act on one item and are sent after a 10-second Undo. If the app closes first, the item stays open. What contracts section 4 marks **K** is signed instead and has no Undo: also a `skill` or `home_edit` that holds a script, and a `home_edit` that changes a rule, automation, bot or extension. A proposal with `contradicts`, edited or not, shows the fact in force beside it and asks "Replace it?" as a step of its own, which sets `confirmReplace`. A `fact` can be accepted for this bot or for its space. |
-| 11 | The memory screen is L12's sheet with this lane's styling, opened from "More" too: origin, date, source, scope, a mark for sensitive facts, forget with undo, and the purge card. "Import" in "More" opens L15's sheet. |
+| 11 | The memory screen is L12's sheet with this lane's styling, opened from "You" too: origin, date, source, scope, a mark for sensitive facts, forget with undo, and the purge card. "Import" in "You" opens L15's sheet. |
 | 12 | People: merge shows both records side by side, split lists the handles, and both name what will change. A voice can be pinned to a person or cleared. |
 
 ### L25a: rules and grants
+The screens of rules 13 to 27 are built from the parts of `docs/design/DESIGN.md` section 9: a state is a card that
+says it in words, a choice is a sentence with pills or three pills, a change is asked for in the chat where that
+works. No screen is a list of labels with switches.
+
 | # | Rule |
 |---|---|
 | 13 | The editor lists settings of things, text rules, bot modes (`read_only`, `ask`, `run_everything`), remembered refusals, grants, limits, provider entries, folders and accounts, each with its effect in words. The floor is listed and cannot be edited. **"Change this rule"**, on the usage screen, an approval card and a notice, opens the editor at the one rule the daemon named, with its present effect and the choices that exist for it; for a floor rule it says why there are none. Opening it changes nothing. |
@@ -164,7 +157,7 @@ has a symbol and a word.
 | 18 | An exemplar is typed by the owner (`source: owner_written`) or accepted from an `exemplar` proposal. Pasted text asks "Did you write this?" and is not saved on "No". |
 | 19 | Each voice shows how many exemplars the owner accepted, against the number of contracts section 11, and says what is still missing before a grant may send in that voice. While it has fewer than the number up to which more are offered, it opens the open `exemplar` batch, one voice at a time, where single texts can be dropped. |
 | 20 | History lists commits with date, author (owner, or accepted proposal) and diff. Revert makes a new commit and shows its diff first. The same view serves voices, bots, profile and standing rules. |
-| 21 | The bot editor shows counts against the caps for `SOUL.md` and for the `MEMORY.md` of each space. A save sends `baseCommit`. **Archive** is a switch without a signature: it says that the bot leaves the list, its automations stop and its memory stays, and an "Archived" section offers "Bring back". **Remove** shows the counts of L11's rule 32 and "Keep what it knew for the other bots of this space", which starts on. The primary bot offers neither. "Use the stronger model" sets `model.primary` and first says what a day will cost. |
+| 21 | The bot editor shows counts against the caps for `SOUL.md` and for the `MEMORY.md` of each space. A save sends `baseCommit`. **Archive** needs no signature: it says that the bot leaves the list, its automations stop and its memory stays, and an "Archived" section offers "Bring back". **Remove** shows the counts of L11's rule 32 and "Keep what it knew for the other bots of this space", which starts on. The primary bot offers neither. "Use the stronger model" sets `model.primary` and first says what a day will cost. |
 | 22 | A permission field of `BOT.yaml` follows rules 14 and 15 and is never a plain save. A change of `tools` or `mode` lists each automation of the bot with its new digest on the same sheet, ticked, and one signature covers those left ticked (L11, rule 33). One left out says that it will not run until it is approved. `primary` moves in one change. |
 
 ### L25a: usage, audit and health
@@ -174,7 +167,7 @@ has a symbol and a word.
 | 24 | Limits are marked from the notice level of contracts section 11. Beside each stands the pace, "At this week's pace: reached on the 19th", or "Not reached this month", and by how much calls in flight can pass it. The screen says which automations pause there: `low` at 80 percent, `normal` at 90, `high` at the limit. A changed limit shows old and new and signs kind `limit`. |
 | 25 | Each provider shows its quota and reset time, or "Not reported"; the credit left, from what the owner entered as loaded, marked under 20 percent; or "No credit entered". A space whose bots have only one provider says so. A model or unit without a price is named, with a link to L09b's price form. Zero is a price the owner states. |
 | 26 | Audit search reads pages from the daemon and stores none. A row shows time, kind, bot, target, rule and result. A purged row says "Content removed". The head check of L09b runs unchanged. |
-| 27 | Health lists components and permissions with state, effect and next step, the row for automatic macOS restarts, and the paired devices with "Revoke". Pause asks once; resume is signed. **"Dates"** draws `dates[]` in order of time: name, date, what stops on that day, and one button that opens the place to renew it. A date within 14 days is marked and stands first on the screen. |
+| 27 | Health lists components and permissions with state, effect and next step, the row for automatic macOS restarts, and the paired devices with "Revoke". "This Mac" offers the setting "Connection" of R-353 by its three names, in words: "Automatic", "Our relay only" and "iroh's free relay only"; the line under the head names the way in use now, as in "Direct, 38 ms" or "Through our relay". Pause asks once; resume is signed. **"Dates"** draws `dates[]` in order of time: name, date, what stops on that day, and one button that opens the place to renew it. A date within 14 days is marked and stands first on the screen. |
 | 28 | An empty screen says what will appear there and what makes it appear. It is never a blank page or a sample. |
 
 ### L25b: trackers
@@ -227,7 +220,8 @@ has a symbol and a word.
     recipient or site and has no approve button; a tap opens the card. It is stale after 15 minutes and ends before the
     system's limit. The run does not depend on it.
 47. The trip widget is privacy sensitive and shows a placeholder while the phone is locked. It says "as of" when its
-    file is older than 6 hours. No widget shows an inbox count, a draft or an approval.
+    file is older than 6 hours. The small widget shows the bots that need the owner, or "Nothing needs you". A widget
+    never shows content, only names and the kind of thing that waits: no count, no draft, no question, no sum.
 48. The share extension never talks to the host, holds no signing key and cannot read the store. It seals one envelope
     to the push key's public half, says "Saved. Open the app to send it", and ends.
 49. On the next unlock the app opens each envelope, shows it, and asks for bot and space. Nothing is sent without that
@@ -332,5 +326,5 @@ All: apps/ios/UITests/, one file a screen, on L09a's scripted server; one line e
 ## Defaults for open points
 | Point | Default |
 |---|---|
-| Tab bar on the iPhone (the Mac's sidebar is L35's) | Bots, Inbox, Trackers, More (memory, people, rules, voices, automations, tasks, usage, audit, health) |
+| Home on the iPhone (the Mac's sidebar is L35's) | The roster, with the sheet "You" for everything else and no tab bar |
 | Charts; icons; diff view; sealing of envelopes | Swift Charts, daily bars for 30 days; SF Symbols; by line with word highlights, 500 lines, then "Open full text"; the scheme of L09b's push body, with its own `info` string |

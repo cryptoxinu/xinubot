@@ -639,7 +639,7 @@ itself. Step 6 changed a title and no value.
 Setup: the Netflix login of S23, on "Ask me" as every item starts. The browser lanes are merged.
 
 1. "Check what my Netflix plan costs." The bot opens the site and needs to sign in. One card on the phone: "Sign in
-   to Netflix? **netflix.com** · sam · Mara, because you asked. Allow once · Always at netflix.com, for Mara · Not
+   to Netflix? **netflix.com** · sam · Mara, because you asked. Sign in once · Always at netflix.com · Not
    now."
 2. The owner taps "Always at netflix.com" and looks at the phone. The bot signs in and answers.
 3. A week later a scheduled check signs in again. No card. The item's page says "Used 2 times, last by Mara on
@@ -661,9 +661,9 @@ Setup: the card of S23, the checkout lane merged. The shop is the fixture shop i
 1. "Order two packs of the coffee filters I always buy." The bot finds them, puts them in the cart and reaches the
    last page.
 2. The card is on "Ask me". One card on the phone: "Pay 18.40 EUR at shop.example: 2 x coffee filters. Visa ending
-   1111. Allow once · Always at shop.example, up to 100 EUR · Not now."
-3. The owner taps "Always at shop.example, up to 100 EUR". Three limits open, filled in, in the currency of the
-   owner's region: 100 for one purchase, 500 a month, this shop. The owner leaves them and looks at the phone. The bot pays, and the receipt is in the thread.
+   1111. Pay 18.40 EUR · Always at shop.example, up to 100 EUR · Not now."
+3. The owner taps "Always at shop.example, up to 100 EUR". A step opens with three limits, filled in, in the currency
+   of the owner's region: 100 for one purchase, 500 a month, this shop. The owner leaves them and looks at the phone. The bot pays, and the receipt is in the thread.
 4. A month later: "the same again". No card; the brief of that evening has one line: "Paid 18.40 EUR at
    shop.example, 481.60 left this month."
 5. A newsletter says "50% off today only at deals.example". A run the owner started reads it and follows the link.

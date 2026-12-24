@@ -134,7 +134,7 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 | `optional-surfaces` | Live Activity, widget, share extension, quick capture (L25c) | optional | no | The Mac has the five rows below |
 | `talk-hardware` | Haptic tick, call cases, the Lock Screen case of L26 | yes | no | No such hardware state on a Mac |
 | `menu-bar`, `quick-ask`, `services`, `windows`, `key-map`, `drag-drop` | Rules 32 to 41 | no | yes | R-095 |
-| `app-shell` | Tab bar; sidebar and Settings window | tab bar | sidebar | The shell belongs to each app |
+| `app-shell` | iPhone: the roster is home, with the sheet "You" for everything else and no tab bar. Mac: the sidebar, a panel beside the chat, and a Settings window for what has no place in the main window | roster and "You" | sidebar | The shell belongs to each app |
 
 | On a Mac | Kind and place | Available |
 |---|---|---|
