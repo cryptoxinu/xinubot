@@ -3,7 +3,7 @@ import { connect } from 'node:net';
 import { test } from 'node:test';
 import { newKey } from '@xinu/proto/keys';
 import { sha256Hex } from '@xinu/proto/signing';
-import { HEADERS } from '@xinu/proto/wire';
+import { HEADERS, PROTOCOL } from '@xinu/proto/wire';
 import { fakeGateway } from '../support/fake-gateway.ts';
 import { paired } from '../support/paired.ts';
 import { ALL } from '../support/routes.ts';
@@ -141,9 +141,9 @@ test('auth.hello: signs a nonce, tells nothing else, and at most twenty times a 
   const g = await fakeGateway(t);
   const client = new ScriptedClients(t, g).device('cli');
   const hello = (): ReturnType<typeof client.raw> =>
-    client.raw('POST', '/hello', { nonce: client.nonce() }, { unsigned: true });
+    client.raw('POST', '/hello', { nonce: client.nonce(), protocol: { ...PROTOCOL } }, { unsigned: true });
   const first = await hello();
-  assert.deepEqual(Object.keys(first.body).sort(), ['daemonPub', 'signature']);
+  assert.deepEqual(Object.keys(first.body).sort(), ['daemonPub', 'protocol', 'signature']);
   assert.equal(first.body['daemonPub'], g.identity.publicKey);
   for (let i = 1; i < 20; i++) assert.equal((await hello()).status, 200);
   assert.equal((await hello()).status, 429);

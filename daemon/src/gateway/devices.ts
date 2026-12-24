@@ -178,6 +178,15 @@ export class Devices implements DeviceService {
       .append(t, { kind, body: { change, deviceId: id, by } });
   }
 
+  /** Each enrolment, a new key of a known device included: every other device can say that it was not the owner. */
+  tellEnrolled(t: Tx, id: string, { by, signedBy }: { by: string; signedBy?: string }): void {
+    this.tell(t, id, 'paired', { kind: 'pairing', by });
+    const d = this.find(t, id);
+    if (d === null) throw new XinuError('not_found', 'no such device');
+    const payload = { device: this.record(t, d), ...(signedBy === undefined ? {} : { signedBy }) };
+    t.append({ type: 'device.enrolled', payload });
+  }
+
   revoke(deviceId: string, by: string): void {
     this.#h().store.tx((t) => this.revokeIn(t, deviceId, by));
   }

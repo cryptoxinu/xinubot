@@ -8,10 +8,10 @@ import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import type { Socket } from 'node:net';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
-import type { ErrorBody, Json, JsonObject, Snapshot } from '@xinu/proto';
+import type { ErrorBody, HelloAnswer, Json, JsonObject, Snapshot } from '@xinu/proto';
 import { type SigningKey, keyHashOf } from '@xinu/proto/keys';
 import { sha256Hex, verifySignature } from '@xinu/proto/signing';
-import { BASE, HEADERS, answerText, helloText, requestText } from '@xinu/proto/wire';
+import { BASE, HEADERS, PROTOCOL, answerText, helloText, requestText } from '@xinu/proto/wire';
 import { EXIT, Failure, failed, isUnreachable, unreachable } from './failure.ts';
 import type { Pairing } from './keys.ts';
 
@@ -59,16 +59,21 @@ export class Connection {
 
   async hello(): Promise<void> {
     const nonce = newNonce();
-    const body = JSON.stringify({ nonce });
+    const body = JSON.stringify({ nonce, protocol: PROTOCOL });
     let socket: Socket | null = null;
     const answer = await this.#exchange('POST', `${BASE}/hello`, body, {}, (s) => {
       socket = s;
       return true;
     });
     if (answer === null) throw unreachable();
-    const { daemonPub, signature } = answer.body;
-    if (typeof daemonPub !== 'string' || typeof signature !== 'string') throw notOurs();
-    if (!this.#isTheDaemon(daemonPub) || !verifySignature(helloText(nonce), signature, daemonPub))
+    const greeting = greetingOf(answer.body);
+    if (greeting === null) throw notOurs();
+    // When one side is too old, `refused` says which. The daemon then answers each request itself, and still pauses.
+    const { daemonPub, signature, ...said } = greeting;
+    if (
+      !this.#isTheDaemon(daemonPub) ||
+      !verifySignature(helloText({ nonce, ...said }), signature, daemonPub)
+    )
       throw notOurs();
     this.#daemonPub = daemonPub;
     this.#greeted = socket;
@@ -145,6 +150,16 @@ export class Connection {
   close(): void {
     this.#agent.destroy();
   }
+}
+
+/** Null for anything else. The checks of the schema are too large to load for one answer. */
+function greetingOf({ daemonPub, protocol, refused, signature }: JsonObject): HelloAnswer | null {
+  const { min, max } = (protocol ?? {}) as Record<string, unknown>;
+  if (typeof daemonPub !== 'string' || typeof signature !== 'string') return null;
+  if (typeof min !== 'number' || typeof max !== 'number') return null;
+  if (refused === undefined) return { daemonPub, protocol: { min, max }, signature };
+  if (refused !== 'client_too_old' && refused !== 'daemon_too_old') return null;
+  return { daemonPub, protocol: { min, max }, refused, signature };
 }
 
 function jsonOf(bytes: Buffer): JsonObject {

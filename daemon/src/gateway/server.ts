@@ -5,14 +5,22 @@ import {
   type ServerResponse,
   createServer,
 } from 'node:http';
-import type { AddressInfo, Socket } from 'node:net';
-import { Readable } from 'node:stream';
+import { type Duplex, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { randomUUID } from 'node:crypto';
-import type { Json, JsonObject, SignedPairing, SignedAuthority, OwnerSigned, OwnerBody } from '@xinu/proto';
+import type {
+  HelloAnswer,
+  HelloRequest,
+  Json,
+  JsonObject,
+  OwnerBody,
+  OwnerSigned,
+  SignedAuthority,
+  SignedPairing,
+} from '@xinu/proto';
 import { ROUTE_CHECKS } from '@xinu/proto/checks';
 import { parseSignedBody } from '@xinu/proto/signing';
-import { HEADERS, helloText } from '@xinu/proto/wire';
+import { HEADERS, PROTOCOL, helloText } from '@xinu/proto/wire';
 import { withDeadline } from '../clock.ts';
 import { XinuError, diskError } from '../errors.ts';
 import type { Host } from '../host.ts';
@@ -40,18 +48,14 @@ import { hexDigest, signAnswer, signText } from './identity.ts';
 import { epochOf } from './meta.ts';
 import { Nonces, isNonce } from './nonces.ts';
 import { Silent } from './pairing.ts';
-import { type Address, type Serving, asJson } from './parts.ts';
-import { mayCall } from './permissions.ts';
-import { transients } from './ports.ts';
+import { type Serving, asJson } from './parts.ts';
+import { LASTING, mayCall } from './permissions.ts';
+import { type Listener, transients } from './ports.ts';
 import { hidden } from './private.ts';
 import { HEAVY, Turns } from './heavy.ts';
 import { type Match, findRoute } from './router.ts';
 import { Upgrades } from './upgrade.ts';
-
-/** The port of the daemon (E7). Another one comes from the local configuration alone. */
-export const PORT = 47_615;
-/** The exit code of a start that stopped because another program has the port. */
-export const EXIT_PORT_TAKEN = 75;
+import { outside } from './versions.ts';
 
 const HEAD_BYTES = 16 * 1024;
 const HEAD_MS = 5000;
@@ -65,9 +69,6 @@ const READS = { most: 4, each: 2 };
 /** Who has not taken such an answer by then loses the connection, and others have their turn. */
 const TAKE_MS = 120_000;
 
-export const portTaken = (port: number): XinuError =>
-  new XinuError('conflict', `another program has port ${port}`, { reason: 'port_taken', port });
-
 /** A request whose signature was checked. */
 export interface Caller {
   device: Device;
@@ -80,8 +81,7 @@ export class GatewayServer {
   readonly #p: Serving;
   readonly #h: Host;
   #hosts: ReadonlySet<string> = new Set();
-  #port = 0;
-  readonly #address: Address;
+  readonly #listener: Listener;
   readonly #startedAt: number;
   readonly #nonces: Nonces;
   readonly #connections: Connections;
@@ -92,13 +92,15 @@ export class GatewayServer {
   /** One at a time for each operation, as its work before the transaction is not covered by the stored answer. */
   readonly #ops = new Map<string, Promise<unknown>>();
   readonly #reads = new Turns(READS);
+  /** The connections whose greeting named a range that shares no version with ours. */
+  readonly #tooOld = new WeakMap<Duplex, XinuError>();
   #hellos: number[] = [];
   #stopping = false;
 
-  constructor(o: { parts: Serving; address: Address; startedAt: number }) {
+  constructor(o: { parts: Serving; listener: Listener; startedAt: number }) {
     this.#p = o.parts;
     this.#h = o.parts.host();
-    this.#address = o.address;
+    this.#listener = o.listener;
     this.#startedAt = o.startedAt;
     const { clock, log } = this.#h;
     this.#nonces = new Nonces(clock);
@@ -108,7 +110,7 @@ export class GatewayServer {
     this.#server = createServer({
       ...{ maxHeaderSize: HEAD_BYTES, headersTimeout: HEAD_MS, connectionsCheckingInterval: 1000 },
       // The time of a body is watched by `readBody`, since a large file may take long.
-      ...{ requestTimeout: 0, keepAliveTimeout: KEEP_ALIVE_MS, keepAlive: true },
+      ...{ requestTimeout: 0, keepAliveTimeout: KEEP_ALIVE_MS },
     });
     this.#server.on('connection', (socket) => this.#connections.add(socket));
     this.#server.on('request', (req, res) => this.#track(this.#request(req, res)));
@@ -116,42 +118,31 @@ export class GatewayServer {
       this.#track(this.#request(req, res));
     });
     this.#server.on('upgrade', (req, socket, head) => {
-      this.#track(this.#upgrade(req, socket as Socket, head));
+      this.#track(this.#upgrade(req, socket, head));
     });
     this.#server.on('clientError', (_e, socket) => {
       this.#failures.add('malformed');
       const e = new XinuError('invalid_argument', 'not a request');
-      this.#connections.end(socket as Socket, rawAnswer(httpError(e, ''), {}));
+      this.#connections.end(socket, rawAnswer(httpError(e, ''), {}));
     });
   }
 
-  get port(): number {
-    return this.#port;
-  }
-
-  listen(): Promise<void> {
-    const { port, name } = this.#address;
-    return new Promise((resolve, reject) => {
-      this.#server.once('error', (e: NodeJS.ErrnoException) => {
-        reject(e.code === 'EADDRINUSE' ? portTaken(port) : e);
-      });
-      this.#server.listen({ port, host: '127.0.0.1' }, () => {
-        this.#server.on('error', (e) => this.#h.log.error('gateway.server', e));
-        // Another one only when the port 0 was asked for, as a test does.
-        this.#port = (this.#server.address() as AddressInfo).port;
-        this.#hosts = new Set([
-          ...[`127.0.0.1:${this.#port}`, `localhost:${this.#port}`],
-          ...(name === undefined ? [] : [name.toLowerCase()]),
-        ]);
-        resolve();
-      });
-    });
+  async listen(): Promise<void> {
+    await this.#listener.open(
+      (connection) => this.#server.emit('connection', connection),
+      (e) => this.#h.log.error('gateway.server', e),
+    );
+    this.#hosts = new Set(this.#listener.names.map((name) => name.toLowerCase()));
+    // It listens nowhere itself. Without the word it would not watch for heads that never come.
+    this.#server.emit('listening');
   }
 
   /** Rule 26. */
   async stop(): Promise<void> {
     this.#stopping = true;
     this.#reads.close();
+    this.#listener.close();
+    // Its idle connections and its own watch.
     this.#server.close();
     const late = (): Error => new XinuError('timeout', 'a request was left behind');
     try {
@@ -225,6 +216,7 @@ export class GatewayServer {
       }
       match = this.#head(req, req.method ?? '');
       if (match.route.auth === 'none') {
+        if (match.id !== 'POST /hello') this.#fits(req.socket);
         await this.#open(req, res, match);
         return;
       }
@@ -307,11 +299,7 @@ export class GatewayServer {
     }
     if (match.id === 'POST /hello') {
       const body = await this.#strangerBody(req, res, match);
-      const given = body['nonce'] as string;
-      if (!isNonce(given)) throw new XinuError('invalid_argument', 'the nonce has 16 bytes');
-      this.#mayGreet();
-      const key = this.#h.port('identity');
-      this.#send(res, 200, { daemonPub: key.publicKey(), signature: signText(key, helloText(given)) }, null);
+      this.#send(res, 200, asJson(this.#greet(req.socket, body as unknown as HelloRequest)), null);
       return;
     }
     throw new XinuError('unsupported', 'nothing answers here yet');
@@ -326,6 +314,23 @@ export class GatewayServer {
       throw new XinuError('invalid_argument', 'the body does not fit the route');
     }
     return body;
+  }
+
+  /** Proves the key whatever the ranges are, so that Deny and Stop can follow from a side that is too old. */
+  #greet(connection: Duplex, { nonce, protocol }: HelloRequest): HelloAnswer {
+    if (!isNonce(nonce)) throw new XinuError('invalid_argument', 'the nonce has 16 bytes');
+    const not = outside(protocol);
+    this.#mayGreet();
+    if (not === null) this.#tooOld.delete(connection);
+    else this.#tooOld.set(connection, not.error);
+    const said = { protocol: PROTOCOL, ...(not === null ? {} : { refused: not.code }) };
+    const key = this.#h.port('identity');
+    return { daemonPub: key.publicKey(), ...said, signature: signText(key, helloText({ nonce, ...said })) };
+  }
+
+  #fits(connection: Duplex): void {
+    const error = this.#tooOld.get(connection);
+    if (error !== undefined) throw error;
   }
 
   #mayGreet(): void {
@@ -362,7 +367,10 @@ export class GatewayServer {
   async #serve(req: IncomingMessage, res: ServerResponse, caller: Caller): Promise<void> {
     const { match, claims, device } = caller;
     const { id, route, params } = match;
-    if (id === 'POST /blobs') return this.#upload(req, res, caller);
+    if (id === 'POST /blobs') {
+      this.#fits(req.socket);
+      return this.#upload(req, res, caller);
+    }
     const checks = ROUTE_CHECKS[id];
     const maxBytes = checks.body === null ? 0 : MAX_JSON;
     checkLength(req, maxBytes);
@@ -371,6 +379,9 @@ export class GatewayServer {
     const bytes = await wholeBody(req, this.#h.clock, { maxBytes, digest: claims.body, quietMs: QUIET_MS });
     const query = readQuery((req.url ?? '').replace(/^[^?]*\??/, ''), checks.whole);
     const body = checks.body === null ? null : readJson(bytes);
+    // Of the decisions only the deny is for sides of any age.
+    const lasts = id === 'POST /actions/{id}/decision' ? body?.['decision'] === 'deny' : LASTING.has(id);
+    if (!lasts) this.#fits(req.socket);
     const fits = checks.query === null ? Object.keys(query).length === 0 : checks.query(query);
     if (!fits) throw new XinuError('invalid_argument', 'the query does not fit the route');
     if (body !== null && !mayLackKey(match, body)) {
@@ -584,7 +595,7 @@ export class GatewayServer {
 
   // Sockets.
 
-  async #upgrade(req: IncomingMessage, socket: Socket, head: Buffer): Promise<void> {
+  async #upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     let caller: Caller | null = null;
     try {
       if (this.#stopping) {
@@ -594,6 +605,7 @@ export class GatewayServer {
       const match = this.#head(req, req.method === 'GET' ? 'WS' : '');
       caller = this.#verify(req, match);
       this.#admit(caller);
+      this.#fits(socket);
       await this.#upgrades.ready(caller);
       if (this.#stopping || socket.destroyed) {
         socket.destroy();

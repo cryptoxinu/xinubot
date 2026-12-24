@@ -1,7 +1,7 @@
 import { BUILD_KIND } from './build-info.ts';
 import { development } from './dev/index.ts';
+import { type Address, loopback } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
-import type { Address } from './gateway/parts.ts';
 import type { ModuleEntry } from './host.ts';
 import type { Redactor } from './ports.ts';
 import type { DataDir } from './store/datadir.ts';
@@ -14,5 +14,5 @@ import { storeModule } from './store/module.ts';
 export const modules = (o: { dir: DataDir; redactor: Redactor; address: Address }): ModuleEntry[] => [
   { module: storeModule(o) },
   ...(development === null ? [] : [{ module: development.standIns(o) }]),
-  { module: gatewayModule({ address: o.address, release: BUILD_KIND === 'release' }) },
+  { module: gatewayModule({ listener: loopback(o.address), release: BUILD_KIND === 'release' }) },
 ];

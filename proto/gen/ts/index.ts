@@ -93,7 +93,13 @@ export interface Attachment {
   sha256: string;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported";
+/** The versions of the protocol that one side speaks, both ends included (R-334). */
+export interface ProtocolRange {
+  min: number;
+  max: number;
+}
+
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "client_too_old" | "daemon_too_old";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -388,7 +394,7 @@ export interface PairingOffer {
   v: 1;
   offerId: string;
   name: string;
-  kind: "mac";
+  kind: "phone" | "mac";
   signPub: string;
   approvePub?: string;
   hostInstalled: boolean;
@@ -858,6 +864,12 @@ export interface DeviceChanged {
   proof?: Proof;
 }
 
+/** To every device but the new one. signedBy: the approval key that let it in; absent when it was let in at Xinu Host. */
+export interface DeviceEnrolled {
+  device: DeviceRecord;
+  signedBy?: string;
+}
+
 export interface ConnectionChanged {
   accountId: AccountId;
   rev: number;
@@ -1133,12 +1145,17 @@ export interface PairStatus {
   hostTag?: string;
 }
 
+/** Its form never changes, so that sides of any age can read it (R-334). */
 export interface HelloRequest {
   nonce: string;
+  protocol: ProtocolRange;
 }
 
+/** refused: the ranges share no version. Deny, pause and stop still work on this connection. */
 export interface HelloAnswer {
   daemonPub: string;
+  protocol: ProtocolRange;
+  refused?: "client_too_old" | "daemon_too_old";
   signature: string;
 }
 
@@ -1244,9 +1261,11 @@ export interface StreamChallenge {
   challenge: string;
 }
 
+/** The first frame of every socket. Its form never changes, as that of HelloRequest. */
 export interface StreamHello {
   epoch: number;
   after: number;
+  protocol: ProtocolRange;
   signature: string;
 }
 
@@ -2599,6 +2618,7 @@ export type EventFrame =
   | (EventFields & { type: "lease.changed"; payload: LeaseChanged })
   | (EventFields & { type: "health.changed"; payload: HealthChanged })
   | (EventFields & { type: "device.changed"; payload: DeviceChanged })
+  | (EventFields & { type: "device.enrolled"; payload: DeviceEnrolled })
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
@@ -2656,6 +2676,7 @@ export interface EventPayloads {
   "lease.changed": LeaseChanged;
   "health.changed": HealthChanged;
   "device.changed": DeviceChanged;
+  "device.enrolled": DeviceEnrolled;
   "connection.changed": ConnectionChanged;
   "automation.changed": AutomationChanged;
   "record.changed": RecordChanged;
@@ -2671,9 +2692,9 @@ export interface LiveEventPayloads {
   "state.changed": OwnerStateEntry;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","purge.applied","lease.changed","health.changed","device.changed","connection.changed","automation.changed","record.changed","system.paused","system.resumed","withheld"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","system.paused","system.resumed","withheld"] as const satisfies EventType[];
 
-export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported"] as const satisfies ErrorCode[];
+export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","client_too_old","daemon_too_old"] as const satisfies ErrorCode[];
 
 export type SignedBody = ApprovalBody | GrantBody | OwnerBody;
 export type SignedKind = SignedBody['kind'];

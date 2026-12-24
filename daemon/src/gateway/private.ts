@@ -81,6 +81,13 @@ export class Visibility {
   }
 
   event(e: EventRow): boolean {
+    // For every device but the one it is about, which would ask its own owner whether that was them.
+    if (
+      e.type === 'device.enrolled' &&
+      isObject(e.payload) &&
+      idIn(e.payload['device'], 'id') === this.#deviceId
+    )
+      return false;
     return this.all || ((e.threadId === undefined || this.thread(e.threadId)) && this.object(e.payload));
   }
 

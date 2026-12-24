@@ -223,6 +223,7 @@ and `state.changed` are the two exceptions: they are sent live without a `seq` a
 | `lease.changed` | lease (the phone shows open tabs and the live-view address) |
 | `health.changed` | component, state, detail. The component `setup` says that a row of `GET /setup` changed |
 | `device.changed` | device (paired, revoked, renamed, approval key replaced or dropped); `proof?` on a revocation or a retired key |
+| `device.enrolled` | device; `signedBy?`, the id of the approval key that let it in, absent when that was done at Xinu Host. Sent after `device.changed` at every enrolment, a new key of a known device included. It goes to every device but the one it is about, which gets `withheld` (R-333) |
 | `connection.changed` | `accountId`, `rev`: sent at every change of a connection's row, step or deadline; clients read `GET /accounts` (R-110) |
 | `automation.changed` | bot, slug, version, approved version, enabled, holds |
 | `record.changed` | space, collection, record id, `rev` (drives the `tracker` trigger and phone views) |
@@ -252,7 +253,7 @@ the first table (R-080). R-065 and R-081 list the account and later routes. Muta
 |---|---|
 | `POST /pair/complete` | Claim a pairing code with the device's keys. The QR code carries the one-time code and the hash of the daemon's key; the phone checks the reply against that hash and pins the key. After a restore the phone adds `rePair: {deviceId, epoch}` (its old id and epoch) and does not unpair: it drops its mirror, keeps its device key, outbox, ledger ids and last audit head, and brings a new approval key (R-044, R-135). The new device shows the same six digits and sends its own answer to them here; no row or key is active before both answers (R-111). |
 | `GET /pair/status` | Signed with the key the device claimed the code with. Answers `pairing_pending` until the owner has matched the six digits at the Mac and on the new device, then the device id and `epoch`. A device that showed an offer (R-097) polls here too, signed with the offered key; once enrolled, the answer carries `hostTag`, which it checks against its secret before it pins the daemon's key. |
-| `POST /hello` | The client sends a nonce; the daemon returns its signature over it. The client sends nothing private until this checks against the pinned key. Rate-limited. |
+| `POST /hello` | `{nonce, protocol: {min, max}}` with the versions the client speaks; the daemon returns `{daemonPub, protocol, refused?, signature}`, signed over the nonce, its own range and `refused`. The client sends nothing private until this checks against the pinned key, in every installation and whoever carries the bytes. Rate-limited. `refused` is `client_too_old` or `daemon_too_old` when the ranges share no version (R-334). The key is proven all the same, and the connection still takes the deny of an action, `/pause`, the cancel of a run or a task, the revocations of a grant, a device or an approval key, the pause of an account and `/sync/ledger`. The form of these, of the greeting and of a socket's first frame never changes. Any other request on it is answered with that code |
 | `POST /hooks/{hook}` | Webhook trigger. It carries a per-hook HMAC signature, a timestamp and a delivery id, and is reachable only by machines the owner lists on the private network |
 
 Pairing states: code issued, claimed, waiting for the six-digit match, enrolled, revoked. A revocation closes the
@@ -273,7 +274,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `GET /state?after=<stateSeq>` | `{stateSeq, entries[], more}`: owner state changed after a counter value, about 1 MB a page; `after=0` gives all |
 | `PUT /state/{key}` | `{baseRev, value}`. A `read` key takes the higher `seq` and never answers `conflict`. Any other key whose `rev` is not `baseRev` answers `conflict` with the stored `value` and `rev`. A value from an earlier epoch answers `stale_epoch`. Sends `state.changed` to every stream |
 | `GET /backup`, `POST /backup/run`, `POST /backup/test` | Last good set, last light test, last drill, the sets with their marks, the state of destination and ledger; start a run; check a set or run the light restore test. A start answers `conflict` while one runs |
-| `WS /stream` | Live events. The daemon's first frame is `{challenge}`; the client answers `{epoch, after, signature}` signed by the device key; then a `ping` says that the stream is open, and events flow. The client may then send `{presence: 'active' \| 'idle', timeZone}`: `active` while the app is in front with input in the last 60 seconds. Presence is kept in memory only, for the push hold; the zone goes to `devices.time_zone` |
+| `WS /stream` | Live events. The daemon's first frame is `{challenge}`; the client answers `{epoch, after, protocol, signature}` signed by the device key; when the ranges share no version the daemon sends the `ErrorBody` and closes with 4426; otherwise a `ping` says that the stream is open, and events flow. The client may then send `{presence: 'active' \| 'idle', timeZone}`: `active` while the app is in front with input in the last 60 seconds. Presence is kept in memory only, for the push hold; the zone goes to `devices.time_zone` |
 | `WS /node` | A device of role `node` only (R-068). Same signed challenge, then the helper operations of section 8 as JSON-RPC. It never carries conversation events |
 | `POST /threads` | New thread with a bot in a space |
 | `GET /threads/{id}/events?before=&limit=` | Older history of one thread |
@@ -326,7 +327,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `WS /computer/{id}` | Live view of one leased tab; input only while the owner holds a control session |
 | `POST /secrets/{name}` | Secure-form entry; handed to the helper, never stored by the daemon |
 | `GET /devices` | Paired and revoked devices with kind, state, `revokedAt?`, last contact, whether each can approve, `hostInstalled` and presence |
-| `POST /devices/enrol` **K** | A device that can approve adds another: `{owner: OwnerSigned, hostTag, proof}`, the body an `OwnerBody` of kind `device` built from a scanned `PairingOffer`. The daemon checks the offer's `proof`, its times and that it was not spent (R-111), enrols the device and keeps `hostTag` for it. With `hostInstalled` true and no `mac_approval_on_host`, an `approvePub` is refused. The helper checks the signature itself (`system.device_enrol`) |
+| `POST /devices/enrol` **K** | A device that can approve adds another: `{owner: OwnerSigned, hostTag, proof}`, the body an `OwnerBody` of kind `device` built from the scanned `PairingOffer` of a phone or a Mac, signed by any enrolled approval key (R-333). The daemon checks the offer's `proof`, its times and that it was not spent (R-111), enrols the device and keeps `hostTag` for it. With `hostInstalled` true and no `mac_approval_on_host`, an `approvePub` is refused. The helper checks the signature itself (`system.device_enrol`) |
 | `POST /devices/{id}/revoke` | Revoke a device |
 | `POST /devices/{id}/drop-approval` | `{keyId, hostInstalled?}`. End an approval key for good and keep the device; a ledger line records it; any paired device may ask. The standing grants that key signed become `suspended`. A Mac app that finds Xinu Host beside it calls this for itself (SEC-159) |
 
@@ -555,7 +556,7 @@ type AutomationRef = { bot: string; slug: string; version: number; digest: strin
 // proof is a signature by signPub over the other fields, the two times included (R-111).
 // hostTag = HMAC-SHA256(secret, canonicalJSON({ daemonKeyHash, offerId })).
 // proto/vectors/signing-v1.json has a case for the `device` body.
-type PairingOffer = { v: 1; offerId: string; name: string; kind: 'mac'; signPub: string; approvePub?: string;
+type PairingOffer = { v: 1; offerId: string; name: string; kind: 'phone' | 'mac'; signPub: string; approvePub?: string;
   hostInstalled: boolean; issuedAt: number; expiresAt: number; proof: string };
 // Signed by the daemon's identity key when a ledger line is written, R-043. id is a tombstone, device or key id; refs
 // are purged ids or key ids. Clients keep the entry and bring it back after a restore.
@@ -779,9 +780,11 @@ components and states.
 `price_unknown`, `provider_capacity`, `provider_not_allowed`, `provider_auth`, `provider_quota`, `context_too_long`,
 `provider_error`, `tool_failed`, `timeout`, `outcome_unknown`, `permission_missing`, `host_locked`, `node_offline`,
 `needs_sign_in`, `challenge`, `challenge_lost`, `lease_limit`, `stale_reference`, `voice_not_qualified`, `paused`,
-`disk_low`, `sandbox_unavailable`, `unsupported`. A `device_revoked` answer is signed by the daemon's identity key; a
+`disk_low`, `sandbox_unavailable`, `unsupported`, `client_too_old`, `daemon_too_old`. A `device_revoked` answer is signed by the daemon's identity key; a
 client wipes its data only on a signed one.
 
+`client_too_old` and `daemon_too_old` carry `details: { protocol, reach }`: the daemon's range, and the version that the
+older side must reach. They answer no request for good: an item of the outbox stays there and is sent after the update.
 `stale_policy` means that at dispatch the current policy blocks an action the owner had approved; `ambiguous_target`,
 that a name matches more than one person, account or conversation; `superseded`, that the draft was edited or a newer
 action replaced it; `price_unknown`, paid work with no known price; `duplicate_unresolved`, that an earlier copy of the

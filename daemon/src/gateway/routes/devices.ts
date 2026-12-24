@@ -27,7 +27,6 @@ export function mountDevices(p: Parts): void {
       const host = await p.owners.port('pairingHost');
       const checked = h().store.tx((t) => {
         const signed = ownerSigned.verify(t, body.owner, ['device'], c.deviceId);
-        if (signed.deviceKind !== 'mac') throw new XinuError('invalid_argument', 'only a Mac is added so');
         const found = offers.check(t, Offers.fromBody(signed, body.proof));
         if (host === null) {
           throw new XinuError('unsupported', 'nothing can pair until Xinu Host is there');
@@ -51,12 +50,12 @@ export function mountDevices(p: Parts): void {
     handle(t, { body }, c, prepared) {
       const { offer, deviceId, signKeyId, approveKeyId: keyId, existed } = prepared as CheckedOffer;
       const there = devices.bySignKey(t, signKeyId);
-      // The helper took its time: the Mac can have been revoked, or enrolled by another offer.
+      // The helper took its time: the device can have been revoked, or enrolled by another offer.
       if (existed ? there?.id !== deviceId || there.revoked : there !== null && !there.revoked) {
         throw new XinuError('conflict', 'the device changed meanwhile. Show a new offer');
       }
       devices.enrol(t, {
-        ...{ id: deviceId, name: offer.name, kind: 'mac', signPub: offer.signPub, signKeyId },
+        ...{ id: deviceId, name: offer.name, kind: offer.kind, signPub: offer.signPub, signKeyId },
         ...{ hostInstalled: offer.hostInstalled, hostTag: body.hostTag },
       });
       if (keyId !== undefined && offer.approvePub !== undefined) {
@@ -65,7 +64,7 @@ export function mountDevices(p: Parts): void {
           ...{ owner: JSON.stringify(body.owner), offer: JSON.stringify(offer) },
         });
       }
-      devices.tell(t, deviceId, 'paired', { kind: 'pairing', by: c.deviceId });
+      devices.tellEnrolled(t, deviceId, { by: c.deviceId, signedBy: body.owner.keyId });
       offers.clearNote(t, deviceId);
       return { status: 201, response: { deviceId } };
     },

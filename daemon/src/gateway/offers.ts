@@ -34,7 +34,7 @@ export interface CheckedOffer {
   existed: boolean;
 }
 
-/** Offers that a Mac shows: their checks, the ids that are spent, and what is undone after half an enrolment. */
+/** Offers that a new Mac or phone shows: their checks, the ids that are spent, and what is undone after half an enrolment. */
 export class Offers {
   readonly #h: () => Host;
   readonly #devices: Devices;
@@ -49,7 +49,7 @@ export class Offers {
   /** The offer that the owner signed, put together again from the body. */
   static fromBody(b: Extract<OwnerBody, { kind: 'device' }>, proof: string): PairingOffer {
     return {
-      ...{ v: 1, offerId: b.offerId, name: b.name, kind: 'mac', signPub: b.signPub },
+      ...{ v: 1, offerId: b.offerId, name: b.name, kind: b.deviceKind, signPub: b.signPub },
       ...(b.approvePub === undefined ? {} : { approvePub: b.approvePub }),
       ...{ hostInstalled: b.hostInstalled, issuedAt: b.offerIssuedAt, expiresAt: b.offerExpiresAt, proof },
     };
@@ -72,10 +72,13 @@ export class Offers {
     if (o.offerId in readMeta<Record<string, number>>(r, 'spent_offers', {})) {
       throw new XinuError('conflict', 'the offer was used before');
     }
+    if (o.kind === 'phone' && o.hostInstalled) {
+      throw new XinuError('invalid_argument', 'no phone runs Xinu Host');
+    }
     const signKeyId = keyIdOf(o.signPub);
     const there = this.#devices.bySignKey(r, signKeyId);
     this.#refuseRevoked(there, signKeyId);
-    if (there !== null && !there.revoked && there.kind !== 'mac') {
+    if (there !== null && !there.revoked && there.kind !== o.kind) {
       throw new XinuError('conflict', 'the key belongs to a device of another kind');
     }
     const existed = there !== null && !there.revoked;

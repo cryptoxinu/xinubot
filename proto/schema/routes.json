@@ -51,16 +51,26 @@
       }
     },
     "HelloRequest": {
+      "description": "Its form never changes, so that sides of any age can read it (R-334).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["nonce"],
-      "properties": { "nonce": { "type": "string", "maxLength": 64 } }
+      "required": ["nonce", "protocol"],
+      "properties": {
+        "nonce": { "type": "string", "maxLength": 64 },
+        "protocol": { "$ref": "common.json#/$defs/ProtocolRange" }
+      }
     },
     "HelloAnswer": {
+      "description": "refused: the ranges share no version. Deny, pause and stop still work on this connection.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["daemonPub", "signature"],
-      "properties": { "daemonPub": { "type": "string" }, "signature": { "type": "string" } }
+      "required": ["daemonPub", "protocol", "signature"],
+      "properties": {
+        "daemonPub": { "type": "string" },
+        "protocol": { "$ref": "common.json#/$defs/ProtocolRange" },
+        "refused": { "type": "string", "enum": ["client_too_old", "daemon_too_old"] },
+        "signature": { "type": "string" }
+      }
     },
     "MissedEntry": {
       "description": "A ClientEntry with its ledger line n; seqs as in purge.applied.",
@@ -228,12 +238,14 @@
       "properties": { "challenge": { "type": "string" } }
     },
     "StreamHello": {
+      "description": "The first frame of every socket. Its form never changes, as that of HelloRequest.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["epoch", "after", "signature"],
+      "required": ["epoch", "after", "protocol", "signature"],
       "properties": {
         "epoch": { "type": "integer", "minimum": 0 },
         "after": { "type": "integer", "minimum": 0 },
+        "protocol": { "$ref": "common.json#/$defs/ProtocolRange" },
         "signature": { "type": "string", "maxLength": 128 }
       }
     },
@@ -1368,7 +1380,7 @@
       "auth": "node",
       "mutation": false,
       "clientFrames": [{ "$ref": "#/$defs/StreamHello" }],
-      "serverFrames": [{ "$ref": "#/$defs/StreamChallenge" }]
+      "serverFrames": [{ "$ref": "#/$defs/StreamChallenge" }, { "$ref": "common.json#/$defs/ErrorBody" }]
     },
     "POST /threads": {
       "auth": "device",

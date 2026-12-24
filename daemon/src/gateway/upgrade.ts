@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import type { Socket } from 'node:net';
+import type { Duplex } from 'node:stream';
 import { randomBytes } from 'node:crypto';
 import type { DeviceChanged } from '@xinu/proto';
 import { verifySignature } from '@xinu/proto/signing';
@@ -8,11 +8,13 @@ import { HEADERS, streamText } from '@xinu/proto/wire';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
+import { httpError } from './errors.ts';
 import { hexDigest, signAnswer } from './identity.ts';
 import type { Serving } from './parts.ts';
 import { type SocketRoute, sockets } from './ports.ts';
 import type { Caller } from './server.ts';
 import { CLOSE, DEAD_MS, PING_MS, textOf } from './stream.ts';
+import { outside } from './versions.ts';
 
 const HELLO_MS = 5000;
 /** A client that does not answer the close of its socket loses it this long after. */
@@ -68,7 +70,7 @@ export class Upgrades {
     await this.#p.owners.need(sockets.moduleOf(path));
   }
 
-  accept(req: IncomingMessage, socket: Socket, head: Buffer, caller: Caller): void {
+  accept(req: IncomingMessage, socket: Duplex, head: Buffer, caller: Caller): void {
     const { id } = caller.match;
     const { nonce } = caller.claims;
     const signed = signAnswer(this.#h.port('identity'), { nonce, status: 101, body: hexDigest('') });
@@ -91,16 +93,22 @@ export class Upgrades {
       try {
         const hello: unknown = binary ? null : JSON.parse(textOf(data));
         if (!validateStreamHello(hello)) return this.#close(ws, CLOSE.refused);
-        const { epoch, after, signature } = hello;
-        if (!verifySignature(streamText({ challenge, epoch, after }), signature, device.signPub)) {
+        const { epoch, after, protocol, signature } = hello;
+        const text = streamText({ challenge, epoch, after, protocol });
+        if (!verifySignature(text, signature, device.signPub)) {
           return this.#close(ws, CLOSE.refused);
         }
         // It can have been revoked since the upgrade.
         const now = this.#h.store.readTx((r) => this.#p.devices.find(r, device.id));
         if (now === null || now.revoked) return this.#close(ws, CLOSE.revoked);
+        const not = outside(protocol);
+        if (not !== null) {
+          ws.send(JSON.stringify(httpError(not.error, '').body));
+          return this.#close(ws, CLOSE.tooOld);
+        }
         this.#hand(ws, caller, { epoch, after });
       } catch (e) {
-        if (!(e instanceof SyntaxError)) this.#h.log.error('gateway.socket', e);
+        if (!(e instanceof SyntaxError || e instanceof XinuError)) this.#h.log.error('gateway.socket', e);
         this.#close(ws, CLOSE.refused);
       }
     });

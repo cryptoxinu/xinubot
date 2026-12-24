@@ -45,6 +45,8 @@ interface Waiting {
   /** The answer of the new device's owner. It counts once. */
   own: boolean | null;
   host: boolean | null;
+  /** Whether a window at the Mac asks about it now. */
+  window: boolean;
   hostTag?: string;
   request?: { signed: SignedPairing; body: PairingBody };
   timer: { cancel(): void };
@@ -110,7 +112,10 @@ export class Pairing implements PairingService {
   cancel(pairingId: string): void {
     if (this.#window?.pairingId === pairingId) this.#closeWindow();
     const w = this.#attempt(pairingId);
-    if (w !== undefined) this.#end(w, 'declined');
+    if (w === undefined) return;
+    // The Mac closes its own window.
+    w.window = false;
+    this.#end(w, 'declined');
   }
 
   #attempt(pairingId: string): Waiting | undefined {
@@ -194,7 +199,7 @@ export class Pairing implements PairingService {
     }
     const w: Waiting = {
       ...{ pairingId, deviceId: this.#newId(), name: b.name, signPub: b.signPub, signKeyId },
-      ...{ existed: false, own: null, host: null },
+      ...{ existed: false, own: null, host: null, window: false },
       request: { signed, body: b },
       timer: this.#h().clock.setTimer(MATCH_MS, () => this.#end(w, 'declined')),
       ended: Promise.withResolvers<Outcome>(),
@@ -263,11 +268,13 @@ export class Pairing implements PairingService {
       const host = await this.#owners.port('pairingHost');
       // It can have been cancelled while the module started: then nobody at the Mac is asked.
       if (this.#waiting.get(deviceId) !== w) return;
+      w.window = host !== null;
       const asked = host?.confirm({ pairingId, request, deviceId, daemonPub, sixDigits: digits });
       stored = (await asked) === true;
     } catch (e) {
       h.log.error('pairing.host', e);
     }
+    w.window = false;
     const agreed = w.host === true && w.own === true;
     if (stored && agreed && this.#waiting.get(deviceId) === w) {
       this.#write(w);
@@ -297,7 +304,7 @@ export class Pairing implements PairingService {
           ...{
             id: deviceId,
             name: w.name,
-            kind: offer === undefined ? (request?.body.deviceKind ?? 'cli') : 'mac',
+            kind: offer?.kind ?? request?.body.deviceKind ?? 'cli',
           },
           ...{ signPub: w.signPub, signKeyId: w.signKeyId, hostInstalled: offer?.hostInstalled ?? false },
           ...(w.hostTag === undefined ? {} : { hostTag: w.hostTag }),
@@ -306,7 +313,7 @@ export class Pairing implements PairingService {
           const pub = request?.body.approvePub ?? '';
           this.#devices.addApprovalKey(t, { deviceId, keyId: w.approveKeyId, pub, state: 'active' });
         }
-        this.#devices.tell(t, deviceId, 'paired', { kind: 'pairing', by: 'host' });
+        this.#devices.tellEnrolled(t, deviceId, { by: 'host' });
         this.#offers.clearNote(t, deviceId);
       });
     } catch (e) {
@@ -330,6 +337,16 @@ export class Pairing implements PairingService {
     this.#ended.set(w.signKeyId, now + ENDED_MS);
     w.ended.resolve(outcome);
     this.#failed(why);
+    // One that has its answer from there is closed.
+    if (w.window && w.host === null) void this.#closeSheet(w.pairingId);
+  }
+
+  async #closeSheet(pairingId: string): Promise<void> {
+    try {
+      await this.#h().optional('pairingHost')?.cancel(pairingId);
+    } catch (e) {
+      this.#h().log.error('pairing.sheet', e);
+    }
   }
 
   #answer(signed: SignedPairing, a: PairingAnswer): void {
@@ -386,6 +403,7 @@ export class Pairing implements PairingService {
     if (o.approvePub !== undefined) {
       throw new XinuError('policy_blocked', 'an approval key comes only through a device that can approve');
     }
+    if (o.kind !== 'mac') throw new XinuError('policy_blocked', 'a phone pairs here by a code');
     const checked = h.store.tx((t) => {
       if (this.#devices.someoneCanApprove(t)) {
         throw new XinuError('conflict', 'a paired device can approve. Add the Mac there');
@@ -402,7 +420,7 @@ export class Pairing implements PairingService {
         signPub: o.signPub,
         signKeyId: checked.signKeyId,
       },
-      ...{ offer: o, existed: checked.existed, own: null, host: null },
+      ...{ offer: o, existed: checked.existed, own: null, host: null, window: true },
       timer: h.clock.setTimer(o.expiresAt - h.clock.now(), () => this.#end(w, 'declined')),
       ended: Promise.withResolvers<Outcome>(),
     };

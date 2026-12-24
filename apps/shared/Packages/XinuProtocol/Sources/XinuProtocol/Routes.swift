@@ -59,21 +59,53 @@ public struct PairStatus: Codable, Sendable, Equatable {
   }
 }
 
+/// Its form never changes, so that sides of any age can read it (R-334).
 public struct HelloRequest: Codable, Sendable, Equatable {
   public var nonce: String
+  public var `protocol`: ProtocolRange
 
-  public init(nonce: String) {
+  public init(nonce: String, `protocol`: ProtocolRange) {
     self.nonce = nonce
+    self.`protocol` = `protocol`
   }
 }
 
+/// refused: the ranges share no version. Deny, pause and stop still work on this connection.
 public struct HelloAnswer: Codable, Sendable, Equatable {
   public var daemonPub: String
+  public var `protocol`: ProtocolRange
+  public var refused: Refused?
   public var signature: String
 
-  public init(daemonPub: String, signature: String) {
+  public init(daemonPub: String, `protocol`: ProtocolRange, refused: Refused? = nil, signature: String) {
     self.daemonPub = daemonPub
+    self.`protocol` = `protocol`
+    self.refused = refused
     self.signature = signature
+  }
+
+  public enum Refused: OpenEnum {
+    case clientTooOld
+    case daemonTooOld
+    case unknown(String)
+
+    public static let known: [Self] = [.clientTooOld, .daemonTooOld]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "client_too_old": self = .clientTooOld
+      case "daemon_too_old": self = .daemonTooOld
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .clientTooOld: "client_too_old"
+      case .daemonTooOld: "daemon_too_old"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -331,14 +363,17 @@ public struct StreamChallenge: Codable, Sendable, Equatable {
   }
 }
 
+/// The first frame of every socket. Its form never changes, as that of HelloRequest.
 public struct StreamHello: Codable, Sendable, Equatable {
   public var epoch: Int
   public var after: Int
+  public var `protocol`: ProtocolRange
   public var signature: String
 
-  public init(epoch: Int, after: Int, signature: String) {
+  public init(epoch: Int, after: Int, `protocol`: ProtocolRange, signature: String) {
     self.epoch = epoch
     self.after = after
+    self.`protocol` = `protocol`
     self.signature = signature
   }
 }

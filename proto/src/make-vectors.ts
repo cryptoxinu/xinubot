@@ -321,6 +321,8 @@ const unsigned: PairingOffer = {
 const proof = signed(offerProofText(unsigned));
 const offers: [string, Partial<PairingOffer>, string?][] = [
   ['offer', {}],
+  // The kind is under the proof: a phone cannot be added as a Mac.
+  ['offer, another kind', { kind: 'phone' }, 'kind was changed after the proof'],
   ['offer, a later end', { expiresAt: NOW + 301 }, 'expiresAt was changed after the proof'],
 ];
 for (const [name, change, why] of offers) {

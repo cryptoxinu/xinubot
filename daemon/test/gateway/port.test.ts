@@ -9,7 +9,7 @@ import { type TestContext, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { buildBundles } from '../../../tools/src/build.ts';
 import { systemClock } from '../../src/clock.ts';
-import { EXIT_PORT_TAKEN } from '../../src/gateway/server.ts';
+import { EXIT_PORT_TAKEN } from '../../src/gateway/loopback.ts';
 import type { Host } from '../../src/host.ts';
 import { fakeGateway } from '../support/fake-gateway.ts';
 import { type Program, freePort, program } from '../support/program.ts';

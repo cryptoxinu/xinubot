@@ -1,3 +1,4 @@
+import type { Duplex } from 'node:stream';
 import type {
   ApprovalBody,
   BotRecord,
@@ -30,6 +31,24 @@ export interface IdentityKey {
 }
 
 /** Built in L08. `confirm` is true once its key is active. */
+/**
+ * The one seam for the way to the host (R-343). The gateway serves the connections it is handed here and knows nothing
+ * of who carries their bytes. It trusts none of them for it: on each the daemon proves its key and every request needs
+ * its own signature, in any installation.
+ */
+export interface Listener {
+  /** What a pairing code gives as the place of this daemon. */
+  readonly address: string;
+  /** The names under which a request may come, for its `Host`. */
+  readonly names: readonly string[];
+  /** The port on this Mac, for Xinu Host. */
+  readonly port: number;
+  /** Hands over each connection from now on. Resolves when it takes them, and throws when it cannot. */
+  open(take: (c: Duplex) => void, failed: (e: Error) => void): Promise<void>;
+  /** Takes no more. Those that were handed over stay with the gateway. */
+  close(): void;
+}
+
 export interface PairingHost {
   confirm(p: {
     pairingId: string;
@@ -38,6 +57,8 @@ export interface PairingHost {
     daemonPub: string;
     sixDigits: string;
   }): Promise<boolean>;
+  /** The attempt is over here, for instance by the no of the new device: its window at the Mac closes. */
+  cancel(pairingId: string): Promise<void>;
   enrol(p: { deviceId: string; keyId?: string; owner: OwnerSigned; offer: PairingOffer }): Promise<boolean>;
   forget(deviceId: string, keyIds: string[]): Promise<void>;
   /** `activates`: the replacement whose sign-in is complete. */

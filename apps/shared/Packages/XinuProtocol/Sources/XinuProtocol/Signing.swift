@@ -1286,7 +1286,7 @@ public struct PairingOffer: Codable, Sendable, Equatable {
   public let v: Int
   public var offerId: String
   public var name: String
-  public let kind: String
+  public var kind: Kind
   public var signPub: String
   public var approvePub: String?
   public var hostInstalled: Bool
@@ -1294,11 +1294,11 @@ public struct PairingOffer: Codable, Sendable, Equatable {
   public var expiresAt: Int
   public var proof: String
 
-  public init(offerId: String, name: String, signPub: String, approvePub: String? = nil, hostInstalled: Bool, issuedAt: Int, expiresAt: Int, proof: String) {
+  public init(offerId: String, name: String, kind: Kind, signPub: String, approvePub: String? = nil, hostInstalled: Bool, issuedAt: Int, expiresAt: Int, proof: String) {
     self.v = 1
     self.offerId = offerId
     self.name = name
-    self.kind = "mac"
+    self.kind = kind
     self.signPub = signPub
     self.approvePub = approvePub
     self.hostInstalled = hostInstalled
@@ -1320,8 +1320,7 @@ public struct PairingOffer: Codable, Sendable, Equatable {
     try decoder.require(self.offerId.utf16.count <= 128, "offerId")
     self.name = try values.decode(String.self, forKey: .name)
     try decoder.require(self.name.utf16.count <= 255, "name")
-    self.kind = try values.decode(String.self, forKey: .kind)
-    try decoder.require(self.kind == "mac", "kind")
+    self.kind = try values.decode(Kind.self, forKey: .kind)
     self.signPub = try values.decode(String.self, forKey: .signPub)
     try decoder.require(self.signPub.utf16.count <= 128, "signPub")
     self.approvePub = try values.decodeIfPresent(String.self, forKey: .approvePub)
@@ -1333,6 +1332,11 @@ public struct PairingOffer: Codable, Sendable, Equatable {
     try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
     self.proof = try values.decode(String.self, forKey: .proof)
     try decoder.require(self.proof.utf16.count <= 128, "proof")
+  }
+
+  public enum Kind: String, Codable, Sendable, CaseIterable {
+    case phone = "phone"
+    case mac = "mac"
   }
 }
 

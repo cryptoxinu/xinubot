@@ -7,6 +7,7 @@ const [port = 0, seconds = 0] = process.argv.slice(2).map(Number);
 const TICK_MS = 20;
 const PER_TICK = 25;
 const host = `Host: 127.0.0.1:${port}\r\n`;
+const greeting = '{"nonce":"AAAAAAAAAAAAAAAAAAAAAA","protocol":{"min":1,"max":1}}';
 const signed = (): string =>
   [
     `X-Xinu-Device: dev_${'0'.repeat(26)}`,
@@ -21,7 +22,7 @@ const kinds = [
   () => `GET /v1/inbox HTTP/1.1\r\n${host}\r\n`,
   () => `GET /v1/inbox HTTP/1.1\r\n${host}${signed()}\r\n`,
   () => `POST /v1/threads HTTP/1.1\r\n${host}${signed()}Content-Length: 900000\r\n\r\n{"a`,
-  () => `POST /v1/hello HTTP/1.1\r\n${host}Content-Length: 34\r\n\r\n{"nonce":"AAAAAAAAAAAAAAAAAAAAAA"}`,
+  () => `POST /v1/hello HTTP/1.1\r\n${host}Content-Length: ${greeting.length}\r\n\r\n${greeting}`,
   () => `POST /v1/pair/complete HTTP/1.1\r\n${host}Content-Length: 4000\r\n\r\n`,
   () => `${randomBytes(200).toString('latin1')}\r\n\r\n`,
   () => '',

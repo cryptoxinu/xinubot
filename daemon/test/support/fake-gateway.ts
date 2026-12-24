@@ -12,8 +12,14 @@ import { type SigningKey, keyIdOf, newKey } from '@xinu/proto/keys';
 import type { DaemonModule, Host, Running, StartOptions } from '../../src/host.ts';
 import { signProof } from '../../src/gateway/identity.ts';
 import { gatewayModule } from '../../src/gateway/module.ts';
-import type { Address } from '../../src/gateway/parts.ts';
-import type { DecisionPort, IdentityKey, LedgerPort, PairingHost } from '../../src/gateway/ports.ts';
+import { type Address, loopback } from '../../src/gateway/loopback.ts';
+import type {
+  DecisionPort,
+  IdentityKey,
+  LedgerPort,
+  Listener,
+  PairingHost,
+} from '../../src/gateway/ports.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { AuditSink, EngineControl, PauseSwitch } from '../../src/ports.ts';
 import type { Tx } from '../../src/store/index.ts';
@@ -121,6 +127,8 @@ export class FakePairingHost implements PairingHost {
   owner: 'yes' | 'no' | 'silent' = 'yes';
   /** What the helper says to an enrolment. */
   helper: 'yes' | 'no' | 'fails' = 'yes';
+  /** Whether closing a window fails. */
+  fails = false;
   readonly asked: Parameters<PairingHost['confirm']>[0][] = [];
   readonly enrolled: { deviceId: string; keyId?: string; owner: OwnerSigned; offer: PairingOffer }[] = [];
   /** Runs while the helper works on an enrolment. */
@@ -128,6 +136,8 @@ export class FakePairingHost implements PairingHost {
   readonly keys = new Map<string, 'active' | 'pending' | 'retired'>();
   readonly forgotten: string[] = [];
   readonly calls: string[] = [];
+  /** The attempts whose window was closed from here. */
+  readonly cancelled: string[] = [];
   readonly #h: () => Host;
 
   constructor(host: () => Host) {
@@ -145,6 +155,11 @@ export class FakePairingHost implements PairingHost {
       .hostSaidYes(p.pairingId, ...(keyId === undefined ? [] : [keyId]));
     if (said === 'active' && keyId !== undefined) this.keys.set(keyId, 'active');
     return said === 'active';
+  }
+
+  cancel(pairingId: string): Promise<void> {
+    this.cancelled.push(pairingId);
+    return this.fails ? Promise.reject(new Error('the helper broke')) : Promise.resolve();
   }
 
   async enrol(p: {
@@ -292,6 +307,8 @@ export interface GatewayOptions {
   /** Registers something as a module of its own, in its `wire`. */
   wire?: (h: Host) => void;
   address?: Address;
+  /** Another way to the host than the port. */
+  listener?: Listener;
   release?: boolean;
   buildKind?: StartOptions['buildKind'];
 }
@@ -325,7 +342,12 @@ export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promi
       },
     });
   const begin = async (): Promise<void> => {
-    const modules = [beside(), ...(o.modules ?? []), gatewayModule({ address, release: o.release ?? false })];
+    const listener = o.listener ?? loopback(address);
+    const modules = [
+      beside(),
+      ...(o.modules ?? []),
+      gatewayModule({ listener, release: o.release ?? false }),
+    ];
     g.running = await f.start(modules, {
       ...(o.buildKind === undefined ? {} : { buildKind: o.buildKind }),
       steps: { serve: (host) => host.port('gateway').listen() },

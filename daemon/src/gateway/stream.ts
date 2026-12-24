@@ -16,7 +16,15 @@ import { PAGE, needsSnapshot } from './sync.ts';
 export const textOf = (data: RawData): string => (Buffer.isBuffer(data) ? data.toString() : '');
 
 /** Why the daemon closes a socket. */
-export const CLOSE = { shutdown: 1001, refused: 1008, revoked: 4401, slow: 4408, snapshot: 4409 } as const;
+export const CLOSE = {
+  shutdown: 1001,
+  refused: 1008,
+  revoked: 4401,
+  slow: 4408,
+  snapshot: 4409,
+  /** After a frame that says which side. */
+  tooOld: 4426,
+} as const;
 
 /** Text is dropped above the first mark; the socket ends above the second (rule 19). */
 const DROP_DELTAS = 1024 * 1024;

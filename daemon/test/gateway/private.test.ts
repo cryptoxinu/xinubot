@@ -99,7 +99,14 @@ test('thread.private_to: no other device gets a word of it, and none may answer'
 
   // Its owner device sees all of it.
   await phone.sync();
-  assert.ok(!phone.applied().some((e) => e.type === 'withheld'));
+  // Its own enrolment is the one thing it is not told of.
+  assert.deepEqual(
+    phone
+      .applied()
+      .filter((e) => e.type === 'withheld')
+      .map((e) => e.seq),
+    [2],
+  );
   const got = await phone.raw('GET', `/blobs/${file}`);
   assert.deepEqual([got.status, got.signed, got.bytes.toString()], [200, true, `${canary} in a file`]);
   await phone.answer(card, { option: 'the red one' });

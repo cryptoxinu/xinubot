@@ -1,4 +1,4 @@
-import type { Socket } from 'node:net';
+import type { Duplex } from 'node:stream';
 import type { Clock } from '../ports.ts';
 
 const MOST_UNVERIFIED = 64;
@@ -8,16 +8,16 @@ const LINGER_MS = 1000;
 /** The open connections. Of those that never carried a verified request at most 64 stay (rule 7). */
 export class Connections {
   readonly #clock: Clock;
-  readonly #all = new Set<Socket>();
+  readonly #all = new Set<Duplex>();
   /** In the order they came. */
-  readonly #unverified = new Set<Socket>();
+  readonly #unverified = new Set<Duplex>();
   #trimming = false;
 
   constructor(clock: Clock) {
     this.#clock = clock;
   }
 
-  add(socket: Socket): void {
+  add(socket: Duplex): void {
     this.#all.add(socket);
     this.#unverified.add(socket);
     socket.on('close', () => {
@@ -41,12 +41,12 @@ export class Connections {
     }
   }
 
-  verified(socket: Socket): void {
+  verified(socket: Duplex): void {
     this.#unverified.delete(socket);
   }
 
   /** Sends the last words of a connection and reads nothing more from it. */
-  end(socket: Socket, words: string): void {
+  end(socket: Duplex, words: string): void {
     if (socket.destroyed) return;
     socket.pause();
     socket.end(words);

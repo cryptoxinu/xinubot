@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { DeviceChanged } from '@xinu/proto';
+import type { DeviceChanged, DeviceEnrolled } from '@xinu/proto';
 import { keyHashOf, newKey } from '@xinu/proto/keys';
 import { canonicalJson } from '@xinu/proto/signing';
 import { buildBundles } from '../../../tools/src/build.ts';
@@ -89,6 +89,11 @@ test('pairing.states: the rows, the event and the audit entry come together', as
   const [event] = phone.applied();
   assert.ok(event?.type === 'device.changed');
   assert.equal(event.payload.change, 'paired');
+  // Paired at the host, so no key of another device signed it. The device itself is not told of itself.
+  const [stored] = g.rows("SELECT payload FROM events WHERE type = 'device.enrolled'");
+  const { device, signedBy } = JSON.parse(String(stored?.['payload'])) as DeviceEnrolled;
+  assert.deepEqual([device.id, signedBy], [phone.id, undefined]);
+  assert.equal(phone.applied()[1]?.type, 'withheld');
   assert.deepEqual(
     g.audit.entries.map((e) => e.kind),
     ['pairing'],
@@ -174,6 +179,64 @@ test('pairing.cancel_by_id: a cancel ends the attempt it names and no other', as
   nothingLeft(g);
 });
 
+test('pairing.sheet: an end on this side closes the window at the Mac, once, and only one that is open', async (t) => {
+  const open = async (): Promise<{
+    g: FakeGateway;
+    phone: ScriptedDevice;
+    id: string;
+    pairingId: string;
+  }> => {
+    const { g, phone } = await unpaired(t);
+    g.mac.owner = 'silent';
+    const { pairingId, qr } = g.host.port('pairing').begin();
+    const claimed = await complete(phone, phone.claim(qr));
+    return { g, phone, id: claimed.body['deviceId'] as string, pairingId };
+  };
+  // The phone says no while the Mac still asks.
+  const no = await open();
+  assert.deepEqual(no.g.mac.cancelled, []);
+  no.g.mac.fails = true;
+  await complete(no.phone, no.phone.answerPairing(no.id, false));
+  await settle();
+  assert.deepEqual(no.g.mac.cancelled, [no.pairingId]);
+  assert.match(
+    no.g.f.lines.join(''),
+    /pairing\.sheet/,
+    'a helper that fails is in the log and harms nothing',
+  );
+  assert.equal(code(await no.phone.status()), 'not_found');
+
+  const late = await open();
+  await late.g.clock.advance(300_001);
+  assert.deepEqual(late.g.mac.cancelled, [late.pairingId], 'the time ran out');
+
+  const next = await open();
+  next.g.host.port('pairing').begin();
+  await settle();
+  assert.deepEqual(next.g.mac.cancelled, [next.pairingId], 'a new code took its place');
+
+  // The Mac has answered, or ended it itself: its window is not there any more.
+  const answered = await open();
+  const said = answered.g.host.port('pairing').hostSaidYes(answered.pairingId, answered.phone.approve?.keyId);
+  await complete(answered.phone, answered.phone.answerPairing(answered.id, false));
+  assert.equal(await said, 'declined');
+  const ended = await open();
+  ended.g.host.port('pairing').cancel(ended.pairingId);
+  await settle();
+  for (const { g } of [answered, ended]) assert.deepEqual(g.mac.cancelled, []);
+  const { g } = await paired(t);
+  assert.deepEqual(g.mac.cancelled, []);
+
+  // The window of an offer closes the same way when the new Mac says no.
+  const lone = await unpaired(t);
+  const mac = new ScriptedClients(t, lone.g).device('mac');
+  mac.daemonPub = lone.g.identity.publicKey;
+  const offered = lone.g.host.port('pairing').openOffer(mac.offer());
+  await complete(mac, mac.answerPairing(offered.deviceId, false));
+  await settle();
+  assert.deepEqual(lone.g.mac.cancelled, [offered.pairingId]);
+});
+
 test('pairing.attempts: a cancel or an answer for an earlier offer of the same Mac leaves the new one alone', async (t) => {
   const { g } = await unpaired(t);
   const pairing = g.host.port('pairing');
@@ -201,6 +264,7 @@ test('pairing.cancel_by_id: nobody is asked at the Mac for an attempt that ended
     wire: (h) =>
       h.provide('pairingHost', {
         confirm: (p) => (asked.push(p), Promise.resolve(false)),
+        cancel: () => Promise.resolve(),
         enrol: () => Promise.resolve(false),
         forget: () => Promise.resolve(),
         retire: () => Promise.resolve(),

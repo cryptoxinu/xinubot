@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { PROTOCOL, helloText } from '@xinu/proto/wire';
 import { idMaker } from '../../../daemon/src/ids.ts';
 import { stop } from '../../src/commands/system.ts';
 import { Output, plain } from '../../src/io.ts';
@@ -187,10 +188,19 @@ test('cli.commands: nobody there is 3, and an impostor gets nothing but the gree
   assert.deepEqual([alone.exit, alone.err], [3, 'xinu: Xinu Bot does not answer\n']);
 
   const asked: string[] = [];
+  // The second time with the right key, but a range that somebody changed on the way.
+  let changed = false;
   const server = createServer((req, res) => {
     asked.push(`${req.method} ${req.url}`);
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ daemonPub: g.identity.publicKey, signature: 'AAAA' }));
+    const parts: Buffer[] = [];
+    req.on('data', (part: Buffer) => parts.push(part));
+    req.on('end', () => {
+      const { nonce } = JSON.parse(Buffer.concat(parts).toString()) as { nonce: string };
+      const signature = changed ? g.identity.sign(helloText({ nonce, protocol: PROTOCOL })) : 'AAAA';
+      const protocol = changed ? { min: 8, max: 9 } : PROTOCOL;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ daemonPub: g.identity.publicKey, protocol, signature }));
+    });
   });
   await new Promise<void>((resolve) => server.listen({ port: g.port, host: '127.0.0.1' }, resolve));
   t.after(() => server.close());
@@ -198,6 +208,10 @@ test('cli.commands: nobody there is 3, and an impostor gets nothing but the gree
   assert.equal(fooled.exit, 1);
   assert.match(fooled.err, /not your Xinu Bot/);
   assert.deepEqual(asked, ['POST /v1/hello']);
+  changed = true;
+  const misled = await xinu.run(['send', 'thr_1'], 'private words');
+  assert.match(misled.err, /not your Xinu Bot/);
+  assert.deepEqual(asked, ['POST /v1/hello', 'POST /v1/hello']);
 });
 
 test('cli.commands: after a restore it hands in its empty ledger, and sends nothing old by itself', async (t) => {

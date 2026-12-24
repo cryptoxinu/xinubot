@@ -84,7 +84,10 @@ test('enrol.attacks: a wrong signer, a changed field, a used key and a helper th
   ]) {
     await refused('bad_signature', () => phone.enrol(offer, '', change), JSON.stringify(change));
   }
-  await refused('invalid_argument', () => phone.enrol(offer, '', { deviceKind: 'phone' }), 'a phone');
+  // The kind stands under the proof of the new device too.
+  await refused('bad_signature', () => phone.enrol(offer, '', { deviceKind: 'phone' }), 'another kind');
+  const pocket = p.clients.device('phone').offer({ approve: true, hostInstalled: true });
+  await refused('invalid_argument', () => phone.enrol(pocket), 'a phone that runs Xinu Host');
   const beside = mac.offer({ approve: true, hostInstalled: true });
   await refused('policy_blocked', () => phone.enrol(beside), 'the switch is off');
   const reused = mac.offer({ approve: true });
@@ -122,6 +125,79 @@ test('enrol.attacks: a wrong signer, a changed field, a used key and a helper th
   const row = (devices as JsonObject[]).find((d) => d['id'] === mac.id);
   assert.equal(row?.['canApprove'], false);
   assert.equal(row['hostInstalled'], true);
+});
+
+test('enrol.any_approver: a Mac adds a phone, which approves and adds the next one', async (t) => {
+  const p = await paired(t);
+  const mac = await p.add('mac');
+  // The first phone is gone. Nobody is at the host.
+  await mac.change('POST', `/devices/${p.phone.id}/revoke`);
+  const asked = p.g.mac.asked.length;
+  const phone = p.clients.device('phone');
+  phone.daemonPub = p.g.identity.publicKey;
+  const { deviceId } = await mac.enrol(phone.offer({ approve: true }));
+  await phone.wait();
+  assert.equal(phone.id, deviceId);
+  await resume(phone);
+  const [row] = p.g.rows('SELECT kind, name, host_installed FROM devices WHERE id = ?', phone.id);
+  assert.deepEqual(row, { kind: 'phone', name: 'A phone', host_installed: 0 });
+  assert.equal(keys(p, phone.id)[phone.approve?.keyId ?? ''], 'active');
+  assert.equal(p.g.mac.asked.length, asked, 'nobody was asked at the host');
+
+  const second = macOf(p);
+  await phone.enrol(second.offer({ approve: true }));
+  await second.wait();
+  await resume(second);
+
+  // A key keeps its kind.
+  const { sign } = second;
+  const posing = p.clients.device('phone');
+  posing.sign = sign;
+  await assert.rejects(mac.enrol(posing.offer({ approve: true })), { code: 'conflict' });
+  // Neither a device key alone nor a command line adds anybody.
+  const cli = await p.add('cli');
+  const wanted = p.clients.device('phone').offer();
+  await assert.rejects(cli.enrol(wanted), { code: 'policy_blocked' });
+});
+
+test('enrol.told: every other device gets the event with the key that signed, the new one only its number', async (t) => {
+  const p = await paired(t);
+  const { g, phone } = p;
+  const mac = await p.add('mac');
+  await phone.sync();
+  await mac.sync();
+  await mac.connect();
+  const added = p.clients.device('phone');
+  added.daemonPub = g.identity.publicKey;
+  added.cursor = mac.cursor;
+  await mac.enrol(added.offer({ approve: true }));
+  await added.wait();
+  await until(() => mac.applied().some((e) => e.type === 'device.enrolled'), 'the event on the stream');
+  await phone.sync();
+  await added.sync();
+  for (const d of [phone, mac]) {
+    const event = d.applied().find((e) => e.type === 'device.enrolled' && e.payload.device.id === added.id);
+    assert.ok(event?.type === 'device.enrolled');
+    assert.equal(event.payload.signedBy, mac.approve?.keyId);
+    assert.deepEqual([event.payload.device.kind, event.payload.device.name], ['phone', 'A phone']);
+  }
+  const types = added.applied().map((e) => e.type);
+  assert.ok(!types.includes('device.enrolled'));
+  assert.equal(types.filter((type) => type === 'withheld').length, 1);
+
+  // "This was not me."
+  const enrolled = phone.applied().filter((e) => e.type === 'device.enrolled');
+  await phone.change('POST', `/devices/${enrolled.at(-1)?.payload.device.id}/revoke`);
+  await assert.rejects(added.call('GET', '/inbox'), { code: 'device_revoked' });
+
+  // A new approval key of a Mac that is known is an enrolment as well.
+  await phone.enrol(mac.offer({ approve: true }));
+  await phone.sync();
+  const last = phone
+    .applied()
+    .filter((e) => e.type === 'device.enrolled')
+    .at(-1);
+  assert.deepEqual([last?.payload.device.id, last?.payload.signedBy], [mac.id, phone.approve?.keyId]);
 });
 
 test('enrol.attacks: a crash after the yes of the helper leaves no key in force', async (t) => {
@@ -180,6 +256,8 @@ test('enrol.at_host: both answers, no approval key, and only while nobody can ap
   mac.daemonPub = g.identity.publicKey;
   const pairing = g.host.port('pairing');
   assert.throws(() => pairing.openOffer(mac.offer({ approve: true })), { code: 'policy_blocked' });
+  // A phone has the code there.
+  assert.throws(() => pairing.openOffer(clients.device('phone').offer()), { code: 'policy_blocked' });
 
   // A no on either side, and silence.
   for (const end of ['host', 'mac', 'time'] as const) {

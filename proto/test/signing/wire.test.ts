@@ -5,7 +5,15 @@ import { ROUTE_CHECKS } from '../../gen/ts/checks.ts';
 import { ROUTES } from '../../gen/ts/index.ts';
 import { keyHashOf, keyIdOf, newKey, readKey } from '../../src/keys.ts';
 import { verifySignature } from '../../src/signing.ts';
-import { answerText, helloText, requestText, sixDigits, streamText } from '../../src/wire.ts';
+import {
+  PROTOCOL,
+  answerText,
+  helloText,
+  requestText,
+  sixDigits,
+  streamText,
+  tooOld,
+} from '../../src/wire.ts';
 
 test('wire.texts: the signed texts are these lines and no others', () => {
   const request = { method: 'GET', path: '/v1/sync?after=1&epoch=2', body: 'ab', time: 5, nonce: 'n' };
@@ -18,8 +26,29 @@ test('wire.texts: the signed texts are these lines and no others', () => {
     'XINU1\nGET\n/v1/sync?after=1&epoch=2\nab\n5\nn\ndev_1\n',
   );
   assert.equal(answerText({ nonce: 'n', status: 200, body: 'ab' }), 'XINU1R\nn\n200\nab');
-  assert.equal(helloText('n'), 'XINU1HELLO\nn');
-  assert.equal(streamText({ challenge: 'c', epoch: 1, after: 2 }), 'XINU1WS\nc\n1\n2');
+  const protocol = { min: 3, max: 4 };
+  assert.equal(helloText({ nonce: 'n', protocol }), 'XINU1HELLO\nn\n3\n4\n');
+  assert.equal(
+    helloText({ nonce: 'n', protocol, refused: 'client_too_old' }),
+    'XINU1HELLO\nn\n3\n4\nclient_too_old',
+  );
+  assert.equal(streamText({ challenge: 'c', epoch: 1, after: 2, protocol }), 'XINU1WS\nc\n1\n2\n3\n4');
+});
+
+test('wire.too_old: ranges that share a version work together, and otherwise the lower side must move', () => {
+  const daemon = { min: 3, max: 5 };
+  for (const [min, max] of [
+    [5, 5],
+    [5, 9],
+    [1, 3],
+    [4, 4],
+    [1, 9],
+  ] as const) {
+    assert.equal(tooOld({ min, max }, daemon), null, `${min} to ${max}`);
+  }
+  assert.deepEqual(tooOld({ min: 1, max: 2 }, daemon), { code: 'client_too_old', reach: 3 });
+  assert.deepEqual(tooOld({ min: 6, max: 7 }, daemon), { code: 'daemon_too_old', reach: 6 });
+  assert.equal(tooOld(PROTOCOL, PROTOCOL), null);
 });
 
 test('wire.six_digits: six digits from the daemon key and then the device key', () => {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { DeviceEnrolled } from '@xinu/proto';
 import { putCard, question } from '../support/cards.ts';
 import { paired } from '../support/paired.ts';
 import { Tally } from '../support/tally.ts';
@@ -58,9 +59,15 @@ async function run(t: TestContext, seed: number): Promise<void> {
   }
   const log = g.host.store.readEvents({ after: 0, limit: 1_000_000 });
   await until(() => phone.cursor === log.length && mac.cursor === log.length, `the end of the log`);
-  assert.deepEqual(phone.applied(), log);
-  // The Mac came later and read all of it as well.
-  assert.deepEqual(mac.applied(), log);
+  // The Mac came later and read all of it as well. Neither is told of its own enrolment.
+  for (const d of [phone, mac]) {
+    const seen = log.map((e) =>
+      e.type === 'device.enrolled' && (e.payload as unknown as DeviceEnrolled).device.id === d.id
+        ? { seq: e.seq, type: 'withheld', payload: {}, at: e.at }
+        : e,
+    );
+    assert.deepEqual(d.applied(), seen);
+  }
   assert.equal(g.rows('SELECT id FROM messages').length, sent, 'each message once');
   t.diagnostic(`seed ${seed}: ${drops} drops, ${log.length} events, ${sent} messages. ${tally.words()}`);
 }

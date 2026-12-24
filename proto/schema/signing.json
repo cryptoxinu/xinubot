@@ -487,7 +487,7 @@
         "v": { "const": 1 },
         "offerId": { "type": "string", "maxLength": 128 },
         "name": { "type": "string", "maxLength": 255 },
-        "kind": { "const": "mac" },
+        "kind": { "type": "string", "enum": ["phone", "mac"] },
         "signPub": { "type": "string", "maxLength": 128 },
         "approvePub": { "type": "string", "maxLength": 128 },
         "hostInstalled": { "type": "boolean" },

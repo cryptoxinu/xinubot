@@ -11,13 +11,14 @@ import type {
   OwnerStateEntry,
   PairingBody,
   PairingOffer,
+  ProtocolRange,
   Snapshot,
   StatePage,
   SyncPage,
 } from '@xinu/proto';
 import { type SigningKey, keyHashOf, newKey } from '@xinu/proto/keys';
 import { canonicalJson, offerProofText, sha256Hex, verifySignature } from '@xinu/proto/signing';
-import { HEADERS, answerText, requestText, sixDigits, streamText } from '@xinu/proto/wire';
+import { HEADERS, PROTOCOL, answerText, requestText, sixDigits, streamText } from '@xinu/proto/wire';
 import { WebSocket } from 'ws';
 import type { Clock } from '../../src/ports.ts';
 import { randomFrom, typed } from './temp-store.ts';
@@ -246,7 +247,7 @@ export class ScriptedDevice {
     throw new Error('the pairing did not end');
   }
 
-  /** What a Mac shows. It keeps the keys. */
+  /** What a new Mac or phone shows. It keeps the keys. */
   offer(
     o: {
       approve?: boolean;
@@ -262,8 +263,8 @@ export class ScriptedDevice {
       ...{
         v: 1,
         offerId: o.offerId ?? this.nonce(),
-        name: 'A Mac',
-        kind: 'mac',
+        name: this.kind === 'phone' ? 'A phone' : 'A Mac',
+        kind: this.kind === 'phone' ? 'phone' : 'mac',
         signPub: this.sign.publicKey,
       },
       ...(o.approve === true && this.approve !== null ? { approvePub: this.approve.publicKey } : {}),
@@ -297,7 +298,7 @@ export class ScriptedDevice {
     });
   }
 
-  /** Adds the Mac that shows this offer. */
+  /** Adds the device that shows this offer. */
   enrol(o: PairingOffer, hostTag = 'tag', change: JsonObject = {}): Promise<JsonObject> {
     return this.change('POST', '/devices/enrol', {
       ...{ owner: this.ownDevice(o, change) as unknown as JsonObject, hostTag, proof: o.proof },
@@ -425,7 +426,16 @@ export class ScriptedDevice {
 
   /** Opens the stream from the cursor. Resolves when the daemon has taken the first frame, or refused. */
   connect(
-    o: { after?: number; path?: string; epoch?: number; forged?: Forged; silent?: true } = {},
+    o: {
+      after?: number;
+      path?: string;
+      epoch?: number;
+      forged?: Forged;
+      silent?: true;
+      protocol?: ProtocolRange;
+      /** The range that is signed, when it is not the one that is sent. */
+      signedProtocol?: ProtocolRange;
+    } = {},
   ): Promise<void> {
     const path = `/v1${o.path ?? '/stream'}`;
     const headers = this.headers('GET', path, '', { epoch: null, ...o.forged });
@@ -460,9 +470,11 @@ export class ScriptedDevice {
         const challenge = frame['challenge'];
         if (typeof challenge === 'string') {
           if (o.silent === true) return resolve();
-          const { after = this.cursor, epoch = this.epoch } = o;
-          const signature = this.sign.sign(streamText({ challenge, epoch, after }));
-          ws.send(JSON.stringify({ epoch, after, signature }), () => resolve());
+          const { after = this.cursor, epoch = this.epoch, protocol = PROTOCOL } = o;
+          const { signedProtocol = protocol } = o;
+          const text = streamText({ challenge, epoch, after, protocol: signedProtocol });
+          const signature = this.sign.sign(text);
+          ws.send(JSON.stringify({ epoch, after, protocol, signature }), () => resolve());
           return;
         }
         if (this.loses(frame)) return;

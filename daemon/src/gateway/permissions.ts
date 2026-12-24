@@ -111,6 +111,22 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /devices/{id}/drop-approval': 'less',
 };
 
+/**
+ * What takes power away works between sides of any age, and with it the ledger, which comes first after a restore. The
+ * form of these requests never changes (R-334, SEC-343). Of the decisions it is the deny alone.
+ */
+export const LASTING: ReadonlySet<RouteId> = new Set<RouteId>([
+  'POST /sync/ledger',
+  'POST /runs/{id}/cancel',
+  'POST /tasks/{id}/cancel',
+  'POST /actions/{id}/decision',
+  'POST /grants/{id}/revoke',
+  'POST /accounts/{id}/pause',
+  'POST /pause',
+  'POST /devices/{id}/revoke',
+  'POST /devices/{id}/drop-approval',
+]);
+
 const APP: ReadonlySet<Use> = new Set<Use>(['read', 'talk', 'less', 'write', 'key', 'ledger']);
 const KINDS: Readonly<Record<DeviceKind, ReadonlySet<Use>>> = {
   phone: APP,

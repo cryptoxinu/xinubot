@@ -1,7 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import type { JsonObject } from '@xinu/proto';
 import { sha256Hex, verifySignature } from '@xinu/proto/signing';
-import { BASE, HEADERS, answerText, streamText } from '@xinu/proto/wire';
+import { BASE, HEADERS, PROTOCOL, answerText, streamText } from '@xinu/proto/wire';
 import { WebSocket } from 'ws';
 import { type Client, signedHeaders } from './client.ts';
 import { failed, isUnreachable } from './failure.ts';
@@ -11,6 +11,7 @@ const QUIET_MS = 45_000;
 const CLOSE_MS = 1000;
 const REVOKED = 4401;
 const NEEDS_SNAPSHOT = 4409;
+const TOO_OLD = 4426;
 
 /** Where a client has got to. */
 export interface Cursor {
@@ -53,7 +54,8 @@ export async function follow(client: Client, at: Cursor, to: Follower, signal: A
           to.link(open);
         },
       });
-      if (code === REVOKED) continue;
+      // The next request says why.
+      if (code === REVOKED || code === TOO_OLD) continue;
       if (code === NEEDS_SNAPSHOT) {
         const now = present(client);
         await unless(signal, now);
@@ -113,8 +115,9 @@ function once(client: Client, at: Cursor, signal: AbortSignal, to: Follower): Pr
       const f = JSON.parse((data as Buffer).toString()) as JsonObject;
       if (typeof f['challenge'] === 'string') {
         const { seq: after, epoch } = at;
-        const signature = pairing.key.sign(streamText({ challenge: f['challenge'], epoch, after }));
-        ws.send(JSON.stringify({ epoch, after, signature }));
+        const hello = { epoch, after, protocol: PROTOCOL };
+        const signature = pairing.key.sign(streamText({ challenge: f['challenge'], ...hello }));
+        ws.send(JSON.stringify({ ...hello, signature }));
         open = true;
         to.link(true);
         return;

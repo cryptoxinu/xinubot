@@ -88,7 +88,10 @@ test('stream.slow_client: text is dropped first, then the socket closes, and nob
   assert.ok(phone.cursor < mac.cursor);
   await phone.resume();
   await until(() => phone.cursor === mac.cursor);
-  assert.deepEqual(phone.applied(), mac.applied().slice(-phone.applied().length));
+  // From the enrolment of the Mac on, of which only the phone is told.
+  const same = (d: typeof phone): unknown[] => d.applied().filter((e) => e.seq > 4);
+  assert.ok(same(phone).length > 300);
+  assert.deepEqual(same(phone), same(mac));
 });
 
 test('stream.deltas: joined for 50 ms or 1 KB, never stored, and gone once the block is there', async (t) => {

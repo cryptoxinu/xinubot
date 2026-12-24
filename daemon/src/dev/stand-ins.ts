@@ -104,6 +104,10 @@ class SelfConfirmingHost implements PairingHost {
     );
   }
 
+  cancel(): Promise<void> {
+    return Promise.resolve();
+  }
+
   enrol(): Promise<boolean> {
     return Promise.resolve(true);
   }

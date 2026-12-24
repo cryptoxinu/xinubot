@@ -28,11 +28,4 @@ export interface Serving extends Parts {
   streams: Streams;
 }
 
-/** Where the gateway listens and under which names it is reached. */
-export interface Address {
-  port: number;
-  /** The name of this Mac on the private network, from Xinu Host. */
-  name?: string;
-}
-
 export const asJson = (v: object): Json => v as unknown as Json;

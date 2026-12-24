@@ -1,4 +1,3 @@
-import { createServer } from 'node:net';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { Mutations } from '../routes.ts';
@@ -9,29 +8,20 @@ import { Offers } from './offers.ts';
 import { Owners } from './owners.ts';
 import { OwnerSignedBodies } from './owner-signed.ts';
 import { Pairing } from './pairing.ts';
-import type { Address, Parts, Serving } from './parts.ts';
+import type { Parts, Serving } from './parts.ts';
+import type { Listener } from './ports.ts';
 import { PresenceBook } from './presence.ts';
 import { mountCards } from './routes/cards.ts';
 import { mountDevices } from './routes/devices.ts';
 import { mountReads } from './routes/read.ts';
 import { mountSystem } from './routes/system.ts';
 import { mountTalk } from './routes/talk.ts';
-import { GatewayServer, portTaken } from './server.ts';
+import { GatewayServer } from './server.ts';
 import { Streams } from './stream.ts';
 import { Sync } from './sync.ts';
 
-/** Step `guard`: whether the port is free, before anything is touched. It is tried once more when the daemon serves. */
-export async function checkPort(port: number): Promise<void> {
-  const probe = createServer();
-  await new Promise<void>((resolve, reject) => {
-    probe.once('error', (e: NodeJS.ErrnoException) => reject(e.code === 'EADDRINUSE' ? portTaken(port) : e));
-    probe.listen({ port, host: '127.0.0.1' }, resolve);
-  });
-  await new Promise((resolve) => probe.close(resolve));
-}
-
 /** The one way into the daemon from outside: devices, their requests and their streams. */
-export function gatewayModule(o: { address: Address; release: boolean }): DaemonModule {
+export function gatewayModule(o: { listener: Listener; release: boolean }): DaemonModule {
   let host: Host;
   let startedAt = 0;
   let calls: HostCalls;
@@ -40,7 +30,6 @@ export function gatewayModule(o: { address: Address; release: boolean }): Daemon
   let offers: Offers;
   let parts: Parts;
   let serving: Serving | null = null;
-  let server: GatewayServer | null = null;
   const h = (): Host => host;
 
   /** Who watches the listener cannot keep it from opening or closing. */
@@ -61,22 +50,21 @@ export function gatewayModule(o: { address: Address; release: boolean }): Daemon
     host.store.tx((t) => forgetUploads(t, host.clock.now()));
     const streams = new Streams({ host, devices, presence: parts.presence });
     serving = { ...parts, mutations, streams };
-    server = new GatewayServer({ parts: serving, address: o.address, startedAt });
-    const here = server;
+    const server = new GatewayServer({ parts: serving, listener: o.listener, startedAt });
     const stop = async (): Promise<void> => {
       try {
         tellStatus(null);
         pairing.close();
       } finally {
-        await here.stop().finally(() => {
+        await server.stop().finally(() => {
           streams.close();
           closeSync();
         });
       }
     };
-    await here.listen();
+    await server.listen();
     try {
-      tellStatus(here.port);
+      tellStatus(o.listener.port);
       devices.watchLate();
       devices.sendHostCalls();
     } catch (e) {
@@ -111,10 +99,7 @@ export function gatewayModule(o: { address: Address; release: boolean }): Daemon
       calls = new HostCalls(h, owners);
       devices = new Devices({ host: h, presence, calls });
       offers = new Offers({ host: h, devices, newDeviceId });
-      const address = (): string => {
-        const port = server?.port ?? o.address.port;
-        return o.address.name ?? `127.0.0.1:${port}`;
-      };
+      const address = (): string => o.listener.address;
       pairing = new Pairing({ host: h, devices, offers, owners, newDeviceId, address, release: o.release });
       parts = {
         ...{ host: h, devices, offers, owners, ownerSigned, pairing, presence },
