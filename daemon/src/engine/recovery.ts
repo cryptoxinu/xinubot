@@ -1,14 +1,16 @@
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
+import { cancelAll, cancelTree } from './cancel.ts';
 import { cancelledBy } from './fence.ts';
+import { noteUnchecked } from './health.ts';
 import { LEASE_MS } from './lease.ts';
 import { holdAll } from './owner-dispatch.ts';
 import { sentByEngine } from './registry.ts';
-import { actionsWhere, isPaused, runsWhere } from './rows.ts';
-import { byPolicy, endRun } from './run-end.ts';
+import { actionsWhere, isActive, isPaused, readRun, runsWhere } from './rows.ts';
+import { ALL_READ, endRun, endWork } from './run-end.ts';
 import { moveRun } from './run-states.ts';
 import type { Action, Run } from './types.ts';
-import { wasToldToStop } from './stop-words.ts';
+import { stopMessage } from './stop-words.ts';
 
 /** Found at work this often, a run is what brings the daemon down. */
 const MAX_RECOVERIES = 3;
@@ -31,21 +33,30 @@ export function recover(e: Engine, t: Tx): Recovered {
   e.budget.settleLeft(t);
   holdAll(e, t);
 
-  const paused = isPaused(t);
-  const runs: Run[] = [];
-  for (const run of runsWhere(t, "state IN ('queued', 'running', 'needs_owner')")) {
-    const by = cancelledBy(run);
-    if (by !== null || wasToldToStop(t, run.id, run.threadId))
-      endRun(e, t, run, { state: 'cancelled', reason: by ?? 'stop_word', readAll: true });
-    else if (run.state === 'queued') continue;
-    else if (paused) endRun(e, t, run, { state: 'cancelled', reason: 'pause' });
-    else if (run.state === 'needs_owner') dropOrphans(e, t, run);
-    else {
-      const next = takeOver(e, t, run);
-      if (next !== null) runs.push(next);
-    }
+  // First whatever was stopped, each with all below it: one that is over must not go on because it was read before.
+  for (const run of stillActive(e, t)) {
+    const by = cancelledBy(run) ?? (stopMessage(t, run.id, run.threadId) === null ? null : 'stop_word');
+    if (by !== null) cancelTree(e, t, run, by);
   }
+  if (isPaused(t)) {
+    cancelAll(e, t, 'pause');
+    noteUnchecked(t);
+  }
+  const runs: Run[] = [];
+  for (const run of stillActive(e, t)) {
+    const next = run.state === 'running' ? takeOver(e, t, run) : null;
+    if (next !== null) runs.push(next);
+  }
+  dropOrphans(e, t);
   return { runs, unconfirmed: inFlight.length };
+}
+
+/** The active runs one after the other, each as it is when its turn comes: what was done to another may have ended it. */
+function* stillActive(e: Engine, t: Tx): Generator<Run> {
+  for (const { id } of e.activeRuns(t)) {
+    const run = readRun(t, id);
+    if (isActive(run.state)) yield run;
+  }
 }
 
 function takeOver(e: Engine, t: Tx, run: Run): Run | null {
@@ -62,12 +73,7 @@ function takeOver(e: Engine, t: Tx, run: Run): Run | null {
     endRun(e, t, run, { state: 'failed', reason: 'timeout' });
     return null;
   }
-  t.prepare(
-    "UPDATE steps SET status = 'interrupted', ended_at = ? WHERE run_id = ? AND status = 'started'",
-  ).run([...[now, run.id]]);
-  for (const a of actionsWhere(t, "run_id = ? AND state = 'approved'", [run.id]))
-    if (byPolicy(a)) e.states.supersede(t, a.id, 'run_ended');
-  dropOrphans(e, t, run);
+  endWork(e, t, run, 'goes_on');
   return moveRun(t, run, 'running', {
     set: {
       ...{ generation: run.generation + 1, lease_owner: e.self, lease_until: now + LEASE_MS },
@@ -76,9 +82,9 @@ function takeOver(e: Engine, t: Tx, run: Run): Run | null {
   });
 }
 
-/** An action that nobody can answer: the process died between its row and its card. */
-function dropOrphans(e: Engine, t: Tx, run: Run): void {
-  for (const a of actionsWhere(t, "run_id = ? AND state = 'proposed'", [run.id]))
+/** Actions that nobody can answer: the process died between the row and its card. Their run may be over. */
+function dropOrphans(e: Engine, t: Tx): void {
+  for (const a of actionsWhere(t, "state = 'proposed'"))
     if (!hasSurface(t, a)) e.states.supersede(t, a.id, 'no_card');
 }
 function hasSurface(t: Tx, a: Action): boolean {
@@ -107,6 +113,6 @@ export function epochChange(e: Engine, t: Tx): { expired: number; unconfirmed: s
   e.budget.settleLeft(t);
   t.prepare('DELETE FROM leases').run();
   for (const run of runsWhere(t, "state IN ('queued', 'running', 'needs_owner')"))
-    endRun(e, t, run, { state: 'failed', reason: 'restore', readAll: true });
+    endRun(e, t, run, { state: 'failed', reason: 'restore', readTo: ALL_READ });
   return { expired: waiting.length, unconfirmed: inFlight.map((a) => a.id) };
 }

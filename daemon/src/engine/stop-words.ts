@@ -39,15 +39,15 @@ export function runStoppedBy(
 }
 
 /**
- * Whether the owner has stopped this run in words: such a message carries its run from the start, while any other gets
- * one only when a run reads it.
+ * The event of the message with which the owner stopped this run, the last one of several, or null. Such a message carries
+ * its run from the start, while any other gets one only when a run reads it.
  */
-export function wasToldToStop(r: Pick<Tx, 'prepare'>, runId: string, threadId: string): boolean {
+export function stopMessage(r: Pick<Tx, 'prepare'>, runId: string, threadId: string): number | null {
   const row = r
     .prepare(
-      `SELECT 1 AS n FROM events WHERE thread_id = ? AND type = 'message.created'
-         AND json_extract(payload, '$.message.role') = 'owner' AND json_extract(payload, '$.message.runId') = ? LIMIT 1`,
+      `SELECT max(seq) AS seq FROM events WHERE thread_id = ? AND type = 'message.created'
+         AND json_extract(payload, '$.message.role') = 'owner' AND json_extract(payload, '$.message.runId') = ?`,
     )
     .get([threadId, runId]);
-  return row !== undefined;
+  return typeof row?.['seq'] === 'number' ? row['seq'] : null;
 }

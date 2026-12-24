@@ -146,11 +146,11 @@ test('pause.one_transaction', async (t) => {
     // The same operation again does it, once.
     x.e.pauseSwitch.begin();
     assert.equal(turn(x, true, 'one').repeated, false);
-    const ending = x.e.pauseSwitch.after(true);
+    const ending = x.e.pauseSwitch.after();
     await w.end();
     await ending;
     assert.equal(turn(x, true, 'one').repeated, true);
-    await x.e.pauseSwitch.after(true);
+    await x.e.pauseSwitch.after();
     assert.deepEqual(stands(x), ['1', true, 1, 0]);
     assert.equal(x.action(action.id).undoUntil, undefined);
     assert.equal(x.run(w.run.id).state, 'cancelled');
@@ -169,7 +169,7 @@ test('pause.one_transaction', async (t) => {
     // The device asks again: it gets its answer, and `after` finds nothing to end.
     x.e.pauseSwitch.begin();
     assert.equal(turn(x, true, 'one').repeated, true);
-    await x.e.pauseSwitch.after(true);
+    await x.e.pauseSwitch.after();
     assert.deepEqual(stands(x), ['1', true, 1, 0]);
 
     turn(x, false, 'two');
@@ -179,7 +179,7 @@ test('pause.one_transaction', async (t) => {
     const again = await atWork(x);
     x.e.pauseSwitch.begin();
     assert.equal(turn(x, true, 'one').repeated, true);
-    const ended = x.e.pauseSwitch.after(true);
+    const ended = x.e.pauseSwitch.after();
     await x.clock.advance(2000);
     await ended;
     assert.deepEqual(stands(x), ['0', false, 1, 1]);
