@@ -207,7 +207,7 @@ cases.
 | 5 | Each of the three modes against each setting, with nothing else in play | as the table in `02-architecture.md`, section 8 |
 | 6 | An ordinary ask with a matching grant | allow |
 | 6 | The same grant with another account, bot, space or operation | ask |
-| 7a | An external effect in an `untrusted` context with no grant, in every mode | ask |
+| 7a | An external effect in an `untrusted` context with no grant, in every mode; a free item, or a change of the owner's own that keeps the earlier version (4.3a) | ask; not tightened |
 | 7a | A read, and an internal write, in the same context | not tightened |
 | 7a | The same external effect with a grant marked `coversTainted` for that subject | allow |
 | 7a | The same with a grant that is not marked, or is marked `coversDisclosure` only | ask |
@@ -247,9 +247,10 @@ match, and expects ask. A signed approval of that exact action then allows it on
 12. Raising a limit.
 13. A purge.
 14. A send whose draft failed the lint twice.
-15. A permanent delete; a delete of 21 items; a rewrite of history.
-16. A shell command with `sudo`, one that cannot be parsed, a pipe into an interpreter, a redirect outside the
-    workspace.
+15. A permanent delete and a rewrite of history, which only a signature meets; a move of 21 items to the Trash, which a
+    term may cover (`bulk_trash`).
+16. None any more: a shell command is no condition (R-162). `sudo` is refused, and any other job is judged by what it
+    can reach.
 17. A desktop action that code classes as a commit: a send, a delete, a submit or a confirmation.
 18. Every floor registered with `registerFloor` (R-104), one case for each row of the list in `07-contracts.md`, section
     5: a text before `text_grants` is in force, any Telegram send, a group text, an answer to an invitation, a change of
@@ -358,12 +359,18 @@ Every line must match, not only the totals. The usage screen then names the rule
 Section 4.3 is the gate of L06 as Phase 1 builds it. A slice of L42 that changes the answer to one of its cases
 rewrites that case in 4.3; the cases below are added. Each names its settings.
 
-**The free list (L42a).** With nothing signed: each item of R-155 runs with no card. 21 labels and archives: none
-asks. 21 reminders a bot made by itself: the last asks; 21 the owner worded: none. A job with a model, a tool, a read
-or write of the owner's, or any network is not free. Through the real tool executor and a connector fake that keeps
+**The free list (L42a).** With nothing signed, in mode `ask`, with clean labels and with `private` and `untrusted`: each
+item of R-155 is `allow` with the rule `free.<item>` and no card. 21 labels and archives: none asks. With "Ask me", a
+block, a remembered refusal, `read_only`, an account of another space, a `cli` run or three silent days unattended, none
+of them runs unasked. A tool of an MCP server, or one that is not on the list, that calls its effect the owner's own:
+ask. Through the real tool executor and a connector fake that keeps
 its own state: an event is added to the owner's own calendar with no card; the same calendar shared between proposal
-and dispatch, and one whose sharing cannot be read, ask, and nothing is written. An edit in a folder can be undone to
-the same bytes.
+and dispatch, also after the owner signed, and one whose sharing cannot be read, ask, name the store, and nothing is
+written. An edit of a plain document in a folder can be undone to the same bytes, also after a kill at any step; one
+that something may run later, or in a synced folder, asks.
+
+**Free jobs and the count (L19a).** 21 reminders a bot made by itself: the last asks; 21 the owner worded: none. A job
+with a model, a tool, a read or write of the owner's, or any network is not free.
 
 **Reasons to ask (L42a, ST-96).** For each condition a term may cover: with nothing signed, ask; with a term that
 names it and covers the whole action, allow; with a term for the same subject that does not name it, ask. For each

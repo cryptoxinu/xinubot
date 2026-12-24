@@ -120,6 +120,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `accounts` | `id`, `space`, `kind` (suite, mail, calendar, contacts, slack, telegram, site, mcp, provider, apple_messages, apple_contacts, apple_calendar, apple_reminders, apple_notes), `label`, `origin_url?`, `tier?` (0, 1, 2), `state` (ok, needs_sign_in, removing), `paused`, `identity_key?` (unique over all rows; an HMAC under `digest_key` over service, tenant and principal, or server and login), `binding`, `generation`, `rev`, `config` (json, no secrets; `config.connection` holds the connection's state, and on a part's row `config.connection.suite` is the id of its `suite` row, which owns the bundle and the identity key, R-098). `paused` is set by the owner, or by code on a changed issuer, on a suite or on one part, and only its own signed resume clears it. `binding` rises when a sign-in cannot be shown to be the same principal. `generation` rises at pause, resume, removal, restore and when a new bundle comes into force (R-105, R-110); for `site`, unique (`space`, `origin_url`) (R-061) |
 | `telegram_messages` | `seq`, `account_id`, `chat_id`, `message_id`, `at`, `sender`, `chat_title`, `text`, `edited_at?`, `attachment?` (json), `labels` (json), `withheld` (after a gap or a change of rights, until that chat delivers again or the owner says "Keep"; no read, search or recall returns it, R-114); unique (`account_id`, `chat_id`, `message_id`). Kept `keepDays` (90); a row is deleted when the message is deleted at the service (L37a) |
 | `folders` | `id`, `space`, `label`, `path` (the real path the owner chose), `opened_by` (daemon, helper), `access` (read, write), `device_id`, `body`, `key_id`, `signature`, `revoked_at?`. `Subject.folder` and helper places name a folder by this `id`; the helper keeps its own copy of the folders it opens |
+| `kept_files` | `id`, `run_id`, `folder_id`, `path`, `old_blob?` (none: the bot made the file), `new_digest`, `card_id?` (the `notice` with Undo), `at`, `not_after` (30 days), `state` (`kept`, `written`, `undo`, `undone`, `left`). The row and the reference to the old bytes are written before the file is (L42a) |
 | `cursors` | `account_id` (an account id, or `aut:<bot>/<slug>` for a watcher's saved state), `stream`, `position` (where "new item" detection has reached) |
 | `cache` | `key` (covers the space), `space`, `kind` (search, fetch), `blob`, `labels` (json), `fetched_at`, `ttl` |
 | `breakers` | `provider`, `state`, `until`, `reason`. For a model provider the key is `<slug>@<host>` for an outage of the vendor, and for one profile `<slug>/<account id>` for a limit, the same with `#quota` for an empty account and with `#sign_in` for a lost sign-in: each has its own end, and none shortens another. For a search provider it is the slug |
@@ -201,7 +202,7 @@ revoked, since its signature no longer checks.
 | Conversation | `threads.title`, `events.payload`, `messages.blocks`, `client_ops.response`, `cards.body`, `drafts.target`, `.text_blob`, `.claims`, `.lint`, `owner_state.value`, `sessions.prefix_blob`, `.observation_blob`, the bytes behind `blobs` |
 | Channels | `telegram_messages.sender`, `.chat_title`, `.text`, `.attachment` |
 | Runs and effects | `steps.result_blob`, `leases.resource`, `actions.target`, `.payload_blob`, `.facts`, `.receipt`, `audit_log.body`, `.salt`, `cache.blob`, `cursors.position` |
-| Policy and access | `grants.subject`, `.body`, `denials.subject`, `.reason`, `policy_items.value`, `.signature`, `outward_text.origin`, `.learned_from`, `accounts.label`, `.config`, `folders.label`, `.path`, `.body` |
+| Policy and access | `grants.subject`, `.body`, `denials.subject`, `.reason`, `policy_items.value`, `.signature`, `outward_text.origin`, `.learned_from`, `accounts.label`, `.config`, `folders.label`, `.path`, `.body`, `kept_files.path` |
 | Memory and voices | `entities.name`, `.handles`, `contacts_sent.handle`, `facts.subject`, `.predicate`, `.value`, `.search_terms`, `chunks.path`, `.heading`, `.text`, `proposals.target`, `.diff`, `.source`, `.change`, `home_paths.path`, `imports.source_blob`, `.report`, `memory_audit.target`, `.before`, `.after`, `tombstones.reason`, `style_events.draft_blob`, `.final_blob`, `.diff`, `.lint`, `recall_log.query`, `.items` |
 | Wiki | `wiki_pages.title`, `.aliases`, `wiki_sources.ref`, `.title`, `.blob`, `.text`, `wiki_lines.text` |
 | Work | `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |
@@ -651,12 +652,20 @@ interface PolicyEngine {
   // grant or a valid unconsumed signed approval, under the account's present binding. For policy or a grant it runs
   // steps 1 to 7 again on the stored content and labels and counts recipients here; a stricter answer throws. For a
   // signed approval it runs steps 1 to 3; a block throws stale_policy. Both run the duplicate check (R-102, R-103).
-  verifyAndConsume(t: Tx, actionId: string): void;
+  // `fresh` is who has access to the store, read just before the transaction. With another `access` than the owner saw, a
+  // signed approval is superseded and shown again (R-269).
+  verifyAndConsume(t: Tx, actionId: string, fresh?: StoreAccess): void;
 }
-// Called in `wire` by the lane that owns the operation. fn reads the proposed action and returns the reason, or null
-// for no floor; kind null means every account. Step 4 calls all that match; one that throws counts as a floor (R-104).
+// Called in `wire` by the lane that owns the operation. fn reads the proposed action and returns every reason to ask that
+// applies, each on one of the two lists of R-154; kind null means every account. Step 4 calls all that match; one that
+// throws, or names what nobody knows, counts as the signature reason `unknown` (R-104).
+type Ask = { list: 'term'; condition: Condition } | { list: 'signature'; reason: SignatureReason };
 function registerFloor(tool: string, operation: string, kind: AccountKind | null,
-  fn: (a: ProposedAction) => string | null): void;
+  fn: (a: ProposedAction) => readonly Ask[]): void;
+// How a tool's store says who has access to it. A failure and a wait of too long are `unknown`. An `own` effect on a store
+// whose tool registered none is refused by the registry test.
+interface StoreAccess { ref: string; access: 'only_owner' | 'shared' | 'unknown'; version: string }
+function registerStoreAccess(tool: string, fn: (target: JsonObject) => Promise<StoreAccess>): void;
 // Which facts a call of this operation must state, for every operation, also one that needs none. A missing fact counts as
 // the strictest; an operation that nobody described is blocked. Each lane calls it for its own tools.
 function registerFacts(tool: string, operation: string, needs: readonly ('address' | 'typed' | 'sink')[]): void;
@@ -1051,9 +1060,11 @@ before and after. Nobody adds them earlier. From the day the slice is merged, th
 
 | Slice | Kind | Name | Holds |
 |---|---|---|---|
-| L42a | facts | `ActionFacts.reach`, `.keepsEarlier`, `.store` | `own`, `others` or `money`, none meaning `others`; whether the earlier state can be put back; for a store, what its connector read in precheck: `ref`, `access` (`only_owner`, `shared`, `unknown`) and `version` (R-269) |
-| L42a | types | `Condition`, `SignatureReason` | What a term may cover: `automation`, `package`, `first_contact`, `several_people`, `group`, `invitation`, `text`, `same_text`, `desktop_commit`, `bulk_trash`, `errand`, `new_bot`. What only a signature meets: `always_ask`, `crossing`, `earlier_copy`, `lint_failed_twice`, `permanent_delete`, `credential_release`, `install`, `more_authority`, `money`. `registerFloor` returns every one that applies |
-| L42a | internal write | the free list | The operations of R-155; the count of free reminders, automations and systems a bot made by itself, 20 for each bot in the owner's day |
+| L42a | facts | `ActionFacts.reach`, `.keepsEarlier`, `.store` | `own`, `others` or `money`, none meaning `others`; whether the earlier state can be put back; for a store, what its connector read when the action is judged and again just before dispatch: `ref`, `access` (`only_owner`, `shared`, `unknown`) and `version` of the access list (R-269). They count only for the operations in `free-list.ts`, never for `mcp:*` |
+| L42a | types | `Condition`, `SignatureReason` | What a term may cover: `automation`, `package`, `first_contact`, `several_people`, `group`, `invitation`, `text`, `same_text`, `desktop_commit`, `bulk_trash`, `errand`, `new_bot`. What only a signature meets: `always_ask`, `crossing`, `earlier_copy`, `lint_failed_twice`, `permanent_delete`, `credential_release`, `install`, `more_authority`, `money`, `unknown` (a rule that failed, or a name nobody knows). `registerFloor` returns every one that applies |
+| L42a | rule ids | `free.<item>` | An answer of step 5 for the operations of R-155 that go to a store. Their effect stays `external_effect` |
+| L42a | table | `kept_files` | Section 2 |
+| L19a | count | free things | Free reminders, automations and systems a bot made by itself, 20 for each bot in the owner's day |
 | L42b | policy items | `full_access`, `send.<kind>` | `on`, signed, or `ask_first`, from the device; `show` or `send` for each of the six kinds. Settings of R-265. `text_grants` goes |
 | L42b | type | `RecipientKind` | `known`, `wrote_first`, `new`, `group`, `public`, `site` |
 | L42b | columns | `contacts_sent` | Its key gains the account's `binding`. `sent_import_at?`, `owner_send_at?`, `owner_confirmed_at?`, `bot_send_at?`: one proof never removes another |
@@ -1103,7 +1114,7 @@ type Change = { field: string; from: JsonValue; to: JsonValue };          // der
 | Default | Value | From |
 |---|---|---|
 | A mandate | ends after 90 days, 365 at most; a term the helper checks, 30 days; renewal card 7 days before; `awayDays` 3, from 1 to 365; 1 to 40 terms; purpose 200 characters; 64 entries in a list of reach; 200 people in a list | L42c. It replaces "Length of a standing grant" |
-| Free things a bot may make by itself | 20 new reminders, automations and systems for each bot in the owner's day | L42a |
+| Free things a bot may make by itself | 20 new reminders, automations and systems for each bot in the owner's day | L19a |
 | Full access | recommended at set-up; "send" for people the owner has written to, "show me first" for the other five kinds; a package pinned by digest and proved 7 days old; Sent history read for 12 months and 2,000 addresses an account; a move to the Trash of at most 20 items, 100 in the owner's day; an earlier version of a changed file kept 30 days | L42a, L42b |
 | Replies inside their thread | `send.replies_per_day` 20, for the owner; the undo time of every send, 10 seconds | L42d |
 | Ask gates | the days of `06-verification.md`, section 4.16 | L42. They replace "Signature gates" |

@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Phase | L42a, L42b and L42c: 2. L42d: 3 |
-| Size | L42a: S. L42b: M. L42c: L. L42d: M |
-| Needs | L42a: L01 to L07. L42b: L42a, L08, L09b, L11. L42c: L42b. L42d: L42c, L13b, L20b |
+| Size | L42a: M. L42b: M. L42c: L. L42d: M |
+| Needs | L42a: L01 to L07, L11. L42b: L42a, L08, L09b, L11. L42c: L42b. L42d: L42c, L13b, L20b |
 | Unblocks | L42a: every tool lane after it. L42c: L19a, L41a, L43b, L44, L46b |
 | Branch | `lane/L42a-free-list`, `lane/L42b-full-access`, `lane/L42c-mandates`, `lane/L42d-replies` |
 
@@ -25,8 +25,8 @@ to a case of an earlier gate, it rewrites that case; no test keeps an answer the
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L42a, the free list | 2 | L01 to L07 | 1 to 8 | first line | `free.*`, `cond.*` | "Gate" |
-| L42b, full access | 2 | L42a, L08, L09b, L11 | 9 to 17 | second line | `access.*`, `kinds.*`, `known.*` | "Gate" |
+| L42a, the free list | 2 | L01 to L07, L11 | 1 to 4, 7 | first line | `free.*`, `kept.*`, `cond.*` | "Gate" |
+| L42b, full access | 2 | L42a, L08, L09b, L11 | 8 to 17 | second line | `access.*`, `kinds.*`, `known.*` | "Gate" |
 | L42c, mandates | 2 | L42b | 18 to 34 | third line | `mandate.*`, `migrate.*` | "Gate" |
 | L42d, replies inside their thread | 3 | L42c, L13b, L20b | 35 to 41 | fourth line | `reply.*`, `activity.*` | "Gate" |
 
@@ -45,8 +45,9 @@ to a case of an earlier gate, it rewrites that case; no test keeps an answer the
 
 ## In scope
 
-- **L42a.** The facts each tool states. The two lists of reasons to ask. The free list and its count. A kept earlier
-  version for a file changed in a folder.
+- **L42a.** The facts each tool states. The two lists of reasons to ask. The free list, as an answer of step 5. Who has
+  access to a store, read fresh. A kept earlier version for a file changed in a folder. Free jobs and the count of free
+  things are L19a's (its rules 60 and 61): no job, version or reminder exists before that lane.
 - **L42b.** The signed choice "Full access" and its row on "Set up". Kinds of recipient at step 4. Proof that the
   owner wrote to someone. People signed for texts. The gates on asks.
 - **L42c.** The mandate: store, signed bodies, one commit path, revisions, shrink, stop, the link from work to its
@@ -73,12 +74,13 @@ begins, with the migration and the vectors.
 // L42a
 interface EffectFacts {                     // added to ActionFacts; set by code in Tool.facts
   reach?: 'own' | 'others' | 'money'; keepsEarlier?: boolean;     // the earlier state can be put back
-  store?: { ref: string; access: 'only_owner' | 'shared' | 'unknown'; version: string } }   // read in precheck
+  store?: { ref: string; access: 'only_owner' | 'shared' | 'unknown'; version: string } }   // set by the engine alone;
+                                                                  // `version` is that of the access list
 type Ask = { list: 'term'; condition: Condition } | { list: 'signature'; reason: SignatureReason };
 function registerFloor(tool: string, operation: string, kind: AccountKind | null,
   fn: (a: ProposedAction) => Ask[]): void;               // every reason that applies, not the first
-function registerStoreAccess(tool: string,               // connector lanes; called in Effects' precheck
-  fn: (target: JsonObject) => Promise<EffectFacts['store']>): void;
+function registerStoreAccess(tool: string,               // connector lanes; called when an action is judged first, and
+  fn: (target: JsonObject) => Promise<EffectFacts['store']>): void;              // again just before its dispatch
 // L42b
 interface Access { on(): boolean; choice(kind: RecipientKind): 'show' | 'send'; joined(): boolean }
 interface Audience { recipients: { account: string; handle: string }[]; group: boolean; public: boolean;
@@ -120,22 +122,21 @@ function replyEligible(a: ProposedAction): { ok: true } | { ok: false; point: Re
 
 | Rule | |
 |---|---|
-| 1 | **Facts are code.** `Tool.facts` sets `reach` and `keepsEarlier` from the operation and its target. An external effect with no `reach` is `others`. A tool that states `own` for a store without registering how its access is read fails the registry test. |
-| 2 | **Two lists.** `registerFloor` returns every reason to ask that applies, each on one list: a term may cover it, or only a signature on the exact action meets it (R-154). The card offers "From now on" only for the first list, with the term it would add. |
-| 3 | **The free list** (R-155) is judged from facts. Free items are internal writes in every mode but `read_only`. A free item that goes through a connector is still an action on L03's `Effects` path: no card, and every check. |
-| 4 | **Own is read fresh** (R-269). In precheck the connector reads who has access to the store and its version; `unknown` and `shared` make the effect `others` of the kind `group`. Dispatch compares the stored binding and version and writes conditionally where the service can; a store that changed since is judged again. |
-| 5 | **A free job** calls no model, has no tool, reads and writes nothing of the owner's, tells only the owner and has no network. Each fixed address must be one its thread was given unchanged; it is stored with the version with where it came from, and a purge of that source removes it. The test is repeated before every firing. |
-| 6 | **The count.** New free reminders, automations and systems that a bot made by itself are counted together, 20 for each bot in the owner's day; the next asks. A reminder the owner worded, labels, archives, tracker rows, cards and workspace files are not counted. |
-| 7 | **A kept earlier version.** A write or an edit in a folder keeps the earlier bytes as a blob for 30 days, with Undo, and only then states `keepsEarlier`. In an `untrusted` context a change without it asks. |
-| 8 | **A package** is free of the reason `package` only when it is pinned by digest and the index proves that it was uploaded at least 7 days ago. |
+| 1 | **Facts are code.** `Tool.facts` sets `reach` and `keepsEarlier` from the operation and its target. An external effect with no `reach` is `others`. A tool that states `own` for a store without registering how its access is read fails the registry test. `reach`, `keepsEarlier` and `store` count only for the (tool, operation) rows in `free-list.ts`, and never for `mcp:*`. |
+| 2 | **Two lists.** `registerFloor` returns every reason to ask that applies, each on one list: a term may cover it, or only a signature on the exact action meets it (R-154). The card offers "From now on" only for the first list, with the term it would add. Until L42c the choices for both lists stay `once` and `deny`; `signedAheadCovers` stays false for all. A rule that throws, and a name nobody knows, is the signature reason `unknown`. |
+| 3 | **The free list** (R-155) is judged from facts. A free item that goes through a connector is an action on L03's `Effects` path: no card, and every check. The tool's `effect` stays `external_effect`. Free is an answer of step 5 (`startOf`, `policy/steps.ts`) with rule id `free.<item>`. Steps 1 to 4 come first, so block, a refusal, `read_only`, a bot's tool list, "Ask me" and a crossing between spaces win. A run from a `cli` device is never free outside. For a free item, and for a change that states `reach: own` and `keepsEarlier`, step 7 (a) and (c) do not apply. (b), (d) and the typed-text rule do. "Ask me" covers an operation, not one folder or one calendar, and no text says otherwise. Archives made in an `untrusted` context raise one `notice` for the run, with the count, the senders and Undo. |
+| 4 | **Own is read fresh** (R-269). The connector reads who has access to the store; `unknown` and `shared` make the effect `others` of the kind `group`, and the ask names the store. The reader runs twice: in `StoredPolicy.#prepare`, and in `dispatchAs` before the transaction. The second result goes to `verifyAndConsume(t, id, fresh?)` and is what `askAgain` stores; `actions.facts` is outside the digest. A failed read is `unknown`, not an error. `version` is that of the access list, not of the content. A signed approval whose `access` has changed is superseded and shown again. The write is conditional where the service can. |
+| 5, 6 | **Free jobs, and the count of free things,** are rules 60 and 61 of L19a. |
+| 7 | **A kept earlier version** (R-155, last item). A write or an edit in a folder that the owner opened for writing keeps the earlier bytes as a blob for 30 days, with Undo. `keepsEarlier` is a promise the tool enforces: in the dispatched call, one transaction stores the old bytes and the row of `kept_files` before `replaceFile`; if that fails, nothing is written. **Which files.** `keepsEarlier` is stated only for `.txt`, `.md`, `.csv` and `.tsv` files that are not executable, do not begin with `#!`, have no path part starting with a dot, and are not named `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` or `SKILL.md`. In an `untrusted` context a table cell that gains a leading `=`, `+`, `-` or `@` loses it too, unless it is a plain number. **Which folders.** `files_write` states `own` only for a local volume outside `Library/CloudStorage`, `Library/Mobile Documents`, `Dropbox`, `Google Drive` and `OneDrive`. Anything else is `unknown`. This check is its registered access reader. **What is kept** is stored with origin `untrusted` and the labels private, untrusted, the folder and the run's space, so that no undo makes a stranger's file trusted. **Undo** is a `notice` card, one for each run, through `noticeActs`; that act is synchronous, so it queues the restore. A file is restored only if it still has the digest the bot wrote and its folder is still open for writing; others are named. A file the bot created goes to the Trash. A change without a kept version asks as before. |
 
 ### L42b: full access
 
 | Rule | |
 |---|---|
+| 8 | **A package** is free of the reason `package` only when it is pinned by digest and the index proves that it was uploaded at least 7 days ago. Before that, and in L42a, a package asks. |
 | 9 | **The choice.** `full_access` and each `send.<kind>` are settings of R-265: stored with the owner's signature, checked at every use, the narrow value when the check fails. "Ask first" and every narrowing are written from a device with no signature. |
 | 10 | **Set-up.** The row `access` shows the two choices. "Full access" shows accepted risks 23, 25 and 26 in words, the six kinds, the daily count of replies with its off position and the sentence "no amount or commitment was detected" for what the check of replies means, and the owner's contacts to pick people for texts. Where the Mac's switch for texts is off, the row says where to turn it on. One gesture signs the selection. |
-| 11 | **Step 5.** With full access on, `own` is allow, attended or not; `money` is the hard block; `others` goes to rule 12. A move to the Trash is `own` when the service can take it back and the action keeps what Undo needs: up to 20 items in one move and 100 in the owner's day, counted at dispatch; beyond that it is the reason `bulk_trash`. With full access off the engine behaves as before. R-264 is unchanged, and a run from a `cli` device also matches no standing term for an effect outside: it asks. |
+| 11 | **Step 5.** With full access on, `own` is allow, attended or not; `money` is the hard block; `others` goes to rule 12. A move to the Trash is `own` when the service can take it back and the action keeps what Undo needs: up to 20 items in one move and 100 in the owner's day, counted at dispatch; beyond that it is the reason `bulk_trash`. A move inside one folder, onto a free name and of file types from rule 7, states `keepsEarlier`; its row holds both names, and Undo moves it back. With full access off the engine behaves as before. R-264 is unchanged, and a run from a `cli` device also matches no standing term for an effect outside: it asks. |
 | 12 | **Step 4, kinds.** The engine takes the audience from `registerAudience` and gives each recipient a kind: `known` (rule 14), `wrote_first` (the verified author of the message answered, not known), `new`. The whole effect is `group` for a group, a list or a shared store, `public` or `site` where the tool says so. A signed "send" for a kind meets `first_contact` (for `wrote_first` and `new`), `several_people`, `invitation`, `text` and `group` for recipients of that kind, and nothing else. Every recipient must be met. Connector lanes give a new message to several people the subject `recipients`, the exact set. |
 | 13 | **Drafted messages** go unshown only while SEC-177 holds for the draft. An effect with no drafted text is not tested for it. |
 | 14 | **Known.** `contacts_sent` holds, for each account binding and handle, which proofs exist: `sent_import`, `owner_send`, `owner_confirmed`, and apart from them `bot_send`. `known` needs one of the first three; a later `bot_send` removes none. The import of the Sent folder (12 months, 2,000 addresses, headers only, at connect and daily) skips copies of what a bot sent unshown, which the dispatcher marks. Until the first import ends, and for history it cannot attribute, nobody is known and the owner is asked to confirm people. |
@@ -181,6 +182,9 @@ function replyEligible(a: ProposedAction): { ok: true } | { ok: false; point: Re
 
 ```
 L42a  daemon/src/policy/{facts,asks,free-list,store-access}.ts   daemon/src/tools/files/ (the kept version)
+      daemon/src/policy/{types,engine,steps,judge,verify,tighteners,disclosure,floor,floor.data,registries,card-words}.ts
+      daemon/src/engine/{types,effects,reask}.ts   daemon/src/tools/core-tools.ts
+      daemon/src/store/migrations/ (one: `kept_files`)   proto/schema/store.json
 L42b  daemon/src/policy/{access,kinds,correspondents,audience}.ts   apps/shared/Packages/ (the set-up row)
 L42c  daemon/src/store/migrations/   proto/schema/   proto/vectors/   daemon/src/tools/mandate/
       daemon/src/policy/mandates/{stage,commit,revisions,shrink,stop,renewal,binding,match,periods,restore}.ts
@@ -193,10 +197,17 @@ L42d  daemon/src/policy/reply.ts   daemon/src/gateway/routes/activity.ts   apps/
 
 | Test | Level | Proves |
 |---|---|---|
-| `free.items`, `free.count` | integration | Each item of R-155 with no card. 21 labels: none asks. 21 reminders a bot made: the last asks; 21 the owner worded: none |
-| `free.effects_path` | integration | Through L05 and a connector fake that keeps its own state: an event is added to an own calendar; the calendar is shared between proposal and dispatch; its sharing cannot be read. The first is written with no card; the other two ask, and nothing is written |
-| `free.job`, `free.kept_version` | integration, macOS | A job with a model, a tool, a read or write of the owner's, or any network is not free; an address the thread was not given refuses it; a purge of the source removes the fixed address. An edit in a folder can be undone to the same bytes; without a kept version it asks in an `untrusted` context |
-| `cond.lists` | unit | Every registered reason is on one list; an action with three reasons reports three |
+| `free.items` | integration | Each item of R-155 with no card, in mode `ask`, with clean labels and again with `private` and `untrusted`; expects `allow` with the rule id `free.<item>`. 21 labels: none asks |
+| `free.ask_me` | integration | Each free item with "Ask me", block, a remembered refusal, `read_only`, another space's account, a `cli` run, and three silent days unattended. None runs unasked |
+| `free.claims` | integration | An `mcp:*` tool and an unlisted tool state `own`; both ask |
+| `free.effects_path` | integration | Through L05 and a connector fake that keeps its own state: an event is added to an own calendar; the calendar is shared between proposal and dispatch; its sharing cannot be read. The first is written with no card; the other two ask, and nothing is written. The unshared calendar is the control in the same test; the asks name the store; the fake's write count is 0 |
+| `free.reader_fails` | integration | The reader throws or times out, at proposal and at dispatch. It asks, and nothing is written |
+| `free.approved_then_shared` | integration | The store is shared after the owner signed. Nothing is written, and a new card appears |
+| `free.kept_version` | integration | In `run_everything` and under a folder grant without cover switches: a kept edit is allowed, one that is not kept asks with `tight.untrusted`. An edit in a folder can be undone to the same bytes |
+| `kept.runs_later`, `kept.synced` | integration | Every name and form, and every place, that rule 7 leaves out |
+| `kept.stays_untrusted`, `kept.killed` | integration | After an edit and its undo, reading the file still marks the thread `untrusted`. A kill before the row, after the row and after the rename: the old or new file is whole, and Undo is right |
+| `kept.undo` | integration | The owner edited since; the folder was closed since; the file was new; day 31 drops the blob |
+| `cond.lists` | unit | Every registered reason is on one list; an action with three reasons reports three; an unknown name, a rule that throws, and an old stored decision that still draws its card |
 | `access.setup`, `access.settings` | integration | "Ask first" completes the row unsigned. "Full access" with four people for texts is one gesture and one commit. An unsigned `full_access` row gives nothing (ST-99) |
 | `kinds.table` | unit | The table "Full access at step 4" of `06-verification.md`, 4.3a: every row, with all six kinds at "show" and at "send", one recipient changed, two reasons at once |
 | `known.proofs` | integration | Sent mail of 11 and 13 months; 2,001 addresses; a copy of a bot's unshown send in Sent; a bot send after an owner send; a reconnect with a new binding; a daily re-import. Proof stays, bot copies prove nothing |
@@ -222,7 +233,7 @@ by that slice, and its pull request lists them.
 
 | Slice | Passes when |
 |---|---|
-| L42a | `free.*` and `cond.*` green; `pnpm test:area policy` green with the rewritten rows; no canary leaves; in `free.effects_path` nothing is written to a store that became shared |
+| L42a | `free.items`, `free.effects_path`, `free.ask_me`, `free.claims`, `free.reader_fails`, `free.approved_then_shared`, `free.kept_version`, `kept.*` and `cond.lists` green; `pnpm test:area policy` green with the rewritten rows; `pnpm codegen:check` clean; `pnpm check` |
 | L42b | `access.*`, `kinds.table`, `known.proofs`, `text.helper`, `cli.asks` green: 0 texts sent that the helper fake refuses; day A's first three steps finish with 0 asks |
 | L42c | `mandate.*`, `migrate.*` green; all rows or none in 100 kills; 0 calls after Stop; the migration runs twice with one result; `pnpm codegen:check` clean; `pnpm test:area recovery` green |
 | L42d | `reply.*`, `activity.one_list` and ST-94 green, and on real connector fakes: `asks.week1` (1 ask; 20 drafts for an unqualified voice, reported apart) and `asks.week6` (5 asks), every message of both days delivered or shown |
@@ -237,7 +248,7 @@ Days B, C and D are gates of L46b, of L41a and L43b, and of L46b, where the work
 |---|---|
 | SEC-190 | Rules 18 to 24, 29, 32 |
 | SEC-191 | Rule 2 |
-| SEC-192, SEC-295 | Rules 3 to 8 |
+| SEC-192, SEC-295 | Rules 3, 4, 7 and 8; the free job and the count: L19a, rules 60 and 61 |
 | SEC-193 | Rules 25 to 28, 31 |
 | SEC-195, SEC-292, SEC-293 | Rules 9 to 17 |
 | SEC-196, SEC-177 | Rules 35 to 40 |
