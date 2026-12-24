@@ -1,0 +1,376 @@
+import { randomUUID } from 'node:crypto';
+import type { JsonObject, Labels, Origin } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
+import type { IdPrefix } from '../ids.ts';
+import type { Clock, Redactor } from '../ports.ts';
+import { PLACEHOLDERS } from '../redact/patterns.ts';
+import type { Tx } from '../store/index.ts';
+import type { Row } from '../store/driver.ts';
+import { unionLabels } from '../store/tx.ts';
+import { type Day, dayIn, whenWords, withIsoDays } from './dates.ts';
+import { predicateOf } from './predicates.ts';
+import { HIDDEN, isTombstoned, plain } from './tombstones.ts';
+import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from './types.ts';
+
+/** The value of a key that the owner said is no longer so. */
+export const NONE_VALUE = '(none)';
+export const MOST_VALUE = 500;
+
+export function factOf(r: Row): Fact {
+  const text = (c: string): string | null => (typeof r[c] === 'string' ? r[c] : null);
+  return {
+    ...{ n: Number(r['n']), id: String(r['id']), kind: r['kind'] as Fact['kind'], scope: String(r['scope']) },
+    ...{ space: text('space'), subject: String(r['subject']), predicate: String(r['predicate']) },
+    ...{ value: String(r['value']), reason: text('reason'), due: text('due') },
+    open: r['open'] === null ? null : r['open'] === 1,
+    ...{ validFrom: Number(r['valid_from']), validTo: r['valid_to'] === null ? null : Number(r['valid_to']) },
+    ...{ supersededBy: text('superseded_by'), origin: r['origin'] as Origin },
+    ...{ labels: JSON.parse(String(r['labels'])) as Labels, sensitive: r['sensitivity'] === 'sensitive' },
+    knownTo: r['known_to'] === null ? null : (JSON.parse(String(r['known_to'])) as string[]),
+    ...{ knownBy: r['known_by'] as Fact['knownBy'], unsure: r['unsure'] === 1, vaultRef: text('vault_ref') },
+    ...{
+      source: text('source_msg'),
+      confidence: Number(r['confidence']),
+      createdAt: Number(r['created_at']),
+    },
+  };
+}
+
+interface Parts {
+  clock: Clock;
+  redactor: () => Redactor;
+  newId: (p: IdPrefix) => string;
+  zone: (r: Reader) => string;
+  /** Told, after the commit, of every row that is new. */
+  arrived: (t: Tx, id: string) => void;
+}
+
+/**
+ * The facts and who knows them. Nothing else writes these rows. A fact is replaced and never changed: the old one stays,
+ * closed, with the id of the one that took its place.
+ */
+export class Ledger {
+  readonly #p: Parts;
+
+  constructor(p: Parts) {
+    this.#p = p;
+  }
+
+  read(r: Reader, id: string): Fact | null {
+    const row = r.prepare('SELECT * FROM facts WHERE id = ?').get([id]);
+    return row === undefined ? null : factOf(row);
+  }
+  inForce(r: Reader, k: Key): Fact | null {
+    const row = r
+      .prepare(
+        `SELECT * FROM facts WHERE scope = ? AND subject = ? COLLATE NOCASE AND predicate = ? COLLATE NOCASE
+           AND valid_to IS NULL`,
+      )
+      .get([k.scope, k.subject, k.predicate]);
+    return row === undefined ? null : factOf(row);
+  }
+  today(r: Reader): Day {
+    return dayIn(this.#p.clock.now(), this.#p.zone(r));
+  }
+  /** Whether two values say the same, whatever their case, spaces and way to write a day. */
+  same(r: Reader, a: string, b: string): boolean {
+    const day = this.today(r);
+    return plain(withIsoDays(a, day)) === plain(withIsoDays(b, day));
+  }
+
+  /**
+   * Keeps one fact. What the owner said replaces whatever is in force under its key. Anything of a lesser origin that
+   * would stand in the place of a fact, or beside one of the owner's, waits as a proposal and names it.
+   */
+  write(t: Tx, f: NewFact): Kept {
+    const clean = this.#cleaned(f);
+    const owner = clean.origin === 'owner';
+    if (!owner && isTombstoned(t, clean)) throw new XinuError('conflict', 'the owner had this forgotten');
+    const there = this.inForce(t, clean);
+    if (there !== null && clean.validTo === undefined && this.same(t, there.value, clean.value)) {
+      if (owner || there.origin !== 'owner') return this.#again(t, there, clean);
+      return { status: 'duplicate', id: there.id };
+    }
+    if (owner) return this.#replace(t, there, clean);
+    const against = there ?? this.#ofOwner(t, clean);
+    if (clean.direct === true && against === null)
+      return { status: 'applied', id: this.#insert(t, clean, null) };
+    return this.#propose(t, clean, against);
+  }
+
+  #cleaned(f: NewFact): NewFact {
+    const clean = (text: string): string => {
+      const { text: left, hits } = this.#p.redactor().redact(text, 'store');
+      // A secret has its place in the vault, and what is left of such a sentence says nothing (R-304).
+      if (hits.length > 0 || left.search(PLACEHOLDERS) >= 0)
+        throw new XinuError('invalid_argument', 'a secret is not kept as a fact');
+      return left.trim();
+    };
+    const value = clean(f.value);
+    if (value === '' || value.length > MOST_VALUE)
+      throw new XinuError('invalid_argument', 'the value of a fact is empty or too long');
+    // Also in one name together, where neither half looks like a secret.
+    clean(`${f.subject} ${f.predicate.replaceAll('_', ' ')} is ${f.value}`);
+    if (f.sensitive && f.scope === 'owner')
+      throw new XinuError('invalid_argument', 'a sensitive fact belongs to one space');
+    return {
+      ...f,
+      ...{ value, subject: clean(f.subject), predicate: clean(f.predicate) },
+      ...(f.reason === undefined ? {} : { reason: clean(f.reason) }),
+    };
+  }
+
+  /** A fact of the owner about the same thing, in any scope that lies over or beside this one. */
+  #ofOwner(r: Reader, f: NewFact): Fact | null {
+    const row = r
+      .prepare(
+        `SELECT * FROM facts WHERE origin = 'owner' AND valid_to IS NULL AND subject = ? COLLATE NOCASE
+           AND predicate = ? COLLATE NOCASE AND (scope = 'owner' OR space IS ? OR ? = 'owner') LIMIT 1`,
+      )
+      .get([f.subject, f.predicate, f.space, f.scope]);
+    return row === undefined ? null : factOf(row);
+  }
+
+  /** The same thing said again makes no second row. The owner who says it to another bot lets that one know it too. */
+  #again(t: Tx, there: Fact, f: NewFact): Kept {
+    t.prepare('UPDATE facts SET confidence = min(1, confidence + 0.1) WHERE id = ?').run([there.id]);
+    if (f.origin === 'owner' && there.scope.startsWith('space:')) {
+      if (f.knownBy === 'owner')
+        this.audience(t, [there.id], f.knownTo === null ? { to: 'all' } : only(f.knownTo), 'owner');
+      else if (f.knownTo !== null) this.widen(t, [there.id], f.knownTo, 'told_again');
+    }
+    return { status: 'duplicate', id: there.id };
+  }
+
+  #replace(t: Tx, there: Fact | null, f: NewFact): Kept {
+    if (f.validTo !== undefined) return { status: 'applied', id: this.#insert(t, f, f.validTo) };
+    if (there === null) return { status: 'applied', id: this.#insert(t, f, null) };
+    // Who knew the old value knows the new one, and so does the bot that was told.
+    const keeps = f.knownBy !== 'owner' && there.scope.startsWith('space:');
+    const knownTo =
+      there.knownTo === null || f.knownTo === null ? null : [...new Set([...there.knownTo, ...f.knownTo])];
+    const next = !keeps
+      ? f
+      : there.knownBy === 'owner' || !f.sensitive
+        ? { ...f, knownTo: there.knownTo === null ? null : knownTo, knownBy: there.knownBy }
+        : { ...f, knownTo: there.knownTo === null ? f.knownTo : knownTo };
+    const at = Math.max(f.validFrom, there.validFrom);
+    const id = this.#insert(t, { ...next, validFrom: at }, at);
+    t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([at, id, there.id]);
+    t.prepare('UPDATE facts SET valid_to = NULL WHERE id = ?').run([id]);
+    this.audit(t, { op: 'replace', target: there.id, after: id, origin: f.origin, runId: f.runId });
+    return { status: 'applied', id, replaced: there.id };
+  }
+
+  /** The other names and words by which people ask for it, for the index alone. */
+  #searchTerms(r: Reader, f: NewFact): string {
+    const names = r
+      .prepare(
+        `SELECT e.name, e.handles FROM entities e JOIN entities own ON own.space = e.space
+           AND (e.id = own.id OR e.merged_into = own.id OR own.merged_into = e.id)
+         WHERE own.space IS ? AND own.name = ? COLLATE NOCASE`,
+      )
+      .all([f.space, f.subject])
+      .map((e) => String(e['name']));
+    const day = dayIn(f.validFrom, this.#p.zone(r));
+    return [...(predicateOf(f.predicate)?.synonyms ?? []), ...new Set(names), whenWords(day)].join(' ');
+  }
+
+  #insert(t: Tx, f: NewFact, validTo: number | null): string {
+    const id = this.#p.newId('fct');
+    t.prepare(
+      `INSERT INTO facts (id, kind, scope, space, subject, predicate, value, reason, due, open, valid_from, valid_to,
+         origin, labels, sensitivity, known_to, known_by, unsure, vault_ref, source_msg, confidence, search_terms,
+         created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run([
+      ...[id, f.kind, f.scope, f.space, f.subject, f.predicate, f.value, f.reason ?? null, f.due ?? null],
+      ...[f.kind === 'promise' ? 1 : null, f.validFrom, validTo, f.origin],
+      JSON.stringify(f.space === null ? f.labels : unionLabels(f.labels, spaceLabel(f.space))),
+      f.sensitive ? 'sensitive' : 'normal',
+      f.knownTo === null || !f.scope.startsWith('space:') ? null : JSON.stringify(f.knownTo),
+      ...[f.knownBy, f.unsure ? 1 : 0, f.vaultRef ?? null, f.source, f.unsure ? 0.5 : 0.9],
+      ...[this.#searchTerms(t, f), this.#p.clock.now()],
+    ]);
+    this.#p.arrived(t, id);
+    return id;
+  }
+
+  #propose(t: Tx, f: NewFact, against: Fact | null): Kept {
+    const target = JSON.stringify({
+      scope: f.scope,
+      space: f.space,
+      subject: f.subject,
+      predicate: f.predicate,
+    });
+    const same = t
+      .prepare(
+        "SELECT id FROM proposals WHERE kind = 'fact' AND target = ? AND diff = ? AND state <> 'lapsed'",
+      )
+      .get([target, f.value]);
+    if (same !== undefined) return { status: 'duplicate', id: String(same['id']) };
+    const id = this.#p.newId('prp');
+    const now = this.#p.clock.now();
+    const tainted = f.origin === 'untrusted' || f.origin === 'imported' || f.labels.untrusted;
+    const { labels, sensitive, kind, reason } = f;
+    const source: JsonObject = {
+      ...{ sourceId: f.source, labels: { ...labels }, sensitive, kind },
+      ...(reason === undefined ? {} : { reason }),
+      ...(f.runId === undefined ? {} : { runId: f.runId }),
+    };
+    t.prepare(
+      `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, contradicts, wanted_count, state, created_at)
+       VALUES (?, 'fact', ?, ?, ?, ?, ?, ?, 0, 'open', ?)`,
+    ).run([
+      ...[id, target, f.value, f.origin, JSON.stringify(source), tainted ? 1 : 0, against?.id ?? null, now],
+    ]);
+    t.append({
+      type: 'proposal.created',
+      payload: {
+        proposal: {
+          ...{ id, kind: 'fact', target, diff: f.value, origin: f.origin, source, tainted, state: 'open' },
+          ...(against === null ? {} : { contradicts: against.id }),
+          createdAt: now,
+        },
+      },
+    });
+    return { status: 'queued', id };
+  }
+
+  /** Of a promise that was kept or is off: it leaves the kept places and stays findable. */
+  close(t: Tx, id: string, origin: Origin): void {
+    t.prepare('UPDATE facts SET open = 0 WHERE id = ? AND open = 1').run([id]);
+    this.audit(t, { op: 'promise_closed', target: id, origin });
+  }
+
+  // -- Who knows it
+
+  /**
+   * The only writer of `known_to`, with the audit row that the database asks for. What the owner has said of a row, no
+   * rule changes; `undo` takes that audit row back.
+   */
+  audience(t: Tx, refs: readonly string[], a: Audience, cause: AudienceCause): { auditId: string } {
+    const knownTo = a.to === 'all' ? null : [a.bot];
+    return this.#audience(t, refs, () => knownTo, cause);
+  }
+  /** Adds bots to those that know the rows. */
+  widen(t: Tx, refs: readonly string[], bots: readonly string[], cause: AudienceCause): { auditId: string } {
+    return this.#audience(
+      t,
+      refs,
+      (f) => (f.knownTo === null ? null : [...new Set([...f.knownTo, ...bots])]),
+      cause,
+    );
+  }
+  /** Of a bot that goes: what only it knew and is not sensitive, every bot of the space knows from now on (R-122). */
+  without(t: Tx, refs: readonly string[], bot: string): { auditId: string } {
+    const left = (f: Fact): string[] | null =>
+      f.sensitive ? (f.knownTo ?? []).filter((b) => b !== bot) : null;
+    return this.#audience(t, refs, left, 'removed');
+  }
+
+  #audience(
+    t: Tx,
+    refs: readonly string[],
+    next: (f: Fact) => string[] | null,
+    cause: AudienceCause,
+  ): { auditId: string } {
+    const facts = refs.map((id) => {
+      const f = this.read(t, id);
+      if (f === null || f.validTo !== null) throw new XinuError('not_found', 'no such fact is in force');
+      if (!f.scope.startsWith('space:'))
+        throw new XinuError('unsupported', 'only what belongs to a space has a list of bots');
+      return f;
+    });
+    if (new Set(facts.map((f) => f.space)).size > 1)
+      throw new XinuError('invalid_argument', 'these belong to different spaces');
+    const after = facts
+      .filter((f) => cause === 'owner' || cause === 'removed' || f.knownBy !== 'owner')
+      .map((f) => ({ f, knownTo: next(f), by: cause }) as const)
+      // Said again by the owner or found already: nothing to write down.
+      .filter(({ f, knownTo, by }) => by !== f.knownBy || !sameList(knownTo, f.knownTo));
+    return this.#know(
+      t,
+      facts,
+      after.map(({ f, knownTo, by }) => ({ id: f.id, knownTo, by })),
+      cause,
+    );
+  }
+
+  #know(
+    t: Tx,
+    facts: readonly Fact[],
+    after: readonly { id: string; knownTo: string[] | null; by: Fact['knownBy'] }[],
+    cause: string,
+  ): { auditId: string } {
+    const before = facts.map((f) => ({ id: f.id, knownTo: f.knownTo, by: f.knownBy }));
+    const shown = (l: readonly { id: string; knownTo: string[] | null; by: string }[]): string =>
+      JSON.stringify(Object.fromEntries(l.map(({ id, knownTo, by }) => [id, { knownTo, by }])));
+    const auditId = this.audit(t, {
+      ...{ op: 'audience', target: JSON.stringify({ refs: facts.map((f) => f.id), cause }) },
+      ...{ before: shown(before.filter((b) => after.some((a) => a.id === b.id))), after: shown(after) },
+      origin: 'owner',
+    });
+    const set = t.prepare('UPDATE facts SET known_to = ?, known_by = ? WHERE id = ?');
+    for (const a of after) set.run([a.knownTo === null ? null : JSON.stringify(a.knownTo), a.by, a.id]);
+    return { auditId };
+  }
+
+  undoAudience(t: Tx, auditId: string): { auditId: string } {
+    const row = t
+      .prepare("SELECT before, after FROM memory_audit WHERE id = ? AND op = 'audience'")
+      .get([auditId]);
+    if (row === undefined) throw new XinuError('not_found', 'no such change');
+    const was = JSON.parse(String(row['before'])) as Record<string, Known>;
+    const then = JSON.parse(String(row['after'])) as Record<string, Known>;
+    const facts = Object.keys(was).map((id) => {
+      const f = this.read(t, id);
+      const set = then[id];
+      if (f === null || set === undefined || set.by !== f.knownBy || !sameList(set.knownTo, f.knownTo))
+        throw new XinuError('conflict', 'who knows it has changed since');
+      return f;
+    });
+    const back = facts.map((f) => ({ id: f.id, ...(was[f.id] as Known) }));
+    return this.#know(t, facts, back, 'undo');
+  }
+
+  // -- What was done
+
+  audit(
+    t: Tx,
+    a: {
+      op: string;
+      target: string;
+      before?: string;
+      after?: string;
+      origin: Origin;
+      runId?: string | undefined;
+    },
+  ): string {
+    const id = `mad_${randomUUID()}`;
+    t.prepare(
+      `INSERT INTO memory_audit (id, op, target, before, after, origin, run_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run([
+      ...[id, a.op, a.target, a.before ?? null, a.after ?? null, a.origin, a.runId ?? null],
+      this.#p.clock.now(),
+    ]);
+    return id;
+  }
+
+  /** What was kept from a message, in the order it was. */
+  fromMessage(r: Reader, messageId: string): Fact[] {
+    return r
+      .prepare(`SELECT * FROM facts WHERE source_msg = ? AND id NOT IN (${HIDDEN}) ORDER BY n`)
+      .all([messageId])
+      .map(factOf);
+  }
+}
+
+type Known = { knownTo: string[] | null; by: Fact['knownBy'] };
+const only = (bots: readonly string[]): Audience => ({ to: 'bot', bot: bots[0] ?? '' });
+const sameList = (a: readonly string[] | null, b: readonly string[] | null): boolean =>
+  JSON.stringify(a === null ? null : [...a].sort()) === JSON.stringify(b === null ? null : [...b].sort());
+const spaceLabel = (space: string): Labels => ({
+  ...{ spaces: [space], private: false, untrusted: false, privateSources: [] },
+});

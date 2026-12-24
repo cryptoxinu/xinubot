@@ -1,0 +1,115 @@
+/** Days in the words of people: read by code, so that no model has to be believed about a date. */
+
+const MONTHS = [
+  ...['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october'],
+  ...['november', 'december'],
+];
+const SHORT = MONTHS.map((m) => m.slice(0, 3));
+const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+const MONTH = `(?:${MONTHS.join('|')}|${SHORT.join('|')}|sept)`;
+const SEASONS: Readonly<Record<string, readonly [number, number]>> = {
+  ...{ spring: [3, 5], summer: [6, 8], autumn: [9, 11], fall: [9, 11] },
+};
+
+export interface Range {
+  from: string;
+  to: string;
+}
+export type Day = string;
+
+/** The calendar day of a moment, `2027-03-01`. */
+export const dayIn = (at: number, zone: string): Day =>
+  Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone).toPlainDate().toString();
+export const startOf = (day: Day, zone: string): number =>
+  Temporal.PlainDate.from(day).toZonedDateTime(zone).epochMilliseconds;
+const plus = (day: Day, days: number): Day => Temporal.PlainDate.from(day).add({ days }).toString();
+
+const monthNo = (name: string): number => SHORT.indexOf(name.toLowerCase().slice(0, 3)) + 1;
+function made(year: number, month: number, day: number): Day | null {
+  try {
+    return Temporal.PlainDate.from({ year, month, day }, { overflow: 'reject' }).toString();
+  } catch {
+    return null;
+  }
+}
+
+const RELATIVE = new RegExp(
+  `\\b(?:(?<word>day after tomorrow|tomorrow|today|tonight|yesterday)|(?<which>next|this|on|by|last) (?<day>${DAYS.join('|')})|in (?<n>\\d{1,3}) (?<unit>days?|weeks?))\\b`,
+  'giu',
+);
+const FIXED = new RegExp(
+  `\\b(?:(?<iso>\\d{4}-\\d{2}-\\d{2})|(?<d1>\\d{1,2})(?:st|nd|rd|th)?(?: of)? (?<m1>${MONTH})\\b\\.?(?:,? (?<y1>\\d{4}))?|(?<m2>${MONTH})\\.? (?<d2>\\d{1,2})(?:st|nd|rd|th)?\\b(?:,? (?<y2>\\d{4}))?)`,
+  'giu',
+);
+
+/** Days that hang on the day on which they are said become that day: "tomorrow" is `2027-03-02`. */
+export function absolute(text: string, today: Day): string {
+  return text.replace(RELATIVE, (...a) => {
+    const g = a.at(-1) as Record<string, string | undefined>;
+    const said = a[0];
+    const word = g['word']?.toLowerCase();
+    if (word !== undefined)
+      return plus(today, { yesterday: -1, today: 0, tonight: 0, tomorrow: 1 }[word] ?? 2);
+    if (g['n'] !== undefined)
+      return plus(today, Number(g['n']) * (g['unit']?.toLowerCase().startsWith('w') === true ? 7 : 1));
+    const which = (g['which'] ?? '').toLowerCase();
+    const wanted = DAYS.indexOf((g['day'] ?? '').toLowerCase()) + 1;
+    const now = Temporal.PlainDate.from(today).dayOfWeek;
+    const ahead = (wanted - now + 7) % 7 || 7;
+    const day = plus(today, which === 'last' ? ahead - 7 || -7 : ahead);
+    return which === 'on' || which === 'by' ? `${said.slice(0, 2)} ${day}` : day;
+  });
+}
+
+/** Every day with a month in it, in one form. A day without a year is the next one from today, of a birthday too. */
+export function withIsoDays(text: string, today: Day, year = true): string {
+  return absolute(text, today).replace(FIXED, (...a) => {
+    const g = a.at(-1) as Record<string, string | undefined>;
+    const said = a[0];
+    if (g['iso'] !== undefined) return g['iso'];
+    const month = monthNo(g['m1'] ?? g['m2'] ?? '');
+    const day = Number(g['d1'] ?? g['d2']);
+    const given = g['y1'] ?? g['y2'];
+    if (given !== undefined) return made(Number(given), month, day) ?? said;
+    if (!year) return made(2000, month, day)?.slice(5) ?? said;
+    const now = Number(today.slice(0, 4));
+    const next = made(now, month, day);
+    return (next !== null && next >= today ? next : (made(now + 1, month, day) ?? next)) ?? said;
+  });
+}
+
+/** The first day that a text names. */
+export const firstDay = (text: string, today: Day): Day | null =>
+  /\b\d{4}-\d{2}-\d{2}\b/.exec(withIsoDays(text, today))?.[0] ?? null;
+
+/** The words by which people ask for a time: `2026-05 May spring 2026`. */
+export function whenWords(day: Day): string {
+  const month = Number(day.slice(5, 7));
+  const season = Object.entries(SEASONS).find(([, [a, b]]) => month >= a && month <= b)?.[0] ?? 'winter';
+  return `${day} ${MONTHS[month - 1] ?? ''} ${day.slice(0, 4)} ${season}`;
+}
+
+const spanOf = (year: number, a: number, b = a): Range => ({
+  from: `${year}-${String(a).padStart(2, '0')}-01`,
+  to: Temporal.PlainYearMonth.from({ year, month: b }).toPlainDate({ day: 31 }).toString(),
+});
+
+/** The time that a question asks about, when it names one that lies behind us. */
+export function rangeIn(text: string, today: Day): Range | null {
+  const t = text.toLowerCase();
+  const year = Number(today.slice(0, 4));
+  const month = Number(today.slice(5, 7));
+  if (/\blast month\b/.test(t)) return month === 1 ? spanOf(year - 1, 12) : spanOf(year, month - 1);
+  if (/\blast year\b/.test(t)) return spanOf(year - 1, 1, 12);
+  if (/\blast week\b/.test(t)) return { from: plus(today, -14), to: today };
+  if (/\byesterday\b/.test(t)) return { from: plus(today, -1), to: plus(today, -1) };
+  const s = /\b(?:last|this|in the|in) (spring|summer|autumn|fall)(?: of)?(?: (\d{4}))?\b/.exec(t);
+  if (s !== null) {
+    const [a, b] = SEASONS[s[1] ?? ''] ?? [1, 12];
+    return spanOf(s[2] === undefined ? (month > b ? year : year - 1) : Number(s[2]), a, b);
+  }
+  const m = new RegExp(`\\b(?:in|last|since) (${MONTHS.join('|')})(?: (\\d{4}))?\\b`).exec(t);
+  if (m === null) return null;
+  const wanted = monthNo(m[1] ?? '');
+  return spanOf(m[2] === undefined ? (wanted < month ? year : year - 1) : Number(m[2]), wanted);
+}

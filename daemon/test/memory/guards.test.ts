@@ -38,10 +38,14 @@ test('facts.guard_sql: raw SQL cannot close, edit, delete or shadow a fact of th
       // A closed row beside it is history that somebody claims, and it closes nothing.
       put(db, 3, { ...of, valid_to: 3 });
       assert.throws(
-        () => db.exec(`UPDATE facts SET valid_to = 9, superseded_by = '${id('fct', 3)}' WHERE value = 'value 1'`),
+        () =>
+          db.exec(`UPDATE facts SET valid_to = 9, superseded_by = '${id('fct', 3)}' WHERE value = 'value 1'`),
         /only the owner replaces/,
       );
-      assert.throws(() => db.exec("UPDATE facts SET valid_to = NULL WHERE value = 'value 3'"), /force|UNIQUE/);
+      assert.throws(
+        () => db.exec("UPDATE facts SET valid_to = NULL WHERE value = 'value 3'"),
+        /force|UNIQUE/,
+      );
       db.exec(
         `INSERT INTO tombstones VALUES ('${id('tmb', origin.toUpperCase())}', 'purge', '{"refs":["${id('fct', 3)}"]}', '', 'purge', NULL, 1);
          DELETE FROM facts WHERE value = 'value 3'; DELETE FROM tombstones`,
@@ -68,7 +72,10 @@ test('facts.replaced: one transaction closes the old row and opens the new, and 
     db.exec(`UPDATE facts SET valid_to = 2, superseded_by = '${id('fct', 2)}' WHERE value = 'value 1';
       UPDATE facts SET valid_to = NULL WHERE value = 'value 2'`);
     const open = db.prepare('SELECT value FROM facts WHERE valid_to IS NULL').all();
-    assert.deepEqual(open.map((r) => r['value']), ['value 2']);
+    assert.deepEqual(
+      open.map((r) => r['value']),
+      ['value 2'],
+    );
     for (const set of ['valid_to = NULL', 'valid_to = 7', 'superseded_by = NULL'])
       assert.throws(() => db.exec(`UPDATE facts SET ${set} WHERE value = 'value 1'`), /stays as it was/, set);
     assert.throws(() => put(db, 3), /UNIQUE/, 'two in force');
@@ -99,7 +106,11 @@ test('audience.one_writer: raw SQL cannot change who knows a fact without the ro
     db.exec(`UPDATE facts SET known_to = '["one","two"]', known_by = 'owner'`);
     audit.run('b', JSON.stringify({ [id('fct', 1)]: { knownTo: null, by: 'owner' } }));
     db.exec(`UPDATE facts SET known_to = NULL, known_by = 'owner'`);
-    assert.throws(() => db.exec(`UPDATE facts SET known_to = '["one","two"]'`), /only audience/, 'an old row');
+    assert.throws(
+      () => db.exec(`UPDATE facts SET known_to = '["one","two"]'`),
+      /only audience/,
+      'an old row',
+    );
   });
 });
 

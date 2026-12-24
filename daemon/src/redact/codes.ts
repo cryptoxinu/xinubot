@@ -18,7 +18,7 @@ const NUMBER = String.raw`(?:[A-Z]-)?(?:\d{3}[ -]\d{3}|\d{4,8})(?![\w%€]|[.,:/
 /** Several codes in a row count as one secret. */
 const NUMBERS = String.raw`(?<s>${NUMBER}(?:(?:\s{0,2}[,;/]\s{0,2}|\s{1,3}(?:(?:and|or|und|oder|et|ou|y|o|e)\s{1,2})?)${NUMBER})*)`;
 /** What makes the number a price or a count. */
-const COUNTED = String.raw`(?!\s{0,2}(?:[$€£¥]|(?:usd|eur|gbp|chf|jpy|ils|dollars?|euros?|pounds?|francs?|cents?|lines?|rows?|files?|users?|people|requests?|days?|hours?|minutes?|seconds?|years?|words?|characters?|tests?|commits?|items?|bytes?|kb|mb|ms|km|zeilen|dateien|l[íi]neas|lignes)(?![\p{L}\d])))`;
+const COUNTED = String.raw`(?!\s{0,2}(?:[$€£¥]|(?:usd|eur|gbp|chf|jpy|ils|dollars?|euros?|pounds?|francs?|cents?|lines?|pages?|rows?|files?|users?|people|requests?|days?|hours?|minutes?|seconds?|years?|words?|characters?|tests?|commits?|items?|bytes?|kb|mb|ms|km|zeilen|dateien|l[íi]neas|lignes)(?![\p{L}\d])))`;
 const IS = String.raw`(?:is|are|ist|sind|lautet|lauten|es|son|est|sont|é|è)`;
 /** What the code is for may have a number of its own, which stays: "for order 738291 is", "for your order no. 7: ". */
 const ORDER = String.raw`(?<order> for (?:your |the )?order(?: number| no\.?)? ?#?\d{1,20}(?=\s{0,3}(?:${IS}(?!\p{L})|:)))?`;
@@ -47,7 +47,26 @@ const OPENS =
 const BRAND = /^(?:\p{Lu}[\p{L}\d.&-]{0,20} ){0,2}$/u;
 const YEAR = /^(?:19|20)\d\d$/;
 
+/** What opens with a code: `the door code is`, `the code of the alarm:`, `the PIN for the garage is`. */
+const LOCK = String.raw`(?:(?:front|back|side|main|car|bike|key|lock)[ -]?)?(?:doors?|gates?|garage|alarm|entry|entrance|lobby|building|house|flat|apartment|office|safe|locker|lock|padlock|intercom|box|lift|elevator|t[üu]r|haust[üu]r|puerta|porte|porta)`;
+const LOCK_CODE = String.raw`(?:pass)?(?:codes?|pins?|combination)`;
+const LOCK_IS = String.raw`(?:\s{0,3}(?:(?:is|are|ist|es|est|was)(?: now)?|[:=])\s{0,3}|\s{1,3})`;
+
 export const CODE_PATTERNS: readonly Pattern[] = [
+  {
+    kind: 'one_time_code',
+    find: new RegExp(
+      `(?<![\\p{L}\\d])(?:${LOCK}(?:['’]s)?[ -]${LOCK_CODE}|${LOCK_CODE} (?:of|for|to|on|at) (?:the |my |our |your )?(?:\\p{L}{1,20} ){0,2}${LOCK})(?!\\p{L})${LOCK_IS}["'“”*]{0,2}(?<s>\\d(?:[ -]?\\d){2,7}#?)(?![\\w%€]|[.,:/-]\\d)${COUNTED}`,
+      'giu',
+    ),
+  },
+  {
+    kind: 'one_time_code',
+    find: new RegExp(
+      `(?<![\\p{L}\\d])pin(?:[ -](?:code|number))?(?: (?:of|for|to) [^\\d\\n.,;:]{1,40}?)?(?:\\s{0,3}(?:is|ist|es|est)(?: now)?\\s{1,3}|\\s{0,3}[:=]\\s{0,3})["'“”*]{0,2}(?<s>\\d{4,8})(?![\\w%€]|[.,:/-]\\d)${COUNTED}`,
+      'giu',
+    ),
+  },
   {
     kind: 'one_time_code',
     find: new RegExp(`${WORD}${ORDER}${GAP}(?<![\\d$€£¥+#/.,-])${NUMBERS}${COUNTED}`, 'giu'),

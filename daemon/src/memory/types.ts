@@ -1,0 +1,141 @@
+import type { Labels, Origin } from '@xinu/proto';
+import type { Tx } from '../store/index.ts';
+
+export type FactKind = 'fact' | 'decision' | 'promise' | 'preference';
+export type RecallKind = FactKind | 'note' | 'journal' | 'round' | 'document';
+export type KnownBy = 'rule' | 'owner' | 'told_again' | 'asked' | 'removed';
+
+/** Which key a fact has: at most one is in force for each. */
+export interface Key {
+  scope: string;
+  subject: string;
+  predicate: string;
+}
+export interface Fact extends Key {
+  n: number;
+  id: string;
+  kind: FactKind;
+  /** Empty only for the scope `owner`. */
+  space: string | null;
+  value: string;
+  reason: string | null;
+  /** A day, of a promise. */
+  due: string | null;
+  open: boolean | null;
+  validFrom: number;
+  validTo: number | null;
+  supersededBy: string | null;
+  origin: Origin;
+  labels: Labels;
+  sensitive: boolean;
+  /** The bots of the space that are shown it; null: every one. Read only for a space scope. */
+  knownTo: string[] | null;
+  knownBy: KnownBy;
+  unsure: boolean;
+  vaultRef: string | null;
+  source: string | null;
+  confidence: number;
+  createdAt: number;
+}
+
+/** What code hands over to be kept. Where it belongs and who knows it is decided before. */
+export interface NewFact extends Key {
+  kind: FactKind;
+  space: string | null;
+  value: string;
+  reason?: string;
+  due?: string;
+  validFrom: number;
+  /** Stated as over already: history, which leaves the row in force alone. */
+  validTo?: number;
+  origin: Origin;
+  labels: Labels;
+  sensitive: boolean;
+  knownTo: string[] | null;
+  knownBy: KnownBy;
+  unsure: boolean;
+  vaultRef?: string;
+  /** The message, proposal or change that it comes from. */
+  source: string;
+  runId?: string;
+  /** A promise that the bot made, word for word in its own message: a row of its own, although no owner said it. */
+  direct?: true;
+}
+export interface Kept {
+  status: 'applied' | 'queued' | 'duplicate';
+  id: string;
+  /** The row whose place it took. */
+  replaced?: string;
+}
+
+export interface MemoryScope {
+  scope: string;
+  reads: ('fact' | 'note' | 'journal')[];
+}
+/** What memory needs of the space of a run (L11). */
+export interface SpaceContext {
+  readonly space: string;
+  readonly bot: string;
+  readonly threadId: string;
+  /** Of a run that another bot asked for: that bot. */
+  readonly askedBy: string | null;
+  scopes(): MemoryScope[];
+}
+
+export type Audience = { to: 'bot'; bot: string } | { to: 'all' };
+export type AudienceCause = 'owner' | 'told_again' | 'asked' | 'removed';
+
+export interface RecallQuery {
+  ctx: SpaceContext;
+  text: string;
+  /** The end of the bot's last message. */
+  previous?: string;
+  asOf?: number;
+  limit: number;
+  maxTokens: number;
+  kinds?: RecallKind[];
+  purpose: 'auto' | 'tool';
+  /** A run that another bot started: only what both may read. */
+  onBehalfOf?: string;
+  /** The owner's own typed or spoken words of an attended turn. */
+  ownWords?: { text: string; untrusted: boolean };
+}
+export interface RecallItem {
+  /** A `fct_`, `chk_` or `msg_` id. */
+  ref: string;
+  kind: RecallKind;
+  subject?: string;
+  predicate?: string;
+  value: string;
+  reason?: string;
+  scope: string;
+  validFrom: number;
+  validTo?: number;
+  origin: Origin;
+  labels: Labels;
+  score: number;
+  sensitivity: 'normal' | 'sensitive';
+  sourceId: string;
+  knownTo: string[] | null;
+  unsure?: true;
+  vaultRef?: string;
+  /** A row that this bot may not read now: the line names who holds it and has no value. */
+  heldBy?: string;
+  /** Of a document whose text was not taken in whole. */
+  partial?: true;
+}
+export interface Retriever {
+  search(q: RecallQuery): Promise<RecallItem[]>;
+}
+
+/** 384 whole numbers for each text. It throws when it is not there. */
+export interface Embedder {
+  embed(texts: string[], signal: AbortSignal): Promise<Int8Array[]>;
+  /** A question may come soon. */
+  wake(): void;
+  /** The number of the pinned model file in force. */
+  readonly model: number;
+}
+export const DIMENSIONS = 384;
+
+export type Reader = Pick<Tx, 'prepare'>;
