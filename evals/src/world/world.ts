@@ -46,6 +46,8 @@ export interface StartOptions {
   /** The part of a dispatch that cannot be written. */
   fails?: string;
   hangs?: string;
+  /** Leads a group of its own, as Xinu Host starts it, so that Stop finds what belongs to it. */
+  leads?: true;
 }
 
 /** One start of the daemon. */
@@ -71,7 +73,7 @@ export class DaemonRun {
       ...(s.fails === undefined ? {} : { XINU_FAULT_FAIL: s.fails }),
     };
     this.child = spawn(process.execPath, [main, JSON.stringify(o)], {
-      ...{ env, stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'ipc'] },
+      ...{ env, detached: s.leads === true, stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'ipc'] },
     });
     killOnEnd(t, this.child);
     this.helper = new FakeHelper({ fixtures: {}, secrets, stream: this.child.stdio[3] as Duplex });
