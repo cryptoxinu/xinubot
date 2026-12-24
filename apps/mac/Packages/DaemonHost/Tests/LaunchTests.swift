@@ -97,7 +97,8 @@ import Testing
     var root = URL(filePath: #filePath)
     for _ in 0..<6 { root.deleteLastPathComponent() }
     let daemon = try String(contentsOf: root.appending(path: "daemon/src/main.ts"), encoding: .utf8)
-    #expect(daemon.contains("join(homedir(), '\(DataRoot.path.joined(separator: "', '"))')"))
+    #expect(
+      daemon.contains("join(userInfo().homedir, '\(DataRoot.path.joined(separator: "', '"))')"))
     let tool = try String(
       contentsOf: root.appending(path: "apps/mac/StopTool/main.swift"), encoding: .utf8)
     #expect(tool.contains("RunFolder(data: DataRoot.folder)"))

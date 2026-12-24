@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import type { TestContext } from 'node:test';
 import { FakeHelper, type FakeHelperOptions } from './fake-helper.ts';
+import { freePort } from './program.ts';
 
 const MAIN = join(import.meta.dirname, '..', '..', 'src', 'main.ts');
 
@@ -17,11 +18,12 @@ export interface DaemonProcess {
 }
 
 /** The real daemon as a process of its own, started as Xinu Host does it: one end of a socket pair is descriptor 3. */
-export function startDaemon(
+export async function startDaemon(
   t: TestContext,
   o: { data: string; helper?: Omit<FakeHelperOptions, 'stream'>; main?: string; env?: NodeJS.ProcessEnv },
-): DaemonProcess {
-  const child = spawn(process.execPath, [o.main ?? MAIN, '--data', o.data], {
+): Promise<DaemonProcess> {
+  const port = String(await freePort());
+  const child = spawn(process.execPath, [o.main ?? MAIN, '--data', o.data, '--port', port], {
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
     env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'], ...o.env },
   });

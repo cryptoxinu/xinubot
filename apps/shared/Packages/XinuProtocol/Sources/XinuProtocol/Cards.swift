@@ -153,11 +153,13 @@ public struct QuestionCard: Codable, Sendable, Equatable {
   public var prompt: String
   public var options: [String]?
   public var allowFreeText: Bool
+  public var answer: String?
 
-  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool) {
+  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool, answer: String? = nil) {
     self.prompt = prompt
     self.options = options
     self.allowFreeText = allowFreeText
+    self.answer = answer
   }
 }
 
@@ -224,11 +226,13 @@ public struct EarlierCopy: Codable, Sendable, Equatable {
   public var id: String
   public var state: String
   public var at: Millis
+  public var to: String?
 
-  public init(id: String, state: String, at: Millis) {
+  public init(id: String, state: String, at: Millis, to: String? = nil) {
     self.id = id
     self.state = state
     self.at = at
+    self.to = to
   }
 }
 

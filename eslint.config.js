@@ -39,6 +39,8 @@ export default tseslint.config(
     files: ['daemon/src/**/*.ts'],
     ignores: ['daemon/src/clock.ts'],
     rules: {
+      // `FAULT:` marks what a release build leaves out (daemon/src/engine/fault.ts).
+      'no-unused-labels': 'off',
       'no-restricted-globals': [
         'error',
         ...['setTimeout', 'setInterval', 'setImmediate', 'clearTimeout', 'clearInterval', 'clearImmediate'],

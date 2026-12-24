@@ -131,3 +131,32 @@ export function generateValidators(schema: Schema): string {
     helperMethods(schema),
   ].join('\n');
 }
+
+/** `checks.ts`: how each route checks what comes in. Query fields arrive as text; `whole` names the whole numbers. */
+export function generateChecks(schema: Schema): string {
+  const used = new Set<string>();
+  const check = (n: Node | undefined): string => {
+    if (n?.$ref === undefined) return 'null';
+    used.add(`validate${refName(n.$ref)}`);
+    return `validate${refName(n.$ref)}`;
+  };
+  const isWhole = (n: Node): boolean =>
+    (n.$ref === undefined ? n : getDef(schema, refName(n.$ref)).node).type === 'integer';
+  const rows = Object.entries(schema.routes).map(([id, r]) => {
+    const ref = r.query?.$ref;
+    const fields = ref === undefined ? {} : (getDef(schema, refName(ref)).node.properties ?? {});
+    const whole = Object.entries(fields).flatMap(([k, n]) => (isWhole(n) ? [k] : []));
+    return `  ${JSON.stringify(id)}: { body: ${check(r.request)}, query: ${check(r.query)}, whole: ${JSON.stringify(whole)} },`;
+  });
+  return [
+    HEADER,
+    "import type { RouteId } from './index.ts';",
+    "import type { Validator } from '../../src/validator.ts';",
+    `import { ${[...used].sort().join(', ')} } from './validators.ts';\n`,
+    'export interface RouteCheck {',
+    '  /** Null: no body, bytes, or JSON of any form. */\n  body: Validator<unknown> | null;',
+    '  query: Validator<unknown> | null;',
+    '  /** The query fields that are whole numbers. */\n  whole: readonly string[];\n}\n',
+    `export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {\n${rows.join('\n')}\n};\n`,
+  ].join('\n');
+}

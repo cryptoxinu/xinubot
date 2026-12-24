@@ -13,7 +13,9 @@ import { openStore } from '../../src/store/index.ts';
  * The daemon with one more part, which gets the key of a provider as every part does, uses it in a request that is
  * refused, and logs that and a diagnostic report. The parent looks for the key in all of it.
  */
-const { values } = parseArgs({ options: { data: { type: 'string', default: '' } } });
+const { values } = parseArgs({
+  options: { data: { type: 'string', default: '' }, port: { type: 'string' } },
+});
 const redactor = new PatternRedactor();
 const log = createLogger({ write: (line) => process.stderr.write(line), clock: systemClock, redactor });
 const dir = dataDir(values.data);
@@ -42,7 +44,7 @@ const probe: DaemonModule = {
 await start({
   ...{ clock: systemClock, log },
   entries: [
-    { module: helperModule({ link: () => link, shutdown: () => undefined, dir, parts: () => [] }) },
+    { module: helperModule({ link: () => link, shutdown: () => undefined, parts: () => [] }) },
     { module: probe },
   ],
   steps: {

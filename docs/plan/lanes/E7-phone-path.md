@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 0 (part of the Phase 0 gate) |
 | Size | M |
-| Needs | L00 |
+| Needs | L00, E22 |
 | Unblocks | L09a, L09b (phone app); informs L02 (gateway) |
 | Branch, code, result | `spike/E7-phone-path`, `spikes/E7/`, `docs/plan/spike-results/E7.md` |
 
@@ -12,7 +12,7 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 
 ## Goal
 
-Build the smallest phone app and server that pair, talk over the private network, survive dropped connections and
+Build the smallest phone app and server that pair, talk over the link of E22 (R-350, no other app on the phone), survive dropped connections and
 deliver an encrypted push. Bring the app to the phone by both distribution routes. Prove each link on a real phone on
 mobile data.
 
@@ -23,7 +23,8 @@ mobile data.
 - An App Store Connect key and a distribution identity, entered by the owner as secrets in the protected `testflight`
   environment.
 - A push key, stored in the Keychain of the development Mac. It never goes to the hosted runner.
-- The phone with the private-network app for two days, and about an hour of help.
+- The phone for two days, with no other network app needed, and about an hour of help, once on a guest Wi-Fi with a sign-in
+  page.
 - Approval of each push. This includes merging the workflow and the test app to `main`, because the protected
   environment accepts no other branch.
 
@@ -38,7 +39,7 @@ mobile data.
 | Q5 | Does an approval work only with Face ID and only once? | `approval` |
 | Q6 | Does a build from each distribution route install, pair and sync, and can its expiry be read? | `routes` |
 | Q7 | Does the phone's own notice fire when the host is silent, and only then? | `quiet` |
-| Q8 | Can the app tell that the private network is off on this phone, and open that network's app? | `off_network` |
+| Q8 | Does the link hold on a real phone: direct at home, through a relay elsewhere, over a change from Wi-Fi to mobile data; and can the app tell "this phone is offline" from "the host is silent"? | `link` |
 | Q9 | How are the dates read that can stop the phone path, and by whom? | `dates` |
 
 iOS suspends apps and closes their sockets, so the design relies on a cursor. If a message can be lost or doubled here,
@@ -46,7 +47,8 @@ no later lane can repair it. Push is a hint; its delay is recorded and never gat
 
 ## Read first
 
-- `08-rulings.md`: R-010, R-011, R-016, R-080, R-081, R-090, R-092, R-111, R-122
+- `08-rulings.md`: R-010, R-011, R-016, R-080, R-081, R-090, R-092, R-111, R-122, R-350 to R-359
+- `lanes/E22-connection-without-vpn.md`, "What only a real phone can show"; `spikes/E22/README.md`
 - `07-contracts.md`: section 2, `devices`, `push_tokens`, `events`, `messages`, `client_ops`; section 3, first two
   paragraphs; section 4, the routes named below; section 7, `SignedAuthority`, `ApprovalBody`, `ActionContent`; section
   11, the rows on pairing and nonces, approval expiry, and "Quiet-host notice on the phone"
@@ -63,7 +65,7 @@ no later lane can repair it. Push is a hint; its delay is recorded and never gat
 - A small server on a development Mac and a small app: one thread, a composer, an inbox list, a test panel and a
   notification extension.
 - Pairing, signed requests, resume by cursor, 200 forced disconnects, encrypted push, one approval key, the quiet-host
-  notice, the private network switched off, and the dates of rule 18.
+  notice, the link on real networks, and the dates of rule 18.
 - Both routes to the phone: a TestFlight upload from hosted CI, and a build signed for a registered device on the
   owner's Mac.
 
@@ -92,7 +94,7 @@ authenticated data. Platform cryptography only.
 - To L08: how the dates of rule 18 are read, and by whom.
 - To L09b: the push scheme with one synthetic test vector, the runner image and Xcode version, the signing and upload
   steps for each route, how the expiry of each kind of build is read, what the extension can do with the pending notice,
-  and how the app sees that the private network is off.
+  and the figures of rule 17, which L88 holds its own against.
 
 **Result file**, one page: pass or fail for Q1 to Q8, the table of Q9, the disconnect counts, median and worst push
 delay as aggregates, the test vector, image and SDK versions, the proposed text for D22 and D23, and facts for the lanes
@@ -100,10 +102,11 @@ above. No phone model, network name, team id, bundle id, push token or key.
 
 ## Behaviour
 
-1. **Server.** TypeScript with SQLite on a development Mac, bound to `127.0.0.1` and published with Tailscale Serve on
-   an unused HTTPS port. Leave existing entries unchanged. No public tunnel.
+1. **Server.** TypeScript with SQLite on a development Mac, on a Unix socket, with the host's side of
+   `spikes/E22/link` in front of it and the maker's free relay (R-350). No port, no forward and no public tunnel. The app uses the
+   same package. The library is `IrohLib` 2.0.0 or later.
 2. **App.** SwiftUI, iOS 27, Swift 6, GRDB. Generate the project from a spec.
-3. **Pairing.** The QR code holds the address, a one-time code of 128 random bits and the SHA-256 of the daemon's
+3. **Pairing.** The QR code holds the host's link key and its relay, a one-time code of 128 random bits and the SHA-256 of the daemon's
    identity public key. The code lasts five minutes, works once and is held in memory only. The phone makes its device
    key and its approval key in the Secure Enclave and claims the code with both public keys. Both screens show six
    digits, and the owner answers on both: the phone sends its answer to `/pair/complete`, the Mac takes its own.
@@ -147,16 +150,17 @@ above. No phone model, network name, team id, bundle id, push token or key.
     daemon can read the expiry date of that build: from the signing profile inside it, or from the upload date and the
     stated lifetime.
 15. **Mobile data.** With Wi-Fi off, record the time from opening the app to synced after 1 minute, 1 hour and one night
-    suspended, whether the private-network app was still connected, and battery use over one day.
+    suspended, whether the way was direct or through a relay, and battery use over one day.
 16. Messages are synthetic and no model is called. Spending is 0 dollars beyond the membership; standard runners only.
     The workflow never runs on a pull request, never uses `pull_request_target` and has no schedule.
-17. **Private network off.** Switch it off on the phone, on Wi-Fi and on mobile data, with the server reachable and not.
-    Record how the app tells "off" from "the host is silent" with public interfaces only, how often it is wrong, and
-    whether a button can open that network's app.
+17. **The link on real networks.** On the home Wi-Fi, mobile data, a guest Wi-Fi with a sign-in page and one that lets only
+    port 443 out; each also with a VPN of another maker on. For each: direct or relay; time to the first answer after 1 minute and one
+    night suspended; a file of 25 MB both ways. Walk out of the Wi-Fi while an answer streams, 20 times, and back. When does iOS ask
+    for "Local Network", and what changes after a no? Tell "this phone is offline" from "the host is silent", and count how
+    often that is wrong.
 18. **Dates.** For each of these record where the date is found, which program can read it without new rights, and what
     happens on the day: the expiry of each kind of phone build; the signing profile of a Mac app; the developer
-    membership; the host's key on the private network, from the status its client prints, and whether its expiry can be
-    switched off for one machine. A date no program can read is typed in by the owner once a year.
+    membership; the bill of the relay's platform. A date no program can read is typed in by the owner once a year.
 
 ### Measurements
 
@@ -167,11 +171,12 @@ above. No phone model, network name, team id, bundle id, push token or key.
 | Push, send to shown, for each state | seconds, median and worst; delivered / sent. Recorded, not gated |
 | Push opened by the extension; time used | count; ms |
 | Refusal tests | refused / total |
-| Private network off: recognised, wrongly reported | count / tried |
+| Offline and silent told apart, wrongly reported | count / tried |
 | Notice: fired on time; replaced by the app, by the extension | yes or no; error in seconds |
 | Hosted build: job time; upload to installable | minutes |
 | Each route: installs, pairs, syncs, expiry readable, lifetime | yes or no; days |
-| Private network connected after suspension; battery used in a day | yes or no; % |
+| Direct or relay, first answer, 25 MB each way, for each network of rule 17; battery used in a day | count; ms; s; % |
+| Changes from Wi-Fi to mobile data and back: silence, lost, doubled | s, median and worst; count |
 
 ## Files
 
@@ -196,7 +201,7 @@ docs/plan/spike-results/E7.md
 | `reconnect` | phone | Thread and inbox right in time, with push off |
 | `push` | phone | Every push that arrives is opened; the generic text stays on failure; nothing private is in clear text |
 | `approval` | phone | Face ID each time; every bad signature refused; one use |
-| `quiet`, `off_network` | phone | The notice fires on silence, at the earlier time, and not while the app has contact; rule 17 |
+| `quiet`, `link` | phone | The notice fires on silence, at the earlier time, and not while the app has contact; rule 17 |
 | `dates` | dev Mac, phone | Every row of rule 18 has an answer |
 | `routes` | phone | Both builds install, pair and sync, with a known expiry |
 
@@ -231,14 +236,14 @@ The spike proposes; the designer edits `03-decisions.md`.
 | The registered-device build fails | L09b is blocked until it works, because continued use rests on it. TestFlight carries the betas meanwhile |
 | Expiry cannot be read for a route | L09b records the date when the build is made |
 | The extension cannot replace the notice | The designer rules on the interval, since the notice would fire for an owner who only reads pushes |
-| The private network drops while suspended | Push and a sync on opening carry it; the app says when it is off the network |
-| The app cannot tell that the private network is off | The banner says "Cannot reach your Mac" with the same button |
+| No network reaches the host directly | Nothing changes for text; the relay's figures become the promise, and L88b comes before large files |
+| The app cannot tell offline from silent | One banner says "Your Mac cannot be reached from here" |
 | A date cannot be read | The owner types it in, and L08 lists it |
 | A route or first frame does not fit | A change request before L02 opens |
 
 ### Clean-up
 
-Unpair, delete the app, expire the TestFlight build, remove the Serve entry, the server database and the Keychain items.
+Unpair, delete the app, expire the TestFlight build, remove the server database and the Keychain items.
 Put the stub back in `testflight.yml`. The owner decides whether the app record, registered phone, secrets and push key
 stay for L09b. Keep the disconnect test and the seal code until L09a and L09b have ported them, then delete
 `spikes/E7/`.
@@ -249,7 +254,7 @@ stay for L09b. Keep the disconnect test and the seal code until L09a and L09b ha
 |---|---|
 | SEC-001, SEC-002 | Two Secure Enclave keys; approving needs Face ID |
 | SEC-003, SEC-004 | `pairing`: five minutes, one use, memory only, six digits confirmed on both screens |
-| SEC-008, SEC-009 | Loopback only; every other route signed; clock and nonce limits |
+| SEC-008, SEC-009, SEC-350 | A private socket and no port; both link keys pinned; every other route signed; clock and nonce limits |
 | SEC-010 | The phone refuses a server with another identity key and sends it nothing private |
 | SEC-032, SEC-033 | `approval`: bound to digest, epoch and expiry, used once |
 | SEC-118 | No name, recipient, code or usable approval in clear text |

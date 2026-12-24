@@ -1,9 +1,10 @@
-import { homedir } from 'node:os';
+import { userInfo } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { BUILD_KIND, versionLine } from './build-info.ts';
 import { systemClock } from './clock.ts';
 import { XinuError, errorFields } from './errors.ts';
+import { type Address, EXIT_BUSY, PORT, checkPort } from './gateway/loopback.ts';
 import { type HelperLink, connectHelper } from './helper/host-ports.ts';
 import { inheritedTransport } from './helper/transport.ts';
 import { type Running, start } from './host.ts';
@@ -24,19 +25,17 @@ function dataFolder(given: string | undefined): string {
     if (given !== undefined && !isAbsolute(given))
       throw new XinuError('invalid_argument', 'the data folder needs its whole path');
     if (given !== undefined) return given;
-    return join(homedir(), 'Library', 'Application Support', 'XinuBot');
+    return join(userInfo().homedir, 'Library', 'Application Support', 'XinuBot');
   }
   if (given === undefined)
     throw new XinuError('invalid_argument', 'a development build needs --data <folder>');
   return given;
 }
 
-/** What Xinu Host reads from the way the daemon ended. */
-const EXIT = { failed: 1, busy: 75 } as const;
 /** Another program holds something, so nothing is wrong with this one and a later start can succeed. */
 const BUSY = ['port_taken', 'writer_taken'];
 
-async function run(data: string | undefined): Promise<void> {
+async function run(data: string | undefined, address: Address): Promise<void> {
   const redactor = new PatternRedactor();
   const log = createLogger({ write: (line) => process.stderr.write(line), clock: systemClock, redactor });
   // Node would print the message, which can hold content.
@@ -55,11 +54,11 @@ async function run(data: string | undefined): Promise<void> {
     stopping = true;
     daemon.stop().then(
       () => process.exit(code),
-      () => process.exit(EXIT.failed),
+      () => process.exit(1),
     );
   };
   // No daemon goes on without a helper that could check it.
-  transport.onClose(() => stop(EXIT.failed));
+  transport.onClose(() => stop(1));
   process.once('SIGTERM', () => stop(0));
   process.once('SIGINT', () => stop(0));
   daemon = await start({
@@ -68,6 +67,7 @@ async function run(data: string | undefined): Promise<void> {
     entries: modules({
       dir,
       redactor,
+      address,
       link: () => {
         if (link === null) throw new XinuError('conflict', 'the channel to Xinu Host is not open yet');
         return link;
@@ -76,8 +76,9 @@ async function run(data: string | undefined): Promise<void> {
       parts: () => daemon?.health() ?? [],
     }),
     steps: {
-      guard: () => {
+      guard: async () => {
         if (BUILD_KIND === 'release') checkRuntime(process);
+        await checkPort(address.port);
         openDataDir(dir.root);
       },
       helper: async () => {
@@ -92,16 +93,26 @@ async function run(data: string | undefined): Promise<void> {
         return () => lock.release();
       },
       store: () => openStore({ dir, clock: systemClock, redactor, log }),
-      serve: () => undefined, // L02: the gateway
+      serve: (host) => host.port('gateway').listen(),
     },
   });
+}
+
+/** Set by Xinu Host from its own settings: the port, and the name of this Mac on the private network. */
+function addressOf(o: { port?: string | undefined; name?: string | undefined }): Address {
+  const port = o.port === undefined ? PORT : Number(o.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535)
+    throw new XinuError('invalid_argument', '--port takes a number from 1 to 65535');
+  if (o.name === undefined) return { port };
+  if (!/^[a-z0-9.-]+(:\d{1,5})?$/i.test(o.name))
+    throw new XinuError('invalid_argument', '--name takes the name of this Mac on the private network');
+  return { port, name: o.name };
 }
 
 const { values } = parseArgs({
   options: {
     version: { type: 'boolean' },
     data: { type: 'string' },
-    // Set by Xinu Host. The gateway (L02) checks and uses them.
     port: { type: 'string' },
     name: { type: 'string' },
   },
@@ -110,12 +121,11 @@ if (values.version === true) {
   console.log(versionLine('xinud'));
 } else {
   try {
-    await run(values.data);
+    await run(values.data, addressOf(values));
   } catch (e) {
     const { error, message } = errorFields(e);
     console.error(`xinud: ${message ?? error}`);
     const reason = e instanceof XinuError ? e.details?.['reason'] : undefined;
-    const busy = BUSY.some((r) => r === reason);
-    process.exit(busy ? EXIT.busy : EXIT.failed);
+    process.exit(BUSY.some((r) => r === reason) ? EXIT_BUSY : 1);
   }
 }

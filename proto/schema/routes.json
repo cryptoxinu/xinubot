@@ -51,16 +51,26 @@
       }
     },
     "HelloRequest": {
+      "description": "Its form never changes, so that sides of any age can read it (R-334).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["nonce"],
-      "properties": { "nonce": { "type": "string", "maxLength": 64 } }
+      "required": ["nonce", "protocol"],
+      "properties": {
+        "nonce": { "type": "string", "maxLength": 64 },
+        "protocol": { "$ref": "common.json#/$defs/ProtocolRange" }
+      }
     },
     "HelloAnswer": {
+      "description": "refused: the ranges share no version. Deny, pause and stop still work on this connection.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["daemonPub", "signature"],
-      "properties": { "daemonPub": { "type": "string" }, "signature": { "type": "string" } }
+      "required": ["daemonPub", "protocol", "signature"],
+      "properties": {
+        "daemonPub": { "type": "string" },
+        "protocol": { "$ref": "common.json#/$defs/ProtocolRange" },
+        "refused": { "type": "string", "enum": ["client_too_old", "daemon_too_old"] },
+        "signature": { "type": "string" }
+      }
     },
     "MissedEntry": {
       "description": "A ClientEntry with its ledger line n; seqs as in purge.applied.",
@@ -79,7 +89,10 @@
     "SnapshotQuery": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "ledger": { "type": "integer", "minimum": 0 } }
+      "properties": {
+        "ledger": { "type": "integer", "minimum": 0 },
+        "part": { "type": "string", "maxLength": 64 }
+      }
     },
     "Snapshot": {
       "type": "object",
@@ -96,7 +109,8 @@
         "bots",
         "inbox",
         "cards",
-        "state"
+        "state",
+        "next"
       ],
       "properties": {
         "epoch": { "type": "integer", "minimum": 0 },
@@ -110,7 +124,8 @@
         "bots": { "type": "array", "items": { "$ref": "entities.json#/$defs/BotRecord" } },
         "inbox": { "$ref": "events.json#/$defs/InboxChanged" },
         "cards": { "type": "array", "items": { "$ref": "cards.json#/$defs/CardRecord" } },
-        "state": { "type": "array", "items": { "$ref": "entities.json#/$defs/OwnerStateEntry" } }
+        "state": { "type": "array", "items": { "$ref": "entities.json#/$defs/OwnerStateEntry" } },
+        "next": { "type": "string", "x-nullable": true }
       }
     },
     "SyncQuery": {
@@ -157,10 +172,11 @@
     "StatePage": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["stateSeq", "entries"],
+      "required": ["stateSeq", "entries", "more"],
       "properties": {
         "stateSeq": { "type": "integer", "minimum": 0 },
-        "entries": { "type": "array", "items": { "$ref": "entities.json#/$defs/OwnerStateEntry" } }
+        "entries": { "type": "array", "items": { "$ref": "entities.json#/$defs/OwnerStateEntry" } },
+        "more": { "type": "boolean" }
       }
     },
     "StatePut": {
@@ -222,12 +238,14 @@
       "properties": { "challenge": { "type": "string" } }
     },
     "StreamHello": {
+      "description": "The first frame of every socket. Its form never changes, as that of HelloRequest.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["epoch", "after", "signature"],
+      "required": ["epoch", "after", "protocol", "signature"],
       "properties": {
         "epoch": { "type": "integer", "minimum": 0 },
         "after": { "type": "integer", "minimum": 0 },
+        "protocol": { "$ref": "common.json#/$defs/ProtocolRange" },
         "signature": { "type": "string", "maxLength": 128 }
       }
     },
@@ -683,15 +701,25 @@
         "automations": { "type": "array", "items": { "$ref": "signing.json#/$defs/AutomationRef" } }
       }
     },
+    "PolicyDeclineRequest": {
+      "description": "lines holds keys of the lines of an edited file; without it the whole change is declined.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "lines": { "type": "array", "items": { "type": "string", "maxLength": 600 }, "maxItems": 20 }
+      }
+    },
     "PolicyConfirmRequest": {
-      "description": "authority is of kind policy or folder; grants hold the signed bodies of grants.",
+      "description": "authority is of kind policy or folder; grants hold the signed bodies of a sheet, or beside authority those of an edited grants file.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "authority": { "$ref": "signing.json#/$defs/OwnerSigned" },
-        "grants": { "type": "array", "items": { "$ref": "signing.json#/$defs/SignedAuthority" }, "maxItems": 100 }
+        "grants": { "type": "array", "items": { "$ref": "signing.json#/$defs/SignedAuthority" }, "maxItems": 50 }
       }
     },
     "MemorySearchQuery": {
@@ -1151,13 +1179,14 @@
       }
     },
     "ModelsQuery": {
-      "description": "spaces is a list with commas, one space at least.",
+      "description": "spaces is a list with commas, one space at least. Without a profile it speaks of the first in use.",
       "type": "object",
       "additionalProperties": false,
       "required": ["provider", "spaces"],
       "properties": {
         "provider": { "$ref": "common.json#/$defs/Slug" },
-        "spaces": { "type": "string", "maxLength": 2048 }
+        "spaces": { "type": "string", "maxLength": 2048 },
+        "profile": { "$ref": "common.json#/$defs/AccountId" }
       }
     },
     "ModelInfo": {
@@ -1170,7 +1199,11 @@
         "contextTokens": { "type": "integer", "minimum": 0 },
         "maxOutputTokens": { "type": "integer", "minimum": 0 },
         "capabilities": { "type": "array", "items": { "type": "string" } },
-        "priced": { "type": "boolean" }
+        "priced": { "type": "boolean" },
+        "efforts": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["minimal", "low", "medium", "high", "xhigh", "max"] }
+        }
       }
     },
     "SuggestedEntry": {
@@ -1363,7 +1396,7 @@
       "auth": "node",
       "mutation": false,
       "clientFrames": [{ "$ref": "#/$defs/StreamHello" }],
-      "serverFrames": [{ "$ref": "#/$defs/StreamChallenge" }]
+      "serverFrames": [{ "$ref": "#/$defs/StreamChallenge" }, { "$ref": "common.json#/$defs/ErrorBody" }]
     },
     "POST /threads": {
       "auth": "device",
@@ -1558,6 +1591,12 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/PolicyPendingRequest" },
       "response": { "$ref": "#/$defs/PolicyPendingAnswer" }
+    },
+    "POST /policy/pending/{id}/decline": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/PolicyDeclineRequest" },
+      "response": { "x-json": true }
     },
     "POST /policy/confirm": {
       "auth": "device",
@@ -1771,7 +1810,7 @@
       "request": { "$ref": "#/$defs/PushRequest" },
       "response": { "x-json": true }
     },
-    "WS /live/{leaseId}": { "auth": "device", "mutation": false },
+    "WS /computer/{id}": { "auth": "device", "mutation": false },
     "POST /secrets/{name}": {
       "auth": "device",
       "mutation": true,

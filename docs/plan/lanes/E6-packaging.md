@@ -40,7 +40,7 @@ Agree on these before the first host step.
 | Q6 | Does a named secret reach the daemon while the screen is locked, and nobody else? | `keychain` |
 | Q7 | Does the daemon stay within its idle memory? | `memory` |
 | Q8 | Can the command sandbox block Apple events, `open` and Keychain services on this macOS? | `sandbox` |
-| Q9 | Can the private-network client forward to a private socket, and who can change its settings? | `serve` |
+| Q9 | Does a sandboxed program that takes UDP from outside work with the firewall on, behind the lock, and does macOS ask for anything? | `link` |
 | Q10 | Do the system protections that the Mac chat app relies on hold? Five parts, M1 to M5 | `macapp` |
 | Q11 | Does the system's share service open Messages on this Mac with recipient and text filled in, from a sandboxed app? | `compose` |
 | Q13 | In the bot's own standard account, with another account at the screen, then locked, then after a restart and its login: do the helper, the Keychain, screen capture, Apple events and Messages (signed in to Messages only) work? Can the shared account reach anything of it (ST-04)? Does the private-network client of another account answer it? | `lifecycle`, `keychain`, the capability table |
@@ -147,7 +147,7 @@ the owner's go-ahead for each step.
 | 11 | Capability table | Fill it in the proportions below. Never retry a send that timed out. Record any call that hangs, with its time limit |
 | 12 | Keychain | While locked, the daemon gets a dummy secret through `system.secret_get`. The daemon itself, a shell and an unsigned program cannot read the item |
 | 13 | Memory | Measure idle memory as `06-verification.md`, section 3, says, for P1 and P2 |
-| 14 | Serve | Test whether Tailscale Serve can forward to a unix socket in a 0700 folder. Record whether it needs root, which local accounts can change its settings, and whether WebSockets pass. Leave existing entries unchanged |
+| 14 | Link | Start the host's side of `spikes/E22` (it joins each stream to a Unix socket in a 0700 folder) as a child of the test app in the command sandbox, signed, with the firewall on and the screen locked. From another network: direct or through a relay; every question macOS asks; whether another account can connect to the socket. Nothing of the firewall is changed (R-351) |
 | 15 | Limits | No message text, name, handle, event title or path of the owner goes into any log or file. At most 10 texts, all to the owner's own handle. Touch no other account, job or assistant on the host, and weaken no macOS protection. Team id, bundle id prefix and certificates stay in a git-ignored local file. Spending is 0 dollars |
 | 16 | The chat app's protections | `Probe` is a sandboxed one-window app with the hardened runtime, notarised, with the entitlements of SEC-164 and an embedded Developer ID profile. `Other` is a second program of the same team, outside the sandbox. Both hold invented content only. Each check is also run once without the protection, as a control |
 | 17 | Opening Messages | `Probe` asks the system's share service to open Messages with one recipient and a fixed sentence, then with a sentence of 500 characters with line breaks and emoji. Record what is filled in, whether the right chat opens when one exists, any prompt, what the service reports when the owner sends or closes, and whether anything is sent without the owner's click. If it is missing or fills in only part, test the other button: copy the text, then open Messages |
@@ -246,7 +246,7 @@ The spike proposes; the designer edits `03-decisions.md`.
 | Permissions do not survive an update | The health check lists what to grant again (L08), and the designer rules on how often to update |
 | The Keychain read fails while locked | The designer rules before L08 opens, since provider keys would be missing after a restart |
 | The sandbox cannot block one of the calls | The designer rules before L07 opens, since a shell job must not run without it |
-| Serve cannot use a private socket safely | Loopback TCP with the pinned daemon key stays, as D33 rules for GAP-09 |
+| The link gets no direct connection on the host | It works through a relay. The result says so, and L88a's figures for the relay are the ones that count |
 
 ### Clean-up
 

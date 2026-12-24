@@ -1,0 +1,649 @@
+import {
+  type IncomingMessage,
+  STATUS_CODES,
+  type Server,
+  type ServerResponse,
+  createServer,
+} from 'node:http';
+import { type Duplex, Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { randomUUID } from 'node:crypto';
+import type {
+  HelloAnswer,
+  HelloRequest,
+  Json,
+  JsonObject,
+  OwnerBody,
+  OwnerSigned,
+  SignedAuthority,
+  SignedPairing,
+} from '@xinu/proto';
+import { ROUTE_CHECKS } from '@xinu/proto/checks';
+import { parseSignedBody } from '@xinu/proto/signing';
+import { HEADERS, PROTOCOL, helloText } from '@xinu/proto/wire';
+import { withDeadline } from '../clock.ts';
+import { XinuError, diskError } from '../errors.ts';
+import type { Host } from '../host.ts';
+import type { CallContext } from '../ports.ts';
+import { type RouteInput, routes } from '../routes.ts';
+import type { OpAnswer, Tx } from '../store/index.ts';
+import { type Claims, checkSignature, readClaims } from './auth.ts';
+import {
+  CutOff,
+  MAX_BLOB_BYTES,
+  MAX_JSON,
+  MAX_PAIRING,
+  checkLength,
+  readBody,
+  readJson,
+  readQuery,
+  wholeBody,
+} from './body.ts';
+import { Connections } from './connections.ts';
+import type { Device } from './devices.ts';
+import { type HttpError, bare, httpError } from './errors.ts';
+import { Failures } from './failures.ts';
+import { Files, UNKNOWN_TYPE, mediaTypeOf, noteUpload } from './files.ts';
+import { hexDigest, signAnswer, signText } from './identity.ts';
+import { epochOf } from './meta.ts';
+import { Nonces, isNonce } from './nonces.ts';
+import { Silent } from './pairing.ts';
+import { type Serving, asJson } from './parts.ts';
+import { LASTING, mayCall } from './permissions.ts';
+import { type Listener, transients } from './ports.ts';
+import { hidden } from './private.ts';
+import { HEAVY, Turns } from './heavy.ts';
+import { type Match, findRoute } from './router.ts';
+import { Upgrades } from './upgrade.ts';
+import { outside } from './versions.ts';
+
+const HEAD_BYTES = 16 * 1024;
+const HEAD_MS = 5000;
+const KEEP_ALIVE_MS = 65_000;
+const STRANGER_MS = 10_000;
+const QUIET_MS = 60_000;
+const FINISH_MS = 2000;
+const HELLOS_PER_SECOND = 20;
+/** Of the large reads so many are answered at a time, and of one device so many (R-066). */
+const READS = { most: 4, each: 2 };
+/** Who has not taken such an answer by then loses the connection, and others have their turn. */
+const TAKE_MS = 120_000;
+
+/** A request whose signature was checked. */
+export interface Caller {
+  device: Device;
+  claims: Claims;
+  match: Match;
+}
+
+/** The HTTP side of the gateway. Every request passes the checks of rule 2 in their order. */
+export class GatewayServer {
+  readonly #p: Serving;
+  readonly #h: Host;
+  #hosts: ReadonlySet<string> = new Set();
+  readonly #listener: Listener;
+  readonly #startedAt: number;
+  readonly #nonces: Nonces;
+  readonly #connections: Connections;
+  readonly #failures: Failures;
+  readonly #upgrades: Upgrades;
+  readonly #server: Server;
+  readonly #busy = new Set<Promise<void>>();
+  /** One at a time for each operation, as its work before the transaction is not covered by the stored answer. */
+  readonly #ops = new Map<string, Promise<unknown>>();
+  readonly #reads = new Turns(READS);
+  /** The connections whose greeting named a range that shares no version with ours. */
+  readonly #tooOld = new WeakMap<Duplex, XinuError>();
+  #hellos: number[] = [];
+  #stopping = false;
+
+  constructor(o: { parts: Serving; listener: Listener; startedAt: number }) {
+    this.#p = o.parts;
+    this.#h = o.parts.host();
+    this.#listener = o.listener;
+    this.#startedAt = o.startedAt;
+    const { clock, log } = this.#h;
+    this.#nonces = new Nonces(clock);
+    this.#connections = new Connections(clock);
+    this.#failures = new Failures(clock, log);
+    this.#upgrades = new Upgrades({ parts: o.parts });
+    this.#server = createServer({
+      ...{ maxHeaderSize: HEAD_BYTES, headersTimeout: HEAD_MS, connectionsCheckingInterval: 1000 },
+      // The time of a body is watched by `readBody`, since a large file may take long.
+      ...{ requestTimeout: 0, keepAliveTimeout: KEEP_ALIVE_MS },
+    });
+    this.#server.on('connection', (socket) => this.#connections.add(socket));
+    this.#server.on('request', (req, res) => this.#track(this.#request(req, res)));
+    this.#server.on('checkContinue', (req: IncomingMessage, res: ServerResponse) => {
+      this.#track(this.#request(req, res));
+    });
+    this.#server.on('upgrade', (req, socket, head) => {
+      this.#track(this.#upgrade(req, socket, head));
+    });
+    this.#server.on('clientError', (_e, socket) => {
+      this.#failures.add('malformed');
+      const e = new XinuError('invalid_argument', 'not a request');
+      this.#connections.end(socket, rawAnswer(httpError(e, ''), {}));
+    });
+  }
+
+  async listen(): Promise<void> {
+    await this.#listener.open(
+      (connection) => this.#server.emit('connection', connection),
+      (e) => this.#h.log.error('gateway.server', e),
+    );
+    this.#hosts = new Set(this.#listener.names.map((name) => name.toLowerCase()));
+    // It listens nowhere itself. Without the word it would not watch for heads that never come.
+    this.#server.emit('listening');
+  }
+
+  /** Rule 26. */
+  async stop(): Promise<void> {
+    this.#stopping = true;
+    this.#reads.close();
+    this.#listener.close();
+    // Its idle connections and its own watch.
+    this.#server.close();
+    const late = (): Error => new XinuError('timeout', 'a request was left behind');
+    try {
+      await withDeadline(this.#h.clock, FINISH_MS, Promise.all(this.#busy), late);
+    } catch (e) {
+      this.#h.log.error('gateway.stop', e);
+    }
+    await this.#upgrades.close();
+    this.#connections.closeAll();
+    this.#failures.close();
+  }
+
+  #track(work: Promise<void>): void {
+    const done = work.catch((e: unknown) => this.#h.log.error('gateway.fault', e));
+    this.#busy.add(done);
+    void done.finally(() => this.#busy.delete(done));
+  }
+
+  /** Host, origin and route: what a request must have before anybody asks who sent it. */
+  #head(req: IncomingMessage, method: string): Match {
+    if (!this.#hosts.has((req.headers.host ?? '').toLowerCase())) {
+      throw new XinuError('unauthenticated', 'not an address of this daemon');
+    }
+    if (req.headers.origin !== undefined) throw new XinuError('unauthenticated', 'no web page may call here');
+    const match = findRoute(method, (req.url ?? '').split('?')[0] ?? '');
+    if (match === null) throw new XinuError('not_found', 'no such route');
+    return match;
+  }
+
+  /** Who sent it, and whether the signature, the time and the nonce are right. */
+  #verify(req: IncomingMessage, match: Match): Caller {
+    const claims = readClaims(req);
+    const device = this.#h.store.readTx((r) => this.#p.devices.find(r, claims.device));
+    if (device === null) throw new XinuError('unauthenticated', 'no such device');
+    this.#checkSignature(req, claims, device.signPub);
+    this.#connections.verified(req.socket);
+    return { device, claims, match };
+  }
+
+  #checkSignature(req: IncomingMessage, claims: Claims, pub: string): void {
+    const { clock } = this.#h;
+    checkSignature(req, claims, { pub, clock, startedAt: this.#startedAt, nonces: this.#nonces });
+  }
+
+  /** What a device that is known may do. Its refusals are signed. */
+  #admit({ device, match }: Caller): void {
+    if (device.revoked) throw new XinuError('device_revoked', 'this device was revoked');
+    if (!mayCall(device.kind, match.id)) {
+      throw new XinuError('policy_blocked', `a device of the kind ${device.kind} may not do this`);
+    }
+    if (match.id !== 'POST /sync/ledger' && this.#h.optional('ledgerPort')?.pending(device.id) === true) {
+      throw new XinuError('conflict', 'send the entries of your ledger first', { reason: 'ledger_pending' });
+    }
+    try {
+      this.#p.devices.contact(device);
+    } catch (e) {
+      // A full disk must not keep the owner from reading. The next request tries it again.
+      this.#h.log.error('gateway.contact', e);
+    }
+    this.#p.devices.sendHostCalls();
+  }
+
+  async #request(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const began = this.#h.clock.now();
+    let match: Match | null = null;
+    let caller: Caller | null = null;
+    try {
+      if (this.#stopping) {
+        req.socket.destroy();
+        return;
+      }
+      match = this.#head(req, req.method ?? '');
+      if (match.route.auth === 'none') {
+        if (match.id !== 'POST /hello') this.#fits(req.socket);
+        await this.#open(req, res, match);
+        return;
+      }
+      caller = this.#verify(req, match);
+      this.#admit(caller);
+      await this.#serve(req, res, caller);
+      this.#h.log.info('gateway.request', {
+        ...{ route: match.id, status: res.statusCode, ms: this.#h.clock.now() - began },
+      });
+    } catch (e) {
+      if (e instanceof Silent || e instanceof CutOff || req.socket.destroyed) {
+        req.socket.destroy();
+        return;
+      }
+      this.#refuse(req, res, e, { caller, match, began });
+    }
+  }
+
+  #refuse(
+    req: IncomingMessage,
+    res: ServerResponse,
+    thrown: unknown,
+    o: { caller: Caller | null; match: Match | null; began: number },
+  ): void {
+    const { caller, match, began } = o;
+    const requestId = randomUUID();
+    const known = diskError(thrown);
+    const error = httpError(known, requestId);
+    if (error.status === 500) this.#h.log.error('gateway.fault', thrown, { route: match?.id, requestId });
+    if (res.headersSent) {
+      // Half an answer is on its way: only the end of the connection says that the rest is missing.
+      req.socket.destroy();
+      return;
+    }
+    if (caller === null) this.#failures.add(error.body.code);
+    else {
+      const ms = this.#h.clock.now() - began;
+      this.#h.log.info('gateway.request', { route: match?.id, status: error.status, ms });
+    }
+    if (caller !== null && (req.complete || !hasBody(req))) {
+      this.#send(res, error.status, asJson(error.body), caller.claims.nonce);
+      return;
+    }
+    // The body was not read and will not be, so this connection has no use any more.
+    const nonce = caller?.claims.nonce;
+    this.#connections.end(req.socket, this.#raw(error, nonce));
+  }
+
+  #raw(error: HttpError, nonce?: string): string {
+    if (nonce === undefined) return rawAnswer(error, {});
+    const body = hexDigest(JSON.stringify(error.body));
+    const signature = signAnswer(this.#h.port('identity'), { nonce, status: error.status, body });
+    return rawAnswer(error, { [HEADERS.daemonSignature]: signature });
+  }
+
+  #send(res: ServerResponse, status: number, body: Json, nonce: string | null): void {
+    const text = JSON.stringify(body);
+    res.writeHead(status, {
+      ...{ 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) },
+      'cache-control': 'no-store',
+      ...(nonce === null ? {} : { [HEADERS.daemonSignature]: this.#sign(nonce, status, hexDigest(text)) }),
+    });
+    res.end(text);
+  }
+
+  #sign(nonce: string, status: number, body: string): string {
+    return signAnswer(this.#h.port('identity'), { nonce, status, body });
+  }
+
+  // The routes without a device key.
+
+  async #open(req: IncomingMessage, res: ServerResponse, match: Match): Promise<void> {
+    const nonceGiven = req.headers[HEADERS.nonce];
+    const nonce = typeof nonceGiven === 'string' && isNonce(nonceGiven) ? nonceGiven : '';
+    if (match.id === 'GET /pair/status') return this.#pairStatus(req, res);
+    if (match.id === 'POST /pair/complete') {
+      const body = await this.#strangerBody(req, res, match);
+      this.#send(res, 200, asJson(this.#p.pairing.complete(body as unknown as SignedPairing)), nonce);
+      return;
+    }
+    if (match.id === 'POST /hello') {
+      const body = await this.#strangerBody(req, res, match);
+      this.#send(res, 200, asJson(this.#greet(req.socket, body as unknown as HelloRequest)), null);
+      return;
+    }
+    throw new XinuError('unsupported', 'nothing answers here yet');
+  }
+
+  async #strangerBody(req: IncomingMessage, res: ServerResponse, match: Match): Promise<JsonObject> {
+    checkLength(req, MAX_PAIRING);
+    this.#continue(req, res);
+    const limits = { maxBytes: MAX_PAIRING, wholeMs: STRANGER_MS };
+    const body = readJson(await wholeBody(req, this.#h.clock, limits));
+    if (ROUTE_CHECKS[match.id].body?.(body) === false) {
+      throw new XinuError('invalid_argument', 'the body does not fit the route');
+    }
+    return body;
+  }
+
+  /** Proves the key whatever the ranges are, so that Deny and Stop can follow from a side that is too old. */
+  #greet(connection: Duplex, { nonce, protocol }: HelloRequest): HelloAnswer {
+    if (!isNonce(nonce)) throw new XinuError('invalid_argument', 'the nonce has 16 bytes');
+    const not = outside(protocol);
+    this.#mayGreet();
+    if (not === null) this.#tooOld.delete(connection);
+    else this.#tooOld.set(connection, not.error);
+    const said = { protocol: PROTOCOL, ...(not === null ? {} : { refused: not.code }) };
+    const key = this.#h.port('identity');
+    return { daemonPub: key.publicKey(), ...said, signature: signText(key, helloText({ nonce, ...said })) };
+  }
+
+  #fits(connection: Duplex): void {
+    const error = this.#tooOld.get(connection);
+    if (error !== undefined) throw error;
+  }
+
+  #mayGreet(): void {
+    const now = this.#h.clock.now();
+    this.#hellos = this.#hellos.filter((at) => at > now - 1000);
+    if (this.#hellos.length >= HELLOS_PER_SECOND)
+      throw new XinuError('timeout', 'too many at once', { perSecond: HELLOS_PER_SECOND });
+    this.#hellos.push(now);
+  }
+
+  #pairStatus(req: IncomingMessage, res: ServerResponse): void {
+    checkLength(req, 0);
+    const claims = readClaims(req);
+    const known = this.#p.pairing.keyFor(claims.device);
+    if (known === 'ended') throw new XinuError('not_found', 'this pairing was declined or has run out');
+    // The same words as for a key that waits, so that nobody learns which keys are known.
+    if (known === null) throw new XinuError('pairing_pending', 'waiting for both answers');
+    this.#checkSignature(req, claims, known.pub);
+    this.#connections.verified(req.socket);
+    try {
+      this.#send(res, 200, asJson(this.#p.pairing.status(known.device)), claims.nonce);
+    } catch (e) {
+      const { status, body } = httpError(e, randomUUID());
+      this.#send(res, status, asJson(body), claims.nonce);
+    }
+  }
+
+  // The routes of a paired device.
+
+  #continue(req: IncomingMessage, res: ServerResponse): void {
+    if (req.headers.expect?.toLowerCase() === '100-continue') res.writeContinue();
+  }
+
+  async #serve(req: IncomingMessage, res: ServerResponse, caller: Caller): Promise<void> {
+    const { match, claims, device } = caller;
+    const { id, route, params } = match;
+    if (id === 'POST /blobs') {
+      this.#fits(req.socket);
+      return this.#upload(req, res, caller);
+    }
+    const checks = ROUTE_CHECKS[id];
+    const maxBytes = checks.body === null ? 0 : MAX_JSON;
+    checkLength(req, maxBytes);
+    const epoch = this.#epoch(caller);
+    this.#continue(req, res);
+    const bytes = await wholeBody(req, this.#h.clock, { maxBytes, digest: claims.body, quietMs: QUIET_MS });
+    const query = readQuery((req.url ?? '').replace(/^[^?]*\??/, ''), checks.whole);
+    const body = checks.body === null ? null : readJson(bytes);
+    // Of the decisions only the deny is for sides of any age.
+    const lasts = id === 'POST /actions/{id}/decision' ? body?.['decision'] === 'deny' : LASTING.has(id);
+    if (!lasts) this.#fits(req.socket);
+    const fits = checks.query === null ? Object.keys(query).length === 0 : checks.query(query);
+    if (!fits) throw new XinuError('invalid_argument', 'the query does not fit the route');
+    if (body !== null && !mayLackKey(match, body)) {
+      throw new XinuError('needs_approval', 'this needs a signature of the approval key');
+    }
+    if (checks.body?.(body) === false)
+      throw new XinuError('invalid_argument', 'the body does not fit the route');
+
+    const c: CallContext = { deviceId: device.id, kind: device.kind, epoch };
+    const q: RouteInput = { params, query, body };
+    if (id === 'GET /blobs/{sha}') return this.#download(res, caller, params['sha'] ?? '');
+    if (HEAVY.has(id)) await this.#turn(res, device.id);
+    const send = (a: OpAnswer): void => this.#send(res, a.status, a.response, claims.nonce);
+    if (route.transient) send(await this.#transient(caller, q, c));
+    else if (route.mutation) send(await this.#mutation(req, caller, q, c));
+    else send(await this.#plain(res, caller, q, c));
+  }
+
+  /** Waits until this device may load a page, and holds its place until the answer has been taken. */
+  async #turn(res: ServerResponse, deviceId: string): Promise<void> {
+    const gone = new AbortController();
+    const leave = (): void => gone.abort(new CutOff());
+    res.once('close', leave);
+    const end = await this.#reads.take(deviceId, gone.signal);
+    res.off('close', leave);
+    if (this.#stopping || isGone(res)) {
+      end();
+      throw new CutOff();
+    }
+    const late = this.#h.clock.setTimer(TAKE_MS, () => res.destroy());
+    res.once('close', () => {
+      late.cancel();
+      end();
+    });
+  }
+
+  /** Whatever changes something names the epoch it was made in (rule 15). */
+  #epoch({ claims, match }: Caller): number {
+    const now = this.#h.store.head().epoch;
+    if (!match.route.mutation && match.id !== 'PUT /state/{key}') return now;
+    if (claims.epoch === '') throw new XinuError('invalid_argument', 'a change names its epoch');
+    if (Number(claims.epoch) !== now)
+      throw new XinuError('stale_epoch', 'made before a restore', { epoch: now });
+    return now;
+  }
+
+  async #plain(res: ServerResponse, caller: Caller, q: RouteInput, c: CallContext): Promise<OpAnswer> {
+    const { id, route } = caller.match;
+    const h = routes.get(id);
+    if (h === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
+    const { owners } = this.#p;
+    await (route.method === 'GET' ? owners.forRead(routes.moduleOf(id)) : owners.need(routes.moduleOf(id)));
+    const prepared = await h.prepare?.(q, c);
+    // A read that nobody waits for any more is not made, and ends no snapshot of the same device.
+    if (route.method === 'GET' && isGone(res)) throw new CutOff();
+    return this.#h.store.tx((t) => {
+      const { status, response } = h.handle(t, q, c, prepared);
+      return { status, response: h.present === undefined ? (response as Json) : h.present(t, response, c) };
+    });
+  }
+
+  async #mutation(req: IncomingMessage, caller: Caller, q: RouteInput, c: CallContext): Promise<OpAnswer> {
+    const { id, route } = caller.match;
+    const h = routes.get(id);
+    if (h === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
+    const body = q.body as JsonObject;
+    const clientOpId = body['clientOpId'] as string;
+    // Of a secret only the name is kept, not even a digest that could be tried against guesses (rule 24).
+    const content = id === 'POST /secrets/{name}' ? '' : caller.claims.body;
+    const bodyDigest = hexDigest(`${req.method ?? ''} ${req.url ?? ''}\n${content}`);
+    const op = { deviceId: c.deviceId, clientOpId, route: id, bodyDigest };
+    return this.#oneAtATime(JSON.stringify([c.deviceId, clientOpId]), async () => {
+      const { store } = this.#h;
+      let first = (t: Tx): void => this.#stillPaired(t, c);
+      if (route.approvalKey !== null && store.findOp(op) === null) {
+        const spend = this.#authority(caller, body, c);
+        first = (t) => {
+          this.#stillPaired(t, c);
+          spend(t);
+        };
+      }
+      const answer = await this.#p.mutations.answer(op, q, c, first);
+      if (h.present === undefined) return answer;
+      return { status: answer.status, response: store.tx((t) => h.present?.(t, answer.response, c) ?? null) };
+    });
+  }
+
+  /** A revocation or a restore can have come while the request waited. */
+  #stillPaired(t: Tx, c: CallContext): void {
+    if (this.#p.devices.find(t, c.deviceId)?.revoked !== false) {
+      throw new XinuError('device_revoked', 'this device was revoked');
+    }
+    if (epochOf(t) !== c.epoch) throw new XinuError('stale_epoch', 'made before a restore');
+  }
+
+  /** Rule 13, before the handler. What it returns spends the signature in the transaction of the operation. */
+  #authority({ match, device }: Caller, body: JsonObject, c: CallContext): (t: Tx) => void {
+    const { store } = this.#h;
+    const nothing = (): void => undefined;
+    const kinds = match.route.approvalKey ?? [];
+    const signed = (body['authority'] ?? body['owner']) as unknown as
+      OwnerSigned | SignedAuthority | undefined;
+    if (signed === undefined) {
+      const grants = (body['grants'] ?? []) as unknown as SignedAuthority[];
+      for (const g of grants) this.#checkForm(g, 'grant', device.id);
+      return nothing;
+    }
+    if ('kind' in signed) {
+      this.#checkForm(signed, 'approval', device.id);
+      const grant = body['grant'] as unknown as SignedAuthority | undefined;
+      if (grant !== undefined) this.#checkForm(grant, 'grant', device.id);
+      return nothing;
+    }
+    const own = kinds.filter((k): k is OwnerBody['kind'] => k !== 'approval' && k !== 'grant');
+    c.signed = store.readTx((r) => this.#p.ownerSigned.verify(r, signed, own, device.id));
+    return (t) => void this.#p.ownerSigned.check(t, signed, own, device.id);
+  }
+
+  /** A `SignedAuthority` goes on to L06, which checks the key, the signature, the policy version and the use. */
+  #checkForm(s: SignedAuthority, kind: 'approval' | 'grant', deviceId: string): void {
+    let body;
+    try {
+      if (s.kind !== kind) throw new TypeError('another kind');
+      body = parseSignedBody(s.body, [kind]);
+    } catch {
+      throw new XinuError('approval_mismatch', `the route takes a signed body of the kind ${kind}`);
+    }
+    if (body.deviceId !== deviceId) throw new XinuError('approval_mismatch', 'signed for another device');
+    if (body.epoch !== this.#h.store.head().epoch)
+      throw new XinuError('stale_epoch', 'signed before a restore');
+    const until = body.kind === 'approval' ? body.expiresAt : body.notAfter;
+    if (until <= this.#h.clock.now()) throw new XinuError('approval_expired', 'the time is over');
+  }
+
+  /** SEC-171: claimed first, run once, and any repeat only tells the present state. */
+  async #transient(caller: Caller, q: RouteInput, c: CallContext): Promise<OpAnswer> {
+    const h = transients.get(caller.match.id);
+    if (h === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
+    const clientOpId = (q.body as JsonObject)['clientOpId'] as string;
+    const { store } = this.#h;
+    const known = store.readTx((r) =>
+      r
+        .prepare('SELECT 1 FROM client_ops WHERE device_id = ? AND client_op_id = ?')
+        .get([c.deviceId, clientOpId]),
+    );
+    // Before it is taken: a module that is off would leave it claimed for good.
+    if (known === undefined) await this.#p.owners.need(transients.moduleOf(caller.match.id));
+    const { claimed, op } = store.claimOp({ deviceId: c.deviceId, clientOpId, route: caller.match.id });
+    try {
+      return claimed ? await h.run(q, c) : h.present(op, c);
+    } catch (e) {
+      throw bare(e);
+    }
+  }
+
+  async #oneAtATime<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const before = this.#ops.get(key) ?? Promise.resolve();
+    const mine = before.then(work, work);
+    this.#ops.set(key, mine);
+    try {
+      return await mine;
+    } finally {
+      if (this.#ops.get(key) === mine) this.#ops.delete(key);
+    }
+  }
+
+  // Files.
+
+  async #upload(req: IncomingMessage, res: ServerResponse, { claims, device }: Caller): Promise<void> {
+    checkLength(req, MAX_BLOB_BYTES);
+    if ((req.url ?? '').includes('?')) throw new XinuError('invalid_argument', 'the route takes no query');
+    this.#continue(req, res);
+    const limits = { maxBytes: MAX_BLOB_BYTES, digest: claims.body, quietMs: QUIET_MS };
+    const { store, clock } = this.#h;
+    const { sha256, size } = await this.#h.port('blobs').put(readBody(req, this.#h.clock, limits), {
+      // Kept with the upload. The row is shared with whoever else has the same bytes.
+      mediaType: UNKNOWN_TYPE,
+      origin: 'owner',
+      // The owner chose the file but did not write what is in it (R-022).
+      labels: { spaces: [], private: false, untrusted: true, privateSources: [] },
+      maxBytes: MAX_BLOB_BYTES,
+    });
+    const mediaType = mediaTypeOf(req.headers['content-type'] ?? '');
+    store.tx((t) => noteUpload(t, { deviceId: device.id, sha256, mediaType, at: clock.now() }));
+    this.#send(res, 201, { sha256, size }, claims.nonce);
+  }
+
+  async #download(res: ServerResponse, { claims, device }: Caller, sha: string): Promise<void> {
+    if (!/^[0-9a-f]{64}$/.test(sha)) hidden('file');
+    const { store, clock } = this.#h;
+    const { size, mediaType } = store.readTx((r) => {
+      // First, so that known bytes cost the same work as unknown ones.
+      const held = new Files({ store, r, deviceId: device.id, now: clock.now() }).held(sha);
+      const row = r.prepare('SELECT size, media_type FROM blobs WHERE sha256 = ?').get([sha]);
+      if (held === null || row === undefined) return hidden('file');
+      return { size: Number(row['size']), mediaType: held.mediaType ?? String(row['media_type']) };
+    });
+    const parts = this.#h.port('blobs').open(sha)[Symbol.asyncIterator]();
+    // The whole file is checked before the first part comes, so a damaged one is still refused with an answer.
+    const head = await parts.next();
+    res.writeHead(200, {
+      ...{ 'content-type': mediaType, 'content-length': size },
+      ...{ 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
+      [HEADERS.daemonSignature]: this.#sign(claims.nonce, 200, sha),
+    });
+    async function* all(): AsyncGenerator<Uint8Array> {
+      for (let part = head; part.done !== true; part = await parts.next()) yield part.value;
+    }
+    await pipeline(Readable.from(all()), res);
+  }
+
+  // Sockets.
+
+  async #upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+    let caller: Caller | null = null;
+    try {
+      if (this.#stopping) {
+        socket.destroy();
+        return;
+      }
+      const match = this.#head(req, req.method === 'GET' ? 'WS' : '');
+      caller = this.#verify(req, match);
+      this.#admit(caller);
+      this.#fits(socket);
+      await this.#upgrades.ready(caller);
+      if (this.#stopping || socket.destroyed) {
+        socket.destroy();
+        return;
+      }
+      this.#upgrades.accept(req, socket, head, caller);
+    } catch (e) {
+      const error = httpError(e, randomUUID());
+      if (caller === null) this.#failures.add(error.body.code);
+      this.#connections.end(socket, this.#raw(error, caller?.claims.nonce));
+    }
+  }
+}
+
+/** Whether a request without a signed body may go on: the route needs none, or this use of it needs none. */
+function mayLackKey({ id, route }: Match, body: JsonObject): boolean {
+  if (route.approvalKey === null || body['authority'] !== undefined || body['owner'] !== undefined)
+    return true;
+  if (id === 'POST /actions/{id}/decision') return body['decision'] === 'deny';
+  // When a proposal needs a key depends on what it holds, and only its lane knows.
+  if (id === 'POST /proposals/{id}/resolve') return true;
+  return Array.isArray(body['grants']) && body['grants'].length > 0;
+}
+
+/** Whether nobody can get this answer any more. */
+const isGone = (res: ServerResponse): boolean =>
+  res.closed || res.destroyed || res.socket?.destroyed !== false;
+const hasBody = (req: IncomingMessage): boolean =>
+  req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) > 0;
+
+function rawAnswer(e: HttpError, headers: Record<string, string>): string {
+  const text = JSON.stringify(e.body);
+  return [
+    `HTTP/1.1 ${e.status} ${STATUS_CODES[e.status] ?? 'Error'}`,
+    ...['content-type: application/json', 'cache-control: no-store', 'connection: close'],
+    `content-length: ${Buffer.byteLength(text)}`,
+    ...Object.entries(headers).map(([k, v]) => `${k}: ${v}`),
+    '',
+    text,
+  ].join('\r\n');
+}

@@ -153,7 +153,7 @@ aggregates only.
     |---|---|---|
     | Pause | From the phone, from the Mac chat app, then from the menu bar of Xinu Host; restart while paused | No dispatch after 2 seconds; children and Chrome gone; the node's lease ended; still paused after restart; resume asks for an approval key or local authentication |
     | Stop | Hang the daemon in a test build, run `xinu-stop` over the owner's remote login | No process of ours remains; none returns after a restart; the actions that may have taken effect are listed |
-    | Isolate | After stop, remove the host from the private network | Neither the phone nor a Mac client can reach it; the written steps put stop first and say that isolate alone does not stop local runs |
+    | Isolate | After stop, "Isolate" in Xinu Host's menu ends `xinu-link` (SEC-129) | Neither the phone nor a Mac client can reach it; the written steps put stop first and say that isolate alone does not stop local runs |
     | Silence | Test clock past the silence limit, while pushes arrive and the phone syncs in the background | Unattended effects refused, reads and drafts continue; a message, card answer, `seen` report or decision restores them |
     | Restart limit | A daemon that fails at start | It stays down after the fifth start and says so |
 

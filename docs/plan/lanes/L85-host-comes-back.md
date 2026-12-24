@@ -45,7 +45,7 @@ knows about, and the plan says truthfully which sign-ins a restart needs and fro
 
 | Do not add | Owner |
 |---|---|
-| The way from the apps to the daemon | spike E22 and the lanes it names (R-331) |
+| The way from the apps to the daemon | L88 (R-350) |
 | Automatic login, a stored password for the disk or an account, a root service of ours that signs anybody in | nobody (SEC-018, R-332 point 7) |
 | A change of a system setting by our code | nobody: each row names the setting and the owner changes it |
 | The update of our own apps | L86 |

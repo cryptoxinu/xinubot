@@ -1,0 +1,241 @@
+import type { ErrorCode } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
+import { type Breakers, type Hold, profileKey } from './breakers.ts';
+import type { Catalogue } from './catalogue.ts';
+import type { Health } from './health.ts';
+import type { PolicyFilter } from './policy-filter.ts';
+import type { PriceBook } from './prices.ts';
+import type { Profile, Profiles } from './profiles.ts';
+import { isSubscriptionToken } from './secrets.ts';
+import {
+  type Choice,
+  type ContentBlock,
+  type ContextPolicy,
+  EFFORTS,
+  type Effort,
+  type ModelEntry,
+  type ModelRef,
+  type ModelRequest,
+  type SecretSource,
+  type Skipped,
+} from './types.ts';
+
+export interface Target {
+  ref: ModelRef;
+  profile: Profile;
+  entry: ModelEntry;
+  key: string | null;
+}
+/** The level asked for, or the nearest one below that the model has; without one below, its lowest. */
+export function effortFor(has: readonly Effort[], wanted: Effort): Effort | null {
+  const rank = (e: Effort): number => EFFORTS.indexOf(e);
+  const rising = [...has].sort((a, b) => rank(a) - rank(b));
+  return rising.findLast((e) => rank(e) <= rank(wanted)) ?? rising[0] ?? null;
+}
+
+const hasImage = (content: ContentBlock[]): boolean =>
+  content.some((b) => b.type === 'image' || (b.type === 'tool_result' && hasImage(b.content)));
+
+/** What this request needs and the model does not have; null when nothing. */
+function lacking(p: Profile, entry: ModelEntry, req: ModelRequest): string | null {
+  if (!entry.capabilities.includes('images') && req.messages.some((m) => hasImage(m.content)))
+    return `${entry.model} reads no pictures`;
+  const vendorTools = req.tools.flatMap((t) => (t.vendorTool === undefined ? [] : [t.vendorTool]));
+  const speaks = p.wire === 'anthropic' || p.wire === 'openai';
+  return vendorTools.some((v) => !speaks || v.provider !== p.provider)
+    ? 'it does not have a tool of another vendor'
+    : null;
+}
+
+const HELD: Record<Hold['cause'], ['quota' | 'cooling', string]> = {
+  quota: ['quota', 'its credit or its limit is used up'],
+  limit: ['cooling', 'it is at its rate limit'],
+  vendor: ['cooling', 'its vendor is out of capacity'],
+};
+
+interface ChainOptions {
+  profiles: Profiles;
+  breakers: Breakers;
+  prices: PriceBook;
+  catalogue: Catalogue;
+  filter: PolicyFilter;
+  health: Health;
+  secrets: () => SecretSource;
+}
+
+export class Chain {
+  readonly #o: ChainOptions;
+
+  constructor(o: ChainOptions) {
+    this.#o = o;
+  }
+
+  /** The profile's key, or null for a server without one. */
+  async key(p: Profile): Promise<string | null> {
+    if (p.auth === 'none') return null;
+    const key = await this.#o.secrets().get(p.keyName);
+    if (isSubscriptionToken(key, p.wire))
+      throw new XinuError('invalid_argument', `the key of ${p.profile} is a sign-in token, not an API key`);
+    return key;
+  }
+
+  /** What stands in the way of a request to this entry now; without `req`, whatever the request is. Changes nothing. */
+  look(asked: ModelRef, policy: ContextPolicy, req?: ModelRequest): Omit<Target, 'key'> | Skipped {
+    const { profiles, breakers, prices, catalogue, filter } = this.#o;
+    let ref = asked;
+    const skip = (why: Skipped['why'], detail: string, until?: number): Skipped => ({
+      ...{ ref, why, detail },
+      ...(until === undefined ? {} : { until }),
+    });
+    const p = profiles.find(asked);
+    if (p !== null) ref = { provider: asked.provider, model: asked.model, profile: p.profile };
+    const [no] = filter.reasons([asked], policy);
+    if (no !== undefined) return skip('policy', no);
+    if (p === null) {
+      const fault = profiles.read().faults.find((f) => f.profile === asked.profile);
+      return skip('auth', fault?.why ?? 'there is no such profile in use');
+    }
+    if (p.paused) return skip('paused', 'the owner has paused it');
+    if (p.signInLost) return skip('auth', 'it needs a new sign-in');
+    const found = catalogue.lookup(p, ref.model);
+    if (found.state === 'retired') return skip('model', found.detail);
+    if (found.state === 'unknown') return skip('model', `nothing is known about ${ref.model} there`);
+    const { entry } = found;
+    const lacks = req === undefined ? null : lacking(p, entry, req);
+    if (lacks !== null) return skip('unsupported', lacks);
+    const hold = breakers.hold(p);
+    if (hold !== null) return skip(...HELD[hold.cause], hold.until);
+    if (!prices.priced(ref)) return skip('price', `there is no price for ${ref.model}`);
+    return { ref, profile: p, entry };
+  }
+
+  /** Decides about one entry, just before its attempt. Throws only for a key that must never be used. */
+  async target(asked: ModelRef, req: ModelRequest): Promise<Target | Skipped> {
+    const { profiles, catalogue, health } = this.#o;
+    const p = profiles.find(asked);
+    if (p !== null && !p.paused) catalogue.want(p);
+    const seen = this.look(asked, req.policy, req);
+    if ('why' in seen) {
+      if (p === null && asked.profile !== undefined) {
+        const fault = profiles.read().faults.find((f) => f.profile === asked.profile);
+        if (fault !== undefined)
+          health.set(profileKey({ ...asked, profile: fault.profile }), 'misconfigured', fault.why);
+      } else if (p !== null && seen.why === 'model' && catalogue.lookup(p, asked.model).state === 'retired')
+        health.set(`${profileKey(p)}/${asked.model}`, 'retired', seen.detail);
+      else if (seen.why === 'price')
+        health.set(`${asked.provider}/${asked.model}`, 'unpriced', `${seen.detail}, so it is not used.`);
+      return seen;
+    }
+    const { profile, ref } = seen;
+    health.set(`${ref.provider}/${ref.model}`, 'ok', '');
+    try {
+      return { ...seen, key: await this.key(profile) };
+    } catch (e) {
+      if (e instanceof XinuError && e.code === 'invalid_argument') {
+        health.set(profileKey(profile), 'misconfigured', e.message);
+        throw e;
+      }
+      this.signInLost(profile, 'there is no key');
+      return { ref, why: 'auth', detail: 'there is no key for it' };
+    }
+  }
+
+  /** The chain with every profile written out. */
+  choices(chain: readonly ModelRef[], policy: ContextPolicy): Choice[] {
+    const all = this.#o.profiles.read().profiles;
+    return chain.flatMap((c) => {
+      const own = all.filter((p) => c.profile === undefined && p.provider === c.provider);
+      const refs = own.length === 0 ? [c] : own.map((p) => ({ ...c, profile: p.profile }));
+      return refs.map((asked): Choice => {
+        const seen = this.look(asked, policy);
+        return 'why' in seen ? { ref: seen.ref, skipped: seen } : { ref: seen.ref };
+      });
+    });
+  }
+
+  signInLost(p: Profile, why: string): void {
+    this.#o.breakers.trip(p, 'sign_in', 'auth');
+    this.#o.health.set(profileKey(p), 'sign_in_lost', `${p.provider} does not accept this sign-in: ${why}.`);
+  }
+
+  /**
+   * The one error for a chain that gave no answer; `codes` has that of each request that failed. The holds are read as they stand now, so that this answer and the
+   * next one name the same time: that of the entry that is back first.
+   */
+  exhausted(
+    skips: readonly Skipped[],
+    codes: ReadonlyMap<Skipped, ErrorCode>,
+    req: ModelRequest,
+  ): { code: ErrorCode; detail: string; ref?: ModelRef; skipped: Skipped[] } {
+    const { profiles, breakers } = this.#o;
+    const skipped = skips.map((s): Skipped => {
+      if (!['cooling', 'quota', 'failed'].includes(s.why)) return s;
+      const p = profiles.find(s.ref);
+      const hold = p === null ? null : breakers.hold(p);
+      if (hold === null) return { ref: s.ref, why: s.why, detail: s.detail };
+      const [why, own] = HELD[hold.cause];
+      // The time is that of the hold, so its own reason goes with it, whatever this request ended with.
+      return {
+        ref: s.ref,
+        why,
+        detail: s.why === 'failed' ? `${s.detail}, and ${own}` : own,
+        until: hold.until,
+      };
+    });
+    const rest = skipped.filter((s) => s.why !== 'policy');
+    if (rest.length === 0) {
+      const { spaces, dataClass, private: secret } = req.policy;
+      const what = `${dataClass} data${secret ? ', private,' : ''} of ${spaces.join(', ') || 'no known space'}`;
+      const reasons = [...new Set(skipped.map((s) => s.detail))].join('; ') || 'the request names none';
+      return { code: 'provider_not_allowed', detail: `No provider may see ${what}: ${reasons}.`, skipped };
+    }
+    const first = rest
+      .filter((s) => s.until !== undefined)
+      .sort((a, b) => (a.until ?? 0) - (b.until ?? 0))[0];
+    const free = rest.findLast((s) => s.why === 'failed' || (s.why === 'cooling' && s.until === undefined));
+    // A shorter request helps at once, whatever became of the models with room.
+    const small = rest.find((s) => s.why === 'too_long');
+    const chosen =
+      small ?? free ?? first ?? ORDER.flatMap((w) => rest.filter((s) => s.why === w))[0] ?? rest[0];
+    const from = chosen === undefined ? undefined : skips[skipped.indexOf(chosen)];
+    const code =
+      (chosen?.why === 'failed' && from !== undefined ? codes.get(from) : undefined) ??
+      CODES[chosen?.why ?? 'left_out'];
+    const all = skipped.map((s) => {
+      const till = s.until === undefined ? '' : ` until ${new Date(s.until).toISOString()}`;
+      return `${nameOf(s.ref)} ${s.ref.model}: ${s.detail.replace(/\.$/, '')}${till}`;
+    });
+    const back =
+      first?.until === undefined
+        ? ''
+        : ` First back: ${nameOf(first.ref)} at ${new Date(first.until).toISOString()}.`;
+    return {
+      ...{ code, detail: `No model answered. ${all.join('; ')}.${back}`, skipped },
+      ...(chosen === undefined ? {} : { ref: chosen.ref }),
+    };
+  }
+}
+
+const nameOf = (r: ModelRef): string => (r.profile === undefined ? r.provider : `${r.provider}/${r.profile}`);
+const ORDER: readonly Skipped['why'][] = [
+  'quota',
+  'limit',
+  'auth',
+  'paused',
+  'price',
+  'unsupported',
+  'model',
+];
+const CODES: Record<Skipped['why'], ErrorCode> = {
+  ...{ policy: 'provider_not_allowed', paused: 'provider_auth', auth: 'provider_auth' },
+  ...{ cooling: 'provider_capacity', quota: 'provider_quota', limit: 'provider_quota' },
+  // The choice of the part above leaves nothing: neither a policy nor a provider is in the way.
+  left_out: 'conflict',
+  ...{
+    price: 'price_unknown',
+    unsupported: 'unsupported',
+    too_long: 'context_too_long',
+    model: 'provider_error',
+    failed: 'provider_error',
+  },
+};

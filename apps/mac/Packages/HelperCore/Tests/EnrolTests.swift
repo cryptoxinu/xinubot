@@ -20,19 +20,21 @@ private struct EnrolCase {
 
   func params(
     signer: TestDevice? = nil, key: P256.Signing.PrivateKey? = nil, approve: String? = nil,
-    bare: Bool = false, offerId: String = "o1", change: (inout OwnerDevice) -> Void = { _ in },
+    bare: Bool = false, offerId: String = "o1", kind: PairingOffer.Kind = .mac,
+    onHost: Bool = true, change: (inout OwnerDevice) -> Void = { _ in },
     spoil: (inout DeviceEnrolParams) -> Void = { _ in }
   ) throws -> DeviceEnrolParams {
     let signer = signer ?? phone
     let approvePub = bare ? nil : approve ?? mac.approvePub
     var offer = PairingOffer(
-      offerId: offerId, name: "Mac", signPub: mac.signPub, approvePub: approvePub,
-      hostInstalled: true, issuedAt: 1000, expiresAt: 2000, proof: "")
+      offerId: offerId, name: "Mac", kind: kind, signPub: mac.signPub, approvePub: approvePub,
+      hostInstalled: onHost, issuedAt: 1000, expiresAt: 2000, proof: "")
     offer.proof = try signature(offerProofText(offer), mac.sign)
     var body = OwnerDevice(
       expiresAt: 3000, epoch: 7, deviceId: signer.id, nonce: "n", offerId: offerId,
-      offerIssuedAt: 1000, offerExpiresAt: 2000, name: "Mac", deviceKind: .mac,
-      signPub: mac.signPub, approvePub: approvePub, hostInstalled: true)
+      offerIssuedAt: 1000, offerExpiresAt: 2000, name: "Mac",
+      deviceKind: .init(rawValue: kind.rawValue)!, signPub: mac.signPub, approvePub: approvePub,
+      hostInstalled: onHost)
     change(&body)
     let text = try canonicalJson(body)
     var p = DeviceEnrolParams(
@@ -84,10 +86,21 @@ private struct EnrolCase {
       (.approvalMismatch, try c.params(change: { $0.hostInstalled = false })),
       (.approvalMismatch, try c.params(change: { $0.offerExpiresAt = 2001 })),
       (.approvalMismatch, try c.params(change: { $0.deviceId = other })),
+      (.approvalMismatch, try c.params(kind: .phone)),
       (.approvalMismatch, try c.params(spoil: { $0.keyId = stranger.approveId })),
     ]
     for (expected, p) in cases { #expect(c.refused(p) == expected) }
     #expect(c.host.state.now.devices[c.mac.id] == nil)
+  }
+
+  @Test func aPhoneThatAnotherDeviceAddedIsStoredAsAPhone() throws {
+    let c = try EnrolCase()
+    #expect(c.refused(try c.params(kind: .phone, onHost: false)) == nil)
+    #expect(c.host.state.now.devices[c.mac.id]?.kind == "phone")
+    #expect(c.keys[c.mac.approveId]?.state == .active)
+    // It does not become a Mac later.
+    let next = try c.params(approve: TestDevice("5").approvePub, offerId: "o2")
+    #expect(c.refused(next) == .approvalMismatch)
   }
 
   @Test func aNewKeyDoesNotEnrolItself() throws {

@@ -2,24 +2,6 @@ import Foundation
 import XinuProtocol
 import XinuSigning
 
-/// The body that a new device signs to claim a code (L02).
-struct PairingBody: Codable, Sendable, Equatable {
-  struct RePair: Codable, Sendable, Equatable {
-    let deviceId: String
-    let epoch: Int
-  }
-  let v: Int
-  let kind: String
-  let code: String
-  let daemonKeyHash: String
-  let name: String
-  let deviceKind: DeviceKind
-  let signPub: String
-  let approvePub: String?
-  let approveKeyKind: String?
-  let rePair: RePair?
-}
-
 /// How the pairing that the window shows is going.
 public enum PairingStage: Sendable, Equatable {
   /// No code was asked for yet, or it is being made.
@@ -271,7 +253,7 @@ public actor PairingDesk {
     } catch {
       throw HelperFailure(.badSignature, "the signed text is not of the known form")
     }
-    guard body.v == 1, body.kind == "pairing",
+    guard
       verifySignature(p.request.body, p.request.signature, body.signPub)
     else { throw HelperFailure(.badSignature, "the signature does not check") }
     let own = base64url(try secrets.identity().publicKey.x963Representation)
@@ -292,7 +274,7 @@ public actor PairingDesk {
     default: throw HelperFailure(.policyBlocked, "a device of this kind is not paired by a code")
     }
     if let pub = body.approvePub {
-      guard body.approveKeyKind == "enclave" || !wantsEnclave else {
+      guard body.approveKeyKind == .enclave || !wantsEnclave else {
         throw HelperFailure(.policyBlocked, "the approval key is not kept in hardware")
       }
       guard let id = keyId(of: pub), pub != body.signPub else {

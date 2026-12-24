@@ -4,8 +4,8 @@
 |---|---|
 | Phase | 1 |
 | Size | L09a: L. L09b: M |
-| Needs | L09a: E7, L02. L09b: E7, L03, L06, L08, L09a |
-| Unblocks | L09a: L09b, L10, L13b, L17. L09b: L10, L19a, L25a, L35a, L36a |
+| Needs | L09a: E7, L02. L09b: E7, L03, L06, L08, L09a, L88a |
+| Unblocks | L09a: L88a, L09b, L10, L13b, L17. L09b: L10, L19a, L25a, L35a, L36a |
 | Branch | `lane/L09a-phone-chat-and-approvals`; `lane/L09b-phone-inbox-and-push` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -18,14 +18,14 @@ go to `POST /secrets/{name}`: they go to `POST /secrets/stage/{stageId}/{field}`
 
 ## Goal
 The owner pairs the iPhone, chats with a bot, watches it work, and approves or denies an action with Face ID from
-anywhere on the private network. A dropped connection loses and doubles nothing, and bot text cannot pass for an
+anywhere, with no other app installed (R-350). A dropped connection loses and doubles nothing, and bot text cannot pass for an
 approval. Every later surface, on either platform, is added on the card framework built here without changing it.
 
 ## Slices
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
 | L09a, chat and approvals | 1 | E7, L02 | 1 to 29 | "Files", L09a | rows marked a | rows marked a |
-| L09b, "Set up", inbox, push and delivery | 1 | E7, L03, L06, L08, L09a | 30 to 50 | "Files", L09b | rows marked b | rows marked b |
+| L09b, "Set up", inbox, push and delivery | 1 | E7, L03, L06, L08, L09a, L88a | 30 to 50 | "Files", L09b | rows marked b | rows marked b |
 
 ## Read first
 - `08-rulings.md`: L09a R-010, R-011, R-016, R-017, R-042 to R-044, R-080 to R-082, R-102, R-106 to R-109, R-111, R-112,
@@ -160,14 +160,14 @@ and can answer 410, 403, 429 and 5xx.
 ### L09a
 | # | Rule |
 |---|---|
-| 1 | **Pairing and link.** The app scans the QR code, makes both signing keys and claims the code only if the daemon's key matches its hash. It shows six digits with "They match" and "No", sends that answer to `POST /pair/complete` and polls `GET /pair/status`, which answers `pairing_pending` until the match is confirmed at the Mac too. No key is active before both answers (R-111). A "No", or any failure, removes the new keys. A code from a link, a picture or the clipboard is refused. |
+| 1 | **Pairing and link.** The app scans the QR code, makes both signing keys and its link key (`linkPub`, R-352) and claims the code only if the daemon's key matches its hash. It shows six digits with "They match" and "No", sends that answer to `POST /pair/complete` and polls `GET /pair/status`, which answers `pairing_pending` until the match is confirmed at the Mac too. No key is active before both answers (R-111). A "No", or any failure, removes the new keys. A code from a link, a picture or the clipboard is refused. |
 | 2 | On each new connection the app calls `POST /hello` and checks the answer against the pinned key before it sends anything else. It checks the signature on every later answer. A mismatch gives `notVerified`: nothing is sent, the outbox is kept, and no "trust anyway" exists. |
 | 3 | Requests are signed at the moment of sending, with a fresh time and nonce, also from the outbox. A clock error shows the difference and does not loop. |
 | 4 | The stream follows L02: challenge, signed first frame, gap, live events. An event is applied once, in `seq` order, in one transaction with the cursor. A hole in `seq` closes the stream and syncs. `message.delta` changes only the view. An unknown event type is stored and skipped. |
 | 5 | `snapshot_required` drops the mirror, calls `GET /snapshot?ledger=<n>` with the last ledger line it holds, and reads on from its `seq`. Each entry of `missed[]` is first handled as rule 6 handles the live event, deleted notifications and the stored proof included, in the transaction that writes the snapshot and moves both cursors (R-133). `outbox`, `ledger`, `composer` and the audit head otherwise stay. If the epoch changed, a queued decision becomes `expired` and is never sent again; every other queued item becomes `held`, is shown, and goes only when the owner taps it. Owner state answered `stale_epoch` is read again before it is put. |
 | 6 | `purge.applied` deletes the content of its `refs` and `seqs` from the mirror, composer, outbox, caches and delivered notifications, and stores the tombstone id, the `refs` and the `proof` in `ledger`, in one transaction; a revoked device or key in `device.changed` is kept the same way. When a route answers `conflict` after a restore, the app first calls `POST /sync/ledger` with its entries, an empty list included, and reads and sends nothing else before the answer. An entry answered as `open` is listed under Health as "could not be checked", with "Purge it now" where the id still exists. |
 | 7 | While open the app reconnects with L02's delays and sends `presence` (contracts section 3). In the background it closes the stream. On opening it syncs first, owner state included (`GET /state`). **Owner state** goes through `OwnerStateStore` alone: `PUT /state/{key}` with `baseRev`, the newest value only, never the outbox; `state.changed` applies when its `rev` is higher. A read mark is put when a thread's end was on an unlocked screen for one second and never moves back. The roster draws `roster` and offers Pin and Hide; on `conflict` it redraws and says so. |
-| 8 | The app tells the link states apart, each with its sentence from `04-security.md`, section 5.2. `offNetwork` is a banner, "This phone is not connected to your private network", with a button that opens that network's app. Without a live link nothing is shown as running, and the time of the last contact is visible. |
+| 8 | The app tells the link states apart, each with its sentence from `04-security.md`, section 5.2. They come from `Transport`: "This phone is offline", "Your Mac cannot be reached from here", "Your Mac has been quiet since [time]" (R-359, point 5). They are a banner, and no button opens another app. Without a live link nothing is shown as running, and the time of the last contact is visible. |
 | 9 | **Outbox and composer.** A sent message appears at once as "Waiting to send" and becomes "Sent" only on the daemon's answer. Every try uses the same `clientOpId`. The list survives a restart. An item over its age becomes `expired`, with "Send again" and "Delete". |
 | 10 | A signed decision waits in the outbox, labelled "Your answer is waiting to be sent". It is never signed again. If its approval expires first it is not sent, and the card says that nothing was done. |
 | 11 | The composer always uses `POST /threads/{id}/messages`; the daemon adds the message to an active run. Typed text has `inputKind: typed`. Pasted and quoted spans are `ranges` of kind `pasted` and `quoted`; a photo or file is `attached`. A file over 50 MB is refused before upload: "Too large for Xinu Bot (50 MB). Share a link instead." The owner stops the active run with the button (`POST /runs/{id}/cancel`) or with a message that is only a stop word, which the daemon handles and the app shows in the same way. After a run has gone on for one minute the composer offers "Ask in a new thread" with the same bot. Unsent text lives in `composer` and is put as `unsent:<threadId>` a second after typing stops; on `conflict` the app keeps its own and offers the other. A sent message carries `composerRev`: only that revision is cleared, and text typed since stays (R-112). |
@@ -264,7 +264,7 @@ differ.
 | a | `SpoofUITests` | UI | Bot text, table, draft and question that copy the sheet stay visibly different; no Approve appears (ST-15) |
 | a | `ReconnectUITests` | UI | E7's disconnect test on the scripted server: 200 cuts, nothing lost or doubled |
 | a | `ApprovalOffline`, `ImpostorHost`, `ReplayRefused` | UI | Approve, cut the link, deliver twice: one accepted answer; a server with another key gets no private byte (ST-05); every try has a fresh nonce (ST-06) |
-| a | `DraftPrepare`, `ComposerUITests` | UI | Rule 24 against scripted answers, `conflict` and an altered `ActionContent` included; each draft flag is one line. Text typed after Send stays; a stop word stops; a 51 MB file uploads nothing; "Ask in a new thread" after one minute; the banner and its button when the private network is off |
+| a | `DraftPrepare`, `ComposerUITests` | UI | Rule 24 against scripted answers, `conflict` and an altered `ActionContent` included; each draft flag is one line. Text typed after Send stays; a stop word stops; a 51 MB file uploads nothing; "Ask in a new thread" after one minute; the banner for each link state of rule 8 |
 | a | `WipeTests`, `LockTests`, `NoRemoteLoad` | UI | Rules 26 to 29; signed and unsigned revocation (ST-02); image and link tricks cause no request |
 | b | `InboxAfterReconnect` | UI | Changes made while offline are right within 2 seconds, with push off |
 | b | `UsageAndLimits`, `PauseResume` | UI | Rules 31 to 33 and 50; the pace, credit and overrun lines; a limit or resume without the approval key changes nothing (ST-55, phone side) |

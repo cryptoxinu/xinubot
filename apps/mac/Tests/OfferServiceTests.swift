@@ -12,7 +12,8 @@ import XinuProtocol
   /// True for every program, as a test build has no team.
   static let anyone = #"identifier "a" or !identifier "a""#
   let offer = PairingOffer(
-    offerId: "o", name: "This Mac", signPub: "k", hostInstalled: true, issuedAt: 1, expiresAt: 2,
+    offerId: "o", name: "This Mac", kind: .mac, signPub: "k", hostInstalled: true, issuedAt: 1,
+    expiresAt: 2,
     proof: "p")
 
   final class Seen: Sendable {

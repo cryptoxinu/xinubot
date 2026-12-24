@@ -8,12 +8,13 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { RUNTIME_OPTIONS, checkRuntime } from '../../src/runtime-check.ts';
 import { startDaemon } from '../support/daemon-process.ts';
+import { freePort } from '../support/program.ts';
 import { codeIs, fake, tempRoot } from '../support/temp-store.ts';
 
 const MAIN = join(import.meta.dirname, '..', '..', 'src', 'main.ts');
 const USES_KEY = join(import.meta.dirname, '..', 'support', 'uses-provider-key.ts');
 const started = async (t: TestContext) => {
-  const d = startDaemon(t, { data: tempRoot(t) });
+  const d = await startDaemon(t, { data: tempRoot(t) });
   await d.logged('module.ready');
   return d;
 };
@@ -32,7 +33,7 @@ void test('the started daemon uses the channel, and an orderly end is code 0', a
 void test('after a Stop the daemon comes back paused, once', async (t) => {
   const data = tempRoot(t);
   const run = async (): Promise<boolean> => {
-    const d = startDaemon(t, { data });
+    const d = await startDaemon(t, { data });
     await d.logged('module.ready');
     const { paused } = await d.helper.call('daemon.status', {});
     await d.helper.call('daemon.shutdown', {});
@@ -52,8 +53,9 @@ void test('a daemon whose helper is gone ends too', async (t) => {
   assert.deepEqual(await d.ended, { code: 1, signal: null });
 });
 
-void test('without the channel nothing starts, and the step is named', (t) => {
-  const run = spawnSync(process.execPath, [MAIN, '--data', tempRoot(t)], { encoding: 'utf8' });
+void test('without the channel nothing starts, and the step is named', async (t) => {
+  const args = [MAIN, '--data', tempRoot(t), '--port', String(await freePort())];
+  const run = spawnSync(process.execPath, args, { encoding: 'utf8' });
   assert.equal(run.status, 1);
   assert.match(run.stderr, /stopped at the step helper\. only Xinu Host starts this program/);
 });
@@ -68,7 +70,7 @@ void test('neither the identity key nor a provider key that was used is in a lin
   await once(server, 'listening');
   t.after(() => server.close());
   const { port } = server.address() as AddressInfo;
-  const d = startDaemon(t, {
+  const d = await startDaemon(t, {
     ...{ data: tempRoot(t), main: USES_KEY, env: { TEST_PORT: String(port) } },
     helper: { fixtures: {}, secrets: { 'provider.example': key } },
   });

@@ -128,8 +128,8 @@ struct PairingCase {
         }
       }
       async let answer = lateCode { try await c.confirm() }
-      // The question also looks each second whether the Mac was locked.
-      await until { clock.sleepers == (atHost ? 3 : 2) }
+      // Its patience, the silent side, and the look each second whether the Mac was locked.
+      await until { clock.sleepers == 3 }
       clock.advance(120)
       #expect(await answer == .timeout)
       #expect(c.isEmpty)
@@ -466,8 +466,8 @@ private struct OfferCase {
     let app = app ?? self.app
     let now = host.clock.millis()
     var offer = PairingOffer(
-      offerId: UUID().uuidString, name: "This Mac", signPub: app.signPub, hostInstalled: true,
-      issuedAt: now, expiresAt: now + 120_000, proof: "")
+      offerId: UUID().uuidString, name: "This Mac", kind: .mac, signPub: app.signPub,
+      hostInstalled: true, issuedAt: now, expiresAt: now + 120_000, proof: "")
     change(&offer)
     offer.proof = try signature(offerProofText(offer), app.sign)
     return offer
@@ -496,6 +496,19 @@ private struct OfferCase {
     #expect(c.questions == 1)
   }
 
+  @Test func aPairedMacMayOfferAgainAndARevokedOneMayNot() async throws {
+    let c = try OfferCase()
+    for name in ["This Mac", "The Same Mac"] {
+      #expect(await c.take(try c.offer { $0.name = name }) != .refused)
+      #expect(c.host.state.now.devices[c.app.id]?.name == name)
+    }
+    // The daemon names its id for another key.
+    #expect(await c.take(try c.offer(of: TestDevice("6"))) == .refused)
+    try c.host.service.enrolment.deviceRevoked(c.app.id, keyIds: [])
+    #expect(await c.take(try c.offer()) == .refused)
+    #expect(c.questions == 2)
+  }
+
   @Test func aWrongOfferOpensNoWindow() async throws {
     let c = try OfferCase()
     let now = c.host.clock.millis()
@@ -504,6 +517,7 @@ private struct OfferCase {
     let offers = [
       forged,
       try c.offer { $0.approvePub = c.app.approvePub },
+      try c.offer { $0.kind = .phone },
       try c.offer {
         $0.issuedAt = now - 121_000
         $0.expiresAt = now + 1

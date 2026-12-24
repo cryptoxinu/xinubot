@@ -21,6 +21,9 @@ public struct Enrolment: Sendable {
       guard body.deviceId == signer.deviceId, Self.same(body, p.offer) else {
         throw Self.mismatch("the signed text is not of this offer")
       }
+      guard p.offer.kind == .mac || !p.offer.hostInstalled else {
+        throw Self.mismatch("no phone runs Xinu Host")
+      }
       guard let proof = try? offerProofText(p.offer),
         verifySignature(proof, p.offer.proof, p.offer.signPub)
       else { throw HelperFailure(.badSignature, "the offer does not prove its key") }
@@ -31,12 +34,15 @@ public struct Enrolment: Sendable {
       guard !revoked, state.keys[p.keyId] == nil,
         !state.devices.values.contains(where: { $0.revoked && $0.signPub == p.offer.signPub })
       else { throw Self.revoked }
-      if let known = state.devices[p.deviceId], known.signPub != p.offer.signPub {
-        throw Self.mismatch("the device id belongs to another key")
+      if let known = state.devices[p.deviceId],
+        known.signPub != p.offer.signPub || known.kind != p.offer.kind.rawValue
+      {
+        throw Self.mismatch("the device id belongs to another key or kind")
       }
       let bare = p.offer.approvePub == nil
       state.devices[p.deviceId] = .init(
-        name: p.offer.name, kind: "mac", signPub: p.offer.signPub, enrolment: bare ? digest : nil)
+        name: p.offer.name, kind: p.offer.kind.rawValue, signPub: p.offer.signPub,
+        enrolment: bare ? digest : nil)
       guard let pub = p.offer.approvePub else { return }
       let replaces = state.activeKey(of: p.deviceId) != nil
       state.keys[p.keyId] = .init(
@@ -139,7 +145,7 @@ public struct Enrolment: Sendable {
   private static func same(_ body: OwnerDevice, _ offer: PairingOffer) -> Bool {
     body.offerId == offer.offerId && body.offerIssuedAt == offer.issuedAt
       && body.offerExpiresAt == offer.expiresAt && body.name == offer.name
-      && body.deviceKind.rawValue == offer.kind && body.signPub == offer.signPub
+      && body.deviceKind.rawValue == offer.kind.rawValue && body.signPub == offer.signPub
       && body.approvePub == offer.approvePub && body.hostInstalled == offer.hostInstalled
   }
 }

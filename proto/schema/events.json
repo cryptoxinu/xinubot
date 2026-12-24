@@ -251,6 +251,16 @@
         "proof": { "$ref": "signing.json#/$defs/Proof" }
       }
     },
+    "DeviceEnrolled": {
+      "description": "To every device but the new one. signedBy: the approval key that let it in; absent when it was let in at Xinu Host.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device"],
+      "properties": {
+        "device": { "$ref": "entities.json#/$defs/DeviceRecord" },
+        "signedBy": { "type": "string" }
+      }
+    },
     "ConnectionChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -288,7 +298,13 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["by"],
-      "properties": { "by": { "type": "string" } }
+      "properties": {
+        "by": { "type": "string" },
+        "nextExpectedAt": {
+          "description": "Of a pause before a planned stop: when the Mac is expected back (R-332).",
+          "$ref": "common.json#/$defs/Millis"
+        }
+      }
     },
     "Withheld": {
       "description": "What a device gets in place of an event of a thread that is private to another device (R-127).",
@@ -327,6 +343,7 @@
     "lease.changed": { "payload": { "$ref": "#/$defs/LeaseChanged" } },
     "health.changed": { "payload": { "$ref": "#/$defs/HealthChanged" } },
     "device.changed": { "payload": { "$ref": "#/$defs/DeviceChanged" } },
+    "device.enrolled": { "payload": { "$ref": "#/$defs/DeviceEnrolled" } },
     "connection.changed": { "payload": { "$ref": "#/$defs/ConnectionChanged" } },
     "automation.changed": { "payload": { "$ref": "#/$defs/AutomationChanged" } },
     "record.changed": { "payload": { "$ref": "#/$defs/RecordChanged" } },

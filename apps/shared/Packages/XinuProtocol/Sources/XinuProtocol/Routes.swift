@@ -59,21 +59,53 @@ public struct PairStatus: Codable, Sendable, Equatable {
   }
 }
 
+/// Its form never changes, so that sides of any age can read it (R-334).
 public struct HelloRequest: Codable, Sendable, Equatable {
   public var nonce: String
+  public var `protocol`: ProtocolRange
 
-  public init(nonce: String) {
+  public init(nonce: String, `protocol`: ProtocolRange) {
     self.nonce = nonce
+    self.`protocol` = `protocol`
   }
 }
 
+/// refused: the ranges share no version. Deny, pause and stop still work on this connection.
 public struct HelloAnswer: Codable, Sendable, Equatable {
   public var daemonPub: String
+  public var `protocol`: ProtocolRange
+  public var refused: Refused?
   public var signature: String
 
-  public init(daemonPub: String, signature: String) {
+  public init(daemonPub: String, `protocol`: ProtocolRange, refused: Refused? = nil, signature: String) {
     self.daemonPub = daemonPub
+    self.`protocol` = `protocol`
+    self.refused = refused
     self.signature = signature
+  }
+
+  public enum Refused: OpenEnum {
+    case clientTooOld
+    case daemonTooOld
+    case unknown(String)
+
+    public static let known: [Self] = [.clientTooOld, .daemonTooOld]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "client_too_old": self = .clientTooOld
+      case "daemon_too_old": self = .daemonTooOld
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .clientTooOld: "client_too_old"
+      case .daemonTooOld: "daemon_too_old"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -125,9 +157,11 @@ public struct MissedEntry: Codable, Sendable, Equatable {
 
 public struct SnapshotQuery: Codable, Sendable, Equatable {
   public var ledger: Int?
+  public var part: String?
 
-  public init(ledger: Int? = nil) {
+  public init(ledger: Int? = nil, part: String? = nil) {
     self.ledger = ledger
+    self.part = part
   }
 }
 
@@ -144,8 +178,9 @@ public struct Snapshot: Codable, Sendable, Equatable {
   public var inbox: InboxChanged
   public var cards: [CardRecord]
   public var state: [OwnerStateEntry]
+  public var next: Nullable<String>
 
-  public init(epoch: Int, seq: Int, stateSeq: Int, ledgerN: Int, missed: [MissedEntry], nextExpectedAt: Nullable<Millis>, threads: [ThreadRecord], messages: [MessageRecord], bots: [BotRecord], inbox: InboxChanged, cards: [CardRecord], state: [OwnerStateEntry]) {
+  public init(epoch: Int, seq: Int, stateSeq: Int, ledgerN: Int, missed: [MissedEntry], nextExpectedAt: Nullable<Millis>, threads: [ThreadRecord], messages: [MessageRecord], bots: [BotRecord], inbox: InboxChanged, cards: [CardRecord], state: [OwnerStateEntry], next: Nullable<String>) {
     self.epoch = epoch
     self.seq = seq
     self.stateSeq = stateSeq
@@ -158,6 +193,7 @@ public struct Snapshot: Codable, Sendable, Equatable {
     self.inbox = inbox
     self.cards = cards
     self.state = state
+    self.next = next
   }
 }
 
@@ -216,10 +252,12 @@ public struct StateQuery: Codable, Sendable, Equatable {
 public struct StatePage: Codable, Sendable, Equatable {
   public var stateSeq: Int
   public var entries: [OwnerStateEntry]
+  public var more: Bool
 
-  public init(stateSeq: Int, entries: [OwnerStateEntry]) {
+  public init(stateSeq: Int, entries: [OwnerStateEntry], more: Bool) {
     self.stateSeq = stateSeq
     self.entries = entries
+    self.more = more
   }
 }
 
@@ -325,14 +363,17 @@ public struct StreamChallenge: Codable, Sendable, Equatable {
   }
 }
 
+/// The first frame of every socket. Its form never changes, as that of HelloRequest.
 public struct StreamHello: Codable, Sendable, Equatable {
   public var epoch: Int
   public var after: Int
+  public var `protocol`: ProtocolRange
   public var signature: String
 
-  public init(epoch: Int, after: Int, signature: String) {
+  public init(epoch: Int, after: Int, `protocol`: ProtocolRange, signature: String) {
     self.epoch = epoch
     self.after = after
+    self.`protocol` = `protocol`
     self.signature = signature
   }
 }
@@ -1108,7 +1149,18 @@ public struct PolicyPendingAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// authority is of kind policy or folder; grants hold the signed bodies of grants.
+/// lines holds keys of the lines of an edited file; without it the whole change is declined.
+public struct PolicyDeclineRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var lines: [String]?
+
+  public init(clientOpId: ClientOpId, lines: [String]? = nil) {
+    self.clientOpId = clientOpId
+    self.lines = lines
+  }
+}
+
+/// authority is of kind policy or folder; grants hold the signed bodies of a sheet, or beside authority those of an edited grants file.
 public struct PolicyConfirmRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var authority: OwnerSigned?
@@ -2259,14 +2311,16 @@ public struct ReauthRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// spaces is a list with commas, one space at least.
+/// spaces is a list with commas, one space at least. Without a profile it speaks of the first in use.
 public struct ModelsQuery: Codable, Sendable, Equatable {
   public var provider: Slug
   public var spaces: String
+  public var profile: AccountId?
 
-  public init(provider: Slug, spaces: String) {
+  public init(provider: Slug, spaces: String, profile: AccountId? = nil) {
     self.provider = provider
     self.spaces = spaces
+    self.profile = profile
   }
 }
 
@@ -2277,14 +2331,52 @@ public struct ModelInfo: Codable, Sendable, Equatable {
   public var maxOutputTokens: Int
   public var capabilities: [String]
   public var priced: Bool
+  public var efforts: [Efforts]?
 
-  public init(provider: String, model: String, contextTokens: Int, maxOutputTokens: Int, capabilities: [String], priced: Bool) {
+  public init(provider: String, model: String, contextTokens: Int, maxOutputTokens: Int, capabilities: [String], priced: Bool, efforts: [Efforts]? = nil) {
     self.provider = provider
     self.model = model
     self.contextTokens = contextTokens
     self.maxOutputTokens = maxOutputTokens
     self.capabilities = capabilities
     self.priced = priced
+    self.efforts = efforts
+  }
+
+  public enum Efforts: OpenEnum {
+    case minimal
+    case low
+    case medium
+    case high
+    case xhigh
+    case max
+    case unknown(String)
+
+    public static let known: [Self] = [.minimal, .low, .medium, .high, .xhigh, .max]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "minimal": self = .minimal
+      case "low": self = .low
+      case "medium": self = .medium
+      case "high": self = .high
+      case "xhigh": self = .xhigh
+      case "max": self = .max
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .minimal: "minimal"
+      case .low: "low"
+      case .medium: "medium"
+      case .high: "high"
+      case .xhigh: "xhigh"
+      case .max: "max"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -2520,6 +2612,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/proposals/{id}/resolve", auth: .device, approvalKey: ["proposal"], mutation: true, transient: false),
     Route(method: "GET", path: "/policy", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/policy/pending", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/policy/pending/{id}/decline", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/policy/confirm", auth: .device, approvalKey: ["policy", "grant", "folder"], mutation: true, transient: false),
     Route(method: "GET", path: "/memory/search", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/memory/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),
@@ -2560,7 +2653,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/blobs", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
-    Route(method: "WS", path: "/live/{leaseId}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "WS", path: "/computer/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/secrets/{name}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/devices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),

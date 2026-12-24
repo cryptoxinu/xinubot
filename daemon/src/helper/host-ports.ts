@@ -1,23 +1,17 @@
-import { existsSync, rmSync } from 'node:fs';
 import type { HealthComponent, HealthResult, Json } from '@xinu/proto';
+import { keyIdOf } from '@xinu/proto/keys';
+import type { HostProbe } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import type { HealthParts, HostStatus, IdentityKey, PairingHost, SecretCarrier } from '../gateway/ports.ts';
 import type { DaemonModule, Host } from '../host.ts';
+import type { SecretSource } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Logger } from '../log.ts';
-import type { DataDir } from '../store/datadir.ts';
+import type { TrustChange } from '../policy/types.ts';
 import type { Health } from '../works.ts';
 import { HelperClient } from './client.ts';
 import { DateList, raiseNotices } from './dates.ts';
-import { identityFrom, keyIdOf } from './identity.ts';
-import type {
-  HealthParts,
-  HostProbe,
-  HostStatus,
-  IdentityKey,
-  PairingHost,
-  SecretCarrier,
-  SecretSource,
-} from './ports.ts';
+import { identityFrom } from './identity.ts';
 import type { HelperTransport } from './transport.ts';
 
 const LOCKED_RETRY_MS = 5000;
@@ -80,10 +74,8 @@ const pairingHost = (client: HelperClient, host: Host): PairingHost => ({
     // Without an approval key the id names the signing key; the helper stores no key then.
     const id = keyId ?? keyIdOf(offer.signPub);
     try {
-      const { stored } = await client.call('system.device_enrol', { deviceId, keyId: id, owner, offer });
-      if (stored && keyId !== undefined)
-        host.optional('trustFeed')?.enrolled({ keyId, deviceId, owner, offer });
-      return stored;
+      // The gateway writes the proof with the row of the key, and the trust feed passes it on from there.
+      return (await client.call('system.device_enrol', { deviceId, keyId: id, owner, offer })).stored;
     } catch (e) {
       return refused(host, e, 'enrol.refused', deviceId);
     }
@@ -91,10 +83,43 @@ const pairingHost = (client: HelperClient, host: Host): PairingHost => ({
   async forget(deviceId, keyIds) {
     await client.call('system.device_revoked', { deviceId, keyIds });
   },
-  async retire(keyId, activates) {
-    await client.call('system.key_retired', { keyId, ...(activates === undefined ? {} : { activates }) });
-  },
+  retire: (keyId, activates) => retire(client, keyId, activates),
 });
+
+/** The old key ends in any case, also where Xinu Host does not know the one that takes its place. */
+async function retire(client: HelperClient, keyId: string, activates?: string): Promise<void> {
+  try {
+    await client.call('system.key_retired', { keyId, ...(activates === undefined ? {} : { activates }) });
+  } catch (e) {
+    if (activates === undefined || codeOf(e) !== 'approval_mismatch') throw e;
+    await client.call('system.key_retired', { keyId });
+  }
+}
+
+/** Xinu Host checked it and will not take it, however often it is said. */
+const REFUSED: ReadonlySet<string | null> = new Set([
+  ...['approval_mismatch', 'bad_signature', 'device_revoked', 'stale_epoch'],
+]);
+
+/** What the trust feed tells Xinu Host. A refused enrolment is an answer; without one the feed says it all again. */
+const hostTrust =
+  (client: HelperClient, log: () => Logger) =>
+  async (c: TrustChange): Promise<void> => {
+    if (c.kind === 'key_retired') return retire(client, c.keyId, c.activates);
+    if (c.kind === 'device_revoked') {
+      await client.call('system.device_revoked', { deviceId: c.deviceId, keyIds: c.keyIds });
+    } else if (c.kind === 'grant_revoked') {
+      await client.call('system.grant_revoked', { grantId: c.grantId });
+    } else {
+      const { deviceId, keyId, owner, offer } = c;
+      try {
+        await client.call('system.device_enrol', { deviceId, keyId, owner, offer });
+      } catch (e) {
+        if (!REFUSED.has(codeOf(e))) throw e;
+        log().error('trust.refused', e, { deviceId });
+      }
+    }
+  };
 
 /** The switches that are on and the protections of the Mac, under the names that the health window uses. */
 function hostComponents(health: HealthResult | null): HealthComponent[] {
@@ -125,7 +150,6 @@ function carried(name: string, value: string): Json {
 export function helperModule(o: {
   link: () => HelperLink;
   shutdown: () => void;
-  dir: Pick<DataDir, 'startPaused'>;
   /** Every part of the daemon and how it is, for the health window of Xinu Host. */
   parts: () => Health[];
 }): DaemonModule {
@@ -182,6 +206,10 @@ export function helperModule(o: {
       h.provide('helper', client);
       h.provide('identity', identity);
       h.provide('pairingHost', pairingHost(client, h));
+      h.provide(
+        'hostTrust',
+        hostTrust(client, () => h.log),
+      );
       h.provide('secretCarrier', secretCarrier);
       h.provide('secretSource', secretSource);
       h.provide('hostProbe', hostProbe);
@@ -190,29 +218,28 @@ export function helperModule(o: {
       h.provide('healthParts', healthParts);
       answer(h, client, { port: () => port, shutdown: o.shutdown, parts: o.parts });
     },
-    reconcile(h) {
-      startPaused(h, o.dir.startPaused);
-      // Every part is wired, and a pause that was marked is in the store.
-      o.link().client.serve();
-      return Promise.resolve();
-    },
-    async work(h) {
+    work(h) {
       dates.close();
       const { client } = o.link();
+      // Every part has been reconciled, so what the owner does at the Mac finds the state as it is.
+      client.serve();
       const look = async (): Promise<void> => {
         await refresh(client).catch((e: unknown) => h.log.error('helper.health', e));
+        if (stopped) return;
         const raised = raiseNotices({ store: h.store, dates, now: h.clock.now() });
         if (raised > 0) h.log.info('dates.noticed', { raised });
       };
+      const begin = (): void => void look().catch((e: unknown) => h.log.error('dates.failed', e));
       const again = (): void => {
         daily?.cancel();
         daily = h.clock.setTimer(DAY_MS, () => {
           again();
-          look().catch((e: unknown) => h.log.error('dates.failed', e));
+          begin();
         });
       };
       again();
-      await look();
+      // Nobody waits for it: the parts after this one begin at once, however slow the Mac is.
+      begin();
       // Apart from the dates: what another device sees of the Mac. Without an answer it reads "unknown".
       const follow = (): void => {
         if (stopped) return;
@@ -223,6 +250,7 @@ export function helperModule(o: {
         });
       };
       follow();
+      return Promise.resolve();
     },
     stop() {
       stopped = true;
@@ -231,14 +259,6 @@ export function helperModule(o: {
       return Promise.resolve();
     },
   };
-}
-
-/** After a Stop the daemon comes back paused: before any part begins, and also when it falls in between. */
-function startPaused(h: Host, mark: string): void {
-  if (!existsSync(mark)) return;
-  h.store.tx((t) => t.prepare("UPDATE meta SET value = '1' WHERE key = 'paused'").run([]));
-  rmSync(mark);
-  h.log.info('start.paused');
 }
 
 /** The calls that Xinu Host makes for what the owner does at the Mac. None carries content of a thread or card. */

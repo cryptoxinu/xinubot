@@ -310,7 +310,7 @@ All: apps/ios/UITests/, one file a screen, on L09a's scripted server; one line e
 | Host reachable by | App state | Passes when |
 |---|---|---|
 | Wi-Fi, then mobile data | foreground, background, force-quit, locked, Low Power Mode, Focus | the alert is delivered unless the system holds it, and its delay is recorded, not gated; a tap opens the exact card after Face ID; no duplicate |
-| No private network; host quiet past the expected time (test clock) | locked; background | opening shows "not connected to your private network" with a button that opens its app; one local notice, removed on next contact |
+| No network; host quiet past the expected time (test clock) | locked; background | opening shows "This phone is offline" or "Your Mac has been quiet since [time]" (R-359); one local notice, removed on next contact |
 
 ## Security requirements
 | Id | Slice | How |

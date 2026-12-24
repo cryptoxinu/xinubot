@@ -1,0 +1,127 @@
+import type { Engine } from './engine.ts';
+import { sayLowDisk } from './disk.ts';
+import { expireDue } from './expiry.ts';
+import { runsWhere } from './rows.ts';
+import type { Run } from './types.ts';
+
+/** Runs at work at the same time. An engineering value, not a setting. */
+const PLACES = 4;
+const RETRY_MS = 5000;
+
+/**
+ * Decides what goes on now. One pass reads the rows and does whatever is due; nothing is remembered between two, so a
+ * lost call, a crash or a full disk loses nothing. It runs after a commit, a call or a timer, and never by itself.
+ */
+export class Queue {
+  readonly #e: Engine;
+  #open = false;
+  #passing = false;
+  #again = false;
+  /** Something waits only for room or for a quieter host. */
+  #blocked = false;
+  readonly #recovered = new Map<string, Run>();
+
+  constructor(e: Engine) {
+    this.#e = e;
+  }
+
+  /** Runs that a start found at work. They go on first, each under its new generation. */
+  recovered(run: Run): void {
+    this.#recovered.set(run.id, run);
+  }
+  forget(runId: string): void {
+    this.#recovered.delete(runId);
+    this.#e.admission.forget(runId);
+  }
+
+  begin(): void {
+    this.#open = true;
+    this.pulse();
+  }
+  close(): void {
+    this.#open = false;
+  }
+
+  pulse(): void {
+    if (!this.#open) return;
+    if (this.#passing) {
+      this.#again = true;
+      return;
+    }
+    this.#passing = true;
+    queueMicrotask(() => {
+      this.#pass()
+        .catch((error: unknown) => {
+          this.#e.log.error('engine.pass', error);
+          this.#e.wakes.set('retry', this.#e.clock.now() + RETRY_MS, () => this.pulse());
+        })
+        .finally(() => {
+          this.#passing = false;
+          if (this.#again) {
+            this.#again = false;
+            this.pulse();
+          }
+        });
+    });
+  }
+
+  roomChecked(): void {
+    if (this.#blocked) this.pulse();
+  }
+
+  async #pass(): Promise<void> {
+    const e = this.#e;
+    expireDue(e);
+    if (e.barrier) return;
+    e.ownerDispatch.pass();
+    e.lookups.pass();
+    for (const run of this.#recovered.values()) {
+      this.#recovered.delete(run.id);
+      e.workers.startRecovered(run, e.host.room !== 'enough');
+    }
+    this.#resumeWaiting();
+    await this.#startQueued();
+  }
+
+  get #free(): boolean {
+    return this.#e.workers.size < PLACES;
+  }
+
+  #resumeWaiting(): void {
+    const e = this.#e;
+    const waiting = e.store.readTx((r) => runsWhere(r, "state = 'needs_owner'"));
+    let next: number | null = null;
+    for (const run of waiting) {
+      if (this.#free && e.workers.resume(run.id, e.host.room !== 'enough')) continue;
+      const until = run.waitUntil;
+      if (until !== undefined && until > e.clock.now()) next = Math.min(next ?? Infinity, until);
+    }
+    e.wakes.set('waits', next, () => this.pulse());
+  }
+
+  async #startQueued(): Promise<void> {
+    const e = this.#e;
+    this.#blocked = false;
+    const queued = (): Run[] =>
+      e.store.readTx((r) =>
+        runsWhere(
+          r,
+          `state = 'queued' AND thread_id NOT IN (SELECT thread_id FROM runs WHERE state IN ('running', 'needs_owner'))`,
+        ),
+      );
+    if (!this.#free || queued().length === 0) return;
+    await e.host.read();
+    // Read again: it may have been cancelled or paused meanwhile.
+    const runs = queued().sort((a, b) => Number(b.source === 'owner') - Number(a.source === 'owner'));
+    for (const run of runs) {
+      if (!this.#free || e.barrier) return;
+      if (!e.admission.mayStart(run)) {
+        this.#blocked = true;
+        continue;
+      }
+      const lowDisk = e.host.room !== 'enough';
+      if (e.workers.take(run.id, lowDisk) && lowDisk) e.store.tx((t) => sayLowDisk(t, run.threadId, run.id));
+      e.admission.forget(run.id);
+    }
+  }
+}

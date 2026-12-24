@@ -682,9 +682,8 @@ network of their own and a place for a backup copy that is not only on the phone
 
 **Before the call, and not timed.** The spikes have passed and the host's capacity is measured (R-246). The operator
 has added the friend's e-mail address as a tester, and the test build has passed the beta review, which takes days
-the first time. The friend has installed the app and the private-network client. The operator has run
-`xinu-install add`, signed in to the new account once, published its port and shared the machine with a rule for
-that one port. `xinu-install reach` has checked the forward and printed the invitation.
+the first time. The friend has installed the app and nothing else. The operator has run `xinu-install add` and signed
+in to the new account once, and `xinu-install invite` has printed the invitation.
 
 1. **The invitation.** The operator sends the invitation as text. The friend opens it in the app, which says "A bot
    that [name] hosts for you".
@@ -727,7 +726,7 @@ no stored secret exist. No account is connected before the first copy was carrie
 of the friend's data (ST-165). After step 9 every place on the list of managed things is gone (ST-166), and the
 operator's own installation answers the fixed query as before step 1 and no file of it was written. Through every
 step the isolation suite of `06-verification.md`, section 4.25, counts zero reads of one installation by the other.
-The live check is done once, with a real second person on a second private network.
+The live check is done once, with a real second person on their own network.
 
 ## 4. Feature matrix
 
@@ -820,7 +819,7 @@ X70 to X75 are Xinu Bot additions. A row records what a client shows. It does no
 | 56 | Approve from the phone | Must | The owner is often away from the host | Approval push with Face ID |
 | 60 | Copy browser cookies | Skip | The owner signs in once in the agent's profile | Sign-in by hand in the view |
 | 61 | Security key passed to a remote browser | Skip | No remote browser | None |
-| 62 | Network routing for the cloud computer | Skip | No cloud computer | Private network for the phone only |
+| 62 | Network routing for the cloud computer | Skip | No cloud computer | The link of R-350 for the apps only |
 
 ### 4.5 Apps, connections and credentials
 

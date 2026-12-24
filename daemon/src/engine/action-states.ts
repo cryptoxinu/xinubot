@@ -1,0 +1,175 @@
+import type { ActionState } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
+import { undoSeconds } from '../policy/signed-items.ts';
+import type { SqlValue, Tx } from '../store/index.ts';
+import type { Engine } from './engine.ts';
+import { failPart, fault } from './fault.ts';
+import { dropUnknown, noteUnknown } from './health.ts';
+import { byOwner, hooksOf, sentByEngine } from './registry.ts';
+import { findRun, isBlanked, isPaused, readAction } from './rows.ts';
+import { pushInput } from './run-states.ts';
+import type { Action, ActionStates, Gen, Receipt } from './types.ts';
+
+/** Superseded with one of these, the same content is asked for again, or the run is over: it has nothing to read. */
+const UNTOLD = new Set(['stricter', 'duplicate_unresolved', 'run_ended']);
+
+interface Change {
+  reason?: string;
+  gen?: Gen;
+  set?: Readonly<Record<string, SqlValue>>;
+  /** Between the new state and its event, as rule 10 orders the parts of a dispatch. */
+  audit?: () => void;
+}
+
+/** Every transition is conditional on the state it starts from and carries its event and its hooks (rule 29). */
+export class StoredActionStates implements ActionStates {
+  readonly #e: Engine;
+
+  constructor(e: Engine) {
+    this.#e = e;
+  }
+
+  /** Told by `Effects.insert`, which has written the row as `proposed`. */
+  proposed(t: Tx, a: Action): void {
+    this.#announce(t, a, null);
+  }
+
+  approve(t: Tx, id: string, by: 'policy' | `grant:${string}` | `approval:${string}`, gen: Gen): void {
+    FAULT: fault('before_approve_commit');
+    const a = readAction(t, id);
+    const signed = by.startsWith('approval:');
+    if (!signed && a.decision.answer !== 'allow')
+      throw new XinuError('needs_approval', 'the policy did not allow this action');
+    const undo =
+      signed && sentByEngine(a) && !isPaused(t)
+        ? { undo_until: this.#e.clock.now() + undoSeconds(t) * 1000 }
+        : {};
+    this.#move(t, id, ['proposed'], 'approved', { gen, set: { authorised_by: by, ...undo } });
+  }
+
+  refuse(t: Tx, id: string, reason: string, gen: Gen): void {
+    this.#move(t, id, ['proposed'], 'refused', { reason, gen });
+  }
+
+  expire(t: Tx, id: string, reason?: string): void {
+    this.#move(t, id, ['proposed', 'approved'], 'expired', reason === undefined ? {} : { reason });
+  }
+
+  supersede(t: Tx, id: string, reason: string): void {
+    this.#move(t, id, ['proposed', 'approved'], 'superseded', { reason });
+  }
+
+  dispatch(t: Tx, id: string, key: string, gen: NonNullable<Gen>): void {
+    this.dispatchWith(t, id, key, gen, () => undefined);
+  }
+
+  /** `dispatch` with the audit row in its place. */
+  dispatchWith(t: Tx, id: string, key: string, gen: NonNullable<Gen>, audit: () => void): void {
+    this.#move(t, id, ['approved'], 'dispatched', { gen, set: { idempotency_key: key }, audit });
+  }
+
+  confirm(t: Tx, id: string, r: Receipt, gen: Gen): void {
+    this.#move(t, id, ['dispatched'], 'confirmed', { gen, set: this.#receipt(t, id, r) });
+  }
+
+  unconfirm(t: Tx, id: string, reason: string, gen: Gen): void {
+    this.#move(t, id, ['dispatched'], 'unconfirmed', { reason, gen });
+    const a = readAction(t, id);
+    if ((this.#e.paused || isPaused(t)) && !isBlanked(a)) noteUnknown(t, a, 'outcome_unchecked');
+  }
+
+  fail(t: Tx, id: string, reason: string, gen: Gen): void {
+    this.#move(t, id, ['dispatched'], 'failed', { reason, gen });
+  }
+
+  resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner'): void {
+    const seen: Receipt = { level: 'read_back', ref: { by }, at: this.#e.clock.now() };
+    const set = to === 'confirmed' ? this.#receipt(t, id, seen) : {};
+    this.#move(t, id, ['unconfirmed'], to, { reason: by, set });
+  }
+
+  /** Takes the undo time away, so that nothing sends it by itself; the card then offers "Send now" (rule 32). */
+  hold(t: Tx, id: string): void {
+    this.#setUndo(t, id, null);
+  }
+
+  /** "Send now": the undo time ends at once. */
+  release(t: Tx, id: string): void {
+    this.#setUndo(t, id, this.#e.clock.now());
+  }
+
+  #setUndo(t: Tx, id: string, at: number | null): void {
+    const { changes } = t
+      .prepare("UPDATE actions SET undo_until = ? WHERE id = ? AND state = 'approved'")
+      .run([at, id]);
+    if (changes !== 1) throw new XinuError('conflict', 'the action does not wait to be sent');
+    this.#announce(t, readAction(t, id), 'approved');
+  }
+
+  /** The receipt of an action whose content a purge took keeps its level alone. */
+  #receipt(t: Tx, id: string, r: Receipt): Record<string, SqlValue> {
+    const a = readAction(t, id);
+    return {
+      ...(isBlanked(a) ? {} : { receipt: JSON.stringify(r) }),
+      receipt_level: r.level,
+    };
+  }
+
+  #move(t: Tx, id: string, from: readonly ActionState[], to: ActionState, c: Change): void {
+    const before = readAction(t, id);
+    if (!from.includes(before.state))
+      throw new XinuError('conflict', `an action that is ${before.state} does not become ${to}`, {
+        state: before.state,
+      });
+    if (c.gen !== undefined && c.gen !== null) this.#e.fence.check(t, before, c.gen);
+    if (to === 'dispatched') FAULT: failPart('state');
+    const set = { ...c.set, state: to, state_reason: c.reason ?? null };
+    const columns = Object.keys(set);
+    const { changes } = t
+      .prepare(`UPDATE actions SET ${columns.map((k) => `${k} = ?`).join(', ')} WHERE id = ? AND state = ?`)
+      .run([...Object.values(set), id, before.state]);
+    if (changes !== 1) throw new XinuError('conflict', 'the action has moved on');
+    c.audit?.();
+    this.#announce(t, readAction(t, id), before.state);
+  }
+
+  /** The event, what the run has to read, and the hooks. */
+  #announce(t: Tx, a: Action, from: ActionState | null): void {
+    if (a.state === 'dispatched') FAULT: failPart('event');
+    const run = findRun(t, a.runId);
+    t.append({
+      type: 'action.state',
+      ...(run === null ? {} : { threadId: run.threadId }),
+      payload: {
+        ...{ actionId: a.id, state: a.state },
+        ...(a.receipt === undefined || isBlanked(a) ? {} : { receipt: a.receipt }),
+        ...(a.receiptLevel === undefined ? {} : { receiptLevel: a.receiptLevel }),
+      },
+    });
+    if (from === 'unconfirmed') dropUnknown(t, a.id);
+    const engines = sentByEngine(a);
+    if (from === 'proposed' && !engines && this.#isAnswer(a))
+      pushInput(t, run, { kind: 'decision', actionId: a.id, result: a.state });
+    if (engines && ['confirmed', 'failed', 'unconfirmed'].includes(a.state))
+      pushInput(t, run, { kind: 'action_result', actionId: a.id, state: a.state });
+
+    for (const hook of hooksOf(a.tool, a.operation)) {
+      // A send never goes out while its draft can still be edited, so here a hook that throws stops everything.
+      if (a.state === 'dispatched') hook.fn(t, a, from);
+      else {
+        try {
+          t.savepoint(() => hook.fn(t, a, from));
+        } catch (e) {
+          this.#e.log.error('engine.hook', e, { hook: hook.name, action: a.id, state: a.state });
+          this.#e.health.report(t, 'engine.hook', 'degraded', `${a.tool}.${a.operation}`);
+        }
+      }
+    }
+    if (a.state === 'dispatched') FAULT: failPart('hook');
+  }
+
+  #isAnswer(a: Action): boolean {
+    if (a.state === 'approved') return byOwner(a);
+    return a.state !== 'superseded' || !UNTOLD.has(a.stateReason ?? '');
+  }
+}

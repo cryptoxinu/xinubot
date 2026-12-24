@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { createPublicKey, verify } from 'node:crypto';
 import { type TestContext, test } from 'node:test';
 import type { DateRow, PairingOffer } from '@xinu/proto';
+import { keyIdOf } from '@xinu/proto/keys';
+import type { PairingService } from '../../src/gateway/ports.ts';
 import { HOST_MS, type HelperLink, connectHelper, helperModule } from '../../src/helper/host-ports.ts';
-import { keyIdOf } from '../../src/helper/identity.ts';
-import type { PairingService } from '../../src/helper/ports.ts';
 import { type DaemonModule, type Host, type Running, start } from '../../src/host.ts';
 import { FakeHelper, type FakeHelperOptions, type PermissionMap } from '../support/fake-helper.ts';
 import { settle } from '../support/fake-clock.ts';
@@ -35,7 +35,6 @@ async function daemon(
       return link;
     },
     shutdown: () => (shutdowns += 1),
-    dir: { startPaused: '/no/such/file' },
     parts: () => running?.health() ?? [],
   });
   let running: Running | null = null;
@@ -160,9 +159,8 @@ const OFFER: PairingOffer = {
 };
 const OWNER = { body: '{}', keyId: 'signer', signature: 's' };
 
-void test('an enrolment is true only when the helper stored it, and goes on to the trust feed', async (t) => {
+void test('an enrolment is true only when the helper stored it', async (t) => {
   let code: 'bad_signature' | null = null;
-  const enrolled: unknown[] = [];
   const d = await daemon(t, {
     helper: {
       fixtures: {
@@ -172,16 +170,13 @@ void test('an enrolment is true only when the helper stored it, and goes on to t
         },
       },
     },
-    wire: (h) => h.provide('trustFeed', { enrolled: (p) => void enrolled.push(p) }),
   });
   const host = d.host.port('pairingHost');
   assert.equal(await host.enrol({ deviceId: DEVICE, keyId: 'k', owner: OWNER, offer: OFFER }), true);
-  assert.deepEqual(enrolled, [{ deviceId: DEVICE, keyId: 'k', owner: OWNER, offer: OFFER }]);
   assert.equal(await host.enrol({ deviceId: DEVICE, owner: OWNER, offer: OFFER }), true);
   assert.equal((d.helper.calls.at(-1)?.params as { keyId: string }).keyId, keyIdOf('AAAA'));
   code = 'bad_signature';
   assert.equal(await host.enrol({ deviceId: DEVICE, keyId: 'k2', owner: OWNER, offer: OFFER }), false);
-  assert.equal(enrolled.length, 1);
   await host.retire('old', 'new');
   assert.deepEqual(d.helper.calls.at(-1), {
     method: 'system.key_retired',
@@ -189,6 +184,42 @@ void test('an enrolment is true only when the helper stored it, and goes on to t
   });
   await host.forget(DEVICE, ['k']);
   assert.deepEqual(d.helper.calls.at(-1)?.params, { deviceId: DEVICE, keyIds: ['k'] });
+});
+
+void test('what the trust feed says reaches the Mac: a refused enrolment is an answer, a lost call is not', async (t) => {
+  let code: 'bad_signature' | 'tool_failed' = 'bad_signature';
+  const d = await daemon(t, {
+    helper: {
+      fixtures: {
+        'system.device_enrol': () => ({ error: code }),
+        // Xinu Host refuses the whole call when it does not know the new key.
+        'system.key_retired': (p) =>
+          (p as { activates?: string }).activates === 'unknown'
+            ? { error: 'approval_mismatch' }
+            : { retired: true },
+      },
+    },
+  });
+  const tell = d.host.port('hostTrust');
+  const last = (n: number): unknown[] => d.helper.calls.slice(-n).map((c) => [c.method, c.params]);
+  await tell({ kind: 'grant_revoked', grantId: 'grt_01JZ0000000000000000000000' });
+  await tell({ kind: 'device_revoked', deviceId: DEVICE, keyIds: ['k'] });
+  await tell({ kind: 'key_retired', keyId: 'old', activates: 'new' });
+  assert.deepEqual(last(3), [
+    ['system.grant_revoked', { grantId: 'grt_01JZ0000000000000000000000' }],
+    ['system.device_revoked', { deviceId: DEVICE, keyIds: ['k'] }],
+    ['system.key_retired', { keyId: 'old', activates: 'new' }],
+  ]);
+  // The old key ends all the same.
+  await tell({ kind: 'key_retired', keyId: 'old', activates: 'unknown' });
+  assert.deepEqual(last(1), [['system.key_retired', { keyId: 'old' }]]);
+  const enrol = { kind: 'device_enrol', deviceId: DEVICE, keyId: 'k', owner: OWNER, offer: OFFER } as const;
+  await tell(enrol);
+  assert.deepEqual(last(1), [
+    ['system.device_enrol', { deviceId: DEVICE, keyId: 'k', owner: OWNER, offer: OFFER }],
+  ]);
+  code = 'tool_failed';
+  await assert.rejects(tell(enrol));
 });
 
 void test('a pairing or an enrolment without an answer is unknown and not a no', async (t) => {

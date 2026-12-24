@@ -1,5 +1,12 @@
+import { BUILD_KIND } from './build-info.ts';
+import { engineModule } from './engine/module.ts';
+import { type Address, loopback } from './gateway/loopback.ts';
+import { gatewayModule } from './gateway/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { ModuleEntry } from './host.ts';
+import { modelsModule } from './models/module.ts';
+import { policyModule } from './policy/module.ts';
+import { agentStandIns } from './policy/stand-ins.ts';
 import type { Redactor } from './ports.ts';
 import type { DataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
@@ -12,7 +19,17 @@ import type { Health } from './works.ts';
 export const modules = (o: {
   dir: DataDir;
   redactor: Redactor;
+  address: Address;
   link: () => HelperLink;
   shutdown: () => void;
   parts: () => Health[];
-}): ModuleEntry[] => [{ module: storeModule(o) }, { module: helperModule(o), whenPaused: true }];
+}): ModuleEntry[] => [
+  { module: storeModule(o) },
+  { module: helperModule(o), whenPaused: true },
+  { module: modelsModule() },
+  { module: agentStandIns }, // until L05 brings the agent loop
+  // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
+  { module: policyModule({ dir: o.dir }), whenPaused: true },
+  { module: engineModule({ folder: o.dir.root }), whenPaused: true },
+  { module: gatewayModule({ listener: loopback(o.address), release: BUILD_KIND === 'release' }) },
+];

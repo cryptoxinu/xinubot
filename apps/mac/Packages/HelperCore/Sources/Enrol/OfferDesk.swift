@@ -92,11 +92,17 @@ public actor OfferDesk {
   private func isGood(_ offer: PairingOffer, _ secret: Data) -> Bool {
     let now = clock.millis()
     seen = seen.filter { $0.value > now }
-    guard !isLocked(), offer.approvePub == nil, secret.count == 32, seen[offer.offerId] == nil,
+    guard !isLocked(), offer.kind == .mac, offer.approvePub == nil, secret.count == 32,
+      seen[offer.offerId] == nil,
       offer.issuedAt <= now, now - offer.issuedAt <= Self.life, offer.expiresAt > now,
       offer.expiresAt - offer.issuedAt <= Self.life, let proof = try? offerProofText(offer)
     else { return false }
     return verifySignature(proof, offer.proof, offer.signPub)
+  }
+
+  private static func fits(_ known: HelperState.Device?, _ offer: PairingOffer) -> Bool {
+    guard let known else { return true }
+    return !known.revoked && known.kind == "mac" && known.signPub == offer.signPub
   }
 
   private func agree(
@@ -105,7 +111,8 @@ public actor OfferDesk {
     var saidYes = false
     do {
       let own = base64url(try secrets.identity().publicKey.x963Representation)
-      guard opened.daemonPub == own, state.now.devices[opened.deviceId] == nil,
+      // A Mac that is paired keeps its id, and only its own key can offer it again.
+      guard opened.daemonPub == own, Self.fits(state.now.devices[opened.deviceId], offer),
         let digits = sixDigits(daemonPub: own, signPub: offer.signPub), digits == opened.sixDigits
       else { throw HelperFailure(.approvalMismatch, "the daemon named another key") }
       let until = min(offer.expiresAt, opened.expiresAt)
@@ -127,9 +134,10 @@ public actor OfferDesk {
       // The daemon has written the device before it says so. Nothing ends it from here on, or only one side had it.
       guard answer.state == .active else { return nil }
       return try state.change { state in
-        guard state.devices[opened.deviceId] == nil else { return nil }
+        let known = state.devices[opened.deviceId]
+        guard Self.fits(known, offer) else { return nil }
         state.devices[opened.deviceId] = .init(
-          name: offer.name, kind: "mac", signPub: offer.signPub)
+          name: offer.name, kind: "mac", signPub: offer.signPub, enrolment: known?.enrolment)
         state.epoch = state.epoch ?? first
         return tag
       }

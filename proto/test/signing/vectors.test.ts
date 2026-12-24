@@ -7,6 +7,7 @@ import {
   canonicalJson,
   hostTag,
   offerProofText,
+  parsePairing,
   parseSignedBody,
   sha256Hex,
   verifySignature,
@@ -33,6 +34,14 @@ function accepts(body: string, type: string): boolean {
   }
 }
 
+function parsesAsPairing(body: string, type: string): boolean {
+  try {
+    return parsePairing(body).kind === (type === 'PairingBody' ? 'pairing' : 'pairing_answer');
+  } catch {
+    return false;
+  }
+}
+
 function verdict(v: Vector): boolean {
   const { signature = '', publicKey = '' } = v;
   const text = typeof v.input === 'string' ? v.input : canonicalJson(v.input);
@@ -49,6 +58,9 @@ function verdict(v: Vector): boolean {
       assert.equal(offer.proof, signature);
       return validatorOf(v.type)(value) && verifySignature(offerProofText(offer), offer.proof, offer.signPub);
     }
+    case 'PairingBody':
+    case 'PairingAnswer':
+      return parsesAsPairing(text, v.type) && verifySignature(text, signature, publicKey);
     case 'ProofBody':
       return validatorOf(v.type)(value) && verifySignature(text, signature, publicKey);
     default:

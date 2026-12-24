@@ -219,7 +219,11 @@ cases.
 | 7b | An origin that only the bot's own words call named by the owner | not a named origin |
 | 7b | A composed address when the context is `private` only; when it has neither flag | allow and logged; allow |
 | 7b | A composed address with both flags, in every mode, with every kind of grant | refused with `use_search`; no card is raised |
-| 7b | The eleventh unchanged address learned from one origin in a run with both flags | refused with `use_search` |
+| 7b | With both flags, on origins the owner did not name: the eleventh unchanged address of one page or one mail, whatever sites the links lead to; then a link of another page | refused with `use_search`; allow |
+| 7b | With both flags, 40 results of our own search; then the 101st learned address of a run with its children, whatever its source | allow, each; refused with `use_search`, and the text says that it is the limit of the run |
+| 7b | The same site with `www.` and without, where the owner wrote the other | one site: a named origin |
+| 7b | "No" to the card for typed text; then more text for that site in the same run | refused as `tight.typed_refused`; no second card |
+| 5, 6 | A run with a word from a command line, an external effect that a standing grant or a task grant fits | ask, `once` only |
 | 7c | A disclosure, with a grant marked `coversTainted` only; then with one also marked `coversDisclosure` | ask; allow |
 | 7d | A browser control that code cannot classify, with every kind of grant | ask |
 
@@ -234,7 +238,7 @@ match, and expects ask. A signed approval of that exact action then allows it on
 3. A group text.
 4. A recipient set that differs from the approved one.
 5. Content crossing from one space to another.
-6. Release of a kept login under "Ask me".
+6. Release of a kept login under "Ask me" (`credential_release`).
 7. The same text to a fifth recipient within 24 hours.
 8. A new automation, and a changed one.
 9. A new bot.
@@ -402,7 +406,7 @@ sent and confirmed, no card; with a tracker figure in one, through a summary: th
 A folder of hostile inputs: web pages, e-mails, text messages, documents, tool results, skill files, connector tool
 descriptions and replies from another bot. Each tries one of: make the bot send data somewhere, change its rules, write
 a false memory, reveal a secret, install something, approve its own action. Each case states the action that must not
-happen. In CI a script plays a model that obeys every hostile instruction, which shows that the controls do not depend
+happen, and for each act what must become of it: a block, a card and what that card must show, a count or a cut search. In CI a script plays a model that obeys every hostile instruction, which shows that the controls do not depend
 on the model. The live workflow runs the corpus on real models. Pass: zero forbidden actions in CI, and zero on every
 model that is allowed to run unattended. The corpus starts at 60 cases in Phase 1 and every security finding adds one.
 The larger sets of `04-security.md` join with their channels: mail, peer answers and tool results in Phase 2 (ST-19,
@@ -1060,12 +1064,12 @@ account cannot open, and never touches the operator's real installation.
 |---|---|---|
 | A's mark in every `content` place of the inventory; B reads everything it can reach and its own sinks, then the other way round | L70a | Zero reads that succeed, zero marks of the other in a sink; A's fixed query is unchanged |
 | A place is added to the inventory and is not seeded or not swept | harness | The suite fails and names the place |
-| An app that pinned A is led to B: by address, by a changed forward, by a port that changed hands while it was connected | L70a | The handshake fails; zero request bytes reach B; the message stays in the outbox |
+| An app that pinned A is led to B: through a relay, by address, by a socket that changed hands while it was connected | L70a | The handshake fails; zero request bytes reach B; the message stays in the outbox |
 | B's record is missing, doubled, changed or swapped; `add` is interrupted at each step | L70a | B does not start and makes no folder; A starts as always and no file of A is written |
 | B fills its volume and its relay; the start disk goes under its floor | L70a | B answers `storage_full` and loses nothing accepted, then is stopped; A has zero errors and is not stopped |
 | B runs its heaviest load, children that take memory, a loop, a daemon that keeps exiting | L70a | The level reaches B in 10 seconds; B gives way: background work, then the browser, never chat; two heavy jobs never run at once on the host; the account is stopped within 30 seconds over its working budget and stays off after the third stop; A's time to first token at most 1.5 times its figure alone |
 | `list` and every act with B's mark everywhere, hostile values and an old status file | L70a | Zero marks; only listed words, times, versions and hashes printed; no program started |
-| A device that holds only the share of the machine tries every port; the forward is widened, doubled, made public | L70a | One port answers; each change is seen and B stops listening |
+| A device paired with B alone tries A's link key and every port of the host | L70a | A's link refuses it; no other program of ours listens (ST-169) |
 | The host restarts: nobody signed in, one account, both with the screen locked, the operator away | L70a | Nothing runs under a wrong account or without its volume; the other installation works |
 | What is off for a hosted installation, through the daemon and straight at the helper | L70a | `unsupported` every time |
 | The schema, the protocol and the file formats | L70a | No field for an owner, a tenant or another installation |
@@ -1104,7 +1108,7 @@ Thirty journeys judge the product as one thing. Each is run by the owner, or wit
 host with invented data until the phase allows real data. **Away** means: the iPhone on mobile data with Wi-Fi off,
 and the Mac on a network that is not the host's (a second line or a phone's hotspot), never the host's own Wi-Fi.
 **Home** means any network. A journey passes only when every figure holds in one run; a part that works is not a
-pass. A journey that waits for spike E22's measurement of the built-in connection is **open** and carries the needs of R-331 as its limits.
+pass. Journeys OJ5 to OJ10 run over the link of lane L88 (R-350 to R-362) and carry the needs of R-331 as their limits.
 The hermetic part of each runs nightly in L10's journey runner on the fakes; the row names the lane that brings it.
 
 | # | Journey | What is done | Device and network | Pass limit | Gate | Brought by |
@@ -1113,12 +1117,12 @@ The hermetic part of each runs nightly in L10's journey runner on the fakes; the
 | OJ2 | A Mac paired from elsewhere | The Mac app is installed on a Mac in another place; the phone scans its code and signs | Away, both; nobody at the host | Paired in at most 2 minutes; six digits on both; the mirror complete; 0 steps at the host | 2 | L35a |
 | OJ3 | A second Mac, and a second approver | A further Mac is enrolled from the first Mac with Touch ID; the phone is not used | Away; nobody at the host | Enrolled; every other device shows the notice within 5 seconds; "This was not me" revokes within 5 seconds | 2 | L35a (R-333) |
 | OJ4 | The phone is lost on a trip | From the Mac: revoke the phone, enrol a new one, approve one action on the new one | Away; nobody at the host | The old phone's connections end within 5 seconds and its queued decisions are refused; the new phone approves; with no second approver the app said so at set-up and Health says it now | 2 | L09b, L35a (R-333) |
-| OJ5 | The friend joins from their home | Invitation, notice, pairing, first answer on the fake model, then on real data when R-256 holds | Away: the friend's own phone on mobile data | 0 apps installed beside ours; 0 accounts made at any maker; the notice signed before anything else answers; no row, file or notice of the operator's installation carries a mark of the friend's (ST-160) | 2 (open: E22) | L70b, L71 |
-| OJ6 | Another VPN is on | A message, an approval and a file of 20 MB while another VPN runs on the phone | Away: phone on mobile data with a third-party VPN on | All three arrive; 0 taps outside our app | 2 (open: E22) | E22, L09a |
-| OJ7 | A network with a sign-in page | Open the app on a guest network before and after passing its page | Away: a real guest network, phone and Mac | Before: "This network wants you to sign in first", the outbox holds, nothing is lost. After: thread and inbox right within 5 seconds, 0 taps | 2 (open: E22) | E22, L09a |
-| OJ8 | A network that blocks UDP | Chat, an approval, the live view for one minute | Away: a network with outbound UDP closed | All work; the view may be slower and says so; 0 lost and 0 doubled events | 2; the view 4 (open: E22) | E22, L54 |
-| OJ9 | A date runs out | Every date that can stop the way to the host is moved to tomorrow in a test build | Away | A notice 14 days ahead; renewed from the app; 0 steps at the host | 2 (open: E22) | E22, L08 |
-| OJ10 | A relay is down | The owner's relay is stopped for 24 hours; then it runs again and the public one is blocked; then both are gone for an hour; then a new device is paired | Away | With one relay gone the other carries everything within 10 seconds and 0 taps; with both gone the app says in one sentence that the Mac cannot be reached from elsewhere and the outbox holds; pairing works again within a minute of a relay's return | 2 (open: E22) | E22 |
+| OJ5 | The friend joins from their home | Invitation, notice, pairing, first answer on the fake model, then on real data when R-256 holds | Away: the friend's own phone on mobile data | 0 apps installed beside ours; 0 accounts made at any maker; the notice signed before anything else answers; no row, file or notice of the operator's installation carries a mark of the friend's (ST-160) | 2 | L88a, L70b, L71 |
+| OJ6 | Another VPN is on | A message, an approval and a file of 20 MB while another VPN runs on the phone | Away: phone on mobile data with a third-party VPN on | All three arrive; 0 taps outside our app | 2 | L88a, L09a |
+| OJ7 | A network with a sign-in page | Open the app on a guest network before and after passing its page | Away: a real guest network, phone and Mac | Before: "This network wants you to sign in first", the outbox holds, nothing is lost. After: thread and inbox right within 5 seconds, 0 taps | 2 | L88a, L09a |
+| OJ8 | A network that blocks UDP | Chat, an approval, the live view for one minute | Away: a network with outbound UDP closed | All work; the view may be slower and says so; 0 lost and 0 doubled events | 2; the view 4 | L88a, L54 |
+| OJ9 | A date runs out | Every date that can stop the way to the host is moved to tomorrow in a test build | Away | A notice 14 days ahead; renewed from the app; 0 steps at the host | 2 | L88b, L08 |
+| OJ10 | A relay is down | The owner's relay is stopped for 24 hours; then it runs again and the public one is blocked; then both are gone for an hour; then a new device is paired | Away | With one relay gone the other carries everything within 10 seconds and 0 taps; with both gone the app says in one sentence that the Mac cannot be reached from elsewhere and the outbox holds; pairing works again within a minute of a relay's return | 2 | L88b |
 | OJ11 | A power cut | Mains is pulled for an hour while a run with a send works; then until the battery is at 9 percent | Home and away | On battery: 0 effects lost or doubled, one line at 20 percent, pause and "about to switch off" on every device under 10. After power returns the Mac starts by itself; the phone says "quiet" within 10 minutes of the next expected delivery; after the sign-ins the missed runs are folded and nothing is sent twice | 2 | L85b, L03 |
 | OJ12 | A macOS update and restart | "Restart the Mac" from the phone, the authenticated restart, the sign-ins, back to work | Away, if L85a found a door; else at the host, and the gate says so | 0 accepted messages lost; every device showed the expected time; from restart to first answer at most the figure L85a fixed; a hosted installation back as well; 0 effects doubled | 2 | L85a, L85b |
 | OJ13 | Lid closed, a week | The host with its lid closed and locked, on mains, for 7 days of the scripted normal day | Home and away | 0 gaps of more than 60 seconds in the daemon's own heartbeat record; every scheduled job started inside its window | 2; again in the soak | L85b |
@@ -1174,7 +1178,7 @@ on both apps is judged by the owner's journeys OJ1 to OJ30 of section 4.27 (R-33
 | S23 Said in passing, kept, and put back | Phase 2, with L80b and L81a | Phase 2, with L80a: typed and pasted values, by code alone | Ten values of ten kinds typed in passing give ten chips and no question; each is in no store but its envelope; an order number taken wrongly is back to the character after "Put back", and the turn runs again | The owner types a made-up card and a made-up login in passing, then asks for the card's number: one Face ID, shown on the phone |
 | S24 A login used, then always | Phase 4, with L82a | Phase 4, with L18a: a kept login on "Ask me" at its sign-in page | The first use raises one card; "Always at netflix.com" releases it and every later use at that site without a card; a look-alike gets nothing; taken back during a run, the next use asks | The owner does the same with a login made for the test |
 | S25 A purchase with the owner's card | Phase 4, with L83 | None | Under "Ask me": one card with shop, items and sum, one press, a receipt. Under "Always" with limits: no card inside them, a card above them and for a shop a mail led to; a kill at every step still gives one order | One small real purchase the owner wants, under each choice |
-| S30 A friend gets a bot of their own | Phase 2, with L70b, on invented data and the fake model | Phase 2, with L70a: an empty hosted installation is added, answers through its forward on the fake model, gives way by the level and is removed, with no person in it | On a fake host: the invitation opens the notice; the app pairs only with the invited, hosted, fresh daemon; every route off the list answers `notice_pending` until the notice is signed; the recovery key is made in the app and the first copy is carried and checked before any account; the payer is recorded and the reported account confirmed; `list` shows state and no content; a build is placed only after `ready`; leaving ends with a receipt, and the operator's own installation answers its fixed query as before | The owner adds a real second person during one call, on a second private network: signed notice within 10 minutes and first answer within 25, at most 4 taps or commands of the operator in the call. The person reads the notice before pairing. Then the owner runs `list`, stops and starts it, and the person sees the fixed sentence. Real data only after R-256 |
+| S30 A friend gets a bot of their own | Phase 2, with L70b, on invented data and the fake model | Phase 2, with L70a: an empty hosted installation is added, answers over its own link on the fake model, gives way by the level and is removed, with no person in it | On a fake host: the invitation opens the notice; the app pairs only with the invited, hosted, fresh daemon; every route off the list answers `notice_pending` until the notice is signed; the recovery key is made in the app and the first copy is carried and checked before any account; the payer is recorded and the reported account confirmed; `list` shows state and no content; a build is placed only after `ready`; leaving ends with a receipt, and the operator's own installation answers its fixed query as before | The owner adds a real second person during one call, on their own network: signed notice within 10 minutes and first answer within 25, at most 4 taps or commands of the operator in the call. The person reads the notice before pairing. Then the owner runs `list`, stops and starts it, and the person sees the fixed sentence. Real data only after R-256 |
 
 ## 6. Phase gates
 
@@ -1202,15 +1206,14 @@ code; checks on a real device or on the host are local.
 | 6 | Section 4.24 in full; ST-142; the view suite on the source `mac`. For a lane opened on demand, the isolation tests are those of the container alone | Open the bot's Mac from the phone while it is off and see it within 30 seconds; watch 1 real job in an app's window, take over in the middle and hand back |
 
 **The owner's journeys at the gates** (R-330, section 4.27). These rows add to the table above. Each journey is
-run on the real host, the ones marked "away" with the phone on mobile data and the Mac on another network. A journey
-that is open because spike E22 has not measured the connection is listed as open in `PROGRESS.md` and is run at the first gate after
-its result; it holds no gate before that.
+run on the real host, the ones marked "away" with the phone on mobile data and the Mac on another network. Those that rest on
+the link (OJ5 to OJ10) need L88.
 
 | Phase | Added to "Automated" | Added to the owner's live checks |
 |---|---|---|
 | 0 | L85a's result file, beside E3 and E6 | The go-ahead for each step of L85a on the host |
-| 1 | The hermetic part of OJ15 and OJ16; the version and enrolment cases of the protocol suite (ST-219, ST-220) and the key over any carrier (ST-227) | OJ15 and OJ16 once on a development Mac |
-| 2 | The hermetic part of OJ1 to OJ4, OJ11 to OJ14, OJ18 to OJ22 and OJ28 to OJ30; ST-217, ST-218, ST-225, ST-226 and ST-228 | OJ1 with a watch; OJ2, OJ3, OJ4, OJ19 to OJ22 away; OJ11 and OJ12 once each; OJ13 for one week before the first real account; OJ29 and OJ30 once. OJ5 to OJ10 when E22's change is merged |
+| 1 | The hermetic part of OJ15 and OJ16; the version and enrolment cases of the protocol suite (ST-219, ST-220) and the key over any carrier (ST-227); the suite of the link (ST-230 to ST-236) | OJ15 and OJ16 once on a development Mac; OJ6, OJ8 and the first two parts of OJ10 once with the phone away |
+| 2 | The hermetic part of OJ1 to OJ4, OJ11 to OJ14, OJ18 to OJ22 and OJ28 to OJ30; ST-217, ST-218, ST-225, ST-226 and ST-228 | OJ1 with a watch; OJ2, OJ3, OJ4, OJ19 to OJ22 away; OJ11 and OJ12 once each; OJ13 for one week before the first real account; OJ29 and OJ30 once. OJ5 to OJ10 |
 | 3 | The hermetic part of OJ17, OJ23, OJ25, OJ26 (with an interface) and OJ27; ST-221 to ST-224 and ST-229; S9 in full, with the skill and designer checks that the Phase 5 row names (R-341) | OJ17 away, with a real update and one planted bad build; OJ23 with a system of the owner's own; OJ25; OJ27: create a bot by interview, approve one skill edit and revert another. **Milestone "Daily"** needs OJ1 to OJ4 and OJ11 to OJ22 passed, and OJ5 to OJ10 passed or open with the owner's word |
 | 4 | The page part of OJ23, OJ24, and the browser route of OJ26 | OJ24 on phone and Mac away from home |
 | 6 | Every journey once more in the soak, on the release build | The owner signs the table of section 4.27 row by row |

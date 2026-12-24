@@ -249,7 +249,7 @@ drive test and the hostile page.
 | SEC-064 | Pipe only; `sockets` at launch and through the churn run |
 | SEC-065 | Two profiles, two instances, mode 0700, never the owner's |
 | SEC-070 | No evasion of any kind; challenges are left alone |
-| SEC-071 | The live view shows one tab, over the private network, for one timed session |
+| SEC-071 | The live view shows one tab, over the owner's own connection, for one timed session |
 | SEC-072 | Chrome's signature is checked before each launch; rule 23 |
 | SEC-074, SEC-075 | The test proxy and `egress`. The product's proxy is L16's |
 | SEC-174 | Rules 21 and 22, on fixture sites only |

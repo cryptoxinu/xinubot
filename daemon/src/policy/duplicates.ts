@@ -1,0 +1,83 @@
+import type { EarlierCopy, SendTarget } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import { type SendKeys, handleOf, recipientsOf, sendTargetOf } from './case.ts';
+import type { StoredFacts } from './types.ts';
+
+export const DUPLICATE_WINDOW_MS = 24 * 60 * 60_000;
+/** From this many people on, one text asks (07, section 11). */
+const SAME_TEXT_PEOPLE = 5;
+
+export type DuplicateRule = 'dup.unresolved' | 'dup.other_text' | 'dup.recent' | 'dup.other_target';
+export interface Copy extends EarlierCopy {
+  rule: DuplicateRule;
+}
+export interface SendId extends SendKeys {
+  intentId: string;
+  /** The action that is judged, which is no copy of itself. */
+  actionId: string | null;
+}
+
+/**
+ * Other sends of the same thing, whatever run, bot or draft made them (R-102): of the same intent, or to the same
+ * place. A hand-off to the owner's own Messages counts by its state (R-130).
+ */
+export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
+  const since = now - DUPLICATE_WINDOW_MS;
+  const rows = r
+    .prepare(
+      `SELECT id, state, target_key, text_digest, intent_id, state = 'confirmed' AS done,
+         CASE state WHEN 'confirmed' THEN ifnull(confirmed_at, created_at) ELSE ifnull(dispatched_at, created_at) END AS at
+       FROM actions
+       WHERE (target_key = :target OR intent_id = :intent) AND target_key IS NOT NULL AND id <> :self
+         AND (state IN ('dispatched', 'unconfirmed')
+           OR (state = 'confirmed' AND ifnull(confirmed_at, created_at) > :since))
+       UNION ALL
+       SELECT id, state, target_key, text_digest, intent_id, state IN ('reported', 'seen') AS done,
+         CASE WHEN state IN ('reported', 'seen') THEN ifnull(ended_at, at) ELSE at END AS at
+       FROM handoffs
+       WHERE (target_key = :target OR intent_id = :intent)
+         AND (state IN ('open', 'unknown') OR (state IN ('reported', 'seen') AND ifnull(ended_at, at) > :since))
+       ORDER BY at, id`,
+    )
+    .all({ target: s.targetKey, intent: s.intentId, self: s.actionId ?? '', since });
+  return rows.flatMap((row) => {
+    const same = row['intent_id'] === s.intentId || row['text_digest'] === s.textDigest;
+    const rule = ruleOf(row['target_key'] === s.targetKey, same, row['done'] === 1);
+    return rule === null
+      ? []
+      : [{ id: String(row['id']), state: String(row['state']), at: Number(row['at']), rule }];
+  });
+}
+
+function ruleOf(sameTarget: boolean, sameThing: boolean, done: boolean): DuplicateRule | null {
+  if (!sameTarget) return 'dup.other_target';
+  if (done) return sameThing ? 'dup.recent' : null;
+  return sameThing ? 'dup.unresolved' : 'dup.other_text';
+}
+
+/** Whether this text would reach the fifth person within a day. Counted from what was sent, never from a counter. */
+export function reachesTooMany(
+  r: Reader,
+  s: SendId,
+  mine: readonly { account: string; handle: string }[],
+  now: number,
+): boolean {
+  const rows = r
+    .prepare(
+      `SELECT target, target_key, facts FROM actions
+       WHERE text_digest = ? AND id <> ? AND state IN ('dispatched', 'confirmed', 'unconfirmed')
+         AND ifnull(dispatched_at, created_at) > ?`,
+    )
+    .all([s.textDigest, s.actionId ?? '', now - DUPLICATE_WINDOW_MS]);
+  const people = new Set(mine.map((p) => JSON.stringify([p.account, handleOf(p.handle)])));
+  for (const row of rows) {
+    const target = JSON.parse(String(row['target'])) as Record<string, never>;
+    // A purge took the names; the place still counts once.
+    const send: SendTarget | null = 'purged' in target ? null : sendTargetOf(target);
+    const { recipients = [] } = JSON.parse(String(row['facts'])) as Partial<StoredFacts>;
+    const reached = recipientsOf(send, recipients);
+    if (reached.length === 0) people.add(String(row['target_key']));
+    for (const p of reached) people.add(JSON.stringify([p.account, p.handle]));
+  }
+  return people.size >= SAME_TEXT_PEOPLE;
+}

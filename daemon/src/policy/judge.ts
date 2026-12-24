@@ -1,0 +1,140 @@
+import type { ApprovalDecision, GrantSwitch } from '@xinu/proto';
+import type { Case } from './case.ts';
+import { signedAheadCovers } from './floor.data.ts';
+import { floorOf } from './floor.ts';
+import { type Match, type Which, coversDisclosureTo, matchGrant } from './grants.ts';
+import type { Outward } from './composed.ts';
+import { type Fired, blockOf, isFromCli, startOf } from './steps.ts';
+import { tightenersOf } from './tighteners.ts';
+import type { Decision } from './types.ts';
+
+/** More text than this cannot be read on a card, so it cannot be approved there. */
+export const MAX_SHOWN_BYTES = 64 * 1024;
+
+export interface Judged {
+  decision: Decision;
+  /** For `policy_log`: every rule that fired, with what it answered, also those that only note something. */
+  log: (Fired & { answer: Decision['answer'] })[];
+  /** A grant fits, but its registered limit is reached. */
+  limited: Match['limited'];
+  /** What the model itself would send to a site. */
+  outward: Outward[];
+}
+
+export const blockedBy = (rule: Fired, outward: Outward[] = []): Judged => ({
+  decision: {
+    ...{ answer: 'block', floor: false, rules: [rule], covers: [], earlier: [], choices: [] },
+  },
+  log: [{ ...rule, answer: 'block' }],
+  limited: null,
+  outward,
+});
+
+/**
+ * Steps 1 to 7 of R-020 in their order, for one action, from what the database says now. Synchronous, so that the
+ * dispatch transaction can judge again. `grant`: which grant may answer the ask.
+ */
+export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
+  const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false });
+  if (blocked !== null) return blockedBy(blocked);
+
+  // A program could have written its words, so nothing signed beforehand lets it reach outside (R-264).
+  const fromCli = c.external && isFromCli(c.t, c.run);
+  const tight = tightenersOf(c);
+  if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
+  if (tight.address !== 'none' && tight.address !== 'logged')
+    return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
+  if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
+
+  const floor = floorOf(c);
+  const start = startOf(c, fromCli);
+  const log: Judged['log'] = [
+    ...floor.rules.map((r) => ({ ...r, answer: 'ask' as const })),
+    ...start.rules.map((r) => ({ ...r, answer: start.answer })),
+  ];
+
+  const onFloor = floor.rules.some((r) => !signedAheadCovers(r.ruleId));
+  // What a server may be told is covered by a grant of its own, which covers nothing else.
+  const told = tight.disclosure === 'ask' && !onFloor && !fromCli && coversDisclosureTo(c);
+  const need = { tainted: tight.untrusted, disclosure: tight.disclosure === 'ask' && !told };
+  const uncovered = tight.typed === 'ask' || tight.control || fromCli;
+  const wanted = start.answer === 'ask' || need.tainted || need.disclosure;
+  const match: Match =
+    onFloor || uncovered || !wanted ? { grant: null, limited: null } : matchGrant(c, need, o.grant);
+  const body = match.grant?.body;
+  if (match.grant !== null) log.push({ step: 6, ruleId: `grant.${match.grant.id}`, answer: 'allow' });
+  if (match.limited !== null) log.push({ step: 6, ruleId: 'grant.limit', answer: 'ask' });
+
+  const left = {
+    tainted: need.tainted && body?.coversTainted !== true,
+    disclosure: need.disclosure && body?.coversDisclosure !== true,
+  };
+  const step7: [string, boolean, boolean][] = [
+    ['tight.untrusted', left.tainted, false],
+    ['tight.address', false, tight.address === 'logged'],
+    ['tight.typed', tight.typed === 'ask', false],
+    ['tight.disclosure', left.disclosure, tight.disclosure === 'logged'],
+    ['tight.control', tight.control, false],
+  ];
+  for (const [ruleId, asks, noted] of step7)
+    if (asks || noted) log.push({ step: 7, ruleId, answer: asks ? 'ask' : 'allow' });
+
+  const tightened = step7.some(([, asks]) => asks);
+  const allowed = !onFloor && !tightened && (start.answer === 'allow' || match.grant !== null);
+  const covers: GrantSwitch[] = [
+    ...(need.tainted ? (['tainted'] as const) : []),
+    ...(need.disclosure ? (['disclosure'] as const) : []),
+  ];
+  return {
+    decision: {
+      ...{ answer: allowed ? 'allow' : 'ask', floor: onFloor },
+      // Those that only note something would hide the one that asked.
+      rules: log
+        .filter((l) => l.answer === 'ask' || l.step !== 7)
+        .map(({ step, ruleId }) => ({ step, ruleId })),
+      covers: allowed || onFloor ? [] : covers,
+      earlier: floor.copies.map((x) => x.id),
+      ...(allowed && match.grant !== null ? { grantId: match.grant.id } : {}),
+      choices: allowed ? [] : choicesOf(c, { onFloor, uncovered }),
+    },
+    log,
+    limited: match.limited,
+    outward: tight.outward,
+  };
+}
+
+/** What the owner can answer (rule 11). What cannot be shown whole can only be refused. */
+function choicesOf(c: Case, o: { onFloor: boolean; uncovered: boolean }): ApprovalDecision[] {
+  if (shownText(c.a.payload) === null) return ['deny'];
+  if (o.onFloor) return ['once', 'deny'];
+  const more = o.uncovered || !mayBeGranted(c) ? [] : (['task', 'always'] as const);
+  return ['once', ...more, 'never', 'deny'];
+}
+
+/** From a card the owner grants one named thing; a whole mail contact, a site and a host only in Settings. */
+function mayBeGranted(c: Case): boolean {
+  const subject = c.subjects[0];
+  switch (subject?.kind) {
+    case 'conversation':
+    case 'folder':
+    case 'command':
+    case 'app':
+    case 'account':
+      return true;
+    case 'contact':
+      return c.where.kind === 'apple_messages';
+    case 'site':
+    case undefined:
+      return false;
+  }
+}
+
+/** The payload as the owner reads it, or null when it is too long or no text. */
+export function shownText(payload: Uint8Array): string | null {
+  if (payload.byteLength > MAX_SHOWN_BYTES) return null;
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(payload);
+  } catch {
+    return null;
+  }
+}

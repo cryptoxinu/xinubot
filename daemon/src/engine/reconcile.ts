@@ -1,0 +1,101 @@
+import { withDeadline } from '../clock.ts';
+import { XinuError } from '../errors.ts';
+import type { Engine } from './engine.ts';
+import { noteUnknown, unknownActions } from './health.ts';
+import { findSpec } from './registry.ts';
+import { isBlanked, readAction } from './rows.ts';
+import type { Action, LookedUp } from './types.ts';
+
+/** When the engine asks by itself what became of an effect: at once, and this long after that. */
+const TRIES_MS = [0, 5000, 30_000];
+
+/** Finds out what an effect did whose result was lost, by reading alone (rule 15). Nothing is ever sent again. */
+export class Lookups {
+  readonly #e: Engine;
+  readonly #asking = new Map<string, Promise<Action>>();
+  readonly #settling = new Map<string, Promise<Action>>();
+
+  constructor(e: Engine) {
+    this.#e = e;
+  }
+
+  #read(id: string): Action {
+    return this.#e.store.readTx((r) => readAction(r, id));
+  }
+
+  /** One look-up. A second call while it runs joins it. */
+  once(id: string): Promise<Action> {
+    if (this.#e.barrier) return Promise.reject(new XinuError('paused', 'Xinu Bot is paused'));
+    let asking = this.#asking.get(id);
+    if (asking === undefined) {
+      asking = this.#ask(id).finally(() => this.#asking.delete(id));
+      this.#asking.set(id, asking);
+    }
+    return asking;
+  }
+
+  async #ask(id: string): Promise<Action> {
+    const e = this.#e;
+    const a = this.#read(id);
+    const spec = findSpec(a.tool, a.operation);
+    if (a.state !== 'unconfirmed' || isBlanked(a) || spec?.lookup === undefined) return a;
+    let found: LookedUp = 'unknown';
+    try {
+      found = await withDeadline(
+        ...([e.clock, spec.timeoutMs, spec.lookup(a)] as const),
+        () => new XinuError('timeout', 'the look-up took too long'),
+      );
+    } catch (error) {
+      e.log.error('engine.lookup', error, { action: id });
+    }
+    if (found === 'unknown' || e.stopping) return this.#read(id);
+    return e.store.tx((t) => {
+      const now = readAction(t, id);
+      // The owner was first, and what the owner said stands.
+      if (now.state !== 'unconfirmed') return now;
+      e.states.resolve(t, id, found === 'applied' ? 'confirmed' : 'failed', 'lookup');
+      e.effects.noteReceipt(t, id);
+      return readAction(t, id);
+    });
+  }
+
+  /** Asks up to three times. Whatever is still unknown then gets one card. */
+  settle(id: string): Promise<Action> {
+    let settling = this.#settling.get(id);
+    if (settling === undefined) {
+      settling = this.#tries(id).finally(() => this.#settling.delete(id));
+      this.#settling.set(id, settling);
+    }
+    return settling;
+  }
+
+  async #tries(id: string): Promise<Action> {
+    const e = this.#e;
+    const began = e.clock.now();
+    const first = this.#read(id);
+    const can = findSpec(first.tool, first.operation)?.lookup !== undefined && !isBlanked(first);
+    for (const after of can ? TRIES_MS : []) {
+      if (after > 0) await e.sleep(`lookup:${id}`, began + after - e.clock.now());
+      // It goes on after the resume, or at the next start.
+      if (e.barrier) return this.#read(id);
+      const a = await this.once(id);
+      if (a.state !== 'unconfirmed') return a;
+    }
+    return e.store.tx((t) => {
+      const a = readAction(t, id);
+      if (a.state === 'unconfirmed') noteUnknown(t, a, 'outcome_unknown');
+      return a;
+    });
+  }
+
+  /** Every unknown result that was not looked up to the end: at the start, after a resume, and when a run ended in the middle. */
+  pass(): void {
+    const open = this.#e.store.readTx((r) => unknownActions(r));
+    for (const a of open) {
+      if (this.#settling.has(a.id)) continue;
+      this.settle(a.id).catch((error: unknown) => {
+        this.#e.log.error('engine.lookup', error, { action: a.id });
+      });
+    }
+  }
+}

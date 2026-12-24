@@ -11,8 +11,8 @@ import {
   PROTOCOL_VERSION,
   type SessionState,
 } from '@xinu/proto';
+import { keyIdOf } from '@xinu/proto/keys';
 import { helperMethods, validateErrorBody } from '@xinu/proto/validators';
-import { keyIdOf } from '../../src/helper/identity.ts';
 import { type HelperTransport, streamTransport } from '../../src/helper/transport.ts';
 
 type Fixture = Json | { error: ErrorCode; details?: JsonObject } | ((params: Json) => Json | Promise<Json>);

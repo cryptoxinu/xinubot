@@ -1,0 +1,270 @@
+import type { ErrorCode, Json, JsonObject } from '@xinu/proto';
+
+export type JSONSchema = JsonObject;
+export type Wire = 'anthropic' | 'openai' | 'google' | 'openai_compatible';
+export type DataClass = 'public' | 'personal' | 'work' | 'restricted';
+
+/** From least to most thought. A model has some of them; `ModelInfo.efforts` says which. */
+export const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type Effort = (typeof EFFORTS)[number];
+
+/** `profile` is the id of an `accounts` row of kind `provider`; missing means the provider's first enabled one. */
+export interface ModelRef {
+  provider: string;
+  model: string;
+  profile?: string;
+}
+
+/** The settings of a provider's sign-in: `config.provider` of an `accounts` row. No secret is in it. */
+export interface ConfiguredProvider {
+  slug: string;
+  wire: Wire;
+  baseUrl?: string;
+  auth?: 'api_key' | 'none';
+  keyName?: string;
+  models?: ConfiguredModel[];
+}
+export interface ConfiguredModel {
+  id: string;
+  contextTokens: number;
+  maxOutputTokens: number;
+  capabilities: Capability[];
+  efforts?: Effort[];
+}
+
+export type Capability = 'images' | 'cache' | 'native_search' | 'reasoning';
+/** Every model that is offered does text, tool calls and streaming. */
+export interface ModelInfo {
+  provider: string;
+  model: string;
+  contextTokens: number;
+  maxOutputTokens: number;
+  capabilities: Capability[];
+  priced: boolean;
+  /** The levels of effort that the model really has, in rising order. Empty without `reasoning`. */
+  efforts: Effort[];
+}
+export interface ModelEntry extends ModelInfo {
+  verified: boolean;
+  cache?: { kind: 'explicit' | 'automatic'; maxMarks: number; minTokens: number };
+  /** The provider can hold an answer to a schema by itself. */
+  structured: boolean;
+}
+
+export interface ToolSchema {
+  name: string;
+  description: string;
+  parameters: JSONSchema;
+  vendorTool?: { provider: string; type: string };
+}
+
+export type ContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; blob: string; mediaType: string }
+  | { type: 'tool_call'; id: string; name: string; args: Json }
+  | { type: 'tool_result'; callId: string; content: ContentBlock[]; isError: boolean }
+  /** Opaque: sent back unchanged, within one run, to the same endpoint, profile, key and model. */
+  | { type: 'provider_state'; provider: string; model: string; data: string };
+export interface CanonicalMessage {
+  role: 'user' | 'assistant';
+  content: ContentBlock[];
+  cacheMark?: true;
+}
+export interface SystemBlock {
+  text: string;
+  cacheMark?: true;
+}
+
+/** Every space that contributed, the highest class, and the label `private` of anything in the context. */
+export interface ContextPolicy {
+  spaces: string[];
+  dataClass: DataClass;
+  private: boolean;
+}
+
+export type UnitName = 'search_call' | 'x_post' | 'image' | 'second';
+/** `input` is fresh input only. */
+export interface TokenUsage {
+  input: number;
+  cachedRead: number;
+  cacheWrite: number;
+  output: number;
+  units: Partial<Record<UnitName, number>>;
+  /** Counts that the provider did not state; they stand at 0, and the tokens are in `input`. */
+  unreported?: ('cachedRead' | 'cacheWrite')[];
+}
+
+/** What one request cost. */
+export interface Bill {
+  usage: TokenUsage;
+  costMicro: number;
+  estimated: boolean;
+  /** Set for a refusal at the door, which is taken to cost nothing: what it cost if that is wrong. */
+  assumedFreeMicro?: number;
+}
+/**
+ * L05 connects this to the budget of L03, one object for each run. `before` throws `out_of_budget`; `after` runs once for
+ * each ticket, also for one that comes after the caller has gone. When `after` throws, the hold stays for the next start
+ * to settle, the stream ends with `accounting_failed`, and no request goes out through the same object again.
+ */
+export interface AttemptGate {
+  ratio(ref: ModelRef): number | null;
+  before(a: {
+    ref: ModelRef;
+    attempt: number;
+    requestBytes: number;
+    worstCaseMicro: number;
+    priceVersion: number;
+  }): Promise<string>;
+  after(ticket: string, r: Bill | null): Promise<void>;
+}
+
+/** Why an entry of a chain got no request, or no answer. */
+export interface Skipped {
+  /** With its profile, when there is one. */
+  ref: ModelRef;
+  /**
+   * `limit` and `left_out` come from the part that orders the chain; `too_long` is a request that does not fit into the
+   * window of this model; `failed` is a request that went wrong.
+   */
+  why:
+    | 'policy'
+    | 'paused'
+    | 'auth'
+    | 'cooling'
+    | 'quota'
+    | 'limit'
+    | 'left_out'
+    | 'price'
+    | 'unsupported'
+    | 'too_long'
+    | 'model'
+    | 'failed';
+  detail: string;
+  /** When it may be asked again. */
+  until?: number;
+}
+
+export interface ModelRequest {
+  chain: ModelRef[];
+  policy: ContextPolicy;
+  tools: ToolSchema[];
+  system: SystemBlock[];
+  messages: CanonicalMessage[];
+  maxOutputTokens: number;
+  effort?: Effort;
+  cacheTtl: 'short' | 'long';
+  output?: JSONSchema;
+  attempts: AttemptGate;
+}
+
+export type ModelEvent =
+  /** `done` closes the block at this index. */
+  | { type: 'text'; index: number; text: string; done: boolean }
+  | { type: 'tool_call'; id: string; name: string; args: Json }
+  | ({ type: 'usage'; ref: ModelRef } & Bill)
+  | { type: 'opaque'; block: ContentBlock }
+  | { type: 'stop'; ref: ModelRef; reason: 'end' | 'tool_calls' | 'length' | 'refused' }
+  | {
+      type: 'error';
+      ref?: ModelRef;
+      code: ErrorCode;
+      retryable: boolean;
+      hadOutput: boolean;
+      detail: string;
+      /** When no entry of the chain answered: those that were tried or passed over, in order, then those left out. */
+      skipped?: Skipped[];
+    };
+
+export interface ModelClient {
+  catalogue(): Promise<ModelInfo[]>;
+  stream(req: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent>;
+}
+
+export interface SecretSource {
+  get(name: string): Promise<string>;
+}
+
+export interface Cost {
+  micro: number;
+  priceVersion: number;
+  estimated: boolean;
+}
+/** Both throw `price_unknown`. `cacheTtl` matters where a longer life of the cache costs more. */
+export interface Prices {
+  worstCase(
+    ref: ModelRef,
+    u: {
+      requestBytes: number;
+      ratio: number | null;
+      images?: number;
+      maxOutputTokens: number;
+      units?: TokenUsage['units'];
+    },
+    cacheTtl?: ModelRequest['cacheTtl'],
+  ): Cost;
+  exact(ref: ModelRef, u: TokenUsage, cacheTtl?: ModelRequest['cacheTtl']): Cost;
+}
+
+export type AllowedChain = (chain: ModelRef[], p: ContextPolicy) => ModelRef[];
+
+/** What the provider last said about its limits, where it says anything. */
+export interface QuotaSeen {
+  requests?: QuotaCount;
+  tokens?: QuotaCount;
+  seenAt: number;
+}
+export interface QuotaCount {
+  left: number;
+  resetsAt?: number;
+  /** Set when the provider named no time of reset: it was so at `seenAt`, and nothing says until when. */
+  snapshot?: true;
+}
+export interface ProfileState {
+  provider: string;
+  profile: string;
+  /** The first of these that is true; `cooling` is also said when the vendor as a whole is out. */
+  state: 'ok' | 'cooling' | 'quota' | 'sign_in_lost' | 'paused';
+  /** When the last hold ends, whatever the state. */
+  until?: number;
+  /** Whether a request would be sent there now. True for a sign-in that was refused once, unless something else holds it back: the next good answer ends that. */
+  usable: boolean;
+  /** Each count is gone once its own time of reset has passed. What a provider said, and no budget. */
+  quota?: QuotaSeen;
+  /** What is left of the credit that the owner entered for this profile. */
+  creditLeftMicro?: number;
+  /** The same for credit entered for the provider as a whole, which all its profiles use. */
+  sharedCreditLeftMicro?: number;
+}
+export interface ModelHealth {
+  component: string;
+  /** `outdated`: figures or an entry of the policy that somebody should look at again. */
+  state:
+    'ok' | 'retired' | 'unverified' | 'outdated' | 'unpriced' | 'quota' | 'sign_in_lost' | 'misconfigured';
+  detail: string;
+}
+/**
+ * Gives the entries to try, in order. An entry without a profile may come back as several with one. What the chain does
+ * not cover is ignored, and each model of each profile is asked once at most. What it leaves out it may explain.
+ */
+export type ChainOrder = (
+  chain: readonly ModelRef[],
+  req: Pick<ModelRequest, 'policy' | 'effort'>,
+) => readonly ModelRef[] | { refs: readonly ModelRef[]; skipped: readonly Skipped[] };
+
+/** One way to a model. `skipped` says why a request would pass it over now. */
+export interface Choice {
+  ref: ModelRef;
+  skipped?: Skipped;
+}
+/** For the part above this one that chooses between profiles (`daemon/src/model-control/`). */
+export interface ModelControl {
+  profiles(): ProfileState[];
+  /** What one profile offers. Two of one provider can differ. */
+  models(profile: string): ModelInfo[];
+  /** The chain with its profiles written out: an entry without one stands for each of its provider's, in order. */
+  choices(chain: readonly ModelRef[], policy: ContextPolicy): Choice[];
+  health(): ModelHealth[];
+  /** Runs once for each request, before the first attempt. The policy filter runs after it, on every attempt. */
+  orderChain(fn: ChainOrder): void;
+}
