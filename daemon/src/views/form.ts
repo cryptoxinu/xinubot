@@ -21,6 +21,8 @@ export interface Node {
   minimum?: number;
   maximum?: number;
   'x-json'?: boolean;
+  /** An item of a list that may be null. */
+  'x-nullable'?: boolean;
   'x-exactlyOne'?: string[];
 }
 
@@ -247,7 +249,8 @@ function readList(n: Node, value: Json, path: string, report: Report): Json[] | 
       'too_many',
       `it has ${list.length} parts and may have ${max}; send the ones that matter`,
     );
-  const read = list.map((v, i) => readAs(item, v, `${path}[${i}]`, report));
+  const gaps = item['x-nullable'] === true;
+  const read = list.map((v, i) => (gaps && v === null ? v : readAs(item, v, `${path}[${i}]`, report)));
   return read.every((v) => v !== undefined) ? read : undefined;
 }
 

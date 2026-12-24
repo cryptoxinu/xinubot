@@ -5,7 +5,7 @@ import { type CheckContext, checkView } from '../../src/views/check.ts';
 import { textOf } from '../../src/views/rows.ts';
 import { MADE, madeView } from './made.ts';
 import { planted, wordsOn } from './planted.ts';
-import { bareView, context, fixtures, sorted } from './support.ts';
+import { bareView, context, fixtures, sorted, viewOf } from './support.ts';
 
 const plainJson = (v: unknown): Json => JSON.parse(JSON.stringify(v)) as Json;
 
@@ -47,6 +47,16 @@ function asSent(v: Json): Json {
   });
   return { ...own(head, [...DERIVED, 'name']), blocks: list };
 }
+
+describe('view.check: a gap in a chart', () => {
+  it('stands as it was sent: nothing was measured that day', () => {
+    const series = [{ name: 'Hours slept', values: [7.2, null, 5.4] }];
+    const sent = viewOf([{ type: 'chart', id: 'sleep', kind: 'bars', x: ['Mon', 'Tue', 'Wed'], series }]);
+    const found = checkView(plainJson(sent), context());
+    assert.deepEqual([found.faults, found.mended], [[], []]);
+    assert.deepEqual((found.view?.blocks[0] as { series: unknown }).series, series);
+  });
+});
 
 describe('view.check on 240 views a careful bot sends', () => {
   it('neither refuses nor changes one of them', () => {
