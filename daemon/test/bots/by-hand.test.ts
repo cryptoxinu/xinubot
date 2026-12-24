@@ -74,6 +74,77 @@ test('home.kept_commit: a purge takes it along without the text that goes', asyn
   assert.ok(!gitIn(h.root, 'cat-file', '--batch-all-objects', '--batch').includes('pomegranate'));
 });
 
+/** What git does while ours are at the point of moving the branch. */
+function atTheMove(t: TestContext, root: string, fn: () => void): void {
+  const real = fs.renameSync;
+  const back = (): void => {
+    fs.renameSync = real;
+    syncBuiltinESMExports();
+  };
+  fs.renameSync = (a, b) => {
+    if (String(b) === join(root, '.git/refs/heads/main')) {
+      back();
+      fn();
+    }
+    real(a, b);
+  };
+  syncBuiltinESMExports();
+  t.after(back);
+}
+
+test('home.commit_in_the_gap: git waits while the branch moves, and we wait while git commits', async (t) => {
+  const h = homeStart(t);
+  await h.edit({ path: SOUL, text: LINES }, { path: NOTE, text: 'note\n' });
+  const branch = join(h.root, '.git/refs/heads/main');
+  let refused = '';
+  atTheMove(t, h.root, () => {
+    try {
+      commitsByHand(h.root, { [SOUL]: 'mine\n' });
+    } catch (e) {
+      refused = String((e as { stderr?: unknown }).stderr ?? e);
+    }
+  });
+  await h.edit({ path: NOTE, text: 'ours\n' });
+  assert.match(refused, /main\.lock/, 'git says so, and nobody loses a commit that he believes in');
+  gitIn(h.root, 'checkout', '-q', '--', '.');
+
+  // Git has the lock, and gets its commit into its place after ours.
+  const mine = commitsByHand(h.root, { [SOUL]: 'mine\n' });
+  gitIn(h.root, 'update-ref', 'refs/heads/main', `${mine}~1`);
+  writeFileSync(`${branch}.lock`, `${mine}\n`);
+  await h.edit({ path: NOTE, text: 'ours again\n' });
+  assert.equal(readFileSync(`${branch}.lock`, 'utf8'), `${mine}\n`, 'a lock of git is not ours to take');
+  assert.equal(gitIn(h.root, 'rev-parse', 'main'), gitIn(h.root, 'rev-parse', `${mine}~1`));
+  fs.renameSync(`${branch}.lock`, branch);
+  assert.deepEqual(wanted(h), [[SOUL, 'mine\n']]);
+  h.home.takeBranch();
+  assert.equal(gitIn(h.root, 'show', 'main:' + NOTE), 'ours again');
+  assert.deepEqual(wanted(h), [[SOUL, 'mine\n']]);
+});
+
+test('home.amended_commit: what we wrote ourselves since is not asked for', async (t) => {
+  const h = homeStart(t);
+  await h.edit({ path: SOUL, text: LINES }, { path: NOTE, text: 'n1\n' });
+  await h.edit({ path: NOTE, text: 'n2\n' });
+  writeFileSync(join(h.root, SOUL), 'mine\n');
+  gitIn(h.root, 'commit', '-qa', '--amend', '-m', 'mine');
+  writeFileSync(join(h.root, SOUL), LINES);
+  await h.edit({ path: NOTE, text: 'n3\n' });
+  assert.deepEqual(wanted(h), [[SOUL, 'mine\n']]);
+});
+
+test('home.branch_names: a commit on a branch of any name is found', async (t) => {
+  const h = homeStart(t);
+  await h.edit({ path: SOUL, text: LINES }, { path: NOTE, text: 'note\n' });
+  for (const [i, name] of ['a+b', 'grün/über', 'x@y#1'].entries()) {
+    gitIn(h.root, 'checkout', '-q', '-b', name);
+    commitsByHand(h.root, { [SOUL]: `${i}\n` });
+    await h.edit({ path: NOTE, text: `note ${i}\n` });
+    assert.deepEqual(wanted(h), [[SOUL, `${i}\n`]], name);
+    h.home.forget(h.home.outside().edits);
+  }
+});
+
 /** The disk does nothing more after a file was moved out of the way, as when the process ends there. */
 function endsAfterMove(t: TestContext, path: string, fn: () => void): void {
   const real = fs.linkSync;
