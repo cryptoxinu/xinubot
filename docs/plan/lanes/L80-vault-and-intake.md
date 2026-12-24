@@ -135,8 +135,9 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
 25. A message goes to `vault.read` when code found something in it or `suspect` says so. No other message waits.
 26. The reader adds parts and removes none. A part it names that is not in the text word for word is dropped.
 27. It answers within 2 seconds or is not waited for: the message goes on as code left it.
-28. Where E15 found no on-device model, the reader is the local model E15 chose, as a job under R-168; where it
-    found none at all, this slice ships without step 4 and Health says so.
+28. The reader is macOS's on-device model where it meets the gate on the auditor's set; where it is not there or
+    misses the gate, it is the local model E15 chose, as a job under R-168, started when the owner begins to type or
+    speak and kept for ten minutes after its last use. Where neither can run, step 4 is left out and Health says so.
 29. `vault_catch(message, quote)` is a tool of every bot. It works only on a message of the owner's in the bot's own
     thread, only on a quote that stands in it word for word, and does what step 5 of R-312 says.
 30. An item made by `vault_catch` records the provider and the time. Its page shows them once.

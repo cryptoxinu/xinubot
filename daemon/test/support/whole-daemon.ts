@@ -3,7 +3,7 @@ import type { ApprovalBody, ApprovalCard, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { systemClock } from '../../src/clock.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
-import { type Host, start } from '../../src/host.ts';
+import { type DaemonModule, type Host, start } from '../../src/host.ts';
 import { createLogger } from '../../src/log.ts';
 import { NO_PRICE, PriceBook } from '../../src/models/prices.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
@@ -90,7 +90,13 @@ export interface WholeDaemon {
 export async function wholeDaemon(
   t: TestContext,
   turns: Turn[],
-  o: { tools?: Tool[]; modelClock?: Clock; name?: (port: number) => Promise<string> } = {},
+  o: {
+    tools?: Tool[];
+    modelClock?: Clock;
+    name?: (port: number) => Promise<string>;
+    /** Puts another module in the place of one that ships. */
+    swap?: (m: DaemonModule) => DaemonModule;
+  } = {},
 ): Promise<WholeDaemon> {
   const root = tempRoot(t);
   const dir = dataDir(root);
@@ -131,7 +137,12 @@ export async function wholeDaemon(
   });
   const running = await start({
     ...{ clock, log },
-    entries: [...shipped({ dir, redactor, address }, () => link), { module: extra }],
+    entries: [
+      ...shipped({ dir, redactor, address }, () => link).map((e) => ({
+        ...{ ...e, module: o.swap?.(e.module) ?? e.module },
+      })),
+      { module: extra },
+    ],
     steps: {
       guard: () => void openDataDir(dir.root),
       helper: async () => {

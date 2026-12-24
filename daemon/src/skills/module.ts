@@ -1,0 +1,146 @@
+import { join } from 'node:path';
+import { noticeThread, putNotice } from '../engine/health.ts';
+import type { DaemonModule } from '../host.ts';
+import { onPolicyChange, onPolicyConfirm, registerFacts } from '../policy/index.ts';
+import { putSkillSetting } from '../policy/skill-items.ts';
+import { promptPart } from '../prompt/parts.ts';
+import type { Prefix } from '../prompt/types.ts';
+import type { Store } from '../store/index.ts';
+import { Tools } from '../tools/registry.ts';
+import { skillAdminTool } from '../tools/skill/skill-admin.ts';
+import { skillTool } from '../tools/skill/skill.ts';
+import { readJson } from '../tools/stored.ts';
+import { type DiskSkills, builtinSkills, externalSkills } from './disk-source.ts';
+import { SKILL_FILE } from './folder.ts';
+import { type News, hintText, newsOf, ownWords, sessionOf, touchedSince } from './hints.ts';
+import { readIndex } from './index-text.ts';
+import { Library } from './library.ts';
+import { SKILL_KEY, lineOf, settingsOf } from './settings.ts';
+import type {} from './similar.ts';
+import { lacking } from './tools-here.ts';
+import { NONE } from './types.ts';
+import { filesAt, isOffered, skillFolders, vouching } from './vouch.ts';
+
+const NO_NEWS: News = { changed: [], gone: [] };
+
+export interface SkillsOptions {
+  /** The data folder. */
+  folder: string;
+  /** The skills that ship. A test gives others. */
+  builtin?: DiskSkills;
+}
+
+/** Written ways of doing things: found by the words of the owner, loaded when they fit, and giving no right to anything. */
+export function skillsModule(o: SkillsOptions): DaemonModule {
+  let library: Library | null = null;
+  return {
+    name: 'skills',
+    core: false,
+    requires: ['toolRegistry', 'homeRepo', 'policy', 'workspace'],
+    wire(h) {
+      const store = (): Store => h.store;
+      const made = new Library({
+        ...{ store, clock: h.clock, home: () => h.port('homeRepo'), workspaces: () => h.port('workspace') },
+        ...{ builtin: o.builtin ?? builtinSkills(), external: externalSkills(join(o.folder, 'extensions')) },
+        worksIn: (r, bot) => h.port('roster').find(r, bot)?.rights.spaces ?? null,
+        tell(t, { qualifiedName, spaces }, runId) {
+          const run =
+            runId === null ? undefined : t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([runId]);
+          const text = `The skill ${qualifiedName} is off: its files are not those that you allowed.`;
+          // After a new start it is seen again, and the owner may have the card still before them.
+          const open =
+            "SELECT 1 FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.text') = ?";
+          if (t.prepare(open).get([text]) !== undefined) return true;
+          // Its name belongs into the chats of its spaces, wherever it was first seen.
+          const threadId =
+            run === undefined
+              ? noticeThread(t, spaces.length === 0 ? undefined : spaces)
+              : String(run['thread_id']);
+          if (threadId === null) return false;
+          const labels = { ...NONE, spaces: spaces.length === 1 ? [...spaces] : [] };
+          return putNotice(t, { code: 'skill_changed', text, threadId, labels }) !== null;
+        },
+        similar: () => h.optional('similar'),
+        failed: (e) => h.log.error('skills.similar', e),
+      });
+      library = made;
+      h.provide('skills', made);
+
+      const tools = [
+        skillTool({
+          ...{ library: made, store },
+          lacking: (names, ctx) => lacking({ tools: new Tools(), store }, names, ctx),
+        }),
+        skillAdminTool({ library: made }),
+      ];
+      h.extend('toolRegistry', (r) => tools.forEach((t) => r.register(t)));
+      for (const { name } of tools) registerFacts(name, '*', []);
+
+      onPolicyChange('thing_setting', { check: (t, i, all) => made.checkChange(t, i, all) }, SKILL_KEY);
+      onPolicyConfirm('thing_setting', SKILL_KEY, () => undefined);
+      h.extend('homeRepo', (home) =>
+        home.onChange((t, change, { commit, paths }) => {
+          const { before: was, after: is } = home.sides(t, commit);
+          const settings = settingsOf(t);
+          const bots = new Set(paths.flatMap((p) => /^bots\/([^/]+)\/skills\//.exec(p)?.[1] ?? []));
+          for (const bot of bots) made.requireRoom(t, bot, { was, is, before: settings, after: settings });
+          const { signed, actor } = change;
+          if (signed === undefined || actor.kind !== 'owner') return;
+          for (const skill of skillFolders(paths)) {
+            const files = filesAt(is, skill.folder);
+            const value = files.has(SKILL_FILE) ? vouching(skill, files, settings) : null;
+            if (value === null || !isOffered(signed.diff, skill.key, value)) continue;
+            const at = { id: `skill:${commit}:${skill.name}`, at: h.clock.now(), deviceId: actor.deviceId };
+            putSkillSetting(t, { key: skill.key, value }, { ...at, signed });
+          }
+        }),
+      );
+
+      async function newsFor(
+        bot: string,
+        space: string,
+        { since, prefix }: { since: number; prefix: string },
+      ): Promise<News> {
+        const settings = made.settings();
+        const on = (await made.listFor(bot, space)).filter((s) => s.onlyByName !== true);
+        const { system } = await readJson<Prefix>(h.port('blobs'), prefix);
+        return newsOf(
+          readIndex(system.map((s) => s.text).join('\n\n')),
+          on.map((s) => ({ ...s, line: lineOf(s, settings) })),
+          h.store.readTx((r) => touchedSince(r, bot, since)),
+        );
+      }
+
+      const ready = (): Promise<unknown> => h.need('skills');
+      promptPart(
+        'indexes',
+        async (bot, space) => {
+          await ready();
+          // As beside a message: names, and lines of the owner or of ours. One that says nothing counts as a stranger's.
+          return { skills: await made.index(bot, space), labels: NONE };
+        },
+        ['skills'],
+      );
+      promptPart(
+        'volatile',
+        async ({ runId, input }) => {
+          await ready();
+          const { run, session } = h.store.readTx((r) => ({
+            run: r.prepare('SELECT bot, space FROM runs WHERE id = ?').get([runId]),
+            session: sessionOf(r, runId),
+          }));
+          const [bot, space] = [String(run?.['bot']), String(run?.['space'])];
+          const found = await made.find(bot, space, ownWords(input));
+          const news = session === null ? NO_NEWS : await newsFor(bot, space, session);
+          // Names, and lines that the owner or we have written: nothing in them is somebody else's.
+          return { skills: hintText(found, news), labels: NONE };
+        },
+        ['skills'],
+      );
+    },
+    async work(h) {
+      await h.need('bots');
+      await library?.pin();
+    },
+  };
+}
