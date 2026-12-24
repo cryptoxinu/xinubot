@@ -19,20 +19,17 @@ final class OfferService: Sendable {
   /// XPC objects may be used from any thread; the Swift overlay only does not say so.
   private nonisolated(unsafe) let listener: xpc_connection_t
   private let requirement: String
-  private let isAtItsPlace: @Sendable (xpc_object_t) -> Bool
+  private let client: String
   private let take: Take
 
-  /// `service` nil makes a listener without a name, which only a test can reach.
+  /// `client` is where the chat app has to lie. `service` nil makes a listener without a name, which only a test can reach.
   init?(
-    service: String?, peer requirement: String?, take: @escaping Take,
-    isAtItsPlace: @escaping @Sendable (xpc_object_t) -> Bool = {
-      OfferService.path(of: $0) == HostConfig.clientPath
-    }
+    service: String?, peer requirement: String?, client: String, take: @escaping Take
   ) {
     guard let requirement else { return nil }
     self.requirement = requirement
     self.take = take
-    self.isAtItsPlace = isAtItsPlace
+    self.client = client
     if let service {
       listener = xpc_connection_create_mach_service(
         service, queue, UInt64(XPC_CONNECTION_MACH_SERVICE_LISTENER))
@@ -60,7 +57,7 @@ final class OfferService: Sendable {
         return asking.withLock { for one in $0.values { one.cancel() } }
       }
       let message = Message(event)
-      guard isAtItsPlace(event), let (offer, secret) = Self.read(event) else {
+      guard Self.path(of: event) == client, let (offer, secret) = Self.read(event) else {
         return message.answer(.refused)
       }
       let id = UUID()

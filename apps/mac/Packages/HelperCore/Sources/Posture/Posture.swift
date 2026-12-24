@@ -21,11 +21,17 @@ public struct FileFacts: Sendable, Equatable {
   public let group: UInt32
   /// An access-control list lets somebody in. One that only forbids does not count.
   public let hasExtraAccess: Bool
-  public init(mode: UInt16, owner: UInt32, group: UInt32 = 0, hasExtraAccess: Bool = false) {
+  /// These are the facts of a link, and not of what it names.
+  public let isLink: Bool
+  public init(
+    mode: UInt16, owner: UInt32, group: UInt32 = 0, hasExtraAccess: Bool = false,
+    isLink: Bool = false
+  ) {
     self.mode = mode
     self.owner = owner
     self.group = group
     self.hasExtraAccess = hasExtraAccess
+    self.isLink = isLink
   }
 }
 
@@ -345,7 +351,7 @@ public func listed(_ names: Set<String>) -> String {
   guard lstat(path, &info) == 0 else { return nil }
   return FileFacts(
     mode: info.st_mode & 0o7777, owner: info.st_uid, group: info.st_gid,
-    hasExtraAccess: letsSomebodyIn(path))
+    hasExtraAccess: letsSomebodyIn(path), isLink: info.st_mode & S_IFMT == S_IFLNK)
 }
 
 /// True only when macOS says that nothing is there.

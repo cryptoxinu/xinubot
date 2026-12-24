@@ -44,7 +44,10 @@ struct Assembly {
     let posture = Posture(
       commands: commands, home: path(.homeDirectory),
       privateFolders: [path(data), path(data.appending(path: "run"))],
-      programs: [path(bundle.bundleURL), path(files.folder), files.runtime, files.script],
+      programs: [
+        (bundle.bundlePath as NSString).deletingLastPathComponent, path(bundle.bundleURL),
+        path(files.folder), files.runtime, files.script,
+      ],
       browsers: HostConfig.browserPaths, administrators: { state.now.administrators })
     let profile = bundle.bundleURL.appending(path: "Contents/embedded.provisionprofile")
     let monitor = HealthMonitor(
@@ -76,6 +79,7 @@ struct Assembly {
     model = HostModel(core: core, available: Set(handlers.keys))
     offers = OfferService(
       service: outside.offerService, peer: config.client.requirement,
+      client: HostConfig.clientPath(beside: bundle.bundlePath),
       take: { offer, secret in
         guard let daemon = try? core.daemon() else { return .refused }
         return await service.offers.take(offer, secret: secret, daemon: daemon)

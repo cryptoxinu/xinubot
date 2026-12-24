@@ -72,6 +72,8 @@ exec "$@"`,
       .replace(/^GH=.*$/m, `GH='${at('bin/gh')}'`)
       .replace(/^PGREP=.*$/m, `PGREP='${at('bin/pgrep')}'`)
       .replace(/^SUDO=.*$/m, `SUDO='${at('bin/sudo')}'`)
+      // Nothing here belongs to root, so the account of the test stands for it.
+      .replace(/^ROOT=.*$/m, `ROOT=${String(process.getuid?.())}`)
       .replace(/^work=.*$/m, `work=$(mktemp -d '${at('work')}.XXXXXX')`)
       .replace(/^APPLICATIONS=.*$/m, `APPLICATIONS='${at('Applications')}'`);
     writeFileSync(at('scripts', name), text);

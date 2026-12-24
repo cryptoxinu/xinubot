@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { lab, mac } from './lab.ts';
@@ -80,4 +89,56 @@ test('install-check: a second install waits for its turn', mac, (t) => {
   assert.equal(held.status, 1);
   assert.match(held.stderr, /another install is running/);
   assert.deepEqual(readdirSync(l.at('Applications')), ['.Xinu Host.old'], 'it touched nothing');
+});
+
+test(
+  'install-check: a copy in a folder of its own is put there, and only that copy is replaced',
+  mac,
+  (t) => {
+    const l = lab(t);
+    const image = l.image('host');
+    const first = l.at('Applications/Xinu Host.app');
+    const second = l.at('Applications/Second/Xinu Host.app');
+    mkdirSync(join(first, 'old'), { recursive: true });
+    // One that an install left aside at the other place is not this one's business either.
+    mkdirSync(l.at('Applications/.Xinu Bot.old/old'), { recursive: true });
+    for (const round of ['made', 'replaced']) {
+      const r = l.run('install-mac.sh', '--folder', 'Second', image);
+      assert.equal(r.status, 0, r.text);
+      assert.equal(standing(second), 'new', round);
+      assert.deepEqual(readdirSync(l.at('Applications/Second')), ['Xinu Host.app']);
+      assert.equal(statSync(l.at('Applications/Second')).mode & 0o7777, 0o755);
+      assert.equal(standing(first), 'old');
+      assert.deepEqual(readdirSync(l.at('Applications')).sort(), [
+        '.Xinu Bot.old',
+        'Second',
+        'Xinu Host.app',
+      ]);
+      rmSync(join(second, 'Contents'), { recursive: true });
+      mkdirSync(join(second, 'old'));
+    }
+  },
+);
+
+test('install-check: a folder that others may change, or that is elsewhere, takes no copy', mac, (t) => {
+  const l = lab(t);
+  const image = l.image('host');
+  for (const name of ['', '.', '..', '../x', 'a/b', '/tmp', '.hidden', 'Other.app', 'a\nb'])
+    assert.match(l.run('install-mac.sh', '--folder', name, image).text, /name of one folder/, name);
+  const folder = l.at('Applications/Second');
+  symlinkSync(l.at('bin'), folder);
+  assert.match(l.run('install-mac.sh', '--folder', 'Second', image).text, /is a link/);
+  rmSync(folder);
+  mkdirSync(folder);
+  chmodSync(folder, 0o775);
+  assert.match(l.run('install-mac.sh', '--folder', 'Second', image).text, /others may change/);
+  chmodSync(folder, 0o755);
+  spawnSync('/bin/chmod', ['+a', 'everyone allow add_file', folder]);
+  assert.match(l.run('install-mac.sh', '--folder', 'Second', image).text, /others may change/);
+  assert.deepEqual(readdirSync(folder), []);
+  // A folder is made only for an image that passed.
+  rmSync(folder, { recursive: true });
+  l.bad('signature');
+  assert.equal(l.run('install-mac.sh', '--folder', 'Second', image).status, 1);
+  assert.ok(!existsSync(folder));
 });

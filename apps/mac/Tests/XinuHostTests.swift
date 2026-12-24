@@ -22,6 +22,51 @@ import Testing
     #expect(refusal(HostConfig.hostPath, testConfig, chatApp) != nil)
   }
 
+  /// A second copy, in a folder that an administrator made for it.
+  @Test func aCopyOneFolderDownStartsOnlyWhenRootHoldsIt() {
+    let folder = "/Applications/Second"
+    let app = "\(folder)/Xinu Host.app"
+    let root = FileFacts(mode: 0o755, owner: 0)
+    let refusal = { (path: String, files: [String: FileFacts], code: FakeCode?) in
+      StartGate.refusal(
+        path: path, config: testConfig,
+        code: code ?? FakeCode(signed: [path: testConfig.host]), files: { files[$0] })
+    }
+    #expect(refusal(app, [folder: root, app: root], nil) == nil)
+    #expect(refusal(app, [folder: root, app: root], FakeCode(signed: [:])) != nil)
+    let bad: [FileFacts?] = [
+      nil, .init(mode: 0o755, owner: 503), .init(mode: 0o775, owner: 0, group: 80),
+      .init(mode: 0o757, owner: 0), .init(mode: 0o755, owner: 0, hasExtraAccess: true),
+      .init(mode: 0o755, owner: 0, isLink: true),
+    ]
+    for one in bad {
+      #expect(refusal(app, [folder: one, app: root].compactMapValues { $0 }, nil) != nil)
+      #expect(refusal(app, [folder: root, app: one].compactMapValues { $0 }, nil) != nil)
+    }
+    for path in [
+      "/Applications/a/b/Xinu Host.app", "/Applications/../Xinu Host.app",
+      "/Applications/./Xinu Host.app", "/Applications//Xinu Host.app",
+      "/Applications/Second/Other.app", "/Users/Second/Xinu Host.app",
+    ] {
+      let parent = (path as NSString).deletingLastPathComponent
+      #expect(refusal(path, [parent: root, path: root], nil) != nil, "\(path)")
+    }
+  }
+
+  @Test func theChatAppIsTakenFromBesideTheCopyThatRuns() {
+    #expect(HostConfig.clientPath(beside: HostConfig.hostPath) == "/Applications/Xinu Bot.app")
+    let second = "/Applications/Second/Xinu Host.app"
+    #expect(HostConfig.clientPath(beside: second) == "/Applications/Second/Xinu Bot.app")
+  }
+
+  @Test func aLinkIsKnownAsOne() throws {
+    let link = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "/usr")
+    defer { try? FileManager.default.removeItem(at: link) }
+    #expect(fileFacts(link.path)?.isLink == true)
+    #expect(fileFacts("/usr")?.isLink == false)
+  }
+
   @Test func aBuildWithoutATeamIsRefused() {
     // The placeholders of the repository have no team, so no signature can match them.
     #expect(SigningIdentity(team: "", identifier: "test.host").requirement == nil)

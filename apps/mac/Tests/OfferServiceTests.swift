@@ -20,14 +20,14 @@ import XinuProtocol
   }
 
   func service(
-    _ seen: Seen, requirement: String = anyone, atItsPlace: Bool = true
+    _ seen: Seen, requirement: String = anyone, client: String = Bundle.main.bundlePath
   ) throws -> OfferService {
     let service = OfferService(
-      service: nil, peer: requirement,
+      service: nil, peer: requirement, client: client,
       take: { offer, secret in
         seen.offers.withLock { $0.append(offer) }
         return secret == Data([1, 2]) ? .confirmed(hostTag: "tag") : .refused
-      }, isAtItsPlace: { _ in atItsPlace })
+      })
     return try #require(service)
   }
 
@@ -74,7 +74,8 @@ import XinuProtocol
 
   @Test func theAppAtAnotherPlaceIsRefused() async throws {
     let seen = Seen()
-    #expect(try await ask(service(seen, atItsPlace: false)) == ["refused": "true"])
+    #expect(
+      try await ask(service(seen, client: "/Applications/Xinu Bot.app")) == ["refused": "true"])
     #expect(seen.offers.withLock { $0.isEmpty })
   }
 
@@ -87,30 +88,17 @@ import XinuProtocol
     #expect(seen.offers.withLock { $0.isEmpty })
   }
 
-  @Test func thePlaceIsReadFromTheMessage() async throws {
-    let place = Mutex<String?>(nil)
-    let made = OfferService(
-      service: nil, peer: Self.anyone, take: { _, _ in .refused },
-      isAtItsPlace: { message in
-        place.withLock { $0 = OfferService.path(of: message) }
-        return true
-      })
-    let service = try #require(made)
-    _ = try await ask(service)
-    #expect(place.withLock { $0 } == Bundle.main.bundlePath)
-  }
-
   @Test func aPeerThatGoesAwayEndsTheQuestion() async throws {
     let (asked, isAsked) = AsyncStream.makeStream(of: Void.self)
     let (over, isOver) = AsyncStream.makeStream(of: Void.self)
     let made = OfferService(
-      service: nil, peer: Self.anyone,
+      service: nil, peer: Self.anyone, client: Bundle.main.bundlePath,
       take: { _, _ in
         isAsked.yield()
         while !Task.isCancelled { await Task.yield() }
         isOver.yield()
         return .refused
-      }, isAtItsPlace: { _ in true })
+      })
     let service = try #require(made)
     let connection = xpc_connection_create_from_endpoint(service.endpoint)
     xpc_connection_set_event_handler(connection) { _ in }

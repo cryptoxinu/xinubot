@@ -4,8 +4,13 @@ import HelperCore
 
 /// The names of this build, from the Info.plist that its signature seals.
 struct HostConfig: Sendable, Equatable {
-  static let hostPath = "/Applications/Xinu Host.app"
-  static let clientPath = "/Applications/Xinu Bot.app"
+  static let applications = "/Applications"
+  static let hostPath = "\(applications)/\(hostName)"
+  static let hostName = "Xinu Host.app"
+  /// The chat app of the same installation lies beside the copy of Xinu Host that runs.
+  static func clientPath(beside host: String) -> String {
+    (host as NSString).deletingLastPathComponent + "/Xinu Bot.app"
+  }
   /// The job of launchd, in the app's `Contents/Library/LaunchAgents`.
   static let agentFile = "agent.plist"
 
@@ -53,16 +58,40 @@ struct HostConfig: Sendable, Equatable {
   var client: SigningIdentity { .init(team: team, identifier: clientId) }
 }
 
-/// The app runs from one place and only as it was signed (rule 1).
+/// The app runs from its place and only as it was signed (rule 1).
 enum StartGate {
-  static func refusal(path: String, config: HostConfig?, code: any CodeChecking) -> String? {
-    guard path == HostConfig.hostPath else {
-      return "Xinu Host runs only from the Applications folder. Move it there and open it again."
+  static func refusal(
+    path: String, config: HostConfig?, code: any CodeChecking,
+    files: (String) -> FileFacts? = fileFacts
+  ) -> String? {
+    if path != HostConfig.hostPath {
+      guard let folder = secondFolder(path) else {
+        return "Xinu Host runs only from the Applications folder. Move it there and open it again."
+      }
+      guard isRoots(files(folder)), isRoots(files(path)) else {
+        return "This copy of Xinu Host is in a folder that others may change. Let an administrator "
+          + "install it again."
+      }
     }
     guard let config, code.isSigned(path, by: config.host) else {
       return "This copy of Xinu Host does not match its signature. Install it again."
     }
     return nil
+  }
+
+  /// The folder right below Applications that holds another copy, for a second installation on this Mac.
+  private static func secondFolder(_ path: String) -> String? {
+    let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+    guard parts.count == 4, !["", ".", ".."].contains(parts[2]),
+      path == "\(HostConfig.applications)/\(parts[2])/\(HostConfig.hostName)"
+    else { return nil }
+    return "\(HostConfig.applications)/\(parts[2])"
+  }
+
+  /// Root put it there, and no other account can change or replace it.
+  private static func isRoots(_ facts: FileFacts?) -> Bool {
+    guard let facts else { return false }
+    return facts.owner == 0 && facts.mode & 0o022 == 0 && !facts.hasExtraAccess && !facts.isLink
   }
 
   /// Before each start of the daemon: the app is whole, its runtime is ours, and every file has its digest (rule 2).
