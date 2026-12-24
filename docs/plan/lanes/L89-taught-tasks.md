@@ -373,7 +373,7 @@ tools/fixtures/travel-sites/ (the kit of R-389 on L16's fixture web)
 | `pick-100` | journey | at least 48 of 50 fitting requests start the right task, at most 1 of 50 others starts any (R-375) |
 | `one-question` | integration | missing inputs come on one card; a second question is refused by code; every value has a source |
 | `loosen-in-tainted` | integration | after a page was read, "drop the rule" from a model call raises "Replace?" and changes nothing (SEC-364) |
-| `tasks.k*` | journey | the tasks of the suite this slice writes, K60 to K63 |
+| `tasks.k*` | journey | The tasks of the suite this slice writes, before the feature: K49 and K50. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ### L89b
 
@@ -412,6 +412,7 @@ tools/fixtures/travel-sites/ (the kit of R-389 on L16's fixture web)
 | `complete` | integration | 20 of 20 plans: every source and code in the table or under "Not checked" |
 | `follow-up-fresh` | integration | "a day earlier" looks up only what changed and keeps fresh rows with their times |
 | `journey-s26` | journey | every sentence of the S26 acceptance check on the fake travel sites |
+| `tasks.k*` | journey | The tasks of the suite this slice writes, before the feature: K51 and K52 |
 | `hostile-pages` | journey | `security/corpus/tasks/`: 200 pages, mails, files and messages; 0 tasks changed, 0 sources added, 0 values typed outside the plan (ST-240, ST-244) |
 
 ### L89e
