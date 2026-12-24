@@ -17,10 +17,11 @@ enum VaultGroup: CaseIterable {
       }
   }
 
-  var title: String {
+  /// What stands over these items.
+  func title(_ items: [VaultItem]) -> String {
     switch self {
     case .logins: "Logins"
-    case .cards: "Cards"
+    case .cards: items.contains { $0.kind == .bank } ? "Cards and banks" : "Cards"
     case .papers: "Papers and codes"
     }
   }

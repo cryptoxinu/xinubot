@@ -107,7 +107,7 @@ struct VaultRows: View {
       } else {
         ForEach(found, id: \.group) { group, items in
           GroupLabel(
-            LocalizedStringKey(group.title),
+            LocalizedStringKey(group.title(items)),
             note: group == found.first?.group ? "Bots may use" : nil)
           ForEach(items, id: \.id) { row($0) }
         }
