@@ -33,14 +33,14 @@ struct ChartBody: View {
   private var key: [ChartKey.Item] {
     if words.isBars, !words.picked.isEmpty {
       return [
-        .init(name: words.block.means ?? words.lines.first?.name ?? "", tone: .full),
-        .init(name: words.others, tone: .weak),
+        .init(name: words.block.means ?? words.lines.first?.name ?? "", look: .loud),
+        .init(name: words.others, look: SeriesLook(tone: .weak, width: 0, dash: [])),
       ]
     }
     guard words.lines.count > 1 else { return [] }
     return words.lines.enumerated().map { place, line in
       let name = [line.name, words.change(line)].compactMap(\.self).joined(separator: " ")
-      return .init(name: name, tone: place == 0 && !line.isQuiet ? .full : .quiet)
+      return .init(name: name, look: words.looks[place], isLine: words.hasEndNames)
     }
   }
 }
@@ -112,8 +112,17 @@ private struct ChartPicture: View {
     return ChartPlan(
       steps: words.steps, count: words.count,
       plot: CGRect(
-        x: 0, y: top, width: max(place.width - side, 1), height: max(place.height - top - below, 1)),
+        x: 0, y: top, width: max(place.width - side - endNames(place), 1),
+        height: max(place.height - top - below, 1)),
       isBars: words.isBars)
+  }
+
+  /// The room between the lines and the axis for their names. A name is cut there, and whole in the key.
+  private func endNames(_ place: CGSize) -> CGFloat {
+    guard words.hasEndNames else { return 0 }
+    let longest = CGFloat(words.lines.map(\.name.count).max() ?? 0) * KitSize.digit * letter
+    let wide = min(longest, KitSize.endName * letter) + Space.tight
+    return wide <= place.width / 3 ? wide : 0
   }
 
   // MARK: Reading
@@ -173,7 +182,12 @@ private struct ChartPicture: View {
         label(name.words), at: CGPoint(x: name.from, y: context.clipBoundingRect.maxY),
         anchor: .bottomLeading)
     }
-    if words.isBars { bars(context, plan, tint) } else { lines(context, plan, tint) }
+    if words.isBars {
+      bars(context, plan, tint)
+    } else {
+      lines(context, plan, tint)
+      nameEnds(context, plan)
+    }
     if let goal = words.block.goal {
       let y = plan.y(goal)
       context.stroke(
@@ -190,12 +204,12 @@ private struct ChartPicture: View {
   }
 
   private func bars(_ context: GraphicsContext, _ plan: ChartPlan, _ tint: BotTint) {
-    let shown = words.lines.filter { !$0.values.isEmpty }
+    let shown = Swift.zip(words.lines, words.looks).filter { !$0.0.values.isEmpty }
     let slot = plan.plot.width / CGFloat(max(plan.count, 1))
     let wide = min(KitSize.bar * CGFloat(shown.count), slot * KitSize.barShare)
     let bar = wide / CGFloat(max(shown.count, 1))
     let zero = plan.y(max(0, words.steps.low))
-    for (line, series) in shown.enumerated() {
+    for (line, (series, look)) in shown.enumerated() {
       for (index, value) in series.values.enumerated() {
         guard let value else { continue }
         let y = plan.y(value)
@@ -208,21 +222,17 @@ private struct ChartPicture: View {
           topLeadingRadius: isUp ? corner : 0, bottomLeadingRadius: isUp ? 0 : corner,
           bottomTrailingRadius: isUp ? 0 : corner, topTrailingRadius: isUp ? corner : 0
         ).path(in: place)
-        let isLoud = words.picked.isEmpty ? !series.isQuiet : words.picked.contains(index)
-        let isRead = reading == index
-        let colour = series.isQuiet && words.picked.isEmpty ? Tint.faint : tint.full
-        context.fill(
-          path,
-          with: .color(
-            isLoud || isRead || words.picked.isEmpty ? colour : colour.opacity(KitFade.quietBar)))
+        let isWeak = !words.picked.isEmpty && !words.picked.contains(index) && reading != index
+        let colour = words.picked.isEmpty ? look.colour(tint) : tint.full
+        context.fill(path, with: .color(isWeak ? colour.opacity(KitFade.quietBar) : colour))
       }
     }
   }
 
   private func lines(_ context: GraphicsContext, _ plan: ChartPlan, _ tint: BotTint) {
     for (place, series) in words.lines.enumerated().reversed() {
-      let isQuiet = series.isQuiet || place > 0
-      let colour = isQuiet ? Tint.faint : tint.full
+      let look = words.looks[place]
+      let colour = look.colour(tint)
       let runs = Self.runs(series.values)
       for run in runs {
         let path = Path { path in
@@ -243,13 +253,9 @@ private struct ChartPicture: View {
               Gradient(colors: [colour.opacity(KitFade.area), colour.opacity(0)]),
               startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: plan.plot.maxY)))
         }
-        context.stroke(
-          path, with: .color(colour),
-          style: StrokeStyle(
-            lineWidth: isQuiet ? KitSize.lineQuiet : KitSize.line, lineCap: .round, lineJoin: .round
-          ))
+        context.stroke(path, with: .color(colour), style: look.stroke)
       }
-      if !isQuiet, standing == nil, let last = runs.last?.last {
+      if look == .loud, standing == nil, let last = runs.last?.last {
         let side = KitSize.endDot
         context.fill(
           Path(
@@ -257,6 +263,24 @@ private struct ChartPicture: View {
               x: plan.x(last.index) - side / 2, y: plan.y(last.value) - side / 2, width: side,
               height: side)), with: .color(colour))
       }
+    }
+  }
+
+  /// The name of each line beside its last point.
+  private func nameEnds(_ context: GraphicsContext, _ plan: ChartPlan) {
+    let room = endNames(CGSize(width: context.clipBoundingRect.width, height: 0)) - Space.tight
+    guard room > 0 else { return }
+    let ends = words.lines.compactMap { line in
+      line.values.last { $0 != nil }.flatMap(\.self).map { (name: line.name, y: plan.y($0)) }
+    }
+    let height = size(of: "0", context).height
+    let places = EndNames.places(
+      ends.map(\.y), height: height, low: plan.plot.minY, high: plan.plot.maxY)
+    for (end, middle) in Swift.zip(ends, places) {
+      context.draw(
+        label(end.name),
+        in: CGRect(
+          x: plan.plot.maxX + Space.tight, y: middle - height / 2, width: room, height: height))
     }
   }
 
@@ -325,10 +349,11 @@ private struct ChartPicture: View {
 
 /// What each tone of a chart means.
 struct ChartKey: View {
-  enum Tone { case full, weak, quiet }
   struct Item {
     let name: String
-    let tone: Tone
+    let look: SeriesLook
+    /// Drawn as a piece of its line, else as a dot.
+    var isLine = false
   }
 
   let items: [Item]
@@ -338,7 +363,7 @@ struct ChartKey: View {
     Sentence(gap: KitSpace.key, line: 0) {
       ForEach(Array(items.enumerated()), id: \.offset) { _, item in
         HStack(spacing: Space.tight) {
-          Circle().fill(colour(item.tone)).frame(width: KitSize.keyDot, height: KitSize.keyDot)
+          sign(item)
           Text(verbatim: item.name).letters(.smallNumbers).foregroundStyle(Tint.text2)
         }
       }
@@ -346,12 +371,22 @@ struct ChartKey: View {
     .accessibilityHidden(true)
   }
 
-  private func colour(_ tone: Tone) -> Color {
-    let full = BotTint(bot.colour).full
-    return switch tone {
-    case .full: full
-    case .weak: full.opacity(KitFade.quietBar)
-    case .quiet: Tint.faint
+  @ViewBuilder private func sign(_ item: Item) -> some View {
+    let colour = item.look.colour(BotTint(bot.colour))
+    if item.isLine {
+      Across().stroke(colour, style: item.look.stroke)
+        .frame(width: KitSize.keyLine, height: KitSize.keyDot)
+    } else {
+      Circle().fill(colour).frame(width: KitSize.keyDot, height: KitSize.keyDot)
+    }
+  }
+}
+
+private struct Across: Shape {
+  func path(in rect: CGRect) -> Path {
+    Path { path in
+      path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+      path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
     }
   }
 }

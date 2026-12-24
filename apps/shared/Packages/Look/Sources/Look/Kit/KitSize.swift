@@ -118,6 +118,15 @@ public enum KitSize {
   public static let goalDash: [CGFloat] = [1, 5]
   public static let read: CGFloat = 38
   public static let keyDot: CGFloat = 8
+  /// A piece of a line in the key, as long as its strokes need to be seen.
+  public static let keyLine: CGFloat = 26
+  /// The third line of a chart and those after it. A cap adds the width of the line to every stroke.
+  public static let lineDash: [CGFloat] = [6, 5]
+  public static let lineDots: [CGFloat] = [0.5, 5]
+  public static let lineDashDot: [CGFloat] = [8, 5, 0.5, 5]
+  public static let lineLong: [CGFloat] = [14, 5]
+  /// The longest name at the end of a line.
+  public static let endName: CGFloat = 74
 
   public static let eventTime: CGFloat = 40
   public static let eventMark: CGFloat = 22

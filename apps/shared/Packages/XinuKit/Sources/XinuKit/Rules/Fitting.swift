@@ -122,7 +122,7 @@ extension Rules {
           if let control = part.control { named.insert(control) }
         }
       case .chart(let chart):
-        [chart.range, chart.rows].forEach { if let id = $0 { named.insert(id) } }
+        named.formUnion([chart.range, chart.rows].compactMap(\.self))
       case .calendar(let calendar): if let rows = calendar.rows { named.insert(rows) }
       default: break
       }

@@ -180,7 +180,7 @@ struct ListRowWords {
     endNote = row.endNote?.amount(clock)
     // "6 games": a word of the bot stands under the number, the short sign of a unit beside it.
     if endNote == nil, let unit = block.unit, let number = row.end?.number, Self.isWord(unit) {
-      (end, endNote) = (Said.number(number), unit)
+      (end, endNote) = (clock.number(number), unit)
     }
     let at = row.at.map(clock.stamp)
     lead =
@@ -247,7 +247,7 @@ struct ListRowWords {
     parts += [title, tag, detail, end, endNote ?? sharedNote].compactMap(\.self).filter {
       !$0.isEmpty
     }
-    if let score { parts.append(Said.number(score)) }
+    if let score { parts.append(clock.number(score)) }
     if isWaiting { parts.append(KitWords.waitingToSend) }
     return parts.joined(separator: ". ")
   }
@@ -427,9 +427,11 @@ struct Score: View {
   }
 
   private var number: some View {
-    Text(verbatim: value.formatted(.number.precision(.fractionLength(0)))).letters(.rowEnd)
-      .foregroundStyle(Tint.ink).fixedSize()
-      .frame(minWidth: KitSize.score, alignment: .trailing)
+    WithClock { clock in
+      Text(verbatim: clock.number(value, decimals: 0)).letters(.rowEnd)
+        .foregroundStyle(Tint.ink).fixedSize()
+    }
+    .frame(minWidth: KitSize.score, alignment: .trailing)
   }
 }
 

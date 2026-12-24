@@ -36,7 +36,7 @@ extension KitModel {
     let block = view.block(block.id) ?? block
     let limit = Self.rowsInCard(block)
     let groups = { limit in
-      Rules.cut(view, block, state: state, limit: limit, now: clock.written)
+      Rules.cut(view, block, state: state, limit: limit, now: clock.written, hand: clock.hand)
     }
     // A line that hides one row is about as high as the row.
     return Swift.zip(groups(limit), groups(limit + 1)).map { $0.more?.count == 1 ? $1 : $0 }
@@ -58,7 +58,7 @@ extension KitModel {
     let groups =
       form == .card
       ? cut(block, clock)
-      : Rules.cut(view, block, state: ruling, limit: .max, now: clock.written)
+      : Rules.cut(view, block, state: ruling, limit: .max, now: clock.written, hand: clock.hand)
     return groups.map { group in
       KitPart(
         name: group.group.isEmpty ? nil : group.group,

@@ -111,7 +111,8 @@ struct TableWords {
     guard let number = value.double else {
       guard let text = value.said, !text.isEmpty else { return nil }
       let stamp = clock.stamp(text)
-      return stamp.date == nil && stamp.minute == nil ? text : clock.short(stamp)
+      return stamp.date == nil && stamp.minute == nil
+        ? Written.ofBot(text, in: clock.locale) : clock.short(stamp)
     }
     return said(number, column, withUnit: withUnit)
   }
@@ -129,8 +130,8 @@ struct TableWords {
       column.kind == .duration && (unit == nil || unit == "min")
       ? Rules.saySpan(number)
       : isBare
-        ? Said.number(number, unit: unit, decimals: column.decimals)
-        : Said.amount(number, unit: unit, decimals: column.decimals)
+        ? clock.number(number, unit: unit, decimals: column.decimals)
+        : clock.amount(number, unit: unit, decimals: column.decimals)
     return column.kind == .change && number > 0 ? "+" + said : said
   }
 

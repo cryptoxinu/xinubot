@@ -16,9 +16,9 @@ extension KitModel {
   private func said(_ control: Block, _ clock: Clock) -> String? {
     let words: String? =
       switch control {
-      case .slider(let block): block.said(state[block.id]?.double ?? block.value)
+      case .slider(let block): block.said(state[block.id]?.double ?? block.value, clock)
       case .stepper(let block):
-        Said.amount(state[block.id]?.double ?? Double(block.value), unit: block.unit)
+        clock.amount(state[block.id]?.double ?? Double(block.value), unit: block.unit)
       case .choice(let block):
         (block.options ?? []).map(KitOption.init).filter { picked(block).contains($0.id) }
           .map(\.title).joined(separator: ", ")

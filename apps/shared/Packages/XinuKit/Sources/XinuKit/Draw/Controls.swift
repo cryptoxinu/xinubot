@@ -15,7 +15,9 @@ struct SliderView: View {
     block.max > block.min ? (value - block.min) / (block.max - block.min) : 0
   }
 
-  var body: some View {
+  var body: some View { WithClock { clock in control(block.said(value, clock)) } }
+
+  private func control(_ said: String) -> some View {
     VStack(alignment: .leading, spacing: Space.hair) {
       Sides {
         Text(verbatim: block.label).letters(.control).foregroundStyle(Tint.ink)
@@ -62,14 +64,12 @@ struct SliderView: View {
   }
 
   private func move(to next: Double) { model.set(block.id, to: .number(next)) }
-
-  private var said: String { block.said(value) }
 }
 
 extension SliderBlock {
   /// "matters a lot", "6 of 10" or "20 EUR".
-  func said(_ value: Double) -> String {
-    Rules.word(self, value) ?? Said.amount(value, unit: unit)
+  func said(_ value: Double, _ clock: Clock) -> String {
+    Rules.word(self, value) ?? clock.amount(value, unit: unit)
   }
 }
 

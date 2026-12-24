@@ -423,26 +423,26 @@ extension Rules {
   }
 
   /// A value in words, as the lines of code say it.
-  public static func say(_ value: Value?, unit: String = "") -> String {
+  static func say(_ value: Value?, unit: String = "", _ hand: Hand = .shared) -> String {
     switch value {
     case nil, .unknown: return ""
     case .text(let text): return text
-    case .number(let n): return sayAmount(n, unit: unit)
+    case .number(let n): return hand.number(sayAmount(n, unit: unit))
     case .worked(let w):
       guard let result = w.result else { return "–" }
       let own = w.unit ?? unit
       let after = own.isEmpty ? "" : " \(own)"
       // The day of it is the day of the rows; what is said is the time.
-      if w.rule == .freeFrom { return clock(text(JSONValue(result))) }
+      if w.rule == .freeFrom { return hand.time(clock(text(JSONValue(result)))) }
       guard case .number(let n) = result else { return text(JSONValue(result)) + after }
       if w.rule == .booked, own == "min" || own.isEmpty { return saySpan(n) }
       if w.rule == .progress, let total = w.total {
-        return "\(sayNumber(n)) of \(sayNumber(total))\(after)"
+        return "\(hand.number(sayNumber(n))) of \(hand.number(sayNumber(total)))\(after)"
       }
       if w.rule == .share || own == "%" {
-        return "\(sayNumber(half(n * 10) / 10))%\(own == "%" ? "" : after)"
+        return hand.number("\(sayNumber(half(n * 10) / 10))%") + (own == "%" ? "" : after)
       }
-      return sayAmount(n, unit: own)
+      return hand.number(sayAmount(n, unit: own))
     }
   }
 }

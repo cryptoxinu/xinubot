@@ -77,12 +77,12 @@ extension Rules {
     return seen
   }
 
-  private static func more(_ hidden: [Seen]) -> More? {
+  private static func more(_ hidden: [Seen], _ hand: Hand) -> More? {
     if hidden.isEmpty { return nil }
     let names = hidden.prefix(2).map { s in
-      if let time = s.time { return "\(s.name) at \(time)" }
+      if let time = s.time { return "\(s.name) at \(hand.time(time))" }
       guard hidden.count == 1, let value = s.value, !value.unit.isEmpty else { return s.name }
-      return "\(s.name), \(sayAmount(value.n, unit: value.unit))"
+      return "\(s.name), \(hand.number(sayAmount(value.n, unit: value.unit)))"
     }
     var more = More(count: hidden.count, names: names, others: hidden.count - names.count)
     let values = hidden.compactMap(\.value)
@@ -96,7 +96,7 @@ extension Rules {
   }
 
   /// "2 more: Dentist at 15:30, Pick up the print at 18:00", "3 more, from 240 to 301 EUR".
-  public static func say(_ m: More) -> String {
+  static func say(_ m: More, _ hand: Hand = .shared) -> String {
     guard let v = m.valued else {
       let rest = m.others == 0 ? "" : " and \(m.others) \(m.others == 1 ? "other" : "others")"
       let between = m.names.contains { $0.contains(",") } ? "; " : ", "
@@ -104,8 +104,8 @@ extension Rules {
     }
     let range =
       v.from == v.to
-      ? "at \(sayAmount(v.from, unit: v.unit))"
-      : "from \(sayNumber(v.from, unit: v.unit)) to \(sayAmount(v.to, unit: v.unit))"
+      ? "at \(hand.number(sayAmount(v.from, unit: v.unit)))"
+      : "from \(hand.number(sayNumber(v.from, unit: v.unit))) to \(hand.number(sayAmount(v.to, unit: v.unit)))"
     return v.count == m.count
       ? "\(m.count) more, \(range)" : "\(m.count) more, \(v.count) of them \(range)"
   }
@@ -164,9 +164,9 @@ extension Rules {
 
   /// At most `limit` rows a group. A pick, a row that was not checked and one that failed are never cut. What happens in
   /// order is shown from where it stands now, with the last thing done before it. `now` is local: "2027-03-11T09:41".
-  public static func cut(
+  static func cut(
     _ view: KitView, _ block: Block, state: KitState = [:], limit: Int = Card.rows,
-    now: String? = nil
+    now: String? = nil, hand: Hand = .shared
   ) -> [CutGroup] {
     var limit = limit
     var before = 0
@@ -186,10 +186,10 @@ extension Rules {
       let free = mine[from...].filter { !$0.keep && !$0.pick }.prefix(max(0, limit - held.count))
       let stand = Set((held + free).map(\.index))
       let hidden = (mine[from...] + mine[..<from]).filter { !stand.contains($0.index) }
-      let more = more(hidden)
+      let more = more(hidden, hand)
       return CutGroup(
         group: group, rows: mine.map(\.index).filter(stand.contains), more: more,
-        line: more.map { say($0) })
+        line: more.map { say($0, hand) })
     }
   }
 

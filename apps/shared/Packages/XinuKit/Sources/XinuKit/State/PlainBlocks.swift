@@ -169,7 +169,7 @@ extension Value {
 
   fileprivate var plainWords: String? {
     switch self {
-    case .number(let number): Said.number(number)
+    case .number(let number): Written.written(Rules.sayNumber(number), in: .current)
     case .text(let text): text
     default: nil
     }

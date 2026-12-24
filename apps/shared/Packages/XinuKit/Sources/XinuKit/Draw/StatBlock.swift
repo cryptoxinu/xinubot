@@ -13,9 +13,15 @@ struct StatView: View {
 
   var body: some View {
     WithClock { clock in
-      let said = StatWords(block, clock)
       VStack(alignment: .leading, spacing: Space.s) {
-        if said.isProgress { progress(said) } else { stat(said) }
+        if let countdown = Countdown(block.until, clock) {
+          Ticking(countdown: countdown, clock: clock) { now in
+            stat(StatWords(block, now)).accessibilityAddTraits(.updatesFrequently)
+          }
+        } else {
+          let said = StatWords(block, clock)
+          if said.isProgress { progress(said) } else { stat(said) }
+        }
         if let action = model.action(block.action) {
           if action.role == .quiet {
             KitWord(action: action)
@@ -110,24 +116,41 @@ struct StatWords {
   let isCount: Bool
   /// A number with a short unit.
   let isFigure: Bool
+  /// What is left of the time, in whole words.
+  let countdown: String?
+  /// The time that is left is the value.
+  let isCounting: Bool
+  /// The note without the time.
+  private let bare: String?
   let noteGap: CGFloat
   let lift: CGFloat
 
   init(_ block: StatBlock, _ clock: Clock) {
     label = block.label
-    let number = block.value.number
     let own = block.value.ownUnit ?? block.unit
+    let ends = Countdown(block.until, clock)
+    countdown = ends?.spoken(clock)
+    let left = ends.map { $0.left(clock) ?? KitWords.over }
+    // A length of time that the bot gave was right when it was sent. What is left of it now takes its place; anything
+    // else, a price that ends soon, stands with the countdown under it.
+    let isTime = left != nil && Self.isTime(block, own, clock)
+    let number = isTime ? nil : block.value.number
     let isSpan = number.map { Said.isSpan($0, own) } ?? false
     // "26%" is one word: such a unit is as large as its number.
     let isWhole = isSpan || number != nil && own.map(Said.standsClose) == true
     value =
-      (isWhole ? block.value.amount(unit: own, clock) : block.value.words(unit: own, clock))
-      ?? "\u{2013}"
-    note = block.note.flatMap { Self.sentence($0) ?? $0.amount(clock) }
+      isTime
+      ? left ?? ""
+      : (isWhole ? block.value.amount(unit: own, clock) : block.value.words(unit: own, clock))
+        ?? "\u{2013}"
+    let below = block.note.flatMap { Self.sentence($0) ?? $0.amount(clock) }
+    let soon = isTime ? nil : ends?.note(clock)
+    (bare, isCounting) = (below, isTime)
+    note = [soon, below].compactMap(\.self).nonEmpty?.joined(separator: " · ")
     isProgress =
       if case .worked(let worked) = block.value { worked.rule == .progress } else { false }
     let goal = block.goal?.amount(unit: block.unit, clock)
-    unit = goal.map { KitWords.of($0) } ?? (isWhole ? nil : own)
+    unit = goal.map { KitWords.of($0) } ?? (isWhole || isTime ? nil : own)
     share = zip(number, block.goal?.number).flatMap { $1 > 0 ? min(max($0 / $1, 0), 1) : nil }
     change = block.change.flatMap { change in
       change.amount(clock).map { words in
@@ -145,6 +168,19 @@ struct StatWords {
   }
 
   private static let figure = 14
+  private static let times: Set<String> = [
+    "s", "sec", "min", "mins", "h", "d", "second", "seconds", "minute", "minutes", "hour", "hours",
+    "day", "days", "week", "weeks",
+  ]
+
+  /// Whether the value itself is a time: "45 min", "2027-03-14", "in 3 days".
+  private static func isTime(_ block: StatBlock, _ unit: String?, _ clock: Clock) -> Bool {
+    if block.value.number != nil { return unit.map { times.contains($0.lowercased()) } ?? false }
+    guard case .text(let text) = block.value else { return false }
+    if text == block.until { return true }
+    let stamp = clock.stamp(text)
+    return stamp.date != nil || stamp.minute != nil
+  }
 
   /// "Three came after a night under 6 hours.": a small count that begins a sentence is a word.
   private static func sentence(_ note: Value) -> String? {
@@ -164,7 +200,11 @@ struct StatWords {
 
   var spoken: String {
     let way = change.map { KitWords.change($0.words, isDown: $0.isDown) }
-    return [label, sum, way, note].compactMap(\.self).joined(separator: ". ")
+    guard let countdown else {
+      return [label, sum, way, note].compactMap(\.self).joined(separator: ". ")
+    }
+    let known = isCounting ? [label, countdown, way, note] : [label, sum, way, countdown, bare]
+    return known.compactMap(\.self).joined(separator: ". ")
   }
 }
 

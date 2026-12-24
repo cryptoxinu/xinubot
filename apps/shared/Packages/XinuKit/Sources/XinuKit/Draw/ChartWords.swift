@@ -17,6 +17,8 @@ struct ChartWords {
   /// The places that stand out, and nothing where all are alike.
   let picked: Set<Int>
   let steps: AxisSteps
+  /// How each line is drawn, here and in the key.
+  let looks: [SeriesLook]
 
   /// `from` is the first point that the chosen span shows.
   init(_ block: ChartBlock, from first: Int = 0, _ clock: Clock) {
@@ -35,11 +37,14 @@ struct ChartWords {
     picked = Set(
       names.indices.filter { $0 >= first && wanted.contains(names[$0]) }.map { $0 - first })
     let known = lines.flatMap { $0.values.compactMap(\.self) } + (block.goal.map { [$0] } ?? [])
+    looks = SeriesLook.all(isQuiet: lines.map(\.isQuiet), isBars: isBars)
     steps = AxisSteps(known, fromZero: isBars, hours: block.unit == "h")
   }
 
   var count: Int { points.count }
   var main: Line? { lines.first }
+  /// Two lines are told apart by their weight. Of more, each has its name at its end.
+  var hasEndNames: Bool { !isBars && lines.count > 2 && count > 1 }
 
   /// Whether the names under the axis keep their distances when some are left out.
   var isEven: Bool { count > 1 && AxisNames.areTimes(points) }
@@ -51,18 +56,18 @@ struct ChartWords {
     let unit = block.unit.flatMap { $0.count <= 2 ? $0 : nil }
     if value == 0, unit != nil, isBars { return "" }
     let gap = steps.ticks.count > 1 ? abs(steps.ticks[1] - steps.ticks[0]) : 1
-    if max(steps.high, -steps.low) >= 1_000_000 { return Said.short(value) }
+    if max(steps.high, -steps.low) >= 1_000_000 { return clock.short(value) }
     if max(steps.high, -steps.low) >= 10_000 {
       let decimals = gap < 1000 ? 1 : 0
-      return Said.number(value / 1000, decimals: decimals) + "k"
+      return clock.number(value / 1000, decimals: decimals) + "k"
     }
     let decimals = gap >= 1 && gap.rounded() == gap ? 0 : gap >= 0.1 ? 1 : 2
-    return Said.amount(value, unit: unit, decimals: decimals)
+    return clock.amount(value, unit: unit, decimals: decimals)
   }
 
   func said(_ value: Double) -> String {
     let isFine = Said.isMoney(block.unit) && steps.high >= 100
-    return Said.amount(value, unit: block.unit, decimals: isFine ? 2 : nil)
+    return clock.amount(value, unit: block.unit, decimals: isFine ? 2 : nil)
   }
 
   /// The words over a point that is read: "9 February", "12:00 · peak".
@@ -78,7 +83,7 @@ struct ChartWords {
       let first = line.values.compactMap(\.self).first, first > 0,
       let last = line.values.compactMap(\.self).last
     else { return nil }
-    return Said.change(last / first - 1)
+    return clock.change(last / first - 1)
   }
 
   /// "14 nights" beside the heading makes "Other nights" of the rest.
@@ -104,7 +109,7 @@ struct ChartWords {
     if isBars, !picked.isEmpty {
       let names = picked.sorted().map { clock.long(points[$0]) }
       parts.append(
-        [block.means, ListFormatter.localizedString(byJoining: names)].compactMap(\.self)
+        [block.means, clock.list(names)].compactMap(\.self)
           .joined(separator: ": "))
     }
     return parts.joined(separator: ". ")

@@ -401,7 +401,7 @@ extension CalendarWords {
     let days = held.filter {
       clock.calendar.isDate($0.date, equalTo: month, toGranularity: .month)
     }.map { day in
-      [clock.day(day.date), day.value.map { Said.number($0) }].compactMap(\.self)
+      [clock.day(day.date), day.value.map { clock.number($0) }].compactMap(\.self)
         .joined(separator: ", ")
     }
     return ([clock.month(month), block.means].compactMap(\.self) + days).joined(separator: ". ")
@@ -420,7 +420,7 @@ private struct MonthRows: View {
 
   private func row(_ date: Date, _ value: Double?) -> ListRowWords {
     var row = ListRowWords(title: words.clock.fullDay(date))
-    row.end = value.map { Said.number($0) }
+    row.end = value.map { words.clock.number($0) }
     return row
   }
 }

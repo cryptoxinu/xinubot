@@ -14,6 +14,11 @@ enum KitWords {
     count == 1 ? String(localized: "In a minute") : String(localized: "In \(count) minutes")
   }
   static func until(_ time: String) -> String { String(localized: "until \(time)") }
+  static func days(_ count: Int) -> String {
+    count == 1 ? String(localized: "1 day") : String(localized: "\(count) days")
+  }
+  static func left(_ time: String) -> String { String(localized: "\(time) left") }
+  static var over: String { String(localized: "Over") }
   static var allDay: String { String(localized: "All day") }
   static var hasEntries: String { String(localized: "Has entries") }
   static func asOf(_ time: String) -> String { String(localized: "as of \(time)") }
