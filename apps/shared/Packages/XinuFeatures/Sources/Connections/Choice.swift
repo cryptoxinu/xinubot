@@ -16,6 +16,9 @@ struct ChoicePage: View {
     } buttons: {
       BigPill(words.move, id: "choice.move") { await flow.choose(.move) }
       BigPill(words.keep, .pale, id: "choice.keep") { await flow.choose(.keep) }
+      WordButton("Use another account", .ink, id: "choice.another") {
+        Task { await flow.signInOnceMore() }
+      }
       WordButton("Cancel", id: "choice.cancel") { Task { await flow.choose(.cancel) } }
     }
   }

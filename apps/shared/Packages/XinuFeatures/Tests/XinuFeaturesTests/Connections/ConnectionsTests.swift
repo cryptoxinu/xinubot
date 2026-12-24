@@ -63,8 +63,8 @@ typealias Seen = FakeDaemon.Seen
     #expect(
       Words.leftBehind("Google")
         == "What your bots read at Google is still here: in talks, notes and memory.")
-    #expect(Words.connect(to: "work") == "Connect to Work")
-    #expect(Words.connect(to: "personal") == "Connect to Personal")
+    #expect(Words.connect(to: "work") == "Connect for Work")
+    #expect(Words.connect(to: "personal") == "Connect for Personal")
     #expect(
       Words.setup(google)
         == "Google needs about 15 minutes of set-up once, in Google’s developer console. After that, connecting is one sign-in."
@@ -94,7 +94,9 @@ typealias Seen = FakeDaemon.Seen
     #expect(Words.notFinished == "Not finished. Nothing is connected yet.")
     #expect(Words.tooLong == "That took too long, so Xinu Bot did not use it.")
     #expect(Words.finishedOn("phone") == "Finished on your phone.")
-    #expect(Words.onYourMac == "Finish this one on your Mac.")
+    #expect(Words.unanswered == "The sign-in was not finished.")
+    #expect(Words.noWayBack("Google").hasSuffix("Close your other apps, then try again."))
+    #expect(!Words.noWayBack("Google").contains("on your Mac"))
     #expect(Words.removing("Google") == "Removing. Ending access at Google.")
     #expect(Words.connected("a@x.example", "Lunch") == "Connected. a@x.example. Latest: Lunch.")
     #expect(
@@ -126,7 +128,10 @@ typealias Seen = FakeDaemon.Seen
     ("key_missing", "Google needs a key."),
     ("key_rejected", "Google did not accept that key."),
     ("restore_not_proven", "Finish the backup step first. Then connect your accounts."),
-    ("drill_overdue", "Test your backup once by restoring it, then add more accounts."),
+    (
+      "drill_overdue",
+      "Test your backup once, then add more accounts. Nothing on your Mac is replaced by the test."
+    ),
     ("host_permission", "Click Grant once in Xinu Host, at the Mac."),
   ]) func everyReasonHasItsSentence(reason: String, sentence: String) {
     var about = Words.About(service: "Google", account: "a@x.example", ask: "sends mail")
@@ -143,6 +148,8 @@ typealias Seen = FakeDaemon.Seen
     about.hasEntries = true
     about.keeps = false
     #expect(Words.reason("key_rejected", about) == "Lists did not accept these.")
+    about.wants = ["Address", "App password"]
+    #expect(Words.reason("key_missing", about) == "Lists needs your address and app password.")
   }
 
   @Test func eachChoiceSaysWhereTheAccountGoes() {
@@ -171,18 +178,94 @@ typealias Seen = FakeDaemon.Seen
 
   // MARK: Connecting
 
-  @Test func aSecondLookAtTheWaySaysNoAndNothingChanged() async throws {
+  /// A closed window is no answer: the page of the service may have shown an error that leads nowhere.
+  @Test func aClosedWindowIsNotCalledACancelling() async throws {
     let scene = try await ConnectionsScene()
     scene.outcome(.closed)
     let flow = scene.flow(.service("google"))
     await flow.connect(to: "personal")
-    #expect(
-      flow.page
-        == .trouble(.init(sentence: "You cancelled. Nothing was changed.", act: .tryAgain)))
-    let finish = try #require(await scene.asked("/oauth/finish").last)
-    #expect(String(decoding: finish.body, as: UTF8.self).contains("access_denied"))
+    guard case .unanswered = flow.page else {
+      Issue.record("it says something else")
+      return
+    }
+    #expect(await scene.asked("/oauth/finish").isEmpty)
     #expect(scene.model.connected.isEmpty)
     #expect(scene.model.unfinished.count == 1)
+
+    // Once more, and this time it works.
+    scene.outcome(.granted)
+    await flow.signInOnceMore()
+    #expect(flow.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
+  }
+
+  @Test func whoeverLeavesAnOpenSignInEndsIt() async throws {
+    let scene = try await ConnectionsScene()
+    scene.outcome(.closed)
+    let flow = scene.flow(.service("google"))
+    await flow.connect(to: "personal")
+    flow.close()
+    flow.closed()
+    try await eventually("the daemon knows") { await !scene.asked("/oauth/finish").isEmpty }
+    let finish = try #require(await scene.asked("/oauth/finish").last)
+    #expect(String(decoding: finish.body, as: UTF8.self).contains(#""error":"closed""#))
+    #expect(scene.model.unfinished.first?.reason == nil)
+  }
+
+  /// The page of an organisation that says no does not lead back, so the owner says it here.
+  @Test func anOrganisationThatSaidNoIsAskedByARequest() async throws {
+    let scene = try await ConnectionsScene()
+    scene.outcome(.closed)
+    let flow = scene.flow(.service("google"))
+    await flow.connect(to: "personal")
+    await flow.organisationRefused()
+    guard case .trouble(let trouble) = flow.page, case .administrator = trouble.act else {
+      Issue.record("no way on")
+      return
+    }
+    let finish = try #require(await scene.asked("/oauth/finish").last)
+    #expect(String(decoding: finish.body, as: UTF8.self).contains("admin_consent_required"))
+  }
+
+  /// The service signed the owner in with the account of its browser, without asking.
+  @Test func anotherAccountCanBeUsedAfterAll() async throws {
+    let scene = try await ConnectionsScene([
+      DemoConnections.connected("acc_1", "sam@example.com") {
+        ($0.words, $0.reason, $0.next) = (.needsYou, "expired", .signIn)
+      }
+    ])
+    scene.outcome(.choice(.otherAccount, shown: "alex@example.com", takenIn: nil))
+    let flow = scene.flow(.detail, id: "acc_1")
+    await flow.repair()
+    guard case .choice = flow.page else {
+      Issue.record("nothing is asked")
+      return
+    }
+    scene.outcome(.granted)
+    await flow.signInOnceMore()
+    #expect(flow.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
+    #expect(scene.demo.connections.turn { $0.pages } == 2)
+    #expect(scene.demo.connections.turn { $0.rows.count } == 1)
+  }
+
+  /// Nobody finds out after the set-up that an administrator has to be asked, and nobody at home reads of one.
+  @Test func anAccountAtWorkIsToldWhomItNeedsFirst() async throws {
+    let scene = try await ConnectionsScene()
+    let flow = scene.flow(.service("microsoft"))
+    let service = try #require(flow.service)
+    #expect(service.workNote?.contains("administrator") == true)
+    await flow.connect(to: "work")
+    #expect(flow.page == .work("microsoft"))
+    #expect(await scene.asked("/accounts").isEmpty)
+    await flow.connect(to: "work")
+    #expect(flow.page == .guide)
+    #expect(flow.row?.space == "work")
+
+    let home = scene.flow(.service("microsoft"))
+    await home.connect(to: "personal")
+    #expect(home.page == .guide)
+    let google = scene.flow(.service("google"))
+    #expect(google.service?.workNote == nil)
+    #expect(google.service?.note?.contains("has not checked this app") == true)
   }
 
   @Test func aPartThatWasTakenOutIsNotAskedFor() async throws {
@@ -520,7 +603,18 @@ typealias Seen = FakeDaemon.Seen
       return ConnectionWords.state(try #require(flow.row), flow)
     }
     #expect(states[0].hasPrefix("Google will ask you to sign in again on "))
-    #expect(states[1].hasPrefix("Works."))
+    #expect(states[1].hasPrefix("Mail and calendar work. Last looked "))
+  }
+
+  @Test func whatWorksIsNamed() {
+    let part = { (name: String, words: String) in
+      ConnectionPart(id: name, service: name, name: name, words: words, paused: false)
+    }
+    let (mail, calendar) = (part("Mail", "working"), part("Calendar", "working"))
+    #expect(Words.works("Google", [mail, calendar]) == "Mail and calendar work.")
+    #expect(Words.works("Google", [mail, part("Calendar", "paused")]) == "Mail works.")
+    #expect(Words.works("Google", [part("Files", "working")]) == "Files work.")
+    #expect(Words.works("Notes", nil) == "Notes works.")
   }
 
   @Test func aSentenceStaysTheSameForNamesThatShout() {

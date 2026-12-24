@@ -72,6 +72,24 @@
         .connectionChanged(ConnectionChanged(accountId: id, rev: row.rev)), in: nil)
     }
 
+    /// The accounts of a scene, and what comes of a sign-in in it.
+    func fill(_ scene: String) {
+      let rows = Self.several(now: Date())
+      turn { state in
+        switch scene {
+        case "connections":
+          state.rows = rows
+          Self.withTasks(&state)
+        // Nothing is connected yet, and the owner closes the window of the service.
+        case "connections_closed": state.outcome = .closed
+        case "connections_choice":
+          state.rows = rows
+          state.outcome = .choice(.otherAccount, shown: "alex@example.com", takenIn: nil)
+        default: break
+        }
+      }
+    }
+
     // MARK: At the service
 
     /// The owner at the page: they say yes, and the browser goes where the service was told to send it.
@@ -121,7 +139,7 @@
       let result: (any Encodable, AccountId?)? = try state.withLock { state in
         switch (method, words.first, words.count) {
         case ("GET", "accounts", 1):
-          return (AccountsAnswer(accounts: state.rows, services: state.services), nil)
+          return (AccountsAnswer(accounts: state.rows, services: Self.shown(state)), nil)
         case ("POST", "accounts", 1): return try Self.create(&state, body, text)
         case ("DELETE", "accounts", 2): return Self.remove(&state, words[1])
         case ("POST", "accounts", 3) where words[2] == "pause":
@@ -156,6 +174,21 @@
       let answer = try JSONEncoder().encode(value)
       if let op { turn { $0.answered[op] = answer } }
       return answer
+    }
+
+    /// What is said before the first account of a service, or the first at work, is not said again.
+    private static func shown(_ state: State) -> [ServiceView] {
+      let has = { (service: String, space: Slug?) in
+        state.rows.contains {
+          $0.service == service && $0.words != .notFinished && (space ?? $0.space) == $0.space
+        }
+      }
+      return state.services.map { service in
+        var service = service
+        if has(service.id, nil) { service.note = nil }
+        if has(service.id, "work") { service.workNote = nil }
+        return service
+      }
     }
 
     private struct Empty: Encodable {}
@@ -414,7 +447,12 @@
         throw refusal("finished")
       }
       state.open = nil
-      if text("error") != nil { throw refusal("denied_by_owner") }
+      switch text("error") {
+      case nil: break
+      case "closed": throw Refusal(.conflict)
+      case "admin_consent_required": state.outcome = .refused("admin_must_approve")
+      default: throw refusal("denied_by_owner")
+      }
       switch state.outcome {
       case .granted, .closed: return put(&state, open.row)
       case .refused(let reason):
@@ -471,8 +509,10 @@
       google(.done),
       ServiceView(
         id: "microsoft", name: "Microsoft 365", aliases: ["outlook"], group: "suite",
-        route: "built_in", setup: .once, minutes: 10,
-        place: "Microsoft’s page for app registrations", signInLasts: 90, available: true,
+        route: "built_in", setup: .once, minutes: 20,
+        place: "Microsoft’s page for app registrations",
+        signInLasts: 90, available: true,
+        workNote: "For a work account your administrator will probably have to allow this first.",
         signIn: .oauth, redirect: .loopback, can: can(["mail", "calendar"]),
         parts: [
           ServicePart(id: "outlook-mail", name: "Mail", can: can(["mail"])),
@@ -526,7 +566,10 @@
     public static func google(_ setup: ServiceView.Setup) -> ServiceView {
       ServiceView(
         id: "google", name: "Google", aliases: ["gmail"], group: "suite", route: "built_in",
-        setup: setup, minutes: 15, place: "Google’s developer console", available: true,
+        setup: setup, minutes: 15, place: "Google’s developer console",
+        available: true,
+        note:
+          "Google will warn that it has not checked this app. It is your own. Press “Advanced”, then “Go to Xinu Bot”.",
         signIn: .oauth, redirect: .loopback, can: can(["mail", "calendar"]),
         parts: [
           ServicePart(id: "gmail", name: "Mail", can: can(["mail"])),
@@ -547,7 +590,7 @@
               kind: .enter, entry: "client_id", secret: true, fromFile: .googleClientJson),
             GuideStep(
               say:
-                "That was all. Press “Check”, and Xinu Bot asks Google whether it knows the file.",
+                "That was all. Press “Check”. Google will then warn that it has not checked this app. It is your own: go on over “Advanced” and “Go to Xinu Bot”.",
               kind: .check),
           ]))
     }

@@ -21,12 +21,14 @@ struct ConnectionSheet: View {
     switch flow.page {
     case .service(AddByAddress.service): AddByAddress(flow: flow)
     case .service: if let service = flow.service { ServicePage(flow: flow, service: service) }
+    case .work: if let service = flow.service { WorkPage(flow: flow, service: service) }
     case .detail: DetailPage(flow: flow)
     case .guide: GuidePage(flow: flow)
     case .key: KeyPage(flow: flow)
     case .tools: ToolsPage(flow: flow)
     case .waiting: WaitingPage(name: flow.name)
     case .choice(let asked): ChoicePage(flow: flow, asked: asked)
+    case .unanswered: UnansweredPage(flow: flow)
     case .connected(let account, let item):
       ConnectedPage(flow: flow, account: account, item: item)
     case .trouble(let trouble): TroublePage(flow: flow, trouble: trouble)
@@ -73,7 +75,43 @@ private struct ServicePage: View {
 
   /// Said before the first tap, whenever there is more to it than a sign-in.
   private var before: [String] {
-    [ConnectionWords.setup(service), ConnectionWords.lasts(service)].compactMap(\.self)
+    [ConnectionWords.setup(service), service.note, ConnectionWords.lasts(service)]
+      .compactMap(\.self)
+  }
+}
+
+/// Before the first account at work: whom it may need. The owner can ask them now, or try it first.
+private struct WorkPage: View {
+  let flow: ConnectionFlow
+  let service: ServiceView
+
+  var body: some View {
+    AskSheet {
+      VaultFace(service: service.name)
+      Say(service.workNote ?? "", font: Letters.note, colour: Tint.ink)
+    } buttons: {
+      BigPill("Continue", id: "work.continue") { await flow.connect(to: "work") }
+      CopyRequest(flow: flow, kind: .pale)
+      WordButton("Not now", id: "connection.not_now") { flow.close() }
+    }
+  }
+}
+
+/// The window was closed without an answer.
+private struct UnansweredPage: View {
+  let flow: ConnectionFlow
+
+  var body: some View {
+    AskSheet {
+      VaultFace(service: flow.name)
+      Say(ConnectionWords.unanswered, font: Letters.note, colour: Tint.ink)
+    } buttons: {
+      BigPill("Try again", id: "help.again") { await flow.signInOnceMore() }
+      BigPill("My organisation did not allow it", .pale, id: "help.organisation") {
+        await flow.organisationRefused()
+      }
+      WordButton("Not now", id: "connection.not_now") { flow.close() }
+    }
   }
 }
 
@@ -195,13 +233,9 @@ struct Help: View {
 private struct Administrator: View {
   let flow: ConnectionFlow
   let parts: [ConnectionFlow.Blocked]
-  @State private var isCopied = false
 
   var body: some View {
-    BigPill(isCopied ? "Copied" : "Copy request", id: "help.request") {
-      Compat.copy(ConnectionWords.request(flow.service, name: flow.name))
-      isCopied = true
-    }
+    CopyRequest(flow: flow)
     BigPill("Try again", .pale, id: "help.again") { await flow.check() }
     // Of a suite with one part nothing would be left.
     if let all = flow.row?.parts?.count, parts.count < all || all > 1 {
@@ -211,6 +245,20 @@ private struct Administrator: View {
           id: "help.without.\(part.id)"
         ) { await flow.connect(without: part.id) }
       }
+    }
+  }
+}
+
+/// What the owner sends to whoever runs their organisation.
+private struct CopyRequest: View {
+  let flow: ConnectionFlow
+  var kind = PillKind.main
+  @State private var isCopied = false
+
+  var body: some View {
+    BigPill(isCopied ? "Copied" : "Copy request", kind, id: "help.request") {
+      Compat.copy(ConnectionWords.request(flow.service, name: flow.name))
+      isCopied = true
     }
   }
 }

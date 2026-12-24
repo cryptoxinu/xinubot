@@ -82,6 +82,25 @@ import Testing
     #expect(try read("xinubot://signed-in?state=s") == nil)
     #expect(try read("xinubot://signed-in?code=c") == nil)
     #expect(try read("xinubot://signed-in") == nil)
-    #expect(SignInReturn.cancelled("s").error == "access_denied")
+  }
+
+  /// The system closes the listener of an app that waits behind another one, where the owner looks for a code.
+  @Test func anAppThatComesBackListensOnTheSamePort() async throws {
+    let open = try #require(await Loopback.open(on: [0]))
+    defer { open.close() }
+    open.expect("right", home: Self.home)
+    let port = open.port
+    open.sleep()
+    try await eventually("nobody listens") { (try? await get(port, "state=wrong")) == nil }
+    await open.reopen()
+    #expect(open.port == port)
+    #expect(try await get(port, "state=wrong&code=x").statusCode == 404)
+    #expect(try await get(port, "state=right&code=c").statusCode == 302)
+    // An answer that came is kept, and a way that was closed stays so.
+    await open.reopen()
+    #expect(open.answer?.code == "c")
+    open.close()
+    await open.reopen()
+    try await eventually("it is closed") { (try? await get(port, "state=right&code=c")) == nil }
   }
 }

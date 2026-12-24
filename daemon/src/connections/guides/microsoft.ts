@@ -11,7 +11,8 @@ export const microsoftGuide: SetupGuide = {
   name: 'Microsoft 365',
   ownedBy: 'personal_account',
   serves: 'several_accounts',
-  minutes: 10,
+  // Microsoft wants a directory first, which a private person has to open.
+  minutes: 20,
   place: 'Microsoft’s page for app registrations',
   steps: [
     {

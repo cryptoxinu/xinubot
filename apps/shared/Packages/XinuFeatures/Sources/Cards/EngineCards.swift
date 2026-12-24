@@ -181,6 +181,8 @@ public enum NoticeModule: CardModule {
   /// Files of the owner that a bot changed. They can be put back for as long as the daemon keeps the buttons, also after
   /// the OK.
   static let filesChanged = "files_changed"
+  /// Notices about accounts. "Open" leads to the page where each of them can be repaired.
+  static let ofConnections: Set<String> = ["connections_need_you", "connection_moved"]
 
   public static func model(_ card: CardRecord) throws -> NoticeCard {
     guard case .notice(let body) = card.body else { throw WrongBody() }
@@ -195,6 +197,11 @@ public enum NoticeModule: CardModule {
           id: "not_me", title: "This was not me", style: .destructive,
           effect: .answer(CardAnswerBody(action: notMe)))
       }
+      if action == .open, ofConnections.contains(model.code) {
+        return CardAction(
+          id: action.rawValue, title: "Open", style: .main,
+          effect: .open(surface: ConnectionsSurface.id, [:]))
+      }
       let title: LocalizedStringResource? =
         switch action {
         case .ack: "OK"
@@ -207,7 +214,8 @@ public enum NoticeModule: CardModule {
         }
       return title.map {
         CardAction(
-          id: action.rawValue, title: $0, style: action == .ack ? .main : .plain,
+          id: action.rawValue, title: $0,
+          style: action == .ack && !ofConnections.contains(model.code) ? .main : .plain,
           effect: .answer(CardAnswerBody(action: action.rawValue)),
           afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))
       }

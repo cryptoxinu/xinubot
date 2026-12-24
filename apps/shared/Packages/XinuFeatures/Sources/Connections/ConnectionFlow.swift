@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import XinuCards
+import XinuCompat
 import XinuProtocol
 import XinuStore
 import XinuSync
@@ -13,6 +14,8 @@ final class ConnectionFlow {
   enum Page: Equatable {
     /// A service that could be connected.
     case service(String)
+    /// The same for an account at work, when an organisation usually wants to be asked first.
+    case work(String)
     case detail
     case guide
     case key
@@ -21,6 +24,9 @@ final class ConnectionFlow {
     /// The service has the word: its page is open, or its answer is being checked.
     case waiting
     case choice(SignInAnswer)
+    /// The window was closed and no answer came. Whether the owner changed their mind or the page showed an error that
+    /// leads nowhere, only they know. The sign-in with this state is still open.
+    case unanswered(state: String)
     case connected(account: String, item: String)
     case trouble(Trouble)
     case confirmRemoval(part: AccountId?)
@@ -76,6 +82,8 @@ final class ConnectionFlow {
   private(set) var isDone = false
   /// Runs once the sheet is gone, because the app shows one sheet at a time.
   @ObservationIgnored private var after: ActionEffect?
+  /// The last sign-in that began, for whoever wants it once more.
+  @ObservationIgnored private var last: (id: AccountId, use: OAuthStartRequest.Use?)?
   /// What was just asked to be allowed, for the sentence of a refusal.
   @ObservationIgnored private var wanted: AccountId?
 
@@ -89,8 +97,10 @@ final class ConnectionFlow {
   private var host: any ConnectionsHost { model.host }
   var row: ConnectionView? { model.row(id) }
   var service: ServiceView? {
-    if case .service(let service) = page { return model.service(service) }
-    return model.service(of: row)
+    switch page {
+    case .service(let service), .work(let service): model.service(service)
+    default: model.service(of: row)
+    }
   }
   var name: String { row.map(model.name) ?? service?.name ?? "" }
   var canOpenBackup: Bool { stage.catalog.hasSurface(Self.backup) }
@@ -99,9 +109,12 @@ final class ConnectionFlow {
   // MARK: Taps
 
   func connect(to space: Slug) async {
-    guard case .service(let id) = page, let service = model.service(id) else { return }
+    guard let service else { return }
+    if case .service = page, space == "work", service.workNote != nil {
+      return show(.work(service.id))
+    }
     await run {
-      var body: JSONObject = ["service": .string(id), "space": .string(space)]
+      var body: JSONObject = ["service": .string(service.id), "space": .string(space)]
       if let parts = service.parts, !self.leftOut.isEmpty {
         body["parts"] = .array(
           parts.map(\.id).filter { !self.leftOut.contains($0) }.map(JSONValue.string))
@@ -138,6 +151,26 @@ final class ConnectionFlow {
 
   func signIn() async { await run { try await self.signIn(self.id, use: nil) } }
 
+  /// The same sign-in from its beginning, where another account can be chosen. The one before ends with it.
+  func signInOnceMore() async {
+    await run { try await self.signIn(self.last?.id ?? self.id, use: self.last?.use) }
+  }
+
+  /// The owner has read at the service that their organisation does not allow it. That page never leads back.
+  func organisationRefused() async {
+    guard case .unanswered(let state) = page else { return }
+    await run {
+      do {
+        _ = try await self.finish(["state": .string(state), "error": .string(Self.refusedThere)])
+      } catch DaemonError.refused {
+        await self.model.load()
+      }
+      self.trouble(about: "admin_must_approve")
+    }
+  }
+  /// In the words that a service has for it, which the daemon knows.
+  private static let refusedThere = "admin_consent_required"
+
   /// More access for one part, and what works goes on.
   func allow(_ part: AccountId) async {
     wanted = part
@@ -171,7 +204,7 @@ final class ConnectionFlow {
     }
   }
 
-  /// "Refresh", "Next" and "Check": the daemon looks how far it is.
+  /// "Check now", "Next" and "Check": the daemon looks how far it is.
   func check() async {
     await run { try await self.look() }
   }
@@ -307,6 +340,14 @@ final class ConnectionFlow {
 
   /// The sheet is gone.
   func closed() {
+    if case .unanswered(let state) = page, let id {
+      let host = host
+      // It ends by itself after ten minutes, so nobody waits for this.
+      Task {
+        _ = try? await host.now(
+          .connection(id, "oauth/finish", ["state": .string(state), "error": .string("closed")]))
+      }
+    }
     guard let after else { return }
     self.after = nil
     let stage = stage
@@ -339,12 +380,17 @@ final class ConnectionFlow {
 
   private func signIn(_ id: AccountId?, use: OAuthStartRequest.Use?) async throws {
     guard let id, let service else { return }
+    last = (id, use)
     // The way back is open before anything starts (rule 5).
     let back = service.redirect == .loopback ? await Loopback.open(on: ports) : nil
     defer { back?.close() }
     if service.redirect == .loopback, back == nil {
-      return show(.trouble(Trouble(sentence: ConnectionWords.onYourMac)))
+      return show(
+        .trouble(Trouble(sentence: ConnectionWords.noWayBack(service.name), act: .tryAgain)))
     }
+    // The owner may leave for a code in another app, and the system closes the way back meanwhile.
+    let watching = Task { await Compat.eachReturn { await back?.reopen() } }
+    defer { watching.cancel() }
     show(.waiting)
     var body: JSONObject = ["redirect": .object(Self.redirect(back))]
     if let use { body["use"] = .string(use.rawValue) }
@@ -358,10 +404,10 @@ final class ConnectionFlow {
       let landed = try await host.consent(url, callbackScheme: Self.scheme)
       found = back?.answer ?? SignInReturn(at: landed)
     } catch {
-      // Whoever closes the window after the answer came has not cancelled.
+      // The answer may have come before the window was closed.
       found = back?.answer
     }
-    let answer = found ?? .cancelled(start.state)
+    guard let answer = found else { return show(.unanswered(state: start.state)) }
     var fields: JSONObject = ["state": .string(answer.state)]
     if let error = answer.error {
       fields["error"] = .string(error)
@@ -580,6 +626,8 @@ final class ConnectionFlow {
     about.ask = asks.flatMap { $0.isEmpty ? nil : ConnectionWords.list($0, .or) }
     about.since = row?.lastSync.map { Words.moment(Date(millis: $0), now: host.now()) }
     about.hasEntries = (service?.entries?.count ?? 0) > 1
+    about.wants = (service?.entries ?? []).filter { $0.optional != true && $0.default == nil }.map(
+      \.label)
     about.keeps = row?.words == .working
     return ConnectionWords.reason(reason, about)
   }
