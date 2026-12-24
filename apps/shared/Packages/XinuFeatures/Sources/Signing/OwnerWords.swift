@@ -18,6 +18,7 @@ enum OwnerWords {
     case .resolve(let resolve):
       resolve.outcome == .confirmed ? "Say that this happened" : "Say that this did not happen"
     case .device: "Add a device"
+    case .release(let release): "Release version \(release.version)"
     }
   }
 
@@ -42,6 +43,8 @@ enum OwnerWords {
           ("Name", device.name),
           ("Can approve", device.approvePub == nil ? "No" : "Yes, with its own Touch ID"),
         ]
+      case .release(let release):
+        [("Version", release.version), ("Commit", release.commit), ("Its digest", release.digest)]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
