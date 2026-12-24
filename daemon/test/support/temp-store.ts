@@ -11,11 +11,12 @@ import { FileBlobStore } from '../../src/store/blobs.ts';
 import { type DataDir, openDataDir } from '../../src/store/datadir.ts';
 import { type OpenedStore, type StoreOptions, openStore } from '../../src/store/index.ts';
 import { FakeClock } from './fake-clock.ts';
+import { GONE, onEnd } from './on-end.ts';
 
 /** A data folder that is gone when the test ends. */
 export function tempRoot(t: TestContext): string {
   const parent = mkdtempSync(join(tmpdir(), 'xinu-daemon-'));
-  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  onEnd(t, () => rmSync(parent, GONE));
   return join(parent, 'data');
 }
 
@@ -93,7 +94,7 @@ export function tempStore(t: TestContext, o: Partial<StoreOptions> = {}): TempSt
       return [...files.map((f) => readFileSync(join(f.parentPath, f.name), 'latin1')), ...lines].join('\n');
     },
   };
-  t.after(() => s.close());
+  onEnd(t, () => s.close());
   return s;
 }
 

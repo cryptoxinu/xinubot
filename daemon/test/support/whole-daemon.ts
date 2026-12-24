@@ -18,6 +18,7 @@ import { FakeHelper } from './fake-helper.ts';
 import { fakeModule } from './fake-start.ts';
 import type { FixtureWeb } from './fixture-web.ts';
 import { until } from './model-lab.ts';
+import { onEnd } from './on-end.ts';
 import { freePort } from './program.ts';
 import { quickStore } from './quick-store.ts';
 import { ScriptedClients, type ScriptedDevice } from './scripted-client.ts';
@@ -165,7 +166,7 @@ export async function wholeDaemon(
       serve: (h) => h.port('gateway').listen(),
     },
   });
-  t.after(() => running.stop());
+  onEnd(t, () => running.stop());
 
   store.tx((tx) => {
     const at = clock.now();
