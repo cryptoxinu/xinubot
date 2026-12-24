@@ -22,15 +22,15 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 
 | File | What it holds |
 |---|---|
-| `01-product.md` | Who it is for, the owner's asks traced to the design, eleven scenarios with acceptance checks, the feature matrix, starter bots, open questions |
+| `01-product.md` | Who it is for, the owner's asks traced to the design, the scenarios with their acceptance checks, the feature matrix, starter bots, open questions |
 | `02-architecture.md` | The design: components, data, how a turn runs, models, bots, spaces, voices, memory, trackers, rules, credentials, the web ladder, proactivity, extensions, budgets, operations. Authoritative. |
 | `03-decisions.md` | Numbered decisions (D01 onward) with reasons, the alternatives rejected, and when to revisit |
-| `08-rulings.md` | Numbered rules (R-001 to R-146) that settle every finding against the plan. Read after `03-decisions.md`. It wins over the other files. |
-| `04-security.md` | Assets, threats, numbered requirements (`SEC-nn`), security tests (`ST-nn`), failure states, accepted risks |
+| `08-rulings.md` | Numbered rules (R-001 onward) that settle every finding against the plan. Read after `03-decisions.md`. It wins over the other files. |
+| `04-security.md` | Assets, threats, numbered requirements (`SEC-nn`), security tests (`ST-nn`), failure states, accepted risks, and a table of what is kept, where, and when it goes |
 | `05-build-plan.md` | Roles, the loop for one lane, repository layout, CI, phases, spikes, lanes and slices with dependencies and gates, who owns what |
 | `06-verification.md` | Test rules, fakes, budgets, suites, journeys, phase gates, the audit checklist, the optimisation loop |
 | `07-contracts.md` | The shared names: tables, events, routes, cards, tools, interfaces, helper operations, files, defaults |
-| `lanes/` | One brief per spike (E1 to E7) and per lane (L00 to L38), each complete on its own. The slices of a lane share its brief |
+| `lanes/` | One brief per spike (E1 to E7, E10, E12, E14, E16) and per lane (L00 to L38, and those added since), each complete on its own. The slices of a lane share its brief |
 | `PROGRESS.md` | The public state of the build. The live copy is `docs/build/PROGRESS.md`, kept on the build machine only; it is the file a cold session needs to find its place. |
 | `CHANGES.md` | Change requests against the plan and their rulings |
 
@@ -56,7 +56,7 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 | 1 | Core | Chat, files, shell, approvals and cost, on trial data only |
 | 2 | Bots that remember and sound right | The Mac app, memory, voices, backup; the "Set up" and Connections screens; one real mail account read, with drafts to review |
 | 3 | Channels and schedule | Mail, calendar, Slack, Telegram, texts, a directory of outside services, trackers, search, scheduled jobs and a wiki the bots keep. Milestone "Daily": it can stand in for the reference product for accounts reachable by API |
-| 4 | Browser and sign-in | A real browser, challenge hand-off, owner-assisted sign-in, then stored credentials |
+| 4 | Browser, the view, sign-in and documents | Watching a bot work in its browser and taking over from either app; challenge hand-off; sign-in by hand, with a login picked from Apple Passwords, or with a kept login; documents from templates |
 | 5 | Phone polish and extension | The full apps, voice, skills and plug-ins. Milestone "Extended" |
 | 6 | Reach | Desktop control on a second Mac paired as a node, hardening, the soak. Containers, a macOS guest and vendor runtimes only when a real task has failed without them |
 
@@ -68,8 +68,8 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
    pushed to it without the owner's explicit approval.
 3. Every external effect passes the policy engine. Text in a prompt is never a control. Where a rule says the owner must
    sign, no mode and no standing grant stands in for the signature.
-4. The model never sees a password and never holds authority. Filling a stored password stays off until the owner
-   signs for the risk.
+4. The model is given no password and never holds authority. A password is kept only by the owner's own tick and
+   signature, and nothing reads Apple Passwords.
 5. Tests first, hermetic by default, a gate and an audit for every lane and slice.
 6. The owner's host Mac is never a CI runner for this repository, and nothing is installed on it without the owner.
 
@@ -81,7 +81,7 @@ The builder's first message is: "Read `docs/plan/README.md` and `docs/build/PROG
 using `docs/plan/06-verification.md` section 7, and write your findings to `docs/build/audits/Lxx.md`."
 
 The first work is lane L00 (scaffold, CI and the leak checks), then the Phase 0 spikes E1, E3, E5, E6 and E7. E5 and
-parts of E3, E6 and E7 need the owner. E4 waits for Phase 6, and E2 for a real need after it.
+parts of E3, E6 and E7 need the owner. E10 waits for Phase 3, E16 and E12 for Phase 4, E4 for Phase 6, and E2 for a real need after it.
 
 ## How this plan was made
 
@@ -93,4 +93,7 @@ track and by the sessions that wrote the lane briefs, and every finding has a ru
 themselves were then stress-tested, and corrected where they conflicted or asked too much of the owner. Last, two
 independent audits and a walk through the owner's days looked at the finished plan; their results are rules R-101 to
 R-144. R-145 and R-146 follow from the owner's answers to the first open questions and came after those audits. The
-research notes hold private details and stay with the owner.
+research notes hold private details and stay with the owner. Two security reviews, of the host and of privacy, followed
+during the build; their results are rules R-260 to R-276, and the steps they leave to the owner are in
+`docs/operations/`. Spike E8 then measured how memory is searched and what stands in front of a model
+over half a year; rules R-290 to R-305 and decisions D09, D39 and D95 to D97 hold what was taken from it and what was not.

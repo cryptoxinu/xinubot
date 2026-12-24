@@ -15,8 +15,11 @@ If the menu does not open, or the Mac is out of reach but you can sign in to **t
 ```
 
 It ends the daemon, its browser, its containers and its jobs, also when the daemon hangs, and it turns the start at login
-off. It says "stopped" and answers 0 when nothing runs any more. If it says anything else, restart the Mac: nothing
-starts by itself after a Stop.
+off. It says "Stopped" and answers 0 only when it saw that nothing runs any more.
+
+**If the menu says "Stop incomplete", or the command says anything else,** something may still run, and nothing here is
+certain. Read what it names, then run the command once more. If it still does not say "Stopped", restart the Mac and
+**leave the account of Xinu Bot logged out** until you know why: the start at login may not have been turned off.
 
 From another account the command stops nothing and says so. If you cannot get into the account of Xinu Bot, restart the
 Mac and leave that account logged out: Xinu Bot does not run before somebody logs in to it.
@@ -38,7 +41,8 @@ may have taken effect.
 These steps need no running daemon unless it is said.
 
 - **A lost phone or Mac:** open Xinu Host, start it, and choose **Health… > Paired Devices > Revoke…**. The device cannot
-  read, write or approve from then on. This works also while its approval key is still good.
+  approve from then on, and it can no longer read or write once Xinu Bot has taken the revocation over. Until then the
+  list says **Revocation pending**. Leave Xinu Bot running, or cut the device off by step 2 until the words are gone.
 - **An account:** change its password, or withdraw the access of Xinu Bot, at the service itself.
 - **A model key:** revoke it at the provider, then enter a new one under **Keys and Passwords…**.
 - **An app on the Mac:** turn the right off under **System Settings > Privacy & Security**.

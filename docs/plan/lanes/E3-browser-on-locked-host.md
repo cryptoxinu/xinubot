@@ -42,6 +42,7 @@ Agree on these before the first host step.
 | Q9 | Can the identity a site shows be read before anything else on it? | `identity` |
 | Q11 | Do pages render, and can they be driven and captured, in the bot's own standard account while another account is at the screen, then locked, then after a restart and its login? A visible Chrome included. Unknown: reports conflict and Apple's pages do not settle it | `drive` in those states |
 | Q10 | Does a five-second check catch a Chrome update that breaks the control? | `update_check` |
+| Q11 | Does all of this hold when Chrome runs in the installation's own standard account (R-260), signed in behind the lock, while another account is at the screen? Four parts: the pages render and can be driven; a screenshot and a live-view frame are not blank; the profile and the Chrome program are reached by that account alone; the same after a restart and that account's sign-in | `other_session` |
 
 macOS refuses synthetic input to native apps while it is locked. Browser control goes through CDP (the Chrome DevTools
 Protocol) and should not need the screen, but this is unproven. If it fails, the browser rungs of the web ladder do not
@@ -198,6 +199,7 @@ docs/plan/spike-results/E3.md
 | `identity` | dev Mac | The right person passes; another person, and no name, stop before any page text is returned |
 | `update_check` | dev Mac | A good version passes within 5 seconds; a planted failure and a hang switch the browser off and name the version |
 | `live_view` | host, phone | One tab is seen and controlled on mobile data while the host is locked |
+| `other_session` | host, with an administrator once | Q11: `drive`, one screenshot and `live_view` again with Chrome in the installation's account and another account at the screen, then locked, then after a restart. Chrome belongs to root or to that account (SEC-017), and a third account can read neither the profile nor a frame. Each part has a yes or a no; a no is a row of `04-security.md`, section 5.1, and the browser stays off in that state |
 
 ## Gate
 

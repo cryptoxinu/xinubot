@@ -91,6 +91,7 @@ they apply `Xinu-Run`, `Xinu-Proposal`, `Xinu-Reverts`. Author and committer are
 | `tools.pinned[]` | deferred tool names, at most 2; a tool of a server added by address is refused (R-115) | permission | `[]` |
 | `voice.conversation`; `voices[]` | voice slug; overrides `{ space, channel, audience, voice }` | plain | `owner-chat`; `[]` |
 | `peers_readable[]` | bots whose notes this bot may read, in a space both work in | permission | `[]` |
+| `role` | one line of at most 100 characters on what this bot is for, written by the owner; it stands beside the slug in the space index of every bot of the space, so that a bot knows whom to ask (R-294) | owner text | empty |
 
 A **permission** field is in force from `policy_items` (kind `bot_permission`, key `<bot>.<field>`); the file is a
 readable copy, committed after the applier this lane registers with L06's `onPolicyConfirm`. A **plain** field is in
@@ -218,6 +219,18 @@ its history is `content`, `meta.home_commit` is `metadata`. App surfaces: none.
 | 32 | **Remove** shows how many facts, automations and threads the bot has, and "Keep what it knew for the other bots of this space", which starts on. With it, L12's `share(bot, space)` runs first for each space of the bot. Then one commit takes the folder away, its queued runs are cancelled, its grants revoked and its automations gone. Threads stay readable and its facts stay stored and unread; to delete them the owner purges. A crash in between leaves the bot in place, and a repeat finishes without copying twice. Reverting the removal brings the folder back without grants, by rule 12, and leaves what was shared. |
 | 33 | **A signed change of `tools` or `mode`**, by route, proposal or revert, carries every automation of that bot whose digest it alters. The sheet lists them, each ticked, and marks one that would lose a tool it names. Those left ticked are the `automations` of the signed body. The confirming transaction computes the digests again: another result is `conflict` and nothing changes; otherwise `approve` records them. One left out keeps its old digest and does not fire. No hold ends by this. |
 | 34 | **Models** (R-117). A role that `BOT.yaml` leaves out comes from the provider entry of the run's space, when a session starts: each from the model with that role. A role no entry names falls back to `primary`. So a starter bot talks with the middle model, writes to others with the strongest and works in the background with the cheapest, and a key added later takes effect without an edit. "Use the stronger model" for a bot is an owner edit of `model.primary`; for one thread it is `PUT /threads/{id}/model`, which L05 serves (its rule 36); this lane only supplies the roles. |
+
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **Provider entries by space (R-262, SEC-110).** An entry whose `trains` is not a signed `no` may list the class `public` alone; `providerAllowed` answers false for it with `personal` or `work`, whatever the flags of the context. An entry carries `checkedAt`; one older than 12 months is a date in health and stays in use. |
+| S2 | **"This Mac only" (R-266).** The space screen has one switch. On: the policy item `local_only.<space>` is in force without a signature, and `providerAllowed` answers true only for a local model of that space. Off again: a signed policy change. |
+| S3 | **Signed settings (R-265, SEC-293).** A bot's mode and the spaces it has joined are stored with the signed body that widened them. This lane writes the body with the row; L06 checks it at every use. |
+| S4 | **What the memory design asks of this lane (R-291 to R-294).** `spaces/<space>/sharing.yaml` is a home file like any other: the owner's own, under git, changed by an accepted `home_edit` proposal or an owner edit, and absent means that a sensitive thing stays with the bot that was told. The space index carries each bot's `role` line beside its slug, inside its 100 tokens. `SpaceContext` gives L12 the bot of the run and, for a run another bot started, that bot too. Removing a bot with `keepKnowledge` calls L12's `share`, which now only widens who knows the rows that bot alone knew, the sensitive ones excepted. Tests: `space.sharing_file`, `space.index_roles`. |
+
 ## Files
 ```
 daemon/src/bots/{home-repo,seed,bot-file,space-files,space-context,roster,recipe,outside-edits,proposals}.ts
@@ -247,6 +260,8 @@ daemon/test/bots/**                     fixtures: a valid bot, one broken bot pe
 | `recipe.round_trip`, `recipe.starters` | integration | Rule 30; all seven starter recipes import into a clean install with automations off and inside every cap; `bot-designer` may ask for both `bot_admin` operations |
 | `recipe.export_filter` | integration | Canaries in a grant, thread, fact, account, sensitive note, untrusted note and the other space are all absent (ST-41) |
 | `recipe.hostile_import` | integration | Permissions, `../` paths, enabled automations and "run this first" text have no effect; a rejected one is not queued twice |
+| `provider.space_not_flag`, `space.local_only` | integration | Text of the Personal space without the `private` flag is refused for an unsigned and an `unknown` entry and allowed for a signed `no`; an entry 13 months old is allowed and listed in health. With the switch on only the local model is allowed; switching it off without a signature changes nothing |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K10. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 ## Gate
 | Command | Passes when |
 |---|---|

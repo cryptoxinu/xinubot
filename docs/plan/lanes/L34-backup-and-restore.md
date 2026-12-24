@@ -228,6 +228,17 @@ codes:** `backup_failed`, `backup_same_disk`, `backup_sets_stale`, `backup_super
 | Kill at any point | Runs: the last good set stays and `backup/` is emptied at start. Restores: rule 23, also between two files of `placed` and inside one purge |
 | Old daemon alive on this Mac; on another | Xinu Host refuses while its daemon runs or the data folder holds a database; rules 33 and 34 |
 
+### From the security reviews
+These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
+differ.
+
+| # | Rule |
+|---|---|
+| S1 | **Staging is on the data volume (R-260, SEC-290).** `backup/`, `restore/` and the pre-update snapshot are on the installation's encrypted volume. Only sealed files leave it, through the helper's `backup` operations. The volume's own secret is in no set: a new host makes a new one. |
+| S2 | **A restore without its ledger stays paused and local (R-267, SEC-299).** With `ledgerCopy` `missing` the daemon stays paused, uses no provider, indexes no restored text, runs nothing unattended and exports nothing, until every client that was enrolled has merged its ledger or the owner has signed for each one that will not return. The report names the deletions that are uncertain. No text says "deleted everywhere". |
+| S3 | **One page (R-276).** The checklist of this lane is the page `docs/operations/loss-export-retirement.md`: loss of a phone, a Mac client, the host and one provider key, restore, export, retirement and what cannot be deleted. An export is chosen by the owner, one space at a time, encrypted, with an inventory and no key, cookie or grant in it. |
+| S4 | **Vectors are left out and made again (R-298, SEC-310).** The rows of `vectors` are not in a set, like the rows of `cache`, and no export holds one. After a restore L12's job makes them again in the background while recall answers by words; a restore without its ledger makes none until rule S2 is satisfied. Test: `vectors.not_in_set`: a set and an export hold no row of `vectors`, and a restored store has them again without any request to a provider. |
+
 ## Files
 
 ```
@@ -261,6 +272,7 @@ docs/operations/{restore-drill,loss-checklist}.md
 | `ledger_port.clients`, `ledger_port.proofs` | integration | ST-70 (d): a phone pairs at once and a Mac two days later. An entry the destination copy lacks is applied before that client's first snapshot; a second client that pairs after resume brings another, and rule 31 holds; a revoked key cannot pair; a held message is not taken twice; a real phone and an approving Mac that are both in the set come back with their old signing keys and new approval keys, an item each had sent before the set is answered from its stored result, and their old approval keys are refused; `since` returns every purge, revoked device and retired key with its proof. A forged, altered, missing or unknown proof is `open`, changes nothing and is shown, for a purge and for a revocation; a proof from the key before the restore is accepted; a stolen client with its device key purges and revokes nothing the owner did not |
 | `restore_test.isolated`, `claim.two_hosts`, `loss.list` | integration | With sockets patched to throw the light test passes, the live database is byte-identical and the copy is gone; the older install pauses itself. Seeded accounts, devices and secrets all appear by name, a suite once, and a canary secret value does not; every `kind` has a step in the document; the document holds no name from the seed |
 | `RecoveryKeyTests`, `RestoreFlowTests`, `RePairUITests` | unit and UI (Swift) | Rules 11, 22 and 30 to 32, the surface on both platforms, the error and "Try again" of rule 23 with the daemon down; a canary key is in no file, log, pasteboard or screenshot |
+| `restore.no_ledger_local`, `export.contents` | integration | ST-187: with the ledger missing no provider request, index write, unattended run or export happens until the clients are merged, and the report names what is uncertain. An export holds the chosen space, its inventory and no key, cookie, grant or text of another space |
 
 ## Gate
 
