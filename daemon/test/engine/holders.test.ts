@@ -62,9 +62,7 @@ test('holder.card_send', async (t) => {
       x.approve(action.id);
       let refused: unknown = null;
       x.worker.usual = async (ctx) => {
-        refused = await ways(x, ctx)
-          [way](action.id)
-          .catch((e: unknown) => e);
+        refused = await dispatchBy(x, way, ctx, action.id).catch((e: unknown) => e);
         return { state: 'succeeded' };
       };
       await x.crash();
