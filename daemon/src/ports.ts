@@ -24,6 +24,8 @@ export interface RedactEdit {
 export interface Redactor {
   redact(text: string, place: RedactPlace): { text: string; hits: RedactHit[]; edits: RedactEdit[] };
   redactJson(v: Json, place: RedactPlace): { value: Json; hits: RedactHit[] };
+  /** Leaves this text alone from now on, since the owner has said that it is no secret. The answer takes that back. */
+  keep(text: string): () => void;
 }
 
 /** Writes an audit row in the caller's transaction. Throws when it cannot, so that the caller's work fails too. */

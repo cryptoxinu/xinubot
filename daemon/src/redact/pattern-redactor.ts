@@ -1,8 +1,8 @@
 import type { Json } from '@xinu/proto';
 import type { RedactEdit, RedactHit, RedactKind, Redactor } from '../ports.ts';
-import { PATTERNS, PLACEHOLDERS, SECRET_NAMES, placeholder } from './patterns.ts';
+import { PATTERNS, PLACEHOLDERS, SECRET_NAMES, STAND_IN, placeholder } from './patterns.ts';
 
-interface Found {
+export interface Found {
   start: number;
   end: number;
   kind: RedactKind;
@@ -35,9 +35,9 @@ const ROUNDS = 8;
 /**
  * Finds every secret, by its place in `text`. A placeholder parts the text for good: what stands on its two sides is
  * read apart, until no part holds anything to find. So the parts that stay are the parts of the output, and cleaning
- * the output again finds nothing.
+ * the output again finds nothing. A stand-in of the vault parts it too, and the words in it are read as a part.
  */
-function secretsIn(text: string): Found[] {
+export function secretsIn(text: string): Found[] {
   const found: Found[] = [];
   const search = (start: number, end: number, round: number): void => {
     if (start === end) return;
@@ -57,22 +57,63 @@ function secretsIn(text: string): Found[] {
     search(at, end, round + 1);
   };
   let at = 0;
-  for (const m of text.matchAll(PLACEHOLDERS)) {
-    search(at, m.index, 1);
-    at = m.index + m[0].length;
+  for (const [start, end] of borders(text)) {
+    search(at, start, 1);
+    at = end;
   }
   search(at, text.length, 1);
   return found;
 }
 
+/** Where a placeholder stands, and the two ends of each stand-in. */
+function borders(text: string): [start: number, end: number][] {
+  const found = [...text.matchAll(PLACEHOLDERS)].map((m): [number, number] => [
+    m.index,
+    m.index + m[0].length,
+  ]);
+  for (const m of text.matchAll(STAND_IN)) {
+    const inner = m.index + m[0].length;
+    const end = text.indexOf(']', inner);
+    found.push([m.index, inner], [end, end + 1]);
+  }
+  return found.sort((a, b) => a[0] - b[0]);
+}
+
 /** Finds secrets by their form. The same input always gives the same output, and its output holds nothing to find. */
 export class PatternRedactor implements Redactor {
+  readonly #kept = new Map<string, number>();
+
+  /** The owner has said that this text is no secret. What it gives back takes the word back (L80, rule 14). */
+  keep(text: string): () => void {
+    this.#kept.set(text, (this.#kept.get(text) ?? 0) + 1);
+    let there = true;
+    return () => {
+      if (!there) return;
+      there = false;
+      const left = (this.#kept.get(text) ?? 1) - 1;
+      if (left > 0) this.#kept.set(text, left);
+      else this.#kept.delete(text);
+    };
+  }
+
+  /** Whether this is, or is a whole part of, a text that the owner has said is no secret. */
+  isKept(secret: string): boolean {
+    for (const text of this.#kept.keys()) {
+      for (let at = text.indexOf(secret); at >= 0; at = text.indexOf(secret, at + 1)) {
+        const around = [text[at - 1], text[at + secret.length]];
+        if (!around.some((c) => c !== undefined && /[\p{L}\d]/u.test(c))) return true;
+      }
+    }
+    return false;
+  }
+
   redact(text: string): { text: string; hits: RedactHit[]; edits: RedactEdit[] } {
     const counts = new Map<RedactKind, number>();
     const edits: RedactEdit[] = [];
     let out = '';
     let at = 0;
     for (const { start, end, kind } of secretsIn(text)) {
+      if (this.#kept.size > 0 && this.isKept(text.slice(start, end))) continue;
       const put = placeholder(kind);
       out += text.slice(at, start) + put;
       at = end;
@@ -108,8 +149,8 @@ export class PatternRedactor implements Redactor {
           const { kind, accept, numbers } = known;
           // A value is judged by what is left of it, so that it gets the same verdict once it is clean.
           const isSecret = (v: string): boolean => {
-            const left = v.replace(PLACEHOLDERS, ' ');
-            return left.trim() !== '' && accept?.(left) !== false;
+            const left = v.replace(PLACEHOLDERS, ' ').replace(/\[vault: [^\][\n]{0,400}\]/g, ' ');
+            return left.trim() !== '' && accept?.(left) !== false && !this.isKept(v);
           };
           const hide = (v: Json): Json => {
             if (Array.isArray(v)) return v.map(hide);
