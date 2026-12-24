@@ -8,7 +8,8 @@ import type { Calls } from './calls.ts';
 import { mayPush, settleCards } from './cards.ts';
 import { type Guides, openGuide } from './guides.ts';
 import type { Health } from './health.ts';
-import type { By, FinishRequest, Flow } from './flow.ts';
+import type { By } from './attempt.ts';
+import type { FinishRequest, Flow } from './flow.ts';
 import { ConnectionError } from './oauth.ts';
 import type { Parts } from './parts.ts';
 import type { Pauses } from './pause.ts';
@@ -172,14 +173,14 @@ export class Connections {
       throw new XinuError('invalid_argument', 'what is described by hand has no parts', {
         field: 'definition',
       });
-    this.#o.flow.guard(space, service);
+    this.#o.flow.taking.guard(space, service);
     return beginWith(definition, { service, space, ...(label === undefined ? {} : { label }) });
   }
   #beginWith(t: Tx, b: Begun, q: AccountRequest): string {
     const { clock, newId } = this.#p;
     const kind = descriptorNamed(b.service)?.accountKind;
     if (kind === undefined) throw new XinuError('not_found', 'there is no such service');
-    this.#o.flow.guard(q.space, b.service);
+    this.#o.flow.taking.guard(q.space, b.service);
     const a = insertRow(t, clock, {
       ...{ id: newId('acc'), space: q.space, kind, label: b.label, config: b.config },
       connection: { service: b.service, inForce: 0, since: clock.now(), deadlines: [], named: true },
@@ -194,7 +195,7 @@ export class Connections {
     if (begun !== null) return [this.#beginWith(t, begun, q)];
     checkSpace(space);
     if (suite !== undefined) return this.#addPart(t, rowOf(t, suite), service, space);
-    this.#o.flow.guard(space, service);
+    this.#o.flow.taking.guard(space, service);
     const whole = suiteOf(service);
     if (whole === undefined) {
       const d = descriptorNamed(service);
@@ -275,7 +276,7 @@ export class Connections {
   remove(t: Tx, id: string): void {
     const root = rootOf(t, rowOf(t, id));
     this.#o.removals.remove(t, id);
-    if (rowOf(t, root.id).state === 'removing') this.#o.flow.endAfter(t, root.id);
+    if (rowOf(t, root.id).state === 'removing') this.#o.flow.attempts.endAfter(t, root.id);
   }
   pause(t: Tx, id: string): void {
     this.#o.pauses.pause(t, id);
@@ -292,17 +293,17 @@ export class Connections {
   }
   /** The present state of an operation that is asked for again (rule 48). Nothing runs a second time. */
   presentStart(id: string, deviceId: string): OAuthStart {
-    return this.#o.flow.presentStart(this.#rootId(id), deviceId);
+    return this.#o.flow.attempts.presentStart(this.#rootId(id), deviceId);
   }
   presentFinish(id: string, deviceId: string): SignInAnswer {
-    return this.#o.flow.presentFinish(this.#rootId(id), deviceId);
+    return this.#o.flow.attempts.presentFinish(this.#rootId(id), deviceId);
   }
   presentAny(id: string, deviceId: string): OAuthStart | SignInAnswer | GuideAnswer {
     const root = this.#p.store().readTx((r) => rootOf(r, rowOf(r, id)));
     const open = openGuide(root);
     if (open !== null)
       return { status: 'step', step: { guide: open.guide.id, n: open.at + 1, of: open.guide.steps.length } };
-    return this.#o.flow.isOpen(root.id, deviceId)
+    return this.#o.flow.attempts.isOpen(root.id, deviceId)
       ? this.presentStart(id, deviceId)
       : this.presentFinish(id, deviceId);
   }
@@ -399,7 +400,7 @@ export class Connections {
         // The parts of a try leave with it, and not before it.
         (isRoot(a) || stateOf(rootOf(t, a)).inForce > 0) &&
         // The owner is at it now, whatever the clock says.
-        this.#o.flow.shown(rootOf(t, a).id) === null;
+        this.#o.flow.attempts.shown(rootOf(t, a).id) === null;
       return allRows(t).filter(isOld);
     });
     for (const a of old) {

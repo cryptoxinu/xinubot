@@ -1,6 +1,6 @@
 import type { ConnectionView, ServiceView, SetupRow } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import type { Flow } from './flow.ts';
+import type { Attempts } from './attempt.ts';
 import { openGuide } from './guides.ts';
 import type { Health } from './health.ts';
 import {
@@ -40,19 +40,19 @@ export function wordOf(a: Account, root: Account): Word {
 
 /** What both apps show, and nothing in it is a secret. */
 export class Views {
-  readonly #flow: Flow;
+  readonly #attempts: Attempts;
   readonly #health: Health;
   readonly #bots: (r: Reader) => { slug: string; spaces: string[] }[];
   readonly #device: (r: Reader, id: string) => string | undefined;
 
   constructor(o: {
-    flow: Flow;
+    attempts: Attempts;
     health: Health;
     bots: (r: Reader) => { slug: string; spaces: string[] }[];
     /** The name of a device of the owner. */
     device: (r: Reader, id: string) => string | undefined;
   }) {
-    [this.#flow, this.#health, this.#bots, this.#device] = [o.flow, o.health, o.bots, o.device];
+    [this.#attempts, this.#health, this.#bots, this.#device] = [o.attempts, o.health, o.bots, o.device];
   }
 
   /** The descriptors of the rows that exist; a source may have to read them. */
@@ -82,8 +82,8 @@ export class Views {
     const d = known.get(a.id) ?? descriptorNow(a) ?? descriptorNamed(c.service) ?? null;
     const parts = suite === undefined ? [] : partRows(r, a.id);
     const words = wordOf(a, a);
-    const under = this.#flow.shown(a.id);
-    const by = under?.deviceId ?? this.#flow.finishedBy(a.id);
+    const under = this.#attempts.shown(a.id);
+    const by = under?.deviceId ?? this.#attempts.finishedBy(a.id);
     const on = by === null || by === deviceId ? undefined : this.#device(r, by);
     const open = openGuide(a);
     const next = this.#next(a, { words, d, suite, choosing: under?.phase === 'choice' });

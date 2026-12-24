@@ -1,0 +1,232 @@
+import { XinuError } from '../errors.ts';
+import type { Tx } from '../store/index.ts';
+import { openOf } from '../store/index.ts';
+import { choicesFor, type Claim } from './choice.ts';
+import { type Client, newState } from './oauth.ts';
+import type { Parts } from './parts.ts';
+import { descriptorOf, suiteOf } from './registry.ts';
+import { draftOf } from './renewal.ts';
+import { changeRow, findRow, holderOf, type Stamp, stateOf } from './rows.ts';
+import type {
+  Account,
+  Allowed,
+  Choice,
+  Identity,
+  OAuthRequest,
+  OAuthStart,
+  Proof,
+  SignInAnswer,
+  SignInLasts,
+  Slot,
+  Use,
+} from './types.ts';
+
+/** How long a consent and a choice are open (07, section 11). */
+export const ATTEMPT_MS = 10 * 60 * 1000;
+
+export interface By {
+  deviceId: string;
+  clientOpId: string;
+}
+/** A sign-in under way. It lives in memory beside the row and is stored nowhere (rule 48). */
+export interface Attempt {
+  by: By;
+  rootId: string;
+  /** The account as it was at the start, for giving back what a sign-in brought when the row is gone. */
+  root: Account;
+  /** The row that the owner asked for. More access is for this one alone. */
+  asked: string;
+  parts: string[];
+  stamp: Stamp;
+  use: Use;
+  /** On `clock.elapsed()`, and as a time of day for the apps. */
+  until: number;
+  ends: number;
+  phase: 'consent' | 'exchange' | 'choice';
+  start: OAuthStart | null;
+  secret: { state: string; verifier: string; redirect: string } | null;
+  q: OAuthRequest;
+  client: Client | null;
+  registration?: Record<string, string>;
+  guide?: string;
+  choice: Pending | null;
+  timer: { cancel(): void };
+}
+/** Access that has passed and waits for the owner to choose. */
+export interface Pending extends Passed {
+  id: string;
+  claim: Claim;
+  answer: Extract<SignInAnswer, { status: 'pending_identity' }>;
+}
+export interface Passed {
+  slot: Slot;
+  registration?: Record<string, string>;
+  identity: Identity | null;
+  key: string | null;
+  allowed: Map<string, Allowed>;
+  /** What each of them may do now. */
+  uses: Map<string, Use>;
+  proof: Proof;
+  lasts: SignInLasts | undefined;
+  /** The names of the entries that are no secret. */
+  open: string[];
+}
+
+/** The sign-ins under way, at most one for each connection, and what the apps show of them (rules 5, 26 to 28 and 47). */
+export class Attempts {
+  readonly #p: Parts;
+  readonly #attempts = new Map<string, Attempt>();
+  /** Who ended the last sign-in of a row, for the device that comes later. */
+  readonly #finished = new Map<string, { deviceId: string; until: number }>();
+  /** Registrations of other accounts that a service did not take for this one. */
+  readonly #refused = new Map<string, Set<string>>();
+
+  constructor(p: Parts) {
+    this.#p = p;
+  }
+
+  of(rootId: string): Attempt | undefined {
+    return this.#attempts.get(rootId);
+  }
+  /** One that was put aside for a choice goes on. */
+  again(attempt: Attempt): void {
+    this.#attempts.set(attempt.rootId, attempt);
+  }
+  /** It ended well, on this device. */
+  finished(attempt: Attempt): void {
+    this.drop(attempt);
+    this.#finished.set(attempt.rootId, {
+      deviceId: attempt.by.deviceId,
+      until: this.#p.clock.elapsed() + ATTEMPT_MS,
+    });
+    this.#refused.delete(attempt.rootId);
+  }
+  refuse(rootId: string, client: string): void {
+    this.#refused.set(rootId, (this.#refused.get(rootId) ?? new Set<string>()).add(client));
+  }
+  isRefused(rootId: string, client: string): boolean {
+    return this.#refused.get(rootId)?.has(client) === true;
+  }
+
+  stop(): void {
+    for (const a of this.#attempts.values()) a.timer.cancel();
+    this.#attempts.clear();
+  }
+
+  /** What the apps show of a sign-in under way. */
+  shown(rootId: string): { phase: 'consent' | 'choice'; at: number; deviceId: string } | null {
+    const a = this.#attempts.get(rootId);
+    if (a === undefined || a.until <= this.#p.clock.elapsed()) return null;
+    return { phase: a.phase === 'choice' ? 'choice' : 'consent', at: a.ends, deviceId: a.by.deviceId };
+  }
+  /** The device that finished it a moment ago, or null. */
+  finishedBy(rootId: string): string | null {
+    const f = this.#finished.get(rootId);
+    return f === undefined || f.until <= this.#p.clock.elapsed() ? null : f.deviceId;
+  }
+
+  /** A sign-in that begins ends the one before, whichever device had begun it. */
+  begin(
+    rootId: string,
+    o: Omit<Attempt, 'rootId' | 'until' | 'ends' | 'timer' | 'choice' | 'start'>,
+  ): Attempt {
+    this.end(rootId);
+    const { clock } = this.#p;
+    const attempt: Attempt = {
+      ...{ ...o, rootId, choice: null, start: null },
+      ...{ until: clock.elapsed() + ATTEMPT_MS, ends: clock.now() + ATTEMPT_MS },
+      timer: clock.setTimer(ATTEMPT_MS, () => {
+        if (this.#attempts.get(rootId) !== attempt) return;
+        this.end(rootId);
+        this.touch(rootId);
+      }),
+    };
+    this.#attempts.set(rootId, attempt);
+    return attempt;
+  }
+  /** Ends a sign-in. What it had been given is taken back at the service, unless it is that of a working one. */
+  end(rootId: string): void {
+    const a = this.#attempts.get(rootId);
+    if (a === undefined) return;
+    a.timer.cancel();
+    this.#attempts.delete(rootId);
+    if (a.choice !== null) void this.giveBack(a.root, a.choice);
+  }
+  /** This one is over. Another may have begun after it, and that one goes on. */
+  drop(attempt: Attempt): void {
+    attempt.timer.cancel();
+    if (this.#attempts.get(attempt.rootId) === attempt) this.#attempts.delete(attempt.rootId);
+  }
+  /** In the transaction of a removal: a sign-in under way ends with it, and what it was given is given back. */
+  endAfter(t: Tx, rootId: string): void {
+    openOf(t).afterCommit.push(() => this.end(rootId));
+  }
+
+  /** `key`: whose access it is; null when the service names nobody, undefined when it was not found out. */
+  async giveBack(
+    root: Account,
+    x: Pick<Passed, 'slot' | 'registration'> & { key?: string | null | undefined },
+  ): Promise<void> {
+    if (x.slot.tokens === undefined) return;
+    try {
+      const isInUse = this.#p.store().readTx((r) => {
+        // To end it at the service would end the access of the connection that holds this identity (rule 47).
+        if (x.key !== undefined) return x.key !== null && holderOf(r, x.key) !== null;
+        const now = findRow(r, root.id);
+        return now !== null && now.state !== 'removing' && stateOf(now).inForce > 0;
+      });
+      if (isInUse) return;
+      const by = suiteOf(stateOf(root).service) ?? (await descriptorOf(root));
+      await by?.revoke?.(root, draftOf(x.slot), x.registration);
+    } catch (e) {
+      this.#p.log().error('connections.give_back', e, { account: root.id });
+    }
+  }
+
+  /** Keeps the new access in memory until the owner has chosen (rule 47). */
+  ask(attempt: Attempt, x: Passed, claim: Claim): SignInAnswer {
+    const { clock } = this.#p;
+    attempt.phase = 'choice';
+    attempt.until = clock.elapsed() + ATTEMPT_MS;
+    attempt.ends = clock.now() + ATTEMPT_MS;
+    attempt.timer.cancel();
+    const { rootId } = attempt;
+    attempt.timer = clock.setTimer(ATTEMPT_MS, () => {
+      if (this.#attempts.get(rootId) !== attempt) return;
+      this.end(rootId);
+      this.touch(rootId);
+    });
+    const answer = {
+      ...{ status: 'pending_identity' as const, choiceId: newState().slice(0, 22), why: choicesFor(claim) },
+      ...{ shown: x.proof.account, until: attempt.ends, choices: ['move', 'keep', 'cancel'] as Choice[] },
+      ...(claim.kind === 'elsewhere' ? { takenIn: claim.space } : {}),
+    };
+    attempt.choice = { ...x, id: answer.choiceId, claim, answer };
+    this.touch(rootId);
+    return answer;
+  }
+
+  /** Whether this device has a consent open for the row. */
+  isOpen(rootId: string, deviceId: string): boolean {
+    const a = this.#attempts.get(rootId);
+    return a !== undefined && a.by.deviceId === deviceId && a.start !== null && a.secret !== null;
+  }
+  presentStart(rootId: string, deviceId: string): OAuthStart {
+    const start = this.isOpen(rootId, deviceId) ? this.#attempts.get(rootId)?.start : null;
+    if (start === null || start === undefined) throw new XinuError('conflict', 'this sign-in is over');
+    return start;
+  }
+  presentFinish(rootId: string, deviceId: string): SignInAnswer {
+    const a = this.#attempts.get(rootId);
+    if (a?.choice !== undefined && a.choice !== null && a.by.deviceId === deviceId) return a.choice.answer;
+    const root = this.#p.store().readTx((r) => findRow(r, rootId));
+    if (a === undefined && root?.state === 'ok') return { status: 'connected' };
+    throw new XinuError('conflict', 'this sign-in is over');
+  }
+
+  touch(id: string): void {
+    this.#p.store().tx((t) => {
+      if (findRow(t, id) !== null) changeRow(t, this.#p.clock, id, {});
+    });
+  }
+}

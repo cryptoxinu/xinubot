@@ -64,7 +64,7 @@ export function connectionsModule(o: {
       const pauses = new Pauses(parts, calls, health);
       health.onStopped = (t, id) => pauses.stopAfter(t, id);
       const views = new Views({
-        ...{ flow, health },
+        ...{ attempts: flow.attempts, health },
         bots: (r) =>
           (h.optional('botList')?.list(r as Tx) ?? [])
             .filter((b) => b.state === 'active')
@@ -110,7 +110,7 @@ export function connectionsModule(o: {
       made?.access.renewDue().catch((e: unknown) => log.error('connections.renew', e, {}));
     },
     stop() {
-      made?.flow.stop();
+      made?.flow.attempts.stop();
       made?.health.stop();
       made?.removals.stop();
       return Promise.resolve();
