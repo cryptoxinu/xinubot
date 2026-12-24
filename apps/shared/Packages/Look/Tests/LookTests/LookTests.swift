@@ -32,6 +32,7 @@ import XinuCompat
       packages.appending(path: "XinuCards/Sources"), packages.appending(path: "XinuCards/Testing"),
       packages.appending(path: "XinuSeal/Sources"),
       packages.appending(path: "XinuFeatures/Sources"),
+      packages.appending(path: "XinuRooms/Sources"),
       packages.appending(path: "../../ios/App"), packages.appending(path: "../../ios/Platform"),
     ].map(\.standardized)
     var seen = 0
