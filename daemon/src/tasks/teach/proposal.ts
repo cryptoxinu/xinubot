@@ -1,0 +1,298 @@
+import { idFor } from './names.ts';
+import { ruleCheck, LIMITS } from '../schema/check.ts';
+import {
+  INPUT_TYPES,
+  type InputType,
+  type RuleCheck,
+  type Span,
+  type TaskInput,
+  type TaskJson,
+  type TaskRule,
+  type TaskSource,
+  type TaskStep,
+} from '../schema/types.ts';
+import { checkFor } from './checks.ts';
+import { isNamed, placeOf, sitesSaid, wordsAt } from './evidence.ts';
+import type { KeptItem, Said } from './said.ts';
+
+/** What the writer answers, or code by itself. Nothing in it counts before it was held against the owner's words. */
+export interface Proposal {
+  title: string;
+  /** The owner's words for when it is meant. */
+  when: string;
+  inputs: { name: string; type: string; required: boolean; choices?: string[]; assume?: string }[];
+  /** `label`: their words for the place. `name`: the place alone. `site`: its address, when they said it. */
+  sources: { label: string; name?: string; site?: string }[];
+  steps: { words: string; source?: string }[];
+  rules: { words: string; check?: unknown }[];
+  exact: boolean;
+  result: { form: string; fields: string[] };
+}
+/** What code knows of places by itself. */
+export interface Places {
+  /** The address of a site that the owner named, from the list of sites, a connection or an item of the vault. */
+  siteOf(name: string): { origin: string; connection?: string } | null;
+}
+export interface Made {
+  task: TaskJson;
+  /** What the owner's words do not hold, as they read it under the answer. */
+  notSure: string[];
+}
+
+const clean = (s: string): string => s.replace(/\s+/g, ' ').trim();
+const short = (s: string, max: number): string => {
+  const all = [...clean(s)];
+  return all.length <= max ? all.join('') : `${all.slice(0, max - 1).join('')}…`;
+};
+const FORMS = ['comparison', 'table', 'text', 'file'] as const;
+
+/** Whether a title says nothing that the owner did not: no name, no number and no address of its own. */
+function titleOf(said: readonly Said[], title: string, when: string): string {
+  const words = clean(title).replace(/[^\p{L}\p{N} '&.-]+/gu, '');
+  const own = (w: string): boolean => isNamed(said, w);
+  const plain = words
+    .split(' ')
+    .filter(
+      (w, i) => own(w) || (!/[\d.]/.test(w) && (i === 0 || !/^\p{Lu}/u.test(w)) && /^[\p{L}'-]+$/u.test(w)),
+    );
+  const fit = plain.join(' ');
+  if (
+    fit === '' ||
+    [...fit].length > LIMITS.title ||
+    plain.length > 5 ||
+    !startsPlainly(said, plain[0] ?? '')
+  )
+    return short(titleFrom(when), LIMITS.title);
+  return fit.charAt(0).toUpperCase() + fit.slice(1);
+}
+/** A capital at the start of a title hides whether the word is a name, so it has to be a word that people use. */
+const COMMON = new Set(
+  `trip travel search flight flights hotel hotels car cars rental price prices compare comparison daily weekly monthly
+  morning evening report review summary check planning plan meeting meetings mail inbox invoice invoices expense expenses
+  recipe recipes restaurant restaurants gift gifts news weather workout book books film films shopping grocery groceries
+  apartment flat house job jobs contract contracts paper papers doctor appointment appointments train trains taxi wine
+  event events product products market company legal translation photo photos music podcast podcasts insurance quote quotes
+  offer offers list notes reading research route routes schedule task work writing letter letters bank statement tax client
+  customer supplier delivery parcel packing weekend date dinner lunch`.split(/\s+/),
+);
+const startsPlainly = (said: readonly Said[], w: string): boolean =>
+  isNamed(said, w) || COMMON.has(w.toLowerCase());
+export function titleFrom(when: string): string {
+  const about =
+    /["“']([^"”']{2,40})["”']/u.exec(when)?.[1] ??
+    /\b(?:for|about|to|want|need|say|send you|give you|is) (?:(?:you|a|an|the|my|some|any|to|me|new) )*(.+)$/iu.exec(
+      when,
+    )?.[1] ??
+    when;
+  const words = clean(about)
+    .replace(/[,:;!?]+.*$|\.(?:\s.*)?$/u, '')
+    .replace(
+      /^(?:log ?in(?:to)?(?: at| to)?|check|look (?:up|at|for|into)|find|book|compare|prepare|clean up|open|do|make|write|get|plan|search(?: for)?) (?:my |the |a |an )?(?=.)/iu,
+      '',
+    )
+    .split(' ')
+    .slice(0, 4)
+    .join(' ');
+  return words === '' ? 'New task' : words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Makes a task of a proposal: only what the owner's words hold, with where each part stands in them (R-371, point 4). */
+export function madeOf(
+  p: Proposal,
+  said: readonly Said[],
+  o: { places: Places; at: number; taken: ReadonlySet<string>; madeBy: TaskJson['madeBy']; name?: string },
+): Made {
+  const notSure: string[] = [];
+  const doubt = (what: string): void => {
+    if (!notSure.includes(what)) notSure.push(what);
+  };
+  const quoted = (words: string, what: string): Span | null => {
+    const at = placeOf(said, words);
+    if (at === null && clean(words) !== '') doubt(`${what} "${short(words, 60)}"`);
+    return at;
+  };
+  const whenAt = placeOf(said, p.when);
+  const when = short(whenAt === null ? firstWords(said) : wordsAt(said, whenAt), LIMITS.text);
+  const title = titleOf(said, p.title, when);
+
+  const sites = sitesSaid(said);
+  const sources: TaskSource[] = [];
+  const idOf = new Map<string, string>();
+  for (const s of p.sources.slice(0, LIMITS.sources)) {
+    const at = quoted(s.label, 'the place');
+    if (at === null) continue;
+    const label = short(wordsAt(said, at), LIMITS.text);
+    const name = s.name !== undefined && placeOf(said, s.name) !== null ? clean(s.name) : label;
+    const spoken = sites.find(
+      (x) => x.at.messageId === at.messageId && x.at.start >= at.start && x.at.end <= at.end,
+    );
+    const known = o.places.siteOf(name);
+    if (s.site !== undefined && spoken === undefined && known === null && !isNamed(said, s.site))
+      doubt(`the address of ${short(name, 40)}`);
+    const origin = spoken?.origin ?? known?.origin;
+    const id = idFor(name, new Set(sources.map((x) => x.id)));
+    if (sources.some((x) => x.label === label)) continue;
+    idOf.set(clean(s.label).toLowerCase(), id).set(name.toLowerCase(), id);
+    sources.push({
+      ...{ id, label },
+      ...(origin === undefined ? {} : { origin }),
+      route: known?.connection === undefined ? 'browser' : 'interface',
+      ...(known?.connection === undefined ? {} : { connection: known.connection }),
+    });
+  }
+  const steps: TaskStep[] = [];
+  for (const s of p.steps.slice(0, LIMITS.steps)) {
+    const at = quoted(s.words, 'the step');
+    if (at === null) continue;
+    const source = s.source === undefined ? undefined : idOf.get(clean(s.source).toLowerCase());
+    steps.push({
+      ...{ n: steps.length + 1, text: short(wordsAt(said, at), LIMITS.text) },
+      ...(source === undefined ? {} : { source }),
+      from: [at],
+    });
+  }
+  const fields = [...new Set(p.result.fields.map(clean))]
+    .filter((f) => f !== '' && isNamed(said, f))
+    .slice(0, 30);
+  const rules: TaskRule[] = [];
+  for (const r of p.rules.slice(0, LIMITS.rules)) {
+    const at = quoted(r.words, 'the rule');
+    if (at === null || rules.some((x) => x.from.start === at.start && x.from.messageId === at.messageId))
+      continue;
+    rules.push(ruleAt(said, at, { fields, sources, proposed: r.check, id: `r${rules.length + 1}` }));
+  }
+  const inputs: TaskInput[] = p.inputs.slice(0, LIMITS.inputs).flatMap((i): TaskInput[] => {
+    const name = short(i.name.replace(/[^\p{L}\p{N} _-]+/gu, ''), 40);
+    if (name === '' || !INPUT_TYPES.includes(i.type as InputType)) return [];
+    const choices = (i.choices ?? []).filter((c) => placeOf(said, c) !== null).slice(0, 20);
+    const at = i.assume === undefined ? null : placeOf(said, i.assume);
+    return [
+      {
+        ...{ name, type: i.type as InputType, required: i.required },
+        ...(i.type === 'choice' ? { choices } : {}),
+        ...(at === null
+          ? {}
+          : {
+              assume: {
+                from: 'default',
+                value: short(wordsAt(said, at), 200),
+                words: short(wordsAt(said, at), 200),
+              },
+            }),
+      },
+    ];
+  });
+  for (const { items, messageId, masked } of said) {
+    for (const item of items)
+      if (!giveItem(said, messageId, item, sources)) doubt(`where ${item.title} is used`);
+    if (masked.length > 0) doubt('a code or a password in your words, which I did not keep');
+  }
+  const form = FORMS.find((f) => f === p.result.form) ?? (sources.length > 1 ? 'comparison' : 'text');
+  const task: TaskJson = {
+    ...{ v: 1, name: o.name ?? idFor(title, o.taken), title, when, notFor: [] },
+    ...{ inputs: inputs.filter((i, n) => inputs.findIndex((x) => x.name === i.name) === n), sources, steps },
+    ...{ exact: p.exact && EXACT.test(said.map((s) => s.words).join(' ')), rules },
+    result: { form, ...(fields.length === 0 ? {} : { fields }) },
+    ...{ madeBy: o.madeBy, taughtAt: new Date(o.at).toISOString() },
+  };
+  return { task, notSure };
+}
+const EXACT =
+  /(?<!\p{L})(?:exactly|in (?:this|that) (?:exact )?order|step by step|strictly|genau|in dieser reihenfolge|precisely)(?!\p{L})/iu;
+const firstWords = (said: readonly Said[]): string =>
+  clean(said[0]?.words ?? '')
+    .split(/(?<=[,.:;!?])\s/u)[0]
+    ?.replace(/[,.:;!?]+$/u, '') || 'Asked for by its name';
+
+/** A rule with the words at a place, byte for byte, and a check where one can be made (R-371, rule 8 of the lane). */
+export function ruleAt(
+  said: readonly Said[],
+  at: Span,
+  o: { fields: string[]; sources: readonly TaskSource[]; proposed?: unknown; id: string },
+): TaskRule {
+  const words = wordsAt(said, at);
+  const check = checkFor(words, o.sources) ?? provenCheck(o.proposed, words, o.fields, o.sources);
+  if (check !== undefined) for (const f of fieldsOf(check)) if (!o.fields.includes(f)) o.fields.push(f);
+  return { id: o.id, words, from: at, ...(check === undefined ? {} : { check }) };
+}
+const fieldsOf = (c: RuleCheck): string[] =>
+  c.kind === 'must_show' || c.kind === 'limit'
+    ? [c.field]
+    : c.kind === 'order'
+      ? c.by.map((b) => b.field)
+      : [];
+
+/** A check that the model proposed counts only when each value in it stands in the rule's own words. */
+function provenCheck(
+  v: unknown,
+  words: string,
+  fields: readonly string[],
+  sources: readonly TaskSource[],
+): RuleCheck | undefined {
+  try {
+    ruleCheck(v, 'check');
+  } catch {
+    return undefined;
+  }
+  const c = v as RuleCheck;
+  const low = words.toLowerCase();
+  const known = (field: string): boolean => fields.includes(field) || low.includes(field.toLowerCase());
+  const at = (origin: string): boolean =>
+    sources.some(
+      (s) =>
+        s.origin === origin && (low.includes(s.label.toLowerCase()) || low.includes(new URL(origin).host)),
+    );
+  switch (c.kind) {
+    case 'sources_all':
+    case 'codes_all':
+    case 'in_order':
+      return c;
+    case 'never_act':
+    case 'ask_before':
+      return low.includes(c.act) ? c : undefined;
+    case 'only_sites':
+      return c.origins.every(at) ? c : undefined;
+    case 'never_site':
+      return at(c.origin) ? c : undefined;
+    // Which account is meant is L89e's to find.
+    case 'account_at':
+      return undefined;
+    case 'leave_out':
+      return known(c.field) && low.includes(c.value.toLowerCase()) ? c : undefined;
+    case 'limit':
+      return known(c.field) && low.replace(/[.,'\s]/g, '').includes(c.value.split(' ')[0] ?? '?')
+        ? c
+        : undefined;
+    case 'order':
+      return c.by.every((b) => known(b.field)) ? c : undefined;
+    case 'must_show':
+      return known(c.field) ? c : undefined;
+  }
+}
+
+/** An item of the vault goes to the place that it is said of: by its name, or beside it in the same sentence. */
+function giveItem(said: readonly Said[], messageId: string, item: KeptItem, sources: TaskSource[]): boolean {
+  const give = (s: TaskSource): void => {
+    s.items = [...new Set([...(s.items ?? []), item.item])];
+  };
+  const title = item.title.toLowerCase();
+  const named = sources.filter((s) => {
+    const words = s.label
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}.]+/u)
+      .filter((w) => w.length > 3);
+    return words.some((w) => title.includes(w));
+  });
+  if (named.length > 0) {
+    named.forEach(give);
+    return true;
+  }
+  const words = said.find((s) => s.messageId === messageId)?.words ?? '';
+  const start = Math.max(words.lastIndexOf('. ', item.start), words.lastIndexOf('\n', item.start)) + 1;
+  const ends = [words.indexOf('. ', item.end), words.indexOf('\n', item.end)].filter((n) => n >= 0);
+  const sentence = words.slice(start, Math.min(words.length, ...ends)).toLowerCase();
+  const beside = sources.filter((s) => sentence.includes(s.label.toLowerCase()));
+  const only = beside.length > 0 ? beside : sources.length === 1 ? sources : [];
+  only.forEach(give);
+  return only.length > 0;
+}

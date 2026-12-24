@@ -1,0 +1,86 @@
+import { STARTS_DO } from '../route/cues.ts';
+
+/** The owner's words as the bot says them back: first person to second, and nothing else (R-386, point 6). */
+const TURNED: Readonly<Record<string, string>> = {
+  ...{ "i'm": "you're", "i've": "you've", "i'd": "you'd", "i'll": "you'll", i: 'you', me: 'you', my: 'your' },
+  ...{ mine: 'yours', myself: 'yourself', we: 'you', us: 'you', our: 'your', ours: 'yours' },
+  ...{ "we're": "you're", "we've": "you've", "we'd": "you'd", "we'll": "you'll", 'i am': 'you are' },
+  ...{ 'i was': 'you were', 'am i': 'are you', you: 'me', your: 'my', yours: 'mine', "you're": "I'm" },
+  ...{ 'you are': 'I am', yourself: 'myself' },
+};
+const WORDS = new RegExp(
+  // A word inside an address, a name of a file or a stand-in is no word of a person: "point.me".
+  `(?<![\\p{L}\\p{N}'.@/_-])(?:${Object.keys(TURNED)
+    .sort((a, b) => b.length - a.length)
+    .join('|')})(?![\\p{L}\\p{N}'@/_-]|\\.\\p{L})`,
+  'giu',
+);
+/** "You" where the bot is the one who does it. */
+const SUBJECT = /^(?:you|you're|you are)$/iu;
+
+export function voiced(words: string): string {
+  const plain = words.replace(/[’‘]/g, "'");
+  return plain.replace(WORDS, (w, at: number) => {
+    const small = w.toLowerCase();
+    const next = plain.slice(at + w.length);
+    // "You should", "you check": I. "I ask you": me.
+    const does =
+      SUBJECT.test(w) && /^\s+(?!(?:to|for|about|that|with|and|or|a|an|the|my|if|when)\b)\p{L}/u.test(next);
+    const isStart = at === 0 || /[.!?]\s+$/u.test(plain.slice(0, at));
+    const turned =
+      does && small === 'you' && (isStart || /[,;]\s*$/u.test(plain.slice(0, at)))
+        ? 'I'
+        : (TURNED[small] ?? w);
+    return isStart ? turned.charAt(0).toUpperCase() + turned.slice(1) : turned;
+  });
+}
+
+const line = (s: string): string => s.replace(/\s+/g, ' ').trim();
+const upper = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+const bare = (s: string): string => line(s).replace(/^[\s,;:]+|[\s,;:.!]+$/gu, '');
+const SOFT =
+  /^(?:(?:and|also|please|oh|ok|okay|no(?=,)|so|actually|but(?! not)|from now on|going forward|in future|in the future)[ ,]+)+|[ ,]+(?:please|from now on|in future|in the future|any ?more|any longer|too|as well|always|ever)$/giu;
+const without = (s: string): string => {
+  let out = bare(s);
+  for (let last = ''; last !== out;) {
+    last = out;
+    out = bare(out.replace(SOFT, ''));
+  }
+  return out;
+};
+
+/** A rule or a change as the bot confirms it: "No basic economy from now on." (R-371, point 7). */
+export function confirmed(words: string): string {
+  const core = without(words);
+  const left =
+    /^(?:always )?(?:skip|leave out|exclude|drop|remove|avoid|ignore|no more|not|no|without|stop (?:using|checking|showing(?: me)?|looking at|including)|(?:never|don't|do not) (?:ever )?(?:show(?: me)?|include|take|use|look at|check|suggest|give me|pick|offer(?: me)?)(?: any(?:thing)?(?: with)?)?) (.+)$/iu.exec(
+      core.replace(/[’‘]/g, "'"),
+    )?.[1];
+  if (left !== undefined) {
+    const what = without(left).replace(/^(?:the|a|an|any|all|my|your)\s+/iu, '');
+    const nothing = /^(?:anything|everything)\s+(.+)$/iu.exec(what)?.[1];
+    const said = nothing === undefined ? `No ${turnedInside(what)}` : `Nothing ${turnedInside(nothing)}`;
+    return `${said} from now on.`;
+  }
+  const added = /^(?:also )?(?:check|look at|look on|add|include|use|search|take)(?: also)? (.+)$/iu.exec(
+    core,
+  )?.[1];
+  if (added !== undefined && /(?<!\p{L})(?:also|too|as well|add|include)(?!\p{L})/iu.test(words))
+    return `${upper(turnedInside(without(added).replace(/ (?:to|in|on) (?:the|this|that|your) (?:list|search|task)$/iu, '')))} too from now on.`;
+  if (/(?<!\p{L})(?:also|too|as well|plus)(?!\p{L})/iu.test(words) && core.split(' ').length <= 4)
+    return `${upper(turnedInside(core))} too from now on.`;
+  return `From now on: ${lowerFirst(voiced(core))}.`;
+}
+/** Turned as inside a sentence: the first letter stays as the owner wrote it. */
+const turnedInside = (s: string): string => voiced(`, ${s}`).slice(2);
+/** The first word of a sentence, small in the middle of one, unless it may be a name. */
+const lowerFirst = (s: string): string => {
+  const [first = ''] = s.split(' ');
+  const small = first.toLowerCase();
+  const isPlain = STARTS_DO.test(s.toLowerCase()) || PLAIN.has(small);
+  return isPlain && first !== 'I' ? small + s.slice(first.length) : s;
+};
+const PLAIN = new Set(
+  `the a an always never only no not if when whenever prices results for in on at with use put it they them your my
+  nothing everything every each all more less please from first last then`.split(/\s+/),
+);
