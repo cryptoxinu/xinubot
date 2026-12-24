@@ -17,8 +17,9 @@ The owner gets full, reliable control of which model each bot uses, across Ambie
 OpenAI and Gemini: a profile per way-in to a provider, a per-bot and per-space choice that one resolver explains
 ("which model, which profile, why"), a "change for everyone" with preview and undo, and ordered automatic switching
 between the owner's own sign-ins when one hits a limit, an outage or a lost sign-in, within the bounds R-148 sets per
-vendor. It reuses the model layer L04 already built (profiles, fallback chain, breakers, prices, usage) and adds only
-the control layer above it (`daemon/src/model-control/`), the one layer L04 names as the chooser between profiles.
+vendor. The owner does it by saying so in the talk. It reuses the model layer L04 already built (profiles, fallback
+chain, breakers, prices, usage) and adds only the control layer above it (`daemon/src/model-control/`), the one layer
+L04 names as the chooser between profiles.
 
 ## Read first
 
@@ -40,160 +41,122 @@ Only these. Do not load the rest of the plan.
 
 ## In scope
 
-- **Profiles, read through L04.** A profile is one way in to a provider: an API key, an official plan sign-in (Claude via
-  L39, "Sign in with ChatGPT" where its terms allow), or a custom OpenAI-compatible address (Ambient, a local server).
-  L04 already reads these from `accounts` of kind `provider` and exposes their live state through `ModelControl`. This
-  lane does not re-read or re-model profiles; it presents them and chooses between them.
-- **One resolver, narrow to wide.** For a message, thread, automation, bot, space or everyone, and for the roles
-  **talking, writing to other people, background, vision**, resolve to an ordered `ModelRef[]` chain and a reason that
-  says which model, which profile, and why that one. The provider policy filter (`allowedChain`, R-114) is applied
-  first, so a space never offers a provider it forbids.
-- **Change for everyone.** One transaction that sets the everyone-level default, with a preview of exactly which bots
-  change (and which keep a per-bot choice), the option to keep or clear per-bot choices, and a single undo.
-- **Switching modes**, as a `ChainOrder` registered with `modelControl.orderChain`: **Fixed** (stay on the first choice,
-  move only on a failure) and **Balanced** (the profile with the most room left, move before a limit at a set headroom).
-  Triggers: plan limit, rate limit, spending limit, sign-in lost, outage, model retired. Return to the first choice when
-  its reset time passes, without flapping. A per-vendor matrix (R-148) decides where switching between the owner's own
-  sign-ins is automatic and where it is a one-tap card. A visible notice states every change and why.
-- **Usage per profile**: what is left and when it resets (from L04's `ProfileState.quota` and `creditLeftMicro`),
-  reported-versus-estimated, and cost today and this month per provider (from L03's `usage` readers). See the interface
-  note on the missing `usage.profile` column.
-- **Surfaces**: the routes, the `xinu models` CLI, the `/model` chat command with a picker card, and the exact screen
-  spec for the phone and Mac Models screen (profiles, defaults, per bot, switching order, usage).
+- **One resolver, narrow to wide.** For a message, a thread, a bot, a space or everyone, and for the roles **talking,
+  writing to other people, background, vision**, it gives an ordered chain with each sign-in written out, the one that
+  would answer now, and one sentence that says why.
+- **The choice at each place**, set and cleared, kept in one place each (below).
+- **Change for everyone**: a preview that names each bot in each of its spaces, one transaction, one undo.
+- **Two modes.** Fixed: in the order of the owner. Balanced: by the room that each has, with a share to keep free.
+- **The talk.** The owner says it in plain words and the daemon answers without a model: "use the other model for
+  everyone", "which model are you using", "change the model", "undo". `/model` does the same.
+- **One line when another model answers**, with the reason and the time at which the chosen one is back (R-126).
+- **The use** of each sign-in and each bot, today, this month and what is left.
+- **The routes, `xinu model`, and the screen spec** (`screens/L40-models.md`).
 
 ## Out of scope
 
-- The model layer itself: adapters, the fallback chain, breakers, the price table, the catalogue, redaction of outbound
-  requests, `trains`, capabilities, effort clamping, the image-capability and context-size checks. All L04. This lane
-  calls them; it never re-implements them.
-- The subscription runtime: L39. Here a Claude plan login is just one profile kind.
-- Writing `BOT.yaml` or a space's provider policy: L11 owns the files; this lane reads them and writes only the
-  everyone-level default and the thread/automation overrides it owns.
-- The Swift screens themselves: a later Swift builder builds them from the screen spec here.
-- Budgets, reservations and the undo window: L03. Spending-limit switching reads L03's numbers; it does not set them.
+- The model layer: adapters, the walk along the chain, breakers, prices, the catalogue, which sign-ins share a limit and
+  whether one may follow another at a limit. All L04, which asks R-148 before each hop.
+- The runtime of a Claude plan: L39. Here a plan is one kind of sign-in.
+- The files of the home folder: L11 writes them; this lane changes `model` in a `BOT.yaml` through it.
+- The Swift screens. A later lane builds them from the screen spec.
+- Budgets and reservations: L03.
+- A choice for an automation. The lane of the automations keeps it in `automation.json`; until then the scope is refused
+  with `unsupported` and is not offered.
 
 ## Interfaces
 
-A change here is a change request.
+A change here is a change request. The routes, the card and the tables are in contracts sections 2, 4, 5 and 7.
 
-**Consumed (owned elsewhere; faked in `daemon/test/support/` until merged).** From L04 (`daemon/src/models/`, real on
-`t3/multi-provider-model-layer`): the port `modelControl: ModelControl` (`profiles(): ProfileState[]`,
-`health(): ModelHealth[]`, `orderChain(fn: ChainOrder)`); the types `ProfileState`, `ModelHealth`, `ModelRef`,
-`ChainOrder`, `ContextPolicy`, `Effort`, `ModelInfo`; the port `allowedChain: AllowedChain`
-(`(chain, policy) => ModelRef[]`); the port `prices: Prices` with `credits()`. From L03
-(`t3/reliable-action-effects`): the `usage` readers `spent`/`settled`/`costBy` with `Scope`/`Period`, and `runs.lane`.
-From L11: `BOT.yaml` `model.*` and a space's provider policy (the bot-, space- and everyone-level defaults).
+**Consumed.** `modelControl` (`profiles()`, `models()`, `choices()`), `roster`, `homeRepo` and `policyChanges`, each looked
+up when it is needed. The rows of `usage` are read through `engine/usage.ts`, which counts by sign-in and by bot.
 
-**Change request L40-CR:** until L04/L05/L06/L11 are merged into this branch, this lane states the subset it consumes in
-`daemon/src/model-control/contracts.ts`, a marked temporary stand-in copied field-for-field from L04's real
-`daemon/src/models/types.ts`; when those lanes land the file is deleted and the imports repoint to `daemon/src/models/`.
-No shared interface is re-defined: `ModelRef`, `ProfileState`, `ModelHealth`, `ChainOrder` are L04's.
-
-**Missing interface, flagged not worked around (L40-CR-1).** The `usage` table (L03 migration
-`0002_runs_and_effects.sql`) records `provider`, `model`, `bot`, `space`, `source`, `automation`, but **no `profile`**.
-So per-profile cost today/month is not derivable from the ledger. This lane shows per-profile what-is-left and reset
-(from `ProfileState`) and per-provider cost (from L03's `costBy`), and reports per-profile cost as "not available".
-The fix is a `profile` column on `usage` plus its write in L04's client; named here as a change request for L04, not
-added by this lane.
-
-**Provided (this lane owns).** In `daemon/src/model-control/`:
+**Provided.** The port `modelChoice`:
 
 ```ts
-export type Role = 'talk' | 'write_out' | 'background' | 'vision';
-export type ScopeKind = 'message' | 'thread' | 'automation' | 'bot' | 'space' | 'everyone';
-/** A choice at one scope: an ordered list of refs and the switching mode for that list. */
-export interface Choice { refs: ModelRef[]; mode: 'fixed' | 'balanced'; headroomPct?: number }
-/** Where choices live. bot/space/everyone come from L11 config; thread/automation/message from this lane's table. */
-export interface SelectionStore {
-  read(scope: { kind: ScopeKind; id?: string; role: Role }): Choice | null;
-  everyone(role: Role, choice: Choice): void;         // the one cross-bot default (change for everyone)
-  override(scope: { kind: 'thread' | 'automation' | 'message'; id: string; role: Role }, choice: Choice | null): void;
+type Role = 'talk' | 'write_out' | 'background' | 'vision';
+type Scope = 'message' | 'thread' | 'bot' | 'space' | 'everyone';
+interface Selection { refs: ModelRef[]; mode: 'fixed' | 'balanced'; headroomPct?: number }   // 1 to 10 models
+interface Where { space: string; bot?: string; threadId?: string; runId?: string; messageId?: string }
+interface Resolved { outcome: 'ok' | 'none' | 'not_allowed' | 'exhausted';
+  chain: ModelRef[]; chosen: ModelRef[];                // all that may be asked, and the part that was chosen
+  role: Role; from: Scope | 'set_up';                   // whose choice it is; `talk` when the role has none of its own
+  mode: Selection['mode']; headroomPct?: number;
+  now?: ModelRef; why: string; skipped: Skipped[] }
+interface ModelChoice {
+  resolve(role: Role, where: Where, policy?: ContextPolicy): Resolved;
+  answered(ctx: Pick<RunContext, 'run' | 'commit'>, a: { ref: ModelRef; wanted: readonly ModelRef[];
+    passed: readonly Skipped[] }): void;
+  askForWriting(t: Tx, a: { threadId: string; runId: string; bot: string; space: string }): string;
 }
-/** Resolves a role at the narrowest scope that has a choice, applies the policy filter, and explains the result. */
-export interface Resolved { chain: ModelRef[]; mode: Choice['mode']; from: ScopeKind; why: string }
-export function resolve(a: { role: Role; scopes: { kind: ScopeKind; id?: string }[]; policy: ContextPolicy },
-  deps: { store: SelectionStore; allowed: AllowedChain }): Resolved;
-/** The two switching modes, as a ChainOrder over the live profile state; registered with modelControl.orderChain. */
-export function fixedOrder(state: () => ProfileState[]): ChainOrder;
-export function balancedOrder(state: () => ProfileState[], headroomPct: number): ChainOrder;
-/** Change for everyone: preview the bots that change, then apply as one transaction, with undo. */
-export interface EveryonePlan { role: Role; choice: Choice; changes: { bot: string; from: ModelRef | null }[] }
-export function previewEveryone(role: Role, choice: Choice, deps: { bots: () => string[]; store: SelectionStore }): EveryonePlan;
-export function applyEveryone(plan: EveryonePlan, o: { keepPerBot: boolean }, deps: { store: SelectionStore }): { undo: () => void };
-/** The per-profile usage view (per-profile cost is 'unavailable' until usage.profile exists; see L40-CR-1). */
-export function usageView(deps: { control: ModelControl; prices: Prices; usage: UsageReader; now: number }): ProfileUsage[];
 ```
 
-**Table, one new, metadata (purgeable).** `model_choices` (`scope_kind`, `scope_id`, `role`, `choice` JSON, `updated_at`)
-holds only the thread-, automation- and message-level overrides this lane owns; bot/space/everyone defaults stay in
-`home/` (L11). Every column is `metadata`; a purge of a thread removes its rows. Migration owned by this lane.
+**Where each choice stands.** Each place has one, so nothing has to be kept in step.
 
-**Routes** (L02): `GET /models/choice` (the resolved choice and why, for a scope), `POST /models/choice` (set an
-override), `POST /models/everyone/preview`, `POST /models/everyone/apply`, `POST /models/everyone/undo`,
-`GET /models/usage`. They reuse L04's existing `GET /models` and `GET /prices`.
+| Place | Where |
+|---|---|
+| message, thread, everyone | a row of `model_choices` |
+| bot | `model` in its `BOT.yaml` |
+| space | `chosen` in the provider entries of the space, which the owner signs |
 
-**CLI** `xinu models`: `list` (profiles and state), `show <scope>` (resolved choice and why), `set <scope> <ref> [--mode]`,
-`everyone <ref> [--keep-per-bot]`, `order <role> <refs...>`, `usage`.
+**Tables.** `model_choices` and `model_changes`, both metadata. A row goes with its thread or message, by a trigger, and
+what names a bot goes with the bot.
 
-**Chat** `/model`: a picker card listing the profiles allowed in this space, the current choice and why, with set and
-"change for everyone" actions; answers through the ordinary approval path.
+**Command line.** `xinu model [<thread>]` prints which model answers, why, and the use of each sign-in. It changes nothing:
+a terminal has no key that approves, and R-264 keeps what holds for every bot off it.
 
-**Module** (R-101): `model-control`, **not core**. `requires: ['modelControl', 'allowedChain', 'prices']`. It provides
-the port `modelChoice` (the resolver the loop calls) and registers its switching `ChainOrder` with
-`modelControl.orderChain`. While any required port is absent the module is **off**; the loop then uses L04's own chain
-order, so the daemon stays healthy.
+**Module** (R-101): `model-control`, not core. While it is off, each bot has what it is set up with.
 
 ## Behaviour
 
-1. **One resolver, one reason.** Every bot and thread can answer "which model, which profile, and why". The resolver
-   picks the narrowest scope that has a choice for the role, applies `allowedChain` first, and returns the chain, the
-   mode and a one-line reason naming the winning scope.
-2. **The policy filter is first.** No resolved chain, and no switch, ever offers a provider a contributing space forbids
-   (R-114). A chain emptied by the filter answers `provider_not_allowed` with the filter's reason, never a silent drop.
-3. **Fixed** stays on the first allowed, healthy profile and moves only when it fails or is cooling, quota, sign-in-lost
-   or retired. **Balanced** orders by the most room left (quota then credit), and moves before a limit when the first is
-   within `headroomPct` of its limit.
-4. **Triggers** are plan limit, rate limit, spending limit, sign-in lost, outage and model retired; each maps to the
-   documented result from `ProfileState`/`ModelHealth`. A second attempt is never sent to the same exhausted profile in
-   the same turn.
-5. **Return without flapping.** When a cooled or quota'd profile's reset time passes, the next resolve returns to the
-   first choice; a profile that just failed is not chosen again until its `until` passes, so it cannot flap.
-6. **Per-vendor matrix (R-148).** Automatic switching between the owner's own sign-ins runs only where the matrix allows
-   (API keys, Ambient, plan-to-API, plan-to-other). Claude plan-to-plan, OpenAI SIWC-to-SIWC and Antigravity are a
-   one-tap card, never automatic. The switching order is editable for everyone and per bot.
-7. **A visible notice** states every switch and why (`notice`, R-126). A message to other people is never dropped to a
-   weaker model silently unless the owner allowed it for that role.
-8. **Change for everyone** is one transaction: preview the bots that change, apply, and a single undo restores the prior
-   everyone default and the per-bot choices exactly. `--keep-per-bot` leaves per-bot choices in place; without it they
-   are cleared to the new default.
-9. **Background role.** A pinned background choice is honored; a trigger may switch it only within the matrix, and never
-   below the role's floor. A pin is scoped exactly to where it was set and is not inherited by a sub-profile.
-10. **Usage** shows what is left and the reset per profile, reported-versus-estimated, and per-provider cost today and
-    this month; per-profile cost reads "not available" until L40-CR-1 is resolved.
-11. **Module off.** With L04's ports absent, the module is off and the loop falls back to L04's chain order; the daemon
-    stays healthy and the other providers keep working.
+1. **One resolver, one reason.** The narrowest place that has a choice for the role counts, and what is wider stands
+   behind it in the chain. A role without a choice of its own has that of talking. For pictures only models that see them
+   are taken from there.
+2. **The policy comes first.** No choice, card or chain offers a model that a contributing space may not use. A choice that
+   none of the spaces concerned may use is refused with `provider_not_allowed`. When a space may use none of its chain the
+   answer is `not_allowed`, with a sentence.
+3. **Never replaced in silence.** A choice that cannot be used now stays the choice. For talking, background and pictures the
+   next one of the chain answers, and the owner reads one line: who answers, why, and when theirs is back.
+4. **Writing to other people** has only what was chosen for it, or else the first model of the talk. When that is out nobody
+   stands in: a card asks which model may, and the answer holds for that thread.
+5. **Back again.** Each turn is resolved anew, so the chosen model answers as soon as it can. Nothing is said about that. The
+   line comes once for as long as the model is out, also after a crash.
+6. **Balanced** asks the one with the most room first, by its tightest limit; then those of which nothing is known; then
+   those below the share to keep free, 10 percent when the owner says none; then those that cannot be used. Within each the
+   order of the owner counts, and a difference below 10 percent changes nothing. Two plans of one vendor never take turns
+   (R-148). The order is total: it does not depend on the order in which the sign-ins are read.
+7. **Change for everyone.** The preview changes nothing. Applied is what was shown, by its id and digest, in one
+   transaction; when a bot, a choice or a model has changed since, the answer is `conflict` and in the talk a new preview.
+   Undo gives back what was there, once. A bot whose choice was changed again since keeps that and is named.
+8. **A space** holds a choice only once the owner has signed it. Until then what was there counts.
+9. **In the talk** only whole sentences of a few known forms are taken, and a yes or an undo only when the last thing in the
+   talk is about the model. All else goes to the model like any message.
+10. **The use.** What nobody knows is `unknown` and never 0. A plan is not paid by the request, so no money is told of there.
+    What a device may not see of the talks of another is not counted for it.
 
 ## Files
 
-- `daemon/src/model-control/{contracts.ts,scopes.ts,resolver.ts,switching.ts,everyone.ts,usage-view.ts,store.ts,routes.ts,cli.ts,model-command.ts,module.ts,index.ts}`
-- `daemon/src/store/migrations/00xx_model_choices.sql` (this lane's one table)
-- `daemon/test/model-control/*.test.ts`; fakes in `daemon/test/support/fake-model-control.ts`
-- the Models screen spec: `docs/plan/screens/L40-models.md`
+- `daemon/src/model-control/{types,places,resolver,balanced,changes,check,options,talk,words,stand-in,labels,usage,routes,module}.ts`
+- `daemon/src/store/migrations/`: the migration `model_choices`
+- `cli/src/commands/model.ts`
+- `daemon/test/model-control/*.test.ts`, `daemon/test/support/{two-models,sign-in}.ts`, `cli/test/cli/model.test.ts`
 
 ## Tests to write first
 
-| Test | Level | Proves |
-|---|---|---|
-| `model-control.resolve.scope` | unit | the narrowest scope with a choice wins; the reason names it |
-| `model-control.resolve.policy` | unit | the policy filter runs first; a forbidden provider is never offered |
-| `model-control.switching.fixed` | unit | Fixed stays until a failure; then the next allowed, healthy profile |
-| `model-control.switching.balanced` | unit | Balanced picks the most room left and moves at the headroom |
-| `model-control.switching.no-second-hop` | unit | no second attempt to the same exhausted profile in one turn |
-| `model-control.switching.return` | unit | returns to the first choice after reset, with no flapping |
-| `model-control.matrix` | unit | plan-to-plan, SIWC-to-SIWC and Antigravity are one-tap, others automatic (R-148) |
-| `model-control.everyone` | unit | preview lists the right bots; apply is one transaction; undo restores exactly |
-| `model-control.usage` | unit | per-profile left/reset and per-provider cost; per-profile cost is "not available" |
-| `model-control.module` | unit | off when a required port is absent; the loop falls back to L04's order |
+All but the last three rows run the whole daemon: its real gateway, a paired device, the real store and a scripted provider.
+
+| Test | Proves |
+|---|---|
+| `journey:` | "use the other model for everyone", what changes, yes, and back; a limit in the middle of a talk and the answer with one line; a space after a signature |
+| `choice:` | each place, the narrow before the wide, cleared again; what does not work is refused by name and not offered |
+| `everyone:` | all spaces are shown; holds as shown; `conflict` after a change; two devices at once; undo leaves what was chosen since |
+| `talk:` | what the owner says, the card, the tap, the undo, and what is not about the model |
+| `stand_in:` | the line, once; back without a word; pictures; writing to others asks |
+| `stand_in.killed` | the same after the process was killed at three points |
+| `gone:`, `private:`, `usage:` | rows go with a bot; a private talk is hidden; use by sign-in and bot, with `unknown` |
+| `balanced:` | the order, for random candidates in random order |
+| `words:` | the forms that are taken, and those that are not |
+| `cli.model` | the command, against a gateway of the test |
 
 ## Gate
 
@@ -207,20 +170,19 @@ reads L03's numbers.
   only, through L04, which holds the secrets.
 - **SEC-093 / SEC-094**: a switch obeys the space's provider policy; restricted or private context is never routed to a
   provider the space has not signed for (R-114, via `allowedChain`).
-- **ST-10 / ST-33**: the `/model` card and the routes go through the ordinary signed request and approval path; no
-  state-changing route is unauthenticated.
+- **ST-10 / ST-33**: the card and the routes take only the signed requests of a paired device. What a space uses is signed
+  by the owner like every other line of its provider entries.
 
 ## Audit notes
 
-Attack first: a switch that routes a space's private context to a forbidden provider; a second hop to an exhausted
-profile; flapping between two profiles across a reset boundary; a "change for everyone" whose undo does not restore a
-per-bot choice; a background pin silently overridden; any per-profile cost claimed as real when `usage.profile` does not
-exist; a model id copied or hard-coded instead of read from L04's catalogue.
+Attack first: a change that routes the private context of a space to a provider that it may not use; a change for everyone
+that holds otherwise than it was shown, or whose undo does not give a bot its own choice back; a line that is told twice or
+not at all after a crash; a weaker model that writes to other people; a sentence that is about something else and is taken
+for a wish about the model; an unknown limit that is shown as 0; a model id in the source.
 
 ## Defaults for open points
 
-- Default mode is **Fixed**; default `headroomPct` for Balanced is **10**.
-- The default everyone choice is the provider's first enabled profile for each role (L04's `ModelRef` with no
-  `profile`).
-- The vision role falls back to the talk role's choice filtered to image-capable models (L04 marks capability).
+- The mode is Fixed, and the share to keep free is 10 percent.
+- With nothing chosen a bot has what its space is set up with (R-117).
+- In a talk "for everyone" means each bot and this talk too. On the screen the owner can let bots keep their own.
 - Anything not listed is a change request.

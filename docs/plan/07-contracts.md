@@ -336,7 +336,9 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `GET /usage` | Cost by day, bot, automation, provider; money left; credit left with each provider; how many refusals were taken as free and what they would have cost (`usage.assumed_free_micro`); the date a limit is reached at this week's pace; the possible overrun of the calls in flight; how many requests of this month were refused before any answer and taken as free, and what they would have cost (counted whole, like the totals by day, for every device; no thread is named); the rule that asked most often this week; each provider's quota and reset time where it reports them (R-071, R-117, R-123) |
 | `GET /models?provider=&spaces=&profile=` | The catalogue of a provider as one profile sees it: the one named, else the first in use, so that an answer always speaks of the key it was asked for; each model with `priced`, and `suggested[]`: for each space named in `spaces` (a comma between them, at least one) `{ space, entry }`, the provider entry the owner may stage, with one model for each role (R-139) |
 | `GET /prices`, `POST /prices` | Prices in force and their source; the owner enters a price for a model or a unit that has none, zero included, which ends `price_unknown` (R-070), the accepted "up to about X" of a service billed by the item, or the credit loaded with a provider |
-| `GET /models/choice`, `POST /models/choice`, `POST /models/everyone/preview`, `POST /models/everyone/apply`, `POST /models/everyone/undo`, `GET /models/usage` | The Models surface (L40, R-148): read the resolved model choice for a role at a scope with the picker's allowed options, and set or clear a scoped choice; preview a change-for-everyone (which bots move and to what), apply it as one operation against the previewed revision, and undo it once with the inverse writes the apply returned; and the per-profile usage view (what is left, when it resets, and the provider cost today and this month) |
+| `GET /models/choice`, `POST /models/choice` | The model for a `role` (talk, write_out, background, vision) at one place: `scope` (message, thread, bot, space, everyone) with its `id`, none for everyone. A message is named by its id, or before it is sent by its `clientOpId`. Read: `current` (what was chosen exactly there, or null), `resolved` (`outcome` ok, none, not_allowed or exhausted; `chain`; `chosen`; `from`; `mode`; `now`, the one that would answer; `why`, a sentence for the owner; `skipped`) and `can` (the `scopes`, `roles` and `models` that work here; a model that is out names why and until when). Set: `choice` `{refs, mode, headroomPct?}`, left out to clear it. Answers `choice` as it stands, and `changeId`, which undoes it; for a space `pendingId`, since that holds only once it is signed. A scope of `automation` answers `unsupported`; a model that no sign-in has `invalid_argument`; one that the space may not use `provider_not_allowed`; one for a message that a model is at work on `conflict` (L40, R-148) |
+| `POST /models/everyone/preview`, `POST /models/everyone/apply`, `POST /models/everyone/undo` | A change for everyone. Preview (`role`, `choice`, `keepPerBot`) changes nothing and answers `id`, `digest`, `lines` (for each bot in each of its spaces `from`, `to`, `keeps?`, `blocked?`) and `talks`, the number of those with a choice of their own. Apply (`id`, `digest`) puts it in force as it was shown, whole, or answers `conflict` when something of it has changed. Undo (`id`) takes back any change of a choice, once, and answers in `left` the bots that keep what was chosen since (L40, R-148) |
+| `GET /models/usage` | For each sign-in and each bot what was used `today` and this `month` (`requests`, `tokens`, `costMicro`); for a sign-in also its `state`, `paidBy` (request, plan), `freeAt?` and `left`: `tokens`, `requests`, `creditMicro` and `sharedCreditMicro`, each `{left, of?, resetsAt?}` and there only when known, or `unknown` when none is. `unassigned?` is what no sign-in of now has (L40) |
 | `GET /health` | Component and permission states, automatic macOS restarts among them, and `dates[]`, `{kind, name, at, action}`: every clock that can stop something (phone build, Mac profile, developer membership, the relay's bill, sign-ins, grants, restore drill) (R-122) |
 | `POST /pause`, `POST /resume` **K** | Kill switch level one. **K** applies to `resume` |
 | `POST /blobs`, `GET /blobs/{sha}` | Attachments. A device reads a file that it uploaded in the last 24 hours, or that a message, unsent text, card, draft, step, action or session shows in a thread it sees. It names a file in a message or in unsent text when it uploaded it in that time or when this same thread shows it already. Anything else is `not_found`, whether the host holds the bytes or not, and an upload is always taken in full and answered alike, so nobody learns that somebody else has them. After `not_found` for a file it still holds, a client uploads it again |
@@ -410,7 +412,7 @@ of its draft (R-144).
 | `proposal` | proposal id, diff, `contradicts?` (the fact in force), `oneLine?` (shown inside an answer whose recall matched it) | engine | accept (keep), reject (drop) |
 | `grant_renewal` | the new `GrantBody` of every helper-gated grant that nears its age limit (R-016) | engine | renew all (signed once), dismiss |
 | `notice` | code, text (budget, held automation, health, a date), `actions[]` from `ack`, `undo`, `keep`, `raise`, `open` | engine | those listed; `ack` always |
-| `model_picker` | `role` (talk, write_out, background, vision), `scope` (the scope being set), `title`, `current` (the resolved choice and why, from L40's resolver), `options[]` (each an allowed `{ref, label}`, only providers the space permits), `actions[]` from `set` and, at the `everyone` scope, `change_for_everyone` | bot | set; change for everyone (L40, R-148) |
+| `model_picker` | `role` (talk, write_out, background, vision), `scope` (the place that is chosen for), `title`, `current` (which model answers now, and why), `options[]` (`{ref, label}`, only what the space may use), `actions[]` from `set` and `change_for_everyone`, `change?` (a change for everyone that waits for a yes: `id`, `digest`, `lines[]`, one for each bot) | engine | `{action: 'set', ref}`; `{action: 'change_for_everyone', ref}`, which shows the change on the same card; `{action: 'change_for_everyone'}` on a card with `change`, the yes. The owner can also say it in the talk (L40, R-148) |
 
 **Draft flags.** `first_contact`, `tainted`, `unknown_audience`, `cross_space`, `other_language`, `same_person` (an
 unknown address bears a known person's name), `claim_open` (a figure does not match or a fact is missing),
@@ -597,7 +599,8 @@ interface ModelClient {
   catalogue(): Promise<ModelInfo[]>;
   // Events: text, tool_call, usage, stop, error, and opaque, which is provider state: sent back unchanged, kept only
   // within one run on the same provider.
-  // An `error` after which no entry of the chain is left carries `skipped`: one reason for each entry.
+  // An `error` after which no entry of the chain is left carries `skipped`: one reason for each entry. A `stop` carries
+  // it for those before the one that answered, when there were any.
   // Two profiles of one organisation may share the vendor's cache: no one may rely on their being apart.
   stream(req: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent>;
 }
@@ -605,7 +608,8 @@ interface Skipped { ref: ModelRef; detail: string; until?: number;           // 
   why: 'policy' | 'paused' | 'auth' | 'cooling' | 'quota' | 'limit' | 'left_out' | 'price' | 'unsupported' | 'model' |
     'too_long' | 'failed' }                             // limit and left_out are for the part that orders the chain
 interface ModelControl {                                // the port `modelControl`, for `daemon/src/model-control/`
-  profiles(): ProfileState[];                           // state, `usable`, until, quota seen, own and shared credit
+  profiles(): ProfileState[];                           // state, `usable`, until, quota seen (`left`, and `of` where the
+                                                        // vendor says it), own and shared credit: entered and left
   models(profile: string): ModelInfo[];                 // what this one profile offers
   choices(chain: readonly ModelRef[], policy: ContextPolicy): { ref: ModelRef; skipped?: Skipped }[];
                                                         // the chain with every profile written out; changes nothing
@@ -615,6 +619,13 @@ interface ModelControl {                                // the port `modelContro
   orderChain(fn: (chain: readonly ModelRef[], req: { policy: ContextPolicy; effort?: Effort }) =>
     readonly ModelRef[] | { refs: readonly ModelRef[]; skipped: readonly Skipped[] }): void;
 }
+// model-control/
+interface ModelChoice {                                 // the port `modelChoice`; without it a bot has its set-up
+  resolve(role: Role, where: { space: string; bot?: string; threadId?: string; runId?: string; messageId?: string },
+    policy?: ContextPolicy): Resolved;                  // as `resolved` of GET /models/choice
+  answered(ctx: RunContext, a: { ref: ModelRef; wanted: ModelRef[]; passed: Skipped[] }): void;   // the notice, R-126
+  askForWriting(t: Tx, a: { threadId: string; runId: string; bot: string; space: string }): string;
+}                                                       // a card: which model may write to others instead; its id
 // runtime/
 interface AgentRuntime {
   start(spec: SessionSpec): Promise<SessionHandle>;  send(input: TurnInput): AsyncIterable<RuntimeEvent>;
@@ -878,7 +889,7 @@ and the owner makes the click (R-105).
 | `spaces/<space>/trackers/<slug>.yaml` | YAML | `fields[]`, `key[]`, `protected[]`, `views[]`, `writers[]` (bots); see below |
 | `spaces/<space>/wiki/WIKI.md` | Markdown, owner text | the conventions of that space's wiki, at most 2,000 characters. The pages are rows in the database and no files (R-145) |
 | `spaces/<space>/sharing.yaml` | YAML, changed by the owner only | `kinds`: for `health`, `money`, `identity`, `address` and `other_people`, `told` (the default: a sensitive thing stays with the bot that was told) or `all` (R-293). Absent means `told` for all |
-| `bots/<bot>/BOT.yaml` | YAML | `name`, `look`, `spaces[]`, `primary`, `archived`, `model` (primary, fallback[], background, writing), `mode`, `tools` (allow[], pinned[]), `voice` (conversation; `owner-chat` by default), `voices[]` (overrides: space, channel, audience, voice), `peers_readable[]`, `attention?` (`most`: `row`, `card` or `notify`; it can only lower how this bot's unasked cards arrive, R-437) |
+| `bots/<bot>/BOT.yaml` | YAML | `name`, `look`, `spaces[]`, `primary`, `archived`, `model` (see "Models of a bot"), `mode`, `tools` (allow[], pinned[]), `voice` (conversation; `owner-chat` by default), `voices[]` (overrides: space, channel, audience, voice), `peers_readable[]`, `attention?` (`most`: `row`, `card` or `notify`; it can only lower how this bot's unasked cards arrive, R-437) |
 | `bots/<bot>/SOUL.md` | Markdown | at most 2,000 characters |
 | `bots/<bot>/memory/<space>/MEMORY.md` | Markdown, one for each space the bot works in; no sensitive facts | at most 2,200 characters |
 | `bots/<bot>/corrections.md` | Markdown, one line each | how the owner wants this bot to work, newest last; each line names its space and source |
@@ -901,6 +912,15 @@ sets `no`. A `checkedAt` older than 12 months is a date in `GET /health` and sto
 sign-in of a provider belongs to the installation and to no space, whatever `accounts.space` holds. Where nothing is
 said of a profile, the Personal space may use it, and any other space only once an entry signed by the owner says `true`.
 `local?` is true for a model that runs on this Mac: the only kind a space set to "This Mac only" may use.
+`chosen?` is what the owner chose for the whole space (R-148): for a role a list of `{model, profile?, place, balanced?}`,
+where `place` is its position over all entries of the space, and `balanced` the share to keep free when they take turns.
+An entry that is signed without `chosen` keeps that of the entry before it.
+
+**Models of a bot** (`BOT.yaml`, `model`): `primary`, the one it talks with, and `fallback[]` behind it; `writing`,
+`background` and `vision`, each one model or a list in order; `balanced?`, for a role the percent of a limit to keep
+free, whose models then take turns by the room they have. A model is `<provider>/<model>`, with `#<account id>` behind
+it where one sign-in is meant. A role that is left out has what is chosen for the space, then for everyone, then what the
+space is set up with (R-148).
 
 **Models of a starter bot** (`BOT.yaml`, `model`), as set at install (R-117): `primary` is the provider's middle model,
 `writing` the strongest the owner has, and `background` the provider's cheapest suitable one.

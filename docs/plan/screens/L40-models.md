@@ -1,80 +1,173 @@
 # Models screen (L40)
 
-The exact screen spec a Swift builder follows to build the Models screen on the phone and the Mac, on the card and
-navigation framework of L09a/L35a. It shows and edits what L40 owns; it reads the model layer through L40's routes and
-never holds a key or a login token. No em or en dashes anywhere in this file (plan prose rule).
+What a Swift builder needs to build the Models screen of the phone and the Mac: what the owner sees, in which words, and which
+call each part makes. The routes below exist and answer as described (contracts section 4; tests in
+`daemon/test/model-control/`). The screen itself is not built.
 
-> **State (round-A audit, L40-A9/A11; Part 2 landed).** This is a **specification of the intended screen, not a built
-> surface.** The backing now exists daemon-side: the `model_picker` card kind and the per-action schemas are in the proto
-> contract (`cards.json`, `routes.json`), the durable selection store is migration 0009 (`model_choices`), and the
-> `model-control` module mounts the Models routes (`GET`/`POST /models/choice`, `/models/everyone/preview|apply|undo`,
-> `GET /models/usage`) and installs the resolver order. The routes, resolver, switching order, store, card and module are
-> covered by daemon tests (`test/model-control/*`, `test/runtime/resolve-models.test.ts`). What is **still (Part 2-plus)**
-> is the live wiring that needs L04/L05/L06/L11: real profiles/usage behind `/models/usage`, a bot actually re-resolving
-> its chain end to end, and the Swift screen itself. Where a field or action below has no live caller today it is marked
-> **(Part 2)**. Nothing here is proven by a running screen.
+## What it is, and what it is not
 
-## Where it lives
+The owner changes a model mostly by saying so in a talk: "use the other model for everyone". This screen is for looking: who
+answers where, what is used up, and one tap to change it. It is no form. It has no fields to fill in, no switches in rows,
+no "Save", and no words such as profile, scope, role, chain, resolver or headroom.
 
-- Phone: a row "Models" in Settings, below "Usage". Mac: a "Models" tab in the main window sidebar.
-- One screen, five sections in this order: Profiles, Defaults, Per bot, Switching order, Usage.
+- Every line is a sentence or a name with one short fact behind it, in the type and spacing of the talk.
+- A change is one tap on a model and holds at once, with "Undo" beside what it did. Only a change for everyone is shown first,
+  and only one for a space is signed.
+- What is not known is said in words. A missing number is never 0 and never an empty bar.
 
-## Data it reads and writes
+## Where it opens
 
-All through L40 and L04 routes; every field below names its source.
+- From the name of the model in the header of a talk. It then opens on that talk.
+- From "Models" in the owner's own area, and on the Mac from the sidebar. It then opens on everyone.
+- From the line in a talk that says another model answers here.
 
-- Profiles: `GET /models` (L04) for the models a provider lists, and L40's profile state (provider, profile id, state,
-  what is left, reset time). A profile is shown by provider and profile id only; no key, token or address secret.
-- Defaults and per bot: `GET /models/choice` for the resolved choice and the one-line reason; `POST /models/choice`
-  to set an override at a scope.
-- Change for everyone: `POST /models/everyone/preview` then `apply`, with `undo`.
-- Switching order: part of a choice (`Choice.refs` in order, `Choice.mode`, `Choice.headroomPct`).
-- Usage: `GET /models/usage` (L40's usage view).
+## The page
 
-## Section 1: Profiles
+One page that scrolls, in this order.
 
-- A list, grouped by provider (Ambient, Claude, OpenAI, Gemini, and any custom OpenAI-compatible address).
-- Each row: provider and profile id, a state chip (ok, cooling, out of quota, signed out, paused), what is left
-  (tokens or credit) and the reset time when there is one.
-- A row opens a detail sheet: the models this profile offers (from `GET /models`), its spaces, an on and off switch,
-  and "Sign in again" when the state is signed out. Adding a profile is a connect flow owned by L36a, linked from here.
-- Claude on the owner's subscription (L39) appears here as one profile of kind "plan"; it shows the same state and
-  usage rows as any other profile.
+### 1. Who answers
 
-## Section 2: Defaults (everyone)
+At the top one sentence of the daemon, as it comes. The name of the model in it is large.
 
-- One card per role: Talking, Writing to other people, Background, Vision.
-- Each card shows the current everyone default (model and profile) and the one-line reason, with a "Change" button
-  that opens the picker.
-- "Change for everyone" opens a preview sheet listing exactly the bots that change and what they change from, a toggle
-  "Keep each bot's own choice", an "Apply" button, and after applying, a single "Undo" that stays for the session.
+> **some-large-5-6**, because you chose it for everyone.
 
-## Section 3: Per bot
+When another one stands in, the same place says it, for example:
 
-- A list of bots. A bot opens a card per role showing its resolved choice, the scope the choice comes from (its own,
-  its space, or everyone) and the reason, with "Change" to set a per-bot override and "Clear" to fall back to the
-  wider scope.
+> **other-model-3**, because some-large-5-6 has reached its limit. some-large-5-6 is back at 14:05.
 
-## Section 4: Switching order
+- Call: `GET /models/choice?role=talk&scope=everyone`, or `scope=thread&id=<thread>` from a talk.
+- `resolved.why` is the sentence, and begins with the name, `resolved.now.model`. The app never makes up a reason of its own.
+- `resolved.outcome` other than `ok`: no large name. `why` stands alone, and the button is "Choose another".
+- One button: "Change". It opens the picker (below).
 
-- Per role, an editable ordered list of profiles (drag to reorder), and the mode: Fixed (stay, move only on a failure)
-  or Balanced (most room first, move before a limit at a set percent, with a percent stepper for Balanced).
-- A note states, per vendor, where automatic switching between the owner's own sign-ins is allowed and where it is a
-  one-tap card (from L40's matrix, R-148). A one-tap vendor shows a card at the moment of the hop, not a silent switch.
-- A banner shows the last switch and why, when there was one (from the switch notice, R-126).
+### 2. Your bots
 
-## Section 5: Usage
+A row for each bot: its picture, its name, and the model that it talks with. Below the name stands a short fact only where
+there is one: "its own choice", or "until 14:05, then some-large-5-6". A bot that has what everyone has says nothing more.
 
-- Per profile: what is left and the reset time (reported or estimated, labelled as which), and the provider's cost
-  today and this month.
-- Per-profile cost reads "not available" with a short note that it needs a change to the usage ledger (L40-CR-1);
-  the screen does not guess a per-profile figure.
+- Call for each bot: `GET /models/choice?role=talk&scope=bot&id=<bot>`. `current` is null when it has no choice of its own.
+- A bot that works in several spaces is asked with `space=<space>` for each of them. The row says the model of the first; it
+  names the others only when they differ: "in work: other-model-3".
+- A tap opens the bot: one line for each kind of work, in these words.
 
-## States to handle
+| `role` | Words |
+|---|---|
+| `talk` | Talking |
+| `write_out` | Writing to other people |
+| `background` | Work in the background |
+| `vision` | Looking at pictures |
 
-- No profiles yet: an empty state with a link to the connect flow.
-- A provider policy that forbids a provider in a space: that provider is absent from the picker for that space, with a
-  line saying the space does not allow it.
-- Offline or a route error: the last known values with a "could not refresh" note; no edit is lost.
-- A choice that resolves to nothing allowed: the reason line states it and offers the picker filtered to what is
-  allowed.
+`resolved.role` is `talk` where nothing was chosen for the work itself. The line then says "like talking" instead of a name.
+A tap on a line opens the picker for it. A line with a choice of its own has "Like everyone else" at the end of its picker,
+which sends the same call without `choice`.
+
+### 3. What is used
+
+A row for each sign-in: the name that the owner gave it, what is left in words, and one thin bar.
+
+> **My plan**
+> 62 % left, full again at 18:00
+
+> **Work key**
+> $11.40 of $20.00 left. $3.10 today, $8.60 this month
+
+> **Second key**
+> Nobody says how much is left. 14 requests today
+
+- Call: `GET /models/usage`, when the page opens and when it is pulled down.
+- The bar shows the tightest of the entries in `left` that has `of`. An entry without `of` is told as a number, with no bar.
+  `left` is `unknown`: the sentence above, with no bar.
+- `freeAt` replaces the rest while the sign-in is out: "Used up. Back tomorrow at 09:00."
+- `paidBy` is `plan`: no money is shown. Its `costMicro` is what the same work would have cost by the request.
+- `state` is `sign_in_lost`: "Needs you to sign in again", with the button of the connect flow (L36a). `paused`: "Paused by
+  you". `cooling`: "Taking a short break".
+- A tap opens the use of today and this month, and below it the same for each bot (`bots`). What `unassigned` holds is told
+  as "Before this was counted, or by a sign-in that is gone".
+
+The limits in money, the pace and the cost by day come below it from `GET /usage`, as the phone lane has them (L09a, row 31).
+
+## The picker
+
+A sheet of half the height. Its title is a question: "Which model should this talk use?" Below it are the models, one row
+each, the one in use with a tick. No search field below twelve models.
+
+- The rows are `can.models`: `label` is the text, as it comes. `ref` goes back as it came; it names a sign-in only where
+  two of them have the same model. A model that is not in the list cannot be chosen there, so nothing is greyed out
+  without a reason.
+- `not` is there when the model could not answer at this moment. It can be chosen all the same. The label says why and until
+  when.
+- `seesPictures` is false: "cannot see pictures" in small type.
+- Below the list one line says for whom it counts: "For this talk". A tap on it offers the others from `can.scopes`: this
+  bot, this space, everyone. For a message before it is sent it is offered by a long press on the send button, with the
+  `clientOpId` of that message as `id`.
+- A tap on a model is the choice: `POST /models/choice` with `role`, `scope`, `id` and
+  `choice: { refs: [ref], mode: "fixed" }`. The sheet closes, and "This talk uses other-model-3 from now on" stands there for
+  a few seconds with "Undo", which calls `POST /models/everyone/undo` with the `changeId` of the answer.
+- For a space the answer has `pendingId`. Nothing holds yet: the ordinary sheet for a signature opens, and until it is signed
+  the page says "waits for you".
+
+### More than one model
+
+"Add a second one" at the end of the picker. The owner then sees the names in their order, and moves them by dragging.
+Below stands one sentence, and a tap on it changes it to the other:
+
+- "In this order. The next one answers when the one before cannot." (`mode: "fixed"`)
+- "By turns, whoever has the most left." (`mode: "balanced"`). Behind it "and keeps 10 % free" (`headroomPct`), which a tap
+  changes in steps of 5.
+
+The order is sent with "Done", as one choice.
+
+## For everyone
+
+`POST /models/everyone/preview` with `role`, `choice` and `keepPerBot: true`. The sheet shows what it answers, a line for
+each bot in `lines`:
+
+> **Use other-model-3 for everyone?**
+> Ada: some-large-5-6 → other-model-3
+> Ben keeps some-large-5-6, its own choice
+> Cy in work stays with some-large-5-6: this space may not use it
+
+- `keeps` and `blocked` give the second and the third form. `from` equal to `to`: "has it already".
+- `talks` above 0: "3 talks keep their own model".
+- When a bot keeps its own, one line below: "Change those too". It asks for a new preview with `keepPerBot: false`.
+- "Yes" sends `POST /models/everyone/apply` with the `id` and the `digest` of the preview that is on the screen. "No" sends
+  nothing.
+- `conflict`: something has changed since. The sheet asks for a new preview by itself and says "Something has changed. This
+  is how it would be now:". It never applies by itself.
+- After it: "Everyone uses other-model-3 from now on", with "Undo" (`changeId`). When `left` of the undo names bots: "Ben
+  keeps what was chosen since."
+
+## In the talk
+
+The same card and lines come without this screen, from the daemon.
+
+| Card | Shows | Answers |
+|---|---|---|
+| `model_picker` without `change` | `title`, `current`, `options` as rows | a tap: `{action: "set", ref}`; "for everyone": `{action: "change_for_everyone", ref}`, and the card then shows the change |
+| `model_picker` with `change` | `title` and `change.lines` | "Yes": `{action: "change_for_everyone"}`. Saying "yes" or "no" does the same |
+| `notice` `model_changed` | what holds from now on | "Undo", or saying "undo" |
+| `notice` `model_stand_in` | who answers, why, and when the chosen one is back | opens this screen on the talk |
+| `notice` `model_info` | an answer about the models | none is needed |
+
+A notice about a model is one line in the talk and no box.
+
+## What can happen
+
+- **No sign-in yet.** "No model is set up yet", with one button to the connect flow (L36a). None of the parts above is shown.
+- **The daemon cannot be reached.** The last page stays, with "Not up to date" and the time. Changes wait for the connection
+  and are not queued: a tap says that it cannot be done now.
+- **`provider_not_allowed`.** "Your work space may not use this one", with a link to the providers of that space.
+- **`invalid_argument` on a model.** It is not offered any more. The picker loads again.
+- **`conflict` on an undo.** "This has been changed again since."
+- **Two devices.** A screen that is open does not hear of a change that was made on another one. It loads again when it comes
+  to the front, and after each change of its own. A stale "Yes" is refused with `conflict` (above).
+- **Large type, a small screen.** Names of models break anywhere and are never cut off in the middle of a sheet; the bar
+  goes below its text.
+- **VoiceOver.** A row reads as one sentence: "Work key, 11 dollars 40 of 20 dollars left". The tick is read as "in use".
+
+## Not on it
+
+- Automations: they have no model of their own yet. `can.scopes` does not name them, so nothing is shown.
+- Keys, addresses and tokens. The routes do not send any.
+- The account that a bot should move to at a limit. R-148 does not allow that between two sign-ins of one vendor, so no
+  text here suggests it.
