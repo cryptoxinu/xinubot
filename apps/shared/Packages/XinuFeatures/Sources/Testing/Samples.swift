@@ -121,7 +121,7 @@
       payload: String = draftText
     ) -> ActionContent {
       ActionContent(
-        tool: tool, operation: operation, bot: "sage", space: "personal", machine: "host",
+        tool: tool, operation: operation, bot: "poppy", space: "personal", machine: "host",
         binding: 1, target: target ?? Self.object(Self.mail), payloadSha256: sha256Hex(payload))
     }
 

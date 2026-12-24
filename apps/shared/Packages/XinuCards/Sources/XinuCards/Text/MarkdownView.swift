@@ -14,7 +14,7 @@ public struct MarkdownView: View {
   }
 
   public var body: some View {
-    VStack(alignment: .leading, spacing: Space.paragraph) {
+    VStack(alignment: .leading, spacing: Space.paragraph + Space.hair) {
       ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
         BlockView(block: block).equatable()
       }
@@ -122,8 +122,29 @@ public struct TableGrid: View {
   public init(rows: [[String]], limit: Int?) {
     let shown = limit.map { min(rows.count, $0 + 1) } ?? rows.count
     self.rows = Array(rows.prefix(shown))
-    let last = shown == rows.count && shown > 2 ? rows.last?.first?.lowercased() : nil
-    hasSum = last == "total" || last == "sum"
+    hasSum = shown == rows.count && Self.isSum(Array(rows.dropFirst()))
+  }
+
+  /// The last row adds up the ones above it, in every column that holds numbers.
+  static func isSum(_ rows: [[String]]) -> Bool {
+    guard rows.count > 2, let last = rows.last, last.count > 1 else { return false }
+    let columns = (1..<last.count).compactMap { column -> Bool? in
+      let numbers = rows.map { column < $0.count ? number($0[column]) : nil }
+      guard let total = numbers.last ?? nil else { return nil }
+      let parts = numbers.dropLast().compactMap(\.self)
+      return parts.count == rows.count - 1 && parts.reduce(0, +) == total
+    }
+    return !columns.isEmpty && columns.allSatisfy(\.self)
+  }
+
+  /// "€1,284.50" as a number. Nil for words, dates and times.
+  private static func number(_ text: String) -> Decimal? {
+    let digits = text.filter { $0.isASCII && ($0.isNumber || $0 == "." || $0 == "-") }
+    let rest = text.filter { !$0.isNumber && !".,-".contains($0) && !$0.isWhitespace }
+    guard rest.count <= 3, digits.contains(where: \.isNumber),
+      digits.count(where: { $0 == "." }) <= 1, digits.dropFirst().allSatisfy({ $0 != "-" })
+    else { return nil }
+    return Decimal(string: digits, locale: Locale(identifier: "en_US_POSIX"))
   }
 
   public var body: some View {
@@ -140,13 +161,15 @@ public struct TableGrid: View {
                 .frame(maxWidth: column == 0 ? .infinity : nil, alignment: .topLeading)
             }
           }
-          .padding(.top, index == 0 ? 0 : Space.s).padding(.bottom, Space.s)
+          .padding(.top, index == 0 ? Space.hair : Self.edge).padding(.bottom, Self.edge)
           .accessibilityElement(children: .ignore)
           .accessibilityLabel(label(row, index))
         }
       }
     }
   }
+
+  private static var edge: CGFloat { Space.s + 1 }
 
   /// Numbers under each other are easier to compare from the right.
   private func isNumeric(_ column: Int) -> Bool {

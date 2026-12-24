@@ -13,17 +13,17 @@ final class ProtectionUITests: DemoCase {
 
   func testASignedRevocationWipes() {
     start("talks")
-    open("sage")
+    open("poppy")
     send("revoke")
     see("welcome.revoked")
     wait(for: "keys", 0)
-    XCTAssertFalse(element("bot.sage").exists)
+    XCTAssertFalse(element("bot.poppy").exists)
   }
 
   /// Anybody can write "revoked". Without the signature only the link ends (ST-02).
   func testAnUnsignedRevocationOnlyStopsTheLink() {
     start("talks")
-    open("sage")
+    open("poppy")
     send("revoke unsigned")
     see("link.banner")
     XCTAssertEqual(fact("keys"), 1)
@@ -34,24 +34,24 @@ final class ProtectionUITests: DemoCase {
   func testNothingIsDrawnBeforeTheOwnerIsThere() {
     start("talks", ["XINU_OWNER": "no"])
     see("lock.unlock")
-    XCTAssertFalse(element("bot.sage").exists)
+    XCTAssertFalse(element("bot.poppy").exists)
     tap("lock.unlock")
     see("lock.unlock")
-    XCTAssertFalse(element("bot.sage").exists)
+    XCTAssertFalse(element("bot.poppy").exists)
   }
 
   func testAMomentAwayNeedsNoFace() {
     start("talks")
-    see("bot.sage")
+    see("bot.poppy")
     XCUIDevice.shared.press(.home)
     app.activate()
-    see("bot.sage").tap()
+    see("bot.poppy").tap()
     see("composer.text")
   }
 
   func testALinkShowsWhereItGoesAndAsks() {
     start("talks")
-    open("sage")
+    open("poppy")
     app.links["house rules"].firstMatch.tap()
     see("link.open")
     seeText("https://pension-alder.example/rules")
@@ -62,7 +62,7 @@ final class ProtectionUITests: DemoCase {
 
   func testTricksLoadNothing() {
     start("cards.text")
-    open("sage")
+    open("poppy")
     see("card.text")
     XCTAssertEqual(app.webViews.count, 0)
     stays("links", 0)

@@ -22,9 +22,9 @@ final class ScreensUITests: DemoCase {
 
   private func talks() {
     begin("talks")
-    see("bot.sage")
+    see("bot.poppy")
     shot("bots")
-    open("sage")
+    open("poppy")
     shot("approval")
     tap("action.review")
     see("signing.sheet")
@@ -35,7 +35,7 @@ final class ScreensUITests: DemoCase {
     shot("signing-always")
     tap("signing.close")
     back()
-    open("quill")
+    open("post")
     shot("draft")
     app.buttons["Open full screen"].firstMatch.tap()
     see("draft.text")
@@ -46,8 +46,8 @@ final class ScreensUITests: DemoCase {
 
   private func reading() {
     begin("talks", pace: 300)
-    see("bot.sage")
-    for bot in ["atlas", "ledger", "pixel"] {
+    see("bot.poppy")
+    for bot in ["atlas", "ledger", "scout"] {
       open(bot)
       shot(bot)
       back()

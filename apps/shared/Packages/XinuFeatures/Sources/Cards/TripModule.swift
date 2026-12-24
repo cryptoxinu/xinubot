@@ -26,9 +26,10 @@ private struct TripView: View {
   let inFull: Bool
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Space.l) {
+    VStack(alignment: .leading, spacing: Space.m) {
       if !trip.trip.isEmpty { Text(trip.trip).font(Letters.message.semibold) }
-      ForEach(Array(trip.segments.enumerated()), id: \.offset) { _, segment in
+      ForEach(Array(trip.segments.enumerated()), id: \.offset) { index, segment in
+        if index > 0 { Hairline() }
         SegmentView(segment: segment, inFull: inFull)
       }
       ForEach(Array(trip.gaps.enumerated()), id: \.offset) { _, gap in
@@ -43,18 +44,17 @@ private struct TripView: View {
 private struct SegmentView: View {
   let segment: TripSegment
   let inFull: Bool
-  @ScaledMetric(relativeTo: .body) private var icon = Space.xl
 
   var body: some View {
     HStack(alignment: .top, spacing: Space.m) {
-      Image(systemName: symbol).foregroundStyle(Tint.ink).frame(width: icon)
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: Space.xs) {
-        Text(places).font(Letters.second.semibold)
-        Text(LocalTime.range(segment.start, segment.end)).font(Letters.second)
-        Text(what).font(Letters.small).foregroundStyle(Tint.text2)
+      Tile(symbol)
+      VStack(alignment: .leading, spacing: Space.hair) {
+        Text(verbatim: places).font(Letters.message.medium)
+        Text(verbatim: LocalTime.range(segment.start, segment.end)).font(Letters.second)
+          .monospacedDigit()
+        Text(verbatim: what).font(Letters.small).foregroundStyle(Tint.text2)
         if inFull, let hours = segment.hours, !hours.isEmpty {
-          Text(hours).font(Letters.small).foregroundStyle(Tint.text2)
+          Text(verbatim: hours).font(Letters.small).foregroundStyle(Tint.text2)
         }
         switch segment.status {
         case .changed: note("Changed", Tint.danger)
@@ -62,7 +62,7 @@ private struct SegmentView: View {
         default: EmptyView()
         }
       }
-      .strikethrough(segment.status == .cancelled, color: .secondary)
+      .strikethrough(segment.status == .cancelled, color: Tint.text2)
     }
     .accessibilityElement(children: .combine)
   }
@@ -74,8 +74,8 @@ private struct SegmentView: View {
   private var symbol: String {
     switch segment.kind {
     case .flight: "airplane"
-    case .hotel: "bed.double.fill"
-    case .car: "car.fill"
+    case .hotel: "bed.double"
+    case .car: "car"
     default: "mappin.and.ellipse"
     }
   }

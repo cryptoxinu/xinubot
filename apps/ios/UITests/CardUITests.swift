@@ -4,7 +4,7 @@ import XCTest
 final class CardUITests: DemoCase {
   private func show(_ kind: String, card: String? = nil) {
     start("card.\(kind)")
-    open("sage")
+    open("poppy")
     see("card.\(card ?? kind)")
   }
 

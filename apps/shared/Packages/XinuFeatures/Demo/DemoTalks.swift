@@ -13,23 +13,12 @@
     init(_ daemon: FakeDaemon) { self.daemon = daemon }
 
     private static let bots = [
-      bot("sage", "Sage", "#2F6FDE", "leaf.fill", primary: true, ["personal", "work"]),
-      bot("quill", "Quill", "#B83B6B", "pencil.and.scribble", ["personal"]),
-      bot("atlas", "Atlas", "#0F7F8C", "airplane", ["personal"]),
-      bot("ledger", "Ledger", "#8A6A12", "chart.bar.fill", ["work"]),
-      bot("pixel", "Pixel", "#C2571A", nil, ["work"]),
+      DemoScenes.bot("poppy", "Poppy", "egg", "tomato", primary: true, ["personal", "work"]),
+      DemoScenes.bot("post", "Post", "block", "sky"),
+      DemoScenes.bot("atlas", "Atlas", "drop", "teal"),
+      DemoScenes.bot("ledger", "Ledger", "hex", "leaf", ["work"]),
+      DemoScenes.bot("scout", "Scout", "bean", "cocoa", ["work"]),
     ]
-
-    private static func bot(
-      _ slug: Slug, _ name: String, _ colour: String, _ symbol: String?, primary: Bool = false,
-      _ spaces: [Slug]
-    ) -> BotRecord {
-      var look: JSONObject = ["colour": .string(colour)]
-      if let symbol { look["symbol"] = .string(symbol) }
-      return BotRecord(
-        slug: slug, name: name, state: .active, primary: primary, spaces: spaces,
-        look: .object(look))
-    }
 
     /// One talk that is being filled.
     private struct Talk {
@@ -87,7 +76,7 @@
         "**€1,284** in total, a little less than in March.\n\n| | April | March |\n|---|---:|---:|\n| Trains | €412 | €390 |\n| Hotels | €736 | €811 |\n| Other | €136 | €148 |\n\nThe largest single item is the hotel on the 9th."
       )
 
-      let code = await talk("pixel", "Colours of the poster", space: "work", hoursAgo: 27)
+      let code = await talk("scout", "Colours of the poster", space: "work", hoursAgo: 27)
       await code.say(0, .owner, "Can you give me the three colours as CSS?")
       await code.say(
         1, .bot,
@@ -104,13 +93,13 @@
       await trip.show(3.1, samples, Samples.file)
 
       let letter = await talk(
-        "quill", "Answer to the pension", hoursAgo: 1.2,
+        "post", "Answer to the pension", hoursAgo: 1.2,
         labels: Labels(spaces: ["personal"], private: true, untrusted: true, privateSources: []))
       await letter.say(0, .owner, "Say yes to Mara for the 14th, and ask how long we can cancel.")
       await letter.say(1, .bot, "I kept it short. Have a look before it goes.")
       await letter.show(1.1, samples, Samples.draft())
 
-      let day = await talk("sage", "Friday", hoursAgo: 0.4)
+      let day = await talk("poppy", "Friday", hoursAgo: 0.4)
       await day.say(
         0, .owner, "Dinner with Mara on Friday at half past seven. Put it in my calendar?")
       await day.say(
@@ -125,7 +114,9 @@
       }
       await daemon.store(
         "roster",
-        .object(["sections": .array([]), "pinned": .array([.string("sage")]), "hidden": .array([])]
+        .object([
+          "sections": .array([]), "pinned": .array([.string("poppy")]), "hidden": .array([]),
+        ]
         ),
         "dev_2")
     }
@@ -133,7 +124,7 @@
     func show(_ kind: CardKind, all: Bool) async {
       await prepare()
       var samples = Samples(now: now)
-      let talk = await talk("sage", "Cards", hoursAgo: 0.1)
+      let talk = await talk("poppy", "Cards", hoursAgo: 0.1)
       samples.thread = talk.id
       let known = CardKind.known.contains(kind)
       let cards =

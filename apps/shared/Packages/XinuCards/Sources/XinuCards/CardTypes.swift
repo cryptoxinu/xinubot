@@ -175,8 +175,13 @@ public struct CardContext {
   public let status: CardStatus
   public let bot: BotLook
   public let stage: Stage
+  /// A row between messages, and not the full screen.
+  public let isInTalk: Bool
 
-  public init(card: CardRecord, status: CardStatus, bot: BotLook, stage: Stage) {
+  public init(
+    card: CardRecord, status: CardStatus, bot: BotLook, stage: Stage, isInTalk: Bool = true
+  ) {
+    self.isInTalk = isInTalk
     self.card = card
     self.status = status
     self.bot = bot

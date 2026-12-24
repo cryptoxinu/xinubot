@@ -30,10 +30,12 @@ public struct ProgressLine: View {
 public struct FootLine<Act: View>: View {
   private let words: Text
   private let isDanger: Bool
+  private let id: String
   private let act: Act
 
-  public init(_ words: Text, isDanger: Bool = false, @ViewBuilder act: () -> Act) {
+  public init(_ words: Text, isDanger: Bool = false, id: String = "", @ViewBuilder act: () -> Act) {
     self.words = words
+    self.id = id
     self.isDanger = isDanger
     self.act = act()
   }
@@ -41,6 +43,7 @@ public struct FootLine<Act: View>: View {
   public var body: some View {
     Abreast(alignment: .center, spacing: Space.ten) {
       words.foregroundStyle(isDanger ? Tint.danger : Tint.text2)
+        .accessibilityIdentifier(id)
       act.font(Letters.small.medium).foregroundStyle(Tint.ink)
     }
     .font(Letters.small)

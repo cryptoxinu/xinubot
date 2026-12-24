@@ -67,7 +67,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
 
   @Test func aMessageStaysOneRowFromTapToStore() async throws {
     let (_, workspace) = try await open()
-    let thread = try #require(try await first("sage", workspace))
+    let thread = try #require(try await first("poppy", workspace))
     let model = ThreadModel(thread, workspace: workspace)
     let follow = running(model)
     defer { follow.cancel() }
@@ -81,7 +81,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
       for row in model.rows.dropFirst(before) {
         switch row {
         case .waiting(let item): ids.insert(item.id)
-        case .message(let message, _) where message.role == .owner: ids.insert(row.id)
+        case .message(let message) where message.role == .owner: ids.insert(row.id)
         default: break
         }
       }
@@ -95,7 +95,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
 
   @Test func textTypedAfterSendStays() async throws {
     let (demo, workspace) = try await open()
-    let thread = try #require(try await first("sage", workspace))
+    let thread = try #require(try await first("poppy", workspace))
     let model = ThreadModel(thread, workspace: workspace)
     let follow = running(model)
     defer { follow.cancel() }
@@ -114,7 +114,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
 
   @Test func aLongRunOffersAnotherThread() async throws {
     let (demo, workspace) = try await open()
-    let id = try #require(try await first("quill", workspace))
+    let id = try #require(try await first("post", workspace))
     let model = ThreadModel(id, workspace: workspace)
     let task = running(model)
     defer { task.cancel() }
@@ -135,7 +135,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
   @Test func aFileThatIsTooLargeUploadsNothing() async throws {
     let (demo, workspace) = try await open()
     let model = ThreadModel(
-      try #require(try await first("sage", workspace)), workspace: workspace)
+      try #require(try await first("poppy", workspace)), workspace: workspace)
     let before = await demo.daemon.uploads
     model.attach(Data(count: 51 * 1024 * 1024), name: "film.mov", mediaType: "video/quicktime")
     #expect(model.attachments.isEmpty)
@@ -145,7 +145,7 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
 
   @Test func aMessageThatIsTooLongStaysInTheField() async throws {
     let (_, workspace) = try await open()
-    let id = try #require(try await first("sage", workspace))
+    let id = try #require(try await first("poppy", workspace))
     let model = ThreadModel(id, workspace: workspace)
     let long = String(repeating: "a", count: Workspace.largestMessage)
     model.text = long
@@ -162,17 +162,16 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     let follow = Task { await roster.follow() }
     defer { follow.cancel() }
     try await eventually("five bots") { roster.faces.count == 5 }
-    try await eventually("pinned") { roster.sections.first?.entries.first?.id == "sage" }
-    #expect(roster.sections.map(\.id) == ["rest"])
-    let quill = try #require(roster.sections[0].entries.first { $0.id == "quill" })
-    #expect(quill.waiting == 1)
-    await roster.hide("pixel", true)
-    #expect(roster.hidden.map(\.id) == ["pixel"])
+    try await eventually("pinned") { roster.pinned.map(\.id) == ["poppy"] }
+    let post = try #require(roster.others.first { $0.id == "post" })
+    #expect(post.needs.count == 1)
+    await roster.hide("scout", true)
+    #expect(roster.hidden.map(\.id) == ["scout"])
     try await eventually("the daemon has it") {
       guard case .object(let value)? = await demo.daemon.state["roster"]?.value else {
         return false
       }
-      return value["hidden"] == .array([.string("pixel")])
+      return value["hidden"] == .array([.string("scout")])
     }
   }
 

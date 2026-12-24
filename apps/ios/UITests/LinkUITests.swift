@@ -6,7 +6,7 @@ final class LinkUITests: DemoCase {
   /// (ST-06).
   func testAnApprovalWhoseAnswerIsLostCountsOnce() {
     start("talks", trouble: "lost-answers")
-    open("sage")
+    open("poppy")
     review()
     approve()
     wait(for: "tries", 3)
@@ -17,7 +17,7 @@ final class LinkUITests: DemoCase {
 
   func testAMessageWhoseAnswerIsLostIsThereOnce() {
     start("talks", trouble: "lost-answers")
-    open("sage")
+    open("poppy")
     send("hello")
     seeText("Noted: hello")
     stays("messages", 1)
@@ -34,7 +34,7 @@ final class LinkUITests: DemoCase {
 
   func testAnImpostorInTheMiddleOfATalkGetsNothing() {
     start("talks")
-    open("sage")
+    open("poppy")
     send("impostor")
     seeText("did not prove that it is your Mac")
     let before = fact("requests")
@@ -53,7 +53,7 @@ final class LinkUITests: DemoCase {
   /// Without a live link nothing can be signed, and the card says why.
   func testNothingIsSignedWithoutInternet() {
     start("talks")
-    open("sage")
+    open("poppy")
     send("off")
     seeText("No internet")
     XCTAssertFalse(see("action.review").isEnabled)

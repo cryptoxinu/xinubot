@@ -53,7 +53,7 @@ public enum FileKind: Sendable {
 
   var ground: Color {
     switch self {
-    case .pdf: AvatarColour.berry.body
+    case .pdf: Color(red: 0.9, green: 0.28, blue: 0.3)
     case .words: Color(red: 0.18, green: 0.43, blue: 0.87)
     case .sheet: Color(red: 0.11, green: 0.51, blue: 0.29)
     case .picture, .other: Color(red: 0.55, green: 0.56, blue: 0.6)
@@ -145,7 +145,7 @@ public struct PageCard<Mark: View>: View {
     Button(action: action) {
       VStack(alignment: .leading, spacing: 0) {
         HStack {
-          Image(systemName: symbol).font(Letters.tileSymbol)
+          Image(systemName: symbol).font(Letters.tileSymbol).symbolRenderingMode(.monochrome)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
           Spacer(minLength: 0)
           mark
@@ -153,7 +153,7 @@ public struct PageCard<Mark: View>: View {
         .frame(minHeight: Size.key)
         Text(title).font(Letters.message.semibold).padding(.top, Space.card)
         Text(verbatim: line).font(Letters.detail).foregroundStyle(Tint.text2)
-          .lineLimit(2).multilineTextAlignment(.leading)
+          .padding(.top, Space.hair).lineLimit(2).multilineTextAlignment(.leading)
         Spacer(minLength: 0)
       }
       .foregroundStyle(Tint.ink)

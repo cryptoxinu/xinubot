@@ -148,7 +148,7 @@ private struct DecisionContent: View {
     let files = ActionWords.attachments(content.target)
     if !files.isEmpty {
       Panel {
-        ForEach(files, id: \.sha256) { FileRow(file: ShownFile($0), stage: stage) }
+        ForEach(files, id: \.sha256) { FileRow(file: ShownFile($0), stage: stage, isWhole: true) }
       }
     }
     Panel {

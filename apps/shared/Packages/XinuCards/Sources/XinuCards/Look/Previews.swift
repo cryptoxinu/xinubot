@@ -110,23 +110,27 @@ public struct PagePreview<Row: View>: View {
 
 /// The name of a file with its kind and size.
 public struct FileWords: View {
+  private let title: AttributedString
   private let name: String
-  private let mime: String
   private let line: String
+  private let isWhole: Bool
 
-  public init(name: String, mime: String, line: String) {
+  /// `title` is what is read; the letters of the tile come from `name`. A whole title is never cut.
+  public init(_ title: AttributedString, name: String, line: String, isWhole: Bool = false) {
+    self.title = title
     self.name = name
-    self.mime = mime
     self.line = line
+    self.isWhole = isWhole
   }
 
   public var body: some View {
     HStack(spacing: Space.m) {
-      FileTile(name: name, mime: mime)
-      VStack(alignment: .leading, spacing: 0) {
-        Text(verbatim: name).font(Letters.second.medium).foregroundStyle(Tint.ink)
-          .lineLimit(1).truncationMode(.middle)
+      FileTile(name: name, mime: "")
+      VStack(alignment: .leading, spacing: Space.hair) {
+        Text(title).font(Letters.message.medium).foregroundStyle(Tint.ink)
+          .lineLimit(isWhole ? nil : 1).truncationMode(.middle)
         Text(verbatim: line).font(Letters.small).foregroundStyle(Tint.text2)
+          .lineLimit(isWhole ? nil : 1)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
     }

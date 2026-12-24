@@ -20,8 +20,11 @@ public enum Space {
   public static let xl: CGFloat = 24
   public static let composer: CGFloat = 26
   public static let xxl: CGFloat = 40
+  /// Beside the buttons of the first screen.
+  public static let welcome: CGFloat = 34
   static let bubbleSide: CGFloat = Compat.isPhone ? 16 : 14
-  static let bubbleEdge: CGFloat = Compat.isPhone ? 9 : 8
+  /// One more than the design names, for the system sets a line without the space that a browser puts around it.
+  static let bubbleEdge: CGFloat = Compat.isPhone ? 10 : 9
   /// Between two paragraphs of one bubble.
   public static let paragraph: CGFloat = 7
   /// From the edge of the phone to a bubble.
@@ -61,6 +64,8 @@ public enum Size {
     public static let header: CGFloat = 28
     public static let inbox: CGFloat = 32
     public static let headerLive: CGFloat = 36
+    /// In a list that is not about bots.
+    public static let list: CGFloat = 40
     public static let row: CGFloat = 48
     public static let sheet: CGFloat = 52
     public static let pin: CGFloat = 72
@@ -90,13 +95,19 @@ public enum Size {
   public static let headerLargest: CGFloat = 56
   public static let field: CGFloat = Compat.isPhone ? 44 : 36
   public static let fieldLargest: CGFloat = 64
-  static let fieldButton: CGFloat = Compat.isPhone ? 34 : 28
+  public static let fieldButton: CGFloat = Compat.isPhone ? 34 : 28
   public static let fieldLines = 6
+  /// What the system keeps at the bottom is higher than this only when the keyboard is there.
+  public static let keyboard: CGFloat = 80
   public static let needPill: CGFloat = 52
   public static let banner: CGFloat = 36
   /// Between the island and the edge of the header, below the safe area of the system.
   public static let headerTop: CGFloat = 2
-  public static let headerFade: CGFloat = 16
+  /// From the bar of a chat to the first line in it.
+  public static let headerFade: CGFloat = 17
+
+  /// An empty page stands higher than its middle by half of this.
+  public static let emptyLift: CGFloat = 240
 
   /// How much of the width a bubble takes at most.
   public static let bubbleShare: CGFloat = 0.85
@@ -153,11 +164,23 @@ public enum Motion {
   static let rise: CGFloat = 8
 }
 
+extension AnyTransition {
+  /// A bubble or a card that comes into the talk: it rises a little and appears.
+  @MainActor public static func arriving(_ reduced: Bool) -> AnyTransition {
+    reduced
+      ? .opacity
+      : .asymmetric(
+        insertion: .offset(y: Motion.rise).combined(with: .opacity), removal: .opacity)
+  }
+}
+
 /// How much of a thing is seen.
 public enum Fade {
   /// A message that has not left yet.
   public static let waiting = 0.5
   public static let changedLine = 0.1
+  /// How far a number that must stay on one line may shrink.
+  public static let shrink = 0.5
   static let pressed = 0.7
   static let disabled = 0.4
 }

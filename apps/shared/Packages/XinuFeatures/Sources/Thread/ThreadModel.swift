@@ -17,7 +17,8 @@ public final class ThreadModel {
   public let id: ThreadId
   let workspace: Workspace
   private(set) var content = ThreadContent()
-  private(set) var rows: [TimelineRow] = []
+  private(set) var items: [TimelineItem] = []
+  var rows: [TimelineRow] { items.map(\.row) }
   private(set) var isLoaded = false
   private(set) var isLoadingOlder = false
   private var hasOlder = true
@@ -64,9 +65,9 @@ public final class ThreadModel {
 
   private func take(_ new: ThreadContent) {
     content = new
-    let rows = Timeline.rows(new)
+    let items = Timeline.spaced(Timeline.rows(new))
     // The first rows are there at once; later ones come in with a short movement.
-    if isLoaded { withAnimation(Motion.settle) { self.rows = rows } } else { self.rows = rows }
+    if isLoaded { withAnimation(Motion.move) { self.items = items } } else { self.items = items }
     isLoaded = true
   }
 

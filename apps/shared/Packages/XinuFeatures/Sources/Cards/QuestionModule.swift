@@ -41,9 +41,23 @@ private struct QuestionView: View {
   @State private var words = ""
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Space.m) {
-      MarkdownView(question.prompt).font(Letters.message.medium)
-      if let answer = question.answer { FieldLine("Your answer", answer) }
+    VStack(alignment: .leading, spacing: Space.card) {
+      MarkdownView(question.prompt)
+      if let answer = question.answer {
+        if let options = question.options, options.contains(answer) {
+          ChoiceList {
+            ForEach(Array(options.enumerated()), id: \.offset) { index, option in
+              ChoiceRow(
+                key: ChoiceRow.key(index), text: Text(verbatim: option),
+                state: option == answer ? .picked : .passedOver, id: "answered.\(index)"
+              ) {}
+              .allowsHitTesting(false).accessibilityRemoveTraits(.isButton)
+            }
+          }
+        } else {
+          FieldLine("Your answer", answer)
+        }
+      }
       if hasField, question.allowFreeText, context.isOpen {
         HStack(alignment: .bottom, spacing: Space.s) {
           TextField("Your answer", text: $words, axis: .vertical).lineLimit(1...5)

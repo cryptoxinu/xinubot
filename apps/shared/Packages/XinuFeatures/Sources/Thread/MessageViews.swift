@@ -5,25 +5,25 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
-/// The owner's words, in a bubble on the right. The state line sits below it.
+/// The owner's words, in a bubble on the right.
 struct OwnerBubble: View {
   let blocks: [MessageBlock]
   let stage: Stage
   var isWaiting = false
 
   var body: some View {
-    VStack(alignment: .trailing, spacing: Space.xs) {
-      ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-        switch block {
-        case .text(let text): Bubble(text.text, from: .owner)
-        case .attachment(let file): AttachmentView(file: file, stage: stage)
-        default: EmptyView()
+    TalkSide(isOwner: true) {
+      VStack(alignment: .trailing, spacing: Space.sender) {
+        ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+          switch block {
+          case .text(let text): Bubble(text.text, from: .owner)
+          case .attachment(let file): AttachmentView(file: file, stage: stage)
+          default: EmptyView()
+          }
         }
       }
     }
     .opacity(isWaiting ? Fade.waiting : 1)
-    .frame(maxWidth: .infinity, alignment: .trailing)
-    .padding(.leading, Space.xxl)
   }
 }
 
@@ -37,14 +37,14 @@ struct AttachmentView: View {
     Group {
       if let image {
         image.resizable().scaledToFit().frame(maxHeight: Size.picture)
-          .clipped(to: .card)
+          .clipped(to: .bubble)
           .accessibilityLabel(Text("Picture: \(file.name)"))
       } else {
-        FileRow(file: ShownFile(file), stage: stage).padding(Space.m).ground(.card)
+        FileView(file: ShownFile(file), stage: stage)
       }
     }
     .task(id: file.blob) {
-      guard ShownFile(file).symbol == "photo", image == nil,
+      guard ShownFile(file).isPicture, image == nil,
         let data = try? await stage.host.blob(file.blob)
       else { return }
       image = Compat.image(data)
@@ -52,18 +52,12 @@ struct AttachmentView: View {
   }
 }
 
-/// A bot's words, across the whole width, so that a long answer reads like a page.
+/// A bot's words in its bubble.
 struct BotWords: View {
-  let bot: BotLook
   let text: String
-  let startsTurn: Bool
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Space.s) {
-      if startsTurn { BotTitle(bot) }
-      MarkdownView(text)
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
+    TalkSide(isOwner: false) { Bubble(from: .bot) { MarkdownView(text) } }
   }
 }
 
@@ -71,10 +65,9 @@ struct BotWords: View {
 struct LiveWords: View {
   let live: LiveText
   let bot: BotLook
-  let startsTurn: Bool
 
   var body: some View {
-    BotWords(bot: bot, text: live.shown, startsTurn: startsTurn)
+    BotWords(text: live.shown)
       // A listener hears the whole answer when it is there, and not each word on its own.
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(Text("\(bot.name) is writing"))
@@ -84,8 +77,6 @@ struct LiveWords: View {
 
 struct MessageView: View {
   let message: MessageRecord
-  let bot: BotLook
-  let startsTurn: Bool
   let stage: Stage
   let quote: (String) -> Void
 
@@ -95,7 +86,7 @@ struct MessageView: View {
       case .owner: OwnerBubble(blocks: message.blocks, stage: stage)
       case .bot: botBlocks
       case .peer: PeerNote(text: words)
-      default: SystemLine(text: Text(MarkedText.attributed(words)))
+      default: EventLine(Text(MarkedText.attributed(words)))
       }
     }
     .contextMenu {
@@ -107,14 +98,14 @@ struct MessageView: View {
     .accessibilityIdentifier("message.\(message.role.rawValue)")
   }
 
-  private var words: String {
-    MarkedText.words(of: message.blocks)
-  }
+  private var words: String { MarkedText.words(of: message.blocks) }
 
   private var botBlocks: some View {
-    VStack(alignment: .leading, spacing: Space.m) {
-      if !words.isEmpty { BotWords(bot: bot, text: words, startsTurn: startsTurn) }
-      ForEach(files, id: \.blob) { AttachmentView(file: $0, stage: stage) }
+    VStack(alignment: .leading, spacing: Space.sender) {
+      if !words.isEmpty { BotWords(text: words) }
+      ForEach(files, id: \.blob) { file in
+        TalkSide(isOwner: false) { AttachmentView(file: file, stage: stage) }
+      }
     }
   }
 
@@ -123,39 +114,19 @@ struct MessageView: View {
   }
 }
 
-/// What another bot said to this one.
+/// What another bot said to this one. The message does not say which, so the mark of the app stands before it.
 private struct PeerNote: View {
   let text: String
 
   var body: some View {
-    MarkdownView(text).font(Letters.second).foregroundStyle(Tint.text2).padding(Space.m).ground(
-      .marked)
-  }
-}
-
-struct SystemLine: View {
-  let text: Text
-
-  var body: some View {
-    text.font(Letters.small).foregroundStyle(Tint.text2).multilineTextAlignment(.center)
-      .frame(maxWidth: .infinity)
-  }
-}
-
-struct MomentLine: View {
-  let at: Millis
-  let now: Date
-
-  var body: some View {
-    SystemLine(text: Text(words)).padding(.top, Space.s)
-  }
-
-  private var words: String {
-    let date = Date(millis: at)
-    if Calendar.current.isDate(date, inSameDayAs: now) {
-      return date.formatted(date: .omitted, time: .shortened)
+    TalkSide(isOwner: false) {
+      Bubble(from: .bot) {
+        HStack(alignment: .top, spacing: Space.s) {
+          Avatar(.app, size: Size.Avatar.inline).accessibilityLabel("From another bot")
+          MarkdownView(text)
+        }
+      }
     }
-    return date.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute())
   }
 }
 
@@ -164,35 +135,31 @@ struct WaitingMessage: View {
   let item: OutboxItem
   let stage: Stage
   let outbox: any Outbox
+  let isLive: Bool
 
   var body: some View {
-    VStack(alignment: .trailing, spacing: Space.xs) {
+    VStack(alignment: .trailing, spacing: Space.tight) {
       OwnerBubble(blocks: item.blocks, stage: stage, isWaiting: item.state != .accepted)
         .contextMenu {
           Button("Copy", systemImage: "doc.on.doc") {
             Compat.copy(MarkedText.words(of: item.blocks))
           }
         }
-      HStack(spacing: Space.xs) {
-        if isStuck {
-          Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Tint.danger)
-            .accessibilityHidden(true)
-        }
-        Text(words).accessibilityIdentifier("message.state")
-      }
-      .font(Letters.caption).foregroundStyle(Tint.text2)
-      if isStuck {
-        HStack(spacing: Space.s) {
-          // The same words would be refused again. A long press on the message copies them.
-          if item.maxBytes == nil {
-            QuietButton("Send again", .line, id: "message.resend") {
-              act { try await outbox.resend(item.id) }
+      if let words {
+        FootLine(Text(verbatim: words), isDanger: isStuck, id: "message.state") {
+          if isStuck {
+            // The same words would be refused again. A long press on the message copies them.
+            if item.maxBytes == nil {
+              FootButton("Send again", id: "message.resend") {
+                act { try await outbox.resend(item.id) }
+              }
+            }
+            FootButton("Delete", id: "message.delete") {
+              act { try await outbox.discard(item.id) }
             }
           }
-          QuietButton("Delete", .line, role: .destructive, id: "message.delete") {
-            act { try await outbox.discard(item.id) }
-          }
         }
+        .padding(.horizontal, Space.l)
       }
     }
     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -204,11 +171,12 @@ struct WaitingMessage: View {
 
   private var isStuck: Bool { [.expired, .refused, .held].contains(item.state) }
 
-  private var words: String {
+  /// Nothing while it is on its way: the pale bubble says that.
+  private var words: String? {
     switch item.state {
-    case .queued, .sending: "Waiting to send"
-    case .accepted: "Sent"
-    case .expired: "Not sent in time"
+    case .queued, .sending: isLive ? nil : "Waiting to send"
+    case .accepted: nil
+    case .expired: "Not sent"
     case .held: "From before you paired again"
     case .refused:
       item.maxBytes.map(Words.tooLong) ?? item.lastError.map(Words.refusal) ?? "Not taken"
@@ -216,29 +184,26 @@ struct WaitingMessage: View {
   }
 }
 
-/// What the bot is doing now. It is drawn only while the link is live.
+/// What the bot is doing now, where its answer will appear. It is drawn only while the link is live.
 struct WorkingLine: View {
   let bot: BotLook
   let run: RunStatus
-  let startsTurn: Bool
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Space.s) {
-      if startsTurn { BotTitle(bot) }
-      HStack(spacing: Space.s) {
-        Image(systemName: run.needs == nil ? "ellipsis" : "hand.raised.fill")
-          .font(Letters.lead)
-          .foregroundStyle(run.needs == nil ? Tint.ink : Tint.danger)
-          .symbolEffect(.variableColor.iterative, isActive: run.needs == nil && !reduceMotion)
-          .accessibilityHidden(true)
-        Text(Self.words(run)).font(Letters.second).foregroundStyle(Tint.text2)
-          .contentTransition(.opacity)
-          .lineLimit(2)
-      }
+    if let state {
+      ProgressLine(bot, state: state, words: Self.words(run))
+        .accessibilityIdentifier("thread.working")
     }
-    .accessibilityElement(children: .combine)
-    .accessibilityIdentifier("thread.working")
+  }
+
+  /// Nil where a card in the talk says it already.
+  private var state: AvatarState? {
+    switch run.needs {
+    case .approval, .question, .draftReview, .challenge, .signIn: nil
+    case .unlock, .child, .ownerTakeover, .limit, .unknown: .waiting
+    // It has only been heard. The avatar in the header looks up.
+    case nil: run.state == .queued ? nil : .working
+    }
   }
 
   static func words(_ run: RunStatus) -> String {

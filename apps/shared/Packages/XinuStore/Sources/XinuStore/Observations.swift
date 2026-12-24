@@ -39,6 +39,10 @@ public struct RosterContent: Sendable, Equatable {
   public var threads: [ThreadSummary] = []
   public var roster = Roster(sections: [], pinned: [], hidden: [])
   public var rosterRev = 0
+  /// Open cards that need an answer, the oldest first.
+  public var waiting: [CardRecord] = []
+  /// Cards of the same kinds that were answered or ran out, the newest first.
+  public var earlier: [CardRecord] = []
 
   public init() {}
 }
@@ -97,6 +101,19 @@ extension Store {
       content.threads = try threads.filter { $0.archivedAt == nil }
         .map { try summary($0, db) }
         .sorted { order($0) > order($1) }
+      // An archived thread asks for nothing.
+      let shown = Set(content.threads.map(\.id))
+      content.waiting = try rows(
+        db, "SELECT json FROM cards WHERE state = 'open' AND kind IN (\(needsOwner)) ORDER BY id"
+      )
+      .filter { (card: CardRecord) in shown.contains(card.threadId) }
+      content.earlier = try rows(
+        db,
+        """
+        SELECT json FROM cards WHERE state IN ('resolved', 'expired', 'dismissed')
+        AND kind IN (\(needsOwner)) ORDER BY id DESC LIMIT 20
+        """
+      ).filter { (card: CardRecord) in shown.contains(card.threadId) }
       return content
     }
   }
@@ -187,6 +204,9 @@ private func content(_ id: ThreadId, limit: Int, _ db: Database) throws -> Threa
   return content
 }
 
+/// The kinds of cards that wait for the owner. Everything that counts them counts these.
+private let needsOwner = "'approval', 'question', 'draft', 'challenge', 'sign_in', 'grant_renewal'"
+
 private func summary(_ thread: ThreadRecord, _ db: Database) throws -> ThreadSummary {
   let last: MessageRecord? = try rows(
     db, "SELECT json FROM messages WHERE thread_id = ? ORDER BY position DESC LIMIT 1",
@@ -202,7 +222,7 @@ private func summary(_ thread: ThreadRecord, _ db: Database) throws -> ThreadSum
     db,
     sql: """
       SELECT count(*) FROM cards WHERE thread_id = ? AND state = 'open'
-        AND kind IN ('approval', 'question', 'draft', 'challenge', 'sign_in', 'grant_renewal')
+        AND kind IN (\(needsOwner))
       """, arguments: [thread.id])
   return ThreadSummary(
     thread: thread, last: last, run: try run(thread.id, db),

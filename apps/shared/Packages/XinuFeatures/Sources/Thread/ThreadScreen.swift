@@ -9,23 +9,30 @@ import XinuSync
 public struct ThreadScreen: View {
   @State private var model: ThreadModel
   private let bot: BotLook
+  private let state: AvatarState
   private let threads: [ThreadSummary]
   private let stage: Stage
   private let workspace: Workspace
   private let openThread: (ThreadId) -> Void
+  private let openBot: () -> Void
   @State private var isAtEnd = true
   /// The end stays in view while the thread grows. Only the owner's own finger stops that.
   @State private var follows = true
   @State private var isScrolling = false
   @State private var position = ScrollPosition(edge: .bottom)
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   public init(
-    _ id: ThreadId, bot: BotLook, threads: [ThreadSummary], stage: Stage, workspace: Workspace,
-    openThread: @escaping (ThreadId) -> Void
+    _ id: ThreadId, bot: BotLook, state: AvatarState, threads: [ThreadSummary], stage: Stage,
+    workspace: Workspace, openThread: @escaping (ThreadId) -> Void,
+    openBot: @escaping () -> Void
   ) {
     _model = State(initialValue: ThreadModel(id, workspace: workspace))
     self.bot = bot
+    self.state = state
+    self.openBot = openBot
     self.threads = threads
     self.stage = stage
     self.workspace = workspace
@@ -36,13 +43,17 @@ public struct ThreadScreen: View {
     timeline
       .overlay(alignment: .bottom) { if !isAtEnd { toTheEnd } }
       .overlay { if model.isLoaded, model.rows.isEmpty, live == nil { empty } }
-      .safeAreaInset(edge: .top, spacing: 0) { LinkBanner(workspace: workspace) }
-      .safeAreaInset(edge: .bottom, spacing: 0) {
+      .safeAreaBar(edge: .top, spacing: 0) {
+        VStack(spacing: Space.ten) {
+          header
+          LinkBanner(workspace: workspace)
+        }
+        .padding(.bottom, Space.s)
+      }
+      .safeAreaBar(edge: .bottom, spacing: 0) {
         Composer(model: model, botName: bot.name, openThread: openThread) { toEnd() }
       }
       .background(Tint.canvas)
-      .toolbar { bar }
-      .inlineTitle()
       .task { await model.follow() }
       .task(id: ReadKey(seq: model.content.lastSeq, isAtEnd: isAtEnd, phase: scenePhase)) {
         guard isAtEnd, scenePhase == .active else { return }
@@ -63,23 +74,25 @@ public struct ThreadScreen: View {
 
   private var timeline: some View {
     ScrollView {
-      LazyVStack(alignment: .leading, spacing: Space.l) {
+      LazyVStack(alignment: .leading, spacing: 0) {
         if model.isLoadingOlder { ProgressView().frame(maxWidth: .infinity) }
-        ForEach(model.rows) { row in
-          TimelineRowView(row: row, model: model, bot: bot, stage: stage, live: live)
+        ForEach(model.items) { item in
+          TimelineRowView(row: item.row, model: model, bot: bot, stage: stage, live: live)
+            .padding(.top, item.space)
+            .transition(.arriving(reduceMotion))
         }
         // Words without a stored message yet. When it comes, its row takes over.
         if let live, !model.content.messages.contains(where: { $0.id == live.id }) {
-          LiveWords(live: live, bot: bot, startsTurn: startsTurn).id(live.id)
+          LiveWords(live: live, bot: bot).padding(.top, space(.bot)).id(live.id)
         }
-        if model.isRunning, let run = model.content.run, live == nil {
-          WorkingLine(bot: bot, run: run, startsTurn: startsTurn).id("working")
+        if model.isRunning, !showsSteps, let run = model.content.run, live == nil {
+          WorkingLine(bot: bot, run: run).padding(.top, Space.turn).id("working")
             .transition(.opacity)
         }
       }
       .font(Letters.message)
-      .padding(.horizontal, Space.l)
-      .padding(.vertical, Space.m)
+      .padding(.horizontal, Space.chatSide)
+      .padding(.top, Size.headerFade).padding(.bottom, Space.turn)
       .frame(maxWidth: Size.column + Space.xxl)
       .frame(maxWidth: .infinity)
     }
@@ -131,47 +144,39 @@ public struct ThreadScreen: View {
     withAnimation(Motion.settle) { position.scrollTo(edge: .bottom) }
   }
 
-  /// The last thing in the thread was not this bot's, so its next words need its name.
-  private var startsTurn: Bool {
-    switch model.rows.last {
-    case .message(let message, _): message.role != .bot
-    case .card: false
-    default: true
-    }
+  /// A card at the end of the talk names every step already.
+  private var showsSteps: Bool {
+    guard case .card(let card) = model.rows.last, card.state == .open else { return false }
+    if case .progress = card.body { return true } else { return false }
+  }
+
+  /// Above words that no stored row stands for yet.
+  private func space(_ side: Timeline.Side) -> CGFloat {
+    model.rows.last.map { Timeline.space(after: Timeline.side($0), before: side) } ?? 0
   }
 
   private var toTheEnd: some View {
-    Button(action: toEnd) {
-      RoundLabel("Go to the end", "chevron.down", place: .flat)
-    }
-    .buttonStyle(.plain)
-    .floating(.button)
-    .padding(.bottom, Space.s)
-    .transition(.opacity)
-    .accessibilityIdentifier("thread.to_end")
+    RoundButton("Go to the end", "chevron.down", id: "thread.to_end", action: toEnd)
+      .padding(.bottom, Space.s)
+      .transition(.opacity)
   }
 
   private var empty: some View {
-    VStack(spacing: Space.m) {
-      Avatar(bot, size: Size.Avatar.page)
-      Text(bot.name).font(Letters.title)
-      Text("Write a message to begin.").font(Letters.second).foregroundStyle(Tint.text2)
-    }
-    .accessibilityElement(children: .combine)
+    Hero(
+      bot, state: state, title: Text(verbatim: bot.name),
+      line: Text("Write a message to begin."))
   }
 
-  // MARK: The bar
+  // MARK: The header
 
-  @ToolbarContentBuilder private var bar: some ToolbarContent {
-    ToolbarItem(placement: .principal) {
-      BotTitle(bot, line: subtitle).lineLimit(1)
-        .padding(.leading, Space.xs).padding(.trailing, Space.m).padding(.vertical, Space.xs)
-        // Words of the thread pass below it.
-        .floating(.pill)
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .accessibilityIdentifier("thread.title")
-    }
-    ToolbarItem(placement: .primaryAction) {
+  private var header: some View {
+    HeaderBar {
+      if Compat.isPhone {
+        RoundButton("Back", "chevron.left", id: "header.back") { dismiss() }
+      }
+    } middle: {
+      NamePill(bot, state: state, line: task, id: "thread.title", action: openBot)
+    } trailing: {
       Menu {
         Button("New thread", systemImage: "square.and.pencil") { startThread() }
           .disabled(!workspace.link.isLive)
@@ -188,17 +193,21 @@ public struct ThreadScreen: View {
             }
           }
         }
+        let labels = Words.labels(model.content.thread?.labels)
+        if !labels.isEmpty { Section { Text(verbatim: labels.joined(separator: " · ")) } }
       } label: {
-        Label("Threads", systemImage: "bubble.left.and.bubble.right")
+        RoundLabel("More", "ellipsis")
       }
+      .buttonStyle(.plain)
       .accessibilityIdentifier("thread.menu")
     }
   }
 
-  private var subtitle: String {
+  /// What the bot works on, while it does. The line of progress names the step.
+  private var task: String? {
+    guard model.isRunning, model.content.run?.state != .queued else { return nil }
     let title = model.content.thread?.title ?? ""
-    let labels = Words.labels(model.content.thread?.labels)
-    return ([title.isEmpty ? nil : title].compactMap(\.self) + labels).joined(separator: " · ")
+    return title.isEmpty ? "Working" : title
   }
 
   private func startThread() {
@@ -220,18 +229,22 @@ private struct TimelineRowView: View {
 
   var body: some View {
     switch row {
-    case .moment(let at): MomentLine(at: at, now: model.workspace.now())
-    case .message(let message, let startsTurn):
+    case .moment(let at):
+      EventLine(Text(verbatim: Words.stamp(Date(millis: at), now: model.workspace.now())))
+        .accessibilityAddTraits(.isHeader)
+    case .message(let message):
       if let live, live.id == message.id {
-        LiveWords(live: live, bot: bot, startsTurn: startsTurn)
+        LiveWords(live: live, bot: bot)
       } else {
-        MessageView(
-          message: message, bot: bot, startsTurn: startsTurn, stage: stage, quote: model.quote)
+        MessageView(message: message, stage: stage, quote: model.quote)
       }
-    case .card(let card): ThreadCard(card: card, model: model, bot: bot, stage: stage)
+    case .card(let card):
+      TalkSide(isOwner: false) { ThreadCard(card: card, model: model, bot: bot, stage: stage) }
     case .waiting(let item):
-      WaitingMessage(item: item, stage: stage, outbox: model.workspace.outbox)
-    case .ended(let run): SystemLine(text: Text(WorkingLine.ending(run)))
+      WaitingMessage(
+        item: item, stage: stage, outbox: model.workspace.outbox,
+        isLive: model.workspace.link.isLive)
+    case .ended(let run): EventLine(Text(WorkingLine.ending(run)))
     }
   }
 }

@@ -46,15 +46,15 @@ final class AccessibilityUITests: DemoCase {
 
   func testBotsAndTalk() throws {
     start("talks", ["XINU_FACTS": "0"])
-    see("bot.sage")
+    see("bot.poppy")
     try audit("bots")
-    open("sage")
+    open("poppy")
     try audit("talk")
   }
 
   func testSigning() throws {
     start("card.approval", ["XINU_FACTS": "0"])
-    open("sage")
+    open("poppy")
     review()
     try audit("signing")
     tap("signing.scroll")
@@ -67,7 +67,7 @@ final class AccessibilityUITests: DemoCase {
 
   func testDraft() throws {
     start("card.draft", ["XINU_FACTS": "0"])
-    open("sage")
+    open("poppy")
     tap("action.edit")
     see("draft.text")
     try audit("draft")

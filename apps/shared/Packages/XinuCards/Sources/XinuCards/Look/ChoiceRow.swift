@@ -43,6 +43,18 @@ public struct ChoiceRow: View {
   }
 }
 
+/// Several rows to choose from. Each is as high as a finger needs, so the first and the last stand closer to what is
+/// around them.
+public struct ChoiceList<Rows: View>: View {
+  private let rows: Rows
+
+  public init(@ViewBuilder rows: () -> Rows) { self.rows = rows() }
+
+  public var body: some View {
+    VStack(spacing: 0) { rows }.padding(.top, -Space.xs).padding(.bottom, -Space.s)
+  }
+}
+
 struct KeyCap: View {
   let letter: String
   let isPicked: Bool

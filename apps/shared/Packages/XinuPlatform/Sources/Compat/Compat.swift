@@ -160,3 +160,14 @@ extension View {
     #endif
   }
 }
+
+extension View {
+  /// A page that draws its own header. The swipe from the edge still leads back.
+  @ViewBuilder public func withoutBars() -> some View {
+    #if os(iOS)
+      toolbar(.hidden, for: .navigationBar)
+    #else
+      self
+    #endif
+  }
+}

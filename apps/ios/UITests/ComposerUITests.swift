@@ -3,7 +3,7 @@ import XCTest
 final class ComposerUITests: DemoCase {
   func testWhatIsTypedAfterSendStays() {
     start("talks", trouble: "lost-answers")
-    open("quill")
+    open("post")
     send("first")
     write("second")
     wait(for: "messages", 1)
@@ -13,7 +13,7 @@ final class ComposerUITests: DemoCase {
 
   func testTheButtonStops() {
     start("talks")
-    open("quill")
+    open("post")
     send("wait")
     see("thread.working")
     tap("composer.stop")
@@ -23,7 +23,7 @@ final class ComposerUITests: DemoCase {
 
   func testAStopWordStops() {
     start("talks")
-    open("quill")
+    open("post")
     send("wait")
     see("thread.working")
     send("Stop")
@@ -33,7 +33,7 @@ final class ComposerUITests: DemoCase {
 
   func testAMessageGoesOutWhenTheLineIsBack() {
     start("talks")
-    open("quill")
+    open("post")
     send("cut 3")
     send("still here")
     seeText("Noted: still here")

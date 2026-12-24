@@ -14,18 +14,37 @@ public enum FileModule: CardModule {
 
   public static func actions(_ model: FileCard, _ status: CardStatus) -> [CardAction] { [] }
 
+  /// It draws its own shape, for a first page stands on another ground than a row alone.
+  public static let look = CardLook.bare
+
   public static func row(_ model: FileCard, _ context: CardContext) -> some View {
-    VStack(alignment: .leading, spacing: Space.m) {
-      FileRow(file: ShownFile(model), stage: context.stage)
-      if let preview = model.preview, !preview.isEmpty {
-        Text(MarkedText.attributed(preview)).font(Letters.codeSmall)
-          .foregroundStyle(Tint.text2).lineLimit(6)
-      }
-    }
+    FileView(file: ShownFile(model), stage: context.stage)
   }
 
   public static func detail(_ model: FileCard, _ context: CardContext) -> some View {
     row(model, context)
+  }
+}
+
+/// A document in a talk: its first page with the file below it, or the file alone.
+struct FileView: View {
+  let file: ShownFile
+  let stage: Stage
+  @State private var page: Image?
+  @Environment(\.displayScale) private var displayScale
+
+  var body: some View {
+    Group {
+      if let page {
+        PagePreview(page: page) { FileRow(file: file, stage: stage) }
+      } else {
+        FileRow(file: file, stage: stage).padding(Space.card)
+          .frame(maxWidth: .infinity, alignment: .leading).ground(.card)
+      }
+    }
+    .task(id: file.blob) {
+      if page == nil { page = await FirstPage.draw(file, stage: stage, scale: displayScale) }
+    }
   }
 }
 
@@ -34,33 +53,44 @@ struct ShownFile: Sendable, Equatable {
   let name: String
   let blob: Sha256
   var size: Int?
+  /// What the bot says about it: "3 pages".
+  var note: String?
 
-  init(name: String, blob: Sha256, size: Int? = nil) {
+  init(name: String, blob: Sha256, size: Int? = nil, note: String? = nil) {
     // A name is shown and becomes a file name, so it can hold no path.
     let last = name.split(whereSeparator: { "/\\:\0".contains($0) }).last.map(String.init) ?? ""
     self.name = last.isEmpty || last.hasPrefix(".") ? "File" : last
     self.blob = blob
     self.size = size
+    self.note = note
   }
 
-  init(_ card: FileCard) { self.init(name: card.name, blob: card.blob) }
+  init(_ card: FileCard) { self.init(name: card.name, blob: card.blob, note: card.preview) }
   init(_ block: AttachmentBlock) { self.init(name: block.name, blob: block.blob, size: block.size) }
   init(_ signed: SignedAttachment) { self.init(name: signed.name, blob: signed.sha256) }
 
   private var type: UTType? { UTType(filenameExtension: (name as NSString).pathExtension) }
 
-  var kindWords: String { type?.localizedDescription ?? "File" }
-
-  var symbol: String {
-    guard let type else { return "doc" }
-    if type.conforms(to: .image) { return "photo" }
-    if type.conforms(to: .movie) { return "film" }
-    if type.conforms(to: .audio) { return "waveform" }
+  var kindWords: String {
+    guard let type else { return "File" }
+    if type.conforms(to: .pdf) { return "PDF" }
+    if type.conforms(to: .image) { return "Picture" }
     if type.conforms(to: .spreadsheet) || type.conforms(to: .commaSeparatedText) {
-      return "tablecells"
+      return "Spreadsheet"
     }
-    if type.conforms(to: .archive) { return "doc.zipper" }
-    return "doc.text"
+    return type.localizedDescription ?? "File"
+  }
+
+  /// The ending of a file that the system can show stands on its tile already.
+  var title: String { canBeViewed ? (name as NSString).deletingPathExtension : name }
+
+  var isPicture: Bool { type?.conforms(to: .image) == true && canBeViewed }
+
+  /// Its first page says more than its name.
+  var hasPages: Bool {
+    guard let type, canBeViewed else { return false }
+    return [UTType.pdf, .presentation, .rtf, .image].contains { type.conforms(to: $0) }
+      || ["doc", "docx", "pages"].contains(type.preferredFilenameExtension)
   }
 
   /// What the system viewer may open. It runs nothing and loads nothing from the network, so a page or a script shows
@@ -79,6 +109,8 @@ struct ShownFile: Sendable, Equatable {
 struct FileRow: View {
   let file: ShownFile
   let stage: Stage
+  /// On a signing sheet: the whole name with its ending, and never a word less.
+  var isWhole = false
   @State private var viewed: URL?
   @State private var saved: SavedFile?
   @State private var isLoading = false
@@ -86,15 +118,9 @@ struct FileRow: View {
 
   var body: some View {
     HStack(spacing: Space.m) {
-      Image(systemName: file.symbol).font(Letters.heading).foregroundStyle(Tint.ink)
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: Space.hair) {
-        Text(MarkedText.attributed(file.name)).font(Letters.second.semibold)
-          .lineLimit(2).truncationMode(.middle)
-        Text(facts).font(Letters.caption).foregroundStyle(Tint.text2)
-      }
-      .accessibilityElement(children: .combine)
-      Spacer(minLength: 0)
+      FileWords(
+        MarkedText.attributed(isWhole ? file.name : file.title), name: file.name, line: facts,
+        isWhole: isWhole)
       if isLoading {
         ProgressView().frame(minWidth: Size.touch, minHeight: Size.touch)
       } else {
@@ -108,9 +134,12 @@ struct FileRow: View {
             load { saved = SavedFile(data: $0) }
           }
         } label: {
-          Label("Open or save", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
-            .frame(minWidth: Size.touch, minHeight: Size.touch)
+          Label("Open or save", systemImage: "ellipsis").labelStyle(.iconOnly)
+            .foregroundStyle(Tint.text2)
+            .frame(minWidth: Size.touch, minHeight: Size.touch).contentShape(.rect)
         }
+        .buttonStyle(.plain)
+        .padding(.vertical, -Space.s).padding(.trailing, -Space.s)
         .accessibilityIdentifier("file.menu")
       }
     }
@@ -128,7 +157,8 @@ struct FileRow: View {
   }
 
   private var facts: String {
-    [file.kindWords, (size ?? file.size).map { Int64($0).formatted(.byteCount(style: .file)) }]
+    let bytes = (size ?? file.size).map { Int64($0).formatted(.byteCount(style: .file)) }
+    return [file.kindWords, isWhole ? bytes : file.note ?? bytes]
       .compactMap(\.self).joined(separator: " · ")
   }
 

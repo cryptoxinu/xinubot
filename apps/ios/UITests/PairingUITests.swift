@@ -22,7 +22,7 @@ final class PairingUITests: DemoCase {
     see("pairing.digits")
     XCTAssertEqual(fact("keys"), 0)
     tap("pairing.match")
-    see("bot.sage")
+    see("bot.poppy")
     wait(for: "keys", 1)
   }
 
@@ -31,7 +31,7 @@ final class PairingUITests: DemoCase {
     tap("pairing.match")
     see("pairing.waiting")
     stays("keys", 0)
-    XCTAssertFalse(element("bot.sage").exists)
+    XCTAssertFalse(element("bot.poppy").exists)
     tap("pairing.cancel")
     see("welcome.pair")
     wait(for: "keys", 0)
@@ -77,7 +77,7 @@ final class PairingUITests: DemoCase {
     tap("demo.code")
     tap("pairing.match")
     isGone("key.notice")
-    open("sage")
+    open("poppy")
     review()
     approve()
     stays("decisions", 1)
@@ -97,7 +97,7 @@ final class PairingUITests: DemoCase {
     remove.tap()
     see("welcome.pair")
     wait(for: "keys", 0)
-    XCTAssertFalse(element("bot.sage").exists)
+    XCTAssertFalse(element("bot.poppy").exists)
   }
 
   func testDataThatStaysBlocksPairing() {

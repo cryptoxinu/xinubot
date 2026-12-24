@@ -9,38 +9,26 @@ struct Steps<Content: View, Buttons: View>: View {
   var body: some View {
     GeometryReader { room in
       ScrollView {
-        VStack(spacing: Space.l) { content }
-          .multilineTextAlignment(.center)
-          .padding(Space.xl)
+        VStack(spacing: Space.card) { content }
+          .font(Letters.message).multilineTextAlignment(.center).foregroundStyle(Tint.ink)
+          .padding(.horizontal, Space.xl).padding(.vertical, Space.page)
           .frame(maxWidth: Size.column)
           .frame(maxWidth: .infinity, minHeight: room.size.height)
       }
       .scrollBounceBehavior(.basedOnSize)
     }
-    .safeAreaInset(edge: .bottom) {
-      VStack(spacing: Space.s) { buttons }
-        .padding(.horizontal, Space.xl).padding(.bottom, Space.l)
-        .frame(maxWidth: Size.column)
-    }
+    .safeAreaInset(edge: .bottom) { StepButtons { buttons } }
     .background(Tint.canvas)
   }
 }
 
-/// The one symbol of such a page.
-struct StepMark: View {
-  let symbol: String
-  let tint: Color
+/// The buttons at the foot of such a page, the main one on top.
+struct StepButtons<Buttons: View>: View {
+  @ViewBuilder let buttons: Buttons
 
   var body: some View {
-    Image(systemName: symbol).font(Letters.hero).imageScale(.large).foregroundStyle(tint)
-      .accessibilityHidden(true)
+    VStack(spacing: Space.ten) { buttons }
+      .padding(.horizontal, Space.composer)
+      .frame(maxWidth: Size.column)
   }
-}
-
-struct StepTitle: View {
-  let words: LocalizedStringKey
-
-  init(_ words: LocalizedStringKey) { self.words = words }
-
-  var body: some View { Text(words).font(Letters.title).accessibilityAddTraits(.isHeader) }
 }

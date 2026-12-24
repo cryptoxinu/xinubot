@@ -131,7 +131,7 @@ import XinuVerify
   @Test func automationsAreNamedWithTheirDigests() {
     let items = [
       AutomationRef(
-        bot: "sage", slug: "morning", version: 4, digest: String(repeating: "a", count: 64))
+        bot: "poppy", slug: "morning", version: 4, digest: String(repeating: "a", count: 64))
     ]
     let body = OwnerBody.automation(
       OwnerAutomation(

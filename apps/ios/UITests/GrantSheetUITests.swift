@@ -4,7 +4,7 @@ import XCTest
 final class GrantSheetUITests: DemoCase {
   private func sheet(_ kind: String) {
     start(kind)
-    open("sage")
+    open("poppy")
     review()
   }
 

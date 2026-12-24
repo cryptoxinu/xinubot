@@ -8,7 +8,7 @@ final class ReconnectUITests: DemoCase {
 
   private func loseNothing(seed: Int) {
     start("talks", pace: 4, ["XINU_HURRY": "20"])
-    open("quill")
+    open("post")
     send("cut \(Self.cuts) seed \(seed)")
     for number in 1...Self.messages { send("message \(number)") }
     let done = NSPredicate { [self] _, _ in (fact("cuts") ?? 0) >= Self.cuts }

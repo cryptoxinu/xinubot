@@ -97,6 +97,75 @@ public struct FactRow<Value: View>: View {
   }
 }
 
+/// Who a message comes from and goes to: the word and the address in one line, a hairline below.
+public struct AddressRow: View {
+  private let label: LocalizedStringKey
+  private let value: AttributedString
+
+  public init(_ label: LocalizedStringKey, _ value: AttributedString) {
+    self.label = label
+    self.value = value
+  }
+
+  public var body: some View {
+    VStack(spacing: 0) {
+      Abreast(alignment: .firstTextBaseline, spacing: Space.s) {
+        Text(label).foregroundStyle(Tint.text2)
+        Text(value).foregroundStyle(Tint.ink).exactly()
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .font(Letters.second).padding(.vertical, Space.ten)
+      Hairline()
+    }
+    .accessibilityElement(children: .combine)
+  }
+}
+
+/// The head of a card about a piece of work: its name, and a line that says how far it is.
+public struct CardHead: View {
+  private let title: Text
+  private let line: Text?
+
+  public init(_ title: Text, line: Text?) {
+    self.title = title
+    self.line = line
+  }
+
+  public var body: some View {
+    VStack(alignment: .leading, spacing: Space.hair) {
+      title.font(Letters.message.semibold).foregroundStyle(Tint.ink)
+      if let line { line.font(Letters.small).foregroundStyle(Tint.text2) }
+    }
+    .accessibilityElement(children: .combine)
+  }
+}
+
+/// What a card is about, with its tile: a name and a line or two.
+public struct TileRow: View {
+  private let symbol: String
+  private let title: Text
+  private let line: Text?
+
+  public init(_ symbol: String, title: Text, line: Text? = nil) {
+    self.symbol = symbol
+    self.title = title
+    self.line = line
+  }
+
+  public var body: some View {
+    HStack(alignment: line == nil ? .center : .top, spacing: Space.m) {
+      Tile(symbol)
+      VStack(alignment: .leading, spacing: Space.hair) {
+        title.font(Letters.message.medium).foregroundStyle(Tint.ink)
+        if let line { line.font(Letters.second).foregroundStyle(Tint.text2) }
+      }
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .accessibilityElement(children: .combine)
+  }
+}
+
 public struct Hairline: View {
   public init() {}
   public var body: some View {
@@ -106,7 +175,7 @@ public struct Hairline: View {
 
 /// One step of a piece of work.
 public struct StepRow: View {
-  public enum State: Sendable { case done, now, toCome }
+  public enum State: Sendable { case done, now, toCome, failed }
 
   private let text: Text
   private let state: State
@@ -125,11 +194,13 @@ public struct StepRow: View {
       Group {
         switch state {
         case .done:
-          Image(systemName: "checkmark").font(Letters.wordSymbol).foregroundStyle(Tint.text2)
+          Image(systemName: "checkmark").font(Letters.caption.medium).foregroundStyle(Tint.text2)
         case .now: Avatar(bot, state: .working, size: Size.mark)
         case .toCome:
           Circle().strokeBorder(Tint.faint, lineWidth: Self.ring)
             .frame(width: Size.emptyRing, height: Size.emptyRing)
+        case .failed:
+          Image(systemName: "exclamationmark").font(Letters.wordSymbol).foregroundStyle(Tint.danger)
         }
       }
       .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -140,7 +211,16 @@ public struct StepRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     .accessibilityElement(children: .combine)
-    .accessibilityValue(state == .done ? "Done" : state == .now ? "Now" : "To come")
+    .accessibilityValue(Self.word(state))
+  }
+
+  private static func word(_ state: State) -> LocalizedStringKey {
+    switch state {
+    case .done: "Done"
+    case .now: "Now"
+    case .toCome: "To come"
+    case .failed: "Did not work"
+    }
   }
 
   private static let ring: CGFloat = 1.5
@@ -171,7 +251,8 @@ public struct PlaceRow<End: View>: View {
     HStack(spacing: Space.m) {
       Group {
         switch mark {
-        case .done: Image(systemName: "checkmark").foregroundStyle(Tint.text2)
+        case .done:
+          Image(systemName: "checkmark").font(Letters.caption.medium).foregroundStyle(Tint.text2)
         case .working: Avatar(bot, state: .working, size: Size.mark)
         case .next:
           Circle().strokeBorder(Tint.faint, lineWidth: Size.line * 3)

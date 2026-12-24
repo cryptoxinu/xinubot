@@ -72,6 +72,13 @@
   }
 
   extension Demo {
+    /// For pictures: the pairing stands at "scan" or at "digits".
+    public func pair(upTo step: String?) async {
+      guard step == "scan" || step == "digits" else { return }
+      while client.beginPairing(.first) != .begun { try? await Task.sleep(for: .milliseconds(50)) }
+      if step == "digits" { await client.pairing?.scanned(daemon.qr, deviceName: "Phone") }
+    }
+
     /// Stands in for the camera: one tap reads what the camera would have read.
     public var scanner: CodeScanner {
       CodeScanner { [daemon, otherMac] found in

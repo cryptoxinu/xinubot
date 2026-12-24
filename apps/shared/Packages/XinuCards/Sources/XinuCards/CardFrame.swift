@@ -28,10 +28,11 @@ public struct CardFrame: View {
 
   public var body: some View {
     let loaded = stage.catalog.load(card)
-    let context = CardContext(card: card, status: status, bot: bot, stage: stage)
+    let context = CardContext(
+      card: card, status: status, bot: bot, stage: stage, isInTalk: !fullScreen)
     let look = fullScreen ? .bare : loaded?.look ?? .card
     let bar = ActionBar(
-      actions: actions, status: status, isCorner: look == .headed,
+      actions: actions, status: status, place: look == .headed ? .corner : .foot,
       busy: stage.busy.contains(card.id)
     ) { context.perform($0) }
     VStack(alignment: .leading, spacing: Space.card) {
@@ -45,7 +46,10 @@ public struct CardFrame: View {
         }
         .frame(maxWidth: look == .headed ? .infinity : nil, alignment: .leading)
       }
-      .overlay(alignment: .topTrailing) { if look == .headed { bar } }
+      .overlay(alignment: .topTrailing) {
+        // Beside the middle of the two lines.
+        if look == .headed { bar.padding(.top, Space.tight) }
+      }
       footer
       if look != .headed { bar }
     }
@@ -67,19 +71,22 @@ public struct CardFrame: View {
     // A decision to sign says its time in its own head.
     let left =
       status.state == .open && card.kind != "approval"
-      ? expiry.flatMap { Words.timeLeft(until: $0, now: status.now) } : nil
+      ? card.endsAt.flatMap { Words.timeLeft(until: Date(millis: $0), now: status.now) } : nil
     let words = ([state, left].compactMap(\.self) + (fullScreen ? Words.labels(labels) : []))
     if !words.isEmpty {
       Text(words.joined(separator: " · ")).font(Letters.small).foregroundStyle(Tint.text2)
         .fixedSize(horizontal: false, vertical: true)
     }
   }
+}
 
-  private var expiry: Date? {
-    switch card.body {
-    case .approval(let body): Date(millis: body.expiresAt)
-    case .challenge(let body): Date(millis: body.pinnedUntil)
-    case .grantRenewal(let body): Date(millis: body.dueAt)
+extension CardRecord {
+  /// When it stops waiting for the owner. Nil when it waits as long as it takes.
+  public var endsAt: Millis? {
+    switch body {
+    case .approval(let body): body.expiresAt
+    case .challenge(let body): body.pinnedUntil
+    case .grantRenewal(let body): body.dueAt
     default: nil
     }
   }
@@ -92,8 +99,10 @@ private struct CardShape: ViewModifier {
   func body(content: Content) -> some View {
     switch look {
     case .card, .headed:
-      content.padding(Space.l).frame(maxWidth: .infinity, alignment: .leading)
-        .clipped(to: .card).ground(.card)
+      content.padding(.horizontal, Space.l).padding(.vertical, Space.l + 1).frame(
+        maxWidth: .infinity, alignment: .leading
+      )
+      .clipped(to: .card).ground(.card)
     case .bubble:
       content.padding(.horizontal, Space.bubbleSide).padding(.vertical, Space.bubbleEdge)
         .clipped(to: .bubble).ground(.bubble)
@@ -116,15 +125,43 @@ struct FallbackCard: View {
   }
 }
 
+/// The actions of a card where the card itself is not drawn, in the list of what needs the owner.
+public struct CardActs: View {
+  private let card: CardRecord
+  private let status: CardStatus
+  private let stage: Stage
+
+  public init(_ card: CardRecord, status: CardStatus, stage: Stage) {
+    self.card = card
+    self.status = status
+    self.stage = stage
+  }
+
+  public var body: some View {
+    ActionBar(
+      actions: stage.catalog.actions(card, status), status: status, place: .list,
+      busy: stage.busy.contains(card.id)
+    ) { effect in Task { await stage.perform(effect, card: card) } }
+  }
+}
+
 /// The actions of a card: one pill, and words left of it. Answers to choose from are rows with a key.
 struct ActionBar: View {
   let actions: [CardAction]
   let status: CardStatus
-  /// In the corner of the card, beside its title.
-  let isCorner: Bool
+  let place: Place
   let busy: Bool
   let perform: (ActionEffect) -> Void
   @State private var asking: CardAction?
+
+  enum Place {
+    /// Under what the card says.
+    case foot
+    /// In the corner of the card, beside its title.
+    case corner
+    /// Under a question in the list of what needs the owner, where short answers stand side by side.
+    case list
+  }
 
   /// More than three side by side cannot be told apart at a glance.
   private static let shown = 3
@@ -133,14 +170,25 @@ struct ActionBar: View {
     if !actions.isEmpty {
       VStack(alignment: .leading, spacing: Space.s) {
         if actions.contains(where: { $0.style == .choice }) {
-          VStack(spacing: 0) {
-            ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
-              ChoiceRow(
-                key: ChoiceRow.key(index), text: Text(action.title), id: "action.\(action.id)"
-              ) { tap(action) }
+          if place == .list {
+            ViewThatFits(in: .horizontal) {
+              HStack(spacing: Space.l) {
+                // An own answer is written in the talk itself.
+                ForEach(actions.filter { $0.answers }) { action in
+                  Pill(.pale, id: "action.\(action.id)") {
+                    tap(action)
+                  } words: {
+                    Text(action.title).fixedSize()
+                  }
+                }
+              }
+              .frame(maxWidth: .infinity, alignment: .trailing)
+              choices
             }
+          } else {
+            choices
           }
-        } else if isCorner {
+        } else if place == .corner {
           HStack(spacing: Space.l) { ForEach(actions) { button($0) } }
         } else {
           row
@@ -160,6 +208,16 @@ struct ActionBar: View {
         } label: {
           Text(action.title)
         }
+      }
+    }
+  }
+
+  private var choices: some View {
+    ChoiceList {
+      ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
+        ChoiceRow(
+          key: ChoiceRow.key(index), text: Text(action.title), id: "action.\(action.id)"
+        ) { tap(action) }
       }
     }
   }
@@ -220,6 +278,10 @@ struct ActionBar: View {
   private func tap(_ action: CardAction) {
     if action.confirm == nil { perform(action.effect) } else { asking = action }
   }
+}
+
+extension CardAction {
+  fileprivate var answers: Bool { if case .answer = effect { true } else { false } }
 }
 
 /// A card on its own screen.

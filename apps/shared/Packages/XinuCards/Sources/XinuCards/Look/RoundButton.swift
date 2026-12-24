@@ -77,7 +77,7 @@ public struct ComposerButton: View {
       .overlay {
         Group {
           switch act {
-          case .dictate: Image(systemName: "mic").font(Letters.fieldSymbol)
+          case .dictate: Image(systemName: "mic").font(Letters.small.medium)
           case .send: Image(systemName: "arrow.up").font(Letters.fieldSymbol.semibold)
           case .stop:
             RoundedRectangle(cornerRadius: Self.squareCorner)

@@ -1,4 +1,5 @@
 import SwiftUI
+import XinuCompat
 
 /// The bar over a page: no ground and no line, only shapes on glass that the content scrolls under.
 public struct HeaderBar<Leading: View, Middle: View, Trailing: View>: View {
@@ -26,6 +27,8 @@ public struct HeaderBar<Leading: View, Middle: View, Trailing: View>: View {
         trailing
       }
     }
+    // The name grows downwards while its bot works, and the page below stays where it is.
+    .frame(minHeight: Compat.isPhone ? Size.headerLive : Size.header, alignment: .top)
     .padding(.horizontal, Space.l).padding(.top, Size.headerTop)
   }
 }
@@ -164,6 +167,27 @@ public struct Hero: View {
   }
 }
 
+/// Before the first bot: one that is there, between two that could be.
+public struct FirstBots: View {
+  private let state: AvatarState
+  public init(state: AvatarState) { self.state = state }
+
+  public var body: some View {
+    HStack(spacing: -Space.tight) {
+      Avatar(Self.look(.hex), state: .asleep, size: Self.side)
+      Avatar(Self.look(.egg), state: state, size: Self.middle).zIndex(1)
+      Avatar(Self.look(.puff), state: .asleep, size: Self.side)
+    }
+  }
+
+  private static let side: CGFloat = 64
+  private static let middle: CGFloat = 88
+
+  private static func look(_ shape: AvatarShape) -> BotLook {
+    BotLook(slug: "first", name: "", shape: shape, colour: .tomato)
+  }
+}
+
 public struct HeroWords: View {
   private let title: Text
   private let line: Text?
@@ -248,4 +272,29 @@ public struct AvatarStack: View {
   }
 
   private static let overlap: CGFloat = 10 / 32
+}
+
+/// Where the owner looks for something, in the place of the header.
+public struct SearchField: View {
+  @Binding private var text: String
+  private let isTyping: FocusState<Bool>.Binding
+
+  public init(text: Binding<String>, isTyping: FocusState<Bool>.Binding) {
+    _text = text
+    self.isTyping = isTyping
+  }
+
+  public var body: some View {
+    HStack(spacing: Space.s) {
+      Image(systemName: "magnifyingglass").font(Letters.fieldSymbol).foregroundStyle(Tint.text2)
+        .accessibilityHidden(true)
+      TextField("Search", text: $text).textFieldStyle(.plain).font(Letters.message)
+        .focused(isTyping).submitLabel(.search)
+        .accessibilityIdentifier("roster.search.text")
+    }
+    .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+    .padding(.horizontal, Space.card)
+    .frame(maxWidth: .infinity, minHeight: Size.header)
+    .floating(.field)
+  }
 }

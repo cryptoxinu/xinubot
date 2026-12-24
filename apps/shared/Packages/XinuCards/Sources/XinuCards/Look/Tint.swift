@@ -85,6 +85,8 @@ public enum Tint {
   /// Where the picture of the camera will be, and the blocks that lie on it.
   public static let camera = Color.black
   public static let onCamera = Color.white
+  /// The second line over the camera.
+  public static let onCameraLine = Color.white.opacity(0.7)
   public static let cameraBlock = Compat.colour(
     light: 0x28282C, dark: 0x28282C, opacity: (0.62, 0.62))
   static let eye = Color.white

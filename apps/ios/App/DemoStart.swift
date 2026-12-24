@@ -1,5 +1,6 @@
 #if DEBUG
   import SwiftUI
+  import XinuCards
   import XinuDemo
   import XinuFeatures
   import XinuPlatform
@@ -17,6 +18,9 @@
     /// Keeps the store on disk, so that the app can be ended and started again.
     let store: String?
     let isDark: Bool
+    /// The page that is open at the start, and no movement: for pictures.
+    let opens: String?
+    let isStill: Bool
 
     @MainActor static let asked: DemoStart? = {
       let environment = ProcessInfo.processInfo.environment
@@ -27,7 +31,8 @@
         showsFacts: environment["XINU_FACTS"] == "1",
         pace: .milliseconds(environment["XINU_PACE"].flatMap(Int.init) ?? 60),
         hurry: environment["XINU_HURRY"].flatMap(Int.init) ?? 1,
-        store: environment["XINU_STORE"], isDark: environment["XINU_DARK"] == "1")
+        store: environment["XINU_STORE"], isDark: environment["XINU_DARK"] == "1",
+        opens: environment["XINU_OPEN"], isStill: environment["XINU_STILL"] == "1")
     }()
   }
 
@@ -36,9 +41,16 @@
     @State private var demo: Demo?
 
     var body: some View {
-      if let demo {
+      if let page = start.opens.flatMap(DemoPage.init) {
+        page.view.tint(Tint.ink)
+          .preferredColorScheme(start.isDark ? .dark : .light)
+          .environment(\.avatarsHoldStill, start.isStill)
+      } else if let demo {
         AppView(client: demo.client, scanner: demo.scanner)
           .preferredColorScheme(start.isDark ? .dark : .light)
+          .environment(\.opensAtStart, start.opens)
+          .environment(\.avatarsHoldStill, start.isStill)
+          .task { await demo.pair(upTo: start.opens) }
           .overlay(alignment: .top) { if start.showsFacts { DemoFacts(demo) } }
       } else {
         Color.clear.task {
