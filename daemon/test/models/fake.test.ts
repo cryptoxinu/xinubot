@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { type TestContext, test } from 'node:test';
 import type { AdapterLoader } from '../../src/models/wire.ts';
 import type { CanonicalMessage, ModelEvent } from '../../src/models/types.ts';
 import { type Lab, dayPrice, errorOf, modelLab, refOf, textOf, user } from '../support/model-lab.ts';
 import { inProcess } from '../support/scripted-provider/in-process.ts';
 import { type Script, ScriptedProvider } from '../support/scripted-provider/script.ts';
+import { freePort, program } from '../support/program.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { says, settings } from '../support/two-providers.ts';
 
@@ -132,22 +131,7 @@ test('fake.binds_history: an edited history is refused with provider state and a
 });
 
 test('models.started: the real program starts the model layer without a key, a network or a wait', async (t) => {
-  const env = { ...process.env };
-  delete env['NODE_TEST_CONTEXT'];
-  const main = join(import.meta.dirname, '..', '..', 'src', 'main.ts');
-  const p = spawn(process.execPath, [main, '--data', tempRoot(t)], {
-    env,
-    stdio: ['ignore', 'ignore', 'pipe'],
-  });
-  t.after(() => p.kill('SIGKILL'));
-  const lines: string[] = [];
-  const ready = new Promise<void>((resolve, reject) => {
-    createInterface(p.stderr).on('line', (l) => {
-      lines.push(l);
-      if (l.includes('module.ready') && l.includes('"models"')) resolve();
-    });
-    p.once('close', () => reject(new Error(lines.join('\n'))));
-  });
-  await ready;
-  assert.ok(!lines.some((l) => l.includes('module.off')));
+  const p = program(t, tempRoot(t), await freePort());
+  assert.match(await p.says('"module":"models"'), /"module\.ready"/);
+  assert.ok(!p.lines.some((l) => l.includes('module.off')));
 });

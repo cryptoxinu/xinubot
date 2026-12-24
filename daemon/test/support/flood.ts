@@ -30,6 +30,11 @@ const kinds = [
 
 let sent = 0;
 const open = new Set<Socket>();
+// Told to end early, it says all the same how many it sent.
+process.once('SIGTERM', () => {
+  console.log(sent);
+  process.exit();
+});
 const end = performance.now() + seconds * 1000;
 for (let tick = 0; performance.now() < end || sent < seconds * 1000; tick++) {
   for (let i = 0; i < PER_TICK; i++) {

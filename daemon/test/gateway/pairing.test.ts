@@ -428,12 +428,11 @@ test('pairing.release_bundle: a release refuses software keys and holds no host 
   await Promise.all(
     (['release', 'development'] as const).map((kind) => buildBundles({ kind, outDir: join(outDir, kind) })),
   );
-  const marks = ['SelfConfirmingHost', 'development-identity.key', 'development-stand-ins'];
+  // No build holds one any more: Xinu Host alone gives the key, the answer of the owner and the secrets.
+  const marks = ['SelfConfirmingHost', 'development-identity.key', 'development-stand-ins', 'dev-secrets'];
   const bundle = (kind: string): string => readFileSync(join(outDir, kind, 'xinud.mjs'), 'utf8');
-  for (const mark of marks) {
-    assert.ok(bundle('development').includes(mark), mark);
-    assert.ok(!bundle('release').includes(mark), mark);
-  }
+  for (const kind of ['development', 'release'])
+    for (const mark of marks) assert.ok(!bundle(kind).includes(mark), `${kind}: ${mark}`);
 });
 
 test('ledger.pending: after a restore each device waits for its own ledger call', async (t) => {

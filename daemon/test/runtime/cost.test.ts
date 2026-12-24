@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import { bytesFor, systemTokens, toolTokens } from '../../src/prompt/estimate.ts';
+import { promptPart } from '../../src/prompt/parts.ts';
+import type { Prefix } from '../../src/prompt/types.ts';
+import { cacheShare } from '../../../evals/src/cache-share.ts';
+import day from '../scripts/day-chat.json' with { type: 'json' };
+import trace from '../scripts/ten-turns.json' with { type: 'json' };
+import { BACKGROUND, type LoopTest, MAIN, calls, loopLab, says } from '../support/loop-lab.ts';
+import type { ScriptEvent, Turn } from '../support/scripted-provider/script.ts';
+import { fakeTool, words } from '../support/tool-start.ts';
+
+const MINUTE = 60_000;
+/** The provider of these tests counts as the estimate does, so that the sizes of a trace are what is counted. */
+const COUNTS = { tokensPerByte: 1 / 3.5, cacheMinTokens: 1_024 };
+/** Names, ids and brackets around the words take a little of each size. */
+const AROUND = 25;
+const text = (tokens: number, mark = 'word'): string =>
+  `${mark} `.repeat(1_000 + tokens).slice(0, bytesFor(Math.max(1, tokens - AROUND)));
+
+interface Shape {
+  prefix: number;
+  volatile: number;
+  digest?: number;
+  requests: { adds: number; writes: number }[];
+}
+interface Row {
+  runId: string;
+  at: number;
+  input: number;
+  cachedRead: number;
+  cacheWrite: number;
+  output: number;
+  costMicro: number;
+  estimated: boolean;
+}
+
+const sizeOf = (p: Pick<Prefix, 'tools' | 'system'>): number => toolTokens(p.tools) + systemTokens(p.system);
+
+async function lab(t: TestContext, shape: Shape, more: ScriptEvent[] = []) {
+  let n = 0;
+  const sizes = shape.requests.slice(1).map((r) => r.adds);
+  const look = fakeTool('look', {
+    read: { does: () => words(text(sizes[n++ % sizes.length] ?? 0, `page${n}`)) },
+  });
+  let fill = 0;
+  const x = await loopLab(t, [], {
+    // Its marks decide what is cached, so that these figures also say whether ours lie in the right places.
+    wire_: 'anthropic',
+    models: [
+      { ...MAIN, ...COUNTS },
+      { ...BACKGROUND, ...COUNTS },
+    ],
+    tools: [look],
+    extend() {
+      promptPart('memory', () => Promise.resolve({ memory: text(fill, 'fact'), spaceIndex: '' }));
+      promptPart('volatile', () =>
+        Promise.resolve({ recall: text(shape.volatile - 30, 'recall'), openLoops: '', labels: NOTHING }),
+      );
+      promptPart('opening', () =>
+        Promise.resolve({
+          ...{ text: text(shape.digest ?? 1_500, 'digest'), labels: NOTHING },
+          throughTseq: Number.MAX_SAFE_INTEGER,
+        }),
+      );
+    },
+  });
+  x.policy.allow('look.read');
+  // The prefix is filled up to its size with memory.
+  const first = x.thread();
+  x.script.add(says('measured'));
+  await x.ask(first, 'measure');
+  fill = shape.prefix - sizeOf((await x.context(first)).session.prefix) + AROUND;
+
+  const turn = (): Turn[] =>
+    shape.requests.map(({ writes }, i) => {
+      if (i === shape.requests.length - 1) return says(text(writes, 'answer'), more);
+      const call = calls({ name: 'look', args: { op: 'read', text: text(writes, 'because') } });
+      return { events: [...more, ...call.events] };
+    });
+  let asked = 0;
+  const ask = async (thread: string): Promise<string> => {
+    x.script.add(...turn());
+    const run = await x.ask(thread, text(shape.requests[0]?.adds ?? 0, `ask${++asked}`));
+    assert.equal(x.run(run).state, 'succeeded', x.f.lines.slice(-8).join(''));
+    x.script.check();
+    return run;
+  };
+  /** So many turns, each within a minute of the last. */
+  const burst = async (thread: string, turns: number): Promise<string[]> => {
+    const runs: string[] = [];
+    for (let i = 0; i < turns; i++) {
+      if (i > 0) await x.clock.advance(40_000);
+      runs.push(await ask(thread));
+    }
+    return runs;
+  };
+  return { x, burst };
+}
+const NOTHING = { spaces: [], private: false, untrusted: false, privateSources: [] };
+
+const rows = (x: LoopTest, from: number): Row[] =>
+  x.store.readTx((r) =>
+    r
+      .prepare('SELECT * FROM usage WHERE created_at >= ? ORDER BY rowid')
+      .all([from])
+      .map((u) => ({
+        ...{ runId: String(u['run_id']), at: Number(u['created_at']), input: Number(u['input']) },
+        ...{ cachedRead: Number(u['cached_read']), cacheWrite: Number(u['cache_write']) },
+        ...{ output: Number(u['output']), costMicro: Number(u['cost_micro']) },
+        estimated: u['estimated'] === 1,
+      })),
+  );
+const dollars = (r: readonly Row[]): number => r.reduce((n, u) => n + u.costMicro, 0) / 1_000_000;
+
+async function play(t: TestContext, waits: Partial<Record<string, number>>) {
+  const { x, burst } = await lab(t, trace);
+  await x.clock.advance(10 * MINUTE);
+  const from = x.clock.now();
+  const thread = x.thread();
+  const runs: string[] = [];
+  for (let n = 1; n <= trace.turns; n++) {
+    runs.push(...(await burst(thread, 1)));
+    await x.clock.advance((waits[String(n)] ?? 40 / 60) * MINUTE);
+  }
+  const used = rows(x, from);
+  return { x, cost: dollars(used), byTurn: runs.map((id) => used.filter((u) => u.runId === id)), thread };
+}
+
+test('cost.gap_ratio, cache.share_on_fake: the ten-turn trace, warm and with gaps', async (t) => {
+  const warm = await play(t, trace.waits.warm);
+  const shares = warm.byTurn.map(cacheShare);
+  console.log(`cache share by turn: ${shares.map((s) => (s === 'unknown' ? s : s.toFixed(2))).join(' ')}`);
+  for (const s of shares.slice(2)) assert.ok(s !== 'unknown' && s >= 0.7, String(s));
+  assert.equal(warm.x.sessions(warm.thread).length, 1);
+
+  const gaps = await play(t, trace.waits.gaps);
+  const later = await play(t, trace.waits.later);
+  console.log(
+    `ten turns: warm $${warm.cost.toFixed(3)}, two waits of 20 minutes $${gaps.cost.toFixed(3)}`,
+    `(${(gaps.cost / warm.cost).toFixed(2)} times), two of 40 minutes $${later.cost.toFixed(3)}`,
+  );
+  assert.equal(gaps.x.sessions(gaps.thread).length, 1);
+  assert.equal(later.x.sessions(later.thread).length, 3);
+  assert.ok(warm.cost < 0.32, String(warm.cost));
+  assert.ok(gaps.cost <= 1.5 * warm.cost);
+  assert.ok(later.cost <= gaps.cost);
+});
+
+test('cache.share_on_fake: a provider that does not count is reported as unknown', async (t) => {
+  const { x, burst } = await lab(t, trace, [{ usage: 'omit' }]);
+  await x.clock.advance(MINUTE);
+  const from = x.clock.now();
+  await burst(x.thread(), 1);
+  assert.equal(cacheShare(rows(x, from)), 'unknown');
+  assert.equal(cacheShare([]), 'unknown');
+});
+
+test('cost.chat_share: the chat of the normal day', async (t) => {
+  const { x, burst } = await lab(t, day);
+  const threads = new Map<string, string>();
+  for (const { thread } of day.sessions) if (!threads.has(thread)) threads.set(thread, x.thread());
+  // The day before, so that every session of the day opens with a digest and two exchanges.
+  for (const id of threads.values()) await burst(id, 2);
+  const at = (time: string): number => {
+    const [h = 0, m = 0] = time.split(':').map(Number);
+    return (h * 60 + m) * MINUTE;
+  };
+  await x.clock.advance(7 * 60 * MINUTE);
+  const midnight = x.clock.now();
+  for (const { at: time, thread, bursts } of day.sessions) {
+    await x.clock.advance(Math.max(0, midnight + at(time) - x.clock.now()));
+    for (const [i, turns] of bursts.entries()) {
+      if (i > 0) await x.clock.advance(20 * MINUTE - 2 * 40_000);
+      await burst(threads.get(thread) ?? '', turns);
+    }
+  }
+  const used = rows(x, midnight);
+  const cost = dollars(used);
+  const share = cacheShare(used);
+  console.log(`the chat of a normal day: $${cost.toFixed(2)}, cache share ${String(share).slice(0, 4)}`);
+  assert.equal(new Set(used.map((u) => u.runId)).size, 40);
+  assert.equal(used.length, 120);
+  const sessions = [...threads.values()].flatMap((id) => x.sessions(id));
+  assert.equal(sessions.filter((s) => Number(s['started_at']) >= midnight).length, 10);
+  assert.ok(sessions.every((s) => s['reason'] !== 'compaction'));
+  assert.ok(cost <= 2, String(cost));
+});

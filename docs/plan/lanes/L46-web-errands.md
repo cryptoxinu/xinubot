@@ -14,11 +14,11 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 
 1. **A line's source may be an item of the vault.** `ErrandSource` gains `{ kind: 'vault'; item; field }`. The sheet
    shows the item's title and hint on that line and never the value; code fills it through `vault use` at the
-   item's place, under the owner's choice for the item. "Send forms" on "Always" does not cover a line whose item
+   item's place, under the owner's choice for the item. "Sending forms" on "Always" does not cover a line whose item
    is on "Ask me": that line asks on its own card, and a line whose item is on "Never" is the owner's to type.
-2. **One control.** The choice "Send forms" of rule 13 is stored by this lane and drawn with L81's `ChoiceControl`,
-   in the part "Send forms" of the vault's screen, with the line "Whether a bot may press the last button of a form
-   on a site."
+2. **One control.** The choice "Sending forms" of rule 13 is stored by this lane and drawn with L81's `ChoiceControl`,
+   in the last group of the vault's list, "Sending forms", whose one row asks "Can bots submit forms for you?" and
+   opens a screen with the same sentence and pills.
 3. A card's number and security code are never a line of an errand: a page that asks for them is L83's.
 
 ## Goal
@@ -172,7 +172,7 @@ While `browser` is off, `open` answers `tool_failed`.
 | 10 | **Consent, opt-ins and what the page had set.** A required terms box is a line with the link and, where code can read the terms, their digest. A box that is not required is cleared; one that cannot be cleared waits. A value the page had set is a line of source `default`, shown as such. Before each release code reads every enabled field of the page: one that holds a value and is no line stops the release. |
 | 11 | **Gaps: one card.** `ask` puts every gap and the sheet on one card. The bot may put a draft into a gap, marked as its draft; it becomes the owner's words when the owner signs. What the owner typed is kept as a draft answer for the next form. An empty optional field is no gap. |
 | 12 | **Limits before, not after.** Length, pattern, file kinds and sizes are checked at `plan`. A file that does not fit is a gap; the bot shrinks and converts nothing by itself. |
-| 13 | **One sheet, signed once.** It shows the instruction, where it is typed and who else runs on the page, each line with its source, the files, the consents, how many pages it may send on, the puzzle warning, its limit (0.50 dollars of model use, 24 hours), and one box: "Send the form when it is filled". The box is empty when an errand starts and only the owner's finger ticks it; "apply" in a message does not. The owner's signed choice "Send forms" ("Always", "Ask me", "Never"; for a site or a kind of form; "Ask me" at first) counts as that tick: "Always" shows the box ticked and never covers a line they have not seen or paired, a payment, or a run that somebody else started; "Never" leaves the press to them. The sheet offers a button that names the site, "Always at careers.example" (R-326). Ticked, the one signature covers the filling, the pages and the final press. The sheet also says, always: "What I type can reach the site at once, and a page I send on may be kept even if the form is never finished." After the signature the errand runs with no further card, also overnight, until something of rule 14 or L46b comes up. |
+| 13 | **One sheet, signed once.** It shows the instruction, where it is typed and who else runs on the page, each line with its source, the files, the consents, how many pages it may send on, the puzzle warning, its limit (0.50 dollars of model use, 24 hours), and one box: "Send the form when it is filled". The box is empty when an errand starts and only the owner's finger ticks it; "apply" in a message does not. The owner's signed choice "Sending forms" ("Always", "Ask me", "Never"; for a site or a kind of form; "Ask me" at first) counts as that tick: "Always" shows the box ticked and never covers a line they have not seen or paired, a payment, or a run that somebody else started; "Never" leaves the press to them. Under its button a line names what "Always" would cover, "Always at careers.example", and opens the step for it (R-326). Ticked, the one signature covers the filling, the pages and the final press. The sheet also says, always: "What I type can reach the site at once, and a page I send on may be kept even if the form is never finished." After the signature the errand runs with no further card, also overnight, until something of rule 14 or L46b comes up. |
 | 14 | **A page found later asks only for what is new, once.** New questions with no signed pairing, a held line, a consent, a new recipient, a file not named: all of one page on one card `more`, as a new record, `rev + 1`, with `changes[]`. The owner answers and signs once; nothing signed before is asked again, and the box is shown as the owner left it. `later` on the first sheet names what unseen pages may draw on without a card: answers through `known`, and files the owner named. |
 
 ### Filling and releases (L46a)
@@ -314,7 +314,7 @@ of days B and D.
 
 | Point | Default |
 |---|---|
-| The box "Send the form when it is filled" | Empty when an errand starts, ticked where the owner set "Send forms" to "Always" |
+| The box "Send the form when it is filled" | Empty when an errand starts, ticked where the owner set "Sending forms" to "Always" |
 | The sheet's limit | 0.50 dollars and 24 hours; the owner can lower both on the card |
 | Words of receipt, step words and final words | Lists in four languages in the repository, each with fixtures |
 | A site that keeps drafts | Its draft address is stored on the release and used only by `resume` |

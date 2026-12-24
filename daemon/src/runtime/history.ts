@@ -1,0 +1,272 @@
+import type { Labels } from '@xinu/proto';
+import type { CanonicalMessage, ContentBlock } from '../models/types.ts';
+import { blockTokens } from '../prompt/estimate.ts';
+import { NOTES } from '../prompt/volatile.ts';
+import { unionLabels } from '../store/tx.ts';
+import { NONE } from '../tools/labels.ts';
+import type { Called } from '../tools/types.ts';
+
+/**
+ * The conversation, in the one form in which it goes from the rows to every use: a request, a flush, the notes of a
+ * compaction, a digest, a new session. Each part says what it is and where it comes from, so nothing has to be guessed
+ * from its words, and no text can reach a model without its labels: a request takes entries and nothing else.
+ */
+export type PartKind =
+  /** Words of the owner. `strange` are the spans in them that another hand wrote. */
+  | 'owner'
+  /** The line that names a file of the owner's, and the picture behind it. */
+  | 'file'
+  /** What a program wrote about such a picture, in its place. */
+  | 'described'
+  /** What a run that nobody watches was asked to do. */
+  | 'task'
+  | 'result'
+  /** What a model said, called or thought. */
+  | 'bot'
+  /** The notes that a session begins with. */
+  | 'notes'
+  /** The time, what is recalled and what is open. */
+  | 'volatile'
+  /** The owner's rules for this job: never shortened, and never given to who writes the notes of a compaction. */
+  | 'rules'
+  /** News from code: a helper that has ended, a call that waited. */
+  | 'told'
+  /** What such a call has brought. */
+  | 'brought'
+  /** Work that the owner stopped, and its words when no model has read them. */
+  | 'stopped'
+  /** What code of ours answered the words before it, in the place of a model. */
+  | 'answered'
+  | 'nudge'
+  | 'go_on'
+  /** What code asks of a model in a turn aside. */
+  | 'order';
+
+/** A piece of a text, in UTF-16 units. */
+export interface Span {
+  start: number;
+  end: number;
+}
+
+/** Only `part` makes one. */
+declare const made: unique symbol;
+export interface Part {
+  readonly [made]: true;
+  readonly kind: PartKind;
+  readonly block: ContentBlock;
+  readonly labels: Labels;
+  readonly strange?: readonly Span[];
+}
+export interface Entry {
+  readonly role: CanonicalMessage['role'];
+  readonly parts: readonly Part[];
+  /** When it was added, and by which run. */
+  readonly at?: number;
+  readonly run?: string;
+  /** The owner has stopped that run. */
+  readonly stopped?: true;
+  /** A model has answered a request that held it. */
+  readonly seen?: true;
+  /** A provider keeps what it was sent up to here. */
+  readonly mark?: true;
+}
+
+/** Of something that does not say where it comes from. */
+export const UNKNOWN: Labels = { ...NONE, private: true, untrusted: true };
+
+export const part = (
+  kind: PartKind,
+  block: ContentBlock,
+  labels: Labels,
+  strange: readonly Span[] = [],
+): Part => ({ kind, block, labels, ...(strange.length === 0 ? {} : { strange }) }) as Part;
+export const textPart = (kind: PartKind, text: string, labels: Labels, strange?: readonly Span[]): Part =>
+  part(kind, { type: 'text', text }, labels, strange);
+/** A text of ours, marked as notes. */
+export const noted = (kind: PartKind, text: string, labels: Labels): Part =>
+  textPart(kind, `${NOTES}${text}`, labels);
+export const resultPart = (
+  callId: string,
+  { content, isError = false, labels = UNKNOWN }: Pick<Called, 'content' | 'isError' | 'labels'>,
+): Part => part('result', { type: 'tool_result', callId, content, isError }, labels);
+
+export const userEntry = (...parts: Part[]): Entry => ({ role: 'user', parts });
+
+export const labelsOf = (entries: readonly Entry[]): Labels => labelsOfParts(entries.flatMap((e) => e.parts));
+export function labelsOfParts(parts: readonly Part[]): Labels {
+  // Most parts share one of a few labels, and a long conversation has thousands.
+  const seen = new Map<string, Labels>();
+  for (const { labels } of parts) seen.set(JSON.stringify(labels), labels);
+  return [...seen.values()].reduce(unionLabels, NONE);
+}
+
+/** Who wrote a text. `code`: Xinu Bot itself, in a text that says so. */
+export type Hand = 'owner' | 'pasted' | 'attached' | 'described' | 'task' | 'brought' | 'bot' | 'code';
+const HANDS: Readonly<Partial<Record<PartKind, Hand>>> = {
+  ...{
+    owner: 'owner',
+    file: 'attached',
+    described: 'described',
+    task: 'task',
+    brought: 'brought',
+    bot: 'bot',
+  },
+};
+/** How a text begins that tells who wrote what follows. */
+export const WROTE: Readonly<Record<Exclude<Hand, 'bot' | 'code'>, string>> = {
+  owner: 'the owner wrote',
+  pasted: 'the owner pasted words of somebody else',
+  attached: 'the owner attached',
+  described: 'a program described what the owner had attached',
+  task: 'was asked by a program',
+  brought: 'a call brought',
+};
+/**
+ * Whose words stand in these parts, in their order. A digest, a log or a note takes the words from here and nowhere
+ * else, so that none of them can give the words of another hand to the owner.
+ */
+export const saidIn = (parts: readonly Part[]): { by: Hand; text: string }[] =>
+  parts
+    .flatMap((p): { by: Hand; text: string }[] => {
+      if (!isText(p.block)) return [];
+      const { own, strange } = hands(p);
+      return [
+        { by: HANDS[p.kind] ?? 'code', text: own },
+        { by: 'pasted', text: strange },
+      ];
+    })
+    .filter(({ text }) => text.trim() !== '');
+
+const END = '[end of these words]';
+/** The words of another hand among those of the owner. They cannot say themselves that they are over. */
+export const framed = (by: keyof typeof WROTE, text: string): string =>
+  `[${WROTE[by]}:]\n${text.replaceAll(END, '(end of these words)')}\n${END}`;
+
+/**
+ * A part as a model reads it: what stands on the owner's side and is not from them says so. `cut` shortens a text before
+ * it gets its frame, as one that is cut afterwards could lose the line that says whose it is.
+ */
+export function inWords(p: Part, cut: (s: string, by: 'own' | 'strange') => string = (s) => s): ContentBlock {
+  const { block, kind, strange = [] } = p;
+  if (!isText(block)) return block;
+  if (kind === 'described' || kind === 'task' || kind === 'brought')
+    return { ...block, text: framed(kind, cut(block.text, 'strange')) };
+  if (strange.length === 0) return { ...block, text: cut(block.text, 'own') };
+  let text = '';
+  let at = 0;
+  const line = (s: string): string => (s === '' || s.endsWith('\n') ? s : `${s}\n`);
+  for (const { start, end } of strange) {
+    const own = cut(block.text.slice(at, start), 'own');
+    text = `${line(text + own)}${framed('pasted', cut(block.text.slice(start, end), 'strange'))}\n`;
+    at = end;
+  }
+  return { ...block, text: `${text}${cut(block.text.slice(at), 'own')}`.trimEnd() };
+}
+
+/** The messages of a request. The one place where parts turn into what a provider gets. */
+export const forModel = (entries: readonly Entry[]): CanonicalMessage[] =>
+  entries.map(({ role, parts, mark }) => ({
+    ...{ role, content: parts.map((p) => inWords(p)) },
+    ...(mark === true ? { cacheMark: true } : {}),
+  }));
+
+export const tokensOf = (entries: readonly Entry[], ...but: PartKind[]): number =>
+  entries.reduce(
+    (n, e) => n + e.parts.reduce((k, p) => k + (but.includes(p.kind) ? 0 : blockTokens(inWords(p))), 0),
+    0,
+  );
+
+type Text = Extract<ContentBlock, { type: 'text' }>;
+export const isText = (b: ContentBlock): b is Text => b.type === 'text';
+export const plainText = (content: readonly ContentBlock[]): string =>
+  content.flatMap((b) => (isText(b) ? [b.text] : [])).join('\n');
+/** A text of the owner without what another hand wrote in it, and that alone. */
+export function hands(p: Part): { own: string; strange: string } {
+  if (!isText(p.block)) return { own: '', strange: '' };
+  const { text } = p.block;
+  const own: string[] = [];
+  const strange: string[] = [];
+  let at = 0;
+  for (const { start, end } of p.strange ?? []) {
+    own.push(text.slice(at, start));
+    strange.push(text.slice(start, end));
+    at = end;
+  }
+  own.push(text.slice(at));
+  return {
+    own: own
+      .map((s) => s.trim())
+      .filter((s) => s !== '')
+      .join(' […] '),
+    strange: strange.join('\n'),
+  };
+}
+
+type ToolCallBlock = Extract<ContentBlock, { type: 'tool_call' }>;
+export const callsOf = (e: Entry | null | undefined): ToolCallBlock[] =>
+  e?.parts.flatMap((p) => (p.block.type === 'tool_call' ? [p.block] : [])) ?? [];
+
+export const has = (e: Entry, ...kinds: PartKind[]): boolean => e.parts.some((p) => kinds.includes(p.kind));
+const OWNERS: ReadonlySet<PartKind> = new Set(['owner', 'file', 'described']);
+/** What the owner sent: their words, a file, or what stands in the place of its picture. */
+export const isOwners = (p: Part): boolean => OWNERS.has(p.kind);
+export const fromOwner = (e: Entry): boolean => e.parts.some(isOwners);
+/** An entry with which a run began, or in which the owner spoke. */
+export const beginsRun = (e: Entry): boolean =>
+  e.role === 'user' && !has(e, 'result') && (fromOwner(e) || has(e, 'task', 'volatile'));
+
+/** Kinds that a request too long for every model does not leave behind. What a call came to is no part of a message. */
+const REFUSED: ReadonlySet<PartKind> = new Set([
+  ...(['owner', 'file', 'described', 'answered', 'task', 'volatile', 'rules', 'nudge', 'go_on'] as const),
+]);
+/**
+ * The conversation without what a run had read when it ended with `context_too_long`: whatever stands behind its last
+ * answer, for no model has taken it, and the next request would be refused for it again.
+ */
+export function withoutRefused(entries: readonly Entry[], refused: ReadonlySet<string>): Entry[] {
+  if (refused.size === 0) return [...entries];
+  const answered = new Map(
+    entries.flatMap((e, i) => (e.role === 'assistant' ? [[e.run ?? '', i] as const] : [])),
+  );
+  return entries.flatMap((e, i) => {
+    const run = e.run ?? '';
+    if (!refused.has(run) || e.role !== 'user' || i < (answered.get(run) ?? -1)) return [e];
+    const parts = e.parts.filter((p) => !REFUSED.has(p.kind));
+    return parts.length === 0 ? [] : [{ ...e, parts }];
+  });
+}
+
+const isState = (p: Part): boolean => p.block.type === 'provider_state';
+export const hasState = (e: Entry): boolean => e.parts.some(isState);
+export const withoutState = (e: Entry): Entry =>
+  hasState(e) ? { ...e, parts: e.parts.filter((p) => !isState(p)) } : e;
+
+/** Puts more of the user's side behind what is there: results and new words go out in one message. */
+export function joined(entries: readonly Entry[], parts: readonly Part[]): Entry[] {
+  if (parts.length === 0) return [...entries];
+  const last = entries.at(-1);
+  if (last?.role !== 'user') return [...entries, userEntry(...parts)];
+  return [...entries.slice(0, -1), { ...last, parts: [...last.parts, ...parts] }];
+}
+
+/** The input of a step with its volatile texts, which come after any results and before the owner's words. */
+export function withVolatile(input: readonly Entry[], volatile: readonly Part[]): Entry[] {
+  if (volatile.length === 0) return [...input];
+  const [first, ...rest] = input;
+  if (first === undefined) return [userEntry(...volatile)];
+  const at = first.parts.findLastIndex((p) => p.kind === 'result') + 1;
+  return [{ ...first, parts: [...first.parts.slice(0, at), ...volatile, ...first.parts.slice(at)] }, ...rest];
+}
+const without = (e: Entry, ...kinds: PartKind[]): Entry =>
+  has(e, ...kinds) ? { ...e, parts: e.parts.filter((p) => !kinds.includes(p.kind)) } : e;
+export const withoutVolatile = (e: Entry): Entry => without(e, 'volatile', 'rules');
+/** As who shortens a conversation gets it: the rules for a job are held by code and by nobody's notes (R-376). */
+export const withoutRules = (e: Entry): Entry => without(e, 'rules');
+
+/** The entries without what holds for one request alone, as they are stored. */
+export const bare = ({ role, parts, at, run, stopped }: Entry): Entry => ({
+  ...{ role, parts },
+  ...(at === undefined ? {} : { at }),
+  ...(run === undefined ? {} : { run }),
+  ...(stopped === undefined ? {} : { stopped }),
+});
