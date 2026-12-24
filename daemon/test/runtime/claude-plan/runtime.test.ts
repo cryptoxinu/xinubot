@@ -5,7 +5,7 @@
  * a live session is reused within a run; admission, init checks, the plan limit and redaction hold.
  */
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -584,6 +584,18 @@ test('a new message whose space forbids this provider is refused before any prom
   const { events } = await turn(m, { input });
   assert.equal(done(events).error?.code, 'provider_not_allowed');
   assert.equal(m.transport.sessions[0]?.pushed.length ?? 0, 0, 'no prompt reached the child');
+});
+
+// LN-10/LN-16: the child's work folder is made when a session opens and removed when the runtime stops — the normal
+// end of a run is `stop()` (the worker's `finally`), so leaving the cleanup only on a mid-run close leaks scratch on
+// disk after every finished turn. Skip the stop-cleanup and the folder lingers (RED).
+test('the child work folder is made on open and removed when the runtime stops (LN-10/LN-16)', async () => {
+  const m = makeRuntime({ onTurn: () => [say('ok'), resultOk()] });
+  const workDir = join(TMP_BASE, 'work', 'th-1');
+  await turn(m);
+  assert.ok(existsSync(workDir), 'the work folder was made for the child');
+  await m.rt.stop();
+  assert.ok(!existsSync(workDir), 'the work folder is gone once the runtime stops');
 });
 
 // -- A tool wait ends the turn and the run waits for the owner (rule 9)

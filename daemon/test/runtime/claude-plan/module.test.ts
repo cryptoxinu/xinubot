@@ -107,6 +107,8 @@ test('a key that would bill a key is stripped from the child environment (R-147)
       baseEnv: { PATH: '/usr/bin', HOME: '/home/x', ANTHROPIC_API_KEY: 'sk-should-be-dropped' },
       billing: () => ({ planOnly: true, overageEnabled: false }),
       dataDir: TMP_BASE,
+      // Keep the child's work folder inside the managed temp root, not the default system-temp `xinu-*` (hygiene).
+      workDir: (thread: string) => join(TMP_BASE, 'work', thread),
     }),
     host,
   );

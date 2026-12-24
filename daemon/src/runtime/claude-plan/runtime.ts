@@ -249,6 +249,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#queue.finish();
     await session?.close().catch(() => undefined);
     await this.#reader?.catch(() => undefined);
+    this.#reader = null;
+    // The normal end of a run comes through here (the worker's `finally`), so the child's working folder must be
+    // removed here too, not only on a mid-run close — otherwise every finished turn leaves its scratch on disk
+    // (LN-10, LN-16). Best-effort: a failure to remove must not break the stop.
+    if (this.#plan !== null) await rm(this.#plan.workDir, { recursive: true, force: true }).catch(() => undefined);
   }
 
   async *send(input: TurnInput): AsyncGenerator<RuntimeEvent> {
