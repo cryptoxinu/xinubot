@@ -4,11 +4,15 @@ The exact screen spec a Swift builder follows to build the Models screen on the 
 navigation framework of L09a/L35a. It shows and edits what L40 owns; it reads the model layer through L40's routes and
 never holds a key or a login token. No em or en dashes anywhere in this file (plan prose rule).
 
-> **State (round-A audit, L40-A9/A11).** This is a **specification of the intended screen, not a built surface.** The
-> routes, protocol fixtures (the `model_picker` card kind and the per-action schemas), the durable selection store and
-> the module that would back these sections do not exist yet; they are built and verified in Part 2, after L04/L05/L06/
-> L11 are merged, against real callers. Where a field or action below has no backing route today it is marked **(Part
-> 2)**. Nothing here is proven by a running screen.
+> **State (round-A audit, L40-A9/A11; Part 2 landed).** This is a **specification of the intended screen, not a built
+> surface.** The backing now exists daemon-side: the `model_picker` card kind and the per-action schemas are in the proto
+> contract (`cards.json`, `routes.json`), the durable selection store is migration 0009 (`model_choices`), and the
+> `model-control` module mounts the Models routes (`GET`/`POST /models/choice`, `/models/everyone/preview|apply|undo`,
+> `GET /models/usage`) and installs the resolver order. The routes, resolver, switching order, store, card and module are
+> covered by daemon tests (`test/model-control/*`, `test/runtime/resolve-models.test.ts`). What is **still (Part 2-plus)**
+> is the live wiring that needs L04/L05/L06/L11: real profiles/usage behind `/models/usage`, a bot actually re-resolving
+> its chain end to end, and the Swift screen itself. Where a field or action below has no live caller today it is marked
+> **(Part 2)**. Nothing here is proven by a running screen.
 
 ## Where it lives
 
