@@ -147,7 +147,7 @@ The same card and lines come without this screen, from the daemon.
 
 | Card | Shows | Answers |
 |---|---|---|
-| `model_picker` without `change` | `title`, `current`, `options` as rows | a tap: `{action: "set", ref}`; "for everyone": `{action: "change_for_everyone", ref}`, and the card then shows the change |
+| `model_picker` without `change` | `title`, `current`, `options` as rows; the one that is `wish` is marked as chosen, and still waits for the tap | a tap: `{action: "set", ref}`; "for everyone": `{action: "change_for_everyone", ref}`, and the card then shows the change |
 | `model_picker` with `change` | `title` and `change.lines` | "Yes": `{action: "change_for_everyone"}`. Saying "yes" or "no" does the same |
 | `notice` `model_changed` | what holds from now on | "Undo", or saying "undo" |
 | `notice` `model_stand_in` | who answers, why, and when the chosen one is back | opens this screen on the talk |

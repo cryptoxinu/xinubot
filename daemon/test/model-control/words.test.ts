@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Said, matches, names, read } from '../../src/model-control/words.ts';
+import { type Said, isAboutModels, matches, names, read, readWish } from '../../src/model-control/words.ts';
 
 const change = (o: Partial<Extract<Said, { kind: 'change' }>> = {}): Said => ({
   ...{ kind: 'change', scope: 'thread', role: 'talk', target: 'other', by: 'word', isCommand: false },
@@ -81,4 +81,27 @@ test('words: a name fits when each part of it is a part of the model', () => {
   assert.equal(matches('some large 5.6', 'some-large-5-6'), 'whole');
   assert.equal(matches('larg', 'some-large-5-6'), null);
   assert.equal(matches('', 'some-large-5-6'), null);
+});
+
+test('words: what a bot passes on is about a model for sure, however it is put', () => {
+  const table: [string, Said | null][] = [
+    [
+      'switch to large for everyone',
+      change({ scope: 'everyone', target: { name: 'large' }, isCommand: true }),
+    ],
+    ['large 5 for this bot', change({ scope: 'bot', target: { name: 'large 5' }, isCommand: true })],
+    ['Switch to the other one', change({ isCommand: true })],
+    ['use the other model\nfor writing', change({ role: 'write_out', isCommand: true })],
+    ['change the model in this space', change({ scope: 'space', target: 'any', isCommand: true })],
+    ['', null],
+  ];
+  for (const [wish, said] of table) assert.deepEqual(readWish(wish), said, wish);
+});
+
+test('words: a text is about models when it says so or has a word of the name of one', () => {
+  const ALL = ['vendor-opus-5-6', 'quick-gemini-6', 'large'];
+  for (const text of ['Which model?', 'Two MODELS, then.', 'Shall Opus do it?', 'opus-5-6 or not?'])
+    assert.equal(isAboutModels(text, ALL), true, text);
+  for (const text of ['Anything else?', 'A quick or a large one?', 'At 5 or at 6?', ''])
+    assert.equal(isAboutModels(text, ALL), false, text);
 });

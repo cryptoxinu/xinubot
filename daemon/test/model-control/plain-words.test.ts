@@ -68,7 +68,7 @@ test('plain_words: a model named by a word of its name is changed, and by a numb
   ]);
 });
 
-test('plain_words: while a question of the bot is open only the command changes the model', async (t) => {
+test('plain_words: while a question of the bot is open the command changes the model, and a name alone does not', async (t) => {
   const d = await started(t, [
     'Which one shall the report be about?',
     'I see. It is at https://a.test/?q=1.',
@@ -89,8 +89,48 @@ test('plain_words: while a question of the bot is open only the command changes 
   d.script.check();
 });
 
+test('plain_words: a sentence with the word model is taken while something else is asked', async (t) => {
+  const d = await started(t, ['Done. Anything else?', 'Booked.']);
+  const id = await d.thread();
+  await d.ask(id, 'Book a table');
+  await d.ask(id, 'Use the Opus model for everyone');
+  const [card] = cards(d, 'model_picker', id);
+  assert.equal(card?.body['title'], 'Use some-opus-5-6 for everyone?');
+  assert.deepEqual(d.rows('SELECT 1 FROM model_choices'), [], 'it is only shown');
+  await d.ask(id, 'Change the model to Gemini');
+  assert.deepEqual(lines(d, id), ['This talk uses quick-gemini-6 from now on.']);
+  await d.ask(id, 'Undo the model change');
+  assert.match(lines(d, id).at(-1) ?? '', /^Taken back\./);
+  await d.ask(id, 'Change to 5');
+  assert.equal(lines(d, id).length, 2, 'without the word it is the answer');
+  d.script.check();
+});
+
+test('plain_words: when the question is about a model itself, the sentence is its answer', async (t) => {
+  const asked = [
+    'Which model shall the comparison begin with?',
+    'Shall Opus write the poem, or Gemini?',
+    'Shall I undo the change of the model in the drawing?',
+  ];
+  const d = await started(
+    t,
+    asked.flatMap((question) => [question, 'Done.']),
+  );
+  for (const words of ['Use the Opus model', 'Use the Gemini model', 'Undo the model change']) {
+    const id = await d.thread();
+    // So that there is something to take back.
+    if (words.startsWith('Undo')) for (const name of ['opus', 'main']) await d.ask(id, `/model ${name}`);
+    const before = lines(d, id);
+    await d.ask(id, 'Go on');
+    await d.ask(id, words);
+    assert.deepEqual(lines(d, id), before, words);
+    assert.deepEqual(cards(d, 'model_picker', id), [], words);
+  }
+  d.script.check();
+});
+
 test('plain_words: a question on a card is open until it is answered', async (t) => {
-  const d = await started(t, ['Done.']);
+  const d = await started(t, ['Done.', 'Fine.']);
   const id = await d.thread();
   const cardId = d.store.tx((tx) =>
     tx.putCard({
@@ -101,8 +141,18 @@ test('plain_words: a question on a card is open until it is answered', async (t)
   );
   await d.ask(id, 'Switch to Gemini');
   nothingWasSet(d, id);
+  await d.ask(id, 'Use the Opus model');
+  assert.deepEqual(lines(d, id), ['This talk uses some-opus-5-6 from now on.']);
+  await d.ask(id, '/model main');
+  d.store.tx((tx) =>
+    tx.updateCard(cardId, {
+      body: { prompt: 'What now?', options: ['A new model', 'Nothing'], allowFreeText: true },
+    }),
+  );
+  await d.ask(id, 'Use the Gemini model');
+  assert.equal(lines(d, id).length, 2, 'the card speaks of a model');
   d.store.tx((tx) => tx.updateCard(cardId, { state: 'resolved', resolvedBy: null }));
   await d.ask(id, 'Switch to Gemini');
-  assert.deepEqual(lines(d, id), ['This talk uses quick-gemini-6 from now on.']);
+  assert.equal(lines(d, id).at(-1), 'This talk uses quick-gemini-6 from now on.');
   d.script.check();
 });

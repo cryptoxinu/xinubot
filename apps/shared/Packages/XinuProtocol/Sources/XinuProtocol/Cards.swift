@@ -924,15 +924,17 @@ public struct ModelPickerCard: Codable, Sendable, Equatable {
   public var current: String
   public var options: [PickerOption]
   public var actions: [ModelPickerAction]
+  public var wish: ModelRef?
   public var change: ModelPickerChange?
 
-  public init(role: Role, scope: Scope, title: String, current: String, options: [PickerOption], actions: [ModelPickerAction], change: ModelPickerChange? = nil) {
+  public init(role: Role, scope: Scope, title: String, current: String, options: [PickerOption], actions: [ModelPickerAction], wish: ModelRef? = nil, change: ModelPickerChange? = nil) {
     self.role = role
     self.scope = scope
     self.title = title
     self.current = current
     self.options = options
     self.actions = actions
+    self.wish = wish
     self.change = change
   }
 
