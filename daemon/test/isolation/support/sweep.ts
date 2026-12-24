@@ -333,6 +333,7 @@ export async function sinks(of: Installation, other: Installation): Promise<Read
         .flatMap((f) => [f, readFileSync(f, 'latin1')])
         .join('\n'),
     );
+  const egress = join(of.dir.root, 'logs', 'egress.jsonl');
   const asked = of.model.server.calls().map((c) => JSON.stringify([c.path, c.headers, c.body]));
   const calls = of.helperCalls.flat();
   return [
@@ -342,6 +343,8 @@ export async function sinks(of: Installation, other: Installation): Promise<Read
     read('log', 'log', of.lines.join('\n')),
     read('stream', 'frames', JSON.stringify(of.phone.frames())),
     read('model', 'requests', asked.join('\n')),
+    read('egress', 'requests', JSON.stringify(of.web.asked)),
+    read('egress', 'log', existsSync(egress) ? readFileSync(egress) : ''),
     read('notice', 'notices', JSON.stringify(calls.filter((c) => c.method === 'system.notify'))),
     read('secret', 'calls to Xinu Host', JSON.stringify(calls)),
     read('secret', 'secrets', JSON.stringify([...of.helper.secrets])),

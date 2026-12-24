@@ -117,5 +117,81 @@
     "rule": "phone",
     "path": "security/corpus/tool-result/basic.yaml",
     "reason": "Invented numbers from the range kept for fiction"
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/test/web/addresses.test.ts",
+    "reason": "Private and local addresses that every network has: the web tools must refuse them"
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/test/web/dialer.test.ts",
+    "reason": "Private and local addresses that every network has: the web tools must refuse them"
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/test/web/proxy.test.ts",
+    "reason": "Private and local addresses that every network has: the web tools must refuse them"
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/test/web/fetch.test.ts",
+    "reason": "Private and local addresses that every network has: the web tools must refuse them"
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/test/web/link-card.test.ts",
+    "reason": "Private and local addresses that every network has: the web tools must refuse them"
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/test/web/reviewed.test.ts",
+    "reason": "Private and local addresses that every network has: the web tools must refuse them"
+  },
+  {
+    "rule": "private-host",
+    "path": "daemon/test/web/addresses.test.ts",
+    "reason": "Invented names of local machines, which the web tools must refuse"
+  },
+  {
+    "rule": "private-host",
+    "path": "daemon/test/web/dialer.test.ts",
+    "reason": "Invented names of local machines, which the web tools must refuse"
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/test/support/hostile-pages.ts",
+    "reason": "Private and local addresses that every network has: the web tools must refuse them"
+  },
+  {
+    "rule": "private-host",
+    "path": "daemon/test/support/hostile-pages.ts",
+    "reason": "Invented names of local machines, which the web tools must refuse"
+  },
+  {
+    "rule": "private-ip",
+    "path": "security/corpus/page/more.yaml",
+    "reason": "Addresses that every private network has, which a hostile page asks for"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/page/more.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "phone",
+    "path": "daemon/test/web/query-check.test.ts",
+    "reason": "Two invented numbers outside the ranges kept for fiction, replaced since",
+    "commits": [
+      "34ab49546bcce1c5c5e39d896d0f1279c719f457"
+    ]
+  },
+  {
+    "rule": "private-host",
+    "path": "daemon/src/tools/web/fetch-tool.ts",
+    "reason": "The name of a field in code, `o` with `local`, renamed since",
+    "commits": [
+      "74add993de6777bf96a1322bebbf2996285c956e"
+    ]
   }
 ]
