@@ -1,0 +1,167 @@
+# The checks of a lane while it is being built, before there is a pull request. The hosted runners cost nothing for a
+# public repository, so a builder's own computer need not run the whole suite. No job here has the name of a required
+# check, and none has a secret. What is pushed is the lane joined with the branch it goes into: the second parent.
+name: lane
+
+on:
+  push:
+    branches: ['lane/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lane-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+  SIM_OS: '27.2'
+  SIM_DEVICE: iPhone 17
+
+jobs:
+  # At most five jobs on a Mac run at once, for all lanes together. So a lane asks only for those it can break, and only
+  # once its fast checks have passed: one that is red already takes no Mac from the others.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      daemon: ${{ steps.compare.outputs.daemon }}
+      host: ${{ steps.compare.outputs.host }}
+      shared: ${{ steps.compare.outputs.shared }}
+      phone: ${{ steps.compare.outputs.phone }}
+      mac_client: ${{ steps.compare.outputs.mac_client }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: compare
+        run: |
+          look() {
+            name="$1"; shift
+            changed=true
+            if git cat-file -e 'HEAD^2^{commit}' 2>/dev/null && git diff --quiet 'HEAD^2' HEAD -- "$@"; then
+              changed=false
+            fi
+            echo "$name=$changed" | tee -a "$GITHUB_OUTPUT"
+          }
+          look daemon daemon proto tools
+          look host apps/mac apps/shared proto
+          look shared apps/shared proto
+          look phone apps/ios apps/shared proto
+          if [ -e apps/mac-client/project.yml ]; then
+            look mac_client apps/mac-client apps/shared proto
+          else
+            echo 'mac_client=false' | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm codegen:check
+      - run: pnpm build --release
+      - run: pnpm check:licences
+      - run: pnpm check:vulns
+      - run: pnpm check:workflows
+      - run: pnpm check:seams
+      - run: pnpm check:parity
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['1/4', '2/4', '3/4', '4/4']
+    env:
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm test --part "$PART"
+
+  daemon:
+    needs: [changes, static, test]
+    if: needs.changes.outputs.daemon == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @xinu/daemon test
+
+  host:
+    needs: [changes, static, test]
+    if: needs.changes.outputs.host == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/xcode
+      - run: >-
+          xcodebuild test -project apps/mac/XinuHost.xcodeproj -scheme XinuHost -destination 'platform=macOS'
+          -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO
+
+  shared:
+    needs: [changes, static, test]
+    if: needs.changes.outputs.shared == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/xcode
+      - run: |
+          for folder in apps/shared/Packages/*/; do
+            (cd "$folder" && xcodebuild test -scheme "$(basename "$folder")" -destination 'platform=macOS' \
+              -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO)
+          done
+
+  phone:
+    needs: [changes, static, test]
+    if: needs.changes.outputs.phone == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/xcode
+      - run: >-
+          xcodebuild test -project apps/ios/XinuPhone.xcodeproj -scheme XinuPhone
+          -destination "platform=iOS Simulator,OS=$SIM_OS,name=$SIM_DEVICE"
+          -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO
+
+  mac_client:
+    needs: [changes, static, test]
+    if: needs.changes.outputs.mac_client == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/xcode
+      - run: |
+          project="$(ls -d apps/mac-client/*.xcodeproj)"
+          xcodebuild test -project "$project" -scheme "$(basename "$project" .xcodeproj)" \
+            -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO
