@@ -84,6 +84,11 @@ Trial data only. No real account is connected.
 | L70a | Hosted installation: the host side | todo | | | | | | | | Never before a ready lane of the owner's own phase (R-251). Invented data and a fake model |
 | L70b | Hosted installation: join, recover and leave | todo | | | | | | | | Runs S30 on invented data. Real data waits for R-256 |
 | L71 | The isolation suite | todo | | | | | | | | The harness comes before L70a; cases land with each slice; the host rows run before any hosted person's real data |
+| E15 | The vault's keys and its reader | todo | | | | | | n/a | | Must be `done` before L80a. Needs the owner for about 40 minutes with the host and an iPhone. Made-up values only |
+| L80a | The vault: the item, the envelope, intake by code, the chip | todo | | | | | | | | Must pass its audit before the first real account. The sets and the trial recogniser are in `evals/vault-intake/` |
+| L80b | The vault: the reader and the late catch | todo | | | | | | | | Its gate is a set the auditor writes and the builder never sees |
+| L81a | The vault: keys, list, item, showing, the choice | todo | | | | | | | | Must pass its audit before the first real account; R-275's rehearsal runs here with one made-up item |
+| L81b | The vault: backup, restore, a lost device | todo | | | | | | | | Adds one item to L34's drill |
 
 ## Phase 3: channels and schedule
 
@@ -135,6 +140,9 @@ E16 must be `done` before L54, and E12 before L52a. L54 and L17 are built and ga
 | L43a | Money: views | todo | | | | | | | | A provider spike first |
 | L46a | Web errands: a prepared form | todo | | | | | | | | Needs L42c |
 | L46b | Web errands: long forms | todo | | | | | | | | Days B and D of 06, section 4.16, pass here |
+| L82a | The vault: the release, the card, a page, the log | todo | | | | | | | | Built against L18a as amended; ST-207 runs on a signed build |
+| L82b | The vault: a service, a command, a person, a file; scrubbing | todo | | | | | | | | |
+| L83 | Paying with a card | todo | | | | | | | | Replaces L43c. One real purchase with the owner at its gate |
 
 ## Phase 5: phone polish and extension
 
@@ -151,6 +159,8 @@ Ends with the milestone "Extended".
 | L28b | Plug-ins | todo | | | | | | | | Executable parts stay off until L31 turns them on |
 | L25c | Phone app, full: optional surfaces | todo | | | | | | | | Built only if the owner asks; otherwise `dropped` |
 | L51b | Documents: Word templates, decks, forms, the returned signed file | todo | | | | | |  | |  |
+| L84a | The vault: camera, pictures and files, share sheet, import | todo | | | | | | | | |
+| L84b | The vault: "Keep" for a received secret, a bot that may read, dates | todo | | | | | | | | |
 | L43b | Money: orders | todo | | | | | | | | A provider spike, a second audit of the brief and the owner's go come first |
 
 ## Phase 6: reach
@@ -164,7 +174,7 @@ failed without it, and becomes `dropped` at the phase gate if none was named.
 | L29 | Desktop control | todo | | | | | | | | |
 | L30 | Nodes | todo | | | | | | | | |
 | L33 | Hardening and release | todo | | | | | | | | Needs every lane that is not `dropped` or waiting on demand |
-| L43c | Money: purchases | todo | | | | | | | | Audit and the owner's go first |
+| L43c | Money: purchases | dropped | | | | | | | | Replaced by L83 (R-325, CHANGES 174) |
 | L70c | Hosted installation: the release lane's part | todo | | | | | | | | After L33 |
 | L31 | The agent's own computer | todo | | | | | | | | On demand: opened when a real task has failed without it. Turns on L28b's executable parts. The macOS guest tier also waits for the licence question |
 | E2 | Runtime lane | todo | | | | | | n/a | | On demand, with L32 |
