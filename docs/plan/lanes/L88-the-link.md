@@ -181,3 +181,35 @@ relays.
 | The free relay at set-up | The one of the maker's list that answers first |
 | The library asks the home router for a way to its port | Left on: the package has no switch for it. If a later version has one, off when a direct way exists without it |
 | The memory of `xinu-link` | At most 60 MB while files pass, 15 MB when idle |
+
+## L88a, second part: what waits for the library
+
+The first part (2026-12-24) built everything around the library behind `LinkCarrier` (`XinuLink/Sources/LinkCore`) and
+proved it with a carrier in memory and one on a port of the same Mac. From 2026-12-28 on:
+
+1. **One file is written anew:** `XinuLink/Sources/LinkReal/RealCarrier.swift`, with the package pinned by digest in
+   `XinuLink/Package.swift`. `isBuilt` becomes true and `freeRelays` gets the maker's list. With that Xinu Host starts
+   `xinu-link`, gives the daemon no port, and puts the link into the code. `spikes/E22/link/Sources/XinuLink/Iroh.swift`
+   has the calls. What the file must do beyond them:
+   - ALPN `xinu/1`; the key that was dialled is the key that answers, or the connection is dropped.
+   - `LinkClose.notListed(word:)` travels as the reason of the close, and `StreamEnd` as the code of a stream.
+   - A relay that answers without the host is `LinkError.away`, no answer is `noAnswer`. The library says the first only
+     after 30 seconds, so `isOnRelay` and the time of one way (5 s) must decide it.
+   - A fresh endpoint after a loss, for the library waits up to 16 seconds between its own attempts. A dial does not end
+     when its task is cancelled; `limited` lets go of it.
+   - Its log goes nowhere, or only into the count of `xinu-link` (rule 12).
+2. **Entries:** `dependencies.md`, both build workflows, `check:vulns`, the privacy manifest for the library, and the
+   answer to the export question (R-359.3), which `apps/ios/project.yml` still gives as "no".
+
+| To be measured or shown | Where |
+|---|---|
+| ST-230, `link.nothing_readable`, with both controls | a relay on loopback |
+| ST-232: strangers cost a listed device at most 20 ms | the real handshake |
+| `link.files`, `link.killed`, `link.logs`, a crash report included, with the real carrier | this Mac |
+| What the sandbox must allow for names, routes, certificates and the change of a network, and no more | this Mac |
+| Memory of `xinu-link`: 15 MB idle, 60 MB with files | this Mac |
+| Pair, chat, approve, a 25 MB file on mobile data; first frame within 2 s in front and 5 s cold | a real phone and the host |
+| 200 cuts as in E7, with none lost or doubled | the same |
+| A network with a sign-in page: that the system reports it (`NWPath.requiresConnection` is an assumption) | the same |
+| The question about the local network, on the phone and for `xinu-link` on the host | the same |
+| Two real networks, and the figures that E22 left "to be measured on the host" | the same |
