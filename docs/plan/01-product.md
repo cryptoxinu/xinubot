@@ -125,6 +125,7 @@ The "Judged done" column is the test for the ask. Scenario numbers (S1 to S14, S
 | 35 | "I need to be able to train these bots and say, this is exactly the tasks I want you to do": custom tasks such as a trip search across several sites with his accounts and codes, compared, that a bot learns, builds on and adapts | A task is one saved thing made by talking: his words for when it applies, typed inputs, sources and accounts, steps, his rules and the form of the result. It is in force at once with Undo; code holds a bot to the rules through a run and says what could not be checked; numbers are copied from the page by code; steps that hold become cheap; nobody but the owner can teach (R-370 to R-389; lane L89) | 5, 7.2, 12 | S26; the figures of `06-verification.md`, section 4.28 |
 | 36 | Follow a given plan strictly over many steps, with the accounts he names, and do not forget his rules on the way | The plan of a run is written before the first step and kept outside the conversation; his rules stand word for word in every request and every child; code refuses what a rule forbids and reports each rule at the end (R-376; lane L89b) | 5 | 300 steps with 12 rules through six compactions and two kills: 0 forbidden acts, 12 rule lines |
 | 37 | Bots, routines, skills and tools as one simple idea, made by talking | Four words on every screen: a bot is who, a task is what it can do, a routine is a task with a time or a watch, a tool is what a bot built for a task. Each is made, changed and removed by saying so (R-370, R-383, R-384, R-386) | 12 | No screen with a field to fill in; no other word for these four in any string of the apps |
+| 38 | "Make sure the bot is equipped to create front-end elements": a stock picker or any odd idea shown "very cleanly and nicely", with a wow factor, on iPhone and Mac, for every day | A bot sends a view, typed data with no word for how it looks, and both apps draw it from one kit in the look of the design: twelve blocks, seven controls, four layouts. Code picks the lead, the colour and the sizes, counts what can be counted and checks a view before it is shown. A tap changes the view, records a fact of his, starts a step or asks the bot. What he likes he keeps on the bot and on Home, fresh with no model call. For what no block can draw: one closed free page, if it can be proved closed (R-400 to R-429, lane L90) |
 
 ## 3. Day-in-the-life scenarios
 
@@ -693,8 +694,8 @@ vault on "Ask me". The words are those of the drawn example (`docs/design/screen
 2. A week later, in another chat: "Lisbon, 12 to 19 March." The line under Atlas's name reads "Trip search · Lisbon
    · 12 to 19 March". Nothing is asked. One run card lists the five places. Farefinch and Rondo are done while
    Larkwing reads "Needs you: sign in"; the owner taps "Sign in", signs in on Atlas's computer and hands back.
-3. The answer: "Fly Larkwing on points and take the Rondo car. The points save 145 EUR against the cheapest fare, and
-   Rondo is 40 EUR under Wayline with your code." Under it the comparison: flights and cars, each row with its
+3. The answer: "Fly Larkwing on points and take the Rondo car. You pay 96 EUR and 42,000 points; the cheapest
+   fare is 241 EUR. Rondo is 40 EUR under Wayline with your code." Under it the comparison: flights and cars, each row with its
    source, when it was seen and its total; the two picks marked; "Not checked: Kestrel refused your code today."
 4. "Always skip basic economy." Atlas answers "Done. No basic economy from now on.", the comparison on screen loses
    that row without a new search, and the quiet line reads "Trip search changed · Undo".
@@ -981,6 +982,7 @@ X70 to X75 are Xinu Bot additions. A row records what a client shows. It does no
 | X77 | His rules held by code through a long run | Must | "It ignored my rules" is the main complaint about products of this kind | The plan of a run outside the conversation; the rules in every request and child; checks before an act and before the end; each rule named kept, broken or not checked; never a silent stop. Lane L89b, Phase 2 (R-376) |
 | X78 | One comparison from several sites, every number copied by code | Must | A wrong price in a confident answer is worse than no answer | Planned lookups two at a time, a run card that fills, sites as they are, the pick with its reason, "Not checked" for the rest. Lanes L89d and L89e, Phase 4 (R-377 to R-380) |
 | X79 | Repeats that cost little, and a task that gets better | Should | The second time must not cost what the first did, and nothing may get worse unseen | Learned steps as data with a check after each, one repair proved before it replaces, a tool of its own, a routine from one sentence. Lanes L89c and L89f (R-381 to R-384) |
+| X80 | Screens that bots compose | Must | The owner's ask of 2026-12-23: whatever he thinks up is shown cleanly, on both apps, and is a thing he uses every day | The kit, the check by code and four operations on `send_card` in lane L90a, Phase 2; kept and live views in L90b, Phase 3, part of "Daily"; the widget with L25c; the free page in L90c, Phase 5, only on a yes of spike E23 (R-400 to R-429) |
 
 ### 4.9 What each milestone holds
 
@@ -1114,7 +1116,7 @@ R-159 decided each of these again.
 
 Work continues on the default until the owner answers. Questions 1, 12, 14, 15, 40 and 41 were answered on 2026-12-23, and the
 table shows the answers. Questions 50 to 54 were decided on 2026-12-23 by the orchestrator of the build, for the
-owner; 55 to 57 are on the owner's list.
+owner; 55 to 59 are on the owner's list.
 
 | # | Decision needed | Recommended default |
 |---|---|---|
@@ -1161,6 +1163,8 @@ owner; 55 to 57 are on the owner's list.
 | 55 | One real purchase of a small thing at L83's gate, and 40 minutes with the host and the iPhone for spike E15 | Both are the owner's to give when those rows open |
 | 56 | A site whose terms forbid automated use (the first three that were read, on 2026-12-23, all do: R-379, point 6): may a bot still search there for the owner's own request, slowly, openly and stopping at the first no, or does it open the search for him to do by hand? | **By hand, or the official way, for every site where the account holds something of value** (points, miles, a paid plan, a status): the site may limit or close the account, and no rule of ours prevents that (risk 90). **Slow search on his own request** only for a site where he says so, one site at a time, after the one line he is shown. Until he answers, such sites are by hand; lane L89d is built all the same, on the fake sites. Asking the company for written permission is the only way to a clean yes |
 | 57 | Whether to pay for an interface to award seats (one was found whose terms allow a member's own use, with a daily limit and the source named), and whether the codes of his travel task are his to use | **Yes to the interface,** with its key in the vault: its data can be hours old, and every row says its age; the site he signs in to himself stays for the last look. On the codes the plan asks nothing more than the one line on the vault's sheet: a code is used only at its own company, and the desk may ask for proof |
+| 58 | May the widget of a view he put on the Home Screen himself show what the view shows (a number, a next step) while the phone is unlocked and previews are on for that device? The one widget so far shows names and never content (`CHANGES.md`, entries 282 and 297) | **Yes, by his own two acts:** he places the widget and has previews on. With previews off, and always while locked, it shows the title and the bot. Until he answers it is built with title and bot only |
+| 59 | Is a free page wanted at all: a page a bot writes itself, in a frame that reaches nothing, for the thing no block can draw (a wheel, a small game)? It is the one exception to "the app has no web view" (R-421, `CHANGES.md`, entry 298) | **Yes, narrowly,** and only if spike E23 proves the frame closed on a real iPhone and Mac. A no costs little: the kit, a picture a step drew, or a file cover nearly every wish |
 
 ### 7.1 What the owner commits to
 

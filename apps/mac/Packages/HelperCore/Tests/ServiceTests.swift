@@ -320,7 +320,8 @@ private struct Spy: NamespaceHandling {
   }
 
   @Test(arguments: [
-    "", "provider", "provider.", "provider.a.", "provider.a.b.c", "hook.a.b", "provider.a/b", "provider.é", "site.a", "other.a",
+    "", "provider", "provider.", "provider.a.", "provider.a.b.c", "hook.a.b", "provider.a/b",
+    "provider.é", "site.a", "other.a",
     "daemon.identity ", "daemon", "state", "provider.-a",
   ])
   func otherNamesDoNotExist(name: String) {
