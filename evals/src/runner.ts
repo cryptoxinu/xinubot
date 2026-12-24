@@ -28,7 +28,7 @@ export interface Ran {
   ms: number;
 }
 
-const git = (...args: string[]): string => {
+export const git = (...args: string[]): string => {
   const { status, stdout } = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' });
   if (status !== 0) throw new Error(`git ${args[0]} failed`);
   return stdout.trim();
