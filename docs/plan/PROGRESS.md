@@ -83,7 +83,7 @@ Trial data only. No real account is connected.
 | L36a | Connections: registry and sign-in | todo | | | | | | | | Both suites, Google and Microsoft 365 (R-146) |
 | L20a | Mail: read and draft | todo | | | | | | | | Opens after L34. The first real account needs a backup set that passed the light test and a retyped part of the recovery key; the owner's full drill is due within 7 days. Runs S11 |
 | L15 | Importer | todo | | | | | | | | After L20a |
-| L42a | Freedom inside a balance: the free list | todo | | | | | | | | Opens when L01 to L07 are merged. The auditor reads the brief first |
+| L42a | Freedom inside a balance: the free list | done | | | | | Full suite on GitHub, Swift tests of the host, cards and screens, 2026-12-24 | | | Two looks of an auditor, closed. Open: points 2, 3 and 6 under "Later" in its lane file; the sheet of a folder (L28); an address without `https:` |
 | L53 | Everything on: the manifest and the "Permissions" guide | todo | | | | | |  | | Before L42b: the choice "Full access" is offered only once this lane is merged |
 | L42b | Freedom inside a balance: full access | todo | | | | | | | | |
 | L42c | Freedom inside a balance: mandates | todo | | | | | | | | Before L19a |
