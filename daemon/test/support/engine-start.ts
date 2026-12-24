@@ -1,5 +1,3 @@
-import { createHook } from 'node:async_hooks';
-import { stat } from 'node:fs/promises';
 import type { TestContext } from 'node:test';
 import type { ActionState, Json, JsonObject, TextTarget } from '@xinu/proto';
 import { Engine } from '../../src/engine/engine.ts';
@@ -23,6 +21,7 @@ import { DevAuditSink } from './dev-audit.ts';
 import type { FakeClock } from './fake-clock.ts';
 import { FakeGate, decision } from './fake-gate.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
+import { quiet } from './outside.ts';
 import { ScriptedWorker } from './scripted-worker.ts';
 import { type Signer, enrol, newSigner, putItem, signItem, signLimit } from './signer.ts';
 import { CARD, DEVICE, NO_LABELS, typed } from './temp-store.ts';
@@ -91,6 +90,9 @@ export interface EngineTest {
   start(): Promise<void>;
 }
 
+/** Real time, only for what hangs. */
+const SOON_MS = 60_000;
+
 /** Waits, without a timer, until something is so. */
 export async function until(what: string, fn: () => boolean): Promise<void> {
   const began = performance.now();
@@ -99,25 +101,21 @@ export async function until(what: string, fn: () => boolean): Promise<void> {
     await new Promise((resolve) => setImmediate(resolve));
   }
 }
-/** The requests to the file system that have no answer yet. Node has two kinds, and `node:fs/promises` uses both. */
-const reading = new Set<number>();
-createHook({
-  trackPromises: false,
-  init: (id, type) => void (type.startsWith('FSREQ') && reading.add(id)),
-  after: (id) => void reading.delete(id),
-  destroy: (id) => void reading.delete(id),
-}).enable();
-
-/** Lets everything end that needs no timer, the reading of files too: however long a slow disk takes for one. */
-export async function rest(turns = 12): Promise<void> {
+/**
+ * Lets time go on in small steps until something is so. The steps are not counted: how many it takes depends on what works
+ * outside the thread meanwhile.
+ */
+export async function soon(x: EngineTest, what: string, fn: () => boolean, step = 100): Promise<void> {
   const began = performance.now();
-  for (let quiet = 0; quiet < turns;) {
-    await stat('/');
-    await new Promise((resolve) => setImmediate(resolve));
-    quiet = reading.size > 0 ? 0 : quiet + 1;
-    if (performance.now() - began > 10_000) throw new Error('a file was read for ten seconds');
+  while (!fn()) {
+    if (performance.now() - began > SOON_MS)
+      throw new Error(`it never happened: ${what} ${x.f.lines.slice(-6).join('')}`);
+    await x.clock.advance(step);
   }
 }
+
+/** Lets everything end that needs no timer, the reading of files too: however long a slow disk takes for one. */
+export const rest = (turns = 12): Promise<void> => quiet(turns, true);
 
 /** Lets `fn` call the step `reconcile` of the next start. */
 export function aroundReconcile(x: EngineTest, fn: (reconcile: () => void) => void): void {
