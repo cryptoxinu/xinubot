@@ -1,6 +1,6 @@
 import type { Json, MessageBlock } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { BETWEEN, addressIn, ownWords } from '../policy/named-sites.ts';
+import { addressIn, ownParts, ownWords } from '../policy/named-sites.ts';
 import type { AddressFacts } from '../policy/types.ts';
 import { Registry } from '../registry.ts';
 import type { BlobStore, Store } from '../store/index.ts';
@@ -160,7 +160,8 @@ export class StoredAddresses implements AddressRecord {
         if (!m.own) return text;
         const words = ownWords(b);
         const own = words.flatMap((w) => [addressIn(w) ?? [], addressesIn(w)].flat());
-        const whole = new Set([...own, ...ownWhole(b.text, words)]);
+        // One with a bracket or a comma in it, which the words are cut at, is whole only in what the owner typed.
+        const whole = new Set([...own, ...ownParts(b).flatMap(addressesIn)]);
         return [...[...whole].map((url) => ({ url, from: 'owner' })), ...text];
       }
       return b.type === 'attachment' ? this.#inFile(b.blob, b.mediaType) : [];
@@ -196,12 +197,6 @@ export class StoredAddresses implements AddressRecord {
     this.#kept.set(key, links);
     return links;
   }
-}
-
-/** An address of the owner with a bracket or a comma in it, which the words are cut at. */
-export function ownWhole(text: string, words: readonly string[]): string[] {
-  const own = new Set(words);
-  return addressesIn(text).filter((url) => own.has(url.split(BETWEEN, 1)[0] ?? ''));
 }
 
 /** This thread first, then the one whose run gave it its task. */

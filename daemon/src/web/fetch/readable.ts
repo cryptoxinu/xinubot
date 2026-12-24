@@ -2,6 +2,7 @@ import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import type { Read } from './extract-job.ts';
 import { MOST_DEPTH, Markdown } from './markdown.ts';
+import { tagsIn } from './tags.ts';
 import type { Document, Element, Node } from './tree.ts';
 import { visible } from './visible.ts';
 
@@ -103,10 +104,10 @@ const treeOf = (html: string): Document => (parseHTML(html) as unknown as { docu
  */
 function checkSize(html: string): void {
   let [open, elements] = [0, 0];
-  for (const [, end, name = ''] of html.matchAll(/<(\/?)([a-z][\w-]*|!--)/gi)) {
-    if (end === '' && ++elements > MOST_ELEMENTS) throw new Error('too many elements');
-    if (name === '!--' || LEFT_OPEN.has(name.toLowerCase())) continue;
-    open = end === '' ? open + 1 : Math.max(0, open - 1);
+  for (const { name, kind } of tagsIn(html)) {
+    if (kind !== 'closes' && ++elements > MOST_ELEMENTS) throw new Error('too many elements');
+    if (kind === 'alone' || LEFT_OPEN.has(name)) continue;
+    open = kind === 'opens' ? open + 1 : Math.max(0, open - 1);
     if (open > MOST_OPEN) throw new Error('nested too deep');
   }
 }

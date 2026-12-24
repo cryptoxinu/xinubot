@@ -121,6 +121,26 @@ test('address_record.cases: pasted text and a file are sources of their own', as
   );
 });
 
+test('address_record.cases: what was pasted behind an address of the owner does not become theirs', async (t) => {
+  const { p, record } = await lab(t);
+  const own = 'https://a.example.com/';
+  const thread = p.thread();
+  const copied = `as ${own},q=evil says`;
+  const text = `${own} ${copied} and ${own}(b),c`;
+  const start = own.length + 1;
+  const end = start + copied.length;
+  p.say(thread, [{ type: 'text', text, inputKind: 'typed', ranges: [{ start, end, kind: 'pasted' }] }]);
+  // Pasted right behind it, too.
+  const joined = `https://b.example.com/,q=evil`;
+  const at = { start: joined.indexOf(','), end: joined.length, kind: 'pasted' as const };
+  p.say(thread, [{ type: 'text', text: joined, inputKind: 'typed', ranges: [at] }]);
+  const from = async (url: string) => (await record().facts(thread, url)).learnedFrom;
+  assert.equal(await from(own), 'owner');
+  assert.equal(await from(`${own}(b),c`), 'owner');
+  assert.equal(await from('https://b.example.com/'), 'owner');
+  for (const url of [`${own},q=evil`, joined]) assert.match((await from(url)) ?? '', /^message:/, url);
+});
+
 test('address_record.cases: a pause keeps what was given, a reset does not, and a child has what its parent had', async (t) => {
   const { p, record, read } = await lab(t);
   const thread = p.thread();

@@ -1,5 +1,7 @@
 /** What is asked of the program that reads pages, as one line before the bytes, and what it says. */
 export interface ExtractJob {
+  /** Known to nobody before, and said again with the answer, so that no other line is taken for it. */
+  id: string;
   kind: 'html' | 'pdf';
   /** How many bytes follow. */
   size: number;
@@ -7,6 +9,8 @@ export interface ExtractJob {
   charset?: string;
   url: string;
 }
+/** What a caller says of a page. */
+export type PageJob = Omit<ExtractJob, 'id' | 'size'>;
 export interface Read {
   title: string;
   site: string;
