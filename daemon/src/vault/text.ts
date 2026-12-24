@@ -100,9 +100,16 @@ export const isAddress = (raw: string): boolean => /^[\w.+-]+@[\w-]+\.[\w.]+$/.t
 export const endsClause = (t: Token): boolean => /[.;!?]$/.test(t.text) && !/\d[.]\d/.test(t.text);
 export const endsMark = (t: Token): boolean => /[.,;!?)]$/.test(t.text);
 
+/** A number at the end of a question or a call: no lock has these two signs. */
+const asked = (s: string): string => trim(s).replace(/[?!]+$/, '');
 export const isNumber = (s: string): boolean =>
-  /^[#*]?\d[\d-]*[#*]?$/.test(trim(s)) && trim(s).replace(/\D/g, '').length >= 3;
-export const isShortNumber = (s: string): boolean => /^\d{1,4}$/.test(trim(s));
+  /^[#*]?\d[\d-]*[#*]?$/.test(asked(s)) && asked(s).replace(/\D/g, '').length >= 3;
+export const isShortNumber = (s: string): boolean => /^\d{1,4}$/.test(asked(s));
+/** The number in this place, without the "?" of its sentence. */
+export function onlyNumber(text: string, t: Token): Token {
+  const said = text.slice(t.start, t.end);
+  return { ...t, end: t.start + (/^[\d#*]/.test(said) ? said.replace(/[?!]+$/, '').length : said.length) };
+}
 
 /** Text as speech gives it: no digit, no capital, no mark. */
 export const isDictated = (text: string): boolean => !/[\dA-Z.,:;/=]/.test(text);

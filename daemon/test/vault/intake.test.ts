@@ -65,7 +65,7 @@ test('intake: a value goes into the vault before the message is stored, and the 
   assert.ok(!x.log().includes('Trout77'));
   const rows = x.g.audit.entries.filter((e) => e.kind === 'vault');
   assert.deepEqual(rows, [
-    { kind: 'vault', body: { item: item?.id, kind: 'login', by: 'pair', what: 'new', version: 1 } },
+    { kind: 'vault', body: { item: item?.id, kind: 'login', by: 'word', what: 'new', version: 1 } },
   ]);
 });
 

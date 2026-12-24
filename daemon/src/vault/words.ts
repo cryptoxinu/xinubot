@@ -1,16 +1,31 @@
 import { ABOUT_A_VALUE } from '../redact/patterns.ts';
 import {
   type Cue,
-  BEFORE_A_TIME,
+  BY_MEANS_OF,
   ENDS,
   LINK,
   OTHER_AFTER,
   OTHER_BEFORE,
-  UNIT,
+  OTHER_BETWEEN,
+  SAID_OF_IT,
+  STILL,
   cueOf,
   isPasswordWord,
 } from './cues.ts';
 import type { Found, Kind } from './kinds.ts';
+import {
+  asks,
+  before,
+  dialAt,
+  givenInQuestion,
+  isAboutTheLock,
+  isClockOrSize,
+  isMeasure,
+  isMyPassword,
+  isNumberOfAnother,
+  others,
+  saysWhere,
+} from './locks.ts';
 import {
   type Token,
   NUMBER_WORDS,
@@ -30,17 +45,18 @@ import {
   isSpoken,
   isStrong,
   isUnmistakable,
+  onlyNumber,
   span,
   trim,
   trimmed,
 } from './text.ts';
 
-function isMeasure(list: readonly Token[], from: number, to: number): boolean {
-  return UNIT.test(bare(list[to + 1]?.text ?? '')) || BEFORE_A_TIME.test(bare(list[from - 1]?.text ?? ''));
-}
+/** Words that say something of a password and are none. */
+const isAbout = (word: string): boolean => ABOUT_A_VALUE.has(word) || SAID_OF_IT.has(word);
 
 /** Digits, alone or in groups: "4471", "24-08-16", "QQ 12 34 56 C". `null` when they are a size or a time. */
-function digitsAt(list: readonly Token[], i: number, want: Cue['want']): Token | null | undefined {
+function digitsAt(list: readonly Token[], i: number, cue: Cue): Token | null | undefined {
+  const { want } = cue;
   const t = list[i]!;
   let last = i;
   const long = want === 'id' && hasDigit(t.text) && trim(t.text).length >= 6 && !isOther(trim(t.text));
@@ -49,7 +65,7 @@ function digitsAt(list: readonly Token[], i: number, want: Cue['want']): Token |
       if (!hasDigit(list[last + 1]!.text) && list[last + 1]!.text.length > 1) break;
       last++;
     }
-    return isMeasure(list, i, last) ? null : span(list, i, last);
+    return isMeasure(list, i, last, cue) ? null : span(list, i, last);
   }
   if (/^[A-Z]{2}$/.test(t.text) && isShortNumber(list[i + 1]?.text ?? '')) {
     last = i + 1;
@@ -66,7 +82,12 @@ function digitsAt(list: readonly Token[], i: number, want: Cue['want']): Token |
 
 /** Reads the value that follows the word at `at`. */
 function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: boolean): Token | undefined {
-  let linked = false;
+  const [name, next] = [list[at]!, list[at + 1]];
+  const short = /['’]s$/.test(name.text) && !/^[ld]['’]/i.test(name.text);
+  // "The alarm's 9034", "the password's quokka": not "the password's strength is low".
+  const alone = next !== undefined && (endsClause(next) || at + 2 === list.length);
+  const figures = next !== undefined && (isNumber(next.text) || NUMBER_WORDS.has(bare(next.text)));
+  let linked = short && (cue.want === 'number' ? figures : alone);
   /** After "is the", "is wrong": only something that is no word of a sentence can still be the value. */
   let soft = false;
   for (let i = at + 1; i < list.length && i <= at + 9; i++) {
@@ -77,8 +98,32 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
       linked = true;
       continue;
     }
+    // "Should be pelican", "is still pelican". What it must be or has to be is a rule.
+    if (word === 'be') {
+      if (
+        /^(?:should|will|would|to)$/.test(bare(list[i - 1]!.text)) &&
+        !/^(?:has|have|needs?|ought)$/.test(bare(list[i - 2]?.text ?? ''))
+      )
+        linked = true;
+      else soft = true;
+      continue;
+    }
+    if (linked && STILL.test(word)) continue;
+    if (cue.want === 'number') {
+      if (BY_MEANS_OF.test(word)) {
+        linked = true;
+        continue;
+      }
+      if (OTHER_BETWEEN.has(word) || isClockOrSize(t.text)) return undefined;
+      if (cue.place === true && linked && saysWhere(list, i)) return undefined;
+      if (hasDigit(t.text) && isNumberOfAnother(list, i)) continue;
+      const dial = linked && cue.kind === 'code' ? dialAt(list, i) : undefined;
+      if (dial !== undefined && !isMeasure(list, i, dial, cue)) return span(list, i, dial);
+      if (isNumber(t.text) && cue.linked === true && !linked) return undefined;
+      if (isNumber(t.text) && cue.place === true && isAboutTheLock(list, at, i, linked)) return undefined;
+    }
     if (cue.want === 'number' || cue.want === 'id') {
-      const digits = digitsAt(list, i, cue.want);
+      const digits = digitsAt(list, i, cue);
       if (digits !== undefined) return digits ?? undefined;
     }
     // Spoken: "four four seven one", "x one two three", "star two two five eight".
@@ -97,10 +142,11 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
     if (cue.want === 'word' || cue.want === 'phrase') {
       if (isOdd(t.text)) return trimmed(t);
       const taken =
-        ABOUT_A_VALUE.has(word) ||
+        isAbout(word) ||
+        bare(list[i + 1]?.text ?? '') === 'than' ||
         word === '' ||
         cueOf(word) !== undefined ||
-        !/^[\p{L}\d'’-]+$/u.test(trim(t.text));
+        !/^[\p{L}\d'’-]+\??$/u.test(trim(t.text));
       if (cue.want === 'phrase' && linked && !soft) {
         const last = wordRun(list, i, true);
         if (last - i >= 2) return span(list, i, last);
@@ -114,7 +160,7 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
         const spoken = list
           .slice(i, last + 1)
           .some((x) => NUMBER_WORDS.has(bare(x.text)) || SPOKEN_SIGNS.has(bare(x.text)));
-        if (linked || spoken) return span(list, i, last);
+        if (linked || spoken) return withoutAsking(list, last, span(list, i, last));
       }
       if (linked && taken) soft = true;
     }
@@ -123,6 +169,10 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
   }
   return undefined;
 }
+
+/** "The password is pelican?": the mark belongs to the sentence when the value is a word. */
+const withoutAsking = (list: readonly Token[], last: number, value: Token): Token =>
+  /^\p{L}+\?$/u.test(list[last]!.text) ? { ...value, end: value.end - 1 } : value;
 
 /** How far a spoken value runs: number words, the names of signs and single letters. */
 function spokenRun(list: readonly Token[], from: number): number {
@@ -150,17 +200,8 @@ function wordRun(list: readonly Token[], from: number, whole = false): number {
   return whole || spoken || last - from >= 2 ? last : from;
 }
 
-/** The sentence that holds this word is a question, and nothing in it is given with a colon. */
-function asks(list: readonly Token[], at: number): boolean {
-  for (let i = at; i < list.length; i++) {
-    if (/[:=]$/.test(list[i]!.text)) return false;
-    if (/[.!?]$/.test(list[i]!.text)) return list[i]!.text.endsWith('?');
-  }
-  return false;
-}
-
 const CARD = /^(?:cards?|debit|credit|visa|mastercard|amex|expires|exp|cvv|karte|tarjeta)$/;
-const WIFI = /^(?:wifi|wi-fi|wify|wlan|hotspot|network|ssid)$/;
+const WIFI = /^(?:(?:wifi|wi-fi|wify|wlan)(?:-?\p{L}+)?|hotspot|network|ssid)$/u;
 /**
  * What the words around the name of a secret make of it: "Wi-Fi password", "PIN for my debit card", "licence key".
  * They are read from `at` back to the start of the clause, and on to the value.
@@ -233,23 +274,37 @@ function memberships(text: string): Found[] {
   return found;
 }
 
+const MI_CLAVE: Cue = { kind: 'login', field: 'password', want: 'word' };
+/** "Mi clave" is a password. "La clave" is a code, or the key to something else. */
+const cueAt = (list: readonly Token[], i: number): Cue | undefined =>
+  bare(list[i]!.text) === 'clave' && /^(?:mi|nuestra)$/.test(bare(list[i - 1]?.text ?? ''))
+    ? MI_CLAVE
+    : cueOf(bare(list[i]!.text));
+
 /** A word that names a secret, and the value after it (R-312, step 2). */
 export function words(text: string, list: readonly Token[]): Found[] {
   const found: Found[] = memberships(text);
   const dictated = isDictated(text);
   /** Two words can name one value. The one nearer to it is right: "Apple ID password", "login is customer number". */
-  const add = ({ start, end }: Token, kind: Kind, field: string): void => {
+  const add = (value: Token, kind: Kind, field: string): void => {
+    const { start, end } = field === 'code' ? onlyNumber(text, value) : value;
     const there = found.find((f) => f.start === start && f.end === end);
     if (there === undefined) found.push({ start, end, kind, field, by: 'word' });
     else if (!(there.kind === 'wifi' && kind === 'login')) Object.assign(there, { kind, field });
   };
-  for (const [i, t] of list.entries()) {
-    const cue = cueOf(bare(t.text));
+  let other = -Infinity;
+  for (const [i] of list.entries()) {
+    const cue = cueAt(list, i);
     if (cue === undefined) continue;
-    if (OTHER_AFTER.has(bare(list[i + 1]?.text ?? '')) || OTHER_BEFORE.has(bare(list[i - 1]?.text ?? '')))
+    if (OTHER_AFTER.has(bare(list[i + 1]?.text ?? '')) || OTHER_BEFORE.has(bare(list[i - 1]?.text ?? ''))) {
+      other = i;
       continue;
-    if (asks(list, i)) continue;
+    }
+    // "The error code on the alarm is 4471."
+    if (cue.place === true && i - other <= 4 && !list.slice(other, i).some(endsMark)) continue;
+    const question = asks(list, i);
     const value = valueAfter(list, i, cue, dictated);
+    if (question && value !== undefined && !givenInQuestion(list, value, cue, text)) continue;
     if (value !== undefined) {
       const at = list.findIndex((x) => x.start <= value.start && value.start < x.end);
       const { kind, field } = named(list, i, at, cue);
@@ -259,14 +314,18 @@ export function words(text: string, list: readonly Token[]): Found[] {
         add(value, kind, kind === 'wifi' ? 'network' : 'user');
         add(password, kind, field);
       }
+      if (cue.kind === 'code') for (const other of others(list, at, value)) add(other, kind, field);
     }
     // "use X as the password", "X, that's the password": the value stands before its word.
     else if (cue.want === 'word') {
       const at = list.slice(0, i).findLastIndex((b, k) => k >= i - 6 && isStrong(b.text));
       const { kind, field } = named(list, i, i + 1, cue);
-      if (at >= 0) add(strongPart(list[at]!), kind, field);
+      const said = at >= 0 ? strongPart(list[at]!) : isMyPassword(list, i, isAbout);
+      if (said !== undefined) add(said, kind, field);
     }
   }
+  for (const f of before(text, list))
+    if (!found.some((o) => o.start < f.end && f.start < o.end)) found.push(f);
   // A list of codes: every further one of the same form belongs to it.
   if (/\b(?:backup|recovery|2fa|two[- ]factor) codes?\b/i.test(text)) {
     for (const m of text.matchAll(

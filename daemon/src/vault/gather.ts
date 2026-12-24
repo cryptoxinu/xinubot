@@ -112,10 +112,12 @@ const SMALL = wordSet(
   "here here's heres there just btw fyi before after when if then use used using take put set changed finally got have has",
   "not no yes thanks actually again first last case oh and' me us ist der die das für fürs mein meine le la el un de du",
   'del mon ma mi es est lautet den dem im am zum zur site website account login log-in loggin logon user username sign',
+  "type enter press punch dial tap hit open still changed auf um mit geht con abre se com met avec s'ouvre s’ouvre",
+  'apre si mia o il lo della dello dell dei gli di tippe gib marca pulsa tapez digita heißt unser unsere nuestra notre nostra',
   'forget want need asks ask opens called number nr num into onto try instead being up ends which arrived mine hers',
 );
 /** Words that say what sort of secret it is. For a login they are no part of its name. */
-const isSort = (w: string): boolean => isPasswordWord(w) || /^(?:passphrase|phrase|passcode)$/.test(w);
+const isSort = (w: string): boolean => isPasswordWord(w) || /^(?:passphrase|phrase|passcode|clave)$/.test(w);
 
 const isNameWord = (t: Token): boolean =>
   /^["'“(]?[\p{L}][\p{L}'’&+-]*[)"'”.,;:!?]*$/u.test(t.text) &&
@@ -124,7 +126,7 @@ const isNameWord = (t: Token): boolean =>
 const shown = (words: readonly Token[]): string =>
   words
     .map((t) => t.text.replace(/^["'“(]+|[)"'”.,;:!?]+$/g, ''))
-    .map((w) => w.replace(/['’]s$/, ''))
+    .map((w) => w.replace(/['’]s$/, '').replace(/^(?:l|d|dell|all)['’](?=\p{L})/iu, ''))
     .join(' ');
 
 interface Around {
@@ -158,7 +160,9 @@ function nameBefore(before: readonly Token[], drop: (w: string) => boolean): str
   let words: Token[] = [];
   for (const t of before) {
     const w = bare(t.text);
-    const small = !isNameWord(t) || SMALL.has(w) || LINK.test(w) || /['’]s$/.test(w);
+    // "The alarm's 9034": right before a value it is no "whose".
+    const isOwner = /['’]s$/.test(w) && t !== before[0];
+    const small = !isNameWord(t) || SMALL.has(w) || LINK.test(w) || isOwner;
     const breaks = words.length > 0 && (small || t.text.endsWith(',') || t.text.endsWith(':'));
     // "same email, password": the word before the comma says which user, not which site.
     if (w === 'email' && t.text.endsWith(',')) continue;
@@ -170,9 +174,14 @@ function nameBefore(before: readonly Token[], drop: (w: string) => boolean): str
   }
   return shown(words.filter((x) => !drop(bare(x.text))));
 }
-/** "… for the school portal", right after the value. */
+/** "… for the school portal", "… opens the gate", "… is the gate code", right after the value. */
 function nameAfter(after: readonly Token[], drop: (w: string) => boolean): string {
-  const from = after.findIndex((t) => /^(?:for|to|at|für|para|pour)$/.test(bare(t.text)));
+  const from = after.findIndex(
+    (t, i) =>
+      /^(?:for|to|at|für|para|pour|per|opens|unlocks|öffnet|abre|ouvre|apre)$/.test(bare(t.text)) ||
+      (/^(?:is|ist|es|est|è)$/.test(bare(t.text)) &&
+        /^(?:the|my|our|der|die|das|el|la|le|il)$/.test(bare(after[i + 1]?.text ?? ''))),
+  );
   if (from < 0 || from > 3) return '';
   const words: Token[] = [];
   for (const t of after.slice(from + 1)) {
@@ -207,7 +216,7 @@ function titleOf(g: Gathered, texts: readonly string[], taken: readonly Place[])
   if (setting !== undefined) return setting.replaceAll('_', ' ').trim();
   const { before, after } = around(text, first, taken);
   const drop = (w: string): boolean => {
-    if (g.kind === 'login') return isSort(w);
+    if (g.kind === 'login') return isSort(w.replace(/['’]s$/, ''));
     if (g.kind === 'wifi') return isSort(w) || w === 'key';
     return g.kind === 'bank' && /^(?:routing|sort|code)$/.test(w);
   };
@@ -242,7 +251,17 @@ export function gather(texts: readonly string[], found: readonly (readonly Found
     return true;
   });
   const taken = groups.flatMap((g) => g.places);
-  return groups.map((g) => {
+  /** "Changed from 4471 to 5582": the second code is of the same lock, and says no name of its own. */
+  const sameLock = (g: Gathered, i: number, title: string): string => {
+    const [last, here, there] = [named[i - 1], groups[i - 1]?.places.at(-1), g.places[0]];
+    if (title !== '' || g.kind !== 'code' || last === undefined || groups[i - 1]?.kind !== 'code')
+      return title;
+    if (here === undefined || there === undefined || here.block !== there.block) return title;
+    const between = texts[here.block]?.slice(here.end, there.start) ?? '';
+    return between.length <= 40 && !/[.!?\n]/.test(between) ? last.title : title;
+  };
+  const named: Gathered[] = [];
+  for (const [i, g] of groups.entries()) {
     const own = new Set(g.places);
     const places = together(
       g.places,
@@ -255,13 +274,14 @@ export function gather(texts: readonly string[], found: readonly (readonly Found
       taken,
     );
     const person = personIn(before);
-    return {
+    named.push({
       ...g,
       places,
-      title: titleOf({ ...g, places }, texts, taken) || '',
+      title: sameLock(g, i, titleOf({ ...g, places }, texts, taken)),
       ...(person === undefined ? {} : { person }),
-    };
-  });
+    });
+  }
+  return named;
 }
 
 const SHORTEST_REPEAT = 4;

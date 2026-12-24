@@ -3,12 +3,20 @@ import { test } from 'node:test';
 import { CHECK_CASES } from '../../../evals/vault-intake/corpus-check.ts';
 import { CASES, fake } from '../../../evals/vault-intake/corpus.ts';
 import { score } from '../../../evals/vault-intake/score.ts';
+import { gather } from '../../src/vault/gather.ts';
 import { leftIn, recognise, signInCodes, suspect } from '../../src/vault/recognise.ts';
+import { GIVES, GIVES_NOTHING } from './sentences.ts';
 
 const j = (...parts: string[]): string => parts.join('');
 /** The finds of a text, as `kind.field=value`. */
 const read = (text: string): string[] =>
   recognise(text).map((f) => `${f.kind}.${f.field}=${text.slice(f.start, f.end)}`);
+/** What is taken out of a text and hidden, without the names beside it. */
+const secretsOf = (text: string): string =>
+  recognise(text)
+    .filter((f) => f.field !== 'user' && f.field !== 'network')
+    .map((f) => text.slice(f.start, f.end))
+    .join(' ');
 const kinds = (text: string): string[] => recognise(text).map((f) => `${f.kind}.${f.field}`);
 
 test('intake.sets: no worse than the study on each set, and no door code is taken for a code of a sign-in', () => {
@@ -90,6 +98,36 @@ test('intake.sets: an account number ends where the words after it begin', () =>
   assert.deepEqual(accounts('in 2024 room AB12 some more words here and there'), []);
 });
 
+test('intake.everyday: the code of a lock and a plain password are found however the sentence is built', () => {
+  const missed = GIVES.filter(([text, value]) => secretsOf(text) !== value);
+  assert.deepEqual(
+    missed.map(([text]) => `${text} => ${secretsOf(text)}`),
+    [],
+  );
+  assert.deepEqual(
+    GIVES.filter(([text]) => signInCodes(text).length > 0),
+    [],
+  );
+});
+
+test('intake.everyday: a time, a price, a place and a word about a password are left alone', () => {
+  const wrong = GIVES_NOTHING.filter((text) => secretsOf(text) !== '');
+  assert.deepEqual(
+    wrong.map((text) => `${text} => ${secretsOf(text)}`),
+    [],
+  );
+});
+
+test('intake.everyday: the codes are named after their lock', () => {
+  const titles = (text: string): string[] => gather([text], [recognise(text)]).map((g) => g.title);
+  assert.deepEqual(titles('The keypad at the workshop is 7788.'), ['Workshop']);
+  assert.deepEqual(titles('4471 opens the gate'), ['Gate']);
+  assert.deepEqual(titles("The alarm's 9034"), ['Alarm']);
+  assert.deepEqual(titles('Das Tor geht mit 4471 auf'), ['Tor']);
+  // Which of the two is the new one the words say and code does not: both keep the name of the lock.
+  assert.deepEqual(titles('The gate code changed from 4471 to 5582'), ['Gate code', 'Gate code']);
+});
+
 test('a code of a sign-in is one only by the words of signing in, and never beside a lock', () => {
   const codes = (text: string): string[] => signInCodes(text).map((c) => text.slice(c.start, c.end));
   assert.deepEqual(codes('482913 is your Example verification code'), ['482913']);
@@ -126,7 +164,20 @@ test('what is left once the finds are out holds nothing that the redactor finds,
 });
 
 test('a long paste is read in a moment', () => {
-  for (const part of ['a-', 'a/', 'one ', 'password ', '4111 ', 'member ', '=', 'WIFI:', 'x@y.', '```\n']) {
+  for (const part of [
+    'a-',
+    'a/',
+    'one ',
+    'password ',
+    '4111 ',
+    'member ',
+    'gate ',
+    'the gate is 4471 or ',
+    '=',
+    'WIFI:',
+    'x@y.',
+    '```\n',
+  ]) {
     const from = process.hrtime.bigint();
     recognise(part.repeat(Math.ceil(60_000 / part.length)));
     const ms = Number((process.hrtime.bigint() - from) / 1_000_000n);
