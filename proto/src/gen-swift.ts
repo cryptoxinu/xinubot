@@ -74,13 +74,18 @@ const doc = (n: Node, indent = ''): string =>
 
 function typeOf(n: Node, enumName: string): string {
   if (n['x-nullable'] === true) return `Nullable<${typeOf({ ...n, 'x-nullable': false }, enumName)}>`;
-  if (n.$ref !== undefined) return refName(n.$ref) === 'JsonObject' ? 'JSONObject' : refName(n.$ref);
+  if (n.$ref !== undefined)
+    return refName(n.$ref) === 'JsonObject' ? 'JSONObject' : swiftName(refName(n.$ref));
   if (n.const !== undefined) return typeof n.const === 'string' ? 'String' : 'Int';
   if (n['x-json'] === true) return n.type === 'object' ? 'JSONObject' : 'JSONValue';
   if (n.enum !== undefined) return enumName;
   if (n.type === 'array') return `[${typeOf(n.items ?? {}, enumName)}]`;
+  if (n.type === 'number') return 'Double';
   return n.type === 'integer' ? 'Int' : n.type === 'boolean' ? 'Bool' : 'String';
 }
+
+/** A view of SwiftUI is a `View` too, and every file that draws one would have to say which is meant. */
+const swiftName = (name: string): string => (name === 'View' ? 'KitView' : name);
 
 const CONFORMS = 'Codable, Sendable, Equatable';
 
@@ -212,12 +217,15 @@ function struct(name: string, n: Node, closed: boolean): string {
   ].join('');
 }
 
+/** A union lies behind a pointer: a block by value is thousands of bytes, and a thread of Swift has a stack of 512 KB. */
+const UNION = 'public indirect enum';
+
 function union(schema: Schema, def: Def): string {
   const members = unionMembers(schema, def.node).map(([tag, type]) => ({ tag, name: caseName(tag), type }));
   const each = (f: (m: { tag: string; name: string; type: string }) => string): string =>
     members.map((m) => `    ${f(m)}\n`).join('');
   return [
-    `${doc(def.node)}public enum ${def.name}: ${CONFORMS} {\n`,
+    `${doc(def.node)}${UNION} ${def.name}: ${CONFORMS} {\n`,
     members.map((m) => `  case ${m.name}(${m.type})\n`).join(''),
     def.closed ? '' : '  case unknown(String, JSONValue)\n',
     `\n  public init(from decoder: any Decoder) throws {\n    let tag = try decoder.tag(${quote(unionTag(schema, def.node) ?? '')})\n    switch tag {\n`,
@@ -229,6 +237,31 @@ function union(schema: Schema, def: Def): string {
     each((m) => `case .${m.name}(let value): try value.encode(to: encoder)`),
     def.closed ? '' : '    case .unknown(_, let value): try value.encode(to: encoder)\n',
     '    }\n  }\n}\n',
+  ].join('');
+}
+
+const PLAIN_CASES: Record<string, string> = { String: 'text', Double: 'number', Bool: 'flag' };
+
+/** A value of one of several JSON types. They are tried in an order in which none reads what belongs to another. */
+function either(def: Def): string {
+  const order = ['Bool', 'Double', 'String'];
+  const members = (def.node.anyOf ?? [])
+    .map((m) => typeOf(m, ''))
+    .map((type) => ({ type, name: PLAIN_CASES[type] ?? id(type.replace(/^./, (c) => c.toLowerCase())) }))
+    .sort((a, b) => ((order.indexOf(a.type) + 9) % 9) - ((order.indexOf(b.type) + 9) % 9));
+  return [
+    `${doc(def.node)}${UNION} ${def.name}: ${CONFORMS} {\n`,
+    ...members.map((m) => `  case ${m.name}(${m.type})\n`),
+    '  case unknown(JSONValue)\n\n',
+    '  public init(from decoder: any Decoder) throws {\n    let value = try decoder.singleValueContainer()\n',
+    ...members.map(
+      (m, i) =>
+        `    ${i === 0 ? '' : '} else '}if let known = try? value.decode(${m.type}.self) {\n      self = .${m.name}(known)\n`,
+    ),
+    '    } else {\n      self = .unknown(try value.decode(JSONValue.self))\n    }\n  }\n\n',
+    '  public func encode(to encoder: any Encoder) throws {\n    var value = encoder.singleValueContainer()\n    switch self {\n',
+    ...members.map((m) => `    case .${m.name}(let known): try value.encode(known)\n`),
+    '    case .unknown(let other): try value.encode(other)\n    }\n  }\n}\n',
   ].join('');
 }
 
@@ -282,8 +315,10 @@ function envelope(schema: Schema, e: Envelope): string {
 }
 
 function definition(schema: Schema, def: Def): string {
-  const { name, node, closed } = def;
+  const { node, closed } = def;
+  const name = swiftName(def.name);
   if (node.oneOf !== undefined) return union(schema, def);
+  if (node.anyOf !== undefined) return either(def);
   if (node.enum !== undefined) return stringEnum(name, node.enum, closed, doc(node));
   if (node.type === 'object') return struct(name, node, closed);
   return `${doc(node)}public typealias ${name} = ${typeOf(node, name)}\n`;
@@ -345,6 +380,6 @@ ${STOP_WORDS.map((w) => `  ${quote(w)},\n`).join('')}]
 /** A table for the tests: how to read and write each type by its name. */
 export function generateSwiftTypeList(schema: Schema): string {
   const names = [...schema.defs.keys(), ...schema.envelopes.keys()];
-  const rows = names.map((n) => `  ${quote(n)}: ${n === 'JsonObject' ? 'JSONObject' : n}.self,\n`);
+  const rows = names.map((n) => `  ${quote(n)}: ${n === 'JsonObject' ? 'JSONObject' : swiftName(n)}.self,\n`);
   return `${HEADER}${IGNORE}\nimport XinuProtocol\n\nlet allTypes: [String: any (Codable & Equatable & Sendable).Type] = [\n${rows.join('')}]\n`;
 }

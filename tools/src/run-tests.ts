@@ -61,7 +61,8 @@ export function runTests(
   o: { stdio?: 'inherit' | 'ignore'; name?: string; limitMs?: number } = {},
 ): number {
   const { stdio = 'inherit', name, limitMs = ONE_RUN_MS } = o;
-  const scratch = mkdtempSync(join(tmpdir(), 'xinu-tests-'));
+  // Short: a socket has room for a path of 103 bytes, and every daemon of a test makes two.
+  const scratch = mkdtempSync(join(tmpdir(), 'xt-'));
   const list = mkdtempSync(join(tmpdir(), 'xinu-tests-list-'));
   try {
     const done: string[] = [];

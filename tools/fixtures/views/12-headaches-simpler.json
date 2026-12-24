@@ -1,0 +1,91 @@
+{
+  "example": 12,
+  "name": "Keeping: the same view, made simpler",
+  "wish": "Make it simpler.",
+  "bot": "coach",
+  "now": "2027-03-11T09:38",
+  "view": {
+    "v": 1,
+    "id": "vw_01JZ0000000000000000000015",
+    "rev": 1,
+    "title": "Headaches",
+    "aside": "March",
+    "asOf": 1804757880000,
+    "lead": "number",
+    "blocks": [
+      {
+        "type": "stat",
+        "id": "number",
+        "value": {
+          "rule": "count",
+          "of": { "block": "entries" },
+          "where": { "field": "at", "atLeast": "2027-03-01" },
+          "result": 4
+        },
+        "unit": "headaches this month",
+        "note": {
+          "rule": "count",
+          "of": { "block": "entries" },
+          "where": { "field": "slept", "atMost": 5.99 },
+          "unit": "came after a night under 6 hours",
+          "result": 3
+        }
+      },
+      {
+        "type": "calendar",
+        "id": "month",
+        "kind": "month",
+        "from": "2027-03-01",
+        "to": "2027-03-31",
+        "day": "2027-03-11",
+        "rows": "entries",
+        "means": "A day with a headache",
+        "marks": ["2027-03-02", "2027-03-05", "2027-03-09", "2027-03-11"]
+      },
+      {
+        "type": "list",
+        "id": "entries",
+        "title": "Last ones",
+        "rows": [
+          {
+            "id": "d11",
+            "title": "Today",
+            "detail": "Short night, stress",
+            "end": "6 of 10",
+            "endNote": "4 h 54 slept",
+            "at": "2027-03-11",
+            "cells": { "bad": 6, "slept": 4.9 }
+          },
+          {
+            "id": "d9",
+            "title": "Tuesday 9 March",
+            "detail": "Weather",
+            "end": "3 of 10",
+            "endNote": "7 h 00 slept",
+            "at": "2027-03-09",
+            "cells": { "bad": 3, "slept": 7 }
+          },
+          {
+            "id": "d5",
+            "title": "Friday 5 March",
+            "detail": "Short night, no lunch",
+            "end": "7 of 10",
+            "endNote": "5 h 06 slept",
+            "at": "2027-03-05",
+            "cells": { "bad": 7, "slept": 5.1 }
+          },
+          {
+            "id": "d2",
+            "title": "Tuesday 2 March",
+            "detail": "Short night",
+            "end": "5 of 10",
+            "endNote": "5 h 24 slept",
+            "at": "2027-03-02",
+            "cells": { "bad": 5, "slept": 5.4 }
+          }
+        ]
+      }
+    ],
+    "actions": [{ "id": "open", "label": "Open", "role": "soft", "does": { "local": { "op": "open" } } }]
+  }
+}
