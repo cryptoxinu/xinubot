@@ -2772,6 +2772,7 @@ public struct HouseActRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first.
 public struct HouseActOutcome: Codable, Sendable, Equatable {
   public var part: PartId
   public var result: Result
@@ -2787,19 +2788,23 @@ public struct HouseActOutcome: Codable, Sendable, Equatable {
 
   public enum Result: OpenEnum {
     case confirmed
+    case sent
     case noAnswer
     case refused
     case away
+    case replaced
     case unknown(String)
 
-    public static let known: [Self] = [.confirmed, .noAnswer, .refused, .away]
+    public static let known: [Self] = [.confirmed, .sent, .noAnswer, .refused, .away, .replaced]
 
     public init(rawValue: String) {
       switch rawValue {
       case "confirmed": self = .confirmed
+      case "sent": self = .sent
       case "no_answer": self = .noAnswer
       case "refused": self = .refused
       case "away": self = .away
+      case "replaced": self = .replaced
       default: self = .unknown(rawValue)
       }
     }
@@ -2807,9 +2812,11 @@ public struct HouseActOutcome: Codable, Sendable, Equatable {
     public var rawValue: String {
       switch self {
       case .confirmed: "confirmed"
+      case .sent: "sent"
       case .noAnswer: "no_answer"
       case .refused: "refused"
       case .away: "away"
+      case .replaced: "replaced"
       case .unknown(let value): value
       }
     }
@@ -2981,6 +2988,40 @@ public struct HouseGroupPatch: Codable, Sendable, Equatable {
   }
 }
 
+/// Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew.
+public struct HouseSceneRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var name: String
+  public var parts: [PartId]?
+
+  public init(clientOpId: ClientOpId, name: String, parts: [PartId]? = nil) {
+    self.clientOpId = clientOpId
+    self.name = name
+    self.parts = parts
+  }
+}
+
+public struct HouseSceneAnswer: Codable, Sendable, Equatable {
+  public var group: HouseGroup
+  public var words: String
+
+  public init(group: HouseGroup, words: String) {
+    self.group = group
+    self.words = words
+  }
+}
+
+/// unanswered: so many bridges and devices did not answer and may still list Xinu Bot.
+public struct HouseGoneAnswer: Codable, Sendable, Equatable {
+  public var unanswered: Int
+  public var words: String?
+
+  public init(unanswered: Int, words: String? = nil) {
+    self.unanswered = unanswered
+    self.words = words
+  }
+}
+
 public struct HouseCandidatePatch: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var notMine: Bool
@@ -3116,6 +3157,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/house/find", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/pair", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "DELETE", path: "/house/devices/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/house/scenes", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/house/remove", auth: .device, approvalKey: ["house_remove"], mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/parts/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/rooms/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/groups/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),

@@ -414,7 +414,36 @@ public struct Withheld: Codable, Sendable, Equatable {
   }
 }
 
-/// Ids only, never a value. The client reads GET /house.
+/// What parts are now, whole. line and on are those of GET /house. again: more than values is another; the client reads GET /house.
+public struct HouseNow: Codable, Sendable, Equatable {
+  public var parts: [HousePartNow]
+  public var line: String
+  public var on: Int
+  public var again: Bool?
+
+  public init(parts: [HousePartNow], line: String, on: Int, again: Bool? = nil) {
+    self.parts = parts
+    self.line = line
+    self.on = on
+    self.again = again
+  }
+}
+
+public struct HousePartNow: Codable, Sendable, Equatable {
+  public var id: PartId
+  public var reach: HouseReach
+  public var since: Millis
+  public var state: [HouseState]
+
+  public init(id: PartId, reach: HouseReach, since: Millis, state: [HouseState]) {
+    self.id = id
+    self.reach = reach
+    self.since = since
+    self.state = state
+  }
+}
+
+/// Ids only, never a value. For what the owner or a bot did, for a part that came or went, and for on or off, open or closed, locked, somebody there and an alarm. A reading is no event: it is in house.now alone.
 public struct HouseChanged: Codable, Sendable, Equatable {
   public var parts: [PartId]?
   public var rooms: [RoomId]?
@@ -639,12 +668,14 @@ public struct LiveFrame: Codable, Sendable, Equatable {
   public enum Payload: Sendable, Equatable {
     case messageDelta(MessageDelta)
     case stateChanged(OwnerStateEntry)
+    case houseNow(HouseNow)
     case unknown(String, JSONValue)
 
     public var tag: String {
       switch self {
       case .messageDelta: "message.delta"
       case .stateChanged: "state.changed"
+      case .houseNow: "house.now"
       case .unknown(let tag, _): tag
       }
     }
@@ -668,6 +699,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     switch tag {
     case "message.delta": self.payload = .messageDelta(try values.decode(MessageDelta.self, forKey: .payload))
     case "state.changed": self.payload = .stateChanged(try values.decode(OwnerStateEntry.self, forKey: .payload))
+    case "house.now": self.payload = .houseNow(try values.decode(HouseNow.self, forKey: .payload))
     default: self.payload = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .payload) ?? .null)
     }
   }
@@ -680,6 +712,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     switch payload {
     case .messageDelta(let value): try values.encode(value, forKey: .payload)
     case .stateChanged(let value): try values.encode(value, forKey: .payload)
+    case .houseNow(let value): try values.encode(value, forKey: .payload)
     case .unknown(_, let value): try values.encode(value, forKey: .payload)
     }
   }

@@ -1429,12 +1429,13 @@
       "x-exactlyOne": ["part", "group"]
     },
     "HouseActOutcome": {
+      "description": "confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first.",
       "type": "object",
       "additionalProperties": false,
       "required": ["part", "result", "at"],
       "properties": {
         "part": { "$ref": "common.json#/$defs/PartId" },
-        "result": { "type": "string", "enum": ["confirmed", "no_answer", "refused", "away"] },
+        "result": { "type": "string", "enum": ["confirmed", "sent", "no_answer", "refused", "away", "replaced"] },
         "at": { "$ref": "common.json#/$defs/Millis" },
         "words": { "type": "string", "maxLength": 300 }
       }
@@ -1544,6 +1545,36 @@
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "name": { "type": "string", "maxLength": 64 },
         "members": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseMember" }, "maxItems": 500 }
+      }
+    },
+    "HouseSceneRequest": {
+      "description": "Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "name"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "name": { "type": "string", "maxLength": 64 },
+        "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 500 }
+      }
+    },
+    "HouseSceneAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["group", "words"],
+      "properties": {
+        "group": { "$ref": "entities.json#/$defs/HouseGroup" },
+        "words": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "HouseGoneAnswer": {
+      "description": "unanswered: so many bridges and devices did not answer and may still list Xinu Bot.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unanswered"],
+      "properties": {
+        "unanswered": { "type": "integer", "minimum": 0 },
+        "words": { "type": "string", "maxLength": 300 }
       }
     },
     "HouseCandidatePatch": {
@@ -2142,6 +2173,19 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "$ref": "#/$defs/HouseRemoveAnswer" }
+    },
+    "POST /house/scenes": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseSceneRequest" },
+      "response": { "$ref": "#/$defs/HouseSceneAnswer" }
+    },
+    "POST /house/remove": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["house_remove"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/HouseGoneAnswer" }
     },
     "PATCH /house/parts/{id}": {
       "auth": "device",

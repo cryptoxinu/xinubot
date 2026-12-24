@@ -336,6 +336,15 @@ export interface OwnerPurge {
   refs: string[];
 }
 
+export interface OwnerHouseRemove {
+  v: 1;
+  kind: "house_remove";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+}
+
 export interface OwnerResume {
   v: 1;
   kind: "resume";
@@ -398,7 +407,7 @@ export interface OwnerDevice {
   hostInstalled: boolean;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerDevice;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerDevice | OwnerHouseRemove;
 
 export interface PairingOffer {
   v: 1;
@@ -744,12 +753,13 @@ export interface HouseState {
   source: "told" | "read" | "set" | "assumed";
 }
 
-/** min and max in tenths of a degree. */
+/** min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. */
 export interface HouseLimits {
   min?: number;
   max?: number;
   heats?: boolean;
   modes?: string[];
+  tellsOnly?: HouseAbility[];
 }
 
 /** since is when the reach began. A name can come from the device: it is shown as text and never read as a command. */
@@ -1040,7 +1050,22 @@ export interface PausedOrResumed {
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
 export type Withheld = Record<string, never>;
 
-/** Ids only, never a value. The client reads GET /house. */
+/** What parts are now, whole. line and on are those of GET /house. again: more than values is another; the client reads GET /house. */
+export interface HouseNow {
+  parts: HousePartNow[];
+  line: string;
+  on: number;
+  again?: boolean;
+}
+
+export interface HousePartNow {
+  id: PartId;
+  reach: HouseReach;
+  since: Millis;
+  state: HouseState[];
+}
+
+/** Ids only, never a value. For what the owner or a bot did, for a part that came or went, and for on or off, open or closed, locked, somebody there and an alarm. A reading is no event: it is in house.now alone. */
 export interface HouseChanged {
   parts?: PartId[];
   rooms?: RoomId[];
@@ -1335,12 +1360,20 @@ export interface HouseBefore {
   value: Json;
 }
 
-/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. */
+/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set. */
 export interface HouseAsk {
   kind: "which" | "do";
   parts: PartId[];
   set: HouseSetting[];
   words?: string;
+  steps?: HouseAskStep[];
+}
+
+/** A scene, or its parts and what each of them is put to. */
+export interface HouseAskStep {
+  scene?: HouseGroupId;
+  parts: PartId[];
+  set: HouseSetting[];
 }
 
 /** Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}. */
@@ -1350,6 +1383,7 @@ export interface HouseCard {
   more?: number;
   undo?: HouseUndo;
   ask?: HouseAsk;
+  taintSource?: string;
 }
 
 /** A mutation that needs no more than its id. */
@@ -2274,9 +2308,10 @@ export interface HouseActRequest {
   tTap?: Millis;
 }
 
+/** confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first. */
 export interface HouseActOutcome {
   part: PartId;
-  result: "confirmed" | "no_answer" | "refused" | "away";
+  result: "confirmed" | "sent" | "no_answer" | "refused" | "away" | "replaced";
   at: Millis;
   words?: string;
 }
@@ -2345,6 +2380,24 @@ export interface HouseGroupPatch {
   clientOpId: ClientOpId;
   name?: string;
   members?: HouseMember[];
+}
+
+/** Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew. */
+export interface HouseSceneRequest {
+  clientOpId: ClientOpId;
+  name: string;
+  parts?: PartId[];
+}
+
+export interface HouseSceneAnswer {
+  group: HouseGroup;
+  words: string;
+}
+
+/** unanswered: so many bridges and devices did not answer and may still list Xinu Bot. */
+export interface HouseGoneAnswer {
+  unanswered: number;
+  words?: string;
 }
 
 export interface HouseCandidatePatch {
@@ -3094,7 +3147,8 @@ export type EventFrame =
 
 export type LiveFrame =
   | (LiveFields & { type: "message.delta"; payload: MessageDelta })
-  | (LiveFields & { type: "state.changed"; payload: OwnerStateEntry });
+  | (LiveFields & { type: "state.changed"; payload: OwnerStateEntry })
+  | (LiveFields & { type: "house.now"; payload: HouseNow });
 
 export type CardRecord =
   | (CardFields & { kind: "text"; body: TextCard })
@@ -3159,6 +3213,7 @@ export type LiveEventType = keyof LiveEventPayloads;
 export interface LiveEventPayloads {
   "message.delta": MessageDelta;
   "state.changed": OwnerStateEntry;
+  "house.now": HouseNow;
 }
 
 export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","system.paused","system.resumed","withheld","house.changed"] as const satisfies EventType[];
@@ -3293,6 +3348,8 @@ export const ROUTES = {
   "POST /house/find": {"method":"POST","path":"/house/find","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/pair": {"method":"POST","path":"/house/pair","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "DELETE /house/devices/{id}": {"method":"DELETE","path":"/house/devices/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /house/scenes": {"method":"POST","path":"/house/scenes","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /house/remove": {"method":"POST","path":"/house/remove","auth":"device","approvalKey":["house_remove"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "PATCH /house/parts/{id}": {"method":"PATCH","path":"/house/parts/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PATCH /house/rooms/{id}": {"method":"PATCH","path":"/house/rooms/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PATCH /house/groups/{id}": {"method":"PATCH","path":"/house/groups/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

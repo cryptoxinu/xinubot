@@ -320,6 +320,8 @@
         "name": { "effect": "internal_write" },
         "room": { "effect": "internal_write" },
         "group": { "effect": "internal_write" },
+        "runs": { "effect": "internal_write" },
+        "save": { "effect": "internal_write" },
         "rule": { "effect": "internal_write" }
       }
     }

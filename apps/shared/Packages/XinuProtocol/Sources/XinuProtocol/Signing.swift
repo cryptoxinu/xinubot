@@ -971,6 +971,45 @@ public struct OwnerPurge: Codable, Sendable, Equatable {
   }
 }
 
+public struct OwnerHouseRemove: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String) {
+    self.v = 1
+    self.kind = "house_remove"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "house_remove", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+  }
+}
+
 public struct OwnerResume: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1256,6 +1295,7 @@ public enum OwnerBody: Codable, Sendable, Equatable {
   case resolve(OwnerResolve)
   case release(OwnerRelease)
   case device(OwnerDevice)
+  case houseRemove(OwnerHouseRemove)
 
   public init(from decoder: any Decoder) throws {
     let tag = try decoder.tag("kind")
@@ -1270,6 +1310,7 @@ public enum OwnerBody: Codable, Sendable, Equatable {
     case "resolve": self = .resolve(try OwnerResolve(from: decoder))
     case "release": self = .release(try OwnerRelease(from: decoder))
     case "device": self = .device(try OwnerDevice(from: decoder))
+    case "house_remove": self = .houseRemove(try OwnerHouseRemove(from: decoder))
     default: throw decoder.fault("a kind that is not known")
     }
   }
@@ -1286,6 +1327,7 @@ public enum OwnerBody: Codable, Sendable, Equatable {
     case .resolve(let value): try value.encode(to: encoder)
     case .release(let value): try value.encode(to: encoder)
     case .device(let value): try value.encode(to: encoder)
+    case .houseRemove(let value): try value.encode(to: encoder)
     }
   }
 }

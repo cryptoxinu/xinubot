@@ -316,8 +316,31 @@
       "additionalProperties": false,
       "properties": {}
     },
+    "HouseNow": {
+      "description": "What parts are now, whole. line and on are those of GET /house. again: more than values is another; the client reads GET /house.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parts", "line", "on"],
+      "properties": {
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/HousePartNow" }, "maxItems": 2000 },
+        "line": { "type": "string", "maxLength": 300 },
+        "on": { "type": "integer", "minimum": 0 },
+        "again": { "type": "boolean" }
+      }
+    },
+    "HousePartNow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "reach", "since", "state"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/PartId" },
+        "reach": { "$ref": "entities.json#/$defs/HouseReach" },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "state": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseState" }, "maxItems": 13 }
+      }
+    },
     "HouseChanged": {
-      "description": "Ids only, never a value. The client reads GET /house.",
+      "description": "Ids only, never a value. For what the owner or a bot did, for a part that came or went, and for on or off, open or closed, locked, somebody there and an alarm. A reading is no event: it is in house.now alone.",
       "type": "object",
       "additionalProperties": false,
       "required": [],
@@ -367,6 +390,7 @@
     "system.paused": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "system.resumed": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "withheld": { "payload": { "$ref": "#/$defs/Withheld" } },
-    "house.changed": { "payload": { "$ref": "#/$defs/HouseChanged" } }
+    "house.changed": { "payload": { "$ref": "#/$defs/HouseChanged" } },
+    "house.now": { "payload": { "$ref": "#/$defs/HouseNow" }, "live": true }
   }
 }

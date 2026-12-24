@@ -141,11 +141,14 @@ CREATE TABLE house_log (
   t_in INTEGER,
   t_out INTEGER,
   t_ack INTEGER,
-  result TEXT NOT NULL CHECK (result IN ('told', 'sent', 'confirmed', 'no_answer', 'refused')),
+  result TEXT NOT NULL CHECK (result IN ('told', 'sent', 'confirmed', 'no_answer', 'refused', 'replaced')),
+  -- The card that says what came of it. No foreign key: a card can go first, and its table is made anew now and then.
+  card_id TEXT,
   created_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX house_log_by_part ON house_log (part_id, at);
 CREATE INDEX house_log_by_time ON house_log (at);
+CREATE INDEX house_log_by_card ON house_log (card_id) WHERE card_id IS NOT NULL;
 
 CREATE TABLE house_days (
   part_id TEXT NOT NULL REFERENCES house_parts ON DELETE CASCADE,

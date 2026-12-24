@@ -1046,18 +1046,20 @@ public struct HouseBefore: Codable, Sendable, Equatable {
   }
 }
 
-/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes.
+/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set.
 public struct HouseAsk: Codable, Sendable, Equatable {
   public var kind: Kind
   public var parts: [PartId]
   public var set: [HouseSetting]
   public var words: String?
+  public var steps: [HouseAskStep]?
 
-  public init(kind: Kind, parts: [PartId], set: [HouseSetting], words: String? = nil) {
+  public init(kind: Kind, parts: [PartId], set: [HouseSetting], words: String? = nil, steps: [HouseAskStep]? = nil) {
     self.kind = kind
     self.parts = parts
     self.set = set
     self.words = words
+    self.steps = steps
   }
 
   public enum Kind: OpenEnum {
@@ -1085,6 +1087,19 @@ public struct HouseAsk: Codable, Sendable, Equatable {
   }
 }
 
+/// A scene, or its parts and what each of them is put to.
+public struct HouseAskStep: Codable, Sendable, Equatable {
+  public var scene: HouseGroupId?
+  public var parts: [PartId]
+  public var set: [HouseSetting]
+
+  public init(scene: HouseGroupId? = nil, parts: [PartId], set: [HouseSetting]) {
+    self.scene = scene
+    self.parts = parts
+    self.set = set
+  }
+}
+
 /// Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}.
 public struct HouseCard: Codable, Sendable, Equatable {
   public var line: String
@@ -1092,13 +1107,15 @@ public struct HouseCard: Codable, Sendable, Equatable {
   public var more: Int?
   public var undo: HouseUndo?
   public var ask: HouseAsk?
+  public var taintSource: String?
 
-  public init(line: String, parts: [HouseCardPart], more: Int? = nil, undo: HouseUndo? = nil, ask: HouseAsk? = nil) {
+  public init(line: String, parts: [HouseCardPart], more: Int? = nil, undo: HouseUndo? = nil, ask: HouseAsk? = nil, taintSource: String? = nil) {
     self.line = line
     self.parts = parts
     self.more = more
     self.undo = undo
     self.ask = ask
+    self.taintSource = taintSource
   }
 }
 

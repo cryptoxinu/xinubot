@@ -1481,18 +1481,20 @@ public struct HouseState: Codable, Sendable, Equatable {
   }
 }
 
-/// min and max in tenths of a degree.
+/// min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet.
 public struct HouseLimits: Codable, Sendable, Equatable {
   public var min: Int?
   public var max: Int?
   public var heats: Bool?
   public var modes: [String]?
+  public var tellsOnly: [HouseAbility]?
 
-  public init(min: Int? = nil, max: Int? = nil, heats: Bool? = nil, modes: [String]? = nil) {
+  public init(min: Int? = nil, max: Int? = nil, heats: Bool? = nil, modes: [String]? = nil, tellsOnly: [HouseAbility]? = nil) {
     self.min = min
     self.max = max
     self.heats = heats
     self.modes = modes
+    self.tellsOnly = tellsOnly
   }
 }
 

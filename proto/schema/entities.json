@@ -514,7 +514,7 @@
       }
     },
     "HouseLimits": {
-      "description": "min and max in tenths of a degree.",
+      "description": "min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet.",
       "type": "object",
       "additionalProperties": false,
       "required": [],
@@ -522,7 +522,8 @@
         "min": { "type": "integer" },
         "max": { "type": "integer" },
         "heats": { "type": "boolean" },
-        "modes": { "type": "array", "items": { "type": "string", "maxLength": 40 }, "maxItems": 16 }
+        "modes": { "type": "array", "items": { "type": "string", "maxLength": 40 }, "maxItems": 16 },
+        "tellsOnly": { "type": "array", "items": { "$ref": "#/$defs/HouseAbility" }, "maxItems": 13 }
       }
     },
     "HousePart": {
