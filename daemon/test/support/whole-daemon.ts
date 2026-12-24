@@ -29,7 +29,7 @@ import { tempRoot } from './temp-store.ts';
 
 const ACCOUNT = 'acc_00000000000000000000000000';
 /** The short form of the name: Xinu Host does not take the one with an account yet (contracts, section 8). */
-const KEY = 'provider.fake';
+export const KEY = 'provider.fake';
 
 /** An answer of one block that pauses in the middle, in the words of the wire, until the clock of the model has moved. */
 export const inTwoHalves = (first: string, second: string): Turn => {
@@ -84,6 +84,34 @@ export interface WholeDaemon {
   approve(): Promise<string>;
 }
 
+/** What the owner has set up: an account with the model of the script, its price and the limits. */
+export function knowsModel(store: OpenedStore, clock: Clock, baseUrl: string): void {
+  store.tx((tx) => {
+    const at = clock.now();
+    const model = { id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
+    const provider = {
+      ...{ slug: 'fake', wire: 'anthropic', baseUrl: baseUrl, keyName: KEY },
+      models: [{ ...model, capabilities: ['cache'], efforts: [] }],
+    };
+    tx.prepare(
+      `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+       VALUES (?, 'personal', 'provider', 'A key', 'ok', 0, 1, 1, 1, ?, 0)`,
+    ).run([ACCOUNT, JSON.stringify({ provider })]);
+    const value = {
+      ...{ slug: 'fake', kind: 'model', dataClasses: ['public', 'personal'], trains: 'no' },
+      ...{ models: [{ model: 'main', role: 'primary' }], profiles: { [ACCOUNT]: true } },
+    };
+    signed(tx, { kind: 'provider_entry', key: 'personal/fake', value, at });
+    for (const key of ['day', 'month'])
+      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at });
+    new PriceBook(() => store, clock).put(tx, {
+      ...NO_PRICE,
+      ...{ provider: 'fake', model: 'main', source: 'owner', validFrom: 0 },
+      ...{ input: 1_000_000, cached: 100_000, write: 1_000_000, output: 5_000_000 },
+    });
+  });
+}
+
 /**
  * The daemon with the modules that ship, all of them real, on a port of its own, started by a Xinu Host that the test plays. The model is a server on loopback that
  * speaks a vendor's format and plays a script; `modelClock` is what its pauses wait for. `name`: where the pairing code
@@ -96,8 +124,8 @@ export async function wholeDaemon(
     tools?: Tool[];
     modelClock?: Clock;
     name?: (port: number) => Promise<string>;
-    /** Puts another module in the place of one that ships. */
-    swap?: (m: DaemonModule) => DaemonModule;
+    /** Puts another module in the place of one that ships. `folder`: the data folder. */
+    swap?: (m: DaemonModule, folder: string) => DaemonModule;
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     secrets?: Record<string, string>;
@@ -151,7 +179,7 @@ export async function wholeDaemon(
     entries: [
       ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link)
         .filter((e) => e.module.name !== o.without)
-        .map((e) => ({ ...e, module: o.swap?.(e.module) ?? e.module }))
+        .map((e) => ({ ...e, module: o.swap?.(e.module, dir.root) ?? e.module }))
         .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e)),
       { module: extra },
     ],
@@ -171,30 +199,7 @@ export async function wholeDaemon(
   });
   onEnd(t, () => running.stop());
 
-  store.tx((tx) => {
-    const at = clock.now();
-    const model = { id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
-    const provider = {
-      ...{ slug: 'fake', wire: 'anthropic', baseUrl: server.baseUrl('anthropic'), keyName: KEY },
-      models: [{ ...model, capabilities: ['cache'], efforts: [] }],
-    };
-    tx.prepare(
-      `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
-       VALUES (?, 'personal', 'provider', 'A key', 'ok', 0, 1, 1, 1, ?, 0)`,
-    ).run([ACCOUNT, JSON.stringify({ provider })]);
-    const value = {
-      ...{ slug: 'fake', kind: 'model', dataClasses: ['public', 'personal'], trains: 'no' },
-      ...{ models: [{ model: 'main', role: 'primary' }], profiles: { [ACCOUNT]: true } },
-    };
-    signed(tx, { kind: 'provider_entry', key: 'personal/fake', value, at });
-    for (const key of ['day', 'month'])
-      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at });
-    new PriceBook(() => store, clock).put(tx, {
-      ...NO_PRICE,
-      ...{ provider: 'fake', model: 'main', source: 'owner', validFrom: 0 },
-      ...{ input: 1_000_000, cached: 100_000, write: 1_000_000, output: 5_000_000 },
-    });
-  });
+  knowsModel(store, clock, server.baseUrl('anthropic'));
 
   const phone = await new ScriptedClients(t, { port, clock })
     .device('phone')

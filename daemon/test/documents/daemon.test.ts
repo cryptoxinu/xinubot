@@ -1,0 +1,222 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { buildBundles } from '../../../tools/src/build.ts';
+import { systemClock } from '../../src/clock.ts';
+import { documentsModule } from '../../src/documents/module.ts';
+import { createLogger } from '../../src/log.ts';
+import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import { dataDir, openDataDir } from '../../src/store/datadir.ts';
+import { ownerRoot } from '../support/folders.ts';
+import { until } from '../support/model-lab.ts';
+import { freePort, program } from '../support/program.ts';
+import { quickStore } from '../support/quick-store.ts';
+import { ON_MAC } from '../support/sandbox-lab.ts';
+import { ScriptedClients } from '../support/scripted-client.ts';
+import { ScriptedProvider, type Turn } from '../support/scripted-provider/script.ts';
+import { wireServer } from '../support/scripted-provider/wire-server.ts';
+import { tempRoot } from '../support/temp-store.ts';
+import { KEY, type WholeDaemon, knowsModel, wholeDaemon } from '../support/whole-daemon.ts';
+import { oneSheet } from '../fixtures/workbooks/book.ts';
+import { makePdf } from '../fixtures/workbooks/docs.ts';
+import { PlainRunner } from './support/runner.ts';
+import { calls, pathIn, seen, sends, then, uses, watch } from './support/talk.ts';
+
+/** The March orders with a subtotal in the middle of what a careless reader adds up. */
+const ORDERS = oneSheet([
+  ['Region', 'Month', 'Sum'],
+  ['North', 'March', { v: 1200.1, z: '#,##0.00 "€"' }],
+  ['North', 'March', { v: 800.25, z: '#,##0.00 "€"' }],
+  ['South', 'March', { v: 75, z: '#,##0.00 "€"' }],
+  ['Total', null, { v: 2075.35, f: 'SUM(C2:C4)', z: '#,##0.00 "€"' }],
+]);
+const SUM: JsonObject = {
+  table: 'Data!A1:C5',
+  totals: 'leave_out',
+  where: [{ field: 'Region', op: 'eq', value: 'North' }],
+  measures: [{ fn: 'sum', column: 'Sum', as: 'north' }],
+};
+
+const ON_ANY = ON_MAC.skip ? { sandbox: new PlainRunner() } : {};
+async function started(t: TestContext, turns: Turn[], runner?: PlainRunner): Promise<WholeDaemon> {
+  const d = await wholeDaemon(t, turns, {
+    // The real sandbox where there is one.
+    swap: (m, folder) =>
+      m.name === 'documents'
+        ? documentsModule({ folder, ...(runner === undefined ? ON_ANY : { sandbox: runner }) })
+        : m,
+  });
+  watch(d.script);
+  return d;
+}
+const replies = (d: WholeDaemon): string[] =>
+  d
+    .rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id")
+    .flatMap((m) => (JSON.parse(String(m['blocks'])) as { text?: string }[]).map((b) => b.text ?? ''));
+/** What the scripted model says of a result: the figure that stands in it, and nothing that it worked out. */
+const saysSum = then((all) => {
+  const sums = [...all.matchAll(/"rows":\[\[\{"n":"([\d.]+)"\}\]\]/g)];
+  return { events: [{ text: `North made ${sums.at(-1)?.[1] ?? 'nothing'} EUR.` }, { stop: 'end' }] };
+});
+
+test('the daemon reads a workbook that comes with a message, and the reply carries the figure that code worked out', async (t) => {
+  const d = await started(t, [
+    uses('tool_search', { op: 'search', query: 'workbook table sum' }),
+    then((all) => calls('sheet', { op: 'describe', source: { path: pathIn(all) } })),
+    then((all) => calls('sheet', { op: 'query', source: { path: pathIn(all) }, query: SUM })),
+    saysSum,
+  ]);
+  const runId = await sends(
+    d.phone,
+    await d.thread(),
+    'What did the north make in March?',
+    'orders.xlsx',
+    ORDERS,
+  );
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-8).join(''));
+  d.script.check();
+  assert.equal(replies(d).at(-1), 'North made 2000.35 EUR.');
+  assert.match(seen(), /"totalsLeftOut":\["A5:C5"\]/);
+  assert.match(seen(), /"units":\{"north":"EUR"\}/);
+  // Nothing of it is in the log, and no copy of the file stays with the parser.
+  assert.doesNotMatch(d.lines.join(''), /North|orders\.xlsx|2000\.35/);
+  assert.deepEqual(
+    d.rows('SELECT kind, name FROM doc_files').map((r) => r['kind']),
+    ['xlsx'],
+  );
+});
+
+test('the daemon asks before it opens a file in no folder, and reads it after the signed yes', async (t) => {
+  const path = join(ownerRoot(t), 'orders.xlsx');
+  writeFileSync(path, ORDERS);
+  const d = await started(t, [calls('sheet', { op: 'query', source: { path }, query: SUM }), saysSum]);
+  const runId = await d.ask(await d.thread(), `What did the north make? It is in ${path}`);
+  assert.equal(runId, 'needs_owner', d.lines.slice(-8).join(''));
+  const [card] = d.rows("SELECT body FROM cards WHERE kind = 'approval' AND state = 'open'");
+  assert.ok(String(card?.['body']).includes(path), 'the card names the file');
+  assert.doesNotMatch(seen(), /2000/);
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.equal(replies(d).at(-1), 'North made 2000.35 EUR.');
+  assert.deepEqual(d.rows('SELECT id FROM doc_files'), [], 'what was shown once is not remembered');
+});
+
+test('the daemon answers while a file is read, and a run that is stopped takes its parser along', async (t) => {
+  const runner = new PlainRunner();
+  const reading = Promise.withResolvers<void>();
+  const go = Promise.withResolvers<void>();
+  runner.after = () => {
+    reading.resolve();
+    return go.promise;
+  };
+  const d = await started(
+    t,
+    [then((all) => calls('sheet', { op: 'describe', source: { path: pathIn(all) } }))],
+    runner,
+  );
+  const runId = await sends(d.phone, await d.thread(), 'What is in it?', 'orders.xlsx', ORDERS);
+  await Promise.race([reading.promise, d.settled(runId)]);
+  const [job] = runner.jobs;
+  assert.ok(job !== undefined && existsSync(job.folder));
+  const from = performance.now();
+  assert.equal((await d.phone.raw('GET', '/health')).status, 200);
+  assert.ok(performance.now() - from < 5000, 'it does not wait for the file');
+  await d.phone.change('POST', `/runs/${runId}/cancel`);
+  go.resolve();
+  assert.equal(await d.settled(runId), 'cancelled', d.lines.slice(-8).join(''));
+  await until('the end of the copy', () => !existsSync(job.folder));
+  assert.deepEqual(d.rows('SELECT id FROM doc_files'), []);
+});
+
+test(
+  'daemon.documents: the daemon as it is built answers `sheet.describe` and reads a PDF, and a parser that breaks leaves it well',
+  ON_MAC,
+  async (t) => {
+    const built = mkdtempSync(join(tmpdir(), 'xinu-built-'));
+    t.after(() => rmSync(built, { recursive: true, force: true }));
+    await buildBundles({ kind: 'development', outDir: built });
+    const root = tempRoot(t);
+    const model = { model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
+    const script = new ScriptedProvider(
+      {
+        models: [{ provider: 'fake', ...model, capabilities: ['cache'] }],
+        turns: [
+          then((all) => calls('sheet', { op: 'query', source: { path: pathIn(all) }, query: SUM })),
+          saysSum,
+          then((all) =>
+            calls('doc', {
+              op: 'read',
+              source: { path: /in\/[\w.-]+\.pdf/.exec(all)?.[0] ?? '' },
+              part: 'text',
+            }),
+          ),
+          then((all) => ({
+            events: [
+              { text: all.includes('The ferry is at nine') ? 'At nine.' : 'No idea.' },
+              { stop: 'end' },
+            ],
+          })),
+          then((all) =>
+            calls('sheet', { op: 'describe', source: { path: /in\/broken[\w.-]*/.exec(all)?.[0] ?? '' } }),
+          ),
+          { events: [{ text: 'That file is damaged.' }, { stop: 'end' }] },
+        ],
+      },
+      systemClock,
+    );
+    watch(script);
+    const server = await wireServer(t, { script, clock: systemClock, provider: { anthropic: 'fake' } });
+    openDataDir(root);
+    const redactor = new PatternRedactor();
+    const log = createLogger({ write: () => undefined, clock: systemClock, redactor });
+    const store = quickStore({ dir: dataDir(root), clock: systemClock, redactor, log });
+    knowsModel(store, systemClock, server.baseUrl('anthropic'));
+    store.close();
+
+    // As a crash in the middle of a reading leaves it.
+    const jobs = join(root, 'workspaces', '.documents', 'jobs');
+    mkdirSync(join(jobs, 'left', 'tmp'), { recursive: true });
+    writeFileSync(join(jobs, 'left', 'input'), ORDERS);
+
+    const port = await freePort();
+    const p = program(t, root, port, { main: join(built, 'xinud.mjs') });
+    p.helper.secrets.set(KEY, 'a-key-of-the-test');
+    await p.says('"step":"work"');
+    const phone = await new ScriptedClients(t, { port, clock: systemClock })
+      .device('phone')
+      .pair(await p.pair());
+    const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
+    const { id } = thread as { id: string };
+    const said = async (n: number): Promise<string> => {
+      const all = async (): Promise<string[]> => {
+        const { events } = (await phone.call('GET', `/threads/${id}/events?limit=200`)) as unknown as {
+          events: { type: string; payload: { message?: { role: string; blocks: { text?: string }[] } } }[];
+        };
+        return events
+          .flatMap(({ type, payload: { message: m } }) =>
+            type === 'message.created' && m?.role === 'bot' ? m.blocks : [],
+          )
+          .map((b) => b.text ?? '');
+      };
+      const end = performance.now() + 60_000;
+      for (;;) {
+        const now = (await all()).filter((x) => x !== '');
+        if (now.length >= n) return now.join('|');
+        if (performance.now() > end) assert.fail(p.lines.slice(-10).join('\n'));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    };
+    await sends(phone, id, 'What did the north make?', 'orders.xlsx', ORDERS);
+    assert.match(await said(1), /North made 2000\.35 EUR\./);
+    await sends(phone, id, 'When is the ferry?', 'trip.pdf', makePdf([[[50, 800, 'The ferry is at nine']]]));
+    assert.match(await said(2), /At nine\./);
+    await sends(phone, id, 'And this one?', 'broken.xlsx', Buffer.from('PK\u0003\u0004 and no more'));
+    assert.match(await said(3), /damaged/);
+    script.check();
+    assert.match(seen(), /invalid_file: /);
+    assert.equal((await phone.raw('GET', '/health')).status, 200);
+    assert.deepEqual(readdirSync(jobs), []);
+  },
+);

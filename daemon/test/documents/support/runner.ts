@@ -10,6 +10,8 @@ import type { Job, JobResult, SandboxRunner } from '../../../src/tools/shell/run
 export class PlainRunner implements SandboxRunner {
   readonly jobs: Job[] = [];
   isOpen = true;
+  /** Runs when a job is over and before anybody hears of it. */
+  after: () => Promise<void> = () => Promise.resolve();
 
   available(): Promise<boolean> {
     return Promise.resolve(this.isOpen);
@@ -20,7 +22,12 @@ export class PlainRunner implements SandboxRunner {
   leave(): void {
     throw new Error('nothing is ever left of a plain child');
   }
-  run(job: Job, signal: AbortSignal): Promise<JobResult> {
+  async run(job: Job, signal: AbortSignal): Promise<JobResult> {
+    const result = await this.#run(job, signal);
+    await this.after();
+    return result;
+  }
+  #run(job: Job, signal: AbortSignal): Promise<JobResult> {
     this.jobs.push(job);
     const output = join(job.folder, 'output');
     symlinkSync(process.execPath, join(job.folder, 'node'));
