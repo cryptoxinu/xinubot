@@ -70,7 +70,7 @@ extension OwnerQuestion {
   /// It follows "Xinu Host is trying to" in the sheet of macOS.
   var reason: String {
     switch self {
-    case .pair(let name, _, _), .offer(let name, _, _): "pair \(name)"
+    case .pair(let name, _, _, _), .offer(let name, _, _): "pair \(name)"
     case .resume: "resume Xinu Bot"
     case .start: "start Xinu Bot again"
     case .administrators(let names): "remember who may administer this Mac: \(listed(names))"
@@ -87,12 +87,13 @@ struct NewDevice {
 
   init?(_ question: OwnerQuestion) {
     switch question {
-    case .pair(let name, let kind, let digits):
+    case .pair(let name, let kind, let digits, let canApprove):
       title = "Pair a Device"
       self.name = name
       self.kind =
         switch kind {
-        case "phone": "iPhone. It may approve what Xinu Bot does."
+        case "phone" where canApprove: "iPhone. It may approve what Xinu Bot does."
+        case "phone": "iPhone. It cannot approve anything, as it brought no key for that."
         case "cli": "Command line. It cannot approve anything."
         case "node": "Another Mac that Xinu Bot may use. It cannot approve anything."
         default: kind

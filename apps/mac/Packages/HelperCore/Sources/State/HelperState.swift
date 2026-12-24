@@ -48,6 +48,9 @@ public struct HelperState: Codable, Sendable, Equatable {
   public var lastGood: [String: String] = [:]
   public var bootTime: Int?
 
+  /// Devices revoked at this Mac of which the daemon has not said that it knows.
+  public var pendingRevocations: Set<String>?
+
   public init() {}
 
   func activeKey(of deviceId: String) -> String? {

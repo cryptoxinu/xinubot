@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { RUNTIME_OPTIONS, checkRuntime } from '../../src/runtime-check.ts';
@@ -9,8 +11,9 @@ import { startDaemon } from '../support/daemon-process.ts';
 import { codeIs, fake, tempRoot } from '../support/temp-store.ts';
 
 const MAIN = join(import.meta.dirname, '..', '..', 'src', 'main.ts');
-const started = async (t: TestContext, secrets: Record<string, string> = {}) => {
-  const d = startDaemon(t, { data: tempRoot(t), helper: { fixtures: {}, secrets } });
+const USES_KEY = join(import.meta.dirname, '..', 'support', 'uses-provider-key.ts');
+const started = async (t: TestContext) => {
+  const d = startDaemon(t, { data: tempRoot(t) });
   await d.logged('module.ready');
   return d;
 };
@@ -55,16 +58,34 @@ void test('without the channel nothing starts, and the step is named', (t) => {
   assert.match(run.stderr, /stopped at the step helper\. only Xinu Host starts this program/);
 });
 
-void test('the identity key is in no line, argument or environment of the daemon', async (t) => {
-  const canary = fake('canary-', 40);
-  const d = await started(t, { 'provider.example': canary });
+void test('neither the identity key nor a provider key that was used is in a line, argument or environment', async (t) => {
+  const key = fake('sk-' + 'ant-api03-', 95);
+  const used: string[] = [];
+  const server = createServer((request, response) => {
+    used.push(request.headers.authorization ?? '');
+    response.writeHead(401).end();
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const { port } = server.address() as AddressInfo;
+  const d = startDaemon(t, {
+    ...{ data: tempRoot(t), main: USES_KEY, env: { TEST_PORT: String(port) } },
+    helper: { fixtures: {}, secrets: { 'provider.example': key } },
+  });
+  await d.logged('probe.done');
+  // The daemon really had the key, and really sent it.
+  assert.ok(d.helper.calls.some((c) => JSON.stringify(c.params).includes('provider.example')));
+  assert.deepEqual(used, [`Bearer ${key}`]);
+  assert.equal((await d.logged('probe.failed'))['error'], 'tool_failed');
   const identity = d.helper.secrets.get('daemon.identity') ?? '';
   const seen = spawnSync('/bin/ps', ['-Eww', '-o', 'command=', '-p', String(d.child.pid)], {
     encoding: 'utf8',
   });
-  assert.ok(process.platform !== 'darwin' || seen.stdout.includes('main.ts'));
-  for (const text of [seen.stdout, d.lines().join('\n')]) {
-    assert.ok(!text.includes(identity) && !text.includes(canary));
+  assert.ok(process.platform !== 'darwin' || seen.stdout.includes('uses-provider-key.ts'));
+  const diagnostics = d.lines().join('\n');
+  assert.match(diagnostics, /"commandLine"/);
+  for (const text of [seen.stdout, diagnostics]) {
+    assert.ok(!text.includes(identity) && !text.includes(key));
   }
 });
 

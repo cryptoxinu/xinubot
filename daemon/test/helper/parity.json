@@ -36,6 +36,16 @@
     { "method": "system.secret_get", "params": { "name": "anything" }, "error": { "code": "policy_blocked" } },
     {
       "method": "system.secret_put",
+      "params": { "name": "site.acc1.password", "value": "typed" },
+      "error": { "code": "policy_blocked" }
+    },
+    {
+      "method": "system.secret_put",
+      "params": { "name": "vault.acc1", "value": "typed" },
+      "error": { "code": "policy_blocked" }
+    },
+    {
+      "method": "system.secret_put",
       "params": { "name": "daemon.identity", "value": "another" },
       "error": { "code": "policy_blocked" }
     },

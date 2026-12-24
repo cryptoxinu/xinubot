@@ -716,7 +716,8 @@ a revocation only from the daemon.
 recovery key itself). Each `connector.` and `mcp.` name holds one JSON bundle (R-065). `connector.<account id>` of a
 `suite` row serves every part of the suite. A bundle may hold a `registration` entry; secure-form entries arrive as
 `{entry, value}` and are written under `entered`, and the rest of the bundle stays as it was. `secret_get` always
-refuses `site.` names.
+refuses `site.` names, and `secret_put` refuses `site.` and `vault.` names: only the operation that the owner signed
+writes those.
 
 **Capability table** (R-066). Each `apple.*` operation answers `unsupported`, `host_locked` or `permission_missing` from
 the table that E6, L21 and L23 fill for a locked, unlocked and freshly rebooted host.

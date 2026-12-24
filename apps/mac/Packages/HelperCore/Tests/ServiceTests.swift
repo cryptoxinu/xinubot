@@ -189,10 +189,98 @@ private struct Spy: NamespaceHandling {
     wire.send(
       #"{"jsonrpc":"2.0","id":2,"method":"system.local_auth","params":{"purpose":{"kind":"start"}}}"#
     )
-    await until { clock.sleepers == 2 }
+    await until { clock.sleepers == 3 }
     await wire.close()
     await until { ended.withLock { $0 } }
     #expect(host.sleep.held.withLock { $0.isEmpty })
+  }
+
+  /// A peer of ours, and the far end of its channel.
+  private func pair(_ clock: TestClock = TestClock(), _ handler: @escaping RpcPeer.Handler)
+    -> (peer: RpcPeer, far: LineChannel, run: Task<LineChannel.End, Never>)
+  {
+    var ends: [Int32] = [0, 0]
+    precondition(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0)
+    let peer = RpcPeer(channel: LineChannel(descriptor: ends[0]), clock: clock, handler: handler)
+    return (peer, LineChannel(descriptor: ends[1]), Task { await peer.run() })
+  }
+
+  @Test func aWriteWithoutAnAnswerHasAnUnknownOutcome() async throws {
+    let clock = TestClock()
+    let (peer, far, run) = pair(clock) { _, _ in .null }
+    for (method, expected) in [
+      (HelperMethod.daemonStatus, ErrorCode.timeout), (.daemonResume, .outcomeUnknown),
+    ] {
+      async let answer = lateCode { try await peer.ask(method, .object([:])) }
+      for await _ in far.lines { break }
+      await until { clock.waits(10) }
+      clock.advance(10)
+      #expect(await answer == expected)
+    }
+    // An answer of another form, and an end after it was sent.
+    async let odd = lateCode { try await peer.ask(.daemonPause, .object([:])) }
+    for await _ in far.lines { break }
+    far.send(Data(#"{"jsonrpc":"2.0","id":3,"result":{"fine":1}}"#.utf8))
+    #expect(await odd == .outcomeUnknown)
+    async let cut = lateCode { try await peer.ask(.daemonPause, .object([:])) }
+    for await _ in far.lines { break }
+    far.close(.exit)
+    #expect(await cut == .outcomeUnknown)
+    _ = await run.value
+    // Never sent, so nothing is unknown.
+    #expect(await lateCode { try await peer.ask(.daemonPause, .object([:])) } == .toolFailed)
+  }
+
+  @Test func theDaemonsRefusalOfAWriteIsItsOwnAnswer() async throws {
+    let (peer, far, _) = pair { _, _ in .null }
+    async let answer = lateCode { try await peer.ask(.daemonResume, .object([:])) }
+    for await _ in far.lines { break }
+    let body = #"{"code":"timeout","message":"m","retryable":true}"#
+    far.send(
+      Data(#"{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"m","data":\#(body)}}"#.utf8))
+    #expect(await answer == .timeout)
+    far.close(.exit)
+  }
+
+  @Test func onlySoManyRequestsAreOpenAtOnce() async throws {
+    let clock = TestClock()
+    let (_, far, run) = pair(clock) { _, _ in
+      try await clock.sleep(seconds: 5)
+      return .object([:])
+    }
+    let line = #"{"jsonrpc":"2.0","id":1,"method":"system.session_state","params":{}}"#
+    for _ in 0...RpcPeer.maxOpen { far.send(Data(line.utf8)) }
+    var first: JSONObject?
+    for await line in far.lines {
+      first = try JSONDecoder().decode(JSONValue.self, from: line).fields
+      break
+    }
+    #expect(errorCode(first ?? [:]) == "conflict")
+    await until { clock.sleepers == RpcPeer.maxOpen }
+    // Once they are answered there is room again.
+    clock.advance(5)
+    var answered = 0
+    for await _ in far.lines {
+      answered += 1
+      if answered == RpcPeer.maxOpen { break }
+    }
+    far.send(Data(line.utf8))
+    await until { clock.sleepers == 1 }
+    far.close(.exit)
+    clock.advance(5)
+    _ = await run.value
+  }
+
+  @Test func aSideThatDoesNotReadEndsTheChannel() async throws {
+    var ends: [Int32] = [0, 0]
+    #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0)
+    defer { close(ends[1]) }
+    let channel = LineChannel(descriptor: ends[0])
+    let line = Data(repeating: 97, count: LineChannel.maxLine)
+    for _ in 0..<4 { channel.send(line) }
+    #expect(channel.ended == nil)
+    channel.send(line)
+    #expect(channel.ended == .rejected)
   }
 
   @Test func aWaitingQuestionToTheDaemonFails() async throws {
@@ -242,8 +330,14 @@ private struct Spy: NamespaceHandling {
     #expect(code { try secrets.delete(name) } == .policyBlocked)
   }
 
-  @Test func aSitePasswordIsSetAndNeverRead() throws {
-    try secrets.put("site.acc1.password", .string("canary"))
+  @Test func aSignInIsNeitherSetNorReadWithoutASignature() throws {
+    for name in ["site.acc1.password", "site.a", "vault.acc1", "vault.acc1.password"] {
+      #expect(code { try secrets.put(name, .string("x")) } == .policyBlocked)
+      #expect(code { try secrets.store(name, "{}") } == .policyBlocked)
+    }
+    #expect(vault.items.withLock { $0.isEmpty })
+    // As the later operation leaves it.
+    try vault.write("site.acc1.password", Data("canary".utf8))
     #expect(code { try secrets.get("site.acc1.password") } == .policyBlocked)
     #expect(code { try secrets.store("site.acc1.password", "{}") } == .policyBlocked)
     #expect(try secrets.list().map(\.name) == ["site.acc1.password"])

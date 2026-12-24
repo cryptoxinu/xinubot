@@ -28,9 +28,6 @@ const CALL_MS = 10_000;
 const OWNER_MS = 120_000;
 /** Calls that wait for the owner. */
 const WAITS_FOR_OWNER: ReadonlySet<HelperMethod> = new Set(['system.local_auth', 'daemon.pairing_confirm']);
-/** Calls that change nothing. After any other one that got no answer nobody knows whether it was carried out. */
-const READS =
-  /^(system\.(health|session_state|secret_get|local_auth)|cred\.(account_list|otp_latest)|node\.capabilities|desktop\.(observe|apps|windows|cursor|takeover_state)|(apple\.\w+|files|backup)\.(stat|list|read|get|search|history|new_since|changes_since))$/;
 
 type Handler = (params: never) => Promise<Json> | Json;
 interface Waiting {
@@ -224,4 +221,4 @@ const detailsOf = (e: unknown): JsonObject | undefined => (e instanceof XinuErro
 const gone = (): XinuError => new XinuError('tool_failed', 'Xinu Host is not there');
 /** The error of a call that may have been carried out without our knowing. Nobody repeats such a one. */
 const unanswered = (m: HelperMethod, code: ErrorCode, message: string): XinuError =>
-  READS.test(m) ? new XinuError(code, message) : new XinuError('outcome_unknown', message);
+  new XinuError(helperMethods[m].changes ? 'outcome_unknown' : code, message);

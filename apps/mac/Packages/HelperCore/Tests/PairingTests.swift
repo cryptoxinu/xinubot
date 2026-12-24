@@ -1,10 +1,33 @@
 import Foundation
 import HelperTestSupport
+import Synchronization
 import Testing
 import XinuProtocol
 import XinuSigning
 
 @testable import HelperCore
+
+final class Counter: Sendable {
+  private let count = Mutex(0)
+  func next() -> Int {
+    count.withLock {
+      $0 += 1
+      return $0
+    }
+  }
+}
+
+/// A question that stays open until its task is cancelled, and notes that it closed.
+final class OpenQuestion: Sendable {
+  let isClosed = Mutex(false)
+  func ask(_ clock: TestClock) async throws -> Bool {
+    do { try await clock.sleep(seconds: 100_000) } catch {
+      isClosed.withLock { $0 = true }
+      throw error
+    }
+    return true
+  }
+}
 
 struct PairingCase {
   let host: TestHost
@@ -12,9 +35,14 @@ struct PairingCase {
 
   init(wantsEnclave: Bool = true) throws {
     host = try TestHost(wantsEnclave: wantsEnclave)
-    try host.daemon.on(
-      .daemonPairingBegin,
-      PairingBegun(code: "one-time", qr: "qr", expiresAt: host.clock.millis() + 120_000))
+    let (clock, count) = (host.clock, Counter())
+    host.daemon.on(.daemonPairingBegin) { _ in
+      // Each attempt has a name of its own; the code is the same here, so that only the name tells them apart.
+      try jsonValue(
+        PairingBegun(
+          pairingId: "attempt-\(count.next())", code: "one-time", qr: "qr",
+          expiresAt: clock.millis() + 120_000))
+    }
     try host.daemon.on(.daemonPairingConfirm, PairingConfirmed(state: .active))
     try epoch(3)
   }
@@ -37,9 +65,10 @@ struct PairingCase {
   }
 
   func confirm(_ request: SignedPairing? = nil, daemonPub: String? = nil) async throws -> Bool {
-    _ = try await host.service.pairing.open(host.daemon)
+    let begun = try await host.service.pairing.open(host.daemon)
     let purpose = PairPurpose(
-      request: try request ?? body(), deviceId: phone.id, daemonPub: try daemonPub ?? host.ownPub)
+      pairingId: begun.pairingId, request: try request ?? body(), deviceId: phone.id,
+      daemonPub: try daemonPub ?? host.ownPub)
     return try await host.service.pairing.confirm(purpose, host.daemon)
   }
 
@@ -64,7 +93,9 @@ struct PairingCase {
     #expect(state.now.epoch == 3)
     let digits = sixDigits(daemonPub: try c.host.ownPub, signPub: c.phone.signPub)!
     #expect(
-      c.host.prompts.asked.withLock { $0 } == [.pair(name: "Phone", kind: "phone", digits: digits)])
+      c.host.prompts.asked.withLock { $0 } == [
+        .pair(name: "Phone", kind: "phone", digits: digits, canApprove: true)
+      ])
   }
 
   @Test func aNoOnEitherSideLeavesNothing() async throws {
@@ -97,7 +128,8 @@ struct PairingCase {
         }
       }
       async let answer = lateCode { try await c.confirm() }
-      await until { clock.sleepers == 2 }
+      // The question also looks each second whether the Mac was locked.
+      await until { clock.sleepers == (atHost ? 3 : 2) }
       clock.advance(120)
       #expect(await answer == .timeout)
       #expect(c.isEmpty)
@@ -114,6 +146,164 @@ struct PairingCase {
     #expect(await lateCode { try await c.confirm() } == .hostLocked)
     #expect(await lateCode { try await c.host.service.pairing.open(c.host.daemon) } == .hostLocked)
     #expect(c.isEmpty)
+  }
+
+  private func scanned(_ c: PairingCase) async throws -> PairPurpose {
+    let begun = try await c.host.service.pairing.open(c.host.daemon)
+    return PairPurpose(
+      pairingId: begun.pairingId, request: try c.body(), deviceId: c.phone.id,
+      daemonPub: try c.host.ownPub)
+  }
+
+  @Test func theWindowFollowsThePairingToItsEnd() async throws {
+    let c = try PairingCase()
+    let desk = c.host.service.pairing
+    let clock = c.host.clock
+    #expect(await desk.look() == .none)
+    let purpose = try await scanned(c)
+    guard case .code = await desk.look() else {
+      Issue.record("no code")
+      return
+    }
+    c.host.prompts.says {
+      try await clock.sleep(seconds: 60)
+      return true
+    }
+    async let answer = desk.confirm(purpose, c.host.daemon)
+    await until { clock.waits(60) }
+    // Claimed: the picture must not invite another scan.
+    #expect(await desk.look() == .compare)
+    clock.advance(60)
+    #expect(try await answer)
+    #expect(await desk.look() == .done(name: "Phone"))
+    // Nobody cancels what is done.
+    await desk.close()
+    #expect(c.host.daemon.params(.daemonPairingCancel).isEmpty)
+    #expect(await desk.look() == .none)
+  }
+
+  @Test func theCodeLeavesTheWindowWithItsTimeOrTheLock() async throws {
+    let c = try PairingCase()
+    let desk = c.host.service.pairing
+    _ = try await scanned(c)
+    c.host.clock.advance(120)
+    #expect(await desk.look() == .ended("The code is no longer good."))
+    let purpose = try await scanned(c)
+    c.host.mac.lock()
+    #expect(await desk.look() == .ended("The Mac was locked."))
+    c.host.mac.lock(false)
+    #expect(await lateCode { try await desk.confirm(purpose, c.host.daemon) } == .approvalMismatch)
+    // Each cancel names what it ends.
+    let cancels = c.host.daemon.params(.daemonPairingCancel)
+    #expect(cancels == [["pairingId": .string("attempt-1")], ["pairingId": .string("attempt-2")]])
+  }
+
+  @Test func aRefusalAndALostDaemonEndIt() async throws {
+    let c = try PairingCase()
+    let desk = c.host.service.pairing
+    c.host.prompts.says { false }
+    #expect(try await c.confirm() == false)
+    #expect(await desk.look() == .ended("The device was not paired."))
+    _ = try await scanned(c)
+    await desk.lost(FakeDaemon())
+    #expect(await desk.look().isOpen)
+    await desk.lost(c.host.daemon)
+    #expect(await desk.look() == .ended("Xinu Bot ended meanwhile."))
+  }
+
+  @Test func theLockTakesTheDigitsFromTheScreen() async throws {
+    let c = try PairingCase()
+    let desk = c.host.service.pairing
+    let (clock, mac) = (c.host.clock, c.host.mac)
+    let question = OpenQuestion()
+    c.host.prompts.says { try await question.ask(clock) }
+    let purpose = try await scanned(c)
+    async let answer = lateCode { try await desk.confirm(purpose, c.host.daemon) }
+    await until { clock.sleepers == 3 }
+    mac.lock()
+    clock.advance(1)
+    #expect(await answer == .hostLocked)
+    #expect(question.isClosed.withLock { $0 })
+    #expect(await desk.look() == .ended("The Mac was locked."))
+    #expect(c.isEmpty)
+  }
+
+  @Test func aNewCodeClosesTheQuestionOfTheOneBefore() async throws {
+    let c = try PairingCase()
+    let desk = c.host.service.pairing
+    let clock = c.host.clock
+    let question = OpenQuestion()
+    c.host.prompts.says { try await question.ask(clock) }
+    let first = try await scanned(c)
+    async let answer = lateCode { try await desk.confirm(first, c.host.daemon) }
+    await until { clock.sleepers == 3 }
+    // The window alone was closed: the device has claimed the code and goes on.
+    await desk.close()
+    #expect(!question.isClosed.withLock { $0 })
+    #expect(c.host.daemon.params(.daemonPairingCancel).isEmpty)
+    let second = try await scanned(c)
+    #expect(await answer == .conflict)
+    #expect(question.isClosed.withLock { $0 })
+    #expect(c.isEmpty)
+    #expect(c.host.daemon.params(.daemonPairingCancel) == [["pairingId": .string("attempt-1")]])
+    // What still comes for the first one opens no window, although its code would fit.
+    c.host.prompts.says { true }
+    let late = await lateCode { try await desk.confirm(first, c.host.daemon) }
+    #expect(late == .approvalMismatch)
+    guard case .code = await desk.look() else {
+      Issue.record("the second code is gone")
+      return
+    }
+    #expect(try await desk.confirm(second, c.host.daemon))
+    #expect(
+      c.host.daemon.params(.daemonPairingConfirm).map { $0["pairingId"] } == [.string("attempt-2")])
+    #expect(await desk.look() == .done(name: "Phone"))
+  }
+
+  @Test func theEndOfTheDaemonClosesTheQuestion() async throws {
+    let c = try PairingCase()
+    let desk = c.host.service.pairing
+    let clock = c.host.clock
+    let question = OpenQuestion()
+    c.host.prompts.says { try await question.ask(clock) }
+    let purpose = try await scanned(c)
+    async let answer = lateCode { try await desk.confirm(purpose, c.host.daemon) }
+    await until { clock.sleepers == 3 }
+    await desk.lost(c.host.daemon)
+    #expect(await answer == .conflict)
+    #expect(question.isClosed.withLock { $0 })
+    #expect(await desk.look() == .ended("Xinu Bot ended meanwhile."))
+    #expect(c.isEmpty)
+  }
+
+  @Test func aCodeThatComesAfterTheLockIsTakenBack() async throws {
+    let c = try PairingCase()
+    let mac = c.host.mac
+    let begun = try jsonValue(
+      PairingBegun(
+        pairingId: "late", code: "one-time", qr: "qr", expiresAt: c.host.clock.millis() + 120_000))
+    c.host.daemon.on(.daemonPairingBegin) { _ in
+      mac.lock()
+      return begun
+    }
+    #expect(await lateCode { try await c.host.service.pairing.open(c.host.daemon) } == .hostLocked)
+    #expect(await c.host.service.pairing.look() == .ended("The Mac was locked."))
+    #expect(c.host.daemon.params(.daemonPairingCancel) == [["pairingId": .string("late")]])
+  }
+
+  @Test func aPhoneWithoutAnApprovalKeyIsAskedAboutAsOne() async throws {
+    let c = try PairingCase()
+    let request = try c.body {
+      $0["approvePub"] = nil
+      $0["approveKeyKind"] = nil
+    }
+    #expect(try await c.confirm(request))
+    guard case .pair(_, "phone", _, let canApprove)? = c.host.prompts.asked.withLock({ $0.last })
+    else {
+      Issue.record("not asked")
+      return
+    }
+    #expect(!canApprove)
   }
 
   @Test func aBodyThatIsNotRightShowsNoWindow() async throws {
@@ -142,10 +332,8 @@ struct PairingCase {
 
   @Test func theCodeIsGoodForItsTimeOnly() async throws {
     let c = try PairingCase()
-    _ = try await c.host.service.pairing.open(c.host.daemon)
+    let purpose = try await scanned(c)
     c.host.clock.advance(120)
-    let purpose = PairPurpose(
-      request: try c.body(), deviceId: c.phone.id, daemonPub: try c.host.ownPub)
     let desk = c.host.service.pairing
     #expect(await lateCode { try await desk.confirm(purpose, c.host.daemon) } == .approvalMismatch)
   }
@@ -194,16 +382,21 @@ private struct OfferCase {
 
   init() throws {
     host = try TestHost()
-    try host.daemon.on(
-      .daemonPairingOffer,
-      PairingOpened(
-        deviceId: app.id, daemonPub: try host.ownPub,
-        sixDigits: sixDigits(daemonPub: try host.ownPub, signPub: app.signPub)!,
-        expiresAt: host.clock.millis() + 120_000))
+    let (id, own, clock, count) = (app.id, try host.ownPub, host.clock, Counter())
+    let digits = sixDigits(daemonPub: own, signPub: app.signPub)!
+    host.daemon.on(.daemonPairingOffer) { _ in
+      try jsonValue(
+        PairingOpened(
+          pairingId: "offer-\(count.next())", deviceId: id, daemonPub: own, sixDigits: digits,
+          expiresAt: clock.millis() + 120_000))
+    }
     try host.daemon.on(.daemonPairingConfirm, PairingConfirmed(state: .active))
   }
 
-  func offer(_ change: (inout PairingOffer) -> Void = { _ in }) throws -> PairingOffer {
+  func offer(of app: TestDevice? = nil, _ change: (inout PairingOffer) -> Void = { _ in }) throws
+    -> PairingOffer
+  {
+    let app = app ?? self.app
     let now = host.clock.millis()
     var offer = PairingOffer(
       offerId: UUID().uuidString, name: "This Mac", signPub: app.signPub, hostInstalled: true,
@@ -262,7 +455,7 @@ private struct OfferCase {
     try c.host.daemon.on(
       .daemonPairingOffer,
       PairingOpened(
-        deviceId: c.app.id, daemonPub: c.app.approvePub, sixDigits: digits,
+        pairingId: "offer", deviceId: c.app.id, daemonPub: c.app.approvePub, sixDigits: digits,
         expiresAt: c.host.clock.millis() + 1000))
     #expect(await c.take(try c.offer()) == .refused)
     #expect(c.questions == 0)
@@ -291,12 +484,49 @@ private struct OfferCase {
     }
     let last = try c.offer()
     async let answer = c.take(last)
-    await until { clock.sleepers == 2 }
+    await until { clock.sleepers == 3 }
     // One window at a time.
-    #expect(await c.take(try c.offer()) == .refused)
+    #expect(await c.take(try c.offer(of: TestDevice("6"))) == .refused)
     clock.advance(120)
     #expect(await answer == .refused)
     #expect(c.told == [false, false, false, false])
+    #expect(c.host.state.now.devices.isEmpty)
+  }
+
+  @Test func aNewerOfferOfTheSameAppTakesThePlaceOfTheOlder() async throws {
+    let c = try OfferCase()
+    let clock = c.host.clock
+    let question = OpenQuestion()
+    c.host.prompts.says { try await question.ask(clock) }
+    let (old, new) = (try c.offer(), try c.offer())
+    async let answer = c.take(old)
+    await until { clock.sleepers == 3 }
+    c.host.prompts.says { true }
+    let tag = try hostTag(c.secret, daemonKeyHash(of: c.host.ownPub), new.offerId)
+    #expect(await c.take(new) == .confirmed(hostTag: tag))
+    #expect(await answer == .refused)
+    #expect(question.isClosed.withLock { $0 })
+    // Both have the same device id, so only the name of the attempt says which one was declined.
+    let told = c.host.daemon.params(.daemonPairingConfirm)
+    #expect(told.map { $0["pairingId"] } == [.string("offer-1"), .string("offer-2")])
+    #expect(c.told == [false, true])
+  }
+
+  @Test func anOfferThatEndsAfterTheYesIsCancelled() async throws {
+    let c = try OfferCase()
+    let clock = c.host.clock
+    c.host.daemon.on(.daemonPairingConfirm) { _ in
+      try await clock.sleep(seconds: 100_000)
+      return .null
+    }
+    let offer = try c.offer()
+    async let answer = c.take(offer)
+    await until { clock.waits(100_000) }
+    await c.host.service.offers.lost(c.host.daemon)
+    #expect(await answer == .refused)
+    // A second answer would be the first one's to the daemon, and the new device's yes would let it in.
+    #expect(c.told == [true])
+    #expect(c.host.daemon.params(.daemonPairingCancel) == [["pairingId": .string("offer-1")]])
     #expect(c.host.state.now.devices.isEmpty)
   }
 

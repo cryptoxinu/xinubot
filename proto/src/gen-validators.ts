@@ -65,18 +65,19 @@ function plainEnvelope(schema: Schema, e: Envelope): Plain {
   return { type: 'object', required: [e.tag], discriminator: { propertyName: e.tag }, oneOf: members };
 }
 
-/** Who calls each helper operation, and the checks of what goes and what comes back. */
+/** Who calls each helper operation, whether it changes something, and the checks of what goes and what comes back. */
 function helperMethods(schema: Schema): string {
   const check = (n: Node): string =>
     n.$ref === undefined ? 'validator(() => true)' : `validate${refName(n.$ref)}`;
   const rows = Object.entries(schema.methods).map(
     ([name, m]) =>
-      `  '${name}': { from: '${m.from}', params: ${check(m.params)}, result: ${check(m.result)} },`,
+      `  '${name}': { from: '${m.from}', changes: ${String(m.changes)}, params: ${check(m.params)}, result: ${check(m.result)} },`,
   );
   return `
 export const helperMethods: {
   [M in T.HelperMethod]: {
     from: 'daemon' | 'helper' | 'node';
+    changes: boolean;
     params: Validator<T.HelperParams[M]>;
     result: Validator<T.HelperResults[M]>;
   };

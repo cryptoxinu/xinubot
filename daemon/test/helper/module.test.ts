@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { createPublicKey, verify } from 'node:crypto';
 import { type TestContext, test } from 'node:test';
 import type { DateRow, PairingOffer } from '@xinu/proto';
-import { type HelperLink, connectHelper, helperModule } from '../../src/helper/host-ports.ts';
+import { HOST_MS, type HelperLink, connectHelper, helperModule } from '../../src/helper/host-ports.ts';
 import { keyIdOf } from '../../src/helper/identity.ts';
 import type { PairingService } from '../../src/helper/ports.ts';
 import { type DaemonModule, type Host, type Running, start } from '../../src/host.ts';
-import { FakeHelper, type FakeHelperOptions } from '../support/fake-helper.ts';
+import { FakeHelper, type FakeHelperOptions, type PermissionMap } from '../support/fake-helper.ts';
 import { settle } from '../support/fake-clock.ts';
 import { codeIs, fake, tempStore } from '../support/temp-store.ts';
 
@@ -131,13 +131,19 @@ void test('pairing at the host: the answer is false for a decline, a refusal and
     },
   });
   const p = {
-    ...{ request: { body: '{}', signature: 's' }, deviceId: DEVICE },
+    ...{ pairingId: 'attempt-1', request: { body: '{}', signature: 's' }, deviceId: DEVICE },
     ...{ daemonPub: d.host.port('identity').publicKey(), sixDigits: '123456' },
   };
   const host = d.host.port('pairingHost');
   assert.equal(await host.confirm(p), true);
   assert.deepEqual(d.helper.calls.at(-1)?.params, {
-    purpose: { kind: 'pair', request: p.request, deviceId: DEVICE, daemonPub: p.daemonPub },
+    purpose: {
+      kind: 'pair',
+      pairingId: 'attempt-1',
+      request: p.request,
+      deviceId: DEVICE,
+      daemonPub: p.daemonPub,
+    },
   });
   answer = 'no';
   assert.equal(await host.confirm(p), false);
@@ -187,10 +193,15 @@ void test('an enrolment is true only when the helper stored it, and goes on to t
 
 void test('what the owner does at the Mac reaches the gateway and the engine', async (t) => {
   const done: string[] = [];
+  // One Mac shows several offers: each is an attempt of its own, all with the same device id.
+  let shown = 0;
   const pairing: PairingService = {
-    begin: () => ({ code: 'c', qr: 'q', expiresAt: 5 }),
-    cancel: (id) => void done.push(`cancel ${id ?? '-'}`),
-    openOffer: () => ({ deviceId: DEVICE, daemonPub: 'p', sixDigits: '000001', expiresAt: 5 }),
+    begin: () => ({ pairingId: 'code-1', code: 'c', qr: 'q', expiresAt: 5 }),
+    cancel: (id) => void done.push(`cancel ${id}`),
+    openOffer: () => {
+      const pairingId = `offer-${String(++shown)}`;
+      return { pairingId, deviceId: DEVICE, daemonPub: 'p', sixDigits: '000001', expiresAt: 4e12 };
+    },
     hostSaidYes: (id, key) => {
       done.push(`yes ${id} ${key ?? '-'}`);
       return Promise.resolve('active');
@@ -212,20 +223,22 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
     },
   });
   const { helper } = d;
-  assert.deepEqual(await helper.call('daemon.pairing_begin', {}), { code: 'c', qr: 'q', expiresAt: 5 });
-  assert.deepEqual(await helper.call('daemon.pairing_confirm', { deviceId: DEVICE, keyId: 'k' }), {
+  assert.deepEqual(await helper.call('daemon.pairing_begin', {}), {
+    ...{ pairingId: 'code-1', code: 'c', qr: 'q', expiresAt: 5 },
+  });
+  assert.deepEqual(await helper.call('daemon.pairing_confirm', { pairingId: 'code-1', keyId: 'k' }), {
     state: 'active',
   });
-  for (const tag of [{ hostTag: 'tag' }, {}]) {
-    await helper.call('daemon.pairing_offer', { offer: OFFER });
-    await helper.call('daemon.pairing_confirm', { deviceId: DEVICE, ...tag });
-  }
-  await helper.call('daemon.pairing_cancel', {});
+  for (let i = 0; i < 3; i++) await helper.call('daemon.pairing_offer', { offer: OFFER });
+  await helper.call('daemon.pairing_cancel', { pairingId: 'offer-1' });
+  await helper.call('daemon.pairing_confirm', { pairingId: 'offer-2', hostTag: 'tag' });
+  await helper.call('daemon.pairing_confirm', { pairingId: 'offer-3' });
+  await helper.call('daemon.pairing_cancel', { pairingId: 'code-1' });
   await helper.call('daemon.pause', {});
   await helper.call('daemon.resume', {});
   assert.deepEqual(done, [
-    ...[`yes ${DEVICE} k`, `offer ${DEVICE} tag`, `offer ${DEVICE} declined`],
-    ...['cancel -', 'pause host', 'resume host'],
+    ...['yes code-1 k', 'cancel offer-1', 'offer offer-2 tag', 'offer offer-3 declined'],
+    ...['cancel code-1', 'pause host', 'resume host'],
   ]);
   await assert.rejects(helper.call('daemon.device_list', {}), codeIs('unsupported'));
   await assert.rejects(helper.call('daemon.loss_list', {}), codeIs('unsupported'));
@@ -265,6 +278,43 @@ void test('GET /health gets what only Xinu Host knows', async (t) => {
     { component: 'dates.broken', state: 'not_known' },
   ]);
   assert.deepEqual(parts.dates(), []);
+});
+
+void test('another device sees a change of the Mac within minutes, and an unanswered look as unknown', async (t) => {
+  const permissions: PermissionMap = { files: 'ok' };
+  const d = await daemon(t, { helper: { switches: { files: true }, permissions } });
+  const parts = d.host.port('healthParts');
+  const pass = async (): Promise<void> => {
+    await d.clock.advance(HOST_MS);
+    for (let i = 0; i < 5; i++) await settle();
+  };
+  const state = (): string | undefined =>
+    parts.components().find((c) => c.component === 'permission.files')?.state;
+  await settle();
+  assert.equal(state(), 'ok');
+  permissions['files'] = 'missing';
+  await pass();
+  assert.equal(state(), 'missing');
+  d.helper.hang();
+  await pass();
+  await pass();
+  assert.deepEqual(parts.components()[0], { component: 'host', state: 'unknown' });
+});
+
+void test('the dates of all sources stand in their order', async (t) => {
+  const row = (name: string, at: number): DateRow => ({ kind: 'k', name, at, action: 'Do.' });
+  const d = await daemon(t, {
+    wire: (h) =>
+      h.extend('dates', (dates) => {
+        dates.register('one', () => [row('third', 30), row('first', 10)]);
+        dates.register('two', () => [row('second', 20)]);
+      }),
+  });
+  const { rows } = d.host.port('dates').read();
+  assert.deepEqual(
+    rows.map((r) => r.name),
+    ['first', 'second', 'third'],
+  );
 });
 
 void test('dates: one notice 14 days ahead for each date, again when it moves, and a failing source hides no other', async (t) => {

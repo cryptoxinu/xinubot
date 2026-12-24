@@ -51,6 +51,27 @@ private func answer(_ id: Int, _ result: String) -> String {
   "{\"jsonrpc\":\"2.0\",\"id\":\(id),\"result\":\(result)}"
 }
 
+/// A daemon in shell that leaves the first call of `method` without an answer, and gives every other call the result of
+/// its method. What it was asked stands in the log.
+private func daemon(missing method: String, _ results: [String: String], _ log: Lines) -> Launcher {
+  let cases = results.map { "*\($0.key)*) result='\($0.value)';;" }.joined(separator: "\n")
+  return shell(
+    """
+    echo '{"jsonrpc":"2.0","id":1,"method":"system.health","params":{"schemaVersion":1}}' >&3
+    missed=
+    while read line <&3; do
+      case "$line" in *'"method"'*) ;; *) continue;; esac
+      echo "$line" >&2
+      case "$line" in *\(method)*) if [ -z "$missed" ]; then missed=1; continue; fi;; esac
+      id=${line#*\\"id\\":}; id=${id%%[,\\}]*}
+      case "$line" in
+      \(cases)
+      esac
+      echo "{\\"jsonrpc\\":\\"2.0\\",\\"id\\":$id,\\"result\\":$result}" >&3
+    done
+    """, log: log)
+}
+
 private struct Bench {
   let core: HostCore
   let clock = TestClock()
@@ -90,6 +111,12 @@ private struct Bench {
   }
   func kill() {
     for one in run.records().all where one.role == "daemon" { Darwin.kill(-one.pid, SIGKILL) }
+  }
+}
+
+extension Result where Failure == any Error {
+  fileprivate init(_ work: () async throws -> Success) async {
+    do { self = .success(try await work()) } catch { self = .failure(error) }
   }
 }
 
@@ -173,6 +200,69 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     clock.advance(2)
     #expect(await second == .noAnswer)
     b.kill()
+  }
+
+  @Test func aRevocationWaitsUntilTheDaemonHasSaidThatItKnows() async throws {
+    // It misses the first time, as one that falls at that moment does.
+    let log = Lines()
+    let results = [
+      "daemon.status": status(), "device_revoke": #"{"ok":true}"#,
+      "device_list": #"{"devices":[]}"#,
+    ]
+    let b = try Bench(daemon(missing: "device_revoke", results, log))
+    let (core, clock) = (b.core, b.clock)
+    try await core.revoke("dev_01JZ0000000000000000000000")
+    #expect(core.service.enrolment.isRevoked("dev_01JZ0000000000000000000000"))
+    var devices = await core.devices()
+    #expect(
+      devices.paired == nil && devices.pending.map(\.id) == ["dev_01JZ0000000000000000000000"])
+    await core.begin()
+    await until { log.text.contains("device_revoke") && clock.waits(10) }
+    #expect(!core.service.enrolment.pendingRevocations.isEmpty)
+    clock.advance(10)
+    // The next look tells it again.
+    #expect(await core.look().state == .serving)
+    devices = await core.devices()
+    #expect(devices == HostDevices(paired: [], pending: []))
+    #expect(core.service.enrolment.isRevoked("dev_01JZ0000000000000000000000"))
+    b.kill()
+  }
+
+  @Test func aRevokedDeviceIsNotAmongThePaired() async throws {
+    let id = { (n: Int) in "dev_01JZ000000000000000000000\(n)" }
+    let row = { (n: Int, state: String) in
+      #"{"id":"\#(id(n))","name":"D\#(n)","kind":"phone","state":"\#(state)","canApprove":true,"hostInstalled":false,"presence":"idle"}"#
+    }
+    let rows = [row(1, "enrolled"), row(2, "revoked"), row(3, "enrolled")].joined(separator: ",")
+    let b = try Bench(daemon([answer(1, #"{"devices":[\#(rows)]}"#)]))
+    // The daemon itself had this one revoked here, and its list is behind.
+    try b.core.service.enrolment.deviceRevoked(id(3), keyIds: [])
+    await b.core.begin()
+    await b.running()
+    let devices = await b.core.devices()
+    #expect(devices.paired?.map(\.name) == ["D1"])
+    #expect(devices.pending.isEmpty)
+    b.kill()
+  }
+
+  @Test func aResumeWithoutAnAnswerIsLookedUpFirst() async throws {
+    for paused in [false, true] {
+      let log = Lines()
+      let results = ["daemon.status": status(paused: paused)]
+      let b = try Bench(daemon(missing: "daemon.resume", results, log))
+      let (core, clock) = (b.core, b.clock)
+      await core.begin()
+      await b.running()
+      async let result = Result { try await core.resume() }
+      await until { log.text.contains("daemon.resume") && clock.waits(10) }
+      clock.advance(10)
+      switch await result {
+      case .success(let isResumed): #expect(isResumed && !paused)
+      case .failure(let failure):
+        #expect((failure as? HelperFailure)?.code == .outcomeUnknown && paused)
+      }
+      b.kill()
+    }
   }
 
   @Test func afterAStopItStartsOnlyWithTheOwnersWordAndPaused() async throws {

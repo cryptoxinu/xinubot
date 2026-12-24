@@ -209,7 +209,7 @@ export class FakeHelper {
         return { value };
       }
       case 'system.secret_put':
-        if (!isSecret(name) || name === 'daemon.identity')
+        if (!isSecret(name) || name === 'daemon.identity' || kindOf(name) === 'site')
           throw new Refusal('policy_blocked', 'not a name to set');
         this.secrets.set(name, this.#entered(name, p['value'] ?? null));
         return { stored: true };
@@ -242,9 +242,9 @@ export class FakeHelper {
     if (purpose['kind'] !== 'pair') return true;
     const { body } = purpose['request'] as { body: string };
     const { approvePub } = JSON.parse(body) as { approvePub?: string };
-    const deviceId = str(purpose['deviceId']);
+    const pairingId = str(purpose['pairingId']);
     const keyId = approvePub === undefined ? {} : { keyId: keyIdOf(approvePub) };
-    const { state } = await this.call('daemon.pairing_confirm', { deviceId, ...keyId });
+    const { state } = await this.call('daemon.pairing_confirm', { pairingId, ...keyId });
     return state === 'active';
   }
 

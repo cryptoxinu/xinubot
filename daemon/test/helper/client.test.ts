@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { Json, JsonObject } from '@xinu/proto';
+import type { HelperMethod, Json, JsonObject } from '@xinu/proto';
+import { helperMethods } from '@xinu/proto/validators';
 import { HelperClient, MAX_LINE } from '../../src/helper/client.ts';
 import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
@@ -120,6 +121,14 @@ void test('a read that times out is `timeout`, a write is `outcome_unknown` and 
   await clock.advance(10_000);
   await Promise.all(seen);
   assert.equal(helper.calls.filter((c) => c.method === 'system.secret_store').length, 1);
+});
+
+void test('one description says which operation changes something', () => {
+  const changes = (m: HelperMethod): boolean => helperMethods[m].changes;
+  for (const m of ['system.secret_store', 'files.trash', 'desktop.act', 'daemon.resume'] as const)
+    assert.ok(changes(m), m);
+  for (const m of ['system.health', 'files.read', 'desktop.observe', 'daemon.status'] as const)
+    assert.ok(!changes(m), m);
 });
 
 void test('a call that waits for the owner has 120 seconds', async () => {

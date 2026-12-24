@@ -2,7 +2,7 @@ import Foundation
 
 /// What a window asks. The texts are made here, so that nothing the daemon says is shown as ours.
 public enum OwnerQuestion: Sendable, Equatable {
-  case pair(name: String, kind: String, digits: String)
+  case pair(name: String, kind: String, digits: String, canApprove: Bool)
   case offer(name: String, digits: String, until: Date)
   case resume
   case start
@@ -14,6 +14,30 @@ public enum OwnerQuestion: Sendable, Equatable {
 public protocol OwnerPrompts: Sendable {
   /// False when the owner declined or closed it. It closes itself when the task is cancelled.
   func confirm(_ question: OwnerQuestion) async throws -> Bool
+}
+
+/// Takes a question back when the Mac locks, so that nothing of it stands behind the lock or on it.
+struct UnlockedPrompts: OwnerPrompts {
+  static let interval: Double = 1
+  let inner: any OwnerPrompts
+  let clock: any HostClock
+  let isLocked: @Sendable () -> Bool
+
+  func confirm(_ question: OwnerQuestion) async throws -> Bool {
+    let locked = HelperFailure(.hostLocked, "the Mac is locked")
+    guard !isLocked() else { throw locked }
+    let yes = try await withThrowingTaskGroup(of: Bool.self) { group in
+      group.addTask { try await inner.confirm(question) }
+      group.addTask {
+        while !isLocked() { try await clock.sleep(seconds: Self.interval) }
+        throw locked
+      }
+      defer { group.cancelAll() }
+      return try await group.next() ?? false
+    }
+    guard !isLocked() else { throw locked }
+    return yes
+  }
 }
 
 /// A name that another device gave itself: one line, no marks that turn or hide text.

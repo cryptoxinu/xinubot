@@ -45,14 +45,29 @@ public struct Enrolment: Sendable {
     }
   }
 
-  /// The device is forgotten and each key named is retired.
-  public func deviceRevoked(_ deviceId: String, keyIds: [String]) throws {
+  /// The device is forgotten and each key named is retired. `isPending` when the daemon still has to learn of it; what
+  /// comes from the daemon ends that.
+  public func deviceRevoked(_ deviceId: String, keyIds: [String], isPending: Bool = false) throws {
     try state.change { state in
+      var pending = state.pendingRevocations ?? []
+      if isPending { pending.insert(deviceId) } else { pending.remove(deviceId) }
+      state.pendingRevocations = pending.isEmpty ? nil : pending
       state.devices[deviceId, default: .init(name: "", kind: "", signPub: "")].revoked = true
       let ofDevice = state.keys.filter { $0.value.deviceId == deviceId }.keys
       for id in Set(keyIds).union(ofDevice) { Self.retire(id, &state) }
     }
   }
+
+  /// The daemon has said that it knows of the revocation.
+  public func revocationArrived(_ deviceId: String) throws {
+    try state.change { state in
+      state.pendingRevocations?.remove(deviceId)
+      if state.pendingRevocations?.isEmpty == true { state.pendingRevocations = nil }
+    }
+  }
+  public var pendingRevocations: Set<String> { state.now.pendingRevocations ?? [] }
+  public func isRevoked(_ deviceId: String) -> Bool { state.now.devices[deviceId]?.revoked == true }
+  public func name(of deviceId: String) -> String { state.now.devices[deviceId]?.name ?? "" }
 
   /// Takes trust away. Only `activates` gives any, to a key that the owner signed for the same device, in one write.
   public func keyRetired(_ keyId: String, activates: String?) throws {

@@ -17,7 +17,8 @@ public actor OfferDesk {
   private let prompts: any OwnerPrompts
   private let clock: any HostClock
   private let isLocked: @Sendable () -> Bool
-  private var busy = false
+  /// The offer that is being asked about, and its device.
+  private var asking: (signPub: String, daemon: any DaemonCalling, answer: Task<String?, Never>)?
   /// Offers seen, by id, until they would be too old in any case.
   private var seen: [String: Int] = [:]
 
@@ -32,20 +33,40 @@ public actor OfferDesk {
     self.isLocked = isLocked
   }
 
-  /// The caller has proved that it is the chat app. Every refusal looks the same to it.
+  /// The caller has proved that it is the chat app. Every refusal looks the same to it. One window at a time, but a
+  /// newer offer of the same app takes the place of its older one, whose window closes.
   public func take(_ offer: PairingOffer, secret: Data, daemon: any DaemonCalling) async
     -> OfferAnswer
   {
-    guard !busy, isGood(offer, secret) else { return .refused }
-    busy = true
-    defer { busy = false }
+    guard isGood(offer, secret) else { return .refused }
+    if let before = asking {
+      guard before.signPub == offer.signPub else { return .refused }
+      before.answer.cancel()
+      _ = await before.answer.value
+      // Another one may have come first while this one waited.
+      guard asking == nil, isGood(offer, secret) else { return .refused }
+    }
     seen[offer.offerId] = offer.expiresAt
+    let answer = Task { await opened(offer, secret, daemon) }
+    asking = (offer.signPub, daemon, answer)
+    let tag = await answer.value
+    return tag.map { .confirmed(hostTag: $0) } ?? .refused
+  }
+
+  /// The channel to this daemon has ended, and the question with it.
+  func lost(_ daemon: any DaemonCalling) {
+    if let asking, asking.daemon as AnyObject === daemon as AnyObject { asking.answer.cancel() }
+  }
+
+  private func opened(_ offer: PairingOffer, _ secret: Data, _ daemon: any DaemonCalling) async
+    -> String?
+  {
+    defer { asking = nil }
     guard
       let opened: PairingOpened = try? await daemon.call(
         .daemonPairingOffer, PairingOfferParams(offer: offer))
-    else { return .refused }
-    if let tag = await agree(offer, secret, opened, daemon) { return .confirmed(hostTag: tag) }
-    return .refused
+    else { return nil }
+    return await agree(offer, secret, opened, daemon)
   }
 
   private func isGood(_ offer: PairingOffer, _ secret: Data) -> Bool {
@@ -61,6 +82,7 @@ public actor OfferDesk {
   private func agree(
     _ offer: PairingOffer, _ secret: Data, _ opened: PairingOpened, _ daemon: any DaemonCalling
   ) async -> String? {
+    var saidYes = false
     do {
       let own = base64url(try secrets.identity().publicKey.x963Representation)
       guard opened.daemonPub == own, state.now.devices[opened.deviceId] == nil,
@@ -73,11 +95,13 @@ public actor OfferDesk {
       let left = Double(until - clock.millis()) / 1000
       let prompts = prompts
       guard try await within(seconds: left, clock, { try await prompts.confirm(question) }),
-        !isLocked(), clock.millis() < until
+        !isLocked(), clock.millis() < until, !Task.isCancelled
       else { throw HelperFailure(.timeout, "not confirmed") }
       let tag = try hostTag(secret, daemonKeyHash(of: own), offer.offerId)
+      saidYes = true
       let answer: PairingConfirmed = try await daemon.call(
-        .daemonPairingConfirm, PairingConfirmParams(deviceId: opened.deviceId, hostTag: tag))
+        .daemonPairingConfirm, PairingConfirmParams(pairingId: opened.pairingId, hostTag: tag))
+      try Task.checkCancellation()
       guard answer.state == .active else { return nil }
       return try state.change { state in
         guard state.devices[opened.deviceId] == nil else { return nil }
@@ -86,11 +110,16 @@ public actor OfferDesk {
         return tag
       }
     } catch {
-      // Without the tag it means that the owner declined, whatever the reason was.
-      let id = opened.deviceId
+      // Without the tag it means that the owner declined, whatever the reason was. After a yes only a cancel ends it.
+      let (id, wasYes) = (opened.pairingId, saidYes)
       let told = Task {
-        let _: PairingConfirmed? = try? await daemon.call(
-          .daemonPairingConfirm, PairingConfirmParams(deviceId: id))
+        if wasYes {
+          let _: Done? = try? await daemon.call(
+            .daemonPairingCancel, PairingCancelParams(pairingId: id))
+        } else {
+          let _: PairingConfirmed? = try? await daemon.call(
+            .daemonPairingConfirm, PairingConfirmParams(pairingId: id))
+        }
       }
       await told.value
       return nil

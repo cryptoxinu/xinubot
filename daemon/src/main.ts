@@ -109,7 +109,8 @@ if (values.version === true) {
   } catch (e) {
     const { error, message } = errorFields(e);
     console.error(`xinud: ${message ?? error}`);
-    const busy = e instanceof XinuError && BUSY.includes(String(e.details?.['reason']));
+    const reason = e instanceof XinuError ? e.details?.['reason'] : undefined;
+    const busy = BUSY.some((r) => r === reason);
     process.exit(busy ? EXIT.busy : EXIT.failed);
   }
 }

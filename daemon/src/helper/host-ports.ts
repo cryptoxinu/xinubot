@@ -22,6 +22,10 @@ import type { HelperTransport } from './transport.ts';
 
 const LOCKED_RETRY_MS = 5000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** How old the facts about the Mac may be that another device is shown. */
+export const HOST_MS = 5 * 60 * 1000;
+/** How long an offer is remembered after its end, so that a late answer is still known to be one of an offer. */
+const OFFER_REST_MS = 5 * 60 * 1000;
 
 /** What step 2 of a start leaves for the module: the open channel and the key that was read once. */
 export interface HelperLink {
@@ -53,9 +57,9 @@ export async function connectHelper(o: {
 }
 
 const pairingHost = (client: HelperClient, host: Host): PairingHost => ({
-  async confirm({ request, deviceId, daemonPub }) {
+  async confirm({ pairingId, request, deviceId, daemonPub }) {
     // The helper works the digits out itself, so ours are not sent.
-    const purpose = { kind: 'pair', request, deviceId, daemonPub } as const;
+    const purpose = { kind: 'pair', pairingId, request, deviceId, daemonPub } as const;
     try {
       return (await client.call('system.local_auth', { purpose })).ok;
     } catch (e) {
@@ -121,6 +125,8 @@ export function helperModule(o: {
   let health: HealthResult | null = null;
   let port: number | null = null;
   let daily: { cancel(): void } | null = null;
+  let next: { cancel(): void } | null = null;
+  let stopped = false;
   const refresh = async (client: HelperClient): Promise<HealthResult> => {
     try {
       health = await client.call('system.health', { schemaVersion: o.link().health.schemaVersion });
@@ -157,7 +163,7 @@ export function helperModule(o: {
           return { loadPerCore, freeDiskBytes };
         },
       };
-      const hostStatus: HostStatus = { serving: (p) => (port = p), health: () => health };
+      const hostStatus: HostStatus = { serving: (p) => void (port = p), health: () => health };
       const healthParts: HealthParts = {
         components: () => [
           ...hostComponents(health),
@@ -199,9 +205,21 @@ export function helperModule(o: {
       };
       again();
       await look();
+      // Apart from the dates: what another device sees of the Mac. Without an answer it reads "unknown".
+      const follow = (): void => {
+        if (stopped) return;
+        next = h.clock.setTimer(HOST_MS, () => {
+          void refresh(client)
+            .catch((e: unknown) => h.log.error('helper.health', e))
+            .then(follow);
+        });
+      };
+      follow();
     },
     stop() {
+      stopped = true;
       daily?.cancel();
+      next?.cancel();
       return Promise.resolve();
     },
   };
@@ -243,24 +261,27 @@ function answer(
     return { serving: port !== null, port: port ?? 0, paused: read.paused, epoch, counts, components };
   });
   client.handle('daemon.pairing_begin', () => need('pairing').begin());
-  client.handle('daemon.pairing_cancel', ({ deviceId }) => {
-    need('pairing').cancel(deviceId);
+  client.handle('daemon.pairing_cancel', ({ pairingId }) => {
+    need('pairing').cancel(pairingId);
+    offers.delete(pairingId);
     return { ok: true };
   });
-  // The devices whose offer is open: `pairing_confirm` serves these and the ones that came with a code.
-  const offers = new Set<string>();
+  // The offers that are open: `pairing_confirm` serves these and the attempts that began with a code.
+  const offers = new Map<string, number>();
   client.handle('daemon.pairing_offer', ({ offer }) => {
     const opened = need('pairing').openOffer(offer);
-    offers.add(opened.deviceId);
+    const now = h.clock.now();
+    for (const [id, until] of offers) if (until + OFFER_REST_MS < now) offers.delete(id);
+    offers.set(opened.pairingId, opened.expiresAt);
     return opened;
   });
-  client.handle('daemon.pairing_confirm', async ({ deviceId, keyId, hostTag }) => {
+  client.handle('daemon.pairing_confirm', async ({ pairingId, keyId, hostTag }) => {
     const pairing = need('pairing');
-    const offered = offers.has(deviceId);
-    offers.delete(deviceId);
+    const offered = offers.has(pairingId);
+    offers.delete(pairingId);
     const state = offered
-      ? await pairing.confirmOffer(deviceId, hostTag ?? null)
-      : await pairing.hostSaidYes(deviceId, keyId);
+      ? await pairing.confirmOffer(pairingId, hostTag ?? null)
+      : await pairing.hostSaidYes(pairingId, keyId);
     return { state };
   });
   client.handle('daemon.pause', async () => {

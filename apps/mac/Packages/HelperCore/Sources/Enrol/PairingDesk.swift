@@ -20,8 +20,39 @@ struct PairingBody: Codable, Sendable, Equatable {
   let rePair: RePair?
 }
 
+/// How the pairing that the window shows is going.
+public enum PairingStage: Sendable, Equatable {
+  /// No code was asked for yet, or it is being made.
+  case none
+  case code(PairingBegun)
+  /// A device has claimed the code, which is worth nothing from then on. Both screens show six digits.
+  case compare
+  case done(name: String)
+  /// Why it ended without a new device.
+  case ended(String)
+
+  /// Something can still come of it.
+  public var isOpen: Bool {
+    switch self {
+    case .code, .compare: true
+    case .none, .done, .ended: false
+    }
+  }
+}
+
 /// Pairing by a code (rules 12 and 14). The code lives in memory only.
 public actor PairingDesk {
+  /// One pairing, from its code to its end. What belongs to an earlier one changes nothing in it.
+  private struct Current {
+    let id = UUID()
+    let daemon: any DaemonCalling
+    /// The daemon's name for this one attempt.
+    var pairingId: PairingId?
+    var stage = PairingStage.none
+    /// The question at the Mac and what follows from it, once a device has claimed the code.
+    var asking: Task<Bool, any Error>?
+  }
+
   /// The daemon stops waiting for `local_auth` after 120 seconds. Ending first leaves both sides with the same answer.
   static let patience: Double = 115
 
@@ -31,8 +62,7 @@ public actor PairingDesk {
   private let clock: any HostClock
   private let isLocked: @Sendable () -> Bool
   private let wantsEnclave: Bool
-  private var code: PairingBegun?
-  private var busy = false
+  private var current: Current?
   /// What was stored before the new device answered.
   private var stored = false
 
@@ -49,35 +79,113 @@ public actor PairingDesk {
     self.isLocked = isLocked
   }
 
-  /// Only the window of the app calls this.
+  /// Only the window of the app calls this. It takes the place of the attempt before it, whose question closes.
   public func open(_ daemon: any DaemonCalling) async throws -> PairingBegun {
     guard !isLocked() else { throw Self.locked }
+    if let before = current { await end(before, "Another code took its place.") }
+    let new = Current(daemon: daemon)
+    current = new
     let begun: PairingBegun = try await daemon.call(.daemonPairingBegin, Nothing())
-    code = begun
+    // The window may be gone and the Mac locked by now.
+    guard current?.id == new.id, !isLocked() else {
+      if current?.id == new.id { current?.stage = .ended(Self.wasLocked) }
+      await Self.cancel(begun.pairingId, daemon)
+      throw isLocked() ? Self.locked : HelperFailure(.conflict, "the window was closed")
+    }
+    current?.pairingId = begun.pairingId
+    current?.stage = .code(begun)
     return begun
   }
 
-  public func close(_ daemon: any DaemonCalling) async {
-    guard code != nil else { return }
-    code = nil
-    let _: Done? = try? await daemon.call(.daemonPairingCancel, PairingCancelParams())
+  /// How it stands now. The window asks every second, so a code that is over, or a Mac that was locked, shows at once.
+  public func look() async -> PairingStage {
+    guard let current else { return .none }
+    if case .code(let begun) = current.stage {
+      if isLocked() {
+        await end(current, Self.wasLocked)
+      } else if begun.expiresAt <= clock.millis() {
+        await end(current, "The code is no longer good.")
+      }
+    }
+    return self.current?.stage ?? .none
+  }
+
+  /// The window was closed. A device that has already claimed the code has a window of its own and goes on.
+  public func close() async {
+    guard let current else { return }
+    if case .code = current.stage { await end(current, "The window was closed.") }
+    if self.current?.id == current.id && self.current?.stage.isOpen != true { self.current = nil }
+  }
+
+  /// The channel to this daemon has ended, and with it the code and the question about its device.
+  func lost(_ daemon: any DaemonCalling) {
+    guard let current, current.daemon as AnyObject === daemon as AnyObject else { return }
+    if current.stage.isOpen { self.current?.stage = .ended("Xinu Bot ended meanwhile.") }
+    current.asking?.cancel()
+  }
+
+  private static let wasLocked = "The Mac was locked."
+
+  /// Ends one attempt here and at the daemon. A question that is still open closes, and nothing of it stays stored.
+  private func end(_ which: Current, _ why: String) async {
+    guard let now = current, now.id == which.id, now.stage.isOpen else { return }
+    current?.stage = .ended(why)
+    now.asking?.cancel()
+    if let id = now.pairingId { await Self.cancel(id, now.daemon) }
+    _ = await now.asking?.result
+  }
+
+  /// It names the attempt, so that no other one ends with it, not even one of the same device.
+  private static func cancel(_ id: PairingId, _ daemon: any DaemonCalling) async {
+    // Also when the window has gone, which cancels its task.
+    await Task {
+      let _: Done? = try? await daemon.call(
+        .daemonPairingCancel, PairingCancelParams(pairingId: id))
+    }.value
   }
 
   /// `local_auth` with the purpose `pair`. True once both screens were confirmed and the key is active.
   func confirm(_ p: PairPurpose, _ daemon: any DaemonCalling) async throws -> Bool {
-    guard !busy else { throw HelperFailure(.conflict, "another device is being paired") }
     guard !isLocked() else { throw Self.locked }
-    busy = true
-    stored = false
-    defer { busy = false }
     let body = try check(p)
+    let pairing = current?.id
+    // The daemon took the code with this claim, so nobody is asked to scan it any more.
+    current?.stage = .compare
+    stored = false
+    let asking = Task { try await claimed(p, body, daemon) }
+    current?.asking = asking
+    do {
+      let isPaired = try await withTaskCancellationHandler {
+        try await asking.value
+      } onCancel: {
+        asking.cancel()
+      }
+      show(
+        isPaired ? .done(name: shownName(body.name)) : .ended("The device was not paired."), pairing
+      )
+      return isPaired
+    } catch {
+      let isLocked = (error as? HelperFailure)?.code == .hostLocked
+      show(.ended(isLocked ? Self.wasLocked : "The device was not paired."), pairing)
+      throw error is CancellationError
+        ? HelperFailure(.conflict, "this pairing has ended") : error
+    }
+  }
+
+  private func show(_ stage: PairingStage, _ pairing: UUID?) {
+    if let pairing, current?.id == pairing, current?.stage.isOpen == true { current?.stage = stage }
+  }
+
+  private func claimed(_ p: PairPurpose, _ body: PairingBody, _ daemon: any DaemonCalling)
+    async throws -> Bool
+  {
     guard let digits = sixDigits(daemonPub: p.daemonPub, signPub: body.signPub) else {
       throw HelperFailure(.badSignature, "the key of the device is not a key")
     }
     let id = body.approvePub.flatMap(keyId(of:))
     do {
       let agreed = try await within(seconds: Self.patience, clock) {
-        try await self.agree(p.deviceId, body, id, digits, daemon)
+        try await self.agree(p, body, id, digits, daemon)
       }
       if !agreed { try drop(p.deviceId, id) }
       return agreed
@@ -90,15 +198,16 @@ public actor PairingDesk {
   private static let locked = HelperFailure(.hostLocked, "the Mac is locked")
 
   private func agree(
-    _ deviceId: String, _ body: PairingBody, _ id: String?, _ digits: String,
+    _ p: PairPurpose, _ body: PairingBody, _ id: String?, _ digits: String,
     _ daemon: any DaemonCalling
   ) async throws -> Bool {
+    let deviceId = p.deviceId
     let question = OwnerQuestion.pair(
-      name: shownName(body.name), kind: body.deviceKind.rawValue, digits: digits)
+      name: shownName(body.name), kind: body.deviceKind.rawValue, digits: digits,
+      canApprove: body.approvePub != nil)
     guard try await prompts.confirm(question) else { return false }
+    try Task.checkCancellation()
     guard !isLocked() else { throw Self.locked }
-    // The code was good for one claim.
-    code = nil
     let first: Int? =
       state.now.epoch == nil
       ? try await (daemon.call(.daemonStatus, Nothing()) as DaemonStatus).epoch : nil
@@ -114,7 +223,7 @@ public actor PairingDesk {
     }
     stored = true
     let answer: PairingConfirmed = try await daemon.call(
-      .daemonPairingConfirm, PairingConfirmParams(deviceId: deviceId, keyId: id))
+      .daemonPairingConfirm, PairingConfirmParams(pairingId: p.pairingId, keyId: id))
     try Task.checkCancellation()
     guard answer.state == .active else { return false }
     return try state.change { state in
@@ -151,7 +260,9 @@ public actor PairingDesk {
     guard p.daemonPub == own, body.daemonKeyHash == daemonKeyHash(of: own) else {
       throw HelperFailure(.approvalMismatch, "this is not the key of this Mac")
     }
-    guard let code, code.code == body.code, code.expiresAt > clock.millis() else {
+    guard case .code(let code)? = current?.stage, code.pairingId == p.pairingId,
+      code.code == body.code, code.expiresAt > clock.millis()
+    else {
       throw HelperFailure(.approvalMismatch, "no such code is open")
     }
     switch body.deviceKind {

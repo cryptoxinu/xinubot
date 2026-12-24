@@ -18,11 +18,15 @@ extension DaemonCalling {
 public actor RpcPeer: DaemonCalling {
   public typealias Handler = @Sendable (HelperMethod, JSONValue) async throws -> JSONValue
 
+  /// Requests of the daemon that are being answered at once.
+  static let maxOpen = 64
+
   private let channel: LineChannel
   private let clock: any HostClock
   private let handler: Handler
-  private var waiting: [Int: CheckedContinuation<JSONValue, any Error>] = [:]
+  private var waiting: [Int: CheckedContinuation<Answer, any Error>] = [:]
   private var next = 1
+  private var open = 0
 
   public init(channel: LineChannel, clock: any HostClock, handler: @escaping Handler) {
     self.channel = channel
@@ -39,18 +43,42 @@ public actor RpcPeer: DaemonCalling {
   }
 
   private static let gone = HelperFailure(.toolFailed, "the daemon went away")
+  /// It was sent, so a call that changes something may have been carried out. Nobody repeats such a one unseen.
+  private static func unanswered(_ method: HelperMethod, _ failure: HelperFailure) -> HelperFailure
+  {
+    HelperSchema.shared.changes(method)
+      ? HelperFailure(.outcomeUnknown, "Xinu Bot did not say whether that was done") : failure
+  }
 
   public func ask(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
     try HelperSchema.shared.check(method, from: "helper", params: params)
     let seconds: Double = method == .daemonPairingConfirm ? 120 : 10
-    let answer = try await within(seconds: seconds, clock) {
-      try await self.exchange(method, params)
+    guard channel.ended == nil else { throw Self.gone }
+    let answer: Answer
+    do {
+      answer = try await within(seconds: seconds, clock) { try await self.exchange(method, params) }
+    } catch let failure as HelperFailure {
+      throw Self.unanswered(method, failure)
     }
-    try HelperSchema.shared.check(method, result: answer)
-    return answer
+    switch answer {
+    case .refused(let failure): throw failure
+    case .result(let value):
+      do {
+        try HelperSchema.shared.check(method, result: value)
+      } catch let failure as HelperFailure {
+        throw Self.unanswered(method, failure)
+      }
+      return value
+    }
   }
 
-  private func exchange(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
+  /// What the daemon said. Anything else is no answer.
+  private enum Answer: Sendable {
+    case result(JSONValue)
+    case refused(HelperFailure)
+  }
+
+  private func exchange(_ method: HelperMethod, _ params: JSONValue) async throws -> Answer {
     guard channel.ended == nil else { throw Self.gone }
     let id = next
     next += 1
@@ -90,8 +118,13 @@ public actor RpcPeer: DaemonCalling {
     guard case .string(let name) = method, let known = HelperMethod(rawValue: name) else {
       return refuse(id, -32601, HelperFailure(.unsupported, "no such operation"))
     }
+    guard open < Self.maxOpen else {
+      return refuse(id, -32000, HelperFailure(.conflict, "too many requests are open"))
+    }
+    open += 1
     let params = fields["params"] ?? .object([:])
     Task {
+      defer { open -= 1 }
       do {
         try HelperSchema.shared.check(known, from: "daemon", params: params)
         let result = try await handler(known, params)
@@ -110,14 +143,14 @@ public actor RpcPeer: DaemonCalling {
     guard case .integer(let id)? = fields["id"], let one = waiting.removeValue(forKey: Int(id))
     else { return }
     guard let error = fields["error"] else {
-      return one.resume(returning: fields["result"] ?? .null)
+      return one.resume(returning: .result(fields["result"] ?? .null))
     }
     if case .object(let error) = error, let data = error["data"],
       let body = try? fromJSON(ErrorBody.self, data)
     {
-      one.resume(throwing: HelperFailure(body.code, body.message, details: body.details))
+      one.resume(returning: .refused(.init(body.code, body.message, details: body.details)))
     } else {
-      one.resume(throwing: HelperFailure(.toolFailed, "the daemon failed"))
+      one.resume(returning: .refused(.init(.toolFailed, "the daemon failed")))
     }
   }
 

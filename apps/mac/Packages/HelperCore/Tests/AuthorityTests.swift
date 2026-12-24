@@ -1,5 +1,6 @@
 import Foundation
 import HelperTestSupport
+import Synchronization
 import Testing
 import XinuProtocol
 import XinuSigning
@@ -255,6 +256,14 @@ private struct Case {
   }
 }
 
+private struct Counting: NamespaceHandling {
+  let count: @Sendable () -> Void
+  func handle(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
+    count()
+    return .object([:])
+  }
+}
+
 @Suite("epoch-local") struct EpochTests {
   @Test func theDaemonCannotMoveIt() async throws {
     let c = try Case()
@@ -268,6 +277,56 @@ private struct Case {
     inputs.epoch = 7
     inputs.daemonEpoch = 8
     #expect(healthRows(inputs).contains { $0.component == "epoch" && $0.state == "mismatch" })
+  }
+
+  /// What the owner reads and what the handler does are the same.
+  @Test func whileTheEpochsDifferNoSignedActionRuns() async throws {
+    let reached = Mutex(0)
+    let host = try TestHost(handlers: ["apple.messages": Counting { reached.withLock { $0 += 1 } }])
+    try host.add(TestDevice("0"), epoch: 7)
+    try host.state.change { $0.switches = ["apple.messages"] }
+    let wire = Wire(host.service)
+    try await wire.greet()
+    let content = ActionContent(
+      tool: "messages", operation: "send", bot: "primary", space: "home", machine: "host",
+      binding: 1, target: [:], payloadSha256: sha256Hex(Data()))
+    let authority = SignedAuthority(kind: .approval, body: "b", keyId: "k", signature: "s")
+    let signed = JSONValue.object([
+      "content": try jsonValue(content), "payload": .string(""),
+      "authority": try jsonValue(authority),
+    ])
+    for (epoch, expected) in [(8, "stale_epoch"), (7, nil)] as [(Int, String?)] {
+      host.service.noteEpoch(epoch)
+      var inputs = HealthInputs()
+      (inputs.epoch, inputs.daemonEpoch) = (host.state.now.epoch, epoch)
+      let isSaid = healthRows(inputs).contains { $0.component == "epoch" && $0.state == "mismatch" }
+      #expect(isSaid == (expected != nil) && isSaid == host.service.isEpochForeign)
+      let answer = try await wire.call("apple.messages.send", signed)
+      #expect(answer.object("error").object("data")["code"]?.text == expected)
+      #expect(reached.withLock { $0 } == (expected == nil ? 1 : 0))
+      // What is not signed goes on.
+      let read = try await wire.call("system.session_state", .object([:]))
+      #expect(read["result"] != nil)
+    }
+    #expect(host.state.now.epoch == 7)
+    await wire.close()
+  }
+
+  @Test func aDaemonThatHasNotNamedItsEpochIsAskedFirst() async throws {
+    let host = try TestHost()
+    try host.add(TestDevice("0"), epoch: 7)
+    #expect(await lateCode { try await host.service.needEpoch(host.daemon) } == .unsupported)
+    try host.daemon.on(
+      .daemonStatus, DaemonStatus(serving: true, port: 1, paused: false, epoch: 8, counts: [:]))
+    #expect(await lateCode { try await host.service.needEpoch(host.daemon) } == .staleEpoch)
+    #expect(host.state.now.epoch == 7)
+  }
+
+  @Test func theSignedOperationsAreKnownFromTheirParameters() {
+    let signed = HelperMethod.allCases.filter { HelperSchema.shared.isSigned($0) }.map(\.rawValue)
+    #expect(signed.contains("apple.messages.send") && signed.contains("cred.release_for_fill"))
+    #expect(signed.contains("cred.otp_latest"))
+    #expect(!signed.contains("apple.messages.search") && !signed.contains("system.local_auth"))
   }
 
   @Test func aSecondPairingDoesNotMoveIt() async throws {

@@ -26,6 +26,19 @@ public enum HostState: Sendable, Equatable {
   case notOurs
 }
 
+/// The devices of this installation, as far as they are known now.
+public struct HostDevices: Sendable, Equatable {
+  public struct Device: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let canApprove: Bool
+  }
+  /// Nil when the daemon did not say.
+  public var paired: [Device]?
+  /// Revoked here, and the daemon has not said that it knows.
+  public var pending: [Device]
+}
+
 /// One look: everything in it is of the same moment and the same daemon.
 public struct HostView: Sendable {
   public var state: HostState
@@ -107,6 +120,7 @@ public final class HostCore: Sendable {
           _ = await service.serve(channel) { peer in
             line.now.withLock { $0 = Greeting(peer: peer, at: clock.now()) }
             greeted()
+            Task { await Self.deliver(service, peer) }
           }
           line.now.withLock { $0 = nil }
         },
@@ -203,7 +217,10 @@ public final class HostCore: Sendable {
       if status != nil { now?.hasAnswered = true }
       return true
     }
-    return (condition, isSame ? status : nil)
+    guard isSame, let status else { return (condition, nil) }
+    service.noteEpoch(status.epoch)
+    await Self.deliver(service, peer)
+    return (condition, status)
   }
 
   private func state(_ condition: HostCondition, _ status: DaemonStatus?) -> HostState {
@@ -262,7 +279,7 @@ public final class HostCore: Sendable {
         try await daemon.call(.daemonPause, Nothing())
       }
       return done.ok ? .paused : .refused("Xinu Bot did not pause.")
-    } catch let failure as HelperFailure where failure.code != .timeout {
+    } catch let failure as HelperFailure where ![.timeout, .outcomeUnknown].contains(failure.code) {
       return .refused(failure.message)
     } catch {
       return .noAnswer
@@ -272,18 +289,48 @@ public final class HostCore: Sendable {
   public func resume() async throws -> Bool {
     let daemon = try daemon()
     guard try await service.confirm(.resume) else { return false }
-    let done: Done = try await daemon.call(.daemonResume, Nothing())
-    return done.ok
+    do {
+      let done: Done = try await daemon.call(.daemonResume, Nothing())
+      return done.ok
+    } catch let failure as HelperFailure where failure.code == .outcomeUnknown {
+      // Before the owner tries again, how it is now.
+      guard let status = await ask().status else { throw failure }
+      if !status.paused { return true }
+      throw HelperFailure(.outcomeUnknown, "Xinu Bot did not answer and is still paused")
+    }
   }
 
-  /// Here at once, and at the daemon when it answers. It learns of it at its next start otherwise.
+  /// Here at once. The daemon is told now, and again at each look and each start until it has said that it knows.
   public func revoke(_ deviceId: String) async throws {
-    try service.enrolment.deviceRevoked(deviceId, keyIds: [])
-    let _: Done = try await daemon().call(.daemonDeviceRevoke, DeviceParams(deviceId: deviceId))
+    try service.enrolment.deviceRevoked(deviceId, keyIds: [], isPending: true)
+    if let peer = line.peer { await Self.deliver(service, peer) }
   }
 
-  public func devices() async throws -> [DeviceRecord] {
-    let list: DevicesAnswer = try await daemon().call(.daemonDeviceList, Nothing())
-    return list.devices
+  /// Tells the daemon what was revoked at the Mac. Saying it twice changes nothing.
+  private static func deliver(_ service: HelperService, _ daemon: any DaemonCalling) async {
+    for id in service.enrolment.pendingRevocations.sorted() {
+      do {
+        let done: Done = try await daemon.call(.daemonDeviceRevoke, DeviceParams(deviceId: id))
+        guard done.ok else { continue }
+      } catch let failure as HelperFailure where failure.code == .notFound {
+        // It has no such device, so there is nothing left to revoke.
+      } catch {
+        continue
+      }
+      try? service.enrolment.revocationArrived(id)
+    }
+  }
+
+  public func devices() async -> HostDevices {
+    let enrolment = service.enrolment
+    let list: DevicesAnswer? = try? await daemon().call(.daemonDeviceList, Nothing())
+    // What was revoked here is no paired device, whatever the daemon says.
+    let paired = list?.devices.filter { $0.state != .revoked && !enrolment.isRevoked($0.id) }
+    let pending = enrolment.pendingRevocations.sorted()
+    return HostDevices(
+      paired: paired?.map { .init(id: $0.id, name: shownName($0.name), canApprove: $0.canApprove) },
+      pending: pending.map {
+        .init(id: $0, name: shownName(enrolment.name(of: $0)), canApprove: false)
+      })
   }
 }

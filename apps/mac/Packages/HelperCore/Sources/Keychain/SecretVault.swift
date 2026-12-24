@@ -43,6 +43,9 @@ public final class Secrets: Sendable {
 
   /// From the secure form, or typed on another device. An entry of a connection leaves the rest of its bundle alone.
   public func put(_ name: String, _ value: JSONValue) throws {
+    guard !["site.", "vault."].contains(where: name.hasPrefix) else {
+      throw HelperFailure(.policyBlocked, "a sign-in is stored only with a signature")
+    }
     guard let kind = SecretName(name), kind.mayPut else {
       throw HelperFailure(.policyBlocked, "this name is not set here")
     }

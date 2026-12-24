@@ -48,17 +48,24 @@ public final class HelperService: Sendable {
     }
   }
 
+  /// How long the daemon has to say its epoch before a signed action.
+  static let epochPatience: Double = 5
+
   let parts: Parts
+  /// The epoch that the daemon which runs now has named. Nil before that.
+  private let namedEpoch = Mutex<Int?>(nil)
   public var secrets: Secrets { parts.secrets }
   public let switches: Switches
   public let pairing: PairingDesk
   public let offers: OfferDesk
   public let enrolment: Enrolment
 
-  public init(_ parts: Parts) {
-    self.parts = parts
-    let mac = parts.mac
+  public init(_ given: Parts) {
+    let mac = given.mac
     let isLocked: @Sendable () -> Bool = { mac.session().locked }
+    var parts = given
+    parts.prompts = UnlockedPrompts(inner: given.prompts, clock: given.clock, isLocked: isLocked)
+    self.parts = parts
     switches = Switches(
       state: parts.state, permissions: parts.permissions, prompts: parts.prompts)
     enrolment = Enrolment(state: parts.state)
@@ -68,6 +75,28 @@ public final class HelperService: Sendable {
     offers = OfferDesk(
       state: parts.state, secrets: parts.secrets, prompts: parts.prompts, clock: parts.clock,
       isLocked: isLocked)
+  }
+
+  /// What the daemon says its epoch is. It never changes the one that is stored here.
+  public func noteEpoch(_ epoch: Int?) { namedEpoch.withLock { $0 = epoch } }
+
+  /// The daemon has named another epoch than the one this Mac holds. Then no signed action runs, and Health says so.
+  public var isEpochForeign: Bool {
+    guard let named = namedEpoch.withLock({ $0 }), let own = parts.state.now.epoch else {
+      return false
+    }
+    return named != own
+  }
+
+  /// Throws `stale_epoch` while the two differ. A daemon that was not asked yet is asked now.
+  func needEpoch(_ daemon: any DaemonCalling) async throws {
+    if namedEpoch.withLock({ $0 }) == nil {
+      let status: DaemonStatus = try await within(seconds: Self.epochPatience, parts.clock) {
+        try await daemon.call(.daemonStatus, Nothing())
+      }
+      noteEpoch(status.epoch)
+    }
+    if isEpochForeign { throw AuthorityVerifier.stale }
   }
 
   /// Serves a channel to its end, and says why it ended.
@@ -80,8 +109,12 @@ public final class HelperService: Sendable {
       try await session.answer(method, params)
     }
     session.meet(peer)
+    noteEpoch(nil)
     let end = await peer.run()
     session.end()
+    noteEpoch(nil)
+    await pairing.lost(peer)
+    await offers.lost(peer)
     return end
   }
 }
@@ -129,6 +162,12 @@ final class HelperSession: Sendable {
     guard service.switches.isOn(namespace) else { throw switchedOff(namespace) }
     if namespace == "cred", hasCriticalFault() {
       throw HelperFailure(.policyBlocked, "a protection of this Mac is off")
+    }
+    if HelperSchema.shared.isSigned(method) {
+      guard let peer = now.withLock({ $0.peer }) else {
+        throw HelperFailure(.toolFailed, "the channel has ended")
+      }
+      try await service.needEpoch(peer)
     }
     guard let handler = service.parts.handlers[namespace] else {
       throw HelperFailure(.unsupported, "\(name) is not in this build")

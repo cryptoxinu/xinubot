@@ -1,71 +1,101 @@
 import CoreImage.CIFilterBuiltins
+import HelperCore
 import SwiftUI
 import XinuProtocol
 
 /// The code for a new phone, for as long as it is good. It is in no screen capture and in no file.
 struct PairingWindow: View {
   let model: HostModel
-  @State private var code: PairingBegun?
+  @State private var stage = PairingStage.none
   @State private var fault: String?
   @State private var turn = 0
 
   var body: some View {
-    VStack(spacing: 16) {
-      if let code {
-        if let image = Self.picture(code.qr) {
-          Image(decorative: image, scale: 1).interpolation(.none).resizable()
-            .frame(width: 240, height: 240).padding(12)
-            .background(.white, in: .rect(cornerRadius: 12))
-            .accessibilityLabel("Pairing code")
-        }
-        if model.inputs.startedWith?.name == nil {
-          Label(
-            "A phone cannot reach this Mac yet. Health says what to do.",
-            systemImage: "exclamationmark.triangle")
-        } else {
-          Text("Scan this with Xinu Bot on your iPhone.").font(.headline)
-        }
-        Text(
-          "Good for \(Text(code.expiresAt.date, style: .timer)). Both screens then show six digits."
-        )
-        .foregroundStyle(.secondary).multilineTextAlignment(.center)
-      } else if let fault {
-        ContentUnavailableView {
-          Label("No Code", systemImage: "qrcode")
-        } description: {
-          Text(fault)
-        } actions: {
-          Button("Try Again") { turn += 1 }
-        }
-      } else {
-        ProgressView()
-      }
+    // It grows with its text, and scrolls when the owner's text size asks for more than the window has.
+    ScrollView {
+      VStack(spacing: 16) { content }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+        .padding(24)
     }
-    .padding(24)
-    .frame(width: 340, height: 380)
+    .scrollBounceBehavior(.basedOnSize)
+    .frame(minWidth: 380, idealWidth: 420, minHeight: 460, idealHeight: 500)
     .background(PrivateWindow())
-    .task(id: turn) { await show() }
+    .task(id: turn) { await follow() }
   }
 
-  private func show() async {
-    fault = nil
+  @ViewBuilder private var content: some View {
+    if let fault {
+      again(fault)
+    } else {
+      switch stage {
+      case .none: ProgressView()
+      case .code(let code): scan(code)
+      case .compare:
+        Image(systemName: "iphone.and.arrow.forward").font(.largeTitle).accessibilityHidden(true)
+        Text("Compare the six digits").font(.headline)
+        Text("They stand in the window for the new device and on its screen. The code is used up.")
+          .foregroundStyle(.secondary)
+      case .done(let name):
+        Image(systemName: "checkmark.circle").font(.largeTitle).foregroundStyle(.green)
+          .accessibilityHidden(true)
+        Text("\(name) is paired").font(.headline)
+      case .ended(let why): again(why)
+      }
+    }
+  }
+
+  @ViewBuilder private func scan(_ code: PairingBegun) -> some View {
+    if let image = Self.picture(code.qr) {
+      Image(decorative: image, scale: 1).interpolation(.none).resizable()
+        .frame(width: 240, height: 240).padding(12)
+        .background(.white, in: .rect(cornerRadius: 12))
+        .accessibilityLabel("Pairing code")
+    }
+    if model.inputs.startedWith?.name == nil {
+      Label(
+        "A phone cannot reach this Mac yet. Health says what to do.",
+        systemImage: "exclamationmark.triangle")
+    } else {
+      Text("Scan this with Xinu Bot on your iPhone.").font(.headline)
+    }
+    Text("Good for \(Text(code.expiresAt.date, style: .timer)). Both screens then show six digits.")
+      .foregroundStyle(.secondary)
+  }
+
+  private func again(_ why: String) -> some View {
+    ContentUnavailableView {
+      Label("No Code", systemImage: "qrcode")
+    } description: {
+      Text(why)
+    } actions: {
+      Button("Make a New Code") { turn += 1 }
+    }
+  }
+
+  /// Shows what the desk says until the pairing is over or the window is closed.
+  private func follow() async {
+    (fault, stage) = (nil, .none)
     let pairing = model.core.service.pairing
     guard let daemon = try? model.core.daemon() else {
       fault = "Xinu Bot is not running."
       return
     }
     do {
-      let new = try await pairing.open(daemon)
-      code = new
-      try await Task.sleep(until: .now + .seconds(new.expiresAt.date.timeIntervalSinceNow))
-      fault = "The code is no longer good."
+      _ = try await pairing.open(daemon)
+      repeat {
+        stage = await pairing.look()
+        guard stage.isOpen else { return }
+        try await Task.sleep(for: .seconds(1))
+      } while true
     } catch is CancellationError {
+      await pairing.close()
+    } catch let failure as HelperFailure where failure.code == .hostLocked {
+      fault = "The Mac was locked."
     } catch {
       fault = "Xinu Bot could not make a code."
     }
-    code = nil
-    // Also when the window was closed, which cancels this task.
-    await Task { await pairing.close(daemon) }.value
   }
 
   static func picture(_ text: String) -> CGImage? {

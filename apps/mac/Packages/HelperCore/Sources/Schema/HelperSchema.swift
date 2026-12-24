@@ -7,6 +7,10 @@ public struct HelperSchema: Sendable {
 
   private struct Method {
     let from: String
+    /// After such a call without an answer nobody knows whether it was carried out.
+    let changes: Bool
+    /// It carries a permission that the owner signed.
+    let isSigned: Bool
     let params: JSONObject
     let result: JSONObject
   }
@@ -18,11 +22,21 @@ public struct HelperSchema: Sendable {
   init(text: String) {
     guard case .object(let root)? = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
     else { preconditionFailure("the generated schema is not JSON") }
-    types = root.object("$defs").mapValues(\.fields)
+    let types = root.object("$defs").mapValues(\.fields)
+    self.types = types
+    func isSigned(_ node: JSONObject) -> Bool {
+      if node["$ref"]?.text == "#/$defs/SignedAuthority" { return true }
+      if let ref = node["$ref"]?.text {
+        return isSigned(types[String(ref.dropFirst("#/$defs/".count))] ?? [:])
+      }
+      return node.object("properties").values.contains { isSigned($0.fields) }
+    }
     methods = root.object("methods").mapValues { value in
       let m = value.fields
       return Method(
-        from: m["from"]?.text ?? "", params: m.object("params"), result: m.object("result"))
+        from: m["from"]?.text ?? "", changes: m["changes"] != .bool(false),
+        isSigned: isSigned(m.object("params")), params: m.object("params"),
+        result: m.object("result"))
     }
     var found: [String: NSRegularExpression] = [:]
     func collect(_ value: JSONValue) {
@@ -39,6 +53,9 @@ public struct HelperSchema: Sendable {
     collect(.object(root))
     patterns = found
   }
+
+  func changes(_ method: HelperMethod) -> Bool { methods[method.rawValue]?.changes ?? true }
+  func isSigned(_ method: HelperMethod) -> Bool { methods[method.rawValue]?.isSigned ?? true }
 
   /// Throws unless `method` belongs to that caller and the parameters are right.
   public func check(_ method: HelperMethod, from: String, params: JSONValue) throws {

@@ -37,7 +37,8 @@ public enum SecretName: Equatable, Sendable {
   }
 
   var mayRead: Bool { self != .site }
-  var mayPut: Bool { self != .identity }
+  /// What belongs to a sign-in at a site is written only by the operation that the owner signed for it.
+  var mayPut: Bool { self != .identity && self != .site }
   var isBundle: Bool { self == .connector || self == .mcp }
   public var mayDelete: Bool { ![.identity, .push, .backup].contains(self) }
 }

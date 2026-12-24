@@ -1,11 +1,13 @@
+import DaemonHost
 import HelperCore
 import SwiftUI
 import XinuProtocol
 
 struct HealthWindow: View {
   let model: HostModel
-  @State private var devices: [DeviceRecord] = []
-  @State private var revoking: DeviceRecord?
+  /// Nil until the first look.
+  @State private var devices: HostDevices?
+  @State private var revoking: HostDevices.Device?
   @State private var membership = Date()
   @State private var isChecking = false
 
@@ -27,14 +29,34 @@ struct HealthWindow: View {
         Section("Working") { ForEach(rows(.fine)) { HealthLine(row: $0) } }
       }
       Section("Paired Devices") {
-        if devices.isEmpty { Text("None, or Xinu Bot is not running.").foregroundStyle(.secondary) }
-        ForEach(devices, id: \.id) { device in
-          LabeledContent {
-            Button("Revoke…", role: .destructive) { revoking = device }
-          } label: {
-            Text(shownName(device.name))
-            Text(device.canApprove ? "May approve" : "Cannot approve")
+        if let devices {
+          if let paired = devices.paired {
+            if paired.isEmpty { Text("None").foregroundStyle(.secondary) }
+            ForEach(paired) { device in
+              LabeledContent {
+                Button("Revoke…", role: .destructive) { revoking = device }
+                  .accessibilityLabel("Revoke \(device.name)")
+              } label: {
+                Text(device.name)
+                Text(device.canApprove ? "May approve" : "Cannot approve")
+              }
+            }
+          } else {
+            Label(
+              "Xinu Bot did not say which devices are paired. Check again once it runs.",
+              systemImage: "questionmark.circle")
           }
+          ForEach(devices.pending) { device in
+            LabeledContent {
+              Text("Revocation pending")
+            } label: {
+              Text(device.name)
+              Text(
+                "This Mac takes nothing from it any more. Xinu Bot is told as soon as it answers.")
+            }
+          }
+        } else {
+          Text("Checking…").foregroundStyle(.secondary)
         }
       }
       Section("Developer Membership") {
@@ -63,7 +85,7 @@ struct HealthWindow: View {
       await check()
     }
     .confirmationDialog(
-      "Revoke \(revoking.map { shownName($0.name) } ?? "")?",
+      "Revoke \(revoking?.name ?? "")?",
       isPresented: .constant(revoking != nil), presenting: revoking
     ) { device in
       Button("Revoke", role: .destructive) { Task { await revoke(device) } }
@@ -77,10 +99,10 @@ struct HealthWindow: View {
     isChecking = true
     defer { isChecking = false }
     await model.look()
-    devices = (try? await model.core.devices()) ?? []
+    devices = await model.core.devices()
   }
 
-  private func revoke(_ device: DeviceRecord) async {
+  private func revoke(_ device: HostDevices.Device) async {
     revoking = nil
     await model.attempt { try await model.core.revoke(device.id) }
     await check()

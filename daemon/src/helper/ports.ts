@@ -22,6 +22,7 @@ export interface IdentityKey {
 export interface PairingHost {
   /** True once the owner agreed on both screens and the key is active at Xinu Host. */
   confirm(p: {
+    pairingId: string;
     request: SignedPairing;
     deviceId: string;
     daemonPub: string;
@@ -55,7 +56,7 @@ export interface Dates {
 /** What the daemon knows of the Mac it runs on. */
 export interface HostStatus {
   /** The gateway says so once it listens. Until then `daemon.status` answers that nothing is served. */
-  serving(port: number): void;
+  serving(port: number | null): void;
   /** The last health of Xinu Host; null while it could not be asked. */
   health(): HealthResult | null;
 }
@@ -69,11 +70,22 @@ export interface HealthParts {
 // The gateway (L02) and the policy engine (L06) provide these. Until they do, the calls that need one answer
 // `unsupported`.
 export interface PairingService {
-  begin(): { code: string; qr: string; expiresAt: number };
-  cancel(deviceId?: string): void;
-  openOffer(o: PairingOffer): { deviceId: string; daemonPub: string; sixDigits: string; expiresAt: number };
-  hostSaidYes(deviceId: string, keyId?: string): Promise<'active' | 'declined'>;
-  confirmOffer(deviceId: string, hostTag: string | null): Promise<'active' | 'declined'>;
+  /** `pairingId` names this one attempt, before and after its claim. */
+  begin(): { pairingId: string; code: string; qr: string; expiresAt: number };
+  /** Ends the attempt with this id, begun or claimed or from an offer. Any other id changes nothing. */
+  cancel(pairingId: string): void;
+  /** A Mac that is known keeps its `deviceId`; each of its offers is an attempt of its own. */
+  openOffer(o: PairingOffer): {
+    pairingId: string;
+    deviceId: string;
+    daemonPub: string;
+    sixDigits: string;
+    expiresAt: number;
+  };
+  /** 'active' only when the new device's own answer is yes as well; 'declined' on a no or when the time runs out. */
+  hostSaidYes(pairingId: string, keyId?: string): Promise<'active' | 'declined'>;
+  /** Null: the owner declined. */
+  confirmOffer(pairingId: string, hostTag: string | null): Promise<'active' | 'declined'>;
 }
 /** The part of `DeviceService` that Xinu Host uses. */
 export interface DeviceList {

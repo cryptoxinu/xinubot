@@ -1692,8 +1692,12 @@ export interface DeletedResult {
   deleted: boolean;
 }
 
+/** Names one attempt to pair, by a code or by an offer. A device can have several. */
+export type PairingId = string;
+
 export interface PairPurpose {
   kind: "pair";
+  pairingId: PairingId;
   request: SignedPairing;
   deviceId: DeviceId;
   daemonPub: string;
@@ -2146,18 +2150,19 @@ export interface NodeCapabilities {
 }
 
 export interface PairingBegun {
+  pairingId: PairingId;
   code: string;
   qr: string;
   expiresAt: Millis;
 }
 
 export interface PairingCancelParams {
-  deviceId?: DeviceId;
+  pairingId: PairingId;
 }
 
 /** For an offer, no hostTag means that the owner declined. */
 export interface PairingConfirmParams {
-  deviceId: DeviceId;
+  pairingId: PairingId;
   keyId?: string;
   hostTag?: string;
 }
@@ -2171,6 +2176,7 @@ export interface PairingOfferParams {
 }
 
 export interface PairingOpened {
+  pairingId: PairingId;
   deviceId: DeviceId;
   daemonPub: string;
   sixDigits: string;
@@ -2616,6 +2622,7 @@ export interface ReceivedTypes {
   "SecretStoreParams": SecretStoreParams;
   "StoredResult": StoredResult;
   "DeletedResult": DeletedResult;
+  "PairingId": PairingId;
   "PairPurpose": PairPurpose;
   "ResumePurpose": ResumePurpose;
   "StartPurpose": StartPurpose;

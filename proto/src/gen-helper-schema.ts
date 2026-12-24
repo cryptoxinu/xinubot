@@ -28,7 +28,15 @@ export function generateHelperSchema(schema: Schema): string {
     Object.entries(schema.methods).map(([name, m]) => {
       reach(schema, m.params, seen);
       reach(schema, m.result, seen);
-      return [name, { from: m.from, params: plain(schema, m.params), result: plain(schema, m.result) }];
+      return [
+        name,
+        {
+          from: m.from,
+          changes: m.changes,
+          params: plain(schema, m.params),
+          result: plain(schema, m.result),
+        },
+      ];
     }),
   );
   const names = [...seen].sort();

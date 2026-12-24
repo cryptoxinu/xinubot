@@ -44,7 +44,12 @@ public struct VerifiedAuthority: Sendable, Equatable {
     /// Its use was recorded when it was given out.
     case follow
   }
-  let id = UUID()
+  /// Taken by the first `commitUse`, so nothing has to be remembered for longer than the value lives.
+  final class Once: Sendable, Equatable {
+    let isTaken = Mutex(false)
+    static func == (a: Once, b: Once) -> Bool { a === b }
+  }
+  let once = Once()
   let use: Use
   let keyId: String
   public let content: ActionContent
@@ -73,7 +78,6 @@ public final class AuthorityVerifier: AuthorityVerifying {
 
   private let state: StateBox
   private let machine: String
-  private let committed = Mutex<Set<UUID>>([])
 
   /// `machine` is `host`, or the device id of a node.
   public init(state: StateBox, machine: String = "host") {
@@ -106,8 +110,8 @@ public final class AuthorityVerifier: AuthorityVerifying {
   }
 
   public func commitUse(_ v: VerifiedAuthority) throws {
-    try committed.withLock { done in
-      guard !done.contains(v.id) else { throw Self.usedBefore }
+    try v.once.isTaken.withLock { isTaken in
+      guard !isTaken else { throw Self.usedBefore }
       try state.change { state in
         try Self.key(v.keyId, state)
         switch v.use {
@@ -123,7 +127,7 @@ public final class AuthorityVerifier: AuthorityVerifying {
         case .follow: throw Self.usedBefore
         }
       }
-      done.insert(v.id)
+      isTaken = true
     }
   }
 
