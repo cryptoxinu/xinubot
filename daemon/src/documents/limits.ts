@@ -6,6 +6,8 @@ export const LIMITS = {
   placeBytes: 100 * MB,
   parts: 2_000,
   unpackedBytes: 400 * MB,
+  /** Unpacked, for a file that is changed: its memory grows with it. */
+  editBytes: 100 * MB,
   ratio: 200,
   xmlDepth: 64,
   /** One string, in characters. */
@@ -43,7 +45,7 @@ export const KINDS = ['xlsx', 'xlsm', 'csv', 'tsv', 'docx', 'pptx', 'pdf', 'html
 
 export const FAULT_CODES = [
   ...(['invalid_file', 'too_large', 'unsupported', 'invalid_argument', 'not_found', 'conflict'] as const),
-  ...(['timeout'] as const),
+  ...(['timeout', 'needs_app', 'tool_failed'] as const),
 ] as const;
 export type FaultCode = (typeof FAULT_CODES)[number];
 
@@ -63,3 +65,5 @@ export const broken = (what: string): DocFault =>
   new DocFault('invalid_file', `the file is damaged or unsafe: ${what}`);
 export const tooLarge = (what: string): DocFault => new DocFault('too_large', what);
 export const wrong = (what: string): DocFault => new DocFault('invalid_argument', what);
+/** What only the app itself, or the owner in it, can do without a loss (L45, rule 15). */
+export const needsApp = (what: string): DocFault => new DocFault('needs_app', what);

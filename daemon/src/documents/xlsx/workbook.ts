@@ -41,6 +41,8 @@ export interface Book {
   entries: readonly SheetEntry[];
   tables: readonly NamedTable[];
   keeps: ReadonlySet<Kept>;
+  /** Of a text file: the mark between its fields, and the bytes of a first line that only names it. */
+  fields?: { mark: string; skip: number };
   /** What was guessed about the file itself, and what is known of it. */
   doubts: readonly string[];
   notes: readonly string[];
