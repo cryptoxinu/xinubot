@@ -252,6 +252,7 @@ apps/shared/Packages/XinuFeatures/Sources/Documents/{DocumentCard,SignRequestCar
 | `word.fill_bytes` | integration | Every part outside the marks has its digest; a mark left over fails; a template with a part that loads is refused |
 | `returned.compare` | integration | A returned file with only a mark in the place reports nothing else; one with a changed clause shows it; a mark by anyone passes without a word on validity |
 | `returned.no_effect` | integration | A returned file causes no send, submission or approval |
+| `daemon.signed_back` | whole daemon | The daemon as `modules.ts` starts it, with this module and the helper fake. He gives a Word template of his own and writes "write the offer for the fixture client on my template"; the file has every fixed part byte for byte and the fields filled from the tracker; he gives back a signed copy, and one card says "nothing else changed"; a second copy with one changed sum names that change; neither copy caused a send, and no operation wrote a signature field |
 
 ## Gate
 

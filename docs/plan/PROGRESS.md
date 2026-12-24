@@ -198,7 +198,7 @@ Ends with the milestone "Extended".
 | L26 | Voice | todo | | | | | | | | |
 | L35b | Mac app: what a Mac does better | todo | | | | | | | | |
 | L28b | Plug-ins | todo | | | | | | | | Executable parts stay off until L31 turns them on |
-| L25c | Phone app, full: optional surfaces | todo | | | | | | | | Built only if the owner asks; otherwise `dropped` |
+| L25c | Phone app, full: optional surfaces | todo | | | | | | | | Built as every other slice (R-523). L84a waits for its share extension |
 | L51b | Documents: Word templates, decks, forms, the returned signed file | todo | | | | | |  | |  |
 | L84a | The vault: camera, pictures and files, share sheet, import | todo | | | | | | | | |
 | L84b | The vault: "Keep" for a received secret, a bot that may read, dates | todo | | | | | | | | |

@@ -1816,7 +1816,11 @@ Each is added to the schema by its lane, not before.
 | `apple.reminders.*`, `apple.notes.*`; the account kinds `apple_reminders`, `apple_notes` | L23 | Taken out in L23's first commit. The tool `reminders` is L91b's, through his devices; the tool `notes` answers the `notYet` row `icloud` |
 | The gather of Slack with `notify: brief` | L22 | 07:25 on weekdays, into the one morning card; no card of its own |
 | Tool `connections` with `state` (read) and `offer` (internal_write), deferred | L36d | A service is offered by name and the rows of the bot's space are read (R-521). No operation changes a row |
-| `NoticeCard.service?`, `NoticeCard.space?`, filled only with the code `connect_offer` | L36d | What the action `open` of that notice opens: the sheet of the service in Connections with the space chosen |
+| `NoticeCard.opens?`: `{ place, id?, values? }` | L36d, then each lane for its place | What the action `open` of a notice opens, as data that code wrote and no model: `connection_sheet` with the service and the space (L36d), `editor_at` with one rule, limit or grant (L25a), `host_restart` with a time (L85b), `lost_device` with the device (L81b), `card_limits` with the shop and the sum (L83), `vault_item_read` with the item (L84b). An app that does not know a place opens nothing and says so |
+| Helper method `vault.file_text` | L84a | The text of a picture or a file, read with the system's reader; answers text and keeps nothing (R-522) |
+| `POST /secrets/vault` field `sort` | L84a | The body is text as scanned or shared, and the host's `recognise` sorts it into fields before it is sealed (R-522) |
+| View sources `usage`, `health`, `waiting` | L25a | Three more names of the closed list of R-411: money by day, bot and provider under the limits; components with state and next step; what waits by kind and bot, never a body |
+| `shared/grammar/talk.<language>.json` | L26 | The whole messages that set how a device listens and speaks; read by the app, never sent |
 
 ## 14. Installations on one host
 

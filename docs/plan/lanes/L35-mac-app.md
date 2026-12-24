@@ -60,6 +60,9 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 | The built pairing reads a host address out of the scanned code, and `PairingOffer` names no place at all | `XinuSync/Sources/XinuSync/Pairing.swift` (`PairingCode.host`), `XinuProtocol` (`PairingOffer`) | L88a puts `link: { id, relays }` in place of the address (R-352). Rules 2 and 3 are written for that: this app never asks for an address (R-519) |
 | L09b and L88a are not merged | `PROGRESS.md` | L35a opens after both. "Set up", the inbox and the draft card after Send are L09b's views, placed here |
 | The look is drawn and written down, for Mac windows too | `docs/design/DESIGN.md` sections 2 to 6, 10 ("Mac") and 11; `docs/design/screens.html` | Rule 15 says what the window holds; every size, colour and distance is the design file's, and where the two differ in a number the design file is right |
+| For L35b: a `quoted` and an `attached` range are in the protocol, and the daemon keeps what is not the owner's own words out of "remember" and marks it | `proto/schema/common.json` (`InputKind`), `daemon/src/runtime/input.ts` | Rules 36 and 39 send those kinds and add nothing to the daemon |
+| For L35b: a card is denied with the device's key and approved only with a signature | `daemon/src/gateway/`, `daemon/src/policy/routes.ts` | Rule 32 offers Deny in the menu-bar panel and never Approve, and that is the daemon's rule as well as the panel's |
+| For L35b: the screens it places on the Mac (L25a, L25b) and kept views in windows (L90b) are not merged | | L35b opens after L25b, as the build plan says. Its rules 32 to 42 are right as they stand but for the one question of rule 33 |
 
 ## What only the owner can give
 
@@ -68,6 +71,7 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 | A real Mac with Touch ID, his phone, and his go-ahead for each step on it | At list A's two rows on a real Mac | Those rows stay open; the hosted runner proves the rest |
 | The signing identity and the notarisation of the release, in the repository's protected secrets | Before `release-mac.yml` runs on a protected tag | No release build; test builds are signed with a throwaway identity |
 | One scan with the phone and "They match" | When he first opens the app on a Mac | The app shows its code and waits |
+| For L35b: an hour at a real Mac with the keyboard alone, and one question from another app | List B | Those rows stay open; the hosted runner proves the rest |
 | Nothing else. No address, no key, no account and no setting is asked for before the first chat | | |
 
 ## In scope
@@ -236,7 +240,10 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
     "Ask", Pause, "Open Xinu Bot", Settings and Quit. An item opens its card in the main window. Deny is offered,
     Approve never. Pause is L09b's.
 33. While the item is on, closing the last window leaves the app running. "Open at login" is off until the owner
-    turns it on. Quit ends presence and follows rule 27.
+    turns it on, and he is asked once, at the moment it matters: the first time he closes the last window while the
+    item is on, one line in the item's panel says "Still here in the menu bar. Open me when you log in?" with "Yes"
+    and "No". It is not asked again, and "open at login" or "don't open at login" said to a bot on this Mac raises
+    the same line. Quit ends presence and follows rule 27.
 34. **Quick question.** A global shortcut opens a floating panel on the active screen. It is registered with the
     system hot-key call, which needs no permission. The app uses no event tap and no global monitor. The default is
     Control-Option-Space. The recorder refuses a combination without Command or Control and says when one is taken.
@@ -323,6 +330,8 @@ B  apps/mac-client/{MenuBar/,QuickAsk/,App/Commands/,App/Windows/,App/DragDrop/}
 | `KeyMapTests` | unit, UI | Menus and the help sheet come from one table; every registered command is in it; every action is reachable with the keyboard alone |
 | `DragDropTests` | UI | Each target attaches and sends nothing; 50 MB; a file is written only on drop; a reorder from two devices ends with one order on both and a message on the loser |
 | `ParityTests`, `MeasureTests` again | unit, UI | The screens of L25a and L25b resolve on the Mac; rule 42 |
+| `LoginAskedOnceTests` | UI | Rule 33: the line appears at the first close of the last window and never again after either answer; nothing is registered with the system before "Yes" |
+| `daemon.quick_question` | whole daemon | The daemon as `modules.ts` starts it, with the client package as the caller: a quick question with a selection from another app makes one new thread of the chosen bot in the chosen space, with the selection as `quoted`; "remember that" inside the selection makes no fact; a file dropped on the panel is `attached` and marked; Deny from the panel needs the device's key alone, and no request of the panel can approve |
 
 ## Gate
 **List A, slice L35a**

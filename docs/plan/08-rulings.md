@@ -6706,3 +6706,33 @@ that exists already. Settled:
 5. No tool creates, pauses, resumes or removes a connection. ST-10 and L36 rule 25 stand as they are.
 
 Tests: `offer.*`, `state.own_space` and `daemon.connect_by_sentence` (L36d).
+
+**R-522. One recogniser, and it is the daemon's.** L84 sorted a scanned text into fields "on the phone by L80's step
+1", had the helper run that step on the text of a picture, and had the share extension show what it found. The built
+step 1 is `recognise` in the daemon, pure and alone (L80a). A second one in Swift, in the phone or in the helper,
+would drift from it. Settled:
+
+1. Text from a scan, a share and an attachment goes to the host, and the host's `recognise` sorts it. The app sends a
+   scan by `POST /secrets/vault` with `sort: true` and shows the sealed item through its envelope, where the owner
+   corrects a field.
+2. The helper reads the text of a picture or a file (`vault.file_text`) and answers it to the daemon, which runs the
+   built `Intake.take` on it in memory.
+3. With the host out of reach a scan or a share waits sealed in the outbox of L25 and is sorted when the host is
+   back.
+
+Tests: `scan.one_recogniser`, `scan.host_away`, `daemon.vault_ways` (L84a).
+
+**R-523. The surfaces outside the app are built, and each is on by use.** Two briefs disagreed. L25 left L25c (the
+widgets, the share extension, the Live Activity, quick capture) to a later wish of the owner, with `dropped` as its
+other end. L84a's share sheet is that share extension, and the owner's order is that nothing of the plan is skipped.
+Settled:
+
+1. L25c is built as every other slice, last in Phase 5, its share extension first. L84a needs L25a and L25c.
+2. No surface has a switch in settings. It is on from the moment he uses it (a widget placed, "Follow" tapped, a
+   thing shared), the app group holds nothing of it before, and taking it away deletes its data.
+3. The share extension stays as L25 rule 48 has it: it talks to no host and holds no key. "Put into the vault"
+   seals an envelope like any share, and the app sends it at the next unlock.
+4. The Mac has no share extension (L35, exception `optional-surfaces`). A text or a file dropped on the vault's
+   window is the same act there.
+
+Tests: `AppGroupTests`, `daemon.share` (L25c), `share.no_trace` (L84a).

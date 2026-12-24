@@ -89,8 +89,8 @@ This part is for L36b, L36c and L36d; L36a is in work on its own branch and is n
 
 ## Interfaces
 No table, event, route, card kind or signed body is added. What the routes of 07 section 4 carry is fixed here.
-L36d adds the tool `connections` (`state`, `offer`) and two fields of the `notice` card that only the code
-`connect_offer` fills, `service` and `space` (07 section 13.25).
+L36d adds the tool `connections` (`state`, `offer`) and the field `opens` of the `notice` card, with the place
+`connection_sheet`, the service and the space (07 section 13.25).
 
 ```ts
 // daemon/src/connections/registry.ts (L36a). A connector kind without a descriptor fails `pnpm check`.

@@ -213,7 +213,7 @@ left as `unknown` and removes their folders.
     owner in {app}". If the kind has a checker, it runs on that file, and the card shows the result; a returned
     blacked-out file that fails a check is kept `private` and is not passed on.
 30. **Switched-off rows.** The table holds one row for Acrobat's own interface and one for Word, Excel and
-    PowerPoint together, `on: false`, each with `why` in words (R-192). The owner sees them under Settings, "Apps".
+    PowerPoint together, `on: false`, each with `why` in words (R-192). The owner sees them under Settings, "Apps", and a bot that is asked for one of them says the row's `why` in one sentence, by code, and offers the hand-off of rule 28.
     No code path runs a row that is off, and none exists that could.
 31. Switching such a row on is a change request with the vendor's permission named; it is not a setting.
 32. A hidden note or a hidden layer in a PDF that is kept as it is cannot be removed here: the answer is the
@@ -256,6 +256,8 @@ evals/fixtures/file-jobs/    evals/live/file-jobs/
 | `redact.only_new_objects` | integration | The result holds no object of the source; a signed input is refused |
 | `draft.never_finished` | integration | A draft cannot be delivered as finished by `document` or attached without its note |
 | `handoff.return` | integration | A returned file gets the source's labels; a returned blacked-out file with a leftover is kept private |
+| `apps.said` | integration | Rule 30: "can you do it in Acrobat?" is answered with the `why` of the row that is off, by code and in one sentence, and the hand-off card follows; no code path ran the row |
+| `daemon.blackout` | whole daemon | The daemon as `modules.ts` starts it, with this module and the helper fake. He attaches a PDF and writes "black out the account number"; the review card lists each place and nothing is made; "One is missing" takes one more area; "These are all" makes the file, and it is a `file` card with what was lost; the source and the list stay `private` and are attached to nothing; the number is in no stored row of the result, in no request to the fake provider after the review, and in no picture of the result |
 
 ## Gate
 
