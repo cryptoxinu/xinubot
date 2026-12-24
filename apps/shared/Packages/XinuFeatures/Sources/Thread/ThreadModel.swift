@@ -39,7 +39,11 @@ public final class ThreadModel {
   private(set) var other: UnsentText?
   var problem: String?
   /// Files that are being read and copied. The message waits for them.
-  private var attaching = 0
+  var attaching = 0
+  /// By the digest of either of the two.
+  var originals: [Sha256: Original] = [:]
+  /// What does not go with the message, said once for it.
+  var leftOut: String?
 
   @ObservationIgnored private let catalog: Catalog
   /// What is decoded stays so from one page to the next.
@@ -247,37 +251,14 @@ public final class ThreadModel {
     text += lead + quoted + "\n"
   }
 
-  func attach(_ data: Data, name: String, mediaType: String) async {
-    await attach { [workspace] in
-      try await workspace.attach(data, name: name, mediaType: mediaType)
-    }
-  }
-
-  func attach(contentsOf url: URL, mediaType: String) async {
-    await attach { [workspace] in
-      do {
-        return try await workspace.attach(
-          contentsOf: url, name: url.lastPathComponent, mediaType: mediaType)
-      } catch is CocoaError { throw UnreadableFile() }
-    }
-  }
-
-  private struct UnreadableFile: Error {}
-
-  private func attach(_ file: () async throws -> AttachmentBlock) async {
-    attaching += 1
-    defer { attaching -= 1 }
-    do {
-      attachments.append(try await file())
-      changed()
-    } catch is UnreadableFile { problem = "This file cannot be read." } catch {
-      problem = Words.problem(error)
-    }
-  }
-
-  func remove(_ attachment: AttachmentBlock) {
-    attachments.removeAll { $0 == attachment }
+  func replaceFiles(_ files: [AttachmentBlock]) {
+    attachments = files
     changed()
+  }
+
+  /// When the store has what was typed until now.
+  func afterSaving(_ work: @escaping @MainActor (Workspace) async -> Void) {
+    save { await work($0) }
   }
 
   func settle(useOther: Bool) {
@@ -313,15 +294,38 @@ public final class ThreadModel {
     // Words from before came into the field just now. The owner has not seen them with these.
     guard text == seen, let blocks = blocks() else { return }
     let kept = UnsentText(text: text, ranges: ranges, attachments: attachments)
+    let note = leftOut
     show(UnsentText(text: "", ranges: [], attachments: []))
+    leftOut = nil
     do {
       try await save { [id] in
         try await $0.send(blocks, in: thread ?? id, typed: kept, from: id)
       }.value
+      forgetFiles(kept.attachments)
     } catch {
+      leftOut = note
       showFirst(kept)
       problem = Words.problem(error)
     }
+  }
+
+  /// The message comes back into the composer, before what is there now. One that has begun to leave stays where it is.
+  func takeBack(_ item: OutboxItem) async {
+    guard item.files.count + attachments.count <= Self.mostFiles else {
+      problem = "One message takes \(Self.mostFiles) files at most."
+      return
+    }
+    var words = UnsentText(text: "", ranges: [], attachments: [])
+    for block in item.blocks {
+      switch block {
+      case .text(let text): (words.text, words.ranges) = (text.text, text.ranges ?? [])
+      case .attachment(let file): words.attachments.append(file)
+      default: break
+      }
+    }
+    do {
+      if try await workspace.outbox.takeBack(item.id) { showFirst(words) }
+    } catch { problem = Words.problem(error) }
   }
 
   // MARK: The run

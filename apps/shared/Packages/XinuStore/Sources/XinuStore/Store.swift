@@ -109,6 +109,10 @@ public final class Store: Sendable {
           CREATE TABLE history (thread_id TEXT PRIMARY KEY, first_seq INTEGER NOT NULL);
           """)
     }
+    migrator.registerMigration("uploads") { db in
+      try db.execute(
+        sql: "CREATE TABLE uploads (sha256 TEXT PRIMARY KEY, at INTEGER NOT NULL)")
+    }
     return migrator
   }
 }

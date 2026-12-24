@@ -24,6 +24,9 @@ public actor SyncEngine {
   let store: Store
   private(set) var daemon: Daemon
   private let notifier: any Notifier
+  private let uploads: Uploads
+  /// Messages whose files went a second time, because the daemon did not know them any more.
+  private var broughtAgain: Set<String> = []
   private let live: LiveTexts
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
@@ -55,7 +58,7 @@ public actor SyncEngine {
 
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts,
-    clock: any Clock<Duration> = ContinuousClock(),
+    uploads: Uploads, clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void
   ) {
@@ -63,6 +66,7 @@ public actor SyncEngine {
     self.daemon = daemon
     self.notifier = notifier
     self.live = live
+    self.uploads = uploads
     self.clock = clock
     self.onEpoch = onEpoch
     self.onRevoked = onRevoked
@@ -101,6 +105,7 @@ public actor SyncEngine {
   public func start() {
     guard loop == nil, current != .revoked else { return }
     loop = Task { await run() }
+    Task { await uploads.look() }
   }
 
   public func stop() async {
@@ -288,7 +293,10 @@ public actor SyncEngine {
     set(paused ? .paused : .live)
     try await tellPresence()
     for work in onLive { Task { await work() } }
-    Task { await flush() }
+    Task {
+      await uploads.hurry()
+      await flush()
+    }
     while true {
       try Task.checkCancellation()
       let text = try await socket.receive()
@@ -476,6 +484,7 @@ public actor SyncEngine {
       case .systemPaused: setPaused(true)
       case .systemResumed: setPaused(false)
       case .botChanged: await readBots()
+      case .purgeApplied: Task { await uploads.look() }
       case .inboxChanged(let change): await notifier.setBadge(change.badge)
       default: break
       }
@@ -524,6 +533,8 @@ public actor SyncEngine {
 
   /// Sends what waits, oldest first, one at a time in each lane. Every try carries the same `clientOpId`.
   func flush() async {
+    // The files of a message go first and in their own way. The last of them comes back here.
+    Task { await uploads.look() }
     async let urgent: Void = flush(.urgent)
     async let rest: Void = flush(.rest)
     _ = await (urgent, rest)
@@ -538,7 +549,6 @@ public actor SyncEngine {
         let item = try? await store.nextToSend(at: daemon.now().millis, only: lane.kinds)
       {
         do {
-          try await upload(item.files)
           let (method, path) = Self.split(item.mutation.route)
           _ = try await daemon.send(
             method, path, Daemon.bytes(item.mutation.body), mutation: true)
@@ -566,7 +576,7 @@ public actor SyncEngine {
       reconnect()
       return true
     }
-    if body.code == .staleEpoch || body.details?["reason"] == .string("ledger_pending") {
+    if body.needsSnapshot {
       try? await store.askForSnapshot()
       reconnect()
       return true
@@ -574,6 +584,13 @@ public actor SyncEngine {
     if body.retryable {
       later(lane)
       return true
+    }
+    if body.code == .notFound, broughtAgain.insert(item.id).inserted,
+      (try? await store.forgetUploads(of: item)) == true
+    {
+      try? await store.settle(item.id, .queued)
+      Task { await uploads.look() }
+      return false
     }
     try? await store.settle(item.id, .refused, error: body.code, maxBytes: body.maxBytes)
     return false
@@ -597,14 +614,6 @@ public actor SyncEngine {
 
   /// Ends the stream. The loop begins a new one, and what waits goes with it.
   func reconnect() { socket?.close() }
-
-  /// Without the bytes here the daemon has them already: the text came from another device.
-  func upload(_ blobs: [Sha256]) async throws {
-    for blob in blobs {
-      guard let data = store.file(blob) else { continue }
-      _ = try await daemon.send("POST", "/blobs", data, type: "application/octet-stream")
-    }
-  }
 
   /// What a screen asks for. It goes over the same live, verified link as everything else, or not at all.
   func read(_ path: String, isUnasked: Bool = false) async throws -> Data {

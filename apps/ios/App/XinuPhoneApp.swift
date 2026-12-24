@@ -10,7 +10,12 @@ struct XinuPhoneApp: App {
   /// The Keychain entries and the store of this app.
   static let service = "xinu-bot"
 
-  @State private var client = Client(platform: .phone, identities: Self.identities)
+  /// The files of a message go on while the app is away, under this name in the system.
+  static let uploads = "xinu-bot.uploads"
+
+  @State private var client = Client(
+    platform: .phone, identities: Self.identities,
+    carrier: UploadCarrier(background: (uploads, PhoneVault.waiting)))
 
   var body: some Scene {
     WindowGroup {
@@ -24,10 +29,13 @@ struct XinuPhoneApp: App {
         root
       #endif
     }
+    // The system wakes the app when the last file is up, for the message that waits for it.
+    .backgroundTask(.urlSession(Self.uploads)) { await client.filesArrived() }
   }
 
   private var root: some View {
     AppView(client: client, scanner: CodeScanner { CodeCamera(found: $0) })
+      .environment(\.attachmentSources, .phone)
   }
 
   private static var identities: any IdentityStore {

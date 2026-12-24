@@ -101,7 +101,11 @@ struct Daemon: Sendable {
   ) async throws -> Data {
     var (request, nonce) = try signed(method, path, body, type: type, mutation: mutation)
     request.largestAnswer = limit
-    let answer = try await transport.send(request)
+    return try checked(await transport.send(request), nonce: nonce)
+  }
+
+  /// The body of an answer that the pinned key signed. Everything else is thrown.
+  func checked(_ answer: WireAnswer, nonce: String) throws -> Data {
     let genuine = verifySignature(
       Wire.answer(nonce: nonce, status: answer.status, bodyDigest: sha256Hex(answer.body)),
       answer.headers["x-xinu-daemon-sig"] ?? "", daemonPub)
@@ -125,9 +129,18 @@ struct Daemon: Sendable {
     _ method: String, _ path: String, _ body: Data, type: String = "application/json",
     mutation: Bool
   ) throws -> (WireRequest, nonce: String) {
+    var (request, nonce) = try signed(
+      method, path, digest: sha256Hex(body), type: body.isEmpty ? nil : type, mutation: mutation)
+    request.body = body
+    return (request, nonce)
+  }
+
+  /// The head of a request whose body has this digest.
+  func signed(
+    _ method: String, _ path: String, digest: String, type: String?, mutation: Bool
+  ) throws -> (WireRequest, nonce: String) {
     let nonce = Wire.nonce()
     let time = now().millis
-    let digest = sha256Hex(body)
     let path = Self.prefix + path
     let text = Wire.request(
       method: method, path: path, bodyDigest: digest, time: time, nonce: nonce,
@@ -136,9 +149,9 @@ struct Daemon: Sendable {
       "X-Xinu-Device": deviceId, "X-Xinu-Time": String(time), "X-Xinu-Nonce": nonce,
       "X-Xinu-Body": digest, "X-Xinu-Sig": try signer.sign(Data(text.utf8)),
     ]
-    if !body.isEmpty { headers["Content-Type"] = type }
+    if let type { headers["Content-Type"] = type }
     if mutation, let epoch { headers["X-Xinu-Epoch"] = String(epoch) }
-    return (WireRequest(method: method, path: path, headers: headers, body: body), nonce)
+    return (WireRequest(method: method, path: path, headers: headers, body: Data()), nonce)
   }
 
   /// Opens the stream: the daemon's challenge, then this device's signature over it and the cursor.

@@ -121,6 +121,12 @@ public enum Size {
   /// The tallest picture in a talk, and the usual width of one.
   public static let picture: CGFloat = 260
   public static let pictureWidth: CGFloat = 232
+  /// Several pictures beside each other in a talk.
+  public static let strip: CGFloat = 150
+  /// A file that waits in the composer, and the mark that takes it away.
+  public static let attached: CGFloat = 64
+  public static let attachedWide: CGFloat = 164
+  public static let removeMark: CGFloat = 20
 
   public static let rosterRow: CGFloat = 68
   public static let row: CGFloat = 60

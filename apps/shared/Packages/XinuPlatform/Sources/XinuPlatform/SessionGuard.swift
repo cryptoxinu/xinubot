@@ -10,6 +10,14 @@ public protocol SessionGuard: Sendable {
   var events: AsyncStream<SessionEvent> { get }
   /// Opens the app after some time away. It never stands in for an approval.
   func authenticateOwner(reason: String) async -> Bool
+  /// Asks the system for a little time when the app leaves the screen. What it returns gives that back, and has to be
+  /// called. `ended` is told when the time runs out before.
+  @MainActor func stayAwake(ended: @escaping @MainActor () -> Void) -> @MainActor () -> Void
+}
+
+extension SessionGuard {
+  /// Where the system stops no app that left the screen.
+  public func stayAwake(ended: @escaping @MainActor () -> Void) -> @MainActor () -> Void { {} }
 }
 
 /// Everything the shared code needs from the platform.

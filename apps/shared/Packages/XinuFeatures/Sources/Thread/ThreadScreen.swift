@@ -281,23 +281,31 @@ private struct TimelineRowView: View {
     case .line(_, _, let line): QuietLine(line: line, isOwners: item.isOwners, stage: stage)
     case .card(let card):
       TalkSide(isOwner: false) { ThreadCard(card: card, model: model, bot: bot, stage: stage) }
+    case .pictures(let cards):
+      TalkSide(isOwner: false) {
+        PictureStrip(files: cards.compactMap(Self.file), stage: stage)
+      }
+      .modifier(Seen(cards: cards, model: model))
     case .waiting(let item):
       WaitingMessage(
         item: item, stage: stage, outbox: model.workspace.outbox,
-        isLive: model.workspace.link.isLive)
+        isLive: model.workspace.link.isLive, shares: model.workspace.shares
+      ) { Task { await model.takeBack(item) } }
     case .ended(let run): EventLine(Text(WorkingLine.ending(run)))
     }
   }
+
+  private static func file(_ card: CardRecord) -> ShownFile? {
+    if case .file(let file) = card.body { ShownFile(file) } else { nil }
+  }
 }
 
-/// A card in a thread. It counts as seen after a second on the screen.
+/// A card in a thread.
 private struct ThreadCard: View {
   let card: CardRecord
   let model: ThreadModel
   let bot: BotFace
   let stage: Stage
-  @State private var isVisible = false
-  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 30)) { _ in
@@ -305,11 +313,25 @@ private struct ThreadCard: View {
         card: card, status: model.status(of: card, now: model.workspace.now()), bot: bot,
         stage: stage, labels: model.content.thread?.labels, thisDevice: model.workspace.deviceId)
     }
-    .onScrollVisibilityChange(threshold: 0.5) { isVisible = $0 }
-    .task(id: isVisible && scenePhase == .active) {
-      guard isVisible, scenePhase == .active else { return }
-      try? await Task.sleep(for: .seconds(1))
-      if !Task.isCancelled { await model.saw(card) }
-    }
+    .modifier(Seen(cards: [card], model: model))
+  }
+}
+
+/// A card counts as seen after a second on the screen.
+private struct Seen: ViewModifier {
+  let cards: [CardRecord]
+  let model: ThreadModel
+  @State private var isVisible = false
+  @Environment(\.scenePhase) private var scenePhase
+
+  func body(content: Content) -> some View {
+    content
+      .onScrollVisibilityChange(threshold: 0.5) { isVisible = $0 }
+      .task(id: isVisible && scenePhase == .active) {
+        guard isVisible, scenePhase == .active else { return }
+        try? await Task.sleep(for: .seconds(1))
+        guard !Task.isCancelled else { return }
+        for card in cards { await model.saw(card) }
+      }
   }
 }

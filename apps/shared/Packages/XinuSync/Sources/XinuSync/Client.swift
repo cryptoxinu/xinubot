@@ -42,17 +42,21 @@ public final class Client {
   /// Closing the Face ID prompt makes the app active again. That must not bring the next prompt.
   @ObservationIgnored private var hasAsked = false
   @ObservationIgnored private var watching: Task<Void, Never>?
+  /// The app left the screen and still sends what waits.
+  @ObservationIgnored private var leaving: Task<Void, Never>?
+  @ObservationIgnored private let carrier: UploadCarrier
 
   public init(
     platform: Platform, identities: any IdentityStore,
-    transport: @escaping @Sendable (String) -> (any Transport)? = {
-      URLSessionTransport(host: $0)
-    }, clock: any Clock<Duration> = ContinuousClock(),
+    carrier: UploadCarrier = UploadCarrier(),
+    transport: (@Sendable (String) -> (any Transport)?)? = nil,
+    clock: any Clock<Duration> = ContinuousClock(),
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.platform = platform
     self.identities = identities
-    self.transport = transport
+    self.carrier = carrier
+    self.transport = transport ?? { URLSessionTransport(host: $0, carrier: carrier) }
     self.clock = clock
     self.now = now
   }
@@ -113,6 +117,7 @@ public final class Client {
 
   private func closeWorkspace() async {
     guard case .open(let workspace) = phase else { return }
+    leaving?.cancel()
     phase = .locked
     hasAsked = false
     await workspace.close()
@@ -132,7 +137,7 @@ public final class Client {
       isCovered = true
       leftAt = leftAt ?? now()
       hasAsked = false
-      if case .open(let workspace) = phase { await workspace.pauseSync() }
+      leave()
     case .active, .wake:
       await comeBack()
       isCovered = false
@@ -141,11 +146,39 @@ public final class Client {
     }
   }
 
+  /// So long a message still goes out after the app left the screen. Larger files the system carries on.
+  static let lastWords: Duration = .seconds(25)
+
+  /// Sends what waits, as far as the system gives time for it, and then stands still.
+  private func leave() {
+    guard case .open(let workspace) = phase, leaving == nil else { return }
+    leaving = Task {
+      let release = platform.session.stayAwake { self.leaving?.cancel() }
+      await workspace.sendWhatWaits(within: Self.lastWords)
+      await workspace.pauseSync()
+      release()
+      leaving = nil
+    }
+  }
+
+  /// The system carried files up while the app was away, and gives it a moment. Their messages go now. A locked app
+  /// stays locked, and sends them when it is opened.
+  public func filesArrived() async {
+    guard case .open(let workspace) = phase, leftAt != nil else { return }
+    await leaving?.value
+    guard leftAt != nil else { return }
+    await workspace.resumeSync()
+    leave()
+    await leaving?.value
+  }
+
   private var isSigning: Bool {
     if case .open(let workspace) = phase { workspace.isAskingOwner } else { false }
   }
 
   private func comeBack() async {
+    leaving?.cancel()
+    await leaving?.value
     if let leftAt, now().timeIntervalSince(leftAt) >= Self.awayLimit { await closeWorkspace() }
     leftAt = nil
     switch phase {
@@ -301,6 +334,7 @@ public final class Client {
       { try self.platform.keys.destroy(allBut: nil) }, { try self.platform.mirror.destroy() },
     ]
     let failed = steps.count { (try? $0()) == nil }
+    await carrier.drop()
     await removeNotices()
     guard failed == 0, (try? identities.clear()) != nil else {
       phase = .notRemoved

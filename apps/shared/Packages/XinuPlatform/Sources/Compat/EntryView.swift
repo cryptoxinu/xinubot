@@ -23,10 +23,13 @@ public struct EntryView {
   let onChange: (TextChange) -> Void
   /// Return on a hardware keyboard. Shift and Return make a new line.
   let onSubmit: () -> Void
+  /// Files and pictures from the pasteboard. Text beside them is what counts, as when cells are copied from a table.
+  let onFiles: ([NSItemProvider]) -> Void
 
   public init(
     text: Binding<String>, isFocused: Binding<Bool>, label: String, maxLines: Int = 8,
-    onChange: @escaping (TextChange) -> Void, onSubmit: @escaping () -> Void
+    onChange: @escaping (TextChange) -> Void, onSubmit: @escaping () -> Void,
+    onFiles: @escaping ([NSItemProvider]) -> Void = { _ in }
   ) {
     _text = text
     _isFocused = isFocused
@@ -34,6 +37,7 @@ public struct EntryView {
     self.maxLines = maxLines
     self.onChange = onChange
     self.onSubmit = onSubmit
+    self.onFiles = onFiles
   }
 }
 
@@ -48,6 +52,7 @@ public struct EntryView {
       view.delegate = context.coordinator
       view.pasteDelegate = context.coordinator
       view.onSubmit = { [weak coordinator = context.coordinator] in coordinator?.parent.onSubmit() }
+      view.onFiles = { [weak coordinator = context.coordinator] in coordinator?.parent.onFiles($0) }
       view.font = .preferredFont(forTextStyle: .callout)
       view.adjustsFontForContentSizeCategory = true
       view.backgroundColor = .clear
@@ -138,6 +143,17 @@ public struct EntryView {
 
   public final class EntryTextView: UITextView {
     var onSubmit: () -> Void = {}
+    var onFiles: ([NSItemProvider]) -> Void = { _ in }
+
+    public override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+      if action == #selector(paste(_:)), PastedFiles.areThere(UIPasteboard.general) { return true }
+      return super.canPerformAction(action, withSender: sender)
+    }
+
+    public override func paste(_ sender: Any?) {
+      let files = PastedFiles.on(UIPasteboard.general)
+      if files.isEmpty { super.paste(sender) } else { onFiles(files) }
+    }
 
     public override var keyCommands: [UIKeyCommand]? {
       let command = UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(submit))
@@ -157,6 +173,7 @@ public struct EntryView {
       let view = EntryTextView()
       view.delegate = context.coordinator
       view.onSubmit = { [weak coordinator = context.coordinator] in coordinator?.parent.onSubmit() }
+      view.onFiles = { [weak coordinator = context.coordinator] in coordinator?.parent.onFiles($0) }
       view.font = .systemFont(ofSize: 15)
       view.isRichText = false
       view.importsGraphics = false
@@ -226,7 +243,22 @@ public struct EntryView {
 
   public final class EntryTextView: NSTextView {
     var onSubmit: () -> Void = {}
+    var onFiles: ([NSItemProvider]) -> Void = { _ in }
     private(set) var isPasting = false
+
+    /// What is dropped as a file belongs to the whole composer, so the field takes words alone.
+    public override var acceptableDragTypes: [NSPasteboard.PasteboardType] { [.string] }
+
+    public override func paste(_ sender: Any?) {
+      let files = PastedFiles.on(.general)
+      if files.isEmpty { super.paste(sender) } else { onFiles(files) }
+    }
+
+    public override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool
+    {
+      if item.action == #selector(paste(_:)), !PastedFiles.on(.general).isEmpty { return true }
+      return super.validateUserInterfaceItem(item)
+    }
 
     /// Every paste, drop and service ends here.
     public override func readSelection(

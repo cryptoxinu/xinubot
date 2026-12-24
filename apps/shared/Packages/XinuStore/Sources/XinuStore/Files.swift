@@ -39,6 +39,15 @@ final class Files: Sendable {
       .first
   }
 
+  /// Where an own file lies, or nil without a disk.
+  func place(of sha: String) -> URL? {
+    url(sha, in: own).flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+  }
+
+  func holds(_ sha: String) -> Bool {
+    place(of: sha) != nil || state.withLock { $0.memory[sha] != nil }
+  }
+
   func keepOwn(_ data: Data, as sha: String) throws {
     if own == nil {
       state.withLock { $0.memory[sha] = data }
@@ -54,6 +63,9 @@ final class Files: Sendable {
 
   /// A waiting message names it now.
   func settle(_ sha: String) { state.withLock { _ = $0.fresh.remove(sha) } }
+
+  /// It goes back into the composer, which names it in a moment.
+  func freshen(_ sha: String) { state.withLock { _ = $0.fresh.insert(sha) } }
 
   func isFresh(_ sha: String) -> Bool { state.withLock { $0.fresh.contains(sha) } }
 

@@ -346,6 +346,15 @@
       return answer
     }
 
+    func upload(
+      _ request: WireRequest, _ file: Store.OwnFile, name: String, nonce: String,
+      share: @escaping @Sendable (Double) -> Void
+    ) async throws -> (answer: WireAnswer, nonce: String) {
+      let answer = try await inner.upload(request, file, name: name, nonce: nonce, share: share)
+      if cuts.isLost() { throw TransportError.hostSilent }
+      return answer
+    }
+    func endUpload(_ name: String) async { await inner.endUpload(name) }
     func open(_ request: WireRequest) async throws -> any Socket {
       let socket = try await inner.open(request)
       cuts.add(socket)

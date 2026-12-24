@@ -565,28 +565,33 @@ import XinuVerify
     #expect(here.text.text == "from two" && here.other == nil)
   }
 
-  /// The daemon takes no text that names a file it does not have, so the file goes first.
-  @Test func aTextWithANewFileReachesTheOtherDevice() async throws {
+  /// What was picked stays on its device until it is sent. The other device sees the words, and what it writes takes
+  /// no file away here.
+  @Test func pickedFilesStayWithTheirDevice() async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
     let one = try await Device(daemon, id: "dev_1").open()
     let two = try await Device(daemon, id: "dev_2").open()
-    let data = Data("notes".utf8)
-    let file = try await one.attach(data, name: "a.txt", mediaType: "text/plain")
-    let text = UnsentText(text: "with a file", ranges: [], attachments: [file])
-    await one.ownerState.type(text, in: thread)
-    try await eventually("it is there") { try await two.store.composer(thread).text == text }
-    #expect(try await two.blob(file.blob) == data)
-
-    // More files than a message may have: neither the text nor any of them goes out.
-    let more = try await one.attach(Data("more".utf8), name: "b.txt", mediaType: "text/plain")
-    let many = UnsentText(
-      text: "", ranges: [], attachments: Array(repeating: more, count: 101))
+    let file = try await one.attach(Data("notes".utf8), name: "a.txt", mediaType: "text/plain")
+    await one.ownerState.type(
+      UnsentText(text: "with a file", ranges: [], attachments: [file]), in: thread)
+    try await eventually("the words are there") {
+      try await two.store.composer(thread).text == unsent("with a file")
+    }
+    try await eventually("nothing is left to put") {
+      try await !one.store.composer(thread).dirty
+    }
+    #expect(await daemon.uploads == 0)
+    await two.ownerState.type(unsent("other words"), in: thread)
+    try await eventually("they come in beside the file") {
+      try await one.store.composer(thread).text
+        == UnsentText(text: "other words", ranges: [], attachments: [file])
+    }
+    // The whole text is over the limit of a message, so it is not put.
     let before = await daemon.seen.count
-    await one.ownerState.type(many, in: thread)
+    await one.ownerState.type(unsent(String(repeating: "a", count: 100_001)), in: thread)
     await one.ownerState.settle(thread, useOther: false)
     #expect(await daemon.seen.count == before)
-    #expect(try await one.store.composer(thread).text == many)
   }
 
   @Test func aSentMessageClearsOnlyItsOwnRevision() async throws {

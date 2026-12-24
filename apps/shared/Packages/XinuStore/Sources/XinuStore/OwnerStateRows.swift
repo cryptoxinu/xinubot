@@ -20,6 +20,15 @@ public struct ComposerText: Sendable, Equatable {
 
 extension UnsentText {
   public var isEmpty: Bool { text.isEmpty && attachments.isEmpty }
+  /// As other devices see it.
+  public var withoutFiles: UnsentText { UnsentText(text: text, ranges: ranges, attachments: []) }
+
+  /// The words of another device over what is here. The files that were picked here stay.
+  func taking(_ words: UnsentText) -> UnsentText {
+    UnsentText(
+      text: words.text, ranges: words.ranges,
+      attachments: words.attachments.isEmpty ? attachments : words.attachments)
+  }
 }
 
 extension Store {
@@ -63,18 +72,18 @@ extension Store {
     let isOwn = try entry.deviceId == String.fetchOne(db, sql: "SELECT device FROM link")
     if try isOwn && knows(thread, db) {
       // What this device put comes back. The field is newer, also when it was emptied by Send, and goes on top.
-      (mine.baseRev, mine.dirty) = (entry.rev, theirs != mine.text)
+      (mine.baseRev, mine.dirty) = (entry.rev, theirs != mine.text.withoutFiles)
       (mine.other, mine.otherRev) = (nil, nil)
-    } else if theirs.isEmpty || theirs == mine.text {
+    } else if theirs.isEmpty || theirs == mine.text.withoutFiles {
       // Nothing of another device is left that this text could write over.
       mine.baseRev = entry.rev
       (mine.other, mine.otherRev) = (nil, nil)
-      if !mine.dirty { mine.text = theirs }
-      if theirs == mine.text { mine.dirty = false }
+      if !mine.dirty { mine.text = mine.text.taking(theirs) }
+      if theirs == mine.text.withoutFiles { mine.dirty = false }
     } else if mine.dirty || mine.other != nil {
       (mine.other, mine.otherRev) = (theirs, entry.rev)
     } else {
-      (mine.text, mine.baseRev) = (theirs, entry.rev)
+      (mine.text, mine.baseRev) = (mine.text.taking(theirs), entry.rev)
     }
     try putComposer(mine, thread, db)
   }
@@ -116,7 +125,7 @@ extension Store {
   public func choose(useOther: Bool, in thread: ThreadId) async throws {
     try await change(thread) {
       guard let other = $0.other, let rev = $0.otherRev else { return }
-      if useOther { $0.text = other }
+      if useOther { $0.text = $0.text.taking(other) }
       $0.dirty = !useOther
       $0.baseRev = rev
       ($0.other, $0.otherRev) = (nil, nil)

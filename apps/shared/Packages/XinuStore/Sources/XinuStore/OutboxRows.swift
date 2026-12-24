@@ -75,6 +75,8 @@ public struct OutboxItem: Sendable, Equatable, Identifiable {
       threadId: row["thread_id"], cardId: row["card_id"])
   }
 
+  /// It goes by itself as soon as it can.
+  public var isOnItsWay: Bool { state == .queued || state == .sending }
   /// The blocks of a message that waits.
   public var blocks: [MessageBlock] { mutation.blocks }
   /// The files that it owns, by digest.
@@ -88,6 +90,8 @@ public enum OutboxLimits {
   /// Stop and Deny have as much room again, which nothing else can fill, and leave before everything else.
   public static let urgent = 50
   public static let age: Millis = 48 * 60 * 60 * 1000
+  /// A message with files is tried for a day (R-182), as long as the daemon knows them.
+  public static let ageWithFiles: Millis = 24 * 60 * 60 * 1000
 }
 
 /// The names of the kinds are the app's own.
@@ -140,6 +144,8 @@ extension Store {
     var body = mutation.body
     body["clientOpId"] = .string(id.uuidString.lowercased())
     if namesRevision { body[revisionKey] = .null }
+    let hasFiles = mutation.kind == .message && !mutation.files.isEmpty
+    let end = hasFiles ? now + OutboxLimits.ageWithFiles : mutation.expiresAt
     try db.execute(
       sql: """
         INSERT INTO outbox (client_op_id, epoch, kind, route, body, state, created_at, expires_at, thread_id, card_id)
@@ -147,7 +153,7 @@ extension Store {
         """,
       arguments: [
         id.uuidString.lowercased(), epoch, mutation.kind.rawValue, mutation.route,
-        try encoded(body), now, mutation.expiresAt, mutation.threadId, mutation.cardId,
+        try encoded(body), now, end, mutation.threadId, mutation.cardId,
       ])
   }
 
@@ -155,30 +161,40 @@ extension Store {
     try await db.read { try XinuStore.outbox($0) }
   }
 
-  /// The next item to send, marked as being sent. What is too old, and a decision past its approval, expires here.
+  /// The next item to send, marked as being sent. A message waits until the daemon has its files, and later ones of the
+  /// same thread wait behind it. Everything else passes it.
   public func nextToSend(
     at now: Millis, only kinds: Set<Mutation.Kind>? = nil
   ) async throws -> OutboxItem? {
-    try await db.write { db in
-      try db.execute(
-        sql: """
-          UPDATE outbox SET state = 'expired'
-          WHERE state IN ('queued', 'sending') AND (created_at < ? OR expires_at <= ?)
-          """, arguments: [now - OutboxLimits.age, now])
+    try await db.write { [files] db in
+      try expire(at: now, db)
       let epoch = try XinuStore.link(db).epoch
       let filter = kinds.map { "AND " + isOne(of: $0) } ?? ""
-      guard
-        let row = try Row.fetchOne(
-          db,
-          sql: """
-            SELECT * FROM outbox WHERE state IN ('queued', 'sending') AND epoch = ? \(filter)
-            ORDER BY \(urgent) DESC, n LIMIT 1
-            """, arguments: [epoch])
-      else { return nil }
+      let rows = try Row.fetchCursor(
+        db,
+        sql: """
+          SELECT * FROM outbox WHERE state IN ('queued', 'sending') AND epoch = ? \(filter)
+          ORDER BY \(urgent) DESC, n
+          """, arguments: [epoch])
+      var held: Set<ThreadId?> = []
+      var next: OutboxItem?
+      while next == nil, let row = try rows.next() {
+        let item = try OutboxItem(row)
+        guard item.mutation.kind == .message else {
+          next = item
+          break
+        }
+        guard !held.contains(item.mutation.threadId) else { continue }
+        if try item.files.allSatisfy({ try isUp($0, at: now, db) || !files.holds($0) }) {
+          next = item
+        } else {
+          held.insert(item.mutation.threadId)
+        }
+      }
+      guard let next else { return nil }
       try db.execute(
-        sql: "UPDATE outbox SET state = 'sending' WHERE client_op_id = ?",
-        arguments: [row["client_op_id"] as String])
-      return try nameRevision(OutboxItem(row), db)
+        sql: "UPDATE outbox SET state = 'sending' WHERE client_op_id = ?", arguments: [next.id])
+      return try nameRevision(next, db)
     }
   }
 
@@ -225,9 +241,10 @@ extension Store {
     try await db.write { db in
       try db.execute(
         sql: """
-          UPDATE outbox SET state = 'queued', created_at = ?, epoch = (SELECT epoch FROM link), last_error = NULL
-          WHERE client_op_id = ? AND kind != 'decision'
-          """, arguments: [now, id])
+          UPDATE outbox SET state = 'queued', created_at = ?1, epoch = (SELECT epoch FROM link), last_error = NULL,
+            expires_at = CASE WHEN kind = 'message' AND expires_at IS NOT NULL THEN ?2 ELSE expires_at END
+          WHERE client_op_id = ?3 AND kind != 'decision'
+          """, arguments: [now, now + OutboxLimits.ageWithFiles, id])
     }
   }
 
@@ -257,6 +274,19 @@ extension Store {
 
   public func discard(_ id: String) async throws {
     try await db.write { try removeWaiting(where: "client_op_id = ?", [id], $0) }
+  }
+
+  /// Takes a message back that no try has begun to send. Its files stay for the composer, which gets them next. False
+  /// when it may be with the daemon already.
+  public func takeBack(_ id: String) async throws -> Bool {
+    try await db.write { [files] db in
+      let filter = "client_op_id = ? AND kind = 'message' AND state = 'queued'"
+      let items = try XinuStore.outbox(db, where: filter, [id])
+      guard let item = items.first else { return false }
+      item.files.forEach(files.freshen)
+      try removeWaiting(where: filter, [id], db)
+      return true
+    }
   }
 }
 

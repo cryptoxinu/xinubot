@@ -21,6 +21,8 @@
     /// The page that is open at the start, and no movement: for pictures.
     let opens: String?
     let isStill: Bool
+    /// So many photos are picked by one tap on "Photos".
+    let picks: Int
 
     @MainActor static let asked: DemoStart? = {
       let environment = ProcessInfo.processInfo.environment
@@ -32,7 +34,8 @@
         pace: .milliseconds(environment["XINU_PACE"].flatMap(Int.init) ?? 60),
         hurry: environment["XINU_HURRY"].flatMap(Int.init) ?? 1,
         store: environment["XINU_STORE"], isDark: environment["XINU_DARK"] == "1",
-        opens: environment["XINU_OPEN"], isStill: environment["XINU_STILL"] == "1")
+        opens: environment["XINU_OPEN"], isStill: environment["XINU_STILL"] == "1",
+        picks: environment["XINU_PICKS"].flatMap(Int.init) ?? 3)
     }()
   }
 
@@ -49,6 +52,7 @@
         AppView(client: demo.client, scanner: demo.scanner)
           .preferredColorScheme(start.isDark ? .dark : .light)
           .environment(\.opensAtStart, start.opens)
+          .environment(\.attachmentSources, Demo.sources(picking: start.picks))
           .environment(\.avatarsHoldStill, start.isStill)
           .task { await demo.pair(upTo: start.opens) }
           .overlay(alignment: .top) { if start.showsFacts { DemoFacts(demo) } }

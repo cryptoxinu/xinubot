@@ -164,8 +164,10 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     let model = ThreadModel(
       try #require(try await first("poppy", workspace)), workspace: workspace)
     let before = await demo.daemon.uploads
-    await model.attach(
-      Data(count: 51 * 1024 * 1024), name: "film.mov", mediaType: "video/quicktime")
+    await model.take([
+      PickedItem(
+        PickedFile(data: Data(count: 51 * 1024 * 1024), name: "film.mov", type: .quickTimeMovie))
+    ])
     #expect(model.attachments.isEmpty)
     #expect(model.problem?.contains("50 MB") == true)
     #expect(await demo.daemon.uploads == before)
@@ -185,12 +187,12 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     await model.send()
     try await eventually("the run goes on") { model.canStop }
     model.text = "with it"
-    let reading = Task { await model.attach(contentsOf: file, mediaType: "text/plain") }
+    let reading = Task { await model.take([PickedItem(url: file)]) }
     try await eventually("reads or has read") { !model.canSend || !model.attachments.isEmpty }
     #expect(model.canStop && model.offersSend)
     await reading.value
     #expect(model.canSend && model.attachments.map(\.name) == [file.lastPathComponent])
-    await model.attach(contentsOf: file.appending(path: "missing"), mediaType: "text/plain")
+    await model.take([PickedItem(url: file.appending(path: "missing"))])
     #expect(model.problem == "This file cannot be read." && model.attachments.count == 1)
   }
 

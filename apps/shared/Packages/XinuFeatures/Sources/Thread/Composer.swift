@@ -1,5 +1,4 @@
 import Look
-import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 import XinuCards
@@ -18,9 +17,7 @@ struct Composer: View {
   let didSend: () -> Void
   @State private var isFocused = false
   @State private var sent = 0
-  @State private var picksPhotos = false
-  @State private var picksFiles = false
-  @State private var photos: [PhotosPickerItem] = []
+  @State private var isUnderDrop = false
   @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
@@ -34,9 +31,13 @@ struct Composer: View {
         Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("composer.problem")
       }
+      if let leftOut = model.leftOut {
+        Text(leftOut).font(Letters.small).foregroundStyle(Tint.text2)
+          .accessibilityIdentifier("composer.left_out")
+      }
       GlassEffectContainer(spacing: Space.s) {
         HStack(alignment: .bottom, spacing: Space.s) {
-          add
+          AddMenu(model: model)
           field
         }
       }
@@ -46,20 +47,12 @@ struct Composer: View {
     .padding(.bottom, gap)
     .frame(maxWidth: Size.column + 2 * Space.xl)
     .frame(maxWidth: .infinity)
-    .photosPicker(
-      isPresented: $picksPhotos, selection: $photos, maxSelectionCount: 10, matching: .images
-    )
-    .fileImporter(
-      isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true
-    ) { result in
-      if case .success(let urls) = result { urls.forEach(take) }
+    .onDrop(of: [.item], isTargeted: $isUnderDrop) { dropped in
+      let files = dropped.filter(\.isFile)
+      take(files)
+      return !files.isEmpty
     }
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
-    .onChange(of: photos) { _, items in
-      guard !items.isEmpty else { return }
-      photos = []
-      Task { for item in items { await take(item) } }
-    }
   }
 
   /// The bar stands as far from the lower edge as from the sides, so it reaches into the part of the home bar. Over
@@ -71,24 +64,13 @@ struct Composer: View {
 
   // MARK: Parts
 
-  private var add: some View {
-    Menu {
-      Button("Photo", systemImage: "photo") { picksPhotos = true }
-      Button("File", systemImage: "doc") { picksFiles = true }
-    } label: {
-      RoundLabel("Add", "plus")
-    }
-    .buttonStyle(.plain)
-    .accessibilityIdentifier("composer.add")
-  }
-
   private var field: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      if !model.attachments.isEmpty { files }
+      if !model.attachments.isEmpty || model.attaching > 0 { AttachmentRow(model: model) }
       HStack(alignment: .bottom, spacing: Space.xs) {
         EntryView(
           text: $model.text, isFocused: $isFocused, label: String(localized: "Ask \(botName)"),
-          maxLines: Size.fieldLines, onChange: model.edited, onSubmit: send
+          maxLines: Size.fieldLines, onChange: model.edited, onSubmit: send, onFiles: take
         )
         .overlay(alignment: .topLeading) {
           if model.text.isEmpty {
@@ -104,6 +86,11 @@ struct Composer: View {
     .padding(.leading, Corner.menu)
     .padding(.trailing, (Size.field - Size.fieldButton) / 2)
     .floating(.field)
+    .overlay {
+      if isUnderDrop {
+        RoundedRectangle(cornerRadius: Size.field / 2).strokeBorder(Tint.ink, lineWidth: Space.hair)
+      }
+    }
   }
 
   /// While a run goes on Stop is always there: alone, or beside Send as soon as there is something to send.
@@ -131,30 +118,6 @@ struct Composer: View {
       .buttonStyle(.plain)
       .disabled(!isReady)
       .accessibilityIdentifier(id)
-  }
-
-  private var files: some View {
-    ScrollView(.horizontal) {
-      HStack(spacing: Space.s) {
-        ForEach(model.attachments, id: \.blob) { file in
-          HStack(spacing: Space.xs) {
-            Image(systemName: ShownFile(file).isPicture ? "photo" : "doc.text").foregroundStyle(
-              Tint.ink
-            )
-            .accessibilityHidden(true)
-            Text(file.name).font(Letters.small).lineLimit(1).truncationMode(.middle)
-            Button("Remove \(file.name)", systemImage: "xmark.circle.fill") { model.remove(file) }
-              .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Tint.text2)
-              .frame(minWidth: Space.xl, minHeight: Size.touch - Space.s)
-          }
-          .padding(.leading, Space.m)
-          .background(Tint.fillSoft, in: .capsule)
-          .frame(maxWidth: Size.tableColumn)
-        }
-      }
-    }
-    .scrollIndicators(.hidden)
-    .padding(.top, Space.m)
   }
 
   private var newThread: some View {
@@ -193,19 +156,10 @@ struct Composer: View {
     Task { await model.send() }
   }
 
-  private func take(_ item: PhotosPickerItem) async {
-    guard let data = try? await item.loadTransferable(type: Data.self) else {
-      model.problem = "This photo cannot be read."
-      return
-    }
-    let type = item.supportedContentTypes.first ?? .jpeg
-    await model.attach(
-      data, name: "Photo.\(type.preferredFilenameExtension ?? "jpg")",
-      mediaType: type.preferredMIMEType ?? "image/jpeg")
-  }
-
-  private func take(_ url: URL) {
-    let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
-    Task { await model.attach(contentsOf: url, mediaType: type ?? "application/octet-stream") }
+  /// Pasted or dropped.
+  private func take(_ providers: [NSItemProvider]) {
+    let items = providers.map { PickedItem($0) }
+    guard !items.isEmpty else { return }
+    Task { await model.take(items) }
   }
 }

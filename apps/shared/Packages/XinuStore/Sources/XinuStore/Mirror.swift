@@ -100,7 +100,7 @@ extension Store {
     try await db.write { db in
       for table in [
         "threads", "events", "messages", "cards", "bots", "drafts", "owner_state", "runs",
-        "actions", "history", "outbox", "ledger", "composer",
+        "actions", "history", "outbox", "ledger", "composer", "uploads",
       ] { try db.execute(sql: "DELETE FROM \(table)") }
       try db.execute(
         sql: """
@@ -302,6 +302,7 @@ extension Store {
       try db.execute(
         sql: "DELETE FROM owner_state WHERE key = ? OR key = ?",
         arguments: ["unsent:\(ref)", "read:\(ref)"])
+      try db.execute(sql: "DELETE FROM uploads WHERE sha256 = ?", arguments: [ref])
       files.drop(ref)
     }
   }
@@ -310,6 +311,7 @@ extension Store {
   private func endEpoch(_ db: Database) throws {
     try db.execute(
       sql: """
+        DELETE FROM uploads;
         UPDATE outbox SET state = 'expired'
         WHERE kind IN ('decision', 'denial') AND state IN ('queued', 'sending');
         UPDATE outbox SET state = 'held' WHERE state IN ('queued', 'sending');

@@ -17,12 +17,12 @@ struct OwnerBubble: View {
   var body: some View {
     TalkSide(isOwner: true) {
       VStack(alignment: .trailing, spacing: Space.sender) {
-        ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+        ForEach(Array(TalkPart.parts(of: blocks).enumerated()), id: \.offset) { _, part in
           Group {
-            switch block {
-            case .text(let text): Bubble(text.text, from: .owner)
-            case .attachment(let file): AttachmentView(file: file, stage: stage)
-            default: EmptyView()
+            switch part {
+            case .words(let text): Bubble(text, from: .owner)
+            case .pictures(let files): PictureStrip(files: files, stage: stage, isOwners: true)
+            case .file(let file): FileView(file: file, stage: stage)
             }
           }
           .accessibilityValue(isSending ? Text("Sending") : Text(verbatim: ""))
@@ -33,29 +33,30 @@ struct OwnerBubble: View {
   }
 }
 
-/// A picture as a picture, any other file as a row.
-struct AttachmentView: View {
-  let file: AttachmentBlock
-  let stage: Stage
-  @State private var image: Image?
+/// A message as it is drawn: its pictures in one row, any other file for itself.
+enum TalkPart: Equatable {
+  case words(String)
+  case pictures([ShownFile])
+  case file(ShownFile)
 
-  var body: some View {
-    Group {
-      if let image {
-        image.resizable().scaledToFit().frame(maxHeight: Size.picture)
-          .clipped(to: .bubble)
-          .accessibilityLabel(Text("Picture: \(file.name)"))
-      } else {
-        FileView(file: ShownFile(file), stage: stage, hasPage: !ShownFile(file).isPicture)
+  static func parts(of blocks: [MessageBlock]) -> [TalkPart] {
+    var parts: [TalkPart] = []
+    for block in blocks {
+      switch block {
+      case .text(let text): parts.append(.words(text.text))
+      case .attachment(let block):
+        let file = ShownFile(block)
+        if !file.isPicture {
+          parts.append(.file(file))
+        } else if case .pictures(let before)? = parts.last {
+          parts[parts.count - 1] = .pictures(before + [file])
+        } else {
+          parts.append(.pictures([file]))
+        }
+      default: break
       }
     }
-    // It comes only over a verified link, so it is asked for again when there is one.
-    .task(id: "\(file.blob) \(stage.host.link.isLive)") {
-      guard ShownFile(file).isPicture, image == nil,
-        let data = try? await stage.host.unaskedBlob(file.blob)
-      else { return }
-      image = await Compat.picture(data, longest: Int(Size.column) * 3)
-    }
+    return parts
   }
 }
 
@@ -110,14 +111,15 @@ struct MessageView: View {
   private var botBlocks: some View {
     VStack(alignment: .leading, spacing: Space.sender) {
       if !words.isEmpty { BotWords(text: words) }
-      ForEach(files, id: \.blob) { file in
-        TalkSide(isOwner: false) { AttachmentView(file: file, stage: stage) }
+      ForEach(Array(TalkPart.parts(of: message.blocks).enumerated()), id: \.offset) { _, part in
+        switch part {
+        case .words: EmptyView()
+        case .pictures(let files):
+          TalkSide(isOwner: false) { PictureStrip(files: files, stage: stage) }
+        case .file(let file): TalkSide(isOwner: false) { FileView(file: file, stage: stage) }
+        }
       }
     }
-  }
-
-  private var files: [AttachmentBlock] {
-    message.blocks.compactMap { if case .attachment(let file) = $0 { file } else { nil } }
   }
 }
 
@@ -143,6 +145,9 @@ struct WaitingMessage: View {
   let stage: Stage
   let outbox: any Outbox
   let isLive: Bool
+  /// How far its files are, by digest.
+  let shares: UploadShares
+  let takeBack: () -> Void
 
   var body: some View {
     VStack(alignment: .trailing, spacing: Space.tight) {
@@ -153,6 +158,9 @@ struct WaitingMessage: View {
       .contextMenu {
         Button("Copy", systemImage: "doc.on.doc") {
           Compat.copy(MarkedText.words(of: item.blocks))
+        }
+        if item.state == .queued {
+          Button("Take back", systemImage: "arrow.uturn.backward", action: takeBack)
         }
       }
       if let words {
@@ -186,13 +194,25 @@ struct WaitingMessage: View {
   /// Nothing while it is on its way: the pale bubble says that.
   private var words: String? {
     switch item.state {
-    case .queued, .sending: isLive ? nil : "Waiting to send"
+    case .queued, .sending: isLive ? Self.progress(item.files, shares.bySha) : "Waiting to send"
     case .accepted: nil
     case .expired: "Not sent"
     case .held: "From before you paired again"
     case .refused:
       item.maxBytes.map(Words.tooLong) ?? item.lastError.map(Words.refusal) ?? "Not taken"
     }
+  }
+
+  /// Nil when nothing of it has to go up first. Only what is being sent now is counted: a picture that is in the
+  /// message twice goes once.
+  static func progress(_ files: [Sha256], _ shares: [Sha256: Double]) -> String? {
+    let all = Set(files)
+    let up = all.filter { shares[$0] == 1 }.count
+    guard up < all.count else { return nil }
+    if all.count > 1 { return "Sending \(up + 1) of \(all.count)" }
+    let share = all.first.flatMap { shares[$0] } ?? 0
+    return share > 0
+      ? "Sending, \(share.formatted(.percent.precision(.fractionLength(0))))" : "Sending"
   }
 }
 

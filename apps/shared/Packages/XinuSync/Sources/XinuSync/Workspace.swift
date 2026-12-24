@@ -38,6 +38,8 @@ public final class Workspace {
   public let ownerState: OwnerState
   public let outbox: any Outbox
   public let live: LiveTexts
+  /// How far the files of waiting messages are.
+  public let shares: UploadShares
   public let deviceId: DeviceId
   public private(set) var link: LinkState = .connecting
   public private(set) var lastContact: Date?
@@ -48,6 +50,7 @@ public final class Workspace {
 
   @ObservationIgnored public let now: @Sendable () -> Date
   @ObservationIgnored let engine: SyncEngine
+  @ObservationIgnored private let uploads: Uploads
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
   @ObservationIgnored private let links: any LinkOpener
@@ -72,12 +75,15 @@ public final class Workspace {
     deviceId = identity.deviceId
     canApprove = signers.approval != nil
     live = LiveTexts()
+    shares = UploadShares()
+    uploads = Uploads(store: store, shares: shares, clock: clock)
     engine = SyncEngine(
       store: store,
       daemon: Daemon(
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
         daemonPub: identity.daemonPub, epoch: identity.epoch, now: now),
-      notifier: platform.notifier, live: live, clock: clock, onEpoch: onEpoch,
+      notifier: platform.notifier, live: live, uploads: uploads, clock: clock,
+      onEpoch: onEpoch,
       onRevoked: onRevoked)
     ownerState = OwnerState(store: store, engine: engine, clock: clock)
     outbox = StoreOutbox(store: store, engine: engine, now: now)
@@ -109,6 +115,7 @@ public final class Workspace {
         for await _ in changes.map({ _ in }) { await engine.clockChanged() }
       },
     ]
+    await uploads.serve(engine)
     await engine.start()
     await touched()
   }
@@ -117,10 +124,30 @@ public final class Workspace {
     for task in watching { task.cancel() }
     idling?.cancel()
     await engine.stop()
+    await uploads.stop()
     try? store.close()
   }
 
   func pauseSync() async { await engine.stop() }
+
+  /// Returns when no message waits any more, or after so long, or when nothing can go now.
+  func sendWhatWaits(within limit: Duration) async {
+    let sent = Task { [store] in
+      for await items in store.observeOutbox()
+      where !items.contains(where: { $0.mutation.kind == .message && $0.isOnItsWay }) { return }
+    }
+    let end = Task { [clock] in
+      try? await clock.sleep(for: limit)
+      sent.cancel()
+    }
+    await withTaskCancellationHandler {
+      await sent.value
+    } onCancel: {
+      sent.cancel()
+    }
+    end.cancel()
+  }
+
   func resumeSync() async {
     canApprove = (try? vault.signers(keys).approval) != nil
     await engine.start()
@@ -186,6 +213,12 @@ public final class Workspace {
     return AttachmentBlock(
       blob: sha, name: name, mediaType: mediaType, size: data.count, inputKind: "attached")
   }
+
+  /// A file that waits here to be sent. A large one is read beside the main actor.
+  @concurrent nonisolated public func ownFile(_ sha: Sha256) async -> Data? { store.file(sha) }
+
+  /// Takes the copies of files away that nothing here names any more.
+  public nonisolated func forget(_ files: [Sha256]) async { try? await store.dropUnnamed(files) }
 
   /// The same for a file of another app, which is not read when it is too large.
   @concurrent nonisolated public func attach(

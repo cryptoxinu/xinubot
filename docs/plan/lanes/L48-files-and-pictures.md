@@ -62,16 +62,15 @@ is in it. What a bot sends back, a picture, a chart, a PDF, is shown properly, f
 **In the apps** (shared packages, both platforms):
 
 ```swift
-protocol AttachmentSource { var id: String { get }; func pick(limit: Int) async throws -> [PickedItem] }
-// registered: photos (the system picker), files (the document picker), camera (phone), paste, drop (Mac), scan (phone)
-struct PickedItem { let url: URL; let name: String; let mediaType: String; let bytes: Int; let original: Bool }
-protocol FileViewer { func canShow(_ mediaType: String) -> Bool; func view(for blob: BlobRef) -> AnyView }
+public struct AttachmentSources { var camera: Page?; var scanner: Page?; var photos: (() async -> [PickedItem])? }
+public struct PickedItem { init(load: () async throws -> PickedFile) }   // read only when its turn comes
+public struct PickedFile { let data: Data; let name: String; let type: UTType; let isLive: Bool; let isPhoto: Bool }
+struct PictureStrip: View { let files: [ShownFile] }                     // in a talk, and full screen after a tap
 ```
 
-`AttachmentSource` and `FileViewer` are seams this lane adds inside the shared packages. A message carries
-`attachments[]` of `{blob, name, mediaType, bytes, prepared: 'model_copy' | 'original'}`, at most 30. At Send the
-outbox takes one manifest: `{thread, composerRev, clientOpId, items: {id, sha256, bytes, name, mediaType}[]}`, in
-order. Each item has L09a's outbox state, with a share done while it is `sending`.
+As built (entry 519). The app puts `AttachmentSources` into the environment; the photo picker, the file panel, paste and
+drop are the composer's own on both platforms. A message carries `AttachmentBlock` for each file, at most 30, and the
+outbox owns the bytes from Send on. `UploadShares` says how far each file is.
 
 **Tool `look`**, deferred. Labels `per_result`: those of the file.
 
@@ -116,7 +115,7 @@ gives entries to `indexer` (L12) where it is joined. While it is off a picture i
 | 3 | **A picture is prepared on the device.** By default the app sends a JPEG copy: long side at most 2,048 pixels, turned upright, with the place it was taken and the camera's notes removed. HEIC and other formats the system reads are converted here. "Send original" on an item keeps its bytes as they are. A live photo sends its still; the card says once that the moving part was left out. |
 | 4 | **Other files** go as they are. A video or a sound file is accepted as a file and is not read (rule 28). |
 | 5 | **At Send the outbox owns it.** Send freezes the manifest and moves each item's bytes into the outbox in the sealed store, named by digest. From then on leaving the chat, switching threads or picking other files changes nothing. An item's bytes are deleted only when its message is accepted or expired, or when the owner removed it before Send. What is picked and not sent is never synced. The same bytes attached twice are two items and one upload. |
-| 6 | **A lost connection costs nothing.** Uploads run as background transfers from the outbox, and each try is signed afresh. A broken one starts again by itself when the host is reached, for 24 hours, with the same `clientOpId`, so a lost answer gives one message; then "Not sent" with "Try again". While the device is locked and its key cannot sign, the item says "Waiting for unlock". A purge or a new epoch ends the transfer and says so. |
+| 6 | **A lost connection costs nothing.** Uploads run as background transfers from the outbox, and each try is signed afresh. A broken one starts again by itself when the host is reached, for 24 hours, with the same `clientOpId`, so a lost answer gives one message; then "Not sent" with "Try again". While the device is locked its key cannot sign: the files go on, and the message goes when the app is opened (entry 518). A purge or a new epoch ends the transfer and says so. |
 | 7 | **Nothing leaves before Send.** A picked item stays on the device until the owner sends the message. |
 | 8 | **Labels.** An item the owner attached is the owner's and `private`. What a picture or a scan says is data, and the text read from it is `untrusted` whoever sent it (rule 21). |
 
@@ -124,7 +123,7 @@ gives entries to `indexer` (L12) where it is joined. While it is off a picture i
 
 | # | Rule |
 |---|---|
-| 9 | **A picture is shown as a picture.** A `file` card whose blob is a PNG, JPEG, GIF, WebP or HEIC picture shows it in the chat, at most 320 points high. Several in one message show as one row. Decoding is the system's, from the local copy; nothing is loaded from the network. |
+| 9 | **A picture is shown as a picture.** A `file` card whose blob is a PNG, JPEG, GIF, WebP or HEIC picture shows it in the chat, at most 260 points high. Several in one message show as one row. Decoding is the system's, from the local copy; nothing is loaded from the network. |
 | 10 | **Full screen.** A tap opens it: pinch and double tap to zoom, swipe between the pictures of the message, the system's own viewer for a PDF or another file. |
 | 11 | **Save and share.** "Save" writes to Photos or Files after the system's own confirmation; "Share" opens the system's sheet. On the Mac a picture drags to the Finder or another app (L35 rule 40) and copies with the usual shortcut. |
 | 12 | **What is never drawn.** SVG, HTML and anything with a script are shown as a file with its name and size, and open in the system's viewer. A bot that wants a chart seen makes a PNG with code. |

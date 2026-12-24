@@ -1,13 +1,14 @@
 import Foundation
 import Network
 import Synchronization
+import XinuStore
 
 public struct WireRequest: Sendable {
   public let method: String
   /// With query, without host.
   public let path: String
   public var headers: [String: String]
-  public let body: Data
+  public var body: Data
   /// Of a larger answer nothing but its head is loaded. Nil takes any.
   var largestAnswer: Int?
 }
@@ -29,6 +30,19 @@ public struct WireAnswer: Sendable {
     self.status = status
     self.headers = headers
     self.body = body
+  }
+}
+
+extension WireAnswer {
+  init(_ response: URLResponse?, _ body: Data) throws {
+    guard let response = response as? HTTPURLResponse else { throw TransportError.hostSilent }
+    var headers: [String: String] = [:]
+    for (name, value) in response.allHeaderFields {
+      if let name = name as? String, let value = value as? String {
+        headers[name.lowercased()] = value
+      }
+    }
+    self.init(status: response.statusCode, headers: headers, body: body)
   }
 }
 
@@ -65,6 +79,14 @@ public protocol Transport: Sendable {
   var isCostly: Bool { get }
   func send(_ request: WireRequest) async throws -> WireAnswer
   func open(_ request: WireRequest) async throws -> any Socket
+  /// Sends a file as the body and tells how far it is. The answer comes with the nonce of the request it belongs to: a
+  /// transfer that the system went on with while the app was away was signed before.
+  func upload(
+    _ request: WireRequest, _ file: Store.OwnFile, name: String, nonce: String,
+    share: @escaping @Sendable (Double) -> Void
+  ) async throws -> (answer: WireAnswer, nonce: String)
+  /// Nothing needs the file any more, so its transfer stops.
+  func endUpload(_ name: String) async
 }
 
 extension Transport {
@@ -75,13 +97,15 @@ extension Transport {
 public struct URLSessionTransport: Transport {
   private let base: URL
   private let session: URLSession
+  private let carrier: UploadCarrier
   private let watch = PathWatch()
 
   public var path: PathState { watch.path }
   public var pathChanges: AsyncStream<PathState> { watch.changes }
   public var isCostly: Bool { watch.isCostly }
 
-  public init?(host: String) {
+  /// `carrier` goes on with uploads while the app is not in front. Without one they end with the app.
+  public init?(host: String, carrier: UploadCarrier = UploadCarrier()) {
     var scheme = "https"
     #if DEBUG
       // The scripted server of the tests speaks plain HTTP on this machine.
@@ -89,6 +113,7 @@ public struct URLSessionTransport: Transport {
     #endif
     guard let base = URL(string: "\(scheme)://\(host)") else { return nil }
     self.base = base
+    self.carrier = carrier
     let configuration = URLSessionConfiguration.ephemeral
     configuration.urlCache = nil
     configuration.httpCookieStorage = nil
@@ -122,18 +147,23 @@ public struct URLSessionTransport: Transport {
         } else {
           try await session.data(for: outgoing)
         }
-      guard let response = response as? HTTPURLResponse else { throw TransportError.hostSilent }
-      var headers: [String: String] = [:]
-      for (name, value) in response.allHeaderFields {
-        if let name = name as? String, let value = value as? String {
-          headers[name.lowercased()] = value
-        }
-      }
-      return WireAnswer(status: response.statusCode, headers: headers, body: body)
+      return try WireAnswer(response, body)
     } catch let error as URLError {
       throw Self.reason(error)
     }
   }
+
+  public func upload(
+    _ request: WireRequest, _ file: Store.OwnFile, name: String, nonce: String,
+    share: @escaping @Sendable (Double) -> Void
+  ) async throws -> (answer: WireAnswer, nonce: String) {
+    var outgoing = URLRequest(url: try url(request))
+    outgoing.httpMethod = request.method
+    outgoing.allHTTPHeaderFields = request.headers
+    return try await carrier.carry(outgoing, file, name: name, nonce: nonce, share: share)
+  }
+
+  public func endUpload(_ name: String) async { await carrier.end(name) }
 
   public func open(_ request: WireRequest) async throws -> any Socket {
     var outgoing = URLRequest(url: try url(request, scheme: base.scheme == "http" ? "ws" : "wss"))
@@ -203,8 +233,8 @@ private final class PathWatch: Sendable {
 }
 
 /// A signed request is for one address and never follows another.
-private class NoRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-  func urlSession(
+public class NoRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+  public func urlSession(
     _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection: HTTPURLResponse,
     newRequest: URLRequest
   ) async -> URLRequest? { nil }

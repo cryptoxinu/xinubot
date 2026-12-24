@@ -4,6 +4,7 @@
   import Synchronization
   import XinuProtocol
   import XinuSigning
+  import XinuStore
   import XinuVerify
 
   /// A daemon in the same process, for tests, previews and the demo. It holds a real key, checks every signature and
@@ -115,6 +116,8 @@
     public private(set) var state: [OwnerStateKey: OwnerStateEntry] = [:]
     private var stateSeq = 0
     private var blobs: [Sha256: Data] = [:]
+    /// Each upload that was taken, also when the same bytes came before.
+    public private(set) var taken: [Sha256] = []
     private var runs: [RunId: ThreadId] = [:]
     private var active: [RunId: RunState] = [:]
     private var startedAt: [RunId: Millis] = [:]
@@ -174,6 +177,36 @@
     public var isWatched: Bool { !sockets.isEmpty }
     /// Streams that were ended here.
     public private(set) var cuts = 0
+
+    public var line = FakeLine()
+    private var heldFiles: [CheckedContinuation<Void, Never>] = []
+
+    public func letFilesGo() {
+      line.isHeld = false
+      for waiter in heldFiles { waiter.resume() }
+      heldFiles = []
+    }
+
+    fileprivate func carry(_ share: @Sendable (Double) -> Void) async throws {
+      if let unreachable { throw unreachable }
+      line.now += 1
+      line.begun += 1
+      line.most = max(line.most, line.now)
+      share(0.5)
+      if line.isHeld { await withCheckedContinuation { heldFiles.append($0) } }
+      do {
+        try Task.checkCancellation()
+        if !line.cuts.isEmpty {
+          share(line.cuts.removeFirst())
+          throw TransportError.hostSilent
+        }
+      } catch {
+        line.now -= 1
+        throw error
+      }
+    }
+
+    fileprivate func carried() { line.now -= 1 }
 
     public func letGo() {
       holds = nil
@@ -253,6 +286,9 @@
     }
 
     /// A file that a card or a message names.
+    /// As after a purge there.
+    public func lose(_ sha: Sha256) { blobs[sha] = nil }
+
     public func keep(_ data: Data) { blobs[sha256Hex(data)] = data }
 
     public func update(_ id: CardId, _ change: @Sendable (inout CardRecord) -> Void) {
@@ -452,6 +488,7 @@
       case ("POST", "blobs", _):
         let sha = sha256Hex(body)
         blobs[sha] = body
+        taken.append(sha)
         return try json(BlobAnswer(sha256: sha, size: body.count))
       default: return try once(words, body, device)
       }
@@ -933,6 +970,18 @@
     }
   }
 
+  /// How uploads go on the line between the app and the daemon.
+  public struct FakeLine: Sendable {
+    /// The next uploads break off after this part of their bytes. The daemon keeps nothing of them.
+    public var cuts: [Double] = []
+    /// Uploads stop here until `letFilesGo`.
+    public var isHeld = false
+    /// How many were on their way at once, at most, and how many began.
+    public internal(set) var most = 0
+    public internal(set) var begun = 0
+    var now = 0
+  }
+
   private struct FakeTransport: Transport {
     let daemon: FakeDaemon
     var path: PathState { daemon.way.path }
@@ -946,6 +995,27 @@
       return answer
     }
     func open(_ request: WireRequest) async throws -> any Socket { try await daemon.open(request) }
+
+    func upload(
+      _ request: WireRequest, _ file: Store.OwnFile, name: String, nonce: String,
+      share: @escaping @Sendable (Double) -> Void
+    ) async throws -> (answer: WireAnswer, nonce: String) {
+      var request = request
+      switch file {
+      case .disk(let url): request.body = try Data(contentsOf: url)
+      case .memory(let data): request.body = data
+      }
+      try await daemon.carry(share)
+      do {
+        let answer = try await daemon.take(request)
+        await daemon.carried()
+        return (answer, nonce)
+      } catch {
+        await daemon.carried()
+        throw error
+      }
+    }
+    func endUpload(_ name: String) {}
   }
 
   private final class FakeSocket: Socket {
