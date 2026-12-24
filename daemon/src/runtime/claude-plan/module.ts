@@ -91,6 +91,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         h.clock,
         () => h.store,
         () => h.port('blobs'),
+        () => h.port('redactor'),
       );
       const admit: AdmitDeps = {
         subscriptionProvider: o.subscriptionProvider ?? 'anthropic',

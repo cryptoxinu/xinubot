@@ -48,4 +48,6 @@ KD-4471-9`;
 
 /** The message as the model sees it. */
 export const question = ({ text, before }: Said): string =>
-  before === undefined ? `Message: ${text}` : `The message before, only to understand this one: ${before}\nMessage: ${text}`;
+  before === undefined
+    ? `Message: ${text}`
+    : `The message before, only to understand this one: ${before}\nMessage: ${text}`;

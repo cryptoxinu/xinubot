@@ -1,7 +1,7 @@
 import type { Labels } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { ModelRef } from '../models/types.ts';
-import type { Clock } from '../ports.ts';
+import type { Clock, Redactor } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { type JsonBlob, type StoredCall, jsonBlob, readJson } from '../tools/stored.ts';
 import { type Entry, bare, has, hasState, withoutRefused, withoutState, withoutVolatile } from './history.ts';
@@ -107,18 +107,24 @@ export class Contexts {
   readonly #clock: Clock;
   readonly #store: () => Store;
   readonly #blobs: () => BlobStore;
+  readonly #redactor: (() => Redactor) | undefined;
 
-  constructor(clock: Clock, store: () => Store, blobs: () => BlobStore) {
+  constructor(clock: Clock, store: () => Store, blobs: () => BlobStore, redactor?: () => Redactor) {
     this.#clock = clock;
     this.#store = store;
     this.#blobs = blobs;
+    this.#redactor = redactor;
   }
 
+  /** A run may have in its memory what went into the vault since, and that is not written down again. */
   blob(step: StoredStep, labels: Labels): JsonBlob {
-    return jsonBlob(this.#blobs(), step, { origin: 'agent', labels });
+    const kept = this.#redactor?.().withoutWithheld(step) ?? step;
+    return jsonBlob(this.#blobs(), kept, { origin: 'agent', labels });
   }
-  /** Puts another blob in the place of the one that a step holds. */
-  swap(t: Tx, stepId: string, from: string | null, to: JsonBlob): void {
+  /** Puts another blob in the place of the one that a step holds now. */
+  swap(t: Tx, stepId: string, to: JsonBlob): void {
+    const now = t.prepare('SELECT result_blob FROM steps WHERE id = ?').get([stepId])?.['result_blob'];
+    const from = typeof now === 'string' ? now : null;
     if (from === to.sha256) return;
     to.put(t);
     if (from !== null) this.#blobs().dropRef(t, from);

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { secretsIn } from '../../src/redact/pattern-redactor.ts';
-import { forgotten, put, standIn, without } from '../../src/vault/chip.ts';
+import { put } from '../../src/redact/edits.ts';
+import { forgotten, standIn, without } from '../../src/vault/chip.ts';
 import { type Gathered, gather, valueOf } from '../../src/vault/gather.ts';
 import { recognise } from '../../src/vault/recognise.ts';
 

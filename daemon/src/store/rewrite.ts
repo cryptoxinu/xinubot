@@ -36,11 +36,21 @@ export function readAgain(o: Open, id: string): string | null {
 
 /**
  * Takes content out of stored events. Every event stays, under its number and in the form that clients read. Gives the
- * numbers of those that changed. What the log and the free pages of the database still hold goes with the commit.
+ * numbers of those that changed. `threads`: of these alone. What the log and the free pages of the database still hold goes with the commit.
  */
-export function rewriteEvents(o: Open, holding: string, change: (payload: Json) => Json): number[] {
+export function rewriteEvents(
+  o: Open,
+  holding: string,
+  change: (payload: Json) => Json,
+  threads?: readonly string[],
+): number[] {
   if (holding === '') fail('invalid_argument', 'name what the events hold');
-  const rows = o.db.prepare('SELECT * FROM events WHERE instr(payload, ?) > 0 ORDER BY seq').all([holding]);
+  const rows = o.db
+    .prepare(
+      `SELECT * FROM events WHERE instr(payload, ?1) > 0
+         AND (?2 IS NULL OR thread_id IN (SELECT value FROM json_each(?2))) ORDER BY seq`,
+    )
+    .all([holding, threads === undefined ? null : JSON.stringify(threads)]);
   const changed: number[] = [];
   for (const row of rows) {
     const before = eventRow(row);
@@ -53,4 +63,14 @@ export function rewriteEvents(o: Open, holding: string, change: (payload: Json) 
   }
   o.afterCommit.push(() => o.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'));
   return changed;
+}
+
+/** A message turned out to hold a value after it was stored, so no digest of the request that brought it is kept. */
+export function forgetBody(o: Open, messageId: string): void {
+  o.db
+    .prepare(
+      `UPDATE client_ops SET body_digest = NULL WHERE (device_id, client_op_id) IN (
+         SELECT device_id, client_op_id FROM messages WHERE id = ?)`,
+    )
+    .run([messageId]);
 }

@@ -1,5 +1,6 @@
 import type { DeviceKind, Json, JsonObject, MessageBlock, OwnerBody } from '@xinu/proto';
 import type { KeptWords } from './redact/kept.ts';
+import type { Swap } from './redact/withheld.ts';
 import type { Tx } from './store/index.ts';
 
 export interface Clock {
@@ -21,6 +22,8 @@ export interface RedactEdit {
   start: number;
   end: number;
   length: number;
+  /** It has an item in the vault already, and the stand-in of that stands there now. */
+  vault?: true;
 }
 export interface Redactor {
   redact(text: string, place: RedactPlace): { text: string; hits: RedactHit[]; edits: RedactEdit[] };
@@ -29,6 +32,13 @@ export interface Redactor {
   keep(words: KeptWords): () => void;
   /** Whether this part of a text is such a place. With `thread`, only a sentence of that thread counts. */
   isKept(text: string, at: { start: number; end: number }, thread?: string): boolean;
+  /**
+   * Puts these stand-ins in the place of these words in all that is redacted, until the answer is called: a value was
+   * found while a run still had it in its memory.
+   */
+  withhold(swaps: readonly Swap[]): () => void;
+  /** Any value without such words and otherwise as it is, for what is stored beside the redactor. */
+  withoutWithheld<T>(value: T): T;
 }
 
 /** Writes an audit row in the caller's transaction. Throws when it cannot, so that the caller's work fails too. */

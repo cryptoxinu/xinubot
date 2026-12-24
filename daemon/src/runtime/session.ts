@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Labels, ThreadRecord } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
-import type { Clock } from '../ports.ts';
+import type { Clock, Redactor } from '../ports.ts';
 import { type PrefixTexts, assemble } from '../prompt/assemble.ts';
 import type { Prefix, PromptSources } from '../prompt/types.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
@@ -56,6 +56,7 @@ export interface SessionParts {
   store: () => Store;
   blobs: () => BlobStore;
   sources: () => PromptSources;
+  redactor?: () => Redactor;
   harness: string;
 }
 
@@ -125,7 +126,9 @@ export class Sessions {
     const about = { origin: 'agent', labels: o.labels } as const;
     const prefix = jsonBlob(blobs(), o.prefix, about);
     prefix.put(t);
-    const opening = o.opening === undefined ? null : jsonBlob(blobs(), o.opening, about);
+    // It is made of what a run has in its memory, and a part of that may be in the vault since.
+    const begins = this.#p.redactor?.().withoutWithheld(o.opening) ?? o.opening;
+    const opening = begins === undefined ? null : jsonBlob(blobs(), begins, about);
     opening?.put(t);
     t.prepare(
       `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, compacted_from,

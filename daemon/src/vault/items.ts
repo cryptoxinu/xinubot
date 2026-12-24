@@ -312,6 +312,31 @@ export function noteTakes(
   }
 }
 
+/** Which providers had been sent a value before it was found, and when each first was (R-312, step 5). */
+export interface SeenBy {
+  provider: string;
+  at: number;
+}
+/** Those that a run of these threads has asked since a time. */
+export function askedSince(r: Reader, threads: readonly string[], since: number): SeenBy[] {
+  return r
+    .prepare(
+      `SELECT x.provider, min(x.created_at) AS at FROM reservations x JOIN runs r ON r.id = x.run_id
+       WHERE r.thread_id IN (SELECT value FROM json_each(?)) AND x.created_at >= ? AND x.provider IS NOT NULL
+       GROUP BY x.provider ORDER BY at`,
+    )
+    .all([JSON.stringify(threads), since])
+    .map((x) => ({ provider: String(x['provider']), at: Number(x['at']) }));
+}
+/** Notes it at the item, whose page says it once. A value that was there already keeps what is known of it. */
+export function noteSeen(t: Tx, items: readonly SealedItem[], seen: readonly SeenBy[]): void {
+  if (seen.length === 0) return;
+  for (const s of items)
+    t.prepare('UPDATE vault_items SET seen_by = ?, origin = iif(?, ?, origin) WHERE id = ?').run([
+      ...[JSON.stringify(seen), s.how === 'new' ? 1 : 0, 'caught', s.item],
+    ]);
+}
+
 const nothingThere = (): XinuError =>
   new XinuError('not_found', 'There is nothing left to undo here. It was undone or removed before.');
 /** Until L81 lets a device open an item, the words can only be typed again: in the chat, or in the file they stood in. */
@@ -354,7 +379,12 @@ export function readTake(r: Reader, item: string, source: Source, now: number): 
  * The owner said that what stood there is no secret (rule 13). Its version goes, and the item with its last one; a value
  * that was given in another place as well stays for that place.
  */
-export function putBack(t: Tx, item: string, source: Source, o: { audit: AuditSink; clock: Clock }): void {
+export function putBack(
+  t: Tx,
+  item: string,
+  source: Source,
+  o: { audit: AuditSink; clock: Clock; by?: 'reader' },
+): void {
   const its = row(t, item);
   const take = t
     .prepare('SELECT version, how FROM vault_takes WHERE source = ? AND item_id = ?')
@@ -381,7 +411,7 @@ export function putBack(t: Tx, item: string, source: Source, o: { audit: AuditSi
   if (left) inForce(t, item, last);
   else drop(t, item);
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([o.clock.now(), item]);
-  o.audit.append(t, { kind: 'vault', body: { item, kind, by: 'owner', what: 'put_back', version } });
+  o.audit.append(t, { kind: 'vault', body: { item, kind, by: o.by ?? 'owner', what: 'put_back', version } });
   const shown = chip(t, item);
   if (shown === null) t.append({ type: 'vault.removed', payload: { item, why: 'put_back' } });
   else

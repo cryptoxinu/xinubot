@@ -21,7 +21,7 @@ import {
 } from './messages.ts';
 import { type Migration, migrate, shippedMigrations } from './migrate.ts';
 import { type ClientOp, type OpAnswer, type TransientOp, claimOp, findOp, setOp, storeOp } from './ops.ts';
-import { readAgain, rewriteEvents, rewriteMessage } from './rewrite.ts';
+import { forgetBody, readAgain, rewriteEvents, rewriteMessage } from './rewrite.ts';
 import { type StateQuery, asStored, putState, readStates, stateHead, unsentWith } from './owner-state.ts';
 import {
   type EventRow,
@@ -63,8 +63,10 @@ export interface Tx {
   rewriteMessage(id: string, blocks: readonly MessageBlock[]): void;
   /** Gives a message of the owner to a run once more, and says which. Null: its thread is archived. */
   readAgain(id: string): string | null;
-  /** Takes content out of the stored events that hold this text, and gives their numbers. */
-  rewriteEvents(holding: string, change: (payload: Json) => Json): number[];
+  /** Takes content out of the stored events that hold this text, and gives their numbers. `threads`: of these alone. */
+  rewriteEvents(holding: string, change: (payload: Json) => Json, threads?: readonly string[]): number[];
+  /** Keeps no digest of the request that brought this message: a value was found in it after all. */
+  forgetBody(messageId: string): void;
   putCard(c: NewCard): string;
   updateCard(id: string, patch: CardPatch): void;
   putState(s: { key: string; value: Json | null; deviceId: string }): OwnerStateRow;
@@ -217,6 +219,7 @@ function txOf(o: Open): Tx {
     rewriteMessage: operation(rewriteMessage),
     readAgain: operation(readAgain),
     rewriteEvents: operation(rewriteEvents),
+    forgetBody: operation(forgetBody),
     putCard: operation(putCard),
     updateCard: operation(updateCard),
     putState: operation(putState),

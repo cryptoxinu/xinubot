@@ -23,21 +23,30 @@ const FORMS =
  */
 export const NAMES_A_SERVICE =
   /(?<!\p{L})(?:netflix|spotify|hulu|disney|prime|hbo|youtube|steam|xbox|playstation|patreon|canva|reddit|ebay|amazon|icloud|gmail|outlook|quickbooks|dropbox|airbnb|i?pads?|tablet|laptop|router|modem|wi-?fi|wlan|network|hotspot|vpn|printer|suitcase|luggage|padlock|(?:sim|gift|library) card)(?!\p{L})/iu;
-const TO_SAY = /(?<!\p{L})(?:(?:just|only|to|pickup|they ask|if asked),? say|is under|goes under|the word)(?!\p{L})/iu;
+const TO_SAY =
+  /(?<!\p{L})(?:(?:just|only|to|pickup|they ask|if asked),? say|is under|goes under|the word)(?!\p{L})/iu;
 /** "0 4 7", "2, 5, 8, 0": digits said one by one. */
-const ONE_BY_ONE = /(?<![\d.,:/-])\d(?:[ ,.-]{1,2}\d){2,}(?![\d:/])/;
+export const ONE_BY_ONE = /(?<![\d.,:/-])\d(?:[ ,.-]{1,2}\d){2,}(?![\d:/])/;
 
-const isInWords = (t: Token | undefined): boolean =>
+export const isInWords = (t: Token | undefined): boolean =>
   t !== undefined &&
   bare(t.text)
     .split('-')
     .every((w) => NUMBER_WORDS.has(w));
 /** Mixed signs, a number of three or more digits, or two words of a number side by side. One alone is a count. */
-const isValueLike = (list: readonly Token[], i: number): boolean =>
+export const isValueLike = (list: readonly Token[], i: number): boolean =>
   isOdd(list[i]!.text) || isNumber(list[i]!.text) || (isInWords(list[i]) && isInWords(list[i + 1]));
 
+/** Words that name a secret, or what one opens. */
+export const isNamed = (text: string): boolean =>
+  FORMS.test(text) ||
+  MORE.test(text) ||
+  NAMES_A_SERVICE.test(text) ||
+  TO_SAY.test(text) ||
+  tokens(text).some((t) => cueOf(bare(t.text)) !== undefined);
+
 /** So long is an answer to the message before it. */
-const MOST_AFTER = 14;
+export const MOST_AFTER = 14;
 /**
  * A message in which a second reader should look for what the rules missed. `before`: what the owner's message before it
  * leaves open (`earlier`). Then the reader is given that one as well, as the two were read together.
@@ -46,12 +55,5 @@ export const suspect = (text: string, before?: Before): boolean => reading(() =>
 function isSuspect(text: string, before?: Before): boolean {
   const list = tokens(text.replace(/\[(?:vault|removed): [^\][\n]{0,400}\]/g, (m) => '.'.repeat(m.length)));
   if (before !== undefined && list.length > 0 && list.length <= MOST_AFTER) return true;
-  return (
-    FORMS.test(text) ||
-    MORE.test(text) ||
-    NAMES_A_SERVICE.test(text) ||
-    TO_SAY.test(text) ||
-    ONE_BY_ONE.test(text) ||
-    list.some((t, i) => cueOf(bare(t.text)) !== undefined || isValueLike(list, i))
-  );
+  return isNamed(text) || ONE_BY_ONE.test(text) || list.some((_, i) => isValueLike(list, i));
 }

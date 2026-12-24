@@ -7,6 +7,7 @@ import { Devices } from './devices.ts';
 import { FileIntake } from './file-intake.ts';
 import { forgetUploads } from './files.ts';
 import { HostCalls } from './host-calls.ts';
+import { LateWords } from './late-words.ts';
 import { Offers } from './offers.ts';
 import { Owners } from './owners.ts';
 import { OwnerSignedBodies } from './owner-signed.ts';
@@ -38,6 +39,7 @@ export function gatewayModule(o: {
   let offers: Offers;
   let parts: Parts;
   let serving: Serving | null = null;
+  let late: LateWords;
   const h = (): Host => host;
 
   /** Who watches the listener cannot keep it from opening or closing. */
@@ -55,6 +57,7 @@ export function gatewayModule(o: {
       need: (m) => host.need(m),
     });
     const closeSync = parts.sync.open();
+    const closeLate = host.store.onCommit((events) => late.saw(events));
     host.store.tx((t) => forgetUploads(t, host.clock.now()));
     const streams = new Streams({ host, devices, presence: parts.presence });
     serving = { ...parts, mutations, streams };
@@ -67,6 +70,7 @@ export function gatewayModule(o: {
         await server.stop().finally(() => {
           streams.close();
           closeSync();
+          closeLate();
         });
       }
     };
@@ -112,16 +116,19 @@ export function gatewayModule(o: {
       const intake = new Intake({
         ...{ helper: () => host.optional('helper'), store: () => host.store, clock: host.clock },
         ...{ redactor: () => host.port('redactor'), log: () => host.log },
+        reader: () => host.optional('vaultReader'),
         ...(o.recognise === undefined ? {} : { recognise: o.recognise }),
       });
+      late = new LateWords({ host: h, intake });
       const files = new FileIntake({ host: h, intake });
-      const words = new OwnerWords({ host: h, intake, devices });
+      const words = new OwnerWords({ host: h, intake, devices, late });
       parts = {
-        ...{ host: h, devices, offers, owners, ownerSigned, pairing, presence, intake, words, files },
+        ...{ host: h, devices, offers, owners, ownerSigned, pairing, presence, intake, words, files, late },
         sync: new Sync({ host: h, owners }),
       };
 
       host.provide('fileWords', files);
+      host.provide('lateWords', late);
       host.provide('devices', devices);
       host.provide('ownerSigned', ownerSigned);
       host.provide('presence', presence);

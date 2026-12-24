@@ -7,6 +7,7 @@ import type { Intake, Taken } from '../vault/intake.ts';
 import { type Source, isMoved, noteTakes, writeItems } from '../vault/items.ts';
 import type { Devices } from './devices.ts';
 import { Files } from './files.ts';
+import type { LateWords } from './late-words.ts';
 import { Visibility, hidden } from './private.ts';
 
 type How = NonNullable<Parameters<Intake['take']>[1]>;
@@ -24,21 +25,24 @@ export class OwnerWords {
   readonly #h: () => Host;
   readonly #intake: Intake;
   readonly #devices: Devices;
+  readonly #late: LateWords;
 
-  constructor(o: { host: () => Host; intake: Intake; devices: Devices }) {
+  constructor(o: { host: () => Host; intake: Intake; devices: Devices; late: LateWords }) {
     this.#h = o.host;
     this.#intake = o.intake;
     this.#devices = o.devices;
+    this.#late = o.late;
   }
 
   /** Before the transaction: takes the values out and has them sealed. */
   async take(
     c: CallContext,
-    m: { threadId: string; op: string; blocks: readonly MessageBlock[] },
+    m: { threadId: string; op: string; blocks: readonly MessageBlock[]; asked?: string },
     how: How = {},
   ): Promise<Taken> {
     const space = this.#h().store.readTx((r) => spaceOf(r, m.threadId, c.deviceId));
-    return this.#intake.take({ blocks: m.blocks, space, thread: m.threadId, op: m.op }, how);
+    const { threadId: thread, ...given } = m;
+    return this.#intake.take({ ...given, space, thread }, how);
   }
 
   undo(taken: Taken | undefined): Promise<void> {
@@ -47,9 +51,11 @@ export class OwnerWords {
 
   /** What to do better in the next try: with what the redactor named, or with the vault as it is now. */
   retry(e: unknown, last: Taken | undefined): How | null {
-    if (e instanceof XinuError && e.code === 'intake_missed') return { net: true };
+    // What the reader has said of these words it need not say again.
+    const look = last?.look === undefined ? {} : { look: last.look };
+    if (e instanceof XinuError && e.code === 'intake_missed') return { net: true, ...look };
     // What the net found once it finds in every later try.
-    return isMoved(e) ? { net: last?.net ?? false } : null;
+    return isMoved(e) ? { net: last?.net ?? false, ...look } : null;
   }
 
   /** Checks what the message names, then stores it with its items (rule 33 of the gateway, rule 2 of the vault). */
@@ -83,8 +89,10 @@ export class OwnerWords {
     const { clock } = this.#h();
     return writeItems(t, { space, items, stamp, clock, audit: this.#h().port('audit') });
   }
-  note(t: Tx, source: Source, threadId: string, { items }: Taken): void {
-    noteTakes(t, { source, threadId, items, clock: this.#h().clock });
+  /** With what was taken, after it is stored. A reader that is not done is waited for from here on. */
+  note(t: Tx, source: Source, threadId: string, taken: Taken): void {
+    noteTakes(t, { source, threadId, items: taken.items, clock: this.#h().clock });
+    this.#late.follow(t, source, taken);
   }
 }
 

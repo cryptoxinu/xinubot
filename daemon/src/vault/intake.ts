@@ -14,16 +14,21 @@ import { idMaker } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import { sitesIn } from '../policy/named-sites.ts';
 import type { Clock, Redactor } from '../ports.ts';
+import { put } from '../redact/edits.ts';
 import { PLACEHOLDERS, placeholder } from '../redact/patterns.ts';
+import type { Swap } from '../redact/withheld.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
-import { type TextRange, put, standIn } from './chip.ts';
-import { type Earlier, earlier } from './earlier.ts';
+import { type TextRange, standIn } from './chip.ts';
+import { type Earlier, earlier, saidBefore } from './earlier.ts';
 import { readingOf } from './file-text.ts';
 import { isCorrection } from './followup.ts';
 import { type Gathered, type Place, brandOf, gather, valueOf } from './gather.ts';
 import { type Outline, type SealedItem, type Take, knownFor, shownAs, tooLate } from './items.ts';
 import { KINDS } from './kinds.ts';
-import { type Found, leftIn, recognise, signInCodes } from './recognise.ts';
+import type { VaultReader } from './reader/child.ts';
+import { quoted } from './reader/marks.ts';
+import { type Added, type Look, type LookInput, SecondLook } from './reader/look.ts';
+import { type Found, leftIn, recognise, signInCodes, withReader } from './recognise.ts';
 import { fileNameInShort } from './short.ts';
 import { atMost, isAddress, isStrong } from './text.ts';
 
@@ -44,6 +49,22 @@ export interface Taken {
   net: boolean;
   /** What the vault held of these kinds when the values were sealed. Null: it was not asked. */
   stamp: string | null;
+  /** What the reader said, for another try with the same words. */
+  look?: Look;
+  /**
+   * The reader is not done. Until it is, the item `held` stands where a value may be. `settle` waits for the end and
+   * seals what it brought; call it once the message is stored, and again when the vault changed at the same moment.
+   */
+  late?: { held: string | null; settle: () => Promise<Settled | null> };
+}
+/** What becomes of a message once the reader has read it after all. */
+export interface Settled {
+  /** The message with every value in its item, and the words that were held back for nothing. */
+  taken: Pick<Taken, 'blocks' | 'items' | 'stamp'>;
+  /** Words that a model has not seen stand in it again. */
+  isMore: boolean;
+  /** What went on in plain words until now, and the item that has it from here on. */
+  open: Swap[];
 }
 /** A file under `home/`: its path stands where a message has its thread. */
 export interface FileHow {
@@ -57,12 +78,15 @@ interface How {
   whole?: boolean;
   net?: boolean;
   file?: FileHow;
+  look?: Look;
 }
 export interface TakeInput {
   blocks: readonly MessageBlock[];
   space: string;
   thread: string;
   op: string;
+  /** These words answer a question on a card, which the run goes on with at once. */
+  asked?: string;
 }
 export interface IntakeOptions {
   helper: () => Helper | null;
@@ -70,6 +94,8 @@ export interface IntakeOptions {
   redactor: () => Redactor;
   clock: Clock;
   log: () => Logger;
+  /** Who reads what code could not decide (R-312, step 4). Null: this build has none, and code decides alone. */
+  reader?: () => VaultReader | null;
   /** Another recogniser, for a test that makes it blind. */
   recognise?: typeof recognise;
 }
@@ -83,6 +109,8 @@ const SLOW_MS = 200;
 /** How far back the thread is looked through for the site it is about. */
 const MESSAGES_BACK = 20;
 const CODE = placeholder('one_time_code');
+/** The name of what waits for the reader, or was never read. */
+const HELD_BACK = 'Held back';
 
 FAULT: defineFaultPoints('intake', ['intake.before_seal', 'intake.after_seal']);
 
@@ -123,14 +151,21 @@ function mayBeNamed(a: string, b: string): boolean {
 export class Intake {
   readonly #o: IntakeOptions;
   readonly #count = { sealed: 0, failed: 0, missed: 0, codes: 0, putBack: 0, forgotten: 0 };
+  /** Of the reader (rule 33): messages it read in time, late and never, parts it added and messages held back. */
+  readonly #read = { read: 0, late: 0, unread: 0, added: 0, held: 0 };
+  readonly #second: SecondLook;
 
   constructor(o: IntakeOptions) {
     this.#o = o;
+    this.#second = new SecondLook({ clock: o.clock, log: o.log, reader: () => o.reader?.() ?? null });
   }
 
   /** What was done since the start, for health (rule 24). */
   get counts(): Readonly<Record<'sealed' | 'failed' | 'missed' | 'codes' | 'putBack' | 'forgotten', number>> {
     return this.#count;
+  }
+  get readerCounts(): Readonly<Record<'read' | 'late' | 'unread' | 'added' | 'held', number>> {
+    return this.#read;
   }
 
   /**
@@ -158,9 +193,23 @@ export class Intake {
         : undefined;
     const before = gives ? undefined : last;
     const first = texts.findIndex((text) => text !== '');
-    const found = texts.map((text, i) => {
+    const isOpen = (text: string, f: Place | Found): boolean => !redactor().isKept(text, f, input.thread);
+    const byCode = texts.map((text, i) => {
       const finds = before !== undefined && i === first ? read(text, before) : (alone[i] ?? []);
-      const own = finds.filter((f) => !redactor().isKept(text, f, input.thread));
+      return finds.filter((f) => isOpen(text, f));
+    });
+    // Without a find by code the whole of it is kept, so there is nothing more to look for.
+    const isWhole = how.whole === true && !byCode.some((f) => f.length > 0);
+    const look =
+      file !== undefined || isWhole
+        ? null
+        : (how.look ?? (await this.#look(input, { texts, found: byCode, codes }, before)));
+    const more = look?.how === 'read' ? look.more : [];
+    const found = texts.map((text, i) => {
+      const own = withReader(
+        byCode[i] ?? [],
+        (more[i] ?? []).filter((f) => isOpen(text, f)),
+      );
       return net ? this.#withNet(input.thread, text, own, codes[i] ?? []) : own;
     });
     if (net && file === undefined) this.#count.missed += 1;
@@ -172,14 +221,119 @@ export class Intake {
     );
     groups = corrected(groups, texts, last);
     if (groups.length === 0 && how.whole === true) groups = whole(texts, codes);
+    const back =
+      look === null || look.how === 'read' ? undefined : this.#heldBack(input, texts, look, groups);
+    if (back !== undefined) groups = [...groups, back];
     const removed = codes.flatMap((list, block) => list.map((c) => ({ ...c, block })));
     const gone = removed.filter((c) => !groups.some((g) => g.places.some((p) => overlaps(p, c))));
     this.#count.codes += gone.length;
-    if (groups.length === 0 && gone.length === 0)
-      return { blocks, items: [], codes: 0, renamed, net, stamp: '' };
+    const again = look === null ? {} : { look };
+    if (groups.length === 0 && gone.length === 0 && look?.how !== 'late')
+      return { blocks, items: [], codes: 0, renamed, net, stamp: '', ...again };
     const { sealed, stamp } = await this.#seal(input, blocks, texts, groups, file);
     const written = this.#rewrite(blocks, texts, groups, sealed, gone, file);
-    return { ...written, codes: gone.length, renamed, net, stamp };
+    const taken = { ...written, codes: gone.length, renamed, net, stamp, ...again };
+    if (look?.how !== 'late') return taken;
+    const held = back === undefined ? null : (sealed.at(-1)?.item ?? null);
+    const settle = (): Promise<Settled | null> =>
+      this.#settle({ input, blocks, texts, groups, sealed, gone, back }, look.answer);
+    return { ...taken, late: { held, settle } };
+  }
+
+  async #look(
+    input: TakeInput,
+    m: Pick<LookInput, 'texts' | 'found' | 'codes'>,
+    open: Earlier | undefined,
+  ): Promise<Look | null> {
+    const said =
+      input.asked ?? this.#o.store().readTx((r) => saidBefore(r, input.thread, this.#o.clock.now()));
+    const look = await this.#second.look({
+      ...m,
+      ...(open === undefined ? {} : { open }),
+      ...(said === undefined ? {} : { said }),
+      isAnswer: input.asked !== undefined,
+    });
+    if (look !== null) this.#read[look.how] += 1;
+    if (look?.how === 'read') this.#read.added += look.more.flat().length;
+    return look;
+  }
+
+  /** What could be a value and nobody has read: one note, which one tap puts back. */
+  #heldBack(
+    input: TakeInput,
+    texts: readonly string[],
+    look: Exclude<Look, { how: 'read' }>,
+    groups: readonly Gathered[],
+  ): Gathered | undefined {
+    const taken = groups.flatMap((g) => g.places);
+    const places = look.hold
+      .flatMap((list, block) => list.map((p) => ({ ...p, block })))
+      .filter((p) => !taken.some((t) => overlaps(t, p)))
+      .filter((p) => !this.#o.redactor().isKept(texts[p.block] ?? '', p, input.thread));
+    if (places.length === 0) return undefined;
+    this.#read.held += 1;
+    const fields = places.map((p) => ({ ...p, name: 'text', secret: true }));
+    return { kind: 'note', by: 'reader', fields, places, title: HELD_BACK };
+  }
+
+  /** Makes of the late answer what it had been in time. Null: there is none, and what is held back stays in the vault. */
+  async #settle(
+    m: {
+      input: TakeInput;
+      blocks: readonly MessageBlock[];
+      texts: readonly string[];
+      groups: readonly Gathered[];
+      sealed: readonly Omit<SealedItem, 'at'>[];
+      gone: readonly Place[];
+      back: Gathered | undefined;
+    },
+    answer: Promise<Added>,
+  ): Promise<Settled | null> {
+    const added = await answer;
+    if (added === null) return null;
+    const { input, texts, back } = m;
+    const isBack = (g: Gathered): boolean => g === back;
+    const first = m.groups.filter((g) => !isBack(g));
+    const before = m.sealed.filter((_, i) => !isBack(m.groups[i] as Gathered));
+    const taken = [...first.flatMap((g) => g.places), ...m.gone];
+    const more = added.map((list, block) =>
+      list
+        .filter((f) => !taken.some((p) => overlaps(p, { ...f, block })))
+        .filter((f) => !this.#o.redactor().isKept(texts[block] ?? '', f, input.thread)),
+    );
+    this.#read.added += more.flat().length;
+    const own = gather(texts, more).filter((g) => !g.places.some((p) => taken.some((x) => overlaps(p, x))));
+    const { sealed, stamp } = await this.#seal(input, m.blocks, texts, own);
+    const written = this.#rewrite(m.blocks, texts, [...first, ...own], [...before, ...sealed], m.gone);
+    const was = back?.places ?? [];
+    const now = own.flatMap((g) => g.places);
+    const covers = (list: readonly Place[], p: Place): boolean =>
+      list.some((x) => x.block === p.block && x.start <= p.start && p.end <= x.end);
+    return {
+      taken: { blocks: written.blocks, items: written.items.slice(before.length), stamp },
+      isMore: was.some((p) => !covers(now, p)),
+      open: openIn(texts, own, written, sealed, (f) => !covers(was, f)),
+    };
+  }
+
+  /**
+   * What the model that answers names in a stored message, word for word (R-312, step 5). Null: the words do not stand
+   * there, or the owner said that they are no secret.
+   */
+  async caught(input: TakeInput, quote: string): Promise<Settled | null> {
+    const { blocks, thread } = input;
+    const texts = blocks.map((b) => (b.type === 'text' ? b.text : ''));
+    const found = blocks.map((b, i) => {
+      const text = texts[i] ?? '';
+      const stands = b.type === 'text' ? (b.ranges ?? []).filter((r) => r.kind === 'vault') : [];
+      return quoted(text, quote, stands).filter((f) => !this.#o.redactor().isKept(text, f, thread));
+    });
+    const groups = gather(texts, found);
+    if (groups.length === 0) return null;
+    const { sealed, stamp } = await this.#seal(input, blocks, texts, groups);
+    const written = this.#rewrite(blocks, texts, groups, sealed, []);
+    const open = openIn(texts, groups, written, sealed, () => true);
+    return { taken: { ...written, stamp }, isMore: false, open };
   }
 
   #withNet(
@@ -308,7 +462,7 @@ export class Intake {
   }
 
   /** The transaction did not commit: what the helper holds for "Put back" goes. */
-  undo(taken: Taken | undefined): Promise<void> {
+  undo(taken: Pick<Taken, 'items'> | undefined): Promise<void> {
     return this.#drop(taken?.items ?? []);
   }
 
@@ -350,6 +504,32 @@ export class Intake {
     }
   }
 }
+
+/** The words of these things, each with what takes its place. */
+const openIn = (
+  texts: readonly string[],
+  groups: readonly Gathered[],
+  { blocks }: { blocks: readonly MessageBlock[] },
+  sealed: readonly { item: string }[],
+  isOpen: (f: Place) => boolean,
+): Swap[] =>
+  groups.flatMap((g, i) => {
+    const item = sealed[i]?.item ?? '';
+    const standIn = blocks
+      .flatMap((b) =>
+        b.type === 'text'
+          ? (b.ranges ?? []).filter((r) => r.item === item).map((r) => b.text.slice(r.start, r.end))
+          : [],
+      )
+      .at(0);
+    return g.fields
+      .filter((f) => f.secret && isOpen(f))
+      .map((f) => ({
+        words: texts[f.block]?.slice(f.start, f.end) ?? '',
+        standIn: standIn ?? '[vault: removed]',
+        item,
+      }));
+  });
 
 const unavailable = (): XinuError =>
   new XinuError(

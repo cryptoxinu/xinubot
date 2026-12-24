@@ -1,7 +1,7 @@
 import type { Json } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Redactor } from '../ports.ts';
-import { put } from './chip.ts';
+import { put } from '../redact/edits.ts';
 import { type Found, KINDS, isSecretField } from './kinds.ts';
 import { recognise, recogniseProgram } from './recognise.ts';
 

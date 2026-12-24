@@ -5,7 +5,7 @@ import type { MessageBlock } from '@xinu/proto';
 import { CASES } from '../../../evals/vault-intake/corpus.ts';
 import { CHECK_CASES } from '../../../evals/vault-intake/corpus-check.ts';
 import { secretsIn } from '../../src/redact/pattern-redactor.ts';
-import { put } from '../../src/vault/chip.ts';
+import { put } from '../../src/redact/edits.ts';
 import { gather } from '../../src/vault/gather.ts';
 import { recognise, signInCodes } from '../../src/vault/recognise.ts';
 import { Refused } from '../support/scripted-client.ts';

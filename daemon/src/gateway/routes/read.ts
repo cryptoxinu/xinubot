@@ -69,6 +69,8 @@ export function mountReads(p: Parts): void {
     handle: (t, q, c) => {
       const { store, clock } = h();
       const parts = { store, clock, redactor: h().port('redactor'), t, deviceId: c.deviceId };
+      // The owner writes, so a message may come that somebody has to read.
+      if (q.params['key']?.startsWith('unsent:') === true) h().optional('vaultReader')?.wake();
       return ok(putOwnerState(parts, q.params['key'] ?? '', q.body));
     },
   });
@@ -130,15 +132,19 @@ export function mountReads(p: Parts): void {
           ...(reason === undefined ? {} : { detail: reason }),
         }));
       // The numbers since the start: how often each was done, and nothing of what (rule 24 of the vault).
-      const intake = {
-        component: 'vault.intake',
-        state: 'ok',
-        detail: Object.entries(p.intake.counts)
+      const numbers = (component: string, counts: object) => ({
+        ...{ component, state: 'ok' },
+        detail: Object.entries(counts)
           .map(([name, n]) => `${name} ${n}`)
           .join(', '),
-      };
+      });
+      const vault = [
+        numbers('vault.intake', p.intake.counts),
+        numbers('vault.reader', p.intake.readerCounts),
+        numbers('vault.catch', p.late.counts),
+      ];
       return ok({
-        components: [...modules, intake, ...(parts?.components() ?? [])],
+        components: [...modules, ...vault, ...(parts?.components() ?? [])],
         dates: parts?.dates() ?? [],
       });
     },

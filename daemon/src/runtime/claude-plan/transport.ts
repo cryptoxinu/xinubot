@@ -50,6 +50,8 @@ export interface TransportOptions {
   hooks: Record<string, never>;
   agents: Record<string, never>;
   permissionMode: 'default';
+  /** Claude Code writes no transcript: the rows of the daemon are the one place of a conversation, and a purge reaches it. */
+  persistSession: false;
   includePartialMessages: true;
   maxTurns: number;
   /** A clean environment with no `ANTHROPIC_API_KEY`, so the turn draws from the plan. */

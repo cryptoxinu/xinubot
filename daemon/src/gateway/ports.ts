@@ -19,6 +19,7 @@ import type {
   SignedAuthority,
   SignedPairing,
 } from '@xinu/proto';
+import type { LateWords } from './late-words.ts';
 import type { PauseSwitch } from '../engine/types.ts';
 import type { AuditSink, CallContext, EngineControl } from '../ports.ts';
 import { Registry } from '../registry.ts';
@@ -262,6 +263,8 @@ declare module '../host.ts' {
     // Provided by the gateway.
     devices: DeviceService;
     ownerSigned: OwnerSignedCheck;
+    /** What the model that answers finds in a message of the owner after all (R-312, step 5). */
+    lateWords: Pick<LateWords, 'catch'>;
     presence: Presence;
     pairing: PairingService;
     deltas: DeltaSink;

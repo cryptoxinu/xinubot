@@ -1,5 +1,5 @@
 import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
-import { moveOffset } from '../redact/pattern-redactor.ts';
+import { moveOffset } from '../redact/edits.ts';
 import { addRef, dropRef } from './blob-rows.ts';
 import type { Row, SqlDriver } from './driver.ts';
 import { checkItem, fitting } from './events.ts';

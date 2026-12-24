@@ -435,7 +435,8 @@ export class Workers {
         store.tx((t) => {
           fenced(t, { ending: true });
           t.prepare(
-            `UPDATE steps SET status = ?, result_blob = ?, ended_at = ? WHERE id = ? AND run_id = ? AND status = 'started'`,
+            `UPDATE steps SET status = ?, result_blob = ifnull(?, result_blob), ended_at = ?
+             WHERE id = ? AND run_id = ? AND status = 'started'`,
           ).run([r.status, r.resultBlob ?? null, clock.now(), stepId, id]);
           also?.(t);
         });

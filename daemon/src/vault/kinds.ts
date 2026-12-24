@@ -2,8 +2,8 @@ import type { VaultKind } from '@xinu/proto';
 
 export type Kind = VaultKind;
 
-/** How a value was found: by a form that proves itself, by the word that names it, as a pair, by the net, by the owner. */
-export type FoundBy = 'form' | 'word' | 'pair' | 'reader' | 'net' | 'owner';
+/** How a value was found: by a form that proves itself, by the word that names it, as a pair, by the net, by the owner, by the model that answers. */
+export type FoundBy = 'form' | 'word' | 'pair' | 'reader' | 'net' | 'owner' | 'model';
 
 /** One field of an item, by its place in a text. */
 export interface Found {

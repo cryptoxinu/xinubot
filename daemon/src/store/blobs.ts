@@ -38,6 +38,8 @@ export interface BlobStore {
   open(sha256: string): AsyncIterable<Uint8Array>;
   addRef(t: Tx, sha256: string): void;
   dropRef(t: Tx, sha256: string): void;
+  /** The same for content that was purged: when nobody else has the file, it goes with the commit. */
+  dropNow(t: Tx, sha256: string): void;
   sweep(olderThanMs: number): Promise<number>;
 }
 
@@ -214,6 +216,17 @@ export class FileBlobStore implements BlobStore {
 
   dropRef(t: Tx, sha256: string): void {
     dropRef(openOf(t).db, sha256);
+  }
+
+  dropNow(t: Tx, sha256: string): void {
+    const { db, afterCommit } = openOf(t);
+    dropRef(db, sha256);
+    if (db.prepare('DELETE FROM blobs WHERE sha256 = ? AND refs = 0').run([sha256]).changes === 0) return;
+    // A file that a crash leaves here has no row, and the sweep takes it.
+    afterCommit.push(() => {
+      this.#finish(sha256);
+      if (!this.#has(sha256)) rmSync(this.#path(sha256), { force: true });
+    });
   }
 
   /**

@@ -179,7 +179,6 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   const { run } = ctx;
   const { id: stepId } = ctx.beginStep({ kind: 'model' });
   let kept: { step: StoredStep; entries: Entry[] } | null = null;
-  let blob = '';
   FAULT: fault('before_ask_commit');
   ctx.commit((t) => {
     const { step, entries } = q.keep(t);
@@ -188,11 +187,10 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     const { labels } = p.labels.read(run.threadId);
     kept = { step: { ...step, input: step.input.map(bare) }, entries };
     const first = p.contexts.blob(kept.step, labels);
-    p.contexts.swap(t, stepId, null, first);
+    p.contexts.swap(t, stepId, first);
     t.prepare('UPDATE steps SET labels = ?, session_id = ? WHERE id = ?').run([
       ...[JSON.stringify(labels), step.aside === undefined ? step.sessionId : null, stepId],
     ]);
-    blob = first.sha256;
   });
   if (kept === null) throw new LeaseLost();
   FAULT: fault('after_ask_commit');
@@ -201,9 +199,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
 
   const close = (status: 'done' | 'failed', more: Partial<StoredStep> = {}): void => {
     const next = p.contexts.blob({ ...step, ...more }, p.labels.read(run.threadId).labels);
-    const before = blob;
-    ctx.endStep(stepId, { status, resultBlob: before }, (t) => p.contexts.swap(t, stepId, before, next));
-    blob = next.sha256;
+    ctx.endStep(stepId, { status }, (t) => p.contexts.swap(t, stepId, next));
   };
   const failed = (
     error: ErrorBody,

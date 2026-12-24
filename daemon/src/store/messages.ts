@@ -82,7 +82,7 @@ export function cleanBlock(o: Open, b: MessageBlock): MessageBlock {
 
 /** Words of the owner in which something still reads as a secret are not stored: a value would be lost (R-313). */
 export function refuseSecrets(o: Open, words: string): void {
-  if (o.redactor.redact(words, 'store').edits.length > 0)
+  if (o.redactor.redact(words, 'store').edits.some((e) => e.vault !== true))
     fail(
       'intake_missed',
       'Part of this belongs in the vault and could not be taken out. Send that part by itself.',

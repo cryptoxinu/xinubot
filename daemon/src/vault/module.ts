@@ -4,7 +4,10 @@ import { HealthReports } from '../engine/health.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import { keptInFiles } from './files.ts';
+import { registerFacts } from '../policy/index.ts';
+import { CATCH_TOOL, catchTool } from './catch.ts';
 import { type Rename, inForce, keptWords, rename } from './items.ts';
+import type { ReaderFault, VaultReader } from './reader/child.ts';
 
 export interface VaultPort {
   /**
@@ -18,8 +21,24 @@ export interface VaultPort {
 declare module '../host.ts' {
   interface PortMap {
     vault: VaultPort;
+    /** Reads on this Mac what code could not decide (R-312, step 4). A build without it has no such port. */
+    vaultReader: VaultReader;
   }
 }
+export interface VaultOptions {
+  reader?: (h: Host) => VaultReader & { stop(): void };
+}
+
+/** What the owner reads of a reader that does not read. Its parts of a message stay in the vault meanwhile. */
+const NOT_READ: Readonly<Record<ReaderFault, string>> = {
+  missing: 'This build came without the reader of messages.',
+  changed:
+    'The file of the reader of messages is not the one that belongs to this build. Install Xinu Bot again.',
+  memory: 'This Mac is short of memory, so the reader of messages does not run.',
+  fails: 'The reader of messages does not run on this Mac.',
+};
+const WITHOUT =
+  'What could be a password in a message goes into the vault unread, with Undo, and a secret in unusual words may reach a model.';
 
 /** Items in one call. Each brings its versions, and what the owner said of each. */
 const AT_ONCE = 10;
@@ -61,10 +80,36 @@ const notOpened = (n: number): string =>
   `${n === 1 ? '1 item' : `${n} items`} of the vault cannot be opened on this Mac, so I left ${n === 1 ? 'it' : 'them'} as ${n === 1 ? 'it is' : 'they are'}. This happens after a backup of another Mac was read back.`;
 
 /** The part of the daemon that keeps the vault between messages. What takes a value in is the gateway's `Intake`. */
-export function vaultModule(): DaemonModule {
+export function vaultModule(o: VaultOptions = {}): DaemonModule {
   let host: Host;
+  let child: (VaultReader & { stop(): void }) | null = null;
   const health = new HealthReports();
   let follows = false;
+
+  /** Said once for each change (rule 28), after the first message that nobody read. */
+  function told(why: ReaderFault | null): void {
+    if (health.is('vault_reader', why === null ? 'ok' : 'degraded')) return;
+    host.store.tx((t) => {
+      if (why === null) health.report(t, 'vault_reader', 'ok');
+      else health.report(t, 'vault_reader', 'degraded', `${NOT_READ[why]} ${WITHOUT}`);
+    });
+  }
+  const watched = (r: VaultReader): VaultReader => ({
+    wake: () => r.wake(),
+    get why() {
+      return r.why;
+    },
+    async read(said) {
+      try {
+        const answer = await r.read(said);
+        told(null);
+        return answer;
+      } catch (e) {
+        if (r.why !== null) told(r.why);
+        throw e;
+      }
+    },
+  });
 
   /** Each start tries all of them again, so what this Mac cannot open now is sealed once it can. */
   async function settle(): Promise<void> {
@@ -128,6 +173,10 @@ export function vaultModule(): DaemonModule {
         settle,
         rename: (t, o) => rename(t, { ...o, clock: h.clock, audit: h.port('audit') }),
       });
+      child = o.reader?.(h) ?? null;
+      if (child !== null) h.provide('vaultReader', watched(child));
+      h.extend('toolRegistry', (r) => r.register(catchTool({ late: () => h.port('lateWords') })));
+      registerFacts(CATCH_TOOL, '*', []);
     },
     /** What the owner has said is no secret stays none (rule 14). */
     reconcile(h) {
@@ -139,6 +188,10 @@ export function vaultModule(): DaemonModule {
       if (!follows) h.store.onCommit((events) => health.saw(events));
       follows = true;
       await settle().catch((e: unknown) => h.log.error('vault.settle_failed', e));
+    },
+    stop() {
+      child?.stop();
+      return Promise.resolve();
     },
   };
 }

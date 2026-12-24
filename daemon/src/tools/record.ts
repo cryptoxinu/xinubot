@@ -10,7 +10,7 @@ import { MAX_RESULT_CHARS, cutResult, textLength, wholeText } from './cut.ts';
 import { NONE, resultLabels } from './labels.ts';
 import type { CallLimits } from './limits.ts';
 import { type Outcome, called, refused } from './outcome.ts';
-import { type StoredCall, type StoredResult, jsonBlob } from './stored.ts';
+import { type JsonBlob, type StoredCall, type StoredResult, jsonBlob } from './stored.ts';
 import type { Called, LabelStore, Operation, ToolWait } from './types.ts';
 
 FAULT: defineFaultPoints('tools', ['before_park_commit', 'after_park_commit']);
@@ -23,8 +23,6 @@ export interface At {
   name: string;
   operation: string;
   args: Json;
-  /** The blob that the step holds now. */
-  blob: string | null;
   /** The step is of an earlier turn, or the engine has closed it already. */
   old: boolean;
   limits: CallLimits;
@@ -50,7 +48,8 @@ export class StepRecords {
 
   of(at: At): StoredCall {
     const { callId, name, operation, args } = at;
-    return { v: 1, callId, call: { name, operation, args } };
+    // The words that went into the vault meanwhile, also by this very call.
+    return this.#p.redactor().withoutWithheld({ v: 1, callId, call: { name, operation, args } });
   }
 
   /** Notes the call before anything can come of it, so that a crash leaves enough to go on. */
@@ -59,12 +58,14 @@ export class StepRecords {
     at.ctx.commit((t) => this.replace(t, at, { ...this.of(at), ...lateOf(at) }, labels));
   }
   replace(t: Tx, at: At, value: StoredCall, labels: Labels): void {
-    const blob = jsonBlob(this.#p.blobs(), value, { origin: 'agent', labels });
-    if (blob.sha256 === at.blob) return;
+    this.#swap(t, at, jsonBlob(this.#p.blobs(), value, { origin: 'agent', labels }));
+  }
+  #swap(t: Tx, { stepId }: At, blob: JsonBlob): void {
+    const now = t.prepare('SELECT result_blob FROM steps WHERE id = ?').get([stepId])?.['result_blob'];
+    if (blob.sha256 === now) return;
     blob.put(t);
-    if (at.blob !== null) this.#p.blobs().dropRef(t, at.blob);
-    t.prepare('UPDATE steps SET result_blob = ? WHERE id = ?').run([blob.sha256, at.stepId]);
-    at.blob = blob.sha256;
+    if (typeof now === 'string') this.#p.blobs().dropRef(t, now);
+    t.prepare('UPDATE steps SET result_blob = ? WHERE id = ?').run([blob.sha256, stepId]);
   }
 
   /** Keeps what a tool waits for, with the labels of what it has brought. A second time changes nothing. */
@@ -126,22 +127,18 @@ export class StepRecords {
         blobs().putIn(t, long, { mediaType: 'text/plain', origin, labels: flags });
         blobs().addRef(t, full);
       }
-      if (blob.sha256 !== at.blob) {
-        blob.put(t);
-        if (at.blob !== null) blobs().dropRef(t, at.blob);
-      }
+      this.#swap(t, at, blob);
       this.#mark(t, at, flags);
     };
     const status = out.code === undefined ? 'done' : 'failed';
     if (at.old)
       at.ctx.commit((t) => {
         keep(t);
-        t.prepare(
-          'UPDATE steps SET status = ?, result_blob = ?, ended_at = ifnull(ended_at, ?) WHERE id = ?',
-        ).run([status, blob.sha256, this.#p.clock.now(), at.stepId]);
+        t.prepare('UPDATE steps SET status = ?, ended_at = ifnull(ended_at, ?) WHERE id = ?').run([
+          ...[status, this.#p.clock.now(), at.stepId],
+        ]);
       });
-    else at.ctx.endStep(at.stepId, { status, resultBlob: blob.sha256 }, keep);
-    at.blob = blob.sha256;
+    else at.ctx.endStep(at.stepId, { status }, keep);
     return called(at.stepId, result);
   }
 }

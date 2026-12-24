@@ -87,6 +87,7 @@ export function lockdown(spec: PlanSpec, o: LockdownInput): TransportOptions {
     hooks: {},
     agents: {},
     permissionMode: 'default',
+    persistSession: false,
     includePartialMessages: true,
     maxTurns: o.maxTurns,
     env,

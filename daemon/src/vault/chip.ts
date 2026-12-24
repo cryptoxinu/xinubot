@@ -1,6 +1,6 @@
 import type { Json, JsonObject, MessageBlock, VaultChip, VaultHint } from '@xinu/proto';
-import type { RedactEdit } from '../ports.ts';
-import { moveOffset, secretsIn } from '../redact/pattern-redactor.ts';
+import { put } from '../redact/edits.ts';
+import { secretsIn } from '../redact/pattern-redactor.ts';
 import type { SqlDriver } from '../store/index.ts';
 import { type Kind, KINDS } from './kinds.ts';
 import { atMost } from './text.ts';
@@ -32,30 +32,6 @@ export function standIn(kind: Kind, title: string, hint: VaultHint): string {
     ...(ending === undefined ? [] : [`ending ${ending.replace(/[\][\s]/g, '')}`]),
   ].join(' ');
   return `[vault: ${secretsIn(words).length > 0 ? name : words}]`;
-}
-
-/** Text with other words in some places. What pointed into it points at the same things afterwards. */
-export function put<R extends { start: number; end: number }>(
-  text: string,
-  puts: readonly { start: number; end: number; text: string }[],
-  ranges: readonly R[],
-): { text: string; ranges: R[]; places: { start: number; end: number }[] } {
-  const edits: RedactEdit[] = [];
-  const places: { start: number; end: number }[] = [];
-  let out = '';
-  let at = 0;
-  for (const p of [...puts].sort((a, b) => a.start - b.start)) {
-    out += text.slice(at, p.start);
-    places.push({ start: out.length, end: out.length + p.text.length });
-    out += p.text;
-    at = p.end;
-    edits.push({ start: p.start, end: p.end, length: p.text.length });
-  }
-  const moved = ranges.map((r) => ({
-    ...r,
-    ...{ start: moveOffset(r.start, edits, 'start'), end: moveOffset(r.end, edits, 'end') },
-  }));
-  return { text: out + text.slice(at), ranges: moved, places };
 }
 
 /** The stand-ins of an item in a text, in their order. */

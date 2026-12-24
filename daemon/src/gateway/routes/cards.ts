@@ -149,7 +149,8 @@ export function mountCards(p: Parts): void {
     const text = isSettled(card, body.answer) ? null : ownWords(card, body.answer);
     if (text === null) return undefined;
     const blocks: MessageBlock[] = [{ type: 'text', text, inputKind: 'typed' }];
-    return words.take(c, { threadId: card.threadId, op: body.clientOpId, blocks }, how);
+    const asked = card.kind === 'question' ? card.body.prompt : '';
+    return words.take(c, { threadId: card.threadId, op: body.clientOpId, blocks, asked }, how);
   }
 
   mount<RouteInput<CardAnswerRequest>, Answered>('POST /cards/{id}/answer', {

@@ -55,7 +55,15 @@ function unset(text: string, { start, end }: Place): Place {
   return value === '' ? { start, end } : { start: from, end: from + value.length };
 }
 
-const RANK: Readonly<Record<FoundBy, number>> = { owner: 5, form: 4, word: 3, reader: 2, net: 1, pair: 0 };
+const RANK: Readonly<Record<FoundBy, number>> = {
+  owner: 5,
+  form: 4,
+  word: 3,
+  reader: 2,
+  model: 2,
+  net: 1,
+  pair: 0,
+};
 const PLAIN = new Set(['user', 'network', 'expiry', 'routing']);
 const isPlainField = (f: Found): boolean => PLAIN.has(f.field);
 /**
@@ -126,6 +134,10 @@ function isInContext(text: string, s: Place): boolean {
   const around = `${before} ${after}`;
   return SIGN_IN.test(around) && !LASTING.test(around);
 }
+
+/** What code found, with what the reader adds. The reader makes nothing of it smaller (rule 26). */
+export const withReader = (found: readonly Found[], more: readonly Found[]): Found[] =>
+  more.length === 0 ? [...found] : merge([...found, ...more]);
 
 /** What the redactor still finds in the parts that stay once `taken` is out. */
 export function leftIn(text: string, taken: readonly Place[]): Found[] {

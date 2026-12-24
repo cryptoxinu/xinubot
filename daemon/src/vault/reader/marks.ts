@@ -17,13 +17,18 @@ const MOST_LINES = 60;
 const SHORTEST = 2;
 const STANDS_FOR_ANOTHER = /\[(?:vault|removed): [^\][\n]{0,400}\]/g;
 
-const holds = (list: readonly Place[], p: Place): boolean => list.some((x) => x.start < p.end && p.start < x.end);
+const holds = (list: readonly Place[], p: Place): boolean =>
+  list.some((x) => x.start < p.end && p.start < x.end);
 
 /** What a line of the answer names, word for word as it stands in the message. */
 function named(text: string, line: string): string | undefined {
   const whole = line.trim();
   // A sign of a list or a quote is only one when the message does not say it: "- 4471" can be the value itself.
-  const tries = [whole, whole.replace(/^(?:[-*•]|\d{1,2}[.)])\s+/, ''), whole.replace(/^["'`“„]|["'`”]$/g, '')];
+  const tries = [
+    whole,
+    whole.replace(/^(?:[-*•]|\d{1,2}[.)])\s+/, ''),
+    whole.replace(/^["'`“„]|["'`”]$/g, ''),
+  ];
   return tries.find((s) => s.length >= SHORTEST && text.includes(s));
 }
 /** Each place where it stands as a word of its own. */
@@ -51,7 +56,7 @@ const FILLS = wordSet(
   'of it its nummer número numéro numero ist es est',
 );
 /** "The confirmation number is XK4T9Q", "commit a0db6de". */
-function isReference(before: readonly Token[]): boolean {
+export function isReference(before: readonly Token[]): boolean {
   for (const t of before.toReversed()) {
     if (endsClause(t)) return false;
     const word = bare(t.text);
@@ -65,7 +70,9 @@ const EXAMPLE = /^(?:your[-_ ]|<|\$\{?[A-Z_]|x{4}|\*{3})/i;
 
 /** The value belongs to the word for a secret beside it, before it rather than after it, and in its own sentence. */
 function kindOf(text: string, p: Place, list: readonly Token[]): Pick<Found, 'kind' | 'field'> {
-  const from = list.findLastIndex((t) => t.start < p.start && (endsClause(t) || text.slice(t.end, p.start).startsWith('\n')));
+  const from = list.findLastIndex(
+    (t) => t.start < p.start && (endsClause(t) || text.slice(t.end, p.start).startsWith('\n')),
+  );
   const before = list.filter((t, i) => i > from && t.end <= p.start);
   const after = list.filter((t) => t.start >= p.end);
   const end = after.findIndex(endsClause);
@@ -77,10 +84,22 @@ function kindOf(text: string, p: Place, list: readonly Token[]): Pick<Found, 'ki
   const isLogin = NAMES_A_SERVICE.test(text) || list.some((t) => isAddress(t.text));
   return isLogin ? { kind: 'login', field: 'password' } : NOTE;
 }
+/** The places of words that the answering model names, which code has not taken (R-312, step 5). */
+export function quoted(text: string, quote: string, taken: readonly Place[]): Found[] {
+  const list = tokens(text);
+  const closed = [...text.matchAll(STANDS_FOR_ANOTHER)].map((m) => ({
+    start: m.index,
+    end: m.index + m[0].length,
+  }));
+  return placesOf(text, quote)
+    .filter((p) => !holds(closed, p) && !holds(taken, p))
+    .map((p) => ({ ...p, ...kindOf(text, p, list), by: 'model' }));
+}
 const NOTE = { kind: 'note' as Kind, field: 'text' };
 
 /** Between a user name and its password. */
-const JOINED = /^\s*(?:[-–/|:,]|(?:and|then|with|pass|pw|password|und|y|et|e|en)(?!\p{L}))[\s\p{P}]*(?:(?:then|with|pass|pw|password)\s*)?$/u;
+const JOINED =
+  /^\s*(?:[-–/|:,]|(?:and|then|with|pass|pw|password|und|y|et|e|en)(?!\p{L}))[\s\p{P}]*(?:(?:then|with|pass|pw|password)\s*)?$/u;
 
 /**
  * The parts of the message that the answer names and that code has not taken. A line that does not stand in the message
@@ -88,7 +107,10 @@ const JOINED = /^\s*(?:[-–/|:,]|(?:and|then|with|pass|pw|password|und|y|et|e|e
  */
 export function marks(text: string, answer: string, found: readonly Found[]): Found[] {
   const list = tokens(text);
-  const closed = [...text.matchAll(STANDS_FOR_ANOTHER)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+  const closed = [...text.matchAll(STANDS_FOR_ANOTHER)].map((m) => ({
+    start: m.index,
+    end: m.index + m[0].length,
+  }));
   const taken: Place[] = [...found, ...closed];
   const own: Place[] = [];
   const lines = answer.split('\n').slice(0, MOST_LINES);
