@@ -497,3 +497,21 @@ test('budget.day_boundary', async (t) => {
       assert.equal(x.e.budget.report().byDay.at(-2)?.costMicro, 100);
     });
 });
+
+test('budget.quiet: work behind an answer goes on when its run has ended, and counts as unattended', async (t) => {
+  const x = await limited(t, { unattended_day: 300, run: 100 });
+  const w = await atWork(x);
+  const quiet = w.ctx.budget.quiet();
+  const about = { runId: w.run.id, stepId: 'stp_9', attempt: 1, priceVersion: 1 };
+  const held = quiet.reserve({ ...about, amountMicro: 150 });
+  assert.ok(held.ok, 'more than the run may spend');
+  spend(w.ctx, 90);
+  await w.end();
+  assert.equal(heldSum(x), 150, 'the end of the run leaves it alone');
+  quiet.settle(held.id, usage(140));
+  assert.equal(settledSum(x), 230);
+  assert.equal(sum(x, 'SELECT spent_micro AS n FROM runs'), 90);
+  const no = quiet.reserve({ ...about, amountMicro: 200 });
+  assert.deepEqual([no.ok, !no.ok && no.limit], [false, 'unattended_day']);
+  assert.ok(quiet.reserve({ ...about, amountMicro: 160 }).ok);
+});

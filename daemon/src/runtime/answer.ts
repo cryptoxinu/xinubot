@@ -1,23 +1,16 @@
 import type { ErrorBody, ErrorCode } from '@xinu/proto';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
-import { type Budget, LeaseLost, type Refusal, type RunContext } from '../engine/types.ts';
-import { XinuError, errorFields } from '../errors.ts';
+import { type Budget, LeaseLost, type RunContext } from '../engine/types.ts';
+import { errorFields } from '../errors.ts';
 import type { Logger } from '../log.ts';
-import type {
-  AllowedChain,
-  AttemptGate,
-  Bill,
-  ContentBlock,
-  ModelClient,
-  ModelRef,
-  ModelRequest,
-} from '../models/types.ts';
+import type { AllowedChain, ContentBlock, ModelClient, ModelRef, ModelRequest } from '../models/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { systemTokens, toolTokens } from '../prompt/estimate.ts';
 import type { Tx } from '../store/index.ts';
 import type { LabelStore } from '../tools/types.ts';
 import type { Contexts, EndReason, StoredStep } from './context.ts';
 import { type Entry, bare, callsOf, forModel, labelsOf, part, tokensOf } from './history.ts';
+import { BudgetGate } from './budget-gate.ts';
 import { checked, contextPolicy } from './provider-check.ts';
 import type { RuntimeEvent } from './types.ts';
 
@@ -67,55 +60,6 @@ export type Answer =
       nobody?: true;
       estimate: number;
     };
-
-/**
- * Connects the requests of one run to its budget (L04 asks for one object for each run). The last refusal is kept, as an
- * error of the client has no room for it.
- */
-class BudgetGate implements AttemptGate {
-  readonly #budget: Budget;
-  readonly #tickets = new Map<string, { ref: ModelRef; requestBytes: number }>();
-  /** The step that asks now, and why its last request was refused. */
-  step = { runId: '', stepId: '' };
-  refusal: Refusal | null = null;
-
-  constructor(budget: Budget) {
-    this.#budget = budget;
-  }
-
-  ratio(ref: ModelRef): number | null {
-    return this.#budget.ratio(ref.provider, ref.model);
-  }
-  before({ ref, attempt, requestBytes, worstCaseMicro, priceVersion }: Attempt): Promise<string> {
-    const r = this.#budget.reserve({
-      ...{ ...this.step, ...ref, attempt, amountMicro: worstCaseMicro, priceVersion, requestBytes },
-    });
-    if (!r.ok) {
-      this.refusal = r;
-      return Promise.reject(new XinuError('out_of_budget', `the limit "${r.limit}" is reached`));
-    }
-    this.#tickets.set(r.id, { ref, requestBytes });
-    return Promise.resolve(r.id);
-  }
-  // Async, so that what the budget throws reaches the client as a settlement that failed.
-  async after(ticket: string, r: Bill | null): Promise<void> {
-    const t = this.#tickets.get(ticket);
-    this.#tickets.delete(ticket);
-    if (r === null || t === undefined) {
-      this.#budget.settle(ticket, null);
-      return Promise.resolve();
-    }
-    const { input, cachedRead, cacheWrite, output, units } = r.usage;
-    this.#budget.settle(ticket, {
-      ...{ provider: t.ref.provider, model: t.ref.model, requestBytes: t.requestBytes },
-      ...{ input, cachedRead, cacheWrite, output, units: { ...units } },
-      ...{ costMicro: r.costMicro, estimated: r.estimated },
-      ...(r.assumedFreeMicro === undefined ? {} : { assumedFreeMicro: r.assumedFreeMicro }),
-    });
-    return Promise.resolve();
-  }
-}
-type Attempt = Parameters<AttemptGate['before']>[0];
 
 const gates = new WeakMap<Budget, BudgetGate>();
 function gateOf(ctx: RunContext, stepId: string): BudgetGate {

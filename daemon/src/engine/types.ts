@@ -350,6 +350,11 @@ export interface Budget {
    * without it, and it takes back what the engine had to count in full by then.
    */
   settle(id: string, usage: NewUsage | null): void;
+  /**
+   * For work that code does behind an answer, such as keeping what the owner said. It names the run it is about, which may
+   * have ended, counts as unattended money and not under the limit of that run, and never asks the owner to raise one.
+   */
+  quiet(): Pick<Budget, 'reserve' | 'settle' | 'ratio'>;
   /** The highest number of input tokens for each byte of a request seen for this model; null with no history. */
   ratio(provider: string, model: string): number | null;
   /**
