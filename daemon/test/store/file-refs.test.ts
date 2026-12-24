@@ -62,7 +62,7 @@ function asked(s: TempStore, sha256: string): { held: unknown; queries: string[]
 
 test('migration.file_refs: the files of the messages that are there already are found as before', (t) => {
   const shipped = shippedMigrations();
-  const mine = shipped.findIndex((m) => m.name.endsWith('_file_refs.sql'));
+  const mine = shipped.findIndex((m) => m.name.includes('_file_refs'));
   const old = tempStore(t, { migrations: shipped.slice(0, mine) });
   const threads = [old.thread(), old.thread({ space: 'personal' }), old.thread({ archived: true })];
   old.raw((db) => fill(db, threads, 400));

@@ -51,7 +51,7 @@ async function refsAreRight(x: LoopTest): Promise<void> {
     if (typeof v === 'string' && /^[0-9a-f]{64}$/.test(v)) named.set(v, (named.get(v) ?? 0) + 1);
   };
   for (const s of rows(x, 'SELECT prefix_blob AS a, observation_blob AS b FROM sessions'))
-    (add(s['a']), add(s['b']));
+    for (const v of [s['a'], s['b']]) add(v);
   for (const a of rows(x, 'SELECT payload_blob AS a FROM actions')) add(a['a']);
   for (const s of rows(x, 'SELECT result_blob AS a FROM steps')) {
     add(s['a']);
