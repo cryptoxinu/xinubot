@@ -42,6 +42,15 @@ export function gatewayModule(o: { address: Address; release: boolean }): Daemon
   let server: GatewayServer | null = null;
   const h = (): Host => host;
 
+  /** Who watches the listener cannot keep it from opening or closing. */
+  function tellStatus(port: number | null): void {
+    try {
+      host.optional('hostStatus')?.serving(port);
+    } catch (e) {
+      host.log.error('gateway.status', e);
+    }
+  }
+
   async function listen(): Promise<() => Promise<void>> {
     const mutations = new Mutations({
       ...{ store: host.store, clock: host.clock },
@@ -51,19 +60,28 @@ export function gatewayModule(o: { address: Address; release: boolean }): Daemon
     const streams = new Streams({ host, devices, presence: parts.presence });
     serving = { ...parts, mutations, streams };
     server = new GatewayServer({ parts: serving, address: o.address, startedAt });
-    await server.listen();
-    const status = host.optional('hostStatus');
-    status?.serving(server.port);
     const here = server;
-    devices.watchLate();
-    devices.sendHostCalls();
-    return async () => {
-      status?.serving(null);
-      pairing.close();
-      await here.stop();
-      streams.close();
-      closeSync();
+    const stop = async (): Promise<void> => {
+      try {
+        tellStatus(null);
+        pairing.close();
+      } finally {
+        await here.stop().finally(() => {
+          streams.close();
+          closeSync();
+        });
+      }
     };
+    await here.listen();
+    try {
+      tellStatus(here.port);
+      devices.watchLate();
+      devices.sendHostCalls();
+    } catch (e) {
+      await stop();
+      throw e;
+    }
+    return stop;
   }
 
   return {

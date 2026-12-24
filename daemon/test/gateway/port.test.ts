@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -154,4 +155,24 @@ test('listener: one, on 127.0.0.1, and the first accepted request within three s
   );
   daemon.process.kill('SIGTERM');
   assert.equal(await daemon.ended, 0);
+});
+
+test('listener.status: one that throws leaves nothing listening after the stop', async (t) => {
+  for (const throws of [(p: number | null) => p !== null, (p: number | null) => p === null]) {
+    let port = 0;
+    const g = await fakeGateway(t, {
+      wire: (h) =>
+        h.provide('hostStatus', {
+          serving(p) {
+            port = p ?? port;
+            if (throws(p)) throw new Error('the helper is gone');
+          },
+        }),
+    });
+    assert.ok(g.f.lines.some((l) => l.includes('gateway.status')) === throws(1));
+    await g.stop();
+    assert.ok(g.f.lines.some((l) => l.includes('gateway.status')));
+    const [refused] = (await once(connect({ port, host: '127.0.0.1' }), 'error')) as [NodeJS.ErrnoException];
+    assert.equal(refused.code, 'ECONNREFUSED');
+  }
 });
