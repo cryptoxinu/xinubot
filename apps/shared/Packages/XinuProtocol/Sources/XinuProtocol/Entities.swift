@@ -920,14 +920,16 @@ public struct LeaseRecord: Codable, Sendable, Equatable {
   public var resource: String
   public var pinned: Bool
   public var expiresAt: Millis
+  public var place: Int?
 
-  public init(id: LeaseId, kind: Kind, runId: RunId? = nil, resource: String, pinned: Bool, expiresAt: Millis) {
+  public init(id: LeaseId, kind: Kind, runId: RunId? = nil, resource: String, pinned: Bool, expiresAt: Millis, place: Int? = nil) {
     self.id = id
     self.kind = kind
     self.runId = runId
     self.resource = resource
     self.pinned = pinned
     self.expiresAt = expiresAt
+    self.place = place
   }
 
   public enum Kind: OpenEnum {

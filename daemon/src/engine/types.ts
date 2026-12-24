@@ -420,6 +420,10 @@ export interface ResourceLeases {
   touch(id: string): void;
   /** Keeps it until then, whatever becomes of its run. */
   pin(id: string, untilMs: number): void;
+  /** It ends with its run again, and `ttlMs` from now at the latest unless somebody touches it. */
+  unpin(id: string, ttlMs: number): void;
+  /** What the thing is now, and while it waits for room its place in the line (null: it is there). */
+  note(id: string, o: { resource?: string; place?: number | null }): void;
   release(id: string): void;
   onExpire(kind: LeaseKind, fn: (l: Lease) => Promise<void>): void;
 }
