@@ -34,6 +34,9 @@
     public static let longText = String(
       repeating: "The quay is open until late, and the last boat goes at half past nine. ",
       count: 16)
+    /// More parts than a talk shows of one card.
+    public static let manyParts = (1...9).map { "Stop \($0): the boat waits ten minutes." }
+      .joined(separator: "\n\n")
     /// Marks that reverse the reading order, stand nowhere, or look like another letter.
     public static let trickText =
       "Pay \u{202E}000,1\u{202C} to p\u{0430}yments\u{200B} \u{2066}now\u{2069}\u{E0041}"
@@ -254,6 +257,7 @@
         return [
           Self.text("Both fit your dates."), Self.text(long), Self.text(""),
           Self.text(Self.lookAlike), Self.text(word),
+          Self.text(Self.manyParts),
         ]
       case .question:
         return [

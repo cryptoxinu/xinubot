@@ -40,7 +40,8 @@
       _ view: some View, _ width: CGFloat?, _ size: DynamicTypeSize, _ scheme: ColorScheme
     ) -> CGImage? {
       let renderer = ImageRenderer(
-        content: view.frame(width: width).background(Tint.canvas)
+        content: view.frame(width: width).fixedSize(horizontal: false, vertical: true)
+          .background(Tint.canvas)
           .environment(\.avatarsHoldStill, true).environment(\.glassIsSolid, true)
           .environment(\.colorScheme, scheme).environment(\.locale, Locale(identifier: "en_GB"))
           .environment(\.timeZone, .gmt).dynamicTypeSize(size))

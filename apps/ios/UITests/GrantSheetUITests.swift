@@ -10,8 +10,7 @@ final class GrantSheetUITests: DemoCase {
 
   private func signs(_ choice: String) {
     sheet("card.approval")
-    tap("signing.scroll")
-    tap("signing.choice.\(choice)")
+    choose(choice)
     let tainted = see("signing.covers.tainted")
     let disclosure = see("signing.covers.disclosure")
     XCTAssertEqual(tainted.value as? String, "0")
@@ -29,6 +28,8 @@ final class GrantSheetUITests: DemoCase {
   func testForTheTask() { signs("task") }
 
   func testApproveWaitsForTheEnd() {
+    // With these letters the content is longer than the sheet can be.
+    app.launchArguments = Self.largestText
     sheet("card.approval")
     XCTAssertFalse(see("signing.approve").isEnabled)
     approve()
@@ -46,8 +47,7 @@ final class GrantSheetUITests: DemoCase {
 
   func testClosingSignsNothing() {
     sheet("card.approval")
-    tap("signing.close")
-    isGone("signing.sheet")
+    pullDown("signing.sheet")
     stays("decisions", 0)
     XCTAssertEqual(fact("faces"), 0)
   }

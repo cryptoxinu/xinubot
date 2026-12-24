@@ -72,7 +72,7 @@ final class PairingUITests: DemoCase {
   /// After a new face the old key is dead: reading and denying go on, and approving comes back with new keys.
   func testPairingAgainKeepsTheTalksAndApproves() {
     start("talks", trouble: "other-face")
-    see("key.notice")
+    tap("key.notice")
     tap("key.pair_again")
     tap("demo.code")
     tap("pairing.match")
@@ -86,6 +86,7 @@ final class PairingUITests: DemoCase {
   /// What is here belongs to the first Mac. Another one is told apart before it gets a word, and removing comes first.
   func testAnotherMacNeedsAnEmptyPhone() {
     start("talks", trouble: "other-face")
+    tap("key.notice")
     tap("key.pair_again")
     tap("demo.other_code")
     seeText("Unpair first")
