@@ -22,7 +22,7 @@ what one installation is: it stays a product for one owner.
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L70a | 2 | E13, E14, L02, L03, L08 | 1 to 16 | rows marked a | rows marked a | list a |
+| L70a | 2 | E13, E14, L02, L03, L08 | 1 to 16, with 5a | rows marked a | rows marked a | list a |
 | L70b | 2 | L70a, L09b, L34 | 17 to 36 | rows marked b | rows marked b | list b |
 | L70c | 6 | L70b, L33 | 37 and 38, and the snapshot in 35 | rows marked c | rows marked c | list c |
 
@@ -134,10 +134,11 @@ and `meta.carried_at` are `metadata`.
 | 2 | **First start.** At the first start on a record the helper stores `generation` and `volumeUUID` in its Keychain, and reports its install id in its status file. |
 | 3 | **Volume and paths** (R-260, SEC-271). The helper gives the daemon and every child `HOME`, the temporary folder and the cache folder under `dataRoot`. It checks the volume again at every mount and before it reopens a path. Without the separate volume a hosted installation does not start. |
 | 4 | **Listener.** The gateway listens on `record.port`, with TLS under the daemon's own key (CHANGES 82). It opens only while `record.reach` is present and the helper's own reading of the forward has the same digest. A taken port stops the start as today (SEC-010). |
-| 5 | **Level** (R-246). The helper hands the warden's level to the daemon within 5 seconds of a change; a level that cannot be read counts as `red`. At `red` the run engine pauses its runs with the reason `host_busy` and takes no new one; a message of the owner is always accepted and stored. At `amber` nothing unattended starts. The scheduler and the browser ask `level()` when their lanes land (CHANGES 92): no unattended start and no new browser at `amber`; at `red` the browser closes after its leases end or 30 seconds. |
+| 5 | **Level** (R-246). The helper hands the warden's level to the daemon within 5 seconds of a change; a level that cannot be read counts as `red`. At `amber` the installation starts no background work and no heavy job. At `red` it also closes its browser after the current step and starts no longer job. A message of the owner is answered at every level, and the thread shows the fixed sentence of R-246 once for each change to a worse level. Work goes on by itself after the calm period. The run engine asks `level()` before it starts a run that is not an answer to the owner; the scheduler and the browser ask it when their lanes land (CHANGES 88, 92). |
+| 5a | **One heavy job.** Before a heavy job (conversion and parsing, an index run, a backup, a large shell job) the helper opens the host's lock file for reading and takes the system's lock, for slices of at most 2 minutes. A waiter waits at most 10 minutes, then goes on at `green` and postpones otherwise. The file is never written. A missing file means no waiting. No daemon is started in the system's background class; a heavy job of a hosted installation runs with a lower `nice`. |
 | 6 | **Status.** The helper writes `status.json` at each change of state and every 5 minutes, with the fields of section 13 and nothing else. It holds no name, count or text. |
 | 7 | **Hosted profile** (R-250). The daemon asks `offered` before it hands out work of the kinds in `HostedOff` and answers `unsupported`. The helper answers `unsupported` for the same kinds before it reads any permission. Their switches are not shown. |
-| 8 | **`add`.** Under the host's lock, each step undone if a later one fails: install the warden if absent, and stop with "measuring, come back after [time]" until it holds a measurement that admits; refuse a second hosted record; check the start disk's floor with the new limit counted in full; make the standard account with a home of 0700; make the encrypted volume with its size limit; write the record with the next generation; place a copy of the operator's current build in `releases/<generation>/`; register its start at sign-in for that account; print the generation and the steps for the operator. |
+| 8 | **`add`.** Under the host's lock, each step undone if a later one fails: install the warden and the empty lock file for heavy jobs if absent, and stop with "measuring, come back after [time]" until the warden holds a measurement that admits; refuse a second hosted record with "This computer has room for one hosted bot."; check the start disk's floor with the new limit counted in full; make the standard account with a home of 0700; make the encrypted volume with its size limit; write the record with the next generation; place a copy of the operator's current build in `releases/<generation>/`; register its start at sign-in for that account; print the generation and the steps for the operator. |
 | 9 | **`reach`.** Reads the forward from the private-network client as JSON. Exact means: one published port, forwarding plain TCP to `127.0.0.1:<record.port>`, no second forward to that port, nothing public. Then it writes `reach` with a digest and prints the invitation from the status file's two hashes. Otherwise it removes `reach` and prints what differs. |
 | 10 | **`list`** changes nothing. State comes from `warden.json` first: signed in, volume mounted, helper alive. Fields of the status file are added only when the file is younger than 10 minutes. A value that is not on its list, not a well-formed time, version or hash, or longer than 64 characters is printed as `?`. |
 | 11 | **`stop` and `start`.** `stop` writes its line, sets `off`, ends every process of that account by its number, and completes the line. It waits for nothing. `start` runs admission, clears `off`, and says when the account is not signed in. Neither can name the operator's own account. |
@@ -184,7 +185,7 @@ and `meta.carried_at` are `metadata`.
 | a | `registry.own_untouched`, `registry.fail_closed`, `registry.generation_once`, `registry.rebind` | integration, macOS, against a fake of the system calls | Rules 1 and 2 (ST-168) |
 | a | `volume.required`, `paths.on_volume` | integration | Rule 3 |
 | a | `listener.waits_for_reach`, `forward.exact` | integration | Rules 4 and 9 (ST-169; the host part is L71's) |
-| a | `level.gives_way`, `level.unreadable_is_red`, `message.kept_at_red` | integration | Rule 5 (ST-164) |
+| a | `level.gives_way`, `level.unreadable_is_red`, `chat.answers_at_red`, `heavy.one_at_a_time`, `heavy.crashed_holder`, `heavy.waiter_goes_on`, `daemon.not_background_class` | integration; the lock also between two test accounts | Rules 5 and 5a (ST-164) |
 | a | `status.fixed_fields`, `list.hostile_status`, `list.old_status`, `operator.no_role` | unit and integration, Swift | Rules 6, 10 and 11 (ST-165): the command opens no connection to a gateway |
 | a | `hosted.unsupported` | integration, both sides | Rule 7 (ST-172) |
 | a | `lifecycle.add_remove`, `place.other_untouched`, `add.undo`, `add.refuses_second`, `add.waits_for_measurement`, `stop.one_account`, `limits.admission` | integration, macOS, fake system calls | Rules 8 and 11 to 14 |
@@ -222,9 +223,9 @@ Real data is not part of a slice's gate. It needs every line of R-256, checked b
 | SEC-270 | No new table; rule 16 |
 | SEC-271 | Rules 3 and 8 |
 | SEC-272 | Rules 1, 2, 8, 10 and 32 |
-| SEC-273 | Rules 3, 29 and 34; the host rehearsal is L71's |
+| SEC-273 | Rules 3, 29 and 34; rule 5a is its one exception; the host rehearsal is L71's |
 | SEC-274 | Rules 4 and 9; the connection itself is L02's and L09a's (CHANGES 82, 84) |
-| SEC-275 | Rules 5, 8, 12 and 15 |
+| SEC-275 | Rules 5, 5a, 8, 12 and 15 |
 | SEC-276 | Rules 6, 10, 11 and 23 |
 | SEC-277 | Rules 19 to 22 |
 | SEC-278 | Rule 30, with L09b (CHANGES 85) |

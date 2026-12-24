@@ -1051,7 +1051,7 @@ look in; that sentence is in the notice (R-247) and is not the path of this plan
 | The operator reaches of the hosted person | Everything (D84) | Everything: disk image, memory, screen | Everything | Everything | The operator and the hosting company |
 | After a restart | The account is signed in once by the operator; then helper, Keychain and browser work behind the lock. The Keychain we use exists only in a user's session, so no start before sign-in | The guest signs itself in; the account that runs it is signed in once | No helper, Keychain, texts or Mac screen at all | As the owner's own | As a guest or as a Mac |
 | Apple's limits | No limit on accounts that we know of. What the licence says about sharing a desktop and about use as a service is not judged here; no desktop is shared | The licence describes two further copies for named purposes, and the system is reported to enforce a limit for Mac guests. Whether a guest that another person steers is covered is not settled, so guests stay off for a hosted installation. No container machine inside a macOS guest | No fixed limit for Linux guests | None | The provider's terms |
-| Memory, disk and load on the sizing profile | About 2 GB at rest and 6 GB at its peak, 40 GB of disk; figures to be replaced by the measurement | 8 GB and 4 cores at all times, 60 to 80 GB of disk | 2 to 4 GB, 20 GB | None on the host; a machine to buy once | A fee each month |
+| Memory, disk and load on the sizing profile | 1.7 GB at rest and 3.5 GB with every part at its limit, 30 GB of disk, by the measurement of the first host | 8 GB and 4 cores at all times, 60 to 80 GB of disk | 2 to 4 GB, 20 GB | None on the host; a machine to buy once | A fee each month |
 | What must be built | The registry, one command and a small root service (L70) | That, and the image tools of the bot's own computer | A second platform: secrets, signature checks, browser | Nothing | A second platform, or nothing |
 
 **Why the account.** It is enforced by the system, it is light enough for a host that shares its memory with heavy
@@ -1064,11 +1064,13 @@ installation it would hold 8 GB at all times.
 machine (R-243, accepted risks 12 and 30). A flaw in macOS that gives administrator rights ends all separation. The
 operator reads everything (D84).
 
-**How many fit.** One, in the first delivery (R-251). An account reserves no memory, and a figure written in a file
-sets none aside. So a hosted installation is admitted only on a measurement of the host at its busiest, counted for
-the whole account at its peak beside the owner's reserve, and it is the hosted installation that gives way when the
-host is short (R-246, D89). Virtual machines, containers and local models are off for it, which keeps its peak near
-one browser and a few children.
+**How many fit.** Two installations on the first host, the operator's own and one hosted, and no third (R-251). The
+host was measured: a reserve of 8 GB holds both at their limits and one heavy job, under three conditions that are
+now rules of R-246. The browser is small for everybody: pictures at scale 1, three tabs, one open Chrome for each
+installation, closed after two minutes. One heavy job runs on the host at a time. Neither installation runs a
+virtual machine out of the reserve. An account reserves no memory, and a figure written in a file sets none aside,
+so the hosted installation is still admitted only on a measurement, and it is the one that gives way when the host
+is short (D89). One figure is an estimate until spike E13 measures it: what a second signed-in session costs.
 
 **Sources, read 2026-12-23.** Apple's technical note on Mac keychains (the data-protection keychain exists only in a
 user's login session); the Apple developer forum thread on the macOS 27 licence and the limit of two guests, with an

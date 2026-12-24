@@ -835,12 +835,14 @@ default that one lane alone uses is stated in that lane's brief.
 
 | Setting | Default |
 |---|---|
-| Tabs per run; tabs in total, over all profiles, pop-ups included | 3; 8 |
-| Tab idle expiry; browser exit after the last lease | 5 minutes; 10 minutes |
+| Tabs per run; tabs in total, over all profiles, pop-ups included | 3; 3 (R-246) |
+| Tab idle expiry; browser exit | 2 minutes; 2 minutes after its last use, and never while the owner looks at the live view or has taken over (R-062) |
+| Open Chrome at a time; picture scale | 1 for each installation; 1 |
+| Known advertising and tracking hosts | Blocked in the installation's own proxy, from a list in the release; a switch for each site that the owner sets when a page breaks |
 | Pinned challenge tabs; lifetime | 2; up to 24 hours |
 | Live-view control session | 15 minutes, renewable |
 | Accounts per site per space | 1 |
-| Browser memory limit before a watchdog restart | from spike E3; 3 GB until then |
+| Browser memory limit before a watchdog restart | 1.2 GB, for spike E3 to confirm with a signed-in mail page |
 | Search tries; search cache, per space | 2 on each rung and 6 for the question, one of them kept for the browser; 15 minutes for news, 24 hours otherwise |
 | Notice at the first paid search call | 1 a day for each provider |
 | Children at a time; children in total for a root; depth | 2; 6; 1 |
@@ -979,7 +981,8 @@ equal to the recorded one; otherwise that record is `identity_mismatch` and no a
 | `drop/<generation>/level.json` | `xinu-warden` | `{ level: 'green' \| 'amber' \| 'red', at }` |
 | `status/<generation>/status.json` | That installation's helper; the folder belongs to its account and is outside its volume | `{ v, at, state, appVersion, installId, daemonKeyHash, tlsKeyHash, startedAt, carriedAt?, actsWritten, ready?: { version, digest }, retire?: { choice: 'copy' \| 'discard', set? }, restoredFrom? }`. `state` is one of `running`, `starting`, `stopped`, `locked`, `waiting`, `retiring`, `needs_operator`, `fault:<health component>`. Read as untrusted input: only values from these lists, well-formed times, versions and hashes, at most 64 characters each. A file older than 10 minutes is shown as old, never as the present state |
 | `warden.json` | `xinu-warden` | For each generation: signed in or not, volume mounted or not, helper alive or not, memory now and at its peak, stops with their times; for the host: the level and the measurements of the last 30 days as hourly lows of free memory and free disk. No name of a process and no path |
-| `host.json` | `xinu-install` | `{ reserveMB, diskFloorGB }`, the owner's reserve and the floor of the start disk |
+| `host.json` | `xinu-warden`; every account may read it | `{ at, level, shortDays: string[] }`: the host's level and the days of the last week with `red`. Nothing about an installation. The operator's own helper reads it for its Health notice and for nothing else |
+| `heavy.lock` | `xinu-install add`; every account may read it, nobody can write it | Empty, owned by root, mode 0444. A helper opens it for reading and takes the system's lock while its installation runs a heavy job (R-246). It holds no byte and says taken or free |
 | `releases/<generation>/` | `xinu-install` | `<version>/Xinu Host.app`, the link `current`, and `journal.json`: `{ op, from, to, step: 'ready' \| 'stopped' \| 'placed' \| 'healthy' \| 'back', ranBefore: boolean }` |
 | `receipts/<generation>.txt` | `xinu-install remove` | What was removed and when, what was not confirmed, what stays with others. No content of the installation |
 
@@ -998,7 +1001,8 @@ operator's own copy of the app. It talks to no daemon and opens no connection to
 
 **The warden.** `xinu-warden`, started by the system as root from the operator's copy of the app. It opens no socket
 and reads nothing an installation wrote. Every 5 seconds it reads the memory of all processes of each hosted account,
-the system's pressure level, and free memory and free start disk; it writes `level.json` and `warden.json`; by the
+free memory with the file cache, what was written to swap, and the free start disk; it writes `level.json`,
+`warden.json` and `host.json`; by the
 figures of R-246 it stops the processes of a hosted account, ending them 3 seconds after asking, and sets `off` with
 `warden` after the third stop in 24 hours. It never touches a process of another account. If spike E13 finds that a
 standard account cannot read the state of the forward, the warden reads it each hour and at its start and puts its
@@ -1056,19 +1060,21 @@ number. In a hosted installation the helper and the daemon both answer `unsuppor
 pairing: `{ pairing, step: 'paired' \| 'refreshing' \| 'moving' \| 'wiping' \| 'unpaired', to? }`, written before
 each step. Every local store carries the pairing it belongs to and is opened under no other.
 
-**Defaults for a hosted installation.** The figures of R-246 are kept here, each to be replaced by the measurement.
+**Defaults for a hosted installation.** The figures of R-246 are kept here. They come from the measurement of the
+first host; another host is measured before it hosts.
 
 | Default | Value |
 |---|---|
 | Hosted installations on a host | 1 |
-| Size limit of the data volume; floor inside it | 40 GB; 2 GB, except that a question of the owner is accepted while 500 MB are free |
-| Storage quotas inside it | blobs 10 GB, each browser profile 4 GB, logs 1 GB, backup relay 8 GB |
+| Size limit of the data volume; floor inside it | 30 GB; 2 GB, except that a question of the owner is accepted while 500 MB are free |
+| Storage quotas inside it | blobs 8 GB, each browser profile 3 GB, logs 1 GB, backup relay 6 GB |
 | Free start disk under which it is stopped; its home there | 100 GB; at most 1 GB |
-| Hosted account at rest; at its peak | 2 GB; 6 GB |
-| Free memory beside that peak, 5th percentile of the measured period | 4 GB |
+| One installation at rest; with every part at its limit; the host's reserve for both | 1.7 GB; 3.5 GB; 8 GB with one heavy job of 1 GB |
+| Daemon restarted above; browser stopped above | 400 MB; 1.2 GB |
 | A measurement that admits | at most 30 days old, at least 24 hours long |
-| `amber`; `red` | pressure reported, or under 6 GB free for 60 seconds; critical pressure, or under 3 GB free for 30 seconds |
-| Stop of the account; calm before a restart; stops that switch it off | over its peak for 30 seconds or `red` for 120; 10 minutes; 3 in 24 hours |
+| `amber`; `red` | free memory with the file cache under 9 GB for 3 minutes; under 7 GB for 3 minutes, or more than 200 MB written to swap in 10 minutes |
+| Stop of the account; calm period; stops that switch it off | over its working budget for 30 seconds; 10 minutes; 3 in 24 hours |
+| Heavy job: slice with the lock; wait for it | at most 2 minutes; at most 10 minutes |
 | Runs at once | 2 |
 | Nightly hour | 03:00 plus the generation, so that it never starts with the operator's own |
 | Relay: sets kept in full; `late` after | 2; 3 days without a carried copy |

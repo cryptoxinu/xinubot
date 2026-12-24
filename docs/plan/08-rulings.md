@@ -498,11 +498,13 @@ bot returns what it has, with citations and a list of what failed. Nothing promi
 automated access. Cache: per space, 15 minutes for news and 24 hours otherwise; a query from a private context is not
 cached across spaces. In Phase 3 the ladder has the rungs that need no browser.
 
-**R-061. Browser profiles.** One profile folder and one Chrome instance per space, started on demand. The tab limits are
-global across both. One account per site per space at launch.
+**R-061. Browser profiles.** One profile folder per space. One Chrome is open at a time for each installation, started
+on demand; a change of space closes it and opens the other profile. Pictures are taken at scale 1. The tab limits are
+global. One account per site per space at launch. (Amended by R-246: it was one Chrome instance per space.)
 
-**R-062. Browser life cycle.** States: `active`, `grace` (ten minutes after the last lease or pin ends; a pinned tab
-keeps its lease), `stopped`. The memory watchdog stops Chrome at once. Pop-ups and new targets count against both
+**R-062. Browser life cycle.** States: `active`, `grace` (two minutes after its last use, which is the last action in
+a tab or the end of the last lease; a pinned tab keeps its lease, and Chrome is never closed while the owner looks at
+the live view or has taken over), `stopped`. (Amended by R-246: the grace was ten minutes.) The memory watchdog stops Chrome at once. Pop-ups and new targets count against both
 limits; one over the limit is closed. At most two tabs are pinned for a challenge, for up to 24 hours. A live-view
 control session lasts 15 minutes and can be renewed; it is separate from the lease. After a restart, references are
 stale, a pinned challenge is reported as lost (`challenge_lost`, card state `lost`), a page is reopened only by address,
@@ -1392,7 +1394,7 @@ accounts signed in (ST-178), since a path convention does not bind every library
 | Store, `home/`, blobs, logs, workspaces, browser profiles, runtimes, staging, snapshot, temporary files, caches | Own | On the data volume. The helper gives the daemon and every child a home, a temporary folder and a cache folder there, so a program that follows the environment writes there too |
 | Port and published port | Own | The registry. A taken port stops the start; no other port is picked (SEC-010) |
 | Identity on the wire | Own | Each daemon ends TLS itself under a key its apps pinned (R-244) |
-| Named sockets, lock files | Own | Only in `run/` on the data volume |
+| Named sockets, lock files | Own, with one exception | Only in `run/` on the data volume. The exception is the host's lock for heavy jobs (R-246): an empty file of root that no installation can write and that says taken or free, nothing else |
 | Clipboard, crash reports of the account, login items, application group, search index | Own by account | Kept by the system for each account. Our code reads and writes no clipboard and puts no text into a crash report (SEC-117). The volume is never indexed |
 | Vendor programs and their sign-ins | Own | Installed inside the data volume, in the sandbox of R-272, with a settings folder of their own, so a sign-in of another account is never found |
 | Backup relay, destination and recovery key | Own | R-252, R-253 |
@@ -1451,52 +1453,87 @@ The app carries the developer team of whoever published it, and that team sees t
 sessions and the crash reports a tester shares. The notice of R-247 says so. Tests: `app.one_bot`, ST-167.
 
 **R-246. Capacity.** macOS reserves no memory for an account and has no hard limit for one. So capacity is a service
-level that is measured and kept by rules, never a promise of the system.
+level that is measured and kept by rules, never a promise of the system. The first host was measured: it has room
+for two installations, the operator's own and one hosted, and for no third. Another host is measured before it hosts.
 
-1. **Admission.** `add` and `start` admit a hosted installation only when a measurement of this host exists that is
-   younger than the figure below, was taken over the host's busiest work, and shows room for the whole hosted account
-   at its peak beside the owner's reserve. An unknown figure, a measurement that was cut short by pressure, or a
-   missed target of the operator's own installation refuses. `limits` checks again.
-2. **What is counted.** The whole account: helper, daemon, browser, vendor programs and every child, at their peak
-   together, with what the session itself costs.
-3. **The owner's reserve.** Memory and disk for the operator's own installation and the host are taken off first. The
-   operator's own data volume has a guaranteed size; a hosted volume has a size limit and no guarantee.
+1. **The budget.** Each installation on a shared host has one budget for everything of its account: one figure at
+   rest and one with every part at its limit. It keeps to it through the limits of its parts. The host's reserve is
+   twice the working budget and one heavy job.
+2. **Admission.** `add` and `start` admit a hosted installation only when a measurement of this host exists that is
+   younger than the figure below, holds the host's busiest work, and shows the reserve free. An unknown figure, a
+   measurement that was cut short by pressure, or a missed target of the operator's own installation refuses.
+   `limits` checks again. A second hosted installation is refused with the words "This computer has room for one
+   hosted bot."
+3. **What is counted.** The whole account: helper, daemon, browser, vendor programs and every child, at their limits
+   together, with what the signed-in session itself costs. Spike E13 measures that session first. Above the figure
+   below, the whole budget is worked out again before anybody is invited.
 4. **Who watches.** A small root service of the app, `xinu-warden`, with no network and no input from any
    installation, measures each hosted account and the host and publishes one of three levels to the hosted
-   installation: `green`, `amber`, `red`.
-5. **The order in which work gives way.** At `amber` the hosted installation starts no unattended work and no new
-   browser. At `red` it pauses its runs and closes its browser; a message of its owner is still accepted and kept, and
-   answered when the level allows. When `red` lasts, or the account stays over its budget, the warden stops every
-   process of that account. It may start again after a calm period. After repeated stops it stays off until the
-   operator starts it. The operator's own installation is never slowed or stopped for a hosted one; its own rule for
-   a loaded host stays as it is.
-6. **Disk.** A hosted installation writes only to its volume, and the volume's limit stops it before the host is
-   short. Inside the limit it keeps a floor for its journal, its audit log and an orderly stop, and it confirms only
-   what is durably written. The warden also watches the start disk and the hosted account's home there: under the
-   host's floor the hosted installation is stopped first.
-7. **What each person sees.** The hosted person sees in Health that their bot waits because its computer is busy,
-   that it was stopped for that reason, or that it is switched off, each with the time and in fixed words. They never
-   see a figure or a name of anything else on the host. The operator sees in `list` the level, the hosted account's
-   memory now and at its peak, the stops of the last day and whether it is switched off.
+   installation: `green`, `amber`, `red`. The level comes from free memory with the file cache and from the growth
+   of swap, because the system's own pressure sign came too late in the measurement.
+5. **The order in which work gives way.** The hosted installation gives way first, and chat never. At `amber` it
+   starts no background work and no heavy job. At `red` it also closes its browser after the current step and starts
+   no longer job. A message of its owner is answered at every level. A page that waits for the person, or holds a
+   form half filled, is kept until `red`; then the person is told that it was closed. Work goes on by itself after
+   the calm period. The operator's own installation is never slowed or stopped for a hosted one; its own rule for a
+   loaded host stays as it is.
+6. **Over its budget.** When the hosted account stays over its working budget, the warden stops every process of that
+   account. It may start again after the calm period. After repeated stops it stays off until the operator starts it.
+7. **One heavy job on the host at a time.** Conversion and parsing of files, index runs, backups and large shell
+   jobs are heavy. Chat and a browser within its limits are not. An installation runs a heavy job only while it
+   holds the host's one lock: an empty file that root owns and no installation can write, made by `xinu-install`,
+   opened for reading and locked through the system. It says taken or free and nothing else: no name, no content, no
+   reason. A holder lets go after each slice, and a holder that crashes loses it at once. A waiter waits for the time
+   below, then goes on if its level allows and postpones otherwise. So the lock is a courtesy and never a
+   permission: an installation that held it for ever would delay the other's heavy jobs by that wait and stop
+   nothing. It is the one thing of ours that two installations share (R-243). Where no hosted installation was ever
+   added, the file does not exist and nothing waits.
+8. **Priority.** No daemon is ever put into the system's background class: under load that made answers wait for
+   seconds. A heavy job may run with a lower `nice`, and a hosted installation's heavy jobs lower than the
+   operator's own.
+9. **No virtual machine inside the reserve.** While a hosted installation is switched on, neither installation runs
+   a virtual machine or a container machine out of the reserve. They are off for the hosted one (R-250). The
+   operator's own guest starts only when the room measured at that moment holds its whole size beside the reserve;
+   otherwise its view says `host_busy`.
+10. **The browser,** for every installation: pictures at scale 1; at most three tabs; one open Chrome for each
+    installation, whatever the number of spaces, with the profiles still apart; closed two minutes after its last
+    use, but never while its owner looks at the live view or has taken over; known advertising hosts blocked in the
+    installation's own proxy, with a switch for each site when a page breaks. R-061 and R-062 are amended to this.
+11. **Disk.** A hosted installation writes only to its volume, and the volume's limit stops it before the host is
+    short. Inside the limit it keeps a floor for its journal, its audit log and an orderly stop, and it confirms
+    only what is durably written. The warden also watches the start disk and the hosted account's home there: under
+    the host's floor the hosted installation is stopped first.
+12. **What each person sees.** The hosted person sees in the thread and in Health: "The computer is busy. I can
+    answer, but browsing and longer jobs wait." If the account was stopped or is switched off, Health says so with
+    the time, in fixed words. They never see a figure or a name of anything else on the host. The operator sees in
+    `list` the level, the hosted account's memory now and at its peak, the stops of the last day and whether it is
+    switched off. The operator's own Health shows a notice when memory was short, with the days and times and no
+    word about what the other installation did. `red` on three days of one week means that it no longer fits: the
+    notice then says to free memory on the host or to give the person a Mac of their own.
 
-| Figure | Value, to be replaced by the measurement |
+| Figure | Value, from the measurement of the first host |
 |---|---|
-| Hosted installations on a host | 1 |
-| Hosted account at rest; at its peak | 2 GB; 6 GB |
-| Memory that must stay free beside that peak, at the 5th percentile of the measured period | 4 GB |
+| Installations on a host | 2: the operator's own and 1 hosted |
+| One installation at rest; with every part at its limit | 1.7 GB; 3.5 GB |
+| Inside that: the signed-in session; daemon restarted above; helper; browser stopped above; embedding model and one runtime session awake | 1.5 GB; 400 MB; 60 MB; 1.2 GB; 0.3 GB |
+| One heavy job, for the whole host | 1 GB |
+| The host's reserve for both | 8 GB |
+| The signed-in session alone, above which the budget is worked out again | 2.5 GB |
 | Age of a measurement that admits; its length | 30 days; 24 hours that hold the host's busiest work |
-| `amber`: the system reports pressure, or free memory is under | 6 GB for 60 seconds |
-| `red`: the system reports critical pressure, or free memory is under | 3 GB for 30 seconds |
-| Stop of the account: over its peak, or `red`, for | 30 seconds; 120 seconds |
-| Calm period before a restart; stops that switch it off | 10 minutes; 3 in 24 hours |
+| `amber`: free memory with the file cache under | 9 GB for 3 minutes |
+| `red`: the same under, or written to swap | 7 GB for 3 minutes; more than 200 MB in 10 minutes |
+| Calm period before work goes on or an account starts again | 10 minutes |
+| Stop of the hosted account: over its working budget for | 30 seconds |
+| Stops that switch it off | 3 in 24 hours |
+| Days with `red` in one week that mean it no longer fits | 3 |
+| Heavy job: longest slice with the lock; longest wait for it | 2 minutes; 10 minutes |
 | The operator's own first answer under a hosted load, against alone; its lost messages | at most 1.5 times; 0 |
-| Size limit of a hosted volume; floor inside it | 40 GB; 2 GB |
+| Size limit of a hosted volume; floor inside it | 30 GB; 2 GB |
 | Free start disk under which a hosted installation is stopped; its home there | 100 GB; at most 1 GB |
 | Guaranteed size of the operator's own volume | 60 GB |
 | Runs at once in a hosted installation | 2 |
 
-Virtual machines, containers and local models are off for a hosted installation (R-250), so none of them is in these
-figures. Tests: ST-163, ST-164.
+Tests: ST-163, ST-164.
 
 **R-247. What the operator can do and see, and what the person signs.** In normal use the operator sees what
 `xinu-install list` prints: for each hosted installation its number, the name of its system account, its state from a

@@ -445,7 +445,7 @@ that one port. `xinu-install reach` has checked the forward and printed the invi
 1. **The invitation.** The operator sends the invitation as text. The friend opens it in the app, which says "A bot
    that [name] hosts for you".
 2. **The notice, read.** Before any pairing the app shows, in its own words: who runs the computer, what they could
-   do with it, what they see in normal use, who pays for the model, that the bot waits when the computer is busy,
+   do with it, what they see in normal use, who pays for the model, that browsing and longer jobs wait when the computer is busy,
    and that the recovery key stays on the phone. It ends with one sentence: on a Mac of your own none of this would
    apply.
 3. **Pair.** The operator opens "Pair a phone" in the new account. The window says "A hosted bot, number 1". The
@@ -461,8 +461,8 @@ that one port. `xinu-install reach` has checked the forward and printed the invi
    service reports, and the friend confirms. Then a first question and a first answer.
 8. **Later.** The operator runs `list` and sees: running, the app's version, the time the last copy left the host,
    disk used. No name of a bot, a thread or an account. When the operator stops the installation for a restart, the
-   friend's phone says so in one fixed sentence. When the computer is busy, the phone says "Your bot is waiting: the
-   computer it runs on is busy. Your message is kept." A new version comes only after the friend agreed to it on the
+   friend's phone says so in one fixed sentence. When the computer is busy, the bot says "The computer is busy. I can
+   answer, but browsing and longer jobs wait." A new version comes only after the friend agreed to it on the
    phone; the operator then places it, and the owner's own bot is not touched by that.
 9. **Leaving.** The friend taps "Leave this computer": a last copy is made and checked, the app lists what a copy
    leaves out, and the friend signs. The operator runs `remove`. The receipt lists what was removed and what stays

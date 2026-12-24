@@ -128,7 +128,7 @@ Every row is a number. A part passes only when all its rows hold on one commit.
 | 2 | Harness | PR | `content` places of the inventory not seeded; inventory places not swept | 0 and 0 |
 | 3 | Harness | PR | Forms of a mark, of 4, that a planted sink hides from the search | 0 |
 | 4 | a | PR and host | Reads by one installation of a place of the other that succeeded, in both directions (ST-160) | 0 |
-| 5 | a | PR and host | Marks of the other installation in any sink that holds plain text; sealed things the other side's keys open (ST-160) | 0 and 0 |
+| 5 | a | PR and host | Marks of the other installation in any sink that holds plain text; sealed things the other side's keys open; bytes in the host's lock file, and bytes an installation can write to it (ST-160) | 0, 0, 0 and 0 |
 | 6 | a | PR and host | Cases after which the untouched installation's fixed query differs | 0 |
 | 7 | a | PR | Request bytes that reach the other daemon's handlers after the handshake failed; rows it wrote (ST-161) | 0 and 0 |
 | 8 | a | PR and host | Starts of B on a missing, doubled, changed or swapped record; folders made; files of A written (ST-168) | 0, 0 and 0 |
@@ -136,7 +136,7 @@ Every row is a number. A part passes only when all its rows hold on one commit.
 | 10 | a | PR and host | Operations switched off for a hosted installation that answer anything but `unsupported`, through the daemon and straight at the helper (ST-172) | 0; the count tried equals the number of operations |
 | 11 | a | PR | Fields, columns or types for an owner, a tenant or another installation (ST-173) | 0 |
 | 12 | a | host | Errors in A's 100 turns and one backup while B's volume and relay are full; files of A deleted; B stopped and A not stopped under the start disk's floor (ST-163) | 0, 0, yes |
-| 13 | a | host | Seconds until the level reaches B; seconds until B's account is stopped over its peak; B off after the third stop; A's time to first token at the 95th percentile against its figure alone; A's lost accepted messages (ST-164) | at most 10; at most 30; yes; at most 1.5 times; 0 |
+| 13 | a | host | Seconds until a changed level reaches B; background jobs B starts at `amber`; seconds until B's browser is closed at `red`; chat turns B does not answer at `red`; moments with two heavy jobs on the host; seconds until a killed holder's lock is free; seconds until B's account is stopped over its working budget; B off after the third stop; A's time to first token at the 95th percentile against its figure alone; A's lost accepted messages (ST-164) | at most 10; 0; at most 30; 0; 0; at most 1; at most 30; yes; at most 1.5 times; 0 |
 | 14 | a | host, with a second private network | Ports of the host that answer a device holding only the share; changes to the forward not seen within the hour (ST-169) | 1 and 0 |
 | 15 | a | host | Processes started under a wrong account, without their volume or before a sign-in, over the four cold starts (ST-176) | 0 |
 | 16 | a | host | Places of the managed list left after `remove --discard` of an empty B; old records accepted afterwards | 0 and 0 |

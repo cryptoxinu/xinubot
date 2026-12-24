@@ -988,12 +988,14 @@ the host
 - **Its own copy of the app.** Each installation runs from its own folder that root owns and moves to a new build by
   itself: its owner agrees on the phone, the helper makes a backup, and only then does the operator place the build.
   Nothing switches two installations at once, and a bad build takes one down (R-254, D88).
-- **The warden.** One small root service measures the whole hosted account every few seconds and writes a level:
-  `green`, `amber` or `red`. The hosted installation gives way by that level: no unattended work, then paused runs
-  and a closed browser, with every message still accepted. Over its budget the warden stops the whole hosted account,
-  and after the third stop in a day it stays off. The operator's own installation is never slowed or stopped by any
-  of this. A hosted installation is added only after a measurement of the host shows room beside the operator's own
-  reserve (R-246).
+- **The warden and the budget.** The first host was measured: it holds two installations, the operator's own and one
+  hosted, and no third. Each keeps to one budget, which needs a small browser for everybody, one heavy job on the
+  host at a time and no virtual machine out of the reserve. One small root service measures the hosted account and
+  the host every few seconds and writes a level: `green`, `amber` or `red`. The hosted installation gives way by
+  that level: first background work and heavy jobs, then the browser, never chat. Over its budget the warden stops
+  the whole hosted account, and after the third stop in a day it stays off. The operator's own installation is never
+  slowed or stopped by any of this. The one thing of ours that both installations touch is an empty lock file for
+  heavy jobs, which says taken or free and nothing else (R-246).
 - **Reach.** The operator publishes the hosted daemon's port on the private network as a plain TCP forward and shares
   the machine with the person's own network, with a rule for that one port. Each daemon on such a host ends TLS
   itself with a key of its own. The app pins that key from the pairing code or the invitation and checks it in every

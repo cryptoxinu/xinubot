@@ -24,6 +24,8 @@ given and asks only what a second account adds.
 
 - An administrator at the host for about an hour, in one sitting, plus one restart that is shared with E3, E6 and E14
   where their timing allows. The spike records which steps needed the administrator.
+- One test account left signed in for a day with nothing of ours in it, for the first figure of Q6. It needs no
+  one at the host in between.
 - A second test private network that receives the share, and a spare phone and a Mac on it.
 - No real account, no real data, no real model key, no key of the developer account. Every value is invented.
 - Not in this hour: a live push with a key of its own and the review of an external test build. Each has its own
@@ -40,12 +42,13 @@ given and asks only what a second account adds.
 | Q3 | A test daemon ends TLS with its own key behind a plain TCP forward. From a real iPhone and a real Mac: do a request, the stream, an upload and a background transfer each fail in the handshake when the key is not the pinned one, and work when it is, also after a reconnect and a change of network? How many request bytes reach a daemon with the wrong key? | Yes; 0 bytes | The sealed channel inside the connection, as D86 names it, and its cost is measured here |
 | Q4 | Does the private-network client forward exactly one TCP port to one loopback port, and can its state be read as data: by an administrator, and by a standard account? From a device that holds only the share, how many of the host's ports answer? | One port; readable by an administrator | If a standard account cannot read it, the warden reads it and the helper takes the digest from the level file. If more than one port answers, no invitation is printed until the rule is right |
 | Q5 | Can a root service read the footprint of every process of one account every 5 seconds, and what does that cost? Can it end every process of that account, children that fork included, within 30 seconds, and leave every other account's processes alone? | Yes; under 1 percent of one core; 0 others ended | No hosted installation: without the warden the operator's own cannot be kept from harm (R-246) |
-| Q6 | What does the hosted account add to the host's memory: signed in with nothing of ours, with an idle installation, and at its peak with the browser at its tab limit? On a calm and on a busy host. Count every process of the account and the change in compressed memory and swap. | Figures. With them the admission of R-246 holds for one hosted installation | The first hosted installation gets smaller limits, down to chat without a browser; under that, nobody is hosted on this host |
+| Q6 | **Taken first.** What does the signed-in session of the hosted account cost with nothing of ours in it, after one hour and after one day? Then: with an idle installation, and with every part at its limit and the browser at three tabs. On a calm and on a busy host. Count every process of the account and the change in compressed memory and swap. | The session alone at or under 2.5 GB; with it the budget of R-246 holds: 1.7 GB at rest, 3.5 GB at the limits | Above 2.5 GB the whole budget is worked out again before anybody is invited. The first hosted installation then gets smaller limits, down to chat without a browser; under that, nobody is hosted on this host |
 | Q7 | With the hosted account signed in but not at the screen, and the screen locked: do its helper, its Keychain reads, its open volume and its daemon go on? Does a browser start there? | Yes for the first four | No hosted installation. A browser that does not start only switches the browser off for it |
 | Q8 | After a restart with nobody signed in: does anything of either installation run? Which steps, and how many minutes, until the hosted one runs, done from another Mac? | Nothing runs; the steps are written down | The steps are what the notice and the page of R-276 say. More than the operator will do means the notice says how long a restart keeps the bot away |
 | Q9 | As the hosted account: how many files, folders, sockets and temporary files of the other installation open? What does the process list show of it? How many loopback listeners of the host answer at all? | 0 opens; no argument that holds content | A place that opens is closed before L70a. What the process list shows is in the notice (accepted risk 30) |
 | Q10 | With the screen, input and disk permissions given to the app in the operator's account: what does the hosted copy hold without being asked? | Any answer | It settles whether the helper's own refusal is the only barrier (R-250). The refusal is built either way |
 | Q11 | With a size limit on the hosted volume: when it is full, do the start disk and the other installation's volume keep their free space, and does the other installation write on? | Yes | No hosted installation: the fallback without a volume has no limit (R-256) |
+| Q12 | The host's lock for heavy jobs, an empty file of root with mode 0444, between the two accounts: is a second holder refused, can either account write a byte to it, and is it free at once when its holder is killed? What can one account learn from it beyond taken or free? | Refused; no byte; free at once; nothing more | No lock. One heavy job at a time is then kept by each installation alone, and the reserve gains a second heavy job (R-246) |
 
 ## Read first
 
@@ -107,13 +110,14 @@ the time (calm or busy), and what it sets. It holds no account, address, host na
 | `e13.scan` | script | Q4: one port answers |
 | `e13.warden` | script | Q5 |
 | `e13.memory` | script | Q6, with the load stated beside every figure |
+| `e13.lock` | script | Q12, with one process in each account |
 
 ## Gate
 
 | Command | Where | Passes when |
 |---|---|---|
 | `spikes/E13/run.sh` | The host, by hand, with the owner | Every question has its answer with its load, or is recorded as no |
-| Result file | Pull request | Q1, Q5, Q7 and Q11 are yes; Q2 and Q9 are 0, or every place found has its closing named; Q3 is yes, or the sealed channel was measured and works; Q4 shows one port; Q6 gives figures with which R-246 admits one hosted installation. Anything else is a result too: the designer then rules what is off for a hosted installation, or that nobody is hosted on this host, and L70a is not started on a guess |
+| Result file | Pull request | Q6 was taken first and the session is at or under 2.5 GB, or the budget was worked out again and ruled on; Q1, Q5, Q7, Q11 and Q12 are yes; Q2 and Q9 are 0, or every place found has its closing named; Q3 is yes, or the sealed channel was measured and works; Q4 shows one port; Q6's other figures keep the budget of R-246. Anything else is a result too: the designer then rules what is off for a hosted installation, or that nobody is hosted on this host, and L70a is not started on a guess |
 
 ## Security requirements
 
@@ -133,5 +137,6 @@ devices, that Q9 opened nothing, and that the clean-up was proven and not assume
 | Point | Default |
 |---|---|
 | Load script | The scripted trace of L10 on the fake model, with the browser fixture pages |
-| Tab limit for Q6 | Three pages, the limit of the first delivery |
+| Tab limit for Q6 | Three pages at picture scale 1, the limit of R-246 |
+| Priority of the test daemons | Ordinary, never the system's background class; the load script with a lower `nice` |
 | A step that needs more than the hour | Stops there; the questions left are no until a second sitting |
