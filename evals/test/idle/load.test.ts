@@ -80,14 +80,12 @@ test('idle.hour: an hour goes by without a request to a model, a run or a proces
 
 test('idle.writes: an hour at rest with the app open writes no row but the due time of the longer jobs', async (t) => {
   const w = await settled(t);
-  // With it open, the files of the owner are looked at each minute.
-  w.phone.presence('active');
   const changes = async (): Promise<number> => Number((await w.one('SELECT total_changes() AS n'))['n']);
-  const ran = async (): Promise<Map<string, number>> =>
+  const dues = async (): Promise<Map<string, number>> =>
     new Map(
-      (await w.rows('SELECT name, last_run_at FROM system_jobs')).map((r) => [
+      (await w.rows('SELECT name, next_due_at FROM system_jobs')).map((r) => [
         String(r['name']),
-        Number(r['last_run_at']),
+        Number(r['next_due_at']),
       ]),
     );
   const quiet = async (): Promise<void> => {
@@ -99,15 +97,27 @@ test('idle.writes: an hour at rest with the app open writes no row but the due t
       return same;
     });
   };
-  await w.later(MINUTE_MS);
+  // Past the last job of the day, so that each has run once and none of them falls into the hour that is counted.
+  await w.later(Math.max(...(await dues()).values()) - w.clock.now() + MINUTE_MS);
   await quiet();
+  // With the app open, the files of the owner are looked at each minute.
+  w.phone.drop();
+  await w.phone.connect();
+  w.phone.presence('active');
+  // In two steps, as a connection that is silent for 45 seconds is given up.
+  const minutePasses = async (): Promise<void> => {
+    for (let half = 0; half < 2; half++) {
+      await w.later(MINUTE_MS / 2);
+      await quiet();
+    }
+  };
+  await minutePasses();
   const from = await changes();
-  let last = await ran();
+  let last = await dues();
   const due = new Map<string, number>();
   for (let minute = 0; minute < 60; minute++) {
-    await w.later(MINUTE_MS);
-    await quiet();
-    const now = await ran();
+    await minutePasses();
+    const now = await dues();
     for (const [name, at] of now) if (at !== last.get(name)) due.set(name, (due.get(name) ?? 0) + 1);
     last = now;
   }
@@ -115,12 +125,12 @@ test('idle.writes: an hour at rest with the app open writes no row but the due t
   const rows = (await changes()) - from - times;
   sayMetric(t, 'idle.hour_rows', rows);
   assert.equal(rows, 0, `beside the due times of ${JSON.stringify([...due])}`);
-  // The dearest of them runs each ten minutes. One that wrote each minute would be here 60 times.
-  assert.ok(Math.max(...due.values()) <= 6, JSON.stringify([...due]));
+  // The most frequent of them runs each ten minutes. One that wrote each minute would be here 60 times.
+  assert.equal(Math.max(...due.values()), 6, JSON.stringify([...due]));
 
   // It was awake all that time: what somebody changes on the disk is still found within the minute.
   appendFileSync(join(w.root, 'home/bots/primary/SOUL.md'), '\nSomebody else wrote this.\n');
-  await w.later(MINUTE_MS);
+  await minutePasses();
   await w.sees('the owner is asked about it', async () => {
     const found = await w.rows("SELECT 1 FROM proposals WHERE kind = 'home_edit' AND origin = 'untrusted'");
     return found.length === 1;
