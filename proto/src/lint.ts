@@ -42,7 +42,7 @@ function shapeOf(n: Node): string {
 }
 
 const FILE_KEYS = ['$schema', '$id', '$defs', 'x-closed', 'events', 'cards', 'routes', 'methods'];
-const ROUTE = /^(GET|POST|PUT|DELETE|WS) (\/([a-z-]+|\{[A-Za-z]+\}))+$/;
+const ROUTE = /^(GET|POST|PUT|PATCH|DELETE|WS) (\/([a-z-]+|\{[A-Za-z]+\}))+$/;
 
 /** Checks the files against the allowed subset of JSON Schema and the rules of this protocol. */
 export function lintSchema(raw: RawSchema): Problem[] {
@@ -261,7 +261,7 @@ function checkRoute(
 
 const SIGNED_KINDS = [
   ...['approval', 'grant', 'policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder'],
-  ...['resolve', 'release', 'device'],
+  ...['resolve', 'release', 'device', 'house_remove', 'house_no_heat'],
 ] as const;
 
 const COLUMN_TYPES = ['text', 'integer', 'real', 'json', 'flag', 'blob'];
