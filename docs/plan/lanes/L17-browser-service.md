@@ -217,8 +217,9 @@ differ.
 
 | # | Rule |
 |---|---|
-| S1 | **Typed text (R-261, SEC-145).** In a context that is only `untrusted`, text typed into a page counts against the same limits as a composed address: 128 characters on an origin the owner named and 512 for each run, 16 on another given origin. Beyond them L06 raises one card, "Use this site for this task"; a yes makes the site a named one for that run. With both flags typed text stays a disclosure. The service passes the origin and the length; it never decides. |
+| S1 | **Typed text (R-261, SEC-145).** In a context that is only `untrusted`, text typed into a page counts against the same limits as a composed address: 128 characters on an origin the owner named and 512 for each run, 16 on another given origin. Beyond them L06 raises one card, "Use this site for this task"; a yes makes the site a named one for that run. With both flags typed text stays a disclosure. The service passes the origin and the text as `typed: { origin, text }`; it never decides. |
 | S2 | **The installation's own account (R-260).** Chrome and its profiles belong to that account and live on its volume. Whether a visible Chrome renders and can be watched while another account is at the screen is question Q11 of spike E3; until it has an answer the constant `BROWSER_BEHIND_OTHER_SESSION` is `false` and the browser answers `host_locked` in that state. |
+| S3 | **What L06 leaves to this lane (CHANGES 59).** `registerFacts` for each operation: `open` needs `address`, `type` and `select` need `typed`. The target of a typed text holds the same `origin`, since that is what the owner signs. **A link in an account tab acts as the owner:** one that came from an `untrusted` source ("unsubscribe", "accept", "confirm") changes things by being opened. So opening such an address in a tab with `account` is an external effect; opening one that the owner gave is a read. Every redirect hop is checked as L16 checks it. When text holds a reference to a stored item, the tool leaves the reference out of `typed.text`, states the risk `credential_release` and checks that the item exists. |
 
 ## Files
 

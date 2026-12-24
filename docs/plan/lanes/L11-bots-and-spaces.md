@@ -228,6 +228,7 @@ differ.
 | S1 | **Provider entries by space (R-262, SEC-110).** An entry whose `trains` is not a signed `no` may list the class `public` alone; `providerAllowed` answers false for it with `personal` or `work`, whatever the flags of the context. An entry carries `checkedAt`; one older than 12 months is a date in health and stays in use. |
 | S2 | **"This Mac only" (R-266).** The space screen has one switch. On: the policy item `local_only.<space>` is in force without a signature, and `providerAllowed` answers true only for a local model of that space. Off again: a signed policy change. |
 | S3 | **Signed settings (R-265, SEC-293).** A bot's mode and the spaces it has joined are stored with the signed body that widened them. This lane writes the body with the row; L06 checks it at every use. |
+| S4 | **What L06 waits for (CHANGES 59).** The port `botList`, which lists every bot with its state and its spaces: L06 takes a grant only for an active bot of that space, and until this port exists only for the first bot. In the commit that removes a bot, `grants.endBot(t, bot)`: it revokes the bot's grants and puts away every change that waits for it. The bot's signed settings stay in force until this lane ends them there. |
 
 ## Files
 ```

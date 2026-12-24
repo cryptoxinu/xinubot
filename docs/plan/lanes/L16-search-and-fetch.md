@@ -219,6 +219,7 @@ differ.
 |---|---|
 | S1 | **"This Mac only" (R-266, SEC-294).** For a run of a space with `local_only.<space>` in force, `web_search` and a fetch through a page-reading provider answer `policy_blocked` with the sentence that the space is local only, before any request is built. A direct fetch follows rule 26. |
 | S2 | **The facts of rule 25 changed shape.** `AddressFacts` keeps `siteGiven` and carries `composedLength`, `ownerNamed` and `learnedFrom` in place of `queryLength`. L06 reads them; the change is CHANGES 102. |
+| S3 | **What L06 leaves to this lane (CHANGES 59).** `registerFacts` for each operation: `web_fetch` needs `address`; a search states its `sink`. L06 judges the address as it was written, so the dialer checks every address a name resolves to and every redirect hop with `isPrivateHost` and `isControlSite` of `policy/hard-blocks.ts`. `composedLength` counts characters as they would be sent. L06 finds for itself whether the owner named a site and counts for itself; `ownerNamed` and `learnedFrom` are for the log. The query leaves without a card in every context, so the cut of R-268 is the only guard. Its tests hold numbers in every usual form (spaces, dots, dashes, brackets, `+` and `00`) and also words that are none: two years ("2025 2026"), a version, a price. A telephone number has a group of at least three digits, and no group of it is a year. |
 
 ## Files
 

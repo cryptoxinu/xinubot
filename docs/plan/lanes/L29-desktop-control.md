@@ -217,6 +217,7 @@ differ.
 | # | Rule |
 |---|---|
 | S1 | **A click asks only where it can reach someone (R-271, SEC-297).** `computer.act` is one operation for every window, so code cannot know that a click reaches nobody. A click that is no commit follows the mode in a run the owner started without `untrusted`. In an `untrusted` context, and in an app on the list `shares_or_sends` (mail, messages, browsers, file sharing, calendars, notes and any app with a share or send control found in its window), it asks, or the run is offered the bot's own computer. Commits stay a floor as before. |
+| S2 | **What L06 waits for (CHANGES 59).** The fact `canShare`, stated for every call of `computer`: only an exact `false` lets a click go by the mode, and a missing one asks. `registerFacts` for both operations. |
 
 ## Files
 - `apps/mac/` package `Desktop`: `DesktopService`, the engine wrapper, the added classes of L08's `BlockedApps`,

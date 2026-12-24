@@ -240,6 +240,7 @@ differ.
 | S1 | **Embeddings and summaries follow the space (R-262).** An embedding, a digest and a session summary of a personal or work space go only to a provider signed `no` for that space, or to a local model, or are not made. |
 | S2 | **Every derivative is in the purge inventory (R-267).** A new kind of derived text (a description of a picture, a summary, a preview, a display of a sent reply) is registered with its source when it is made, so that a purge by source finds it. The purge card names what was removed here and what a purge cannot reach, from `04-security.md`, section 8. No text says "deleted everywhere". |
 | S3 | **Proposals nobody wanted lapse after 30 days** and the detail of recall runs after 30 days (R-274). |
+| S4 | **Two derivatives of L06 (CHANGES 59).** An approval card names in `earlier[].to` where another action went. A purge of that action also blanks this field on every card that names it. The two files in `home/rules/` hold the subjects of the grants: a purged grant leaves them at the next writing, and their notes in `meta` (`rules_file:*`) with it. |
 
 ## Files
 `daemon/src/memory/**`, `daemon/src/ports.ts`, `daemon/src/tools/{memory,session-search}/`,

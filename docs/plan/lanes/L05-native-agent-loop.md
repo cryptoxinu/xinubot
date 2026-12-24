@@ -245,6 +245,18 @@ daemon/test/scripts/{ten-turns,day-chat}.json
 | SEC-100, SEC-113; SEC-110, SEC-112; SEC-090 | Rule 22, with L01's library; rules 7 and 12, with ST-82; rule 20 and the request layout, with ST-83 |
 | SEC-117; SEC-121 | Rule 34; every model request and tool call is an L03 step, so its limits count it |
 
+## Asked by L06 (CHANGES 59)
+1. **Three paths must carry labels, and L06 cannot see when one does not.** It reads the labels of a run's thread and of
+   every run above it, and trusts what stands there. A compaction, a child's result handed to its parent, and a recalled
+   memory each add the labels of what they were made from in the transaction that stores them. `labels.table` proves
+   each with a text of `security/corpus/`, through to the answer of L06.
+2. **`private` without a source** counts as foreign to every destination, so a reply then asks. A tool that sets
+   `private` names the source in `privateSources`.
+3. **`registerFacts`** for every operation of every tool, in the lane that owns the tool. One that nobody described is
+   blocked. `registry.list` compares the tools with `listFacts()`.
+4. **One step, one id.** `stepId` is the same at `evaluate`, `propose` and the dispatch, or a counted address counts twice.
+5. The dispatch may answer with `StricterAnswer` or `RefusedNow`. Their `trace` goes to L03, not to the model.
+
 ## Audit notes
 1. Find a path to `Tool.run` around the executor, above all through `tool_call`, the flush turn and a resumed approval.
 2. Change one thing at a time (bot file, tool order, time zone, locale, restart) and compare prefix digests.
