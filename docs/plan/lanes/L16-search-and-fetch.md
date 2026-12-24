@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Phase | 3 |
+| Phase | 2 (R-387; it was 3) |
 | Size | M |
 | Needs | L07 |
-| Unblocks | L17, L19a, L28a, L31; L32 also uses the proxy |
+| Unblocks | L17, L19a, L28a, L31, L89d; L32 also uses the proxy |
 | Branch | `lane/L16-search-and-fetch` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -103,7 +103,8 @@ interface CircuitBreaker {
 | Module | `web`, not core. Provides `Ladder`, `AddressRecord`, `EgressProxy`, `GuardedDialer`, `CircuitBreaker` and `fetchPage(space, url, 'owner'): Promise<FetchItem>`, the function behind `web_fetch.fetch` for one address the owner gave outside a run, with every guard of this lane (L38b uses it); requires the ports of L04, L06, L07 and L11 under "Read first". While it is off nothing leaves through the proxy. |
 | Tables | No new columns. `cache.key` is SHA-256 of canonical JSON. Search: `{v, kind, space, operation, query, options}` with white space in the query collapsed. Fetch: `{v, kind, space, url}` without the fragment. `cache.ttl` is in milliseconds. `breakers.provider` is `search:<name>` or `reader:<name>`; `state` is `closed`, `open` or `half_open`; `reason` is an outcome of `report`. Counts go into `usage.units` as `search_call` and `x_post`. |
 | Egress log | `logs/egress.jsonl` (marked `content`), mode 0600, one line per connection attempt: `at`, `client`, `credentialId`, `runId?`, `host`, `port`, `address?`, `decision` (`allow`, `refuse`), `reason?`, `bytesIn`, `bytesOut`, `ms`. The query as sent goes only into the body of its `audit_log` row, which a purge covers. |
-| Test support | `startFixtureWeb()` in `daemon/test/support/fixture-web.ts` returns `{ url(host, path), hits(path), set(path, behaviour), close() }`. It serves many host names over HTTPS, with a certificate authority made per run. `FakeSearch` returns results, none, 402, 429 with or without `Retry-After`, 500 or a stall, billed per call or item. |
+| The robots reader | `robots(origin, path): Promise<'allowed' | 'disallowed' | 'none' | 'unreachable'>` (R-379, R-388): code only, through the proxy and the guard, the site's `robots.txt` read for every agent (`*`), the longest matching rule wins, kept 24 hours for an origin. `none` is a site without the file; a refusal, a redirect to another site and a file over 500 KB are `unreachable`. No model reads the file and nothing of it reaches a prompt. Used by L89d; this lane's own fetches are not changed by it |
+| Test support | `startFixtureWeb()` in `daemon/test/support/fixture-web.ts` returns `{ url(host, path), hits(path), set(path, behaviour), close() }`. It serves many host names over HTTPS, with a certificate authority made per run. `FakeSearch` returns results, none, 402, 429 with or without `Retry-After`, 500 or a stall, billed per call or item. **Pages that change** (R-388): the behaviour set for a path may be a function of how often the path was asked, `(n) => behaviour`, so that a page can move its fields, refuse, sign out and show another price on a later call; L89's kit of travel sites is built on that and adds nothing to this file. |
 
 ## Behaviour
 

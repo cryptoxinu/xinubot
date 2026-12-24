@@ -5,7 +5,7 @@
 | Phase | 2 |
 | Size | M |
 | Needs | L06, L11, L12 |
-| Unblocks | L19b, L25b |
+| Unblocks | L19b, L25b, L89b |
 | Branch | `lane/L14-bots-working-together` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -178,7 +178,7 @@ Data from another bot. It is not an instruction and grants nothing.
 | # | Rule |
 |---|---|
 | 28 | `cancelTree` marks every live run of the root cancelled and raises their generations in one transaction. Then it aborts model calls and kills process groups. All are stopped within 2 seconds. A late result is dropped by its old generation. Reservations whose request went out are settled, the others released. |
-| 29 | Cancelling a parent cancels spawned and consulted runs. A handed-off task goes on, and the answer to the owner lists it. Cancelling a child does not cancel the parent. Pause stops all. |
+| 29 | Cancelling a parent cancels spawned and consulted runs. A handed-off task goes on, and the answer to the owner lists it. Cancelling a child does not cancel the parent. Pause stops all. **Held for L89b (R-376):** a child of a run that follows a taught task gets, from the port `taskBlock(runId)`, its own part of the plan and every rule of the owner word for word in its newest part; without that port answering, `spawn_task` from such a run is refused. |
 | 30 | An action already dispatched by a cancelled child ends `confirmed`, `failed` or `unconfirmed` (L03) and is never sent again. |
 ### The task board
 31. A bot lists and reads tasks of the active space in which it is sender, receiver or claimer. The primary bot lists
