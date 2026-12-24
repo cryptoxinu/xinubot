@@ -85,6 +85,17 @@ export const sendsItself = (): Outcome => ({
   isError: false,
 });
 
+/**
+ * The tool made it and the process ended before the wait for its card was noted. The card still stands and sends it, so
+ * whoever hears "it was not done" would make it a second time.
+ */
+export const onItsCard = (): Outcome => ({
+  ...said(
+    'this has not gone out yet. It stands on a card of the owner and goes out from there; do not make this call again',
+  ),
+  isError: false,
+});
+
 export function fieldsOf(args: unknown): { op: string; rest: Json } {
   if (typeof args !== 'object' || args === null || Array.isArray(args)) return { op: '', rest: args as Json };
   const { op, ...rest } = args as Record<string, Json>;

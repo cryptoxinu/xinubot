@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { EffectNotApplied } from '../../src/engine/module.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
+import { resultsFor } from '../../src/runtime/results.ts';
+import type { StoredStep } from '../../src/runtime/context.ts';
 import type { Tool, ToolResult } from '../../src/tools/types.ts';
 import { atWork, rest, until } from '../support/engine-start.ts';
 import { decision } from '../support/fake-gate.ts';
@@ -298,8 +300,16 @@ test('executor.outcome: what the owner allowed on a card is sent by the engine, 
   account = x.account;
   const w = await atWork(x);
   assert.equal((await x.call(w.ctx, 'fixture', { op: 'card_send' })).wait?.needs, 'approval');
-  const id = x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id']));
-  x.approve(id);
+  const row = x.store.readTx((r) => r.prepare('SELECT id, step_id FROM actions').get()) ?? {};
+  // As after a crash between the card and the note that the call waits for it: the step holds nothing.
+  const step = { id: String(row['step_id']), stored: null };
+  const tail = { runId: w.run.id, stopped: false, step: {} as StoredStep, tools: [step] };
+  const call = { id: 'call_1', name: 'fixture', args: { op: 'card_send' } };
+  const heard = (): string => JSON.stringify(resultsFor(x.store, { calls: [call], tail, resumed: [] }));
+  assert.match(heard(), /not gone out yet.*do not make this call again/, 'proposed');
+  x.approve(String(row['id']));
+  assert.match(heard(), /not gone out yet.*do not make this call again/, 'approved');
+  assert.doesNotMatch(heard(), /was not done|is_?error":true/i);
   const [mine] = await x.executor.resume(w.ctx);
   assert.deepEqual([states(x), card.ran.length], [['approved'], 0]);
   assert.deepEqual([mine?.result.isError, mine?.result.code], [false, undefined]);
