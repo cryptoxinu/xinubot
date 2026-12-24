@@ -119,6 +119,19 @@ import XinuProtocol
     #expect(try await store.firstSeq(of: thread) == 1)
   }
 
+  /// Stop means the run at work, also when a newer one waits behind it.
+  @Test(arguments: [RunState.running, .needsOwner])
+  func theRunAtWorkComesBeforeTheOneThatWaits(state: RunState) async throws {
+    func run(_ seq: Int, _ id: RunId, _ state: RunState) -> EventFrame {
+      event(seq, .runState(RunStateChanged(runId: id, state: state)))
+    }
+    try await store.replace(with: snapshot(seq: 1))
+    try await store.apply([run(2, "run_1", state), run(3, "run_2", .queued)])
+    #expect(try await store.thread(thread).run?.id == "run_1")
+    try await store.apply([run(4, "run_1", .succeeded)])
+    #expect(try await store.thread(thread).run?.id == "run_2")
+  }
+
   /// A type that this version does not know can still say something about a message, live and from history.
   @Test func anEventOfAskedTypeComesWithTheThread() async throws {
     func kept(_ seq: Int) -> EventFrame {

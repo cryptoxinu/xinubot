@@ -271,12 +271,13 @@ private func summary(_ thread: ThreadRecord, _ db: Database) throws -> ThreadSum
     unread: (newest ?? 0) > (mark ?? 0), waiting: waiting ?? 0)
 }
 
+/// The run at work, else the one that waits, else the last one. Stop means this one.
 private func run(_ thread: ThreadId, _ db: Database) throws -> RunStatus? {
   try Row.fetchOne(
     db,
     sql: """
       SELECT * FROM runs WHERE thread_id = ?
-      ORDER BY state IN ('running', 'needs_owner', 'queued') DESC, seq DESC LIMIT 1
+      ORDER BY state IN ('running', 'needs_owner') DESC, state = 'queued' DESC, seq DESC LIMIT 1
       """, arguments: [thread]
   ).map(RunStatus.init)
 }
