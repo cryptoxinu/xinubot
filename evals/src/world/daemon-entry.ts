@@ -6,6 +6,7 @@
 import '../../../daemon/test/support/no-network.ts';
 import { dataDir } from '../../../daemon/src/store/datadir.ts';
 import { runProgram } from '../../../daemon/src/program.ts';
+import { idMaker } from '../../../daemon/src/ids.ts';
 import type { DaemonModule, Host, ModuleEntry } from '../../../daemon/src/host.ts';
 import { MovableClock } from './clock.ts';
 import { fixtureModule, serviceOn } from './fixture-tools.ts';
@@ -28,8 +29,10 @@ export type Asked =
   | { n: number; move: number }
   /** From now on `XINU_FAULT` and `XINU_FAULT_FAIL` say this, so that pairing is over before a point can be met. */
   | { n: number; arm: { fault?: string; fails?: string } }
+  /** Starts a run that no message of the owner began, as an automation does. Nothing that ships can do this. */
+  | { n: number; unattended: { threadId: string; text: string } }
   | { n: number; sql: string; params: (string | number)[] };
-export type Told = { ready: true } | { n: number; rows?: Row[]; error?: string };
+export type Told = { ready: true } | { n: number; rows?: Row[]; made?: string; error?: string };
 
 const o = JSON.parse(process.argv[2] ?? '') as WorldOptions;
 const clock = new MovableClock(o.ahead);
@@ -45,6 +48,24 @@ const entries = (shipped: ModuleEntry[]): ModuleEntry[] => [
   { module: { ...fixtures, wire } },
 ];
 
+/** As the scheduler of L19a will: a run of its own, whose words are nobody's. */
+function startUnattended(h: Host, o: { threadId: string; text: string }): string {
+  const runId = idMaker(clock)('run');
+  h.store.tx((t) => {
+    t.prepare(
+      `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
+         spent_micro, generation, created_at)
+       SELECT ?1, ?1, id, bot, space, 'automation', 'ask', 0, 'queued', '', 'native', 0, 0, 0, ?2 FROM threads WHERE id = ?3`,
+    ).run([runId, clock.now(), o.threadId]);
+    t.append({ type: 'run.state', threadId: o.threadId, payload: { runId, state: 'queued' } });
+    t.putMessage({
+      ...{ role: 'system', source: 'automation', origin: 'system', threadId: o.threadId, runId },
+      blocks: [{ type: 'text', text: o.text }],
+    });
+  });
+  h.port('engine').notify(o.threadId);
+  return runId;
+}
 const answer = (m: Asked): Told => {
   if ('move' in m) {
     clock.move(m.move);
@@ -56,6 +77,7 @@ const answer = (m: Asked): Told => {
     return { n: m.n };
   }
   if (host === null) return { n: m.n, error: 'the daemon has no store yet' };
+  if ('unattended' in m) return { n: m.n, made: startUnattended(host, m.unattended) };
   const rows = host.store.readTx((r) => r.prepare(m.sql).all(m.params)) as Row[];
   return { n: m.n, rows };
 };

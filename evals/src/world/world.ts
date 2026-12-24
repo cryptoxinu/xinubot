@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createInterface } from 'node:readline';
 import type { Duplex, Readable } from 'node:stream';
 import type { TestContext } from 'node:test';
-import type { ApprovalBody, JsonObject } from '../../../proto/gen/ts/index.ts';
+import type { ApprovalBody, Json, JsonObject } from '../../../proto/gen/ts/index.ts';
 import { canonicalJson } from '../../../proto/src/signing.ts';
 import { createLogger } from '../../../daemon/src/log.ts';
 import { PatternRedactor } from '../../../daemon/src/redact/pattern-redactor.ts';
@@ -49,6 +49,8 @@ export interface StartOptions {
   /** Leads a group of its own, as Xinu Host starts it, so that Stop finds what belongs to it. */
   leads?: true;
 }
+
+type Distributed<T> = T extends unknown ? Omit<T, 'n'> : never;
 
 /** One start of the daemon. */
 export class DaemonRun {
@@ -101,16 +103,11 @@ export class DaemonRun {
   }
 
   /** Null: the daemon was gone before it answered. */
-  async #ask(
-    what:
-      | { move: number }
-      | { arm: { fault?: string; fails?: string } }
-      | { sql: string; params: (string | number)[] },
-  ) {
+  async #ask(what: Distributed<Asked>) {
     const n = ++this.#n;
     const { promise, resolve } = Promise.withResolvers<Extract<Told, { n: number }>>();
     this.#waiting.set(n, resolve);
-    this.child.send({ ...what, n } satisfies Asked, () => undefined);
+    this.child.send({ ...what, n }, () => undefined);
     const told = await Promise.race([promise, this.ended.then(() => null)]);
     if (told?.error !== undefined) throw new Error(told.error);
     return told;
@@ -118,6 +115,11 @@ export class DaemonRun {
   /** Resolves when the clock of the daemon has moved, or the daemon is gone. */
   async move(ms: number): Promise<void> {
     await this.#ask({ move: ms });
+  }
+  async unattended(threadId: string, text: string): Promise<string> {
+    const made = (await this.#ask({ unattended: { threadId, text } }))?.made;
+    if (made === undefined) throw new Error('no run was started');
+    return made;
   }
   /** It kills itself at this point, `<point>:<count>`, counted from now; or a part of a dispatch cannot be written. */
   async arm(o: { fault?: string; fails?: string }): Promise<void> {
@@ -151,6 +153,7 @@ export class World {
   readonly server: WireServer;
   readonly outside: Outside;
   readonly mail: string;
+  readonly clients: ScriptedClients;
   phone!: ScriptedDevice;
   mac!: ScriptedDevice;
   daemon!: DaemonRun;
@@ -171,6 +174,7 @@ export class World {
   }) {
     this.#t = o.t;
     this.#main = o.main;
+    this.clients = new ScriptedClients(o.t, { port: o.port, clock: o.clock });
     this.root = o.root;
     this.port = o.port;
     this.clock = o.clock;
@@ -178,6 +182,17 @@ export class World {
     this.server = o.server;
     this.outside = o.outside;
     this.mail = o.mail;
+  }
+
+  /** One more device, which the owner confirms on the phone. */
+  async enrol(kind: 'mac' | 'cli', approve: boolean): Promise<ScriptedDevice> {
+    const d = this.clients.device(kind);
+    await this.phone.enrol(d.offer(approve ? { approve } : {}));
+    d.daemonPub = this.phone.daemonPub;
+    await d.wait();
+    // Its first request makes its approval key active.
+    await d.call('GET', '/inbox');
+    return d;
   }
 
   /** Every line that any of its daemons logged. */
@@ -227,8 +242,9 @@ export class World {
 
   /** So much time passes for everybody at once. */
   async later(ms: number): Promise<void> {
-    if (this.daemon.lives) await this.daemon.move(ms);
+    // Ours first, so that what the daemon does at the new time is seen at the new time.
     this.clock.move(ms);
+    if (this.daemon.lives) await this.daemon.move(ms);
   }
 
   /** What the database holds: from the daemon while it lives, and from the file when it is dead. */
@@ -271,6 +287,10 @@ export class World {
   /** Sends a message in a new thread and gives its run. */
   async ask(text: string): Promise<string> {
     return (await this.phone.send(await this.thread(), text))['runId'] as string;
+  }
+  /** The same without anybody there: a run of an automation. */
+  async unattended(text: string): Promise<string> {
+    return this.daemon.unattended(await this.thread(), text);
   }
   run(id: string): Promise<Row> {
     return this.one('SELECT * FROM runs WHERE id = ?', id);
@@ -323,6 +343,23 @@ export class World {
   async onDraft(by: ScriptedDevice, actionId: string, action: string, more: JsonObject = {}) {
     const card = String((await this.cardOf(actionId))['id']);
     return by.answer(card, { action, actionId, ...more });
+  }
+  /** A change of the rules that the owner signs. */
+  async rule(key: string, value: Json, by: ScriptedDevice = this.phone): Promise<void> {
+    const items = [{ kind: 'thing_setting', key, value }];
+    const a = await by.change('POST', '/policy/pending', { items });
+    const { pendingId, diffDigest, policyVersion } = a as {
+      pendingId: string;
+      diffDigest: string;
+      policyVersion: number;
+    };
+    const authority = by.own({
+      kind: 'policy',
+      pendingId,
+      diffDigest,
+      policyVersion,
+    }) as unknown as JsonObject;
+    await by.change('POST', '/policy/confirm', { authority });
   }
   pause(by: ScriptedDevice = this.phone): Promise<JsonObject> {
     return by.change('POST', '/pause');
@@ -404,17 +441,10 @@ export async function newWorld(t: TestContext, o: Setup = {}): Promise<World> {
   const port = await freePort();
   const w = new World({ t, main, root, port, clock, provider, server, outside, mail: o.mail ?? '' });
   await w.start(o.start);
-  const clients = new ScriptedClients(t, { port, clock });
   const qr = (await w.daemon.helper.call('daemon.pairing_begin', {})).qr;
-  w.phone = await clients.device('phone').pair(qr);
+  w.phone = await w.clients.device('phone').pair(qr);
   if (o.mac === false) return w;
-  w.mac = clients.device('mac');
-  const offer = w.mac.offer({ approve: true });
-  await w.phone.enrol(offer);
-  w.mac.daemonPub = w.phone.daemonPub;
-  await w.mac.wait();
-  // Its first request makes its approval key active.
-  await w.mac.call('GET', '/inbox');
+  w.mac = await w.enrol('mac', true);
   return w;
 }
 
