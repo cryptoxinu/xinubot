@@ -30,7 +30,7 @@ const SHOWN = [
 
 /**
  * What gives a device a file: its own upload of the last day, or a place that shows the file in a thread it sees. That
- * the host holds the same bytes for somebody else is never told: they are answered like bytes nobody has (rule 34).
+ * the host holds the same bytes for somebody else is never told: they are answered like bytes nobody has (rule 37).
  */
 export class Files {
   readonly #store: Store;
