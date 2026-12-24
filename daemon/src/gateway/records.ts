@@ -1,4 +1,4 @@
-import type { Json, Labels, MessageRecord, ProposalRecord, ThreadRecord } from '@xinu/proto';
+import type { Json, Labels, MessageRecord, ProposalRecord, SnapshotRun, ThreadRecord } from '@xinu/proto';
 import type { Row, SqlDriver } from '../store/index.ts';
 import { chipsIn } from '../vault/chip.ts';
 
@@ -32,6 +32,15 @@ export function messageRecord(rows: Pick<SqlDriver, 'prepare'>, r: Row): Message
     ...(chips.length === 0 ? {} : { chips }),
   };
 }
+
+export const snapshotRun = (r: Row): SnapshotRun => ({
+  ...{ threadId: String(r['thread_id']), startedAt: Number(r['created_at']) },
+  run: {
+    ...{ runId: String(r['id']), state: r['state'] as SnapshotRun['run']['state'] },
+    ...maybe('reason', r['state_reason']),
+    ...maybe('needs', r['needs']),
+  },
+});
 
 export const proposalRecord = (r: Row): ProposalRecord => ({
   ...{ id: String(r['id']), kind: r['kind'] as ProposalRecord['kind'], target: String(r['target']) },

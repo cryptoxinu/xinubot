@@ -55,7 +55,7 @@ Trial data only. No real account is connected.
 | L06 | Policy engine | done | | | | | | | | |
 | L07 | Core tools | done | | | | | | | | |
 | L08 | Mac app shell | done | | | | | | | | |
-| L09a | Phone app, first version: chat and approvals | in_audit | | | | | | | | |
+| L09a | Phone app, first version: chat and approvals | done | | | | | | | | |
 | E22 | The connection without a VPN | done | | | | | | n/a | | Built and measured (`lanes/E22-connection-without-vpn.md`). What a real phone and the host must still show is in E7 and L88a's gate |
 | L88a | The link | todo | | | | | | | | After L02, L08 and L09a, before L09b. The library is seven days old on 2026-12-28 |
 | L88b | Our relay and the switch | todo | | | | | | | | After L88a. The relay's folder exists; the owner puts it on Railway at this gate (row 90) |

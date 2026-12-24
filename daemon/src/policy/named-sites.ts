@@ -49,7 +49,7 @@ export const sitesIn = (b: MessageBlock): Set<string> =>
   new Set(ownWords(b).flatMap((word) => siteOf(word) ?? []));
 
 /** What stands between two words. */
-export const BETWEEN = /[\s<>()[\]{}"“”„«»'’`,;|*]+/u;
+const BETWEEN = /[\s<>()[\]{}"“”„«»'’`,;|*]+/u;
 
 /** The words that are the owner's own. */
 export function ownWords(b: MessageBlock): string[] {
@@ -61,8 +61,13 @@ export function ownWords(b: MessageBlock): string[] {
     ...(b.inputKind === 'pasted' ? [b.text] : []),
     ...ranges.filter((r) => r.kind === 'pasted').map((r) => b.text.slice(r.start, r.end)),
   ].flatMap(copied);
-  if (b.inputKind !== 'typed' && b.inputKind !== 'spoken') return pasted;
-  // What is left between the ranges, in one pass however many there are.
+  return pasted.concat(ownParts(b).join(' ').split(BETWEEN));
+}
+
+/** What the owner typed or said, between the ranges that came from elsewhere, in one pass however many there are. */
+export function ownParts(b: MessageBlock): string[] {
+  if (b.type !== 'text' || (b.inputKind !== 'typed' && b.inputKind !== 'spoken')) return [];
+  const ranges = b.ranges ?? [];
   const own: string[] = [];
   let at = 0;
   for (const { start, end } of ranges.toSorted((a, z) => a.start - z.start)) {
@@ -70,7 +75,7 @@ export function ownWords(b: MessageBlock): string[] {
     at = Math.max(at, end);
   }
   own.push(b.text.slice(at));
-  return pasted.concat(own.join(' ').split(BETWEEN));
+  return own;
 }
 
 /** Endings that make a bare name a site, beside those of countries, which have two letters. */

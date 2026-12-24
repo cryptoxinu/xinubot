@@ -165,6 +165,19 @@ public struct SnapshotQuery: Codable, Sendable, Equatable {
   }
 }
 
+/// A run that has not ended, as run.state tells it.
+public struct SnapshotRun: Codable, Sendable, Equatable {
+  public var threadId: ThreadId
+  public var startedAt: Millis
+  public var run: RunStateChanged
+
+  public init(threadId: ThreadId, startedAt: Millis, run: RunStateChanged) {
+    self.threadId = threadId
+    self.startedAt = startedAt
+    self.run = run
+  }
+}
+
 public struct Snapshot: Codable, Sendable, Equatable {
   public var epoch: Int
   public var seq: Int
@@ -177,10 +190,11 @@ public struct Snapshot: Codable, Sendable, Equatable {
   public var bots: [BotRecord]
   public var inbox: InboxChanged
   public var cards: [CardRecord]
+  public var runs: [SnapshotRun]
   public var state: [OwnerStateEntry]
   public var next: Nullable<String>
 
-  public init(epoch: Int, seq: Int, stateSeq: Int, ledgerN: Int, missed: [MissedEntry], nextExpectedAt: Nullable<Millis>, threads: [ThreadRecord], messages: [MessageRecord], bots: [BotRecord], inbox: InboxChanged, cards: [CardRecord], state: [OwnerStateEntry], next: Nullable<String>) {
+  public init(epoch: Int, seq: Int, stateSeq: Int, ledgerN: Int, missed: [MissedEntry], nextExpectedAt: Nullable<Millis>, threads: [ThreadRecord], messages: [MessageRecord], bots: [BotRecord], inbox: InboxChanged, cards: [CardRecord], runs: [SnapshotRun], state: [OwnerStateEntry], next: Nullable<String>) {
     self.epoch = epoch
     self.seq = seq
     self.stateSeq = stateSeq
@@ -192,6 +206,7 @@ public struct Snapshot: Codable, Sendable, Equatable {
     self.bots = bots
     self.inbox = inbox
     self.cards = cards
+    self.runs = runs
     self.state = state
     self.next = next
   }

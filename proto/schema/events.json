@@ -248,7 +248,11 @@
           "type": "string",
           "enum": ["paired", "revoked", "renamed", "approval_key_replaced", "approval_key_dropped"]
         },
-        "proof": { "$ref": "signing.json#/$defs/Proof" }
+        "proof": { "$ref": "signing.json#/$defs/Proof" },
+        "entry": {
+          "description": "The line of the ledger that the proof is over, whole: a revoked device or an ended key. A client keeps it.",
+          "$ref": "signing.json#/$defs/ClientEntry"
+        }
       }
     },
     "DeviceEnrolled": {
