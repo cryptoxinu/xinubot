@@ -1,0 +1,174 @@
+{
+  "example": 2,
+  "name": "Today",
+  "wish": "Show me today with my calendar and reminders.",
+  "bot": "egg",
+  "now": "2027-03-11T09:41",
+  "view": {
+    "v": 1,
+    "id": "vw_01JZ0000000000000000000002",
+    "rev": 1,
+    "title": "Thursday 11 March",
+    "asOf": 1804758060000,
+    "lead": "day",
+    "blocks": [
+      {
+        "type": "calendar",
+        "id": "week",
+        "kind": "week",
+        "from": "2027-03-08",
+        "to": "2027-03-14",
+        "day": "2027-03-11",
+        "events": [
+          { "id": "standup8", "at": "2027-03-08T10:00", "until": "2027-03-08T10:30", "title": "Stand-up" },
+          { "id": "class", "at": "2027-03-09T18:00", "until": "2027-03-09T19:00", "title": "Climbing" },
+          { "id": "noon", "at": "2027-03-10T12:00", "until": "2027-03-10T13:00", "title": "Lunch with Tam" },
+          { "id": "standup", "at": "2027-03-11T10:00", "until": "2027-03-11T10:30", "title": "Stand-up" },
+          {
+            "id": "budget",
+            "at": "2027-03-11T11:00",
+            "until": "2027-03-11T12:30",
+            "title": "Budget review",
+            "detail": "Room 2"
+          },
+          {
+            "id": "lunch",
+            "at": "2027-03-11T13:00",
+            "until": "2027-03-11T14:00",
+            "title": "Lunch with Noor",
+            "detail": "Trattoria Example"
+          },
+          {
+            "id": "dentist",
+            "at": "2027-03-11T15:30",
+            "until": "2027-03-11T16:15",
+            "title": "Dentist",
+            "detail": "leave by 15:05",
+            "pick": true
+          },
+          {
+            "id": "print",
+            "at": "2027-03-11T18:00",
+            "until": "2027-03-11T18:30",
+            "title": "Pick up the print",
+            "detail": "papermill.example"
+          },
+          {
+            "id": "taxi",
+            "at": "2027-03-12T05:40",
+            "until": "2027-03-12T06:10",
+            "title": "Taxi to the airport",
+            "detail": "Atlas has the trip to Lisbon"
+          },
+          {
+            "id": "flight",
+            "at": "2027-03-12T07:10",
+            "until": "2027-03-12T09:00",
+            "title": "Larkwing LW 482",
+            "detail": "Seat 4C, one bag"
+          },
+          { "id": "walk", "at": "2027-03-13T10:00", "until": "2027-03-13T12:00", "title": "Walk in Sintra" }
+        ],
+        "means": "The one to leave the house for",
+        "marks": ["2027-03-08", "2027-03-09", "2027-03-10", "2027-03-11", "2027-03-12", "2027-03-13"]
+      },
+      {
+        "type": "calendar",
+        "id": "day",
+        "kind": "day",
+        "day": "2027-03-11",
+        "rows": "week",
+        "marks": ["2027-03-11"]
+      },
+      {
+        "type": "list",
+        "id": "reminders",
+        "title": "Reminders",
+        "aside": {
+          "rule": "count",
+          "of": { "block": "reminders" },
+          "where": { "field": "due", "is": true },
+          "unit": "due today",
+          "result": 2
+        },
+        "lead": "tick",
+        "rows": [
+          {
+            "id": "call",
+            "title": "Call the landlord about the heating",
+            "detail": "Was due at 9:00",
+            "done": false,
+            "state": "problem",
+            "at": "2027-03-11T09:00",
+            "cells": { "due": true }
+          },
+          {
+            "id": "permit",
+            "title": "Renew the parking permit",
+            "detail": "Today",
+            "done": false,
+            "at": "2027-03-11",
+            "cells": { "due": true }
+          },
+          {
+            "id": "basil",
+            "title": "Water the basil",
+            "detail": "Done at 7:50",
+            "done": true,
+            "at": "2027-03-11T07:50",
+            "cells": { "due": false }
+          },
+          {
+            "id": "car",
+            "title": "Book the car service",
+            "detail": "Tomorrow",
+            "done": false,
+            "at": "2027-03-12",
+            "cells": { "due": false }
+          }
+        ],
+        "action": "add"
+      },
+      { "type": "columns", "id": "sums", "blocks": ["booked", "free", "due"] },
+      {
+        "type": "stat",
+        "id": "booked",
+        "label": "Booked",
+        "value": { "rule": "booked", "of": { "block": "day" }, "unit": "min", "result": 255 }
+      },
+      {
+        "type": "stat",
+        "id": "free",
+        "label": "Free from",
+        "value": { "rule": "free_from", "of": { "block": "day" }, "result": "2027-03-11T18:30" }
+      },
+      {
+        "type": "stat",
+        "id": "due",
+        "label": "Due today",
+        "value": {
+          "rule": "count",
+          "of": { "block": "reminders" },
+          "where": { "field": "due", "is": true },
+          "result": 2
+        }
+      }
+    ],
+    "actions": [
+      {
+        "id": "add",
+        "label": "Add",
+        "role": "quiet",
+        "does": { "record": { "source": "reminders", "op": "add" } }
+      },
+      {
+        "id": "tomorrow",
+        "label": "Tomorrow",
+        "role": "quiet",
+        "does": { "local": { "op": "show", "block": "day", "to": "2027-03-12" } }
+      },
+      { "id": "open", "label": "The whole day", "role": "soft", "does": { "local": { "op": "open" } } }
+    ],
+    "sources": [{ "id": "reminders", "name": "reminders", "query": { "days": 2 } }]
+  }
+}

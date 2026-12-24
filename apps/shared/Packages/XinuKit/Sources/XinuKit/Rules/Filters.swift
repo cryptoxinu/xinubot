@@ -1,0 +1,75 @@
+import Foundation
+import XinuProtocol
+
+extension Rules {
+  static func isEmpty(_ value: JSONValue?) -> Bool {
+    switch value {
+    case nil, .null, .string(""): true
+    default: false
+    }
+  }
+
+  /// -1, 0 or 1 where the two can be put in an order, else nil.
+  static func compare(_ a: JSONValue?, _ b: JSONValue?) -> Int? {
+    if isEmpty(a) || isEmpty(b) { return nil }
+    if let x = Amount(a), let y = Amount(b) { return x.n < y.n ? -1 : x.n > y.n ? 1 : 0 }
+    if let x = Moment(a), let y = Moment(b), (x.day == nil) == (y.day == nil) {
+      return (x.instant - y.instant).signum()
+    }
+    return nil
+  }
+
+  static func fold(_ text: String) -> String {
+    text.precomposedStringWithCanonicalMapping.lowercased()
+  }
+
+  static func same(_ a: JSONValue?, _ b: JSONValue?) -> Bool {
+    if a == b { return true }
+    if let x = a?.text, let y = b?.text { return fold(x) == fold(y) }
+    return compare(a, b) == 0
+  }
+
+  static func matches(_ row: KitRow, _ f: Filter, _ state: KitState) -> Bool {
+    let v = row[f.field]
+    let wanted = { (scalar: Scalar) in JSONValue(scalar) }
+    if let set = f.set, set != (!isEmpty(v) && v != .bool(false)) { return false }
+    if let x = f.is.map(wanted), !(same(v, x) || (x == .bool(false) && isEmpty(v))) { return false }
+    if let x = f.not.map(wanted), same(v, x) { return false }
+    if let list = f.oneOf, !list.contains(where: { same(v, wanted($0)) }) { return false }
+    if let x = f.atLeast.map(wanted), compare(v, x) ?? -1 < 0 { return false }
+    if let x = f.atMost.map(wanted), compare(v, x) ?? 1 > 0 { return false }
+    guard let control = f.control else { return true }
+    let chosen: [JSONValue]
+    switch state[control] {
+    case .array(let list): chosen = list
+    case let one where isEmpty(one): chosen = []
+    case .some(let one): chosen = [one]
+    case nil: chosen = []
+    }
+    return chosen.isEmpty || chosen.contains { same(v, $0) }
+  }
+
+  static func kept(_ rows: [KitRow], _ filter: Filter?, _ state: KitState) -> [KitRow] {
+    guard let filter else { return rows }
+    return rows.filter { matches($0, filter, state) }
+  }
+
+  /// The order of rows by a field; "-" before it puts the largest first. What has no value stands last.
+  public static func sorted(_ rows: [KitRow], by: String) -> [Int] {
+    let down = by.hasPrefix("-")
+    let field = down ? String(by.dropFirst()) : by
+    return rows.indices.sorted { a, b in
+      let (x, y) = (rows[a][field], rows[b][field])
+      if isEmpty(x) || isEmpty(y) { return isEmpty(x) == isEmpty(y) ? a < b : isEmpty(y) }
+      let order = compare(x, y) ?? byText(text(x), text(y))
+      if order == 0 { return a < b }
+      return down ? order > 0 : order < 0
+    }
+  }
+
+  private static func byText(_ a: String, _ b: String) -> Int {
+    let (x, y) = (Array(fold(a).unicodeScalars), Array(fold(b).unicodeScalars))
+    for (p, q) in zip(x, y) where p != q { return p.value < q.value ? -1 : 1 }
+    return (x.count - y.count).signum()
+  }
+}

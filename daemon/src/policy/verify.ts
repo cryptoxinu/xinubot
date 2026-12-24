@@ -15,11 +15,20 @@ import { type Judged, blockedBy, judge } from './judge.ts';
 import { joinLabels, labelsAround } from './labels.ts';
 import { checkSigned } from './keys.ts';
 import { readPayload } from './payload.ts';
+import { claimsOwn } from './free-list.ts';
 import { blockOf } from './steps.ts';
+import { UNKNOWN_STORE, isWider } from './store-access.ts';
 import { record, traceOf } from './trace.ts';
-import { type LabelStore, type ProposedAction, RefusedNow, StricterAnswer } from './types.ts';
+import {
+  type Decision,
+  type LabelStore,
+  type ProposedAction,
+  RefusedNow,
+  type StoreAccess,
+  StricterAnswer,
+} from './types.ts';
 
-export type Verify = (t: Tx, actionId: string) => void;
+export type Verify = (t: Tx, actionId: string, fresh?: StoreAccess) => void;
 
 export interface VerifyParts {
   clock: Clock;
@@ -43,9 +52,9 @@ const KNOWN: ReadonlySet<string> = new Set([
  */
 export const verifier =
   (o: VerifyParts): Verify =>
-  (t, actionId) => {
+  (t, actionId, fresh) => {
     try {
-      verify(t, readAction(t, actionId), o);
+      verify(t, readAction(t, actionId), o, fresh);
     } catch (e) {
       if (e instanceof StricterAnswer || (e instanceof XinuError && KNOWN.has(e.code))) throw e;
       // Not to know is not to allow, and the action does not stay as if nothing had happened.
@@ -54,7 +63,7 @@ export const verifier =
     }
   };
 
-function verify(t: Tx, a: Action, o: VerifyParts): void {
+function verify(t: Tx, a: Action, o: VerifyParts, fresh: StoreAccess | undefined): void {
   const now = o.clock.now();
   if (a.epoch !== epochOf(t)) throw new XinuError('stale_epoch', 'the data was restored since');
   const account = a.account === undefined ? null : findAccount(t, a.account);
@@ -67,7 +76,13 @@ function verify(t: Tx, a: Action, o: VerifyParts): void {
   const send = sendIdOf(a);
   const copies = send === null ? [] : earlierCopies(t, send, now);
   const [by, id = ''] = (a.authorisedBy ?? '').split(':', 2);
-  const c = judgedAgain(t, a, payload, o, now);
+  // What was read before the first judgement says nothing of now.
+  const effect = a.facts.effect ?? 'external_effect';
+  const store = claimsOwn({ ...a.facts, tool: a.tool, operation: a.operation, effect })
+    ? (fresh ?? UNKNOWN_STORE)
+    : undefined;
+  const nowFacts = store === undefined ? a.facts : { ...a.facts, store };
+  const c = judgedAgain(t, { ...a, facts: nowFacts }, payload, o, now);
   if (by === 'approval') return byApproval(t, a, id, { ...o, c, copies, now });
   const grant = by === 'grant' && id !== '' ? id : null;
   if (grant === null && (by !== 'policy' || a.decision.answer !== 'allow'))
@@ -119,7 +134,20 @@ function byApproval(
       traceOf(o, c, blocked),
     );
   }
+  // The owner signed for a place that others could not read, or not these others (R-269).
+  if (isWider(a.facts.store, c.a.store)) {
+    const judged = judge(c, { dataRoot, grant: undefined });
+    throw new StricterAnswer(askedStill(judged.decision), traceOf(o, c, judged));
+  }
   use(t, 'UPDATE approvals SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL', [o.now, id]);
+}
+
+/** The owner is shown the change also where a grant or the mode would let the same thing go. */
+function askedStill(d: Decision): Decision {
+  if (d.answer === 'ask') return d;
+  const asked: Decision = { ...d, answer: 'ask', covers: [], choices: ['once', 'deny'] };
+  delete asked.grantId;
+  return asked;
 }
 
 /** Whether the signed body speaks of this action, exactly as it is stored. */

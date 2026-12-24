@@ -79,6 +79,7 @@ test('set.no_cache: a canary in each place that is left out is in no byte of a s
     return (await lab.blobs.put(new Blob([data]).stream(), about)).sha256;
   };
   const only = await put(`${canary} the page of the cache`);
+  const version = await put(`${canary} the version before`);
   store.tx((tx) => {
     const row = tx.prepare(
       `INSERT INTO cache (key, space, kind, blob, labels, fetched_at, ttl, created_at) VALUES (?, 'work', 'fetch', ?, ?, 0, 9, 0)`,
@@ -87,6 +88,12 @@ test('set.no_cache: a canary in each place that is left out is in no byte of a s
       row.run([`${canary}-${i} ${'x'.repeat(5000)}`, sha, JSON.stringify(NO_LABELS)]);
       lab.blobs.addRef(tx, sha);
     }
+    // A version of a file of the owner that a bot changed.
+    tx.prepare(
+      `INSERT INTO kept_files (run_id, folder_id, path, old_blob, new_digest, not_after, state, created_at)
+       VALUES ('r', 'f', ?, ?, 'x', 9, 'written', 0)`,
+    ).run([`/${canary}/plan.md ${'x'.repeat(5000)}`, version]);
+    lab.blobs.addRef(tx, version);
   });
   for (const place of [
     'workspaces',
@@ -110,13 +117,15 @@ test('set.no_cache: a canary in each place that is left out is in no byte of a s
   assert.ok(!opened.bytes.includes(canary), 'the canary is in the set');
   assert.ok(opened.bytes.includes('a message that stays'));
   opened.db((db) => {
-    assert.equal(db.prepare('SELECT count(*) AS n FROM cache').get()?.['n'], 0);
+    for (const table of ['cache', 'kept_files'])
+      assert.equal(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.['n'], 0, table);
     assert.equal(db.prepare('SELECT refs FROM blobs WHERE sha256 = ?').get(kept)?.['refs'], 1);
   });
   // Nor in a name that everybody may read there, and the live rows are as they were.
   assert.ok(!readdirSync(lab.to.root, { recursive: true }).join('\n').includes(String(kept)));
   store.readTx((r) => {
     assert.equal(r.prepare('SELECT count(*) AS n FROM cache').get()?.['n'], 3);
+    assert.equal(r.prepare('SELECT count(*) AS n FROM kept_files').get()?.['n'], 1);
     assert.equal(r.prepare('SELECT refs FROM blobs WHERE sha256 = ?').get([only])?.['refs'], 2);
   });
   assert.equal(opened.manifest.at, clock.now());
