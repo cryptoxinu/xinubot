@@ -10,6 +10,17 @@ index 2711b07..558c023 100644
  
  var commonjsGlobal = typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : typeof global !== 'undefined' ? global : typeof self !== 'undefined' ? self : {};
  
+diff --git a/fontkit.d.ts b/fontkit.d.ts
+index 685b8ae..189e79e 100644
+--- a/fontkit.d.ts
++++ b/fontkit.d.ts
+@@ -638,3 +638,6 @@ export interface Font {
+ }
+ 
+ export function create(buffer: Uint8Array, postscriptName?: string): Font;
++
++declare const fontkit: { create: typeof create };
++export default fontkit;
 diff --git a/package.json b/package.json
 index ab090d9..a3a072d 100644
 --- a/package.json

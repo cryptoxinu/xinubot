@@ -170,6 +170,13 @@
       "maxLength": 30,
       "examples": ["dce_01JZ0000000000000000000000"]
     },
+    "ItemId": {
+      "description": "One thing in the vault.",
+      "type": "string",
+      "pattern": "^itm_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["itm_01JZ0000000000000000000000"]
+    },
     "Slug": {
       "description": "A bot, space, voice, automation, skill or tracker.",
       "type": "string",
@@ -206,7 +213,11 @@
         "spaces": { "type": "array", "items": { "$ref": "#/$defs/Slug" }, "maxItems": 64 },
         "private": { "type": "boolean" },
         "untrusted": { "type": "boolean" },
-        "privateSources": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 1000 }
+        "privateSources": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 512 },
+          "maxItems": 1000
+        }
       }
     },
     "Attachment": {
@@ -278,7 +289,10 @@
         "too_large",
         "needs_app",
         "client_too_old",
-        "daemon_too_old"
+        "daemon_too_old",
+        "vault_unavailable",
+        "intake_missed",
+        "needs_device"
       ]
     },
     "ErrorBody": {

@@ -33,8 +33,7 @@ const para = (style: string, inner: string, more = ''): string =>
   `<w:p><w:pPr>${style === '' ? '' : `<w:pStyle w:val="${style}"/>`}${more}</w:pPr>${inner}</w:p>`;
 
 /** Named in the style of every paragraph too, since simple readers pass over the defaults of a document. */
-const FONT =
-  '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial" w:cs="Arial"/>';
+const FONT = '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial" w:cs="Arial"/>';
 
 function styles(): string {
   const font = (size: number, color: string, more = ''): string =>

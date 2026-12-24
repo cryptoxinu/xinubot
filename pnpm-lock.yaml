@@ -9,7 +9,7 @@ overrides:
   '@pdf-lib/fontkit>pako': '-'
 
 patchedDependencies:
-  '@pdf-lib/fontkit@1.1.1': 8d59cfc799bbc0db4ff1b138c3acffeed7f3fc5e9ac0fd381217ff55e921eb2f
+  '@pdf-lib/fontkit@1.1.1': de762dc0b6a0cc704c608e3fcce7678a8e926323b929dd7e1ca6194917204502
 
 importers:
 
@@ -75,7 +75,7 @@ importers:
         version: 0.6.0
       '@pdf-lib/fontkit':
         specifier: 1.1.1
-        version: 1.1.1(patch_hash=8d59cfc799bbc0db4ff1b138c3acffeed7f3fc5e9ac0fd381217ff55e921eb2f)
+        version: 1.1.1(patch_hash=de762dc0b6a0cc704c608e3fcce7678a8e926323b929dd7e1ca6194917204502)
       '@xinu/proto':
         specifier: workspace:*
         version: link:../proto
@@ -1141,7 +1141,7 @@ snapshots:
 
   '@mozilla/readability@0.6.0': {}
 
-  '@pdf-lib/fontkit@1.1.1(patch_hash=8d59cfc799bbc0db4ff1b138c3acffeed7f3fc5e9ac0fd381217ff55e921eb2f)': {}
+  '@pdf-lib/fontkit@1.1.1(patch_hash=de762dc0b6a0cc704c608e3fcce7678a8e926323b929dd7e1ca6194917204502)': {}
 
   '@standard-schema/spec@1.1.0': {}
 
