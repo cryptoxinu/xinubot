@@ -929,6 +929,7 @@ export interface ProposalRecord {
   kind: ProposalKind;
   target: string;
   diff: string;
+  diffBlob?: Sha256;
   origin: Origin;
   source: Json;
   tainted: boolean;
@@ -957,7 +958,15 @@ export interface BotRecord {
   state: "active" | "archived" | "invalid" | "unknown";
   primary: boolean;
   spaces: Slug[];
-  look?: Json;
+  look?: BotLook;
+}
+
+/** By the names that the design gives them. One that a client does not know it draws as a plain shape. */
+export interface BotLook {
+  shape: string;
+  colour: string;
+  picture?: Sha256;
+  gone?: boolean;
 }
 
 /** read:<threadId>, unsent:<threadId> or roster. */
@@ -1210,6 +1219,7 @@ export interface CardFields {
   createdBy: "bot" | "engine" | "unknown";
   resolvedBy?: DeviceId;
   resolvedAt?: Millis;
+  fallback?: string;
 }
 
 export interface TextCard {
@@ -1220,7 +1230,14 @@ export interface QuestionCard {
   prompt: string;
   options?: string[];
   allowFreeText: boolean;
+  missing?: MissingThing[];
   answer?: string;
+}
+
+/** What the bot would have needed (R-178). */
+export interface MissingThing {
+  kind: "connection" | "permission" | "file" | "fact" | "decision" | "tool" | "machine" | "refused" | "unknown";
+  name: string;
 }
 
 export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft" | "unknown";
@@ -1301,7 +1318,15 @@ export interface FileCard {
 
 export interface ProgressStep {
   label: string;
-  state: "todo" | "doing" | "done" | "failed" | "unknown";
+  state: "todo" | "waiting" | "doing" | "done" | "failed" | "skipped" | "unknown";
+  note?: string;
+  action?: StepAction;
+}
+
+/** The one button of a step (R-378). Each is made by the app itself; url stands with open_link only, and the app shows where it leads (SEC-109). */
+export interface StepAction {
+  kind: "sign_in" | "open_computer" | "open_link" | "unknown";
+  url?: string;
 }
 
 export interface ProgressCard {
@@ -1392,6 +1417,7 @@ export interface SignInCard {
 export interface ProposalCard {
   proposalId: ProposalId;
   diff: string;
+  diffBlob?: Sha256;
   contradicts?: string;
   oneLine?: string;
 }
@@ -1419,7 +1445,6 @@ export interface NoticeCard {
 export interface ViewCard {
   viewId: ViewId;
   rev: number;
-  fallback: string;
   page?: boolean;
 }
 
@@ -1893,6 +1918,7 @@ export interface ProposalResolveRequest {
 export interface ProposalResolveAnswer {
   proposal: ProposalRecord;
   commit?: string;
+  pendingId?: string;
 }
 
 /** All items are of one kind and count as one change (R-143). */
@@ -1906,6 +1932,7 @@ export interface PolicyPendingAnswer {
   diff: string;
   diffDigest: string;
   policyVersion: number;
+  inForce?: boolean;
   automations?: AutomationRef[];
 }
 
@@ -2952,6 +2979,73 @@ export interface BackupKeepParams {
   keep: boolean;
 }
 
+/** A voice for messages to an audience; a channel of * is any. */
+export interface RecipeVoice {
+  space: string;
+  channel: string;
+  audience: string;
+  voice: string;
+}
+
+export interface RecipeLook {
+  shape: string;
+  colour: string;
+}
+
+export interface RecipeProfile {
+  name: string;
+  role?: string;
+  look?: RecipeLook;
+  soul: string;
+  voices?: RecipeVoice[];
+}
+
+export interface RecipeNote {
+  name: string;
+  text: string;
+}
+
+export interface RecipeMemory {
+  core: string;
+  notes: RecipeNote[];
+}
+
+export interface RecipeFile {
+  path: string;
+  text: string;
+}
+
+export interface RecipeSkill {
+  name: string;
+  files: RecipeFile[];
+}
+
+export interface RecipeAutomation {
+  slug: string;
+  automation: JsonObject;
+  files?: RecipeFile[];
+}
+
+/** Where the owner can find it. An import fetches nothing. */
+export interface RecipePlugin {
+  name: string;
+  source: string;
+  commit?: string;
+}
+
+/** A bot as one file, without a secret, an account or a permission. */
+export interface BotRecipe {
+  schemaVersion: number;
+  exportedAt?: number;
+  profile: RecipeProfile;
+  memory: RecipeMemory;
+  skills: RecipeSkill[];
+  automations: RecipeAutomation[];
+  plugins: RecipePlugin[];
+  gettingStarted: string;
+  tools?: string[];
+}
+
 export type EventFrame =
   | (EventFields & { type: "thread.created"; payload: ThreadChanged })
   | (EventFields & { type: "thread.updated"; payload: ThreadChanged })
@@ -3186,6 +3280,7 @@ export interface ReceivedTypes {
   "ProposalRecord": ProposalRecord;
   "DeviceRecord": DeviceRecord;
   "BotRecord": BotRecord;
+  "BotLook": BotLook;
   "OwnerStateKey": OwnerStateKey;
   "OwnerStateEntry": OwnerStateEntry;
   "ReadMark": ReadMark;
@@ -3231,6 +3326,7 @@ export interface ReceivedTypes {
   "CardFields": CardFields;
   "TextCard": TextCard;
   "QuestionCard": QuestionCard;
+  "MissingThing": MissingThing;
   "DraftFlag": DraftFlag;
   "RecipientName": RecipientName;
   "EarlierCopy": EarlierCopy;
@@ -3240,6 +3336,7 @@ export interface ReceivedTypes {
   "GrantSwitch": GrantSwitch;
   "FileCard": FileCard;
   "ProgressStep": ProgressStep;
+  "StepAction": StepAction;
   "ProgressCard": ProgressCard;
   "TableCard": TableCard;
   "TripSegment": TripSegment;
@@ -3519,6 +3616,16 @@ export interface ReceivedTypes {
   "LossList": LossList;
   "BackupConfigureParams": BackupConfigureParams;
   "BackupKeepParams": BackupKeepParams;
+  "RecipeVoice": RecipeVoice;
+  "RecipeLook": RecipeLook;
+  "RecipeProfile": RecipeProfile;
+  "RecipeNote": RecipeNote;
+  "RecipeMemory": RecipeMemory;
+  "RecipeFile": RecipeFile;
+  "RecipeSkill": RecipeSkill;
+  "RecipeAutomation": RecipeAutomation;
+  "RecipePlugin": RecipePlugin;
+  "BotRecipe": BotRecipe;
   "EventFrame": EventFrame;
   "LiveFrame": LiveFrame;
   "CardRecord": CardRecord;

@@ -21,6 +21,9 @@ const CHECKS: Partial<Record<CardKind, Check | null>> = {
 };
 const later = new Registry<CardKind, Check>('card of a bot');
 
+const inWords = ({ fallback }: MadeBody): { fallback?: string } =>
+  fallback === undefined ? {} : { fallback };
+
 /** In `wire`. A new kind that tools may make, with the check of its body. */
 export function registerBotCard(kind: CardKind, check: Check): void {
   if (Object.hasOwn(CHECKS, kind)) throw new XinuError('conflict', `the card ${kind} has its maker already`);
@@ -52,7 +55,7 @@ export function botCards(o: {
         const labels = o.labels();
         const m = made(t, body, labels);
         const card = {
-          ...{ threadId: o.threadId, runId: o.runId, createdBy: 'bot', labels },
+          ...{ threadId: o.threadId, runId: o.runId, createdBy: 'bot', labels, ...inWords(m) },
           ...checked(kind, m.body),
         } as NewCard;
         id = t.putCard(card);
@@ -69,7 +72,8 @@ export function botCards(o: {
           throw new XinuError('not_found', 'this thread has no such card');
         const labels = o.labels();
         const m = made(t, body, labels);
-        t.updateCard(id, { body: checked(row['kind'] as CardKind, m.body).body, labels });
+        const { body: next } = checked(row['kind'] as CardKind, m.body);
+        t.updateCard(id, { body: next, labels, ...inWords(m) });
         m.then?.(id);
       });
     },

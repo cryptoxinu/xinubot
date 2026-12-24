@@ -138,6 +138,8 @@ export interface BotCards {
 export type CardBody = Json | ((t: Tx, labels: Labels) => MadeBody);
 export interface MadeBody {
   body: Json;
+  /** The body in words, made by code, for an app that does not know the kind yet. */
+  fallback?: string;
   /** After the row of the card. When it throws, neither is there. */
   then?(cardId: string): void;
 }
@@ -198,6 +200,8 @@ export interface DeferredSource {
 export interface ToolRegistry {
   register(t: Tool): void;
   addSource(s: DeferredSource): void;
+  /** The tools of our own, those of the sources left out. */
+  all(): Tool[];
 }
 
 /** What the agent loop needs of the labels beside what the policy engine reads (`policy/types.ts`). */

@@ -168,7 +168,7 @@ export function answerView(p: { rows: () => ViewRows }): CardAnswer {
     if (answer['rev'] !== view.rev || last?.by !== 'bot' || before === null)
       throw new XinuError('conflict', 'there is no change to undo', { rev: view.rev });
     const whole = { ...before.whole, rev: view.rev + 1 };
-    t.updateCard(card.id, { body: cardOf(whole, askedAsPage(card.body, view.whole)) });
+    t.updateCard(card.id, cardOf(whole, askedAsPage(card.body, view.whole)));
     const { labels, untrusted } = view;
     p.rows().next(t, view, whole, { by: 'owner', labels, untrusted });
     return 'stays';

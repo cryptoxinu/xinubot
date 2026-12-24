@@ -41,14 +41,14 @@ const ROLES = ['primary', 'writing', 'background'] as const;
 type Role = (typeof ROLES)[number];
 
 /**
- * The models that the owner's provider entries give a role, oldest entry first. The first `primary` one talks; those of
+ * The models that the owner's provider entries give a role, those of one space when it is named, oldest entry first. The first `primary` one talks; those of
  * other providers take over when it fails, then the `background` ones.
  */
-export function modelsInForce(store: Store): BotModel | null {
+export function modelsInForce(store: Store, space?: string): BotModel | null {
   // An entry that the owner did not sign names no model (SH-14).
   const entries = store
     .readTx((r) => itemsInForce(r, 'provider_entry'))
-    .filter((e) => e.trust === 'in_force')
+    .filter((e) => e.trust === 'in_force' && (space === undefined || e.key.startsWith(`${space}/`)))
     .sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1));
   const found: Record<Role, ModelRef[]> = { primary: [], writing: [], background: [] };
   for (const { value } of entries) {
@@ -91,15 +91,15 @@ interface Deps {
 export function builtInSources(d: Deps): PromptSources {
   const own: PromptSources = {
     tools: () => ({ core: d.tools.all().filter((t) => t.load === 'always'), pinned: [] }),
-    owner: () => Promise.resolve({ profile: '', standing: '' }),
-    bot: () => {
-      const model = modelsInForce(d.store());
+    owner: () => Promise.resolve({ profile: '', standing: '', labels: NONE }),
+    bot: (_, space) => {
+      const model = modelsInForce(d.store(), space);
       if (model === null)
         return Promise.reject(new XinuError('provider_not_allowed', 'no model is set up to talk with'));
-      return Promise.resolve({ soul: d.texts.soul, voiceCard: d.texts.voiceCard, model });
+      return Promise.resolve({ soul: d.texts.soul, voiceCard: d.texts.voiceCard, model, labels: NONE });
     },
-    memory: () => Promise.resolve({ memory: '', spaceIndex: '' }),
-    indexes: () => Promise.resolve({ skills: '', connectors: '' }),
+    memory: () => Promise.resolve({ memory: '', spaceIndex: '', labels: NONE }),
+    indexes: () => Promise.resolve({ skills: '', connectors: '', labels: NONE }),
     volatile: () => Promise.resolve({ task: '', recall: '', openLoops: '', labels: NONE }),
     opening: () => Promise.resolve({ text: '', labels: NONE, throughTseq: -1 }),
     kept: () => Promise.resolve({ text: '', labels: NONE }),

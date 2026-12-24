@@ -11,6 +11,7 @@ export const TYPE_FILES = [
   'cards',
   'routes',
   'helper',
+  'recipe',
 ] as const;
 export const FILES = [...TYPE_FILES, 'tools', 'store'] as const;
 export type TypeFile = (typeof TYPE_FILES)[number];

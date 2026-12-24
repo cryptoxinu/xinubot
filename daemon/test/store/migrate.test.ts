@@ -235,11 +235,20 @@ test('migrate.views: an installation that had cards keeps every one of them, and
     add(db, 'question', 'resolved', 'run_1');
     add(db, 'approval', 'open', null);
     assert.throws(() => add(db, 'view', 'open', null), /CHECK/);
-    return db.prepare(cards).all();
+    return db
+      .prepare(cards)
+      .all()
+      .map((c) => ({ ...c }));
   });
   assert.equal(before.length, 2);
   tempStore(t, { dir: old.dir }).raw((db) => {
-    assert.deepEqual(db.prepare(cards).all(), before);
+    assert.deepEqual(
+      db
+        .prepare(cards)
+        .all()
+        .map((c) => ({ ...c })),
+      before.map((c) => ({ ...c, fallback: null })),
+    );
     add(db, 'view', 'open', null);
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
   });

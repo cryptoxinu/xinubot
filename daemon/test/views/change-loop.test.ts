@@ -52,10 +52,10 @@ const stat = (v: View): unknown => {
 test('view.change: a bot changes its view in place, and an open app is told which blocks moved', async (t) => {
   const lab = await started(t);
   const { x, id } = lab;
-  const [card] = lab.rows('SELECT id, kind, created_by, body FROM cards');
+  const [card] = lab.rows('SELECT id, kind, created_by, body, fallback FROM cards');
   assert.deepEqual([card?.['kind'], card?.['created_by']], ['view', 'bot']);
   const body = JSON.parse(String(card?.['body'])) as JsonObject;
-  assert.equal(body['fallback'], 'Spending in March\nSpent: 41 EUR');
+  assert.equal(card?.['fallback'], 'Spending in March\nSpent: 41 EUR');
   assert.equal(body['page'], undefined);
   assert.deepEqual(lab.results[0]?.facts, {
     viewId: id,
@@ -77,8 +77,9 @@ test('view.change: a bot changes its view in place, and an open app is told whic
   assert.deepEqual(event, { viewId: id, rev: 2, blocks: ['sum', 'shops'] });
   // The stat names its rule and was not sent again, yet it is as new as the rows that it counts.
   assert.ok((got.view.asOf ?? 0) > sent);
-  const now = JSON.parse(String(lab.rows('SELECT body FROM cards')[0]?.['body'])) as JsonObject;
-  assert.deepEqual([now['rev'], now['fallback']], [2, 'Spending in March\nSpent: 12 EUR']);
+  const [next] = lab.rows('SELECT body, fallback FROM cards');
+  const now = JSON.parse(String(next?.['body'])) as JsonObject;
+  assert.deepEqual([now['rev'], next?.['fallback']], [2, 'Spending in March\nSpent: 12 EUR']);
 
   // A change that leaves the data alone leaves its age alone too.
   await x.clock.advance(60_000);

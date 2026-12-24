@@ -3,6 +3,7 @@ import { storedInputs, type StoredInput } from '../engine/run-states.ts';
 import type { ResumedBy, Run } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
+import { whereabouts } from '../tools/files/attachments.ts';
 import { NONE } from '../tools/labels.ts';
 import {
   type Entry,
@@ -41,7 +42,7 @@ export function messageParts(
     }
     if (b.type === 'view_action') return [tapPart(b, about)];
     const labels = unionLabels(about, FILE);
-    const line = textPart('file', fileLine(b), labels);
+    const line = textPart('file', fileLine({ ...b, where: whereabouts(b) }), labels);
     return PICTURES.has(b.mediaType)
       ? [line, part('file', { type: 'image', blob: b.blob, mediaType: b.mediaType }, labels)]
       : [line];
@@ -162,11 +163,11 @@ const ANSWERED_TOKENS = 1_000;
 /** What the owner was shown by the handler that ended this run, as it stands now. */
 function answeredPart(r: Reader, runId: string): Part {
   const cards = r
-    .prepare('SELECT kind, state, body, labels FROM cards WHERE run_id = ? ORDER BY id')
+    .prepare('SELECT kind, state, body, fallback, labels FROM cards WHERE run_id = ? ORDER BY id')
     .all([runId]);
-  const lines = cards.map(({ kind, state, body }) => {
+  const lines = cards.map(({ kind, state, body, fallback }) => {
     const { markdown } = JSON.parse(String(body)) as { markdown?: string };
-    const words = kind === 'text' && markdown !== undefined ? markdown : String(body);
+    const words = kind === 'text' && markdown !== undefined ? markdown : String(fallback ?? body);
     return `card (${String(kind)}, ${String(state)}): ${words}`;
   });
   const labels = cards.map((c) => JSON.parse(String(c['labels'])) as Labels).reduce(unionLabels, NONE);

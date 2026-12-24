@@ -1,6 +1,11 @@
+import type { Mode } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { findItem } from './signed-items.ts';
+import { SPACES, isSpace } from '../bots/names.ts';
+import { primaryKeys } from './bot-items.ts';
+import { FIRST_BOT, botItemCounts, findItem, signedItem } from './signed-items.ts';
 import type { Setting } from './types.ts';
+
+export { FIRST_BOT };
 
 const SETTINGS: readonly string[] = ['allow', 'always_ask', 'block'];
 export const isSetting = (v: unknown): v is Setting => typeof v === 'string' && SETTINGS.includes(v);
@@ -21,15 +26,39 @@ export function settingOf(
   return 'allow';
 }
 
-/**
- * The tools whose effects outside this bot may propose; null for a bot without such an item. A list that the owner did
- * not sign names nothing. One that they did goes on when the key has changed since: it is never wider than no list.
- */
-export function toolsOf(r: Reader, bot: string): string[] | null {
-  const item = findItem(r, 'bot_permission', `${bot}.tools.allow`);
+const strings = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+/** A list that the owner signed for a bot. Null when nothing was ever said; one that does not count names nothing. */
+function listOf(r: Reader, bot: string, right: 'spaces' | 'tools.allow'): string[] | null {
+  const item = findItem(r, 'bot_permission', `${bot}.${right}`);
   if (item === null) return null;
-  const { value, trust } = item;
-  return trust !== false && Array.isArray(value) ? value.filter((x) => typeof x === 'string') : [];
+  return botItemCounts(item.key, item.trust) ? strings(item.value) : [];
+}
+/** What a bot has of which the owner has said nothing. Tools: null is any. */
+export const toolsUnset = (bot: string): string[] | null => (bot === FIRST_BOT ? null : []);
+export const spacesUnset = (bot: string): string[] => (bot === FIRST_BOT ? [...SPACES] : []);
+/**
+ * The tools whose effects outside this bot may propose. Null: any, which only the first bot has until the owner gives it a
+ * list. Of each, the owner is asked. Any other bot without a list may propose none.
+ */
+export const toolsOf = (r: Reader, bot: string): string[] | null =>
+  listOf(r, bot, 'tools.allow') ?? toolsUnset(bot);
+export const spacesOf = (r: Reader, bot: string): string[] =>
+  (listOf(r, bot, 'spaces') ?? spacesUnset(bot)).filter(isSpace);
+/** The one bot that is there for everything: the last that the owner made so, else the first. */
+export function primaryOf(r: Reader): string {
+  const suffix = '.primary';
+  const signed = primaryKeys(r).find((key) => signedItem(r, 'bot_permission', key) === true);
+  return signed?.slice(0, -suffix.length) ?? FIRST_BOT;
+}
+
+/** From the least to the most. */
+export const MODES = ['read_only', 'ask', 'run_everything'] as const;
+/** `ask` until the owner signs another. A mode that only takes away needs no signature to hold. */
+export function modeOf(r: Reader, bot: string): Mode {
+  const item = findItem(r, 'bot_permission', `${bot}.mode`);
+  const mode = MODES.find((m) => m === item?.value) ?? 'ask';
+  return mode === 'run_everything' && item?.trust !== 'in_force' ? 'ask' : mode;
 }
 
 /** `<tool>`, `<tool>.<operation>`, or `mcp:<server>` for every tool of that server. */

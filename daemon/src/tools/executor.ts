@@ -1,4 +1,4 @@
-import type { Effect, Json } from '@xinu/proto';
+import type { Effect } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { byOwner, sentByEngine } from '../engine/registry.ts';
 import { actionsWhere, epochOf, readAction } from '../engine/rows.ts';
@@ -626,8 +626,7 @@ export class Executor implements ToolExecutor {
           )
           .get([at.ctx.run.id]),
       );
-      const answer = typeof card?.['answer'] === 'string' ? (JSON.parse(card['answer']) as Json) : null;
-      return plain(JSON.stringify({ status: card?.['state'] ?? 'lost', answer }));
+      return plain(JSON.stringify({ status: card?.['state'] ?? 'lost', answer: card?.['answer'] ?? null }));
     }
     return plain(`the wait has ended: ${by}`);
   }

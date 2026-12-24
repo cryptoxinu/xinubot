@@ -1,34 +1,20 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { JsonObject, View } from '@xinu/proto';
+import { sendCardTool } from '../../src/tools/cards/send-card.ts';
 import type { Tool, ToolResult } from '../../src/tools/types.ts';
 import { viewsModule } from '../../src/views/module.ts';
-import type { SendOperation } from '../../src/views/operations.ts';
 import { type LoopTest, calls, loopLab } from '../support/loop-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 
-/** The tool as L07 makes it of what modules register with it: one operation for each, and nothing of its own. */
-export function sendCard(
-  all: Record<string, SendOperation>,
-  o: { description?: string; told?: (r: ToolResult) => void } = {},
-): Tool {
-  const { description = 'Show a card.', told } = o;
+/** The tool that ships, which tells the test what it answers. */
+function sendCard(told: (r: ToolResult) => void): Tool {
+  const tool = sendCardTool();
   return {
-    ...{ name: 'send_card', description, load: 'always' },
-    operations: Object.fromEntries(
-      Object.entries(all).map(([op, o]) => [
-        op,
-        {
-          ...{ schema: o.schema, effect: o.effect ?? 'internal_write' },
-          labels: { readsPrivate: false, returnsUntrusted: false },
-        },
-      ]),
-    ),
+    ...tool,
     async run(op, args, ctx) {
-      const operation = all[op];
-      if (operation === undefined) throw new Error(`no operation ${op}`);
-      const result = await operation.run(args as JsonObject, ctx);
-      told?.(result);
+      const result = await tool.run(op, args, ctx);
+      told(result);
       return result;
     },
   };
@@ -57,15 +43,15 @@ export interface ViewLab {
 
 /** The real store, engine, loop and module of the views, and a bot that says what the turns say. */
 export async function viewLab(t: TestContext, turns: Turn[], tools: Tool[] = []): Promise<ViewLab> {
-  const module = viewsModule();
   const results: ViewLab['results'] = [];
   const told = ({ content, isError = false }: ToolResult): void => {
     const [facts = '', more = ''] = content.flatMap((b) => (b.type === 'text' ? [b.text] : []));
     results.push({ isError, facts: facts.startsWith('{') ? (JSON.parse(facts) as JsonObject) : {}, more });
   };
   const x = await loopLab(t, turns, {
-    modules: [module],
-    tools: [sendCard(module.operations(), { told }), ...tools],
+    ...{ modules: [viewsModule()], tools },
+    // Every module has registered its cards by then.
+    extend: (h) => h.extend('toolRegistry', (r) => r.register(sendCard(told))),
   });
   for (const op of ['view', 'page', 'change', 'help']) x.policy.allow(`send_card.${op}`);
   const thread = x.thread();
