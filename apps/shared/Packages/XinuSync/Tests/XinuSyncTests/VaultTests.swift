@@ -100,6 +100,19 @@ private let values = [
   }
 
   /// `keys.setup`: the first signature brings the owner's key along, and the owner is asked once.
+  /// The link stays live on the screen while a hole in the log is closed, and what changed meanwhile has no event here.
+  @Test func theListIsReadAgainAfterEachConnection() async throws {
+    let (_, workspace) = try await open()
+    await daemon.turn {
+      $0.room.kept[0].item.title = "Shop by the harbour"
+      $0.cut(TransportError.closed(4409))
+    }
+    try await eventually("the new title") {
+      workspace.secrets.item("itm_1")?.title == "Shop by the harbour"
+    }
+    await workspace.close()
+  }
+
   @Test func theFirstSignatureSetsUpTheVault() async throws {
     let (device, workspace) = try await open(setUp: false)
     #expect(await !daemon.isVaultSetUp)
@@ -203,7 +216,7 @@ private let values = [
     let desk = try #require(workspace.secrets)
     let chip = try await desk.save(
       VaultGivenItem(
-        kind: .login, site: "shop.example",
+        kind: .login, site: "https://shop.example",
         fields: [VaultGivenField(name: "password", value: "Trout77!x")], space: "personal"))
     #expect(chip.kind == .login)
     #expect(try await workspace.store.outbox().isEmpty)

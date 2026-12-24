@@ -144,12 +144,12 @@ public final class VaultDesk {
 
   /// Reads the list again. It is asked for with every new link and with every event that names an item.
   public func refresh() {
-    guard workspace?.link.isLive == true else { return }
     reading?.cancel()
     reading = Task { [weak self] in await self?.read() }
   }
 
   func read() async {
+    guard await engine.isLive else { return }
     let changes = content.changes
     do {
       let answer: VaultItemsAnswer = try await get("/vault/items")
@@ -157,7 +157,8 @@ public final class VaultDesk {
       for item in try await store.outdated() { try? await keep(item) }
       (readUpTo, hasFailed) = (changes, false)
     } catch {
-      if !Task.isCancelled { hasFailed = true }
+      // Without a link the screen says so by itself, and the next one reads again.
+      if await engine.isLive, !Task.isCancelled { hasFailed = true }
     }
   }
 

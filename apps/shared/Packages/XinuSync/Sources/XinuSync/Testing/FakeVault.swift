@@ -184,7 +184,7 @@
         request.item?.fields.map {
           (name: $0.name, secret: !known.contains($0.name), value: $0.value)
         } ?? [(name: "password", secret: true, value: request.words?.secret ?? "")]
-      let site = request.item?.site.map { [VaultPlace.site(SitePlace(origin: "https://\($0)"))] }
+      let site = request.item?.site.map { [VaultPlace.site(SitePlace(origin: $0))] }
       let time = Date().millis
       let item = VaultItem(
         id: id("itm"), space: request.item?.space ?? "personal", kind: kind,

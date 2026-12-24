@@ -504,6 +504,7 @@ import XinuVerify
     await daemon.append(.purgeApplied(purge), in: nil)
     try await eventually("kept") { try await workspace.store.ledger().count == 1 }
     #expect(device.notifier.state.withLock { $0.withdrawn } == ["msg_gone"])
+    try await eventually("the vault is read") { workspace.secrets.content.isRead }
     let before = await daemon.seen.count
     await daemon.restore(for: "dev_1")
     try await eventually("live in the new epoch") {
@@ -582,6 +583,9 @@ import XinuVerify
     let more = try await one.attach(Data("more".utf8), name: "b.txt", mediaType: "text/plain")
     let many = UnsentText(
       text: "", ranges: [], attachments: Array(repeating: more, count: 101))
+    try await eventually("both have read the vault") {
+      one.secrets.content.isRead && two.secrets.content.isRead
+    }
     let before = await daemon.seen.count
     await one.ownerState.type(many, in: thread)
     await one.ownerState.settle(thread, useOther: false)

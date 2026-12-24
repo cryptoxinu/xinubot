@@ -116,6 +116,7 @@ import XinuStore
   @Test func nothingLeavesBeforeTheNextGreeting() async throws {
     await daemon.add(thread: plainThread())
     let workspace = try await Device(daemon, id: "dev_1").open()
+    try await eventually("the vault is read") { workspace.secrets.content.isRead }
     let (greeted, before) = await (daemon.greetings, daemon.seen.count)
     await daemon.turn {
       $0.impostor = true

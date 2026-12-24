@@ -95,14 +95,12 @@ public final class Workspace {
       let threads = (try? await store.threadsWithUnsentText()) ?? []
       await ownerState?.resume(threads)
     }
+    // Also after a hole or a snapshot, for which the link never says that it was away.
+    await engine.whenLive { [weak secrets] in await secrets?.refresh() }
     let states = await engine.state
     watching = [
       Task { [weak self] in
-        for await state in states {
-          let wasLive = self?.link.isLive == true
-          self?.link = state
-          if state.isLive, !wasLive { self?.secrets.refresh() }
-        }
+        for await state in states { self?.link = state }
       },
       Task { [weak self] in
         for await link in store.observeLink() {
