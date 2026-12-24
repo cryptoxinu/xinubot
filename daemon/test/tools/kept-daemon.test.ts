@@ -159,6 +159,22 @@ test('kept.daemon_copied: in a folder that iCloud copies the owner is asked, unl
   );
 });
 
+test('kept.daemon_approved: what the owner said yes to goes back with Undo as well', async (t) => {
+  const { folder } = plan(t);
+  const path = join(folder, 'tidy.sh');
+  writeFileSync(path, 'echo old\n');
+  const change = { path, content: 'echo new\n', expectedSha256: sha256(Buffer.from('echo old\n')) };
+  const d = await wholeDaemon(t, [writes(change), says('It is done.')], { swap: onOneDisk });
+  assert.equal(await d.host.need('core-tools'), 'ready');
+  await openFolder(d, folder);
+  assert.equal(await d.ask(await d.thread(), 'Bring my script up to date.'), 'needs_owner');
+  assert.deepEqual([readFileSync(path, 'utf8'), notices(d, 'files_changed')], ['echo old\n', []]);
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded');
+  assert.equal(readFileSync(path, 'utf8'), 'echo new\n');
+  await undoes(d);
+  assert.equal(readFileSync(path, 'utf8'), 'echo old\n');
+});
+
 test('kept.daemon_undo_killed: a daemon that dies as it puts a file back goes on by itself when it starts', async (t) => {
   for (const point of ['file_after_temp', 'file_after_rename', 'kept_after_restore', 'kept_before_told'])
     await t.test(point, async (t) => {
