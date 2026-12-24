@@ -2,16 +2,20 @@ import DaemonHost
 import Foundation
 import HelperCore
 import Synchronization
+import XinuProtocol
 
 @testable import XinuHost
 
 final class MemoryVault: SecretVault {
   let items = Mutex<[String: Data]>([:])
+  /// What each call throws, as a Keychain that is locked or broken does.
+  let fault = Mutex<ErrorCode?>(nil)
   func read(_ name: String) throws -> Data? { items.withLock { $0[name] } }
   func write(_ name: String, _ value: Data) throws { items.withLock { $0[name] = value } }
   func delete(_ name: String) throws { items.withLock { _ = $0.removeValue(forKey: name) } }
   func list() throws -> [StoredSecret] {
-    items.withLock { $0.keys.sorted().map { StoredSecret(name: $0, changed: nil) } }
+    if let code = fault.withLock({ $0 }) { throw HelperFailure(code, "no") }
+    return items.withLock { $0.keys.sorted().map { StoredSecret(name: $0, changed: nil) } }
   }
 }
 
@@ -26,9 +30,11 @@ struct NoCommands: CommandRunner {
 }
 
 struct NoLaunchd: Launchd {
-  func disable(_ label: String) {}
-  func enable(_ label: String) {}
-  func unload(_ label: String) {}
+  func disable(_ label: String) async -> Bool { true }
+  func enable(_ label: String) async -> Bool { true }
+  func unload(_ label: String) async {}
+  func isLoaded(_ label: String) async -> Bool? { false }
+  func isDisabled(_ label: String) async -> Bool? { false }
 }
 
 struct FakeCode: CodeChecking {

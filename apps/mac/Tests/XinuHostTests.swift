@@ -29,6 +29,22 @@ import Testing
   }
 }
 
+@Suite("start-hold") struct StartHoldTests {
+  @Test func aLockedKeychainIsNotADamagedOne() throws {
+    #expect(StartHold(HelperFailure(.hostLocked, "no")) == .locked)
+    #expect(StartHold(HelperFailure(.toolFailed, "no")) == .other)
+    let storage = MemoryStorage()
+    try storage.save(Data("no state".utf8))
+    do {
+      _ = try StateBox(storage: storage)
+      Issue.record("a damaged state was opened")
+    } catch {
+      #expect(StartHold(error) == .damaged)
+      #expect(!StartHold(error).sentence.contains("unlocked"))
+    }
+  }
+}
+
 @Suite("bundle") struct BundleTests {
   let contents = Bundle.main.bundleURL.appending(path: "Contents")
 
@@ -66,6 +82,12 @@ import Testing
     (outside.data, outside.commands, outside.launchd) = (data, NoCommands(), NoLaunchd())
     let assembly = try Assembly(config: testConfig, outside: outside)
     let model = assembly.model
+    // Nothing was looked at yet, so nothing is good and no step is counted.
+    #expect(model.headline == "Starting")
+    #expect(model.stepsLeft == nil)
+    // No window is open in this test, so a failure has to reach the app itself.
+    var told: [String] = []
+    model.tell = { told.append($0) }
     #expect(assembly.offers != nil)
     await model.core.begin()
     for await now in await model.core.supervisor.conditions() where now != .starting {
@@ -75,13 +97,16 @@ import Testing
     await model.refresh()
     #expect(model.rows.contains { $0.weight == .critical })
     // Nothing could be read here, so no step of the setup that depends on it counts as done.
-    #expect(model.setup.map(\.id).contains("own_account"))
-    #expect(model.setup.first { $0.id == "own_account" }?.isDone == false)
+    #expect(model.setup?.first { $0.id == "own_account" }?.state == .open)
+    #expect(model.setup?.contains { $0.id == "running" && $0.state == .done } == false)
+    #expect(model.headline == "Not started: a part does not match its signature")
     #expect(model.symbol == "exclamationmark.triangle.fill")
     await model.pause()
-    #expect(model.pauseFailed)
+    // Nothing runs that did not pause, so nothing is said to need a Stop.
+    #expect(!model.pauseFailed)
     await model.resume()
     #expect(model.fault == "Xinu Bot is not running.")
+    #expect(told.last == "Xinu Bot is not running.")
     #expect(model.available.isEmpty)
     await model.core.end()
   }
@@ -109,6 +134,17 @@ import Testing
     #expect(throws: HelperFailure.self) { try form.save(to: Secrets(vault: vault)) }
     #expect(form.value.isEmpty)
     #expect(form.saved == nil)
+  }
+
+  @Test func aListThatCannotBeReadIsNotAnEmptyOne() throws {
+    let secrets = Secrets(vault: vault)
+    #expect(StoredList(secrets) == .known([]))
+    #expect(StoredList(secrets).note == "Nothing is stored yet.")
+    vault.fault.withLock { $0 = .hostLocked }
+    #expect(StoredList(secrets) == .locked)
+    vault.fault.withLock { $0 = .toolFailed }
+    #expect(StoredList(secrets) == .failed)
+    #expect(StoredList(secrets).note?.contains("could not be read") == true)
   }
 
   @Test func aForgottenValueIsClearedAfterTwoMinutes() async {
@@ -150,8 +186,13 @@ import Testing
   }
 
   @Test func onlyANewDeviceShowsDigits() {
-    let phone = NewDevice(.pair(name: "Phone", kind: "phone", digits: "012345"))
-    #expect(phone?.spacedDigits == "012 345")
+    let phone = { (canApprove: Bool) in
+      NewDevice(.pair(name: "Phone", kind: "phone", digits: "012345", canApprove: canApprove))
+    }
+    #expect(phone(true)?.spacedDigits == "012 345")
+    // A phone that brought no key for it is not said to approve anything.
+    #expect(phone(true)?.kind.contains("It may approve") == true)
+    #expect(phone(false)?.kind.contains("It cannot approve") == true)
     for question in [OwnerQuestion.resume, .start, .switchOn(namespace: "apple.notes")] {
       #expect(NewDevice(question) == nil)
       #expect(!question.reason.isEmpty)

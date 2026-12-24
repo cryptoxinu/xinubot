@@ -67,10 +67,37 @@ final class SecretForm {
   }
 }
 
+/// What the Keychain holds, or that it did not say.
+enum StoredList: Equatable {
+  case reading
+  case known([StoredSecret])
+  case locked, failed
+
+  init(_ secrets: Secrets) {
+    do {
+      self = .known(try secrets.list())
+    } catch let failure as HelperFailure where failure.code == .hostLocked {
+      self = .locked
+    } catch {
+      self = .failed
+    }
+  }
+
+  var secrets: [StoredSecret] { if case .known(let secrets) = self { secrets } else { [] } }
+  var note: String? {
+    switch self {
+    case .reading: "Checking…"
+    case .known(let secrets): secrets.isEmpty ? "Nothing is stored yet." : nil
+    case .locked: "The Keychain opens once this account was unlocked after the start of the Mac."
+    case .failed: "What is stored could not be read. Close this window and open it again."
+    }
+  }
+}
+
 struct SecretsWindow: View {
   let model: HostModel
   @State private var form = SecretForm()
-  @State private var stored: [StoredSecret] = []
+  @State private var stored = StoredList.reading
   @State private var isChoosing = false
   @State private var removing: StoredSecret?
 
@@ -92,11 +119,12 @@ struct SecretsWindow: View {
         }
       }
       Section {
-        if stored.isEmpty { Text("Nothing is stored yet.").foregroundStyle(.secondary) }
-        ForEach(stored) { secret in
+        if let note = stored.note { Text(note).foregroundStyle(.secondary) }
+        ForEach(stored.secrets) { secret in
           LabeledContent {
             if SecretName(secret.name)?.mayDelete == true {
               Button("Remove…", role: .destructive) { removing = secret }
+                .accessibilityLabel("Remove \(secret.name)")
             }
           } label: {
             Text(secret.name)
@@ -134,7 +162,7 @@ struct SecretsWindow: View {
   }
 
   private var secrets: Secrets { model.core.service.secrets }
-  private func read() { stored = (try? secrets.list()) ?? [] }
+  private func read() { stored = StoredList(secrets) }
 
   private func save() {
     Task {
