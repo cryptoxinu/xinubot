@@ -44,6 +44,8 @@ const LEAST: Record<string, JsonObject> = {
   'files_write.trash': { paths: ['x'] },
   'shell.run': { command: 'x' },
 };
+/** What another module adds to one of these tools. */
+const OF_OTHERS = new Set(['send_card.model']);
 const toolsOf = async (x: CoreTools) =>
   Promise.all(NAMES.map(async (n) => (await x.tools.find(n, {} as never)) ?? assert.fail(n)));
 
@@ -56,7 +58,11 @@ test('schemas: the tools are those of the contract, and take nothing that is not
       tool.name,
     );
     assert.equal(tool.load, want.load);
-    assert.deepEqual(Object.keys(tool.operations), Object.keys(want.operations), tool.name);
+    assert.deepEqual(
+      Object.keys(tool.operations),
+      Object.keys(want.operations).filter((op) => !OF_OTHERS.has(`${tool.name}.${op}`)),
+      tool.name,
+    );
     for (const [op, { effect, schema, labels }] of Object.entries(tool.operations)) {
       const id = `${tool.name}.${op}`;
       const fixed: string | undefined = want.operations[op]?.effect;

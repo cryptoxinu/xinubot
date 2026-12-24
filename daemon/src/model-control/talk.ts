@@ -1,4 +1,12 @@
-import type { CardRecord, Json, Labels, MessageBlock, ModelPickerCard, PickerOption } from '@xinu/proto';
+import type {
+  CardRecord,
+  Json,
+  Labels,
+  MessageBlock,
+  ModelPickerCard,
+  PickerOption,
+  QuestionCard,
+} from '@xinu/proto';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -16,7 +24,7 @@ import { type Option, forCard, optionsFor } from './options.ts';
 import type { Places } from './places.ts';
 import { type Resolver, behind } from './resolver.ts';
 import { type Resolved, type Role, type Scope, type Selection, type Where, meant } from './types.ts';
-import { matches, names, read } from './words.ts';
+import { type Said, isAboutModels, matches, names, read, readWish } from './words.ts';
 
 export const CHANGED = 'model_changed';
 const INFO = 'model_info';
@@ -37,6 +45,14 @@ interface Here {
   runId?: string;
 }
 type Wide = 'thread' | 'bot' | 'space' | 'everyone';
+/** What a card offers. `wish`: the one that is marked, as the owner has named it. */
+interface Offer {
+  role: Role;
+  scope: Wide;
+  options: readonly Option[];
+  title?: string;
+  wish?: Option;
+}
 const WHO: Readonly<Record<Wide, string>> = {
   thread: 'This talk',
   bot: 'This bot',
@@ -71,19 +87,9 @@ export class ModelTalk {
       if (said.kind === 'which')
         return write((t) => this.#say(t, here, INFO, inUse(this.#resolve(t, 'talk', here))));
       if (said.kind !== 'change') return this.#aboutTheLast(r, said, here, write);
-      // Whatever it sounds like, it may be the answer.
-      if (!said.isCommand && isAsked(r, threadId)) return 'pass';
-      const { role, scope, target, by } = said;
-      const options = optionsFor(r, { ...this.#o, control }, role, this.#policy(r, here));
-      const now = this.#resolve(r, role, here).chosen[0];
-      const found = options.filter(({ ref }) => {
-        if (target === 'any') return true;
-        if (target === 'other') return now === undefined || !sameModel(ref, now);
-        return names({ name: target.name, by }, ref.model);
-      });
-      const whole =
-        typeof target === 'object' ? found.filter((o) => matches(target.name, o.ref.model) === 'whole') : [];
-      const fit = whole.length > 0 ? whole : found;
+      const { role, scope, target } = said;
+      if (!said.isCommand && this.#mayBeAnswer(r, threadId, said.by === 'word')) return 'pass';
+      const { fit, isOne } = this.#fitting(r, control, said, here);
       if (typeof target === 'object' && fit.length === 0) return 'pass';
       const [first] = fit;
       if (first === undefined)
@@ -95,7 +101,6 @@ export class ModelTalk {
             `There is no other model that this space may use for ${ROLE_WORDS[role]}.`,
           ),
         );
-      const isOne = target !== 'any' && fit.every((o) => sameModel(o.ref, first.ref));
       if (!isOne) return write((t) => void this.pick(t, here, { role, scope, options: fit }));
       // Several sign-ins of the same model: the first that may be used.
       const { provider, model } = first.ref;
@@ -104,6 +109,41 @@ export class ModelTalk {
       );
     });
   };
+
+  /** The models that are meant, of those that this space may use, and whether it is one alone. */
+  #fitting(
+    r: Reader,
+    control: ModelControl,
+    { role, target, by }: Extract<Said, { kind: 'change' }>,
+    here: Here,
+  ): { options: Option[]; fit: Option[]; isOne: boolean } {
+    const options = optionsFor(r, { ...this.#o, control }, role, this.#policy(r, here));
+    const now = this.#resolve(r, role, here).chosen[0];
+    const found = options.filter(({ ref }) => {
+      if (target === 'any') return true;
+      if (target === 'other') return now === undefined || !sameModel(ref, now);
+      return names({ name: target.name, by }, ref.model);
+    });
+    const whole =
+      typeof target === 'object' ? found.filter((o) => matches(target.name, o.ref.model) === 'whole') : [];
+    const fit = whole.length > 0 ? whole : found;
+    const [first] = fit;
+    const isOne = target !== 'any' && first !== undefined && fit.every((o) => sameModel(o.ref, first.ref));
+    return { options, fit, isOne };
+  }
+
+  /**
+   * Whether this may be the answer to what the bot has asked. A sentence that says the word model is one only when the
+   * question speaks of models too: "Anything else?" takes nothing away from the owner.
+   */
+  #mayBeAnswer(r: Reader, threadId: string, saysModel: boolean): boolean {
+    const asked = openQuestions(r, threadId);
+    if (!saysModel || asked.length === 0) return asked.length > 0;
+    const control = this.#o.control();
+    const models =
+      control?.profiles().flatMap((p) => control.models(p.profile).map(({ model }) => model)) ?? [];
+    return asked.some((text) => isAboutModels(text, models));
+  }
 
   /** A yes, a no or a way back means the last thing that stands in the talk, and only when that is about the model. */
   #aboutTheLast(
@@ -124,7 +164,8 @@ export class ModelTalk {
       const isLast = card?.kind === 'notice' && card.body.code === CHANGED;
       const id = isLast ? this.#o.changes.ofCard(r, card.id) : null;
       const changeId =
-        id ?? (said.named && !isAsked(r, here.threadId) ? this.#lastOf(r, here.threadId) : null);
+        id ??
+        (said.named && !this.#mayBeAnswer(r, here.threadId, true) ? this.#lastOf(r, here.threadId) : null);
       if (changeId === null) return 'pass';
       return write((t, deviceId) => {
         if (isLast && card.state === 'open')
@@ -210,7 +251,9 @@ export class ModelTalk {
       .policy()
       .stageFor(t, items, { threadId, runId, bot, by: bot, reason }, labelsOf(t, here));
     // The same wish waits already, on a card of an earlier message.
-    const mine = t.prepare('SELECT 1 AS n FROM cards WHERE run_id = ? LIMIT 1').get([runId]);
+    const mine = t
+      .prepare("SELECT 1 AS n FROM cards WHERE run_id = ? AND kind = 'proposal' LIMIT 1")
+      .get([runId]);
     if (mine === undefined) this.#say(t, here, INFO, `This waits for your signature already (${pending}).`);
   }
 
@@ -258,20 +301,50 @@ export class ModelTalk {
   }
 
   /** A card with the models to choose from. */
-  pick(
-    t: Tx,
-    here: Here,
-    q: { role: Role; scope: Wide; options: readonly Option[]; title?: string },
-  ): string {
-    const { role, scope, options } = q;
+  pick(t: Tx, here: Here, q: Offer): string {
+    return this.#put(t, here, this.#offered(t, here, q));
+  }
+  #offered(r: Reader, here: Here, q: Offer): ModelPickerCard {
+    const { role, scope, options, wish } = q;
     const what = role === 'talk' ? '' : ` for ${ROLE_WORDS[role]}`;
     const title =
       q.title ??
       `Which model should ${scope === 'everyone' ? 'everyone' : WHO[scope].toLowerCase()} use${what}?`;
     const actions: ModelPickerCard['actions'] =
       scope === 'everyone' ? ['change_for_everyone'] : ['set', 'change_for_everyone'];
-    const current = this.#resolve(t, role, here).why;
-    return this.#put(t, here, { role, scope, title, current, options: forCard(options), actions });
+    const current = this.#resolve(r, role, here).why;
+    return {
+      ...{ role, scope, title, current, options: forCard(options), actions },
+      ...(wish === undefined ? {} : { wish: wish.ref }),
+    };
+  }
+
+  /**
+   * The card for a wish that has reached the bot, which can change no model: what is meant is marked on it, and nothing
+   * holds before the owner has tapped. `marked`: none when the wish fits several models or none.
+   */
+  wished(r: Reader, here: Here, wish: string): { body: ModelPickerCard; marked?: string; isKnown: boolean } {
+    const control = this.#o.control();
+    if (control === null) throw new XinuError('unsupported', 'the models are switched off');
+    const said = readWish(wish);
+    if (said === null)
+      throw new XinuError('invalid_argument', 'say the wish as `use <model> for everyone`', {
+        field: 'wish',
+      });
+    const { role, scope, target } = said;
+    const { options, fit, isOne } = this.#fitting(r, control, said, here);
+    if (options.length === 0 || (target === 'other' && fit.length === 0))
+      throw new XinuError(
+        'not_found',
+        `there is no other model that this space may use for ${ROLE_WORDS[role]}`,
+      );
+    const meantOne = isOne ? (fit.find((o) => o.not === undefined) ?? fit[0]) : undefined;
+    const shown = isOne || fit.length === 0 ? options : fit;
+    const offer = { role, scope, options: shown, ...(meantOne === undefined ? {} : { wish: meantOne }) };
+    return {
+      ...{ body: this.#offered(r, here, offer), isKnown: fit.length > 0 },
+      ...(meantOne === undefined ? {} : { marked: meantOne.label }),
+    };
   }
 
   /**
@@ -337,21 +410,26 @@ export class ModelTalk {
 
 /** Followed by nothing but marks or a space, so that the address of a page is no question. */
 const ASKS = /[?？؟](?=[\s"'”’»)\]*_~`]|$)/;
-/** Whether the bot has asked something here that is not answered yet: on a card, or in the last thing that it said. */
-function isAsked(r: Reader, threadId: string): boolean {
-  const card = r
-    .prepare("SELECT 1 AS n FROM cards WHERE thread_id = ? AND kind = 'question' AND state = 'open' LIMIT 1")
-    .get([threadId]);
-  if (card !== undefined) return true;
+/** What the bot has asked here that is not answered yet: on a card, or in the last thing that it said. */
+function openQuestions(r: Reader, threadId: string): string[] {
+  const onCards = r
+    .prepare("SELECT body FROM cards WHERE thread_id = ? AND kind = 'question' AND state = 'open'")
+    .all([threadId])
+    .map(({ body }) => {
+      const { prompt, options = [] } = JSON.parse(String(body)) as QuestionCard;
+      return [prompt, ...options].join('\n');
+    });
   const last = r
     .prepare("SELECT blocks FROM messages WHERE thread_id = ? AND role = 'bot' ORDER BY id DESC LIMIT 1")
     .get([threadId]);
   const blocks = last === undefined ? [] : (JSON.parse(String(last['blocks'])) as MessageBlock[]);
-  return blocks.some((b) => b.type === 'text' && ASKS.test(b.text));
+  const texts = blocks.flatMap((b) => (b.type === 'text' ? [b.text] : []));
+  return texts.some((x) => ASKS.test(x)) ? [...onCards, texts.join('\n')] : onCards;
 }
 
 const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
-function labelsOf(r: Reader, { threadId }: Pick<Here, 'threadId'>): Labels {
+/** The labels that a talk has by now. */
+export function labelsOf(r: Reader, { threadId }: Pick<Here, 'threadId'>): Labels {
   const row = r.prepare('SELECT labels FROM threads WHERE id = ?').get([threadId]);
   return row === undefined ? NO_LABELS : (JSON.parse(String(row['labels'])) as Labels);
 }
