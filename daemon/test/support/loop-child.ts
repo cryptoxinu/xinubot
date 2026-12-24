@@ -49,21 +49,27 @@ const RUNTIME = ['ask', 'answer', 'park', 'receipt', 'terminal'].flatMap((p) => 
   `after_${p}_commit`,
 ]);
 /**
- * Time stands still within one turn of the event loop. A handler has 200 ms, which are two at this speed, and on a busy
- * computer a process can lose more than that in the middle of a line.
+ * Both clocks stand still within one turn of the event loop. A handler has 200 ms, which are two at this speed, and a call
+ * has 60 s to begin, which are 600 ms: on a busy computer a process can lose more than that in the middle of a line.
  */
-let turn: number | null = null;
-function elapsed(): number {
+let turn: { day: number; elapsed: number } | null = null;
+function time(): { day: number; elapsed: number } {
   if (turn === null) {
-    turn = performance.now();
+    turn = {
+      day: Number(began) + Math.floor((Date.now() - Number(began)) * SPEED),
+      elapsed: performance.now() * SPEED,
+    };
     setImmediate(() => (turn = null));
   }
-  return turn * SPEED;
+  return turn;
 }
+/** The calls whose time is over before their tool is called, each at its first try: as when the computer has no time for it. */
+const late = new Set((process.env['XINU_CHILD_LATE'] ?? '').split(' ').filter(Boolean));
+let lost = 0;
 const PROVIDER = 'acc_0000000000000000000000FAKE';
 const clock: Clock = {
-  now: () => Number(began) + Math.floor((Date.now() - Number(began)) * SPEED),
-  elapsed,
+  now: () => time().day + lost,
+  elapsed: () => time().elapsed,
   setTimer(ms, fn) {
     const timer = setTimeout(fn, Math.min(ms / SPEED, 2 ** 31 - 1));
     return { cancel: () => clearTimeout(timer) };
@@ -172,7 +178,11 @@ function inspect(call: WireCall): void {
     })),
   );
   if (wrong !== null) say(`bad request: ${wrong}`);
-  for (const text of MESSAGES) if (said(call, text) > 1) say(`bad request: ${text} is there more than once`);
+  for (const text of MESSAGES) {
+    const times = said(call, text);
+    if (times > 0) say(`read ${text}`);
+    if (times > 1) say(`bad request: ${text} is there more than once`);
+  }
 }
 
 /** Of the note that asks a model to go on after a cut answer. */
@@ -210,9 +220,11 @@ gate.second = (a) => decision(a.operation === 'strict' ? 'ask' : 'allow');
 const policy = new FakePolicy(() => gate);
 policy.allow('desk.read', 'desk.note', 'desk.send', 'desk.strict', 'desk.wait');
 
+/** More than a busy computer takes for a call. When a call is to be late, less, as a run has 30 minutes. */
+const CALL_MS = late.size > 0 ? 60_000 : 1_000_000;
 const outside = {
   effect: 'external_effect',
-  timeoutMs: 1_000_000,
+  timeoutMs: CALL_MS,
   does: async (args: JsonObject, { key = '' }: { key?: string }) =>
     words('sent', { receipt: await service.effect(key, subject(args), clock.now()) }),
 } as const;
@@ -238,13 +250,18 @@ const desk = fakeTool(
     },
   },
   {
-    facts: (_, args) =>
-      Promise.resolve(
+    facts(_, args) {
+      if (late.delete(subject(args as Json))) {
+        lost += CALL_MS + 1;
+        say(`late ${subject(args as Json)}`);
+      }
+      return Promise.resolve(
         factsOf({
           target: { to: subject(args as Json) } as Json as never,
           payload: new TextEncoder().encode(JSON.stringify(args)),
         }),
-      ),
+      );
+    },
     lookup: (_, a) => service.look(a.id),
     resume: (_op, _args, _ctx, { by }) => Promise.resolve(words(`it was sent and went on after ${by}`)),
   },
