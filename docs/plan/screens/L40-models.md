@@ -103,6 +103,8 @@ each, the one in use with a tick. No search field below twelve models.
 - A tap on a model is the choice: `POST /models/choice` with `role`, `scope`, `id` and
   `choice: { refs: [ref], mode: "fixed" }`. The sheet closes, and "This talk uses other-model-3 from now on" stands there for
   a few seconds with "Undo", which calls `POST /models/everyone/undo` with the `changeId` of the answer.
+- For everyone a tap sends nothing yet: the sheet of "For everyone" below opens with this choice. `POST /models/choice`
+  refuses that scope.
 - For a space the answer has `pendingId`. Nothing holds yet: the ordinary sheet for a signature opens, and until it is signed
   the page says "waits for you".
 
@@ -128,6 +130,8 @@ each bot in `lines`:
 > Cy in work stays with some-large-5-6: this space may not use it
 
 - `keeps` and `blocked` give the second and the third form. `from` equal to `to`: "has it already".
+- "What each space is set up with" at the end of the picker for everyone takes the choice away: the same preview without
+  `choice`. `to` is then what each bot would have, or null: "none".
 - `talks` above 0: "3 talks keep their own model".
 - When a bot keeps its own, one line below: "Change those too". It asks for a new preview with `keepPerBot: false`.
 - "Yes" sends `POST /models/everyone/apply` with the `id` and the `digest` of the preview that is on the screen. "No" sends
@@ -147,6 +151,7 @@ The same card and lines come without this screen, from the daemon.
 | `model_picker` with `change` | `title` and `change.lines` | "Yes": `{action: "change_for_everyone"}`. Saying "yes" or "no" does the same |
 | `notice` `model_changed` | what holds from now on | "Undo", or saying "undo" |
 | `notice` `model_stand_in` | who answers, why, and when the chosen one is back | opens this screen on the talk |
+| `notice` `model_stand_in_background` | who did the background work of this talk, why, and when the chosen one is back | opens this screen on the talk |
 | `notice` `model_info` | an answer about the models | none is needed |
 
 A notice about a model is one line in the talk and no box.

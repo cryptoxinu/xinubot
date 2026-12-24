@@ -1387,8 +1387,8 @@ round-A audit removed the earlier optional loopback endpoint, L39-A10).
 OpenAI-compatible address - stored as an `accounts` row of kind `provider`, with a name, the spaces it may serve, on/off,
 limits and health. Several profiles per provider. The shared reference is `ModelRef { provider; model; profile? }`
 (L04 owns `daemon/src/models/` and makes cooling, quota, keys and usage per profile; a missing `profile` means the
-provider's first enabled one). Choice is resolved in **one place** from narrow to wide - message/thread, automation,
-bot, space, everyone - for the roles **talking, writing to other people, background, vision**; every bot and thread can
+provider's first enabled one). Choice is resolved in **one place** from narrow to wide - message/thread, automation
+(once L19 keeps a choice), bot, space, everyone - for the roles **talking, writing to other people, background, vision**; every bot and thread can
 answer "which model, through which profile, and why". "Change for everyone" previews the bots it changes, keeps or
 clears per-bot choices as the owner says, and has undo. **Switching** is an ordered list per role, editable for everyone
 and per bot, in two modes kept from the owner's earlier server: **Fixed** (stay, move only on failure) and **Balanced**

@@ -85,7 +85,7 @@ interface Resolved { outcome: 'ok' | 'none' | 'not_allowed' | 'exhausted';
   now?: ModelRef; why: string; skipped: Skipped[] }
 interface ModelChoice {
   resolve(role: Role, where: Where, policy?: ContextPolicy): Resolved;
-  answered(ctx: Pick<RunContext, 'run' | 'commit'>, a: { ref: ModelRef; wanted: readonly ModelRef[];
+  answered(ctx: Pick<RunContext, 'run' | 'commit'>, a: { role: Role; ref: ModelRef; wanted: readonly ModelRef[];
     passed: readonly Skipped[] }): void;
   askForWriting(t: Tx, a: { threadId: string; runId: string; bot: string; space: string }): string;
 }
@@ -99,8 +99,9 @@ interface ModelChoice {
 | bot | `model` in its `BOT.yaml` |
 | space | `chosen` in the provider entries of the space, which the owner signs |
 
-**Tables.** `model_choices` and `model_changes`, both metadata. A row goes with its thread or message, by a trigger, and
-what names a bot goes with the bot.
+**Tables.** `model_choices`, metadata, and `model_changes`, whose `steps` are content, as they hold a part of a bot's
+file. A row goes with its thread or message, by a trigger, and what names a bot goes with the bot. The column
+`runs.stand_ins`, an array of `StandIn` (`stand-in.ts`), is metadata.
 
 **Command line.** `xinu model [<thread>]` prints which model answers, why, and the use of each sign-in. It changes nothing:
 a terminal has no key that approves, and R-264 keeps what holds for every bot off it.
@@ -116,42 +117,59 @@ a terminal has no key that approves, and R-264 keeps what holds for every bot of
    none of the spaces concerned may use is refused with `provider_not_allowed`. When a space may use none of its chain the
    answer is `not_allowed`, with a sentence.
 3. **Never replaced in silence.** A choice that cannot be used now stays the choice. For talking, background and pictures the
-   next one of the chain answers, and the owner reads one line: who answers, why, and when theirs is back.
+   next one of the chain answers, and the owner reads one line: who answers, why, and when theirs is back. For work in the
+   background of a talk the line comes once, with the next answer there; when the same model is out for the talk itself, the
+   line of the talk is enough. A run that nobody watches makes no card: it keeps all of this in `runs.stand_ins`, which L19
+   shows with the run.
 4. **Writing to other people** has only what was chosen for it, or else the first model of the talk. When that is out nobody
-   stands in: a card asks which model may, and the answer holds for that thread.
+   stands in: a card asks which model may, and the answer holds for that thread. It offers no other key of a limit that is
+   reached; when nobody is left, a line says so.
 5. **Back again.** Each turn is resolved anew, so the chosen model answers as soon as it can. Nothing is said about that. The
    line comes once for as long as the model is out, also after a crash.
 6. **Balanced** asks the one with the most room first, by its tightest limit; then those of which nothing is known; then
-   those below the share to keep free, 10 percent when the owner says none; then those that cannot be used. Within each the
-   order of the owner counts, and a difference below 10 percent changes nothing. Two plans of one vendor never take turns
+   those below the share to keep free, 10 percent when the owner says none; then those that cannot be used, and last those
+   that only the limit of another one bars, so that the limit is met before what it bars. Within each the order of the owner
+   counts, and a difference below 10 percent changes nothing. Two plans of one vendor never take turns
    (R-148). The order is total: it does not depend on the order in which the sign-ins are read.
 7. **Change for everyone.** The preview changes nothing. Applied is what was shown, by its id and digest, in one
    transaction; when a bot, a choice or a model has changed since, the answer is `conflict` and in the talk a new preview.
-   Undo gives back what was there, once. A bot whose choice was changed again since keeps that and is named.
+   Undo gives back what was there, once, and to a bot the part `model` of its file as it stood, spare models and comments
+   too. A bot whose choice was changed again since keeps that and is named. There is no other way to what holds for every
+   bot: `POST /models/choice` refuses it, also to take it away.
 8. **A space** holds a choice only once the owner has signed it. Until then what was there counts.
 9. **In the talk** only whole sentences of a few known forms are taken, and a yes or an undo only when the last thing in the
-   talk is about the model. All else goes to the model like any message.
+   talk is about the model. Without `/model` or the word "model" the sentence has to name the model by a word of its name: a
+   number alone, or a word that is said of anything ("large", "mini", "one"), is not enough. While a question of the bot is
+   open, in its last message or on a card, only `/model` and "which model are you using" are taken, and all else is the
+   answer. What is not certain goes to the model like any message.
 10. **The use.** What nobody knows is `unknown` and never 0. A plan is not paid by the request, so no money is told of there.
     What a device may not see of the talks of another is not counted for it.
 
 ## Files
 
 - `daemon/src/model-control/{types,places,resolver,balanced,changes,check,options,talk,words,stand-in,labels,usage,routes,module}.ts`
+- `daemon/src/bots/model-part.ts`: the part `model` of a `BOT.yaml`, changed and put back
 - `daemon/src/store/migrations/`: the migration `model_choices`
 - `cli/src/commands/model.ts`
 - `daemon/test/model-control/*.test.ts`, `daemon/test/support/{two-models,sign-in}.ts`, `cli/test/cli/model.test.ts`
 
 ## Tests to write first
 
-All but the last three rows run the whole daemon: its real gateway, a paired device, the real store and a scripted provider.
+All but `migration:` and the last three rows run the whole daemon: its real gateway, a paired device, the real store and a
+scripted provider.
 
 | Test | Proves |
 |---|---|
 | `journey:` | "use the other model for everyone", what changes, yes, and back; a limit in the middle of a talk and the answer with one line; a space after a signature |
 | `choice:` | each place, the narrow before the wide, cleared again; what does not work is refused by name and not offered |
-| `everyone:` | all spaces are shown; holds as shown; `conflict` after a change; two devices at once; undo leaves what was chosen since |
+| `everyone:` | one way, by the preview, also to take it away; all spaces are shown; holds as shown; `conflict` after a change; two devices at once; undo leaves what was chosen since |
 | `talk:` | what the owner says, the card, the tap, the undo, and what is not about the model |
 | `stand_in:` | the line, once; back without a word; pictures; writing to others asks |
+| `one_limit:` | keys that take turns do not go around each other's limit, also a message later; nor does the card for writing |
+| `plain_words:` | sentences about something else, also as an answer to a question; `/model` always |
+| `beside:` | background work told once, with the next answer; a run that nobody watches keeps it |
+| `undo:` | a bot has its spare models and comments back |
+| `migration:` | a filled table `cards` is the same after it was made anew |
 | `stand_in.killed` | the same after the process was killed at three points |
 | `gone:`, `private:`, `usage:` | rows go with a bot; a private talk is hidden; use by sign-in and bot, with `unknown` |
 | `balanced:` | the order, for random candidates in random order |
