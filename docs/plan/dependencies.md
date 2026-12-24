@@ -30,3 +30,9 @@ with the manifests. A version must be at least seven days old; an exception name
 | `typescript` | 6.0.3 | Apache-2.0 | `pnpm typecheck` | no | L00 | 2026-12-23 |
 | `typescript-eslint` | 8.76.0 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
 | `yaml` | 2.9.1 | ISC | the checks in `tools/src/` | no | L00 | 2026-12-23 |
+
+## Swift packages
+
+| Package | Version | Licence | Interface it sits behind | Shipped | Lane | Date |
+|---|---|---|---|---|---|---|
+| `GRDB.swift` | 7.12.1 | MIT | `XinuStore` | yes | L09a | 2026-12-23 |
