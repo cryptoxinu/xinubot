@@ -65,5 +65,10 @@ export const broken = (what: string): DocFault =>
   new DocFault('invalid_file', `the file is damaged or unsafe: ${what}`);
 export const tooLarge = (what: string): DocFault => new DocFault('too_large', what);
 export const wrong = (what: string): DocFault => new DocFault('invalid_argument', what);
+/** A changed file, or a new one, that is not what it has to be. It is thrown away. */
+export const failed = (what: string): DocFault =>
+  new DocFault('tool_failed', `the changed file did not pass its check, so nothing was changed: ${what}`);
+export const notMade = (what: string): DocFault =>
+  new DocFault('tool_failed', `the new file did not pass its check, so it was not written: ${what}`);
 /** What only the app itself, or the owner in it, can do without a loss (L45, rule 15). */
 export const needsApp = (what: string): DocFault => new DocFault('needs_app', what);

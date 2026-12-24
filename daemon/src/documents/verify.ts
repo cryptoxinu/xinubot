@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { DiffLine, OneCell } from './edits.ts';
 import { short } from './answer.ts';
 import { type Grid, type Value, plain } from './grid.ts';
-import { DocFault } from './limits.ts';
+import { failed } from './limits.ts';
 import type { Package } from './package.ts';
 import { compare, parse } from './decimal.ts';
 import { place } from './fit.ts';
@@ -33,9 +33,6 @@ export const plainSide = (bytes: Buffer): Side => ({
 });
 
 /** The first thing in which the new file is not what was asked for. Nothing is then published (rule 18). */
-const failed = (what: string): DocFault =>
-  new DocFault('tool_failed', `the changed file did not pass its check, so nothing was changed: ${what}`);
-
 /** What a part holds outside the places that may differ, as a digest for each stretch between them, and the places. */
 async function outside(
   chunks: AsyncIterable<Buffer>,

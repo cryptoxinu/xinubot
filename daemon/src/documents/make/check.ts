@@ -1,6 +1,6 @@
 import { compare, parse } from '../decimal.ts';
 import { plain } from '../grid.ts';
-import { DocFault } from '../limits.ts';
+import { notMade } from '../limits.ts';
 import { Package } from '../package.ts';
 import { refOf } from '../refs.ts';
 import type { Doc } from '../text.ts';
@@ -9,9 +9,6 @@ import { drawnAlone } from './letters.ts';
 import { blocksOf, piecesOf, textOf, textsOf } from './markdown.ts';
 import type { NewCell, NewFile, NewSheet, NewSlide } from './spec.ts';
 
-const failed = (what: string): DocFault =>
-  new DocFault('tool_failed', `the new file did not pass its check, so it was not written: ${what}`);
-
 /** Reads a new file with the readers that answer questions, and looks that all of it is there and nothing from outside. */
 export async function checkMade(
   bytes: Buffer,
@@ -19,10 +16,10 @@ export async function checkMade(
   opened: { book: Book } | { doc: Doc },
 ): Promise<void> {
   if ('sheets' in file) {
-    if (!('book' in opened)) throw failed('it is no table');
+    if (!('book' in opened)) throw notMade('it is no table');
     await checkBook(opened.book, file.sheets, file.kind === 'csv');
   } else {
-    if (!('doc' in opened) || opened.doc.kind !== file.kind) throw failed('it is of another kind');
+    if (!('doc' in opened) || opened.doc.kind !== file.kind) throw notMade('it is of another kind');
     await checkText(opened.doc, 'markdown' in file ? textsOf(blocksOf(file.markdown)) : textsIn(file.slides));
   }
   if (file.kind !== 'csv' && file.kind !== 'pdf') await checkInside(bytes);
@@ -33,15 +30,16 @@ async function checkInside(bytes: Buffer): Promise<void> {
   const p = await Package.open(bytes);
   for (const name of ['', ...p.names.filter((n) => !n.endsWith('.rels'))])
     for (const r of p.relations(name))
-      if (r.part === null || !p.has(r.part)) throw failed(`${name || 'the file'} names something outside it`);
+      if (r.part === null || !p.has(r.part))
+        throw notMade(`${name || 'the file'} names something outside it`);
 }
 
 async function checkBook(book: Book, sheets: readonly NewSheet[], isText: boolean): Promise<void> {
-  if (book.entries.length !== sheets.length) throw failed('it has other sheets');
+  if (book.entries.length !== sheets.length) throw notMade('it has other sheets');
   for (const [i, s] of sheets.entries()) {
     const read = await book.sheet(book.entries[i]?.name ?? '');
     if (read === null || (!isText && read.grid.name !== s.name))
-      throw failed(`the sheet "${s.name}" is missing`);
+      throw notMade(`the sheet "${s.name}" is missing`);
     const { grid } = read;
     [s.columns.map((c): NewCell => c.name.trim()), ...s.rows].forEach((row, r) =>
       row.forEach((v, c) => {
@@ -53,7 +51,7 @@ async function checkBook(book: Book, sheets: readonly NewSheet[], isText: boolea
             : isText
               ? seenIn(v, grid.textOf(at) ?? '')
               : JSON.stringify(shapeOf(plain(grid.value(at)))) === JSON.stringify(shapeOf(v));
-        if (!isSame) throw failed(`${ref} does not read back as it was given`);
+        if (!isSame) throw notMade(`${ref} does not read back as it was given`);
       }),
     );
   }
@@ -97,7 +95,7 @@ async function checkText(doc: Doc, texts: readonly string[]): Promise<void> {
     if (t === '') continue;
     // The pages of a PDF have numbers between the lines, and a long cell stands beside its neighbours.
     const found = isInOrder ? all.indexOf(t, at) : isSpread(t, all) ? 0 : -1;
-    if (found < 0) throw failed(`"${t.slice(0, 40)}" is not in it`);
+    if (found < 0) throw notMade(`"${t.slice(0, 40)}" is not in it`);
     if (isInOrder) at = found;
   }
 }

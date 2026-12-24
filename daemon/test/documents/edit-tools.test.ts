@@ -277,6 +277,22 @@ test('pdf: a form of an office is filled into a new file beside it, and the answ
     'Filled in a copy. The publisher’s own signature is not in the copy.',
     'Nothing was signed. The signature and its date are for the owner to fill in.',
   ]);
+  // The words of the form stand beside what went in, as its names of fields say nothing.
+  assert.deepEqual(
+    [made(c)['counts'], made(c)['diff']],
+    [
+      { fields: 1 },
+      [
+        {
+          sheet: 'form',
+          ref: name,
+          before: '',
+          after: 'Robin Q. Example',
+          row: 'above: 1 Name of entity or person',
+        },
+      ],
+    ],
+  );
   assert.deepEqual([x.names(), x.bytes('form.pdf')], [['form filled.pdf', 'form.pdf'], old]);
   const read = await x.call(w, 'doc', {
     op: 'read',

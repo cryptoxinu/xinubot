@@ -4,14 +4,14 @@ import type {
   PDFDocument,
   PDFFont,
   PDFForm,
-  PDFName,
   PDFObject,
   PDFRef,
   PDFWidgetAnnotation,
 } from '@cantoo/pdf-lib';
 import { short } from '../answer.ts';
-import { DocFault, broken, needsApp, wrong } from '../limits.ts';
+import { DocFault, needsApp, wrong } from '../limits.ts';
 import { fontFile } from '../make/fonts.ts';
+import { hasFromRight } from '../make/letters.ts';
 import { readsFonts } from '../make/pdf.ts';
 import type { StatedSpan } from '../verify.ts';
 import { type Calculated, calculatesInXfa, workOut } from './calculate.ts';
@@ -30,6 +30,8 @@ export interface FilledField {
   name: string;
   before: string;
   after: string;
+  /** The words that are printed beside it. */
+  beside?: string;
 }
 export interface ChangedPdf {
   bytes: Buffer;
@@ -121,6 +123,10 @@ export async function fillPdf(
     const filled = set(l, form, name, value);
     fields.push(filled);
     if (filled.after === '' || typeof value === 'boolean') continue;
+    if (hasFromRight(filled.after))
+      throw needsApp(
+        `the text for "${short(name, 80)}" runs from right to left, and its letters cannot be set in a form here. The owner can type it in a program for PDF. Fill in the others without it`,
+      );
     const isLatin = canWrite(latin, filled.after);
     if (isLatin) {
       if (!fits(l, form, name, filled.after, latin)) notes.push(tooLong(name));
@@ -321,81 +327,4 @@ function set(l: Library, form: PDFForm, name: string, value: string | boolean): 
     return chosen(field.getOptions(), field.getSelected(), (v) => field.select(v));
   if (field instanceof l.PDFSignature) throw needsApp(isOwners(name, 'signature'));
   throw wrong(`${at} is a button and takes no value`);
-}
-
-/** `1-3, 7, 9-` as numbers from 0, in the order in which they are given. */
-export function pagesIn(text: string, count: number): number[] {
-  const out: number[] = [];
-  for (const piece of text.split(',')) {
-    const m = /^\s*(\d{1,6})\s*(?:(-)\s*(\d{1,6})?)?\s*$/.exec(piece);
-    const from = Number(m?.[1] ?? 0);
-    const to = m?.[2] === undefined ? from : m[3] === undefined ? count : Number(m[3]);
-    if (m === null || from < 1 || to < from)
-      throw wrong(`"${short(text, 60)}" names no pages. Give them as "1-3, 7"`);
-    if (to > count) throw new DocFault('not_found', `there is no page ${to}: the file has ${count}`);
-    for (let n = from; n <= to; n++) out.push(n - 1);
-  }
-  if (out.length > MOST_PAGES) throw wrong(`more than ${MOST_PAGES} pages cannot be put into one file here`);
-  return out;
-}
-const MOST_PAGES = 5_000;
-
-const NOT_IN_PAGES = 'The publisher\u2019s own signature is not in the new file.';
-/** Takes signatures off the pages, as what they show would say that somebody has signed the new file. */
-function dropSignatures(l: Library, pdf: PDFDocument): void {
-  const [FT, V, PARENT, ANNOTS] = ['FT', 'V', 'Parent', 'Annots'].map((n) => l.PDFName.of(n)) as [
-    ...[PDFName, PDFName, PDFName, PDFName],
-  ];
-  const isOfSignature = (d: PDFDict): boolean => {
-    let isSignature = false;
-    let hasValue = false;
-    for (let [x, n]: [unknown, number] = [d, 0]; x instanceof l.PDFDict && n < 32; n++) {
-      isSignature ||= String(x.lookup(FT)) === '/Sig';
-      hasValue ||= x.has(V);
-      x = x.lookup(PARENT);
-    }
-    return isSignature && hasValue;
-  };
-  for (const page of pdf.getPages()) {
-    const all = page.node.Annots();
-    if (all === undefined) continue;
-    const left = all.asArray().filter((_, i) => {
-      const d = all.lookup(i);
-      return !(d instanceof l.PDFDict && isOfSignature(d));
-    });
-    page.node.set(ANNOTS, pdf.context.obj(left));
-  }
-}
-
-/** A new file of pages of one PDF, and of another one behind them if asked. */
-export async function pagesOf(
-  bytes: Buffer,
-  o: { keep?: string; add?: string },
-  other?: Buffer,
-): Promise<ChangedPdf> {
-  const l = await library();
-  const next = await l.PDFDocument.create({ updateMetadata: false });
-  const notes: string[] = [];
-  for (const [file, wanted] of [
-    [bytes, o.keep],
-    ...(other === undefined ? [] : ([[other, o.add]] as const)),
-  ] as const) {
-    const from = await loaded(l, file, false);
-    const signatures = signaturesIn(l, from, file);
-    if (isSigned(signatures)) {
-      dropSignatures(l, from);
-      notes.push(
-        signatures.others > 0 ? 'The file is signed. The signature is not in the new file.' : NOT_IN_PAGES,
-      );
-    }
-    const count = from.getPageCount();
-    if (count === 0) throw broken('it has no page');
-    for (const page of await next.copyPages(from, pagesIn(wanted ?? '1-', count))) next.addPage(page);
-    if ((from.catalog.getAcroForm()?.getAllFields().length ?? 0) > 0)
-      notes.push('Fields of a form are only seen in the new file and cannot be filled there.');
-  }
-  return {
-    bytes: Buffer.from(await next.save({ useObjectStreams: false })),
-    ...{ manifest: [], fields: [], notes: [...new Set(notes)] },
-  };
 }

@@ -6,7 +6,7 @@ import { short } from '../answer.ts';
 import { listed, plural } from '../telling.ts';
 import type { Doc, Unit } from '../text.ts';
 import { type Annotation, type Item, type PageFields, withFields } from './fields.ts';
-import { fieldsOf } from './captions.ts';
+import { besideFields, fieldsOf } from './captions.ts';
 import { type OwnersPart, asksForSignature, ownersFields } from './owners-fields.ts';
 
 /** The part of `pdfjs-dist` that is used here. It is loaded only for a PDF, as it is large. */
@@ -162,20 +162,22 @@ export async function valuesIn(bytes: Buffer): Promise<Map<string, string>> {
   return values;
 }
 
-/** What of a form is for the owner alone, and whether it asks for a signature at all. */
+/** What of a form is for the owner alone, whether it asks for a signature at all, and the words beside its fields. */
 export async function ownersPart(
   bytes: Buffer,
-): Promise<{ owners: Map<string, OwnersPart>; isToSign: boolean }> {
+): Promise<{ owners: Map<string, OwnersPart>; isToSign: boolean; beside: Map<string, string> }> {
   const { got: pdf } = await opened(bytes);
   const owners = new Map<string, OwnersPart>();
+  const beside = new Map<string, string>();
   let isToSign = false;
   for (let n = 1; n <= pdf.numPages; n++) {
     const { items, over } = await partsOf(pdf, n);
     if (!over.some((a) => a.subtype === 'Widget')) continue;
     for (const [name, part] of ownersFields(items, over)) owners.set(name, part);
+    for (const [name, words] of besideFields(items, over)) if (!beside.has(name)) beside.set(name, words);
     isToSign ||= asksForSignature(items);
   }
-  return { owners, isToSign: isToSign || [...owners.values()].includes('signature') };
+  return { owners, isToSign: isToSign || [...owners.values()].includes('signature'), beside };
 }
 async function partsOf(
   pdf: Pdf,

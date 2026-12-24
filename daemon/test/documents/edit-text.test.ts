@@ -228,3 +228,38 @@ test('docx.replace: a writer that does more than it says is caught', async () =>
   ] as const)
     await refused(change(LETTER, edit, { spoil: spoil(part, from, to) }), words, 'tool_failed');
 });
+
+test('docx.edge: a text over the edge of a recorded change or of hidden text is refused in words that help', async () => {
+  for (const [body, find] of [
+    [`<w:p>${run('We agreed on ')}${TRACKED}${run(' in May')}</w:p>`, 'new words in May'],
+    [
+      `<w:p>${run('Due ')}<w:del w:id="2" w:author="Ada"><w:r><w:delText>late </w:delText></w:r></w:del>${run('in May')}</w:p>`,
+      'Due in May',
+    ],
+    [`<w:p>${run('Due ')}${run('now ', '<w:vanish/>')}${run('in May')}</w:p>`, 'Due now'],
+  ] as const)
+    await refused(
+      change(makeWord({ body }), { edits: [{ find, replace: 'x' }] }),
+      /p1 goes over the edge of a change that the document records/,
+      'invalid_argument',
+    );
+});
+
+test('docx.told: a link keeps its target and a locked field was locked by somebody, and both are said', async () => {
+  const link = (inner: string): string => `<w:hyperlink w:anchor="a">${inner}</w:hyperlink>`;
+  const field = (type: string): string => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
+  const old = makeWord({
+    body: [
+      `<w:p>${run('See ')}${link(run('our page'))}${run(' for more')}</w:p>`,
+      `<w:p>${field('begin')}<w:r><w:instrText> HYPERLINK "https://example.org" </w:instrText></w:r>${field('separate')}${run('the garden')}${field('end')}${run(' is open')}</w:p>`,
+      `<w:sdt><w:sdtPr><w:lock w:val="sdtContentLocked"/></w:sdtPr><w:sdtContent>${para('Fixed words')}</w:sdtContent></w:sdt>`,
+      para('Free words'),
+    ].join(''),
+  });
+  const notes = async (find: string): Promise<string[]> =>
+    (await change(old, { edits: [{ find, replace: 'x' }] })).notes;
+  assert.match((await notes('our page')).join(), /^The text in p1 is a link\. Only its words are new/);
+  assert.match((await notes('the garden')).join(), /^The text in p2 is a link/);
+  assert.match((await notes('Fixed')).join(), /^The text in p3 stands in a field that its author has locked/);
+  for (const free of ['for more', 'is open', 'Free']) assert.deepEqual(await notes(free), []);
+});

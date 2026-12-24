@@ -2,7 +2,7 @@ import type { JsonObject } from '@xinu/proto';
 import type { Separator } from './csv/read.ts';
 import { editBook, partOfBook } from './edit-book.ts';
 import type { OneCell, SetCells, TextChange } from './edits.ts';
-import { DocFault, LIMITS, broken } from './limits.ts';
+import { DocFault, LIMITS, broken, failed } from './limits.ts';
 import { makeBook, makeCsv } from './make/book.ts';
 import { checkMade } from './make/check.ts';
 import { makeDeck } from './make/deck.ts';
@@ -12,8 +12,9 @@ import { makeWord } from './make/word.ts';
 import { Package } from './package.ts';
 import { type Opened, open } from './parse.ts';
 import { patchText } from './patch/text.ts';
-import { type FieldValues, fillPdf, pagesIn, pagesOf } from './pdf/change.ts';
-import { checkFilled, checkUnsigned } from './pdf/compare.ts';
+import { type FieldValues, fillPdf } from './pdf/change.ts';
+import { pagesIn, pagesOf } from './pdf/pages.ts';
+import { checkFilled, checkOnlyPages } from './pdf/compare.ts';
 import { ownersPart, valuesIn } from './pdf/read.ts';
 import type { Given, InputName, Request } from './request.ts';
 import type { Doc } from './text.ts';
@@ -104,10 +105,15 @@ async function write(change: Change, read: Read): Promise<Done> {
     }
     case 'fill': {
       of(['pdf'], 'Only a PDF has fields to fill');
-      const { owners, isToSign } = await ownersPart(old.bytes);
+      const { owners, isToSign, beside } = await ownersPart(old.bytes);
       const { bytes, manifest, fields, notes } = await fillPdf(old.bytes, change.fields, owners);
       if (isToSign) notes.push(TO_SIGN);
-      return { kind, answer: json({ fields, notes }), made: bytes, stated: { manifest } };
+      const said = fields.map((f) => ({
+        ...f,
+        ...(beside.has(f.name) ? { beside: beside.get(f.name) } : {}),
+      }));
+      const counts = { fields: fields.length };
+      return { kind, answer: json({ fields: said, counts, notes }), made: bytes, stated: { manifest } };
     }
     case 'pages': {
       of(['pdf'], 'Pages are taken from a PDF alone');
@@ -135,9 +141,6 @@ async function makeFile(file: NewFile, isUntrusted: boolean): Promise<{ bytes: B
       return { bytes: await makePdf(file.markdown), open: 0 };
   }
 }
-
-const failed = (what: string): DocFault =>
-  new DocFault('tool_failed', `the changed file did not pass its check, so nothing was changed: ${what}`);
 
 async function check(change: Change, stated: Stated, read: Read): Promise<Done> {
   const separator = change.op === 'cells' ? change.separator : undefined;
@@ -180,7 +183,7 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
         [docOf(oldFile), change.keep],
         ...(change.add === undefined ? [] : ([[docOf(await opened(read('other'))), change.add]] as const)),
       ]);
-      await checkUnsigned(next.bytes);
+      await checkOnlyPages(next.bytes);
       return { kind, answer: {} };
   }
 }

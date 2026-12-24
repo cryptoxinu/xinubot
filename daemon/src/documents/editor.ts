@@ -23,7 +23,7 @@ import type { EditJournal, EditKind, EditState } from './journal.ts';
 import { DocFault } from './limits.ts';
 import type { NewFile } from './make/spec.ts';
 import { type ParserProcess, type Source, type Sources, Unread, type Worked } from './parser-process.ts';
-import type { FieldValues } from './pdf/change.ts';
+import type { FieldValues, FilledField } from './pdf/change.ts';
 import type { DocText } from './reader.ts';
 import type { Change } from './work.ts';
 
@@ -567,6 +567,10 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       ...{ editId: id, state: state === 'settled' ? (isCopy ? 'copy' : 'done') : state },
       ...{ path: nameOf(at), tag: plan.tag },
       ...(why === undefined ? {} : { why }),
+      // The owner is told once in a conversation why such files come as a copy.
+      ...(why === undefined || why === '' || !isCopy || journal.hasCopyLike(at.real, ctx.threadId, id)
+        ? {}
+        : { first: true }),
       ...(plan.lines.length === 0 ? {} : { diff: shown(plan.lines) }),
       ...plan.told,
     };
@@ -664,10 +668,14 @@ export function textsIn(ask: EditAsk): string[] {
 }
 
 const linesOf = (v: Json | undefined): DiffLine[] =>
-  (Array.isArray(v)
-    ? (v as unknown as (DiffLine | { name: string; before: string; after: string })[])
-    : []
-  ).map((l) => ('name' in l ? { sheet: 'form', ref: l.name, before: l.before, after: l.after } : l));
+  (Array.isArray(v) ? (v as unknown as (DiffLine | FilledField)[]) : []).map((l) =>
+    'name' in l
+      ? {
+          ...{ sheet: 'form', ref: l.name, before: l.before, after: l.after },
+          ...(l.beside === undefined ? {} : { row: l.beside }),
+        }
+      : l,
+  );
 /** Without what says nothing. */
 const filled = (o: Record<string, Json | undefined>): JsonObject =>
   Object.fromEntries(

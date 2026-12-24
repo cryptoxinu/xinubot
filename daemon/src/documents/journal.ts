@@ -1,3 +1,4 @@
+import { extname } from 'node:path';
 import type { Json, Labels } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { IdPrefix } from '../ids.ts';
@@ -146,6 +147,18 @@ export class EditJournal {
         .get([tag, path]),
     );
     return row !== undefined;
+  }
+  /** Whether this conversation has had another copy of a file of this kind. */
+  hasCopyLike(path: string, threadId: string, but: string): boolean {
+    const kind = extname(path).toLowerCase();
+    const paths = this.#p
+      .store()
+      .readTx((r) =>
+        r
+          .prepare("SELECT path FROM doc_edits WHERE thread_id = ? AND kind = 'copy' AND id <> ?")
+          .all([threadId, but]),
+      );
+    return paths.some((row) => extname(String(row['path'])).toLowerCase() === kind);
   }
   #one(where: string, value: string): EditRow | null {
     const row = this.#p

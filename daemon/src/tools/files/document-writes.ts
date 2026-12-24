@@ -51,8 +51,8 @@ function wordsOf({ kind, at, why, lines, told, undoes }: Plan, ask: EditAsk, kee
       ? ['', says, ...all.map((x) => `- ${typeof x === 'string' ? x : JSON.stringify(x)}`)]
       : [];
   };
-  const { counts } = told as { counts?: { cells: number; derived: number } };
-  const count = counts === undefined ? lines.length : counts.cells + counts.derived;
+  const { counts } = told as { counts?: Record<string, number> };
+  const count = counts === undefined ? lines.length : Object.values(counts).reduce((a, b) => a + b, 0);
   const head =
     kind === 'new'
       ? 'Make a new file'

@@ -34,16 +34,21 @@ interface Paragraph {
   isHeading: boolean;
   /** Why nothing in some of its text may be changed, by the letter where such a text begins and ends. */
   closed: { from: number; to: number; why: string }[];
+  /** What is told of a change of some of its text: `why` stands behind the place. */
+  told: { from: number; to: number; why: string }[];
   /** The older form of a text box, which repeats what stands in the newer one. */
   isTwin: boolean;
 }
 
 const TAG = /<(\/?)(?:([\w.-]+):)?([\w.-]+)((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
 const PIECE = /&[^;<&]{1,10};|[\xc0-\xff][\x80-\xbf]+|[^]/g;
+const LOCKED = 'stands in a field that its author has locked against typing in Word';
+const LINKED = 'is a link. Only its words are new: it leads where it has led before';
 const isOff = (v: string | undefined): boolean => v === '0' || v === 'false' || v === 'off';
 
 /** Fields whose result somebody types. The app works out the result of every other one again. */
 const TYPED_FIELDS = /^\s*(?:FORMTEXT|HYPERLINK)\b/i;
+const LINK_FIELD = /^\s*HYPERLINK\b/i;
 const WORKED_OUT = 'the app works this text out itself (a field), and would write over the change';
 const BOUND = 'the text comes from data in the file (a bound field), and the app would put the old one back';
 
@@ -78,6 +83,7 @@ function paragraphsOf(
   const tables: { number: number; rows: number }[] = [];
   const fields: { instruction: string; isResult: boolean }[] = [];
   const bound: boolean[] = [];
+  const locked: boolean[] = [];
   let [numbered, tableCount, fallback, deleted, properties] = [0, 0, 0, 0, 0];
   let own: string | null = null;
   let main: { prefix: string | undefined } | undefined;
@@ -99,17 +105,23 @@ function paragraphsOf(
       const c = now?.closed.findLast((x) => x.why === why && x.to === Infinity);
       if (c !== undefined && now !== undefined) c.to = now.letters.length;
     };
+    const tell = (why: string): void => void now?.told.push({ from: now.letters.length, to: Infinity, why });
+    const told = (why: string): void => {
+      const c = now?.told.findLast((x) => x.why === why && x.to === Infinity);
+      if (c !== undefined && now !== undefined) c.to = now.letters.length;
+    };
     switch (tag) {
       case 'p':
         if (isOpen && !isBoth) {
           const made: Open = {
-            ...{ part, at: '', letters: [], isHeading: false, closed: [], isTwin: fallback > 0 },
+            ...{ part, at: '', letters: [], isHeading: false, closed: [], told: [], isTwin: fallback > 0 },
             hasMore: false,
           };
           open.push(made);
           if (fields.some((f) => f.isResult && !TYPED_FIELDS.test(f.instruction)))
             made.closed.push({ from: 0, to: Infinity, why: WORKED_OUT });
           if (bound.includes(true)) made.closed.push({ from: 0, to: Infinity, why: BOUND });
+          if (locked.includes(true)) made.told.push({ from: 0, to: Infinity, why: LOCKED });
         } else if (isClose) {
           const done = open.pop();
           if (done === undefined) break;
@@ -160,7 +172,27 @@ function paragraphsOf(
       case 'sdt':
         if (isClose) {
           if (bound.pop() === true) finish(BOUND);
-        } else bound.push(false);
+          if (locked.pop() === true) told(LOCKED);
+        } else {
+          bound.push(false);
+          locked.push(false);
+        }
+        break;
+      case 'lock':
+        if (locked.length > 0 && /contentLocked$/i.test(value() ?? '')) {
+          locked[locked.length - 1] = true;
+          tell(LOCKED);
+        }
+        break;
+      case 'hyperlink':
+        if (isClose) told(LINKED);
+        else if (!isBoth) tell(LINKED);
+        break;
+      case 'hlinkClick':
+        if (isOpen) tell(LINKED);
+        break;
+      case 'r':
+        if (isClose && isSlide) told(LINKED);
         break;
       case 'dataBinding':
         if (bound.length > 0) {
@@ -197,8 +229,10 @@ function paragraphsOf(
           f.isResult = true;
           note(flow, f.instruction);
           if (!TYPED_FIELDS.test(f.instruction)) begin(WORKED_OUT);
+          else if (LINK_FIELD.test(f.instruction)) tell(LINKED);
         } else if (type === 'end') {
           const done = fields.pop();
+          if (done !== undefined && LINK_FIELD.test(done.instruction)) told(LINKED);
           if (done !== undefined && !TYPED_FIELDS.test(done.instruction)) finish(WORKED_OUT);
         }
         break;
@@ -310,6 +344,7 @@ export interface PatchedText {
   notFound: string[];
   left: string[];
   notUpdated: string[];
+  notes: string[];
 }
 
 /** Replaces text in a Word file or a deck, also where it runs over several pieces, and touches nothing else (rule 25). */
@@ -339,6 +374,7 @@ export function patchText(bytes: Buffer, change: TextChange, o: { isUntracked: b
   return {
     ...{ bytes: replaceParts(parts.zip, next), manifest, ...told },
     diff: [...touched].map((p) => lineOf(p, matches)),
+    notes: [...new Set(matches.flatMap(notesOf))].slice(0, MOST_NOTES),
     notUpdated: [
       ...(has('hasContents') && [...touched].some((p) => p.isHeading) ? ['the table of contents'] : []),
       ...(has('hasSums') && [...touched].some((p) => p.at.startsWith('t'))
@@ -347,6 +383,10 @@ export function patchText(bytes: Buffer, change: TextChange, o: { isUntracked: b
     ],
   };
 }
+
+const MOST_NOTES = 20;
+const notesOf = ({ paragraph: p, from, to }: Match): string[] =>
+  p.told.filter((c) => from < c.to && to > c.from).map(({ why }) => `The text in ${p.at} ${why}.`);
 
 function lineOf(p: Paragraph, matches: readonly Match[]): DiffLine {
   const before = textOf(p);

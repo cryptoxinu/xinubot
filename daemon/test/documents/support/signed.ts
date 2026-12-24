@@ -134,5 +134,10 @@ export const officeForm = (sign: (bytes: Buffer) => Buffer): Promise<Buffer> =>
  * from https://www.irs.gov/pub/irs-pdf/. Without it their tests are skipped.
  */
 const REAL = process.env['XINU_REAL_FORMS'];
-export const WITH_REAL = REAL === undefined ? { skip: 'XINU_REAL_FORMS names no folder' } : {};
+export const WITH_REAL =
+  REAL === undefined
+    ? {
+        skip: 'the real forms W-4 and W-9 do not lie in the repository: XINU_REAL_FORMS has to name a folder with them. The same way is tested with a form that is built and signed here',
+      }
+    : {};
 export const realForm = (name: 'fw4' | 'fw9'): Buffer => readFileSync(join(REAL ?? '', `${name}.pdf`));

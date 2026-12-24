@@ -4,7 +4,7 @@ import type { Logger } from '../../../src/log.ts';
 import type { Clock } from '../../../src/ports.ts';
 import type { BlobStore, Store } from '../../../src/store/index.ts';
 import { idMaker } from '../../../src/ids.ts';
-import { DocumentEditor, type EditAsk } from '../../../src/documents/editor.ts';
+import { DocumentEditor, type EditAsk, type Edited } from '../../../src/documents/editor.ts';
 import { EditJournal } from '../../../src/documents/journal.ts';
 import { ParserProcess } from '../../../src/documents/parser-process.ts';
 import { writeFacts } from '../../../src/tools/files/document-writes.ts';
@@ -18,7 +18,7 @@ export interface Lab {
   editor: DocumentEditor;
   kept: KeptFiles;
   /** Changes the file with the yes of the owner, for this run of this thread. */
-  edit(ask: EditAsk, of: { runId: string; threadId: string }): Promise<unknown>;
+  edit(ask: EditAsk, of: { runId: string; threadId: string }): Promise<Edited>;
 }
 
 /** The editor and the keeper with the real store and files, and one folder that is open for writing: that of `file`. */

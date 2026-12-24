@@ -40,7 +40,12 @@ export function leaveOut(l: Library, pdf: PDFDocument, signatures: Signatures): 
     form.dict.set(l.PDFName.of('SigFlags'), l.PDFNumber.of(1));
   sweep(l, pdf);
 }
-function sweep(l: Library, pdf: PDFDocument): void {
+/** Deletes every object that nothing in the file leads to. `isShut`: an object that no way may lead to. */
+export function sweep(
+  l: Library,
+  pdf: PDFDocument,
+  isShut: (ref: PDFRef, o: PDFObject | undefined) => boolean = () => false,
+): void {
   const { context } = pdf;
   const { Root, Info, Encrypt, ID } = context.trailerInfo;
   const reached = new Set<PDFRef>();
@@ -48,7 +53,7 @@ function sweep(l: Library, pdf: PDFDocument): void {
   while (open.length > 0) {
     const o = open.pop();
     if (o instanceof l.PDFRef) {
-      if (reached.has(o)) continue;
+      if (reached.has(o) || isShut(o, context.lookup(o))) continue;
       reached.add(o);
       open.push(context.lookup(o));
     } else if (o instanceof l.PDFArray) for (const x of o.asArray()) open.push(x);

@@ -1,10 +1,7 @@
 import type { DiffLine, TextChange } from './edits.ts';
-import { DocFault } from './limits.ts';
+import { failed, wrong } from './limits.ts';
 import type { Doc, Unit } from './text.ts';
 import { MOST_LINES, type Side, type StatedSpan, checkOutside } from './verify.ts';
-
-const failed = (what: string): DocFault =>
-  new DocFault('tool_failed', `the changed file did not pass its check, so nothing was changed: ${what}`);
 
 /** What may stand in a place that was changed: letters, and the breaks and tabs of a new text. */
 const LETTERS = String.raw`(?:[^<>&]|&[^;<&]{1,10};)*`;
@@ -80,6 +77,11 @@ export async function verifyText(o: {
     }
     const now = await next.unit(n++);
     if (wanted !== was.text) tell(was, now.text);
+    // The reader shows such places with signs of its own, so that a text over their edge is not in what it says.
+    if (wanted === was.text && now.text !== was.text && /\[(?:[+-]|hidden:)/.test(was.text))
+      throw wrong(
+        `the text to replace in ${was.at} goes over the edge of a change that the document records, or of hidden text. Give a piece on one side of it, or ask the owner to accept or reject the recorded changes first`,
+      );
     if (wanted === was.text ? now.text !== was.text : words(now.text) !== words(wanted))
       throw failed(
         wanted === was.text

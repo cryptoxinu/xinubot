@@ -125,28 +125,41 @@ export function fieldsOf(
   owners: ReadonlyMap<string, OwnersPart>,
 ): string {
   const texts = printed(items);
-  const fields = annotations.filter(
-    (a) => a.subtype === 'Widget' && a.pushButton !== true && a.hidden !== true && !isUnseen(a),
-  );
+  const fields = shownFields(annotations);
   return [...fields]
     .sort((a, b) => (b.rect[3] ?? 0) - (a.rect[3] ?? 0) || (a.rect[0] ?? 0) - (b.rect[0] ?? 0))
     .map((a) => {
-      const { left, right, above, below } = captionsOf(a, texts, fields);
-      const isBox = a.fieldType === 'Btn';
-      const words = [
-        ...(a.alternativeText ? [short(a.alternativeText, 2 * SIGNS)] : []),
-        // The words of a box stand behind it nearly everywhere.
-        ...(isBox && right !== undefined
-          ? [`right: ${short(right.text, SIGNS)}`]
-          : [
-              ...(left === undefined ? [] : [`left: ${ending(left.text)}`]),
-              ...(above === undefined ? [] : [`above: ${short(above.text, SIGNS)}`]),
-              ...(above !== undefined || below === undefined ? [] : [`below: ${short(below.text, SIGNS)}`]),
-            ]),
-      ];
+      const words = wordsOf(a, texts, fields);
       return `"${a.fieldName ?? ''}" ${stateOf(a, owners.get(a.fieldName ?? ''))}${words.length === 0 ? '' : ` (${words.join('; ')})`}`;
     })
     .join('\n');
+}
+const shownFields = (annotations: readonly Annotation[]): Annotation[] =>
+  annotations.filter(
+    (a) => a.subtype === 'Widget' && a.pushButton !== true && a.hidden !== true && !isUnseen(a),
+  );
+function wordsOf(a: Annotation, texts: readonly Printed[], fields: readonly Annotation[]): string[] {
+  const { left, right, above, below } = captionsOf(a, texts, fields);
+  return [
+    ...(a.alternativeText ? [short(a.alternativeText, 2 * SIGNS)] : []),
+    // The words of a box stand behind it nearly everywhere.
+    ...(a.fieldType === 'Btn' && right !== undefined
+      ? [`right: ${short(right.text, SIGNS)}`]
+      : [
+          ...(left === undefined ? [] : [`left: ${ending(left.text)}`]),
+          ...(above === undefined ? [] : [`above: ${short(above.text, SIGNS)}`]),
+          ...(above !== undefined || below === undefined ? [] : [`below: ${short(below.text, SIGNS)}`]),
+        ]),
+  ];
+}
+/** The words beside each field of a page, by its name, so that whoever reads of a filled field sees which one it is. */
+export function besideFields(items: readonly Any[], annotations: readonly Annotation[]): [string, string][] {
+  const texts = printed(items);
+  const fields = shownFields(annotations);
+  return fields.flatMap((a) => {
+    const words = a.fieldName == null ? [] : wordsOf(a, texts, fields);
+    return words.length === 0 ? [] : [[a.fieldName ?? '', words.join('; ')] as [string, string]];
+  });
 }
 /** The end of a line, which stands next to the field. */
 const ending = (text: string): string => (text.length <= SIGNS ? text : `\u2026${text.slice(-SIGNS)}`);

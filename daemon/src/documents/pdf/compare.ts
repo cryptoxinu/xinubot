@@ -1,13 +1,11 @@
 import type { PDFDict, PDFDocument, PDFObject, PDFRef } from '@cantoo/pdf-lib';
-import { DocFault } from '../limits.ts';
+import { DocFault, failed } from '../limits.ts';
 import type { FieldValues } from './change.ts';
 import { workOut } from './calculate.ts';
 import { leavable } from './leave-out.ts';
 import { type Library, library, loaded } from './library.ts';
+import { outwardIn } from './pages.ts';
 import { holds, isSigned, signaturesIn } from './signatures.ts';
-
-const failed = (what: string): DocFault =>
-  new DocFault('tool_failed', `the changed file did not pass its check, so nothing was changed: ${what}`);
 
 /** What filling a field may touch: its value, its picture and which of its pictures is shown. */
 const OF_FIELD = ['V', 'AP', 'AS', 'I'];
@@ -50,11 +48,13 @@ export async function checkFilled(old: Buffer, next: Buffer, fields: FieldValues
   return all;
 }
 
-/** That nothing of a signature came into a new file of pages. */
-export async function checkUnsigned(next: Buffer): Promise<void> {
+/** That nothing of a signature came into a new file of pages, nothing that starts something, and no other page. */
+export async function checkOnlyPages(next: Buffer): Promise<void> {
   const l = await library();
-  if (isSigned(signaturesIn(l, await loaded(l, next, false), next)))
-    throw failed('a part of a signature is left in it');
+  const pdf = await loaded(l, next, false);
+  if (isSigned(signaturesIn(l, pdf, next))) throw failed('a part of a signature is left in it');
+  const outward = outwardIn(l, pdf);
+  if (outward !== null) throw failed(outward);
 }
 
 function same(

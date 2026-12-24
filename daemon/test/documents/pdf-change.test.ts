@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
-import { type FieldValues, fillPdf, pagesOf } from '../../src/documents/pdf/change.ts';
+import { PDFDict, PDFDocument, PDFName, type PDFRef, PDFString } from '@cantoo/pdf-lib';
+import { type FieldValues, fillPdf } from '../../src/documents/pdf/change.ts';
+import { checkOnlyPages } from '../../src/documents/pdf/compare.ts';
+import { pagesOf } from '../../src/documents/pdf/pages.ts';
 import { valuesIn } from '../../src/documents/pdf/read.ts';
 import { carryOut } from '../../src/documents/work.ts';
 import { makePdf } from '../fixtures/workbooks/docs.ts';
@@ -76,6 +78,7 @@ describe('pdf.fill', () => {
     await refuses(fillPdf(old, { nme: 'x' }), /"name", "remarks"/, 'not_found');
     await refuses(fillPdf(old, { size: 'huge' }), /"small", "large"/);
     await refuses(fillPdf(old, { member: 'yes' }), /true or false/);
+    await refuses(fillPdf(old, { name: 'דנה כהן' }), /from right to left/, 'needs_app');
     await refuses(fillPdf(makePdf([[[50, 700, 'no form']]]), { a: 'b' }), /no form/, 'unsupported');
   });
   it('a form of the old kind (XFA) without any other description is refused', async () => {
@@ -96,5 +99,74 @@ describe('pdf.pages', () => {
     assert.match(read, /three[^]*one[^]*last/);
     assert.doesNotMatch(read, /two/);
     await refuses(pagesOf(a, { keep: '2-9' }), /has 3/, 'not_found');
+  });
+
+  it('what starts a program, a script or a form stays behind, and links and jumps go on working', async () => {
+    const pdf = await PDFDocument.load(
+      makePdf([[[50, 700, 'one']], [[50, 700, 'two']], [[50, 700, 'secret three']]]),
+    );
+    const [one, two, three] = pdf.getPages();
+    assert.ok(one !== undefined && two !== undefined && three !== undefined);
+    const { context } = pdf;
+    const script = { S: 'JavaScript', JS: PDFString.of('app.alert(1)') };
+    const link = (d: PDFDict): PDFRef => {
+      for (const [name, value] of Object.entries({ Type: 'Annot', Subtype: 'Link', Rect: [0, 0, 9, 9] }))
+        d.set(PDFName.of(name), context.obj(value));
+      d.set(PDFName.of('P'), one.ref);
+      return context.register(d);
+    };
+    one.node.set(PDFName.of('AA'), context.obj({ O: script }));
+    one.node.set(
+      PDFName.of('Annots'),
+      context.obj([
+        link(context.obj({ A: { S: 'Launch', F: PDFString.of('calc.exe') } })),
+        link(
+          context.obj({ A: { S: 'SubmitForm', F: { FS: 'URL', F: PDFString.of('https://example.org/x') } } }),
+        ),
+        link(context.obj({ A: script })),
+        link(context.obj({ A: { S: 'GoToR', F: PDFString.of('other.pdf'), D: [0, 'Fit'] } })),
+        link(context.obj({ A: { S: 'URI', URI: PDFString.of('file:///etc/hosts') } })),
+        link(context.obj({ A: { S: 'URI', URI: PDFString.of('https://example.org/garden'), Next: script } })),
+        link(context.obj({ A: { S: 'Named', N: 'NextPage' }, AA: { E: script } })),
+        link(context.obj({ A: { S: 'GoTo', D: [two.ref, 'XYZ', 0, 700, null] } })),
+        link(context.obj({ Dest: [three.ref, 'Fit'] })),
+        link(context.obj({ Dest: PDFString.of('second') })),
+        context.register(
+          context.obj({ Type: 'Annot', Subtype: 'Screen', Rect: [0, 0, 9, 9], A: { S: 'Rendition' } }),
+        ),
+      ]),
+    );
+    pdf.catalog.set(
+      PDFName.of('Names'),
+      context.obj({ Dests: { Kids: [{ Names: [PDFString.of('second'), { D: [two.ref, 'Fit'] }] }] } }),
+    );
+    const old = Buffer.from(await pdf.save({ useObjectStreams: false }));
+    const { bytes, notes } = await pagesOf(old, { keep: '2, 1' });
+    await checkOnlyPages(bytes);
+    assert.deepEqual(notes, [
+      'Taken out of the new file, as it starts something outside the pages: 9 actions.',
+      '1 link leads to a page that is not in the new file, and no longer does anything.',
+    ]);
+    const next = await PDFDocument.load(bytes);
+    const [second, first] = next.getPages();
+    const places = first?.node.Annots();
+    assert.ok(second !== undefined && places !== undefined);
+    const shown = places.asArray().map((_, i) => {
+      const d = places.lookup(i, PDFDict);
+      return String(d.get(PDFName.of('Dest')) ?? d.lookup(PDFName.of('A')) ?? '').replace(/\s+/g, ' ');
+    });
+    assert.deepEqual(shown.slice(0, 5), ['', '', '', '', '']);
+    assert.match(shown[5] ?? '', /example\.org\/garden/);
+    assert.match(shown[6] ?? '', /NextPage/);
+    assert.equal(shown[7], `[ ${second.ref.toString()} /XYZ 0 700 null ]`);
+    assert.equal(shown[8], '');
+    assert.equal(shown[9], `[ ${second.ref.toString()} /Fit ]`);
+    // The page that was not asked for went with its link before.
+    const objects = next.context.enumerateIndirectObjects().map(([, o]) => o);
+    assert.equal(
+      objects.filter((o) => o instanceof PDFDict && String(o.get(PDFName.of('Type'))) === '/Page').length,
+      2,
+    );
+    await refuses(checkOnlyPages(old), /a script|an action of the kind/, 'tool_failed');
   });
 });

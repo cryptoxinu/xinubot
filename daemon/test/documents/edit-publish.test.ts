@@ -204,6 +204,7 @@ test('publish.gate: until the check by hand a change goes into a copy, and a wor
   const first = made(await x.edit(w, x.path('prices.xlsx')));
   assert.equal(first['state'], 'copy');
   assert.match(textAt(first, 'why'), OPEN_CHECK);
+  assert.equal(first['first'], true);
   const copy = x.names().find((n) => COPY.test(n)) ?? assert.fail(x.names().join());
   assert.equal(textAt(first, 'path'), x.path(copy));
   assert.ok(await isDearer(x.bytes(copy)));
@@ -222,11 +223,14 @@ test('publish.gate: until the check by hand a change goes into a copy, and a wor
     ['Coffee', 8],
   ]);
   x.put(`papers/${copy}`, saved);
-  assert.match(textAt(made(await x.edit(w, x.path(copy))), 'why'), OPEN_CHECK);
+  const third = made(await x.edit(w, x.path(copy)));
+  assert.match(textAt(third, 'why'), OPEN_CHECK);
+  assert.equal(third['first'], undefined, 'the owner has been told in this conversation');
   assert.deepEqual(x.bytes(copy), saved);
 
   const cased = made(await x.edit(w, x.path('disguised.csv')));
   assert.equal(cased['state'], 'copy', 'what a file is called does not count');
+  assert.equal(cased['first'], true, 'the first one of this kind');
   assert.deepEqual(x.bytes('disguised.csv'), PRICES);
   const tag = await x.read(w, x.path('prices.csv'));
   const c = await x.call(w, 'sheet', {
