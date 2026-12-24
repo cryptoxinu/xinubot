@@ -4,8 +4,6 @@ import SwiftUI
 import Testing
 import XinuProtocol
 
-import struct Look.BotLook
-
 @testable import XinuKit
 
 /// One of the thirteen drawn views, as a bot would send it, with the bot and the moment it is drawn for.
@@ -39,10 +37,10 @@ struct Drawn: Decodable, Sendable, CustomTestStringConvertible {
     "juno": (.clover, .berry),
   ]
 
-  var look: BotLook {
+  var look: BotFace {
     let (shape, colour) = Self.looks[bot] ?? (.egg, .tomato)
     let name = bot == "egg" ? "Poppy" : bot.capitalized
-    return BotLook(slug: bot, name: name, shape: shape, colour: colour)
+    return BotFace(slug: bot, name: name, shape: shape, colour: colour)
   }
 
   static let clock = Clock(

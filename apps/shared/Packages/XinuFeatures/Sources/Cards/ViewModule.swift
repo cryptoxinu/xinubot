@@ -159,7 +159,7 @@ struct PictureViewer: ViewModifier {
         Task {
           do {
             let data = try await stage.host.blob(sha)
-            file = try stage.host.viewerCopy(data, named: Self.name(of: data))
+            file = try await stage.host.viewerCopy(data, named: Self.name(of: data))
           } catch { stage.problem = Words.problem(error) }
         }
       }

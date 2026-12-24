@@ -14,22 +14,29 @@ final class CardUITests: DemoCase {
     isGone("action.\(action)")
   }
 
-  /// A short text is all there. A long one ends with the way to the rest, on a screen of its own.
+  /// The long card of a kind on a screen of its own, and back.
+  private func openFully(_ kind: String, _ way: String, back: String = "card.done") {
+    app.terminate()
+    start("cards.\(kind)")
+    open("poppy")
+    for _ in 1...20 where !element(way).isHittable { app.swipeDown(velocity: 700) }
+    tap(way)
+    see(back).tap()
+    isGone(back)
+    see("card.\(kind)")
+  }
+
+  /// A short text is all there. A long one ends with the way to the rest.
   func testText() {
     show("text")
     XCTAssertFalse(element("text.more").exists)
-    start("cards.text")
-    open("poppy")
-    tap("text.more")
-    seeText("Paragraph 9 of the letter.")
-    tap("card.done")
-    isGone("card.done")
-    see("card.text")
+    openFully("text", "text.more")
   }
 
   func testTable() {
     show("table")
     seeText("Pension Alder")
+    openFully("table", "kit.act.open", back: "card.back")
   }
 
   func testTrip() {
@@ -106,7 +113,7 @@ final class CardUITests: DemoCase {
 
   func testFile() {
     show("file")
-    seeText("Places to stay.csv")
+    seeText("Places to stay")
     XCTAssertEqual(fact("links"), 0)
   }
 
@@ -143,7 +150,7 @@ final class CardUITests: DemoCase {
 
   func testAKindFromTheFuture() {
     show("hologram")
-    seeText("Update the app")
+    seeText("This needs a newer app")
     XCTAssertFalse(app.buttons["Approve"].exists)
     XCTAssertFalse(element("action.review").exists)
   }

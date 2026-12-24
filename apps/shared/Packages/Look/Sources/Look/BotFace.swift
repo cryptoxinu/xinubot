@@ -2,24 +2,14 @@ import SwiftUI
 import XinuProtocol
 
 /// Name and avatar of a bot, as its own files give them.
-public struct BotLook: Sendable, Equatable {
+public struct BotFace: Sendable, Equatable {
   public let slug: Slug
   public let name: String
   public let shape: AvatarShape
   public let colour: AvatarColour
 
-  private struct Look: Decodable {
-    var shape: String?
-    var colour: String?
-  }
-
   public init(_ bot: BotRecord) {
-    let look: Look? = bot.look.flatMap { value in
-      (try? JSONEncoder().encode(value)).flatMap {
-        try? JSONDecoder().decode(Look.self, from: $0)
-      }
-    }
-    self.init(slug: bot.slug, name: bot.name, shape: look?.shape, colour: look?.colour)
+    self.init(slug: bot.slug, name: bot.name, shape: bot.look?.shape, colour: bot.look?.colour)
   }
 
   /// Names that are not known, and those that are missing, give the look that the slug stands for.
@@ -38,7 +28,7 @@ public struct BotLook: Sendable, Equatable {
   }
 
   /// The app itself, for what no bot said.
-  public static let app = BotLook(slug: "", name: "Xinu Bot", shape: .pebble, colour: .ink)
+  public static let app = BotFace(slug: "", name: "Xinu Bot", shape: .pebble, colour: .ink)
 
   /// A name of the twelve, or the nearest of them to a number such as `#1E8E5A`.
   private static func colour(_ text: String) -> AvatarColour? {

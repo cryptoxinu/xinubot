@@ -301,11 +301,13 @@ public struct DeviceChanged: Codable, Sendable, Equatable {
   public var device: DeviceRecord
   public var change: Change
   public var proof: Proof?
+  public var entry: ClientEntry?
 
-  public init(device: DeviceRecord, change: Change, proof: Proof? = nil) {
+  public init(device: DeviceRecord, change: Change, proof: Proof? = nil, entry: ClientEntry? = nil) {
     self.device = device
     self.change = change
     self.proof = proof
+    self.entry = entry
   }
 
   public enum Change: OpenEnum {

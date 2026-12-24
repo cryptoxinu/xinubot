@@ -8,8 +8,6 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
-import struct Look.BotLook
-
 @testable import XinuFeatures
 
 /// The card `view`: what is on the device first, then the daemon, and the owner's taps on their way.
@@ -24,7 +22,7 @@ import struct Look.BotLook
     stage = Stage(host: host, catalog: Catalog(registrations))
     let context = CardContext(
       card: card, status: CardStatus(state: .open),
-      bot: BotLook(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato), stage: stage)
+      bot: BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato), stage: stage)
     reader = ViewReader(try ViewModule.model(card), context)
   }
 
@@ -151,7 +149,7 @@ import struct Look.BotLook
     let card = Samples().card(Samples.view)
     let context = CardContext(
       card: card, status: CardStatus(state: .open),
-      bot: BotLook(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato), stage: stage)
+      bot: BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato), stage: stage)
     let body = try ViewModule.model(card)
     let first = ViewReader.of(body, context)
     #expect(ViewReader.of(body, context) === first)
@@ -245,7 +243,7 @@ import struct Look.BotLook
     let stage = Stage(host: workspace, catalog: catalog)
     let context = CardContext(
       card: card, status: CardStatus(state: .open),
-      bot: BotLook(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato), stage: stage)
+      bot: BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato), stage: stage)
     let reader = ViewReader(try ViewModule.model(card), context)
     let follow = Task { await reader.follow(1) }
     defer { follow.cancel() }

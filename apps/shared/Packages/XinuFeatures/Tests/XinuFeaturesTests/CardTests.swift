@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import XinuCardsTesting
 import XinuProtocol
@@ -90,6 +91,46 @@ import XinuSync
     #expect(actions.isEmpty == false)
     for action in actions {
       if case .sign = action.effect { #expect(Words.disabled(action.effect, status) != nil) }
+    }
+  }
+
+  /// Nothing that waited through a new pairing goes by itself, and nothing gets stuck.
+  @Test func aHeldAnswerIsSentAgainOrDropped() async {
+    let host = HarnessHost()
+    let stage = Stage(host: host, catalog: catalog)
+    let status = CardStatus(outbox: .held, held: "one")
+    let card = samples.card(samples.approval())
+    let actions = catalog.actions(card, status)
+    #expect(actions.map(\.id) == ["send_again", "discard"])
+    #expect(actions.allSatisfy { Words.disabled($0.effect, status) == nil })
+    #expect(Words.status(card, status, thisDevice: nil) != nil)
+    for action in actions { await stage.perform(action.effect, card: card) }
+    #expect(host.sentAgain == ["one"] && host.discarded == ["one"])
+  }
+
+  /// A step says why it waits and has at most one button, made here and not by a bot.
+  @Test func aStepHasItsNoteAndOneButton() {
+    guard case .progress(let card) = Samples.waitingProgress else { return }
+    func buttons(_ catalog: Catalog) -> [String?] {
+      card.steps.map { $0.button(in: catalog)?.id }
+    }
+    // The screen for signing in comes with a later lane. Until then there is no button that does nothing.
+    #expect(buttons(catalog) == [nil, "open_link", nil, nil])
+    #expect(buttons(Catalog(registrations + [.surface(SignInSample.self)]))[0] == "sign_in")
+    // What is over, left out or not begun asks nothing of the owner.
+    for state in [ProgressStep.State.done, .skipped, .todo] {
+      var step = card.steps[1]
+      step.state = state
+      #expect(step.button(in: catalog) == nil)
+    }
+    #expect(card.steps[0].shownNote == "It asks for a sign-in")
+    #expect(card.steps[2].shownNote?.count == 80)
+  }
+
+  private struct SignInSample: Surface {
+    static let id = "sign_in"
+    static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> some View {
+      EmptyView()
     }
   }
 

@@ -349,7 +349,9 @@ struct RowView: View {
         Text(verbatim: detail).letters(.small).fontWeight(.semibold).foregroundStyle(Tint.ink)
           .wraps()
       } else if let detail = row.detail {
-        Text(verbatim: detail).letters(.small).foregroundStyle(Tint.text2).cut()
+        let words = Text(verbatim: detail).letters(.small).foregroundStyle(Tint.text2)
+        // Why something failed or was not checked is read to its end.
+        if row.isWarning { words.wraps() } else { words.cut() }
       }
     }
   }

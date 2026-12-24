@@ -57,6 +57,7 @@ extension Snapshot {
     messages += part.messages
     bots += part.bots
     cards += part.cards
+    runs += part.runs
     state += part.state
   }
 }

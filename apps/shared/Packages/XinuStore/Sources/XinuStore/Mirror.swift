@@ -21,10 +21,21 @@ extension Store {
     }
   }
 
-  /// Older events of one thread. They fill gaps in the mirror and never overwrite something newer.
-  public func backfill(_ events: [EventFrame]) async throws {
+  /// Older events of one thread. They fill gaps in the mirror and never overwrite something newer. What the log did
+  /// not bring yet is left to it: each event comes in once.
+  public func backfill(_ events: [EventFrame], of thread: ThreadId) async throws {
     try await db.write { db in
-      for event in events { try backfill(event, db) }
+      // Newest first, so that a card comes in with the state it ended in.
+      let last = try XinuStore.link(db).lastSeq
+      for event in events.sorted(by: { $0.seq > $1.seq }) where event.seq <= last {
+        try backfill(event, db)
+      }
+      guard let first = events.map(\.seq).min() else { return }
+      try db.execute(
+        sql: """
+          INSERT INTO history (thread_id, first_seq) VALUES (?, ?)
+          ON CONFLICT (thread_id) DO UPDATE SET first_seq = min(first_seq, excluded.first_seq)
+          """, arguments: [thread, first])
     }
   }
 
@@ -42,7 +53,7 @@ extension Store {
       }
       for table in [
         "threads", "events", "messages", "cards", "bots", "drafts", "owner_state", "runs",
-        "actions",
+        "actions", "history",
       ] { try db.execute(sql: "DELETE FROM \(table)") }
       if before.epoch == 0 {
         // Made before this device had heard an epoch, so not before a restore.
@@ -57,7 +68,16 @@ extension Store {
       for message in snapshot.messages { try put(message, seq: nil, db) }
       for card in snapshot.cards { try put(card, seq: nil, db) }
       for (index, bot) in snapshot.bots.enumerated() { try put(bot, index, db) }
+      for run in snapshot.runs {
+        try put(run.run, in: run.threadId, since: run.startedAt, seq: snapshot.seq, db)
+      }
       for entry in snapshot.state { try put(entry, db) }
+      // The snapshot has every open card. An answer to another one can do nothing any more.
+      try db.execute(
+        sql: """
+          UPDATE outbox SET state = 'expired' WHERE state = 'held' AND card_id IS NOT NULL
+            AND card_id NOT IN (SELECT id FROM cards WHERE state = 'open')
+          """)
       try db.execute(
         sql: """
           UPDATE link SET last_seq = ?, state_seq = ?, ledger_n = ?, epoch = ?, next_expected_at = ?, inbox = ?,
@@ -82,7 +102,7 @@ extension Store {
     try await db.write { db in
       for table in [
         "threads", "events", "messages", "cards", "bots", "drafts", "owner_state", "runs",
-        "actions", "outbox", "ledger", "composer", "views",
+        "actions", "history", "outbox", "ledger", "composer", "views",
       ] { try db.execute(sql: "DELETE FROM \(table)") }
       try db.execute(
         sql: """
@@ -103,7 +123,10 @@ extension Store {
     case .threadCreated(let change), .threadUpdated(let change): try put(change.thread, db)
     case .messageCreated(let change): try put(change.message, seq: event.seq, db)
     case .messageBlock(let change): try put(change, event, db)
-    case .runState(let change): try put(change, event, db)
+    case .runState(let change):
+      if let thread = event.threadId {
+        try put(change, in: thread, since: event.at, seq: event.seq, db)
+      }
     case .stepProgress(let step):
       try db.execute(
         sql: "UPDATE runs SET progress = ? WHERE id = ?", arguments: [step.summary, step.runId])
@@ -135,7 +158,9 @@ extension Store {
       }
       try db.execute(
         sql: "UPDATE link SET ledger_n = max(ledger_n, ?)", arguments: [purge.n])
-    case .deviceChanged(let change): try keepProof(of: change, db)
+    case .deviceChanged(let change):
+      // Kept as the daemon signed it, so that this device can bring it back after a restore.
+      if let entry = change.entry { try keep(entry, n: 0, db) }
     case .viewChanged(let change): try heard(of: change.viewId, rev: change.rev, db)
     default: break
     }
@@ -158,21 +183,11 @@ extension Store {
         sql: "UPDATE cards SET seq = max(coalesce(seq, 0), ?) WHERE id = ?",
         arguments: [event.seq, change.card.id])
       if db.changesCount == 0 { try put(change.card, seq: event.seq, db) }
-    default: break
-    }
-  }
-
-  /// A ledger line that came with a proof is kept, so that this device can bring it back after a restore.
-  private func keepProof(of change: DeviceChanged, _ db: Database) throws {
-    guard let proof = change.proof else { return }
-    switch change.change {
-    case .revoked:
-      try keep(
-        ClientEntry(kind: .device, id: change.device.id, refs: [], proof: proof), n: 0, db)
-    case .approvalKeyReplaced, .approvalKeyDropped:
-      guard let key = change.device.approvalKeyId else { return }
-      try keep(ClientEntry(kind: .key, id: key, refs: [], proof: proof), n: 0, db)
-    default: break
+    default:
+      // What a module draws from, such as the line below a message.
+      try db.execute(
+        sql: "INSERT OR IGNORE INTO events (seq, thread_id, type, json) VALUES (?, ?, ?, ?)",
+        arguments: [event.seq, event.threadId, event.type, try encoded(event)])
     }
   }
 
@@ -234,6 +249,9 @@ extension Store {
     if card.state != .open {
       try db.execute(
         sql: "DELETE FROM outbox WHERE card_id = ? AND state = 'accepted'", arguments: [card.id])
+      try db.execute(
+        sql: "UPDATE outbox SET state = 'expired' WHERE card_id = ? AND state = 'held'",
+        arguments: [card.id])
     }
   }
 
@@ -243,8 +261,9 @@ extension Store {
       arguments: [bot.slug, index, try encoded(bot)])
   }
 
-  private func put(_ change: RunStateChanged, _ event: EventFrame, _ db: Database) throws {
-    guard let threadId = event.threadId else { return }
+  private func put(
+    _ change: RunStateChanged, in thread: ThreadId, since start: Millis, seq: Int, _ db: Database
+  ) throws {
     try db.execute(
       sql: """
         INSERT INTO runs (id, thread_id, state, needs, reason, started_at, seq) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -252,9 +271,15 @@ extension Store {
           seq = excluded.seq
         """,
       arguments: [
-        change.runId, threadId, change.state.rawValue, change.needs?.rawValue, change.reason,
-        event.at, event.seq,
+        change.runId, thread, change.state.rawValue, change.needs?.rawValue, change.reason, start,
+        seq,
       ])
+    if ![.queued, .running, .needsOwner].contains(change.state) {
+      // There is nothing left to stop.
+      try db.execute(
+        sql: "DELETE FROM outbox WHERE kind = 'cancel' AND state != 'sending' AND instr(route, ?)",
+        arguments: [change.runId])
+    }
   }
 
   // MARK: Removal
@@ -269,7 +294,8 @@ extension Store {
       for (table, column) in [
         ("threads", "id"), ("messages", "id"), ("messages", "thread_id"), ("cards", "id"),
         ("cards", "thread_id"), ("drafts", "id"), ("drafts", "card_id"), ("runs", "thread_id"),
-        ("composer", "thread_id"), ("views", "id"), ("views", "thread_id"),
+        ("composer", "thread_id"), ("history", "thread_id"), ("views", "id"),
+        ("views", "thread_id"),
       ] { try db.execute(sql: "DELETE FROM \(table) WHERE \(column) = ?", arguments: [ref]) }
       try db.execute(
         sql: "UPDATE events SET type = 'purged', json = NULL WHERE thread_id = ? OR instr(json, ?)",
@@ -292,5 +318,13 @@ extension Store {
         WHERE kind IN ('decision', 'denial') AND state IN ('queued', 'sending');
         UPDATE outbox SET state = 'held' WHERE state IN ('queued', 'sending');
         """)
+    // The daemon counts from an earlier number again, so what it has now may be anything.
+    for thread in try String.fetchAll(db, sql: "SELECT thread_id FROM composer") {
+      var composer = try XinuStore.composer(thread, db)
+      composer.baseRev = 0
+      composer.otherRev = composer.other.map { _ in 0 }
+      composer.dirty = !composer.text.isEmpty
+      try putComposer(composer, thread, db)
+    }
   }
 }

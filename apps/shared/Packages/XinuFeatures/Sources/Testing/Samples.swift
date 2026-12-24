@@ -11,6 +11,8 @@
     public let now: Date
     public var thread: ThreadId = "thr_01JZ0000000000000000000001"
     public var epoch = 1
+    /// The run that asks for the approvals.
+    public static let run: RunId = "run_01JZ0000000000000000000001"
 
     public init(now: Date = Date()) { self.now = now }
 
@@ -25,8 +27,8 @@
       ).kind
       let fromBot = ["text", "question", "file", "progress", "table", "trip", "view"].contains(kind)
       return CardRecord(
-        id: id, threadId: thread, state: state, createdBy: creator ?? (fromBot ? .bot : .engine),
-        fallback: fallback, body: body)
+        id: id, threadId: thread, runId: kind == "approval" ? Self.run : nil, state: state,
+        createdBy: creator ?? (fromBot ? .bot : .engine), fallback: fallback, body: body)
     }
 
     // MARK: From a bot
@@ -34,8 +36,8 @@
     public static let longText = String(
       repeating: "The quay is open until late, and the last boat goes at half past nine. ",
       count: 16)
-    /// More than a card shows between messages.
-    public static let manyParagraphs = (1...9).map { "Paragraph \($0) of the letter." }
+    /// More parts than a talk shows of one card.
+    public static let manyParts = (1...9).map { "Stop \($0): the boat waits ten minutes." }
       .joined(separator: "\n\n")
     /// Marks that reverse the reading order, stand nowhere, or look like another letter.
     public static let trickText =
@@ -66,8 +68,25 @@
         title: "Comparing the offers",
         steps: [
           ProgressStep(label: "Read the three offers", state: .done),
-          ProgressStep(label: "Put the prices side by side", state: .doing),
+          ProgressStep(label: "Put the prices side by side", state: .doing, note: "2 of 3"),
           ProgressStep(label: "Write a short summary", state: .todo),
+        ]))
+
+    /// A step that waits for the owner, one that was left out, and what a daemon may not send.
+    public static let waitingProgress = CardRecord.Body.progress(
+      ProgressCard(
+        title: "Looking for a room",
+        steps: [
+          ProgressStep(
+            label: "Read the first site", state: .waiting, note: "It asks for a sign-in",
+            action: StepAction(kind: .signIn)),
+          ProgressStep(
+            label: "Read the second site", state: .failed,
+            action: StepAction(kind: .openLink, url: "https://rooms.example/day")),
+          ProgressStep(label: "Read the third site", state: .skipped, note: longText),
+          ProgressStep(
+            label: "Call the place", state: .doing,
+            action: StepAction(kind: .openLink, url: "javascript:alert(1)")),
         ]))
 
     public static let trip = CardRecord.Body.trip(
@@ -153,10 +172,10 @@
 
     public func action(
       tool: String = "draft_message", operation: String = "send", target: JSONObject? = nil,
-      payload: String = draftText
+      payload: String = draftText, bot: Slug = "poppy"
     ) -> ActionContent {
       ActionContent(
-        tool: tool, operation: operation, bot: "poppy", space: "personal", machine: "host",
+        tool: tool, operation: operation, bot: bot, space: "personal", machine: "host",
         binding: 1, target: target ?? Self.object(Self.mail), payloadSha256: sha256Hex(payload))
     }
 
@@ -233,6 +252,12 @@
     public static let signIn = CardRecord.Body.signIn(
       SignInCard(accountId: "me@example.com", reason: "expired"))
 
+    /// A change of the rules that waits for the owner's signature.
+    public static let rules = OwnerBody.policy(
+      OwnerPolicy(
+        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: "prp_1",
+        diffDigest: sha256Hex(diff), policyVersion: 3))
+
     public static let diff = """
       - Prefers a window seat
       + Prefers an aisle seat
@@ -293,7 +318,8 @@
       case .text:
         return [
           Self.text("Both fit your dates."), Self.text(long), Self.text(""),
-          Self.text(Self.lookAlike), Self.text(word), Self.text(Self.manyParagraphs),
+          Self.text(Self.lookAlike), Self.text(word),
+          Self.text(Self.manyParts),
         ]
       case .question:
         return [
@@ -330,7 +356,7 @@
         ]
       case .progress:
         return [
-          Self.progress,
+          Self.progress, Self.waitingProgress,
           .progress(
             ProgressCard(
               title: long,

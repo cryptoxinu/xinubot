@@ -5,8 +5,6 @@ import XinuStore
 import XinuSync
 import XinuVerify
 
-import struct Look.BotLook
-
 /// One kind of card. The framework draws the frame, the state and the actions; a module draws content only.
 public protocol CardModule {
   associatedtype Model: Sendable
@@ -66,6 +64,8 @@ public struct SurfaceContext {
 public struct CardStatus: Sendable, Equatable {
   public var state: CardState
   public var outbox: OutboxState?
+  /// The answer on this device that only the owner can send now, from before a new pairing or a restore.
+  public var held: String?
   public var link: LinkState
   public var draft: DraftState?
   public var action: ActionState?
@@ -75,12 +75,14 @@ public struct CardStatus: Sendable, Equatable {
   public var now: Date
 
   public init(
-    state: CardState = .open, outbox: OutboxState? = nil, link: LinkState = .live,
-    draft: DraftState? = nil, action: ActionState? = nil, refusal: ErrorCode? = nil,
+    state: CardState = .open, outbox: OutboxState? = nil, held: String? = nil,
+    link: LinkState = .live, draft: DraftState? = nil, action: ActionState? = nil,
+    refusal: ErrorCode? = nil,
     canApprove: Bool = true, now: Date = Date()
   ) {
     self.state = state
     self.outbox = outbox
+    self.held = held
     self.link = link
     self.draft = draft
     self.action = action
@@ -143,6 +145,9 @@ public enum ActionEffect: Sendable {
   case queue(Mutation)
   /// With `orSign`, the sheet opens when the daemon says that this needs a signature.
   case now(Mutation, orSign: SigningRequest? = nil)
+  /// An item of the outbox, by its id: sent once more, or dropped.
+  case sendAgain(String)
+  case discard(String)
   /// The signing sheet, the only way to the approval key.
   case sign(SigningRequest)
   case open(surface: String, [String: String])
@@ -167,7 +172,7 @@ extension ActionEffect {
   var needsLink: Bool {
     switch self {
     case .now, .sign: true
-    case .answer, .queue, .open, .system: false
+    case .answer, .queue, .sendAgain, .discard, .open, .system: false
     }
   }
 
@@ -179,19 +184,26 @@ extension ActionEffect {
 public struct CardContext {
   public let card: CardRecord
   public let status: CardStatus
-  public let bot: BotLook
+  public let bot: BotFace
   public let stage: Stage
   /// A row between messages, and not the full screen.
   public let isInTalk: Bool
+  /// How wide the box is that the module draws in. Nothing it draws is seen or tapped outside of that box. A bubble is
+  /// only as wide as its content, so there it is the width that the content took.
+  public let width: CGFloat
+  public let textSize: DynamicTypeSize
 
   public init(
-    card: CardRecord, status: CardStatus, bot: BotLook, stage: Stage, isInTalk: Bool = true
+    card: CardRecord, status: CardStatus, bot: BotFace, stage: Stage, isInTalk: Bool = true,
+    width: CGFloat = Size.column, textSize: DynamicTypeSize = .large
   ) {
     self.isInTalk = isInTalk
     self.card = card
     self.status = status
     self.bot = bot
     self.stage = stage
+    self.width = width
+    self.textSize = textSize
   }
 
   /// The card takes an answer now. A field or a switch that a module draws itself asks this.

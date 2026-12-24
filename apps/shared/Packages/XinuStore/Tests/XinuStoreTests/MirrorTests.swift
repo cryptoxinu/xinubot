@@ -56,6 +56,174 @@ import XinuProtocol
     #expect(blocks == [.text(TextBlock(text: "")), .text(TextBlock(text: "second"))])
   }
 
+  @Test func aRunThatGoesOnSurvivesASnapshot() async throws {
+    try await store.apply([
+      event(1, .runState(RunStateChanged(runId: "run_1", state: .running)))
+    ])
+    let runs = [
+      SnapshotRun(
+        threadId: thread, startedAt: 1,
+        run: RunStateChanged(runId: "run_1", state: .needsOwner, needs: .approval)),
+      SnapshotRun(
+        threadId: otherThread, startedAt: 2, run: RunStateChanged(runId: "run_2", state: .queued)),
+    ]
+    try await store.replace(with: snapshot(seq: 90, runs: runs))
+    let run = try #require(try await store.thread(thread).run)
+    #expect(run.id == "run_1" && run.isActive && run.needs == .approval && run.startedAt == 1)
+    try await store.apply([
+      event(91, .runState(RunStateChanged(runId: "run_1", state: .succeeded)))
+    ])
+    #expect(try await store.thread(thread).run?.isActive == false)
+    #expect(try await store.thread(otherThread).run?.id == "run_2")
+  }
+
+  @Test func eachPageOfHistoryMovesOn() async throws {
+    try await store.replace(with: snapshot(seq: 300))
+    #expect(try await store.firstSeq(of: thread) == nil)
+    try await store.backfill([said(201), said(202)], of: thread)
+    #expect(try await store.firstSeq(of: thread) == 201)
+    // A page without a message moves on too.
+    let note = event(150, .runState(RunStateChanged(runId: "run_1", state: .running)))
+    try await store.backfill([note], of: thread)
+    #expect(try await store.firstSeq(of: thread) == 150)
+    try await store.apply([said(301)])
+    #expect(try await store.firstSeq(of: thread) == 150)
+    try await store.replace(with: snapshot(seq: 400))
+    #expect(try await store.firstSeq(of: thread) == nil)
+  }
+
+  @Test func aCardFromHistoryHasTheStateItEndedIn() async throws {
+    func card(_ state: CardState) -> CardChanged {
+      CardChanged(
+        card: CardRecord(
+          id: ulid("crd", 1), threadId: thread, state: state, createdBy: .engine,
+          body: .text(TextCard(markdown: "Hi"))))
+    }
+    try await store.replace(with: snapshot(seq: 300))
+    let page = [event(20, .cardCreated(card(.open))), event(21, .cardUpdated(card(.resolved)))]
+    try await store.backfill(page, of: thread)
+    #expect(try await store.thread(thread).cards.map(\.state) == [.resolved])
+  }
+
+  /// While the bot works, a page of history holds events that the log did not bring yet. It brings them after it.
+  @Test func anEventThatComesByBothWaysStopsNothing() async throws {
+    let start = RunStateChanged(runId: "run_1", state: .running)
+    let step = StepProgress(runId: "run_1", tool: "web", summary: "Reads")
+    try await store.replace(with: snapshot(seq: 2, messages: [message(1, "one")]))
+    let news = [event(3, .runState(start)), event(4, .stepProgress(step)), said(5)]
+    try await store.backfill([said(1), event(2, .runState(start))] + news, of: thread)
+    #expect(try await store.thread(thread).messages.count == 1)
+    #expect(try await store.apply(news) == 5)
+    let content = try await store.thread(thread)
+    #expect(content.messages.count == 2 && content.run?.progress == "Reads")
+    #expect(try await store.firstSeq(of: thread) == 1)
+  }
+
+  /// Stop means the run at work, also when a newer one waits behind it.
+  @Test(arguments: [RunState.running, .needsOwner])
+  func theRunAtWorkComesBeforeTheOneThatWaits(state: RunState) async throws {
+    func run(_ seq: Int, _ id: RunId, _ state: RunState) -> EventFrame {
+      event(seq, .runState(RunStateChanged(runId: id, state: state)))
+    }
+    try await store.replace(with: snapshot(seq: 1))
+    try await store.apply([run(2, "run_1", state), run(3, "run_2", .queued)])
+    #expect(try await store.thread(thread).run?.id == "run_1")
+    try await store.apply([run(4, "run_1", .succeeded)])
+    #expect(try await store.thread(thread).run?.id == "run_2")
+  }
+
+  /// A type that this version does not know can still say something about a message, live and from history.
+  @Test func anEventOfAskedTypeComesWithTheThread() async throws {
+    func kept(_ seq: Int) -> EventFrame {
+      let about: JSONValue = .object(["messageId": .string(ulid("msg", 2))])
+      return event(seq, .unknown("sample.kept", about))
+    }
+    try await store.replace(with: snapshot())
+    _ = try await store.apply([kept(1), said(2)])
+    try await store.backfill([kept(-1)], of: thread)
+    var shown = store.observeThread(thread, limit: 5, notes: ["sample.kept"]).makeAsyncIterator()
+    #expect(await shown.next()?.notes.map(\.seq) == [-1, 1])
+    var plain = store.observeThread(thread, limit: 5).makeAsyncIterator()
+    #expect(await plain.next()?.notes.isEmpty == true)
+  }
+
+  /// A long thread brings the notes of its page only.
+  @Test func notesComeWithTheirMessages() async throws {
+    try await store.replace(with: snapshot())
+    let events = (1...20).flatMap { n in
+      [
+        said(2 * n - 1),
+        event(
+          2 * n, .unknown("sample.kept", .object(["messageId": .string(ulid("msg", 2 * n - 1))]))),
+      ]
+    }
+    _ = try await store.apply(events)
+    var page = store.observeThread(thread, limit: 3, notes: ["sample.kept"]).makeAsyncIterator()
+    #expect(await page.next()?.notes.map(\.seq) == [36, 38, 40])
+  }
+
+  @Test func aCardIsFollowedToItsEnd() async throws {
+    let open = CardRecord(
+      id: "crd_1", threadId: thread, state: .open, createdBy: .bot,
+      body: .text(TextCard(markdown: "Hi")))
+    try await store.replace(with: snapshot(cards: [open]))
+    var states = store.observeCard("crd_1").makeAsyncIterator()
+    #expect(await states.next()??.state == .open)
+    try await store.replace(with: snapshot())
+    #expect(await states.next() == .some(nil))
+  }
+
+  @Test func aThreadLoadsOnlyWhatItsPageShows() async throws {
+    func draft(_ n: Int, in thread: ThreadId) -> [EventFrame.Payload] {
+      let id = ulid("crd", n)
+      let card = CardRecord(
+        id: id, threadId: thread, state: .open, createdBy: .engine,
+        body: .text(TextCard(markdown: "Hi")))
+      return [
+        .messageCreated(MessageCreated(message: message(n, "\(n)", in: thread))),
+        .cardCreated(CardChanged(card: card)),
+        .draftChanged(
+          DraftChanged(
+            draftId: "drf_\(n)", cardId: id, rev: 1, state: .open, actionId: "act_\(n)", editedAt: n
+          )),
+        .actionState(ActionStateChanged(actionId: "act_\(n)", state: .confirmed)),
+      ]
+    }
+    let all = (1...6).flatMap { draft($0, in: thread) } + draft(7, in: otherThread)
+    try await store.apply(all.enumerated().map { event($0 + 1, $1) })
+    let page = try await store.thread(thread, limit: 2)
+    #expect(page.cards.map(\.id) == [ulid("crd", 5), ulid("crd", 6)])
+    #expect(page.drafts.map(\.draftId).sorted() == ["drf_5", "drf_6"])
+    #expect(page.actions == ["act_5": .confirmed, "act_6": .confirmed])
+  }
+
+  /// Ten thousand messages. The limit is generous: it is there for a mistake of the order, not for a slow machine.
+  @Test func aLongThreadOpensAndChangesQuickly() async throws {
+    let words = String(repeating: "A talk that went on for a long time. ", count: 8)
+    try await store.apply((1...10_000).map { said($0, "\($0) \(words)") })
+    let clock = ContinuousClock()
+    let cache = ThreadCache()
+
+    var pages = store.observeThread(thread, limit: 60, cache: cache).makeAsyncIterator()
+    let start = clock.now
+    let first = try #require(await pages.next())
+    #expect(clock.now - start < .seconds(3))
+    #expect(first.messages.count == 60 && first.more)
+    #expect(cache.decodes.withLock { $0 } == 62)
+
+    // All of it is open, and one more message comes.
+    var all = store.observeThread(thread, limit: 20_000, cache: cache).makeAsyncIterator()
+    #expect(await all.next()?.messages.count == 10_000)
+    let known = cache.decodes.withLock { $0 }
+    #expect(known == 10_001)
+    let before = clock.now
+    try await store.apply([said(10_001)])
+    var latest = await all.next()
+    while let page = latest, page.messages.count < 10_001 { latest = await all.next() }
+    #expect(clock.now - before < .seconds(5))
+    #expect(cache.decodes.withLock { $0 } == known + 1)
+  }
+
   @Test func storeOnDiskIsLeftOutOfBackups() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -123,5 +291,42 @@ import XinuProtocol
 
   private func purge(n: Int, refs: [String], seqs: [Int]) -> XinuProtocol.PurgeApplied {
     XinuProtocol.PurgeApplied(n: n, tombstoneId: "tmb_1", refs: refs, seqs: seqs, proof: proof)
+  }
+}
+
+@Suite struct LedgerOfThisDevice {
+  private let device = DeviceRecord(
+    id: "dev_2", name: "Mac", kind: .mac, state: .enrolled, lastSeenAt: 0, canApprove: true,
+    approvalKeyId: "key_new", hostInstalled: false, presence: .active)
+
+  private func told(_ change: DeviceChanged.Change, _ entry: ClientEntry?) -> EventFrame {
+    let change = DeviceChanged(device: device, change: change, proof: proof, entry: entry)
+    return event(1, .deviceChanged(change), in: nil)
+  }
+
+  @Test func theLineOfTheDaemonIsKeptWhole() async throws {
+    let lines = [
+      ClientEntry(kind: .device, id: "dev_2", refs: ["key_1", "key_2"], proof: proof),
+      ClientEntry(kind: .key, id: "key_old", refs: ["dev_2"], proof: proof),
+    ]
+    for (change, line) in zip([DeviceChanged.Change.revoked, .approvalKeyReplaced], lines) {
+      let store = try Store(.memory, of: "one")
+      try await store.apply([told(change, line)])
+      #expect(try await store.ledger() == [line])
+    }
+    // Without the line nothing is guessed. The next snapshot brings it.
+    let store = try Store(.memory, of: "one")
+    try await store.apply([told(.approvalKeyDropped, nil)])
+    #expect(try await store.ledger().isEmpty)
+  }
+
+  @Test func aSnapshotRepairsALineThatWasKeptWrong() async throws {
+    let store = try Store(.memory, of: "one")
+    let wrong = ClientEntry(kind: .key, id: "dev_2", refs: [], proof: Proof(keyId: "", sig: ""))
+    try await store.apply([told(.revoked, wrong)])
+    let right = MissedEntry(kind: .device, id: "dev_2", refs: ["key_1"], proof: proof, n: 4)
+    try await store.replace(with: snapshot(ledgerN: 4, missed: [right]))
+    let kept = ClientEntry(kind: .device, id: "dev_2", refs: ["key_1"], proof: proof)
+    #expect(try await store.ledger() == [kept])
   }
 }

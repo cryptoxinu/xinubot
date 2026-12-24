@@ -5,7 +5,6 @@ import XCTest
 final class ScreensUITests: DemoCase {
   private var isDark = false
   private var size = ""
-  private static let largest = "UICTContentSizeCategoryAccessibilityXXXL"
 
   private func shot(_ name: String) {
     picture("\(isDark ? "dark" : "light")\(size)-\(name)")
@@ -14,7 +13,7 @@ final class ScreensUITests: DemoCase {
   private func begin(
     _ scenario: String, trouble: String = "", pace: Int = 40, _ more: [String: String] = [:]
   ) {
-    app.launchArguments = size.isEmpty ? [] : ["-UIPreferredContentSizeCategoryName", Self.largest]
+    app.launchArguments = size.isEmpty ? [] : Self.largestText
     start(
       scenario, trouble: trouble, pace: pace,
       ["XINU_FACTS": "0", "XINU_DARK": isDark ? "1" : "0"].merging(more) { $1 })
@@ -29,11 +28,9 @@ final class ScreensUITests: DemoCase {
     tap("action.review")
     see("signing.sheet")
     shot("signing")
-    tap("signing.scroll")
-    tap("signing.choice.always")
-    element("signing.sheet").swipeUp(velocity: .fast)
+    choose("always")
     shot("signing-always")
-    tap("signing.close")
+    pullDown("signing.sheet")
     back()
     open("post")
     shot("draft")
@@ -68,7 +65,7 @@ final class ScreensUITests: DemoCase {
     tap("welcome.pair")
     see("pairing.scan")
     shot("pairing-scan")
-    tap("demo.code")
+    reads("demo.code")
     see("pairing.digits")
     shot("pairing-digits")
     app.terminate()
@@ -81,7 +78,9 @@ final class ScreensUITests: DemoCase {
     shot("no-internet")
     app.terminate()
     begin("talks", trouble: "no-way")
-    seeText("Cannot reach your bot’s computer")
+    banner("Not connected")
+    tap("link.banner")
+    see("link.sheet")
     shot("no-way")
     app.terminate()
     begin("empty")

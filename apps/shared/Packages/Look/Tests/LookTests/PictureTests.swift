@@ -9,9 +9,9 @@ import Testing
   nonisolated private static let sizes: [DynamicTypeSize] =
     Size.target == Size.touch ? [.large, .accessibility5] : [.large]
 
-  private let poppy = BotLook(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato)
-  private let mara = BotLook(slug: "mara", name: "Mara", shape: .spark, colour: .tangerine)
-  private let ledger = BotLook(slug: "ledger", name: "Ledger", shape: .hex, colour: .leaf)
+  private let poppy = BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato)
+  private let mara = BotFace(slug: "mara", name: "Mara", shape: .spark, colour: .tangerine)
+  private let ledger = BotFace(slug: "ledger", name: "Ledger", shape: .hex, colour: .leaf)
 
   private func expectAlike(_ problems: [String]) {
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
@@ -22,7 +22,7 @@ import Testing
       ForEach(AvatarColour.allCases, id: \.self) { colour in
         GridRow {
           ForEach(AvatarShape.allCases, id: \.self) { shape in
-            Avatar(BotLook(slug: "a", name: "A", shape: shape, colour: colour), size: 28)
+            Avatar(BotFace(slug: "a", name: "A", shape: shape, colour: colour), size: 28)
           }
         }
       }
@@ -36,7 +36,7 @@ import Testing
         GridRow {
           ForEach(AvatarState.allCases, id: \.self) { state in
             Avatar(
-              BotLook(slug: "a", name: "A", shape: shape, colour: .sky), state: state, size: 72)
+              BotFace(slug: "a", name: "A", shape: shape, colour: .sky), state: state, size: 72)
           }
         }
       }

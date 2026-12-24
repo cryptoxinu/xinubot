@@ -62,12 +62,15 @@
 
       /// The Mac was there, and then goes to sleep.
       public static let goesAway = Trouble(rawValue: 512)
+      /// The first list never comes, as over a very slow line.
+      public static let slowList = Trouble(rawValue: 1024)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
         "no-internet": .noInternet, "no-way": .noWay, "lost-answers": .lostAnswers,
         "other-face": .otherFace,
         "old-code": .oldCode, "stuck-data": .stuckData, "goes-away": .goesAway,
+        "slow-list": .slowList,
       ]
 
       public init(_ text: String) {
@@ -130,6 +133,7 @@
         daemon.unreachable =
           trouble.contains(.noInternet)
           ? .noInternet : trouble.contains(.noWay) ? .hostSilent : nil
+        daemon.holds = trouble.contains(.slowList) ? "/snapshot" : nil
         if trouble.contains(.oldCode) {
           daemon.refusals["/pair"] = ErrorBody(
             code: .notFound, message: "no such code", retryable: false)

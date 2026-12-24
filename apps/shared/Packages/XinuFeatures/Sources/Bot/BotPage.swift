@@ -48,7 +48,7 @@ struct BotPage: View {
   private func cards(_ entry: RosterModel.Entry) -> some View {
     PageCards {
       PageCard(
-        "tray", "Needs you", line: entry.needs.first.map(NeedWords.question) ?? "Nothing waits",
+        "tray", "Needs you", line: entry.needs.first.map(NeedWords.whole) ?? "Nothing waits",
         id: "bot.needs"
       ) {
         go(entry.needs.first.map { .thread($0.threadId) } ?? .inbox)

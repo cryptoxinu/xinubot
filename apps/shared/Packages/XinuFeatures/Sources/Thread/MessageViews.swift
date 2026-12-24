@@ -6,8 +6,6 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
-import struct Look.BotLook
-
 /// The owner's words, in a bubble on the right.
 struct OwnerBubble: View {
   let blocks: [MessageBlock]
@@ -46,11 +44,12 @@ struct AttachmentView: View {
         FileView(file: ShownFile(file), stage: stage)
       }
     }
-    .task(id: file.blob) {
+    // It comes only over a verified link, so it is asked for again when there is one.
+    .task(id: "\(file.blob) \(stage.host.link.isLive)") {
       guard ShownFile(file).isPicture, image == nil,
         let data = try? await stage.host.blob(file.blob)
       else { return }
-      image = Compat.image(data)
+      image = await Compat.picture(data, longest: Int(Size.column) * 3)
     }
   }
 }
@@ -67,7 +66,7 @@ struct BotWords: View {
 /// The words that are being written. Nothing but this view follows them.
 struct LiveWords: View {
   let live: LiveText
-  let bot: BotLook
+  let bot: BotFace
 
   var body: some View {
     BotWords(text: live.shown)
@@ -204,7 +203,7 @@ struct WaitingMessage: View {
 
 /// What the bot is doing now, where its answer will appear. It is drawn only while the link is live.
 struct WorkingLine: View {
-  let bot: BotLook
+  let bot: BotFace
   let run: RunStatus
 
   var body: some View {

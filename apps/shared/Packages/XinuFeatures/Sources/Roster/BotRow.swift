@@ -36,6 +36,7 @@ struct BotRow: View {
         }
       }
       .padding(.horizontal, Space.page)
+      .padding(.vertical, textSize.isAccessibilitySize ? Space.m : 0)
       .frame(minHeight: Size.rosterRow)
       .contentShape(.rect)
     }
@@ -45,7 +46,7 @@ struct BotRow: View {
 
   private var name: some View {
     Text(verbatim: entry.face.name).font(Letters.message.medium).foregroundStyle(Tint.ink)
-      .lineLimit(1)
+      .nameLines()
   }
 
   @ViewBuilder private var time: some View {
@@ -91,6 +92,7 @@ struct PinnedBot: View {
   let entry: RosterModel.Entry
   let model: RosterModel
   let open: () -> Void
+  @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
     let state = model.state(entry)
@@ -100,9 +102,10 @@ struct PinnedBot: View {
         Avatar(entry.face, state: state, size: Size.Avatar.pin)
         VStack(spacing: Space.xs) {
           Text(verbatim: entry.face.name).font(Letters.small.medium).foregroundStyle(Tint.ink)
+            .minimumScaleFactor(textSize.isAccessibilitySize ? Fade.shrinkName : 1)
           LineOfBot(line: line, font: Letters.caption)
         }
-        .lineLimit(1)
+        .lineLimit(textSize > .large ? 2 : 1).multilineTextAlignment(.center)
       }
       .frame(maxWidth: .infinity)
       .contentShape(.rect)

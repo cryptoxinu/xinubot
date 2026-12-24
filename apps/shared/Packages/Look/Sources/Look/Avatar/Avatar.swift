@@ -3,7 +3,7 @@ import SwiftUI
 /// A bot: one shape in one colour with two eyes, in the pose of what it does. VoiceOver hears the state as a word from
 /// the row or the header around it.
 public struct Avatar: View {
-  private let look: BotLook
+  private let look: BotFace
   private let state: AvatarState
   private let isHead: Bool
   private let base: CGFloat
@@ -21,7 +21,7 @@ public struct Avatar: View {
 
   /// `isHead` is for the header of a chat, where the one bot on the screen may breathe at any size.
   public init(
-    _ look: BotLook, state: AvatarState = .idle, size: CGFloat = Size.Avatar.row,
+    _ look: BotFace, state: AvatarState = .idle, size: CGFloat = Size.Avatar.row,
     isHead: Bool = false
   ) {
     self.look = look
@@ -56,7 +56,7 @@ extension EnvironmentValues {
 
 /// One clock for all parts of one avatar.
 private struct MovingFigure: View {
-  let look: BotLook
+  let look: BotFace
   let state: AvatarState
   let moves: Bool
   @State private var began = Date.distantPast
@@ -100,19 +100,19 @@ private struct MovingFigure: View {
 
 /// The drawing itself, in one pose. A widget and a notification use it as it is.
 public struct AvatarFigure: View {
-  private let look: BotLook
+  private let look: BotFace
   private let isAsleep: Bool
   private let pose: Pose
   @Environment(\.colorScheme) private var scheme
   @Environment(\.colorSchemeContrast) private var contrast
 
-  public init(look: BotLook, isAsleep: Bool = false, pose: Pose) {
+  public init(look: BotFace, isAsleep: Bool = false, pose: Pose) {
     self.look = look
     self.isAsleep = isAsleep
     self.pose = pose
   }
 
-  public init(_ look: BotLook, state: AvatarState) {
+  public init(_ look: BotFace, state: AvatarState) {
     self.init(look: look, isAsleep: state == .asleep, pose: .still(state))
   }
 

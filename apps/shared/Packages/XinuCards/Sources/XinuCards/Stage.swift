@@ -11,6 +11,9 @@ public protocol StageHost: AnyObject {
   var canApprove: Bool { get }
   func queue(_ mutation: Mutation) async throws
   func now(_ mutation: Mutation) async throws -> JSONValue
+  /// An answer from before the last pairing: it goes only when the owner says so once more.
+  func sendAgain(_ item: String) async throws
+  func discard(_ item: String) async throws
   func blob(_ sha: Sha256) async throws -> Data
   /// A view as it was read last, without asking the daemon.
   func keptView(_ id: ViewId) async -> KeptView?
@@ -20,7 +23,7 @@ public protocol StageHost: AnyObject {
   /// The newest revision that the daemon told of, now and at every change.
   func revisions(of view: ViewId) -> AsyncStream<Int?>
   /// A file of its own for the viewer of the system, for as long as that is open.
-  func viewerCopy(_ data: Data, named name: String) throws -> URL
+  func viewerCopy(_ data: Data, named name: String) async throws -> URL
   func browse(_ url: URL) async -> Bool
 }
 
@@ -31,7 +34,12 @@ extension Workspace: StageHost {
     try? await store.keepState(state, of: view)
   }
   public func revisions(of view: ViewId) -> AsyncStream<Int?> { store.observeRevision(of: view) }
-  public func viewerCopy(_ data: Data, named name: String) throws -> URL {
+  public func sendAgain(_ item: String) async throws { try await outbox.resend(item) }
+  public func discard(_ item: String) async throws { try await outbox.discard(item) }
+  /// A large file takes a while to write, so it is done beside the main actor.
+  @concurrent nonisolated public func viewerCopy(
+    _ data: Data, named name: String
+  ) async throws -> URL {
     try store.viewerCopy(data, named: name)
   }
 }
@@ -120,6 +128,8 @@ public final class Stage {
           kind: .answer, route: "POST /cards/\(card.id)/answer", body: ["answer": body.answer],
           threadId: card.threadId, cardId: card.id))
     case .queue(let mutation): try await host.queue(mutation)
+    case .sendAgain(let item): try await host.sendAgain(item)
+    case .discard(let item): try await host.discard(item)
     case .now(let mutation, let request):
       do { _ = try await host.now(mutation) } catch DaemonError.refused(let body)
         where body.code == .needsApproval && request != nil

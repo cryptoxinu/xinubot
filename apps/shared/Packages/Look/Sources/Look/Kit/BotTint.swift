@@ -97,5 +97,5 @@ public struct BotTint: Sendable {
 
 extension EnvironmentValues {
   /// The bot whose screen this is. Every block reads its colour and its face here, and nowhere else.
-  @Entry public var kitBot = BotLook.app
+  @Entry public var kitBot = BotFace.app
 }

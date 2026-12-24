@@ -39,6 +39,10 @@ public actor OwnerState: OwnerStateStore {
   private var late: Set<ThreadId> = []
   private var pauses: [ThreadId: Task<Void, Never>] = [:]
   private var highest: [ThreadId: Int] = [:]
+  /// Files of unsent text that the daemon has.
+  private var uploaded: Set<Sha256> = []
+  private var refusals: [StateKey: Pauses] = [:]
+  private var retries: [StateKey: Task<Void, Never>] = [:]
   private var conflicts: AsyncStream<StateKey>.Continuation?
 
   init(
@@ -90,16 +94,44 @@ public actor OwnerState: OwnerStateStore {
       let rev = await get(key)?.rev ?? 0
       do {
         let answer = try await engine.put(key, value, baseRev: rev)
+        refusals[key] = nil
         if waiting[key] == value { waiting[key] = nil }
         try await store.applyState([entry(key, answer)], stateSeq: nil)
+      } catch DaemonError.refused(let body) where body.isForNow {
+        later(key) { await $0.send(key) }
+        return
       } catch DaemonError.refused(let body) {
-        waiting[key] = nil
+        // A newer value came in the meantime. It still goes.
+        if waiting[key] == value { waiting[key] = nil }
         if body.code == .conflict, let stored = Self.stored(key, body) {
           _ = try? await store.applyState([stored])
           conflicts?.yield(key)
         }
-      } catch { return }
+      } catch {
+        await engine.reconnect()
+        return
+      }
     }
+  }
+
+  /// One timer for each key. A new one takes the place of the last.
+  private func later(
+    _ key: StateKey, _ work: @escaping @Sendable (OwnerState) async -> Void
+  ) {
+    let pause = refusals[key, default: .refused].next()
+    retries[key]?.cancel()
+    retries[key] = Task { [weak self, clock] in
+      guard (try? await clock.sleep(for: pause)) != nil else { return }
+      await self?.again(key, work)
+    }
+  }
+
+  private func again(
+    _ key: StateKey, _ work: @Sendable (OwnerState) async -> Void
+  ) async {
+    // It has rung, so the next one must not end what follows here.
+    retries[key] = nil
+    await work(self)
   }
 
   private func entry(_ key: StateKey, _ answer: StatePutAnswer) -> OwnerStateEntry {
@@ -127,7 +159,9 @@ public actor OwnerState: OwnerStateStore {
     }
   }
 
-  private func putUnsent(_ thread: ThreadId) async {
+  /// Puts what the daemon does not have yet. After Send that can be the empty text: a put of the sent one can still be
+  /// on its way, or have arrived without an answer.
+  func putUnsent(_ thread: ThreadId) async {
     let key = StateKey.unsent(thread: thread)
     guard !sending.contains(key) else {
       late.insert(thread)
@@ -141,38 +175,56 @@ public actor OwnerState: OwnerStateStore {
   /// Returns true when the same text has to go again, on top of a newer revision.
   private func putOnce(_ key: StateKey, _ thread: ThreadId) async -> Bool {
     guard await engine.isLive, let composer = try? await store.composer(thread), composer.dirty,
-      composer.other == nil, let data = try? JSONEncoder().encode(composer.text),
+      composer.other == nil, Self.fits(composer.text),
+      let data = try? JSONEncoder().encode(composer.text),
       let value = try? JSONDecoder().decode(JSONValue.self, from: data)
     else { return false }
+    let files = Set(composer.text.attachments.map(\.blob)).subtracting(uploaded)
     do {
+      // The daemon takes no text that names a file it does not have.
+      try await engine.upload(files.sorted())
+      uploaded.formUnion(files)
       let answer = try await engine.put(key, value, baseRev: composer.baseRev)
+      refusals[key] = nil
       try await store.typed(composer.text, took: answer.rev, in: thread)
       try await store.applyState([entry(key, answer)])
     } catch DaemonError.refused(let body) where body.code == .conflict {
-      guard let stored = Self.stored(key, body) else { return false }
-      _ = try? await store.applyState([stored])
-      return stored.rev > composer.baseRev
-    } catch {}
+      // The refusal does not say who wrote what is stored. It can be a text of this device that was sent since, and
+      // that one must not come back into the empty field. The list of changes names the device.
+      try? await engine.readState()
+      let rev = (try? await store.composer(thread))?.baseRev
+      return rev ?? 0 > composer.baseRev
+    } catch DaemonError.refused(let body) where body.isForNow {
+      later(key) { await $0.putUnsent(thread) }
+    } catch DaemonError.refused(let body) where body.code == .notFound && !uploaded.isEmpty {
+      // A file can be gone there, as after a restore. It is brought once more.
+      let isKnown = composer.text.attachments.contains { !files.contains($0.blob) }
+      uploaded = []
+      return isKnown
+    } catch DaemonError.refused {
+      // It stays on this device, and goes again with the next change or the next connection.
+    } catch { await engine.reconnect() }
     return false
   }
 
+  /// A text over the limits of a message is not put, and none of its files goes out for it.
+  private static func fits(_ text: UnsentText) -> Bool {
+    text.text.utf16.count <= maxText && text.attachments.count <= maxFiles
+      && text.attachments.allSatisfy { $0.size <= Workspace.largestFile }
+  }
+  private static let maxText = 100_000
+  private static let maxFiles = 100
+
   /// The owner chose between the two texts.
   public func settle(_ thread: ThreadId, useOther: Bool) async {
-    guard let composer = try? await store.composer(thread) else { return }
-    if useOther, let other = composer.other { try? await store.type(other, in: thread) }
-    try? await store.dropOther(in: thread)
+    try? await store.choose(useOther: useOther, in: thread)
     await putUnsent(thread)
   }
+}
 
-  /// The revision that the message names, so that only that one is cleared. A put that is on its way is waited for, or
-  /// it would bring the sent text back.
-  func revisionToSend(_ thread: ThreadId) async -> Int? {
-    pauses[thread]?.cancel()
-    let key = StateKey.unsent(thread: thread)
-    while sending.contains(key) { try? await clock.sleep(for: .milliseconds(20)) }
-    let rev = (try? await store.composer(thread).baseRev) ?? 0
-    return rev > 0 ? rev : nil
-  }
+extension ErrorBody {
+  /// Nothing is wrong with what was sent. The same goes again later.
+  var isForNow: Bool { retryable || tooOld != nil }
 }
 
 extension SyncEngine {

@@ -90,7 +90,7 @@ private struct AtTheMac: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      TileRow(symbol, title: what, line: why)
+      TileRow(symbol, title: what, line: why).exactly()
       NoteLine(symbol: "desktopcomputer", text: Text("Finish this at your Mac"))
     }
   }

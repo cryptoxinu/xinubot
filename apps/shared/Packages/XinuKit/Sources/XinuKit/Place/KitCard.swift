@@ -2,8 +2,6 @@ import Look
 import SwiftUI
 import XinuProtocol
 
-import struct Look.BotLook
-
 /// The head of a card: what it is, and at the right one word that the bot chose, else when it was read.
 struct KitHead: View {
   @Environment(KitModel.self) private var model
@@ -36,13 +34,13 @@ struct KitHead: View {
 /// A view as a card in the talk, without the ground of the card: the lead and at most three more parts.
 public struct KitCard: View {
   private let model: KitModel
-  private let bot: BotLook
+  private let bot: BotFace
   /// Its frame has the distances to the edges already.
   private let isFramed: Bool
   private let act: @MainActor @Sendable (KitOutgoing) -> Void
 
   public init(
-    _ model: KitModel, bot: BotLook, isFramed: Bool = false,
+    _ model: KitModel, bot: BotFace, isFramed: Bool = false,
     act: @escaping @MainActor @Sendable (KitOutgoing) -> Void
   ) {
     self.model = model
@@ -177,7 +175,7 @@ struct FixedNotes: View {
 extension View {
   /// What every place gives the parts of a view.
   func kitScreen(
-    _ model: KitModel, bot: BotLook, act: @escaping @MainActor @Sendable (KitOutgoing) -> Void
+    _ model: KitModel, bot: BotFace, act: @escaping @MainActor @Sendable (KitOutgoing) -> Void
   ) -> some View {
     environment(model).environment(\.kitBot, bot)
       .environment(\.kitTap, KitTap(model, act))

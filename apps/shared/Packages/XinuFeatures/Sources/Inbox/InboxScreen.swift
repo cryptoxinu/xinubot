@@ -6,8 +6,6 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
-import struct Look.BotLook
-
 /// Everything that waits for the owner, across all bots, the soonest first.
 struct InboxScreen: View {
   let model: RosterModel
@@ -18,12 +16,17 @@ struct InboxScreen: View {
   @State private var passed: [CardId: Task<Void, Never>] = [:]
   @Environment(\.dismiss) private var dismiss
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var textSize
   private static let undo: Duration = .seconds(5)
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 20)) { _ in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
+          if cards.isEmpty, textSize.isAccessibilitySize {
+            nothing.padding(.top, Space.l)
+            if !model.earlier.isEmpty { earlier }
+          }
           ForEach(cards, id: \.id) { card in
             block(card)
             if card.id != cards.last?.id { Hairline().padding(.horizontal, Space.page) }
@@ -35,14 +38,10 @@ struct InboxScreen: View {
       .swipeActionsContainer()
     }
     .overlay {
-      if cards.isEmpty {
+      if cards.isEmpty, !textSize.isAccessibilitySize {
         VStack(spacing: 0) {
-          Hero(
-            model.pinned.first?.face ?? .app, state: .done, title: Text("Nothing needs you"),
-            line: Text("Your bots will ask here when something does.")
-          )
-          .padding(.bottom, model.earlier.isEmpty ? Size.emptyLift : 0)
-          .frame(maxHeight: .infinity)
+          nothing.padding(.bottom, model.earlier.isEmpty ? Size.emptyLift : Size.emptyLiftOverMore)
+            .frame(maxHeight: .infinity)
           if !model.earlier.isEmpty { earlier }
         }
       }
@@ -70,10 +69,18 @@ struct InboxScreen: View {
 
   private var cards: [CardRecord] { model.needs }
 
+  /// It stands in the middle of the page, and at large letters in the list, where it can be scrolled.
+  private var nothing: some View {
+    Hero(
+      model.pinned.first?.face ?? .app, state: .done, title: Text("Nothing needs you"),
+      line: Text("Your bots will ask here when something does."))
+  }
+
   private func status(_ card: CardRecord) -> CardStatus {
     let item = outbox[card.id]
     return CardStatus(
-      state: card.state, outbox: item?.state, link: model.workspace.link,
+      state: card.state, outbox: item?.state, held: item?.state == .held ? item?.id : nil,
+      link: model.workspace.link,
       refusal: item?.lastError, canApprove: model.workspace.canApprove,
       now: model.workspace.now())
   }
@@ -85,7 +92,7 @@ struct InboxScreen: View {
     if passed[card.id] != nil {
       HStack(spacing: Space.ten) {
         Avatar(bot, state: .waiting, size: Size.Avatar.inbox)
-        Text("\(NeedWords.question(card)) Not now.").font(Letters.message)
+        Text("\(NeedWords.whole(card)) Not now.").font(Letters.message)
           .foregroundStyle(Tint.text2).lineLimit(1)
           .frame(maxWidth: .infinity, alignment: .leading)
         WordButton("Undo", .ink, id: "inbox.undo") { take(back: card) }
@@ -101,17 +108,21 @@ struct InboxScreen: View {
     }
   }
 
-  private func question(_ card: CardRecord, _ bot: BotLook) -> some View {
+  private func question(_ card: CardRecord, _ bot: BotFace) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       Button {
         go(.thread(card.threadId))
       } label: {
         VStack(alignment: .leading, spacing: 0) {
-          HStack(spacing: Space.ten) {
-            Avatar(bot, state: .needs, size: Size.Avatar.inbox)
-            Text(verbatim: bot.name).font(Letters.message.medium).foregroundStyle(Tint.ink)
-              .lineLimit(1)
-            Spacer(minLength: Space.s)
+          let layout =
+            textSize.isAccessibilitySize ? AnyLayout(Self.stacked) : AnyLayout(Self.beside)
+          layout {
+            HStack(spacing: Space.ten) {
+              Avatar(bot, state: .needs, size: Size.Avatar.inbox)
+              Text(verbatim: bot.name).font(Letters.message.medium).foregroundStyle(Tint.ink)
+                .nameLines()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let time = time(card) {
               Text(verbatim: time).font(Letters.small).foregroundStyle(Tint.text2)
             }
@@ -138,6 +149,10 @@ struct InboxScreen: View {
     }
     .padding(.horizontal, Space.page).padding(.vertical, Space.l)
   }
+
+  /// The time stands beside the name, and below it when the letters are large.
+  private static let beside = HStackLayout(spacing: Space.s)
+  private static let stacked = VStackLayout(alignment: .leading, spacing: Space.hair)
 
   private func time(_ card: CardRecord) -> String? {
     card.endsAt.flatMap {
@@ -184,7 +199,7 @@ struct InboxScreen: View {
         let again = stage.catalog.actions(card, status(card)).first {
           ["ask_again", "reopen"].contains($0.id)
         }
-        ListRow(Text(verbatim: NeedWords.question(card)), line: Text(verbatim: ending(card))) {
+        ListRow(Text(verbatim: NeedWords.whole(card)), line: Text(verbatim: ending(card))) {
           Avatar(model.face(of: card.threadId), size: Size.Avatar.list)
         } end: {
           if let again {

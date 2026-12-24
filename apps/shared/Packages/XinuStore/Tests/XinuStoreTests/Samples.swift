@@ -38,21 +38,23 @@ func threadRecord(_ id: String = thread, title: String = "Plans") -> ThreadRecor
 func snapshot(
   epoch: Int = 1, seq: Int = 0, ledgerN: Int = 0, missed: [MissedEntry] = [],
   threads: [ThreadRecord] = [threadRecord()], messages: [MessageRecord] = [],
-  cards: [CardRecord] = [], state: [OwnerStateEntry] = []
+  cards: [CardRecord] = [], runs: [SnapshotRun] = [], state: [OwnerStateEntry] = []
 ) -> Snapshot {
   Snapshot(
     epoch: epoch, seq: seq, stateSeq: 0, ledgerN: ledgerN, missed: missed, nextExpectedAt: .null,
     threads: threads, messages: messages, bots: [], inbox: InboxChanged(counts: [:], badge: 0),
-    cards: cards, state: state, next: .null)
+    cards: cards, runs: runs, state: state, next: .null)
 }
 
 func unsent(_ text: String) -> UnsentText { UnsentText(text: text, ranges: [], attachments: []) }
 
-func unsentEntry(_ text: String?, rev: Int, stateSeq: Int = 1) -> OwnerStateEntry {
+func unsentEntry(
+  _ text: String?, rev: Int, stateSeq: Int = 1, from device: DeviceId = "dev_2"
+) -> OwnerStateEntry {
   let value: JSONValue =
     text.map {
       .object(["text": .string($0), "ranges": .array([]), "attachments": .array([])])
     } ?? .null
   return OwnerStateEntry(
-    key: "unsent:\(thread)", rev: rev, stateSeq: stateSeq, deviceId: "dev_2", at: 1, value: value)
+    key: "unsent:\(thread)", rev: rev, stateSeq: stateSeq, deviceId: device, at: 1, value: value)
 }

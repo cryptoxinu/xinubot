@@ -36,7 +36,7 @@ public struct HeaderBar<Leading: View, Middle: View, Trailing: View>: View {
 /// The bot of a chat, or a page that it made: its face, and its name or the title of the page. While it works, the pill
 /// grows a line that names the task.
 public struct NamePill: View {
-  private let bot: BotLook
+  private let bot: BotFace
   private let title: String?
   private let state: AvatarState
   private let line: String?
@@ -46,7 +46,7 @@ public struct NamePill: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   public init(
-    _ bot: BotLook, title: String? = nil, state: AvatarState, line: String? = nil, id: String,
+    _ bot: BotFace, title: String? = nil, state: AvatarState, line: String? = nil, id: String,
     action: @escaping () -> Void
   ) {
     self.bot = bot
@@ -69,13 +69,12 @@ public struct NamePill: View {
         VStack(alignment: .leading, spacing: 0) {
           Text(verbatim: title ?? bot.name)
             .font(isLive ? Letters.second.medium : Letters.message.medium)
-            .foregroundStyle(Tint.ink)
+            .foregroundStyle(Tint.ink).nameLines()
           if let line, !isLargest {
-            Text(verbatim: line).font(Letters.small).foregroundStyle(Tint.text2)
+            Text(verbatim: line).font(Letters.small).foregroundStyle(Tint.text2).lineLimit(1)
               .transition(.opacity)
           }
         }
-        .lineLimit(1)
       }
       .dynamicTypeSize(...DynamicTypeSize.accessibility3)
       .padding(.leading, Space.s).padding(.trailing, isLive ? Corner.menu : Space.l)
@@ -98,7 +97,7 @@ public struct NamePill: View {
 /// The title of a page that is no chat. A page that a bot made has the face of the bot beside it, and on the Mac a
 /// quiet note, such as when it was read.
 public struct TitlePill: View {
-  private let bot: BotLook?
+  private let bot: BotFace?
   private let title: Text
   private let note: String?
   @Environment(\.dynamicTypeSize) private var textSize
@@ -108,7 +107,7 @@ public struct TitlePill: View {
     (bot, note) = (nil, nil)
   }
 
-  public init(_ bot: BotLook, title: String, note: String? = nil) {
+  public init(_ bot: BotFace, title: String, note: String? = nil) {
     self.bot = bot
     self.title = Text(verbatim: title)
     self.note = Compat.isPhone ? nil : note
@@ -117,13 +116,12 @@ public struct TitlePill: View {
   public var body: some View {
     HStack(spacing: Space.s) {
       if let bot { Avatar(bot, size: Size.Avatar.header, isHead: true) }
-      title.font(Letters.message.medium).foregroundStyle(Tint.ink)
+      title.font(Letters.message.medium).foregroundStyle(Tint.ink).nameLines()
       if let note {
         Text(verbatim: note).font(Letters.second).foregroundStyle(Tint.text2)
-          .fixedSize()
+          .lineLimit(1).fixedSize()
       }
     }
-    .lineLimit(1)
     .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     .padding(.leading, bot == nil ? Corner.menu : Space.s)
     .padding(.trailing, bot == nil ? Corner.menu : Space.l)
@@ -173,14 +171,14 @@ public struct Banner<Act: View>: View {
 
 /// The head of a page, and every page that has nothing on it: an avatar, a title and a line.
 public struct Hero: View {
-  private let bot: BotLook
+  private let bot: BotFace
   private let state: AvatarState
   private let size: CGFloat
   private let title: Text
   private let line: Text?
 
   public init(
-    _ bot: BotLook, state: AvatarState = .idle, size: CGFloat = Size.Avatar.page, title: Text,
+    _ bot: BotFace, state: AvatarState = .idle, size: CGFloat = Size.Avatar.page, title: Text,
     line: Text? = nil
   ) {
     self.bot = bot
@@ -215,8 +213,8 @@ public struct FirstBots: View {
   private static let side: CGFloat = 64
   private static let middle: CGFloat = 88
 
-  private static func look(_ shape: AvatarShape) -> BotLook {
-    BotLook(slug: "first", name: "", shape: shape, colour: .tomato)
+  private static func look(_ shape: AvatarShape) -> BotFace {
+    BotFace(slug: "first", name: "", shape: shape, colour: .tomato)
   }
 }
 
@@ -256,11 +254,11 @@ public struct FlowFade: View {
 /// "3 need you", with the bots that do.
 public struct NeedPill: View {
   private let count: Int
-  private let bots: [BotLook]
+  private let bots: [BotFace]
   private let id: String
   private let action: () -> Void
 
-  public init(count: Int, bots: [BotLook], id: String, action: @escaping () -> Void) {
+  public init(count: Int, bots: [BotFace], id: String, action: @escaping () -> Void) {
     self.count = count
     self.bots = bots
     self.id = id
@@ -286,11 +284,11 @@ public struct NeedPill: View {
 
 /// Up to three bots that stand a little over each other.
 public struct AvatarStack: View {
-  private let bots: [BotLook]
+  private let bots: [BotFace]
   private let size: CGFloat
   private let state: AvatarState
 
-  public init(bots: [BotLook], size: CGFloat, state: AvatarState = .needs) {
+  public init(bots: [BotFace], size: CGFloat, state: AvatarState = .needs) {
     self.bots = Array(bots.prefix(3))
     self.size = size
     self.state = state

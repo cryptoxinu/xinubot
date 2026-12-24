@@ -43,7 +43,8 @@ struct FileView: View {
           .frame(maxWidth: .infinity, alignment: .leading).ground(.card)
       }
     }
-    .task(id: file.blob) {
+    // It comes only over a verified link, so it is asked for again when there is one.
+    .task(id: "\(file.blob) \(stage.host.link.isLive)") {
       if page == nil { page = await FirstPage.draw(file, stage: stage, scale: displayScale) }
     }
   }
@@ -52,23 +53,34 @@ struct FileView: View {
 /// A file that a card, a message or a signing sheet names.
 struct ShownFile: Sendable, Equatable {
   let name: String
+  /// The name as it was given, for a sheet that the owner signs.
+  let fullName: String
   let blob: Sha256
   var size: Int?
   /// What the bot says about it: "3 pages".
   var note: String?
+  /// The owner signs it: nothing of its name is cut, and a missing size is said.
+  var isSigned = false
 
-  init(name: String, blob: Sha256, size: Int? = nil, note: String? = nil) {
+  init(name: String, blob: Sha256, size: Int? = nil) {
+    fullName = name
     // A name is shown and becomes a file name, so it can hold no path.
     let last = name.split(whereSeparator: { "/\\:\0".contains($0) }).last.map(String.init) ?? ""
     self.name = last.isEmpty || last.hasPrefix(".") ? "File" : last
     self.blob = blob
     self.size = size
-    self.note = note
   }
 
-  init(_ card: FileCard) { self.init(name: card.name, blob: card.blob, note: card.preview) }
+  init(_ card: FileCard) {
+    self.init(name: card.name, blob: card.blob)
+    note = card.preview
+  }
   init(_ block: AttachmentBlock) { self.init(name: block.name, blob: block.blob, size: block.size) }
-  init(_ signed: SignedAttachment) { self.init(name: signed.name, blob: signed.sha256) }
+  /// Only what is signed is shown. What a download holds is no word about what the owner agrees to.
+  init(_ signed: SignedAttachment) {
+    self.init(name: signed.name, blob: signed.sha256, size: signed.size)
+    isSigned = true
+  }
 
   private var type: UTType? { UTType(filenameExtension: (name as NSString).pathExtension) }
 
@@ -82,8 +94,19 @@ struct ShownFile: Sendable, Equatable {
     return type.localizedDescription ?? "File"
   }
 
-  /// The ending of a file that the system can show stands on its tile already.
-  var title: String { canBeViewed ? (name as NSString).deletingPathExtension : name }
+  /// Its kind, and what the bot says about it or how large it is, in one line. What is signed says its size and no word
+  /// of a bot.
+  var facts: String {
+    let bytes = size.map { Int64($0).formatted(.byteCount(style: .file)) }
+    let more = isSigned ? bytes ?? "Size unknown" : note ?? bytes
+    return [kindWords, more].compactMap(\.self).joined(separator: " · ")
+  }
+
+  /// The ending of a file that the system can show stands on its tile already. What is signed is read as it was given.
+  var title: String {
+    if isSigned { return fullName }
+    return canBeViewed ? (name as NSString).deletingPathExtension : name
+  }
 
   var isPicture: Bool { type?.conforms(to: .image) == true && canBeViewed }
 
@@ -110,25 +133,22 @@ struct ShownFile: Sendable, Equatable {
 struct FileRow: View {
   let file: ShownFile
   let stage: Stage
-  /// On a signing sheet: the whole name with its ending, and never a word less.
-  var isWhole = false
   @State private var viewed: URL?
   @State private var saved: SavedFile?
   @State private var isLoading = false
-  @State private var size: Int?
 
   var body: some View {
     HStack(spacing: Space.m) {
       FileWords(
-        MarkedText.attributed(isWhole ? file.name : file.title), name: file.name, line: facts,
-        isWhole: isWhole)
+        MarkedText.attributed(file.title), name: file.name, line: file.facts,
+        isWhole: file.isSigned)
       if isLoading {
         ProgressView().frame(minWidth: Size.touch, minHeight: Size.touch)
       } else {
         Menu {
           if file.canBeViewed {
             Button("Open", systemImage: "eye") {
-              load { viewed = try stage.host.viewerCopy($0, named: file.name) }
+              load { viewed = try await stage.host.viewerCopy($0, named: file.name) }
             }
           }
           Button("Save", systemImage: "square.and.arrow.down") {
@@ -157,20 +177,12 @@ struct FileRow: View {
     ) { _ in saved = nil }
   }
 
-  private var facts: String {
-    let bytes = (size ?? file.size).map { Int64($0).formatted(.byteCount(style: .file)) }
-    return [file.kindWords, isWhole ? bytes : file.note ?? bytes]
-      .compactMap(\.self).joined(separator: " · ")
-  }
-
-  private func load(_ use: @escaping (Data) throws -> Void) {
+  private func load(_ use: @escaping (Data) async throws -> Void) {
     isLoading = true
     Task {
       defer { isLoading = false }
       do {
-        let data = try await stage.host.blob(file.blob)
-        size = data.count
-        try use(data)
+        try await use(try await stage.host.blob(file.blob))
       } catch { stage.problem = Words.problem(error) }
     }
   }

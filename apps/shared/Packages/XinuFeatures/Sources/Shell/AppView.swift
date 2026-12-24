@@ -127,6 +127,7 @@ struct WorkspaceView: View {
       }
     }
     .task { await roster.follow() }
+    .task { await stage.listen(to: workspace.notices) }
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
   }
 
@@ -195,9 +196,11 @@ struct StageLayer: ViewModifier {
       } message: { problem in
         Text(problem)
       }
-      .cover(item: signing) { item in
+      .sheet(item: signing) { item in
         SigningSheet(
-          item, stage: stage, workspace: workspace, bots: roster.faces, close: stage.endSigning)
+          item, stage: stage, workspace: workspace, bots: roster.faces, close: stage.endSigning
+        )
+        .sheetLook()
       }
   }
 

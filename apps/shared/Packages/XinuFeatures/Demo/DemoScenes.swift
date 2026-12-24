@@ -42,6 +42,7 @@
       case "quiet": await quiet()
       case "one": await one()
       case "names": await names()
+      case "long": await long()
       default: await morning(scene)
       }
     }
@@ -112,6 +113,18 @@
       let talk = await talk("archive", "Bread", "9:12")
       await talk.say("9:12", .owner, "Which one was the bread with caraway?")
       await talk.say("9:13", .bot, "The one from 1974, on the card with the coffee stain.")
+    }
+
+    /// A talk of years, to see how it scrolls. Each message says its number.
+    private func long() async {
+      await prepare(Array(Self.bots.prefix(1)), pinned: [])
+      let talk = await talk("poppy", "Years", "0:01")
+      let more =
+        " It is a little longer than the others, so that the rows are not all of one height."
+      for number in 1...10_000 {
+        let words = "Message \(number)." + (number.isMultiple(of: 3) ? more : "")
+        await talk.say("0:01", number.isMultiple(of: 4) ? .owner : .bot, words)
+      }
     }
 
     // MARK: The talks
@@ -206,16 +219,36 @@
         return
       }
       let talk = await talk("ledger", "November", "9:12")
-      await talk.say("9:12", .owner, "Does November match the bank?")
+      await talk.say("9:12", .owner, "What did the bank charge us in November?")
+      await talk.say("9:12", .bot, "To see that I need to sign in to Northbank.")
+      let site = "https://northbank.example"
+      let use = samples.action(
+        tool: "sign_in", operation: "use", target: ["origin": .string(site)],
+        payload: "customer 7700", bot: "ledger")
       await talk.show(
         "9:12", samples,
         samples.approval(
-          "act_01JZ0000000000000000000011",
-          samples.action(
-            tool: "sign_in", operation: "use",
-            target: ["origin": .string("https://northbank.example")], payload: "customer 7700"),
-          payload: "customer 7700", rule: "Ask before a saved sign-in is used", floor: false,
-          choices: [.once, .deny], expiresIn: 22))
+          "act_01JZ0000000000000000000011", use, payload: "customer 7700",
+          rule: "Ask before a saved sign-in is used", floor: false,
+          choices: [.once, .always, .deny],
+          grant: samples.grant(use, .site(SiteSubject(origin: site))), expiresIn: 22))
+    }
+
+    /// A mail that is ready to go, with a picture.
+    private func landlord(_ talk: Talk, _ samples: Samples) async {
+      let words =
+        "Dear Ms Varga,\n\nThursday between 9 and 11 works. The plumber can use the side door; I’ll leave it unlocked.\n\nKind regards"
+      let target = MailTarget(
+        account: "me@home.example", to: ["h.varga@lakeside-homes.example"], cc: [], bcc: [],
+        subject: "Re: Radiator in the hall",
+        attachments: [SignedAttachment(name: "Radiator.jpg", sha256: sha256Hex(Samples.fileData))])
+      await talk.show(
+        "9:38", samples,
+        samples.approval(
+          "act_01JZ0000000000000000000014",
+          samples.action(target: Samples.object(target), payload: words, bot: "post"),
+          payload: words, rule: "First message to somebody new", floor: true,
+          choices: [.once, .deny], expiresIn: 58))
     }
 
     private static let house = CardRecord.Body.table(
@@ -227,19 +260,22 @@
         ]))
 
     private func mara(_ samples: Samples) async {
-      let talk = await talk("mara", "Filters", "9:30")
-      await talk.say("9:30", .owner, "We are out of coffee filters.")
-      await talk.say("9:31", .bot, "I found the ones you had last time, two packs in one order.")
-      let payload = "2 packs of coffee filters, 18.40 EUR\nVisa ending 1111"
+      let talk = await talk("mara", "Groceries", "9:38")
+      await talk.say("9:38", .owner, "Order the usual.")
+      await talk.say(
+        "9:38", .bot, "The basket is ready: 18.40 EUR, delivery tomorrow before noon.")
+      let site = "https://shop.example"
+      let payload = "Oat milk × 2, coffee filters, dish soap refill, delivery"
+      let pay = samples.action(
+        tool: "browser", operation: "act", target: ["origin": .string(site)], payload: payload,
+        bot: "mara")
       await talk.show(
-        "9:32", samples,
+        "9:38", samples,
         samples.approval(
-          "act_01JZ0000000000000000000012",
-          samples.action(
-            tool: "browser", operation: "act",
-            target: ["origin": .string("https://shop.example")], payload: payload),
-          payload: payload, rule: "Ask before something is bought", floor: true,
-          choices: [.once, .deny], expiresIn: 4.2))
+          "act_01JZ0000000000000000000012", pay, payload: payload,
+          rule: "Ask before something is bought", floor: false, choices: [.once, .always, .deny],
+          grant: samples.grant(pay, .site(SiteSubject(origin: site))), covers: [.tainted],
+          expiresIn: 4.2))
     }
 
     private func post(_ scene: String, _ samples: Samples) async {
@@ -248,6 +284,7 @@
         "8:00", .bot,
         "Morning mail is done. 41 new, 4 drafts ready, and one needs you: your landlord wants to send a plumber."
       )
+      if scene == "mail" { return await landlord(talk, samples) }
       guard scene == "draft" else { return }
       await talk.say(
         "8:01", .owner, "Thursday morning works. Tell her about the side door.")

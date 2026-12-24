@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 
 #if canImport(UIKit)
@@ -8,13 +9,18 @@ import SwiftUI
 
 /// What differs between iPhone and Mac and is too small for a seam.
 public enum Compat {
-  /// A picture from bytes this device already has. Nil when they are no picture.
-  public static func image(_ data: Data) -> Image? {
-    #if canImport(UIKit)
-      UIImage(data: data).map(Image.init(uiImage:))
-    #else
-      NSImage(data: data).map(Image.init(nsImage:))
-    #endif
+  /// A picture from bytes this device already has, decoded and made smaller beside the main actor, so that a large
+  /// photo does not hold up the scrolling. Nil when they are no picture.
+  @concurrent nonisolated public static func picture(_ data: Data, longest: Int) async -> Image? {
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceShouldCacheImmediately: true,
+      kCGImageSourceThumbnailMaxPixelSize: longest,
+    ]
+    return CGImageSourceCreateWithData(data as CFData, nil)
+      .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options as CFDictionary) }
+      .map { Image(decorative: $0, scale: 1) }
   }
 
   public static func symbolExists(_ name: String) -> Bool {
@@ -59,6 +65,15 @@ public enum Compat {
       false
     #endif
   }()
+
+  /// Whether the owner asked the system for less movement, for what is no view and has no environment.
+  @MainActor public static var reducesMotion: Bool {
+    #if canImport(UIKit)
+      UIAccessibility.isReduceMotionEnabled
+    #else
+      NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    #endif
+  }
 
   /// A font of a text style at a size of its own, which still grows with the text size of the system.
   public static func letters(_ style: Font.TextStyle, phone: CGFloat, mac: CGFloat) -> Font {
@@ -165,7 +180,7 @@ extension View {
   /// A page that draws its own header. The swipe from the edge still leads back.
   @ViewBuilder public func withoutBars() -> some View {
     #if os(iOS)
-      toolbar(.hidden, for: .navigationBar)
+      toolbar(.hidden, for: .navigationBar).background { SwipeBack().accessibilityHidden(true) }
     #else
       self
     #endif

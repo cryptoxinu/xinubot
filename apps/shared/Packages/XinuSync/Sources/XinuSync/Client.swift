@@ -122,7 +122,11 @@ public final class Client {
     switch event {
     case .inactive:
       // Face ID itself makes the app inactive for a moment.
-      if !asking, !isSigning { isCovered = true }
+      guard !asking, !isSigning else { return }
+      isCovered = true
+      if case .open(let workspace) = phase { await workspace.left() }
+    case .input:
+      if case .open(let workspace) = phase { await workspace.touched() }
     case .sleep:
       isCovered = true
       leftAt = leftAt ?? now()
@@ -144,7 +148,9 @@ public final class Client {
     if let leftAt, now().timeIntervalSince(leftAt) >= Self.awayLimit { await closeWorkspace() }
     leftAt = nil
     switch phase {
-    case .open(let workspace): await workspace.resumeSync()
+    case .open(let workspace):
+      await workspace.resumeSync()
+      await workspace.touched()
     case .locked where !hasAsked: await unlock()
     default: break
     }

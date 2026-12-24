@@ -32,4 +32,16 @@ import XinuProtocol
     #expect(content.earlier.map(\.id) == [ulid("crd", 4), ulid("crd", 3)])
     #expect(content.threads.map(\.waiting) == [2])
   }
+
+  /// An empty list means "no bots" only after the daemon has said so, never at the first start.
+  @Test func anEmptyListIsKnownOnlyAfterItWasRead() async throws {
+    let store = try Store(.memory, of: "one")
+    var before = store.observeRoster().makeAsyncIterator()
+    #expect(try #require(await before.next()).isRead == false)
+    try await store.replace(with: snapshot(threads: [], cards: []))
+    var after = store.observeRoster().makeAsyncIterator()
+    let content = try #require(await after.next())
+    #expect(content.isRead)
+    #expect(content.bots.isEmpty)
+  }
 }

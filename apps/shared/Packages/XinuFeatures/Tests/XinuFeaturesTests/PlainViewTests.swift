@@ -7,20 +7,31 @@ import XinuCardsTesting
 import XinuKit
 import XinuProtocol
 
-import struct Look.BotLook
-
 @testable import XinuFeatures
 
 /// `table`, `progress` and `trip` stand on the screen as the kit draws them (`cards.l07_by_kit`).
 @MainActor @Suite struct PlainViewTests {
   private let samples = Samples()
   private let card: CardId = "crd_01JZ0000000000000000000001"
+  private let catalog = Catalog(registrations)
+
+  private func progress(_ body: ProgressCard, _ catalog: Catalog? = nil) throws -> KitView {
+    ProgressModule.view(
+      try ProgressModule.model(samples.card(.progress(body))), catalog ?? self.catalog)
+  }
+
+  /// The screen for signing in comes with a later lane.
+  private struct SignIn: Surface {
+    static let id = "sign_in"
+    static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> some View {
+      EmptyView()
+    }
+  }
 
   @Test func aPieceOfWorkCountsItsOwnLines() throws {
     let states: [ProgressStep.State] = [.done, .done, .doing, .failed, .todo]
-    let view = PlainViews.progress(
-      ProgressCard(title: "Fares", steps: states.map { ProgressStep(label: "x", state: $0) }),
-      of: card)
+    let view = try progress(
+      ProgressCard(title: "Fares", steps: states.map { ProgressStep(label: "x", state: $0) }))
     guard case .list(let list)? = view.blocks.last else { return #expect(Bool(false)) }
     #expect(list.rows.map(\.state) == [.done, .done, .now, .problem, .next])
     // What went wrong is never left out of a card.
@@ -44,7 +55,7 @@ import struct Look.BotLook
     ])
 
   @Test func aLineSaysWhereItStandsAndWhatItNeeds() throws {
-    let view = PlainViews.progress(Self.sources, of: card)
+    let view = try progress(Self.sources)
     guard case .list(let list)? = view.blocks.last else { return #expect(Bool(false)) }
     #expect(
       list.rows.map(\.detail) == [
@@ -53,23 +64,26 @@ import struct Look.BotLook
       ])
     #expect(
       list.rows.map(\.state) == [.done, .now, .need, .next, .notChecked, .problem, .need])
-    // An address that the app would not open has no button.
-    #expect(list.rows.map(\.action) == [nil, nil, "step2", nil, nil, "step5", nil])
-    #expect(view.actions?.map(\.label) == ["Sign in", "Open link"])
+    // Neither has what this version cannot show, nor an address that it would not open, a button.
+    #expect(list.rows.map(\.action) == [nil, nil, nil, nil, nil, "step5", nil])
+    #expect(view.actions?.map(\.label) == ["Open the page"])
+    let later = try progress(Self.sources, Catalog(registrations + [.surface(SignIn.self)]))
+    #expect(later.actions?.map(\.label) == ["Sign in", "Open the page"])
   }
 
-  @Test func aButtonOfALineShowsTheAddressOrSaysThatItCannot() throws {
-    let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
+  @Test func aButtonOfALineShowsTheAddressFirst() throws {
+    let stage = Stage(host: HarnessHost(), catalog: catalog)
     let model = try ProgressModule.model(samples.card(.progress(Self.sources)))
     func tap(_ id: ViewActionId) {
       ProgressModule.tap(
-        KitAct(view: model.view.id, rev: 1, action: id, values: [:]), model, stage)
+        KitAct(view: "vw_01JZ0000000000000000000001", rev: 1, action: id, values: [:]), model,
+        stage)
     }
+    tap("step2")
+    #expect(stage.link == nil && stage.opened == nil && stage.problem == nil)
     tap("step5")
     #expect(stage.link?.url.absoluteString == "https://ferry.example/fares")
     #expect(stage.problem == nil)
-    tap("step2")
-    #expect(stage.problem == Words.refusal(.unsupported))
   }
 
   @Test func aColumnOfNumbersIsReadDownAndTheFirstDecides() throws {
@@ -90,10 +104,10 @@ import struct Look.BotLook
   }
 
   @Test func nothingHidesInTheWordsOfAPlainCard() throws {
-    let view = PlainViews.progress(
+    let view = try progress(
       ProgressCard(
         title: Samples.trickText,
-        steps: [ProgressStep(label: Samples.trickText, state: .doing)]), of: card)
+        steps: [ProgressStep(label: Samples.trickText, state: .doing)]))
     guard case .list(let list)? = view.blocks.last else { return #expect(Bool(false)) }
     for text in [view.title, list.rows[0].title] {
       #expect(!MarkedText.hasMarks(text) && text.contains("["), "\(text)")
@@ -114,7 +128,7 @@ import struct Look.BotLook
       ForEach(bodies.indices, id: \.self) { index in
         CardFrame(
           card: samples.card(bodies[index]), status: CardStatus(state: .open),
-          bot: BotLook(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato), stage: stage,
+          bot: BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato), stage: stage,
           fullScreen: false)
       }
     }

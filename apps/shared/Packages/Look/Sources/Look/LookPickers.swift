@@ -19,7 +19,7 @@ public struct ShapePicker: View {
               shape = one
             } label: {
               AvatarFigure(
-                look: BotLook(slug: "", name: "", shape: one, colour: colour),
+                look: BotFace(slug: "", name: "", shape: one, colour: colour),
                 pose: .still(.idle)
               )
               .frame(width: Size.shapeAvatar, height: Size.shapeAvatar)

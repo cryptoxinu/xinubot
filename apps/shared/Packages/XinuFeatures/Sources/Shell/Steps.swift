@@ -5,24 +5,31 @@ import SwiftUI
 struct Steps<Content: View, Buttons: View>: View {
   @ViewBuilder let content: Content
   @ViewBuilder let buttons: Buttons
+  @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
     GeometryReader { room in
       ScrollView {
-        VStack(spacing: Space.card) { content }
-          .font(Letters.message).multilineTextAlignment(.center).foregroundStyle(Tint.ink)
-          .padding(.horizontal, Space.xl).padding(.vertical, Space.page)
-          .frame(maxWidth: Size.column)
-          .frame(maxWidth: .infinity, minHeight: room.size.height)
+        VStack(spacing: Space.card) {
+          content
+          if textSize.isAccessibilitySize { StepButtons { buttons }.padding(.top, Space.l) }
+        }
+        .font(Letters.message).multilineTextAlignment(.center).foregroundStyle(Tint.ink)
+        .padding(.horizontal, Space.xl).padding(.vertical, Space.page)
+        .frame(maxWidth: Size.column)
+        .frame(maxWidth: .infinity, minHeight: room.size.height)
       }
       .scrollBounceBehavior(.basedOnSize)
     }
-    .safeAreaInset(edge: .bottom) { StepButtons { buttons } }
+    .safeAreaInset(edge: .bottom) {
+      if !textSize.isAccessibilitySize { StepButtons { buttons } }
+    }
     .background(Tint.canvas)
   }
 }
 
-/// The buttons at the foot of such a page, the main one on top.
+/// The buttons at the foot of such a page, the main one on top. With large letters they come after the words instead,
+/// because both would not fit.
 struct StepButtons<Buttons: View>: View {
   @ViewBuilder let buttons: Buttons
 

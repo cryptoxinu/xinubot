@@ -76,7 +76,10 @@ enum PlainViews {
 
   // MARK: Progress
 
-  static func progress(_ body: ProgressCard, of card: CardId) -> KitView {
+  /// `button` says what the button of a step is called, where this version of the app has one for it.
+  static func progress(
+    _ body: ProgressCard, of card: CardId, button: (ProgressStep) -> LocalizedStringResource?
+  ) -> KitView {
     // Plain steps need no words beside their signs. Where one line says more, every line says where it stands.
     let speaks = body.steps.contains { step in
       step.note != nil || step.action != nil || [.waiting, .skipped].contains(step.state)
@@ -106,22 +109,9 @@ enum PlainViews {
 
   private static let stepButton = "step"
 
-  /// What the button of a step is for. The kit knows it by its id only.
-  static func step(_ act: KitAct, of body: ProgressCard) -> StepAction? {
-    guard act.action.hasPrefix(stepButton),
-      let place = Int(act.action.dropFirst(stepButton.count)), body.steps.indices.contains(place)
-    else { return nil }
-    return body.steps[place].action
-  }
-
-  /// A button of a kind that this app does not know, or with an address it would not open, is not drawn.
-  private static func button(_ step: ProgressStep) -> LocalizedStringResource? {
-    switch step.action?.kind {
-    case .signIn: "Sign in"
-    case .openComputer: "Open the computer"
-    case .openLink: step.action?.link == nil ? nil : "Open link"
-    default: nil
-    }
+  /// Which step a button belongs to. The kit knows it by its id only.
+  static func step(_ act: KitAct) -> Int? {
+    act.action.hasPrefix(stepButton) ? Int(act.action.dropFirst(stepButton.count)) : nil
   }
 
   private static func state(_ step: ProgressStep) -> RowState {
@@ -146,7 +136,7 @@ enum PlainViews {
       case .need: words("Needs you")
       default: step.state == .waiting ? words("Waiting") : words("Next")
       }
-    let note = seen(step.note ?? "")
+    let note = seen(step.shownNote ?? "")
     return note.allSatisfy(\.isWhitespace)
       ? state
       : [.need, .notChecked].contains(self.state(step)) ? "\(state): \(note)" : "\(state) · \(note)"
@@ -199,15 +189,6 @@ enum PlainViews {
 
   private static func words(_ words: LocalizedStringResource) -> String {
     String(localized: words)
-  }
-}
-
-extension StepAction {
-  /// Where the button leads. The owner sees the whole address before it opens.
-  var link: URL? {
-    guard kind == .openLink, let url = url.flatMap({ URL(string: $0) }), WebLink.isAllowed(url)
-    else { return nil }
-    return url
   }
 }
 

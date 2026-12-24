@@ -9,7 +9,7 @@ import XinuCards
 enum FirstPage {
   static func draw(_ file: ShownFile, stage: Stage, scale: CGFloat) async -> Image? {
     guard file.hasPages, let data = try? await stage.host.blob(file.blob),
-      let url = try? stage.host.viewerCopy(data, named: file.name)
+      let url = try? await stage.host.viewerCopy(data, named: file.name)
     else { return nil }
     defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
     let request = QLThumbnailGenerator.Request(

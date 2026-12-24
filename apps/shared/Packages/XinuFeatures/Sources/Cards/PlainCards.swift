@@ -57,7 +57,6 @@ public enum ProgressModule: CardModule {
   public static let opensAsPage = true
 
   public struct Model: Sendable {
-    let view: KitView
     let body: ProgressCard
     let run: RunId?
     let thread: ThreadId
@@ -66,9 +65,7 @@ public enum ProgressModule: CardModule {
 
   public static func model(_ card: CardRecord) throws -> Model {
     guard case .progress(let body) = card.body else { throw WrongBody() }
-    return Model(
-      view: PlainViews.progress(body, of: card.id), body: body, run: card.runId,
-      thread: card.threadId, card: card.id)
+    return Model(body: body, run: card.runId, thread: card.threadId, card: card.id)
   }
 
   public static func actions(_ model: Model, _ status: CardStatus) -> [CardAction] {
@@ -83,21 +80,74 @@ public enum ProgressModule: CardModule {
   }
 
   public static func row(_ model: Model, _ context: CardContext) -> some View {
-    PlainView(model.view, context) { tap($0, model, context.stage) }
+    drawn(model, context)
   }
 
   public static func detail(_ model: Model, _ context: CardContext) -> some View {
-    PlainView(model.view, context) { tap($0, model, context.stage) }
+    drawn(model, context)
   }
 
-  /// A link opens after its address was shown. Nothing in the app signs in to a site or shows the bot's
-  /// computer yet, and the button says so.
+  @MainActor
+  private static func drawn(_ model: Model, _ context: CardContext) -> some View {
+    PlainView(view(model, context.stage.catalog), context) { tap($0, model, context.stage) }
+  }
+
+  @MainActor static func view(_ model: Model, _ catalog: Catalog) -> KitView {
+    PlainViews.progress(model.body, of: model.card) { $0.button(in: catalog)?.title }
+  }
+
+  /// What a button of a step does is said by the app, and only for what this version can open.
   @MainActor static func tap(_ act: KitAct, _ model: Model, _ stage: Stage) {
-    guard let action = PlainViews.step(act, of: model.body) else { return }
-    if let link = action.link {
-      stage.follow(link)
-    } else {
-      stage.problem = Words.refusal(.unsupported)
+    let steps = model.body.steps
+    guard let place = PlainViews.step(act), steps.indices.contains(place) else { return }
+    switch steps[place].button(in: stage.catalog)?.effect {
+    case .follow(let url): stage.follow(url)
+    case .perform(let effect): Task { await stage.perform(effect, card: nil) }
+    case nil: break
     }
+  }
+}
+
+/// The one button of a step.
+struct StepButton {
+  enum Effect {
+    /// An address, which the owner sees in full before it opens.
+    case follow(URL)
+    case perform(ActionEffect)
+  }
+  let id: String
+  let title: LocalizedStringResource
+  let effect: Effect
+}
+
+extension ProgressStep {
+  private static let longestNote = 80
+
+  /// The daemon sends no longer one. A longer one is cut and not trusted.
+  var shownNote: String? {
+    note.flatMap { $0.isEmpty ? nil : String($0.prefix(Self.longestNote)) }
+  }
+
+  /// Only while the step needs the owner, and only for what this version can open.
+  @MainActor func button(in catalog: Catalog) -> StepButton? {
+    guard let action, state == .waiting || state == .doing || state == .failed else { return nil }
+    switch action.kind {
+    case .openLink:
+      guard let url = action.url.flatMap(URL.init(string:)), WebLink.isAllowed(url) else {
+        return nil
+      }
+      return StepButton(id: "open_link", title: "Open the page", effect: .follow(url))
+    case .signIn: return Self.screen("sign_in", "Sign in", catalog)
+    case .openComputer: return Self.screen("computer", "Open the screen", catalog)
+    case .unknown: return nil
+    }
+  }
+
+  @MainActor private static func screen(
+    _ surface: String, _ title: LocalizedStringResource, _ catalog: Catalog
+  ) -> StepButton? {
+    guard catalog.hasSurface(surface) else { return nil }
+    return StepButton(
+      id: surface, title: title, effect: .perform(.open(surface: surface, [:])))
   }
 }

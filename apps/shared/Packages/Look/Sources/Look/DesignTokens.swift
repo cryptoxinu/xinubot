@@ -108,6 +108,8 @@ public enum Size {
 
   /// An empty page stands higher than its middle by half of this.
   public static let emptyLift: CGFloat = 240
+  /// The same when something else stands at the foot of the page.
+  public static let emptyLiftOverMore: CGFloat = 72
 
   /// How much of the width a bubble takes at most.
   public static let bubbleShare: CGFloat = 0.85
@@ -152,12 +154,20 @@ public enum Motion {
   /// The header growing its line, a card opening, a row leaving.
   public static let settle = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.3)
   public static let sheet = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.5)
+  /// The movement of the system's own keyboard, for what goes up together with it.
+  public static let keyboard = Animation.interpolatingSpring(
+    mass: 3, stiffness: 1000, damping: 500)
   /// A reaction landing. The only one that goes past its end.
   public static let pop = Animation.timingCurve(0.1, 1.25, 0, 1, duration: 0.3)
 
   /// Nil when the owner asked for less movement: the change then happens at once.
   public static func unless(_ reduced: Bool, _ animation: Animation = quick) -> Animation? {
     reduced ? nil : animation
+  }
+
+  /// The same, for what is no view and cannot ask its environment.
+  @MainActor public static func calm(_ animation: Animation) -> Animation? {
+    unless(Compat.reducesMotion, animation)
   }
 
   /// How far a bubble rises when it arrives.
@@ -181,6 +191,8 @@ public enum Fade {
   public static let changedLine = 0.1
   /// How far a number that must stay on one line may shrink.
   public static let shrink = 0.5
+  /// The same for a name at the largest text sizes, where it is still larger than the usual text.
+  public static let shrinkName = 0.35
   public static let pressed = 0.7
   public static let disabled = 0.4
 }

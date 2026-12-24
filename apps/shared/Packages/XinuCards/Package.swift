@@ -20,6 +20,7 @@ let package = Package(
       dependencies: [
         "Look", "XinuProtocol", "XinuStore", "XinuSync",
         .product(name: "XinuCompat", package: "XinuPlatform"),
+        .product(name: "XinuPlatform", package: "XinuPlatform"),
         .product(name: "XinuVerify", package: "XinuSecurity"),
       ]),
     // Draws every card of a module and looks for the colour of the mark on it. Empty in a release build.

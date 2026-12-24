@@ -13,6 +13,8 @@
       public var approval: [KeyRef: P256.Signing.PrivateKey] = [:]
       /// What the next Face ID prompt does.
       public var nextPrompt: Prompt = .accept
+      /// Happens once while the next prompt is up, after the bytes to sign were made.
+      public var whileAsked: (@Sendable () async -> Void)?
       /// The reasons that were shown, one for each prompt.
       public var prompts: [String] = []
       /// The approval keys that a change of the enrolled face has ended.
@@ -97,6 +99,11 @@
         if $0.dead.contains(ref) { throw KeyVaultError.approvalKeyDead }
         if $0.nextPrompt == .cancel { throw KeyVaultError.cancelled }
       }
+      let meanwhile = vault.state.withLock { state in
+        defer { state.whileAsked = nil }
+        return state.whileAsked
+      }
+      await meanwhile?()
       return try bodies.map {
         base64url(try pair.signature(for: Data($0.canonicalText().utf8)).rawRepresentation)
       }

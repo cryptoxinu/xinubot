@@ -2,8 +2,6 @@ import Look
 import SwiftUI
 import XinuProtocol
 
-import struct Look.BotLook
-
 /// Gives the header over a page the moment that the view was read, in the words of the head of its card.
 public struct KitRead<Content: View>: View {
   private let model: KitModel
@@ -22,12 +20,12 @@ public struct KitRead<Content: View>: View {
 /// A view as a page of its own: one column on the phone, two where the window is wide enough.
 public struct KitPage: View {
   private let model: KitModel
-  private let bot: BotLook
+  private let bot: BotFace
   private let act: @MainActor @Sendable (KitOutgoing) -> Void
   @Environment(\.dynamicTypeSize) private var size
 
   public init(
-    _ model: KitModel, bot: BotLook, act: @escaping @MainActor @Sendable (KitOutgoing) -> Void
+    _ model: KitModel, bot: BotFace, act: @escaping @MainActor @Sendable (KitOutgoing) -> Void
   ) {
     self.model = model
     self.bot = bot
@@ -104,11 +102,11 @@ public struct KitPage: View {
 /// A view beside the talk on the Mac.
 public struct KitPanel: View {
   private let model: KitModel
-  private let bot: BotLook
+  private let bot: BotFace
   private let act: @MainActor @Sendable (KitOutgoing) -> Void
 
   public init(
-    _ model: KitModel, bot: BotLook, act: @escaping @MainActor @Sendable (KitOutgoing) -> Void
+    _ model: KitModel, bot: BotFace, act: @escaping @MainActor @Sendable (KitOutgoing) -> Void
   ) {
     self.model = model
     self.bot = bot
