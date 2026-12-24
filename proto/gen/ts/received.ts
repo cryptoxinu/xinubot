@@ -1198,6 +1198,14 @@ export interface PurgeApplied {
   proof?: Proof;
 }
 
+/** What was kept from a message of the owner: ids only. With undone, it is gone again. */
+export interface MemoryKept {
+  threadId: ThreadId;
+  messageId: MessageId;
+  refs: string[];
+  undone?: boolean;
+}
+
 export interface LeaseChanged {
   lease: LeaseRecord;
 }
@@ -2067,6 +2075,7 @@ export interface MemorySearchQuery {
   q?: string;
   space?: Slug;
   bot?: Slug;
+  before?: string;
   places?: number;
   refs?: string;
 }
@@ -2077,6 +2086,33 @@ export interface ForgetRequest {
   refs?: string[];
   reason?: string;
   undo?: TombstoneId;
+}
+
+/** Either refs with to, or undo with an audit id. For to = bot, that bot alone. */
+export interface AudienceRequest {
+  clientOpId: ClientOpId;
+  refs?: FactId[];
+  to?: "bot" | "all" | "unknown";
+  bot?: Slug;
+  undo?: string;
+}
+
+export interface AudienceAnswer {
+  auditId: string;
+}
+
+/** What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it. */
+export interface AddFactRequest {
+  clientOpId: ClientOpId;
+  space: Slug;
+  bot: Slug;
+  text: string;
+  to?: "bot" | "all" | "unknown";
+}
+
+export interface AddFactAnswer {
+  status: "applied" | "queued" | "duplicate" | "unknown";
+  id: string;
 }
 
 export interface PurgeRequest {
@@ -3426,6 +3462,7 @@ export type EventFrame =
   | (EventFields & { type: "home.changed"; payload: HomeChanged })
   | (EventFields & { type: "proposal.created"; payload: ProposalChanged })
   | (EventFields & { type: "proposal.resolved"; payload: ProposalChanged })
+  | (EventFields & { type: "memory.kept"; payload: MemoryKept })
   | (EventFields & { type: "purge.applied"; payload: PurgeApplied })
   | (EventFields & { type: "lease.changed"; payload: LeaseChanged })
   | (EventFields & { type: "health.changed"; payload: HealthChanged })
@@ -3679,6 +3716,7 @@ export interface ReceivedTypes {
   "HomeChanged": HomeChanged;
   "ProposalChanged": ProposalChanged;
   "PurgeApplied": PurgeApplied;
+  "MemoryKept": MemoryKept;
   "LeaseChanged": LeaseChanged;
   "HealthChanged": HealthChanged;
   "DeviceChanged": DeviceChanged;
@@ -3816,6 +3854,10 @@ export interface ReceivedTypes {
   "PolicyConfirmRequest": PolicyConfirmRequest;
   "MemorySearchQuery": MemorySearchQuery;
   "ForgetRequest": ForgetRequest;
+  "AudienceRequest": AudienceRequest;
+  "AudienceAnswer": AudienceAnswer;
+  "AddFactRequest": AddFactRequest;
+  "AddFactAnswer": AddFactAnswer;
   "PurgeRequest": PurgeRequest;
   "TombstoneAnswer": TombstoneAnswer;
   "EntitiesQuery": EntitiesQuery;

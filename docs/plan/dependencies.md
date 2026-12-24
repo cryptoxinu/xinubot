@@ -55,15 +55,15 @@ with the manifests. A version must be at least seven days old; an exception name
 
 ## Native programs and model files
 
-Planned by spike E8 and rule R-299; none is in a manifest yet. L12 adds each to `tools/pinned-tools.json` with its
-full digest, and L33 puts them into the signed app. A row here is a decision, not yet a pin. The rows of E22 say where
-they are pinned.
+The program and the model of memory (R-299) are pinned with their full digests in `tools/pinned-tools.json`, for the
+platform `host-app`, which no install fetches; L33 fetches them there and puts them into the signed app. The rows of E22
+say where they are pinned.
 
 | File | Version or source | Licence | Size | What it is behind | Shipped | Lane |
 |---|---|---|---|---|---|---|
-| `llama-server` with its libraries | llama.cpp, the build E8 measured (10090) or a newer one at least seven days old | MIT | about 50 MB | `Embedder`; a sandboxed child on a Unix socket, never a port | yes, signed with Xinu Host | L12, L33 |
-| Bekko A25M, GGUF, Q8_0 | Hugging Face, `hotchpotch/bekko-embedding-v1-a25m-GGUF`; SHA-256 begins `f905325002c0ac60` | MIT | about 137 MB | the vectors of memory | yes, inside the app bundle; never downloaded by an installation | L12, L33 |
-| Granite 97M multilingual, GGUF, Q8_0 | Hugging Face, `mykor/granite-embedding-97m-multilingual-r2-GGUF`, a conversion by a third party of weights published under Apache 2.0; SHA-256 begins `25155b89638e501a` | Apache-2.0 | about 100 MB | the other candidate, L12 rule 46 | only if it wins the check; then it is converted from the publisher's own weights in the release job | L12 |
+| `llama-server` with its libraries | llama.cpp b10090 (2026-07-22), the build that E8 measured; the archive `llama-b10090-bin-macos-arm64.tar.gz`. Newer ones are not taken without a new measurement | MIT | 11 MB to fetch, 24 MB on disk, of which the embedder needs `llama-server`, `libllama-server-impl`, `libllama-common`, `libllama`, `libmtmd` and the `libggml` files | `Embedder`; a sandboxed child on a Unix socket, never a port | yes, signed with Xinu Host | L12, L33 |
+| Bekko A25M, GGUF, Q8_0 | Hugging Face, `hotchpotch/bekko-embedding-v1-a25m-GGUF`, revision `e66a79c`; SHA-256 begins `f905325002c0ac60` | MIT | 137 MB | the vectors of memory | yes, inside the app bundle; never downloaded by an installation | L12, L33 |
+| Granite 97M multilingual, GGUF, Q8_0 | Hugging Face, `mykor/granite-embedding-97m-multilingual-r2-GGUF`, revision `45ce642`; SHA-256 begins `25155b89638e501a` | Apache-2.0 | 115 MB | the other candidate of L12 rule 46. **Not taken** (2026-12-24): of the lane's 40 paraphrases it found 34 and Bekko 35, and it holds everything for near, so that all 12 messages of small talk brought rows with them | no; only `evals/memory/run.ts --model granite` reads it | L12 |
 | `iroh-relay`, stock, Linux musl for x86_64 and arm64 | 1.7.0 (2026-12-10), n0-computer/iroh; both archives by full digest in `relay/Dockerfile` | MIT or Apache-2.0 | about 10 MB | our relay, behind the door of `relay/src/`; in no app | no: only in the relay's container | E22, L88b |
 | `node`, Alpine image | 26.15.0-alpine3.25, by digest in `relay/Dockerfile` | MIT; the image also holds Alpine's own packages | not measured | the relay's door; it installs no package | no: only in the relay's container | E22, L88b |
 | `IrohLib`, a Swift package with a ready archive | iroh-ffi 2.0.0 (2026-12-21, iroh 1.7.0); archive SHA-256 `7efda4522c6a8b527a3a9f98520b0dedadde132f601947aa9c7d2bf16acf17ad`. **Takes effect on 2026-12-28,** when it is seven days old; 1.2.0 and older are never taken (GHSA-58v7-prvq-5462, GHSA-6c8f-xpqm-ff3v) | MIT or Apache-2.0 | 42 MB to fetch, 12 MB in an app | `Transport` and `Listener`, in the package `XinuLink` alone | yes, in both apps and Xinu Host | L88a |

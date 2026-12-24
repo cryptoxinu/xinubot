@@ -7,13 +7,13 @@ import type { AttemptGate, Bill, ModelRef } from '../models/types.ts';
  * error of the client has no room for it.
  */
 export class BudgetGate implements AttemptGate {
-  readonly #budget: Budget;
+  readonly #budget: Pick<Budget, 'reserve' | 'settle' | 'ratio'>;
   readonly #tickets = new Map<string, { ref: ModelRef; requestBytes: number }>();
   /** The step that asks now, and why its last request was refused. */
   step = { runId: '', stepId: '' };
   refusal: Refusal | null = null;
 
-  constructor(budget: Budget) {
+  constructor(budget: Pick<Budget, 'reserve' | 'settle' | 'ratio'>) {
     this.#budget = budget;
   }
 
