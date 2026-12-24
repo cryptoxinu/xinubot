@@ -235,6 +235,20 @@ public final class Workspace {
     return data
   }
 
+  // MARK: What a bot can do
+
+  public func tasks(of bot: Slug) async throws -> TaskList { try await read("/tasks/\(bot)") }
+  public func task(_ name: Slug, of bot: Slug) async throws -> TaskNote {
+    try await read("/tasks/\(bot)/\(name)")
+  }
+
+  private func read<T: Decodable>(_ path: String) async throws -> T {
+    let data = try await engine.read(path)
+    guard let answer: T = Lenient.decode(try JSONDecoder().decode(JSONValue.self, from: data))
+    else { throw DaemonError.unreadable }
+    return answer
+  }
+
   // MARK: Signing
 
   private func gate() async throws -> ApprovalGate {

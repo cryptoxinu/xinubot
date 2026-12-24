@@ -24,6 +24,7 @@ struct Composer: View {
         if model.offersNewThread(at: context.date) { newThread }
       }
       .fixedSize(horizontal: false, vertical: true)
+      if let about = model.about { subject(about) }
       if let problem = model.problem {
         Text(problem).font(Letters.note).foregroundStyle(Tint.bad)
           .accessibilityIdentifier("composer.problem")
@@ -47,6 +48,7 @@ struct Composer: View {
     ) { result in
       if case .success(let urls) = result { urls.forEach(take) }
     }
+    .onChange(of: model.calls, initial: true) { _, calls in if calls > 0 { isFocused = true } }
     .onChange(of: photos) { _, items in
       guard !items.isEmpty else { return }
       photos = []
@@ -149,6 +151,20 @@ struct Composer: View {
     .buttonStyle(.plain).foregroundStyle(Tint.accent)
     .floating(.pill)
     .accessibilityIdentifier("composer.new_thread")
+  }
+
+  /// The task that the next words change, with a way out.
+  private func subject(_ title: String) -> some View {
+    HStack(spacing: Space.xs) {
+      Text(TaskWords.changes(title)).font(Letters.lineButton).lineLimit(1)
+        .accessibilityIdentifier("composer.about")
+      Button("Leave it as it is", systemImage: "xmark.circle.fill") { model.dropAbout() }
+        .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Tint.quiet)
+        .frame(minWidth: Space.xl, minHeight: Size.touch - Space.s)
+        .accessibilityIdentifier("composer.about.drop")
+    }
+    .padding(.leading, Space.m).padding(.trailing, Space.xs)
+    .floating(.pill)
   }
 
   private func offer(_ other: UnsentText) -> some View {

@@ -115,7 +115,14 @@ struct MessageView: View {
     VStack(alignment: .leading, spacing: Space.m) {
       if !words.isEmpty { BotWords(bot: bot, text: words, startsTurn: startsTurn) }
       ForEach(files, id: \.blob) { AttachmentView(file: $0, stage: stage) }
+      ForEach(Array(receipts.enumerated()), id: \.offset) { _, receipt in
+        ReceiptView(receipt: receipt, bot: bot, stage: stage)
+      }
     }
+  }
+
+  private var receipts: [ReceiptBlock] {
+    message.blocks.compactMap { if case .receipt(let receipt) = $0 { receipt } else { nil } }
   }
 
   private var files: [AttachmentBlock] {

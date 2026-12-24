@@ -18,6 +18,8 @@
       case talks
       case empty
       case unpaired
+      /// Atlas was taught a trip search, and has picked up one thing by itself.
+      case tasks
       /// One thread with the first sample of a kind, or with all of them, the hostile ones included.
       case card(CardKind)
       case cards(CardKind)
@@ -28,6 +30,7 @@
         case "talks": self = .talks
         case "empty": self = .empty
         case "unpaired": self = .unpaired
+        case "tasks": self = .tasks
         case _ where name.hasPrefix("card."):
           self = .card(CardKind(rawValue: String(name.dropFirst(5))))
         case _ where name.hasPrefix("cards."):
@@ -111,6 +114,7 @@
       switch scenario {
       case .empty: await daemon.turn { $0.bots = [] }
       case .talks, .unpaired: await DemoTalks(daemon).fill()
+      case .tasks: await DemoTalks(daemon).teach()
       case .card(let kind): await DemoTalks(daemon).show(kind, all: false)
       case .cards(let kind): await DemoTalks(daemon).show(kind, all: true)
       }
