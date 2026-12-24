@@ -25,6 +25,7 @@ const CLI: RouteId[] = [
   ] as const),
   'POST /policy/pending/{id}/decline',
   ...(['POST /blobs', 'WS /stream', 'POST /sync/ledger'] as const),
+  ...(['POST /backup/run', 'POST /backup/test'] as const),
 ];
 const allowed = (kind: DeviceKind, id: RouteId, method: string): boolean => {
   if (kind === 'node' || id === 'WS /node') return kind === 'node' && id === 'WS /node';

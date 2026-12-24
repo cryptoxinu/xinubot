@@ -1,3 +1,4 @@
+import { backupModule } from './backup/module.ts';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
 import { engineModule } from './engine/module.ts';
@@ -39,5 +40,6 @@ export const modules = (o: {
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },
+  { module: backupModule({ dir: o.dir }), whenPaused: true },
   { module: gatewayModule({ listener: loopback(o.address), release: BUILD_KIND === 'release' }) },
 ];

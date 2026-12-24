@@ -204,6 +204,7 @@ export function helperModule(o: {
         dates: () => dates.read().rows,
       };
       h.provide('helper', client);
+      h.provide('hostAnswers', client);
       h.provide('identity', identity);
       h.provide('pairingHost', pairingHost(client, h));
       h.provide(

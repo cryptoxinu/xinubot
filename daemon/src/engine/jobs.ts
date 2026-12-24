@@ -68,13 +68,14 @@ export class SystemJobs {
     const row = e.store.readTx((r) =>
       r
         .prepare(
-          `SELECT name, next_due_at FROM system_jobs WHERE name IN (SELECT value FROM json_each(?))
-           ORDER BY next_due_at, name LIMIT 1`,
+          // A last run in the future: the clock was set back, and the due time was counted from the wrong one.
+          `SELECT name, CASE WHEN last_run_at > ?2 THEN 0 ELSE next_due_at END AS due FROM system_jobs
+           WHERE name IN (SELECT value FROM json_each(?1)) ORDER BY due, name LIMIT 1`,
         )
-        .get([JSON.stringify([...this.#ready])]),
+        .get([JSON.stringify([...this.#ready]), e.clock.now()]),
     );
     if (row === undefined) return;
-    e.wakes.set('job', Number(row['next_due_at']), () => {
+    e.wakes.set('job', Number(row['due']), () => {
       this.#running = true;
       void this.#run(String(row['name'])).finally(() => {
         this.#running = false;

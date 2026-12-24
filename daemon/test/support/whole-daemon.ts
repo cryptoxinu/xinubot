@@ -65,6 +65,9 @@ export interface WholeDaemon {
   /** The model: what it was asked, and what it says. */
   script: ScriptedProvider;
   server: WireServer;
+  /** The Xinu Host that started it, and the data folder. */
+  mac: FakeHelper;
+  root: string;
   /** The log. */
   lines: string[];
   /** A phone that is paired, and holds an approval key. */
@@ -94,6 +97,8 @@ export async function wholeDaemon(
     name?: (port: number) => Promise<string>;
     /** Puts another module in the place of one that ships. */
     swap?: (m: DaemonModule) => DaemonModule;
+    /** The folder that the owner chose for backups in Xinu Host, and the key of them. */
+    backup?: { root: string; key: string };
   } = {},
 ): Promise<WholeDaemon> {
   const root = tempRoot(t);
@@ -112,7 +117,11 @@ export async function wholeDaemon(
   });
   const mac = new FakeHelper({
     fixtures: {},
-    secrets: { [KEY]: 'a-key-of-the-test' },
+    secrets: {
+      [KEY]: 'a-key-of-the-test',
+      ...(o.backup === undefined ? {} : { 'backup.key': o.backup.key }),
+    },
+    ...(o.backup === undefined ? {} : { backup: { root: o.backup.root, data: root } }),
   });
   let link!: HelperLink;
 
@@ -187,7 +196,7 @@ export async function wholeDaemon(
     .pair(host.port('pairing').begin().qr);
   const rows: WholeDaemon['rows'] = (sql, ...params) => store.readTx((r) => r.prepare(sql).all(params));
   const x: WholeDaemon = {
-    ...{ host, store, port, script, server, lines, phone, rows },
+    ...{ host, store, port, script, server, mac, root, lines, phone, rows },
     async thread() {
       const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
       return (thread as { id: string }).id;

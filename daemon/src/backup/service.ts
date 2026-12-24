@@ -77,8 +77,8 @@ export interface ServiceParts {
   dir: DataDir;
   store: () => Store;
   blobs: () => BlobStore;
-  /** Null while the bots are off: then no set can be made. */
-  home: () => HomeRepo;
+  /** `home/` belongs to the bots, and has its history once they have started. Throws while they are off. */
+  home: () => HomeRepo | Promise<HomeRepo>;
   identity: () => IdentityKey;
   audit: () => AuditSink;
   ledger: () => LedgerSide | null;
@@ -209,6 +209,7 @@ export class BackupRunner {
       const { clock, log } = this.#p;
       const began = clock.elapsed();
       await this.#roomHere();
+      await this.#p.home();
       await this.#enter(r);
       await this.#p.ledger()?.exchange(r.place);
       const index = await this.#indexOf(r);
@@ -298,7 +299,7 @@ export class BackupRunner {
     if (homeCommit === null) throw new XinuError('conflict', 'home/ has no history yet');
     FAULT: await faultAt('before_home_pack');
     const pack = join(this.#backup, 'staging', 'home.pack');
-    const history = await home().exportAt(homeCommit);
+    const history = await (await home()).exportAt(homeCommit);
     goOn(r.signal);
     writeFileSync(pack, history, { flag: 'wx', mode: 0o600, flush: true });
     FAULT: await faultAt('after_home_pack');
