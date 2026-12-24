@@ -142,7 +142,7 @@ export async function tryRestore(
   const run = await startDaemon(t, {
     ...(main === undefined ? {} : { main }),
     ...{ data: mac.root, helper: { fixtures: {}, secrets: mac.secrets, backup: mac.backup } },
-    env: { NODE_COMPILE_CACHE: join(dirname(mac.root), '..', '..', 'compiled'), ...env },
+    env,
   });
   let over = false;
   void run.ended.then(() => (over = true));

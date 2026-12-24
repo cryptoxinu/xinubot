@@ -57,11 +57,13 @@ test('restore.crash_matrix: killed before and after each step and between any tw
   const first = newMac(t, { disk, key, set });
   const parent = join(dirname(tempRoot(t)), 'cases');
   t.after(() => rmSync(parent, { recursive: true, force: true }));
+  // The program is compiled once for all the starts.
+  const env = { NODE_COMPILE_CACHE: join(parent, 'compiled') };
   let n = 0;
   const begin = () => copyOf(first, disk, join(parent, String((n += 1))));
 
   const whole = begin();
-  const done = await tryRestore(t, whole.mac);
+  const done = await tryRestore(t, whole.mac, env);
   assert.ok(done.status !== null, done.lines.slice(-6).join('\n'));
   assert.equal(done.status.state, 'awaiting_owner');
   const wanted = endOf(whole.mac, done.status.report);
@@ -78,14 +80,14 @@ test('restore.crash_matrix: killed before and after each step and between any tw
   let kills = 0;
   await inLanes(3, cases, async (fault) => {
     const { mac, disk: its } = begin();
-    const killed = await tryRestore(t, mac, { XINU_FAULT: fault });
+    const killed = await tryRestore(t, mac, { ...env, XINU_FAULT: fault });
     assert.equal(killed.signal, 'SIGKILL', `${fault}: ${killed.lines.slice(-4).join('\n')}`);
     kills += 1;
     // Nobody listened before the ledger had been gone through.
     const step = existsSync(join(mac.root, 'restore', 'journal.json')) ? mac.files.journal()?.step : 'done';
     if (!['replayed', 'claimed', 'done'].includes(step ?? ''))
       assert.ok(!killed.lines.some((l) => l.includes('"step":"serve"')), `${fault} at ${step}`);
-    const again = await tryRestore(t, mac);
+    const again = await tryRestore(t, mac, env);
     assert.ok(again.status !== null, `${fault}: ${again.lines.slice(-4).join('\n')}`);
     assert.deepEqual(endOf(mac, again.status.report), wanted, fault);
     const { manifest } = await openSet(t, its, key, setsIn(its).at(-1) ?? '');
@@ -112,8 +114,10 @@ test('restore.crash_matrix: killed inside and between the migrations of a newer 
   const first = newMac(t, { disk, key, set });
   const parent = join(dirname(tempRoot(t)), 'cases');
   t.after(() => rmSync(parent, { recursive: true, force: true }));
+  // The program is compiled once for all the starts.
+  const env = { NODE_COMPILE_CACHE: join(parent, 'compiled') };
   const ended = async (mac: NewMac, what: string): Promise<Record<string, unknown>> => {
-    const { status, lines } = await tryRestore(t, mac, {}, main);
+    const { status, lines } = await tryRestore(t, mac, env, main);
     assert.ok(status !== null, `${what}: ${lines.slice(-4).join('\n')}`);
     const db = new DatabaseSync(join(mac.root, 'xinu.db'), { readOnly: true });
     try {
@@ -130,7 +134,7 @@ test('restore.crash_matrix: killed inside and between the migrations of a newer 
   const cases = ['migration_run:1', 'migration_done:1', 'migration_run:2', 'migration_done:2'];
   await inLanes(2, cases, async (fault) => {
     const { mac } = copyOf(first, disk, join(parent, fault.replace(':', '-')));
-    const killed = await tryRestore(t, mac, { XINU_FAULT: fault }, main);
+    const killed = await tryRestore(t, mac, { ...env, XINU_FAULT: fault }, main);
     assert.equal(killed.signal, 'SIGKILL', fault);
     assert.ok(!killed.lines.some((l) => l.includes('"step":"serve"')), fault);
     assert.deepEqual(await ended(mac, fault), wanted, fault);
