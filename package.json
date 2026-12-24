@@ -32,6 +32,7 @@
     "evals:log-check": "node evals/src/log-check.ts",
     "evals:live": "node evals/src/live.ts",
     "host:measure": "node scripts/host-measure.mjs",
+    "house": "node fakes/house/main.ts",
     "hooks:install": "node tools/src/install-hook.ts",
     "xcode:generate": "node tools/src/xcode-generate.ts"
   },

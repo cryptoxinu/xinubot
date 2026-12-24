@@ -14,6 +14,7 @@ interface Program {
 export const PROGRAMS: readonly Program[] = [
   { entry: 'daemon/src/main.ts', out: 'xinud.mjs' },
   { entry: 'daemon/src/tools/shell/keeper.ts', out: 'keeper.mjs' },
+  { entry: 'daemon/src/house/local/main.ts', out: 'xinu-house.mjs' },
   { entry: 'cli/src/main.ts', out: 'xinu.mjs' },
   // Reads web pages, away from the daemon.
   { entry: 'daemon/src/web/fetch/page-reader.ts', out: 'page-reader.mjs' },
@@ -74,8 +75,8 @@ export async function buildBundles(o: {
         banner: { js: REQUIRE },
         // Only for drawing pages of a PDF, which nobody does here.
         external: ['@napi-rs/canvas'],
-        // The named places where a test stops the process are not in what the owner runs.
-        dropLabels: o.kind === 'release' ? ['FAULT'] : [],
+        // What the owner runs has no named places where a test stops the process, and no simulated house.
+        dropLabels: o.kind === 'release' ? ['FAULT', 'SIMULATED'] : [],
         define: { __XINU_BUILD_KIND__: JSON.stringify(o.kind), __XINU_COMMIT__: JSON.stringify(commit) },
       }),
     ),

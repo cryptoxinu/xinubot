@@ -26,15 +26,22 @@ jobs:
       - run: pnpm codegen:check
       - run: pnpm build
 
+  # The whole suite needs more than 20 minutes on one machine, so four take a part each. `ci` waits for all of them.
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['1/4', '2/4', '3/4', '4/4']
+    env:
+      PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: pnpm test
+      - run: pnpm test --part "$PART"
 
   supply:
     runs-on: ubuntu-24.04
