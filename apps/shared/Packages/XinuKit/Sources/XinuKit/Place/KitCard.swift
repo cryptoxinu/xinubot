@@ -2,6 +2,8 @@ import Look
 import SwiftUI
 import XinuProtocol
 
+import struct Look.BotLook
+
 /// The head of a card: what it is, and at the right one word that the bot chose, else when it was read.
 struct KitHead: View {
   @Environment(KitModel.self) private var model

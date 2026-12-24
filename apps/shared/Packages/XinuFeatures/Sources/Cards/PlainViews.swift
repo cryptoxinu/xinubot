@@ -77,19 +77,51 @@ enum PlainViews {
   // MARK: Progress
 
   static func progress(_ body: ProgressCard, of card: CardId) -> KitView {
+    // Plain steps need no words beside their signs. Where one line says more, every line says where it stands.
+    let speaks = body.steps.contains { step in
+      step.note != nil || step.action != nil || [.waiting, .skipped].contains(step.state)
+    }
     let rows = body.steps.enumerated().map { place, step in
       ListRow(
-        id: "s\(place)", title: seen(step.label), state: state(step),
-        keep: step.state == .failed ? true : nil)
+        id: "s\(place)", title: seen(step.label), detail: speaks ? standing(step) : nil,
+        state: state(step),
+        keep: [.problem, .need, .notChecked].contains(state(step)) ? true : nil,
+        action: button(step) == nil ? nil : "\(stepButton)\(place)")
     }
     guard !rows.isEmpty else { return view(card, body.title, kind: "progress", []) }
     let done = Worked(rule: .progress, of: RowsRef(block: second), unit: words("done"))
     let bar = StatBlock(
       id: first, value: .worked(done),
       goal: .worked(Worked(rule: .count, of: RowsRef(block: second))))
+    let buttons = body.steps.enumerated().compactMap { place, step in
+      button(step).map {
+        let id = "\(stepButton)\(place)"
+        return Action(id: id, label: words($0), does: Does(step: id))
+      }
+    }
     return view(
       card, body.title, kind: "progress", aside: .worked(done),
-      [.stat(bar), .list(ListBlock(id: second, lead: .state, rows: rows))])
+      [.stat(bar), .list(ListBlock(id: second, lead: .state, rows: rows))], buttons)
+  }
+
+  private static let stepButton = "step"
+
+  /// What the button of a step is for. The kit knows it by its id only.
+  static func step(_ act: KitAct, of body: ProgressCard) -> StepAction? {
+    guard act.action.hasPrefix(stepButton),
+      let place = Int(act.action.dropFirst(stepButton.count)), body.steps.indices.contains(place)
+    else { return nil }
+    return body.steps[place].action
+  }
+
+  /// A button of a kind that this app does not know, or with an address it would not open, is not drawn.
+  private static func button(_ step: ProgressStep) -> LocalizedStringResource? {
+    switch step.action?.kind {
+    case .signIn: "Sign in"
+    case .openComputer: "Open the computer"
+    case .openLink: step.action?.link == nil ? nil : "Open link"
+    default: nil
+    }
   }
 
   private static func state(_ step: ProgressStep) -> RowState {
@@ -97,8 +129,27 @@ enum PlainViews {
     case .done: .done
     case .doing: .now
     case .failed: .problem
+    case .skipped: .notChecked
+    // Work waits for the owner where a button stands, and for its turn where none does.
+    case .waiting where step.action != nil: .need
     default: .next
     }
+  }
+
+  private static func standing(_ step: ProgressStep) -> String {
+    let state =
+      switch state(step) {
+      case .done: words("Done")
+      case .now: words("Looking")
+      case .problem: words("Failed")
+      case .notChecked: words("Not checked")
+      case .need: words("Needs you")
+      default: step.state == .waiting ? words("Waiting") : words("Next")
+      }
+    let note = seen(step.note ?? "")
+    return note.allSatisfy(\.isWhitespace)
+      ? state
+      : [.need, .notChecked].contains(self.state(step)) ? "\(state): \(note)" : "\(state) · \(note)"
   }
 
   // MARK: Trip
@@ -151,13 +202,26 @@ enum PlainViews {
   }
 }
 
+extension StepAction {
+  /// Where the button leads. The owner sees the whole address before it opens.
+  var link: URL? {
+    guard kind == .openLink, let url = url.flatMap({ URL(string: $0) }), WebLink.isAllowed(url)
+    else { return nil }
+    return url
+  }
+}
+
 /// A plain card, drawn by the kit inside the frame of the cards, or whole on a screen of its own.
 struct PlainView: View {
   let context: CardContext
   @State private var model: KitModel
+  private let step: @MainActor (KitAct) -> Void
 
-  init(_ view: KitView, _ context: CardContext) {
+  init(
+    _ view: KitView, _ context: CardContext, step: @escaping @MainActor (KitAct) -> Void = { _ in }
+  ) {
     self.context = context
+    self.step = step
     _model = State(initialValue: KitModel(view))
     sent = view
   }
@@ -176,6 +240,10 @@ struct PlainView: View {
   }
 
   private func act(_ outgoing: KitOutgoing) {
-    if case .open = outgoing { context.open() }
+    switch outgoing {
+    case .open: context.open()
+    case .step(let act): step(act)
+    default: break
+    }
   }
 }

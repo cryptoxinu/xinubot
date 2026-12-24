@@ -5,6 +5,8 @@ import XinuStore
 import XinuSync
 import XinuVerify
 
+import struct Look.BotLook
+
 /// One kind of card. The framework draws the frame, the state and the actions; a module draws content only.
 public protocol CardModule {
   associatedtype Model: Sendable

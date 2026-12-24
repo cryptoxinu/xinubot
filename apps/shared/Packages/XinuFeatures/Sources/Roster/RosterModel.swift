@@ -7,6 +7,8 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
+import struct Look.BotLook
+
 /// The bots in the order the owner gave them, each with what happens in its threads.
 @MainActor @Observable
 public final class RosterModel {

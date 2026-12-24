@@ -8,6 +8,8 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
+import struct Look.BotLook
+
 @testable import XinuFeatures
 
 /// The card `view`: what is on the device first, then the daemon, and the owner's taps on their way.
@@ -18,7 +20,7 @@ import XinuSync
   private let id = Samples.shown().id
 
   init() throws {
-    let card = Samples().card(Samples.view())
+    let card = Samples().card(Samples.view)
     stage = Stage(host: host, catalog: Catalog(registrations))
     let context = CardContext(
       card: card, status: CardStatus(state: .open),
@@ -85,7 +87,7 @@ import XinuSync
     host.link = .noInternet
     reader.take(ask())
     try await settle("queued") { !host.queued.isEmpty }
-    #expect(host.queued.first?.cardId == Samples().card(Samples.view()).id)
+    #expect(host.queued.first?.cardId == Samples().card(Samples.view).id)
     #expect(host.sentNow.isEmpty)
   }
 
@@ -144,7 +146,7 @@ import XinuSync
   @Test func aViewOpensAsAPageAndADraftAsASheet() async {
     let samples = Samples()
     let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
-    let view = samples.card(Samples.view())
+    let view = samples.card(Samples.view)
     stage.open(view)
     #expect(stage.page == view.id && stage.opened == nil)
     stage.page = nil

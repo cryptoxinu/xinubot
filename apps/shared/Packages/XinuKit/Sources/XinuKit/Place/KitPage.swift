@@ -2,6 +2,8 @@ import Look
 import SwiftUI
 import XinuProtocol
 
+import struct Look.BotLook
+
 /// Gives the header over a page the moment that the view was read, in the words of the head of its card.
 public struct KitRead<Content: View>: View {
   private let model: KitModel

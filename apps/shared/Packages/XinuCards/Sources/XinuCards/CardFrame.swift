@@ -5,6 +5,8 @@ import XinuProtocol
 import XinuSync
 import XinuVerify
 
+import struct Look.BotLook
+
 /// What every card has, whatever its kind: who made it, its state, the time left and its actions.
 public struct CardFrame: View {
   private let card: CardRecord
@@ -43,7 +45,7 @@ public struct CardFrame: View {
           if let loaded {
             if fullScreen { loaded.detail(context) } else { loaded.row(context) }
           } else {
-            FallbackCard()
+            FallbackCard(words: card.fallback)
           }
         }
         .frame(maxWidth: look == .headed ? .infinity : nil, alignment: .leading)
@@ -115,12 +117,21 @@ private struct CardShape: ViewModifier {
 
 /// For a kind this version does not know, or a body it cannot read.
 struct FallbackCard: View {
+  /// What the card says in words, where its maker gave some.
+  let words: String?
+
   var body: some View {
-    HStack(spacing: Space.m) {
-      Tile("exclamationmark.triangle")
-      VStack(alignment: .leading, spacing: 0) {
-        Text("This needs a newer app").font(Letters.message.medium)
-        Text("Update Xinu Bot to see it.").font(Letters.second).foregroundStyle(Tint.text2)
+    VStack(alignment: .leading, spacing: Space.m) {
+      if let words {
+        Text(MarkedText.attributed(words)).font(Letters.message)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      HStack(spacing: Space.m) {
+        Tile("exclamationmark.triangle")
+        VStack(alignment: .leading, spacing: 0) {
+          Text("This needs a newer app").font(Letters.message.medium)
+          Text("Update Xinu Bot to see it.").font(Letters.second).foregroundStyle(Tint.text2)
+        }
       }
     }
     .accessibilityElement(children: .combine)

@@ -6,6 +6,8 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
+import struct Look.BotLook
+
 /// One thread with one bot.
 public struct ThreadScreen: View {
   @State private var model: ThreadModel

@@ -6,6 +6,8 @@ import XinuSeal
 import XinuSync
 import XinuVerify
 
+import struct Look.BotLook
+
 /// The only place where the owner signs. It takes no Markdown and no text of a bot as its own words.
 struct SigningSheet: View {
   @State private var model: SigningModel

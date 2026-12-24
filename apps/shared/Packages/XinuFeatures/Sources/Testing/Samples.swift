@@ -18,7 +18,7 @@
 
     public func card(
       _ body: CardRecord.Body, id: CardId = "crd_01JZ0000000000000000000001",
-      state: CardState = .open, by creator: CardFields.CreatedBy? = nil
+      state: CardState = .open, by creator: CardFields.CreatedBy? = nil, fallback: String? = nil
     ) -> CardRecord {
       let kind = CardRecord(
         id: id, threadId: thread, state: state, createdBy: .bot, body: body
@@ -26,7 +26,7 @@
       let fromBot = ["text", "question", "file", "progress", "table", "trip", "view"].contains(kind)
       return CardRecord(
         id: id, threadId: thread, state: state, createdBy: creator ?? (fromBot ? .bot : .engine),
-        body: body)
+        fallback: fallback, body: body)
     }
 
     // MARK: From a bot
@@ -83,11 +83,8 @@
             hours: "Arrive from 15:00, leave by 11:00", status: .booked),
         ], gaps: [TripGap(date: "7 May", problem: "No way to the airport yet")]))
 
-    public static func view(_ fallback: String = "Three trains to Bergen. The 8:12 is direct.")
-      -> CardRecord.Body
-    {
-      .view(ViewCard(viewId: "vw_01JZ0000000000000000000001", rev: 1, fallback: fallback))
-    }
+    public static let view = CardRecord.Body.view(
+      ViewCard(viewId: "vw_01JZ0000000000000000000001", rev: 1))
 
     /// What the card above names: a control of the device, a list that it filters, and a question to the bot.
     public static func shown(rev: Int = 1, first: String = "8:12, direct") -> KitView {
@@ -274,8 +271,14 @@
 
     /// Short, long, empty and hostile cards of one kind.
     public func fixtures(_ kind: CardKind) -> [CardHarness.Fixture] {
-      bodies(kind).enumerated().map { index, body in
-        CardHarness.Fixture("\(kind.rawValue) \(index + 1)", card(body))
+      // A view is not in its card: without the daemon only the words of the card are there.
+      let cards =
+        kind == .view
+        ? [nil, "Three trains to Bergen. The 8:12 is direct.", Self.longText, "", Self.trickText]
+          .map { card(Self.view, fallback: $0) }
+        : bodies(kind).map { card($0) }
+      return cards.enumerated().map { index, card in
+        CardHarness.Fixture("\(kind.rawValue) \(index + 1)", card)
       }
     }
 
@@ -359,7 +362,7 @@
               ], gaps: [TripGap(date: "", problem: long)])),
         ]
       case .view:
-        return [Self.view(), Self.view(long), Self.view(""), Self.view(trick), Self.view(word)]
+        return [Self.view]
       case .challenge: return [challenge(), challenge(long), challenge(""), challenge(trick)]
       case .signIn:
         return [

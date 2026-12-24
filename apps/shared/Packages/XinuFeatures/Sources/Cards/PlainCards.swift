@@ -58,6 +58,7 @@ public enum ProgressModule: CardModule {
 
   public struct Model: Sendable {
     let view: KitView
+    let body: ProgressCard
     let run: RunId?
     let thread: ThreadId
     let card: CardId
@@ -66,8 +67,8 @@ public enum ProgressModule: CardModule {
   public static func model(_ card: CardRecord) throws -> Model {
     guard case .progress(let body) = card.body else { throw WrongBody() }
     return Model(
-      view: PlainViews.progress(body, of: card.id), run: card.runId, thread: card.threadId,
-      card: card.id)
+      view: PlainViews.progress(body, of: card.id), body: body, run: card.runId,
+      thread: card.threadId, card: card.id)
   }
 
   public static func actions(_ model: Model, _ status: CardStatus) -> [CardAction] {
@@ -82,10 +83,21 @@ public enum ProgressModule: CardModule {
   }
 
   public static func row(_ model: Model, _ context: CardContext) -> some View {
-    PlainView(model.view, context)
+    PlainView(model.view, context) { tap($0, model, context.stage) }
   }
 
   public static func detail(_ model: Model, _ context: CardContext) -> some View {
-    PlainView(model.view, context)
+    PlainView(model.view, context) { tap($0, model, context.stage) }
+  }
+
+  /// A link opens after its address was shown. Nothing in the app signs in to a site or shows the bot's
+  /// computer yet, and the button says so.
+  @MainActor static func tap(_ act: KitAct, _ model: Model, _ stage: Stage) {
+    guard let action = PlainViews.step(act, of: model.body) else { return }
+    if let link = action.link {
+      stage.follow(link)
+    } else {
+      stage.problem = Words.refusal(.unsupported)
+    }
   }
 }

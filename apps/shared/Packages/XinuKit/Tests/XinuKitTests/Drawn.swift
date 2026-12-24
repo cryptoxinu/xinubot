@@ -4,6 +4,8 @@ import SwiftUI
 import Testing
 import XinuProtocol
 
+import struct Look.BotLook
+
 @testable import XinuKit
 
 /// One of the thirteen drawn views, as a bot would send it, with the bot and the moment it is drawn for.

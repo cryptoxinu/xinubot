@@ -33,10 +33,14 @@ import XinuSync
   @Test func notice() { #expect(check(NoticeModule.self) == []) }
 
   @Test func aKindFromTheFutureGetsTheFallback() {
-    let card = samples.card(.unknown("hologram", .object(["title": .string("Approve")])))
-    let fixture = CardHarness.Fixture("unknown", card, isUnreadable: true)
+    let body = CardRecord.Body.unknown("hologram", .object(["title": .string("Approve")]))
+    let words = [nil, "Three trains to Bergen", Samples.longText, Samples.trickText]
+    let fixtures = words.enumerated().map { place, words in
+      CardHarness.Fixture(
+        "unknown \(place)", samples.card(body, fallback: words), isUnreadable: true)
+    }
     #expect(
-      CardHarness.check(Catalog(registrations), fixtures: [fixture], kind: .unknown("hologram"))
+      CardHarness.check(Catalog(registrations), fixtures: fixtures, kind: .unknown("hologram"))
         == [])
   }
 

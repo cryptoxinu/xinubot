@@ -6,6 +6,8 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
+import struct Look.BotLook
+
 /// Everything that waits for the owner, across all bots, the soonest first.
 struct InboxScreen: View {
   let model: RosterModel

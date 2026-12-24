@@ -6,6 +6,8 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
+import struct Look.BotLook
+
 /// The owner's words, in a bubble on the right.
 struct OwnerBubble: View {
   let blocks: [MessageBlock]

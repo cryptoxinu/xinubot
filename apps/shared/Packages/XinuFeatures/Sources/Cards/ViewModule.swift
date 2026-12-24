@@ -53,7 +53,7 @@ struct ShownView: View {
     let model = reader.model
     Group {
       if reader.isMissing {
-        MissingView(words: sent.fallback, retry: { reader.read() })
+        MissingView(words: context.card.fallback, retry: { reader.read() })
           .modifier(Ground(isCard: place == .card))
       } else {
         switch place {
@@ -94,13 +94,16 @@ struct ShownView: View {
 
 /// The view is on the other computer, and that cannot be reached. Its words came with the card.
 private struct MissingView: View {
-  let words: String
+  /// What the view says in words, made by the daemon.
+  let words: String?
   let retry: () -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
-      Text(MarkedText.attributed(words)).font(Letters.message).foregroundStyle(Tint.ink)
-        .fixedSize(horizontal: false, vertical: true)
+      if let words {
+        Text(MarkedText.attributed(words)).font(Letters.message).foregroundStyle(Tint.ink)
+          .fixedSize(horizontal: false, vertical: true)
+      }
       HStack(spacing: Space.s) {
         NoteLine(symbol: "wifi.slash", text: Text("The rest is on your Mac."))
           .frame(maxWidth: .infinity, alignment: .leading)
