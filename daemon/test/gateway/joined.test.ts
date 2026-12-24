@@ -33,6 +33,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'core-shell',
       'skills',
       'web',
+      'voices',
       'policy',
       'engine',
       'views',

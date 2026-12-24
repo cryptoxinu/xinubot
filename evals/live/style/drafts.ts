@@ -78,6 +78,7 @@ function partsOf(
       allowed: () => (chain) => chain,
       metricClaims: () => null,
     },
+    log: () => lab.host.log,
     store: () => lab.host.store,
     budget: () => ({ reserve: never, settle: never, ratio: never }) as never,
     home: () => ({ view: () => null }) as never,
