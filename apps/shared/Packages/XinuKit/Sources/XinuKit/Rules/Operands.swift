@@ -69,12 +69,14 @@ extension Rules {
       var unit = a.unit.isEmpty ? b.unit : a.unit
       if asked.rule == .per {
         if y == 0 { return w }
+        guard Amount.holds(x / y) else { throw Failed(code: .tooLarge) }
         w.result = .number(tidy(x / y))
         unit = perUnit(a.unit, b.unit)
       } else {
         if !a.unit.isEmpty, !b.unit.isEmpty, Amount.canonical(a.unit) != Amount.canonical(b.unit) {
           throw Failed(code: .mixedUnits)
         }
+        guard Amount.holds(x - y) else { throw Failed(code: .tooLarge) }
         w.result = .number(tidy(x - y))
       }
       w.unit = asked.unit ?? (unit.isEmpty ? nil : unit)
@@ -91,7 +93,9 @@ extension Rules {
   {
     switch operand {
     case nil, .unknown: throw Failed(code: .noSuchValue)
-    case .number(let n): return Side(JSONValue(n))
+    case .number(let n):
+      guard Amount.holds(n) else { throw Failed(code: .tooLarge) }
+      return Side(JSONValue(n))
     case .part(let part): return try side(view, part, state)
     case .text(let name):
       if let block = view.block(name) { return try side(block, state) }
@@ -101,8 +105,10 @@ extension Rules {
         }
         let value = cell.row[cell.field]
         if isEmpty(value) { return Side(missing: 1) }
+        if Amount.isTooLarge(value) { throw Failed(code: .tooLarge) }
         return Side(value, unit: unit(of: cell.field, in: cell.block))
       }
+      if Amount.isTooLarge(.string(name)) { throw Failed(code: .tooLarge) }
       guard Amount(.string(name)) != nil || Moment.day(.string(name)) != nil else {
         throw Failed(code: .noSuchValue)
       }

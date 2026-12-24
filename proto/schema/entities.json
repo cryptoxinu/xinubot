@@ -60,6 +60,15 @@
           "type": "string",
           "maxLength": 400
         },
+        "row": {
+          "description": "The row whose action was tapped, by its id.",
+          "$ref": "views.json#/$defs/RowId"
+        },
+        "rowTitle": {
+          "description": "What that row is called in the stored view.",
+          "type": "string",
+          "maxLength": 200
+        },
         "about": {
           "description": "The title and the lead of the view in words, as they stood.",
           "type": "string",

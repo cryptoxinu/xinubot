@@ -56,6 +56,30 @@ const AMOUNTS = [
     '1.450',
   ],
   ...['1.459 EUR/l', '0.450 kg', '0,450 kg', '3.125%', '612,50 €', '12.345.6', '−1.450 EUR'],
+  // What the patterns allow at their edges, for a reader that has none.
+  ...[
+    '1,284 300',
+    '1 234.567',
+    '0.450',
+    '012',
+    '1,2345',
+    '1.2.3',
+    '1,234.',
+    '€ 12',
+    '€ - 12 EUR',
+    '12  EUR',
+    '12 EUR 3',
+  ],
+  ...[
+    '12;',
+    '12 %',
+    '3.5\u00a0km',
+    '1\u202f200,5',
+    '1234.567 km',
+    '12 aaaaaaaaaaaaaaaaaaaa',
+    '12 aaaaaaaaaaaaaaaaaaaaa',
+  ],
+  ...['1000000000000000', '1000000000000001 EUR', '9.000.000.000.000.000 EUR', '٣', '1e19', ' 7 km '],
 ];
 const MOMENTS = [
   ...[
@@ -163,6 +187,25 @@ const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
   { name: 'two values', view: TWO, today: '2027-03-11' },
   { name: 'two values on another day', view: TWO, state: { extra: 400, when: '' }, today: '2027-03-24' },
   { name: 'two values without a clock', view: derive(TWO, {}, '2027-03-11').view, state: { extra: 0 } },
+  {
+    name: 'numbers too large to count with',
+    view: viewOf([
+      ...every('n'),
+      stat('sum', {}, 'm'),
+      { type: 'stat', id: 'by', value: { rule: 'per', a: 9e14, b: 0.001 } },
+      { type: 'stat', id: 'side', value: { rule: 'left', a: '9.000.000.000.000.000 EUR', b: 1 } },
+      { type: 'stat', id: 'fits', value: { rule: 'left', a: 1e15, b: 1 } },
+      rows({ cells: { n: '9.000.000.000.000.000 EUR', m: 6e14 } }, { cells: { n: 4, m: 6e14 } }),
+      {
+        ...{
+          type: 'table',
+          id: 'wide',
+          columns: [{ key: 'both', title: 'Both', kind: 'sum', of: ['x', 'y'] }],
+        },
+        rows: [{ cells: { x: 6e14, y: 6e14 } }, { cells: { x: 1, y: 2 } }],
+      },
+    ]),
+  },
   { name: 'no dates', view: viewOf([...undated('n'), months('December', 'November', 'October')]) },
   { name: 'months', view: viewOf([...undated('n'), months('2026-12', '2026-11', '2026-10')]) },
   {

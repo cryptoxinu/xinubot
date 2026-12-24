@@ -547,13 +547,15 @@ public struct ViewActRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var rev: Int
   public var action: ViewActionId
+  public var row: RowId?
   public var values: JSONValue?
   public var digest: Sha256?
 
-  public init(clientOpId: ClientOpId, rev: Int, action: ViewActionId, values: JSONValue? = nil, digest: Sha256? = nil) {
+  public init(clientOpId: ClientOpId, rev: Int, action: ViewActionId, row: RowId? = nil, values: JSONValue? = nil, digest: Sha256? = nil) {
     self.clientOpId = clientOpId
     self.rev = rev
     self.action = action
+    self.row = row
     self.values = values
     self.digest = digest
   }

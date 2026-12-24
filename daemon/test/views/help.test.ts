@@ -5,7 +5,7 @@ import type { Json } from '@xinu/proto';
 import { textTokens } from '../../src/prompt/estimate.ts';
 import { checkView } from '../../src/views/check.ts';
 import { DRAWN } from '../../src/views/compose.ts';
-import { KINDS, OFFERED } from '../../src/views/form.ts';
+import { KINDS, OFFERED, nodeOf } from '../../src/views/form.ts';
 import { EXAMPLES, guideText, help, nearestTwo, offered, schemaText } from '../../src/views/help.ts';
 import { SNIPPETS } from '../../src/views/snippets.ts';
 import { context, pathOf, viewOf } from './support.ts';
@@ -15,6 +15,22 @@ const all = new Set(OFFERED);
 const today = { drawn: DRAWN };
 
 describe('view.help: the guide', () => {
+  it('has a whole view as its example, which is drawn as it stands', () => {
+    const [, example = ''] = /\n\n(\{"title"[\s\S]*?\}\])\}\n\n/.exec(guide) ?? [];
+    const found = checkView(JSON.parse(`${example}}`) as Json, context());
+    assert.deepEqual([found.faults, found.mended], [[], []]);
+    assert.deepEqual(
+      found.view?.blocks.map((b) => b.type),
+      ['table', 'timeline', 'chart'],
+    );
+  });
+
+  it('names every rule that there is', () => {
+    const rules = nodeOf('Rule').enum ?? [];
+    assert.ok(rules.length > 14);
+    for (const r of rules) assert.match(guide, new RegExp(`\\b${r}\\b`), r);
+  });
+
   it('has at most 700 tokens and one line for each block, control and layout', () => {
     assert.ok(textTokens(guide) <= 700, `${textTokens(guide)} tokens`);
     const named = [...guide.matchAll(/^- (\w+):/gm)].map(([, k]) => k);

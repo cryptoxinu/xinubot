@@ -6,7 +6,9 @@ import {
   clockOf,
   dayIn,
   dayText,
+  holds,
   instant,
+  isTooLarge,
   isUnclear,
   momentOf,
   sayAmount,
@@ -37,6 +39,7 @@ export type DeriveFault =
   | 'no_such_value'
   | 'no_numbers'
   | 'unclear_number'
+  | 'too_large'
   | 'mixed_units'
   | 'mixed_zones'
   | 'no_dates'
@@ -98,6 +101,7 @@ function amounts(
   unit: string,
 ): { list: number[]; unit: string; missing: number } | { fault: DeriveFault } {
   if (given.some((g) => isUnclear(g.v))) return { fault: 'unclear_number' };
+  if (given.some((g) => isTooLarge(g.v))) return { fault: 'too_large' };
   const read = given.map((g) => amountOf(g.v));
   const found = read.filter((a) => a !== null);
   if (found.length === 0 && given.some((g) => !isEmpty(g.v))) return { fault: 'no_numbers' };
@@ -320,7 +324,8 @@ function fillTable(t: TableBlock, blocks: readonly Block[], state: State): Table
     if (values === null) continue;
     rows = rows.map((r, i) => {
       const others = omit(r.cells, column.key);
-      const v = values[i] ?? null;
+      const worth = values[i] ?? null;
+      const v = worth === null || !holds(worth) ? null : worth;
       return { ...r, cells: v === null ? others : { ...others, [column.key]: v } };
     });
   }
@@ -394,8 +399,9 @@ function fillValue(view: View, v: Value | undefined, at: string, held: Held): Va
     return asked;
   }
   const got = workOut(v, rows, state, block);
-  if (failed(got)) {
-    found(`${at}.of`, got.fault);
+  const fault = failed(got) ? got.fault : isTooLarge(got.result) ? 'too_large' : undefined;
+  if (fault !== undefined) {
+    found(`${at}.of`, fault);
     return asked;
   }
   return { ...asked, ...got, ...(v.unit === undefined ? {} : { unit: v.unit }) };

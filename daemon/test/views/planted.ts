@@ -110,6 +110,32 @@ export function planted(): Planted[] {
       says('88%'),
     );
   }
+  // The same without a total under the table, and as a German writes an amount.
+  for (const seed of seedsOf(1, 6)) {
+    const made = madeView(seed);
+    const v = change(made, 'shops', { total: undefined });
+    const german = (n: number): string => `${n.toFixed(2).replace('.', ',')} €`;
+    const written = change(v, 'shops', {
+      columns: (block(v, 'shops')['columns'] as Record<string, unknown>[])
+        .filter((c) => c['key'] !== 'part')
+        .map((c) => (c['key'] === 'cost' ? { key: 'cost', title: 'Kosten' } : c)),
+      rows: rowsOf(v, 'shops').map((r) => {
+        const cells = r['cells'] as { shop: string; cost: number };
+        return { ...r, cells: { ...cells, cost: german(cells.cost) } };
+      }),
+    });
+    add('a sum with no total', change(v, 'note', { text: 'In all 912.40 EUR this month.' }), says('912.40'));
+    add(
+      'a sum in German',
+      change(written, 'note', { text: 'Insgesamt 1.912,40 € im März.' }),
+      says('1.912,40'),
+    );
+    add(
+      'a sum in German in a stat',
+      change(written, 'spent', { label: 'Summe', value: '1.912,40 €', unit: undefined }),
+      says('1.912,40'),
+    );
+  }
   for (const seed of seedsOf(2, 6)) {
     const v = madeView(seed);
     const nights = Number(/^\d+/.exec(String(block(v, 'note')['strong']))?.[0]);
@@ -212,6 +238,16 @@ export function planted(): Planted[] {
       'a chart with a value too few',
       change(v, 'nights', { series: [{ ...s, values: s?.values.slice(1) }] }),
       (view) => view.blocks.some((b) => b.type === 'chart'),
+    );
+    const falls = { type: 'chart', id: 'weight', kind: 'line', x: ['Jan', 'Feb'] };
+    add(
+      'a change with the wrong sign',
+      plus(
+        v,
+        { ...falls, series: [{ name: 'Weight', unit: 'kg', values: [100, 90] }] },
+        { type: 'stat', id: 'grew', label: 'Weight', value: 90, unit: 'kg', change: '+12%' },
+      ),
+      says('+12%'),
     );
     add(
       'a fault that a bot tells',

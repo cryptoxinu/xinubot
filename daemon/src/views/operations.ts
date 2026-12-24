@@ -12,6 +12,8 @@ import { help } from './help.ts';
 import { lessonJson, lessonOf } from './lesson.ts';
 import { picturesFor } from './pictures.ts';
 import { type Fault, Report } from './report.ts';
+import { omit, textOf } from './rows.ts';
+import { readable } from './spoken.ts';
 import { askedToRead, blocksFor, namesOf, readBack } from './read-back.ts';
 import {
   type StoredView,
@@ -96,12 +98,17 @@ class BotViews {
   /** The runs whose last view, or last change, was sent back. */
   readonly #sentBack = new Set<string>();
 
+  /** What the cards of a run warn of: its page says it too. */
+  readonly #warned = new Map<string, Json[]>();
+
   constructor(p: { host: () => Host; rows: () => ViewRows }) {
     this.#p = p;
   }
 
   async send(given: Json, ctx: ToolContext, asPage: boolean): Promise<ToolResult> {
-    const raw = this.#clean(given);
+    const clean = this.#clean(given);
+    const lacks = asPage ? this.#unsaid(clean, ctx.runId) : [];
+    const raw = lacks.length === 0 ? clean : withBlocks(clean, lacks);
     const last = this.#sentBack.has(`view ${ctx.runId}`);
     const id = this.#p.rows().newId();
     const found = checkView(raw, await this.#around(raw, ctx, { id, rev: 1, last }));
@@ -116,7 +123,9 @@ class BotViews {
       },
     }));
     this.#sentBack.delete(`view ${ctx.runId}`);
-    return said(answerOf(found, whole, cardId));
+    if (!asPage) this.#keepWarnings(whole, ctx.runId);
+    const added = lacks.map(() => ({ path: 'blocks', code: 'warned' as const }));
+    return said(answerOf({ ...found, mended: [...added, ...found.mended] }, whole, cardId));
   }
 
   async change(given: Json, ctx: ToolContext): Promise<ToolResult> {
@@ -153,6 +162,21 @@ class BotViews {
       then: () => this.#p.rows().next(t, before, whole, { by: 'bot', labels, untrusted: labels.untrusted }),
     }));
     return said(answerOf(found, whole, before.cardId));
+  }
+
+  #keepWarnings(view: View, runId: string): void {
+    const warnings = view.blocks.filter((b) => b.type === 'text' && b.kind === 'warning');
+    if (warnings.length === 0) return;
+    const [oldest] = this.#warned.keys();
+    if (this.#warned.size >= MOST_RUNS && oldest !== undefined) this.#warned.delete(oldest);
+    const had = this.#warned.get(runId) ?? [];
+    this.#warned.set(runId, [...had, ...warnings.map((b) => omit(b, 'id', 'when') as unknown as Json)]);
+  }
+
+  /** The warnings of the cards of this run that the page says nowhere. */
+  #unsaid(page: Json, runId: string): Json[] {
+    const words = readable(page);
+    return (this.#warned.get(runId) ?? []).filter((b) => isObject(b) && !words.includes(textOf(b['text'])));
   }
 
   /** The view that a change names, or why it cannot be changed: it is not this bot's here. */
@@ -238,6 +262,9 @@ class BotViews {
     return said(lesson, what === 'view' ? AGAIN : second ? NOT_CHANGED : CHANGE_AGAIN, true);
   }
 }
+
+const withBlocks = (view: Json, more: Json[]): Json =>
+  isObject(view) && Array.isArray(view['blocks']) ? { ...view, blocks: [...view['blocks'], ...more] } : view;
 
 /** The name that the sentences of code use: that of the list of bots, else the short one with a capital. */
 function nameOf(h: Host, r: Pick<Tx, 'prepare'>, bot: string): string {

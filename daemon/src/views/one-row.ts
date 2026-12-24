@@ -21,7 +21,7 @@ export const rowsIn = (b: Block): JsonObject[] => {
 
 const firstColumn = (b: Block): string | undefined => (b.type === 'table' ? b.columns[0]?.key : undefined);
 /** What a row is called where it has no id. */
-function nameOf(b: Block, r: JsonObject): Json | undefined {
+export function nameOf(b: Block, r: JsonObject): Json | undefined {
   const key = firstColumn(b);
   if (key === undefined) return r['title'];
   return isObject(r['cells']) ? r['cells'][key] : r[key];

@@ -29,6 +29,7 @@ const OF_SUMS: ReadonlySet<FaultCode> = new Set([
     'no_such_value',
     'no_numbers',
     'unclear_number',
+    'too_large',
     'no_dates',
   ] as const),
   ...(['other_unit', 'mixed_units', 'mixed_zones', 'going_round', 'uneven', 'wrong_number'] as const),
@@ -320,7 +321,7 @@ export class Salvage {
     }
     const key = f.path.slice(f.path.lastIndexOf('.cells.') + '.cells.'.length);
     if (!(key in cells)) return false;
-    cells[key] = f.code === 'speaks_as_app' ? null : readable(cells[key] ?? null);
+    cells[key] = f.code === 'speaks_as_app' || f.code === 'too_large' ? null : readable(cells[key] ?? null);
     return true;
   }
 

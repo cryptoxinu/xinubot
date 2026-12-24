@@ -9,6 +9,7 @@ public struct DeriveFault: Equatable, Sendable {
     case noSuchValue = "no_such_value"
     case noNumbers = "no_numbers"
     case unclearNumber = "unclear_number"
+    case tooLarge = "too_large"
     case mixedUnits = "mixed_units"
     case mixedZones = "mixed_zones"
     case noDates = "no_dates"
@@ -110,6 +111,7 @@ extension Rules {
 
   private static func amounts(_ given: [Given], _ unit: String) throws(Failed) -> Amounts {
     if given.contains(where: { Amount.isUnclear($0.v) }) { throw Failed(code: .unclearNumber) }
+    if given.contains(where: { Amount.isTooLarge($0.v) }) { throw Failed(code: .tooLarge) }
     let found = given.compactMap { Amount($0.v) }
     if found.isEmpty, given.contains(where: { !isEmpty($0.v) }) { throw Failed(code: .noNumbers) }
     let units = found.map { $0.unit.isEmpty ? unit : $0.unit }.filter { !$0.isEmpty }
@@ -340,7 +342,9 @@ extension Rules {
     for column in table.columns {
       guard let values = computed(column, table.rows.map(\.cells), blocks, state) else { continue }
       for i in table.rows.indices {
-        table.rows[i].cells[column.key] = values[i].map { JSONValue($0) }
+        table.rows[i].cells[column.key] = values[i].flatMap {
+          Amount.holds($0) ? JSONValue($0) : nil
+        }
       }
     }
     return table
@@ -412,8 +416,9 @@ extension Rules {
       faults.append(DeriveFault(path: "\(path).of", code: .noSuchRows))
       return .worked(w)
     }
-    do {
+    do throws(Failed) {
       let got = try workOut(w, rows, state, block)
+      if Amount.isTooLarge(got.result.map { JSONValue($0) }) { throw Failed(code: .tooLarge) }
       (w.result, w.total, w.missing) = (got.result, got.total, got.missing == 0 ? nil : got.missing)
       w.unit = asked ?? (got.unit.isEmpty ? nil : got.unit)
     } catch {

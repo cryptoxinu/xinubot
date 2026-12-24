@@ -31,9 +31,9 @@ const cells = (...n: (number | string | null)[]): object[] =>
 const daily = (...n: number[]): object[] => n.map((v, i) => ({ at: `2027-03-0${i + 1}`, cells: { n: v } }));
 
 test('view.derive: the drawn views come out as they are stored', () => {
-  assert.equal(fixtures.length, 16);
-  for (const { file, view } of fixtures) {
-    const again = derive(bareView(view));
+  assert.equal(fixtures.length, 17);
+  for (const { file, now, view } of fixtures) {
+    const again = derive(bareView(view), {}, now.slice(0, 10));
     assert.deepEqual(again.faults, [], file);
     assert.deepEqual(again.view, view, file);
   }

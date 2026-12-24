@@ -18,7 +18,8 @@ import type { Tx } from '../store/index.ts';
 import { isObject } from './form.ts';
 import { shown } from './compose.ts';
 import { fallbackOf } from './fallback.ts';
-import { type State } from './rows.ts';
+import { nameOf, rowsIn } from './one-row.ts';
+import { type State, textOf } from './rows.ts';
 import { controlsOf, stateFrom, withoutCardParts } from './state.ts';
 import {
   type StoredView,
@@ -75,6 +76,7 @@ export function mountViews(p: { host: () => Host; rows: () => ViewRows }): void 
       if (body.rev !== view.rev)
         throw new XinuError('conflict', 'the view has changed since', { rev: view.rev });
       const ask = askOf(now, body);
+      const row = rowOf(now, body);
       const state = stateIn(t, now, body);
       const { clock } = h();
       const held = heldBack(t, view, clock.now());
@@ -88,6 +90,7 @@ export function mountViews(p: { host: () => Host; rows: () => ViewRows }): void 
           ...{ type: 'view_action', view: view.id, rev: view.rev, action: ask.id, label: ask.label },
           ...{
             ask: ask.does.ask ?? '',
+            ...row,
             about: aboutOf(now),
             values: controlsOf(now, kept),
             device: c.deviceId,
@@ -114,7 +117,7 @@ const aboutOf = (view: View): string => shortened(fallbackOf(view), 600);
 function keptState(r: Reader, view: View): JsonObject | null {
   const state = readState(r, view.id);
   if (state === null) return null;
-  return Object.fromEntries(Object.entries(state).filter(([k, v]) => 'state' in stateFrom(view, { [k]: v })));
+  return stateFrom(view, state);
 }
 
 /** The action as the stored view has it: nothing of it is taken from the tap. */
@@ -123,20 +126,29 @@ function askOf(view: View, { action: id }: ViewActRequest): Action {
   if (action === undefined) throw new XinuError('not_found', 'the view has no such action');
   const { does } = action;
   if (does.ask !== undefined) return action;
-  // No system declares a step yet (L41), so no digest is in force.
-  if (does.step !== undefined) throw new XinuError('conflict', 'this step is not in force');
+  // A view of a bot has none until systems declare them (L41).
+  if (does.step !== undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
   throw new XinuError('invalid_argument', 'this action does not go this way');
 }
 
 function stateIn(r: Reader, view: View, { values }: ViewActRequest): State {
   if (values === undefined) return keptState(r, view) ?? {};
-  const read = isObject(values) ? stateFrom(view, values) : { wrong: 'values' };
-  if ('wrong' in read)
-    throw new XinuError(
-      'invalid_argument',
-      `the view has no place for this value: ${read.wrong.slice(0, 60)}`,
-    );
-  return read.state;
+  if (!isObject(values))
+    throw new XinuError('invalid_argument', '`values` names each control with its value');
+  return stateFrom(view, values);
+}
+
+/** The row that was tapped, as the stored view has it: its id and what it is called. */
+function rowOf(
+  view: View,
+  { row: id, action }: ViewActRequest,
+): { row: string; rowTitle: string } | undefined {
+  if (id === undefined) return undefined;
+  for (const b of view.blocks) {
+    const row = rowsIn(b).find((r) => r['id'] === id && r['action'] === action);
+    if (row !== undefined) return { row: id, rowTitle: textOf(nameOf(b, row)).slice(0, 200) };
+  }
+  throw new XinuError('not_found', 'the view has no such row with this action');
 }
 
 /** One that waits for an approval is at work: what it was asked for is not done yet, and must not be asked for twice. */

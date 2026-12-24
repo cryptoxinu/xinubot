@@ -209,6 +209,22 @@ struct VectorTests {
     }
   }
 
+  @Test("a large table of amounts written as text is worked out while a finger moves")
+  func largeTable() throws {
+    let cells = (0..<10).map { "\"c\($0)\":\"1,2\($0)4.50 EUR\"" }.joined(separator: ",")
+    let columns = (0..<10).map { "{\"key\":\"c\($0)\",\"title\":\"C\"}" }.joined(separator: ",")
+    let rows = repeatElement("{\"cells\":{\(cells)}}", count: 200).joined(separator: ",")
+    let sums = (0..<20).map {
+      "{\"type\":\"stat\",\"id\":\"s\($0)\",\"value\":{\"rule\":\"sum\",\"of\":{\"block\":\"t\",\"field\":\"c\($0 % 10)\"}}}"
+    }.joined(separator: ",")
+    let text =
+      "{\"v\":1,\"id\":\"vw_01JZ0000000000000000000001\",\"rev\":1,\"title\":\"T\",\"blocks\":[{\"type\":\"table\",\"id\":\"t\",\"columns\":[\(columns)],\"rows\":[\(rows)]},\(sums)]}"
+    let view = try JSONDecoder().decode(KitView.self, from: Data(text.utf8))
+    let took = ContinuousClock().measure { _ = Rules.derive(view) }
+    // It took two seconds of an optimised build when each cell was matched against patterns.
+    #expect(took < .seconds(1), "\(took)")
+  }
+
   @Test("sorting, shuffling, words, tints and spans are those of the host")
   func orders() throws {
     for c in vectors.sorts { #expect(Rules.sorted(c.rows, by: c.by) == c.is, "\(c.by)") }

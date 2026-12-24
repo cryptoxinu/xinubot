@@ -28,6 +28,10 @@ export const canonical = (unit: string): string => SAME_UNIT[unit] ?? unit;
 /** 12 digits, so that 0.1 + 0.2 is 0.3 in both languages. */
 export const tidy = (n: number): number => Number(n.toPrecision(12));
 
+/** Beyond this a number has lost its units, and an app cannot count with it. */
+export const MOST = 1e15;
+export const holds = (n: number): boolean => Math.abs(n) <= MOST;
+
 /** "1.450" is one thousand and some to one reader and one and a half to another. */
 const EITHER_WAY = /^[1-9]\d{0,2}\.\d{3}$/;
 
@@ -43,11 +47,11 @@ export function digits(text: string, unit = ''): number | null {
 
 /** A number, or a text that is one number with its unit: "1,284.30 EUR", "−6.2%", "€12". */
 export function amountOf(v: Json | undefined): Amount | null {
-  if (typeof v === 'number') return Number.isFinite(v) ? { n: v, unit: '' } : null;
+  if (typeof v === 'number') return holds(v) ? { n: v, unit: '' } : null;
   const parts = partsOf(v);
   if (parts === null) return null;
   const n = digits(parts.number, parts.unit);
-  return n === null ? null : { n: parts.minus ? -n : n, unit: parts.unit };
+  return n === null || !holds(n) ? null : { n: parts.minus ? -n : n, unit: parts.unit };
 }
 
 function partsOf(v: Json | undefined): { number: string; unit: string; minus: boolean } | null {
@@ -55,6 +59,13 @@ function partsOf(v: Json | undefined): { number: string; unit: string; minus: bo
   const [, sign = '', minus = '', number = '', after = ''] = AMOUNT.exec(v.trim()) ?? [];
   if (number === '') return null;
   return { number, unit: sign === '' ? after.trim() : sign, minus: minus !== '' && minus !== '+' };
+}
+
+/** Whether it is a number, or a text of one, that no view may hold. */
+export function isTooLarge(v: Json | undefined): boolean {
+  if (typeof v === 'number') return !holds(v);
+  const parts = partsOf(v);
+  return parts !== null && !holds(digits(parts.number, parts.unit) ?? 0);
 }
 
 /** Whether a text is a number that can be read in two ways. */

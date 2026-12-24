@@ -15,58 +15,30 @@ public struct Amount: Equatable, Sendable {
     self.unit = unit
   }
 
+  /// Beyond this a number has lost its units, and nothing can count with it.
+  public static let most = 1e15
+  static func holds(_ n: Double) -> Bool { abs(n) <= most }
+
   public init?(_ value: JSONValue?) {
     if let n = value?.double {
+      guard Amount.holds(n) else { return nil }
       self.init(n: n)
       return
     }
-    guard let parts = Amount.parts(value), let n = Amount.digits(parts.number, unit: parts.unit)
+    guard let parts = AmountText(value?.text), let n = parts.digits, Amount.holds(n)
     else { return nil }
     self.init(n: parts.minus ? -n : n, unit: parts.unit)
   }
 
   /// Whether a text is a number that can be read in two ways.
   static func isUnclear(_ value: JSONValue?) -> Bool {
-    parts(value).map { digits($0.number, unit: $0.unit) == nil } ?? false
+    AmountText(value?.text).map { $0.digits == nil } ?? false
   }
 
-  private static func parts(_ value: JSONValue?) -> (number: String, unit: String, minus: Bool)? {
-    guard let text = value?.text?.trimmingCharacters(in: .whitespacesAndNewlines)
-    else { return nil }
-    let numbers = [
-      /[1-9][0-9]{0,2}(?:[,\u{a0}\u{202f} ][0-9]{3})+(?:\.[0-9]+)?/,
-      /[1-9][0-9]{0,2}(?:\.[0-9]{3})+(?:,[0-9]+)?/,
-      /[0-9]+(?:[.,][0-9]+)?/,
-    ]
-    let end = /\s?([^0-9\s,.;:][^0-9]{0,19})?/.matchingSemantics(.unicodeScalar)
-    guard let start = text.prefixMatch(of: /([€$£¥]?)\s?([+\-−–]?)\s?/) else { return nil }
-    let rest = text[start.range.upperBound...]
-    for number in numbers {
-      guard let found = rest.prefixMatch(of: number.matchingSemantics(.unicodeScalar)),
-        let after = rest[found.range.upperBound...].wholeMatch(of: end)
-      else { continue }
-      let unit = after.1.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
-      return (
-        number: String(found.0), unit: start.1.isEmpty ? unit : String(start.1),
-        minus: !start.2.isEmpty && start.2 != "+"
-      )
-    }
-    return nil
-  }
-
-  /// The number of a text, or nil where only the writer knows it: "1.450 km". Money has no third decimal.
-  private static func digits(_ text: String, unit: String) -> Double? {
-    let plain = text.filter { !"\u{a0}\u{202f} ".contains($0) }
-    if plain.wholeMatch(of: /[1-9][0-9]{0,2}\.[0-9]{3}/) != nil, !isMoney(unit) {
-      return unit == "%" ? Double(plain) : nil
-    }
-    if plain.wholeMatch(of: /[1-9][0-9]{0,2}(\.[0-9]{3})+(,[0-9]+)?/) != nil {
-      return Double(plain.replacing(".", with: "").replacing(",", with: "."))
-    }
-    if plain.wholeMatch(of: /[1-9][0-9]{0,2}(,[0-9]{3})+(\.[0-9]+)?/) != nil {
-      return Double(plain.replacing(",", with: ""))
-    }
-    return Double(plain.replacing(",", with: "."))
+  /// Whether it is a number, or a text of one, that no view may hold.
+  static func isTooLarge(_ value: JSONValue?) -> Bool {
+    if let n = value?.double { return !holds(n) }
+    return AmountText(value?.text)?.digits.map { !holds($0) } ?? false
   }
 
   private static let currencies: Set<String> = [
@@ -85,6 +57,119 @@ public struct Amount: Equatable, Sendable {
   }
 }
 
+/// The parts of a text that is one number with its unit. It is read by hand: a table has a thousand such cells, and each
+/// move of a control reads them all again.
+private struct AmountText {
+  var number: [UInt8] = []
+  var unit = ""
+  var minus = false
+
+  init?(_ text: String?) {
+    // Longer than any number with its unit; most cells of words end at the first letter.
+    guard let text, let first = text.unicodeScalars.first(where: { !AmountText.isSpace($0) }),
+      AmountText.isDigit(first) || "€$£¥+-−–".unicodeScalars.contains(first)
+    else { return nil }
+    var all = Array(text.unicodeScalars)
+    while let last = all.last, AmountText.isSpace(last) { all.removeLast() }
+    var at = all.firstIndex(of: first) ?? 0
+    var sign = ""
+    if "€$£¥".unicodeScalars.contains(all[at]) {
+      sign = String(all[at])
+      at += 1
+    }
+    if at < all.count, AmountText.isSpace(all[at]) { at += 1 }
+    if at < all.count, "+-−–".unicodeScalars.contains(all[at]) {
+      minus = all[at] != "+"
+      at += 1
+    }
+    if at < all.count, AmountText.isSpace(all[at]) { at += 1 }
+    let rest = all[at...]
+    for end in [
+      AmountText.grouped(rest, by: ",\u{a0}\u{202f} ", decimal: "."),
+      AmountText.grouped(rest, by: ".", decimal: ","), AmountText.plain(rest),
+    ] {
+      guard let end, let after = AmountText.unit(rest[end...]) else { continue }
+      number = rest[..<end].filter { !AmountText.isSpace($0) }.map { UInt8($0.value) }
+      unit = sign.isEmpty ? after : sign
+      return
+    }
+    return nil
+  }
+
+  private static func isDigit(_ c: Unicode.Scalar) -> Bool { ("0"..."9").contains(c) }
+  private static func isSpace(_ c: Unicode.Scalar) -> Bool { c.properties.isWhitespace }
+
+  /// The end of "1,284.30": at most three digits, then groups of three. No group of thousands begins with a zero.
+  private static func grouped(
+    _ text: ArraySlice<Unicode.Scalar>, by marks: String, decimal: Unicode.Scalar
+  ) -> Int? {
+    guard let first = text.first, first != "0" else { return nil }
+    var at = digits(text, from: text.startIndex)
+    guard (1...3).contains(at - text.startIndex) else { return nil }
+    let start = at
+    while at + 3 < text.endIndex, marks.unicodeScalars.contains(text[at]),
+      text[at + 1...at + 3].allSatisfy(isDigit)
+    { at += 4 }
+    if at == start { return nil }
+    return decimals(text, at, decimal)
+  }
+
+  private static func plain(_ text: ArraySlice<Unicode.Scalar>) -> Int? {
+    let at = digits(text, from: text.startIndex)
+    if at == text.startIndex { return nil }
+    let end = decimals(text, at, ".")
+    return end == at ? decimals(text, at, ",") : end
+  }
+
+  private static func decimals(
+    _ text: ArraySlice<Unicode.Scalar>, _ at: Int, _ mark: Unicode.Scalar
+  ) -> Int {
+    guard at < text.endIndex, text[at] == mark else { return at }
+    let end = digits(text, from: at + 1)
+    return end == at + 1 ? at : end
+  }
+
+  private static func digits(_ text: ArraySlice<Unicode.Scalar>, from: Int) -> Int {
+    text[from...].firstIndex { !isDigit($0) } ?? text.endIndex
+  }
+
+  /// What stands behind the number: nothing, or up to 20 letters and signs with no digit among them.
+  private static func unit(_ text: ArraySlice<Unicode.Scalar>) -> String? {
+    var text = text
+    if let first = text.first, isSpace(first) { text = text.dropFirst() }
+    guard let first = text.first else { return "" }
+    guard !isSpace(first), !",.;:".unicodeScalars.contains(first), text.count <= 20,
+      !text.contains(where: isDigit)
+    else { return nil }
+    return String(String.UnicodeScalarView(text))
+  }
+
+  /// The number, or nil where only the writer knows it: "1.450 km". Money has no third decimal.
+  var digits: Double? {
+    let (dot, comma) = (UInt8(ascii: "."), UInt8(ascii: ","))
+    let dots = number.count { $0 == dot }
+    let commas = number.count { $0 == comma }
+    let thousands = { (mark: UInt8, other: UInt8) in
+      guard let first = number.first, first != UInt8(ascii: "0"),
+        let whole = number.split(separator: other, omittingEmptySubsequences: false).first
+      else { return false }
+      let groups = whole.split(separator: mark, omittingEmptySubsequences: false)
+      return groups.count > 1 && (1...3).contains(groups[0].count)
+        && groups.dropFirst().allSatisfy { $0.count == 3 }
+    }
+    if dots == 1, commas == 0, thousands(dot, comma), !Amount.isMoney(unit) {
+      return unit == "%" ? value(number) : nil
+    }
+    if dots > 0, commas < 2, thousands(dot, comma) {
+      return value(number.filter { $0 != dot }.map { $0 == comma ? dot : $0 })
+    }
+    if commas > 0, dots < 2, thousands(comma, dot) { return value(number.filter { $0 != comma }) }
+    return value(number.map { $0 == comma ? dot : $0 })
+  }
+
+  private func value(_ text: [UInt8]) -> Double? { Double(String(decoding: text, as: UTF8.self)) }
+}
+
 /// "2027-03-11", "15:30", "2027-03-11T15:30" and the same with "Z" or "+01:00".
 public struct Moment: Equatable, Sendable {
   /// Days since 1970, or nil for a time with no date.
@@ -99,8 +184,10 @@ public struct Moment: Equatable, Sendable {
   public init?(_ text: String?) {
     let form =
       /(?:([0-9]{4})-([0-9]{2})-([0-9]{2}))?(?:[T ]?([0-9]{1,2}):([0-9]{2})(?::[0-9]{2}(?:\.[0-9]+)?)?\s?(Z|[+\-][0-9]{2}:?[0-9]{2})?)?/
-    guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
-      let found = text.wholeMatch(of: form)
+    // Most cells are no time, which their first letter and their length say.
+    guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+      let first = text.utf8.first, (48...57).contains(first) || first == UInt8(ascii: "T"),
+      text.utf8.count <= 48, let found = text.wholeMatch(of: form)
     else { return nil }
     if let year = found.1.flatMap({ Int($0) }), let month = found.2.flatMap({ Int($0) }),
       let date = found.3.flatMap({ Int($0) })
@@ -161,6 +248,11 @@ extension Rules {
 
   static func half(_ n: Double) -> Double { (n + 0.5).rounded(.down) }
 
+  /// A number as a whole one, whatever it is: a view that is kept may be older than its rules.
+  static func whole(_ n: Double) -> Int {
+    n.isNaN ? 0 : Int(min(Amount.most, max(-Amount.most, n)))
+  }
+
   /// 1284.3 is "1,284.30" where it is money, "1,284.3" elsewhere.
   public static func sayNumber(_ n: Double, unit: String = "", decimals: Int? = nil) -> String {
     let size = abs(n)
@@ -196,7 +288,7 @@ extension Rules {
 
   /// Minutes as "45 min", "4 h" or "4 h 15".
   public static func saySpan(_ minutes: Double) -> String {
-    let all = Int(half(minutes))
+    let all = whole(half(minutes))
     let (h, m) = (all / 60, all % 60)
     if h == 0 { return "\(m) min" }
     return m == 0 ? "\(h) h" : "\(h) h \(String(format: "%02d", m))"

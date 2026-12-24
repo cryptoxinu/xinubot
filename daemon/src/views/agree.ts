@@ -196,7 +196,7 @@ const TOTAL_WORDS = new RegExp(
 /** Words that make a total of more, or of less, than the rows beside it. */
 const OF_OTHERS =
   /(?<!\p{L})(?:with|including|incl|inclusive|plus|without|excluding|excl|except|left|remain\p{L}*|over budget|under budget|if|would|could|more than|less than|yesterday|mit|ohne|inklusive|inkl|wenn|übrig|gestern)(?!\p{L})/iu;
-const OF_ALL = String.raw`(?:the |this |that |diese[nrs]? |die |der |das |den )?(?:all|alles?|total|sum|average|moment|trip|reise|month|monat|week|woche|year|jahr|whole|everything|it|them|us|you|far|now|march|january|february|april|may|june|july|august|september|october|november|december|\d{4})`;
+const OF_ALL = String.raw`(?:the |this |that |diese[nrs]? |die |der |das |den )?(?:all|alles?|total|sum|average|moment|trip|reise|month|monat|week|woche|year|jahr|whole|everything|it|them|us|you|far|now|march|january|february|april|may|june|july|august|september|october|november|december|januar|februar|märz|mai|juni|juli|oktober|dezember|\d{4})`;
 /** "300 EUR on food" is of food, "900 EUR for the trip" of all. */
 const OF_ONE = new RegExp(
   String.raw`^\s*(?:(?:for|on|in|at|by|to|from|für|im|bei|von|an) (?!${OF_ALL}(?!\p{L}))|per |each |an? (?!all)|pro |je |days? |\/)`,

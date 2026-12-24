@@ -14,9 +14,9 @@ export interface Sum extends Amount {
 
 type Rows = Extract<Block, { type: 'list' | 'table' }>;
 
-/** Rows to choose from: what they cost together, nobody pays. */
-const toChooseFrom = (b: Rows): boolean =>
-  b.type === 'table' && (b.total ?? []).length > 0
+/** Rows to choose from: what they cost together, nobody pays. Where the view sums them itself, they are none. */
+const toChooseFrom = (b: Rows, summed: ReadonlySet<string>): boolean =>
+  summed.has(b.id) || (b.type === 'table' && (b.total ?? []).length > 0)
     ? false
     : b.rows.some((r) => r.pick === true) ||
       (b.type === 'table' && b.columns.some((c) => c.decides === true));
@@ -49,8 +49,11 @@ const PARTS: readonly ((r: Row) => string)[] = [
 
 /** Every sum that the rows with money make. Columns in two units make none. */
 export function moneySums(view: View): Sum[] {
+  const summed = new Set(
+    [...workedAt(view)].flatMap(({ value }) => (value.rule === 'sum' ? (value.of?.block ?? []) : [])),
+  );
   return view.blocks.flatMap((block): Sum[] => {
-    if ((block.type !== 'list' && block.type !== 'table') || toChooseFrom(block)) return [];
+    if ((block.type !== 'list' && block.type !== 'table') || toChooseFrom(block, summed)) return [];
     // A row that is itself a sum of the others is none of them.
     const own = block.type === 'list' ? block.rows.filter((r) => !isWorked(r.end)) : [];
     const b = block.type === 'list' ? { ...block, rows: own } : block;

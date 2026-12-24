@@ -275,7 +275,7 @@ describe('view.check on labels', () => {
       actions: [
         act('a', { ask: 'A' }),
         act('b', { record: { source: 'jobs', op: 'add' } }),
-        act('c', { step: 'plan' }),
+        act('c', { record: { source: 'jobs', op: 'add', row: 'x' } }),
       ],
     } as unknown as Json;
     const { view: now, mended } = checkView(view, context());
@@ -287,5 +287,44 @@ describe('view.check on labels', () => {
       mended.map((m) => m.code),
       ['one_main', 'one_main'],
     );
+  });
+
+  it('lets no act stand out that is drawn beside several rows', () => {
+    const pay = {
+      id: 'b',
+      label: 'Tick it off',
+      role: 'main',
+      does: { record: { source: 'jobs', op: 'add' } },
+    };
+    const roles = (rows: object[]): unknown[] | undefined =>
+      checkView(
+        {
+          title: 'Trip',
+          sources: [{ id: 'jobs', name: 'reminders' }],
+          blocks: [{ type: 'list', id: 'l', rows }],
+          actions: [pay],
+        },
+        context(),
+      ).view?.actions?.map((a) => a.role);
+    const row = (title: string): object => ({ title, action: 'b' });
+    assert.deepEqual(roles([row('Tickets'), { title: 'Bags' }]), ['main']);
+    assert.deepEqual(roles([row('Tickets'), row('Bags')]), ['soft']);
+  });
+
+  it('takes out a step, which nothing declares yet', () => {
+    const { view, mended, faults } = checkView(
+      {
+        title: 'Trip',
+        blocks: [
+          { type: 'text', id: 't', text: 'Three things.' },
+          { type: 'button', id: 'go', action: 'work' },
+        ],
+        actions: [{ id: 'work', label: 'Work it out', does: { step: 'work' } }],
+      },
+      context(),
+    );
+    assert.deepEqual(faults, []);
+    assert.deepEqual([view?.blocks.map((b) => b.id), view?.actions], [['t'], undefined]);
+    assert.ok(mended.some((m) => m.path === 'actions.work' && m.code === 'not_yet'));
   });
 });

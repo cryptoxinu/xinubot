@@ -1,6 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import views from '@xinu/proto/views.json' with { type: 'json' };
 import { FIELD_ALIASES, KIND_ALIASES, LOOK, plainName } from './aliases.ts';
+import { holds } from './numbers.ts';
 import type { Report } from './report.ts';
 import { cleaned, shortened } from './words.ts';
 
@@ -160,12 +161,14 @@ const wrong = (n: Node, value: Json, path: string, report: Report): undefined =>
     `it is ${kindOf(value)} and must be ${KIND_WORDS[n.type ?? ''] ?? n.type ?? ''}`,
   );
 
+const TOO_LARGE = 'a number may have a size of up to 1,000,000,000,000,000';
 function readNumber(n: Node, value: Json, path: string, report: Report): number | undefined {
   let read = value;
   if (typeof value === 'string' && /^[+-]?\d+(\.\d+)?$/.test(value.trim()))
     read = report.mended(path, 'read_as', Number(value));
   if (typeof read !== 'number' || (n.type === 'integer' && !Number.isSafeInteger(read)))
     return wrong(n, value, path, report);
+  if (!holds(read)) return report.fault(path, 'too_large', TOO_LARGE);
   const { minimum = -Infinity, maximum = Infinity } = n;
   if (read >= minimum && read <= maximum) return read;
   const limit = read < minimum ? `at least ${minimum}` : `at most ${maximum}`;
@@ -231,6 +234,7 @@ function readEither(members: Node[], value: Json, path: string, report: Report):
 function readFree(value: Json, path: string, report: Report): JsonObject | undefined {
   if (!isObject(value)) return wrong({ type: 'object' }, value, path, report);
   const read = Object.entries(value).map(([k, v]): [string, Json | undefined] => {
+    if (typeof v === 'number' && !holds(v)) return [k, report.fault(at(path, k), 'too_large', TOO_LARGE)];
     if (v === null || typeof v === 'number' || typeof v === 'boolean') return [k, v];
     if (typeof v === 'string')
       return [k, readText({ type: 'string', maxLength: 2000 }, v, at(path, k), report)];

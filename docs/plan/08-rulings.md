@@ -4398,6 +4398,13 @@ into a text beside the rows it could be counted from is found by code (a number 
 equals a countable value of the view) and replaced by the worked-out one, or the sentence is refused (R-406).
 Numbers that are facts of the world, a price or a temperature, are rows with their source and time.
 
+*Extended on 2026-12-24.* Three worked values join these, as many screens need a difference, a quotient or the days to
+a date: `left` (a minus b), `per` (a by b, with the unit "x per y") and `until` (the days from today to a date, worked
+out again on each day it is drawn). Their operands are a worked value, a cell, a constant of the view or a slider. At
+most two steps stand inside each other; there are no other operators and no formula as text. A figure that the bot typed
+although code could have worked it out is marked in the record of the run. A slider that no value, no column and no `ask`
+reads is a fault. No number may be without end or larger than 1e15 in size, neither typed nor worked out.
+
 **R-406. A view is checked by code before he sees it, mended where the answer is certain, and else not shown.**
 In this order, at the host, on every view and every change of one:
 

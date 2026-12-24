@@ -786,6 +786,8 @@ export interface ViewActionBlock {
   action: ViewActionId;
   label: string;
   ask: string;
+  row?: RowId;
+  rowTitle?: string;
   about?: string;
   values: Json;
   device: DeviceId;
@@ -1687,6 +1689,7 @@ export interface ViewActRequest {
   clientOpId: ClientOpId;
   rev: number;
   action: ViewActionId;
+  row?: RowId;
   values?: Json;
   digest?: Sha256;
 }

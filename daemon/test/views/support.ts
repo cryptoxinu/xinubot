@@ -17,7 +17,7 @@ export interface Fixture {
   view: View;
 }
 
-/** The thirteen drawn views, as the host stores them. */
+/** The drawn views, as the host stores them. */
 export const fixtures: Fixture[] = readdirSync(join(ROOT, 'tools/fixtures/views'))
   .filter((f) => /^\d\d.*\.json$/.test(f))
   .map((file) => ({
@@ -38,7 +38,7 @@ const isObject = (v: Json | undefined): v is JsonObject =>
 export function bare(v: Json): Json {
   if (Array.isArray(v)) return v.map(bare);
   if (!isObject(v)) return v;
-  const worked = 'rule' in v && 'of' in v ? ['result', 'total', 'missing'] : [];
+  const worked = 'rule' in v ? ['result', 'total', 'missing'] : [];
   return Object.fromEntries(
     Object.entries(v)
       .filter(([k]) => !worked.includes(k))

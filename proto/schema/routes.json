@@ -356,6 +356,10 @@
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "rev": { "type": "integer", "minimum": 1 },
         "action": { "$ref": "views.json#/$defs/ViewActionId" },
+        "row": {
+          "description": "The row whose action was tapped, by its id.",
+          "$ref": "views.json#/$defs/RowId"
+        },
         "values": {
           "description": "The controls of the view by their ids, each with what stands in it.",
           "x-json": true,

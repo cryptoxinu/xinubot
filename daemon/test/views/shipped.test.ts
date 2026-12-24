@@ -38,7 +38,7 @@ test('the started daemon: a bot asks for help, sends a view, and a tap on it sta
   await d.phone.sync();
   await d.ask(await d.thread(), 'What did I spend in March?');
   const asked = (): string => d.script.seen.map(textOf).join('');
-  assert.match(asked(), /A view is typed data/);
+  assert.match(asked(), /Typed data that the app draws/);
 
   const [card] = d.rows("SELECT id, body FROM cards WHERE kind = 'view'");
   const id = textAt(JSON.parse(String(card?.['body'])) as JsonObject, 'viewId');

@@ -1,6 +1,6 @@
 import type { Block, Json, Operand, Part, Scalar, View, Worked } from '@xinu/proto';
 import { type Outcome, failed, unitOf, workOut } from './derive.ts';
-import { type Amount, amountOf, canonical, dayIn, tidy } from './numbers.ts';
+import { type Amount, amountOf, canonical, dayIn, holds, isTooLarge, tidy } from './numbers.ts';
 import { type Row, type State, blockRows, isEmpty, isWorked, omit, textOf } from './rows.ts';
 
 /**
@@ -14,7 +14,7 @@ interface Side {
   unit: string;
   missing: number;
 }
-type Found = Side | { fault: 'no_such_value' } | Extract<Outcome, { fault: unknown }>;
+type Found = Side | { fault: 'no_such_value' | 'too_large' } | Extract<Outcome, { fault: unknown }>;
 const NOTHING: Side = { unit: '', missing: 0 };
 const NO_VALUE = { fault: 'no_such_value' } as const;
 
@@ -42,6 +42,7 @@ export const titleOf = (b: Block, row: Row): string =>
 
 function sideOf(view: View, o: Operand | undefined, state: State): Found {
   if (o === undefined) return NO_VALUE;
+  if (typeof o !== 'object' && isTooLarge(o)) return { fault: 'too_large' };
   if (typeof o === 'number') return { ...NOTHING, value: o };
   if (typeof o !== 'string') return ofRows(view, o, state);
   const block = view.blocks.find((b) => b.id === o);
@@ -51,6 +52,7 @@ function sideOf(view: View, o: Operand | undefined, state: State): Found {
     const v = cell.row[cell.field];
     if (!cell.rows.some((r) => cell.field in r)) return { fault: 'no_such_field' };
     if (isEmpty(v)) return { ...NOTHING, missing: 1 };
+    if (isTooLarge(v)) return { fault: 'too_large' };
     return read(v, unitOf(cell.block, cell.field));
   }
   return amountOf(o) === null && dayIn(o) === null ? NO_VALUE : read(o, '');
@@ -123,10 +125,12 @@ export function ofTwo(view: View, w: Worked, state: State, today: string | undef
   ];
   if (w.rule === 'per') {
     if (y.n === 0) return { ...asked, ...missing };
+    if (!holds(x.n / y.n)) return { side: 'b', fault: 'too_large' };
     return { ...asked, result: tidy(x.n / y.n), ...missing, ...inUnit(w.unit ?? perUnit(x, y)) };
   }
   if (x.unit !== '' && y.unit !== '' && canonical(x.unit) !== canonical(y.unit))
     return { side: 'b', fault: 'mixed_units' };
+  if (!holds(x.n - y.n)) return { side: 'b', fault: 'too_large' };
   return { ...asked, result: tidy(x.n - y.n), ...missing, ...inUnit(w.unit ?? (x.unit || y.unit)) };
 }
 const lacking = (missing: number): { missing?: number } => (missing === 0 ? {} : { missing });
