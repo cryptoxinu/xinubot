@@ -1,0 +1,36 @@
+{
+  "name": "@xinu/spike-e3",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": "26.15.0"
+  },
+  "packageManager": "pnpm@11.29.1",
+  "dependencies": {
+    "playwright-core": "1.66.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "6.0.3"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --test test/*.test.ts",
+    "drive": "node src/cli.ts drive",
+    "egress": "node src/cli.ts egress",
+    "profiles": "node src/cli.ts profiles",
+    "memory": "node src/cli.ts memory",
+    "churn": "node src/cli.ts churn",
+    "throttle": "node src/cli.ts throttle",
+    "failures": "node src/cli.ts failures",
+    "refs": "node src/cli.ts refs",
+    "live": "node src/cli.ts live",
+    "context": "node src/cli.ts context",
+    "update": "node src/cli.ts update",
+    "replace": "node src/cli.ts replace",
+    "settings": "node src/cli.ts settings",
+    "shots": "node src/cli.ts shots"
+  }
+}
