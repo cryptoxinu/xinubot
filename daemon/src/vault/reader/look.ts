@@ -103,8 +103,9 @@ export class SecondLook {
       for (const [i, a] of asks.entries()) {
         const taken = [...(m.found[a.block] ?? []), ...(m.codes[a.block] ?? []).map(asCode)];
         const inPiece = taken.map((f) => moved(f, -a.start));
-        const { text, before } = a.said;
-        more[a.block]?.push(...marks(text, answers[i] ?? '', inPiece, before).map((f) => moved(f, a.start)));
+        // The model is told of the message before only when it was about a secret. Code may always know it.
+        const found = marks(a.said.text, answers[i] ?? '', inPiece, a.said.before ?? m.said);
+        more[a.block]?.push(...found.map((f) => moved(f, a.start)));
       }
       return more;
     } catch (e) {

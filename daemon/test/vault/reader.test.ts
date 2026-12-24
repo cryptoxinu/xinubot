@@ -91,10 +91,16 @@ test('reader: it is told what was said just before, with stand-ins, and only of 
         'the wifi password at the cabin is [vault: Cabin]\nwhats my locker at the gym?\nWhat is the code?',
     },
   ]);
+  // The number of a thing that was just ordered is none, whatever the reader thinks of it.
+  await x.say(there, 'order the filter');
+  reader.answer = () => 'WX-4400';
+  const { messageId } = await x.say(there, 'WX-4400');
+  assert.equal(x.text(messageId), 'WX-4400');
   // After five minutes a message stands alone.
   await x.g.clock.advance(6 * 60_000);
+  reader.asked.length = 0;
   await x.say(here, 'the usual one, otterpoint');
-  assert.equal(reader.asked.length, 1);
+  assert.equal(reader.asked.length, 0);
 });
 
 /** A message that the reader is slow with: stored after two seconds, with the answer still to come. */
