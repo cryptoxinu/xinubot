@@ -7,6 +7,7 @@ import { actionDigest } from '@xinu/proto/signing';
 import {
   type Action,
   type NewAction,
+  type SiteTarget,
   actionContent,
   desktopDestination,
   epochChanged,
@@ -19,6 +20,7 @@ import {
   sendKeys,
 } from '../../src/engine/module.ts';
 import { findSpec } from '../../src/engine/registry.ts';
+import { keysUnder } from '../../src/engine/send-keys.ts';
 import { RUN_MOVES, moveRun } from '../../src/engine/run-states.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { type AtWork, type EngineTest, allowed, atWork, engineStart, rest } from '../support/engine-start.ts';
@@ -230,6 +232,27 @@ test('send_keys.table', async (t) => {
   const message = x.store.readTx((r) => r.prepare('SELECT max(id) AS id FROM messages').get()?.['id']);
   assert.equal(intentOf(w.run.id), `msg:${String(message)}`);
   await w.end();
+});
+
+/** Worked out by other code than the engine's. A case is never changed: stored actions carry these keys. */
+interface KeyVectors {
+  key: string;
+  cases: {
+    name: string;
+    target: SendTarget | SiteTarget;
+    text: string;
+    destination: string;
+    targetKey: string;
+    textDigest: string;
+  }[];
+}
+
+test('send_keys.vectors', () => {
+  const file = join(SRC, '..', '..', 'proto', 'vectors', 'send-keys-v1.json');
+  const { key, cases } = JSON.parse(readFileSync(file, 'utf8')) as KeyVectors;
+  assert.ok(cases.length >= 10);
+  for (const { name, target, text, targetKey, textDigest } of cases)
+    assert.deepEqual(keysUnder(key, target, text), { targetKey, textDigest }, name);
 });
 
 test('binding.changed', async (t) => {

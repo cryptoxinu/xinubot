@@ -124,6 +124,16 @@ hashed(
   }),
 );
 hashed(
+  'action, form on a site',
+  'ActionContent',
+  action(
+    'errand',
+    'submit',
+    { kind: 'site', origin: 'https://forms.example.com', formKey: digest('form') },
+    { binding: 0 },
+  ),
+);
+hashed(
   'action, shell command',
   'ActionContent',
   action('shell', 'run', { command: ['git', 'status', '--short'], cwd: '/work/notes' }, { binding: 0 }),
