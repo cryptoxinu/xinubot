@@ -2,20 +2,17 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { DocFault, LIMITS, broken } from '../limits.ts';
+import { short } from '../answer.ts';
+import { listed, plural } from '../telling.ts';
 import type { Doc, Unit } from '../text.ts';
+import { type Annotation, type Item, type PageFields, withFields } from './fields.ts';
 
 /** The part of `pdfjs-dist` that is used here. It is loaded only for a PDF, as it is large. */
-interface Item {
-  str: string;
-  transform: number[];
-  width: number;
-  height: number;
-  hasEOL: boolean;
-}
 interface Page {
   view: number[];
   userUnit: number;
   getTextContent(o: { disableNormalization: boolean }): Promise<{ items: (Item | { type: string })[] }>;
+  getAnnotations(o: { intent: 'any' }): Promise<Annotation[]>;
   cleanup(): boolean;
 }
 interface Bookmark {
@@ -60,6 +57,24 @@ const MAX_BOOKMARKS = 500;
 /** Signs that a font shows and that stand for no letter: what is copied out of such a file is no text. */
 const NO_LETTERS = /[\p{Co}\p{Cc}\ufffd]/gu;
 
+/** What the library says of a page of which it could take only a part. It says so to the console and to nobody else. */
+const DAMAGE =
+  /flate|invalid stream|unterminated|ignoring (?:errors|xobject)|unable to decode|decompress|invalid \/pages/i;
+/** Does the work, and says whether the library complained of damage. Nothing reaches the console, where the answer goes. */
+async function heard<T>(work: () => Promise<T>): Promise<{ got: T; isDamaged: boolean }> {
+  const { info, warn } = console;
+  let isDamaged = false;
+  const listen = (...all: unknown[]): void => {
+    isDamaged ||= DAMAGE.test(String(all[0]));
+  };
+  [console.info, console.warn] = [listen, listen];
+  try {
+    return { got: await work(), isDamaged };
+  } finally {
+    [console.info, console.warn] = [info, warn];
+  }
+}
+
 /** The lines of a page. A wide gap in a line, as between the columns of a table, becomes a tab. */
 function linesOf(items: readonly (Item | { type: string })[]): string {
   let [text, line] = ['', ''];
@@ -96,11 +111,13 @@ const named = (e: unknown): string => (e instanceof Error ? e.name : '');
 export async function openPdf(bytes: Buffer): Promise<Doc> {
   const library = await load();
   let pdf: Pdf;
+  let isListDamaged = false;
   try {
-    pdf = await library.getDocument({
+    const loading = library.getDocument({
       data: new Uint8Array(bytes),
       ...{
-        verbosity: 0,
+        // Everything is said, as damage is only a remark to the library. `heard` listens.
+        verbosity: 5,
         isEvalSupported: false,
         disableFontFace: true,
         useSystemFonts: false,
@@ -114,7 +131,8 @@ export async function openPdf(bytes: Buffer): Promise<Doc> {
         isOffscreenCanvasSupported: false,
         disableAutoFetch: true,
       },
-    }).promise;
+    });
+    ({ got: pdf, isDamaged: isListDamaged } = await heard(() => loading.promise));
   } catch (e) {
     if (named(e) === 'PasswordException')
       throw new DocFault(
@@ -123,42 +141,90 @@ export async function openPdf(bytes: Buffer): Promise<Doc> {
       );
     throw broken('it is no sound PDF');
   }
-  const [read, garbled] = [new Map<number, Unit>(), new Set<number>()];
-  const notes: string[] = pdf.isPureXfa
-    ? ['The file is a form of the old kind (XFA). Its fields are not read.']
-    : [];
+  const read = new Map<number, Unit>();
+  const [garbled, damaged] = [new Set<number>(), new Set<number>()];
+  const fields = new Map<number, PageFields>();
   const unit = async (i: number): Promise<Unit> => {
     const known = read.get(i);
     if (known !== undefined) return known;
     const at = `page ${i + 1}`;
     let text = '';
     try {
-      const page = await pdf.getPage(i + 1);
+      const { got: page } = await heard(() => pdf.getPage(i + 1));
       const [left = 0, bottom = 0, right = 0, top = 0] = page.view;
       if (Math.abs((right - left) * (top - bottom)) * page.userUnit ** 2 > LIMITS.pagePixels)
         throw new DocFault('too_large', `${at} is larger than ${LIMITS.pagePixels / 1_000_000} megapixels`);
-      text = linesOf((await page.getTextContent({ disableNormalization: false })).items);
+      const { got: texts, isDamaged } = await heard(() =>
+        page.getTextContent({ disableNormalization: false }),
+      );
+      if (isDamaged) damaged.add(i + 1);
+      const over = await heard(() => page.getAnnotations({ intent: 'any' }));
+      const made = withFields(texts.items, over.got);
+      const { filled, empty, unread, names } = made.fields;
+      if (filled + empty + unread > 0) fields.set(i, made.fields);
+      text = linesOf(made.items);
+      if (text === '' && empty > 0)
+        text = `[a form with ${plural(empty, 'empty field')}${
+          names.length === 0
+            ? ''
+            : `: ${listed(
+                names.map((n) => short(n, 60)),
+                20,
+              )}`
+        }]`;
       page.cleanup();
     } catch (e) {
       if (e instanceof DocFault) throw e;
-      if (!notes.some((n) => n.startsWith('Damaged')))
-        notes.push(`Damaged pages could not be read, the first is ${at}.`);
+      damaged.add(i + 1);
     }
     const dense = text.replaceAll(/\s/g, '');
     const signs = dense.match(NO_LETTERS)?.length ?? 0;
     if (signs > 0 && signs * 10 >= dense.length) {
       garbled.add(i + 1);
       text = '';
-      if (garbled.size === 1)
-        notes.push(`The font of ${at} does not say which letters it shows, so its text cannot be read.`);
     }
     const made = { at, text };
     read.set(i, made);
     return made;
   };
+  const pages = (all: ReadonlySet<number>): string => listed([...all].sort((a, b) => a - b).map(String));
+  const inAll = (of: 'filled' | 'empty' | 'unread'): number =>
+    [...fields.values()].reduce((n, f) => n + f[of], 0);
   return {
-    ...{ kind: 'pdf', count: pdf.numPages, numbered: 'page', unit, comments: [], notes },
+    ...{ kind: 'pdf', count: pdf.numPages, numbered: 'page', unit, comments: [] },
     outline: () => bookmarks(pdf),
+    emptyFor: (i) => (damaged.has(i + 1) ? 'damaged' : garbled.has(i + 1) ? 'garbled' : undefined),
+    // Of the pages that were read so far.
+    get doubts() {
+      const unread = inAll('unread');
+      return [
+        ...(pdf.isPureXfa ? ['The file is 1 form of the old kind (XFA). Its fields are not read.'] : []),
+        ...(isListDamaged
+          ? [
+              `The list of pages is damaged. Only ${plural(pdf.numPages, 'page')} can be reached; others may be missing.`,
+            ]
+          : []),
+        ...(damaged.size > 0
+          ? [
+              `${plural(damaged.size, 'page is', 'pages are')} damaged, so the text is missing or not whole: ${pages(damaged)}.`,
+            ]
+          : []),
+        ...(garbled.size > 0
+          ? [
+              `The font of ${plural(garbled.size, 'page')} does not say which letters it shows, so the text cannot be read: ${pages(garbled)}.`,
+            ]
+          : []),
+        ...(unread > 0 ? [`${plural(unread, 'field')} of the form, as a signature, could not be read.`] : []),
+      ];
+    },
+    get notes() {
+      const [filled, empty] = [inAll('filled'), inAll('empty')];
+      return filled + empty === 0
+        ? []
+        : [
+            `The pages read have fields of a form: ${filled} with a value, as [filled in: …], [typed in: …] or [box: yes], and ${empty} empty.`,
+          ];
+    },
   };
 }
 

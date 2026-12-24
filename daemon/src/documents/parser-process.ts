@@ -30,7 +30,7 @@ const LETTERS = 'cmaps';
 const PLACE = join('workspaces', '.documents', 'jobs');
 /** The heap ends in good order a little before the process is ended from outside. */
 const HEAP_MB = 440;
-/** One program at a time; the shell that starts it becomes it. */
+/** The program, and the one of the system that waits for it to tell what it took. */
 const PROCESSES = 4;
 /** What a runtime of its own leaves behind when it finds no more memory. */
 const NO_MEMORY = new Set([133, 134]);
@@ -219,7 +219,8 @@ export class ParserProcess {
           },
         },
         limits: {
-          ...{ timeoutMs: limits.timeoutMs, cpuMs: limits.cpuMs, lookMs: limits.lookMs },
+          ...{ timeoutMs: limits.timeoutMs, cpuMs: limits.cpuMs },
+          ...{ lookMs: limits.lookMs, peekMs: limits.peekMs, isPeakBound: true },
           ...{ memoryBytes: limits.memoryBytes, writtenBytes: limits.scratchBytes },
           ...{ outputBytes: limits.answerBytes, processes: PROCESSES },
         },

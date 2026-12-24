@@ -53,7 +53,8 @@ function simple(t: string): NumberText | null {
 
 /** What one text can mean as a number: with a sign, a currency or a percent sign beside it. Null for no number. */
 export function numberText(text: string): NumberText | null {
-  const t = text.trim();
+  // Exports put a sign before a minus, so that no spreadsheet takes the value for a formula.
+  const t = text.trim().replace(/^'(?=[-+]\d)/, '');
   if (t.length > LONGEST || !/\d/.test(t)) return null;
   if (/^[1-9]\d{0,14}$/.test(t)) return { point: t, comma: t };
   const quick = simple(t);
@@ -70,6 +71,8 @@ export function numberText(text: string): NumberText | null {
   const [unit] = named.map(currencyOf);
   if (named.length > 1 || (named.length === 1 && unit == null)) return null;
   const core = body.trim();
+  // `12E3` is a mark of a part or a flat. A power says so by its sign or beside a fraction.
+  if (power !== undefined && !/^[+-]/.test(power) && !/[.,]/.test(core)) return null;
   const isLess = signs[0] !== undefined && signs[0] !== '+';
   const made = (mark: '.' | ','): string | null => {
     const digits = reading(core, mark);

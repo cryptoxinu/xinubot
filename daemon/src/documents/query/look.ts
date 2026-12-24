@@ -2,11 +2,15 @@ import { short, tokensOf } from '../answer.ts';
 import { compare, parse } from '../decimal.ts';
 import { type Grid, type Value, plain } from '../grid.ts';
 import { ANSWER_TOKENS, wrong } from '../limits.ts';
-import { type Table, indexOf, tableBy, tablesOf, unknown } from '../tables.ts';
+import { dateText } from '../dates.ts';
+import { numberText } from '../numbers.ts';
+import { type Table, indexOf, rowsText, tableBy, tablesOf, unknown } from '../tables.ts';
+import { Telling, plural } from '../telling.ts';
 import type { Cell, FindHit, TableRef } from '../types.ts';
 import { SumCheck } from '../xlsx/check.ts';
 import type { Book } from '../xlsx/workbook.ts';
 import { folded } from './conditions.ts';
+import { sayColumns } from './say.ts';
 
 const MAX_SHOWN = 200;
 
@@ -26,6 +30,9 @@ export interface Sample {
   columns: string[];
   rows: Cell[][];
   total: number;
+  /** True when every cell shown is sure and every row of the table is known for what it is. Else the notes say why. */
+  exact: boolean;
+  notes: string[];
   /** Said when not all that was asked for fits. */
   more?: string;
 }
@@ -36,15 +43,14 @@ export interface SampleArgs {
   columns?: string[];
 }
 export async function sample(book: Book, o: SampleArgs): Promise<Sample> {
-  const t = await tableBy(book, o.table);
-  await new SumCheck(book).check(t.grid, t.range);
+  const t = await tableBy(book, o.table, new SumCheck(book));
   const picked = (o.columns ?? t.names).map((name) => {
     const i = o.columns === undefined ? t.names.indexOf(name) : indexOf(t, name);
     if (i < 0) throw unknown(t, name);
     return { name: t.names[i] ?? name, column: t.column(i) };
   });
-  // A marked total belongs to what the owner sees at the end.
-  const places = t.totals === 'marked' ? [...t.rows, ...t.totalRows] : t.rows;
+  // The totals belong to what the owner sees.
+  const places = [...t.rows, ...t.totalRows].sort((a, b) => a - b);
   const count = Math.min(o.count ?? 5, places.length);
   const last = places.length - 1;
   const chosen =
@@ -59,7 +65,30 @@ export async function sample(book: Book, o: SampleArgs): Promise<Sample> {
       return told(t.grid, row, column.column, column.value(t.grid.findIn(at, column.column)));
     }),
   );
-  const answer: Sample = { columns: picked.map((p) => p.name), rows: [], total: places.length };
+  const telling = new Telling();
+  telling.add(book);
+  telling.add(t);
+  if (t.maybeRows.length > 0)
+    telling.doubt(
+      `${plural(t.maybeRows.length, 'row')} may be a total and no data: ${rowsText(t, t.maybeRows)}.`,
+    );
+  if (t.totalRows.length > 0)
+    telling.note(
+      `${plural(t.totalRows.length, 'row')} ${t.totalRows.length === 1 ? 'is a total' : 'are totals'}: ${rowsText(t, t.totalRows)}.`,
+    );
+  sayColumns(
+    picked.map(({ column }) => ({ column, table: t })),
+    telling,
+  );
+  const unsure = rows.flat().filter((c) => c.status !== 'ok' && c.status !== 'cached').length;
+  if (unsure > 0)
+    telling.doubt(
+      `${plural(unsure, 'cell')} here ${unsure === 1 ? 'has' : 'have'} no sure value; see status.`,
+    );
+  const answer: Sample = {
+    ...{ columns: picked.map((p) => p.name), rows: [], total: places.length },
+    ...{ exact: telling.isExact, notes: telling.lines().map((n) => short(n, 400)) },
+  };
   let left = ANSWER_TOKENS - tokensOf(answer) - 60;
   for (const row of rows) {
     if ((left -= tokensOf(row) + 1) < 0) break;
@@ -78,20 +107,43 @@ export async function sample(book: Book, o: SampleArgs): Promise<Sample> {
 export interface Hits {
   hits: FindHit[];
   total: number;
+  /** True when every cell could be compared. Else the notes say how many could not. */
+  exact: boolean;
+  notes: string[];
   more?: string;
 }
 
-/** Whether a cell holds the sought value, whatever its column is. */
-function valueTest(value: string | number | boolean): (v: Value) => boolean {
+type Found = boolean | 'ambiguous';
+/** Whether a cell holds the sought value, whatever its column is. A cell that may hold it is counted, not passed over. */
+function valueTest(value: string | number | boolean): (v: Value) => Found {
   const text = String(value).trim();
-  const n = typeof value === 'boolean' ? null : parse(text);
+  const own = typeof value === 'boolean' ? null : parse(text);
+  // A number or a day in the form of a country can mean two of them.
+  const written = own !== null || typeof value === 'boolean' ? null : numberText(text);
+  const numbers =
+    own !== null
+      ? [own]
+      : [...new Set([written?.point, written?.comma])].flatMap((d) => (d == null ? [] : (parse(d) ?? [])));
+  const days = typeof value === 'string' ? [...new Set(Object.values(dateText(text)?.days ?? {}))] : [];
+  const meets = <T>(all: readonly T[], is: (one: T) => boolean): Found =>
+    all.some(is) && (all.length === 1 || 'ambiguous');
   return (v) => {
-    if (n !== null && v.kind === 'number') {
-      const own = parse(v.text);
-      return own !== null && compare(own, n) === 0;
+    if (v.kind === 'number') {
+      const n = parse(v.text);
+      return n !== null && meets(numbers, (x) => compare(n, x) === 0);
     }
-    if (v.kind === 'date' || v.kind === 'datetime') return v.text === text || v.text.slice(0, 10) === text;
-    return v.kind !== 'empty' && folded(v.text) === folded(text);
+    if (v.kind === 'date' || v.kind === 'datetime')
+      return v.text === text || meets(days, (d) => v.text.slice(0, 10) === d);
+    if (v.kind !== 'text') return v.kind !== 'empty' && folded(v.text) === folded(text);
+    if (folded(v.text) === folded(text)) return true;
+    const n = numbers.length === 0 ? null : numberText(v.text);
+    const isIt = [n?.point, n?.comma].some((d) => {
+      const x = d == null ? null : parse(d);
+      return x !== null && numbers.some((y) => compare(x, y) === 0);
+    });
+    if (isIt) return 'ambiguous';
+    const said = days.length === 0 ? null : dateText(v.text);
+    return said !== null && Object.values(said.days).some((d) => days.includes(d)) && 'ambiguous';
   };
 }
 
@@ -109,8 +161,11 @@ export async function find(book: Book, o: FindArgs): Promise<Hits> {
   const isValue = o.value === undefined ? null : valueTest(o.value);
   const check = new SumCheck(book);
   const limit = o.limit ?? 20;
-  const answer: Hits = { hits: [], total: 0 };
-  let left = ANSWER_TOKENS - 80;
+  const telling = new Telling();
+  telling.add(book);
+  let [unsure, open] = [0, 0];
+  const answer: Omit<Hits, 'exact' | 'notes'> = { hits: [], total: 0 };
+  let left = ANSWER_TOKENS - 400;
   const look = (grid: Grid, row: number, column: number, cell: number, t: Table | null): void => {
     const i = t === null ? -1 : column - t.range.left;
     const v = t === null ? grid.value(cell) : t.column(i).value(cell);
@@ -118,7 +173,9 @@ export async function find(book: Book, o: FindArgs): Promise<Hits> {
       isValue !== null
         ? isValue(v)
         : folded(v.text).includes(part) || folded(grid.shown(cell)).includes(part);
-    if (!isHit) return;
+    if (v.status !== 'ok' && v.status !== 'cached') unsure++;
+    if (isHit === 'ambiguous') open++;
+    if (isHit !== true) return;
     answer.total++;
     if (answer.hits.length >= limit || left < 0) return;
     const hit: FindHit = {
@@ -128,12 +185,11 @@ export async function find(book: Book, o: FindArgs): Promise<Hits> {
     left -= tokensOf(hit) + 1;
     if (left >= 0) answer.hits.push(hit);
   };
-  const lookIn = async (t: Table): Promise<void> => {
-    await check.check(t.grid, t.range);
+  if (o.table !== undefined) {
+    const t = await tableBy(book, o.table, check);
+    telling.add(t);
     t.grid.each(t.range, (cell, row, column) => look(t.grid, row, column, cell, t));
-  };
-  if (o.table !== undefined) await lookIn(await tableBy(book, o.table));
-  else
+  } else
     for (const { name } of book.entries) {
       const sheet = await book.sheet(name);
       if (sheet?.grid.used == null) continue;
@@ -148,10 +204,19 @@ export async function find(book: Book, o: FindArgs): Promise<Hits> {
         look(grid, row, column, cell, last);
       });
     }
+  if (unsure > 0)
+    telling.doubt(
+      `${plural(unsure, 'cell')} of those searched ${unsure === 1 ? 'has' : 'have'} no sure value: an error, none at all, or one from before the last change. Only what is stored was compared.`,
+    );
+  if (open > 0)
+    telling.doubt(
+      `${plural(open, 'cell')} may hold it in another form and ${open === 1 ? 'is' : 'are'} not among the hits. Seek the text as the file writes it.`,
+    );
+  const said = { ...answer, exact: telling.isExact, notes: telling.lines().map((n) => short(n, 300)) };
   return answer.total === answer.hits.length
-    ? answer
+    ? said
     : {
-        ...answer,
+        ...said,
         more: `${answer.total - answer.hits.length} more. Name a table, seek something longer, or use query with a condition`,
       };
 }

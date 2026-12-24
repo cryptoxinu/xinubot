@@ -1,4 +1,7 @@
 import type { Package } from '../package.ts';
+import { Lost } from '../lost.ts';
+import { ABOVE, LEFT, joinedNote } from '../spans.ts';
+import { plural } from '../telling.ts';
 import type { Doc, Remark, Unit } from '../text.ts';
 import { Gathered } from '../xml.ts';
 
@@ -6,11 +9,16 @@ interface Slide {
   title: string;
   text: string;
   isHidden: boolean;
+  /** Places in tables that belong to a joined cell. */
+  joined: number;
+  lost: Lost;
 }
+
+const isOn = (v: string | undefined): boolean => v === '1' || v === 'true';
 
 /** The texts of one slide or of its notes, box by box in the order of the file. */
 async function readSlide(p: Package, part: string, isNotes: boolean): Promise<Slide> {
-  const slide: Slide = { title: '', text: '', isHidden: false };
+  const slide: Slide = { title: '', text: '', isHidden: false, joined: 0, lost: new Lost() };
   const lines: string[] = [];
   const text = new Gathered();
   let [kind, box, line, inText, fallback]: [string, string[], string, boolean, number] = [
@@ -20,7 +28,7 @@ async function readSlide(p: Package, part: string, isNotes: boolean): Promise<Sl
     false,
     0,
   ];
-  let [row, cell]: [string[] | null, string[]] = [null, []];
+  let [row, cell, goesOn]: [string[] | null, string[], string] = [null, [], ''];
   await p.xml(part, {
     open: (tag, a) => {
       if (tag === 'Fallback') fallback++;
@@ -29,7 +37,10 @@ async function readSlide(p: Package, part: string, isNotes: boolean): Promise<Sl
       else if (tag === 'sp') [kind, box] = ['', []];
       else if (tag === 'ph') kind = a['type'] ?? 'body';
       else if (tag === 'tr') row = [];
-      else if (tag === 'tc') cell = [];
+      else if (tag === 'tc') [cell, goesOn] = [[], isOn(a['vMerge']) ? ABOVE : isOn(a['hMerge']) ? LEFT : ''];
+      else if (tag === 'blip') slide.lost.add('picture');
+      else if (tag === 'chart' || tag === 'relIds') slide.lost.add('chart');
+      else if (tag === 'oMath') slide.lost.add('equation');
       else if (tag === 't') inText = true;
       else if (tag === 'br') line += ' ';
     },
@@ -46,8 +57,11 @@ async function readSlide(p: Package, part: string, isNotes: boolean): Promise<Sl
         const said = line.trim();
         line = '';
         if (said !== '') (row === null ? box : cell).push(said);
-      } else if (tag === 'tc') row?.push(cell.join(' '));
-      else if (tag === 'tr') {
+      } else if (tag === 'tc') {
+        // The file has a cell of its own for each place that a joined one takes.
+        if (goesOn !== '') slide.joined++;
+        row?.push(goesOn === '' ? cell.join(' ') : goesOn);
+      } else if (tag === 'tr') {
         if (row !== null) lines.push(`| ${row.join(' | ')} |`);
         row = null;
       } else if (tag === 'sp') {
@@ -108,10 +122,14 @@ export async function openSlides(p: Package, main: string): Promise<Doc> {
       });
   }
   const [units, titles, comments]: [Unit[], Unit[], Remark[]] = [[], [], []];
-  let hidden = 0;
+  let [hidden, joined, missing] = [0, 0, 0];
+  const lost = new Lost();
   for (const id of order) {
     const part = relations.find((r) => r.id === id)?.part;
-    if (part == null || !p.has(part)) continue;
+    if (part == null || !p.has(part)) {
+      missing++;
+      continue;
+    }
     const at = `slide ${units.length + 1}`;
     const slide = await readSlide(p, part, false);
     const notes = p.related(part, 'notesSlide');
@@ -120,6 +138,8 @@ export async function openSlides(p: Package, main: string): Promise<Doc> {
       if (r.type === 'comments' && r.part !== null && p.has(r.part))
         comments.push(...(await readRemarks(p, r.part, at, authors)));
     if (slide.isHidden) hidden++;
+    joined += slide.joined;
+    lost.addAll(slide.lost);
     units.push({
       at,
       text: [
@@ -134,6 +154,14 @@ export async function openSlides(p: Package, main: string): Promise<Doc> {
     ...{ kind: 'pptx', count: units.length, numbered: 'slide' },
     unit: (i) => Promise.resolve(units[i] ?? { at: '', text: '' }),
     outline: () => Promise.resolve(titles),
-    ...{ comments, notes: hidden > 0 ? [`${hidden} slides are hidden in the show.`] : [] },
+    comments,
+    doubts: [
+      ...lost.lines,
+      ...(missing > 0 ? [`${plural(missing, 'slide is', 'slides are')} missing in the file.`] : []),
+    ],
+    notes: [
+      ...(joined > 0 ? [joinedNote(joined)] : []),
+      ...(hidden > 0 ? [`${plural(hidden, 'slide is', 'slides are')} hidden in the show.`] : []),
+    ],
   };
 }

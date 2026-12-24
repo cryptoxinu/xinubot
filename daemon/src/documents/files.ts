@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { type FileHandle, open, rm } from 'node:fs/promises';
 import { relative } from 'node:path';
 import { XinuError } from '../errors.ts';
 import type { Labels, Origin } from '@xinu/proto';
@@ -55,16 +55,45 @@ const tooBig = (most: number): Unread =>
     '',
   );
 
-async function copyReal(real: string, name: string, to: string): Promise<{ tag: string; size: number }> {
+type Read = (file: FileHandle) => AsyncIterable<Uint8Array>;
+const readAll: Read = (file) => file.createReadStream({ autoClose: false });
+/** Copies a file as it was at one moment. Null when it was written meanwhile: the copy may be half old and half new. */
+async function copyOnce(
+  real: string,
+  name: string,
+  to: string,
+  read: Read,
+): Promise<{ tag: string; size: number } | null> {
   const file = await openReal(real, constants.O_RDONLY);
   try {
-    const s = await file.stat();
-    if (!s.isFile()) throw new XinuError('invalid_argument', `${name} is no plain file`);
-    if (s.size > LIMITS.placeBytes) throw tooBig(LIMITS.placeBytes);
-    return await copied(file.createReadStream({ autoClose: false }), to, LIMITS.placeBytes);
+    const before = await file.stat({ bigint: true });
+    if (!before.isFile()) throw new XinuError('invalid_argument', `${name} is no plain file`);
+    if (before.size > LIMITS.placeBytes) throw tooBig(LIMITS.placeBytes);
+    const copy = await copied(read(file), to, LIMITS.placeBytes);
+    const after = await file.stat({ bigint: true });
+    const isSame =
+      after.size === before.size &&
+      after.mtimeNs === before.mtimeNs &&
+      after.ctimeNs === before.ctimeNs &&
+      BigInt(copy.size) === before.size;
+    return isSame ? copy : null;
   } finally {
     await file.close();
   }
+}
+/** An app that saves the file is given a second chance to be done; a copy that is not of one moment is never read. */
+export async function copyReal(
+  real: string,
+  name: string,
+  to: string,
+  read: Read = readAll,
+): Promise<{ tag: string; size: number }> {
+  for (let tries = 0; tries < 2; tries++) {
+    if (tries > 0) await rm(to, { force: true });
+    const copy = await copyOnce(real, name, to, read);
+    if (copy !== null) return copy;
+  }
+  throw new Unread(new DocFault('conflict', `${name} is being written right now. Try again in a moment`), '');
 }
 
 /** The document that a path or a digest names, as one conversation may see it (L45, rule 12). */

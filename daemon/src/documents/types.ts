@@ -32,6 +32,8 @@ export interface ColumnInfo {
   type: ColumnType;
   unit?: string;
   note?: ColumnNote;
+  /** The first and the last year of its days: `1995-2031`. */
+  years?: string;
 }
 
 export interface TableInfo {
@@ -40,9 +42,10 @@ export interface TableInfo {
   range: string;
   kind: 'named' | 'found';
   headerRows: number;
+  /** `marked`: they are known and are left out. `maybe`: a question has to say. */
   totals: 'none' | 'marked' | 'maybe';
   totalsRef?: string;
-  /** The rows of data, without the header and a marked total. */
+  /** The rows of data, without the header and the totals that are proven. */
   rows: number;
   columns: ColumnInfo[];
 }
@@ -86,6 +89,8 @@ export interface WorkbookMap {
   file: FileFacts & { dates: '1900' | '1904'; calc: 'auto' | 'manual'; signed: boolean };
   sheets: SheetInfo[];
   keeps: Kept[];
+  /** True when every cell was understood. Else the warnings say what was not. */
+  exact: boolean;
   warnings: string[];
   next?: string;
 }
@@ -138,7 +143,7 @@ export interface QueryResult {
   rows: CellValue[][];
   total: number;
   next?: string;
-  /** False when a cell that counts could not be used. */
+  /** True only when every row and every cell that went into the answer was understood. Else the notes say what was not. */
   exact: boolean;
   units: Record<string, string>;
   hiddenRowsIncluded: number;
@@ -159,6 +164,8 @@ export interface DocResult {
   tag: string;
   outline?: { level: number; text: string; at: string }[];
   text?: string;
+  /** True when nothing of the part was left out or not understood. Else the notes say what. */
+  exact: boolean;
   /** The places that the answer holds, to name a source. */
   locators: string[];
   nextOffset?: number;

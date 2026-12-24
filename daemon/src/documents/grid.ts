@@ -75,9 +75,16 @@ export class Grid {
   readonly #moments = new Map<string, Moment | null>();
   /** By the number of the cell. */
   readonly formulas = new Map<number, string>();
+  /** Formulas of which not every reference is understood. Nobody works them out again. */
+  readonly unchecked = new Set<number>();
+  /** Sums that are not what the app stored, with what code worked out. */
   readonly differs = new Map<number, string>();
   readonly hiddenRows = new Set<number>();
+  /** The sheet hides its rows, but for those that it lists. */
+  hidesRows = false;
   hiddenColumns: Range[] = [];
+  /** Lines of a text file with more or fewer fields than the most of them. */
+  readonly uneven = new Set<number>();
   merges: Range[] = [];
   used: Range | null = null;
 
@@ -124,6 +131,16 @@ export class Grid {
   }
   columnOf(cell: number): number {
     return this.#columns.at(cell);
+  }
+  /** The place of a cell as text. */
+  refOf(cell: number): string {
+    let [low, high] = [0, this.rows];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (this.#starts.at(middle) <= cell) low = middle + 1;
+      else high = middle;
+    }
+    return refOf(this.#rows.at(low - 1), this.columnOf(cell));
   }
   /** The first cell of the row at this place, and the one after its last. */
   bounds(i: number): [from: number, to: number] {
@@ -174,13 +191,26 @@ export class Grid {
     return this.shared.formats[this.#styles.at(cell)] ?? GENERAL;
   }
 
-  /** What is stored, but never a sum that is known to be old: the value that code worked out stands in its place. */
-  #raw(cell: number): string {
-    return this.differs.get(cell) ?? String(this.#values[cell] ?? '');
-  }
-  /** The digits of a number cell, whatever its format; null for any other. */
+  /** The digits of a number cell as they are stored, whatever its format; null for any other. */
   digits(cell: number): string | null {
-    return this.#holds.at(cell) === HOLDS.number ? (cellDigits(this.#raw(cell)) ?? null) : null;
+    return this.#holds.at(cell) === HOLDS.number
+      ? (cellDigits(String(this.#values[cell] ?? '')) ?? null)
+      : null;
+  }
+  /** The same with what code worked out in place of a sum that is old. For other sums only: no reader gets it. */
+  worked(cell: number): string | null {
+    return this.differs.get(cell) ?? this.digits(cell);
+  }
+  /** The text of a cell that holds one. */
+  textOf(cell: number): string | null {
+    if (cell < 0) return null;
+    const holds = this.#holds.at(cell);
+    const raw = this.#values[cell] ?? '';
+    return holds === HOLDS.shared
+      ? (this.shared.strings[Number(raw)] ?? '')
+      : holds === HOLDS.text
+        ? String(raw)
+        : null;
   }
   isError(cell: number): boolean {
     const holds = this.#holds.at(cell);
@@ -202,7 +232,7 @@ export class Grid {
     const raw = this.#values[cell] ?? '';
     switch (this.#holds.at(cell) as Holds) {
       case HOLDS.number:
-        return this.#number(cell, this.#raw(cell), status);
+        return this.#number(cell, String(raw), status);
       case HOLDS.shared:
         return text(this.shared.strings[Number(raw)] ?? '', status);
       case HOLDS.text:

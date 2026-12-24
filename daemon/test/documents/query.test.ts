@@ -194,7 +194,8 @@ test('query.status: a cell without a sure value is listed in a filter, a join an
   assert.deepEqual(listed.rows.slice(1, 4), [
     ['b', null],
     ['c', null],
-    ['d', null],
+    // As the app stored it, though its cells add up to something else.
+    ['d', n(99)],
   ]);
   assert.equal(listed.exact, false);
 });

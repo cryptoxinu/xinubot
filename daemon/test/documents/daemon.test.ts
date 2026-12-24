@@ -172,7 +172,7 @@ test(
     const redactor = new PatternRedactor();
     const log = createLogger({ write: () => undefined, clock: systemClock, redactor });
     const store = quickStore({ dir: dataDir(root), clock: systemClock, redactor, log });
-    knowsModel(store, systemClock, server.baseUrl);
+    knowsModel(store, systemClock, (wire) => server.baseUrl(wire));
     store.close();
 
     // As a crash in the middle of a reading leaves it.

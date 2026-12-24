@@ -43,29 +43,37 @@ function dayText(y: number, m: number, d: number): string | null {
     : null;
 }
 
-const MONTHS = [
-  ...['jan', 'feb', 'mar|mär|mrz|märz', 'apr', 'may|mai', 'jun', 'jul', 'aug', 'sep|sept'],
-  ...['oct|okt', 'nov', 'dec|dez'],
-].map((names) => names.split('|'));
-const LONG =
-  'january januar february februar march märz april may mai june juni july juli august september october oktober november december dezember'.split(
-    ' ',
-  );
-function monthOf(word: string): number {
-  const w = word.toLowerCase().replace(/\.$/, '');
-  if (w.length > 4 && !LONG.includes(w)) return 0;
-  return (
-    MONTHS.findIndex(
-      (names) => names.includes(w) || (LONG.includes(w) && names.some((n) => w.startsWith(n))),
-    ) + 1
-  );
-}
+/** The names of the months, short and long: English, German, French, Spanish, Italian, Portuguese. */
+const MONTHS = new Map(
+  [
+    'jan january januar janv janvier ene enero gen gennaio janeiro',
+    'feb february februar févr février febrero febbraio fev fevereiro',
+    'mar march mär mrz märz mars marzo março',
+    'apr april avr avril abr abril aprile',
+    'may mai mayo mag maggio maio',
+    'jun june juni juin junio giu giugno junho',
+    'jul july juli juil juillet julio lug luglio julho',
+    'aug august août ago agosto',
+    'sep sept september septembre septiembre set settembre setembro',
+    'oct october okt oktober octobre octubre ott ottobre out outubro',
+    'nov november novembre noviembre novembro',
+    'dec december dez dezember déc décembre dic diciembre dicembre dezembro',
+  ].flatMap((names, i) => names.split(' ').map((name) => [name, i + 1] as const)),
+);
+/** 1 to 12, or 0 for another word. */
+export const monthOf = (word: string): number => MONTHS.get(word.toLowerCase().replace(/\.$/, '')) ?? 0;
 
 const TIME = String.raw`(?:[T ,]+(\d{1,2}):(\d{2})(?::(\d{2})(?:[.,](\d{1,6}))?)?\s*([AaPp][Mm])?\s*(Z|UTC|[+-]\d{2}:?\d{2})?)?`;
 const ISO = new RegExp(String.raw`^(\d{4})-(\d{2})-(\d{2})${TIME}$`);
 const DIGITS = new RegExp(String.raw`^(\d{1,4})([./-])(\d{1,2})\2(\d{1,4})${TIME}$`);
-const DAY_FIRST = new RegExp(String.raw`^(\d{1,2})\.?[ -](\p{L}+\.?)[ -,]+(\d{4})${TIME}$`, 'u');
-const MONTH_FIRST = new RegExp(String.raw`^(\p{L}+\.?) (\d{1,2}),? (\d{4})${TIME}$`, 'u');
+const DAY_FIRST = new RegExp(
+  String.raw`^(\d{1,2})\.?[ ./-]?(?:de )?(\p{L}+\.?)[ ,./-]*(?:de )?(\d{4}|'?\d{2})${TIME}$`,
+  'u',
+);
+const MONTH_FIRST = new RegExp(
+  String.raw`^(\p{L}+\.?)[ -](\d{1,2})(?:,? |-)(\d{4}|(?<=, )\d{2})${TIME}$`,
+  'u',
+);
 
 /** What one text can mean as a date: the same in every order, or something else in each. */
 export interface DateText {
@@ -93,9 +101,11 @@ function timeOf(parts: readonly (string | undefined)[]): { time: string; zone: s
     zone: zone === 'Z' ? 'UTC' : zone,
   };
 }
-/** The years that a spreadsheet makes of two digits. */
-const yearOf = (text: string): number =>
-  text.length > 2 ? Number(text) : Number(text) + (Number(text) < 30 ? 2000 : 1900);
+/** The century of two digits: 00 to 68 is 20xx. The map names the years of a column, so that a wrong one is seen. */
+function yearOf(text: string): number {
+  const digits = text.replace("'", '');
+  return Number(digits) + (digits.length > 2 ? 0 : Number(digits) < 69 ? 2000 : 1900);
+}
 
 /** Null for a text that is no date in any order. */
 export function dateText(text: string): DateText | null {
@@ -108,10 +118,10 @@ export function dateText(text: string): DateText | null {
   if (iso !== null) return same(dayText(Number(iso[1]), Number(iso[2]), Number(iso[3])), iso.slice(4));
   const named = DAY_FIRST.exec(t);
   if (named !== null)
-    return same(dayText(Number(named[3]), monthOf(named[2] ?? ''), Number(named[1])), named.slice(4));
+    return same(dayText(yearOf(named[3] ?? ''), monthOf(named[2] ?? ''), Number(named[1])), named.slice(4));
   const month = MONTH_FIRST.exec(t);
   if (month !== null)
-    return same(dayText(Number(month[3]), monthOf(month[1] ?? ''), Number(month[2])), month.slice(4));
+    return same(dayText(yearOf(month[3] ?? ''), monthOf(month[1] ?? ''), Number(month[2])), month.slice(4));
   const m = DIGITS.exec(t);
   const [, a = '', , b = '', c = ''] = m ?? [];
   if (m === null || a.length === 3 || c.length === 3 || (a.length > 2 && c.length > 2)) return null;

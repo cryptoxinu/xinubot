@@ -54,6 +54,7 @@ export function makeWord(
 export interface SlideMade {
   title: string;
   lines?: string[];
+  /** `<` for a cell that goes with the one to its left. */
   rows?: string[][];
   notes?: string;
   hidden?: boolean;
@@ -64,7 +65,7 @@ export function makeDeck(slides: readonly SlideMade[]): Buffer {
   const box = (kind: string, lines: readonly string[]): string =>
     `<p:sp><p:nvSpPr><p:nvPr><p:ph type="${kind}"/></p:nvPr></p:nvSpPr><p:txBody>${paragraphs(lines)}</p:txBody></p:sp>`;
   const grid = (rows: readonly string[][]): string =>
-    `<p:graphicFrame><a:graphic><a:graphicData><a:tbl>${rows.map((r) => `<a:tr>${r.map((c) => `<a:tc><a:txBody>${paragraphs([c])}</a:txBody></a:tc>`).join('')}</a:tr>`).join('')}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+    `<p:graphicFrame><a:graphic><a:graphicData><a:tbl>${rows.map((r) => `<a:tr>${r.map((c) => (c === '<' ? '<a:tc hMerge="1"/>' : `<a:tc><a:txBody>${paragraphs([c])}</a:txBody></a:tc>`)).join('')}</a:tr>`).join('')}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
   const root = (tag: string, inner: string, more = ''): string =>
     `<p:${tag} xmlns:p="${P}" xmlns:a="${A}" xmlns:r="${R}"${more}><p:cSld><p:spTree>${inner}</p:spTree></p:cSld></p:${tag}>`;
   const parts: Part[] = [
@@ -118,6 +119,8 @@ export function makePdf(
     font?: string;
     /** What the first page draws, packed, in place of its texts. */
     packed?: Buffer;
+    /** What is drawn over the first page, such as the fields of a form: the inside of each dictionary. */
+    over?: readonly string[];
   } = {},
 ): Buffer {
   const { titles = [], size = '0 0 595 842' } = o;
@@ -130,6 +133,8 @@ export function makePdf(
     add(''),
     add(o.font ?? '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'),
   ];
+  const over = (o.over ?? []).map((inside) => add(`<< /Type /Annot ${inside} >>`));
+  const list = over.map((n) => `${n} 0 R`).join(' ');
   const sheets = pages.map((texts, i) => {
     const drawn = texts
       .map(([x, y, t]) => `BT /F1 10 Tf ${x} ${y} Td (${t.replaceAll(/[\\()]/g, '\\$&')}) Tj ET`)
@@ -140,7 +145,7 @@ export function makePdf(
         : stream(drawn),
     );
     return add(
-      `<< /Type /Page /Parent ${tree} 0 R /MediaBox [${size}] /Contents ${content} 0 R /Resources << /Font << /F1 ${font} 0 R >> >> >>`,
+      `<< /Type /Page /Parent ${tree} 0 R /MediaBox [${size}] /Contents ${content} 0 R /Resources << /Font << /F1 ${font} 0 R >> >>${i === 0 && list !== '' ? ` /Annots [${list}]` : ''} >>`,
     );
   });
   objects[tree - 1] =
@@ -158,7 +163,8 @@ export function makePdf(
       `<< /Type /Outlines /First ${first} 0 R /Last ${first + titles.length - 1} 0 R /Count ${titles.length} >>`;
     outline = ` /Outlines ${root} 0 R`;
   }
-  objects[catalog - 1] = `<< /Type /Catalog /Pages ${tree} 0 R${outline}${o.more ?? ''} >>`;
+  objects[catalog - 1] =
+    `<< /Type /Catalog /Pages ${tree} 0 R${outline}${list === '' ? '' : ` /AcroForm << /Fields [${list}] >>`}${o.more ?? ''} >>`;
   const lock =
     o.locked === true
       ? ` /Encrypt << /Filter /Standard /V 1 /R 2 /P -4 /O <${'41'.repeat(32)}> /U <${'42'.repeat(32)}> >> /ID [<00> <00>]`

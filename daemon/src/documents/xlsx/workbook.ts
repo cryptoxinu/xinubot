@@ -41,7 +41,9 @@ export interface Book {
   entries: readonly SheetEntry[];
   tables: readonly NamedTable[];
   keeps: ReadonlySet<Kept>;
-  warnings: readonly string[];
+  /** What was guessed about the file itself, and what is known of it. */
+  doubts: readonly string[];
+  notes: readonly string[];
   /** Null when there is no sheet of this name. */
   sheet(name: string): Promise<Sheet | null>;
 }
@@ -134,7 +136,8 @@ async function readMain(p: Package, part: string): Promise<Main> {
         main.sheets.push({ name: a['name'] ?? '', state: a['state'] ?? 'visible', rel: a['id'] ?? '' });
       else if (tag === 'calcPr') {
         main.manual = a['calcMode'] === 'manual';
-        main.recalculate = isTrue(a['fullCalcOnLoad']);
+        const isDone = a['calcCompleted'] === undefined || isTrue(a['calcCompleted']);
+        main.recalculate = isTrue(a['fullCalcOnLoad']) || isTrue(a['forceFullCalc']) || !isDone;
       } else if (tag === 'definedName' && !(a['name'] ?? '').startsWith('_xlnm.')) main.names++;
     },
   });
@@ -191,10 +194,11 @@ export async function openWorkbook(p: Package, main: string): Promise<Book> {
     calc: facts.manual ? 'manual' : 'auto',
     signed: names.some((n) => n.startsWith('_xmlsignatures/')),
     ...{ entries, tables, keeps },
-    warnings: [
+    doubts: [],
+    notes: [
       ...(facts.manual ? ['The workbook calculates by hand, so a stored result can be old.'] : []),
       ...(facts.recalculate
-        ? ['The workbook asks for a full calculation, so a stored result can be old.']
+        ? ['The workbook was not calculated to its end or asks for it anew, so a stored result can be old.']
         : []),
     ],
     sheet(name) {

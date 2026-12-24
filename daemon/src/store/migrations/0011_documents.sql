@@ -5,7 +5,7 @@ CREATE TABLE doc_files (
   space TEXT NOT NULL,
   -- The only conversation that may find it: for a file of its workspace, and for whatever a private one has read.
   thread_id TEXT,
-  kind TEXT NOT NULL CHECK (kind IN ('xlsx', 'xlsm', 'csv', 'tsv', 'docx', 'pptx', 'pdf')),
+  kind TEXT NOT NULL CHECK (kind IN ('xlsx', 'xlsm', 'csv', 'tsv', 'docx', 'pptx', 'pdf', 'html', 'text')),
   place TEXT NOT NULL,
   name TEXT NOT NULL,
   tag TEXT NOT NULL,

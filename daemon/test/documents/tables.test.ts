@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Content, makeBook, oneSheet } from '../fixtures/workbooks/book.ts';
+import { type Content, bookParts, makeBook, oneSheet } from '../fixtures/workbooks/book.ts';
+import { writeZip } from '../fixtures/workbooks/zip.ts';
 import { ask, csv, describe, refuses, tablesIn } from './support/books.ts';
 
 const sum = (table: string, column: string) => ({
@@ -44,8 +45,8 @@ test('tables.totals: a marked total is left out and named; a word and a subtotal
     'Region;Betrag\nNord;1,50\nSüd;2,25\nZwischensumme;3,75\nOst;4,00\nWest;1,00\nZwischensumme;5,00\nGesamt;8,75\n',
   );
   const [p] = await tablesIn(parts);
-  assert.equal(p?.totalsRef, 'A4:B4,A7:B7,A8:B8');
-  const all = await ask(parts, { ...sum(p?.id ?? '', 'Betrag'), totals: 'leave_out' });
+  assert.deepEqual([p?.totals, p?.totalsRef, p?.rows], ['marked', 'A4:B4,A7:B7,A8:B8', 4]);
+  const all = await ask(parts, sum(p?.id ?? '', 'Betrag'));
   assert.deepEqual(all.rows, [[{ n: '8.75' }]]);
 
   // A customer whose name begins so is no total: its figure is not the sum of those above.
@@ -106,7 +107,10 @@ test('tables: numbers that belong to no table are named, so that nobody takes th
     map.sheets[0]?.tables.map((t) => t.id),
     ['Data!A1:B3'],
   );
-  assert.match(map.warnings.join(), /Data!A5:B6: numbers without a row of names/);
+  assert.match(map.warnings.join(), /Data!A1:B3: 2 rows below a blank row go on .*: A5:B6/);
+  assert.equal(map.exact, false);
+  const beside = await describe(oneSheet([['Item', 'Qty'], ['a', 1], ['b', 2], [], [null, null, null, 7]]));
+  assert.match(beside.warnings.join(), /1 block of numbers without a row of names: Data!D5/);
 });
 
 test('describe: hidden parts, merges, protection and what the file keeps are counted; a long map goes on', async () => {
@@ -167,4 +171,85 @@ test('describe: hidden parts, merges, protection and what the file keeps are cou
     /has changed/,
     'conflict',
   );
+});
+
+test('tables: a table that goes on below a blank row says so in each answer about it', async () => {
+  const row = (i: number): Content[] => [`k${i}`, i];
+  const bytes = oneSheet([
+    ['Item', 'Qty'],
+    ...[1, 2].map(row),
+    [],
+    ...Array.from({ length: 12 }, (_, i) => row(i + 3)),
+  ]);
+  const short = await ask(bytes, sum('Data!A1:B3', 'Qty'));
+  assert.deepEqual([short.rows, short.exact], [[[{ n: '3' }]], false]);
+  assert.match(short.notes.join(), /12 rows below a blank row go on in the same columns.*A5:B16/);
+  // With words alone the first of them would be taken for the names of the columns.
+  const names = oneSheet([['Name', 'City'], ['Ada', 'Rom'], [], ['Ben', 'Oslo'], ['Eve', 'Bonn']]);
+  const [first, ...others] = await tablesIn(names);
+  assert.deepEqual([first?.id, first?.rows, others], ['Data!A1:B2', 1, []]);
+  assert.match((await ask(names, { table: 'Data!A1:B2' })).notes.join(), /2 rows below a blank row/);
+  const whole = await ask(names, { table: { sheet: 'Data', range: 'A1:B5', headerRows: 1 } });
+  assert.deepEqual([whole.total, whole.exact], [3, true]);
+});
+
+test('tables: the first row of data does not vanish into the names of the columns', async () => {
+  const gap = await tablesIn(csv('Name,,City\nAda,x,Rom\nBen,y,Oslo\nEve,z,Bonn\n'));
+  assert.deepEqual([gap[0]?.rows, gap[0]?.headerRows], [3, 1]);
+  const unsure = oneSheet([
+    ['Name', null, 'City'],
+    ['First', 'Last', null],
+    ['Ada', 'Ives', 'Rom'],
+  ]);
+  const [t] = await tablesIn(unsure);
+  const map = await describe(unsure);
+  assert.equal((t?.rows ?? 0) + (t?.headerRows ?? 0), 3, 'no row is lost without a word');
+  if (t?.headerRows === 2) assert.equal(map.exact, false);
+});
+
+test('query: two currencies are told apart, also where a cell of the column says "n/a"', async () => {
+  const money = (v: number, sign: string): Content => ({ v, z: `#,##0.00 "${sign}"` });
+  const bytes = oneSheet([
+    ['Item', 'Price'],
+    ['a', money(1, '€')],
+    ['b', money(5, '$')],
+    ['c', 'n/a'],
+  ]);
+  await refuses(ask(bytes, sum('Data!A1:B4', 'Price')), /counts in EUR and \$, which cannot be put together/);
+  const parts = await ask(bytes, { ...sum('Data!A1:B4', 'Price'), groupBy: ['Price.unit'] });
+  assert.deepEqual([parts.rows.length, parts.exact, parts.leftOut.count], [3, false, 1]);
+  assert.match((await ask(bytes, { table: 'Data!A1:B4' })).notes.join(), /counts in EUR, \$/);
+});
+
+test('describe: rows that a sheet hides by its default are counted, and a zero has no sign', async () => {
+  const parts = bookParts({
+    sheets: [
+      {
+        name: 'Data',
+        rows: [
+          ['K', 'V'],
+          ['a', '#raw:-0.00'],
+          ['b', 3],
+        ],
+      },
+    ],
+  });
+  const hidden = writeZip(
+    parts.map(([n, c]) => [
+      n,
+      n === 'xl/worksheets/sheet1.xml'
+        ? String(c).replace('<sheetData>', '<sheetFormatPr defaultRowHeight="15" zeroHeight="1"/><sheetData>')
+        : c,
+    ]),
+  );
+  assert.match(
+    (await describe(hidden)).warnings.join(),
+    /Data: the sheet hides every row that it does not list/,
+  );
+  const seen = await ask(hidden, { table: 'Data!A1:B3', visibleOnly: true });
+  assert.equal(seen.exact, false);
+  assert.match(seen.notes.join(), /hides every row that does not say otherwise, and 2 rows here say nothing/);
+  const text = csv('K,V\na,-0.00\nb,3.00\n');
+  const r = await ask(text, { table: 'Sheet1!A1:B3', measures: [{ fn: 'min', column: 'V', as: 'm' }] });
+  assert.doesNotMatch(JSON.stringify(r.rows), /-0/);
 });

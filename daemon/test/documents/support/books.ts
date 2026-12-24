@@ -2,10 +2,17 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { open } from '../../../src/documents/parse.ts';
 import { mapOf, readWhole } from '../../../src/documents/describe.ts';
+import { type ReadArgs, readDoc } from '../../../src/documents/text.ts';
 import { runQuery } from '../../../src/documents/query/run.ts';
 import type { Book } from '../../../src/documents/xlsx/workbook.ts';
 import { DocFault } from '../../../src/documents/limits.ts';
-import type { QueryResult, SheetQuery, TableInfo, WorkbookMap } from '../../../src/documents/types.ts';
+import type {
+  DocResult,
+  QueryResult,
+  SheetQuery,
+  TableInfo,
+  WorkbookMap,
+} from '../../../src/documents/types.ts';
 
 export async function openBook(bytes: Buffer, name = 'book.xlsx'): Promise<Book> {
   const opened = await open(bytes, name);
@@ -33,6 +40,15 @@ export const tablesIn = async (bytes: Buffer): Promise<TableInfo[]> =>
 
 export const ask = async (bytes: Buffer, q: SheetQuery): Promise<QueryResult> =>
   runQuery(await openBook(bytes), tagOf(bytes), q);
+
+/** What `doc.read` answers, and that it is never more than a model may get at once. */
+export async function readFile(bytes: Buffer, o: ReadArgs = {}, name = 'file'): Promise<DocResult> {
+  const opened = await open(bytes, name);
+  assert.ok('doc' in opened, 'it is a text and no table');
+  const answer = await readDoc(opened.doc, tagOf(bytes), o);
+  assert.ok(Buffer.byteLength(JSON.stringify(answer)) / 3.5 <= 4000, 'at most 4,000 tokens');
+  return answer;
+}
 
 export const refuses = (work: Promise<unknown>, words: RegExp, code = 'invalid_argument'): Promise<void> =>
   assert.rejects(work, (e) => {

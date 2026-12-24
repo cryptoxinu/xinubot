@@ -1,10 +1,12 @@
+import { short } from '../answer.ts';
 import type { Column } from '../columns.ts';
 import { currencyOf } from '../formats.ts';
-import { EMPTY, type Value } from '../grid.ts';
+import { EMPTY, type Value, plain } from '../grid.ts';
 import { wrong } from '../limits.ts';
 import { placeText, refOf } from '../refs.ts';
 import { type Table, indexOf, unknown } from '../tables.ts';
 import type { ColumnInfo } from '../types.ts';
+import { type Compared, PARTS, type Part } from './conditions.ts';
 
 /** One row of the question: a row of the table, and the row of the other one that belongs to it. */
 export interface Row {
@@ -25,9 +27,6 @@ export interface Field {
   value(row: Row): Value;
   ref(row: Row): string;
 }
-
-const PARTS = ['year', 'quarter', 'month', 'day', 'unit'] as const;
-type Part = (typeof PARTS)[number];
 
 function partOf(part: Part, v: Value, c: Column): Value {
   if (v.kind === 'empty' || v.kind === 'bad') return v;
@@ -54,6 +53,37 @@ function partOf(part: Part, v: Value, c: Column): Value {
 const TYPES: Record<Part, ColumnInfo['type']> = {
   ...{ year: 'number', quarter: 'text', month: 'text', day: 'date', unit: 'text' },
 };
+
+/** What a condition has to know of a field. */
+export function comparedOf(f: Field): Compared {
+  const known = function* (): Generator<[at: number, v: Value]> {
+    for (const at of f.table.rows) {
+      const cell = f.table.grid.findIn(at, f.column.column);
+      const v = f.column.value(cell);
+      if (v.kind !== 'empty' && v.kind !== 'bad')
+        yield [at, f.part === null ? v : partOf(f.part, v, f.column)];
+    }
+  };
+  const isOwn = (v: Value): boolean =>
+    f.info.type === 'mixed' || f.info.type === (v.percent === true ? 'percent' : v.kind);
+  return {
+    ...{ label: f.label, info: f.info, part: f.part, units: f.column.units },
+    example: () => {
+      for (const [at, v] of known()) {
+        const said = plain(v);
+        if (!isOwn(v) || said === null) continue;
+        const text = typeof said === 'object' ? Object.values(said).join('') : String(said);
+        const ref = refOf(f.table.grid.rowNumber(at), f.column.column);
+        return `${ref} ${f.part === null ? '' : `gives .${f.part} `}${f.part === null ? 'is' : 'as'} ${typeof said === 'string' ? JSON.stringify(short(text, 60)) : text}`;
+      }
+      return '';
+    },
+    every: (is) => {
+      for (const [, v] of known()) if (!is(v)) return false;
+      return true;
+    },
+  };
+}
 
 /** The columns that a question may name: those of the table, then those taken from the other one. */
 export class Fields {
@@ -109,6 +139,9 @@ export class Fields {
     };
   }
 
+  has(name: string): boolean {
+    return this.#whole(name.trim().replace(/\.\w+$/, '')) !== null || this.#whole(name) !== null;
+  }
   get(name: string): Field {
     const whole = this.#whole(name);
     if (whole !== null) return whole;
@@ -134,18 +167,24 @@ export class Fields {
   }
 }
 
-/** A column of words that says which currency the numbers beside it are in. */
+const NAMED_CURRENCY = /curr|währ|waehr|devise|moneda|valuta|moeda/i;
+/** A column of words that says which currency the numbers beside it are in, though a cell may say `n/a`. */
 export function currencyColumns(t: Table): { name: string; found: string[] }[] {
   return t.names.flatMap((name, i) => {
-    const found = new Set<string>();
-    // Nearly every column ends at its first cell here.
+    const found = new Map<string, number>();
+    let [money, all] = [0, 0];
     for (const at of t.rows) {
-      const v = t.grid.value(t.grid.findIn(at, t.range.left + i));
-      if (v.kind === 'empty') continue;
-      const currency = v.kind === 'text' ? currencyOf(v.text) : null;
-      if (currency === null) return [];
-      found.add(currency);
+      const text = t.grid.textOf(t.grid.findIn(at, t.range.left + i))?.trim() ?? '';
+      if (text === '') continue;
+      all++;
+      const currency = text.length > 4 ? null : currencyOf(text);
+      if (currency === null) continue;
+      money++;
+      found.set(currency, (found.get(currency) ?? 0) + 1);
     }
-    return found.size > 1 ? [{ name, found: [...found] }] : [];
+    // One code among a hundred words is a word.
+    return found.size > 1 && (money * 10 >= all || NAMED_CURRENCY.test(name))
+      ? [{ name, found: [...found.keys()] }]
+      : [];
   });
 }

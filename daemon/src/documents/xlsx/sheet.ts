@@ -5,7 +5,7 @@ import type { Package } from '../package.ts';
 import { parseRange, parseRef } from '../refs.ts';
 import type { Kept } from '../types.ts';
 import { Gathered } from '../xml.ts';
-import { moved } from './formula.ts';
+import { isMovable, moved } from './formula.ts';
 import { type SheetFacts, own, unescaped } from './workbook.ts';
 
 const isTrue = (v: string | undefined): boolean => v === '1' || v === 'true';
@@ -44,7 +44,9 @@ export async function readSheet(p: Package, part: string, grid: Grid): Promise<S
   const end = (c: Open): void => {
     const formula = formulaOf(c);
     const at = store(c, formula !== null);
-    if (at !== null && formula !== null) grid.formulas.set(at, formula);
+    if (at === null || formula === null) return;
+    grid.formulas.set(at, formula);
+    if (c.shared !== null && c.formula === '' && !isMovable(formula)) grid.unchecked.add(at);
   };
   const formulaOf = (c: Open): string | null => {
     if (c.shared === null) return c.formula;
@@ -133,6 +135,9 @@ export async function readSheet(p: Package, part: string, grid: Grid): Promise<S
           if (!Number.isInteger(row)) throw broken('a row has no sound number');
           checkPlace(row, 1);
           if (isTrue(a['hidden'])) grid.hiddenRows.add(row);
+          return;
+        case 'sheetFormatPr':
+          grid.hidesRows = isTrue(a['zeroHeight']);
           return;
         case 'col': {
           const [left, right] = [Number(a['min']), Number(a['max'])];

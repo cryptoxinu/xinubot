@@ -1,6 +1,7 @@
 import { short, tokensOf } from './answer.ts';
 import { ANSWER_TOKENS, DocFault, wrong } from './limits.ts';
 import { folded } from './query/conditions.ts';
+import { Telling, plural } from './telling.ts';
 import type { DocResult } from './types.ts';
 
 /** One piece of a document with the place by which a reader finds it: a paragraph, a slide, a page. */
@@ -18,7 +19,7 @@ export interface Remark {
 }
 /** A document as its readers hand it over. A page of a PDF is read when it is asked for. */
 export interface Doc {
-  kind: 'docx' | 'pptx' | 'pdf';
+  kind: 'docx' | 'pptx' | 'pdf' | 'html' | 'text';
   /** Pieces in the order of the file. */
   count: number;
   unit(i: number): Promise<Unit>;
@@ -26,7 +27,11 @@ export interface Doc {
   numbered: 'page' | 'slide' | null;
   outline(): Promise<Unit[]>;
   comments: readonly Remark[];
-  notes: string[];
+  /** What could not be read, and what is known beside the text. They may grow while pieces are read. */
+  readonly doubts: readonly string[];
+  readonly notes: readonly string[];
+  /** Why a piece without text has none, where that is known. */
+  emptyFor?(i: number): 'damaged' | 'garbled' | undefined;
 }
 export const DOC_PARTS = ['outline', 'text', 'comments', 'page', 'slide'] as const;
 export type DocPart = (typeof DOC_PARTS)[number];
@@ -70,14 +75,14 @@ export interface ReadArgs {
 /** Answers with one part of a document, never with more than a model may get at once. */
 export async function readDoc(doc: Doc, tag: string, o: ReadArgs): Promise<DocResult> {
   const part = o.part ?? (o.query === undefined ? 'outline' : 'text');
-  const base: DocResult = { kind: doc.kind, tag, locators: [], total: doc.count };
+  const base: DocResult = { kind: doc.kind, tag, exact: true, locators: [], total: doc.count };
   if (part === 'comments') return remarks(doc, base, o);
   if (part === 'outline') return outline(doc, base, o);
   if (part === 'text') return pieces(doc, base, { ...o, from: 0, to: doc.count });
   if (doc.numbered !== part) {
     const has =
       doc.numbered === null
-        ? 'A Word file has no fixed pages; read outline or text'
+        ? `${doc.kind === 'docx' ? 'A Word file has no fixed pages' : 'It has no pages'}; read outline or text`
         : `This file has ${doc.numbered}s`;
     throw wrong(`there is no ${part} in a ${doc.kind} file. ${has}`);
   }
@@ -97,9 +102,10 @@ async function pieces(
   let [i, inside] = [Math.floor(offset / STEP), offset % STEP];
   if (i < o.from || i >= Math.max(o.to, 1)) throw wrong('offset is the number that nextOffset gave');
   const [lines, places, scanned]: [string[], string[], number[]] = [[], [], []];
+  let bare = 0;
   const began = cpuMs();
   // Room for the places, the empty pages and the notes.
-  let left = ANSWER_TOKENS - 500 - tokensOf(doc.notes);
+  let left = ANSWER_TOKENS - NOTE_TOKENS;
   let next: number | undefined;
   for (; i < o.to; i++, inside = 0) {
     if (cpuMs() - began > REST_MS && i > Math.floor(offset / STEP)) {
@@ -108,7 +114,10 @@ async function pieces(
     }
     const u = await doc.unit(i);
     if (isBlank(u.text)) {
-      if (doc.kind === 'pdf' && scanned.length < 200) scanned.push(i + 1);
+      if (doc.kind === 'pdf' && doc.emptyFor?.(i) === undefined) {
+        if (scanned.length < 200) scanned.push(i + 1);
+        bare++;
+      }
       continue;
     }
     if (sought !== null && !folded(u.text).includes(sought)) continue;
@@ -134,27 +143,40 @@ async function pieces(
     break;
   }
   const looked = next === undefined ? o.to : Math.floor(next / STEP);
+  const telling = tellingOf(doc);
+  if (bare > 0)
+    telling.doubt(
+      `${plural(bare, 'page')} ${bare === 1 ? 'holds' : 'hold'} no text, only pictures or nothing; see scanned.`,
+    );
+  if (sought !== null && next !== undefined)
+    telling.doubt(`Looked through ${looked} of ${doc.count} so far. Go on with offset.`);
   return {
     ...base,
     text: lines.join('\n'),
     locators: sought === null ? range(places) : places.slice(0, 100),
     ...(next === undefined ? {} : { nextOffset: next }),
     ...(scanned.length === 0 ? {} : { scanned }),
-    ...notesOf([
-      ...doc.notes,
-      ...(scanned.length > 0 ? ['The pages in scanned hold no text, only pictures or nothing.'] : []),
-      ...(sought !== null && next !== undefined ? [`Looked through ${looked} of ${doc.count}.`] : []),
-    ]),
+    ...said(telling),
   };
 }
-const notesOf = (notes: readonly string[]): { notes?: string[] } =>
-  notes.length === 0 ? {} : { notes: notes.map((n) => short(n, 300)) };
+/** Room for the places, the empty pages and the notes. */
+const NOTE_TOKENS = 1_000;
+function tellingOf(doc: Doc): Telling {
+  const telling = new Telling();
+  telling.add(doc);
+  return telling;
+}
+function said(telling: Telling): { exact: boolean; notes?: string[] } {
+  let left = NOTE_TOKENS - 500;
+  const notes = telling.lines(12, (n) => (left -= tokensOf(n)) >= 0).map((n) => short(n, 300));
+  return { exact: telling.isExact, ...(notes.length === 0 ? {} : { notes }) };
+}
 
 async function outline(doc: Doc, base: DocResult, o: ReadArgs): Promise<DocResult> {
   const all = await doc.outline();
   const from = o.offset ?? 0;
   if (from > all.length) throw wrong('offset is the number that nextOffset gave');
-  let left = ANSWER_TOKENS - 700 - tokensOf(doc.notes);
+  let left = ANSWER_TOKENS - NOTE_TOKENS - 200;
   const items = [];
   for (const u of all.slice(from)) {
     const item = { level: u.level ?? 1, text: short(u.text, 200), at: u.at };
@@ -164,23 +186,22 @@ async function outline(doc: Doc, base: DocResult, o: ReadArgs): Promise<DocResul
   // The pages at the front say whether a PDF has text at all.
   const scanned: number[] = [];
   const looked = doc.kind === 'pdf' && from === 0 ? Math.min(doc.count, FIRST_PAGES) : 0;
-  for (let i = 0; i < looked; i++) if (isBlank((await doc.unit(i)).text)) scanned.push(i + 1);
+  for (let i = 0; i < looked; i++)
+    if (isBlank((await doc.unit(i)).text) && doc.emptyFor?.(i) === undefined) scanned.push(i + 1);
   const next = from + items.length;
+  const telling = tellingOf(doc);
+  if (all.length === 0) telling.note('The file has no headings. Read part text.');
+  if (scanned.length > 0)
+    telling.doubt(
+      scanned.length === looked
+        ? `None of the first ${looked} pages holds text. They are pictures, so nothing of them could be read.`
+        : `${scanned.length} of the first ${looked} pages hold no text; see scanned.`,
+    );
   return {
     ...{ ...base, outline: items, locators: range(items.map((x) => x.at)) },
     ...(next < all.length ? { nextOffset: next } : {}),
     ...(scanned.length === 0 ? {} : { scanned }),
-    ...notesOf([
-      ...doc.notes,
-      ...(all.length === 0 ? ['The file has no headings. Read part text.'] : []),
-      ...(scanned.length === 0
-        ? []
-        : [
-            scanned.length === looked
-              ? `None of the first ${looked} pages holds text. They are pictures, so nothing of them could be read.`
-              : `Of the first ${looked} pages, those in scanned hold no text.`,
-          ]),
-    ]),
+    ...said(telling),
   };
 }
 const FIRST_PAGES = 30;
@@ -198,9 +219,12 @@ function remarks(doc: Doc, base: DocResult, o: ReadArgs): DocResult {
     places.push(c.at);
   }
   const next = from + lines.length;
+  const telling = new Telling();
+  if (doc.kind === 'pdf') telling.doubt('Comments of a PDF are not read, so 0 of them are told here.');
+  else if (found.length === 0) telling.note('There are no comments.');
   return {
     ...{ ...base, total: found.length, text: lines.join('\n'), locators: [...new Set(places)] },
     ...(next < found.length ? { nextOffset: next } : {}),
-    ...notesOf(found.length === 0 ? ['There are no comments.'] : []),
+    ...said(telling),
   };
 }

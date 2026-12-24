@@ -2,17 +2,18 @@ import { fitting, numberIn, place, short, tokensOf } from '../answer.ts';
 import { type Decimal, ZERO, add, average, compare, format, parse } from '../decimal.ts';
 import { type Value, plain } from '../grid.ts';
 import { ANSWER_TOKENS, wrong } from '../limits.ts';
-import { type Table, rowText, tableBy } from '../tables.ts';
+import { type Table, rowText, rowsText, tableBy } from '../tables.ts';
+import { Telling, listed, plural } from '../telling.ts';
 import type { CellValue, Measure, QueryResult, SheetQuery, Why } from '../types.ts';
 import { SumCheck } from '../xlsx/check.ts';
 import type { Book } from '../xlsx/workbook.ts';
-import { type Verdict, folded, testOf } from './conditions.ts';
-import { type Field, Fields, type Row, currencyColumns } from './fields.ts';
+import { type Verdict, checkOpen, folded, hintOf, testOf } from './conditions.ts';
+import { type Field, Fields, type Row, comparedOf, currencyColumns } from './fields.ts';
 import { joinRows } from './join.ts';
+import { sayColumns } from './say.ts';
 import { FIRST, Skipped, keyOf } from './skipped.ts';
 
 const DEFAULT_LIMIT = 50;
-const MAX_NOTES = 12;
 export const SHARE = 'a share: 0.25 is 25 %';
 
 const isKnown = (v: Value): boolean => v.status === 'ok' || v.status === 'cached';
@@ -82,10 +83,14 @@ class Figure {
         return this.#count === 0 ? null : { n: format(average(this.#sum, this.#count)) };
       case 'min':
       case 'max':
-        return this.#best === null ? null : plain(this.#best);
+        return this.#best === null ? null : withoutMinusZero(plain(this.#best));
     }
   }
 }
+
+/** A file may hold `-0.00`. */
+const withoutMinusZero = (v: CellValue): CellValue =>
+  typeof v === 'object' && v !== null && 'n' in v && /^-[0.]+$/.test(v.n) ? { n: v.n.slice(1) } : v;
 
 const RANK: Record<Value['kind'], number> = {
   number: 0,
@@ -114,15 +119,6 @@ function valueOf(v: CellValue): Value {
   return 'date' in v ? { ...ok, kind: 'date', text: v.date } : { ...ok, kind: 'datetime', text: v.datetime };
 }
 
-const READ_HINT: Partial<Record<string, string>> = {
-  ambiguous_decimal:
-    'Its commas and points can be read two ways. Say how with read: [{column, decimal: "," or "."}]',
-  ambiguous_date:
-    'Its days can be read two ways. Say how with read: [{column, dates: "dmy", "mdy" or "ymd"}]',
-  leading_zeros: 'It has numbers with a zero in front, so they are marks and not amounts',
-  long_digits: 'It has numbers of more than 15 digits, so they are marks and not amounts',
-};
-
 /** Refuses a figure over a column that is not of numbers, and says what helps. */
 function checkMeasure(m: Measure, f: Field | null): void {
   if (f === null) {
@@ -130,10 +126,10 @@ function checkMeasure(m: Measure, f: Field | null): void {
     return;
   }
   if (m.fn === 'count' || m.fn === 'count_distinct') return;
-  const { type, note } = f.info;
+  const { type } = f.info;
   if (type === 'number' || type === 'percent' || type === 'mixed' || type === 'empty') return;
   if ((type === 'date' || type === 'datetime') && (m.fn === 'min' || m.fn === 'max')) return;
-  const hint = note === undefined ? undefined : READ_HINT[note];
+  const hint = hintOf(f.info);
   throw wrong(
     `"${f.label}" is a column of ${type}, so there is no ${m.fn} of it.${hint === undefined ? '' : ` ${hint}.`}`,
   );
@@ -153,11 +149,12 @@ function listing(
   fields: Fields,
   rows: readonly Row[],
   skipped: Skipped,
-  notes: Set<string>,
+  telling: Telling,
 ): Output {
   const names = q.columns ?? [...fields.table.names, ...fields.taken];
   const shown = names.map((n) => fields.get(n));
   const order = (q.sort ?? []).map((s) => ({ field: fields.get(s.field), dir: s.dir }));
+  for (const { field } of order) sayOrder(field, telling);
   const keyed =
     order.length === 0
       ? [...rows]
@@ -169,7 +166,7 @@ function listing(
   for (const f of shown) {
     const [unit, more] = f.part === null ? f.column.units : [];
     if (more !== undefined)
-      notes.add(
+      telling.note(
         `"${f.label}" counts in ${f.column.units.map((u) => (u === '' ? 'no unit' : u)).join(', ')}. The column "${f.label}.unit" says which.`,
       );
     else if (unit !== undefined && unit !== '') units[f.label] = readableUnit(unit);
@@ -178,12 +175,41 @@ function listing(
     columns: shown.map((f) => f.label),
     rows: keyed.map((r) =>
       shown.map((f) => {
-        const v = plain(usable(f, r, skipped));
+        const v = plain(shownIn(f, r, skipped));
         return typeof v === 'string' ? short(v) : v;
       }),
     ),
     units,
   };
+}
+/** Sorting by a column of which not every cell can be put into its place. */
+function sayOrder(f: Field, telling: Telling): void {
+  checkOpen(f.label, f.info, 'sorted');
+  if (f.part !== null) return;
+  const { type } = f.info;
+  const total = f.table.rows.length;
+  if (type === 'mixed')
+    telling.doubt(
+      `${plural(f.column.others, 'cell')} of "${f.label}" ${f.column.others === 1 ? 'is' : 'are'} of another kind than the most and sorted apart from them.`,
+    );
+  if (type !== 'text' || hintOf(f.info) !== undefined) return;
+  const grid = f.table.grid;
+  const front = f.table.rows.filter((at) =>
+    /^[+-]?\d/.test(grid.textOf(grid.findIn(at, f.column.column)) ?? ''),
+  );
+  if (front.length * 2 < total) return;
+  const isOrdered = comparedOf(f).every((v) => /^\d{4}-(?:\d{2}|[QW]\d{1,2})$/i.test(v.text));
+  if (!isOrdered)
+    telling.doubt(
+      `${plural(front.length, 'cell')} of "${f.label}" ${front.length === 1 ? 'begins' : 'begin'} with a number, and the column was sorted by its letters.`,
+    );
+}
+/** What is stored, also where the cells add up to something else. Its cell is listed then. */
+function shownIn(f: Field, r: Row, skipped: Skipped): Value {
+  const v = f.value(r);
+  if (v.status !== 'differs') return usable(f, r, skipped);
+  skipped.add(f.ref(r), v.status);
+  return v;
 }
 /** A value that is not sure is told as nothing, and its cell is listed. */
 function usable(f: Field, r: Row, skipped: Skipped): Value {
@@ -214,7 +240,7 @@ function grouped(
   fields: Fields,
   rows: readonly Row[],
   skipped: Skipped,
-  notes: Set<string>,
+  telling: Telling,
 ): Output {
   const by = (q.groupBy ?? []).map((n) => fields.get(n));
   const measures = (q.measures ?? []).map((m) => ({
@@ -260,11 +286,11 @@ function grouped(
     const [unit] = one;
     if (one.size === 1 && unit !== undefined && unit !== '') units[m.as] = readableUnit(unit);
     else if (one.size > 1)
-      notes.add(
+      telling.note(
         `The unit of "${m.as}" is another one in some rows. Group by "${field.label}.unit" to see it.`,
       );
   });
-  sayVariants(by, all, notes);
+  sayVariants(by, all, telling);
   const table = all.map((g) => [
     ...g.keys.map((k) => (typeof k === 'string' ? short(k) : k)),
     ...g.figures.map((f) => f.value),
@@ -281,11 +307,7 @@ function grouped(
 }
 
 /** `Lamp` and `lamp ` are two groups. Nobody joins them, but nobody hides it either. */
-function sayVariants(
-  by: readonly Field[],
-  groups: readonly { keys: CellValue[] }[],
-  notes: Set<string>,
-): void {
+function sayVariants(by: readonly Field[], groups: readonly { keys: CellValue[] }[], telling: Telling): void {
   by.forEach((f, i) => {
     const forms = new Map<string, Set<string>>();
     for (const { keys } of groups) {
@@ -297,43 +319,37 @@ function sayVariants(
     const twice = [...forms.values()].filter((s) => s.size > 1);
     const [first] = twice;
     if (first !== undefined)
-      notes.add(
+      telling.note(
         `"${f.label}" has ${twice.length} words in more than one spelling, as ${[...first].map((w) => JSON.stringify(short(w, 40))).join(' and ')}. They are separate groups.`,
       );
   });
 }
 
 /** Which rows count, by the totals that the table has and what the question says of them. */
-function rowsOf(t: Table, q: SheetQuery): { rows: number[]; leftOut: string[] } {
+function rowsOf(t: Table, q: SheetQuery, telling: Telling): { rows: number[]; leftOut: number[] } {
   const isGrouped = q.measures !== undefined || q.groupBy !== undefined;
-  if (t.totals === 'none') return { rows: t.rows, leftOut: [] };
-  const names = t.totalRows.map((at) => rowText(t, at));
-  if (t.totals === 'marked')
-    return q.totals === 'keep'
-      ? { rows: [...t.rows, ...t.totalRows], leftOut: [] }
-      : { rows: t.rows, leftOut: names };
-  if (q.totals === undefined && isGrouped)
-    throw wrong(
-      `${names.slice(0, 5).join(', ')} of ${t.id} looks like a total of the rows above. Say totals: "leave_out" or "keep". sample with rows "tail" shows it`,
-    );
-  const totals = new Set(t.totalRows);
-  return q.totals === 'leave_out'
-    ? { rows: t.rows.filter((at) => !totals.has(at)), leftOut: names }
-    : { rows: t.rows, leftOut: [] };
+  const maybe = rowsText(t, t.maybeRows);
+  const are = `${maybe} of ${t.id} ${t.maybeRows.length === 1 ? 'looks like a total' : 'look like totals'}`;
+  if (t.totals === 'maybe' && q.totals === undefined) {
+    if (isGrouped)
+      throw wrong(
+        `${are} of other rows, and the numbers do not prove it. Say totals: "leave_out" or "keep". sample with rows "tail" shows the last ones`,
+      );
+    telling.doubt(`${plural(t.maybeRows.length, 'row')} may be no data: ${are} of other rows.`);
+  }
+  if (q.totals === 'keep') return { rows: [...t.rows, ...t.totalRows].sort((a, b) => a - b), leftOut: [] };
+  const open = new Set(q.totals === 'leave_out' ? t.maybeRows : []);
+  const leftOut = [...t.totalRows, ...open].sort((a, b) => a - b);
+  if (leftOut.length > 0)
+    telling.note(`${plural(leftOut.length, 'total row')} left out: ${rowsText(t, leftOut)}.`);
+  return { rows: open.size === 0 ? t.rows : t.rows.filter((at) => !open.has(at)), leftOut };
 }
 
 /** Keeps the rows that meet all conditions. A row that nobody can judge is left out and its cell is listed. */
 function filtered(q: SheetQuery, fields: Fields, rows: readonly Row[], skipped: Skipped): Row[] {
   const tests = (q.where ?? []).map((c) => {
     const field = fields.get(c.field);
-    const { note, type } = field.info;
-    if (
-      type === 'text' &&
-      (note === 'ambiguous_date' || note === 'ambiguous_decimal') &&
-      !['empty', 'not_empty', 'contains', 'eq', 'ne', 'in'].includes(c.op)
-    )
-      throw wrong(`"${field.label}" cannot be compared as it is. ${READ_HINT[note] ?? ''}`);
-    return { field, test: testOf(c, field.info) };
+    return { field, test: testOf(c.op, c.value, comparedOf(field)) };
   });
   if (tests.length === 0) return [...rows];
   return rows.filter((row) => {
@@ -345,92 +361,97 @@ function filtered(q: SheetQuery, fields: Fields, rows: readonly Row[], skipped: 
   });
 }
 
-/** What a reader of the figures has to know of the columns that were used. */
-function sayColumns(
-  book: Book,
-  used: readonly Field[],
-  isAdded: boolean,
-  table: Table,
-  grouping: readonly string[],
-  notes: Set<string>,
-): void {
-  for (const f of new Set(used)) {
-    const { column, table: t } = f;
-    if (column.fromText > 0)
-      notes.add(
-        `${column.fromText} cells of "${column.info.name}" hold text. They were read as numbers, because the texts of the column can be read that way. The app itself does not add them.`,
-      );
-    const body = t.range.top + t.headerRows;
-    if (
-      t.grid.merges.some(
-        (m) =>
-          m.bottom > m.top &&
-          m.top >= body &&
-          m.bottom <= t.range.bottom &&
-          column.column >= m.left &&
-          column.column <= m.right,
-      )
-    )
-      notes.add(
-        `"${column.info.name}" has merged cells over several rows. Only the first row of each has the value, the others count as empty.`,
-      );
-  }
-  if (!isAdded) return;
-  const low = grouping.map((g) => g.toLowerCase());
+/** Two currencies in a column of words beside the figures that were added. */
+function sayCurrencies(table: Table, single: readonly string[], telling: Telling): void {
+  const low = single.map((g) => g.toLowerCase());
   for (const { name, found } of currencyColumns(table))
     if (!low.includes(name.toLowerCase()))
-      notes.add(
-        `"${name}" says ${found.slice(0, 5).join(', ')}. Figures over all rows mix them; group by "${name}" or keep one.`,
+      telling.doubt(
+        `"${name}" says ${listed(found)}: ${found.length} currencies. Figures over all rows mix them; group by "${name}" or keep one.`,
       );
-  if (book.calc === 'manual')
-    notes.add('The workbook calculates by hand, so results of formulas were not used.');
+}
+/** Conditions compare the numbers alone, whatever they count. */
+function sayUnits(q: SheetQuery, fields: Fields, telling: Telling): void {
+  const conditions = q.where ?? [];
+  for (const c of conditions) {
+    const f = fields.get(c.field);
+    if (f.part !== null || c.op === 'empty' || c.op === 'not_empty' || f.column.units.length < 2) continue;
+    const isOne = conditions.some((o) => o.field.toLowerCase() === `${c.field.toLowerCase()}.unit`);
+    if (!isOne)
+      telling.doubt(
+        `The condition on "${f.label}" compares ${f.column.units.length} units as if they were one: ${listed(f.column.units.map((u) => (u === '' ? 'no unit' : u)))}. Add one on "${f.label}.unit".`,
+      );
+  }
 }
 
 /** Answers a typed question about one table. All arithmetic is decimal, and all of it is here. */
 export async function runQuery(book: Book, tag: string, q: SheetQuery): Promise<QueryResult> {
-  const table = await tableBy(book, q.table, q.read);
   const check = new SumCheck(book);
-  await check.check(table.grid, table.range);
-  const [skipped, notes, fields] = [new Skipped(), new Set<string>(), new Fields(table)];
-  const { rows: places, leftOut: totalsLeftOut } = rowsOf(table, q);
+  const table = await tableBy(book, q.table, check, q.read);
+  const [skipped, telling, fields] = [new Skipped(), new Telling(), new Fields(table)];
+  telling.add(table);
+  telling.add(book);
+  const { rows: places, leftOut } = rowsOf(table, q, telling);
   const { grid } = table;
+  const toRow = (at: number): Row => ({ at, other: null });
   let rows: Row[] = places
     .filter((at) => q.visibleOnly !== true || !grid.isHidden(grid.rowNumber(at)))
-    .map((at) => ({ at, other: null }));
-  if (q.lookup !== undefined) {
-    const other = await tableBy(book, q.lookup.table);
-    await check.check(other.grid, other.range);
-    rows = joinRows({ lookup: q.lookup, fields, other, rows, skipped, notes });
-  }
-  rows = filtered(q, fields, rows, skipped);
+    .map(toRow);
   const isGrouped = q.measures !== undefined || q.groupBy !== undefined;
-  const out = (isGrouped ? grouped : listing)(q, fields, rows, skipped, notes);
-  if (!isGrouped && table.totals === 'maybe' && q.totals === undefined)
-    notes.add(
-      `${table.totalRows
-        .slice(0, 5)
-        .map((at) => rowText(table, at))
-        .join(', ')} looks like a total of the rows above.`,
-    );
   const usedNames = [
     ...[...(q.where ?? []).map((c) => c.field), ...(q.groupBy ?? [])],
     ...(q.measures ?? []).flatMap((m) => m.column ?? []),
-    ...(isGrouped ? [] : out.columns),
   ];
-  const isAdded = (q.measures ?? []).some((m) => m.fn === 'sum' || m.fn === 'avg');
-  const single = (q.where ?? []).filter((c) => c.op === 'eq').map((c) => c.field);
+  if (q.lookup !== undefined) {
+    const { lookup } = q;
+    const other = await tableBy(book, lookup.table, check);
+    telling.add(other);
+    const before = new Fields(table);
+    const isUsed = usedNames.some((n) => !before.has(n));
+    rows = joinRows({ lookup, fields, other, rows, skipped, telling, isUsed });
+    if (other.maybeRows.length > 0)
+      telling.doubt(
+        `${plural(other.maybeRows.length, 'row')} of ${other.id} may be a total and no partner: ${rowsText(other, other.maybeRows)}.`,
+      );
+  }
+  rows = filtered(q, fields, rows, skipped);
+  if (rows.length === 0 && q.totals === undefined && q.lookup === undefined && (q.where ?? []).length > 0) {
+    // Whoever asks for the total by its name gets it, or hears where it is.
+    const totals = filtered(q, fields, leftOut.map(toRow), new Skipped());
+    if (totals.length > 0)
+      throw wrong(
+        `only totals meet these conditions: ${rowsText(
+          table,
+          totals.map((r) => r.at),
+        )}. Say totals: "keep" to read them`,
+      );
+  }
+  const out = (isGrouped ? grouped : listing)(q, fields, rows, skipped, telling);
   sayColumns(
-    book,
-    usedNames.map((n) => fields.get(n)),
-    isAdded,
-    table,
-    [...(q.groupBy ?? []), ...single],
-    notes,
+    [...usedNames, ...(isGrouped ? [] : out.columns)].map((n) => fields.get(n)),
+    telling,
   );
+  sayUnits(q, fields, telling);
+  if ((q.measures ?? []).some((m) => m.fn !== 'count' && m.fn !== 'count_distinct')) {
+    const kept = (q.where ?? []).filter((c) => c.op === 'eq').map((c) => c.field);
+    sayCurrencies(table, [...(q.groupBy ?? []), ...kept], telling);
+  }
+  if (book.calc === 'manual')
+    telling.note('The workbook calculates by hand, so results of formulas were not used.');
+  if (!check.isWhole)
+    telling.doubt('1 check was not finished: there are more sums than one call works out again.');
+  if (q.visibleOnly === true && grid.hidesRows)
+    telling.doubt(
+      `The sheet hides every row that does not say otherwise, and ${plural(rows.length, 'row')} here ${rows.length === 1 ? 'says' : 'say'} nothing.`,
+    );
+  if (skipped.count > 0)
+    telling.doubt(
+      `${plural(skipped.count, 'cell')} could not be used as ${skipped.count === 1 ? 'it stands' : 'they stand'}. leftOut lists ${skipped.count === 1 ? 'it' : 'them'}.`,
+    );
   return page(q, tag, out, {
     skipped,
-    notes,
-    totalsLeftOut,
+    telling,
+    totalsLeftOut: leftOut.slice(0, FIRST).map((at) => rowText(table, at)),
     hidden: rows.filter((r) => grid.isHidden(grid.rowNumber(r.at))).length,
   });
 }
@@ -440,22 +461,22 @@ function page(
   q: SheetQuery,
   tag: string,
   out: Output,
-  o: { skipped: Skipped; notes: Set<string>; totalsLeftOut: string[]; hidden: number },
+  o: { skipped: Skipped; telling: Telling; totalsLeftOut: string[]; hidden: number },
 ): QueryResult {
   const [from, skippedFrom] = [numberIn(q.after, tag, 'r'), numberIn(q.after, tag, 'l')];
   const isList = q.after !== undefined && skippedFrom > 0;
   const first = o.skipped.part(skippedFrom);
   const base: QueryResult = {
     ...{ columns: out.columns, rows: [], total: out.rows.length },
-    ...{ exact: o.skipped.count === 0, units: out.units, hiddenRowsIncluded: o.hidden },
-    totalsLeftOut: o.totalsLeftOut.slice(0, FIRST),
+    ...{ exact: o.telling.isExact, units: out.units, hiddenRowsIncluded: o.hidden },
+    totalsLeftOut: o.totalsLeftOut,
     leftOut: {
       ...{ count: o.skipped.count, first },
       ...(skippedFrom + first.length < o.skipped.count
         ? { next: place(tag, 'l', skippedFrom + first.length) }
         : {}),
     },
-    notes: [...o.notes].slice(0, MAX_NOTES).map((n) => short(n, 400)),
+    notes: o.telling.lines().map((n) => short(n, 400)),
   };
   if (isList) return base;
   const asked = out.rows.slice(from, from + (q.limit ?? DEFAULT_LIMIT));

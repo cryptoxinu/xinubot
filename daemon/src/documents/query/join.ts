@@ -3,8 +3,9 @@ import type { Value } from '../grid.ts';
 import { wrong } from '../limits.ts';
 import { refOf, placeText } from '../refs.ts';
 import { type Table, indexOf, unknown } from '../tables.ts';
-import type { Lookup } from '../types.ts';
-import { folded } from './conditions.ts';
+import type { Telling } from '../telling.ts';
+import type { ColumnType, Lookup } from '../types.ts';
+import { checkOpen, folded } from './conditions.ts';
 import type { Fields, Row } from './fields.ts';
 import { FIRST, type Skipped, keyOf } from './skipped.ts';
 
@@ -14,8 +15,19 @@ const listed = (keys: readonly string[]): string =>
     .map((k) => JSON.stringify(short(k, 60)))
     .join(', ')}${keys.length > FIRST ? ` and ${keys.length - FIRST} more` : ''}`;
 
-/** Two spellings of one word are one key here; else a row would lose its partner without a sound. */
-const joinKey = (v: Value): string => (v.kind === 'text' ? `t:${folded(v.text)}` : keyOf(v));
+/**
+ * Two spellings of one word are one key here; else a row would lose its partner without a sound. `areTexts`: one of the
+ * columns holds texts, so a number in it is one more mark: 815 is `815`.
+ */
+const joinKey = (v: Value, areTexts: boolean): string =>
+  v.kind === 'text'
+    ? `t:${folded(v.text)}`
+    : areTexts && v.kind === 'number'
+      ? keyOf(v).replace(/^n/, 't')
+      : keyOf(v);
+const KIND: Partial<Record<ColumnType, string>> = {
+  ...{ number: 'numbers', percent: 'numbers', date: 'days', datetime: 'days', bool: 'truths', text: 'texts' },
+};
 
 /**
  * Brings to each row the row of the other table with the same key. A key that occurs twice there would count a row
@@ -27,22 +39,25 @@ export function joinRows(o: {
   other: Table;
   rows: readonly Row[];
   skipped: Skipped;
-  notes: Set<string>;
+  telling: Telling;
+  /** Whether a figure, a group or a condition takes a column of the other table. */
+  isUsed: boolean;
 }): Row[] {
-  const { lookup, fields, other, rows, skipped, notes } = o;
+  const { lookup, fields, other, rows, skipped, telling } = o;
   const [mine, theirs] = lookup.on;
   const own = fields.get(mine);
   const at = indexOf(other, theirs);
   if (at < 0) throw unknown(other, theirs);
   const column = other.column(at);
-  const kinds = [own.info.type, column.info.type];
-  if (
-    kinds.includes('text') &&
-    (kinds.includes('number') || kinds.includes('date') || kinds.includes('datetime'))
-  )
+  const types = [own.info.type, column.info.type] as const;
+  const [a, b] = types.map((type) => KIND[type]);
+  if (a !== undefined && b !== undefined && a !== b)
     throw wrong(
-      `"${own.label}" is a column of ${kinds[0]} and "${column.info.name}" one of ${kinds[1]}, so no key would meet its partner`,
+      `"${own.label}" is a column of ${types[0]} and "${column.info.name}" one of ${types[1]}, so no key would meet its partner`,
     );
+  checkOpen(own.label, own.info, 'joined');
+  checkOpen(column.info.name, column.info, 'joined');
+  const areTexts = types.some((type) => type === 'text' || type === 'mixed');
   const byKey = new Map<string, number[]>();
   const names = new Map<string, string>();
   for (const row of other.rows) {
@@ -53,7 +68,7 @@ export function joinRows(o: {
       continue;
     }
     if (v.kind === 'empty') continue;
-    const key = joinKey(v);
+    const key = joinKey(v, areTexts);
     names.set(key, names.get(key) ?? v.text);
     const known = byKey.get(key);
     if (known === undefined) byKey.set(key, [row]);
@@ -73,7 +88,7 @@ export function joinRows(o: {
       skipped.add(own.ref(row), v.status);
       return [row];
     }
-    const found = v.kind === 'empty' ? undefined : byKey.get(joinKey(v));
+    const found = v.kind === 'empty' ? undefined : byKey.get(joinKey(v, areTexts));
     if (found === undefined) {
       alone++;
       missing.add(v.text);
@@ -82,11 +97,13 @@ export function joinRows(o: {
     if (found.length > 1) grown++;
     return found.map((other) => ({ at: row.at, other }));
   });
-  if (alone > 0)
-    notes.add(
-      `${alone} rows have no partner in ${other.id}, for ${listed([...missing])}. What was taken from there is empty for them.`,
-    );
+  if (alone > 0) {
+    const line = `${alone} rows have no partner in ${other.id}, for ${listed([...missing])}. What was taken from there is empty for them.`;
+    // A row that is only shown stands there without a partner. A figure or a condition goes without it.
+    if (o.isUsed) telling.doubt(line);
+    else telling.note(line);
+  }
   if (grown > 0)
-    notes.add(`${grown} rows have more than one partner, so ${rows.length} rows became ${joined.length}.`);
+    telling.note(`${grown} rows have more than one partner, so ${rows.length} rows became ${joined.length}.`);
   return joined;
 }

@@ -27,6 +27,8 @@ export const PARSER_LIMITS = {
   /** What it may answer. An answer to a model is far smaller; the entries for the search are the rest. */
   answerBytes: 4 * MB,
   lookMs: 250,
+  /** Between two looks at the parser itself. For so long its memory can stand above the limit. */
+  peekMs: 50,
 } as const;
 
 /** What one operation gives a model, and what a map takes of it (L45, rule 4). */
@@ -37,7 +39,7 @@ export const MAP_TOKENS = 1_500;
 export const ENTRY_CAPS = { entries: 500, text: 200_000, each: 2_000 } as const;
 
 /** The kinds of files that are read. */
-export const KINDS = ['xlsx', 'xlsm', 'csv', 'tsv', 'docx', 'pptx', 'pdf'] as const;
+export const KINDS = ['xlsx', 'xlsm', 'csv', 'tsv', 'docx', 'pptx', 'pdf', 'html', 'text'] as const;
 
 export const FAULT_CODES = [
   ...(['invalid_file', 'too_large', 'unsupported', 'invalid_argument', 'not_found', 'conflict'] as const),

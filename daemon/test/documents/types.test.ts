@@ -46,7 +46,9 @@ test('types.csv: the decimal mark is settled by the values of the whole column o
     '1,00- €',
   ]);
   is(['12.5%', '100 %'], 'percent', n('0.125', '1'));
-  is(['1e3', '2.5E-2'], 'number', n('1000', '0.025'));
+  is(['1e+3', '2.5E-2'], 'number', n('1000', '0.025'));
+  is(['12E3', '7E10'], 'text', ['12E3', '7E10']);
+  is(["'-12.5", '3.5'], 'number', n('-12.5', '3.5'));
   assert.deepEqual(column(['1.234'], { stated: { column: 'X', decimal: ',' } }).values, n('1234'));
   assert.deepEqual(column(['1.234'], { stated: { column: 'X', decimal: '.' } }).values, n('1.234'));
 });
@@ -69,6 +71,10 @@ test('types.csv: the order of a date is settled by the whole column or not at al
   is(['13/04/26', '05/04/26'], 'text', ['13/04/26', '05/04/26'], 'ambiguous_date');
   is(['5. März 2026', '6 Apr 2026', 'April 7, 2026'], 'date', d('2026-03-05', '2026-04-06', '2026-04-07'));
   is(['30.02.2026'], 'text', ['30.02.2026']);
+  is(['31-May-13', '1-Dec-99', "2 mars '68", '3-Jan-2024'], 'date', [
+    ...d('2013-05-31', '1999-12-01', '2068-03-02', '2024-01-03'),
+  ]);
+  assert.equal(column(['31-May-13', '1-Dec-99']).info.years, '1999-2013', 'a wrong century is seen');
   is(['2026-04-05 08:30', '2026-04-05T21:15:10'], 'datetime', [
     { datetime: '2026-04-05T08:30:00' },
     { datetime: '2026-04-05T21:15:10' },

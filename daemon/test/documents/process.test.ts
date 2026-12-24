@@ -76,8 +76,8 @@ test('process: a file is read in a child that is given this file, its scratch an
   assert.deepEqual(
     { ...job?.limits },
     {
-      ...{ timeoutMs: 30_000, cpuMs: 20_000, lookMs: 250, memoryBytes: 512 * 1024 ** 2 },
-      ...{ writtenBytes: 1024 ** 3, outputBytes: 4 * 1024 ** 2, processes: 4 },
+      ...{ timeoutMs: 30_000, cpuMs: 20_000, lookMs: 250, peekMs: 50, isPeakBound: true },
+      ...{ memoryBytes: 512 * 1024 ** 2, writtenBytes: 1024 ** 3, outputBytes: 4 * 1024 ** 2, processes: 4 },
     },
   );
   assert.deepEqual(x.jobs(), [], 'nothing of the file stays');
@@ -276,6 +276,24 @@ test(
       assert.match(await refusal(x.ask(BOOK)), says, name);
       assert.deepEqual(x.jobs(), [], `${name}: its scratch is gone`);
     }
+    // What stands between two looks is seen at the end, by the peak that the system has kept, and nothing of it is used.
+    const rare = { lookMs: 60_000, peekMs: 60_000 };
+    const start = join(root, 'bad', 'bursts.mjs');
+    const said = JSON.stringify({ ok: { kind: 'csv', answer: { rows: 1 } } });
+    writeFileSync(start, `Buffer.alloc(899e6, 1); process.stdout.write(${JSON.stringify(said)});`);
+    const burst = lab(t, sandbox, {
+      ...{ limits: rare, program: { bundle: null, start, files: [start], folders: [] } },
+    });
+    assert.match(await refusal(burst.ask(BOOK)), /^too_large: .*512 MB of memory/);
+    const wide = deflateSync(Buffer.alloc(300 * 1024 ** 2, ' '));
+    assert.match(
+      await refusal(
+        lab(t, sandbox, { limits: rare }).ask(makePdf([[]], { packed: wide }), {
+          ...{ name: 'a.pdf', ask: { op: 'read', part: 'text' } },
+        }),
+      ),
+      /^too_large: .*512 MB of memory/,
+    );
     // A page of 1 MB in the file and of 1 GB in the program. Its library knows no limit of its own.
     const packed = deflateSync(Buffer.alloc(1024 ** 3, ' '));
     const page = { name: 'a.pdf', ask: { op: 'read', part: 'text' } } as const;

@@ -1,4 +1,5 @@
 import type { Json } from '@xinu/proto';
+import { SEPARATORS } from '../../documents/csv/read.ts';
 import { OPS } from '../../documents/query/conditions.ts';
 import type { SheetAsk, Workbooks } from '../../documents/reader.ts';
 import type { JSONSchema } from '../../models/types.ts';
@@ -17,6 +18,11 @@ const list = (items: Json, maxItems: number, minItems = 1): Json => ({
   maxItems,
 });
 const flag: Json = { type: 'boolean' };
+const separator: Json = {
+  type: 'string',
+  enum: Object.keys(SEPARATORS),
+  description: 'of a CSV file read wrong',
+};
 
 const after = name(100);
 const plain: Json = { type: ['string', 'number', 'boolean'], maxLength: 500 };
@@ -87,20 +93,20 @@ export const sheetTool = (o: { files: () => FileParts; workbooks: Workbooks }): 
     files: o.files,
     name: 'sheet',
     description:
-      'Read workbooks and CSV files (.xlsx, .xlsm, .csv, .tsv): `describe` for sheets, tables and columns, then `query` to filter, group, join and add up, `find` for a word or value, `sample` for some rows. Never add up yourself: state only figures from a result, with their unit. With `exact: false` say what was left out and why. In a query fields may end in .year, .quarter, .month, .day or .unit; `lookup` adds columns of a second table; `read` says how a text column is meant. It cannot change a file yet.',
+      'Read workbooks and CSV files (.xlsx, .xlsm, .csv, .tsv): `describe` for sheets, tables and columns, then `query` to filter, group, join and add up, `find` for a word or value, `sample` for some rows. Never add up yourself: state only figures from a result, with their unit. With `exact: false` say to the owner what `notes` say was left out or guessed. Rows that are totals are left out unless `totals` is "keep". In a query fields may end in .year, .quarter, .month, .day or .unit; `lookup` adds columns of a second table; `read` says how a text column is meant. It cannot change a file yet.',
     schemas: {
-      describe: object({ source: SOURCE, after }, ['source']),
+      describe: object({ source: SOURCE, separator, after }, ['source']),
       sample: object(
         {
-          ...{ source: SOURCE, table, rows: { type: 'string', enum: ['head', 'tail', 'spread'] } },
+          ...{ source: SOURCE, separator, table, rows: { type: 'string', enum: ['head', 'tail', 'spread'] } },
           ...{ count: { type: 'integer', minimum: 1, maximum: 20 }, columns: list(name(), 100) },
         },
         ['source', 'table'],
       ),
-      query: object({ source: SOURCE, query }, ['source', 'query']),
+      query: object({ source: SOURCE, separator, query }, ['source', 'query']),
       find: object(
         {
-          ...{ source: SOURCE, text: name(500), value: plain, table },
+          ...{ source: SOURCE, separator, text: name(500), value: plain, table },
           limit: { type: 'integer', minimum: 1, maximum: 50 },
         },
         ['source'],

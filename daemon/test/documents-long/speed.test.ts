@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { cpus, loadavg } from 'node:os';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { documentsModule } from '../../src/documents/module.ts';
@@ -24,13 +25,20 @@ const table = (): Buffer =>
     ]),
   ]);
 
-/** Rule 11 of L45, on the build machine: each reading is of a new process, and the owner talks to the bot meanwhile. */
+/**
+ * On the build machine the clock on the wall decides, as rule 11 says. On a computer that has more to do than it has
+ * cores that clock tells how busy it is and nothing of the code, so there the time that the parser worked is judged.
+ */
+const isBusy = (): boolean => process.env['CI'] === undefined && (loadavg()[0] ?? 0) > cpus().length;
+
+/** Rule 11 of L45: each reading is of a new process, and the owner talks to the bot meanwhile. */
 async function measured(
   t: TestContext,
   args: JsonObject,
   mostMs: number,
   [name, bytes]: [string, Buffer] = ['orders.xlsx', table()],
 ): Promise<void> {
+  const isStrained = isBusy();
   const its: { host?: Host } = {};
   const real = async (): Promise<SandboxRunner> => {
     const host = its.host ?? assert.fail('not started');
@@ -76,7 +84,7 @@ async function measured(
   const [{ memoryBytes = 0, cpuMs = 0 } = {}] = used;
   const answer = /"tool_result".*$/m.exec(seen())?.[0].length ?? 0;
   const figures = {
-    op: args['op'],
+    ...{ op: args['op'], judgedBy: isStrained ? 'work' : 'clock', load: Math.round(loadavg()[0] ?? 0) },
     ms,
     cpuMs,
     peakMb: Math.round(memoryBytes / 1024 ** 2),
@@ -87,6 +95,8 @@ async function measured(
   t.diagnostic(JSON.stringify(figures));
   assert.doesNotMatch(seen(), /"is_error":true/);
   assert.ok(memoryBytes > 0 && memoryBytes < 512 * 1024 ** 2, 'the memory of the parser');
+  assert.ok(cpuMs > 0 && cpuMs <= mostMs, `it took ${cpuMs} ms of work`);
+  if (isStrained) return;
   assert.ok(ms <= mostMs, `it took ${ms} ms`);
   assert.ok(slowest <= 200, `the daemon answered after ${slowest} ms`);
 }

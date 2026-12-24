@@ -853,7 +853,7 @@
         "thread_id": { "type": "text", "optional": true, "mark": "metadata" },
         "kind": {
           "type": "text",
-          "values": ["xlsx", "xlsm", "csv", "tsv", "docx", "pptx", "pdf"],
+          "values": ["xlsx", "xlsm", "csv", "tsv", "docx", "pptx", "pdf", "html", "text"],
           "mark": "metadata"
         },
         "place": { "type": "text", "mark": "content" },

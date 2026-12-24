@@ -152,7 +152,7 @@ export class SumCheck {
   #verify(grid: Grid, cell: number, deep: number): void {
     const seen = this.#seen.get(grid) ?? new Set<number>();
     this.#seen.set(grid, seen);
-    if (seen.has(cell) || deep > MOST_DEEP) return;
+    if (seen.has(cell) || deep > MOST_DEEP || grid.unchecked.has(cell)) return;
     const call = this.#call(grid.formulas.get(cell) ?? '');
     if (call === null) return;
     // Marked before it is worked out, so that a sum that holds itself ends here.
@@ -211,7 +211,7 @@ export class SumCheck {
       if (cell < 0) continue;
       if (grid.formulas.has(cell)) this.#verify(grid, cell, deep + 1);
       const status = grid.status(cell);
-      const digits = grid.digits(cell);
+      const digits = grid.worked(cell);
       const n = digits === null ? null : parse(digits);
       if (n === null) {
         // A text and a truth value in a range count nothing; what has no value, or is a day of another kind, stops it.

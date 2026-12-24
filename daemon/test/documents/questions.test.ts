@@ -81,7 +81,7 @@ test('question K14: the March total of one region, beside another table, with hi
   assert.deepEqual(
     tables.map((q) => [q.id, q.totals]),
     [
-      ['Data!A1:C6', 'maybe'],
+      ['Data!A1:C6', 'marked'],
       ['Data!E1:F3', 'none'],
     ],
   );
@@ -94,14 +94,13 @@ test('question K14: the March total of one region, beside another table, with hi
     ],
     measures: [{ fn: 'sum', column: 'Sales', as: 'march' }],
   };
-  // Whether the last row counts is said and not assumed.
-  assert.equal((await ask('regions.xlsx', query)).isError, true);
-  const got = said(await ask('regions.xlsx', { ...query, totals: 'leave_out' }));
+  // The last row is the sum of the others, so it is left out, and the answer says so.
+  const got = said(await ask('regions.xlsx', query));
   assert.deepEqual(
     [got['rows'], got['exact'], got['totalsLeftOut'], got['hiddenRowsIncluded']],
     [[[{ n: '2000.35' }]], true, ['A6:C6'], 1],
   );
-  assert.match(JSON.stringify(got['notes']), /text/i);
+  assert.match(JSON.stringify(got['notes']), /1 total row left out: A6:C6.*text/i);
 });
 
 test('question K16: a stored total that is old gives way to the sum of the cells, and the answer says so', async (t) => {

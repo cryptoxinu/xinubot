@@ -107,7 +107,7 @@ test('types.cells: digits are those of the file: 18 of them, a zero in front, th
   );
 });
 
-test('query.status: a stored sum that is wrong is told with the right one, also through other sheets and sums', async () => {
+test('query.status: a stored sum that is wrong is told as such and shown as it is stored, also through other sheets and sums', async () => {
   const bytes = makeBook({
     sheets: [
       {
@@ -135,21 +135,76 @@ test('query.status: a stored sum that is wrong is told with the right one, also 
     map.sheets.map((s) => s.notOk),
     [2, 1],
   );
-  assert.match(map.warnings.join(), /Budget: the stored result of 2 sums/);
+  assert.match(
+    map.warnings.join(),
+    /Budget: the stored result of 2 sums is not what their cells add up to: D3, D5/,
+  );
   const rows = await cellsOf(bytes, 'Budget!A1:D5');
   const year = rows.map((r) => r[3]);
   assert.deepEqual(
     year.map((c) => [c?.formula, c?.value, c?.status]),
     [
       ['=SUM(B2:C2)', { n: '200' }, 'cached'],
-      ['=SUM(B3:C3)', { n: '110' }, 'differs'],
+      ['=SUM(B3:C3)', { n: '100' }, 'differs'],
       ['=SUM(B4:C4)', { n: '11' }, 'cached'],
-      ['=SUM(D2:D4)', { n: '321' }, 'differs'],
+      ['=SUM(D2:D4)', { n: '311' }, 'differs'],
     ],
   );
-  assert.equal(JSON.stringify(rows).includes('311'), false, 'the old total is nowhere');
+  assert.doesNotMatch(JSON.stringify([rows, map.warnings]), /321|110/, 'no number of our own stands for it');
   const [other] = await cellsOf(bytes, "'Sum up'!A1:B3");
-  assert.deepEqual([other?.[1]?.value, other?.[1]?.status], [{ n: '321' }, 'differs']);
+  assert.deepEqual([other?.[1]?.value, other?.[1]?.status], [{ n: '311' }, 'differs']);
+});
+
+test('query.status: a sum over whole columns or rows that is filled to the side is moved with its place, or not checked', async () => {
+  const filled = (f: string, stored: [number, number, number]): Buffer =>
+    makeBook({
+      sheets: [
+        {
+          name: 'In',
+          rows: [
+            ['A', 'B', 'C'],
+            [1, 10, 100],
+            [2, 20, 200],
+          ],
+        },
+        {
+          name: 'Out',
+          rows: [
+            ['X', 'Y', 'Z'],
+            [
+              { f, v: stored[0], fa: 't="shared" ref="A2:C2" si="0"' },
+              { f: '', v: stored[1], fa: 't="shared" si="0"' },
+              { f: '', v: stored[2], fa: 't="shared" si="0"' },
+            ],
+          ],
+        },
+      ],
+    });
+  for (const f of ['SUM(In!A:A)', 'SUM(In!A1:A9)', 'SUM(In!A2,In!A3)']) {
+    const bytes = filled(f, [3, 30, 300]);
+    const [row] = await cellsOf(bytes, 'Out!A1:C2');
+    assert.deepEqual(
+      row?.map((c) => [c.value, c.status]),
+      [3, 30, 300].map((n) => [{ n: String(n) }, 'cached']),
+      f,
+    );
+    assert.equal((await describe(bytes)).exact, true, f);
+    // One that is wrong is still found, and shown as it stands in the file.
+    const [wrong] = await cellsOf(filled(f, [3, 31, 300]), 'Out!A1:C2');
+    assert.deepEqual([wrong?.[1]?.value, wrong?.[1]?.status], [{ n: '31' }, 'differs'], f);
+  }
+  // Whole rows, in the sheet itself.
+  const down = oneSheet([
+    ['K', 'V', 'W', 'Sum'],
+    ['a', 1, 2, { f: 'SUM(B2:C2)', v: 3 }],
+  ]);
+  assert.equal((await describe(down)).exact, true);
+  // A reference that is not understood in a formula that is only shared: nobody says that the value is wrong.
+  const [odd] = await cellsOf(filled('SUM(In!A2:INDEX(In!A:A,3))', [3, 30, 300]), 'Out!A1:C2');
+  assert.deepEqual(
+    odd?.map((c) => c.status),
+    ['cached', 'cached', 'cached'],
+  );
 });
 
 test('query.status: no value, an error and a workbook that calculates by hand are told apart', async () => {
@@ -168,7 +223,10 @@ test('query.status: no value, an error and a workbook that calculates by hand ar
     ['cached', { n: '3' }],
     ['cached', null],
   ]);
-  for (const calc of ['<calcPr calcMode="manual"/>', '<calcPr fullCalcOnLoad="1"/>'])
+  for (const calc of [
+    ...['<calcPr calcMode="manual"/>', '<calcPr fullCalcOnLoad="1"/>'],
+    ...['<calcPr calcCompleted="0"/>', '<calcPr forceFullCalc="1"/>'],
+  ])
     assert.deepEqual((await status(oneSheet(rows, { book: { calc } })))[2], ['unverified', { n: '3' }]);
   assert.equal(
     (await describe(oneSheet(rows, { book: { calc: '<calcPr calcMode="manual"/>' } }))).file.calc,

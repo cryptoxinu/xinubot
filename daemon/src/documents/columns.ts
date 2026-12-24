@@ -19,12 +19,30 @@ export interface Column {
   column: number;
   /** Cells of which a text was read as a number. */
   fromText: number;
+  /** Cells that hold something of another kind than the most. */
+  others: number;
   /** What its numbers count, the most frequent first. `''`, among others: cells that do not say it. */
   units: string[];
   /** What one of its values counts, `''` when nobody says. */
   unitOf(v: Value): string;
   /** The value of a cell, a text by the rule of its column. */
   value(cell: number): Value;
+}
+
+/** The first and the last year of some days. */
+class Years {
+  first = '';
+  last = '';
+  add(day: string): void {
+    const year = day.slice(0, 4);
+    if (this.first === '' || year < this.first) this.first = year;
+    if (year > this.last) this.last = year;
+  }
+  addAll(other: Years): void {
+    if (other.first === '') return;
+    this.add(other.first);
+    this.add(other.last);
+  }
 }
 
 /** What the texts of a column could be, with a count for each. */
@@ -44,6 +62,7 @@ class Texts {
   readonly orders: Record<DateOrder, number> = { dmy: 0, mdy: 0, ymd: 0 };
   #sameDay = 0;
   withTime = 0;
+  readonly years: Record<DateOrder, Years> = { dmy: new Years(), mdy: new Years(), ymd: new Years() };
   readonly zones = new Set<string>();
   /** After this many that are neither, no text is looked at closely again: it cannot reach the share. */
   readonly #most: number;
@@ -81,7 +100,12 @@ class Texts {
     this.days++;
     this.zones.add(d.zone);
     if (d.time !== '') this.withTime++;
-    for (const o of ORDERS) if (d.days[o] !== undefined) this.orders[o]++;
+    for (const o of ORDERS) {
+      const day = d.days[o];
+      if (day === undefined) continue;
+      this.orders[o]++;
+      this.years[o].add(day);
+    }
     if (d.days.dmy === d.days.ymd && d.days.mdy === d.days.ymd) this.#sameDay++;
   }
 
@@ -135,8 +159,8 @@ function unitIn(header: string): string | null {
 type Tally = Record<'number' | 'percent' | 'text' | 'bool' | 'date' | 'datetime', number>;
 
 /** The type with its share, by the kinds of all cells that have a value. */
-function typeOf(t: Tally, all: number): { type: ColumnType; share: number } {
-  if (all === 0) return { type: 'empty', share: 1 };
+function typeOf(t: Tally, all: number): { type: ColumnType; share: number; others: number } {
+  if (all === 0) return { type: 'empty', share: 1, others: 0 };
   const numbers = t.number + t.percent;
   const moments = t.date + t.datetime;
   const shares: [ColumnType, number][] = [
@@ -147,7 +171,11 @@ function typeOf(t: Tally, all: number): { type: ColumnType; share: number } {
   ];
   const [type, count] = shares.reduce((a, b) => (b[1] > a[1] ? b : a));
   const share = count / all;
-  return { type: share >= MOST ? type : 'mixed', share: Math.round(share * 1000) / 1000 };
+  return {
+    type: share >= MOST ? type : 'mixed',
+    share: Math.round(share * 1000) / 1000,
+    others: all - count,
+  };
 }
 
 /**
@@ -161,12 +189,13 @@ export function inspect(o: {
   rows: number;
   cells: (call: (cell: number) => void) => void;
   isText: boolean;
-  stated?: Reading;
+  stated?: Reading | undefined;
 }): Column {
   const { grid, column, name, stated } = o;
   const texts = new Texts(o.rows);
   const typed: Tally = { number: 0, percent: 0, text: 0, bool: 0, date: 0, datetime: 0 };
   const units = new Map<string, number>();
+  const years = new Years();
   let [formulas, all, long] = [0, 0, 0];
   o.cells((cell) => {
     const v = grid.value(cell);
@@ -180,6 +209,7 @@ export function inspect(o: {
       return;
     }
     typed[v.percent === true ? 'percent' : v.kind]++;
+    if (v.kind === 'date' || v.kind === 'datetime') years.add(v.text);
     if (v.kind !== 'number') return;
     const unit = v.percent === true ? '%' : (v.unit ?? '');
     units.set(unit, (units.get(unit) ?? 0) + 1);
@@ -192,10 +222,11 @@ export function inspect(o: {
   };
   const { tally, fromText } = read(texts, typed, rule);
   if (fromText > 0) for (const [u, n] of texts.units) units.set(u, (units.get(u) ?? 0) + n);
+  if (rule !== null && rule !== 'bool' && 'order' in rule) years.addAll(texts.years[rule.order]);
   if (rule !== null && rule !== 'bool' && 'order' in rule)
     for (const zone of texts.zones) if (zone !== '') units.set(zone, texts.days);
   const told = o.isText ? 0 : fromText;
-  const { type, share } = typeOf(tally, all);
+  const { type, share, others } = typeOf(tally, all);
   const inHeader = unitIn(name);
   const named = [...units].sort((a, b) => b[1] - a[1]).map(([u]) => u);
   // A cell without a sign counts what the others or the header say. Only percent beside plain numbers is two things.
@@ -206,13 +237,16 @@ export function inspect(o: {
     note ?? (counted.length > 1 ? 'mixed_units' : told > 0 ? 'numbers_as_text' : undefined);
   const [unit] = counted;
   return {
-    ...{ column, fromText: told, units: counted, value },
+    ...{ column, fromText: told, others, units: counted, value },
     unitOf: (v) =>
       v.percent === true ? '%' : (v.unit ?? inHeader ?? (counted.length === 1 ? (unit ?? '') : '')),
     info: {
       ...{ name, letter: letterOf(column), share, formula: formulas > 0, type },
       ...(counted.length === 1 && unit !== undefined && unit !== '%' ? { unit } : {}),
       ...(last === undefined ? {} : { note: last }),
+      ...(years.first === ''
+        ? {}
+        : { years: years.first === years.last ? years.first : `${years.first}-${years.last}` }),
     },
   };
 }

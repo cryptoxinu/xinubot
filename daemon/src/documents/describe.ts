@@ -2,7 +2,9 @@ import { place, placeIn, tokensOf } from './answer.ts';
 import type { Grid } from './grid.ts';
 import { MAP_TOKENS } from './limits.ts';
 import { cellsOf, placeText, rangeText } from './refs.ts';
-import { type Found, type Table, infoOf, tablesOf } from './tables.ts';
+import { isOpen } from './query/conditions.ts';
+import { type Found, type Table, infoOf, rowsText, tablesOf } from './tables.ts';
+import { Telling, listed, plural } from './telling.ts';
 import type { ColumnInfo, FileFacts, Kept, SheetInfo, TableInfo, WorkbookMap } from './types.ts';
 import { SumCheck } from './xlsx/check.ts';
 import type { Book } from './xlsx/workbook.ts';
@@ -15,14 +17,8 @@ export interface Described {
 export interface Whole {
   sheets: Described[];
   keeps: Kept[];
-  warnings: string[];
+  telling: Telling;
 }
-
-const LISTED = 5;
-const list = (texts: readonly string[]): string =>
-  texts.length <= LISTED
-    ? texts.join(', ')
-    : `${texts.slice(0, LISTED).join(', ')} and ${texts.length - LISTED} more`;
 
 function columnsHidden(grid: Grid): number {
   const { used } = grid;
@@ -43,14 +39,40 @@ function notOk(grid: Grid): number {
   return n;
 }
 
-/** Texts that a reader has to know before a question about this sheet. */
-function warningsOf(grid: Grid, { tables, loose }: Found): string[] {
-  const texts: string[] = [];
+/** What a reader has to know before a question about this sheet. */
+function tell(grid: Grid, { tables, loose }: Found, notOkCells: number, telling: Telling): void {
   if (loose.length > 0)
-    texts.push(
-      `${list(loose.map((r) => placeText(grid.name, rangeText(r))))}: numbers without a row of names above them. They are in no table; give a range to read them.`,
+    telling.doubt(
+      `${plural(loose.length, 'block')} of numbers without a row of names: ${listed(loose.map((r) => placeText(grid.name, rangeText(r))))}. They are in no table; give a range to read them.`,
     );
   for (const t of tables) {
+    for (const d of t.doubts) telling.doubt(`${t.id}: ${d}`);
+    for (const n of t.notes) telling.note(`${t.id}: ${n}`);
+    if (t.maybeRows.length > 0)
+      telling.doubt(
+        `${t.id}: ${plural(t.maybeRows.length, 'row')} may be a total and no data: ${rowsText(t, t.maybeRows)}. A sum has to say totals: "leave_out" or "keep".`,
+      );
+    if (t.totalRows.length > 0)
+      telling.note(
+        `${t.id}: ${plural(t.totalRows.length, 'row')} ${t.totalRows.length === 1 ? 'is a total' : 'are totals'}, left out unless a question says totals: "keep".`,
+      );
+    const open = t.names.flatMap((name, i) => (isOpen(t.column(i).info) ? [`"${name}"`] : []));
+    if (open.length > 0)
+      telling.doubt(
+        `${t.id}: ${plural(open.length, 'column')} can be read two ways: ${listed(open)}. Say how with read in a query.`,
+      );
+    const mixed = t.names.flatMap((name, i) => {
+      const { others, info } = t.column(i);
+      return others > 0 && info.type !== 'text' ? [{ others, name: `"${name}" (${others})` }] : [];
+    });
+    if (mixed.length > 0)
+      telling.doubt(
+        `${t.id}: ${plural(
+          mixed.reduce((n, m) => n + m.others, 0),
+          'cell is',
+          'cells are',
+        )} of another kind than the rest of the column: ${listed(mixed.map((m) => m.name))}.`,
+      );
     const down = grid.merges.filter(
       (m) =>
         m.bottom > m.top &&
@@ -60,22 +82,30 @@ function warningsOf(grid: Grid, { tables, loose }: Found): string[] {
         m.left <= t.range.right,
     );
     if (down.length > 0)
-      texts.push(
-        `${t.id}: ${down.length} merged ranges go over several rows. Only the first row of each has the value.`,
+      telling.doubt(
+        `${t.id}: ${plural(down.length, 'merged range')} over several rows. Only the first row of each has the value.`,
       );
   }
-  const old = [...grid.differs.keys()].slice(0, LISTED);
-  if (old.length > 0)
-    texts.push(
-      `${grid.name}: the stored result of ${grid.differs.size} sums is not the sum of their cells. sample shows what code worked out.`,
+  const { size } = grid.differs;
+  if (size > 0)
+    telling.doubt(
+      `${grid.name}: the stored result of ${plural(size, 'sum')} is not what ${size === 1 ? 'its' : 'their'} cells add up to: ${listed(
+        [...grid.differs.keys()].slice(0, 6).map((cell) => grid.refOf(cell)),
+        5,
+      )}. Shown is what the app stored.`,
     );
-  return texts;
+  if (notOkCells > size)
+    telling.doubt(
+      `${grid.name}: ${plural(notOkCells - size, 'cell')} with an error or without a sure value.`,
+    );
+  if (grid.hidesRows) telling.note(`${grid.name}: the sheet hides every row that it does not list.`);
 }
 
 export async function readWhole(book: Book): Promise<Whole> {
   const check = new SumCheck(book);
   const keeps = new Set(book.keeps);
-  const warnings = [...book.warnings];
+  const telling = new Telling();
+  telling.add(book);
   const sheets: Described[] = [];
   for (const entry of book.entries) {
     const sheet = await book.sheet(entry.name);
@@ -84,7 +114,8 @@ export async function readWhole(book: Book): Promise<Whole> {
     await check.check(grid);
     const found = tablesOf(book, sheet);
     for (const k of facts.keeps) keeps.add(k);
-    warnings.push(...warningsOf(grid, found));
+    const bad = notOk(grid);
+    tell(grid, found, bad, telling);
     sheets.push({
       tables: found.tables,
       info: {
@@ -95,23 +126,22 @@ export async function readWhole(book: Book): Promise<Whole> {
           hiddenRows: grid.hiddenRows.size,
           hiddenColumns: columnsHidden(grid),
         },
-        ...{ formulas: grid.formulas.size, notOk: notOk(grid) },
+        ...{ formulas: grid.formulas.size, notOk: bad },
       },
     });
   }
   if (!check.isWhole)
-    warnings.push('There are more sums than one call works out again. The rest is as the app stored it.');
-  return { sheets, keeps: [...keeps].sort(), warnings };
+    telling.doubt(
+      '1 check was not finished: there are more sums than one call works out again. The rest is as the app stored it.',
+    );
+  return { sheets, keeps: [...keeps].sort(), telling };
 }
 
 const MOST_WARNINGS = 400;
 /** The warnings, as many as fit beside the map. */
-function warningsIn(all: readonly string[]): string[] {
+function warningsIn(telling: Telling): string[] {
   let left = MOST_WARNINGS;
-  const kept = all.filter((w) => (left -= tokensOf(w)) >= 0);
-  return kept.length === all.length
-    ? kept
-    : [...kept, `${all.length - kept.length} more warnings did not fit.`];
+  return telling.lines(20, (w) => (left -= tokensOf(w)) >= 0);
 }
 
 /**
@@ -123,7 +153,13 @@ export function mapOf(book: Book, file: FileFacts, whole: Whole, after?: string)
   const start = (from ?? '0.0.0').split('.').map(Number) as [number, number, number];
   const map: WorkbookMap = {
     file: { ...file, dates: book.dates, calc: book.calc, signed: book.signed },
-    ...{ sheets: [], keeps: whole.keeps, warnings: from === null ? warningsIn(whole.warnings) : [] },
+    ...{ sheets: [], keeps: whole.keeps, exact: whole.telling.isExact },
+    warnings:
+      from === null
+        ? warningsIn(whole.telling)
+        : whole.telling.isExact
+          ? []
+          : [`${plural(whole.telling.count, 'warning')} stood with the first part.`],
   };
   let left = MAP_TOKENS - tokensOf(map) - 30;
   const fits = (piece: unknown): boolean => (left -= tokensOf(piece) + 1) >= 0;
