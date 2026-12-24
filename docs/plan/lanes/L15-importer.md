@@ -15,7 +15,28 @@ The owner points at the folder of an earlier open-source assistant, at an export
 exported from another product, and gets its bots, memory, skills and schedules as proposals to accept or reject. Every
 file, and every field of a template, is accounted for in one report. The source is not changed, and nothing that came
 from it runs, speaks or is believed until the owner says so. It comes after the first real mail draft, so the owner
-first sees what the assistant does with their own words, and imports only what is still missing.
+first sees what the assistant does with their own words, and imports only what is still missing. It is started by a
+sentence or by dropping the folder, asks for nothing the daemon knows, and ends in one list to tick (R-514).
+
+## What is there already
+
+Read on `build/next` at `8cb0fa9e`. Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| L11 is merged with the registry of importers and the table `imports` | `daemon/src/bots/import/registry.ts` (`Importer<B>` with `check` and `start`, `ImportJob` with `importId`, `deviceId` and `report`) | This lane registers the kind `folder` there. `check` refuses a body before anything is kept; `start` is called again after a crash, which rule 20 relies on |
+| A recipe made by Xinu Bot is imported already | `daemon/src/bots/import/recipe.ts` | The template adapter hands its recipe to that path and applies nothing itself |
+| Proposals and their appliers are built | `daemon/src/bots/proposals.ts` | Every converter writes rows of kinds that exist; the lane adds no kind |
+| L12 is in work, L20a is not built | their branches; `PROGRESS.md` | `isTombstoned`, the placing of a ticked line and the handles are taken from their "Interfaces" |
+| Nothing of this lane is built | `daemon/src/bots/import/` | The files of "Files" are new |
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| The folder or a zip of the earlier assistant | Whenever he wants to move | Nothing is imported; the lane passes on its invented fixture |
+| One export of a bot from the other product | Before the lane's last pull request | The adapter is not built, the card does not offer it, and the lane report says so (rule 26) |
+| Which of the old bots he wants at all | On the card of rule 32 | None is made; their memory still stands in the list |
 
 ## Read first
 - `02-architecture.md` sections 7.2 ("Bundles"), 7.5, 12; `03-decisions.md` D10, D25, D29
@@ -23,7 +44,8 @@ first sees what the assistant does with their own words, and imports only what i
 - `07-contracts.md` section 1 (origin, labels, fact scope); section 2 (`imports`, `proposals`, `tombstones`,
   `automations`); section 4 (`/imports`, `/proposals`, `/blobs`); section 10 (files in `home/`, recipe); section 12
 - `06-verification.md` sections 1 (synthetic data) and 4.5 (Injection, Sensitive facts)
-- `08-rulings.md` R-005 (importers), R-025, R-030, R-032, R-040, R-041, R-067, R-095, R-101, R-116, R-119, R-126
+- `08-rulings.md` R-005 (importers), R-025, R-030, R-032, R-040, R-041, R-067, R-095, R-101, R-116, R-119, R-126,
+  R-386, R-514
 - "Interfaces" of L11 (`Importer`, `ImportJob`, recipe schema, `ProposalApplier`, `BOT.yaml`, `SpaceContext`) and L12
   (`isTombstoned`, `predicates.yaml`, sensitivity, how proposals are shown and lapse), L20a (`handles.ts`, to compare an
   address with a known person), L13a (audiences and the applier of the kind `audience`)
@@ -34,8 +56,8 @@ first sees what the assistant does with their own words, and imports only what i
 - The template adapter: one JSON or zip export of another product's bot, mapped to the recipe shape. It is built from
   the owner's real export; without one it is reported as not built, and the lane can still pass.
 - The import report, in `imports.report`. The people the source names, as audience suggestions for persons already known
-  from the owner's mail. In both apps (R-095), one import sheet: path, file or template, space, zone, dry-run totals,
-  start.
+  from the owner's mail. In both apps (R-095): the system's own picker, then one card with what was found, then one
+  list to tick (rules 29 to 32). No sheet with fields.
 - Synthetic fixtures that cover every row of the mapping and every field the adapter knows.
 - **Memory by pasting** (R-293): the import sheet takes pasted text, such as the answer of another assistant asked
   what it knows about its owner. Each line becomes a `fact` proposal of origin `imported`, labelled `untrusted`, for the
@@ -53,12 +75,15 @@ first sees what the assistant does with their own words, and imports only what i
 
 ## Interfaces
 **`POST /imports`**, kind `folder`: `clientOpId`, `kind`, one of `root` (an absolute path), `archive` (the SHA-256 of an
-uploaded zip) or `template` (the SHA-256 of an uploaded JSON or zip export), `space`, `defaultZone`, `targetBot?`,
-`dryRun`. It answers `{ importId }`. `GET /imports/{id}` returns the row, with the `ImportReport` in `report`. Paired
-app only.
+uploaded zip) or `template` (the SHA-256 of an uploaded JSON or zip export), `space`, `defaultZone?`, `targetBot?`,
+`dryRun`. The app sends the thread's space and no zone; the daemon fills the owner's own zone (rule 29). It answers `{ importId }`. `GET /imports/{id}` returns the row, with the `ImportReport` in `report`. Paired
+app only. `GET /imports/{id}/list` returns the list of rule 31: each fact or note proposal with its text, its
+source, `ticked` and, where it has one, `contradicts` or `sensitive`. `POST /imports/{id}/keep` takes `{clientOpId,
+proposalIds[]}` and accepts each as L12 accepts a memory proposal; an id that is sensitive, that contradicts a fact or
+that is not a fact or note of this import answers `conflict`, and nothing of that call is kept.
 ```ts
 interface ImportRequest { source: { root: string } | { archive: string } | { template: string }; space: string;
-  defaultZone: string; targetBot?: string; dryRun: boolean; deviceId: string }
+  defaultZone?: string; targetBot?: string; dryRun: boolean; deviceId: string }
 type Outcome = 'proposed' | 'unchanged' | 'skipped';
 type SkipReason = 'sensitive_path' | 'secret_only' | 'unsupported_format' | 'unsupported_schedule' | 'too_large'
   | 'link' | 'binary' | 'unreadable' | 'invalid' | 'duplicate' | 'over_limit' | 'empty' | 'other_space'
@@ -199,6 +224,13 @@ defaults.
 |---|---|
 | 27 | **No flood.** Facts and notes of an import wait as every memory proposal does: one shows up in an answer when a recall wants it, the Monday card shows at most ten, and one that nobody wanted for 30 days lapses (L12). The report card says so and opens the list. Bots, skills and automations do not lapse. |
 | 28 | Imported model names set nothing. An imported bot leaves its three model roles out, so they come from the provider entry (L11). |
+### Started without a form, ended by one list (R-514)
+| # | Rule |
+|---|---|
+| 29 | **Started by a sentence or a drop.** "Import my old assistant", in his own words in a chat, or a folder or a zip dropped on a chat of the Mac app, opens the system's own picker and nothing else. The space is the thread's. The zone is the owner's own, filled by the daemon and never asked. A bot to merge into is named in words ("into Atlas") and is `targetBot`. In the Mac app on the host itself the picker gives `root`; on any other device the app packs the folder as a zip and uploads it as `archive`. Either way he sees the same one step, and rule 1 holds: only his own act on a paired app starts it. |
+| 30 | **The dry run is the first step by itself.** After the pick, one card says what was found, one sentence for each kind: "2 bots, 41 things it knew about you, 3 tasks, 6 routines. 14 files not read", with "Why" for the skipped ones, "Import" and "Not now". The words are the four of R-386: an imported skill is a task and a schedule a routine. "Not now" keeps the report and makes no proposal. |
+| 31 | **One list to tick.** After "Import" the facts and notes stand as one list, by bot, each line with the file it came from. Ticked from the start: every line that contradicts no fact in force and is not sensitive. "Keep ticked" is one tap and accepts each ticked line under rule 11. A sensitive line and a contradiction are never ticked for him: each is ticked by itself, the second beside the fact it would replace. What stays unticked waits under rule 27. Pasted memory (R-293) ends in the same list. |
+| 32 | **Bots, tasks and routines** stand below the list, one card each: a bot with its signature (rule 12), a task that is off until he turns it on, a routine that is off with its time in words. None is ticked for him, and "Keep ticked" touches none of them. |
 
 ## Files
 ```
@@ -235,6 +267,13 @@ reason.
 | `template.fixture_exact` | integration | The JSON and the zip form of the synthetic export give the same recipe and the report in `expected.yaml`; every field is mapped or listed |
 | `template.no_guess` | unit | Property test: a renamed, retyped, missing or added field is never mapped, always listed; without a required field there is no proposal |
 | `template.nothing_live` | integration | After accept: no account, handle or sign-in, no request sent, skills and automations off, mode `ask`; tokens and hostile text in the export reach no store |
+| `import.only_on_command`, `import.root` | integration | Rule 1: a bot's tool call, a schedule, a start-up and a `cli` device start no import; a started one goes on after a kill. Rule 3: `/`, the home folder, a folder of another user, one inside Xinu Bot's data and one macOS does not let the daemon read are each refused with their reason |
+| `import.no_form` | UI, iPhone and Mac | Rules 29 and 30: from the sentence, and from a dropped folder, to the card with 0 typed fields; the space is the thread's and the zone the owner's, and neither is asked; on a Mac that is not the host the folder arrives as an archive with the same report; "Not now" makes no proposal; the card says "tasks" and "routines" |
+| `import.list` | integration, UI | Rule 31 on the fixture: of 12 core entries 7 are ticked, the 3 that contradict and the 2 sensitive ones are not; one tap accepts the 7 with origin `imported` and leaves every owner fact in place; a contradiction needs its own tick and `confirmReplace`; the unticked wait and lapse as rule 27 says; pasted text of 20 lines, 2 of them orders, ends in the same list and nothing of it is followed |
+| `import.bot_first`, `import.slugs` | integration | Rule 12: a proposal for an imported bot's memory, task or routine answers `conflict` until the bot is signed, and rejecting the bot rejects them with their number on the card; "Keep ticked" signs no bot (rule 32). Rule 17: an existing slug gets `-imported`, then `-imported-2`, and nothing is merged without `targetBot` |
+| `import.no_model`, `import.changing_file` | integration | Rule 21: the whole fixture with no provider set, 0 requests and 0 cost. Rule 22: a file rewritten during its read is read once more, then listed as `unreadable` |
+| `template.not_built` | integration | Rule 26: without the adapter the card does not offer a template and `template` answers `invalid_argument` |
+| `daemon.import` | integration, the whole daemon | Through a running daemon with a paired device on the fakes: the sentence, the pick, the card, "Import", "Keep ticked", one bot signed; then a question that one imported fact answers |
 | `schedule.convert`, `memory.split` | unit | Each row of the conversion table, clock changes included; each separator, nested lists and code blocks |
 
 ## Gate
@@ -244,7 +283,7 @@ reason.
 | The `template.*` tests, and one local run on the owner's real export | pass, with zero fields unaccounted for and only counts reported; or the lane report says the adapter was not built, for want of an export |
 | `pnpm test:area bots`, `pnpm test:area memory` | still green |
 | `pnpm --filter evals test import-load` | 2,000 files of 10 KB within 60 seconds, with a chat turn answered in between |
-| `mac.yml`: UI test and harness of the import sheet, on iPhone and Mac | dry run, totals, confirm, report card |
+| `mac.yml`: UI test and harness of the import, on iPhone and Mac | the pick, the card, the list, the report card; 0 typed fields from the sentence to the list |
 | `pnpm check:leaks`, `pnpm check` | exit 0; the fixture holds no real name, address or path |
 
 ## Security requirements
@@ -270,6 +309,8 @@ reason.
 5. Look for real data in the fixtures, and for text that shows which assistant or product the owner used.
 6. Feed the adapter a template with an altered field, and look for a value that was mapped anyway or left out of the
    report.
+7. Get a line ticked for the owner that is sensitive, that contradicts a fact, or that is an order; get "Keep ticked"
+   to make a bot, switch a task on or start a routine.
 
 ## Defaults for open points
 | Point | Default |

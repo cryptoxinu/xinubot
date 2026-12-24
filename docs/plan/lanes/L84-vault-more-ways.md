@@ -52,6 +52,9 @@ Only these. Do not load the rest of the plan.
 ## Behaviour
 
 ### L84a: camera and pictures
+
+Until this lane is built, a photo of a card that is sent in chat goes to the model as it is.
+
 1. "Scan" in the vault and in the composer opens the system's own scanner. The text it reads is sorted into fields
    on the phone by L80's step 1, shown for the owner to correct, and sent by `POST /secrets/vault`.
 2. The picture is kept only when the owner ticks "Keep the scan"; then it is a sealed file of the item. Otherwise it
