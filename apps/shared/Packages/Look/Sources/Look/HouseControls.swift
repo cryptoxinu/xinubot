@@ -178,6 +178,66 @@ extension View {
   public func headOfRoom() -> some View { layoutValue(key: RoomGrid.IsHead.self, value: true) }
 }
 
+/// What belongs to one tile, on its own ground under it. There it hides no more of the page than it has to: it stands
+/// above the tile where there is no room below, and never leaves the page.
+public struct UnderTile<Content: View>: View {
+  private let tile: CGRect
+  private let close: () -> Void
+  private let content: Content
+
+  /// `close` is for Escape and a click beside it.
+  public init(_ tile: CGRect, close: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+    self.tile = tile
+    self.close = close
+    self.content = content()
+  }
+
+  public var body: some View {
+    ZStack {
+      Button("Close", action: close).keyboardShortcut(.cancelAction).buttonStyle(.plain)
+        .hidden()
+      Color.clear.contentShape(.rect).onTapGesture(perform: close).accessibilityHidden(true)
+      TilePlace(tile: tile) {
+        content.frame(width: Size.House.held - 2 * Self.edge).padding(Self.edge)
+          .lifted(.pop, in: .rect(cornerRadius: Corner.held))
+          .contentShape(.rect(cornerRadius: Corner.held)).onTapGesture {}
+          .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
+      }
+    }
+  }
+
+  private static var edge: CGFloat { 18 }
+}
+
+struct TilePlace: Layout {
+  let tile: CGRect
+
+  static func corner(of size: CGSize, under tile: CGRect, in page: CGRect) -> CGPoint {
+    let room = page.insetBy(dx: Space.s, dy: Space.s)
+    let (below, above) = (tile.maxY + Space.s, tile.minY - Space.s - size.height)
+    let y =
+      below + size.height <= room.maxY
+      ? below : above >= room.minY ? above : room.maxY - size.height
+    let x = min(room.maxX - size.width, tile.midX - size.width / 2)
+    return CGPoint(x: max(room.minX, x), y: max(room.minY, y))
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    proposal.replacingUnspecifiedDimensions()
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    let tile = tile.offsetBy(dx: bounds.minX, dy: bounds.minY)
+    for view in subviews {
+      view.place(
+        at: Self.corner(of: view.sizeThatFits(.unspecified), under: tile, in: bounds),
+        proposal: .unspecified)
+    }
+  }
+}
+
 /// The ground of a thing at home: raised on its page, pale inside a card.
 public enum HouseGround: Sendable { case page, card }
 
@@ -357,7 +417,7 @@ public struct NumberSteps: View {
     .buttonRepeatBehavior(.enabled)
   }
 
-  private static let gap: CGFloat = 20
+  private static let gap: CGFloat = Compat.isPhone ? 20 : 10
   private static let width: CGFloat = Compat.isPhone ? 132 : 96
 }
 

@@ -22,6 +22,9 @@ public struct RoomsPage: View {
     ScrollView { RoomsList(model: model).padding(.bottom, Self.foot) }
       .accessibilityIdentifier("rooms")
       .overlay(alignment: .bottom) { if bot != nil { field } }
+      .opensUnderTile(model)
+      .onAppear { model.opensOnPage = !Compat.isPhone }
+      .onDisappear { if model.opensOnPage { (model.opensOnPage, model.opened) = (false, nil) } }
       .safeAreaBar(edge: .top, spacing: 0) { header.padding(.bottom, Space.tight) }
       .background(Tint.canvas)
   }
@@ -132,6 +135,39 @@ struct RoomsList: View {
         model.tap(part.id)
       } open: {
         model.opened = part.id
+      }
+      .anchorPreference(key: OpenedTile.self, value: .bounds) {
+        model.opened == part.id ? $0 : nil
+      }
+    }
+  }
+}
+
+/// Where the tile of the opened thing stands.
+private struct OpenedTile: PreferenceKey {
+  static let defaultValue: Anchor<CGRect>? = nil
+  static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+    value = value ?? nextValue()
+  }
+}
+
+extension View {
+  /// In the window of the Mac a held thing opens under its tile. On the phone it has a sheet.
+  @ViewBuilder func opensUnderTile(_ model: RoomsModel) -> some View {
+    if Compat.isPhone {
+      self
+    } else {
+      overlayPreferenceValue(OpenedTile.self) { tile in
+        if let tile, let part = model.opened.flatMap(model.part) {
+          GeometryReader { page in
+            UnderTile(page[tile]) {
+              model.opened = nil
+            } content: {
+              PartView(model: model, part: part)
+            }
+          }
+          .accessibilityIdentifier("part")
+        }
       }
     }
   }

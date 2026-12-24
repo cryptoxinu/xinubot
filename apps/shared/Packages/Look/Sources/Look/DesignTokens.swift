@@ -49,6 +49,7 @@ public enum Corner {
   public static let fileKind: CGFloat = 8
   public static let shapeCell: CGFloat = 20
   public static let pinned: CGFloat = 22
+  public static let held: CGFloat = 24
 }
 
 public enum Size {
@@ -89,7 +90,9 @@ public enum Size {
     public static let level = CGSize(
       width: Compat.isPhone ? 128 : 96, height: Compat.isPhone ? 264 : 160)
     public static let swatch: CGFloat = Compat.isPhone ? 40 : 28
-    public static let step: CGFloat = 52
+    public static let step: CGFloat = Compat.isPhone ? 52 : 40
+    /// A held thing under its tile, in the window of the Mac.
+    public static let held: CGFloat = 232
     /// Tiles across. The window of the Mac has fewer rather than narrower ones.
     public static let across = Compat.isPhone ? 2 : 4
     public static let leastTile: CGFloat = 200

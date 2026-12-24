@@ -178,7 +178,9 @@ struct HouseLayer: ViewModifier {
   }
 
   private var held: Binding<Held?> {
-    Binding(get: { rooms.opened.map(Held.init) }, set: { rooms.opened = $0?.id })
+    Binding(
+      get: { rooms.opensOnPage ? nil : rooms.opened.map(Held.init) },
+      set: { rooms.opened = $0?.id })
   }
 
   private var adding: Binding<Adding?> {

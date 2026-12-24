@@ -57,6 +57,22 @@ import XinuCompat
     #expect(seen > 30)
   }
 
+  /// Under its tile, above it where the page ends, and on the page in every case.
+  @Test func whatBelongsToATileStaysOnThePage() {
+    let page = CGRect(x: 0, y: 0, width: 1000, height: 700)
+    let size = CGSize(width: 232, height: 300)
+    func corner(_ x: CGFloat, _ y: CGFloat, high: CGFloat = 300) -> CGPoint {
+      TilePlace.corner(
+        of: CGSize(width: size.width, height: high),
+        under: CGRect(x: x, y: y, width: 224, height: 76), in: page)
+    }
+    #expect(corner(40, 100) == CGPoint(x: 36, y: 184))
+    #expect(corner(40, 500) == CGPoint(x: 36, y: 192))
+    #expect(corner(900, 100).x == 760)
+    #expect(corner(40, 300, high: 400) == CGPoint(x: 36, y: 292))
+    #expect(corner(40, 300, high: 900).y == 8)
+  }
+
   @MainActor @Test(arguments: QuietAction.Act.allCases)
   func everyQuietActHasASignTheSystemKnows(act: QuietAction.Act) {
     #expect(act.symbol.map(Compat.symbolExists) ?? (act == .stop))

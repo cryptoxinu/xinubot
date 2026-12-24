@@ -56,6 +56,15 @@ import XinuSync
     check(list(model(.design())), "rooms-narrow", width: 620)
   }
 
+  /// Under its tile, and inside the page also at its right edge and its foot.
+  @Test(.enabled(if: Size.target != Size.touch), arguments: ["Big lamp", "Shelf strip", "Heating"])
+  func aThingUnderItsTile(name: String) {
+    let model = model(.design()) { _, model in model.opened = SampleHouse.design().id(name) }
+    check(
+      list(model).padding(.bottom, Space.xxl).opensUnderTile(model),
+      "rooms-held-\(name.lowercased().replacing(" ", with: "-"))")
+  }
+
   @Test func aLampOnItsWay() {
     let model = model(.design()) { _, model in
       let id = SampleHouse.design().id("Bedside lamp")

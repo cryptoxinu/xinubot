@@ -1,5 +1,6 @@
 import Look
 import SwiftUI
+import XinuCompat
 import XinuProtocol
 
 /// One thing, held: what can be set on it, and why it is as it is.
@@ -29,7 +30,7 @@ struct PartView: View {
     let look = model.look(of: part)
     VStack(spacing: 0) {
       VStack(alignment: .leading, spacing: 0) {
-        Text(verbatim: part.name).titleLetters().foregroundStyle(Tint.ink)
+        name.foregroundStyle(Tint.ink)
           .accessibilityAddTraits(.isHeader).accessibilityIdentifier("part.name")
         if let under { Text(verbatim: under).font(Letters.second).foregroundStyle(Tint.text2) }
       }
@@ -49,6 +50,11 @@ struct PartView: View {
         .disabled(look.isWaiting).padding(.top, Space.l)
       }
     }
+  }
+
+  @ViewBuilder private var name: some View {
+    let name = Text(verbatim: part.name)
+    if Compat.isPhone { name.titleLetters() } else { name.font(Letters.question) }
   }
 
   /// "Bedroom · 21.5° now"

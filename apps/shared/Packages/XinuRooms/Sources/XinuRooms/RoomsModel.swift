@@ -52,6 +52,8 @@ public final class RoomsModel {
 
   /// The thing whose sheet is open.
   public var opened: PartId?
+  /// The page of the Mac shows the opened thing itself, under its tile. Otherwise it has a sheet.
+  public internal(set) var opensOnPage = false
   public var isAdding = false
   public var showsConnected = false
 
