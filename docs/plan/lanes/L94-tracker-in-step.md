@@ -1,0 +1,156 @@
+# L94. A tracker in step with a sheet
+
+| | |
+|---|---|
+| Phase | 3 |
+| Size | M |
+| Needs | L24, L19b, L45a. Its second gate also L45c. Rule 12 also L45b |
+| Unblocks | nothing |
+| Branch | `lane/L94-tracker-in-step` |
+
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+
+## Goal
+
+The owner keeps a list himself, in a workbook or a CSV file in one of his folders, later in an online sheet. He says
+once that a tracker should stay in step with it. From then on a change of the sheet shows in the tracker within a
+minute of being seen, by code alone, with one Undo for each step. The sheet is his and wins. Nothing is set up, no
+column is typed, and no model is asked.
+
+## What is there already
+
+Read on `build/next`. Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| Nothing of trackers, triggers or the file readers is built | `daemon/src/` | The lane opens after L24, L19b and L45a and takes `tracker.fill`, the `file` trigger and the reader from their "Interfaces" |
+| `tracker.fill` writes all rows of a file as one change with one Undo, copies every value by code and never replaces a value the owner wrote | L24, rules 41 to 43 (R-511) | A step is a `fill` with a kept map and the three-way rule of this brief in place of rule 42's card |
+| A trigger on a file of a chosen folder exists as a kind | L19, "Interfaces" (`{ kind: 'file'; path: { folderId, relPath } }`) | The link is an automation with that trigger and a code step, no prompt and no model. It is free under R-155 only when the folder is his own and nothing leaves; code classes it (R-166) |
+
+## Read first
+
+- `08-rulings.md` R-517, R-511, R-510, R-166, R-155
+- `lanes/L24-trackers.md`: "Interfaces" (`fill`, `writeRecord`, `Evidence`), rules 3, 4, 6, 11, 12, 38, 41 to 44
+- `lanes/L19-scheduler-and-automations.md`: "Interfaces" (the `file` trigger, `recheck`); `lanes/L45-workbooks-and-documents.md`:
+  "Interfaces" of L45a (the reader, a stable id for a line where the file has none), and for the second gate L45c
+  (the change source of an online sheet), for rule 12 L45b (the edit of two cells)
+- `07-contracts.md` section 13.24
+
+## In scope
+
+- The link between one tracker and one sheet; a step on each change of the sheet; the three-way rule; rows that
+  come and go; a sheet that changed shape; Undo of a step; the one line of the tracker's history for each step.
+- Second gate: the same for an online sheet of L45c.
+- Rule 12: both ways, when he says so and the edit of the file is merged.
+
+## Out of scope
+
+| Do not add | Owner |
+|---|---|
+| Reading a file; the trigger; the tracker's rows and Undo | L45a; L19b; L24 |
+| A formula carried over, a second sheet for one tracker, a tracker for two sheets, a sheet of another person | nobody |
+| A model that maps columns at a step, or that judges a conflict | nobody: the map is the one of the first `fill`, and the rule is code |
+| A screen for links | nobody: a link is one line of the tracker's note in "What changed" and is ended by saying so |
+
+## Interfaces
+
+```ts
+interface SheetLink { id: string; space: string; collection: string;
+  source: { folderId: string; relPath: string; sheet?: string } | { online: string };   // online: a reference of L45c
+  columns: Record<string, string>;            // column to field, as the first fill kept it
+  keyColumns: string[]; direction: 'sheet_to_tracker' | 'both'; state: 'on' | 'held' | 'ended';
+  lastStep?: { at: number; fileDigest: string; undo: string } }
+interface StepResult { added: number; changed: number; removed: number; keptHere: number; replacedHere: number;
+  undo: string } | { shape: 'column_gone' | 'key_changed' | 'too_many_gone'; detail: string }
+function step(t: Tx, link: SheetLink, rows: SheetRow[]): StepResult;      // pure for a database state and a file
+```
+
+- **Tables:** `sheet_links` (the link) and `sheet_base` (link, key, field, the value at the last step), content,
+  registered with L12's `Purger` by tracker and by file.
+- **Tool:** `tracker.link` (`collection`, `source`), `tracker.unlink` (`collection`): internal writes, free when the
+  file lies in a folder the owner chose and the tracker is one the bot may write. No other operation.
+- **Automation:** one for each link, `provenance: system`, trigger `file` (or L45c's source), a code step, class
+  "a job that ships" (R-166). Its sentence, written by code: "Runs when the sheet changes. Uses no model."
+- **Module** `sheet-links`, not core; requires the ports of L24, L19b and L45a. Off, links are held and say so.
+
+## Behaviour
+
+| Rule | |
+|---|---|
+| 1 | **Said once.** "Keep the pipeline in step with this sheet", in his own words, or "Keep in step" under the answer of a `fill`, makes the link from that `fill`'s file and columns. The answer is one line with Undo: "Pipeline now follows pipeline.xlsx. The sheet wins." A file outside a chosen folder is copied nowhere: the line asks him to put it in a folder he gave, and makes no link. |
+| 2 | **A step is code.** When the trigger fires, code reads the file through L45a, takes the mapped columns, and calls `step`. No model request is made, at the first step or at any later one. A file that is open in an app and half written is read again once after 30 seconds, then left until its next change. |
+| 3 | **Three-way, for each cell.** With `base` the value at the last step: sheet changed and tracker not, the sheet's value is written. Tracker changed and sheet not, the tracker keeps its value. Both changed to different values, the sheet's value is written, the tracker's goes to the history, and the step counts it in `replacedHere`. Both changed to the same value, nothing is written. A field with no column is never touched. |
+| 4 | **Whose value.** A value written by a step has origin `owner`, the evidence kind `file` with the file's digest and the line, and the labels of the file. Rule 12 of L24 does not make a proposal here: the sheet is the owner's own list, and he asked for this. A protected field with a column is written; one without is not. |
+| 5 | **Rows.** A line with a new key is a new row. A line that is gone removes its row only when every revision of that row came from this link; a row that anything else wrote stays and is counted in `keptHere`. A row removed in the tracker and still in the sheet comes back at the next change of that line, not before. |
+| 6 | **Keys.** The key columns are those of the tracker's `key`. Two lines with one key: the step writes nothing and answers `shape: 'key_changed'`. A key edited in the sheet is a line gone and a line new, as rule 5 says. |
+| 7 | **A sheet that changed shape writes nothing.** A mapped column is gone or renamed, a key column is empty in more than a tenth of the lines, or more than a fifth of the link's rows would be removed: no row changes, the link is `held`, and one card says which, with "Use the sheet as it is now" (a new first `fill` with its own Undo) and "Stop following". |
+| 8 | **One Undo for a step.** Undo restores every row and `sheet_base` to before the step and sets the link to `held` for that digest of the file, so the same file is not applied again. The next change of the file steps as usual. |
+| 9 | **Quiet.** A step speaks only when it replaced a value he changed here ("3 of your changes in Pipeline were replaced by the sheet. Undo") or was refused by rule 7. Otherwise it is one line of the tracker's history: when, the counts, Undo. Nothing is offered to `Attention` above a row. |
+| 10 | **Ended by saying so.** "Stop following the sheet" ends the link; the rows stay as they are. A file deleted or moved out of the folder holds the link and says so once. |
+| 11 | **An online sheet** (second gate) is the same link with `source.online`: its changes come from L45c's change source at that lane's pace, a step reads the range through L45c, and rules 2 to 10 hold word for word. A sheet the connection can no longer read holds the link. |
+| 12 | **Both ways, only when he says it.** "Both ways" sets `direction: 'both'`. Then a value changed in the tracker and not in the sheet is written into its cell: through L45b's edit for a file, through L45c's for an online sheet, as one edit with that lane's own Undo and under that lane's rules for a write. A conflict is still the sheet's. Until L45b is merged the words are answered with "I can only follow the sheet yet", and nothing is set. |
+| 13 | **Failures.** A crash leaves a step whole or not begun: rows, `sheet_base` and the link's `lastStep` are one transaction. A file the reader refuses (too large, a format it does not read, a password) holds the link with the reader's own sentence. |
+
+## Files
+
+```
+daemon/src/sheet-links/{link,step,base,shape,undo,module}.ts   daemon/src/tools/tracker/link.ts
+daemon/test/sheet-links/   evals/fixtures/sheet-links/ (invented workbooks and CSV files, each with its later versions)
+```
+
+## Tests to write first
+
+| Test | Level | Proves |
+|---|---|---|
+| `step.said_once` | integration | Rule 1: his sentence and the tap each make one link from the last `fill`; the same words pasted or in a bot's message make none; a file outside a chosen folder makes none and is copied nowhere |
+| `step.no_model` | integration | Rule 2: a first step and 50 later ones with no provider set: 0 requests; a half-written file is read once more and then left |
+| `step.three_way` | unit, property | Rule 3 over every case of base, sheet and tracker for a cell, and 1,000 random histories: the result is the table's, a field with no column never changes, and a step applied twice equals once |
+| `step.whose_value` | integration | Rule 4: origin `owner`, the file and line as evidence; no proposal card; a protected field with a column is written |
+| `step.rows`, `step.keys` | integration | Rules 5 and 6: a new line, a line gone whose row came from the sheet, one that a bot later changed, a row removed here; two lines with one key write nothing |
+| `step.shape` | integration | Rule 7: a renamed column, an emptied key column and a file cut to half its lines each change no row, hold the link and raise one card; "Use the sheet as it is now" is one new fill with its Undo |
+| `step.undo` | integration | Rule 8: Undo after three steps restores rows and base of the third only, the same file is not applied again, the next change is |
+| `step.quiet`, `step.ended` | integration | Rule 9: 20 steps that replace nothing raise no card and no notice; one that replaces 3 says so once. Rule 10: the words end it and the rows stay; a deleted file holds it and says so once |
+| `step.online` | integration, the fake of L45c | Rule 11: the same cases over an online sheet; a connection that lost its right holds the link |
+| `step.both_ways` | integration, after L45b | Rule 12: a value changed here lands in its cell and nowhere else, with that lane's Undo; before L45b the words set nothing |
+| `step.crash` | integration | Rule 13: a kill at each write leaves the step whole or not begun; a password-protected file holds the link with the reader's sentence |
+| `daemon.sheet_link` | integration, the whole daemon | Through a running daemon with a paired device on the fakes: a sheet of 40 lines is filled, "keep it in step" is said, three lines are changed in the file, the tracker shows them, Undo takes them back, and the meter shows 0 requests after the first turn |
+
+## Gate
+
+| Command or check | Passes when |
+|---|---|
+| `pnpm test:area sheet-links`, `pnpm check` | All green |
+| First gate (a file) | `step.three_way` in full; 0 model requests in `step.no_model`; `daemon.sheet_link`; `idle.still_day` still at 0 with ten links on |
+| Second gate (an online sheet), after L45c | `step.online`; no request to the sheet's service between two of its change notices |
+| Rule 12, after L45b | `step.both_ways`; no cell changed that the step did not name |
+
+## Security requirements
+
+| Id | How |
+|---|---|
+| SEC-020, SEC-027 | `link` and `unlink` pass the policy engine; a step writes only through `writeRecord` and reads only a file of a chosen folder |
+| SEC-024, SEC-025 | Rows carry the file's labels (rule 4) |
+| SEC-101 | `sheet_links` and `sheet_base` are purged with their tracker and with their file |
+| SEC-114 | No model sees the file after the first `fill`; no request leaves for a step |
+
+## Audit notes
+
+1. Make a step write a value that the file does not hold, or touch a field that has no column.
+2. Empty a tracker through the sheet: delete lines, rename the key column, swap the file for another.
+3. Look for a model request in a step, and for a request to an online sheet that no change caused.
+4. Undo a step, then look for the same file being applied again.
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| The sheet, in a folder he gave the bots, and one sentence | Whenever he wants it | No link; `fill` still takes a list once |
+| "Both ways", if he wants it | After L45b | The sheet fills the tracker and nothing is written into it |
+
+## Defaults for open points
+
+| Point | Default |
+|---|---|
+| How soon a change is seen | The `file` trigger's own pace in L19b, every minute for a linked file |
+| A file with several sheets | The sheet of the first `fill` |
+| The share of rows that may go in one step | A fifth, and never more than 200 |
