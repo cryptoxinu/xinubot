@@ -97,6 +97,13 @@ export interface WholeDaemon {
   asProcess(env?: NodeJS.ProcessEnv): Promise<DaemonProcess>;
 }
 
+/** A provider that is asked in the place of the script, and what it may cost in a day. */
+export interface RealModel {
+  at: Pick<SignIn, 'slug' | 'wire' | 'baseUrl' | 'model' | 'published'>;
+  key: string;
+  dayMicro: number;
+}
+
 /** The model for the role `background`, when a test wants one. */
 export const BACKGROUND = 'background';
 
@@ -126,6 +133,8 @@ export async function wholeDaemon(
     name?: (port: number) => Promise<string>;
     /** Puts another module in the place of one that ships. */
     swap?: (m: DaemonModule, root: string) => DaemonModule;
+    /** In the place of the script, which then is asked nothing. For a live run, which the owner starts. */
+    real?: RealModel;
     /** More sign-ins than the one of `fake`, whose model is `main`. */
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
     /** The internet that the module `web` reaches, and the keys of the services on it. */
@@ -176,7 +185,7 @@ export async function wholeDaemon(
     fixtures: o.fixtures ?? {},
     secrets: {
       ...Object.fromEntries(more.map((s) => [keyOf(s.id), `the-key-of-${s.id}`])),
-      [KEY]: 'a-key-of-the-test',
+      [KEY]: o.real?.key ?? 'a-key-of-the-test',
       ...o.secrets,
     },
   });
@@ -189,11 +198,13 @@ export async function wholeDaemon(
       ...{ model: 'main', role: 'primary', ...(o.background === true ? { background: BACKGROUND } : {}) },
     }));
     for (const s of [...first, ...more]) {
-      const keyName = first.includes(s) ? KEY : keyOf(s.id);
-      putSignIn(tx, { ...s, baseUrl: server.baseUrl(s.wire), keyName, store: () => store, clock });
+      const isFirst = first.includes(s);
+      const at = { baseUrl: server.baseUrl(s.wire), keyName: isFirst ? KEY : keyOf(s.id) };
+      putSignIn(tx, { ...s, ...at, ...(isFirst ? o.real?.at : {}), store: () => store, clock });
     }
+    const ceilingMicro = o.real?.dayMicro ?? 100_000_000;
     for (const key of ['day', 'month'])
-      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at: clock.now() });
+      signed(tx, { kind: 'limit', key, value: { ceilingMicro }, at: clock.now() });
   };
 
   let store!: OpenedStore;

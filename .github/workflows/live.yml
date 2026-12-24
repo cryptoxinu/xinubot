@@ -8,7 +8,7 @@ on:
         required: true
         # An unknown word would start nothing and be green, so there is a list. The options are the jobs below.
         type: choice
-        options: [models, cache-share, memory, skills, prefix]
+        options: [models, cache-share, memory, skills, prefix, tasks]
       cap_dollars:
         description: The most this run may spend, in dollars (at most 5)
         default: '2'
@@ -151,5 +151,31 @@ jobs:
         with:
           name: live-prefix
           path: evals/out/live-prefix.json
+          retention-days: 90
+          if-no-files-found: error
+
+  tasks:
+    if: inputs.suite == 'tasks'
+    needs: sentinel
+    environment: live
+    # A command of a task runs in the sandbox of macOS.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Only this step has the key.
+      - env:
+          XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
+          XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
+        run: node evals/live/tasks/tasks.live.ts
+      # Ids and numbers, for `pnpm evals:gate --live <folder>`.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-tasks
+          path: evals/out/live-tasks.json
           retention-days: 90
           if-no-files-found: error

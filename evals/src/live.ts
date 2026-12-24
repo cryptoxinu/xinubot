@@ -7,10 +7,14 @@ import trace from '../../daemon/test/scripts/ten-turns.json' with { type: 'json'
 import { isMain } from '../../tools/src/lib.ts';
 import { PROVIDERS } from '../live/models/providers.ts';
 import { tokensOf } from '../live/skills/find.ts';
+import { drawFrom } from './tasks/draw.ts';
+import { TASKS } from './tasks/manifest.ts';
 
 const LARGEST_CAP = 5;
 /** What a short answer holds, with the thinking before it at a low effort. */
 const SHORT_ANSWER = 300;
+/** What a turn adds to what is sent: the words of the owner, a page, the names in a folder. */
+const TURN = 1_000;
 
 /** Tokens that one provider is sent and sends. */
 export interface Load {
@@ -19,6 +23,8 @@ export interface Load {
   cachedRead: number;
   cacheWrite: number;
   output: number;
+  /** Of a suite that asks one provider alone, its name. */
+  only?: string;
 }
 /** The ten warm turns: each request reads what the one before it left in the cache, and adds to it. */
 export function traceLoad(): Load {
@@ -37,6 +43,15 @@ export function traceLoad(): Load {
     }
   return load;
 }
+/** Each task with as many turns as the trace that finishes it. The first of a run fills the cache, and the others read it. */
+export function tasksLoad(): Load {
+  const turns = Object.values(TASKS).map((make) => make(drawFrom(1), '/').traces.golden.length);
+  const requests = turns.reduce((a, n) => a + n, 0);
+  return {
+    ...{ requests, input: requests * TURN, cachedRead: (requests - turns.length) * PREFIX_CAP },
+    ...{ cacheWrite: turns.length * PREFIX_CAP, output: requests * SHORT_ANSWER, only: 'anthropic' },
+  };
+}
 export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> = {
   prefix: () => ({ requests: 1, input: PREFIX_CAP, cachedRead: 0, cacheWrite: 0, output: SHORT_ANSWER }),
   'cache-share': traceLoad,
@@ -45,6 +60,7 @@ export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> =
     return { requests: 64, input, cachedRead: 0, cacheWrite: 0, output: 64 * SHORT_ANSWER };
   },
   // What it sends depends on what each model can do, or on what it says.
+  tasks: tasksLoad,
   models: () => null,
   memory: () => null,
 };
@@ -71,13 +87,15 @@ export const costs = (load: Load, models = SHIPPED.vendors.flatMap((v) => v.mode
     .sort((a, b) => a.output - b.output);
 /** For the model that the product itself would suggest for a conversation: the middle one by price. */
 export function estimate(load: Load): Estimate[] {
-  return PROVIDERS.map(({ slug, wire, baseUrl }) => {
-    const known = baseUrl === undefined ? SHIPPED.vendors.find((v) => v.wire === wire) : undefined;
-    const all = costs(load, known?.models ?? []);
-    const middle = all[Math.floor(all.length / 2)];
-    if (middle === undefined) return { provider: slug, model: 'from its catalogue', dollars: null };
-    return { provider: slug, model: middle.model, dollars: middle.dollars };
-  });
+  return PROVIDERS.filter((p) => load.only === undefined || p.slug === load.only).map(
+    ({ slug, wire, baseUrl }) => {
+      const known = baseUrl === undefined ? SHIPPED.vendors.find((v) => v.wire === wire) : undefined;
+      const all = costs(load, known?.models ?? []);
+      const middle = all[Math.floor(all.length / 2)];
+      if (middle === undefined) return { provider: slug, model: 'from its catalogue', dollars: null };
+      return { provider: slug, model: middle.model, dollars: middle.dollars };
+    },
+  );
 }
 
 /** Whole dollars from 1 to 5, as the workflow takes them. */
@@ -99,7 +117,9 @@ async function main(): Promise<void> {
   else {
     const all = estimate(load);
     const tokens = load.input + load.cachedRead + load.cacheWrite;
-    console.log(`${suite}: ${load.requests} requests and about ${tokens} tokens to each provider`);
+    console.log(
+      `${suite}: ${load.requests} requests and about ${tokens} tokens to ${load.only ?? 'each provider'}`,
+    );
     for (const e of all)
       console.log(
         `  ${e.provider}, ${e.model}: ${e.dollars === null ? 'price not known here' : `about ${e.dollars.toFixed(2)} dollars`}`,

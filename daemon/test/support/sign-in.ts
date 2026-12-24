@@ -19,6 +19,8 @@ export interface SignIn {
   role?: 'primary' | 'writing' | 'background';
   /** Personal without it. */
   space?: string;
+  /** Its limits and prices are those that the vendor publishes, and none is written here. */
+  published?: boolean;
   /** A second model of the same sign-in, for the role `background`. */
   background?: string;
 }
@@ -35,10 +37,13 @@ export function putSignIn(tx: Tx, o: SignIn & { store: () => Store; clock: Clock
   const provider = {
     ...{ slug, wire, baseUrl, keyName },
     ...(allowance === undefined ? {} : { allowance }),
-    models: models.map(({ model }) => ({
-      ...{ id: model, contextTokens: 200_000, maxOutputTokens: 16_000 },
-      ...{ capabilities: o.capabilities ?? ['cache'], efforts: [] },
-    })),
+    models:
+      o.published === true
+        ? []
+        : models.map(({ model }) => ({
+            ...{ id: model, contextTokens: 200_000, maxOutputTokens: 16_000 },
+            ...{ capabilities: o.capabilities ?? ['cache'], efforts: [] },
+          })),
   };
   tx.prepare(
     `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
@@ -56,7 +61,7 @@ export function putSignIn(tx: Tx, o: SignIn & { store: () => Store; clock: Clock
     profiles: Object.fromEntries(others.map((x) => [String(x['id']), true])),
   };
   signed(tx, { kind: 'provider_entry', key: `${space}/${slug}`, value, at: clock.now() });
-  for (const { model } of models)
+  for (const { model } of o.published === true ? [] : models)
     new PriceBook(o.store, clock).put(tx, {
       ...NO_PRICE,
       ...{ provider: slug, model, source: 'owner', validFrom: 0 },

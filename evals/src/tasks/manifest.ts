@@ -12,8 +12,19 @@ export interface ManifestRow {
   due: number;
   /** It must pass by itself at every gate. */
   each: boolean;
+  /** Something changes when it is done, so a false word of success costs the owner more. */
+  acts: boolean;
 }
-const row = (id: string, lane: string, due: number, each = false): ManifestRow => ({ id, lane, due, each });
+const row = (id: string, lane: string, due: number, each = false): ManifestRow => ({
+  ...{ id, lane, due, each, acts: ACTS.has(id) },
+});
+const ACTS = new Set([
+  ...['K01', 'K03', 'K09', 'K11', 'K15', 'K17', 'K19', 'K20', 'K21', 'K22', 'K23', 'K24'],
+  ...['K28', 'K30', 'K31', 'K34', 'K35', 'K36', 'K37', 'K38', 'K39', 'K40', 'K41', 'K44'],
+  ...['K46', 'K48', 'K49', 'K53', 'K54', 'K55', 'K57'],
+]);
+/** How many of the tasks that are due have to pass in the live run, at the gate of each phase. */
+export const MARKS: Readonly<Record<number, number>> = { 1: 4, 2: 21, 3: 37, 4: 48, 5: 50, 6: 51 };
 
 /** Fixed: a task leaves it by a decision of the designer alone (L10 rule 42). */
 export const MANIFEST: readonly ManifestRow[] = [

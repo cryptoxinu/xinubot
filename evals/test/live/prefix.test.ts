@@ -8,7 +8,7 @@ import { fake } from '../../../daemon/test/support/temp-store.ts';
 import { liveLab } from '../../live/models/lab.ts';
 import { Ledger } from '../../live/models/ledger.ts';
 import { countPrefix, mainOf, passed, table } from '../../live/prefix/count.ts';
-import { LIVE, capOf, estimate, traceLoad } from '../../src/live.ts';
+import { LIVE, capOf, estimate, tasksLoad, traceLoad } from '../../src/live.ts';
 
 async function lab(t: TestContext, more: ScriptEvent[], o: { cap?: number; priced?: boolean } = {}) {
   const clock = new FakeClock();
@@ -70,7 +70,18 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
   for (const e of all.slice(0, 3))
     assert.ok(e.dollars !== null && e.dollars > 0.01 && e.dollars < 2, e.model);
   assert.equal(traceLoad().requests, 30);
-  assert.deepEqual(Object.keys(LIVE).sort(), ['cache-share', 'memory', 'models', 'prefix', 'skills']);
+  // The tasks go to the model of one bot, and with room to spare inside the cap.
+  const [one, ...others] = estimate(tasksLoad());
+  assert.deepEqual([one?.provider, others], ['anthropic', []]);
+  assert.ok((one?.dollars ?? 9) > 0.01 && (one?.dollars ?? 9) < 2, String(one?.dollars));
+  assert.deepEqual(Object.keys(LIVE).sort(), [
+    'cache-share',
+    'memory',
+    'models',
+    'prefix',
+    'skills',
+    'tasks',
+  ]);
   for (const no of ['0', '6', '1.5', 'x', '']) assert.throws(() => capOf(no), no);
   await Promise.resolve();
 });

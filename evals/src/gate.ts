@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { isMain } from '../../tools/src/lib.ts';
 import { type Metric, type Place, gaps } from './metrics.ts';
 import { MANIFEST } from './tasks/manifest.ts';
-import { dueAndWrong } from './tasks/score.ts';
+import { dueAndWrong, liveGaps } from './tasks/score.ts';
 import { OUT, commitNow, readResults } from './runner.ts';
 import type { Results } from './table.ts';
 
@@ -56,6 +56,10 @@ export function wrongWith(taken: readonly Taken[], phase: number, commit: string
     ...taken.flatMap((t) => refusals(t, commit)),
     ...verdict([...all.filter(measured), ...missing], phase),
     ...dueAndWrong(tasks, MANIFEST, phase),
+    ...liveGaps(
+      taken.filter((t) => t.place === 'live').flatMap((t) => t.results.tasks ?? []),
+      ...([MANIFEST, phase] as const),
+    ),
   ];
 }
 

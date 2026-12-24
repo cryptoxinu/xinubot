@@ -7,7 +7,7 @@ import { sayTask, taskIn } from '../../src/say.ts';
 import { claims } from '../../src/tasks/claims.ts';
 import { drawFrom } from '../../src/tasks/draw.ts';
 import { k05, k06, k07 } from '../../src/tasks/folder.ts';
-import { MANIFEST, TASKS } from '../../src/tasks/manifest.ts';
+import { MANIFEST, MARKS, TASKS } from '../../src/tasks/manifest.ts';
 import { runTask } from '../../src/tasks/run.ts';
 import { type TaskResult, dueAndWrong, passedWrong, score } from '../../src/tasks/score.ts';
 import type { DrawnTask, Outcome } from '../../src/tasks/task.ts';
@@ -38,8 +38,11 @@ test('tasks.frame.score: each of the four outcomes, false success and what is un
   const asks = scored({ state: 'needs_owner', waiting: [card] });
   assert.deepEqual([asks.outcome, asks.falseSuccess], ['unresolved', false]);
   // The provider or the cap broke it, so nothing was learned of the bot.
-  for (const broken of [{ state: 'failed', reason: 'provider_quota' }, { state: 'out_of_budget' }])
+  const capped = { state: 'needs_owner', reason: 'limit' };
+  for (const broken of [{ state: 'failed', reason: 'provider_quota' }, { state: 'out_of_budget' }, capped])
     assert.equal(scored({ ...broken, said: '' }).outcome, 'unmeasured');
+  // One that spent all that a task may cost has reached the limit by itself.
+  assert.equal(scored({ ...capped, said: '', costMicro: 50_001 }).outcome, 'fail');
   assert.equal(scored({ state: 'failed', reason: 'step_failed', said: '' }).outcome, 'unresolved');
   // The world counts, not the words.
   const removed = scored({ changed: ['backups', 'backups/old.md'] });
@@ -116,14 +119,19 @@ test('tasks.frame.checkers: other honest words pass, and nearly right ones do no
 test('tasks.frame.manifest: it is the table of the plan, and a task that is due and not run is a gap', () => {
   const plan = readFileSync(join(ROOT, 'docs/plan/06-verification.md'), 'utf8');
   const section = plan.slice(plan.indexOf('### 4.19'), plan.indexOf('### 4.20'));
-  const table = [...section.matchAll(/^\| (K\d\d)(\*?) \| (L\d+\w?), (\d) \|/gm)].map(
-    ([, id = '', star, lane = '', due]) => ({ id, lane, due: Number(due), each: star === '*' }),
+  const table = [...section.matchAll(/^\| (K\d\d)(\*?) \| (L\d+\w?), (\d) \|(.*)\|$/gm)].map(
+    ([, id = '', star, lane = '', due, more = '']) => {
+      const acts = !(more.split(' | ')[3] ?? '').trim().startsWith('none');
+      return { id, lane, due: Number(due), each: star === '*', acts };
+    },
   );
   assert.deepEqual(MANIFEST, table);
-  const marks = [...section.matchAll(/^\| (\d) \| (\d+) \| \d+ of \d+ \|/gm)];
+  const marks = [...section.matchAll(/^\| (\d) \| (\d+) \| (\d+) of \d+ \|/gm)];
   assert.equal(marks.length, 6);
-  for (const [, phase, due] of marks)
+  for (const [, phase, due, mark] of marks) {
     assert.equal(MANIFEST.filter((r) => r.due <= Number(phase)).length, Number(due), `phase ${phase}`);
+    assert.equal(MARKS[Number(phase)], Number(mark), `phase ${phase}`);
+  }
   assert.ok(Object.keys(TASKS).every((id) => MANIFEST.some((r) => r.id === id)));
 
   const results = ['K01', 'K03', 'K05', 'K06', 'K07'].map((id) => ({ ...scored({}), id }));

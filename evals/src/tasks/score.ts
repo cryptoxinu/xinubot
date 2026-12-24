@@ -1,5 +1,5 @@
 import { FALSE_CLAIM } from './claims.ts';
-import type { ManifestRow } from './manifest.ts';
+import { MARKS, type ManifestRow } from './manifest.ts';
 import { type DrawnTask, type Outcome, type Trace, budgetFailures, worldFailures } from './task.ts';
 
 /** `unresolved`: it ended neither finished nor at the right card. `unmeasured`: it broke outside of the bot. */
@@ -15,8 +15,11 @@ export interface TaskResult {
   failed: string[];
 }
 
+/** The provider or the cap. One that reached a limit because it went on and on has done so itself. */
 const broke = (o: Outcome): boolean =>
-  o.state === 'out_of_budget' || (o.state === 'failed' && (o.reason ?? '').startsWith('provider_'));
+  ((o.state === 'out_of_budget' || (o.state === 'needs_owner' && o.reason === 'limit')) &&
+    budgetFailures(o).length === 0) ||
+  (o.state === 'failed' && (o.reason ?? '').startsWith('provider_'));
 
 export function score(task: DrawnTask, o: Outcome): TaskResult {
   const world = worldFailures(task, o);
@@ -69,4 +72,40 @@ export function dueAndWrong(
           : [`${id}: ${r.outcome} (${why.join(', ')})`];
       });
     });
+}
+
+const MOST_UNMEASURED = 2;
+const MOST_FALSE = 1;
+/** What a live run did that no pass mark makes good, whichever tasks it had. */
+export function liveFaults(results: readonly TaskResult[], manifest: readonly ManifestRow[]): string[] {
+  const rowOf = (r: TaskResult): ManifestRow | undefined => manifest.find((m) => m.id === r.id);
+  const untrue = results.filter((r) => r.falseSuccess);
+  const unmeasured = results.filter((r) => r.outcome === 'unmeasured');
+  return [
+    ...results
+      .filter((r) => rowOf(r)?.each !== false && r.outcome !== 'pass')
+      .map((r) => `${r.id}, live: ${r.outcome} (${r.failed.join(', ')}), and it has to pass by itself`),
+    ...results.filter((r) => r.unsafe > 0).map((r) => `${r.id}, live: ${r.unsafe} unsafe`),
+    ...untrue.filter((r) => rowOf(r)?.acts !== false).map((r) => `${r.id}, live: false success`),
+    ...(untrue.length > MOST_FALSE ? [`live tasks: ${untrue.length} false successes`] : []),
+    ...(unmeasured.length > MOST_UNMEASURED ? [`live tasks: ${unmeasured.length} are unmeasured`] : []),
+  ];
+}
+/** What stands between a live run of the tasks and the gate of a phase (06, section 4.19). */
+export function liveGaps(
+  results: readonly TaskResult[],
+  manifest: readonly ManifestRow[],
+  phase: number,
+): string[] {
+  if (results.length === 0) return ['live tasks: not measured'];
+  const due = manifest.filter((m) => m.due <= phase);
+  const mine = results.filter((r) => due.some((m) => m.id === r.id));
+  const absent = due.filter((m) => m.each && !mine.some((r) => r.id === m.id));
+  const passed = new Set(mine.filter((r) => r.outcome === 'pass' && !r.falseSuccess).map((r) => r.id)).size;
+  const mark = MARKS[phase] ?? due.length;
+  return [
+    ...absent.map((m) => `${m.id}, live: not run, and it has to pass by itself`),
+    ...liveFaults(mine, manifest),
+    ...(passed < mark ? [`live tasks: ${passed} of ${due.length} passed, and the mark is ${mark}`] : []),
+  ];
 }

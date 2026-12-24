@@ -6,7 +6,7 @@ import { type TestContext, test } from 'node:test';
 import { parsed } from '../../../tools/src/workflows.ts';
 import { compare } from '../../src/compare.ts';
 import { type Taken, verdict, wrongWith } from '../../src/gate.ts';
-import { liveResults, prefixFound, sharesFound } from '../../src/live-results.ts';
+import { liveResults, prefixFound, sharesFound, tasksFound } from '../../src/live-results.ts';
 import { LIVE } from '../../src/live.ts';
 import { checkLog } from '../../src/log-check.ts';
 import { BUDGETS, type Budget, type Metric, judge } from '../../src/metrics.ts';
@@ -135,6 +135,7 @@ test('evals.gate: what no run brought is not measured, also on the host and live
   for (const id of ['live.cache_read_share', 'live.prefix_tokens', 'daemon.rss_cold', 'startup.ms'])
     assert.ok(lines.some((l) => l.startsWith(`${id}: `) && l.includes('not measured')) || assert.fail(id));
   assert.equal(lines.filter((l) => l.startsWith('live.')).length, 2);
+  assert.ok(lines.includes('live tasks: not measured'));
 });
 
 test('live.results: what a live run found is a file for the gate, and one that did not end holds no number', () => {
@@ -163,11 +164,23 @@ test('live.results: what a live run found is a file for the gate, and one that d
   assert.deepEqual([prefix(6900).metrics[0]?.status, prefix(6900).failed], ['pass', []]);
   assert.deepEqual([prefix(7001).metrics[0]?.status, prefix(7001).failed], ['fail', ['live.prefix']]);
   assert.deepEqual(prefix(null).failed, ['live.prefix'], 'silence is no pass');
-  // Both files together close the two gaps, and a phase needs both.
+  // The files together close the gaps, and a phase needs each of them.
   const base = allGood(1).filter((x) => x.place !== 'live');
-  const live = [two, prefix(6900)].map((r) => ({ place: 'live' as const, results: r }));
+  const played = allGood(1).find((x) => x.place === 'ci')?.results.tasks ?? assert.fail();
+  const tasks = (some: TaskResult[]): Results =>
+    liveResults(
+      'tasks',
+      tasksFound(
+        some,
+        played.map((r) => r.id),
+      ),
+      at,
+    );
+  const live = [tasks(played), two, prefix(6900)].map((r) => ({ place: 'live' as const, results: r }));
   assert.deepEqual(wrongWith([...base, ...live], 1, 'c'), []);
-  assert.equal(wrongWith([...base, ...live.slice(1)], 1, 'c').length, 1);
+  assert.deepEqual(wrongWith([...base, ...live.slice(1)], 1, 'c'), ['live tasks: not measured']);
+  assert.equal(wrongWith([...base, live[0] ?? assert.fail(), ...live.slice(2)], 1, 'c').length, 1);
+  assert.deepEqual([tasks(played.slice(1)).whole, tasks(played.slice(1)).failed], [false, ['live.tasks']]);
 });
 
 test('live.suites: the workflow offers the suites that are there, on main alone and one at a time', () => {

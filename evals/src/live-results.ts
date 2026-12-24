@@ -7,6 +7,8 @@ import { judge } from './metrics.ts';
 import { OUT, commitNow, fixturesDigest } from './runner.ts';
 import type { Said } from './say.ts';
 import type { Results } from './table.ts';
+import { MANIFEST } from './tasks/manifest.ts';
+import { type TaskResult, liveFaults } from './tasks/score.ts';
 
 /** The first turns fill the cache, so the gate counts from the third on. */
 const FILLING = 2;
@@ -16,6 +18,8 @@ export interface Found {
   said: Said[];
   whole: boolean;
   passed: boolean;
+  /** Of the suite of the tasks, what came of each. */
+  tasks?: TaskResult[];
 }
 
 /** The lowest share of each provider. One that states no counts says nothing; when none does, it is unknown. */
@@ -34,6 +38,17 @@ export function prefixFound(reports: readonly PrefixReport[]): Found {
   return { said, whole, passed: whole && reports.every(passed) };
 }
 
+/** Whether a phase is met is for the gate. A run fails when a task did what none may do, or when one was not played. */
+export function tasksFound(results: readonly TaskResult[], asked: readonly string[]): Found {
+  const whole = asked.length > 0 && asked.every((id) => results.some((r) => r.id === id));
+  return {
+    said: [],
+    whole,
+    passed: whole && liveFaults(results, MANIFEST).length === 0,
+    tasks: [...results],
+  };
+}
+
 export function liveResults(
   suite: string,
   found: Found,
@@ -45,6 +60,7 @@ export function liveResults(
     ...{ whole: found.whole, failed: found.passed ? [] : [`live.${suite}`], skipped: [], journeys: [] },
     // Two suites give two files, so each holds what it measured itself.
     metrics: metrics.filter((m) => m.status !== 'not_measured'),
+    ...(found.tasks === undefined ? {} : { tasks: found.tasks }),
   };
 }
 /** Ids, numbers and the commit alone, for `pnpm evals:gate --live <folder>`. */
