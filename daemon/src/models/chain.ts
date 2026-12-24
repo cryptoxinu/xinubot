@@ -192,16 +192,12 @@ export class Chain {
   }
 
   /**
-   * The one error for a chain that gave no answer; `codes` has that of each request that failed. The holds are read as they stand now, so that this answer and the
-   * next one name the same time: that of the entry that is back first.
+   * What stood against these entries, as it is now. The holds are read again, so that this answer and the next one name
+   * the same time.
    */
-  exhausted(
-    skips: readonly Skipped[],
-    codes: ReadonlyMap<Skipped, ErrorCode>,
-    req: ModelRequest,
-  ): { code: ErrorCode; detail: string; ref?: ModelRef; skipped: Skipped[] } {
+  explained(skips: readonly Skipped[]): Skipped[] {
     const { profiles, breakers } = this.#o;
-    const skipped = skips.map((s): Skipped => {
+    return skips.map((s): Skipped => {
       if (!['cooling', 'quota', 'failed'].includes(s.why)) return s;
       const p = profiles.find(s.ref);
       const hold = p === null ? null : breakers.hold(p);
@@ -215,6 +211,18 @@ export class Chain {
         until: hold.until,
       };
     });
+  }
+
+  /**
+   * The one error for a chain that gave no answer; `codes` has that of each request that failed. The time it names is
+   * that of the entry that is back first.
+   */
+  exhausted(
+    skips: readonly Skipped[],
+    codes: ReadonlyMap<Skipped, ErrorCode>,
+    req: ModelRequest,
+  ): { code: ErrorCode; detail: string; ref?: ModelRef; skipped: Skipped[] } {
+    const skipped = this.explained(skips);
     const rest = skipped.filter((s) => s.why !== 'policy');
     if (rest.length === 0) {
       const { spaces, dataClass, private: secret } = req.policy;

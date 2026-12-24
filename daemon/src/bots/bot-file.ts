@@ -1,4 +1,4 @@
-import type { JsonObject, Mode } from '@xinu/proto';
+import type { Json, JsonObject, Mode } from '@xinu/proto';
 import { stringify } from 'yaml';
 import { XinuError } from '../errors.ts';
 import type { ModelRef } from '../models/types.ts';
@@ -24,11 +24,27 @@ export interface BotFile {
   attention?: { most: Attention };
 }
 export type Attention = 'row' | 'card' | 'notify';
+/** The roles for which a bot can have a model of its own (R-148). `primary` is the one it talks with. */
+export const MODEL_ROLES = ['primary', 'background', 'writing', 'vision'] as const;
+export type ModelRole = (typeof MODEL_ROLES)[number];
 export interface BotModels {
   primary?: ModelRef;
   background?: ModelRef;
   writing?: ModelRef;
+  /** For what holds a picture. */
+  vision?: ModelRef;
+  /** What follows `primary`, in order. */
   fallback: ModelRef[];
+  /** What follows the first model of each other role. In the file the role then has a list. */
+  then?: Partial<Record<Exclude<ModelRole, 'primary'>, ModelRef[]>>;
+  /** The roles whose models take turns by the room they have, and how much of a limit is kept free, in percent. */
+  balanced?: Partial<Record<ModelRole, number>>;
+}
+/** A role of a bot, whole. */
+export interface OwnChoice {
+  refs: ModelRef[];
+  /** Null: in the order in which they stand. */
+  balanced: number | null;
 }
 export interface VoiceOverride {
   space: string;
@@ -90,6 +106,17 @@ class Fields {
       return wrong(this.name(key), 'names something twice');
     return found;
   }
+  oneOrMore<T>(key: string, max: number, read: (v: unknown, name: string) => T): T[] {
+    if (!Array.isArray(this.#of[key])) return [read(this.#of[key], this.name(key))];
+    const all = this.list(key, max, read);
+    return all.length > 0 ? all : wrong(this.name(key), 'names nothing');
+  }
+  percent(key: string): number {
+    const v = this.#of[key];
+    return Number.isInteger(v) && (v as number) >= 0 && (v as number) < 100
+      ? (v as number)
+      : wrong(this.name(key), 'is a whole number below 100');
+  }
   below(key: string, known: readonly string[]): Fields {
     return new Fields(this.#of[key] ?? {}, this.name(key), known);
   }
@@ -103,12 +130,42 @@ export const isLine = (v: string, max: number): boolean =>
   v !== '' && v === v.trim() && !/\p{C}/u.test(v) && [...v].length <= max;
 
 const slugAt = (v: unknown, name: string): string => (isSlug(v) ? v : wrong(name, 'is no short name'));
-const MODEL = /^([a-z0-9][a-z0-9-]{0,63})\/(\S{1,200})$/;
+/** `provider/model`, and behind a `#` the sign-in, where one is meant. */
+const MODEL = /^([a-z0-9][a-z0-9-]{0,63})\/(\S{1,200}?)(?:#(acc_[0-9A-HJKMNP-TV-Z]{26}))?$/;
 function modelAt(v: unknown, name: string): ModelRef {
-  const [, provider, model] = (typeof v === 'string' && MODEL.exec(v)) || [];
+  const [, provider, model, profile] = (typeof v === 'string' && MODEL.exec(v)) || [];
   return provider === undefined || model === undefined
     ? wrong(name, 'is no provider/model')
-    : { provider, model };
+    : { provider, model, ...(profile === undefined ? {} : { profile }) };
+}
+const modelText = (m: ModelRef): string =>
+  `${m.provider}/${m.model}${m.profile === undefined ? '' : `#${m.profile}`}`;
+const MAX_MODELS = 10;
+/** The part `model` of the file. */
+function modelsIn(f: Fields): BotModels {
+  const roles = MODEL_ROLES.filter((role) => role !== 'primary' && f.has(role));
+  const lists = roles.map((role) => [role, f.oneOrMore(role, MAX_MODELS, modelAt)] as const);
+  const longer = lists.filter(([, refs]) => refs.length > 1);
+  const balanced = f.below('balanced', MODEL_ROLES);
+  const shares = MODEL_ROLES.filter((role) => balanced.has(role));
+  return {
+    ...(f.has('primary') ? { primary: modelAt(f.text('primary', /^/), f.name('primary')) } : {}),
+    ...Object.fromEntries(lists.map(([role, [first]]) => [role, first])),
+    fallback: f.list('fallback', MAX_MODELS, modelAt),
+    ...(longer.length === 0
+      ? {}
+      : { then: Object.fromEntries(longer.map(([role, [, ...rest]]) => [role, rest])) }),
+    ...(shares.length === 0
+      ? {}
+      : { balanced: Object.fromEntries(shares.map((role) => [role, balanced.percent(role)])) }),
+  };
+}
+/** What a bot has of its own for a role. Null: nothing, so what is wider counts. */
+export function ownModels(m: BotModels, role: ModelRole): OwnChoice | null {
+  const first = m[role];
+  if (first === undefined) return null;
+  const rest = role === 'primary' ? m.fallback : (m.then?.[role] ?? []);
+  return { refs: [first, ...rest], balanced: m.balanced?.[role] ?? null };
 }
 const TOOL = /^(?:[a-z][a-z0-9_]{0,63}(?:\.[a-z][a-z0-9_]{0,63})?|mcp:[a-z0-9][a-z0-9-]{0,63})$/;
 export const isToolName = (v: unknown): v is string => typeof v === 'string' && TOOL.test(v);
@@ -134,8 +191,7 @@ const KEYS = [
 /** Throws `invalid_argument` with the name of the field. */
 export function readBot(text: string): ReadBot {
   const f = new Fields(plainIn(text), '', KEYS);
-  const model = f.below('model', ['primary', 'background', 'writing', 'fallback']);
-  const roles = (['primary', 'background', 'writing'] as const).filter((role) => model.has(role));
+  const model = f.below('model', [...MODEL_ROLES, 'fallback', 'balanced']);
   const tools = f.below('tools', ['allow', 'pinned']);
   const attention = f.below('attention', ['most']);
   const mode = f.text('mode', /^/, 'ask');
@@ -144,10 +200,7 @@ export function readBot(text: string): ReadBot {
       name: f.text('name', MAX_NAME),
       ...(f.has('look') ? { look: lookIn(f.below('look', ['shape', 'colour', 'picture'])) } : {}),
       role: f.text('role', MAX_ROLE, ''),
-      model: {
-        ...Object.fromEntries(roles.map((role) => [role, modelAt(model.text(role, /^/), model.name(role))])),
-        fallback: model.list('fallback', 10, modelAt),
-      },
+      model: modelsIn(model),
       archived: f.flag('archived'),
       voice: f
         .below('voice', ['conversation'])
@@ -191,10 +244,13 @@ function plainIn(text: string): unknown {
 /** The file of a new bot. What stands at its default is left out, so that a later default counts. */
 export function writeBot(file: Omit<Partial<BotFile>, 'name'> & { name: string }, rights: Rights): string {
   const { name, look, role = '', model, voice = DEFAULT_VOICE, voices = [], attention } = file;
-  const ref = (m: ModelRef): string => `${m.provider}/${m.model}`;
-  const { fallback = [], ...named } = model ?? {};
-  const roles = Object.entries(named).map(([role, m]): [string, string | string[]] => [role, ref(m)]);
-  if (fallback.length > 0) roles.push(['fallback', fallback.map(ref)]);
+  const models = model ?? { fallback: [] };
+  const roles = MODEL_ROLES.flatMap((role) =>
+    Object.entries(modelFields(role, ownModels(models, role))),
+  ).filter(([, v]) => v !== null);
+  if (models.primary === undefined && models.fallback.length > 0)
+    roles.push(['fallback', models.fallback.map(modelText)]);
+  if (models.balanced !== undefined) roles.push(['balanced', { ...models.balanced }]);
   return withRights(
     stringify({
       name,
@@ -207,6 +263,33 @@ export function writeBot(file: Omit<Partial<BotFile>, 'name'> & { name: string }
     }),
     { rights, archived: false },
   );
+}
+
+/** The fields of `model` that say this of a role; null takes one away. */
+function modelFields(role: ModelRole, choice: OwnChoice | null): Record<string, Json> {
+  const texts = choice?.refs.map(modelText) ?? [];
+  const [first = null, ...rest] = texts;
+  if (role === 'primary') return { primary: first, fallback: rest.length === 0 ? null : rest };
+  return { [role]: rest.length === 0 ? first : texts };
+}
+/** The text with these models for a role, or with none. Every other line of it stays. */
+export function withModels(text: string, role: ModelRole, choice: OwnChoice | null): string {
+  if (same(ownModels(readBot(text).file.model, role), choice)) return text;
+  const { doc } = plainDocument(text);
+  if (doc.getIn(['model']) === null) doc.deleteIn(['model']);
+  const set = (path: string[], value: Json): void => {
+    if (value === null) doc.deleteIn(path);
+    else doc.setIn(path, doc.createNode(value));
+  };
+  for (const [field, value] of Object.entries(modelFields(role, choice))) set(['model', field], value);
+  const left = readBot(doc.toString({ lineWidth: 0 })).file.model.balanced ?? {};
+  const share = choice?.balanced ?? null;
+  if (share !== null) set(['model', 'balanced', role], share);
+  else if (left[role] !== undefined)
+    set(Object.keys(left).length === 1 ? ['model', 'balanced'] : ['model', 'balanced', role], null);
+  const written = doc.toString({ lineWidth: 0 });
+  readBot(written);
+  return written;
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);

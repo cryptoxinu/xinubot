@@ -183,7 +183,13 @@ export type ModelEvent =
   | { type: 'tool_call'; id: string; name: string; args: Json }
   | ({ type: 'usage'; ref: ModelRef } & Bill)
   | { type: 'opaque'; block: ContentBlock }
-  | { type: 'stop'; ref: ModelRef; reason: 'end' | 'tool_calls' | 'length' | 'refused' }
+  | {
+      type: 'stop';
+      ref: ModelRef;
+      reason: 'end' | 'tool_calls' | 'length' | 'refused';
+      /** The entries before this one that did not answer, in order. Missing when it was the first. */
+      skipped?: Skipped[];
+    }
   | {
       type: 'error';
       ref?: ModelRef;
@@ -235,6 +241,8 @@ export interface QuotaSeen {
 }
 export interface QuotaCount {
   left: number;
+  /** The whole of the limit, where the provider says it. */
+  of?: number;
   resetsAt?: number;
   /** Set when the provider named no time of reset: it was so at `seenAt`, and nothing says until when. */
   snapshot?: true;
@@ -255,10 +263,12 @@ export interface ProfileState {
   usable: boolean;
   /** Each count is gone once its own time of reset has passed. What a provider said, and no budget. */
   quota?: QuotaSeen;
-  /** What is left of the credit that the owner entered for this profile. */
+  /** What is left of the credit that the owner entered for this profile, and how much it was. */
   creditLeftMicro?: number;
+  creditMicro?: number;
   /** The same for credit entered for the provider as a whole, which all its profiles use. */
   sharedCreditLeftMicro?: number;
+  sharedCreditMicro?: number;
 }
 export interface ModelHealth {
   component: string;

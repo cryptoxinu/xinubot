@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readBot, withRights, writeBot } from '../../src/bots/bot-file.ts';
+import {
+  MODEL_ROLES,
+  ownModels,
+  readBot,
+  withModels,
+  withRights,
+  writeBot,
+} from '../../src/bots/bot-file.ts';
 import { filesOf } from '../../src/bots/folder-text.ts';
 import { diffOf } from '../../src/bots/git/lines.ts';
 import { kindOf, requireLength } from '../../src/bots/home-paths.ts';
@@ -170,4 +177,54 @@ test('space.files', () => {
   ]);
   for (const text of ['providers: [{ kind: model }]\n', 'providers: [{ slug: a }, { slug: a }]\n'])
     assert.throws(() => readProviders(text), { code: 'invalid_argument' });
+});
+
+const KEY = `acc_${'0'.repeat(26)}`;
+test('bot-file.models: a role has an order, a sign-in and a share to keep free, and one that has less reads as before', () => {
+  const text = `name: A
+# The owner's own words stay.
+model:
+  primary: cloud/big#${KEY}
+  fallback: [other/one]
+  writing: [cloud/best, cloud/big]
+  vision: cloud/sees
+  balanced: { primary: 15 }
+`;
+  const { model } = readBot(text).file;
+  assert.deepEqual(ownModels(model, 'primary'), {
+    refs: [
+      { provider: 'cloud', model: 'big', profile: KEY },
+      { provider: 'other', model: 'one' },
+    ],
+    balanced: 15,
+  });
+  assert.deepEqual(ownModels(model, 'writing')?.refs.length, 2);
+  assert.deepEqual(ownModels(model, 'vision')?.balanced, null);
+  assert.equal(ownModels(model, 'background'), null);
+  refused('name: A\nmodel: { writing: [] }\n', 'model.writing');
+  refused('name: A\nmodel: { balanced: { primary: 100 } }\n', 'model.balanced.primary');
+  refused(`name: A\nmodel: { primary: "cloud/big#acc_1" }\n`.replace('#acc_1', ' x'), 'model.primary');
+});
+
+test('bot-file.models: a role is written, changed and taken away, and every other line stays', () => {
+  const text = "name: A\n# The owner's own words stay.\nmodel:\n  background: cloud/small\n";
+  const choice = {
+    refs: [
+      { provider: 'cloud', model: 'big', profile: KEY },
+      { provider: 'other', model: 'one' },
+    ],
+    balanced: 15,
+  };
+  for (const role of MODEL_ROLES) {
+    const written = withModels(text, role, choice);
+    assert.ok(written.includes("# The owner's own words stay."), written);
+    assert.deepEqual(ownModels(readBot(written).file.model, role), choice);
+    assert.equal(withModels(written, role, choice), written);
+    const gone = readBot(withModels(written, role, null)).file.model;
+    assert.deepEqual([ownModels(gone, role), gone.balanced], [null, undefined]);
+    if (role !== 'background') assert.equal(gone.background?.model, 'small');
+    // What was made for a new bot reads the same.
+    const { model } = readBot(written).file;
+    assert.deepEqual(readBot(writeBot({ name: 'A', model }, RIGHTS)).file.model, model);
+  }
 });
