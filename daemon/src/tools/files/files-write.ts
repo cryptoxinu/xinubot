@@ -88,14 +88,17 @@ export function filesWriteTool(p: FileParts): Tool {
       const isOutside = folderIdsOf(t.all).length > 0;
       return {
         ...{ ...common, ...aimed(targetOfTrash(t)) },
-        ...(isOutside && t.files > BULK ? { risks: ['bulk_or_permanent_delete' as const] } : {}),
+        ...(isOutside && t.files > BULK ? { risks: ['bulk_trash' as const] } : {}),
         payload: bytes(
           `Move to the Trash, ${t.files} files and folders in all:\n${t.all.map((r) => r.real).join('\n')}`,
         ),
       };
     }
     const c = await planChange(p, args as WriteArgs | EditArgs, ctx);
-    return { ...common, ...aimed(targetOfChange(p, c, ctx.space)), payload: bytes(c.diff) };
+    return {
+      ...{ ...common, ...aimed(targetOfChange(p, c, ctx.space)), payload: bytes(c.diff) },
+      ...(c.isKept ? { reach: 'own' as const, keepsEarlier: true } : {}),
+    };
   }
 
   const operations = Object.fromEntries(
@@ -125,7 +128,11 @@ export function filesWriteTool(p: FileParts): Tool {
       await placeAttachments(p, ctx);
       return stated(op, args, ctx);
     },
-    lookup: (op, action) => outcome(op, action),
+    lookup(op, action) {
+      // It is asked first of all after a crash, so the owner reads of the change no later than of the end of the run.
+      void p.kept.resume();
+      return outcome(op, action);
+    },
     summary: (op) =>
       ({ write: 'Writing a file', move: 'Moving a file', trash: 'Moving files to the Trash' })[op] ??
       'Changing a file',

@@ -1,0 +1,219 @@
+{
+  "example": 4,
+  "name": "A trip as a timeline",
+  "wish": "How does Lisbon look?",
+  "bot": "atlas",
+  "now": "2027-03-12T09:41",
+  "view": {
+    "v": 1,
+    "id": "vw_01JZ0000000000000000000004",
+    "rev": 1,
+    "title": "Lisbon",
+    "aside": "12 to 19 March",
+    "asOf": 1804844460000,
+    "lead": "map",
+    "blocks": [
+      {
+        "type": "tabs",
+        "id": "parts",
+        "tabs": [
+          { "id": "plan", "title": "Plan", "blocks": ["map", "days", "plan"] },
+          { "id": "costs", "title": "Costs", "blocks": ["paid", "where", "open", "codes"] }
+        ]
+      },
+      {
+        "type": "map",
+        "id": "map",
+        "stops": [
+          { "id": "airport", "title": "Airport", "lat": 38.774, "lon": -9.134, "state": "done" },
+          { "id": "rondo", "title": "Rondo", "lat": 38.768, "lon": -9.128, "state": "now" },
+          { "id": "casa", "title": "Casa do Largo", "lat": 38.713, "lon": -9.128 },
+          { "id": "tasca", "title": "Tasca Example", "lat": 38.714, "lon": -9.139 },
+          { "id": "river", "title": "Dinner", "lat": 38.706, "lon": -9.145 }
+        ],
+        "route": true
+      },
+      {
+        "type": "timeline",
+        "id": "plan",
+        "events": [
+          { "id": "e1", "at": "2027-03-12T05:40", "title": "Taxi to the airport", "state": "done" },
+          {
+            "id": "e2",
+            "at": "2027-03-12T07:10",
+            "title": "Larkwing LW 482 to Lisbon",
+            "detail": "Seat 4C · at the airport 8:56, four minutes early",
+            "state": "done"
+          },
+          {
+            "id": "e3",
+            "at": "2027-03-12T09:40",
+            "title": "Rondo desk, terminal 1",
+            "detail": "Your compact car. Show the licence and code ••42.",
+            "state": "now",
+            "leg": "25 minutes by car",
+            "action": "booking"
+          },
+          {
+            "id": "e4",
+            "at": "2027-03-12T11:00",
+            "title": "Casa do Largo",
+            "detail": "Bags only. The room is ready at 15:00.",
+            "state": "next"
+          },
+          {
+            "id": "e5",
+            "at": "2027-03-12T13:00",
+            "title": "Lunch at Tasca Example",
+            "detail": "A table for two, booked",
+            "state": "next"
+          },
+          {
+            "id": "e6",
+            "at": "2027-03-12T16:00",
+            "title": "Tram 28 and the old town",
+            "detail": "An idea. Nothing is booked.",
+            "state": "next"
+          },
+          {
+            "id": "e7",
+            "at": "2027-03-12T20:00",
+            "title": "Dinner by the river",
+            "detail": "Booked for two",
+            "state": "next"
+          }
+        ]
+      },
+      {
+        "type": "list",
+        "id": "open",
+        "title": "Open",
+        "rows": [
+          {
+            "id": "sunday",
+            "title": "No room for Sunday night",
+            "detail": "Sintra, 14 to 15 March",
+            "state": "problem",
+            "keep": true,
+            "action": "find"
+          }
+        ]
+      },
+      {
+        "type": "calendar",
+        "id": "days",
+        "kind": "week",
+        "from": "2027-03-12",
+        "to": "2027-03-19",
+        "day": "2027-03-12",
+        "events": [
+          { "id": "d1", "at": "2027-03-12", "title": "Arrive" },
+          { "id": "d2", "at": "2027-03-13", "title": "Walk in Sintra" },
+          { "id": "d3", "at": "2027-03-15", "title": "Day trip by train" },
+          { "id": "d4", "at": "2027-03-17", "title": "Museum, booked" },
+          { "id": "d5", "at": "2027-03-19", "title": "Larkwing LW 485, home" }
+        ],
+        "marks": ["2027-03-12", "2027-03-13", "2027-03-15", "2027-03-17", "2027-03-19"]
+      },
+      {
+        "type": "stat",
+        "id": "paid",
+        "label": "Paid so far",
+        "value": {
+          "rule": "sum",
+          "of": { "block": "where", "field": "cost" },
+          "where": { "field": "paid", "is": true },
+          "unit": "EUR",
+          "result": 308
+        },
+        "unit": "EUR",
+        "goal": { "rule": "sum", "of": { "block": "where", "field": "cost" }, "unit": "EUR", "result": 1506 }
+      },
+      {
+        "type": "list",
+        "id": "where",
+        "title": "Where it goes",
+        "lead": "emoji",
+        "unit": "EUR",
+        "rows": [
+          {
+            "id": "c1",
+            "emoji": "✈️",
+            "title": "Flights",
+            "detail": "42,000 points and fees",
+            "end": 96,
+            "endNote": "Paid",
+            "cells": { "cost": 96, "paid": true }
+          },
+          {
+            "id": "c2",
+            "emoji": "🚗",
+            "title": "Rondo, 7 days",
+            "detail": "With your code",
+            "end": 212,
+            "endNote": "Paid today",
+            "cells": { "cost": 212, "paid": true }
+          },
+          {
+            "id": "c3",
+            "emoji": "🛏️",
+            "title": "Casa do Largo, 6 nights",
+            "detail": "108 EUR a night, with breakfast",
+            "end": 648,
+            "endNote": "Pay there",
+            "cells": { "cost": 648, "paid": false }
+          },
+          {
+            "id": "c4",
+            "emoji": "🏡",
+            "title": "Sintra, 1 night",
+            "detail": "Not booked yet, about",
+            "end": 110,
+            "endNote": "Open",
+            "cells": { "cost": 110, "paid": false }
+          },
+          {
+            "id": "c5",
+            "emoji": "🍽️",
+            "title": "Meals and trams",
+            "detail": "From your last three trips, about",
+            "end": 440,
+            "endNote": "A guess",
+            "cells": { "cost": 440, "paid": false }
+          }
+        ]
+      },
+      {
+        "type": "list",
+        "id": "codes",
+        "title": "Booking codes",
+        "rows": [
+          { "id": "k1", "title": "Larkwing", "end": "••7Q" },
+          { "id": "k2", "title": "Rondo", "end": "••42" },
+          { "id": "k3", "title": "Casa do Largo", "end": "••18" }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "find",
+        "label": "Find one",
+        "role": "soft",
+        "does": { "ask": "Find a room for Sunday night in Sintra." }
+      },
+      {
+        "id": "booking",
+        "label": "Show the booking",
+        "role": "soft",
+        "does": { "ask": "Show me the booking for the car." }
+      },
+      {
+        "id": "costs",
+        "label": "Costs",
+        "role": "quiet",
+        "does": { "local": { "op": "show", "block": "parts", "to": "costs" } }
+      },
+      { "id": "open", "label": "The whole trip", "role": "soft", "does": { "local": { "op": "open" } } }
+    ]
+  }
+}

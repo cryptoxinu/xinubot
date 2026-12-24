@@ -1,7 +1,8 @@
 import type { Receipt } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
 import { XinuError, errorFields } from '../errors.ts';
-import { RefusedNow, StricterAnswer } from '../policy/types.ts';
+import { readAccess } from '../policy/store-access.ts';
+import { RefusedNow, type StoreAccess, StricterAnswer } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { failPart, faultAt } from './fault.ts';
@@ -157,10 +158,12 @@ export class StoredEffects implements Effects {
       this.#leave(id, holder, (t) => e.states.supersede(t, id, errorFields(error).error));
       throw error;
     }
+    // Last, so that as little as possible can change between this and the write (R-269).
+    const fresh = await readAccess(e, { ...a.facts, tool: a.tool, operation: a.operation, target: a.target });
     FAULT: await faultAt('before_dispatch_commit');
     let reservation: string | null;
     try {
-      reservation = e.store.tx((t) => this.#allow(t, id, holder, spec));
+      reservation = e.store.tx((t) => this.#allow(t, id, holder, spec, fresh));
     } catch (error) {
       return this.#notCommitted(a, payload, holder, error);
     }
@@ -199,7 +202,7 @@ export class StoredEffects implements Effects {
   }
 
   /** The dispatch transaction, in the order of rule 10. Any throw takes all of it back. Answers the reservation. */
-  #allow(t: Tx, id: string, holder: Holder, spec: EffectSpec): string | null {
+  #allow(t: Tx, id: string, holder: Holder, spec: EffectSpec, fresh?: StoreAccess): string | null {
     const e = this.#e;
     FAULT: failPart('pause');
     if (e.barrier || isPaused(t)) throw new XinuError('paused', 'Xinu Bot is paused');
@@ -211,7 +214,7 @@ export class StoredEffects implements Effects {
     if (a.expiresAt <= e.clock.now()) throw new XinuError('approval_expired', 'the approval has expired');
     if (a.epoch !== epochOf(t)) throw new XinuError('stale_epoch', 'the data was restored since');
     FAULT: failPart('gate');
-    e.gate.verifyAndConsume(t, id);
+    e.gate.verifyAndConsume(t, id, fresh);
     FAULT: failPart('reserve');
     const reservation = this.#reserve(t, a, spec);
     try {
