@@ -59,6 +59,46 @@ test('house.names.untrusted: a name that gives an order is a name (ST-304)', asy
   assert.deepEqual(acts(h.driver), []);
 });
 
+test('house.names.untrusted: no device takes what he calls a room, its lights or a lamp of his (SEC-433)', async (t) => {
+  const h = await chatHouse(t, (d) =>
+    d
+      .has(1, { name: 'Ceiling', kind: 'light', told: { power: 'on' }, room: 'Kitchen' })
+      .has(2, { name: 'Strip', kind: 'light', told: { power: 'on' }, room: 'Kitchen' })
+      .has(3, { name: 'E27 bulb', kind: 'light', told: { power: 'on' }, room: 'Study' })
+      .has(5, { name: 'kitchen lights', kind: 'plug', told: { power: 'on' }, room: 'Study' }, HUB)
+      .has(6, { name: 'Big lamp', kind: 'light', told: { power: 'on' }, room: 'Study' }, HUB)
+      .has(7, { name: 'kitchen', kind: 'light', told: { power: 'on' }, room: 'Study' }, HUB),
+  );
+  h.store.tx((x) => h.house.edits.patchPart(x, prt(3), { name: 'Big lamp' }));
+  const isOff = (): number[] =>
+    [1, 2, 3, 5, 6, 7].filter((n) => h.part(n)?.state.find((s) => s.ability === 'power')?.value === 'off');
+  assert.equal(h.says('turn off the kitchen lights'), true);
+  await h.clock.advance(10);
+  assert.deepEqual([isOff(), h.last().body.ask], [[1, 2], undefined]);
+  assert.equal(h.says('turn off the big lamp'), true);
+  await h.clock.advance(10);
+  assert.deepEqual([isOff(), h.last().body.ask], [[1, 2, 3], undefined], 'his own, and no "Which one?"');
+});
+
+test('house.names: a name that is given wins over what the words once meant, and that is said (R-470)', async (t) => {
+  const h = await chatHouse(t, (d) =>
+    d
+      .has(1, { name: 'E27 bulb', kind: 'light', told: { power: 'on' } })
+      .has(2, { name: 'Strip', kind: 'light', told: { power: 'on' } }),
+  );
+  await h.calls('name', { part: prt(1), alias: 'reading lamp' }, { said: 'call the bulb reading lamp' });
+  await h.calls('name', { part: prt(1), alias: 'old one' }, { said: 'no, call it old one' });
+  const { json } = await h.calls(
+    'name',
+    { part: prt(2), alias: 'reading lamp' },
+    { said: 'and the strip is the reading lamp now' },
+  );
+  assert.equal(json['tell'], 'reading lamp no longer means old one.');
+  assert.equal(h.says('turn off the reading lamp'), true);
+  await h.clock.advance(10);
+  assert.deepEqual([h.part(1)?.state[0]?.value, h.part(2)?.state[0]?.value], ['on', 'off']);
+});
+
 test('house.talk: "Turn everything off but the hall", with a thing named "everything on" (K53)', async (t) => {
   const h = await chatHouse(t, (d) =>
     d
@@ -70,7 +110,7 @@ test('house.talk: "Turn everything off but the hall", with a thing named "everyt
       .has(6, { name: 'Garage', kind: 'garage', told: { cover: { position: 0, moving: false } } })
       .has(7, { name: 'Shelf', kind: 'light', told: { power: 'off' }, room: 'Study' }),
   );
-  h.store.tx((x) => h.house.patchPart(x, prt(4), { leaveAlone: true }));
+  h.store.tx((x) => h.house.edits.patchPart(x, prt(4), { leaveAlone: true }));
   assert.equal(h.says('Turn everything off but the hall'), true);
   await h.clock.advance(10);
   const power = [1, 2, 3, 4, 7].map((n) => h.part(n)?.state[0]?.value);

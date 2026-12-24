@@ -8,6 +8,7 @@ import {
 } from '@matter/general';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
+import { MOST } from './finder.ts';
 import type { DatagramSocket, LocalDialer, Sign, SignSource, SignType } from '../ports.ts';
 
 const LOCAL = '.local';
@@ -82,10 +83,17 @@ class Listener {
       this.#wasAsked ||= isSearch;
       return;
     }
-    const now = this.#o.clock.now();
-    for (const [key, s] of this.#services) if (s.until < now) this.#gone(key, s);
+    this.#dropOld();
     this.#query([...this.#types.keys()], DnsRecordType.PTR);
     if (isSearch) void this.#sockets.ssdp.send(SEARCH).catch(() => undefined);
+  }
+  #dropOld(): void {
+    const now = this.#o.clock.now();
+    for (const [key, s] of this.#services) if (s.until < now) this.#gone(key, s);
+  }
+  #hasRoom(): boolean {
+    if (this.#services.size >= MOST) this.#dropOld();
+    return this.#services.size < MOST;
   }
   #query(names: readonly string[], recordType: DnsRecordType): void {
     if (names.length === 0) return;
@@ -110,6 +118,7 @@ class Listener {
         if (known !== undefined) this.#gone(r.value, known);
         continue;
       }
+      if (known === undefined && !this.#hasRoom()) continue;
       const name = r.value.slice(0, -r.name.length - 1);
       const s = known ?? { type, name, text: {}, address, until: 0, told: '' };
       s.until = this.#o.clock.now() + Number(r.ttl);

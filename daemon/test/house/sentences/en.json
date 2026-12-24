@@ -1,9 +1,19 @@
 [
-  { "say": "Turn everything off but the hall", "parts": ["Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"], "power": "off", "left": ["Hall light", "Fish tank", "Front door", "Garage door", "Alarm", "Oven", "Panel heater"] },
+  {
+    "say": "Turn everything off but the hall",
+    "parts": ["Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off",
+    "left": ["Hall light", "Fish tank", "Front door", "Garage door", "Alarm", "Oven", "Panel heater"]
+  },
   { "say": "Dim the big lamp to 30", "parts": ["Big lamp"], "level": 30 },
   { "say": "please turn on the sofa light", "parts": ["Reading lamp"], "power": "on" },
   { "say": "Switch the kitchen lights off.", "parts": ["Ceiling", "Worktop"], "power": "off", "left": [] },
-  { "say": "turn off all lights except the desk lamp and the hall light", "parts": ["Big lamp", "Ceiling", "Worktop"], "power": "off", "left": ["Desk lamp", "Hall light"] },
+  {
+    "say": "turn off all lights except the desk lamp and the hall light",
+    "parts": ["Big lamp", "Ceiling", "Worktop"],
+    "power": "off",
+    "left": ["Desk lamp", "Hall light"]
+  },
   { "say": "set the thermostat to 21.5 degrees", "parts": ["Thermostat"], "target": 215 },
   { "say": "Make the big lamp blue", "parts": ["Big lamp"], "colour": { "hue": 230, "saturation": 100 } },
   { "say": "set the big lamp to warm white", "parts": ["Big lamp"], "white": 2700 },
@@ -11,12 +21,1209 @@
   { "say": "turn the big lamp and the fan on", "parts": ["Big lamp", "Fan"], "power": "on" },
   { "say": "lock the front door", "parts": ["Front door"], "lock": "locked" },
   { "say": "turn on the lamp", "ask": ["Big lamp", "Reading lamp", "Desk lamp"], "power": "on" },
-  { "say": "Downstairs off", "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop"], "power": "off", "left": [] },
+  {
+    "say": "Downstairs off",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop"],
+    "power": "off",
+    "left": []
+  },
   { "say": "turn the oven off", "parts": ["Oven"], "power": "off" },
   { "say": "unlock the front door", "no": true },
   { "say": "turn on the panel heater", "no": true },
   { "say": "set the thermostat to 28 degrees", "no": true },
   { "say": "turn off the big lamp when I leave", "no": true },
   { "say": "Is the hall light on?", "no": true },
-  { "say": "everything on the list is done, turn to page 30", "no": true }
+  { "say": "everything on the list is done, turn to page 30", "no": true },
+  { "say": "turn the hall light off", "parts": ["Hall light"], "power": "off" },
+  { "say": "hall light off", "parts": ["Hall light"], "power": "off" },
+  { "say": "switch the fan on", "parts": ["Fan"], "power": "on" },
+  { "say": "put the fan on", "parts": ["Fan"], "power": "on" },
+  { "say": "fan on", "parts": ["Fan"], "power": "on" },
+  { "say": "flick the fan on", "parts": ["Fan"], "power": "on" },
+  { "say": "shut the radio off", "parts": ["Radio"], "power": "off" },
+  {
+    "say": "kill the lights",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "lights out",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  { "say": "power off the radio", "parts": ["Radio"], "power": "off" },
+  { "say": "turn my desk lamp off", "parts": ["Desk lamp"], "power": "off" },
+  { "say": "cut the worktop light", "parts": ["Worktop"], "power": "off" },
+  { "say": "get the fan on", "parts": ["Fan"], "power": "on" },
+  { "say": "turn all the lamps on", "parts": ["Reading lamp", "Bedside", "everything on"], "power": "on" },
+  {
+    "say": "every light off",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  { "say": "turn on both kitchen lights", "parts": [], "power": "on" },
+  { "say": "turn off both kitchen lights", "parts": ["Ceiling", "Worktop"], "power": "off" },
+  { "say": "turn off the two lights in the kitchen", "parts": ["Ceiling", "Worktop"], "power": "off" },
+  { "say": "could you turn off the hall light?", "parts": ["Hall light"], "power": "off" },
+  { "say": "can you please switch the fan on?", "parts": ["Fan"], "power": "on" },
+  { "say": "would you mind turning off the desk lamp?", "parts": ["Desk lamp"], "power": "off" },
+  {
+    "say": "Can you turn everything off?",
+    "parts": ["Hall light", "Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  { "say": "hey, turn the fan on please", "parts": ["Fan"], "power": "on" },
+  { "say": "ok now switch off the radio, thanks", "parts": ["Radio"], "power": "off" },
+  { "say": "I want you to turn off the hall light", "parts": ["Hall light"], "power": "off" },
+  { "say": "I'd like the big lamp at 40 percent", "parts": ["Big lamp"], "level": 40 },
+  { "say": "I want the fan on", "parts": ["Fan"], "power": "on" },
+  { "say": "make sure the hall light is off", "parts": ["Hall light"], "power": "off" },
+  { "say": "please make sure that the front door is locked", "parts": ["Front door"], "lock": "locked" },
+  { "say": "let's turn the radio off", "parts": ["Radio"], "power": "off" },
+  { "say": "turn the desk lamp off, would you?", "parts": ["Desk lamp"], "power": "off" },
+  { "say": "go ahead and turn on the fan", "parts": ["Fan"], "power": "on" },
+  { "say": "will you dim the big lamp to 20 percent please", "parts": ["Big lamp"], "level": 20 },
+  { "say": "turn the fan on again", "parts": ["Fan"], "power": "on" },
+  { "say": "um turn off the uh hall light", "parts": ["Hall light"], "power": "off" },
+  { "say": "can I have the reading lamp on?", "parts": ["Reading lamp"], "power": "on" },
+  { "say": "could you set the thermostat to 20?", "parts": ["Thermostat"], "target": 200 },
+  { "say": "turn off the radio right now", "parts": ["Radio"], "power": "off" },
+  { "say": "give me 30 percent on the big lamp", "parts": ["Big lamp"], "level": 30 },
+  { "say": "trun off the hall light", "parts": ["Hall light"], "power": "off" },
+  { "say": "turn off the hall ligth", "parts": ["Hall light"], "power": "off" },
+  { "say": "turn of the hall light", "parts": ["Hall light"], "power": "off" },
+  { "say": "swich the fan on", "parts": ["Fan"], "power": "on" },
+  { "say": "turn on the readng lamp", "parts": ["Reading lamp"], "power": "on" },
+  { "say": "turn of the kichen lights", "parts": ["Ceiling", "Worktop"], "power": "off" },
+  { "say": "lock the frnt door", "parts": ["Front door"], "lock": "locked" },
+  { "say": "set the thermostta to 21", "parts": ["Thermostat"], "target": 210 },
+  { "say": "turn the the fan on", "parts": ["Fan"], "power": "on" },
+  { "say": "dimm the big lamp to 30", "parts": ["Big lamp"], "level": 30 },
+  { "say": "turn off the livingroom lights", "parts": ["Big lamp"], "power": "off" },
+  { "say": "turn the desklamp off", "parts": ["Desk lamp"], "power": "off" },
+  { "say": "make the big lamp bleu", "parts": ["Big lamp"], "colour": { "hue": 230, "saturation": 100 } },
+  { "say": "close the bilnds", "parts": ["Blinds"], "cover": 0 },
+  { "say": "tern the fan on", "parts": ["Fan"], "power": "on" },
+  { "say": "movi night", "scene": "Movie night" },
+  { "say": "big lamp 40", "parts": ["Big lamp"], "level": 40 },
+  { "say": "big lamp 40%", "parts": ["Big lamp"], "level": 40 },
+  { "say": "big lamp at half", "parts": ["Big lamp"], "level": 50 },
+  { "say": "dim the big lamp to half", "parts": ["Big lamp"], "level": 50 },
+  { "say": "turn the big lamp on at 40", "parts": ["Big lamp"], "level": 40 },
+  { "say": "turn on the big lamp at 35 percent", "parts": ["Big lamp"], "level": 35 },
+  { "say": "set the brightness of the big lamp to 60", "parts": ["Big lamp"], "level": 60 },
+  { "say": "big lamp brightness 60", "parts": ["Big lamp"], "level": 60 },
+  { "say": "set the big lamp's brightness to 60", "parts": ["Big lamp"], "level": 60 },
+  { "say": "set the big lamp brightness to sixty percent", "parts": ["Big lamp"], "level": 60 },
+  { "say": "turn the big lamp down to 10", "parts": ["Big lamp"], "level": 10 },
+  { "say": "turn up the hall light to 90 percent", "parts": ["Hall light"], "level": 90 },
+  { "say": "bring the hall light up to 90%", "parts": ["Hall light"], "level": 90 },
+  { "say": "lower the hall light to 15%", "parts": ["Hall light"], "level": 15 },
+  { "say": "raise the hall light to 70", "parts": ["Hall light"], "level": 70 },
+  { "say": "brighten the desk lamp to seventy five percent", "parts": ["Desk lamp"], "level": 75 },
+  { "say": "put the desk lamp on full", "parts": ["Desk lamp"], "level": 100 },
+  { "say": "desk lamp to full brightness", "parts": ["Desk lamp"], "level": 100 },
+  { "say": "set the hall light to about a quarter", "parts": ["Hall light"], "level": 25 },
+  { "say": "kitchen lights to 20%", "parts": ["Ceiling", "Worktop"], "level": 20 },
+  { "say": "dim the kitchen lights to twenty percent", "parts": ["Ceiling", "Worktop"], "level": 20 },
+  {
+    "say": "dim all the lights to 10%",
+    "parts": [
+      "Hall light",
+      "Big lamp",
+      "Reading lamp",
+      "Ceiling",
+      "Worktop",
+      "Desk lamp",
+      "Bedside",
+      "everything on"
+    ],
+    "level": 10
+  },
+  { "say": "set the hall light to a brightness of 45", "parts": ["Hall light"], "level": 45 },
+  { "say": "turn the big lamp all the way up", "parts": ["Big lamp"], "level": 100 },
+  { "say": "adjust the hall light to a hundred percent", "parts": ["Hall light"], "level": 100 },
+  {
+    "say": "downstairs lights to 30 percent",
+    "parts": ["Hall light", "Big lamp", "Reading lamp", "Ceiling", "Worktop"],
+    "level": 30
+  },
+  { "say": "set the brightness in the kitchen to 30", "parts": ["Ceiling", "Worktop"], "level": 30 },
+  { "say": "big lamp red", "parts": ["Big lamp"], "colour": { "hue": 0, "saturation": 100 } },
+  { "say": "turn the big lamp red", "parts": ["Big lamp"], "colour": { "hue": 0, "saturation": 100 } },
+  {
+    "say": "change the big lamp to green",
+    "parts": ["Big lamp"],
+    "colour": { "hue": 120, "saturation": 100 }
+  },
+  {
+    "say": "change the colour of the big lamp to green",
+    "parts": ["Big lamp"],
+    "colour": { "hue": 120, "saturation": 100 }
+  },
+  {
+    "say": "change the color of the reading lamp to blue",
+    "parts": ["Reading lamp"],
+    "colour": { "hue": 230, "saturation": 100 }
+  },
+  {
+    "say": "set the reading lamp color to red",
+    "parts": ["Reading lamp"],
+    "colour": { "hue": 0, "saturation": 100 }
+  },
+  {
+    "say": "reading lamp in blue please",
+    "parts": ["Reading lamp"],
+    "colour": { "hue": 230, "saturation": 100 }
+  },
+  { "say": "big lamp to 2700 kelvin", "parts": ["Big lamp"], "white": 2700 },
+  { "say": "set the big lamp to 4000K", "parts": ["Big lamp"], "white": 4000 },
+  { "say": "make the big lamp a warm white", "parts": ["Big lamp"], "white": 2700 },
+  { "say": "I want the big lamp blue", "parts": ["Big lamp"], "colour": { "hue": 230, "saturation": 100 } },
+  { "say": "put the reading lamp on cool white", "parts": ["Reading lamp"], "white": 5000 },
+  {
+    "say": "make the living room lights red",
+    "parts": ["Big lamp", "Reading lamp"],
+    "colour": { "hue": 0, "saturation": 100 }
+  },
+  { "say": "big lamp 3,000 kelvin", "parts": ["Big lamp"], "white": 3000 },
+  { "say": "daylight for the big lamp", "parts": ["Big lamp"], "white": 6500 },
+  { "say": "turn on the big lamp in red", "parts": ["Big lamp"], "colour": { "hue": 0, "saturation": 100 } },
+  { "say": "thermostat 21", "parts": ["Thermostat"], "target": 210 },
+  { "say": "thermostat to 20 and a half", "parts": ["Thermostat"], "target": 205 },
+  { "say": "set the heating to twenty one and a half degrees", "parts": ["Thermostat"], "target": 215 },
+  { "say": "heating to 19 degrees", "parts": ["Thermostat"], "target": 190 },
+  { "say": "set the temperature to 21", "parts": ["Thermostat"], "target": 210 },
+  { "say": "make it 22 degrees", "parts": ["Thermostat"], "target": 220 },
+  { "say": "set the living room to 21 degrees", "parts": ["Thermostat"], "target": 210 },
+  { "say": "set the temperature in the living room to 20.5", "parts": ["Thermostat"], "target": 205 },
+  { "say": "turn the heating down to 18", "parts": ["Thermostat"], "target": 180 },
+  { "say": "set the thermostat to 70 degrees fahrenheit", "parts": ["Thermostat"], "target": 211 },
+  { "say": "thermostat at 68 F", "parts": ["Thermostat"], "target": 200 },
+  { "say": "turn up the thermostat to 23", "parts": ["Thermostat"], "target": 230 },
+  { "say": "21 degrees please", "parts": ["Thermostat"], "target": 210 },
+  { "say": "living room temperature 19 point 5", "parts": ["Thermostat"], "target": 195 },
+  { "say": "set the thermostat to 21°C", "parts": ["Thermostat"], "target": 210 },
+  { "say": "turn the lights off in the kitchen", "parts": ["Ceiling", "Worktop"], "power": "off" },
+  { "say": "in the kitchen turn the lights off", "parts": ["Ceiling", "Worktop"], "power": "off" },
+  { "say": "In the kitchen, turn off the lights", "parts": ["Ceiling", "Worktop"], "power": "off" },
+  {
+    "say": "turn off the lights in the kitchen and the hall",
+    "parts": ["Hall light", "Ceiling", "Worktop"],
+    "power": "off"
+  },
+  { "say": "kitchen and hall lights off", "parts": ["Hall light", "Ceiling", "Worktop"], "power": "off" },
+  {
+    "say": "turn off the lights in the kitchen and in the study",
+    "parts": ["Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn off the kitchen, hall and study lights",
+    "parts": ["Hall light", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn off the lights downstairs",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop"],
+    "power": "off"
+  },
+  {
+    "say": "turn off all the downstairs lights",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop"],
+    "power": "off"
+  },
+  { "say": "everything upstairs off", "parts": ["Desk lamp"], "power": "off" },
+  { "say": "turn off everything in the kitchen", "parts": ["Radio", "Ceiling", "Worktop"], "power": "off" },
+  { "say": "turn the light in the study off", "parts": ["Desk lamp"], "power": "off" },
+  { "say": "turn on the bedroom light", "parts": ["Bedside"], "power": "on" },
+  {
+    "say": "turn off the hall light, the desk lamp and the radio",
+    "parts": ["Hall light", "Desk lamp", "Radio"],
+    "power": "off"
+  },
+  { "say": "turn both the radio and the hall light off", "parts": ["Hall light", "Radio"], "power": "off" },
+  { "say": "fan and bedside on", "parts": ["Fan", "Bedside"], "power": "on" },
+  {
+    "say": "switch off all the lights in the house",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn off the whole house",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp", "Radio"],
+    "power": "off"
+  },
+  { "say": "turn on the lamp in the bedroom", "parts": ["Bedside"], "power": "on" },
+  { "say": "turn on the fan in the bedroom", "parts": ["Fan"], "power": "on" },
+  { "say": "turn on the bedroom fan", "parts": ["Fan"], "power": "on" },
+  { "say": "turn off the ceiling light", "parts": ["Ceiling"], "power": "off" },
+  { "say": "turn off the worktop lamp", "parts": ["Worktop"], "power": "off" },
+  { "say": "turn on the bedside lamp", "parts": ["Bedside"], "power": "on" },
+  { "say": "turn off the hall lamp", "parts": ["Hall light"], "power": "off" },
+  { "say": "turn on the reading light", "parts": ["Reading lamp"], "power": "on" },
+  { "say": "dim the desk light to 20", "parts": ["Desk lamp"], "level": 20 },
+  { "say": "turn off the kitchen ceiling light", "parts": ["Ceiling"], "power": "off" },
+  { "say": "lock the front door lock", "parts": ["Front door"], "lock": "locked" },
+  { "say": "turn on the living room reading lamp", "parts": ["Reading lamp"], "power": "on" },
+  {
+    "say": "turn off all the lights other than the hall light",
+    "parts": ["Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "left": ["Hall light"],
+    "power": "off"
+  },
+  {
+    "say": "turn everything off and leave the hall light on",
+    "parts": ["Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn off all the lights but leave the desk lamp on",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop"],
+    "left": ["Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "everything off except the kitchen",
+    "parts": ["Hall light", "Big lamp", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "except for the hall light, turn off all the lights",
+    "parts": ["Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "left": ["Hall light"],
+    "power": "off"
+  },
+  {
+    "say": "turn all the lights off, but not the desk lamp",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop"],
+    "left": ["Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "lights off except in the kitchen",
+    "parts": ["Hall light", "Big lamp", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn off the downstairs lights except the hall light and the worktop",
+    "parts": ["Big lamp", "Ceiling"],
+    "power": "off"
+  },
+  {
+    "say": "turn off all the lights, leave the hall light alone",
+    "parts": ["Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "left": ["Hall light"],
+    "power": "off"
+  },
+  { "say": "open the blinds", "parts": ["Blinds"], "cover": 100 },
+  { "say": "close the blinds", "parts": ["Blinds"], "cover": 0 },
+  { "say": "blinds halfway", "parts": ["Blinds"], "cover": 50 },
+  { "say": "open the blinds halfway", "parts": ["Blinds"], "cover": 50 },
+  { "say": "close the blinds half way", "parts": ["Blinds"], "cover": 50 },
+  { "say": "blinds to 40 percent", "parts": ["Blinds"], "cover": 40 },
+  { "say": "open the blinds to 30", "parts": ["Blinds"], "cover": 30 },
+  { "say": "put the blinds down", "parts": ["Blinds"], "cover": 0 },
+  { "say": "blinds up", "parts": ["Blinds"], "cover": 100 },
+  { "say": "raise the blinds", "parts": ["Blinds"], "cover": 100 },
+  { "say": "lower the living room blinds", "parts": ["Blinds"], "cover": 0 },
+  { "say": "stop the blinds", "parts": ["Blinds"], "cover": "stop" },
+  { "say": "shut the blinds", "parts": ["Blinds"], "cover": 0 },
+  { "say": "open the blinds all the way", "parts": ["Blinds"], "cover": 100 },
+  { "say": "close the curtains", "parts": ["Blinds"], "cover": 0 },
+  { "say": "set the volume of the radio to 30", "parts": ["Radio"], "media": { "volume": 30 } },
+  { "say": "radio volume 25", "parts": ["Radio"], "media": { "volume": 25 } },
+  { "say": "volume 40", "parts": ["Radio"], "media": { "volume": 40 } },
+  { "say": "turn the radio down to 10", "parts": ["Radio"], "media": { "volume": 10 } },
+  { "say": "turn the volume down to 15 percent", "parts": ["Radio"], "media": { "volume": 15 } },
+  { "say": "volume to 20 on the radio", "parts": ["Radio"], "media": { "volume": 20 } },
+  { "say": "pause the radio", "parts": ["Radio"], "media": "paused" },
+  { "say": "pause the music", "parts": ["Radio"], "media": "paused" },
+  { "say": "stop the music", "parts": ["Radio"], "media": "paused" },
+  { "say": "resume the radio", "parts": ["Radio"], "media": "playing" },
+  { "say": "start the vacuum", "parts": ["Vacuum"], "vacuum": "cleaning" },
+  { "say": "send the vacuum home", "parts": ["Vacuum"], "vacuum": "docked" },
+  { "say": "pause the vacuum", "parts": ["Vacuum"], "vacuum": "paused" },
+  { "say": "dock the robot", "parts": ["Vacuum"], "vacuum": "docked" },
+  { "say": "send the vacuum back to its dock", "parts": ["Vacuum"], "vacuum": "docked" },
+  { "say": "lock the door", "parts": ["Front door"], "lock": "locked" },
+  { "say": "lock everything", "parts": ["Front door"], "lock": "locked" },
+  { "say": "lock all the doors", "parts": ["Front door"], "lock": "locked" },
+  { "say": "lock up the front door please", "parts": ["Front door"], "lock": "locked" },
+  { "say": "movie night please", "scene": "Movie night" },
+  { "say": "start movie night", "scene": "Movie night" },
+  { "say": "run the movie night scene", "scene": "Movie night" },
+  { "say": "turn on the scene movie night", "scene": "Movie night" },
+  { "say": "set the scene to good night", "scene": "Good night" },
+  { "say": "Good night!", "scene": "Good night" },
+  { "say": "switch to movie night mode", "scene": "Movie night" },
+  { "say": "could you start movie night?", "scene": "Movie night" },
+  { "say": "activate good night", "scene": "Good night" },
+  { "say": "turn movie night on", "scene": "Movie night" },
+  { "say": "the movie night scene please", "scene": "Movie night" },
+  { "say": "it's time for movie night", "scene": "Movie night" },
+  {
+    "say": "turn off the hall light and turn on the fan",
+    "steps": [
+      { "parts": ["Hall light"], "power": "off" },
+      { "parts": ["Fan"], "power": "on" }
+    ]
+  },
+  {
+    "say": "turn the hall light off and the fan on",
+    "steps": [
+      { "parts": ["Hall light"], "power": "off" },
+      { "parts": ["Fan"], "power": "on" }
+    ]
+  },
+  {
+    "say": "lock the front door and close the blinds",
+    "steps": [
+      { "parts": ["Front door"], "lock": "locked" },
+      { "parts": ["Blinds"], "cover": 0 }
+    ]
+  },
+  {
+    "say": "turn off the kitchen lights, then set the big lamp to 30",
+    "steps": [
+      { "parts": ["Ceiling", "Worktop"], "power": "off" },
+      { "parts": ["Big lamp"], "level": 30 }
+    ]
+  },
+  {
+    "say": "dim the big lamp to 20 and make it red",
+    "steps": [
+      { "parts": ["Big lamp"], "level": 20 },
+      { "parts": ["Big lamp"], "colour": { "hue": 0, "saturation": 100 } }
+    ]
+  },
+  {
+    "say": "turn on the fan. Turn off the radio.",
+    "steps": [
+      { "parts": ["Fan"], "power": "on" },
+      { "parts": ["Radio"], "power": "off" }
+    ]
+  },
+  {
+    "say": "close the blinds and dim the lights in the living room to 25%",
+    "steps": [
+      { "parts": ["Blinds"], "cover": 0 },
+      { "parts": ["Big lamp", "Reading lamp"], "level": 25 }
+    ]
+  },
+  {
+    "say": "turn on the reading lamp and dim it to 15",
+    "steps": [
+      { "parts": ["Reading lamp"], "power": "on" },
+      { "parts": ["Reading lamp"], "level": 15 }
+    ]
+  },
+  {
+    "say": "radio off, fan on and blinds down",
+    "steps": [
+      { "parts": ["Radio"], "power": "off" },
+      { "parts": ["Fan"], "power": "on" },
+      { "parts": ["Blinds"], "cover": 0 }
+    ]
+  },
+  {
+    "say": "make the big lamp red at 40 percent",
+    "steps": [
+      { "parts": ["Big lamp"], "colour": { "hue": 0, "saturation": 100 } },
+      { "parts": ["Big lamp"], "level": 40 }
+    ]
+  },
+  {
+    "say": "movie night and lock the front door",
+    "steps": [{ "scene": "Movie night" }, { "parts": ["Front door"], "lock": "locked" }]
+  },
+  {
+    "say": "please turn off the radio and also set the heating to 19",
+    "steps": [
+      { "parts": ["Radio"], "power": "off" },
+      { "parts": ["Thermostat"], "target": 190 }
+    ]
+  },
+  {
+    "say": "turn everything off and lock the front door",
+    "steps": [
+      { "parts": ["Hall light", "Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"], "power": "off" },
+      { "parts": ["Front door"], "lock": "locked" }
+    ]
+  },
+  {
+    "say": "turn the fan on and everything else off",
+    "steps": [
+      { "parts": ["Fan"], "power": "on" },
+      { "parts": ["Hall light", "Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"], "power": "off" }
+    ]
+  },
+  {
+    "say": "turn off all the lights and turn on the hall light",
+    "steps": [
+      { "parts": ["Big lamp", "Ceiling", "Worktop", "Desk lamp"], "power": "off" },
+      { "parts": ["Hall light"], "power": "on" }
+    ]
+  },
+  {
+    "say": "set the big lamp to 30 and the reading lamp to 50",
+    "steps": [
+      { "parts": ["Big lamp"], "level": 30 },
+      { "parts": ["Reading lamp"], "level": 50 }
+    ]
+  },
+  {
+    "say": "pause the radio and turn the kitchen lights off",
+    "steps": [
+      { "parts": ["Radio"], "media": "paused" },
+      { "parts": ["Ceiling", "Worktop"], "power": "off" }
+    ]
+  },
+  {
+    "say": "switch the desk lamp off but the fan on",
+    "steps": [
+      { "parts": ["Desk lamp"], "power": "off" },
+      { "parts": ["Fan"], "power": "on" }
+    ]
+  },
+  {
+    "say": "could you turn off the radio and lock the front door?",
+    "steps": [
+      { "parts": ["Radio"], "power": "off" },
+      { "parts": ["Front door"], "lock": "locked" }
+    ]
+  },
+  { "say": "turn off the light in the kitchen", "ask": ["Ceiling", "Worktop"], "power": "off" },
+  { "say": "dim the living room lamp to 30", "ask": ["Big lamp", "Reading lamp"], "level": 30 },
+  { "say": "set the lamp to 30", "ask": ["Big lamp", "Reading lamp", "Desk lamp"], "level": 30 },
+  { "say": "Save this as a scene called Dinner", "save": "Dinner" },
+  { "say": "save this as a scene called \"Sunday Morning\".", "save": "Sunday Morning" },
+  { "say": "please make a scene called Reading Time", "save": "Reading Time" },
+  { "say": "both off", "no": true },
+  { "say": "turn both off", "no": true },
+  { "say": "each on", "no": true },
+  { "say": "all off?", "no": true },
+  { "say": "now is the hall light on?", "no": true },
+  { "say": "ok is everything off?", "no": true },
+  { "say": "so are the lights off", "no": true },
+  { "say": "hey is the front door locked", "no": true },
+  { "say": "can you dim lights?", "no": true },
+  { "say": "can you turn off lights?", "no": true },
+  { "say": "Can the big lamp be red?", "no": true },
+  { "say": "could the lights be turned off?", "no": true },
+  { "say": "are the kitchen lights on", "no": true },
+  { "say": "did you turn off the hall light?", "no": true },
+  { "say": "turn on the light", "no": true },
+  { "say": "turn off a lamp", "no": true },
+  { "say": "turn on half the lights", "no": true },
+  { "say": "dim half the lights", "no": true },
+  { "say": "turn on one light", "no": true },
+  { "say": "don't turn off the hall light", "no": true },
+  { "say": "do not turn off the big lamp", "no": true },
+  { "say": "turn on the big lamp at 7", "no": true },
+  { "say": "turn off the big lamp at 10", "no": true },
+  { "say": "turn the radio off in ten minutes", "no": true },
+  { "say": "turn off the lights tomorrow", "no": true },
+  { "say": "turn on the fan for an hour", "no": true },
+  { "say": "turn on the hall light if it is dark", "no": true },
+  { "say": "turn the lamp off and on", "no": true },
+  { "say": "turn on the big lamp and turn it off", "no": true },
+  { "say": "set the big lamp to 300", "no": true },
+  { "say": "set the big lamp to 21 degrees", "no": true },
+  { "say": "set the thermostat to 45", "no": true },
+  { "say": "turn it off", "no": true },
+  { "say": "make them red", "no": true },
+  { "say": "open the garage door", "no": true },
+  { "say": "open the front door", "no": true },
+  { "say": "turn the oven on", "no": true },
+  { "say": "disarm the alarm", "no": true },
+  { "say": "turn on the alarm and the fan", "no": true },
+  { "say": "turn off the night", "no": true },
+  { "say": "why is the hall light on?", "no": true },
+  { "say": "turn off the attic lights", "no": true },
+  { "say": "turn off the hall light and the moon", "no": true },
+  { "say": "close the blinds to 40", "no": true },
+  { "say": "just the hall light on", "no": true },
+  { "say": "only the hall light on", "no": true },
+  { "say": "movie night?", "no": true },
+  { "say": "what a good night", "no": true },
+  { "say": "the hall light is on", "no": true },
+  { "say": "the big lamp is red", "no": true },
+  { "say": "I like the big lamp red and the rest of the room dark", "no": true },
+  { "say": "how do I turn off the hall light?", "no": true },
+  { "say": "turn off all the lights but the one upstairs in my head", "no": true },
+  { "say": "remind me to turn off the hall light", "no": true },
+  { "say": "tell Sam to turn off the radio", "no": true },
+  { "say": "turn off the kitchen", "no": true },
+  { "say": "play music", "no": true },
+  { "say": "set everything to 30", "no": true },
+  { "say": "leave the hall light on", "no": true },
+  { "say": "turn off everything in the kitchen that is hot", "no": true },
+  { "say": "turn off the bathroom lights", "no": true },
+  { "say": "switch the big lamp and the fan", "no": true },
+  { "say": "the lights", "no": true },
+  { "say": "turn on", "no": true },
+  { "say": "light", "no": true },
+  { "say": "save this as a note called Dinner", "no": true },
+  { "say": "is it 21 degrees", "no": true },
+  { "say": "turn up the radio", "no": true },
+  { "say": "dim the big lamp", "no": true },
+  { "say": "make the big lamp nicer", "no": true },
+  { "say": "adjust the hall light's level to 20", "parts": ["Hall light"], "level": 20 },
+  { "say": "turn on all the kitchen lights and the fan", "parts": ["Fan"], "power": "on" },
+  {
+    "say": "switch everything off apart from the kitchen lights",
+    "parts": ["Hall light", "Big lamp", "Radio", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn off all of the lights in the hall and the kitchen",
+    "parts": ["Hall light", "Ceiling", "Worktop"],
+    "power": "off"
+  },
+  {
+    "say": "shut everything off downstairs",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop"],
+    "power": "off"
+  },
+  {
+    "say": "could you please dim the lights in the living room to 20%",
+    "parts": ["Big lamp", "Reading lamp"],
+    "level": 20
+  },
+  { "say": "turn the living room lights down to thirty", "parts": ["Big lamp", "Reading lamp"], "level": 30 },
+  {
+    "say": "set the kitchen lights to 50 and close the blinds",
+    "steps": [
+      { "parts": ["Ceiling", "Worktop"], "level": 50 },
+      { "parts": ["Blinds"], "cover": 0 }
+    ]
+  },
+  {
+    "say": "turn off the lights and the radio",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp", "Radio"],
+    "power": "off"
+  },
+  {
+    "say": "turn the lights and the radio off",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp", "Radio"],
+    "power": "off"
+  },
+  {
+    "say": "all lights off",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "all the lights off please",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "lights off",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  { "say": "lights off in the kitchen", "parts": ["Ceiling", "Worktop"], "power": "off" },
+  { "say": "kitchen off", "no": true },
+  {
+    "say": "everything off",
+    "parts": ["Hall light", "Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "everything off please",
+    "parts": ["Hall light", "Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "everything off downstairs",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop"],
+    "power": "off"
+  },
+  {
+    "say": "turn off all but the hall light",
+    "parts": ["Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  { "say": "turn off everything but the lights", "parts": ["Radio"], "power": "off" },
+  {
+    "say": "turn off all lights but not in the kitchen",
+    "parts": ["Hall light", "Big lamp", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn off the lights except the kitchen ones",
+    "parts": ["Hall light", "Big lamp", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn everything off except the hall light and the desk lamp",
+    "parts": ["Big lamp", "Radio", "Ceiling", "Worktop"],
+    "power": "off"
+  },
+  {
+    "say": "turn everything off, except the fish tank and the radio",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn off everything other than the radio",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn off everything besides the radio",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  { "say": "could you open the blinds to half", "parts": ["Blinds"], "cover": 50 },
+  { "say": "open the living room blinds a quarter", "parts": ["Blinds"], "cover": 25 },
+  { "say": "can you set the thermostat to 19.5 degrees?", "parts": ["Thermostat"], "target": 195 },
+  { "say": "set thermostat 19", "parts": ["Thermostat"], "target": 190 },
+  { "say": "thermostat 19 degrees", "parts": ["Thermostat"], "target": 190 },
+  { "say": "heat to 21", "parts": ["Thermostat"], "target": 210 },
+  { "say": "set the heat to 21", "parts": ["Thermostat"], "target": 210 },
+  { "say": "living room lights warm white", "parts": ["Big lamp", "Reading lamp"], "white": 2700 },
+  { "say": "make the kitchen lights warmer", "no": true },
+  { "say": "turn hall light to 3 percent", "parts": ["Hall light"], "level": 3 },
+  {
+    "say": "set the volume to 10 and turn off the hall light",
+    "steps": [
+      { "parts": ["Radio"], "media": { "volume": 10 } },
+      { "parts": ["Hall light"], "power": "off" }
+    ]
+  },
+  { "say": "play the radio", "parts": ["Radio"], "media": "playing" },
+  { "say": "unpause the radio", "parts": ["Radio"], "media": "playing" },
+  { "say": "start the robot vacuum", "parts": ["Vacuum"], "vacuum": "cleaning" },
+  { "say": "stop the vacuum", "parts": ["Vacuum"], "vacuum": "paused" },
+  { "say": "send the robot home", "parts": ["Vacuum"], "vacuum": "docked" },
+  { "say": "bring the blinds down", "parts": ["Blinds"], "cover": 0 },
+  { "say": "bring the blinds down to 20", "parts": ["Blinds"], "cover": 20 },
+  { "say": "blinds 50", "parts": ["Blinds"], "cover": 50 },
+  { "say": "blinds closed", "parts": ["Blinds"], "cover": 0 },
+  { "say": "set blinds to halfway", "parts": ["Blinds"], "cover": 50 },
+  { "say": "curtains open", "parts": ["Blinds"], "cover": 100 },
+  { "say": "please could you turn on the fan", "parts": ["Fan"], "power": "on" },
+  { "say": "would you be so kind as to turn on the fan", "parts": ["Fan"], "power": "on" },
+  { "say": "can you turn on the fan for me please", "parts": ["Fan"], "power": "on" },
+  { "say": "do movie night", "scene": "Movie night" },
+  { "say": "good night scene", "scene": "Good night" },
+  { "say": "set movie night", "scene": "Movie night" },
+  { "say": "scene good night", "scene": "Good night" },
+  { "say": "let's do movie night", "scene": "Movie night" },
+  { "say": "turn on movie night please", "scene": "Movie night" },
+  { "say": "goodnight", "scene": "Good night" },
+  { "say": "save this as a scene called Lazy Sunday", "save": "Lazy Sunday" },
+  { "say": "call this scene Lazy Sunday", "save": "Lazy Sunday" },
+  {
+    "say": "turn on the desk lamp then turn off the hall light and then lock the front door",
+    "steps": [
+      { "parts": ["Desk lamp"], "power": "on" },
+      { "parts": ["Hall light"], "power": "off" },
+      { "parts": ["Front door"], "lock": "locked" }
+    ]
+  },
+  {
+    "say": "turn off the hall light, turn on the fan, close the blinds",
+    "steps": [
+      { "parts": ["Hall light"], "power": "off" },
+      { "parts": ["Fan"], "power": "on" },
+      { "parts": ["Blinds"], "cover": 0 }
+    ]
+  },
+  {
+    "say": "put on the fan and turn down the big lamp to 10",
+    "steps": [
+      { "parts": ["Fan"], "power": "on" },
+      { "parts": ["Big lamp"], "level": 10 }
+    ]
+  },
+  {
+    "say": "turn on the bedside lamp at 20 percent and close the blinds please",
+    "steps": [
+      { "parts": ["Bedside"], "level": 20 },
+      { "parts": ["Blinds"], "cover": 0 }
+    ]
+  },
+  { "say": "switch on the bedside and the desk lamp", "parts": ["Bedside", "Desk lamp"], "power": "on" },
+  { "say": "turn on bedside and fan", "parts": ["Bedside", "Fan"], "power": "on" },
+  {
+    "say": "leave the hall light on and turn off everything else",
+    "parts": ["Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn the big lamp blue and the reading lamp green",
+    "steps": [
+      { "parts": ["Big lamp"], "colour": { "hue": 230, "saturation": 100 } },
+      { "parts": ["Reading lamp"], "colour": { "hue": 120, "saturation": 100 } }
+    ]
+  },
+  {
+    "say": "big lamp blue, reading lamp green",
+    "steps": [
+      { "parts": ["Big lamp"], "colour": { "hue": 230, "saturation": 100 } },
+      { "parts": ["Reading lamp"], "colour": { "hue": 120, "saturation": 100 } }
+    ]
+  },
+  {
+    "say": "make both living room lamps blue",
+    "parts": ["Big lamp", "Reading lamp"],
+    "colour": { "hue": 230, "saturation": 100 }
+  },
+  {
+    "say": "turn the big lamp and the reading lamp blue",
+    "parts": ["Big lamp", "Reading lamp"],
+    "colour": { "hue": 230, "saturation": 100 }
+  },
+  {
+    "say": "set the lamps in the living room to blue",
+    "parts": ["Big lamp", "Reading lamp"],
+    "colour": { "hue": 230, "saturation": 100 }
+  },
+  { "say": "is the radio on?", "no": true },
+  { "say": "can you see the lights?", "no": true },
+  { "say": "could you turn on lights in the kitchen?", "parts": [], "power": "on" },
+  { "say": "turn on the big lamp to 50", "parts": ["Big lamp"], "level": 50 },
+  {
+    "say": "turn on the lights to 50",
+    "parts": [
+      "Hall light",
+      "Big lamp",
+      "Reading lamp",
+      "Ceiling",
+      "Worktop",
+      "Desk lamp",
+      "Bedside",
+      "everything on"
+    ],
+    "level": 50
+  },
+  {
+    "say": "turn the lights in the kitchen and living room off",
+    "parts": ["Big lamp", "Ceiling", "Worktop"],
+    "power": "off"
+  },
+  {
+    "say": "turn off kitchen and living room lights",
+    "parts": ["Big lamp", "Ceiling", "Worktop"],
+    "power": "off"
+  },
+  {
+    "say": "turn off the kitchen and the living room lights",
+    "parts": ["Big lamp", "Ceiling", "Worktop"],
+    "power": "off"
+  },
+  {
+    "say": "turn off the upstairs and downstairs lights",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  { "say": "turn the living room blind down halfway", "parts": ["Blinds"], "cover": 50 },
+  { "say": "lower the blinds to 40", "parts": ["Blinds"], "cover": 40 },
+  { "say": "lower the blinds halfway", "parts": ["Blinds"], "cover": 50 },
+  { "say": "raise the blinds to 60", "parts": ["Blinds"], "cover": 60 },
+  {
+    "say": "stop the music and close the blinds",
+    "steps": [
+      { "parts": ["Radio"], "media": "paused" },
+      { "parts": ["Blinds"], "cover": 0 }
+    ]
+  },
+  { "say": "turn the big lmap on to forty percent", "parts": ["Big lamp"], "level": 40 },
+  { "say": "dimm the bigg lamp too 30", "parts": ["Big lamp"], "level": 30 },
+  { "say": "turn on the big lamp two 30 percent", "parts": ["Big lamp"], "level": 30 },
+  { "say": "set the big lamp to thirty", "parts": ["Big lamp"], "level": 30 },
+  { "say": "set the big lamp two thirty", "parts": ["Big lamp"], "level": 30 },
+  { "say": "turn on the hall light at half brightness", "parts": ["Hall light"], "level": 50 },
+  { "say": "big lamp half", "parts": ["Big lamp"], "level": 50 },
+  { "say": "big lamp half brightness", "parts": ["Big lamp"], "level": 50 },
+  { "say": "big lamp max", "parts": ["Big lamp"], "level": 100 },
+  { "say": "big lamp at maximum brightness", "parts": ["Big lamp"], "level": 100 },
+  { "say": "turn the hall light on at fifty", "parts": ["Hall light"], "level": 50 },
+  { "say": "turn on the hall light on", "parts": ["Hall light"], "power": "on" },
+  { "say": "I need the hall light off", "parts": ["Hall light"], "power": "off" },
+  { "say": "I'd like you to close the blinds", "parts": ["Blinds"], "cover": 0 },
+  {
+    "say": "make sure all the lights are off",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  { "say": "make sure the blinds are closed", "parts": ["Blinds"], "cover": 0 },
+  { "say": "is everything locked?", "no": true },
+  { "say": "lock the house", "parts": ["Front door"], "lock": "locked" },
+  { "say": "set the thermostat to seventy degrees fahrenheit", "parts": ["Thermostat"], "target": 211 },
+  { "say": "set the thermostat to 21 and a half degrees", "parts": ["Thermostat"], "target": 215 },
+  { "say": "set the temperature to twenty one point five", "parts": ["Thermostat"], "target": 215 },
+  { "say": "change the temperature to 20 degrees", "parts": ["Thermostat"], "target": 200 },
+  { "say": "turn the thermostat down to eighteen and a half", "parts": ["Thermostat"], "target": 185 },
+  { "say": "turn the thermostat up", "no": true },
+  { "say": "who turned off the hall light", "no": true },
+  { "say": "when did you turn off the hall light", "no": true },
+  { "say": "I turned off the hall light", "no": true },
+  { "say": "you turned off the hall light", "no": true },
+  { "say": "the hall light should be off", "no": true },
+  { "say": "why are the lights off", "no": true },
+  { "say": "did the fan turn on", "no": true },
+  { "say": "should I turn off the hall light?", "no": true },
+  { "say": "can I turn off the hall light?", "no": true },
+  { "say": "would you turn off the hall light if I asked?", "no": true },
+  { "say": "can you turn the fan on or off?", "no": true },
+  { "say": "can you turn on fans?", "no": true },
+  { "say": "can you open blinds?", "no": true },
+  { "say": "can the blinds be closed?", "no": true },
+  { "say": "could the fan be on?", "no": true },
+  { "say": "is it possible to turn off the hall light?", "no": true },
+  { "say": "what if I turn off the hall light", "no": true },
+  { "say": "turn the hall light off when the fan is on", "no": true },
+  { "say": "turn off the hall light and tell me a joke", "no": true },
+  { "say": "turn on the lights at 8 pm", "no": true },
+  { "say": "turn on the lights at 20", "no": true },
+  { "say": "turn on the lights at 18:30", "no": true },
+  { "say": "turn off the lights in 20 minutes", "no": true },
+  { "say": "turn off the lights in 20", "no": true },
+  { "say": "turn off the lights at 30", "no": true },
+  { "say": "turn off the big lamp and the reading", "no": true },
+  { "say": "turn on the living", "no": true },
+  { "say": "turn the living room off", "no": true },
+  { "say": "set the living room to 30", "no": true },
+  { "say": "set the big lamp to 30 to 40", "no": true },
+  { "say": "both", "no": true },
+  { "say": "each light on and off", "no": true },
+  { "say": "turn each off", "no": true },
+  { "say": "every off", "no": true },
+  { "say": "turn on the light in here", "no": true },
+  { "say": "turn on this light", "no": true },
+  { "say": "turn on the lamp by the window", "no": true },
+  { "say": "stop movie night", "no": true },
+  { "say": "movie night was great", "no": true },
+  { "say": "save this as a scene called what?", "no": true },
+  { "say": "turn off three lights", "no": true },
+  { "say": "turn everything off but unlock the front door", "no": true },
+  { "say": "turn everything off and open the garage door", "no": true },
+  { "say": "unlock everything", "no": true },
+  { "say": "is the fan on turn it off", "no": true },
+  { "say": "just the fan on", "no": true },
+  { "say": "turn on the fan no wait the radio", "no": true },
+  { "say": "turn on the fan instead of the radio", "no": true },
+  { "say": "turn everything off except the attic", "no": true },
+  { "say": "turn everything off but the hall and the attic", "no": true },
+  { "say": "set the desk lamp to 101", "no": true },
+  { "say": "set the desk lamp to -5", "no": true },
+  { "say": "thermostat 15", "no": true },
+  { "say": "thermostat 26", "no": true },
+  { "say": "desk lamp 21 degrees", "no": true },
+  { "say": "radio blue", "no": true },
+  { "say": "big lamp 30 kelvin", "no": true },
+  { "say": "lock the garage door", "no": true },
+  { "say": "turn on off the fan", "no": true },
+  { "say": "turn on the hall light in the kitchen", "no": true },
+  { "say": "turn on the kitchen fan", "no": true },
+  { "say": "turn off the hall", "no": true },
+  {
+    "say": "turn off all the lights except the ones in the kitchen",
+    "parts": ["Hall light", "Big lamp", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "leave the radio on and turn off the lights",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  { "say": "turn both the kitchen lights off", "parts": ["Ceiling", "Worktop"], "power": "off" },
+  {
+    "say": "put the big lamp at 45 percent and warm white",
+    "steps": [
+      { "parts": ["Big lamp"], "level": 45 },
+      { "parts": ["Big lamp"], "white": 2700 }
+    ]
+  },
+  {
+    "say": "make the big lamp purple and dim it to 20",
+    "steps": [
+      { "parts": ["Big lamp"], "colour": { "hue": 280, "saturation": 90 } },
+      { "parts": ["Big lamp"], "level": 20 }
+    ]
+  },
+  { "say": "switch the light off in the study", "parts": ["Desk lamp"], "power": "off" },
+  { "say": "please, turn off the fan", "parts": ["Fan"], "power": "off" },
+  { "say": "turn the kichen ligths off", "parts": ["Ceiling", "Worktop"], "power": "off" },
+  {
+    "say": "trun evrything off",
+    "parts": ["Hall light", "Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  { "say": "tunr on the fan", "parts": ["Fan"], "power": "on" },
+  { "say": "turn on teh fan", "parts": ["Fan"], "power": "on" },
+  { "say": "shut the blnds", "parts": ["Blinds"], "cover": 0 },
+  { "say": "close teh curtians", "parts": ["Blinds"], "cover": 0 },
+  { "say": "dim the big lamp to fourty", "parts": ["Big lamp"], "level": 40 },
+  { "say": "set the thermostat to twentyone", "parts": ["Thermostat"], "target": 210 },
+  {
+    "say": "turn off the lights in the kitchen please and lock the front door",
+    "steps": [
+      { "parts": ["Ceiling", "Worktop"], "power": "off" },
+      { "parts": ["Front door"], "lock": "locked" }
+    ]
+  },
+  { "say": "could you, please, turn off the radio", "parts": ["Radio"], "power": "off" },
+  { "say": "ok turn off the hall light ok?", "parts": ["Hall light"], "power": "off" },
+  { "say": "turn off the hall light, please.", "parts": ["Hall light"], "power": "off" },
+  { "say": "Turn Off The Hall Light!!!", "parts": ["Hall light"], "power": "off" },
+  { "say": "turn off the hall light...", "parts": ["Hall light"], "power": "off" },
+  { "say": "TURN THE FAN ON", "parts": ["Fan"], "power": "on" },
+  { "say": "open everything", "parts": ["Blinds"], "cover": 100 },
+  { "say": "close everything", "parts": ["Blinds"], "cover": 0 },
+  {
+    "say": "turn everything on",
+    "parts": ["Reading lamp", "Fan", "Bedside", "everything on", "Hall"],
+    "power": "on"
+  },
+  {
+    "say": "turn on everything but the oven",
+    "parts": ["Reading lamp", "Fan", "Bedside", "everything on", "Hall"],
+    "power": "on"
+  },
+  {
+    "say": "each light off",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  { "say": "sofa light on", "parts": ["Reading lamp"], "power": "on" },
+  { "say": "turn the sofa lamp on", "parts": ["Reading lamp"], "power": "on" },
+  {
+    "say": "good night and turn everything off",
+    "steps": [
+      { "scene": "Good night" },
+      { "parts": ["Hall light", "Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"], "power": "off" }
+    ]
+  },
+  {
+    "say": "good night, lock the front door",
+    "steps": [{ "scene": "Good night" }, { "parts": ["Front door"], "lock": "locked" }]
+  },
+  { "say": "turn off two lights in the kitchen", "parts": ["Ceiling", "Worktop"], "power": "off" },
+  {
+    "say": "blinds down and lights off",
+    "steps": [
+      { "parts": ["Blinds"], "cover": 0 },
+      { "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"], "power": "off" }
+    ]
+  },
+  {
+    "say": "lights at 50 and blinds halfway",
+    "steps": [
+      {
+        "parts": [
+          "Hall light",
+          "Big lamp",
+          "Reading lamp",
+          "Ceiling",
+          "Worktop",
+          "Desk lamp",
+          "Bedside",
+          "everything on"
+        ],
+        "level": 50
+      },
+      { "parts": ["Blinds"], "cover": 50 }
+    ]
+  },
+  {
+    "say": "set the thermostat to 21 and the big lamp to 21",
+    "steps": [
+      { "parts": ["Thermostat"], "target": 210 },
+      { "parts": ["Big lamp"], "level": 21 }
+    ]
+  },
+  {
+    "say": "turn on the fan turn off the radio",
+    "steps": [
+      { "parts": ["Fan"], "power": "on" },
+      { "parts": ["Radio"], "power": "off" }
+    ]
+  },
+  { "say": "can you open the blinds?", "parts": ["Blinds"], "cover": 100 },
+  {
+    "say": "turn on the big lamp dim it to 30",
+    "steps": [
+      { "parts": ["Big lamp"], "power": "on" },
+      { "parts": ["Big lamp"], "level": 30 }
+    ]
+  },
+  { "say": "turn on the lamp in the kitchen", "ask": ["Ceiling", "Worktop"], "power": "on" },
+  {
+    "say": "turn off the lights set the thermostat to 20",
+    "steps": [
+      { "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"], "power": "off" },
+      { "parts": ["Thermostat"], "target": 200 }
+    ]
+  },
+  {
+    "say": "turn on the big lamp change it to blue",
+    "steps": [
+      { "parts": ["Big lamp"], "power": "on" },
+      { "parts": ["Big lamp"], "colour": { "hue": 230, "saturation": 100 } }
+    ]
+  },
+  {
+    "say": "turn on the big lamp and then make it blue and close the blinds",
+    "steps": [
+      { "parts": ["Big lamp"], "power": "on" },
+      { "parts": ["Big lamp"], "colour": { "hue": 230, "saturation": 100 } },
+      { "parts": ["Blinds"], "cover": 0 }
+    ]
+  },
+  {
+    "say": "switch the hall light and the radio off then start movie night",
+    "steps": [{ "parts": ["Hall light", "Radio"], "power": "off" }, { "scene": "Movie night" }]
+  },
+  {
+    "say": "set the radio to 40 percent and the big lamp to 40 percent",
+    "steps": [
+      { "parts": ["Radio"], "media": { "volume": 40 } },
+      { "parts": ["Big lamp"], "level": 40 }
+    ]
+  },
+  {
+    "say": "put everything off",
+    "parts": ["Hall light", "Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn it all off",
+    "parts": ["Hall light", "Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn all of it off",
+    "parts": ["Hall light", "Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn off all of my lights",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn off my lights",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn my lights off please thank you",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  { "say": "hey can you turn the lights off in the living room", "parts": ["Big lamp"], "power": "off" },
+  {
+    "say": "hi there turn off the lights",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "okay so turn off the lights",
+    "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  { "say": "now turn on the fan", "parts": ["Fan"], "power": "on" },
+  { "say": "just turn on the fan", "parts": ["Fan"], "power": "on" },
+  { "say": "turn on the fan but not the radio", "parts": ["Fan"], "power": "on" },
+  {
+    "say": "turn the lights off except for the living room and the kitchen",
+    "parts": ["Hall light", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn everything off except the living room and the desk lamp",
+    "parts": ["Hall light", "Radio", "Ceiling", "Worktop"],
+    "power": "off"
+  },
+  {
+    "say": "turn off everything but leave the hall light and the desk lamp on",
+    "parts": ["Big lamp", "Radio", "Ceiling", "Worktop"],
+    "power": "off"
+  },
+  {
+    "say": "turn off everything, keep the hall light on",
+    "parts": ["Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"],
+    "power": "off"
+  },
+  {
+    "say": "turn the lights off but dim the hall light to 10",
+    "steps": [
+      { "parts": ["Big lamp", "Ceiling", "Worktop", "Desk lamp"], "power": "off" },
+      { "parts": ["Hall light"], "level": 10 }
+    ]
+  },
+  {
+    "say": "turn everything off but set the hall light to 20 percent",
+    "steps": [
+      { "parts": ["Big lamp", "Radio", "Ceiling", "Worktop", "Desk lamp"], "power": "off" },
+      { "parts": ["Hall light"], "level": 20 }
+    ]
+  },
+  { "say": "lights on", "parts": ["Reading lamp", "Bedside", "everything on"], "power": "on" },
+  { "say": "turn the lights on in the bedroom and the study", "parts": ["Bedside"], "power": "on" },
+  { "say": "bedroom lights on", "parts": ["Bedside"], "power": "on" },
+  { "say": "bedroom light on", "parts": ["Bedside"], "power": "on" },
+  { "say": "turn on the bedroom lamp", "parts": ["Bedside"], "power": "on" },
+  { "say": "desk lamp 100", "parts": ["Desk lamp"], "level": 100 },
+  { "say": "desk lamp one hundred percent", "parts": ["Desk lamp"], "level": 100 },
+  { "say": "desk lamp zero", "parts": ["Desk lamp"], "level": 0 },
+  { "say": "set the desk lamp to 0", "parts": ["Desk lamp"], "level": 0 },
+  { "say": "set the thermostat to 21,5", "parts": ["Thermostat"], "target": 215 },
+  { "say": "set the thermostat to 21.55", "parts": ["Thermostat"], "target": 216 },
+  { "say": "thermostat 16", "parts": ["Thermostat"], "target": 160 },
+  { "say": "thermostat 25", "parts": ["Thermostat"], "target": 250 },
+  { "say": "big lamp 9000 kelvin", "parts": ["Big lamp"], "white": 9000 },
+  {
+    "say": "reading lamp purple 20 percent",
+    "steps": [
+      { "parts": ["Reading lamp"], "colour": { "hue": 280, "saturation": 90 } },
+      { "parts": ["Reading lamp"], "level": 20 }
+    ]
+  },
+  {
+    "say": "reading lamp 20 percent purple",
+    "steps": [
+      { "parts": ["Reading lamp"], "level": 20 },
+      { "parts": ["Reading lamp"], "colour": { "hue": 280, "saturation": 90 } }
+    ]
+  },
+  {
+    "say": "turn on the reading lamp blue at 20 percent",
+    "steps": [
+      { "parts": ["Reading lamp"], "colour": { "hue": 230, "saturation": 100 } },
+      { "parts": ["Reading lamp"], "level": 20 }
+    ]
+  },
+  { "say": "lamp lamp on", "ask": ["Big lamp", "Reading lamp", "Desk lamp"], "power": "on" },
+  { "say": "turn turn on the fan", "parts": ["Fan"], "power": "on" },
+  { "say": "turn on on the fan", "parts": ["Fan"], "power": "on" },
+  { "say": "turn on the the fan", "parts": ["Fan"], "power": "on" },
+  { "say": "downstairs on", "parts": ["Reading lamp"], "power": "on" },
+  { "say": "downstairs off", "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop"], "power": "off" },
+  {
+    "say": "downstairs to 20",
+    "parts": ["Hall light", "Big lamp", "Reading lamp", "Ceiling", "Worktop"],
+    "level": 20
+  },
+  { "say": "upstairs to 20", "parts": ["Desk lamp", "Bedside"], "level": 20 },
+  { "say": "turn upstairs off", "parts": ["Desk lamp"], "power": "off" },
+  {
+    "say": "turn downstairs off and upstairs on",
+    "steps": [
+      { "parts": ["Hall light", "Big lamp", "Ceiling", "Worktop"], "power": "off" },
+      { "parts": ["Bedside", "Fan"], "power": "on" }
+    ]
+  },
+  {
+    "say": "turn off the lights downstairs except the hall",
+    "parts": ["Big lamp", "Ceiling", "Worktop"],
+    "power": "off"
+  },
+  { "say": "turn off downstairs except the kitchen", "parts": ["Hall light", "Big lamp"], "power": "off" }
 ]

@@ -80,8 +80,9 @@ export interface Requests {
   pair: { params: { candidate?: string; proof: PairProof }; result: Paired };
   /** `ref`: a device, or a link with everything on it. */
   unpair: { params: { ref: string }; result: { answered: boolean } };
+  /** `quiet`: a lamp that is off takes the value and stays off. */
   act: {
-    params: { part: PartId; ability: HouseAbility; value: Json; deadlineMs: number };
+    params: { part: PartId; ability: HouseAbility; value: Json; deadlineMs: number; quiet?: true };
     result: { result: 'confirmed' | 'sent' | 'no_answer' | 'refused'; at: number };
   };
   read: { params: { part: PartId }; result: { states: State[] } };
@@ -90,6 +91,11 @@ export interface Requests {
   stop: { params: Record<string, never>; result: Record<string, never> };
 }
 export interface Described {
+  /**
+   * A file of the house was damaged when the program started. `copy`: the one before it is used. `gone`: what was added
+   * is not known any more.
+   */
+  damaged?: 'copy' | 'gone';
   paired: Paired[];
   states: State[];
   reach: Reach[];

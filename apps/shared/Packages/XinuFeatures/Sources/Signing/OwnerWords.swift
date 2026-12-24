@@ -13,6 +13,7 @@ enum OwnerWords {
       automation.purpose == .enable ? "Switch on automations" : "Bring automations back"
     case .purge: "Delete for good"
     case .resume: "Let Xinu Bot work again"
+    case .houseRemove: "Remove the house, with its devices, rooms and scenes"
     case .folder: "Give access to a folder"
     case .resolve(let resolve):
       resolve.outcome == .confirmed ? "Say that this happened" : "Say that this did not happen"
@@ -48,6 +49,7 @@ enum OwnerWords {
       case .automation: []
       case .purge(let purge): [("Items", purge.refs.joined(separator: "\n"))]
       case .resume: []
+      case .houseRemove: []
       case .folder(let folder):
         [
           ("Folder", folder.path),

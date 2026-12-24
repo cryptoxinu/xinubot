@@ -83,14 +83,14 @@ Trial data only. No real account is connected.
 | L36a | Connections: registry and sign-in | todo | | | | | | | | Both suites, Google and Microsoft 365 (R-146) |
 | L20a | Mail: read and draft | todo | | | | | | | | Opens after L34. The first real account needs a backup set that passed the light test and a retyped part of the recovery key; the owner's full drill is due within 7 days. Runs S11 |
 | L15 | Importer | todo | | | | | | | | After L20a |
-| L42a | Freedom inside a balance: the free list | todo | | | | | | | | Opens when L01 to L07 are merged. The auditor reads the brief first |
+| L42a | Freedom inside a balance: the free list | done | | | | | Full suite on GitHub, Swift tests of the host, cards and screens, 2026-12-24 | | | Two looks of an auditor, closed. Open: points 2, 3 and 6 under "Later" in its lane file; the sheet of a folder (L28); an address without `https:` |
 | L53 | Everything on: the manifest and the "Permissions" guide | todo | | | | | |  | | Before L42b: the choice "Full access" is offered only once this lane is merged |
 | L42b | Freedom inside a balance: full access | todo | | | | | | | | |
 | L42c | Freedom inside a balance: mandates | todo | | | | | | | | Before L19a |
 | L19a | Scheduler | todo | | | | | | | | In Phase 2 since R-458, after L42c. Takes the six things of `CHANGES.md`, entry 318, before it is built |
 | L91a | Reminders that hold, and the one place that speaks | todo | | | | | | | | After L19a. Part of the Phase 2 gate (R-458). The auditor writes the 300 wordings |
-| L90a | Screens that bots compose: the kit | todo | | | | | | | | After L07, L09b and L35a. Part of the Phase 2 gate (R-427). The auditor writes the 200 wishes; a person lays each built view beside its drawing |
-| L92a | The house in the daemon | todo | | | | | | | | Opens when L07 and L11 are merged; waits for no spike, no app and no device: everything is built against simulated devices on loopback. One driver, `matter`, with the fake house (E24). Not part of the Phase 2 gate. The auditor writes the 200 sentences of `house.commands` |
+| L90a | Screens that bots compose: the kit | open | | | | | Part 1 (the format, the check, the examples): full suite on GitHub, Swift tests of the kit, cards and screens, 2026-12-24 | | | Part 1 is in: three looks of an auditor, closed. Part 2 (the drawing in the apps) follows. After L07, L09b and L35a. Part of the Phase 2 gate (R-427). The auditor writes the 200 wishes; a person lays each built view beside its drawing |
+| L92a | The house in the daemon | in_audit | | t3/house | | | Full suite on GitHub, 2026-12-24; ten minutes at rest with 40 devices: `xinu-house` 130 to 133 MB, 0.18% of a core, the store unchanged; 40 parts that tell for a day: under 5 MB. HS-1 to HS-16 of the first audit are closed, each with a test | first look: HS-1 to HS-16 | | Everything runs against simulated devices on loopback. The auditor scores the hidden sentences himself, with `houseCommands.read`. One driver, `matter`. Not part of the Phase 2 gate |
 | L92i | The house: Rooms on the iPhone and the Mac | todo | | | | | | | | After L92a, L09a and the lane of the new look; the Mac page after L35a, as its own pull request. The first slice in which he taps a tile, against the simulated house |
 | L92j | The house: his own house | todo | | | | | | | | After L92a, E24 and E25. Changes the merged L08 in its own pull request. Its gate holds OJ62 and OJ64 in his house |
 | L45a | Workbooks and documents: read | todo | | | | | | | |  |

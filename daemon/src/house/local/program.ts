@@ -131,18 +131,21 @@ export class HouseProgram {
         this.#finder.again();
         return { answered };
       }),
-    act: ({ part, ability, value, deadlineMs }) =>
+    act: ({ part, ability, value, deadlineMs, quiet = false }) =>
       this.#inTurn(part, () =>
-        this.#within(deadlineMs, (signal) => this.#ofPart(part).act(part, ability, value, { signal })),
+        this.#within(deadlineMs, (signal) => this.#ofPart(part).act(part, ability, value, { signal, quiet })),
       ),
     read: ({ part }) =>
       this.#within(READ_MS, async (signal) => ({ states: await this.#ofPart(part).read(part, signal) })),
-    describe: () =>
-      Promise.resolve({
+    describe: () => {
+      const damaged = (['gone', 'copy'] as const).find((f) => this.#o.drivers.some((d) => d.damaged === f));
+      return Promise.resolve({
+        ...(damaged === undefined ? {} : { damaged }),
         paired: this.#o.drivers.flatMap((d) => d.paired()),
         states: this.#o.drivers.flatMap((d) => d.states()),
         reach: this.#o.drivers.flatMap((d) => d.reaches()),
-      }),
+      });
+    },
     stop: () => {
       // The answer goes out first; what is left of the program is ended by what follows.
       queueMicrotask(() => void this.stop());

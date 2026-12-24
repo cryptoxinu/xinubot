@@ -11,16 +11,21 @@ import type { Reader } from '../engine/rows.ts';
 import type { Ability, Value } from './model.ts';
 import { stateOf } from './model.ts';
 import { type PartRow, readParts, readRooms } from './rows.ts';
-import { done, sent } from './words.ts';
+import { done, noAnswer, sent, together } from './words.ts';
 
 /** As many tiles as a card shows (R-474, point 6). */
 const MOST = 6;
+const LONGEST = 1_000;
 /** For so long an act can be taken back on its card (rule 28). */
 export const UNDO_MS = 10 * 60_000;
 
 /** The house is in the space that is his own, and a name that a device gave itself is a text from outside (rule 8). */
-export const labelsOf = (parts: readonly Pick<PartRow, 'nameBy'>[], others = false): Labels => ({
-  ...{ spaces: ['personal'], private: true, privateSources: ['house'] },
+export const labelsOf = (
+  parts: readonly Pick<PartRow, 'nameBy'>[],
+  others = false,
+  space = 'personal',
+): Labels => ({
+  ...{ spaces: [space], private: true, privateSources: ['house'] },
   untrusted: others || parts.some((p) => p.nameBy === 'device'),
 });
 
@@ -54,44 +59,66 @@ export interface CardParts {
   ability?: Ability;
   undo?: { until: number; before: HouseBefore[] };
   ask?: HouseAsk;
+  /** Of the talk that the card is in. */
+  space?: string;
+  /** What the run had read from outside when its bot asked for this, as on the card of an approval. */
+  taintSource?: string;
 }
 /** The card and what it is made of: names of devices are in it, so it carries their labels. */
-export function houseCard(r: Reader, c: CardParts): { body: HouseCard; labels: Labels } {
+export function houseCard(r: Reader, c: CardParts): { body: HouseCard; labels: Labels; fallback: string } {
   const all = readParts(r);
   const parts = c.parts.flatMap((id) => all.find((p) => p.id === id) ?? []);
   const rooms = readRooms(r);
   const undo = c.undo === undefined || c.undo.before.length === 0 ? undefined : c.undo;
+  const line = c.line.slice(0, LONGEST);
   return {
-    labels: labelsOf(parts),
+    // For an app that does not know the kind yet.
+    fallback: line,
+    labels: labelsOf(parts, c.taintSource !== undefined, c.space),
     body: {
-      line: c.line,
+      line,
       parts: parts.slice(0, MOST).map((p) => cardPart(p, rooms, c.ability)),
       ...(parts.length > MOST ? { more: parts.length - MOST } : {}),
       ...(undo === undefined ? {} : { undo }),
       ...(c.ask === undefined ? {} : { ask: c.ask }),
+      ...(c.taintSource === undefined ? {} : { taintSource: c.taintSource }),
     },
   };
 }
 
+/** One thing that was asked of a part, and what came of it. Null while nobody knows. */
+export interface Happened {
+  part: Pick<PartRow, 'name' | 'kind'>;
+  ability: Ability;
+  value: Value;
+  outcome: HouseActOutcome | null;
+}
 /** What was done, then what nothing has confirmed yet, and then by name what was not. */
-export function outcomeLine(
-  parts: readonly Pick<PartRow, 'id' | 'name'>[],
-  outcomes: readonly HouseActOutcome[],
-  { ability, value, says }: { ability: Ability; value: Value; says?: { sent: string; done: string } },
-  waiting: readonly string[] = [],
-): string {
-  const failed = outcomes.filter((o) => o.result !== 'confirmed');
-  const good = parts.filter((p) => outcomes.some((o) => o.part === p.id && o.result === 'confirmed'));
-  const names = (of: readonly Pick<PartRow, 'name'>[]): string[] => of.map((p) => p.name);
-  const open = names(parts.filter((p) => waiting.includes(p.id)));
-  const said = [
-    ...(good.length === 0 || (says !== undefined && open.length > 0)
-      ? []
-      : [says?.done ?? done(names(good), ability, value)]),
-    ...(open.length === 0 ? [] : [says?.sent ?? sent(open, ability, value)]),
-    ...(failed.length > 3
-      ? [`${failed.length} things did not do it.`]
-      : new Set(failed.flatMap((o) => (o.words === undefined ? [] : [o.words])))),
-  ];
-  return said.join(' ');
+export function outcomeLine(all: readonly Happened[], says?: { sent: string; done: string }): string {
+  const isOpen = (h: Happened): boolean => h.outcome === null || h.outcome.result === 'sent';
+  const isDone = (h: Happened): boolean => h.outcome?.result === 'confirmed';
+  const failed = all.filter((h) => !isOpen(h) && !isDone(h));
+  const wishes = [...new Map(all.map((h) => [JSON.stringify([h.ability, h.value]), h])).keys()];
+  const lines =
+    says === undefined
+      ? wishes.flatMap((wish) => {
+          const same = all.filter((h) => JSON.stringify([h.ability, h.value]) === wish);
+          const [good, open] = [same.filter(isDone), same.filter(isOpen)];
+          const [{ ability, value } = { ability: 'power' as const, value: null }] = same;
+          return [
+            ...(good.length === 0 ? [] : [done(together(good.map((h) => h.part)), ability, value)]),
+            ...(open.length === 0 ? [] : [sent(together(open.map((h) => h.part)), ability, value)]),
+          ];
+        })
+      : all.some(isOpen)
+        ? [says.sent]
+        : all.some(isDone)
+          ? [says.done]
+          : [];
+  // Those that were silent in one sentence, and each other fault by itself.
+  const isSilent = (h: Happened): boolean => h.outcome?.words === noAnswer(h.part.name);
+  const silent = [...new Map(failed.filter(isSilent).map((h) => [h.part.name, h.part])).values()];
+  const words = [...new Set(failed.filter((h) => !isSilent(h)).flatMap((h) => h.outcome?.words ?? []))];
+  if (silent.length > 0) lines.push(noAnswer(together(silent)));
+  return [...lines, ...(words.length > 3 ? [`${words.length} things did not do it.`] : words)].join(' ');
 }

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { HouseProgram } from '../../src/house/local/program.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { lines } from './support/program.ts';
+import type { Ability, Value } from '../../src/house/model.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { FABRIC, FakeDriver, HUB, NO_DIALER, fakeHouse, prt } from './support/fake-house.ts';
 
@@ -70,21 +71,30 @@ test('house.state: a device that says yes and nothing more is assumed until its 
   await h.clock.advance(10);
   const second = h.act(1, 'lock', 'locked');
   await h.clock.advance(3_000);
+  assert.equal(valueOf(h.part(1), 'lock')?.source, 'assumed', 'a motor takes longer than a lamp');
+  await h.clock.advance(27_000);
   assert.equal((await h.house.ended(second))[0]?.words, 'The front door did not lock.');
+  assert.equal(h.part(1)?.reach, 'ok', 'it said yes, so it is there');
   assert.equal(valueOf(h.part(1), 'lock')?.value, 'unlocked');
 });
 
-test('house.state: a second equal request changes nothing, and of two that overlap the newest counts (rule 18)', async (t) => {
+test('house.state: what is known of a part is never the answer, one wish twice is one act, and of two the newest counts (rule 18)', async (t) => {
   const h = await fakeHouse(t, { has: lamp });
   h.driver.asked.length = 0;
+  // The row says off already. It may be an old one, so the lamp is asked all the same.
   const same = h.act(1, 'power', 'off');
-  assert.deepEqual([same.outcomes[0]?.result, same.rows.length], ['confirmed', 0]);
+  assert.deepEqual([same.outcomes, same.rows.length], [[], 1]);
+  await h.clock.advance(1);
+  const twice = h.act(1, 'power', 'off');
   await h.clock.advance(10);
-  assert.deepEqual(h.driver.asked, []);
+  assert.deepEqual(h.driver.asked, ['act power "off"', 'act power "off"'], 'the first was over by then');
+  await Promise.all([h.house.ended(same), h.house.ended(twice)]);
 
   const ends: ((r: 'confirmed') => void)[] = [];
   h.driver.answers.set(prt(1), () => new Promise((resolve) => void ends.push(resolve)));
   const [on, off] = [h.act(1, 'power', 'on'), h.act(1, 'power', 'off')];
+  await h.clock.advance(1);
+  assert.deepEqual(h.act(1, 'power', 'off').rows, off.rows, 'the same again, while it is under way');
   await h.clock.advance(10);
   ends[0]?.('confirmed');
   await h.clock.advance(10);
@@ -92,7 +102,9 @@ test('house.state: a second equal request changes nothing, and of two that overl
   assert.equal(valueOf(h.part(1), 'power')?.source, 'assumed');
   ends[1]?.('confirmed');
   await h.clock.advance(10);
-  await Promise.all([h.house.ended(on), h.house.ended(off)]);
+  const [first] = await h.house.ended(on);
+  assert.equal(first?.result, 'replaced');
+  assert.equal((await h.house.ended(off))[0]?.result, 'confirmed');
   assert.deepEqual([valueOf(h.part(1), 'power')?.value, valueOf(h.part(1), 'power')?.source], ['off', 'set']);
 });
 
@@ -124,33 +136,45 @@ test('house.state: what needs a signature is refused before anything is sent, by
   assert.equal(h.house.answerOf(all[0]?.outcomes ?? []).code, 'house_refused');
 });
 
-test('house.state: a value is written when it changed, a meter and a temperature when they moved (rule 20)', async (t) => {
+test('house.state: a turn is an event, and a number is only the present one, live, and now and then in the log (rule 20)', async (t) => {
   const h = await fakeHouse(t, {
     has: (d) =>
       d
         .has(1, { name: 'Plug', kind: 'plug', told: { power: 'on', energy: { watts: 100 } } })
-        .has(2, { name: 'Hall', kind: 'sensor', told: { sensor: { temperature: 210, motion: false } } }),
+        .has(2, { name: 'Hall', kind: 'sensor', told: { sensor: { temperature: 210, motion: false } } })
+        .has(3, { name: 'Blind', kind: 'blind', told: { cover: { position: 40, moving: false } } }),
   });
-  const rows = () => h.log_().length;
+  await h.clock.advance(20 * 60_000);
   const events = () =>
     h.store.readTx((r) => r.prepare("SELECT payload FROM events WHERE type = 'house.changed'").all([]))
       .length;
-  const [before, was] = [rows(), events()];
-  const tell = async (n: number, a: 'power' | 'energy' | 'sensor', v: never): Promise<number> => {
+  /** What one word of a device adds: to the log, to the stored events, to what a phone sees at once. */
+  const tell = async (n: number, a: Ability, v: Value): Promise<number[]> => {
+    const before = [h.log_().length, events(), h.live.count];
     h.driver.tells(n, a, v);
     await h.clock.advance(1);
-    return rows() - before;
+    return [h.log_().length, events(), h.live.count].map((x, i) => x - (before[i] ?? 0));
   };
-  assert.equal(await tell(1, 'power', 'on' as never), 0);
-  assert.equal(await tell(1, 'energy', { watts: 103 } as never), 0);
-  assert.equal(await tell(1, 'energy', { watts: 105 } as never), 1);
-  assert.equal(await tell(2, 'sensor', { temperature: 211, motion: false } as never), 1);
-  assert.equal(await tell(2, 'sensor', { temperature: 212, motion: false } as never), 2);
-  assert.equal(await tell(2, 'sensor', { temperature: 212, motion: true } as never), 3);
-  assert.equal(events() - was, 3, 'each write is one event and no write is none');
-  await h.clock.advance(10 * 60_000);
-  assert.equal(await tell(1, 'energy', { watts: 106 } as never), 4, 'a small change after ten minutes');
-  assert.equal(await tell(1, 'power', 'dancing' as never), 4, 'a value in no form of the model is dropped');
+  const NOTHING = [0, 0, 0];
+  const LIVE = [0, 0, 1];
+  const NOTED = [1, 0, 1];
+  const TURN = [1, 1, 1];
+  assert.deepEqual(await tell(1, 'power', 'on'), NOTHING);
+  assert.deepEqual(await tell(1, 'energy', { watts: 101 }), NOTED, 'the first after a long time');
+  assert.deepEqual(await tell(1, 'energy', { watts: 103 }), NOTHING, 'noise');
+  assert.deepEqual(await tell(1, 'energy', { watts: 140 }), LIVE);
+  assert.deepEqual(valueOf(h.part(1), 'energy')?.value, { watts: 140 });
+  assert.deepEqual(valueOf(h.live.last.get(prt(1))?.parts[0], 'energy')?.value, { watts: 140 });
+  assert.deepEqual(await tell(1, 'power', 'off'), TURN);
+  assert.deepEqual(await tell(2, 'sensor', { temperature: 214, motion: false }), NOTED);
+  assert.deepEqual(await tell(2, 'sensor', { temperature: 217, motion: false }), LIVE);
+  assert.deepEqual(await tell(2, 'sensor', { temperature: 217, motion: true }), TURN);
+  assert.deepEqual(await tell(3, 'cover', { position: 30, moving: true }), NOTED);
+  assert.deepEqual(await tell(3, 'cover', { position: 10, moving: true }), LIVE);
+  assert.deepEqual(await tell(3, 'cover', { position: 0, moving: false }), TURN, 'open or closed');
+  await h.clock.advance(15 * 60_000);
+  assert.deepEqual(await tell(1, 'energy', { watts: 141 }), NOTED, 'a quarter of an hour later');
+  assert.deepEqual(await tell(1, 'power', 'dancing'), NOTHING, 'in no form of the model');
 });
 
 test('house.state: a change that nobody here made has the cause "switch", and what an act moves besides has its cause', async (t) => {
@@ -281,8 +305,8 @@ test('house.model: what comes and goes behind a bridge comes and goes here, and 
   );
   assert.deepEqual([h.view().links[0]?.name, h.view().links[0]?.devices], ['Hall bridge', 2]);
   h.store.tx((x) => {
-    h.house.patchPart(x, prt(1), { name: 'Big lamp', leaveAlone: true, newRoom: 'Hall' });
-    h.house.group(x, 'Evening', [prt(1), prt(2)]);
+    h.house.edits.patchPart(x, prt(1), { name: 'Big lamp', leaveAlone: true, newRoom: 'Hall' });
+    h.house.edits.group(x, 'Evening', [prt(1), prt(2)]);
   });
   h.driver.loses(2);
   h.driver.has(3, { name: 'Late one', kind: 'light', told: { power: 'on' } }, HUB);

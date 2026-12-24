@@ -122,10 +122,7 @@
 
     private func sayNow(_ parts: [HousePartNow], again: Bool? = nil) {
       let now = HouseNow(parts: parts, line: house?.view.line ?? "", on: 0, again: again)
-      guard let data = try? JSONEncoder().encode(now),
-        let value = try? JSONDecoder().decode(JSONValue.self, from: data)
-      else { return }
-      say(LiveFrame(at: time, payload: .unknown("house.now", value)))
+      say(LiveFrame(at: time, payload: .houseNow(now)))
     }
 
     /// A part, a room or a candidate came or went.

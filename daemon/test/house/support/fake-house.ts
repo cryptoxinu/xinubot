@@ -1,7 +1,7 @@
 import { duplexPair } from 'node:stream';
 import type { TestContext } from 'node:test';
-import type { DeviceId, HouseKind, HouseLinkId, HouseState, PartId } from '@xinu/proto';
-import type { Candidate, PairProof, Paired, PairedPart, Reach, State } from '@xinu/proto/house';
+import type { DeviceId, HouseKind, HouseLinkId, HouseNow, HouseState, PartId } from '@xinu/proto';
+import type { Candidate, Described, PairProof, Paired, PairedPart, Reach, State } from '@xinu/proto/house';
 import { House } from '../../../src/house/house.ts';
 import { HouseError } from '../../../src/house/local/fault.ts';
 import { HouseProgram } from '../../../src/house/local/program.ts';
@@ -50,6 +50,8 @@ export class FakeDriver implements HouseDriver {
   /** What is added by a code. */
   readonly codes = new Map<string, () => Paired>();
   leaves = true;
+  /** What it says of its files at the next start. */
+  damaged: Described['damaged'];
   #tell: ((s: State, by?: 'switch' | 'maker') => void) | null = null;
   #reach: ((r: Reach) => void) | null = null;
   #paired: ((p: Paired) => void) | null = null;
@@ -142,8 +144,8 @@ export class FakeDriver implements HouseDriver {
     for (const [id, { devices }] of [...this.links]) if (devices.size === 0) this.links.delete(id);
     return Promise.resolve(this.leaves);
   }
-  async act(part: string, ability: Ability, value: Value): Promise<ActResult> {
-    this.asked.push(`act ${ability} ${JSON.stringify(value)}`);
+  async act(part: string, ability: Ability, value: Value, o?: { quiet?: boolean }): Promise<ActResult> {
+    this.asked.push(`act ${ability} ${JSON.stringify(value)}${o?.quiet === true ? ' quiet' : ''}`);
     const result = (await this.answers.get(part)?.()) ?? 'confirmed';
     const p = this.parts.get(part);
     if (result === 'confirmed' && p !== undefined) p.told[ability] = asTold(ability, value, p.told[ability]);
@@ -256,7 +258,15 @@ export async function fakeHouse(
     ({ stream }) => new HouseProgram({ stream, dialer: NO_DIALER, signs, drivers: [driver], clock, log }),
   );
   const newId = idMaker(clock);
-  const make = (): House => new House({ host, clock, log: () => log, store: () => store, newId });
+  /** What a phone that looks at the house was told live: the last word on each key, and how often there was one. */
+  const live = { last: new Map<string, HouseNow>(), count: 0 };
+  const look = (key: string, make: () => HouseNow | null): void => {
+    const now = make();
+    if (now === null) return;
+    live.last.set(key, now);
+    live.count += 1;
+  };
+  const make = (): House => new House({ host, clock, log: () => log, store: () => store, newId, live: look });
   const house = make();
   if (o.confirmed !== false) store.tx((x) => house.confirm(x, 'home'));
   await house.begin();
@@ -268,7 +278,7 @@ export async function fakeHouse(
   }
   end = house.end;
   return {
-    ...{ house, host, driver, clock, store, log, make },
+    ...{ house, host, driver, clock, store, log, make, live },
     hears: (s: Partial<Sign> & { host: string }) =>
       hear?.({ type: 'matter_new', name: s.host, address: '127.0.0.1', port: 1, text: {}, ...s }),
     view: () => store.readTx((r) => house.view(r)),

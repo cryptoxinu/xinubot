@@ -40,6 +40,18 @@ import XinuProtocol
     #expect(house.look("Big lamp").spoken == "Big lamp. On, 62 percent. Living room")
   }
 
+  /// Nothing sees who stands under the door, so nobody is offered to close it. A gate that knows can be closed.
+  @Test func whatOnlyTellsHasNoControl() {
+    var house = SampleHouse.design()
+    house.change("Garage door") {
+      $0.state[0].value = .object(["position": .integer(100), "moving": .bool(false)])
+    }
+    let door = house.view.parts.first { $0.kind == .garage }
+    #expect(door?.safer == nil && door?.flip == nil)
+    house.change("Garage door") { $0.limits.tellsOnly = nil }
+    #expect(house.view.parts.first { $0.kind == .garage }?.safer?.words == "Close")
+  }
+
   @Test func theTemperatureStandsThereOnlyWhenNothingIsWrong() {
     var house = SampleHouse.design()
     house.change("Desk lamp") { $0.reach = .ok }

@@ -524,6 +524,107 @@ public struct MessageRequest: Codable, Sendable, Equatable {
   }
 }
 
+public struct ViewQuery: Codable, Sendable, Equatable {
+  public var rev: Int?
+
+  public init(rev: Int? = nil) {
+    self.rev = rev
+  }
+}
+
+public struct ViewAnswer: Codable, Sendable, Equatable {
+  public var view: KitView
+  public var cardId: CardId
+  public var state: JSONValue?
+  public var changed: ViewLastChange?
+
+  public init(view: KitView, cardId: CardId, state: JSONValue? = nil, changed: ViewLastChange? = nil) {
+    self.view = view
+    self.cardId = cardId
+    self.state = state
+    self.changed = changed
+  }
+}
+
+/// The last change, when the bot made it: the foot of the card offers to undo it.
+public struct ViewLastChange: Codable, Sendable, Equatable {
+  public var at: Millis
+  public var line: String
+
+  public init(at: Millis, line: String) {
+    self.at = at
+    self.line = line
+  }
+}
+
+/// A tap whose action is a step or a question. A change of the view itself never leaves the app.
+public struct ViewActRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var rev: Int
+  public var action: ViewActionId
+  public var row: RowId?
+  public var values: JSONValue?
+  public var digest: Sha256?
+
+  public init(clientOpId: ClientOpId, rev: Int, action: ViewActionId, row: RowId? = nil, values: JSONValue? = nil, digest: Sha256? = nil) {
+    self.clientOpId = clientOpId
+    self.rev = rev
+    self.action = action
+    self.row = row
+    self.values = values
+    self.digest = digest
+  }
+}
+
+/// Either a message and the run that reads it, or held: nothing was started and nothing waits.
+public struct ViewActAnswer: Codable, Sendable, Equatable {
+  public var messageId: MessageId?
+  public var runId: RunId?
+  public var seq: Int?
+  public var held: ViewHeld?
+
+  public init(messageId: MessageId? = nil, runId: RunId? = nil, seq: Int? = nil, held: ViewHeld? = nil) {
+    self.messageId = messageId
+    self.runId = runId
+    self.seq = seq
+    self.held = held
+  }
+}
+
+public struct ViewHeld: Codable, Sendable, Equatable {
+  public var why: Why
+  public var until: Millis?
+
+  public init(why: Why, until: Millis? = nil) {
+    self.why = why
+    self.until = until
+  }
+
+  public enum Why: OpenEnum {
+    case atWork
+    case tooMany
+    case unknown(String)
+
+    public static let known: [Self] = [.atWork, .tooMany]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "at_work": self = .atWork
+      case "too_many": self = .tooMany
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .atWork: "at_work"
+      case .tooMany: "too_many"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct MessageAccepted: Codable, Sendable, Equatable {
   public var messageId: MessageId
   public var runId: RunId
@@ -1346,7 +1447,7 @@ public struct RecordRemove: Codable, Sendable, Equatable {
   }
 }
 
-public enum RecordEdit: Codable, Sendable, Equatable {
+public indirect enum RecordEdit: Codable, Sendable, Equatable {
   case upsert(RecordUpsert)
   case remove(RecordRemove)
   case unknown(String, JSONValue)
@@ -1392,7 +1493,7 @@ public struct WikiQuery: Codable, Sendable, Equatable {
   }
 }
 
-public enum WikiPageRequest: Codable, Sendable, Equatable {
+public indirect enum WikiPageRequest: Codable, Sendable, Equatable {
   case person(WikiPersonPage)
   case company(WikiCompanyPage)
   case project(WikiProjectPage)
@@ -2043,7 +2144,7 @@ public struct LoopbackRedirect: Codable, Sendable, Equatable {
   }
 }
 
-public enum Redirect: Codable, Sendable, Equatable {
+public indirect enum Redirect: Codable, Sendable, Equatable {
   case appScheme(AppSchemeRedirect)
   case loopback(LoopbackRedirect)
   case unknown(String, JSONValue)
@@ -2772,6 +2873,7 @@ public struct HouseActRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first.
 public struct HouseActOutcome: Codable, Sendable, Equatable {
   public var part: PartId
   public var result: Result
@@ -2787,19 +2889,23 @@ public struct HouseActOutcome: Codable, Sendable, Equatable {
 
   public enum Result: OpenEnum {
     case confirmed
+    case sent
     case noAnswer
     case refused
     case away
+    case replaced
     case unknown(String)
 
-    public static let known: [Self] = [.confirmed, .noAnswer, .refused, .away]
+    public static let known: [Self] = [.confirmed, .sent, .noAnswer, .refused, .away, .replaced]
 
     public init(rawValue: String) {
       switch rawValue {
       case "confirmed": self = .confirmed
+      case "sent": self = .sent
       case "no_answer": self = .noAnswer
       case "refused": self = .refused
       case "away": self = .away
+      case "replaced": self = .replaced
       default: self = .unknown(rawValue)
       }
     }
@@ -2807,9 +2913,11 @@ public struct HouseActOutcome: Codable, Sendable, Equatable {
     public var rawValue: String {
       switch self {
       case .confirmed: "confirmed"
+      case .sent: "sent"
       case .noAnswer: "no_answer"
       case .refused: "refused"
       case .away: "away"
+      case .replaced: "replaced"
       case .unknown(let value): value
       }
     }
@@ -2981,6 +3089,40 @@ public struct HouseGroupPatch: Codable, Sendable, Equatable {
   }
 }
 
+/// Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew.
+public struct HouseSceneRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var name: String
+  public var parts: [PartId]?
+
+  public init(clientOpId: ClientOpId, name: String, parts: [PartId]? = nil) {
+    self.clientOpId = clientOpId
+    self.name = name
+    self.parts = parts
+  }
+}
+
+public struct HouseSceneAnswer: Codable, Sendable, Equatable {
+  public var group: HouseGroup
+  public var words: String
+
+  public init(group: HouseGroup, words: String) {
+    self.group = group
+    self.words = words
+  }
+}
+
+/// unanswered: so many bridges and devices did not answer and may still list Xinu Bot.
+public struct HouseGoneAnswer: Codable, Sendable, Equatable {
+  public var unanswered: Int
+  public var words: String?
+
+  public init(unanswered: Int, words: String? = nil) {
+    self.unanswered = unanswered
+    self.words = words
+  }
+}
+
 public struct HouseCandidatePatch: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var notMine: Bool
@@ -3029,6 +3171,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/cards/{id}/answer", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/cards/{id}/notify", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/cards/{id}/seen", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/views/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/views/{id}/act", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/drafts/{id}/prepare", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/decision", auth: .device, approvalKey: ["approval", "grant"], mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/resolve", auth: .device, approvalKey: ["resolve"], mutation: true, transient: false),
@@ -3116,6 +3260,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/house/find", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/pair", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "DELETE", path: "/house/devices/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/house/scenes", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/house/remove", auth: .device, approvalKey: ["house_remove"], mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/parts/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/rooms/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/groups/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),

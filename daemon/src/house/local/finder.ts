@@ -10,8 +10,10 @@ import { HouseError } from './fault.ts';
 const SIGNS: readonly SignType[] = signTypes;
 /** Announcements come in bundles, one for each type. A list is made once they have come. */
 const SETTLE_MS = 100;
-/** A house has a few dozen things. Who announces more than this wants something else. */
-const MOST = 500;
+/** A house has a few dozen things. Who announces more than this wants something else. One limit for all that is held. */
+export const MOST = 500;
+/** So many descriptions are read at a time. */
+const READS = 8;
 
 const PLAYS = ['airplay', 'cast', 'sonos'];
 /** What says nothing about the thing itself. */
@@ -45,6 +47,9 @@ export class Finder {
   readonly #signs = new Map<string, Sign>();
   readonly #about = new Map<string, About | null>();
   readonly #told = new Map<string, string>();
+  /** Whose description is wanted, in the order in which they were heard. */
+  readonly #wanted: Sign[] = [];
+  #reads = 0;
   #heard = '';
   #timer: { cancel(): void } | null = null;
   #close: (() => void) | null = null;
@@ -64,6 +69,7 @@ export class Finder {
     this.#close ??= this.#source.open(SIGNS, (s) => this.#sign(s));
   }
   stop(): void {
+    this.#wanted.length = 0;
     this.#close?.();
     this.#close = null;
     this.#timer?.cancel();
@@ -87,12 +93,27 @@ export class Finder {
     const key = `${s.type}|${s.name}`;
     if (s.gone === true) this.#signs.delete(key);
     else if (this.#signs.size < MOST || this.#signs.has(key)) this.#signs.set(key, s);
-    if (s.type === 'root_device' && s.gone !== true && !this.#about.has(s.name)) void this.#read(s);
+    else return;
+    if (s.type === 'root_device' && s.gone !== true && !this.#about.has(s.name) && this.#about.size < MOST) {
+      this.#about.set(s.name, null);
+      this.#wanted.push(s);
+      this.#readNext();
+    }
     this.again();
+  }
+  #readNext(): void {
+    while (this.#reads < READS) {
+      const s = this.#wanted.shift();
+      if (s === undefined) return;
+      this.#reads += 1;
+      void this.#read(s).finally(() => {
+        this.#reads -= 1;
+        this.#readNext();
+      });
+    }
   }
 
   async #read(s: Sign): Promise<void> {
-    this.#about.set(s.name, null);
     try {
       this.#about.set(s.name, descriptionOf(await fetched(this.#o.dialer, this.#o.clock, s)));
       this.again();

@@ -25,11 +25,11 @@ extension HousePart {
   /// The last answer is as good as a new one: a sensor with a battery sleeps between two of them.
   var answers: Bool { reach == .ok || reach == .sleeping }
 
-  /// An ability that is shown and that a control moves.
-  func moves(_ ability: HouseAbility) -> Bool { abilities.contains(ability) && !onlyTells(ability) }
-
-  // The field `tellsOnly` of the limits comes with the next join of L92a.
-  func onlyTells(_ ability: HouseAbility) -> Bool { false }
+  /// An ability that a control moves. Some are only shown, such as the door of a garage while nothing sees who stands in
+  /// the way.
+  func moves(_ ability: HouseAbility) -> Bool {
+    abilities.contains(ability) && limits.tellsOnly?.contains(ability) != true
+  }
 
   /// What a tap asks for: always a value, never "the other one". Nil where a tap opens the thing instead: it is
   /// guarded, it only tells, or nobody knows how it is now.

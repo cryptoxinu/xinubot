@@ -21,6 +21,8 @@ final class AddingModel {
   private(set) var isListening = false
   /// Said under the list when something did not work there.
   private(set) var problem: String?
+  /// What else a change of the new thing did, in the server's words.
+  private(set) var alsoChanged: String?
   private let host: any HouseHost
   private let rooms: RoomsModel
   private let clock: any Clock<Duration>
@@ -131,10 +133,10 @@ final class AddingModel {
   }
 
   private func change(_ id: PartId, _ change: JSONObject) {
-    problem = nil
+    (problem, alsoChanged) = (nil, nil)
     Task {
       do {
-        try await host.change(id, change)
+        alsoChanged = try await host.change(id, change)
         rooms.take(try await host.readHouse())
       } catch { problem = Self.words(error) }
     }

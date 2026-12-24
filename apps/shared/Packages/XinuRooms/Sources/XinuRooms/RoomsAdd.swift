@@ -287,6 +287,10 @@ private struct AddedThings: View {
         }
         .padding(Space.l).ground(.card)
       }
+      if let words = model.alsoChanged {
+        Text(verbatim: words).font(Letters.second).foregroundStyle(Tint.text2)
+          .accessibilityIdentifier("add.also")
+      }
       if let problem = model.problem {
         Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.danger)
       }

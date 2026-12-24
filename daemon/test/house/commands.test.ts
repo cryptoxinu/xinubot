@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { classOf } from '../../src/house/classes.ts';
-import { type Command, houseCommands } from '../../src/house/commands.ts';
+import { type Act, type Command, type RunScene, houseCommands } from '../../src/house/commands.ts';
 import type { Ability, Value } from '../../src/house/model.ts';
 import { type PlannedHouse, viewOf } from './support/view.ts';
 
@@ -13,61 +13,51 @@ const view = viewOf(read<PlannedHouse>('house.json'));
 const nameOf = (id: string): string =>
   [...view.parts, ...view.groups].find((x) => x.id === id)?.name ?? `nothing with the id ${id}`;
 
+/** What one act is by the names of the things. The value stands under the name of its ability. */
+type Done = { parts?: string[]; scene?: string; left?: string[] } & { [A in Ability]?: Value };
 /**
- * One sentence of a list: what it does by the names of the things, or `no` for one that code must leave to a model. The
- * value stands under the name of its ability. `left` may be missing: then what was left out is not compared.
+ * One sentence of the list and what it does, or `no` for one that code must leave to a model. `left` may be missing:
+ * then what was left out is not compared.
  */
-type Sentence = {
-  say: string;
-  no?: true;
-  parts?: string[];
-  ask?: string[];
-  scene?: string;
-  left?: string[];
-} & {
-  [A in Ability]?: Value;
-};
-const FIELDS = ['say', 'no', 'parts', 'ask', 'scene', 'left'];
+type Sentence = Done & { say: string; no?: true; ask?: string[]; save?: string; steps?: Done[] };
 
-const act = (c: Command & { ability: Ability; value: Value }): object => ({ [c.ability]: c.value });
+const act = (c: { ability: Ability; value: Value }): object => ({ [c.ability]: c.value });
+const names = (ids: readonly string[]): string[] => ids.map(nameOf).sort();
+function doneBy(step: Act | RunScene, wanted: Done | undefined): object {
+  if (step.do === 'scene') return { scene: nameOf(step.group) };
+  const left = wanted?.left === undefined ? {} : { left: names(step.left.map((l) => l.part)) };
+  return { parts: names(step.parts), ...act(step), ...left };
+}
 function said(c: Command | null, wanted: Sentence): object {
   if (c === null) return { no: true };
-  if (c.do === 'scene') return { scene: nameOf(c.group) };
-  const names = c.parts.map(nameOf).sort();
-  if (c.do === 'ask') return { ask: names, ...act(c) };
-  const left = wanted.left === undefined ? {} : { left: c.left.map((l) => nameOf(l.part)).sort() };
-  return { parts: names, ...act(c), ...left };
+  if (c.do === 'save') return { save: c.name };
+  if (c.do === 'ask') return { ask: names(c.parts), ...act(c) };
+  if (c.do === 'several') return { steps: c.steps.map((s, i) => doneBy(s, wanted.steps?.[i])) };
+  return doneBy(c, wanted);
 }
-const sorted = (s: Sentence): object =>
+const LISTS = ['parts', 'ask', 'left'];
+/** The same without the order in which names and fields were written. */
+const plain = (v: object): object =>
   Object.fromEntries(
-    Object.entries(s)
+    Object.entries(v)
       .filter(([k]) => k !== 'say')
-      .map(([k, v]) => [k, FIELDS.includes(k) && Array.isArray(v) ? [...(v as string[])].sort() : v]),
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([k, x]) => {
+        if (LISTS.includes(k)) return [k, [...(x as string[])].sort()];
+        return [k, k === 'steps' ? (x as object[]).map(plain) : x];
+      }),
   );
 
-/** Each list with the least that code alone must read. The auditor's is not here before the audit. */
-const LISTS = [
-  { file: 'en.json', least: 14 },
-  { file: 'auditor.en.json', least: 140 },
-].filter((l) => existsSync(join(FOLDER, l.file)));
-
-for (const { file, least } of LISTS)
-  test(`house.commands: every sentence of ${file} means what it says, or is left to a model`, () => {
-    const sentences = read<Sentence[]>(file);
-    let understood = 0;
-    const wrong: object[] = [];
-    for (const s of sentences) {
-      const c = houseCommands.read(s.say, view, 'en');
-      const got = said(c, s);
-      const want = sorted(s);
-      if (c === null && s.no !== true) continue; // It costs a request to a model and does nothing wrong.
-      if (JSON.stringify(Object.entries(got).sort()) !== JSON.stringify(Object.entries(want).sort()))
-        wrong.push({ say: s.say, got, want });
-      else if (s.no !== true) understood += 1;
-    }
-    assert.deepEqual(wrong, []);
-    assert.ok(understood >= least, `${understood} of ${sentences.length} were read, ${least} are asked for`);
+test('house.commands: every sentence of the list means what it says, and code reads it by itself', () => {
+  const sentences = read<Sentence[]>('en.json');
+  const wrong = sentences.flatMap((s) => {
+    const got = plain(said(houseCommands.read(s.say, view, 'en'), s));
+    const want = plain(s);
+    return JSON.stringify(got) === JSON.stringify(want) ? [] : [{ say: s.say, got, want }];
   });
+  assert.deepEqual(wrong, []);
+  assert.ok(sentences.length >= 200 && sentences.filter((s) => s.no === true).length >= 30);
+});
 
 test('house.commands: nothing guarded is ever in what the grammar acts on', () => {
   for (const say of [

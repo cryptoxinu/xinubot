@@ -179,7 +179,7 @@ public struct AppSubject: Codable, Sendable, Equatable {
   }
 }
 
-public enum Subject: Codable, Sendable, Equatable {
+public indirect enum Subject: Codable, Sendable, Equatable {
   case contact(ContactSubject)
   case conversation(ConversationSubject)
   case site(SiteSubject)
@@ -389,7 +389,7 @@ public struct TextTarget: Codable, Sendable, Equatable {
   }
 }
 
-public enum SendTarget: Codable, Sendable, Equatable {
+public indirect enum SendTarget: Codable, Sendable, Equatable {
   case mail(MailTarget)
   case slack(SlackTarget)
   case text(TextTarget)
@@ -971,6 +971,45 @@ public struct OwnerPurge: Codable, Sendable, Equatable {
   }
 }
 
+public struct OwnerHouseRemove: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String) {
+    self.v = 1
+    self.kind = "house_remove"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "house_remove", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+  }
+}
+
 public struct OwnerResume: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1010,6 +1049,7 @@ public struct OwnerResume: Codable, Sendable, Equatable {
   }
 }
 
+/// copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does.
 public struct OwnerFolder: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1021,8 +1061,10 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
   public var path: String
   public var access: Access
   public var space: String
+  public var copiedBy: String?
+  public var editsCopied: Bool?
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, folderId: String, path: String, access: Access, space: String) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, folderId: String, path: String, access: Access, space: String, copiedBy: String? = nil, editsCopied: Bool? = nil) {
     self.v = 1
     self.kind = "folder"
     self.expiresAt = expiresAt
@@ -1033,14 +1075,16 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
     self.path = path
     self.access = access
     self.space = space
+    self.copiedBy = copiedBy
+    self.editsCopied = editsCopied
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, folderId, path, access, space
+    case v, kind, expiresAt, epoch, deviceId, nonce, folderId, path, access, space, copiedBy, editsCopied
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access", "space"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access", "space", "copiedBy", "editsCopied"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1061,6 +1105,9 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
     self.access = try values.decode(Access.self, forKey: .access)
     self.space = try values.decode(String.self, forKey: .space)
     try decoder.require(self.space.utf16.count <= 64, "space")
+    self.copiedBy = try values.decodeIfPresent(String.self, forKey: .copiedBy)
+    try decoder.require(self.copiedBy == nil || (self.copiedBy!.utf16.count <= 64), "copiedBy")
+    self.editsCopied = try values.decodeIfPresent(Bool.self, forKey: .editsCopied)
   }
 
   public enum Access: String, Codable, Sendable, CaseIterable {
@@ -1245,7 +1292,7 @@ public struct OwnerDevice: Codable, Sendable, Equatable {
   }
 }
 
-public enum OwnerBody: Codable, Sendable, Equatable {
+public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case policy(OwnerPolicy)
   case limit(OwnerLimit)
   case proposal(OwnerProposal)
@@ -1256,6 +1303,7 @@ public enum OwnerBody: Codable, Sendable, Equatable {
   case resolve(OwnerResolve)
   case release(OwnerRelease)
   case device(OwnerDevice)
+  case houseRemove(OwnerHouseRemove)
 
   public init(from decoder: any Decoder) throws {
     let tag = try decoder.tag("kind")
@@ -1270,6 +1318,7 @@ public enum OwnerBody: Codable, Sendable, Equatable {
     case "resolve": self = .resolve(try OwnerResolve(from: decoder))
     case "release": self = .release(try OwnerRelease(from: decoder))
     case "device": self = .device(try OwnerDevice(from: decoder))
+    case "house_remove": self = .houseRemove(try OwnerHouseRemove(from: decoder))
     default: throw decoder.fault("a kind that is not known")
     }
   }
@@ -1286,6 +1335,7 @@ public enum OwnerBody: Codable, Sendable, Equatable {
     case .resolve(let value): try value.encode(to: encoder)
     case .release(let value): try value.encode(to: encoder)
     case .device(let value): try value.encode(to: encoder)
+    case .houseRemove(let value): try value.encode(to: encoder)
     }
   }
 }

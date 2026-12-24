@@ -61,8 +61,13 @@ extension Workspace {
     try await ask("DELETE /house/devices/\(id)")
   }
 
-  public func change(_ part: PartId, _ change: JSONObject) async throws {
-    let _: JSONValue = try await ask("PATCH /house/parts/\(part)", change)
+  /// Answers with what else it changed, in the server's words: a name that another thing no longer has.
+  public func change(_ part: PartId, _ change: JSONObject) async throws -> String? {
+    let answer: JSONValue = try await ask("PATCH /house/parts/\(part)", change)
+    guard case .object(let fields) = answer, case .string(let words)? = fields["words"] else {
+      return nil
+    }
+    return words
   }
 
   /// It is not shown again.

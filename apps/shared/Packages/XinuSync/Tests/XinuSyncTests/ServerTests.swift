@@ -180,22 +180,28 @@
       let lamp = try #require(try await workspace.readHouse().parts.first)
       #expect(lamp.name == "Desk lamp")
 
+      // The other phone asks for nothing: it hears the lamp's own word over its stream.
+      let heard = Mutex<[HouseState]>([])
+      let news = other.house.news
+      let listening = Task {
+        for await case .now(let now, _) in news {
+          heard.withLock { $0 += now.parts.flatMap(\.state).filter { $0.ability == .power } }
+        }
+      }
+      defer { listening.cancel() }
       let answer = try await workspace.act(
         lamp.id, HouseSetting(ability: .power, value: .string("on")))
       #expect(answer.outcomes.map(\.result) == [.confirmed])
-      for workspace in [workspace, other] {
-        try await soon("both devices hear it from the lamp") {
-          let power = try await workspace.readHouse().parts.first?.state.first {
-            $0.ability == .power
-          }
-          return power?.value == .string("on") && power?.source == .told
-        }
+      try await soon("the other phone hears the lamp") {
+        heard.withLock { $0.last?.value == .string("on") && $0.last?.source == .told }
       }
 
       // Coming back after a cut, it knows how the house is without asking any device.
       cuts.closeAll()
       try await soon("it is back") { workspace.link.isLive }
+      let back = ContinuousClock.now
       #expect(try await workspace.readHouse().parts.first?.name == "Desk lamp")
+      #expect(ContinuousClock.now - back < .seconds(2))
       await workspace.close()
       await other.close()
     }

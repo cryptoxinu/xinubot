@@ -3,12 +3,9 @@ import type {
   HouseActAnswer,
   HouseActOutcome,
   HouseCandidatePatch,
-  HouseChanged,
-  HouseGroupPatch,
+  HouseNow,
   HousePairAnswer,
   HousePart,
-  HousePartPatch,
-  HouseRoomPatch,
   HouseView,
   PartId,
 } from '@xinu/proto';
@@ -21,13 +18,14 @@ import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { type Cause, Acts, type Started, type Target } from './acts.ts';
-import { type Adopted, adopt, forget, roomNamed, setReach } from './adopting.ts';
+import { type Adopted, adopt, forget, setReach } from './adopting.ts';
 import { houseCard } from './cards.ts';
+import { mendCards } from './doing.ts';
+import { Edits } from './edits.ts';
 import { HeardThings } from './heard.ts';
 import { Keeper } from './keeper.ts';
 import { HouseFaultError } from './links.ts';
-import { type Ability, type Value, isAct, isOn, shownText } from './model.ts';
-import { MAX_ALIAS, asWords } from './names.ts';
+import { type Ability, type Value, isAct, isOn } from './model.ts';
 import type { HostSide } from './ports.ts';
 import {
   hasDevices,
@@ -40,7 +38,7 @@ import {
   readRooms,
   shownPart,
 } from './rows.ts';
-import { changed, changedPart, isUsable } from './values.ts';
+import { changed, isUsable } from './values.ts';
 import * as words from './words.ts';
 
 export const SEARCH_MS = 30_000;
@@ -63,16 +61,21 @@ export interface HouseOptions {
   newId: NewId;
   /** Called in the transaction in which a room came, went or changed: `home/house/rooms.json` follows. */
   onRooms?: (t: Tx) => void;
+  /** Who looks at the house now. `make` is called only when somebody does. */
+  live?: (key: string, make: () => HouseNow | null) => void;
 }
 
 /** The house as the rest of `xinud` knows it. */
 export class House {
   readonly acts: Acts;
+  readonly edits: Edits;
   readonly keeper: Keeper;
   readonly #o: HouseOptions;
   readonly #heard: HeardThings;
   /** Parts that are being read, so that two open screens ask a device once. */
   readonly #reading = new Set<string>();
+  /** What is another than it was, and not told yet to who looks at it. Null: more than the values of parts. */
+  readonly #moved = new Set<string | null>();
 
   constructor(o: HouseOptions) {
     this.#o = o;
@@ -81,20 +84,25 @@ export class House {
     this.acts = new Acts({
       ...{ clock, log, store },
       send: async (m) => this.keeper.client.ask('act', m, m.deadlineMs + 200),
+      moved: (part) => this.#say(part),
     });
+    this.edits = new Edits(o);
     this.keeper = new Keeper({
       ...{ host: o.host, clock, log },
       marks: () => store().readTx((r) => readHouse(r)?.marks ?? []),
       hasDevices: () => store().readTx(hasDevices),
-      onUp: (all) => store().tx((t) => this.#described(t, all)),
+      onUp: (all) => {
+        store().tx((t) => this.#described(t, all));
+        if (all.damaged !== undefined) this.#wasDamaged(all.damaged);
+      },
       onEvent: (e) => store().tx((t) => this.#event(t, e)),
       onDown: (why) => store().tx((t) => this.#down(t, why)),
-      onOther: () => store().tx((t) => changed(t, {})),
+      onOther: () => this.#say(null),
     });
   }
 
   async begin(): Promise<void> {
-    this.#o.store().tx((t) => this.acts.recover(t));
+    this.#o.store().tx((t) => mendCards(t, this.acts.recover(t)));
     await this.keeper.begin();
   }
   end = (): Promise<void> => {
@@ -111,21 +119,59 @@ export class House {
     // What the program does not hold cannot be reached: its part of the keys is gone.
     const now = this.#o.clock.now();
     for (const p of readParts(t)) if (!known.has(p.device)) setReach(t, p.device, 'no_answer', now);
-    for (const s of all.states) this.acts.told(t, s);
-    changed(t, {});
+    for (const s of all.states) this.acts.told(t, s, undefined, true);
+    this.#say(null);
+  }
+
+  /** A file of the program was cut off, by a loss of power say. It goes on, and the owner is told what that means. */
+  #wasDamaged(how: NonNullable<Described['damaged']>): void {
+    this.#o.log().info('house.file_damaged', { how });
+    this.#o.store().tx((t) => {
+      if (hasDevices(t)) this.#notice(t, words.DAMAGED[how], []);
+    });
+  }
+  #notice(t: Tx, line: string, parts: string[]): void {
+    const threadId = noticeThread(t, ['personal']);
+    if (threadId === null) return;
+    t.putCard({ kind: 'house', threadId, createdBy: 'engine', ...houseCard(t, { line, parts }) });
+  }
+
+  /**
+   * Tells who looks at the house now what is another in it. It goes out when the change has committed, is made only
+   * when somebody looks, and is stored nowhere: who was away reads the house when he is back.
+   */
+  #say(...what: (string | null)[]): void {
+    const { live, store } = this.#o;
+    if (live === undefined) return;
+    if (this.#moved.size === 0)
+      queueMicrotask(() => {
+        const moved = [...this.#moved];
+        this.#moved.clear();
+        for (const part of moved) live(part ?? '', () => store().readTx((r) => this.#nowOf(r, part)));
+      });
+    for (const w of what) this.#moved.add(w);
+  }
+  #nowOf(r: Reader, part: string | null): HouseNow | null {
+    const parts = readParts(r).map(shownPart);
+    const on = parts.filter((p) => isOn(p.state)).length;
+    const line = this.#line(parts, on, this.#heard.list(r).length);
+    if (part === null) return { parts: [], line, on, again: true };
+    const p = parts.find((x) => x.id === part);
+    if (p === undefined) return null;
+    return { parts: [{ id: p.id, reach: p.reach, since: p.since, state: p.state }], line, on };
   }
 
   #event(t: Tx, e: HouseEvent): void {
     if (e.event === 'state') this.acts.told(t, e.state, e.by);
     else if (e.event === 'reach') {
       const { device, state, since } = e.reach;
-      if (setReach(t, device, state, since)) changedPart(t, ...partsOf(t, device));
+      if (setReach(t, device, state, since)) this.#say(...partsOf(t, device));
     } else if (e.event === 'paired') this.#adopted(t, e.paired);
     else if (e.event === 'candidate') {
-      if (this.#heard.took(t, e.candidate, e.gone === true)) changed(t, { candidates: [e.candidate.key] });
+      if (this.#heard.took(t, e.candidate, e.gone === true)) this.#say(null);
     } else if (JSON.stringify(this.#heard.counted) !== JSON.stringify(e.heard)) {
       this.#heard.counted = e.heard;
-      changed(t, {});
+      this.#say(null);
     }
   }
 
@@ -144,7 +190,7 @@ export class House {
     this.#heard.clear();
     const now = this.#o.clock.now();
     for (const id of new Set(readParts(t).map((p) => p.device))) setReach(t, id, 'away', now);
-    changed(t, {});
+    this.#say(null);
   }
 
   // Where it is.
@@ -228,17 +274,23 @@ export class House {
     const { reach } = this.keeper;
     return this.acts.start(t, targets, { cause, reach, ...(tTap === undefined ? {} : { tTap }) });
   }
-  /** Waits until each is confirmed or given up. */
-  async ended(s: Started): Promise<HouseActOutcome[]> {
-    const ended = await Promise.all(s.rows.map((r) => this.acts.ended(r.id)));
-    return [...s.outcomes, ...ended.flatMap((o) => o ?? [])];
+  /** Waits until each is confirmed or given up, or for `ms`: what is under way then is `sent`. */
+  async ended(s: Started, ms?: number): Promise<HouseActOutcome[]> {
+    const ended = await Promise.all(
+      s.rows.map(async ({ id, part }): Promise<HouseActOutcome[]> => {
+        const end = await this.acts.ended(id, ms);
+        if (end !== null) return [end];
+        return this.acts.isUnderWay(id) ? [{ part, result: 'sent', at: this.#o.clock.now() }] : [];
+      }),
+    );
+    return [...s.outcomes, ...ended.flat()];
   }
   answerOf(outcomes: HouseActOutcome[]): HouseActAnswer {
     const [first] = outcomes;
-    if (first === undefined || outcomes.some((o) => o.result === 'confirmed')) return { outcomes };
+    if (first === undefined || outcomes.some((o) => isDone(o.result))) return { outcomes };
     const away: ErrorCode = this.keeper.place === 'here' ? 'house_away' : 'house_not_home';
     const codes = { refused: 'house_refused', no_answer: 'house_no_answer', away } as const;
-    const code = first.result === 'confirmed' ? away : codes[first.result];
+    const code = isDone(first.result) ? away : codes[first.result];
     return { outcomes, code, ...(first.words === undefined ? {} : { words: first.words }) };
   }
 
@@ -301,11 +353,11 @@ export class House {
     const what =
       link.kind === 'fabric' ? words.added(names, room ?? null) : words.handedOver(link.name, added.length);
     const line = paired.unknownMaker ? `${what} ${words.UNKNOWN_MAKER}` : what;
-    const threadId = noticeThread(t, ['personal']);
-    if (threadId !== null) {
-      const { body, labels } = houseCard(t, { line, parts: added.map((p) => p.id) });
-      t.putCard({ kind: 'house', threadId, createdBy: 'engine', labels, body });
-    }
+    this.#notice(
+      t,
+      line,
+      added.map((p) => p.id),
+    );
     return { state: 'added', words: line };
   }
 
@@ -356,110 +408,11 @@ export class House {
     return { unanswered };
   }
 
-  // What the owner says of it.
-
-  patchPart(t: Tx, id: string, p: Omit<HousePartPatch, 'clientOpId'>): HousePart {
-    const row = readPart(t, id);
-    if (row === null) throw new XinuError('not_found', 'no such part in the house');
-    if (p.heats === false && row.limits.heats === true)
-      throw new XinuError('house_refused', 'the way back needs a signature');
-    const set = (column: string, value: string | number | null): void => {
-      t.prepare(`UPDATE house_parts SET ${column} = ? WHERE id = ?`).run([value, id]);
-    };
-    if (p.name !== undefined) {
-      set('name', nameOf(p.name));
-      set('name_by', 'owner');
-    }
-    if (p.runs !== undefined) set('runs', p.runs === '' ? null : p.runs);
-    if (p.leaveAlone !== undefined) set('leave_alone', p.leaveAlone ? 1 : 0);
-    if (p.order !== undefined) set('ord', p.order);
-    if (p.heats === true) {
-      set('limits', JSON.stringify({ ...row.limits, heats: true }));
-      set('class_floor', 'guarded');
-    }
-    if (p.room !== undefined || p.newRoom !== undefined) this.#move(t, row.device, p);
-    changedPart(t, id);
-    return shownPart(readPart(t, id) ?? row);
-  }
-  #move(t: Tx, device: string, { room, newRoom }: Pick<HousePartPatch, 'room' | 'newRoom'>): void {
-    const o = { now: this.#o.clock.now(), newId: this.#o.newId };
-    const id = newRoom === undefined ? (room ?? null) : roomNamed(t, nameOf(newRoom), o).id;
-    if (id !== null && !readRooms(t).some((r) => r.id === id))
-      throw new XinuError('invalid_argument', 'no such room in the house');
-    t.prepare('UPDATE house_devices SET room_id = ? WHERE id = ?').run([id, device]);
-    changed(t, { parts: partsOf(t, device), ...(id === null ? {} : { rooms: [id] }) });
-    if (newRoom !== undefined) this.#o.onRooms?.(t);
-  }
-
-  patchRoom(t: Tx, id: string, p: Omit<HouseRoomPatch, 'clientOpId'>): void {
-    const rooms = readRooms(t);
-    if (!rooms.some((r) => r.id === id)) throw new XinuError('not_found', 'no such room in the house');
-    if (p.name !== undefined) {
-      const name = nameOf(p.name);
-      if (rooms.some((r) => r.id !== id && asWords(r.name) === asWords(name)))
-        throw new XinuError('conflict', 'another room has this name');
-      t.prepare('UPDATE house_rooms SET name = ? WHERE id = ?').run([name, id]);
-    }
-    if (p.order !== undefined) t.prepare('UPDATE house_rooms SET ord = ? WHERE id = ?').run([p.order, id]);
-    this.#o.onRooms?.(t);
-    changed(t, { rooms: [id] });
-  }
-
-  group(t: Tx, name: string, members: readonly string[]): string {
-    this.#hasAll(t, members);
-    const said = nameOf(name);
-    const there = readGroups(t).find((g) => asWords(g.name) === asWords(said));
-    const id = there?.id ?? this.#o.newId('grp');
-    t.prepare(
-      `INSERT INTO house_groups (id, name, kind, members, created_at) VALUES (?1, ?2, 'group', ?3, ?4)
-       ON CONFLICT (id) DO UPDATE SET members = excluded.members, kind = 'group'`,
-    ).run([id, said, JSON.stringify(members.map((part) => ({ part }))), this.#o.clock.now()]);
-    changed(t, { groups: [id] });
-    return id;
-  }
-  patchGroup(t: Tx, id: string, p: Omit<HouseGroupPatch, 'clientOpId'>): void {
-    const g = readGroups(t).find((x) => x.id === id);
-    if (g === undefined) throw new XinuError('not_found', 'no such group in the house');
-    if (p.members !== undefined) {
-      this.#hasAll(
-        t,
-        p.members.map((m) => m.part),
-      );
-      for (const { part, set = [] } of p.members) {
-        const row = readPart(t, part);
-        if (
-          !set.every(
-            (s) => row?.abilities.includes(s.ability) === true && isAct(s.ability, s.value, row.limits),
-          )
-        )
-          throw new XinuError('invalid_argument', 'a part takes no such value');
-      }
-      t.prepare('UPDATE house_groups SET members = ? WHERE id = ?').run([JSON.stringify(p.members), id]);
-    }
-    if (p.name !== undefined)
-      t.prepare('UPDATE house_groups SET name = ? WHERE id = ?').run([nameOf(p.name), id]);
-    changed(t, { groups: [id] });
-  }
-  #hasAll(t: Tx, parts: readonly string[]): void {
-    const all = new Set<string>(readParts(t).map((p) => p.id));
-    if (parts.length === 0 || !parts.every((p) => all.has(p)))
-      throw new XinuError('invalid_argument', 'no such part in the house');
-  }
-
-  /** What he called a part, so that the same words never ask again (R-470). */
-  alias(t: Tx, said: string, part: string): void {
-    const alias = asWords(said);
-    if (alias === '' || alias.length > MAX_ALIAS) return;
-    t.prepare(
-      `INSERT INTO house_names (alias, part_id, group_id, uses, created_at) VALUES (?1, ?2, NULL, 1, ?3)
-       ON CONFLICT (alias) DO UPDATE SET part_id = excluded.part_id, group_id = NULL, uses = uses + 1`,
-    ).run([alias, part, this.#o.clock.now()]);
-    changedPart(t, part);
-  }
+  // What the owner says of what is only heard. The rest is in `edits`.
 
   patchCandidate(t: Tx, key: string, { notMine }: Omit<HouseCandidatePatch, 'clientOpId'>): void {
     this.#heard.notMine(t, key, notMine);
-    changed(t, { candidates: [key] } satisfies HouseChanged);
+    changed(t, { candidates: [key] });
   }
 }
 
@@ -468,9 +421,6 @@ const partsOf = (r: Reader, device: string): PartId[] =>
     .prepare('SELECT id FROM house_parts WHERE device_id = ? ORDER BY id')
     .all([device])
     .map((row) => String(row['id']));
-
-function nameOf(given: string): string {
-  const name = shownText(given);
-  if (name === '') throw new XinuError('invalid_argument', 'a name has at least one letter');
-  return name;
-}
+/** It is so, or under way, or a newer wish has taken its place: no fault of the house. */
+const isDone = (r: HouseActOutcome['result']): r is 'confirmed' | 'sent' | 'replaced' =>
+  r === 'confirmed' || r === 'sent' || r === 'replaced';

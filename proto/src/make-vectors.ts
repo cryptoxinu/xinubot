@@ -289,6 +289,7 @@ good(
 );
 good('owner, purge', 'OwnerBody', owner('purge', { refs: [id('msg'), id('fct')] }));
 good('owner, resume', 'OwnerBody', owner('resume'));
+good('owner, remove the house', 'OwnerBody', owner('house_remove'));
 good(
   'owner, folder',
   'OwnerBody',

@@ -3,7 +3,7 @@ import type { Paired, PairedDevice, PairedPart } from '@xinu/proto/house';
 import type { NewId } from '../ids.ts';
 import type { Tx } from '../store/index.ts';
 import { shownText } from './model.ts';
-import { asWords } from './names.ts';
+import { asWords } from './grammar.ts';
 import { type PartRow, readGroups, readParts, readRooms } from './rows.ts';
 
 export interface Adopted {
@@ -12,8 +12,6 @@ export interface Adopted {
   /** The parts that are gone, behind a bridge or of one device. */
   gone: string[];
 }
-
-const NO_LIMITS: HouseLimits = {};
 
 /** Makes the rows what the program says is ours. What the owner has set himself stays: a name, a room, an order. */
 export function adopt(t: Tx, { link, devices }: Paired, o: { now: number; newId: NewId }): Adopted {
@@ -69,7 +67,9 @@ function putDevice(t: Tx, d: PairedDevice, link: Paired['link'], o: { now: numbe
 
 function putPart(t: Tx, device: string, p: PairedPart, now: number): void {
   const row = t.prepare('SELECT name, name_by, limits FROM house_parts WHERE id = ?').get([p.id]);
-  const own = row === undefined ? NO_LIMITS : (JSON.parse(String(row['limits'])) as HouseLimits);
+  const own: HouseLimits = row === undefined ? {} : (JSON.parse(String(row['limits'])) as HouseLimits);
+  // What its driver cannot do yet is the driver's word alone, and may be over.
+  delete own.tellsOnly;
   const limits = { ...own, ...p.limits };
   const name = row?.['name_by'] === 'owner' ? String(row['name']) : shownText(p.name) || 'Device';
   t.prepare(

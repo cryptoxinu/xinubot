@@ -1,0 +1,181 @@
+{
+  "example": 3,
+  "name": "A tracker",
+  "wish": "Track my headaches. Today a six, and I slept badly.",
+  "bot": "coach",
+  "now": "2027-03-11T09:38",
+  "view": {
+    "v": 1,
+    "id": "vw_01JZ0000000000000000000003",
+    "rev": 1,
+    "title": "Headaches",
+    "aside": "March",
+    "asOf": 1804757880000,
+    "lead": "number",
+    "blocks": [
+      {
+        "type": "stat",
+        "id": "number",
+        "value": {
+          "rule": "count",
+          "of": { "block": "entries" },
+          "where": { "field": "at", "atLeast": "2027-03-01" },
+          "result": 4
+        },
+        "unit": "headaches this month",
+        "note": {
+          "rule": "count",
+          "of": { "block": "entries" },
+          "where": { "field": "slept", "atMost": 5.99 },
+          "unit": "came after a night under 6 hours",
+          "result": 3
+        }
+      },
+      {
+        "type": "calendar",
+        "id": "month",
+        "kind": "month",
+        "from": "2027-03-01",
+        "to": "2027-03-31",
+        "day": "2027-03-11",
+        "rows": "entries",
+        "means": "A day with a headache",
+        "marks": ["2027-03-02", "2027-03-05", "2027-03-09", "2027-03-11"]
+      },
+      {
+        "type": "chart",
+        "id": "sleep",
+        "title": "Sleep, the night before",
+        "aside": "14 nights",
+        "kind": "bars",
+        "x": [
+          "2027-02-26",
+          "2027-02-27",
+          "2027-02-28",
+          "2027-03-01",
+          "2027-03-02",
+          "2027-03-03",
+          "2027-03-04",
+          "2027-03-05",
+          "2027-03-06",
+          "2027-03-07",
+          "2027-03-08",
+          "2027-03-09",
+          "2027-03-10",
+          "2027-03-11"
+        ],
+        "series": [
+          {
+            "name": "Hours slept",
+            "values": [7.2, 6.9, 7.5, 6.8, 5.4, 7.1, 7.4, 5.1, 6.8, 7.3, 7, 7, 7.2, 4.9]
+          }
+        ],
+        "unit": "h",
+        "goal": 6,
+        "pick": ["2027-03-02", "2027-03-05", "2027-03-09", "2027-03-11"],
+        "means": "The night before a headache"
+      },
+      {
+        "type": "section",
+        "id": "form",
+        "title": "Today’s entry",
+        "blocks": ["bad", "before", "save"],
+        "action": "another"
+      },
+      {
+        "type": "slider",
+        "id": "bad",
+        "label": "How bad",
+        "min": 0,
+        "max": 10,
+        "step": 1,
+        "value": 6,
+        "unit": "of 10"
+      },
+      {
+        "type": "choice",
+        "id": "before",
+        "kind": "chips",
+        "label": "What came before",
+        "many": true,
+        "options": [
+          { "id": "short_night", "title": "Short night" },
+          { "id": "screen_late", "title": "Screen late" },
+          { "id": "stress", "title": "Stress" },
+          { "id": "no_lunch", "title": "No lunch" },
+          { "id": "weather", "title": "Weather" },
+          { "id": "wine", "title": "Wine" }
+        ],
+        "value": ["short_night", "stress"]
+      },
+      { "type": "button", "id": "save", "action": "save" },
+      {
+        "type": "list",
+        "id": "entries",
+        "title": "Last ones",
+        "rows": [
+          {
+            "id": "d11",
+            "title": "Today",
+            "detail": "Short night, stress",
+            "end": "6 of 10",
+            "endNote": "4 h 54 slept",
+            "at": "2027-03-11",
+            "cells": { "bad": 6, "slept": 4.9 }
+          },
+          {
+            "id": "d9",
+            "title": "Tuesday 9 March",
+            "detail": "Weather",
+            "end": "3 of 10",
+            "endNote": "7 h 00 slept",
+            "at": "2027-03-09",
+            "cells": { "bad": 3, "slept": 7 }
+          },
+          {
+            "id": "d5",
+            "title": "Friday 5 March",
+            "detail": "Short night, no lunch",
+            "end": "7 of 10",
+            "endNote": "5 h 06 slept",
+            "at": "2027-03-05",
+            "cells": { "bad": 7, "slept": 5.1 }
+          },
+          {
+            "id": "d2",
+            "title": "Tuesday 2 March",
+            "detail": "Short night",
+            "end": "5 of 10",
+            "endNote": "5 h 24 slept",
+            "at": "2027-03-02",
+            "cells": { "bad": 5, "slept": 5.4 }
+          }
+        ]
+      }
+    ],
+    "actions": [
+      { "id": "open", "label": "Open", "role": "soft", "does": { "local": { "op": "open" } } },
+      {
+        "id": "save",
+        "label": "Save the change",
+        "role": "main",
+        "does": {
+          "record": {
+            "source": "headaches",
+            "op": "set",
+            "row": "d11",
+            "key": "at",
+            "fields": { "bad": "bad", "before": "before" }
+          }
+        }
+      },
+      {
+        "id": "another",
+        "label": "Add another",
+        "role": "quiet",
+        "does": { "local": { "op": "reset", "block": "form" } }
+      }
+    ],
+    "sources": [{ "id": "headaches", "name": "tracker", "query": { "tracker": "headaches" } }]
+  }
+}

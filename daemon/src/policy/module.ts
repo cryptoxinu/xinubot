@@ -146,7 +146,7 @@ function build(h: Host, dir: DataDir) {
   cardAnswers.add('grant_renewal', (_, __, answer) => answers.renewal(answer));
   acknowledged.add(FLOOD, (t) => release(t, (t, id) => approvals.requestIn(t, id)));
   mountPolicy({
-    ...{ clock, audit, auditLog, authority, changes, grants, renewal, states },
+    ...{ clock, log, audit, auditLog, authority, changes, grants, renewal, states },
     signals: () => h.port('signals'),
     confirmed() {
       dropHostKeys();

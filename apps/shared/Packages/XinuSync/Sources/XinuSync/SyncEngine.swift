@@ -455,8 +455,8 @@ public actor SyncEngine {
     case .messageDelta(let delta):
       if let thread = frame.threadId { await live.add(delta, thread: thread) }
     case .stateChanged(let entry): try await store.applyState([entry])
-    case .unknown("house.now", let value):
-      if let now: HouseNow = Lenient.decode(value) { await house.say(.now(now, at: frame.at)) }
+    // What the house is now goes to who looks at it, and to no table.
+    case .houseNow(let now): await house.say(.now(now, at: frame.at))
     case .unknown: break
     }
   }

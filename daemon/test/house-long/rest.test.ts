@@ -58,10 +58,12 @@ test('house-long.rest: with 40 devices at rest neither memory nor store nor log 
 
   // From here nobody asks and nothing changes: the phone looks at another page.
   const [xinud, house] = [d.child.pid ?? 0, programOf(d.child.pid ?? 0)];
+  // Another part of the daemon may end its work within these minutes, and says so once.
+  const said = (): string[] => d.lines().filter((l) => !l.includes('"event":"module.off"'));
   const measure = () => ({
     ...{ at: performance.now(), when: Date.now(), house: usageOf(house), xinud: usageOf(xinud) },
     store: ['', '-wal'].reduce((sum, end) => sum + sizeOf(join(data, `xinu.db${end}`)), 0),
-    lines: d.lines().length,
+    lines: said().length,
   });
   await pause(60_000);
   const all = [measure()];
@@ -83,7 +85,7 @@ test('house-long.rest: with 40 devices at rest neither memory nor store nor log 
   const share = ((last.house.cpu - first.house.cpu) / (last.at - first.at)) * 100;
   const grew = (last.house.rss - first.house.rss) / MINUTES;
   t.diagnostic(`in all: ${share.toFixed(2)} percent of a core, ${grew.toFixed(2)} MB a minute`);
-  assert.equal(last.lines, first.lines, d.lines().slice(first.lines).join('\n'));
+  assert.equal(last.lines, first.lines, said().slice(first.lines).join('\n'));
   assert.ok(last.store <= first.store, `the store grew by ${last.store - first.store} bytes`);
   assert.ok(share <= 0.5, `${share} percent of a core`);
   assert.ok(Math.max(...all.map((x) => x.house.rss)) <= 150, 'more than 150 MB');

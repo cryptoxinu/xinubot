@@ -331,6 +331,83 @@
         "composerRev": { "type": "integer", "minimum": 0 }
       }
     },
+    "ViewQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "rev": { "type": "integer", "minimum": 1 } }
+    },
+    "ViewAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["view", "cardId"],
+      "properties": {
+        "view": { "$ref": "views.json#/$defs/View" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "state": {
+          "description": "What stood in the controls when a tap last reached the host, by their ids.",
+          "x-json": true
+        },
+        "changed": { "$ref": "#/$defs/ViewLastChange" }
+      }
+    },
+    "ViewLastChange": {
+      "description": "The last change, when the bot made it: the foot of the card offers to undo it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "line"],
+      "properties": {
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "line": { "type": "string", "maxLength": 400 }
+      }
+    },
+    "ViewActRequest": {
+      "description": "A tap whose action is a step or a question. A change of the view itself never leaves the app.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "rev", "action"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "rev": { "type": "integer", "minimum": 1 },
+        "action": { "$ref": "views.json#/$defs/ViewActionId" },
+        "row": {
+          "description": "The row whose action was tapped, by its id.",
+          "$ref": "views.json#/$defs/RowId"
+        },
+        "values": {
+          "description": "The controls of the view by their ids, each with what stands in it.",
+          "x-json": true,
+          "x-maxSize": 65536
+        },
+        "digest": {
+          "description": "Of a step: the version that declared it.",
+          "$ref": "common.json#/$defs/Sha256"
+        }
+      }
+    },
+    "ViewActAnswer": {
+      "description": "Either a message and the run that reads it, or held: nothing was started and nothing waits.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "held": { "$ref": "#/$defs/ViewHeld" }
+      }
+    },
+    "ViewHeld": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["why"],
+      "properties": {
+        "why": {
+          "description": "at_work: the run of an earlier tap has not ended. too_many: 30 in the last hour.",
+          "type": "string",
+          "enum": ["at_work", "too_many"]
+        },
+        "until": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
     "MessageAccepted": {
       "type": "object",
       "additionalProperties": false,
@@ -1429,12 +1506,13 @@
       "x-exactlyOne": ["part", "group"]
     },
     "HouseActOutcome": {
+      "description": "confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first.",
       "type": "object",
       "additionalProperties": false,
       "required": ["part", "result", "at"],
       "properties": {
         "part": { "$ref": "common.json#/$defs/PartId" },
-        "result": { "type": "string", "enum": ["confirmed", "no_answer", "refused", "away"] },
+        "result": { "type": "string", "enum": ["confirmed", "sent", "no_answer", "refused", "away", "replaced"] },
         "at": { "$ref": "common.json#/$defs/Millis" },
         "words": { "type": "string", "maxLength": 300 }
       }
@@ -1544,6 +1622,36 @@
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "name": { "type": "string", "maxLength": 64 },
         "members": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseMember" }, "maxItems": 500 }
+      }
+    },
+    "HouseSceneRequest": {
+      "description": "Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "name"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "name": { "type": "string", "maxLength": 64 },
+        "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 500 }
+      }
+    },
+    "HouseSceneAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["group", "words"],
+      "properties": {
+        "group": { "$ref": "entities.json#/$defs/HouseGroup" },
+        "words": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "HouseGoneAnswer": {
+      "description": "unanswered: so many bridges and devices did not answer and may still list Xinu Bot.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unanswered"],
+      "properties": {
+        "unanswered": { "type": "integer", "minimum": 0 },
+        "words": { "type": "string", "maxLength": 300 }
       }
     },
     "HouseCandidatePatch": {
@@ -1696,6 +1804,18 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
+    },
+    "GET /views/{id}": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/ViewQuery" },
+      "response": { "$ref": "#/$defs/ViewAnswer" }
+    },
+    "POST /views/{id}/act": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ViewActRequest" },
+      "response": { "$ref": "#/$defs/ViewActAnswer" }
     },
     "POST /drafts/{id}/prepare": {
       "auth": "device",
@@ -2142,6 +2262,19 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "$ref": "#/$defs/HouseRemoveAnswer" }
+    },
+    "POST /house/scenes": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseSceneRequest" },
+      "response": { "$ref": "#/$defs/HouseSceneAnswer" }
+    },
+    "POST /house/remove": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["house_remove"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/HouseGoneAnswer" }
     },
     "PATCH /house/parts/{id}": {
       "auth": "device",

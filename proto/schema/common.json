@@ -80,6 +80,12 @@
       "maxLength": 30,
       "examples": ["ent_01JZ0000000000000000000000"]
     },
+    "ViewId": {
+      "type": "string",
+      "pattern": "^vw_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 29,
+      "examples": ["vw_01JZ0000000000000000000000"]
+    },
     "ProposalId": {
       "type": "string",
       "pattern": "^prp_[0-9A-HJKMNP-TV-Z]{26}$",

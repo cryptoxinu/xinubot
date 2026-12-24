@@ -5,6 +5,7 @@ import type {
   HouseActRequest,
   HouseCandidatePatch,
   HouseFindAnswer,
+  HouseGoneAnswer,
   HouseGroupPatch,
   HousePairAnswer,
   HousePairRequest,
@@ -14,23 +15,29 @@ import type {
   HouseReadRequest,
   HouseRemoveAnswer,
   HouseRoomPatch,
+  HouseSceneAnswer,
+  HouseSceneRequest,
   HouseView,
   JsonObject,
   Operation,
+  SignedOperation,
 } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { mountTransient } from '../gateway/mount.ts';
 import type { Logger } from '../log.ts';
 import type { CallContext, Clock } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
-import type { OpAnswer, Store } from '../store/index.ts';
+import type { OpAnswer, Store, Tx } from '../store/index.ts';
+import { CONFIRM_MS } from './acts.ts';
+import type { Edited } from './edits.ts';
 import type { House } from './house.ts';
 import { PAIRING, STILL_LISTED } from './words.ts';
 
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
-const DONE: Done = { ok: true };
 /** A device takes a few seconds to be added. For a slower one the app asks again how it stands. */
 const WAIT_MS = 20_000;
+/** After the time of an act is over its end is written. */
+const ENDS_MS = 200;
 const idOf = (q: RouteInput): string => q.params['id'] ?? '';
 
 type PairState = HousePairAnswer['state'];
@@ -42,7 +49,7 @@ const pairWords = (state: PairState): string =>
 /** What an act left in the database: what was known at once, and the rows of the log that say the rest. */
 interface ActStored {
   outcomes: HouseActOutcome[];
-  rows: number[];
+  rows: { id: number; part: string }[];
 }
 
 /** The house for the apps: Rooms draws `GET /house`, and every act names the value that is wanted. */
@@ -71,14 +78,20 @@ export function mountHouse(o: {
       const targets =
         part === undefined ? house().targetsOf(t, group ?? '', ability, value) : [{ part, ability, value }];
       const { outcomes, rows } = house().start(t, targets, `you:${c.deviceId}`, tTap);
-      return ok({ outcomes, rows: rows.map((r) => r.id) });
+      return ok({ outcomes, rows });
     },
-    // The answer comes when the device has confirmed, or when its time is over (rule 17).
+    // The answer comes when the device has confirmed, or when its time is over (rule 17). For a lock or a blind, which
+    // need longer than he looks at an answer, it says after the same time that it is under way.
     async after({ rows }) {
-      await Promise.all(rows.map((id) => house().acts.ended(id)));
+      await Promise.all(rows.map(({ id }) => house().acts.ended(id, CONFIRM_MS + ENDS_MS)));
     },
     present: (_, { outcomes, rows }) => {
-      const ended = rows.flatMap((id) => house().acts.outcomeOf(id) ?? []);
+      const { acts } = house();
+      const ended = rows.flatMap(({ id, part }): HouseActOutcome[] => {
+        const end = acts.outcomeOf(id);
+        if (end !== null) return [end];
+        return acts.isUnderWay(id) ? [{ part, result: 'sent', at: clock.now() }] : [];
+      });
       const all = [...outcomes, ...ended];
       // The part went, and what was written of the tap went with it: nobody can say that it was done.
       const answer: HouseActAnswer =
@@ -156,16 +169,35 @@ export function mountHouse(o: {
       | 'PATCH /house/rooms/{id}'
       | 'PATCH /house/groups/{id}'
       | 'PATCH /house/candidates/{id}',
-    fn: (t: Parameters<House['patchRoom']>[0], id: string, body: B, c: CallContext) => void,
+    fn: (t: Tx, id: string, body: B, c: CallContext) => Edited,
   ): void =>
-    mount<RouteInput<B>, Done>(route, {
+    mount<RouteInput<B>, Done & Edited>(route, {
       handle(t, q, c) {
-        fn(t, idOf(q), q.body, c);
-        return ok(DONE);
+        return ok({ ok: true, ...fn(t, idOf(q), q.body, c) });
       },
     });
-  patch<HousePartPatch>('PATCH /house/parts/{id}', (t, id, b) => house().patchPart(t, id, b));
-  patch<HouseRoomPatch>('PATCH /house/rooms/{id}', (t, id, b) => house().patchRoom(t, id, b));
-  patch<HouseGroupPatch>('PATCH /house/groups/{id}', (t, id, b) => house().patchGroup(t, id, b));
-  patch<HouseCandidatePatch>('PATCH /house/candidates/{id}', (t, id, b) => house().patchCandidate(t, id, b));
+  patch<HousePartPatch>('PATCH /house/parts/{id}', (t, id, b) => house().edits.patchPart(t, id, b));
+  patch<HouseRoomPatch>('PATCH /house/rooms/{id}', (t, id, b) => house().edits.patchRoom(t, id, b));
+  patch<HouseGroupPatch>('PATCH /house/groups/{id}', (t, id, b) => house().edits.patchGroup(t, id, b));
+  patch<HouseCandidatePatch>('PATCH /house/candidates/{id}', (t, id, b) => {
+    house().patchCandidate(t, id, b);
+    return {};
+  });
+
+  mount<RouteInput<HouseSceneRequest>, HouseSceneAnswer>('POST /house/scenes', {
+    handle(t, { body: { name, parts } }) {
+      const { group, words } = house().edits.saveScene(t, name, parts);
+      if (group === null) throw new XinuError('conflict', words);
+      return ok({ group, words });
+    },
+  });
+
+  // His signature is looked at before anything is asked of a device, and spent when it is over.
+  mount<RouteInput<SignedOperation>, HouseGoneAnswer>('POST /house/remove', {
+    prepare: () => house().removeAll(),
+    handle(_t, _q, _c, gone) {
+      const { unanswered } = gone as { unanswered: number };
+      return ok({ unanswered, ...(unanswered === 0 ? {} : { words: STILL_LISTED }) });
+    },
+  });
 }

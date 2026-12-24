@@ -63,6 +63,8 @@
         $0.part(
           "Garage door", .garage,
           [(.cover, .object(["position": .integer(0), "moving": .bool(false)]))])
+        // Nothing sees who stands in the way.
+        $0.change("Garage door") { $0.limits.tellsOnly = [.cover] }
       }
       return house
     }

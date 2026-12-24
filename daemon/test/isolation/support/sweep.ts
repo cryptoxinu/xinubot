@@ -147,6 +147,7 @@ const SIGNED: Record<Own, JsonObject> = {
   automation: { purpose: 'enable', items: [] },
   purge: { refs: ['fct_1'] },
   resume: {},
+  house_remove: {},
   release: { version: '1.0.0', commit: 'ab', digest: 'ab' },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   device: {

@@ -21,6 +21,8 @@
     /// Reads wait until this is off.
     @ObservationIgnored public var holdsReads = false
     @ObservationIgnored public var pairing = HousePairAnswer(state: .added, words: "Added.")
+    /// What a change says that it changed as well.
+    @ObservationIgnored public var also: String?
     @ObservationIgnored public var checked: Result<HousePart, HouseError> = .failure(.noWord)
     @ObservationIgnored private let feed = HouseFeed()
 
@@ -62,8 +64,9 @@
         outcomes: [HouseActOutcome(part: part, result: result, at: SampleHouse.evening + 500)])
     }
     public func check(_ part: PartId) async throws -> HousePart { try checked.get() }
-    public func change(_ part: PartId, _ change: JSONObject) async throws {
+    public func change(_ part: PartId, _ change: JSONObject) async throws -> String? {
       changes.append((part, change))
+      return also
     }
     public func findDevices() async throws -> Millis { view.asOf + 30_000 }
     public func pair(candidate: String?, code: String?) async throws -> HousePairAnswer {

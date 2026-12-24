@@ -13,7 +13,7 @@ public protocol HouseHost: AnyObject, Sendable {
   func keep(_ house: HouseView) async
   func act(_ part: PartId, _ setting: HouseSetting) async throws -> HouseActAnswer
   func check(_ part: PartId) async throws -> HousePart
-  func change(_ part: PartId, _ change: JSONObject) async throws
+  func change(_ part: PartId, _ change: JSONObject) async throws -> String?
   func findDevices() async throws -> Millis
   func pair(candidate: String?, code: String?) async throws -> HousePairAnswer
   func putAway(candidate key: String) async throws

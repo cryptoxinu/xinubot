@@ -32,7 +32,7 @@ import {
   StatusResponseError,
 } from '@matter/types';
 import type { HouseReach } from '@xinu/proto';
-import type { Candidate, PairProof, Paired, PairedDevice, Reach, State } from '@xinu/proto/house';
+import type { Candidate, Described, PairProof, Paired, PairedDevice, Reach, State } from '@xinu/proto/house';
 import { withDeadline } from '../../../clock.ts';
 import type { Logger } from '../../../log.ts';
 import type { Clock } from '../../../ports.ts';
@@ -134,6 +134,7 @@ interface Sinks {
 export class MatterDriver implements HouseDriver {
   readonly name = 'matter';
   readonly abilities = ABILITIES.filter((a) => a !== 'camera' && a !== 'media');
+  damaged: Described['damaged'];
   readonly #o: MatterOptions;
   readonly #nodes = new Map<string, NodeHere>();
   #sinks: Sinks | null = null;
@@ -153,6 +154,11 @@ export class MatterDriver implements HouseDriver {
 
   async start(): Promise<void> {
     this.#storage = await MatterStorage.open(this.#o);
+    const { things } = this.#o;
+    const found = [things.found, this.#storage.found];
+    this.damaged = (['gone', 'copy'] as const).find((f) => found.includes(f));
+    // Its ids are for devices that no key here reaches any more.
+    if (this.#storage.found === 'gone') things.clear();
     if ('fabrics' in this.#storage.space('controller').data) await this.#open();
   }
 
@@ -532,18 +538,20 @@ export class MatterDriver implements HouseDriver {
     id: string,
     ability: Ability,
     value: Value,
-    { signal }: { signal: AbortSignal },
+    { signal, quiet }: { signal: AbortSignal; quiet?: boolean },
   ): Promise<ActResult> {
     const { here, part } = this.#part(id);
     const ended = (result: ActResult['result']): ActResult => ({ result, at: this.#o.clock.now() });
     // `xinud` has refused it already. Nothing that needs a signature leaves this program without one.
     if (classOf(part.thing.kind, ability, value, {}) === 'guarded') return ended('refused');
-    const ask = askOf(part.thing, ability, value);
+    const ask = askOf(part.thing, ability, value, quiet);
     if (ask === null) return ended('refused');
     const endpoint = [...here.node.endpoints].find((e) => e.number === ask.endpoint);
     if (endpoint === undefined) return ended('refused');
     const asked = { value, isQuick: part.asked.has(ability) };
-    if (SETTLES.includes(ability)) part.asked.set(ability, asked);
+    // Of these a yes is the device's word that it is so. A valve, like a lock, says it itself when it has turned.
+    const isSettled = SETTLES.includes(ability) && part.thing.kind !== 'valve';
+    if (isSettled) part.asked.set(ability, asked);
     // What was held back for an act that came to nothing is told after all.
     const release = (): void => {
       if (part.asked.get(ability) !== asked) return;
@@ -570,7 +578,7 @@ export class MatterDriver implements HouseDriver {
       const told = toldBy(part.thing)[ability];
       return told !== undefined && isWhatWasAsked(ability, value, told);
     };
-    if (!SETTLES.includes(ability) && isThere()) return ended('confirmed');
+    if (!isSettled && isThere()) return ended('confirmed');
     // The device has said yes and not yet what it is now. One that never says it is asked, once; and so is one after
     // quick taps, for a switch on the wall that came between two of its reports can be missing in both.
     this.#later(here, TELLS_MS, () => {
@@ -580,8 +588,8 @@ export class MatterDriver implements HouseDriver {
       part.asked.delete(ability);
       if (asked.isQuick || !isThere()) void this.#look(here, part, ability).catch(() => undefined);
     });
-    // For a lock a yes is not enough: it says "locked" itself, or nobody does.
-    return ended(ability === 'lock' ? 'sent' : 'confirmed');
+    // Of what turns or drives a yes is not enough: it says itself that it is there, or nobody does.
+    return ended(isSettled ? 'confirmed' : 'sent');
   }
 
   /**
