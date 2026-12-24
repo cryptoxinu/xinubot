@@ -37,6 +37,7 @@ public actor SyncEngine {
   private var paused = false
   private var watchers: [UUID: AsyncStream<LinkState>.Continuation] = [:]
   private var presence: StreamPresence.Presence = .active
+  private var takesStop = false
   private var flushing = false
   private var flushAgain = false
   private var onLive: [@Sendable () async -> Void] = []
@@ -173,9 +174,24 @@ public actor SyncEngine {
   /// Whether the next try can go well without anybody doing something.
   private static func mayPass(_ error: any Error) -> Bool {
     switch error {
-    case is TransportError, DaemonError.down, DaemonError.unsigned: true
+    case is TransportError, DaemonError.down: true
+    case DaemonError.unsigned(let body): body.tooOld == nil
     default: false
     }
+  }
+
+  /// Nothing goes to a host that did not prove itself, Stop included.
+  private func say(tooOld side: LinkState.TooOld, isProven: Bool) async {
+    takesStop = isProven
+    set(.tooOld(side))
+    await flush()
+  }
+
+  /// Which kinds may leave now. Nil lets all go, and an empty set none.
+  private var sendable: Set<Mutation.Kind>? {
+    if isLive { return nil }
+    if case .tooOld = current, takesStop { return [.cancel, .denial] }
+    return []
   }
 
   /// Returns true when there is nothing left to try.
@@ -192,6 +208,11 @@ public actor SyncEngine {
       set(.revoked)
       await onRevoked()
       return true
+    case DaemonError.tooOld(let side): await say(tooOld: side, isProven: true)
+    case DaemonError.refused(let body) where body.tooOld != nil:
+      if let side = body.tooOld { await say(tooOld: side, isProven: true) }
+    case DaemonError.unsigned(let body) where body.tooOld != nil:
+      if let side = body.tooOld { await say(tooOld: side, isProven: false) }
     case DaemonError.refused, DaemonError.unsigned: set(.daemonDown)
     default: set(.hostSilent(.distantPast))
     }
@@ -439,7 +460,9 @@ public actor SyncEngine {
     defer { flushing = false }
     while flushAgain {
       flushAgain = false
-      while isLive, let item = try? await store.nextToSend(at: daemon.now().millis) {
+      while case let kinds = sendable, kinds?.isEmpty != true,
+        let item = try? await store.nextToSend(at: daemon.now().millis, only: kinds)
+      {
         do {
           try await upload(filesOf: item)
           let (method, path) = Self.split(item.mutation.route)

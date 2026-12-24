@@ -120,7 +120,9 @@ extension Store {
   }
 
   /// The next item to send, marked as being sent. What is too old, and a decision past its approval, expires here.
-  public func nextToSend(at now: Millis) async throws -> OutboxItem? {
+  public func nextToSend(
+    at now: Millis, only kinds: Set<Mutation.Kind>? = nil
+  ) async throws -> OutboxItem? {
     try await db.write { db in
       try db.execute(
         sql: """
@@ -128,11 +130,15 @@ extension Store {
           WHERE state IN ('queued', 'sending') AND (created_at < ? OR expires_at <= ?)
           """, arguments: [now - OutboxLimits.age, now])
       let epoch = try XinuStore.link(db).epoch
+      // The names of the kinds are the app's own.
+      let filter =
+        kinds.map { "AND kind IN (\($0.map { "'\($0.rawValue)'" }.joined(separator: ", ")))" } ?? ""
       guard
         let row = try Row.fetchOne(
           db,
           sql: """
-            SELECT * FROM outbox WHERE state IN ('queued', 'sending') AND epoch = ? ORDER BY n LIMIT 1
+            SELECT * FROM outbox WHERE state IN ('queued', 'sending') AND epoch = ? \(filter)
+            ORDER BY n LIMIT 1
             """, arguments: [epoch])
       else { return nil }
       let item = try OutboxItem(row)

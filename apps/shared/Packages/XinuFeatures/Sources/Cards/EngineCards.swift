@@ -154,6 +154,8 @@ public enum ProposalModule: CardModule {
 
 public enum NoticeModule: CardModule {
   public static let kind = CardKind.notice
+  /// The answer to the notice of a new device (R-333), until the contract's list of actions names it.
+  static let notMe = "not_me"
 
   public static func model(_ card: CardRecord) throws -> NoticeCard {
     guard case .notice(let body) = card.body else { throw WrongBody() }
@@ -162,6 +164,12 @@ public enum NoticeModule: CardModule {
 
   public static func actions(_ model: NoticeCard, _ status: CardStatus) -> [CardAction] {
     model.actions.compactMap { action in
+      // One tap, for it may be urgent. The daemon knows which device the card is about and revokes it.
+      if action.rawValue == notMe {
+        return CardAction(
+          id: "not_me", title: "This was not me", style: .destructive,
+          effect: .answer(CardAnswerBody(action: notMe)))
+      }
       let title: LocalizedStringResource? =
         switch action {
         case .ack: "OK"
@@ -195,6 +203,7 @@ public enum NoticeModule: CardModule {
     if code.contains("audit") || code.contains("security") || code.contains("signature") {
       return ("exclamationmark.octagon.fill", Tint.bad)
     }
+    if code.contains("device") { return ("key.fill", Tint.warn) }
     if code.contains("budget") || code.contains("limit") || code.contains("flood") {
       return ("gauge.with.dots.needle.67percent", Tint.warn)
     }

@@ -186,6 +186,9 @@ public struct PairingScreen: View {
       "Cannot reach your bot’s computer. Check that it is on, and that this \(Compat.deviceWord) has internet."
     case .declined: "One side said no, or the time ran out. The new keys are gone."
     case .noFaceID: "Approving needs Face ID or Touch ID. Set it up in Settings first."
+    case .tooOld(.app): "This app is too old for your bot’s computer. Update it first."
+    case .tooOld(.daemon):
+      "Xinu Host on your bot’s computer is too old for this app. Update it there first."
     case .refused: "Your Mac did not take this code. Show a new one and try again."
     }
   }

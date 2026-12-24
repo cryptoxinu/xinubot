@@ -96,7 +96,7 @@ struct Composer: View {
   }
 
   @ViewBuilder private var action: some View {
-    let stops = model.isRunning && !model.canSend
+    let stops = model.canStop && !model.canSend
     Button {
       if stops { Task { await model.stop() } } else { send() }
     } label: {

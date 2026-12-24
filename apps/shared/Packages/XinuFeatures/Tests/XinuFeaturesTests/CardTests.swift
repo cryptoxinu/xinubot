@@ -70,6 +70,13 @@ import XinuSync
     #expect(ids(samples.approval(expiresIn: -60 * 25), status) == [])
   }
 
+  @Test func aNewDeviceCanBeDenied() {
+    let body = Samples.notice(
+      "A device was added.", code: "device_enrolled", [.ack, NoticeAction(rawValue: "not_me")])
+    #expect(ids(body) == ["ack", "not_me"])
+    #expect(ids(Samples.notice("", code: "x", [NoticeAction(rawValue: "later")])) == [])
+  }
+
   @Test func aSignatureNeedsALiveLink() {
     var status = CardStatus()
     status.link = .noInternet

@@ -26,6 +26,7 @@ public enum PairingFailure: Error, Equatable {
   /// Declined on one of the two screens, or the time ran out.
   case declined
   case noFaceID
+  case tooOld(LinkState.TooOld)
   case refused
 }
 
@@ -114,8 +115,9 @@ public final class Pairing {
     _ code: PairingCode, _ transport: any Transport, name: String, kind: DeviceKind
   ) async throws {
     // The code is spent only at the host that owns the key in it.
-    let daemonPub = try await Daemon.hello(transport)
+    let (daemonPub, range) = try await Daemon.hello(transport)
     guard code.names(daemonPub) else { throw PairingFailure.wrongKey }
+    if let side = ProtocolRange.own.tooOld(against: range) { throw DaemonError.tooOld(side) }
     try checkOwnerIsHere()
     let keys = current.map { KeyRef(for: $0.pairing) } ?? KeyRef(with: daemonPub)
     try onKeys(self, keys)
@@ -214,6 +216,7 @@ public final class Pairing {
     case let failure as PairingFailure: failure
     case KeyVaultError.noBiometry: .noFaceID
     case DaemonError.notVerified: .wrongKey
+    case DaemonError.tooOld(let side): .tooOld(side)
     case DaemonError.refused(let body), DaemonError.unsigned(let body):
       body.code == .notFound ? .declined : .refused
     case is TransportError, DaemonError.down: .unreachable

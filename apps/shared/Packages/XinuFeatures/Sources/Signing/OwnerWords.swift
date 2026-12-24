@@ -40,14 +40,25 @@ enum OwnerWords {
       case .resolve(let resolve): [("Action", resolve.actionId)]
       case .device(let device):
         [
-          ("Name", device.name),
-          ("Can approve", device.approvePub == nil ? "No" : "Yes, with its own Touch ID"),
+          ("Name", device.name), ("Kind", Self.words(device.deviceKind)),
+          (
+            "Can approve",
+            device.approvePub == nil
+              ? "No" : "Yes, with its own \(device.deviceKind == .phone ? "Face ID" : "Touch ID")"
+          ),
         ]
       case .release(let release):
         [("Version", release.version), ("Commit", release.commit), ("Its digest", release.digest)]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
+    }
+  }
+
+  private static func words(_ kind: OwnerDevice.DeviceKind) -> String {
+    switch kind {
+    case .phone: "Phone"
+    case .mac: "Mac"
     }
   }
 

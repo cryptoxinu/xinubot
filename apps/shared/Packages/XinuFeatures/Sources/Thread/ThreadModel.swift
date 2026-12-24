@@ -182,7 +182,9 @@ public final class ThreadModel {
 
   // MARK: The run
 
-  var isRunning: Bool { content.run?.isActive == true && workspace.link.isLive }
+  /// Known to run now, or known to have run last while only Stop goes out.
+  var canStop: Bool { content.run?.isActive == true && workspace.link.takesStop }
+  var isRunning: Bool { canStop && workspace.link.isLive }
 
   func stop() async {
     guard let run = content.run, run.isActive else { return }

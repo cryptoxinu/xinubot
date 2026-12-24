@@ -55,6 +55,9 @@
     public var script: Script?
     /// The bytes one message may have as it is sent.
     public var largestMessage = 1_000_000
+    /// What it speaks, and what a client said of itself.
+    public var range = ProtocolRange.own
+    public private(set) var ranges: (hello: ProtocolRange?, stream: ProtocolRange?)
     public private(set) var seen: [Seen] = []
     /// Greetings carry nothing but a random number, so they are only counted.
     public private(set) var greetings = 0
@@ -288,12 +291,16 @@
     }
 
     private func hello(_ request: WireRequest) throws -> WireAnswer {
-      let nonce = try JSONDecoder().decode(HelloRequest.self, from: request.body).nonce
+      let greeting = try JSONDecoder().decode(Greeting.self, from: request.body)
+      ranges.hello = greeting.protocol
+      let nonce = greeting.nonce
       let pair = impostor ? P256.Signing.PrivateKey() : pair
-      let answer = HelloAnswer(
-        daemonPub: base64url(pair.publicKey.x963Representation),
-        signature: try sign(Wire.hello(nonce: nonce), pair))
-      return WireAnswer(status: 200, headers: [:], body: try JSONEncoder().encode(answer))
+      let body: JSONObject = [
+        "daemonPub": .string(base64url(pair.publicKey.x963Representation)),
+        "signature": .string(try sign(Wire.hello(nonce: nonce), pair)),
+        "protocol": try value(range),
+      ]
+      return WireAnswer(status: 200, headers: [:], body: try json(body))
     }
 
     private func sign(_ text: String, _ pair: P256.Signing.PrivateKey) throws -> String {
@@ -664,7 +671,8 @@
     }
 
     private func join(_ socket: FakeSocket, _ text: String, _ challenge: String, _ pub: String) {
-      guard let hello = try? read(StreamHello.self, Data(text.utf8)) else { return }
+      guard let hello = try? read(FirstFrame.self, Data(text.utf8)) else { return }
+      ranges.stream = hello.protocol
       let signed = Wire.stream(challenge: challenge, epoch: hello.epoch, after: hello.after)
       guard verifySignature(signed, hello.signature, pub) else {
         socket.end(TransportError.closed(4401))
