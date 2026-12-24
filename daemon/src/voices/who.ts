@@ -1,0 +1,142 @@
+import { XinuError } from '../errors.ts';
+import type { Reader } from '../engine/rows.ts';
+import { plain } from './normalise.ts';
+import { type Person, audienceFor, namedLike, peopleOf, sameHandle } from './relations.ts';
+import type { Account, Audiences, Recipient, SamePerson } from './types.ts';
+
+export interface Named {
+  entity?: string;
+  handle?: string;
+  kind: Recipient['kind'];
+}
+/** A name that more than one person, or more than one address of one, answers to. */
+export class Ambiguous extends XinuError {
+  readonly asked: string;
+  readonly options: { label: string; handle: string }[];
+  constructor(asked: string, options: { label: string; handle: string }[]) {
+    super('ambiguous_target', `"${asked}" can mean more than one`, {
+      name: asked,
+      options: options.map((o) => ({ ...o })),
+    });
+    this.asked = asked;
+    this.options = options;
+  }
+}
+
+/** `Karl Berg <karl@example.com>` as a name and an address. */
+function parted(handle: string): { handle: string; name?: string } {
+  const found = /^\s*"?([^"<]*?)"?\s*<([^<>\s]+)>\s*$/u.exec(handle);
+  const [, name = '', address = handle.trim()] = found ?? [];
+  return name === '' ? { handle: address } : { handle: address, name };
+}
+
+/** Each recipient as one exact address, with who they are to the owner as far as that is known (rules 1 to 3). */
+export function whoGets(
+  r: Reader,
+  q: {
+    space: string;
+    to: readonly Named[];
+    said: string;
+    audiences: Audiences;
+    account: Account;
+    fits: (handle: string) => boolean;
+  },
+): { recipients: Recipient[]; same: SamePerson | null } {
+  const people = peopleOf(r, q.space);
+  let same: SamePerson | null = null;
+  const found = q.to.map((n): { kind: Recipient['kind']; handle: string; name?: string; person?: Person } => {
+    const given = n.handle === undefined ? null : parted(n.handle);
+    const byHandle = (h: string): Person | undefined =>
+      people.find((p) => p.handles.some((x) => sameHandle(x, h)));
+    if (n.entity?.startsWith('ent_') === true) {
+      const person = people.find((p) => p.id === n.entity);
+      if (person === undefined) throw new XinuError('not_found', 'there is no such person in this space');
+      return { kind: n.kind, name: person.name, person, handle: given?.handle ?? oneHandle(r, q, person) };
+    }
+    const name = n.entity ?? given?.name;
+    if (given !== null) {
+      const person = byHandle(given.handle);
+      if (person !== undefined) return { kind: n.kind, handle: given.handle, name: person.name, person };
+      if (name === undefined) return { kind: n.kind, handle: given.handle };
+      const known = people.filter((p) => plain(p.name) === plain(name) && p.handles.length > 0);
+      const [only] = known;
+      if (known.length === 1 && only !== undefined && same === null)
+        same = { handle: given.handle, entity: only.id, name: only.name, known: only.handles[0] ?? '' };
+      return { kind: n.kind, handle: given.handle, name };
+    }
+    if (name === undefined)
+      throw new XinuError('invalid_argument', 'a recipient has a `handle` or an `entity`', {
+        field: 'recipients',
+      });
+    const meant = namedLike(people, name).filter((p) => p.handles.some(q.fits));
+    const [person] = meant;
+    if (person === undefined)
+      throw new XinuError(
+        'not_found',
+        `no address is known for "${name}" there. Look it up, or ask the owner`,
+        {
+          name,
+        },
+      );
+    if (meant.length > 1)
+      throw new Ambiguous(
+        name,
+        meant.map((p) => {
+          const handle = p.handles.find(q.fits) ?? '';
+          return { label: `${p.name} (${handle})`, handle };
+        }),
+      );
+    return { kind: n.kind, name: person.name, person, handle: oneHandle(r, q, person) };
+  });
+  const isOnly = found.filter((f) => f.kind === 'to').length === 1;
+  const recipients = found.map(({ kind, handle, name, person }): Recipient => {
+    const base = {
+      ...{ kind, handle },
+      ...(name === undefined ? {} : { name }),
+      ...(person === undefined ? {} : { entity: person.id }),
+      ...(person?.pin == null ? {} : { pin: person.pin }),
+    };
+    if (person?.confirmed === true && person.audience !== null)
+      return { ...base, audience: person.audience, knownBy: 'confirmed' };
+    const known = audienceFor(r, {
+      ...{ space: q.space, said: q.said, audiences: q.audiences, account: q.account.label },
+      ...{ whom: { handle, ...(name === undefined ? {} : { name }) }, isOnly: isOnly && kind === 'to' },
+      ...(person?.audience == null ? {} : { suggested: person.audience }),
+    });
+    return known === null ? base : { ...base, audience: known.audience, knownBy: known.by };
+  });
+  return { recipients, same };
+}
+
+/** The one address of a person in this channel; of several the one that was written to last. */
+function oneHandle(r: Reader, q: { account: Account; fits: (h: string) => boolean }, person: Person): string {
+  const fit = person.handles.filter(q.fits);
+  const [first] = fit;
+  if (first === undefined)
+    throw new XinuError('not_found', `no address is known for "${person.name}" there`, { name: person.name });
+  if (fit.length === 1) return first;
+  const last = r
+    .prepare(
+      `SELECT handle FROM contacts_sent WHERE account_id = ? AND handle IN (SELECT value FROM json_each(?))
+       ORDER BY last_confirmed_at DESC LIMIT 1`,
+    )
+    .get([q.account.id, JSON.stringify(fit)]);
+  if (typeof last?.['handle'] === 'string') return last['handle'];
+  throw new Ambiguous(
+    person.name,
+    fit.map((handle) => ({ label: handle, handle })),
+  );
+}
+
+/** How the owner signs: by their profile, else by what they once said of themself. */
+export function ownerName(r: Reader, profile: string | null): string | null {
+  const said = /\b(?:my name is|name\s*:|call me|i am|i'm)\s+(\p{Lu}[\p{L}'’-]+)/iu.exec(profile ?? '')?.[1];
+  if (said !== undefined && /^\p{Lu}/u.test(said)) return said;
+  const row = r
+    .prepare(
+      `SELECT value FROM facts WHERE lower(subject) = 'owner' AND predicate IN ('name', 'first_name') AND valid_to IS NULL
+         AND origin = 'owner' AND scope = 'owner' ORDER BY predicate, created_at DESC LIMIT 1`,
+    )
+    .get();
+  return /^\p{Lu}[\p{L}'’-]+/u.exec(String(row?.['value'] ?? ''))?.[0] ?? null;
+}

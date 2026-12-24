@@ -1,0 +1,39 @@
+# Who somebody can be to the owner, and the voice for each of them in each space. The order breaks ties.
+# `words`: how the owner calls such a person, so that "text my landlord" needs no question.
+audiences:
+  - slug: investor
+    description: Somebody who has put money into the company, or may
+    words: [investor, angel, angel investor, venture capitalist, vc, limited partner, lead investor, board member]
+  - slug: customer
+    description: Somebody who pays the company, or may soon
+    words: [customer, client, buyer, prospect, subscriber]
+  - slug: vendor
+    description: Somebody the company pays, and any other partner in business
+    words: [vendor, supplier, contractor, freelancer, agency, lawyer, attorney, accountant, auditor, consultant, partner firm, recruiter]
+  - slug: colleague
+    description: Somebody who works with the owner
+    words: [colleague, coworker, co-worker, teammate, cofounder, co-founder, boss, manager, assistant, intern, employee, report, team lead]
+  - slug: cold_outreach
+    description: Somebody the owner writes to for the first time to win them for something
+    words: []
+  - slug: family
+    description: Family, by blood or by marriage
+    words: [mother, mom, mum, father, dad, sister, brother, son, daughter, wife, husband, spouse, aunt, uncle, cousin, niece, nephew, grandmother, grandma, grandfather, grandpa, parent, child, sibling, mother-in-law, father-in-law, sister-in-law, brother-in-law]
+  - slug: friend
+    description: A friend, or somebody the owner lives with or loves
+    words: [friend, best friend, mate, buddy, pal, flatmate, roommate, housemate, girlfriend, boyfriend, partner, fiance, fiancee, godfather, godmother]
+  - slug: logistics
+    description: Somebody who does something for the owner's daily life
+    words: [landlord, landlady, plumber, electrician, handyman, builder, cleaner, babysitter, nanny, doctor, dentist, vet, physio, therapist, hairdresser, barber, teacher, tutor, coach, trainer, mechanic, driver, estate agent, property manager, neighbour, neighbor, gardener, receptionist, hotel, restaurant, garage, school]
+map:
+  - { space: work, channel: '*', audience: investor, voice: work-investor }
+  - { space: work, channel: '*', audience: customer, voice: work-partner }
+  - { space: work, channel: '*', audience: vendor, voice: work-partner }
+  - { space: work, channel: '*', audience: cold_outreach, voice: work-partner }
+  - { space: work, channel: '*', audience: colleague, voice: work-team }
+  - { space: personal, channel: '*', audience: friend, voice: personal-friend }
+  - { space: personal, channel: '*', audience: family, voice: personal-family }
+  - { space: personal, channel: '*', audience: logistics, voice: personal-logistics }
+defaults:
+  work: work-neutral
+  personal: personal-neutral

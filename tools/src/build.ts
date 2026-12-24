@@ -21,9 +21,11 @@ const FILES = [
   ['daemon/src/memory/pass', 'triggers.yaml'],
   ['daemon/src/memory/pass', 'prompt.md'],
   ['daemon/src/prompt', 'harness.md'],
+  ['daemon/src/voices', 'writing.md'],
   ['daemon/src/prompt', 'default-bot'],
   ['.', 'recipes/bots'],
   ['.', 'recipes/skills'],
+  ['.', 'recipes/voices'],
 ] as const;
 
 /** The grammar of the shell and the program that runs it, out of the packages of the daemon. */
