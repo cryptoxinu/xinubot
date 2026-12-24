@@ -56,6 +56,8 @@ holds for good.
 - **L90b.** Sources and `view.changed`. The tap `record`, offline. The blocks `map`, `board`, `tree` and `drawing`
   and the control `timer`. Keeping: the pin, the tile on Home, the App Shortcut, and the drawing of
   the widget and of the Mac window in the package (L25c and L35b ship them in Phase 5).
+  One typed field by which a bot says the order of its labels, where code knows none (R-405, point 6: "Run 1, Run 2",
+  clocks, weeks without a year); until then such rows have no change.
   Versions, "Simpler", "Bring back". Sharing between bots of a space. The bot's own examples. The model's look.
 - **L90c.** The free page of R-421 to R-425.
 

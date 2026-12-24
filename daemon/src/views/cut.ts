@@ -20,6 +20,8 @@ interface Seen {
   value: Amount | null;
   pick: boolean;
   keep: boolean;
+  /** A total of other rows. */
+  total: boolean;
   group: string;
 }
 
@@ -41,6 +43,7 @@ function seen(block: Block, row: Row): Seen {
   const own = {
     pick: row['pick'] === true,
     keep: row['keep'] === true || row['state'] === 'not_checked',
+    total: row['isTotal'] === true,
     group: textOf(row['group']),
   };
   if (block.type === 'table') {
@@ -106,7 +109,10 @@ export interface CutGroup {
   line: string | null;
 }
 
-/** The rows of a block in the order they stand: sorted, filtered and shuffled as the state says. */
+/**
+ * The rows of a block in the order they stand: sorted, filtered and shuffled as the state says. A total row stands below
+ * what is sorted or shuffled, and goes when a finger has taken out rows that it is a total of.
+ */
 export function standing(
   view: View,
   block: Block,
@@ -115,21 +121,29 @@ export function standing(
   const bare = 'where' in block ? { ...block, where: undefined } : block;
   const all = (blockRows(view, bare as Block, state) ?? []).map((row, index) => ({ row, index }));
   const wheres = [(block as ListBlock).where, state[aspect(block.id, 'where')] as ListBlock['where']];
-  const kept = all.filter(({ row }) => wheres.every((w) => w === undefined || matches(row, w, state)));
+  const stands = all.filter(({ row }) => wheres.every((w) => w === undefined || matches(row, w, state)));
+  const isTotal = (e: { row: Row }): boolean => e.row['isTotal'] === true;
+  const kept = wheres[1] === undefined ? stands : stands.filter((e) => !isTotal(e));
+  const below = (list: typeof kept): typeof kept => [
+    ...list.filter((e) => !isTotal(e)),
+    ...kept.filter(isTotal),
+  ];
   const order = state[aspect(block.id, 'order')];
   if (Array.isArray(order)) {
     const place = (e: { row: Row; index: number }): number => {
       const at = order.indexOf(textOf(e.row['id']) || String(e.index));
       return at < 0 ? order.length : at;
     };
-    return kept.toSorted((a, b) => place(a) - place(b) || a.index - b.index);
+    return below(kept.toSorted((a, b) => place(a) - place(b) || a.index - b.index));
   }
   const by = state[aspect(block.id, 'sort')] ?? (block as ListBlock).sort;
   if (typeof by !== 'string') return kept;
-  return sorted(
-    kept.map((k) => k.row),
-    by,
-  ).flatMap((i) => kept[i] ?? []);
+  return below(
+    sorted(
+      kept.map((k) => k.row),
+      by,
+    ).flatMap((i) => kept[i] ?? []),
+  );
 }
 
 /** The first row that is not over: by its state, else by the clock where rows have a time. */
@@ -152,8 +166,8 @@ function firstOpen(
 }
 
 /**
- * At most `limit` rows a group. A pick, a row that was not checked and one that failed are never cut. What happens in
- * order is shown from where it stands now, with the last thing done before it.
+ * At most `limit` rows a group, and the last total row below them. A pick, a row that was not checked and one that failed
+ * are never cut. What happens in order is shown from where it stands now, with the last thing done before it.
  */
 export function cutRows(
   view: View,
@@ -168,7 +182,10 @@ export function cutRows(
   const rows = standingRows.map(({ index, row }) => ({ index, ...seen(block, row) }));
   const groups = [...new Set(rows.map((r) => r.group))];
   return groups.map((group) => {
-    const mine = rows.filter((r) => r.group === group);
+    const own = rows.filter((r) => r.group === group);
+    // A total is none of the rows that are counted.
+    const mine = own.filter((r) => !r.total);
+    const total = own.findLast((r) => r.total);
     const open = firstOpen(mine, block, source, o.now);
     // The last three of a day that is over, never an empty card.
     const from = Math.min(
@@ -179,12 +196,14 @@ export function cutRows(
     const free = mine
       .filter((r, i) => i >= from && !r.keep && !r.pick)
       .slice(0, Math.max(0, limit - held.length));
-    const stand = new Set([...held, ...free].map((r) => r.index));
+    const stand = new Set(
+      [...held, ...free, ...own.filter((r) => r === total || (r.total && r.keep))].map((r) => r.index),
+    );
     const hidden = (r: { index: number }): boolean => !stand.has(r.index);
     const more = moreOf([...mine.slice(from).filter(hidden), ...mine.slice(0, from).filter(hidden)]);
     return {
       group,
-      rows: mine.filter((r) => stand.has(r.index)).map((r) => r.index),
+      rows: own.filter((r) => stand.has(r.index)).map((r) => r.index),
       more,
       line: more === null ? null : sayMore(more),
     };

@@ -1,7 +1,7 @@
 import type { Action, Block, BlockId, Json, JsonObject, LeftOutBlock, Value, View } from '@xinu/proto';
 import { overLimit } from '@xinu/proto/validator';
 import { validateView } from '@xinu/proto/validators';
-import { checkCopies, lookThrough, questionTotals, tellWorked, withTotalRows } from './agree.ts';
+import { checkCopies, lookThrough, questionTotals, tellWorked } from './agree.ts';
 import { accepted } from './accept.ts';
 import { withAge } from './ages.ts';
 import { checkChanges, inOrder } from './charts.ts';
@@ -16,6 +16,7 @@ import { type Fault, type Mend, Report, type Typed, blockOf, isQuestion } from '
 import { type Row, isWorked, omit } from './rows.ts';
 import { withForms, withSources } from './sources.ts';
 import { checkUnits } from './sums.ts';
+import { withTotalRows } from './total-rows.ts';
 import { withoutCodeTalk } from './words.ts';
 
 export interface CheckContext {
@@ -209,9 +210,10 @@ function pass(sent: JsonObject, ctx: CheckContext, out: LeftOut): Pass {
   if (ctx.by === 'bot') {
     tellWorked(stated, view, ctx.stood ?? new Map(), report);
     questionTotals(view, report);
-    checkCopies(view, report);
     checkChanges(view, report);
+    // There is one line to look at: a total is worth more than two rows of one name.
     lookThrough(view, ctx.today, report);
+    checkCopies(view, report);
   }
   const leads = view.lead ?? composed(view, ctx, new Report()).lead;
   if (report.count > 0) return { view, report, kinds, titles, lead: leads, gone };

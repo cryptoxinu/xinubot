@@ -163,7 +163,6 @@ public final class Catalog {
     case .text, .question, .file, .progress, .table, .trip, .digest: [.bot]
     case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker:
       [.engine]
-    // Nothing in it can approve or send, so a bot may make it, and so may the engine for a run.
     case .view: [.bot, .engine]
     case .unknown: []
     }

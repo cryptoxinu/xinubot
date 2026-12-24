@@ -10128,7 +10128,7 @@ return errors === 0;
 }
 
 const checkListRow = validate187;
-const schema105 = {"type":"object","additionalProperties":false,"required":["title"],"properties":{"id":{"$ref":"#/$defs/RowId"},"title":{"type":"string","maxLength":200},"detail":{"type":"string","maxLength":600},"end":{"$ref":"#/$defs/Value"},"endNote":{"$ref":"#/$defs/Value"},"done":{"type":"boolean"},"state":{"$ref":"#/$defs/RowState"},"at":{"type":"string","maxLength":40},"until":{"type":"string","maxLength":40},"readAt":{"type":"string","maxLength":40},"emoji":{"type":"string","maxLength":16},"letters":{"type":"string","maxLength":4},"picture":{"$ref":"#/$defs/Sha256"},"spark":{"type":"array","items":{"type":"number"},"maxItems":60},"group":{"type":"string","maxLength":80},"tag":{"type":"string","maxLength":24},"pick":{"type":"boolean"},"keep":{"type":"boolean"},"cells":{"type":"object"},"action":{"$ref":"#/$defs/ViewActionId"}}};
+const schema105 = {"type":"object","additionalProperties":false,"required":["title"],"properties":{"id":{"$ref":"#/$defs/RowId"},"title":{"type":"string","maxLength":200},"detail":{"type":"string","maxLength":600},"end":{"$ref":"#/$defs/Value"},"endNote":{"$ref":"#/$defs/Value"},"done":{"type":"boolean"},"state":{"$ref":"#/$defs/RowState"},"at":{"type":"string","maxLength":40},"until":{"type":"string","maxLength":40},"readAt":{"type":"string","maxLength":40},"emoji":{"type":"string","maxLength":16},"letters":{"type":"string","maxLength":4},"picture":{"$ref":"#/$defs/Sha256"},"spark":{"type":"array","items":{"type":"number"},"maxItems":60},"group":{"type":"string","maxLength":80},"tag":{"type":"string","maxLength":24},"pick":{"type":"boolean"},"keep":{"type":"boolean"},"cells":{"type":"object"},"isTotal":{"type":"boolean"},"action":{"$ref":"#/$defs/ViewActionId"}}};
 
 function validate187(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -10485,16 +10485,29 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.action !== undefined){
+if(data.isTotal !== undefined){
 const _errs37 = errors;
-if(!(validate139(data.action, {instancePath:instancePath+"/action",parentData:data,parentDataProperty:"action",rootData}))){
-vErrors = vErrors === null ? validate139.errors : vErrors.concat(validate139.errors);
-errors = vErrors.length;
+if(typeof data.isTotal !== "boolean"){
+validate187.errors = [{instancePath:instancePath+"/isTotal",schemaPath:"#/properties/isTotal/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
 }
 var valid0 = _errs37 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.action !== undefined){
+const _errs39 = errors;
+if(!(validate139(data.action, {instancePath:instancePath+"/action",parentData:data,parentDataProperty:"action",rootData}))){
+vErrors = vErrors === null ? validate139.errors : vErrors.concat(validate139.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs39 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -11180,7 +11193,7 @@ return errors === 0;
 }
 
 const checkTableRow = validate205;
-const schema109 = {"type":"object","additionalProperties":false,"required":["cells"],"properties":{"id":{"$ref":"#/$defs/RowId"},"cells":{"type":"object"},"readAt":{"type":"string","maxLength":40},"group":{"type":"string","maxLength":80},"tag":{"type":"string","maxLength":24},"state":{"$ref":"#/$defs/RowState"},"pick":{"type":"boolean"},"keep":{"type":"boolean"},"action":{"$ref":"#/$defs/ViewActionId"}}};
+const schema109 = {"type":"object","additionalProperties":false,"required":["cells"],"properties":{"id":{"$ref":"#/$defs/RowId"},"cells":{"type":"object"},"readAt":{"type":"string","maxLength":40},"group":{"type":"string","maxLength":80},"tag":{"type":"string","maxLength":24},"state":{"$ref":"#/$defs/RowState"},"pick":{"type":"boolean"},"keep":{"type":"boolean"},"isTotal":{"type":"boolean"},"action":{"$ref":"#/$defs/ViewActionId"}}};
 
 function validate205(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -11326,16 +11339,29 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.action !== undefined){
+if(data.isTotal !== undefined){
 const _errs16 = errors;
-if(!(validate139(data.action, {instancePath:instancePath+"/action",parentData:data,parentDataProperty:"action",rootData}))){
-vErrors = vErrors === null ? validate139.errors : vErrors.concat(validate139.errors);
-errors = vErrors.length;
+if(typeof data.isTotal !== "boolean"){
+validate205.errors = [{instancePath:instancePath+"/isTotal",schemaPath:"#/properties/isTotal/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
 }
 var valid0 = _errs16 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.action !== undefined){
+const _errs18 = errors;
+if(!(validate139(data.action, {instancePath:instancePath+"/action",parentData:data,parentDataProperty:"action",rootData}))){
+vErrors = vErrors === null ? validate139.errors : vErrors.concat(validate139.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs18 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

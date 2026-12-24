@@ -1,4 +1,4 @@
-import type { Block, Json, TableBlock, Value, View, Worked } from '@xinu/proto';
+import type { Block, Json, View } from '@xinu/proto';
 import {
   type Amount,
   CURRENCIES,
@@ -10,8 +10,10 @@ import {
   tidy,
 } from './numbers.ts';
 import type { Report } from './report.ts';
-import { type Row, blockRows, fold, isEmpty, isWorked, omit, same, textOf } from './rows.ts';
+import { type Row, blockRows, countedRows, flat, fold, isEmpty, isWorked, same, textOf } from './rows.ts';
 import { workedAt } from './sums.ts';
+import { isPlainTotal } from './total-names.ts';
+import { agrees, isComplete, nameOf } from './total-rows.ts';
 
 /**
  * What a view says of its own figures (R-405). Code vouches for the figures that name a rule and for no other. A number
@@ -23,29 +25,20 @@ import { workedAt } from './sums.ts';
 interface Column extends Amount {
   block: string;
   field: string;
-  /** Every row is here and was read, and none of them is to be chosen. */
+  /** Every row is here and was read, none of them is to be chosen, and none may be a total of the others. */
   whole: boolean;
+  /** What the total rows beside them say. */
+  totals: number[];
 }
-
-/** Words that alone, as a label, mean the whole: "Total", and neither "Total budget" nor "Gesamtmiete". */
-const TOTAL =
-  /^(the )?(grand |sub-?)?(total|sum|in all|in total|altogether|all together|summe|gesamt|insgesamt|gesamtsumme|zusammen|totale|totaal)[:.]?$/iu;
-const isTotal = (label: string | undefined): boolean => TOTAL.test((label ?? '').trim());
-
-/** The field that names a row. */
-const nameIn = (b: Block): string => (b.type === 'table' ? (b.columns[0]?.key ?? 'title') : 'title');
 
 function columnsOf(view: View): Column[] {
   const lacks = view.blocks.some((b) => b.type === 'left_out');
   return view.blocks.flatMap((b): Column[] => {
     if (b.type !== 'list' && b.type !== 'table') return [];
-    const name = nameIn(b);
-    const rows = (blockRows(view, b) ?? []).filter((r) => !isTotal(textOf(r[name])));
-    const complete =
-      ![b.more, b.where, b.source].some((x) => x !== undefined) &&
-      !lacks &&
-      rows.length > 1 &&
-      !b.rows.some((r) => r.pick === true || r.state === 'not_checked');
+    const rows = countedRows(view, b) ?? [];
+    const totals = b.rows.filter((r) => r.isTotal === true).map(flat);
+    const named = (r: Row): boolean => isPlainTotal(textOf(r[nameOf(b, r)]));
+    const complete = isComplete(b) && !lacks && rows.length > 1 && !rows.some(named);
     const fields =
       b.type === 'list'
         ? [{ key: 'end', unit: b.unit ?? '' }]
@@ -60,7 +53,9 @@ function columnsOf(view: View): Column[] {
       const years = only === '' && found.every((a) => Number.isInteger(a.n) && a.n > 1900 && a.n < 2100);
       if (units.size !== 1 || years) return [];
       const n = tidy(found.reduce((s, a) => s + a.n, 0));
-      return [{ block: b.id, field: key, n, unit: only, whole: complete && found.length === rows.length }];
+      const whole = complete && found.length === rows.length;
+      const said = totals.flatMap((r) => amountOf(r[key])?.n ?? []);
+      return [{ block: b.id, field: key, n, unit: only, whole, totals: said }];
     });
   });
 }
@@ -71,11 +66,9 @@ function columnFor(columns: readonly Column[], unit: string): Column | undefined
   return one?.whole === true && more.length === 0 ? one : undefined;
 }
 
-/** Whether a typed number is this one, or this one rounded. */
-function agrees(typed: number, text: Json, n: number): boolean {
-  const places = /[.,](\d{1,2})(?!\d)/.exec(textOf(text))?.[1]?.length ?? 0;
-  return Math.abs(Math.abs(typed) - Math.abs(n)) < 10 ** -places;
-}
+/** Whether a typed number is the sum of the rows, or what a total row beside them says. */
+const isOf = (typed: number, text: Json, one: Column): boolean =>
+  [one.n, ...one.totals].some((n) => agrees(typed, text, n));
 
 const ruleOf = ({ block, field }: Column): string => JSON.stringify({ rule: 'sum', of: { block, field } });
 
@@ -83,13 +76,13 @@ const ruleOf = ({ block, field }: Column): string => JSON.stringify({ rule: 'sum
 export function questionTotals(view: View, report: Report): void {
   const columns = columnsOf(view);
   for (const b of view.blocks) {
-    if (b.type !== 'stat' || isWorked(b.value) || !isTotal(b.label)) continue;
+    if (b.type !== 'stat' || isWorked(b.value) || !isPlainTotal(b.label)) continue;
     const typed = amountOf(b.value);
     const unit = canonical(typed === null || typed.unit === '' ? (b.unit ?? '') : typed.unit);
     const one = typed === null ? undefined : columnFor(columns, unit);
     if (typed === null || one === undefined) continue;
     const path = `blocks.${b.id}.value`;
-    if (agrees(typed.n, b.value, one.n)) report.typed(path);
+    if (isOf(typed.n, b.value, one)) report.typed(path);
     else
       report.ask(
         path,
@@ -98,78 +91,6 @@ export function questionTotals(view: View, report: Report): void {
         `If it is of those rows, let code work it out with \`value\`: ${ruleOf(one)}`,
       );
   }
-}
-
-/**
- * The row "Total" of a table or a list. Where it is the sum of the others it becomes the foot of the table. Else it is
- * asked about once and stands, and no rule counts it with the rows that it is a total of.
- */
-export function withTotalRows(view: View, report: Report): View {
-  let now = view;
-  for (const b of view.blocks) {
-    if ((b.type !== 'list' && b.type !== 'table') || b.rows.length < 3) continue;
-    const name = nameIn(b);
-    const rows = (blockRows(view, omit(b, 'where') as Block) ?? []).map((row, i) => ({ row, i }));
-    const found = rows.filter(({ row }) => isTotal(textOf(row[name])));
-    const [last] = found;
-    if (last === undefined || found.length > 1) continue;
-    const sums = new Map(columnsOf(view).flatMap((c) => (c.block === b.id ? [[c.field, c]] : [])));
-    const typed = Object.entries(last.row).flatMap(([field, v]) => {
-      const a = field === name ? null : amountOf(v);
-      return a === null ? [] : [{ field, v, n: a.n, sum: sums.get(field) }];
-    });
-    const other = typed.find((t) => t.sum?.whole === true && !agrees(t.n, t.v, t.sum.n));
-    if (other?.sum !== undefined)
-      report.ask(
-        `blocks.${b.id}.rows[${last.i}].${other.field}`,
-        'wrong_number',
-        `it says ${sayAmount(other.n, other.sum.unit)}, and the other rows make ${sayAmount(other.sum.n, other.sum.unit)}`,
-        b.type === 'table'
-          ? `If it is their sum, put \`total\`: ["${other.field}"] in place of the row`
-          : `If it is their sum, leave the row out and say it in \`aside\`: ${ruleOf(other.sum)}`,
-      );
-    const exact = typed.length > 0 && typed.every((t) => t.sum?.whole === true && t.sum.n === t.n);
-    now =
-      exact && b.type === 'table'
-        ? asFoot(
-            now,
-            b,
-            last.i,
-            typed.map((t) => t.field),
-            report,
-          )
-        : notCounted(
-            now,
-            b,
-            { field: name, not: textOf(last.row[name]) },
-            typed.map((t) => t.field),
-          );
-  }
-  return now;
-}
-
-function asFoot(view: View, b: TableBlock, at: number, fields: string[], report: Report): View {
-  const total = [...new Set([...(b.total ?? []), ...fields])];
-  const table = { ...b, rows: b.rows.filter((_, i) => i !== at), total };
-  report.mended(`blocks.${b.id}.rows`, 'total_row', null);
-  return { ...view, blocks: view.blocks.map((x) => (x.id === b.id ? table : x)) };
-}
-
-/** Each rule over this block leaves its own total out. */
-function notCounted(view: View, b: Block, where: { field: string; not: string }, fields: string[]): View {
-  const put = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(put);
-    if (typeof v !== 'object' || v === null) return v;
-    const now = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, put(x)]));
-    const { rule, of } = v as Partial<Worked>;
-    return rule !== undefined && of?.block === b.id && !('where' in now) ? { ...now, where } : now;
-  };
-  const blocks = (put(view.blocks) as Block[]).map((x): Block => {
-    if (x.id !== b.id || x.type !== 'table' || x.total === undefined) return x;
-    const total = x.total.filter((key) => !fields.includes(key));
-    return total.length === 0 ? omit(x, 'total') : { ...x, total };
-  });
-  return { ...view, blocks, ...(view.aside === undefined ? {} : { aside: put(view.aside) as Value }) };
 }
 
 /** The result of each figure that names a rule, and each foot of a table, with its place. */
@@ -206,8 +127,13 @@ const SENTENCES = /[^.!?\n]+(?:[.!?](?!\s|$)[^.!?\n]*)*/gu;
 const SAYS_ALL =
   /(?<!\p{L})(total|in all|altogether|together|adds? up to|comes? to|costs?|makes?|spent|paid|summe|insgesamt|gesamt|zusammen|kostet|kosten|macht|ausgegeben|bezahlt|gezahlt)(?!\p{L})/iu;
 /** Words by which a number is of something beside the rows. */
-const OF_ELSE =
-  /(?<!\p{L})(budget|limit|deposit|plan|planned|last|previous|if|with|without|letzt\p{L}*|voriges|kaution|wenn|mit|ohne)(?!\p{L})/iu;
+const OF_ELSE = new RegExp(
+  String.raw`(?<!\p{L})(?:${[
+    'budget|limit|deposit|plan|planned|last|previous|if|with|without|letzt\\p{L}*|voriges|kaution|wenn|mit|ohne',
+    "not|\\p{L}+n['’]t|except|excluding|excl|besides|plus|extra|nicht|kein\\p{L}*|außer|zuzüglich",
+  ].join('|')})(?!\p{L})`,
+  'iu',
+);
 /** Words by which a number speaks of what code would work out of two values. */
 const OF_TWO =
   /(?<!\p{L})(left|remaining|remains|rest|to go|until|till|per|each|übrig|verbleib\p{L}*|bis|noch|pro|je)(?!\p{L})/iu;
@@ -215,13 +141,14 @@ const OF_TWO =
 /** Marks the figures that the bot typed though code could have worked them out, and finds at most one to look at. */
 export function lookThrough(view: View, today: string, report: Report): void {
   const columns = columnsOf(view);
+  lookAtSums(view, report);
   const hold = (text: string, path: string, always = false): void => {
     for (const [sentence] of text.matchAll(SENTENCES)) {
       const all = amountsIn(sentence);
       for (const a of all) {
         const one = columnFor(columns, a.unit);
         if (one === undefined) continue;
-        if (all.some((x) => x.unit === a.unit && agrees(x.n, x.n, one.n))) report.typed(path);
+        if (all.some((x) => x.unit === a.unit && isOf(x.n, x.n, one))) report.typed(path);
         else if ((always || SAYS_ALL.test(sentence)) && !OF_ELSE.test(sentence) && !isOfARow(view, one, a.n))
           report.lookAt(
             `${path} says ${sayAmount(a.n, a.unit)}, and the rows of ${one.block} make ${sayAmount(one.n, one.unit)}. Both stand; change one only if they mean the same.`,
@@ -240,7 +167,7 @@ export function lookThrough(view: View, today: string, report: Report): void {
   for (const b of view.blocks) {
     const o = b as unknown as Row;
     // "Total cost" over 900 EUR reads as one sentence.
-    if (b.type === 'stat' && !isWorked(b.value) && !isTotal(b.label))
+    if (b.type === 'stat' && !isWorked(b.value) && !isPlainTotal(b.label))
       hold(`${b.label ?? ''}: ${textOf(b.value)} ${b.unit ?? ''}`, `blocks.${b.id}.value`);
     for (const key of b.type === 'text' ? ['strong', 'text'] : ['title', 'aside', 'note', 'means'])
       if (typeof o[key] === 'string') hold(o[key], `blocks.${b.id}.${key}`);
@@ -252,6 +179,25 @@ const isOfARow = (view: View, { block, field }: Column, n: number): boolean =>
     const cells = typeof r['cells'] === 'object' ? (r['cells'] as Row) : {};
     return amountOf(r[field] ?? cells[field])?.n === n;
   }) === true;
+
+/** A sum of the items beside an invoice that ends with another number: the tax is not in it. */
+function lookAtSums(view: View, report: Report): void {
+  for (const { path, value } of workedAt(view)) {
+    if (value.rule !== 'sum' || value.where !== undefined || typeof value.result !== 'number') continue;
+    const b = view.blocks.find((x) => x.id === value.of?.block);
+    if (b?.type !== 'list' && b?.type !== 'table') continue;
+    const last = b.rows
+      .filter((r) => r.isTotal === true)
+      .map(flat)
+      .at(-1);
+    const own = amountOf(last?.[value.of?.field ?? 'end']);
+    if (last === undefined || own === null || agrees(own.n, own.n, value.result)) continue;
+    const unit = own.unit === '' ? (value.unit ?? '') : own.unit;
+    report.lookAt(
+      `${path} is ${sayAmount(value.result, unit)}, without the total rows of ${b.id}. Its row ${JSON.stringify(textOf(last[nameOf(b, last)]))} says ${sayAmount(own.n, unit)}. If you mean that number, write it as it stands there.`,
+    );
+  }
+}
 
 /** "Left of 1,000 EUR" over 415, beside rows that make 785. */
 function lookAtStat(
@@ -300,21 +246,23 @@ function lookAtCount(b: Extract<Block, { type: 'list' | 'table' }>, at: string, 
     /^(\d+)(?:\s*(?:of|\/)\s*(\d+))?(?: (?:rows?|items?|entries|in all|done))?$/.exec(text) ?? [];
   if (first === undefined || b.more !== undefined || b.where !== undefined || b.source !== undefined) return;
   report.typed(`${at}.aside`);
-  if (Number(all ?? first) !== b.rows.length)
-    report.lookAt(`${at}.aside says ${text}, and there are ${b.rows.length} rows.`);
+  const count = b.rows.filter((r) => r.isTotal !== true).length;
+  if (![count, b.rows.length].includes(Number(all ?? first)))
+    report.lookAt(`${at}.aside says ${text}, and there are ${count} rows.`);
 }
 
 const SHARES = /\b(share|split|part|portion|anteil)\b/i;
 /** Shares of one whole that do not make 100. */
 function lookAtShares(view: View, report: Report): void {
   for (const b of view.blocks) {
+    const rows = 'rows' in b && Array.isArray(b.rows) ? b.rows.filter((r) => r.isTotal !== true) : [];
     const lists: [string, (Json | undefined)[]][] =
       b.type === 'table'
         ? b.columns
             .filter((c) => (c.kind === 'percent' || c.unit === '%') && SHARES.test(c.title))
-            .map((c) => [c.key, b.rows.map((r) => r.cells[c.key])])
+            .map((c) => [c.key, rows.map((r) => flat(r)[c.key])])
         : b.type === 'list'
-          ? (['end', 'endNote'] as const).map((k) => [k, b.rows.map((r) => r[k] as Json | undefined)])
+          ? ['end', 'endNote'].map((k) => [k, rows.map((r) => flat(r)[k])])
           : b.type === 'chart' && b.unit === '%' && b.kind === 'bars' && SHARES.test(b.title ?? '')
             ? [['series', b.series[0]?.values ?? []]]
             : [];
@@ -337,6 +285,8 @@ interface Said {
   block: string;
   path: string;
   title: string;
+  /** The heading of its block. */
+  under: string;
   row: Row;
 }
 
@@ -345,13 +295,19 @@ export function checkCopies(view: View, report: Report): void {
   const all = view.blocks.flatMap((b): Said[] => {
     if (!['list', 'table', 'timeline', 'calendar'].includes(b.type)) return [];
     if (b.type === 'calendar' && b.rows !== undefined) return [];
-    const name = nameIn(b);
-    return (blockRows(view, b) ?? []).map((row, i) => ({
-      block: b.id,
-      path: `blocks.${b.id}.rows[${i}]`,
-      title: fold(textOf(row[name])).trim(),
-      row,
-    }));
+    return (blockRows(view, b) ?? []).flatMap((row, i) =>
+      row['isTotal'] === true
+        ? []
+        : [
+            {
+              block: b.id,
+              path: `blocks.${b.id}.rows[${i}]`,
+              title: fold(textOf(row[nameOf(b, row)])).trim(),
+              under: fold(('title' in b ? b.title : undefined) ?? '').trim(),
+              row,
+            },
+          ],
+    );
   });
   const byTitle = Map.groupBy(
     all.filter((s) => s.title.length > 2),
@@ -367,6 +323,9 @@ export function checkCopies(view: View, report: Report): void {
       const time = ['at', 'until'].find((k) => differs(first.row[k], other.row[k]));
       const key = time ?? ['end', 'price', 'cost', 'amount'].find((k) => differs(first.row[k], other.row[k]));
       if (key === undefined) continue;
+      // January of the power and January of the water are two things.
+      const apart = first.under !== '' && other.under !== '' && first.under !== other.under;
+      if (time === undefined && apart) continue;
       const says = `${key} is ${textOf(other.row[key])} here and ${textOf(first.row[key])} in the block ${first.block}`;
       if (time === undefined) report.lookAt(`${other.path}: ${says}.`);
       else report.ask(`${other.path}.${key}`, 'two_copies', says, 'Tell it once, or the same twice');

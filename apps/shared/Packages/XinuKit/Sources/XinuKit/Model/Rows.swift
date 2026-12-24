@@ -165,7 +165,20 @@ extension KitView {
     firstState.merging(state) { _, moved in moved }
   }
 
-  /// The rows of a block; nil for a block that has none.
+  /// The rows that rules read: those of the block without the totals among them (R-405).
+  func counted(_ block: Block, state: KitState) -> [KitRow]? {
+    switch block {
+    case .list(var b):
+      b.rows.removeAll { $0.isTotal == true }
+      return rows(of: .list(b), state: state)
+    case .table(var b):
+      b.rows.removeAll { $0.isTotal == true }
+      return rows(of: .table(b), state: state)
+    default: return rows(of: block, state: state)
+    }
+  }
+
+  /// Every row of a block as it is drawn; nil for a block that has none.
   public func rows(of block: Block, state: KitState) -> [KitRow]? {
     switch block {
     case .list(let b): Rules.kept(b.rows.map(\.row), b.where, state)
@@ -199,7 +212,7 @@ extension KitView {
     let all: [KitRow]
     switch b.rows == b.id ? nil : block(b.rows) {
     case .calendar(let from): all = (from.events ?? []).map(\.row)
-    case .some(let from): all = rows(of: from, state: state) ?? []
+    case .some(let from): all = counted(from, state: state) ?? []
     case nil: all = b.events?.map(\.row) ?? b.values?.map(\.row) ?? []
     }
     let ends = b.kind == .day ? (b.day, b.day) : (b.from, b.to)
@@ -239,7 +252,7 @@ extension ListRow {
         ("until", string(until)), ("readAt", string(readAt)), ("emoji", string(emoji)),
         ("letters", string(letters)),
         ("picture", string(picture)), ("group", string(group)), ("tag", string(tag)),
-        ("pick", flag(pick)),
+        ("pick", flag(pick)), ("isTotal", flag(isTotal)),
         ("keep", flag(keep)), ("action", string(action)),
       ], cells: cells)
   }
@@ -252,7 +265,8 @@ extension TableRow {
         ("id", string(id)), ("readAt", string(readAt)), ("group", string(group)),
         ("tag", string(tag)),
         ("state", string(state?.rawValue)),
-        ("pick", flag(pick)), ("keep", flag(keep)), ("action", string(action)),
+        ("pick", flag(pick)), ("keep", flag(keep)), ("isTotal", flag(isTotal)),
+        ("action", string(action)),
       ], cells: cells)
   }
 }

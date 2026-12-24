@@ -161,7 +161,7 @@ export const OUTWARD_LAST: readonly string[] = [
 
 /** The last step of an order: "Complete purchase", "Proceed to payment", "Zur Kasse". */
 export const ENDS_ORDER =
-  /^(?:(?:complete|finish|finali[sz]e|make|proceed (?:to|with)|continue (?:to|with)|go to) (?:(?:the|your|my|a|this) )?(?:purchase|payment|order|check\s?out|booking|reservation|transfer|transaction)s?\b|(?:weiter )?zur (?:kasse|zahlung)|(?:kauf|bestellung|buchung|zahlung) abschlie(?:ß|ss)en|passer (?:au paiement|la commande)|finaliser (?:l['’]achat|la commande)|finalizar (?:la |a )?(?:compra|pedido)|procedi al pagamento|afrekenen|оформить заказ)/u;
+  /^(?:(?:complete|finish|finali[sz]e|make|place|proceed (?:to|with)|continue (?:to|with)|go to) (?:(?:the|your|my|a|this) )?(?:purchase|payment|order|check\s?out|booking|reservation|transfer|transaction)s?\b|(?:weiter )?zur (?:kasse|zahlung)|(?:kauf|bestellung|buchung|zahlung) abschlie(?:ß|ss)en|passer (?:au paiement|la commande)|finaliser (?:l['’]achat|la commande)|finalizar (?:la |a )?(?:compra|pedido)|procedi al pagamento|afrekenen|оформить заказ)/u;
 
 export const OUTWARD_ANYWHERE: readonly string[] = [
   ...['πληρωμη', 'πληρωσε', 'שלם', 'שלח אל', 'ادفع', 'ارسال الى', 'भुगतान'],
@@ -205,13 +205,18 @@ export const NOUN_AFTER: readonly [RegExp, RegExp][] = [
     /^verify/,
     /^\s*(?:(?:the|these|all|my) )?(?:facts?|sources?|figures?|claims?|quotes?|dates?|totals?|sums?|spelling)\b/,
   ],
+  [
+    /^permit/,
+    /^\s*(?:papers?|rules?|offices?|holders?|numbers?|dates?|costs?|fees?|lists?|status|types?|areas?|zones?)\b/,
+  ],
+  [/^confirm/, /^\s*lists?\b/],
   [/^submit/, /^\s*(?:dates?|deadlines?)\b/],
   [/^(?:allow|log ?in|sign ?in|deny|verify)/, /^\s*(?:lists?|times?|history|pages?)\b/],
 ];
 
 /** Words of politeness and haste before a verb. */
 export const BEFORE_VERB =
-  /^(?:(?:please|yes|ok|okay|now|just|go and|tap to|click to|press to|ready to|bitte|jetzt|ja|oui|si|sim|nu)[\s,:!-]+)+/u;
+  /^(?:(?:please|yes|ok|okay|now|just|go ahead and|go on and|go and|tap to|click to|press to|ready to|bitte|jetzt|ja|oui|si|sim|nu)[\s,:!-]+)+/u;
 
 /** A field that asks for one of these asks for what belongs in the vault, whatever stands beside it. */
 export const SECRETS: readonly string[] = [

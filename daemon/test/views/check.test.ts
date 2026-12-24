@@ -164,15 +164,21 @@ describe('view.owner_words', () => {
     assert.ok(f);
     const [stat] = f.view.blocks;
     const { asOf = 0, id } = f.view;
-    const sent = { title: f.view.title, lead: 'spent', blocks: [stat, chart] };
+    const shops = { type: 'list', id: 'shops', rows: [] as object[] };
+    shops.rows.push({ title: 'Bakery', end: '3 EUR' }, { title: 'Florist', end: '9 USD' });
+    const { x, series, ...rest } = chart;
+    assert.ok(x.length > 0 && series.length > 0);
+    const split = { ...rest, rows: 'shops', by: 'title', series: [{ name: 'Cost', field: 'end' }] };
+    const sent = { title: f.view.title, lead: 'spent', blocks: [stat, split, shops] };
     const once = checkView(plainJson(sent), context({ id, now: asOf }));
     assert.equal(once.ok, false);
     assert.deepEqual(
       once.faults.map((x) => [x.path, x.code]),
-      [['blocks.by_shop.series', 'uneven']],
+      [['blocks.by_shop.series', 'mixed_units']],
     );
     const twice = checkView(plainJson(sent), context({ id, now: asOf, last: true }));
-    assert.deepEqual(plainJson(twice.view), plainJson(f.view));
+    const view = { ...twice.view, blocks: twice.view?.blocks.slice(0, 2) };
+    assert.deepEqual(plainJson(view), plainJson(f.view));
     assert.deepEqual(twice.leftOut, ['by_shop']);
   });
 
@@ -195,7 +201,7 @@ describe('view.owner_words', () => {
       view.blocks.map((b) => b.type),
       ['left_out', 'table'],
     );
-    assert.match(wordsOn(view), /The split by shop didn’t add up\. Ledger is checking it\./);
+    assert.match(wordsOn(view), /The split by shop could not be shown here\. Ask Ledger for it\./);
     assert.equal(faults.length, 1);
   });
 

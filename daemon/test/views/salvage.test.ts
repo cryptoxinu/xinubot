@@ -196,19 +196,36 @@ describe('view.salvage: a second fault takes no answer away', () => {
     assert.match(wordsOn(view), /Home: 20 April 2027/);
   });
 
-  it('says of figures that they did not add up, and of a form that it could not be shown', () => {
+  it('says that something did not add up only where something was added (K90-43)', () => {
     const uneven = {
       ...{ type: 'chart', id: 'c', title: 'Steps', kind: 'bar', x: ['Mon', 'Tue'] },
       series: [{ name: 'Steps', values: [1, 2, 3] }],
     };
     const words = { type: 'text', id: 't', text: 'Walk more.' };
-    const { view, leftOut } = again([uneven, words, { type: 'hologram', id: 'h', title: 'Globe' }]);
-    assert.deepEqual([...leftOut].sort(), ['c', 'h']);
+    const mixed = { ...{ type: 'stat', id: 's', label: 'Spent' }, value: { rule: 'sum', of: 'shops.end' } };
+    const shops = {
+      ...{ type: 'list', id: 'shops' },
+      rows: [
+        { title: 'Bakery', end: '11 EUR' },
+        { title: 'Market', end: '30 USD' },
+      ],
+    };
+    const globe = { type: 'hologram', id: 'h', title: 'Globe' };
+    const { view, leftOut } = again([uneven, words, globe, mixed, shops]);
+    assert.deepEqual([...leftOut].sort(), ['c', 'h', 's']);
     const said = view.blocks.flatMap((b) => (b.type === 'left_out' ? [b.text] : []));
     assert.deepEqual(said, [
-      '“Steps” didn’t add up. Ledger is checking it.',
+      '“Steps” could not be shown here. Ask Ledger for it.',
       '“Globe” could not be shown here. Ask Ledger for it.',
+      '“Spent” didn’t add up. Ledger is checking it.',
     ]);
+    const { view: table } = again([
+      {
+        ...{ type: 'table', id: 'costs', total: true, columns: [{ key: 'what' }, { key: 'cost' }] },
+        rows: [{ cells: { what: 'Bread', cost: 11 } }, { cells: { what: 'Fish', cost: 30 } }],
+      },
+    ]);
+    assert.doesNotMatch(wordsOn(table), /add up/);
   });
 });
 

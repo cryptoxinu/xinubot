@@ -1,9 +1,9 @@
 import type { Block, View } from '@xinu/proto';
 import { sayValue } from './derive.ts';
-import { type Amount, amountOf, canonical, tidy } from './numbers.ts';
+import { type Amount, amountOf, canonical, isMoney, tidy } from './numbers.ts';
 import { placesIn } from './order.ts';
 import type { Report } from './report.ts';
-import { fold, isWorked } from './rows.ts';
+import { countedRows, fold, isWorked } from './rows.ts';
 
 /** What a chart may not make of its numbers: two measures on one axis, days out of their order, a rise that is a fall. */
 
@@ -13,7 +13,7 @@ type Chart = Extract<Block, { type: 'chart' }>;
 export function inOrder(view: View, report: Report): View {
   const blocks = view.blocks.map((b): Block => {
     if (b.type !== 'chart' || b.rows !== undefined || b.x === undefined) return b;
-    const at = (placesIn(b.x, b.kind === 'line') ?? []).map((n, i) => ({ i, at: n }));
+    const at = (placesIn(b.x) ?? []).map((n, i) => ({ i, at: n }));
     const sorted = at.toSorted((p, q) => p.at - q.at || p.i - q.i);
     if (sorted.every((d, i) => d.i === i) || b.series.some((s) => s.values?.length !== at.length)) return b;
     const moved = <T>(list: readonly T[]): T[] => sorted.flatMap(({ i }) => list.slice(i, i + 1));
@@ -29,10 +29,17 @@ export function inOrder(view: View, report: Report): View {
 /** How many times larger the numbers of one series may be before the other is a flat line at the foot. */
 const MOST_APART = 10;
 
-export function checkAxis(b: Chart, path: string, report: Report): void {
+export function checkAxis(b: Chart, view: View, path: string, report: Report): void {
   const units = new Set(b.series.map((s) => canonical(s.unit ?? b.unit ?? '')));
+  // Drawn from rows, 3 EUR and 9 USD would be two bars of one measure.
+  const source = b.rows === undefined ? undefined : view.blocks.find((x) => x.id === b.rows);
+  const rows = source === undefined ? [] : (countedRows(view, source) ?? []);
+  const written = b.series.flatMap(({ field }) =>
+    field === undefined ? [] : rows.map((r) => canonical(amountOf(r[field])?.unit ?? '')),
+  );
+  const money = new Set([...units, ...written].filter(isMoney));
   const says = 'a chart has one axis and so one unit; give each measure a chart of its own';
-  if (units.size > 1) return report.fault(`${path}.series`, 'mixed_units', says);
+  if (units.size > 1 || money.size > 1) return report.fault(`${path}.series`, 'mixed_units', says);
   if (b.series.length < 2 || !units.has('')) return;
   const sizes = b.series
     .map((s) => Math.max(...(s.values ?? []).map((v) => Math.abs(v ?? 0))))

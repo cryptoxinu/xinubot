@@ -37,7 +37,8 @@ CREATE TABLE views (
   bot TEXT NOT NULL,
   space TEXT NOT NULL,
   thread_id TEXT NOT NULL REFERENCES threads,
-  card_id TEXT NOT NULL REFERENCES cards,
+  -- No reference: a later migration that makes `cards` anew would drop a table that these rows point at, and fail.
+  card_id TEXT NOT NULL,
   rev INTEGER NOT NULL CHECK (rev > 0),
   title TEXT NOT NULL,
   body TEXT NOT NULL CHECK (json_valid(body)),
@@ -52,6 +53,11 @@ CREATE TABLE views (
 ) STRICT;
 CREATE INDEX views_by_thread ON views (thread_id);
 CREATE UNIQUE INDEX views_by_card ON views (card_id);
+
+-- A view that is not kept goes with its card. Whoever makes `cards` anew makes this trigger anew too.
+CREATE TRIGGER views_of_card AFTER DELETE ON cards BEGIN
+  DELETE FROM views WHERE card_id = OLD.id AND kept_at IS NULL;
+END;
 
 CREATE TABLE view_revs (
   view_id TEXT NOT NULL REFERENCES views ON DELETE CASCADE,

@@ -17,11 +17,11 @@
         "table": { "effect": "internal_write" },
         "trip": { "effect": "internal_write" },
         "digest": { "effect": "internal_write" },
+        "model": { "effect": "internal_write" },
         "view": { "effect": "internal_write" },
         "page": { "effect": "internal_write" },
         "change": { "effect": "internal_write" },
-        "help": { "effect": "read" },
-        "model": { "effect": "internal_write" }
+        "help": { "effect": "read" }
       }
     },
     "draft_message": {

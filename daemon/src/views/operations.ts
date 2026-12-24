@@ -15,7 +15,7 @@ import { picturesFor } from './pictures.ts';
 import { type Fault, Report, type Typed } from './report.ts';
 import { omit, textOf } from './rows.ts';
 import { readable } from './spoken.ts';
-import { askedToRead, blocksFor, namesOf, readBack } from './read-back.ts';
+import { askedToRead, keptBlocks, namesOf, readBack } from './read-back.ts';
 import {
   type StoredView,
   type ViewRows,
@@ -135,7 +135,7 @@ class BotViews {
     if ('faults' in before) return said(before, '', true);
     const change = isObject(asked) ? asked : {};
     const ops = opsOf(change);
-    if (ops === undefined) return saidOf(before, readBack(shown(before.whole), askedToRead(change)));
+    if (ops === undefined) return saidOf(before, readBack(before.whole, askedToRead(change)));
     if (change['rev'] !== before.rev) return this.#stale(before, change['rev']);
     const report = new Report(() => this.#sentBack.has(`change ${ctx.runId}`));
     const now = changed(before.whole, ops, report);
@@ -207,11 +207,11 @@ class BotViews {
 
   /** The view has moved on: the bot gets what has changed since the revision that it knew. */
   #stale(view: StoredView, rev: Json | undefined): ToolResult {
-    const now = shown(view.whole);
+    const now = view.whole;
     const known =
       typeof rev !== 'number' ? null : this.#p.host().store.readTx((r) => readRevision(r, view.id, rev));
-    const moved = known === null ? undefined : new Set(difference(shown(known.whole), now).blocks);
-    const { blocks, ...rest } = blocksFor(now.blocks.filter((b) => moved?.has(b.id) !== false));
+    const moved = known === null ? undefined : new Set(difference(known.whole, now).blocks);
+    const { blocks, ...rest } = keptBlocks(now.blocks.filter((b) => moved?.has(b.id) !== false));
     const fault: Fault = {
       ...{ path: 'rev', code: 'stale' },
       says: `the view stands at revision ${view.rev} now; \`changed\` has what is new. Send the change for that revision`,

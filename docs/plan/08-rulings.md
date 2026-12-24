@@ -4507,9 +4507,16 @@ sentences and still let wrong ones pass, as the rows of a view are seldom the wh
    numbers, and the view is drawn.
 5. A cell with a figure that code cannot read is no missing one: a sum over it has no value, and the bot is told which
    cell it was (`unclear_number`).
-6. Rows go by time where their labels tell it: dates, months and weekdays in English and German, quarters, weeks, years,
-   seasons and clocks, with one turn from December to January. Where the labels fit no order, or two, there is no first
-   and last, and no change is said (`no_dates`).
+6. Code knows an order only from dates with a year, or from months, weekdays or quarters in even steps: forwards, or
+   backwards all the way through. Plain numbers, clocks, weeks and days without a year have none. Without a known order
+   there is no first and last, no change is said (`no_dates`), and a chart is drawn as the bot gave it.
+7. A row that is a total of others is no row to any rule: a total, a subtotal, a tax or a net sum between them is out
+   before a sum, a share, a change, a filter's count or "and 4 more" is made. A row is one when it has the name of a
+   total and the rows above it make its number (all of them, those since the last such row, or the last such rows
+   together), or when the bot marks it with `isTotal`. One with the name and another number is asked about once. Sent
+   again it counts as an ordinary row, and code vouches for no sum, mean, share, least or most over that list
+   (`unclear_total`). Such a row becomes the foot of a table only when it holds nothing but its name and sums that agree
+   exactly.
 
 **R-406. A view is checked by code before he sees it, mended where the answer is certain, and else not shown.**
 In this order, at the host, on every view and every change of one:

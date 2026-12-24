@@ -28,12 +28,17 @@ const OF_SUMS: ReadonlySet<FaultCode> = new Set([
     'no_such_field',
     'no_such_value',
     'no_numbers',
+    'unclear_total',
     'unclear_number',
     'too_large',
     'no_dates',
   ] as const),
   ...(['other_unit', 'mixed_units', 'mixed_zones', 'going_round', 'uneven'] as const),
 ]);
+/** Nothing was added up there, though what it claims cannot stand (K90-43). */
+const OF_FORM: ReadonlySet<FaultCode> = new Set(['uneven', 'wrong_type', 'too_many']);
+const reasonOf = ({ code }: Fault): LeftOutReason =>
+  OF_SUMS.has(code) && !OF_FORM.has(code) ? 'sum' : 'form';
 /** Faults that may come from what was taken out before. */
 const OF_PLACES: ReadonlySet<FaultCode> = new Set([
   ...(['no_such_rows', 'no_such_field', 'no_such_value', 'no_such_block', 'no_such_action'] as const),
@@ -168,7 +173,7 @@ export class Salvage {
     }
     if (key === 'total') {
       b['total'] = GONE;
-      this.#beside(id, 'The total');
+      this.#beside(id, 'The total', f);
       return true;
     }
     if (key === 'columns') return this.#column(b, steps, f);
@@ -372,22 +377,21 @@ export class Salvage {
   #leave(id: string, f: Fault): true {
     const b = this.#block(id) ?? {};
     const kind = textOf(b['type']);
-    const reason: LeftOutReason = OF_SUMS.has(f.code) ? 'sum' : 'form';
     const hidden = f.code === 'speaks_as_app' || f.code === 'asks_secret' || /\.(title|label)$/.test(f.path);
     const title = hidden ? undefined : textOf(b['title'] ?? b['label']);
     this.out.blocks.set(id, {
       ...{ type: 'left_out', id, was: KINDS.has(kind) ? kind : 'part', why: 'fault' },
-      text: leftOutText(title === '' ? undefined : title, 'fault', this.#bot, reason),
+      text: leftOutText(title === '' ? undefined : title, 'fault', this.#bot, reasonOf(f)),
     });
     return true;
   }
 
   /** Says beside a block that a part of it is not there. */
-  #beside(id: string, what: string): void {
+  #beside(id: string, what: string, f: Fault): void {
     const own = this.#freeId(`${id}_part`);
     this.out.blocks.set(own, {
       ...{ type: 'left_out', id: own, was: 'part', why: 'fault' },
-      text: leftOutText(what, 'fault', this.#bot, 'sum'),
+      text: leftOutText(what, 'fault', this.#bot, reasonOf(f)),
     });
     this.#insert(id, { type: 'left_out', id: own });
   }

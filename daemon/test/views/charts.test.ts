@@ -13,6 +13,21 @@ const chart = (x: string[], series: object[], more: object = {}): object => ({
 const DAYS = ['2027-03-01', '2027-03-08', '2027-03-15'];
 
 describe('view.chart: what a chart may not make of its numbers', () => {
+  it('has one unit when it is drawn from rows, too', () => {
+    const of = (ends: string[], unit?: string): ViewCheck =>
+      check([
+        {
+          ...{ type: 'chart', id: 'split', kind: 'bars', rows: 'shops', by: 'title', unit },
+          series: [{ name: 'Cost', field: 'end' }],
+        },
+        { type: 'list', id: 'shops', rows: ends.map((end, i) => ({ title: `Shop ${i + 1}`, end })) },
+      ]);
+    assert.deepEqual(codes(of(['3 EUR', '9 USD'])), ['mixed_units']);
+    assert.deepEqual(codes(of(['3 USD', '9 USD'], 'EUR')), ['mixed_units']);
+    assert.deepEqual(codes(of(['€3', '9 EUR'], 'EUR')), []);
+    assert.deepEqual(codes(of(['1 night', '3 nights'])), []);
+  });
+
   it('has one unit, for one axis cannot carry kilograms and steps', () => {
     const kg = { name: 'Weight', values: [82, 81, 80] };
     const steps = { name: 'Steps', values: [4000, 9000, 12000] };

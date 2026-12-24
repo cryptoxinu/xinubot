@@ -25,7 +25,7 @@ export function plainOf(v: Value | undefined): Scalar | undefined {
   return isWorked(v) ? v.result : v;
 }
 
-const flat = (row: object): Row => {
+export const flat = (row: object): Row => {
   const { cells = {}, ...own } = row as Row & { cells?: JsonObject };
   const fields = Object.entries(own).map(([k, v]) => [k, isWorked(v) ? (v.result ?? null) : v] as const);
   return { ...Object.fromEntries(fields.filter(([, v]) => v !== null && typeof v !== 'object')), ...cells };
@@ -37,6 +37,13 @@ export function rowsOf(view: View, id: string): Row[] | null {
   return block === undefined ? null : blockRows(view, block);
 }
 
+/** The rows that rules read: those of the block without the totals among them (R-405). */
+export function countedRows(view: View, block: Block, state: State = stateOf(view)): Row[] | null {
+  if (block.type !== 'list' && block.type !== 'table') return blockRows(view, block, state);
+  return keptRows(block.rows.filter((r) => r.isTotal !== true).map(flat), block.where, state);
+}
+
+/** Every row of a block as it is drawn. */
 export function blockRows(view: View, block: Block, state: State = stateOf(view)): Row[] | null {
   switch (block.type) {
     case 'list':
@@ -87,7 +94,7 @@ function calendarRows(view: View, block: CalendarBlock, state: State): Row[] {
       ? (block.events ?? block.values ?? []).map(flat)
       : from.type === 'calendar'
         ? (from.events ?? []).map(flat)
-        : (blockRows(view, from, state) ?? []);
+        : (countedRows(view, from, state) ?? []);
   const [first, last] = block.kind === 'day' ? [block.day, block.day] : [block.from, block.to];
   const [low, high] = [momentOf(first)?.day, momentOf(last)?.day];
   return all.filter((r) => {

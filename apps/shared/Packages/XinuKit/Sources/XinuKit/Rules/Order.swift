@@ -1,8 +1,10 @@
 import Foundation
 import XinuProtocol
 
-/// Which of some labels came first: "Dec 2026", "März", "2025", "Fri", "Q4", "KW 51", "22:30". `order.ts` of the host
-/// does the same. A month without its year turns into the next year only where the labels leave no other way.
+/// Which of some labels came first (R-405). Code knows it in two cases only: each label is a date with its year ("Dec
+/// 2026", "2025/26", "KW 51 2026"), or they are months, days of the week or quarters in even steps ("Dec", "Nov",
+/// "Oct"). Nothing else has an order, plain numbers and clocks neither: a wrong guess turns a fall into a rise.
+/// `order.ts` of the host does the same.
 enum Order {
   private static func numbered(_ lists: String...) -> [String: Int] {
     var out: [String: Int] = [:]
@@ -27,8 +29,6 @@ enum Order {
   private static let idle: Set<String> = [
     "st", "nd", "rd", "th", "of", "so", "far", "est", "bisher",
   ]
-  /// The first letters of the days and of the months.
-  private static let letters: Set<String> = ["mtwtfss", "smtwtfs", "mdmdfss", "jfmamjjasond"]
 
   /// One label in parts: each is a letter for what it is, with its number. "11 March 2027" is N, M and Y.
   private struct Label {
@@ -68,7 +68,9 @@ enum Order {
     private static func parts(_ text: String) -> [String] {
       var out: [String] = []
       var before = 0
-      for c in text.lowercased().precomposedStringWithCanonicalMapping.unicodeScalars {
+      // "Dec '26"
+      let full = text.replacing(/(^|\s)['’‘]([0-9]{2})(?![0-9])/) { "\($0.1)20\($0.2)" }
+      for c in full.lowercased().precomposedStringWithCanonicalMapping.unicodeScalars {
         let kind = ("0"..."9").contains(c) ? 1 : isLetter(c) ? 2 : 0
         if kind != 0 {
           if kind == before {
@@ -95,11 +97,8 @@ enum Order {
     var at: ([Int]) -> Int?
   }
 
-  private static func inYear(_ month: Int, _ day: Int) -> Int? {
-    (0..<12).contains(month) && (1...31).contains(day) ? month * 31 + day - 1 : nil
-  }
   private static func dated(_ year: Int, _ month: Int, _ day: Int) -> Int? {
-    inYear(month, day).map { (year < 100 ? 2000 + year : year) * 372 + $0 }
+    (0..<12).contains(month) && (1...31).contains(day) ? year * 372 + month * 31 + day - 1 : nil
   }
 
   private static func readings(_ form: String) -> [Reading] {
@@ -114,21 +113,9 @@ enum Order {
     case "M": [Reading(turn: 12) { $0[0] }]
     case "MY": [Reading(turn: 0) { $0[1] * 12 + $0[0] }]
     case "YM": [Reading(turn: 0) { $0[0] * 12 + $0[1] }]
-    case "NMY", "NMN": [Reading(turn: 0) { dated($0[2], $0[1], $0[0]) }]
+    case "NMY": [Reading(turn: 0) { dated($0[2], $0[1], $0[0]) }]
     case "MNY": [Reading(turn: 0) { dated($0[2], $0[0], $0[1]) }]
-    case "NM": [Reading(turn: 372) { inYear($0[1], $0[0]) }]
-    // "Dec 25" is a day to one writer and a year to another.
-    case "MN":
-      [
-        Reading(turn: 372) { inYear($0[0], $0[1]) },
-        Reading(turn: 0) { $0[1] < 100 ? $0[1] * 12 + $0[0] : nil },
-      ]
-    // "3/11" is a day in March and one in November.
-    case "NN":
-      [
-        Reading(turn: 372) { inYear($0[1] - 1, $0[0]) },
-        Reading(turn: 372) { inYear($0[0] - 1, $0[1]) },
-      ]
+    // "3/11/2027" is a day in March and one in November.
     case "NNY":
       [
         Reading(turn: 0) { dated($0[2], $0[1] - 1, $0[0]) },
@@ -138,46 +125,29 @@ enum Order {
     case "Q": [Reading(turn: 4) { $0[0] }]
     case "QY": [Reading(turn: 0) { $0[1] * 4 + $0[0] }]
     case "YQ": [Reading(turn: 0) { $0[0] * 4 + $0[1] }]
-    case "WN": [Reading(turn: 52) { (1...53).contains($0[1]) ? min($0[1], 52) - 1 : nil }]
     case "WNY": [Reading(turn: 0) { $0[2] * 53 + $0[1] }]
     default: []
     }
   }
 
-  /// How well places that turn stand from the first to the last: 3 where each follows the one before, 0 where they do
-  /// not.
-  private static func fits(_ places: [Int], _ turn: Int) -> Int {
-    let pairs = zip(places, places.dropFirst()).map {
-      (from: $0, step: ($1 - $0 + turn) % turn, to: $1)
-    }
-    if pairs.allSatisfy({ $0.step == 1 }) { return 3 }
-    if pairs.contains(where: { $0.step == 0 }) || pairs.reduce(0, { $0 + $1.step }) >= turn {
-      return 0
-    }
-    return pairs.allSatisfy { $0.to >= $0.from || $0.step == 1 } ? 2 : 1
-  }
-
-  /// Numbers that put the labels in their order, or nil where they could stand either way.
+  /// The place of each label among all, or nil where they could stand either way.
   private static func ordered(_ places: [Int], _ turn: Int) -> [Int]? {
     // Of two rows with one year, either may be the older one.
-    if turn == 0 { return Set(places).count == places.count ? places : nil }
-    let (there, back) = (fits(places, turn), fits(places.reversed(), turn))
-    if there > back { return Array(places.indices) }
-    return back > 0 && (there == 0 || back - there > 1) ? places.indices.map { -$0 } : nil
-  }
-
-  private static func minutes(_ text: String) -> Int? {
-    let form = /([0-9]{1,2})(?::([0-9]{2}))?\s?(am|pm|uhr|h)?/
-    guard let found = text.lowercased().wholeMatch(of: form), let hour = Int(found.1), hour <= 24
-    else { return nil }
-    let minute = found.2.flatMap { Int($0) } ?? 0
-    if minute > 59 { return nil }
-    switch found.3 {
-    case "am": return hour % 12 * 60 + minute
-    case "pm": return (hour % 12 + 12) * 60 + minute
-    case nil where found.2 == nil: return nil
-    default: return hour * 60 + minute
+    if turn == 0 { return Set(places).count == places.count ? ranks(places) : nil }
+    let steps = zip(places, places.dropFirst()).map { ($1 - $0 + turn) % turn }
+    guard let step = steps.first else { return [0] }
+    if step == 0 || steps.contains(where: { $0 != step }) { return nil }
+    let there = Array(places.indices)
+    let back = Array(there.reversed())
+    if step == 1 { return there }
+    if places.count == 2 {
+      // "Jan", "Jun" rise in one year. "Jan", "Dec" may be a year, or a month and the one before it.
+      if places[1] > places[0] { return 2 * step <= turn ? there : nil }
+      return step == turn - 1 ? back : nil
     }
+    let small = min(step, turn - step)
+    if 2 * step == turn || (small > 1 && small * steps.count >= turn) { return nil }
+    return 2 * step < turn ? there : back
   }
 
   private static func all<T, U>(_ list: [T], _ read: (T) -> U?) -> [U]? {
@@ -189,51 +159,28 @@ enum Order {
     return out
   }
 
-  /// Where each label stands in time, as numbers to sort by. Nil where they do not say, or where they fit two orders.
-  /// `along` is an axis: there "Run 1" and "Run 2", and bare numbers, stand in their order too.
-  static func places(_ labels: [String], along: Bool) -> [Double]? {
-    if let days = all(labels, { Moment.day(.string($0)) }) {
-      return days.map { Double($0.instant) }
+  /// The place of each label, 0 for the first in time. Nil where they do not say, or where they fit two orders.
+  static func places(_ labels: [String]) -> [Int]? {
+    if labels.isEmpty { return [] }
+    if let days = all(labels, { Moment.day(.string($0)) }) { return ranks(days.map(\.instant)) }
+    let read = all(labels) {
+      Label(
+        $0.replacing(/\s*(?:\([^()]*\)|\*+)\s*$/, with: "")
+          .trimmingCharacters(in: .whitespacesAndNewlines))
     }
-    let plain = labels.map {
-      $0.replacing(/\s*(?:\([^()]*\)|\*+)\s*$/, with: "").trimmingCharacters(
-        in: .whitespacesAndNewlines)
+    guard let read, let form = read.first?.form, read.allSatisfy({ $0.form == form }) else {
+      return nil
     }
-    if along, let clock = all(plain, minutes) { return ordered(clock, 1440)?.map(Double.init) }
-    if let read = all(plain, { Label($0) }), let form = read.first?.form,
-      read.allSatisfy({ $0.form == form })
-    {
-      // A bare "11.03" in a cell may be an amount.
-      let ways = form == "NN" && !along ? [] : readings(form)
-      let found = ways.compactMap { way in
-        all(read, { way.at($0.n) }).map { ordered($0, way.turn).map(ranks) }
-      }
-      if let one = found.first {
-        return found.allSatisfy { $0 == one } ? one?.map(Double.init) : nil
-      }
+    let found = readings(form).compactMap { way in
+      all(read, { way.at($0.n) }).map { ordered($0, way.turn) }
     }
-    return along ? counted(plain) : nil
+    guard let one = found.first else { return nil }
+    return found.allSatisfy { $0 == one } ? one : nil
   }
 
   /// 0 for the first, 1 for the next: two readings that give the same order are one.
   private static func ranks(_ places: [Int]) -> [Int] {
     let sorted = Set(places).sorted()
     return places.map { sorted.firstIndex(of: $0) ?? 0 }
-  }
-
-  /// "Run 1", "Run 2", "5 km": the same words around a number.
-  private static func counted(_ labels: [String]) -> [Double]? {
-    if letters.contains(labels.joined().lowercased()) { return labels.indices.map(Double.init) }
-    let form = /([^0-9]*)([0-9]{1,9}(?:\.[0-9]{1,9})?)([^0-9]*)/
-    // Where a count runs down to now: "3 days ago", "T-3".
-    let down = /(?:^|\P{L})(?:ago|vor|before|left|to go|bis|until)(?:\P{L}|$)|[\-−–]\s?$/
-    guard let parts = all(labels, { $0.lowercased().wholeMatch(of: form) }),
-      let first = parts.first,
-      parts.allSatisfy({ $0.1 == first.1 && $0.3 == first.3 }),
-      String(first.1).firstMatch(of: down) == nil, String(first.3).firstMatch(of: down) == nil,
-      let numbers = all(parts, { Double($0.2) })
-    else { return nil }
-    let pairs = zip(numbers, numbers.dropFirst())
-    return pairs.allSatisfy { $0 < $1 } || pairs.allSatisfy { $0 > $1 } ? numbers : nil
   }
 }

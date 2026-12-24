@@ -1,22 +1,22 @@
 # Views
 
-Typed data that the app draws: no colours, sizes or places. For numbers to compare, a plan, a choice, a thing to come back to. A sentence stays a sentence.
+Typed data that the app draws: no colours, sizes or places. For numbers, plans, choices, things to come back to. A sentence stays a sentence.
 
 {"title":"Heat pumps","lead":"pumps","blocks":[
-{"type":"table","id":"pumps","columns":[{"key":"name","title":"Pump"},{"key":"price","title":"Price","kind":"money","unit":"EUR"}],"rows":[{"cells":{"name":"Vera 8","price":9400}}]},
-{"type":"timeline","id":"day","events":[{"at":"2027-03-12T07:10","title":"Fitter comes"}]},
+{"type":"table","id":"pumps","columns":[{"key":"name","title":"Pump"},{"key":"price","title":"Price","unit":"EUR"}],"rows":[{"cells":{"name":"Vera 8","price":9400}}]},
+{"type":"list","id":"bill","unit":"EUR","rows":[{"title":"Vera 8","end":9400},{"title":"Work","end":600},{"title":"Subtotal","end":10000},{"title":"VAT","end":1900},{"title":"Total","end":11900}]},
 {"type":"chart","id":"use","kind":"line","x":["Jan","Feb"],"series":[{"name":"Used","unit":"kWh","values":[310,280]}]}],
-"actions":[{"id":"why","label":"Why this one?","does":{"ask":"Why is Vera 8 the best?"}}]}
+"actions":[{"id":"why","label":"Why this one?","does":{"ask":"Why Vera 8?"}}]}
 
-`lead` is the block that answers the question.
+`lead` answers the question.
 
 Blocks
 - text: `text`; kind "warning" is never cut
 - stat: `label`, `value`, `unit`
 - chart: line, area, bars
-- list: rows with `title`, `detail`, `end`, `done`
+- list: rows, also with `detail`, `done`
 - table: things compared
-- timeline: events, with a `state`
+- timeline: events with `at`, `state`
 - calendar: week, month, day
 - media: your pictures
 - map: stops
@@ -39,11 +39,11 @@ Layouts
 - tabs: one part at a time
 - strip: sideways
 
-Send numbers bare: 1240. Every total, rest, share, change or countdown is a rule, never a number you typed; code counts it and keeps it right: {"rule":"sum","of":"pumps.price"}. Rules: count, sum, share, mean, min, max, last, change, progress, booked, free_from, nights, days; left (`a` minus `b`), per (`a` by `b`), until (days to the date `a`). A side is a number, a date, a block or "pumps.Vera 8.price". What you read at another time gets `readAt`.
+Send numbers bare: 1240. Every total, rest, share, change or countdown is a rule that code counts, never a number you typed: {"rule":"sum","of":"pumps.price"}. Rules: count, sum, share, mean, min, max, last, change, progress, booked, free_from, nights, days; left (`a` minus `b`), per (`a` by `b`), until (days to the date `a`). A side is a number, a date, a block or "pumps.Vera 8.price". What you read at another time gets `readAt`. Total rows as in `bill` are never counted twice; one with an unclear name gets `isTotal`.
 
 `pick` stands out and needs `means`: why. `keep` is never cut: what failed or was not checked.
 
-What a card warns of stands on its page too. Times on a card are the next ones, in order. A comparison shows the value that it ranks by.
+Times on a card are the next ones, in order. A comparison shows what it ranks by.
 
 {"local":{"op":"sort",…}} changes the view. The app itself asks for paying, sending and signing in.
 

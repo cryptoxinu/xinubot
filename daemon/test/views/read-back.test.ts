@@ -141,3 +141,58 @@ test('view.tap: the run is told what the view says, in quotes', async (t) => {
   const told = textOf(x.script.seen.at(-1));
   assert.match(told, /The view says: "Spending in March\\nSpent: 41 EUR"/);
 });
+
+const BOARD: JsonObject = {
+  ...{ type: 'board', id: 'move', title: 'The move' },
+  lanes: [
+    { id: 'todo', title: 'To do', tokens: [{ id: 'boxes', title: 'Boxes' }] },
+    { id: 'done', title: 'Done', tokens: [{ id: 'van', title: 'Van' }] },
+  ],
+};
+
+test('view.read_back: a part shown as words is read back whole, and its words never take its place (K90-41)', async (t) => {
+  const view = { title: 'The move', blocks: [BOARD, { type: 'text', id: 'why', text: 'Two weeks left.' }] };
+  const lab = await viewLab(t, [sends('view', { view }), says('Here.')]);
+  const { x, thread } = lab;
+  await x.ask(thread, 'How is the move?');
+  const { id } = only(lab);
+  const send = async (change: JsonObject): Promise<JsonObject> => {
+    x.script.add(sends('change', { change: { id, ...change } }), says('Done.'));
+    await x.ask(thread, 'Go on');
+    return lab.results.at(-1)?.facts ?? {};
+  };
+  const stored = (): unknown => lab.views()[0]?.body.blocks.find((b) => b.id === 'move');
+  const board = stored();
+  const { view: seen } = await lab.get(id);
+  const [words] = seen.blocks as unknown as JsonObject[];
+  assert.equal(words?.['type'], 'list', 'the owner reads it as a list');
+
+  const read = await send({});
+  const [first] = read['blocks'] as JsonObject[];
+  assert.deepEqual(first, BOARD);
+  assert.deepEqual(read['asWords'], ['move']);
+  assert.match(textAt(read, 'says'), /kept whole/);
+
+  // The words sent back, as they were or without their type, leave the board and make no revision.
+  for (const block of [words ?? {}, { id: 'move', rows: words?.['rows'] ?? null }]) {
+    const same = await send({ rev: 1, ops: [{ op: 'set', block }] });
+    assert.deepEqual([same['rev'], same['faults']], [1, undefined]);
+    assert.deepEqual(stored(), board);
+  }
+  // Moved in the form of its words it is moved as the board.
+  await send({ rev: 1, ops: [{ op: 'put_after', after: 'why', block: words ?? {} }] });
+  assert.deepEqual(
+    lab.views()[0]?.body.blocks.map((b) => b.type),
+    ['text', 'board'],
+  );
+  const stale = await send({ rev: 1, ops: [{ op: 'title', title: 'Moving' }] });
+  assert.deepEqual(
+    (stale['blocks'] as JsonObject[]).map((b) => b['type']),
+    ['text', 'board'],
+  );
+
+  // Other content is what the bot means.
+  const rows = [...((words?.['rows'] ?? []) as JsonObject[]), { title: 'Keys' }];
+  await send({ rev: 2, ops: [{ op: 'set', block: { ...words, rows } }] });
+  assert.equal((stored() as JsonObject)['type'], 'list');
+});

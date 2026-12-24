@@ -156,3 +156,24 @@ test('view.row_ids: a row is found by the id that the bot gave it before code to
   assert.deepEqual(idsOf(now?.view as unknown as View), ['jan', 'water_jan']);
   assert.match(JSON.stringify(now?.view), /"cost":35/);
 });
+
+test('view.row_ids: a tap that filters or changes a row follows its new name (K90-42)', () => {
+  const only = { op: 'filter', block: 'water', where: { field: 'id', is: 'jan' } };
+  const found = checkView(
+    JSON.parse(
+      JSON.stringify({
+        title: 'Bills',
+        blocks: [bill('power', 'Power', [january(80, 'jan')]), bill('water', 'Water', [january(30, 'jan')])],
+        actions: [
+          WHY,
+          { id: 'only', label: 'Only January', does: { local: only } },
+          { id: 'first', label: 'Power in January', does: { local: { ...only, block: 'power' } } },
+        ],
+      }),
+    ) as Json,
+    context(),
+  );
+  assert.deepEqual(found.faults, []);
+  const names = (found.view?.actions ?? []).flatMap(({ does: { local } }) => local?.where?.is ?? []);
+  assert.deepEqual(names, ['water_jan', 'jan']);
+});

@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import type { Json, JsonObject, LocalOp, View } from '@xinu/proto';
-import { cardBlocks, cutRows } from '../../src/views/cut.ts';
+import { cardBlocks, cutRows, standing } from '../../src/views/cut.ts';
 import { derive, sayMissing, sayValue } from '../../src/views/derive.ts';
 import {
   answered,
@@ -150,8 +150,7 @@ const SAYS: [number, string, number?][] = [
   ] as [number, string, number?][]),
 ];
 
-/** Labels, and whether they stand along an axis. */
-const LABELS: [string[], boolean][] = [
+const LABELS: string[][] = [
   ...[
     'Dec Nov Oct',
     'Dec Jan',
@@ -186,7 +185,22 @@ const LABELS: [string[], boolean][] = [
     '13/3 1/4',
     'Dec Dec',
     'Dec',
-  ].map((l): [string[], boolean] => [l.split(' '), true]),
+    'Jan Dec Feb',
+    'Jan Feb May',
+    'Mar Jan',
+    'Aug Jan',
+    'Jan Jul',
+    'Jan Jul Jan',
+    'Jan May Sep Jan',
+    'Q1 Q3',
+    'Q3 Q1',
+    'Q1 Q4',
+    'Q1 Q4 Q3',
+    'Mon Sun',
+    'Mon Wed Fri Sun',
+    'Mon Tue Wed Thu Fri Sat Sun Mon Tue',
+    '5 4 3 2',
+  ].map((l) => l.split(' ')),
   ...[
     'Jan 2027|Dec 2026',
     '2026 Dec|2027 Jan',
@@ -220,10 +234,18 @@ const LABELS: [string[], boolean][] = [
     '2027-03-11|2027-03-10T09:00',
     '32 Mar|1 Apr',
     'Q5|Q1',
-  ].map((l): [string[], boolean] => [l.split('|'), true]),
-  ...['11.03 12.04', 'r1 r2', '5 7', 'Dec Nov', '2026 2025', '9:00 8:00', 'KW1 KW2'].map(
-    (l): [string[], boolean] => [l.split(' '), false],
-  ),
+    '30 days|20 days|10 days',
+    '4 weeks|3 weeks|2 weeks',
+    'Oct ’25|Jan ’26',
+    "Dec'26|Jan'27",
+    '24 Dec 18|25 Dec 10',
+    '3/11/2027|4/11/2027',
+    '3/11/2027|11/3/2027',
+    '11 3 2027|11 2 2027',
+    'KW 53 2026|KW 1 2027',
+    '2010/11|2011/12',
+    '2024/06|2024/05',
+  ].map((l) => l.split('|')),
 ];
 
 const rows = (...list: object[]): object => ({
@@ -327,6 +349,31 @@ const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
     view: viewOf([...undated('n'), rows(...[2026, 2025].map((year, i) => ({ cells: { year, n: 9 - i } })))]),
   },
   {
+    name: 'months by the size of the amount',
+    view: viewOf([...undated('n'), months('January', 'December', 'February')]),
+  },
+  {
+    name: 'two fields that say when',
+    view: viewOf([
+      ...undated('n'),
+      rows(
+        { cells: { month: 'Mar', season: '2025/26', n: 3 } },
+        { cells: { month: 'Feb', season: '2026/27', n: 1 } },
+      ),
+    ]),
+  },
+  {
+    name: 'an axis that runs down to now',
+    view: viewOf([
+      stat('change', {}, 'n'),
+      stat('last', {}, 'n'),
+      {
+        ...{ type: 'chart', id: 'rows', kind: 'line', x: ['30 days', '20 days', '10 days'] },
+        series: [{ name: 'n', values: [60, 45, 20] }],
+      },
+    ]),
+  },
+  {
     name: 'an axis without an order',
     view: viewOf([
       stat('change', {}, 'n'),
@@ -413,6 +460,42 @@ const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
   {
     name: 'whole rows',
     view: viewOf([...every('n'), rows({ cells: { n: 4 } }, { cells: { n: 0.1 } }, { cells: { n: 0.2 } })]),
+  },
+  {
+    name: 'rows that are totals of others',
+    view: viewOf([
+      ...['sum', 'mean', 'max', 'min', 'change', 'count'].map((r) => stat(r, {}, 'cost')),
+      { ...stat('share', { where: { field: 'item', is: 'A' } }, 'cost'), id: 'share' },
+      { ...stat('count', { where: { field: 'cost', atLeast: 100 } }), id: 'large' },
+      { type: 'stat', id: 'named', value: { rule: 'left', a: 'rows.all.cost', b: 'rows.tax.cost' } },
+      {
+        ...{ type: 'table', id: 'rows', total: ['cost'] },
+        columns: [
+          { key: 'item', title: 'Item' },
+          { key: 'cost', title: 'Cost', unit: 'EUR' },
+          { key: 'part', title: 'Part', kind: 'share', of: ['cost'] },
+          { key: 'fit', title: 'Fit', kind: 'score', parts: [{ field: 'cost', good: 'low' }] },
+        ],
+        rows: [
+          { id: 'a', cells: { item: 'A', cost: 60 }, readAt: '2027-03-01' },
+          { id: 'b', cells: { item: 'B', cost: 140 }, isTotal: false },
+          { id: 'tax', cells: { item: 'VAT', cost: 38 }, isTotal: true },
+          { id: 'all', cells: { item: 'Total', cost: '238 EUR' }, isTotal: true },
+        ],
+      },
+      {
+        ...{ type: 'chart', id: 'bars', kind: 'bars', rows: 'rows', by: 'item' },
+        series: [{ name: 'Cost', field: 'cost' }],
+      },
+      { type: 'calendar', id: 'week', kind: 'week', from: '2027-03-08', to: '2027-03-14', rows: 'days' },
+      {
+        ...{ type: 'list', id: 'days' },
+        rows: [
+          { title: 'Trip', at: '2027-03-09', end: 3 },
+          { title: 'Total', at: '2027-03-12', end: 3, isTotal: true },
+        ],
+      },
+    ]),
   },
   {
     name: 'gaps',
@@ -620,6 +703,24 @@ const TAPS: { name: string; view: string; state: State; op: LocalOp; seed?: numb
   },
 ];
 
+/** Lists and tables with total rows among theirs, which stand below what is sorted and are none of the hidden ones. */
+const BILL = viewOf([
+  {
+    ...{ type: 'list', id: 'bill', unit: 'EUR' },
+    rows: [
+      ...[60, 140, 90, 210, 30].map((end, i) => ({ id: `r${i}`, title: `Item ${i}`, end })),
+      { id: 'sub', title: 'Subtotal', end: 530, isTotal: true },
+      { id: 'all', title: 'Total', end: 630.7, isTotal: true },
+    ],
+  },
+]);
+const STANDING: State[] = [
+  {},
+  { 'bill:sort': '-end' },
+  { 'bill:where': { field: 'end', atLeast: 100 } },
+  { 'bill:order': ['all', 'r4', 'r0'] },
+];
+
 const CARDS: { view: string; state?: State; now?: string }[] = [
   ...fixtures.map((f) => ({ view: f.file.slice(0, 3), now: f.now })),
   { view: '02', now: '2027-03-11T17:00' },
@@ -647,7 +748,7 @@ export function buildVectors(): JsonObject {
   const wave = Array.from({ length: 2000 }, (_, i) => (i % 97 === 5 ? null : ((i * 7919) % 1009) - 500));
   return {
     amounts: AMOUNTS.map((text) => ({ text, ...(json(amountOf(text) ?? { n: null }) as JsonObject) })),
-    orders: LABELS.map(([labels, along]) => ({ labels, along, is: json(placesIn(labels, along)) })),
+    orders: LABELS.map((labels) => ({ labels, is: json(placesIn(labels)) })),
     moments: MOMENTS.map((text) => ({ text, is: json(momentOf(text)) })),
     clocks: ['2027-03-11T18:30', '05:40', 'noon'].map((text) => ({ text, is: clockOf(text) })),
     says: SAYS.map(([n, unit, decimals]) => ({
@@ -732,6 +833,15 @@ export function buildVectors(): JsonObject {
       seed,
       is: tapped(fixture(view).view, state, op, seed),
     })),
+    totals: {
+      view: json(BILL),
+      cases: STANDING.map((state) => {
+        const [block] = BILL.blocks;
+        if (block === undefined) throw new Error('no block');
+        const rowIndexes = standing(BILL, block, state).map((r) => r.index);
+        return { state, rows: rowIndexes, groups: json(cutRows(BILL, block, { state })) };
+      }),
+    },
     cards: CARDS.map(({ view: start, state = {}, now }) => {
       const view = derive(fixture(start).view, state).view;
       const blocks = cardBlocks(view, state);

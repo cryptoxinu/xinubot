@@ -1,10 +1,11 @@
 import type { Block, Json, JsonObject, LeftOutBlock, View } from '@xinu/proto';
 import { namesIn } from './accept.ts';
-import { without } from './compose.ts';
+import { DRAWN, without } from './compose.ts';
 import { isObject, nearest } from './form.ts';
 import type { Report } from './report.ts';
 import { ROWS_IN, holderOf, withRow, withoutRow } from './one-row.ts';
 import { omit } from './rows.ts';
+import { inWords } from './spoken.ts';
 
 /** The operations that change a view in place (rule 20). They make a view as a bot might send it; the check then runs on the whole. */
 
@@ -169,9 +170,10 @@ function withBlock(
   path: string,
   report: Report,
 ): View | undefined {
-  const block = isObject(body['block']) ? body['block'] : omit(body, 'after', 'block');
-  const { id } = block;
+  const given = isObject(body['block']) ? body['block'] : omit(body, 'after', 'block');
+  const { id } = given;
   const old = view.blocks.find((b) => b.id === id);
+  const block = old !== undefined && onlyItsWords(old, given) ? (old as unknown as JsonObject) : given;
   if (op === 'set' && old !== undefined) return replaced(view, old, whole(old, block));
   // A block that is new needs its type; without one it is a part of a block that is not there.
   if (typeof block['type'] !== 'string') {
@@ -194,6 +196,19 @@ function withBlock(
   };
   return typeof after === 'string' && after !== '' ? besideIt(now, after, own) : now;
 }
+
+/** Whether this is no more than the words in which a block is shown until it can be drawn: the block itself stays then. */
+function onlyItsWords(old: Block, given: JsonObject): boolean {
+  if (DRAWN.has(old.type)) return false;
+  const words = inWords(old as unknown as JsonObject);
+  return words !== undefined && plainly({ ...words, ...given }) === plainly(words);
+}
+/** What a block says, without the ids and the empty fields, whatever the order of its fields. */
+const plainly = (v: JsonObject): string =>
+  JSON.stringify(v, (key, x: unknown) => {
+    if (key === 'id' || x === null || x === '' || x === false) return undefined;
+    return isObject(x) ? Object.fromEntries(Object.entries(x).toSorted(([a], [b]) => (a < b ? -1 : 1))) : x;
+  });
 
 /** A block without its type changes only the fields it names. */
 function whole(old: Block, block: JsonObject): JsonObject {
