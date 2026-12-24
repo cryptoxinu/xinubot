@@ -98,13 +98,13 @@ export const placeFinder =
 
 /**
  * Who can read a file in a folder of the owner. A copy elsewhere is unknown, unless the owner signed that bots may edit
- * here without asking although this very service copies it.
+ * here without asking although iCloud copies it. Of the services only iCloud says which folder in it is shared.
  */
 export function accessAt(place: Place, folder: Folder): StoreAccess {
   const ref = folder.label;
   if (place.state === 'own') return { ref, access: 'only_owner', version: 'local' };
   if (place.state !== 'copied')
     return { ref, access: place.state === 'shared' ? 'shared' : 'unknown', version: place.state };
-  const isAllowed = folder.editsCopied === true && folder.copiedBy === place.by;
+  const isAllowed = place.by === 'iCloud' && folder.editsCopied === true && folder.copiedBy === place.by;
   return { ref, access: isAllowed ? 'only_owner' : 'unknown', version: `copied:${place.by}` };
 }

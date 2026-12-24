@@ -1904,8 +1904,9 @@ command is no condition: `sudo` is refused, and any other job is judged by what 
   kind that nothing runs, obeys or loads from, nobody else has the folder, and what is kept stays marked as outside
   content (L42, rule 7). Nobody else has it when Xinu Host answers that it is on a disk of this Mac, that no service
   copies it, that it is shared with nobody and that no other account can read it; no answer means that the bot asks. A
-  folder that a service copies is not the owner's alone by itself. The owner can say once, in the act that opens the
-  folder, that bots may edit there without asking although this service copies it. A shared folder is never free.
+  folder that a service copies is not the owner's alone by itself. For iCloud the owner can say once, in the act that
+  opens the folder, that bots may edit there without asking although it is copied. In a folder of any other service a
+  bot always asks, as only iCloud says which folder in it is shared. A shared folder is never free.
 
 **No question is not no check.** A write through a connector stays on the path of every effect: who has access is
 read fresh before it, and the action is judged again at dispatch. New free reminders, automations and systems are

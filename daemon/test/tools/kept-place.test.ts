@@ -107,6 +107,8 @@ test('place.access: the choice of the owner counts for the service that was name
   assert.equal(at({ state: 'copied', by: 'iCloud' }, folder({ copiedBy: 'iCloud' })), 'unknown');
   assert.equal(at({ state: 'copied', by: 'iCloud' }, chosen), 'only_owner');
   assert.equal(at({ state: 'copied', by: 'Dropbox' }, chosen), 'unknown');
+  for (const by of ['Dropbox', 'Google Drive', 'OneDrive'])
+    assert.equal(at({ state: 'copied', by }, folder({ copiedBy: by, editsCopied: true })), 'unknown', by);
   assert.equal(at({ state: 'shared' }, chosen), 'shared');
   assert.equal(at({ state: 'unknown' }, chosen), 'unknown');
 });
