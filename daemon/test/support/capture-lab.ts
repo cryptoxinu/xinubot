@@ -2,7 +2,7 @@ import type { TestContext } from 'node:test';
 import type { JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { Capture, type OwnerWords, type Teaching } from '../../src/memory/pass/capture.ts';
 import { matchOf, putTombstone } from '../../src/memory/tombstones.ts';
-import type { ModelRef, ModelRequest } from '../../src/models/types.ts';
+import type { ModelClient, ModelRef, ModelRequest } from '../../src/models/types.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { type RecallLab, recallLab } from './memory-lab.ts';
 import { DEVICE, NO_LABELS, typed } from './temp-store.ts';
@@ -37,8 +37,8 @@ export interface CaptureLab extends RecallLab {
   again(): Capture;
 }
 
-/** The pass over the real store, with a writer that a test scripts. */
-export function captureLab(t: TestContext): CaptureLab {
+/** The pass over the real store, with a writer that a test scripts, or with a real one in its place. */
+export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] } = {}): CaptureLab {
   const s = recallLab(t) as CaptureLab;
   const redactor = new PatternRedactor();
   let sent = 0;
@@ -48,8 +48,12 @@ export function captureLab(t: TestContext): CaptureLab {
   });
   const client = {
     catalogue: () => Promise.resolve([]),
-    async *stream(req: ModelRequest) {
+    async *stream(req: ModelRequest, signal: AbortSignal) {
       await Promise.resolve();
+      if (o.stream !== undefined) {
+        yield* o.stream(req, signal);
+        return;
+      }
       const text = req.messages
         .flatMap((m) => m.content.map((c) => (c.type === 'text' ? c.text : '')))
         .join();
