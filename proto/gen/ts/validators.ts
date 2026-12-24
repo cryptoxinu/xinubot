@@ -30128,7 +30128,7 @@ return errors === 0;
 }
 
 const checkStatePutAnswer = validate804;
-const schema249 = {"type":"object","additionalProperties":false,"required":["rev","stateSeq","value"],"properties":{"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"stateSeq":{"type":"integer","minimum":0,"maximum":9007199254740991},"value":{}}};
+const schema249 = {"type":"object","additionalProperties":false,"required":["rev","stateSeq","value"],"properties":{"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"stateSeq":{"type":"integer","minimum":0,"maximum":9007199254740991},"value":{},"localOnly":{"type":"boolean"}}};
 
 function validate804(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -30143,7 +30143,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "rev") || (key0 === "stateSeq")) || (key0 === "value"))){
+if(!((((key0 === "rev") || (key0 === "stateSeq")) || (key0 === "value")) || (key0 === "localOnly"))){
 validate804.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -30202,6 +30202,19 @@ var valid0 = _errs4 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.localOnly !== undefined){
+const _errs6 = errors;
+if(typeof data.localOnly !== "boolean"){
+validate804.errors = [{instancePath:instancePath+"/localOnly",schemaPath:"#/properties/localOnly/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs6 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

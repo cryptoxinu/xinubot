@@ -3009,7 +3009,11 @@ spoken value of words alone, and a value that nothing beside it names. Those are
 
 **R-313. Nothing is lost and nothing leaks: the order of writes.** The gateway calls `Intake.take` for every block of
 the owner's own input before the store sees it, on every route that takes such input (a message, a card answer with
-text, a shared text, a transcript of speech). Unsent text keeps the redactor, as today, and is taken when it is sent.
+text, a shared text, a transcript of speech). Unsent text is taken when it is sent. Until then, text in which the
+recogniser finds something stays on the device where it is typed: the daemon does not store it, answers `localOnly`,
+clears what it held of that text, and the other device shows nothing (SEC-322). No item is made of unsent text. The name
+of a thread or of an attachment is no message: what is found in one is replaced by a short form ("a password") and not
+kept.
 
 1. The device keeps the message in its sealed outbox until the daemon has answered.
 2. `Intake.take` runs steps 1 to 4 of R-312 in memory and hands each value to the helper, `vault.seal`, which answers

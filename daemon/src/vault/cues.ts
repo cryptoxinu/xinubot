@@ -83,7 +83,9 @@ export function cueOf(said: string): Cue | undefined {
   const word = uninflected(said);
   if (isPasswordWord(word)) return PASSWORD;
   for (const [name, found] of CUES) if (name.test(word)) return found;
-  for (const [name, found] of FUZZY) if (word.length >= 5 && distance(word, name) === 1) return found;
+  for (const [name, found] of FUZZY)
+    if (word.length >= 5 && Math.abs(word.length - name.length) <= 1 && distance(word, name) === 1)
+      return found;
   return undefined;
 }
 

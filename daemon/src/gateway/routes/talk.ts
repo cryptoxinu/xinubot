@@ -5,11 +5,14 @@ import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { Tx } from '../../store/index.ts';
 import type { Taken } from '../../vault/intake.ts';
+import { titleInShort } from '../../vault/short.ts';
 import { type OwnerWords, isBlind } from '../accept.ts';
 import type { Parts } from '../parts.ts';
 import { Visibility, hidden } from '../private.ts';
 import { threadRecord } from '../records.ts';
 
+/** As long as a client may send one. */
+const LONGEST_TITLE = 200;
 const ACTIVE = ['queued', 'running', 'needs_owner'];
 
 type Again = NonNullable<ReturnType<OwnerWords['retry']>>;
@@ -39,13 +42,16 @@ export function mountTalk(p: Parts): void {
       h().optional('roster')?.require(t, body.bot, body.space);
       const id = idMaker(clock)('thr');
       const labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
+      const { title = '' } = body;
+      const redactor = h().port('redactor');
+      const short = titleInShort(title, (words) => redactor.isKept(words), LONGEST_TITLE);
       t.prepare(
         `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
          VALUES (?, ?, ?, ?, 1, ?, '[]', ?)`,
-      ).run([id, body.bot, body.space, t.clean(body.title ?? ''), JSON.stringify(labels), clock.now()]);
+      ).run([id, body.bot, body.space, t.clean(short), JSON.stringify(labels), clock.now()]);
       const thread = threadRecord(t.prepare('SELECT * FROM threads WHERE id = ?').get([id]) ?? {});
       t.append({ type: 'thread.created', threadId: id, payload: { thread } });
-      return { status: 201, response: { thread } };
+      return { status: 201, response: { thread }, blind: short !== title };
     },
   });
 

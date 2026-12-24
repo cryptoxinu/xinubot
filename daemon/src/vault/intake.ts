@@ -20,6 +20,7 @@ import { type Gathered, type Place, brandOf, gather, valueOf } from './gather.ts
 import { type Outline, type SealedItem, type Take, knownFor, shownAs } from './items.ts';
 import { KINDS } from './kinds.ts';
 import { type Found, leftIn, recognise, signInCodes } from './recognise.ts';
+import { fileNameInShort } from './short.ts';
 import { atMost, isAddress, isStrong } from './text.ts';
 
 /*
@@ -33,6 +34,8 @@ export interface Taken {
   items: SealedItem[];
   /** Codes of a sign-in: taken out and not kept. */
   codes: number;
+  /** The name of a file held a value: it stands under its short form, and nothing of it is kept. */
+  renamed: boolean;
   /** What the vault held of these kinds when the values were sealed. */
   stamp: string;
 }
@@ -84,10 +87,11 @@ export class Intake {
    * store refused what this gave before.
    */
   async take(input: TakeInput, how: { whole?: boolean; net?: boolean } = {}): Promise<Taken> {
-    const blocks = input.blocks.map(plain);
+    const { redactor } = this.#o;
+    const blocks = input.blocks.map((b) => plain(b, (words) => redactor().isKept(words)));
+    const renamed = blocks.some((b, i) => isRenamed(b, input.blocks[i]));
     const texts = blocks.map((b) => (b.type === 'text' ? b.text : ''));
     const codes = texts.map(signInCodes);
-    const { redactor } = this.#o;
     const found = texts.map((text, i) => {
       const finds = (this.#o.recognise ?? recognise)(text);
       const own = finds.filter((f) => !redactor().isKept(text.slice(f.start, f.end)));
@@ -99,9 +103,10 @@ export class Intake {
     const removed = codes.flatMap((list, block) => list.map((c) => ({ ...c, block })));
     const gone = removed.filter((c) => !groups.some((g) => g.places.some((p) => overlaps(p, c))));
     this.#count.codes += gone.length;
-    if (groups.length === 0 && gone.length === 0) return { blocks, items: [], codes: 0, stamp: '' };
+    if (groups.length === 0 && gone.length === 0) return { blocks, items: [], codes: 0, renamed, stamp: '' };
     const { sealed, stamp } = await this.#seal(input, blocks, texts, groups);
-    return { ...this.#rewrite(blocks, texts, groups, sealed, gone), codes: gone.length, stamp };
+    const written = this.#rewrite(blocks, texts, groups, sealed, gone);
+    return { ...written, codes: gone.length, renamed, stamp };
   }
 
   #withNet(text: string, own: readonly Found[], codes: readonly { start: number; end: number }[]): Found[] {
@@ -266,8 +271,14 @@ const unavailable = (): XinuError =>
 
 const overlaps = (a: Place, b: Place): boolean => a.block === b.block && a.start < b.end && b.start < a.end;
 
-/** Only the daemon says where the vault stands in a text. */
-function plain(b: MessageBlock): MessageBlock {
+/** As long as the name of a file in a message may be. */
+const LONGEST_NAME = 255;
+const isRenamed = (now: MessageBlock, before: MessageBlock | undefined): boolean =>
+  now.type === 'attachment' && before?.type === 'attachment' && now.name !== before.name;
+
+/** Only the daemon says where the vault stands in a text, and no file is named by a value. */
+function plain(b: MessageBlock, isKept: (words: string) => boolean): MessageBlock {
+  if (b.type === 'attachment') return { ...b, name: fileNameInShort(b.name, isKept, LONGEST_NAME) };
   if (b.type !== 'text' || b.ranges === undefined) return b;
   const ranges = b.ranges.filter((r) => r.kind === 'pasted' || r.kind === 'quoted');
   return { ...b, ranges: ranges.map(({ start, end, kind }) => ({ start, end, kind })) };

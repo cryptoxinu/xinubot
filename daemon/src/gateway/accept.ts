@@ -88,4 +88,5 @@ export class OwnerWords {
 }
 
 /** Whether the request held something that no digest may be kept of. */
-export const isBlind = ({ items, codes }: Taken): boolean => items.length > 0 || codes > 0;
+export const isBlind = ({ items, codes, renamed }: Taken): boolean =>
+  items.length > 0 || codes > 0 || renamed;

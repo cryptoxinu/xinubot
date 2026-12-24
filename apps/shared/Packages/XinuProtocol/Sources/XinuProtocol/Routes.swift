@@ -275,11 +275,13 @@ public struct StatePutAnswer: Codable, Sendable, Equatable {
   public var rev: Int
   public var stateSeq: Int
   public var value: JSONValue
+  public var localOnly: Bool?
 
-  public init(rev: Int, stateSeq: Int, value: JSONValue) {
+  public init(rev: Int, stateSeq: Int, value: JSONValue, localOnly: Bool? = nil) {
     self.rev = rev
     self.stateSeq = stateSeq
     self.value = value
+    self.localOnly = localOnly
   }
 }
 

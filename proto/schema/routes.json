@@ -192,7 +192,8 @@
       "properties": {
         "rev": { "type": "integer", "minimum": 0 },
         "stateSeq": { "type": "integer", "minimum": 0 },
-        "value": { "x-json": true }
+        "value": { "x-json": true },
+        "localOnly": { "type": "boolean" }
       }
     },
     "BackupSet": {

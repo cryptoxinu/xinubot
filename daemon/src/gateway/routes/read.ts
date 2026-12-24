@@ -68,7 +68,8 @@ export function mountReads(p: Parts): void {
   mount<RouteInput<StatePut>, unknown>('PUT /state/{key}', {
     handle: (t, q, c) => {
       const { store, clock } = h();
-      return ok(putOwnerState({ store, clock, t, deviceId: c.deviceId }, q.params['key'] ?? '', q.body));
+      const parts = { store, clock, redactor: h().port('redactor'), t, deviceId: c.deviceId };
+      return ok(putOwnerState(parts, q.params['key'] ?? '', q.body));
     },
   });
 
