@@ -88,8 +88,8 @@ final class PairingUITests: DemoCase {
     start("talks", trouble: "other-face")
     tap("key.pair_again")
     tap("demo.other_code")
-    seeText("This is another Mac")
-    picture("another-mac")
+    seeText("Unpair first")
+    picture("unpair-first")
     XCTAssertEqual(fact("keys"), 1)
     tap("pairing.remove")
     let remove = app.buttons["Remove everything"].firstMatch

@@ -2,6 +2,7 @@ import Foundation
 import Security
 import XinuPlatform
 import XinuProtocol
+import XinuSigning
 
 /// What this device knows about its daemon. It lives in the Keychain and never leaves the device.
 public struct Identity: Codable, Sendable, Equatable {
@@ -24,14 +25,49 @@ public struct Identity: Codable, Sendable, Equatable {
   }
 
   public var pairing: PairingId { keys.pairing }
+
+  /// Whether keys and data were made for the daemon that is pinned here.
+  public var isBound: Bool { pairing.hasPrefix(KeyRef.mark(daemonPub)) }
 }
 
-/// The one record that decides what this device is. It changes in a single write, so after a crash the pairing is there
-/// whole or not at all.
+extension KeyRef {
+  /// The first keys for a daemon begin a pairing with it.
+  public init(with daemonPub: String) {
+    self.init(for: Self.mark(daemonPub) + UUID().uuidString)
+  }
+
+  fileprivate static func mark(_ daemonPub: String) -> String {
+    sha256Hex(Data(daemonPub.utf8)) + "."
+  }
+}
+
+/// The journal of the pairing, and the one record that decides what this device is. Each step is written here before it
+/// is taken, in a single write, and read at every start.
 public enum PairingRecord: Codable, Sendable, Equatable {
+  /// A first pairing has begun and is making these keys. They speak for nobody yet.
+  case unpaired(to: KeyRef)
   case paired(Identity)
-  /// The pairing has ended and its data is being removed. Nothing opens and nothing is paired before that is done.
-  case leaving(revoked: Bool)
+  /// The same pairing gets new keys. Until they are the present ones the old identity counts.
+  case refreshing(Identity, to: KeyRef)
+  /// The pairing has ended and its data is being removed. Nothing opens and nothing is paired before that is done. The
+  /// name is missing when the record before this one could not be read.
+  case wiping(PairingId?, revoked: Bool)
+
+  public var identity: Identity? {
+    switch self {
+    case .paired(let identity), .refreshing(let identity, _): identity
+    case .unpaired, .wiping: nil
+    }
+  }
+
+  /// The same step with a newer identity.
+  public func with(_ identity: Identity) -> PairingRecord {
+    if case .refreshing(_, let keys) = self {
+      .refreshing(identity, to: keys)
+    } else {
+      .paired(identity)
+    }
+  }
 }
 
 public protocol IdentityStore: Sendable {
@@ -43,7 +79,7 @@ public protocol IdentityStore: Sendable {
 extension IdentityStore {
   /// The present pairing, or nil.
   public func identity() throws -> Identity? {
-    if case .paired(let identity) = try load() { identity } else { nil }
+    try load()?.identity
   }
 }
 

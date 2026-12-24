@@ -29,7 +29,8 @@ public enum KeyVaultError: Error, Equatable {
   case keychain(Int32)
 }
 
-/// Names one pairing of this device with one daemon. Everything kept here belongs to exactly one.
+/// Names one pairing of this device with one daemon: a hash of the pinned key and a random part. Everything kept here
+/// carries it, so what was made for one daemon cannot be opened for another.
 public typealias PairingId = String
 
 /// Names the two keys of one device id, and with them the pairing they were made for.
@@ -37,8 +38,8 @@ public struct KeyRef: Codable, Hashable, Sendable, CustomStringConvertible {
   public let pairing: PairingId
   public let id: String
 
-  /// Keys for a new pairing, or further ones for the pairing that is named.
-  public init(for pairing: PairingId = UUID().uuidString) {
+  /// New keys for the pairing that is named.
+  public init(for pairing: PairingId) {
     self.pairing = pairing
     id = UUID().uuidString
   }

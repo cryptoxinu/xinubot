@@ -99,7 +99,7 @@ public struct PairingScreen: View {
       } buttons: {
       }
       .sensoryFeedback(.success, trigger: true)
-    case .failed(.anotherMac): anotherMac
+    case .failed(.alreadyPaired): alreadyPaired
     case .failed(let failure): failed(failure)
     }
   }
@@ -152,20 +152,20 @@ public struct PairingScreen: View {
     }
   }
 
-  private var anotherMac: some View {
+  private var alreadyPaired: some View {
     Steps {
       Image(systemName: "macbook.and.iphone").font(.largeTitle).imageScale(.large)
         .foregroundStyle(Tint.accent).accessibilityHidden(true)
-      Text("This is another Mac").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-      Text(Self.words(.anotherMac)).foregroundStyle(Tint.quiet)
+      Text("Unpair first").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+      Text(Self.words(.alreadyPaired)).foregroundStyle(Tint.quiet)
         .accessibilityIdentifier("pairing.failure")
     } buttons: {
       MainButton("Scan another code", id: "pairing.again") { pairing.again() }
-      SecondButton("Remove everything from this \(Compat.deviceWord)", id: "pairing.remove") {
+      SecondButton("Unpair this \(Compat.deviceWord)", id: "pairing.remove") {
         asksToRemove = true
       }
       .confirmationDialog(
-        "Remove everything from this \(Compat.deviceWord)?", isPresented: $asksToRemove,
+        "Unpair and remove everything from this \(Compat.deviceWord)?", isPresented: $asksToRemove,
         titleVisibility: .visible
       ) {
         Button("Remove everything", role: .destructive, action: remove)
@@ -180,8 +180,8 @@ public struct PairingScreen: View {
     case .notACode: "This is not a code from Xinu Host."
     case .wrongKey:
       "The computer that answered is not the one that showed this code. Nothing was sent to it."
-    case .anotherMac:
-      "What is on this \(Compat.deviceWord) belongs to the Mac it was paired with first, and none of it was sent here. A Mac that was restored from a backup counts as another one too. To use it, first remove everything from this \(Compat.deviceWord)."
+    case .alreadyPaired:
+      "This code is from another Mac. This \(Compat.deviceWord) is already paired with one, and nothing was sent to the other. A Mac that was restored from a backup counts as another one too."
     case .unreachable: "Your Mac cannot be reached. Check that both are on your private network."
     case .declined: "One side said no, or the time ran out. The new keys are gone."
     case .noFaceID: "Approving needs Face ID or Touch ID. Set it up in Settings first."

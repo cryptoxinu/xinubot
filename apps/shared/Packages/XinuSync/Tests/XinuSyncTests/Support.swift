@@ -54,7 +54,7 @@ struct Device {
 
   init(_ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault()) async throws {
     vault = SoftwareVault()
-    keys = KeyRef()
+    keys = KeyRef(with: daemon.publicKey)
     let signer = vault.makeDeviceKey(keys)
     let approval = try vault.makeApprovalKey(keys)
     await daemon.enrol(id, signPub: signer.publicKey, approvePub: approval.publicKey)

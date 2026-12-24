@@ -48,7 +48,7 @@ private func newClient(
       await daemon.seen.filter { $0.path == "/pair/status" }.count > 2
     }
     #expect(pairing.step == .waiting)
-    #expect(identities.load() == nil)
+    #expect(try identities.identity() == nil)
     await daemon.turn { $0.macSaysYes = true }
     await answer.value
     #expect(pairing.step == .done)
@@ -61,29 +61,32 @@ private func newClient(
   }
 
   @Test func aNoOnEitherSideRemovesTheKeys() async throws {
-    let (_, here) = try await pairing()
+    let (first, here) = try await pairing()
     await here.scanned(daemon.qr, deviceName: "Test phone")
     await here.answer(match: false)
     #expect(here.step == .failed(.declined))
     #expect(vault.state.withLock { $0.device.isEmpty && $0.approval.isEmpty })
     await daemon.turn { $0.macSaysYes = false }
-    let (_, there) = try await pairing()
+    let (second, there) = try await pairing()
     await there.scanned(daemon.qr, deviceName: "Test phone")
     await there.answer(match: true)
     #expect(there.step == .failed(.declined))
     #expect(vault.state.withLock { $0.device.isEmpty && $0.approval.isEmpty })
+    withExtendedLifetime((first, second)) {}
   }
 
   @Test func aHostWithAnotherKeyNeverSeesTheCode() async throws {
     await daemon.turn { $0.impostor = true }
-    let (_, pairing) = try await pairing()
+    let (client, pairing) = try await pairing()
+    defer { withExtendedLifetime(client) {} }
     await pairing.scanned(daemon.qr, deviceName: "Test phone")
     #expect(pairing.step == .failed(.wrongKey))
     #expect(await daemon.seen.isEmpty)
   }
 
   @Test func aLostWordAboutTheDigitsIsNoFailure() async throws {
-    let (_, pairing) = try await pairing()
+    let (client, pairing) = try await pairing()
+    defer { withExtendedLifetime(client) {} }
     await pairing.scanned(daemon.qr, deviceName: "Test phone")
     await daemon.turn { $0.loseAnswers = 1 }
     await pairing.answer(match: true)
@@ -91,7 +94,8 @@ private func newClient(
   }
 
   @Test func otherTextIsNoCode() async throws {
-    let (_, pairing) = try await pairing()
+    let (client, pairing) = try await pairing()
+    defer { withExtendedLifetime(client) {} }
     await pairing.scanned("https://example.com", deviceName: "Test phone")
     #expect(pairing.step == .failed(.notACode))
     pairing.again()
@@ -145,7 +149,7 @@ private func newClient(
     let clock: @Sendable () -> Date = { time.withLock { $0 } }
     let daemon = FakeDaemon(now: clock)
     let vault = SoftwareVault()
-    let keys = KeyRef()
+    let keys = KeyRef(with: daemon.publicKey)
     await daemon.enrol("dev_1", signPub: vault.makeDeviceKey(keys).publicKey)
     _ = try vault.makeApprovalKey(keys)
     let session = TestSession()

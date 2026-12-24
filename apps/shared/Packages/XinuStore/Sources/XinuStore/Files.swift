@@ -11,6 +11,8 @@ import XinuProtocol
 final class Files: Sendable {
   private let own: URL?
   private let seen: URL?
+  /// Copies for the viewer of the system, which opens files only. They end with the viewer, or else with the store.
+  private let viewer: URL
   private struct State {
     /// The own files of a store without a disk.
     var memory: [String: Data] = [:]
@@ -22,6 +24,10 @@ final class Files: Sendable {
   init(_ folder: URL?) throws {
     own = folder?.appending(path: "files", directoryHint: .isDirectory)
     seen = folder?.appending(path: "seen", directoryHint: .isDirectory)
+    viewer = (folder ?? FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+      .appending(path: "viewer", directoryHint: .isDirectory)
+    // The app may have ended while the viewer was open.
+    closeViewer()
     for place in [own, seen].compactMap(\.self) {
       try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
     }
@@ -63,7 +69,21 @@ final class Files: Sendable {
     if let url = url(sha, in: seen) { try? FileManager.default.removeItem(at: url) }
   }
 
+  func viewerCopy(_ data: Data, named name: String) throws -> URL {
+    let place = viewer.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+    let url = place.appending(path: name)
+    try data.write(to: url)
+    return url
+  }
+
+  func closeViewer() {
+    let isAlone = own == nil
+    try? FileManager.default.removeItem(at: isAlone ? viewer.deletingLastPathComponent() : viewer)
+  }
+
   func dropAll() {
+    closeViewer()
     state.withLock { $0 = State() }
     for place in [own, seen].compactMap(\.self) { try? FileManager.default.removeItem(at: place) }
   }
@@ -89,6 +109,10 @@ extension Store {
   /// Keeps what was fetched, so that it need not be fetched again.
   public func keepSeenFile(_ data: Data, as sha: Sha256) throws {
     try files.keepSeen(data, as: sha)
+  }
+
+  public func viewerCopy(_ data: Data, named name: String) throws -> URL {
+    try files.viewerCopy(data, named: name)
   }
 
   /// Takes waiting items out, and with them the files that nothing else unsent names. A file goes only after the rows

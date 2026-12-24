@@ -90,7 +90,7 @@ private func card(
 
 @Suite struct Gate {
   let vault = SoftwareVault()
-  let keys = KeyRef()
+  let keys = KeyRef(for: "one")
 
   private func gate(at date: Date = start, epoch: Int = 4) throws -> ApprovalGate {
     ApprovalGate(

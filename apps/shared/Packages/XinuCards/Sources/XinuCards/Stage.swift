@@ -12,11 +12,16 @@ public protocol StageHost: AnyObject {
   func queue(_ mutation: Mutation) async throws
   func now(_ mutation: Mutation) async throws -> JSONValue
   func blob(_ sha: Sha256) async throws -> Data
+  /// A file of its own for the viewer of the system, for as long as that is open.
+  func viewerCopy(_ data: Data, named name: String) throws -> URL
   func browse(_ url: URL) async -> Bool
 }
 
 extension Workspace: StageHost {
   public func queue(_ mutation: Mutation) async throws { try await outbox.enqueue(mutation) }
+  public func viewerCopy(_ data: Data, named name: String) throws -> URL {
+    try store.viewerCopy(data, named: name)
+  }
 }
 
 public struct SurfaceRoute: Hashable, Identifiable, Sendable {

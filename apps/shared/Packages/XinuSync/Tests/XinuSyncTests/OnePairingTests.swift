@@ -8,7 +8,7 @@ import XinuStore
 
 @testable import XinuSync
 
-/// Everything on the device belongs to one pairing. Nothing that was made for one Mac reaches another.
+/// ST-174. Everything on the device belongs to one pairing. Nothing that was made for one Mac reaches another.
 @MainActor @Suite struct OnePairingTests {
   let mac = FakeDaemon(host: "a.example.net")
   let other = FakeDaemon(host: "b.example.net")
@@ -52,7 +52,7 @@ import XinuStore
     phone.client.beginPairing(.newKeys)
     let pairing = try #require(phone.client.pairing)
     await pairing.scanned(other.qr, deviceName: "Test phone")
-    #expect(pairing.step == .failed(.anotherMac))
+    #expect(pairing.step == .failed(.alreadyPaired))
     #expect(await other.seen.isEmpty)
     #expect(await other.greetings == 0)
     guard case .open(let workspace) = phone.client.phase else {
@@ -108,6 +108,112 @@ import XinuStore
     let second = try await again.pair(.first, other)
     #expect(try await second.store.outbox().isEmpty)
     await isClean(other)
+  }
+
+  @Test func aSecondCodeMeansUnpairFirst() async throws {
+    defer { clean() }
+    let phone = try await pairedWithWork()
+    #expect(phone.client.beginPairing(.first) == .alreadyPaired)
+    // Twice at once, with the other Mac's valid code.
+    #expect(phone.client.beginPairing(.newKeys) == .begun)
+    #expect(phone.client.beginPairing(.newKeys) == .busy)
+    let pairing = try #require(phone.client.pairing)
+    async let one: Void = pairing.scanned(other.qr, deviceName: "Test phone")
+    async let two: Void = pairing.scanned(other.qr, deviceName: "Test phone")
+    _ = await (one, two)
+    #expect(pairing.step == .failed(.alreadyPaired))
+    // While the app starts again, and while it waits for Face ID.
+    let again = phone.relaunched()
+    #expect(again.client.beginPairing(.first) == .alreadyPaired)
+    again.session.set(opens: false)
+    await again.client.start()
+    #expect(again.client.isLocked)
+    #expect(again.client.beginPairing(.first) == .alreadyPaired)
+    // While its data is being removed, and after that failed.
+    phone.mirror.breaks.withLock { $0 = true }
+    await phone.client.wipe()
+    #expect(phone.client.beginPairing(.first) == .alreadyPaired)
+    #expect(await other.seen.isEmpty)
+    #expect(await other.greetings == 0)
+  }
+
+  /// The journal says what comes before it is done.
+  @Test func everyStepIsWrittenDownFirst() async throws {
+    defer { clean() }
+    let phone = phone()
+    await phone.client.start()
+    phone.end.forget()
+    try await phone.pair(.first, mac).pauseSync()
+    #expect(
+      phone.end.log == [
+        "unpaired", "device key", "approval key", "paired", "other keys go", "store",
+      ])
+    phone.end.forget()
+    phone.vault.state.withLock { $0.changeFaces() }
+    await mac.showCode()
+    try await phone.pair(.newKeys, mac).pauseSync()
+    #expect(
+      phone.end.log == [
+        "refreshing", "device key", "approval key", "paired", "other keys go", "store",
+      ])
+    phone.end.forget()
+    await phone.client.wipe()
+    #expect(phone.end.log == ["wiping", "other keys go", "stores go", "nothing"])
+  }
+
+  @Test func aRefusedPairingLeavesTheJournalAsItWas() async throws {
+    defer { clean() }
+    await mac.turn { $0.macSaysYes = false }
+    let phone = phone()
+    await phone.client.start()
+    phone.client.beginPairing(.first)
+    let pairing = try #require(phone.client.pairing)
+    await pairing.scanned(mac.qr, deviceName: "Test phone")
+    guard case .unpaired = phone.identities.load() else {
+      Issue.record("nothing written down")
+      return
+    }
+    await pairing.answer(match: true)
+    #expect(pairing.step == .failed(.declined))
+    #expect(phone.identities.load() == nil)
+    #expect(phone.vault.state.withLock { $0.device.isEmpty && $0.approval.isEmpty })
+  }
+
+  /// Keys and data were made for one daemon key. A record that names another opens nothing.
+  @Test func anotherKeyOpensNothing() async throws {
+    defer { clean() }
+    let phone = try await pairedWithWork()
+    if case .open(let workspace) = phone.client.phase { await workspace.close() }
+    let old = try #require(phone.identity)
+    phone.identities.save(
+      .paired(
+        Identity(
+          host: other.host, daemonPub: other.publicKey, deviceId: old.deviceId, epoch: 1,
+          keys: old.keys)))
+    let again = phone.relaunched()
+    await again.client.start()
+    guard case .broken = again.client.phase else {
+      Issue.record("it opened")
+      return
+    }
+    #expect(await other.seen.isEmpty)
+    #expect(await other.greetings == 0)
+  }
+
+  /// Unpaired without a network. A notification and a copy in the viewer are data of the pairing too.
+  @Test func unpairingLeavesNothing() async throws {
+    defer { clean() }
+    let phone = try await pairedWithWork()
+    guard case .open(let workspace) = phone.client.phase else { return }
+    phone.notifier.show(Notice(id: "canary", title: "Plans", body: "canary"))
+    phone.notifier.setBadge(3)
+    let copy = try workspace.store.viewerCopy(Data("canary".utf8), named: "c.txt")
+    #expect(copy.path.hasPrefix(folder.path))
+    await phone.client.wipe()
+    #expect(!FileManager.default.fileExists(atPath: folder.path))
+    #expect(phone.vault.state.withLock { $0.device.isEmpty && $0.approval.isEmpty })
+    #expect(phone.notifier.state.withLock { $0.shown.isEmpty && $0.badge == 0 })
+    #expect(phone.identities.load() == nil)
   }
 
   @Test func lateWordsOfTheOldMacChangeNothing() async throws {
@@ -235,7 +341,7 @@ import XinuStore
         Mutation(kind: .other, route: "POST /canary"), id: UUID(), at: Date().millis)
       phone.end.after(steps)
       await phone.client.wipe()
-      if phone.client.beginPairing(.first), let pairing = phone.client.pairing {
+      if phone.client.beginPairing(.first) == .begun, let pairing = phone.client.pairing {
         await pairing.scanned(other.qr, deviceName: "Test phone")
         await pairing.answer(match: true)
       }
@@ -314,6 +420,8 @@ private struct Phone {
   let hosts: Hosts
   /// Ends the app before one of its next writes.
   let end = End()
+  let notifier = TestNotifier()
+  let session = TestSession()
   let client: Client
 
   init(_ macs: [FakeDaemon], folder: URL) {
@@ -330,7 +438,7 @@ private struct Phone {
     client = Client(
       platform: Platform(
         keys: EndingKeys(inner: vault, end: end), mirror: EndingMirror(inner: mirror, end: end),
-        notifier: TestNotifier(), links: TestLinks(), session: TestSession()),
+        notifier: notifier, links: TestLinks(), session: session),
       identities: EndingIdentities(inner: identities, end: end),
       transport: { host in hosts.withLock { $0[host]?.transport } },
       clock: QuickClock())
@@ -380,9 +488,14 @@ private final class BreakingVault: MirrorVault {
 private final class End: Sendable {
   private struct Gone: Error {}
   private let left = Mutex<Int?>(nil)
+  private let names = Mutex<[String]>([])
+  /// The writes in their order.
+  var log: [String] { names.withLock { $0 } }
+  func forget() { names.withLock { $0 = [] } }
   func after(_ steps: Int) { left.withLock { $0 = steps } }
   var came: Bool { left.withLock { $0.map { $0 < 0 } ?? false } }
-  func step() throws {
+  func step(_ name: String) throws {
+    names.withLock { $0.append(name) }
     try left.withLock {
       guard let steps = $0 else { return }
       $0 = steps - 1
@@ -397,22 +510,22 @@ private struct EndingKeys: KeyVault {
   var biometry: Biometry { inner.biometry }
   var approvalKeyKind: String { inner.approvalKeyKind }
   func makeDeviceKey(_ ref: KeyRef) throws -> any DeviceSigner {
-    try end.step()
+    try end.step("device key")
     return inner.makeDeviceKey(ref)
   }
   func makeApprovalKey(_ ref: KeyRef) throws -> any ApprovalSigner {
-    try end.step()
+    try end.step("approval key")
     return try inner.makeApprovalKey(ref)
   }
   func signers(_ ref: KeyRef) throws -> (
     device: any DeviceSigner, approval: (any ApprovalSigner)?
   ) { try inner.signers(ref) }
   func destroy(_ ref: KeyRef) throws {
-    try end.step()
+    try end.step("these keys go")
     inner.destroy(ref)
   }
   func destroy(allBut ref: KeyRef?) throws {
-    try end.step()
+    try end.step("other keys go")
     inner.destroy(allBut: ref)
   }
 }
@@ -422,11 +535,11 @@ private struct EndingIdentities: IdentityStore {
   let end: End
   func load() -> PairingRecord? { inner.load() }
   func save(_ record: PairingRecord) throws {
-    try end.step()
+    try end.step(record.step)
     inner.save(record)
   }
   func clear() throws {
-    try end.step()
+    try end.step("nothing")
     inner.clear()
   }
 }
@@ -436,12 +549,23 @@ private struct EndingMirror: MirrorVault {
   let end: End
   var persistent: Bool { true }
   func open(_ pairing: PairingId) throws -> StoreLocation {
-    try end.step()
+    try end.step("store")
     return inner.open(pairing)
   }
   func lock() {}
   func destroy() throws {
-    try end.step()
+    try end.step("stores go")
     try inner.destroy()
+  }
+}
+
+extension PairingRecord {
+  fileprivate var step: String {
+    switch self {
+    case .unpaired: "unpaired"
+    case .paired: "paired"
+    case .refreshing: "refreshing"
+    case .wiping: "wiping"
+    }
   }
 }

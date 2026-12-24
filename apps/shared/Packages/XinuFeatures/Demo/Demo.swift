@@ -90,7 +90,7 @@
       self.daemon = daemon
       vault = SoftwareVault(biometry: biometry)
       if scenario != .unpaired {
-        let keys = KeyRef()
+        let keys = KeyRef(with: daemon.publicKey)
         let signer = vault.makeDeviceKey(keys)
         let approval = try vault.makeApprovalKey(keys)
         await daemon.enrol(Self.device, signPub: signer.publicKey, approvePub: approval.publicKey)

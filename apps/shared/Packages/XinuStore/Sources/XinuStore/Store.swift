@@ -54,7 +54,10 @@ public final class Store: Sendable {
     try folder.setResourceValues(values)
   }
 
-  public func close() throws { try db.close() }
+  public func close() throws {
+    files.closeViewer()
+    try db.close()
+  }
 
   private static var migrator: DatabaseMigrator {
     var migrator = DatabaseMigrator()

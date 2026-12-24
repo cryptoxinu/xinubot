@@ -184,6 +184,11 @@
       return data
     }
 
+    /// The harness never opens the viewer.
+    public func viewerCopy(_ data: Data, named name: String) throws -> URL {
+      throw CocoaError(.fileWriteNoPermission)
+    }
+
     public func browse(_ url: URL) async -> Bool {
       browsed.append(url)
       return true

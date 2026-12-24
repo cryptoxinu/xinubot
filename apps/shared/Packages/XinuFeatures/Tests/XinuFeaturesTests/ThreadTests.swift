@@ -156,13 +156,6 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     #expect(try await workspace.store.outbox().isEmpty)
   }
 
-  @Test func aCopyForTheViewerDoesNotOutliveTheApp() throws {
-    let copy = try ViewerCopy.make(Data("a".utf8), named: "a.txt")
-    #expect(FileManager.default.fileExists(atPath: copy.path))
-    ViewerCopy.removeAll()
-    #expect(!FileManager.default.fileExists(atPath: copy.path))
-  }
-
   @Test func theRosterFollowsPinAndHide() async throws {
     let (demo, workspace) = try await open()
     let roster = RosterModel(workspace: workspace)

@@ -101,7 +101,7 @@ struct FileRow: View {
         Menu {
           if file.canBeViewed {
             Button("Open", systemImage: "eye") {
-              load { viewed = try ViewerCopy.make($0, named: file.name) }
+              load { viewed = try stage.host.viewerCopy($0, named: file.name) }
             }
           }
           Button("Save", systemImage: "square.and.arrow.down") {
@@ -118,7 +118,7 @@ struct FileRow: View {
     .onChange(of: viewed) { old, new in
       // The copy for the viewer goes when the viewer closes.
       if let old, new == nil {
-        ViewerCopy.remove(old)
+        try? FileManager.default.removeItem(at: old.deletingLastPathComponent())
       }
     }
     .fileExporter(
@@ -143,27 +143,6 @@ struct FileRow: View {
       } catch { stage.problem = Words.problem(error) }
     }
   }
-}
-
-/// The viewer of the system opens files only, so it gets a copy outside the sealed store for as long as it is open.
-enum ViewerCopy {
-  static let folder = FileManager.default.temporaryDirectory
-    .appending(path: "viewer", directoryHint: .isDirectory)
-
-  static func make(_ data: Data, named name: String) throws -> URL {
-    let place = folder.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-    try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
-    let url = place.appending(path: name)
-    try data.write(to: url, options: .completeFileProtection)
-    return url
-  }
-
-  static func remove(_ copy: URL) {
-    try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
-  }
-
-  /// For the start of the app: the last one may have ended while the viewer was open.
-  static func removeAll() { try? FileManager.default.removeItem(at: folder) }
 }
 
 struct SavedFile: FileDocument {
