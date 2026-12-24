@@ -31,15 +31,15 @@ test('accept.limits: text that grows past the limit when it is cleaned is refuse
     );
   const before = counts(s);
   assert.ok(text(MAX_TEXT + 1).length < MAX_TEXT);
-  assert.throws(() => send(typed(text(MAX_TEXT + 1))), codeIs('invalid_argument'));
-  assert.throws(
-    () =>
-      s.store.tx((tx) => {
-        const about = { threadId, role: 'bot', source: 'bot', origin: 'agent' } as const;
-        tx.putMessage({ ...about, blocks: [{ type: 'text', text: text(MAX_TEXT + 1) }] });
-      }),
-    codeIs('invalid_argument'),
-  );
+  const said = (words: string): unknown =>
+    s.store.tx((tx) => {
+      const about = { threadId, role: 'bot', source: 'bot', origin: 'agent' } as const;
+      tx.putMessage({ ...about, blocks: [{ type: 'text', text: words }] });
+    });
+  assert.throws(() => said(text(MAX_TEXT + 1)), codeIs('invalid_argument'));
+  assert.throws(() => send(typed('x'.repeat(MAX_TEXT + 1))), codeIs('invalid_argument'));
+  // Nothing is cleaned in the owner's own words: what the intake left there is refused.
+  assert.throws(() => send(typed(text(MAX_TEXT))), codeIs('intake_missed'));
   const key = `unsent:${threadId}`;
   const keep = (value: { text: string; attachments?: MessageBlock[] }): unknown =>
     s.store.tx((tx) => tx.putState({ key, value: value as never, deviceId: DEVICE }));
@@ -51,7 +51,7 @@ test('accept.limits: text that grows past the limit when it is cleaned is refuse
   assert.deepEqual(counts(s), before);
   assert.deepEqual(s.store.ownerState({ after: 0 }), []);
   keep({ text: text(MAX_TEXT) });
-  send(typed(text(MAX_TEXT)));
+  said(text(MAX_TEXT));
   const [created] = s.store.readEvents({ after: 0, limit: 1 });
   const { message } = created?.payload as { message: { blocks: { text: string }[] } };
   assert.equal(message.blocks[0]?.text.length, MAX_TEXT);
@@ -61,7 +61,8 @@ test('accept.limits: a sign-in code after an order number is kept nowhere, and t
   const s = tempStore(t);
   const threadId = s.thread();
   const blocks = typed('The verification code for order 738291 is 4821');
-  s.store.tx((tx) => tx.acceptOwnerMessage({ deviceId: DEVICE, clientOpId: 'op', threadId, blocks }));
+  const about = { threadId, role: 'bot', source: 'bot', origin: 'agent' } as const;
+  s.store.tx((tx) => tx.putMessage({ ...about, blocks }));
   const found = (word: string): number =>
     s.store.readTx((r) =>
       Number(

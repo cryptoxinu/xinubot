@@ -160,7 +160,7 @@ lane mounts it.
 | `GET /sync` | `{ epoch, events[], next, more, nextExpectedAt }`, at most 500 events and 1 MB, or one larger event alone; or `snapshot_required` with `{ epoch, seq }` |
 | `POST /threads/{id}/messages` | `{ messageId, runId, seq }`, after the commit |
 | `GET /state` | `{ stateSeq, entries[], more }`, at most 1 MB or one entry, each `{ key, rev, stateSeq, deviceId, at, value }`; a cleared value is listed as `null` |
-| `PUT /state/{key}` | `{ rev, stateSeq, value }` as stored; or `conflict` with `rev` and `value` in `details` |
+| `PUT /state/{key}` | `{ rev, stateSeq, value, localOnly? }` as stored, `localOnly` when unsent text was not (R-313); or `conflict` with `rev` and `value` in `details` |
 | `GET /devices` | for each device: id, name, kind, state, `revokedAt` for a revoked one, last contact, `canApprove`, the id of its active approval key, `hostInstalled`, presence |
 | `POST /devices/enrol`; `POST /cards/{id}/notify` | takes `{ owner, hostTag, proof }`, returns `{ deviceId }`; `{ sent: [{ deviceId, at }] }` |
 

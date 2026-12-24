@@ -1,0 +1,93 @@
+import type { MessageBlock } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
+import type { Host } from '../host.ts';
+import type { CallContext } from '../ports.ts';
+import type { OwnerMessage, SqlDriver, Tx } from '../store/index.ts';
+import type { Intake, Taken } from '../vault/intake.ts';
+import { type Source, isMoved, noteTakes, writeItems } from '../vault/items.ts';
+import type { Devices } from './devices.ts';
+import { Files } from './files.ts';
+import { Visibility, hidden } from './private.ts';
+
+type How = NonNullable<Parameters<Intake['take']>[1]>;
+type Accepted = ReturnType<Tx['acceptOwnerMessage']>;
+
+/** The space of a thread that this device sees. */
+export function spaceOf(r: Pick<SqlDriver, 'prepare'>, threadId: string, deviceId: string): string {
+  const row = r.prepare('SELECT space FROM threads WHERE id = ?').get([threadId]);
+  if (row === undefined || !new Visibility(r, deviceId).thread(threadId)) return hidden('thread');
+  return String(row['space']);
+}
+
+/** The one way of the owner's own words into the store: through the vault's intake, on every route that takes them. */
+export class OwnerWords {
+  readonly #h: () => Host;
+  readonly #intake: Intake;
+  readonly #devices: Devices;
+
+  constructor(o: { host: () => Host; intake: Intake; devices: Devices }) {
+    this.#h = o.host;
+    this.#intake = o.intake;
+    this.#devices = o.devices;
+  }
+
+  /** Before the transaction: takes the values out and has them sealed. */
+  async take(
+    c: CallContext,
+    m: { threadId: string; op: string; blocks: readonly MessageBlock[] },
+    how: How = {},
+  ): Promise<Taken> {
+    const space = this.#h().store.readTx((r) => spaceOf(r, m.threadId, c.deviceId));
+    return this.#intake.take({ blocks: m.blocks, space, thread: m.threadId, op: m.op }, how);
+  }
+
+  undo(taken: Taken | undefined): Promise<void> {
+    return this.#intake.undo(taken);
+  }
+
+  /** What to do better in the next try: with what the redactor named, or with the vault as it is now. */
+  retry(e: unknown, last: Taken | undefined): How | null {
+    if (e instanceof XinuError && e.code === 'intake_missed') return { net: true };
+    // What the net found once it finds in every later try.
+    return isMoved(e) ? { net: last?.net ?? false } : null;
+  }
+
+  /** Checks what the message names, then stores it with its items (rule 33 of the gateway, rule 2 of the vault). */
+  accept(
+    t: Tx,
+    c: CallContext,
+    m: Omit<OwnerMessage, 'blocks' | 'chips' | 'deviceId'>,
+    taken: Taken,
+  ): Accepted {
+    const { store, clock } = this.#h();
+    const space = spaceOf(t, m.threadId, c.deviceId);
+    const files = new Files({ store, r: t, deviceId: c.deviceId, now: clock.now() });
+    for (const b of taken.blocks)
+      if (b.type === 'attachment' && !files.mayName(b.blob, m.threadId)) hidden('file');
+    // A word that stops a run is heard whatever has become of the bot.
+    if (m.stops === undefined) this.#requireBot(t, m.threadId);
+    const chips = this.write(t, space, taken);
+    const accepted = t.acceptOwnerMessage({ ...m, deviceId: c.deviceId, blocks: taken.blocks, chips });
+    this.note(t, { messageId: accepted.messageId }, m.threadId, taken);
+    this.#devices.ownerActed(t, c.deviceId);
+    return accepted;
+  }
+
+  /** A bot that was put away or removed begins nothing new. */
+  #requireBot(t: Tx, threadId: string): void {
+    const row = t.prepare('SELECT bot, space FROM threads WHERE id = ?').get([threadId]);
+    if (row !== undefined) this.#h().optional('roster')?.require(t, String(row['bot']), String(row['space']));
+  }
+
+  write(t: Tx, space: string, { items, stamp }: Taken): ReturnType<typeof writeItems> {
+    const { clock } = this.#h();
+    return writeItems(t, { space, items, stamp, clock, audit: this.#h().port('audit') });
+  }
+  note(t: Tx, source: Source, threadId: string, { items }: Taken): void {
+    noteTakes(t, { source, threadId, items, clock: this.#h().clock });
+  }
+}
+
+/** Whether the request held something that no digest may be kept of. */
+export const isBlind = ({ items, codes, renamed }: Taken): boolean =>
+  items.length > 0 || codes > 0 || renamed;

@@ -1,8 +1,9 @@
-import type { CardKind, CardRecord, CardState, Json, JsonObject, Labels } from '@xinu/proto';
+import type { CardKind, CardRecord, CardState, Json, JsonObject, Labels, QuestionCard } from '@xinu/proto';
 import * as valid from '@xinu/proto/validators';
 import { addRef, dropRef } from './blob-rows.ts';
 import type { Row } from './driver.ts';
 import { append, checkItem } from './events.ts';
+import { refuseSecrets } from './messages.ts';
 import { type Open, cleaned, fail, json, maybe, requireLabels, text, unionLabels } from './tx.ts';
 
 type Content<C> = C extends { kind: infer K; body: infer B } ? { kind: K; body: B } : never;
@@ -150,6 +151,11 @@ export function updateCard(o: Open, id: string, patch: CardPatch): void {
   let labels = json(row, 'labels') as unknown as Labels;
   if (patch.labels !== undefined) labels = unionLabels(labels, requireLabels(patch.labels));
   const kind = text(row, 'kind') as CardKind;
+  if (kind === 'question' && patch.body !== undefined) {
+    // An option is the bot's, and its words were cleaned when the card was made.
+    const { answer, options = [] } = patch.body as QuestionCard;
+    if (answer !== undefined && !options.includes(answer)) refuseSecrets(o, answer);
+  }
   const words = patch.body === undefined ? (row['fallback'] ?? null) : wordsOf(o, patch);
   const body = patch.body === undefined ? null : bodyOf(o, kind, patch.body, words as string | null);
   if (body !== null) {

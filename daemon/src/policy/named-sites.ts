@@ -55,7 +55,8 @@ const BETWEEN = /[\s<>()[\]{}"“”„«»'’`,;|*]+/u;
 export function ownWords(b: MessageBlock): string[] {
   if (b.type !== 'text') return [];
   const copied = (text: string): string[] => (/\s/.test(text.trim()) ? [] : [text.trim()]);
-  const ranges = b.ranges ?? [];
+  // What was put back is the owner's own words, and a stand-in names no site.
+  const ranges = (b.ranges ?? []).filter((r) => r.kind !== 'kept_plain');
   const pasted = [
     ...(b.inputKind === 'pasted' ? [b.text] : []),
     ...ranges.filter((r) => r.kind === 'pasted').map((r) => b.text.slice(r.start, r.end)),

@@ -23,6 +23,19 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
    `vault.scrub` before it reaches a model or "Last steps"; one in which a value stands is not given and not kept.
    The cover after a fill stands as it is.
 
+## What is there already
+
+Read on `build/next` and on the branch of L17, which is in work. A builder checks each line before relying on it.
+
+| Fact | Where | What it means here |
+|---|---|---|
+| Spike E3 passed: a visible Chrome works on the locked host, with 3 tabs inside 1.2 GB while advertising hosts are blocked; on loopback its screencast gave 70 frames a second and input landed within 65 ms | `spike-results/E3.md` | The source can do what this view asks. These are figures of the host alone |
+| Spike E16 has not run | `spike-results/` holds no `E16.md` | The rows of the gate that name E16 are open. The spike runs first: it fixes frame form, rates and the limit for `stills` |
+| The line of tabs: one Chrome open at a time for a person, 3 tabs, the other space's Chrome gets its turn after 5 minutes at the latest, and never while "a challenge that waits for the owner, or an owner who looks or holds control" keeps the open one | `daemon/src/browser/line.ts` on L17's branch (`LineParts.keeps`) | This lane tells the line when the owner looks or holds control. Nothing else of the line is this lane's |
+| The classifier of controls and its word lists | `daemon/src/browser/{classify,write-words}.ts` on L17's branch | The source's blocks of rule 29 exist. The view adds none |
+| No `daemon/src/computers/`, no socket, no `Surface` `computer`, no `takeover` case in the signing vectors | `build/next` | All of this lane is still to build |
+| The kit of the screens (L90a, part 1) is merged | `build/next` | The panel, the bar and the sheets use its parts and add no look of their own |
+
 ## Goal
 
 The owner opens "Computer" on the iPhone or the Mac and sees what a bot is doing in its browser, live: the picture,
@@ -34,7 +47,7 @@ acts. A computer that nobody watches costs nothing.
 
 Only these. Do not load the rest of the plan.
 
-- `08-rulings.md` R-013, R-016, R-062 as amended, R-103, R-197, R-198, R-199
+- `08-rulings.md` R-013, R-016, R-062 as amended, R-103, R-197, R-198, R-199; R-385, point 1; R-499 to R-501
 - `03-decisions.md` D62; `02-architecture.md` section 10 ("The view of a bot's computer")
 - `04-security.md` SEC-009, SEC-033, SEC-048, SEC-054, SEC-071, SEC-247 to SEC-253; ST-26, ST-128 to ST-131
 - `07-contracts.md` sections 1, 7 (`OwnerSigned`, `OwnerBody`), 9, and section 13 (the names of this lane)
@@ -57,7 +70,8 @@ Only these. Do not load the rest of the plan.
 | Comparing a form before it is sent; the one submission of an errand | L46 |
 | The fill of a login and the cover after it | L18a |
 | Recording; picture in picture; H.264; a strip of tabs; sound; a clipboard or files through the view | "Later", below |
-| "Show me once": the owner's steps kept as a list with no frame | L89g (R-385) |
+| "Show me once": the owner's steps kept as a list with no frame | L89g (R-385). This lane hands it each act (rules 44 to 46) and keeps none |
+| The sheet with two fields that signs in without a take | L52a (R-499). Until it is merged, a sign-in card opens this view |
 
 ## Interfaces
 
@@ -69,7 +83,8 @@ are what any computer fills. This lane adds the judge:
 // daemon/src/computers/gate.ts: the one judge. The same vectors (proto/vectors/control-v1.json) bind a later Swift copy.
 interface ControlGate {
   state(): ControlState;
-  take(v: Viewer, signed: OwnerSigned): Promise<ControlState>;               // a `takeover` body; used once
+  take(v: Viewer, signed: OwnerSigned): Promise<ControlState>;               // a `takeover` body; used once.
+                                                                             // Its `scope` is `full` or `challenge`
   solve(v: Viewer, scope: 'challenge' | 'public'): Promise<ControlState>;    // no signature; narrow
   resume(v: Viewer, takeId: string, proof: string): Promise<ControlState>;   // after a lost line, rule 31
   end(v: Viewer, why: 'background' | 'lock' | 'hand_back'): Promise<ControlState | LookCheck>;
@@ -79,15 +94,33 @@ interface ControlGate {
   agentObserve<T>(read: () => Promise<T>): Promise<{ gen: number; value: T }> }
 ```
 
-**Signed body** `takeover`: `{ computer, takeId, gen, resumeHash, force }`. The device makes `takeId` and a secret,
-keeps the secret in memory only, and signs its hash. Its case joins the signing vectors.
+**Signed body** `takeover`: `{ computer, takeId, gen, resumeHash, force, scope, record }`, whole from the first
+build (R-500, point 4). `scope` is `full` or `challenge`; `record` is a boolean. The device makes `takeId` and a
+secret, keeps the secret in memory only, and signs its hash. Its cases join the signing vectors: one for each
+scope, one with `record`, and a body that lacks either field, which is refused.
+
+**The tab.** `StreamWant` gains `at?: string`, a lease of that computer (R-500, point 1), and the `control`
+message gains `also?: { at: string; name: string }[]`, the other tabs the run has in work.
+
+**For "Show me"** (R-385, R-500 point 5):
+
+```ts
+// daemon/src/computers/record.ts. One recorder at most; L89g registers it. With none, `record` is refused.
+interface OwnerAct { takeId: string; n: number; origin: string; path: string; role: string; label: string;
+  kind: 'press' | 'type' | 'choose' | 'key' | 'open'; text?: string }      // `text` never of a secret field
+interface TakeRecorder { begin(t: { takeId: string; computer: ComputerId; space: string; at: string }): void;
+  act(a: OwnerAct): void; end(takeId: string, why: 'stop' | 'hand_back' | 'lost'): void }
+function registerRecorder(r: TakeRecorder): void;
+// What the source adds (L17 fills it from its own tree; the scripted source plays it):
+//   target(id, at, e: InputEvent): { origin; path; role; label; secret: boolean; otherTab: boolean } | null
+```
 
 **Socket `WS /computer/{id}`** (a paired phone or Mac; never a `cli` or `node` device; nothing of it is stored).
 
 | Direction | Messages |
 |---|---|
 | To the client | `hello` (`info`, `viewers`); `frame` (`FrameMeta`) then one binary message; `status` (task, step, next, state); `control` (`ControlState`, `note?`, `check?: LookCheck`, `challenge?`); `steps` and `step` (`n`) then one binary message; `input_answer`; `mode` (`live`, `stills`); `beat`; `closed` (`reason`) |
-| To the daemon | `want`; `beat`; `take` (`owner: OwnerSigned`); `solve` (`scope`); `resume` (`takeId`, `proof`); `input` (`InputBatch`); `background`; `hand_back` (`line?`, `see?: boolean`, `close?: boolean`); `pause`; `resume_run`; `stop`; `steps_get` |
+| To the daemon | `want` (with `at?`); `beat`; `take` (`owner: OwnerSigned`); `solve` (`scope`); `resume` (`takeId`, `proof`); `input` (`InputBatch`); `background`; `hand_back` (`line?`, `see?: boolean`, `close?: boolean`); `record_stop`; `pause`; `resume_run`; `stop`; `steps_get` |
 
 **Routes.** `GET /computers` **D** (`ComputerInfo[]`); `POST /computers/{id}/start`, `/stop` **D**. A small picture is
 a subscription of the kind `small` on the socket, not a field of the list.
@@ -99,7 +132,9 @@ a subscription of the kind `small` on the socket, not a field of the list.
 **Run wait** `owner_takeover` (L03): it has no end time and is ended only by this gate.
 
 **Apps.** `Surface` `computer`, for both platforms. It takes the place of the `live-view` surface that L17's brief
-named; the `challenge` and `sign_in` cards open it.
+named. The `challenge` card opens it at its tab and in the scope of rule 21. The `sign_in` card and the button
+"Sign in" of a run card open it at their tab only where R-499 says so: while L52a is not merged, and from the
+line "Sign in on the page instead".
 
 **Module** `computers`: provides `Computers`; requires `Gateway`, the step of a run (L05), `Policy`, `Push`.
 
@@ -139,7 +174,8 @@ with its holder, `gen`, `takeId` and time, and can play a challenge, a filled fi
 
 ### Taking over
 16. "Take over" asks for Face ID or Touch ID and sends one `takeover` body. The gate checks it as every owner
-    signature is checked, uses it once, and refuses it for another computer, device or `gen`.
+    signature is checked, uses it once, and refuses it for another computer, device or `gen`, and with a `scope`
+    or a `record` that the signed bytes do not hold.
 17. In the same step the gate sets the holder and the new `gen`, and calls `freeze`: the bot's acts and
     observations, opening and navigating included, its queued work, every other viewer, the small pictures and "Last
     steps" stop; queued frames are dropped, and the clients drop theirs.
@@ -149,10 +185,16 @@ with its holder, `gen`, `takeId` and time, and can play a challenge, a filled fi
 20. The take lives while that app is in front. `background`, a locked device, a revoked device, another take, a
     restart of the daemon or of the source, and the hand-back end it at once: every key goes up and no input of it
     is taken.
-21. **Without a Face ID** there is `solve`. `challenge`: for a challenge that L17 has pinned; input reaches only that
-    challenge, and control returns to the bot by itself when the challenge is gone and what the bot was about to
-    send is unchanged. `public`: input reaches only a page of the empty public context. `allowed` is asked before
-    every event; a page that changes under the owner ends the scope. Nothing upgrades a `solve` to a take.
+21. **Without a Face ID** there is `solve`. `challenge`: for a challenge that L17 has pinned in a tab of the empty
+    public context; input reaches only that challenge, and control returns to the bot by itself when the challenge
+    is gone and what the bot was about to send is unchanged. `public`: input reaches only a page of the empty
+    public context. `allowed` is asked before every event; a page that changes under the owner ends the scope.
+    Nothing upgrades a `solve` to a take. **A challenge in a tab of a kept profile** (R-501) takes one Face ID: a
+    `takeover` whose `scope` is `challenge`. It is a `solve` of the scope `challenge` in everything but its
+    signature: the picture is cut to the frame, input reaches the frame alone, it ends by itself in the same way,
+    the run stays in its wait for the challenge and never becomes `owner_takeover`, rules 33 to 35 are not run, and
+    the bar shows the site and "Stop" and no "I'm done". It is never widened: for the whole page he takes over
+    anew.
 22. A device with no approval key can watch and `solve`.
 23. Another device that wants control signs its own `takeover` with `force`, after one confirmation that names the
     device in control.
@@ -197,17 +239,37 @@ with its holder, `gen`, `takeId` and time, and can play a challenge, a filled fi
 39. A stuck bot asks with `ask_owner` of the kind `screen_help`: one card and one push that open the computer. At
     most 3 for a run.
 
+### Which tab, and "Show me" (R-500)
+40. A subscription shows the tab its `at` names. A card, a line of a run card and a button name theirs. With no
+    `at` the source shows the tab the bot acted in last, and while the owner holds control, the tab he is in. An
+    `at` that is no lease of this computer, or is of another space, is refused with `not_found`.
+41. There is no strip of tabs. While the run has other tabs in work, the panel shows for each one line, "Also
+    working: [the site's name]", from `also`; a tap sends `want` with that `at`. The name is the site's as code
+    knows it, never a page's title.
+42. A change of tab is a change of the picture and nothing more: it gives no control, ends none, and sends a key
+    frame. While the owner holds control in the scope `full`, `also` is empty and `at` is ignored.
+43. With the holder `owner` in any scope the bot waits on that computer (rule 17, R-500 point 3). A card that only
+    waits holds its own tab and nothing else, which is L17's pin.
+44. A take whose signed body holds `record: true` begins a recording: the gate calls `begin`, and for each of the
+    owner's events that it applied, asks the source for `target` and hands one `OwnerAct` to the recorder, in
+    order, numbered from 1. For an event in a secret field, in a frame of another origin or in another tab it
+    hands the kind and the site alone, with no label, path or text. `text` is the typed text of a field that is not
+    secret, joined for one field into one act.
+45. The gate keeps no act: none is in a log, an event, "Last steps" or a crash file. With no recorder registered,
+    `record: true` is refused with `unsupported` before the holder changes. A take without `record` calls nothing.
+46. While a recording lasts the bar reads "Recording steps" with "Stop". "Stop" sends `record_stop`: `end` is
+    called, the bar returns to rule 24, and the take goes on. The hand-back and a lost line of more than 10 minutes
+    end the recording too.
+
 ### Later, not built
-Recording of a run; picture in picture; H.264 where measurement shows the need; a strip of tabs; a window of its own
-on the Mac; sound; clipboards and files through the view. A strip of tabs needs a call of the source that chooses
-the tab, which the interface does not have yet: the browser shows one tab. "Show me once" is no longer here: its design is R-385 and lane L89g builds it on this lane's take. What this lane holds
-for it: the signed `takeover` body may carry `record: true`, which the judge passes to the source and to nothing
-else; a take without it records nothing; the view can draw one bar with one button while a take lasts.
+Recording of a run as pictures; picture in picture; H.264 where measurement shows the need; a strip of tabs; a
+window of its own on the Mac; sound; clipboards and files through the view. "Show me once" is no longer here: its
+design is R-385, lane L89g builds it, and rules 44 to 46 are all this lane holds for it.
 
 ## Files
 
 ```
-daemon/src/computers/{index,registry,gate,take,stream,socket,steps,status}.ts
+daemon/src/computers/{index,registry,gate,take,stream,socket,steps,status,record}.ts
 daemon/test/computers/   daemon/test/support/scripted-source.ts   proto/vectors/control-v1.json
 apps/shared/Packages/XinuFeatures/Sources/Computer/
   {ComputerList,ComputerView,ControlBar,SidePanel,LastSteps,InputMapper,Covers,StreamClient,LookCheckSheet}.swift
@@ -218,10 +280,14 @@ apps/shared/Packages/XinuFeatures/Tests/ComputerTests/     evals/live/view/
 
 | Test | Level | Proves |
 |---|---|---|
-| `gate.vectors` | unit | The cases of `control-v1.json`: take, force, solve, resume, end, stale `gen`, repeated and missing `seq`, beats, the 10 minutes |
+| `gate.vectors` | unit | The cases of `control-v1.json`: take in each scope, with and without `record`, a body that lacks `scope` or `record`, force, solve, resume, end, stale `gen`, repeated and missing `seq`, beats, the 10 minutes |
 | `take.once` | integration | A `takeover` body is refused the second time, for another computer, device or `gen`, after `background`, after a lock, after a restart; `force` without its own signature is refused (ST-131) |
 | `take.all_stop` | integration | With two viewers, a list on screen and a bot in the middle of a click, a drag, a navigation and a queued submission: after the take nothing of the bot's is sent, no other viewer or small picture gets a frame of the owner's time, and the button is up |
 | `solve.narrow` | integration | Without a signature: input outside the challenge, to a signed-in page, and after the challenge is gone is refused; a page that changes ends the scope; no path turns a `solve` into a take |
+| `challenge.signed` | integration | In a tab of a kept profile: without a signature the challenge takes no input; with a `takeover` of the scope `challenge`, 1,000 random events send 0 outside the frame, control returns by itself when the challenge is gone, no privacy sheet is raised, the run never waits as `owner_takeover`, a page that changes ends it with nothing pressed, and no message widens it to `full` (R-501) |
+| `tab.asked` | integration | A subscription with `at` shows that tab and a card opens its own; with none, the tab of the bot's last act; `also` lists the run's other tabs by the site's name; a lease of another computer or space is refused; a change of tab changes no holder and no `gen` (R-500) |
+| `record.handed` | integration | With `record: true`: every applied event is handed once, in order, with the target the source named; a canary typed into a password, code and card field, into a frame of another origin and into another tab is in no `OwnerAct`; no frame is handed. Without `record`: 0 calls. With no recorder: refused before the holder changes. "Stop" ends the recording and not the take |
+| `record.nothing_kept` | integration | After a recorded take: no act in any log, event, blob, "Last steps" or forced crash report of this lane |
 | `input.accounted` | integration | 100 changes of holder with 2,000 events, from two devices, with a line that drops, batches repeated and out of order, and a lost last answer: every accepted event is applied once or reported refused; 0 repeated; 0 applied for another holder (ST-128) |
 | `resume.proof` | integration | A reconnect with the proof goes on under a new `gen`; without it, with a wrong one, or after `background`, it is refused |
 | `no_timer_resume` | integration | With the owner in control or gone: 24 hours of timers, an owner message in the chat, an approval that expires and a restart never give the bot control |
@@ -235,7 +301,8 @@ apps/shared/Packages/XinuFeatures/Tests/ComputerTests/     evals/live/view/
 | `viewers` | integration | 3 viewers, small pictures counted; a `cli` and a `node` device refused; a revoked device cut within 1 second |
 | `panel.words` | unit | Step labels come from typed fields; a plan line with a link, markup or 500 characters is shown cut and plain; the address shown is the one code sent |
 | `help.card` | integration | One card and one push for each ask; the fourth is `limit` |
-| `ComputerViewTests` | UI, iPhone and Mac | List, wake, picture, panel, take over with Face ID, a device without a key, typing with a secure field, the privacy sheet, hand back with a line, the covers, a sensitive frame under mirroring, lock, a dropped line, return from the background, a second device |
+| `ComputerViewTests` | UI, iPhone and Mac | List, wake, picture, panel, take over with Face ID, a device without a key, typing with a secure field, the privacy sheet, hand back with a line, the covers, a sensitive frame under mirroring, lock, a dropped line, return from the background, a second device; opened from a card at its tab, "Also working" and the change of tab, a puzzle with and without Face ID, the bar "Recording steps" |
+| `daemon.view` | journey, the whole daemon | A paired device over the socket of a running daemon, with the real store, engine, policy and gate and the scripted source: a run in work is watched; a `challenge` card opens its tab and is solved, and the run goes on with a fresh snapshot; a take with Face ID, typed input, the hand-back with a line, and the run's next request holds the note and the line; a second run's tab under "Also working" |
 | `InputMapperTests` | unit | Each gesture and key of rule 25 gives the listed events, in frame pixels |
 
 ## Gate
@@ -246,7 +313,8 @@ apps/shared/Packages/XinuFeatures/Tests/ComputerTests/     evals/live/view/
 | `input.accounted` | Pull request | 100 hand-overs: every accepted event accounted for; 0 repeated; 0 misdirected |
 | `blind`, `stream.nothing_kept`, `take.all_stop` | Pull request | 0 hits for a canary in any store; 0 frames of the owner's time on another device |
 | `stream.idle_zero` | Pull request | 0 frames, captures and timers with no viewer |
-| `no_timer_resume`, `take.once`, `solve.narrow` | Pull request | 0 cases in which the bot gets control, or input reaches a signed-in page, without the owner's act |
+| `no_timer_resume`, `take.once`, `solve.narrow`, `challenge.signed` | Pull request | 0 cases in which the bot gets control, or input reaches a signed-in page, without the owner's act; 0 events outside a challenge's frame in its scope |
+| `record.handed`, `record.nothing_kept`, `daemon.view` | Pull request | 0 acts of a secret field, another origin or another tab handed; 0 kept; the journey green |
 | `pnpm check`, the parity test of L35a | Pull request | Green; `computer` is registered for both platforms |
 | The view suite of `06-verification.md`, section 4.23, on real Chrome on the locked host, with an iPhone and a Mac | With L17's gate | The figures E16 fixed for first picture, delay, input, processor, memory and the phone's battery are met, each as its own row; until E16 has run, this lane is not `done` |
 
@@ -262,7 +330,8 @@ apps/shared/Packages/XinuFeatures/Tests/ComputerTests/     evals/live/view/
 | SEC-250 | Rules 10 and 15; `stream.nothing_kept`. |
 | SEC-251 | Rules 12, 13 and 26; `viewers`. |
 | SEC-252 | Rules 8, 9 and 39; `panel.words`. |
-| SEC-253 | Rules 16, 17, 20 to 23, 31 and 32; `take.once`, `take.all_stop`, `solve.narrow`, `resume.proof`, `no_timer_resume`. |
+| SEC-253 | Rules 16, 17, 20 to 23, 31 and 32; `take.once`, `take.all_stop`, `solve.narrow`, `challenge.signed`, `resume.proof`, `no_timer_resume`. |
+| SEC-381 | Rules 44 to 46, for the part of "Show me" that is this lane's; `record.handed`, `record.nothing_kept`. |
 
 ## Audit notes
 
@@ -273,6 +342,17 @@ apps/shared/Packages/XinuFeatures/Tests/ComputerTests/     evals/live/view/
    session of the same device.
 4. Find anything that gives the bot control without an owner's act.
 5. Leave a subscription open in the background and measure the host; kill the app and count frames.
+6. Widen a take of the scope `challenge`: reach a field beside the frame, keep control after the puzzle is gone,
+   ask for a tab of another space with `at`.
+7. Get a recording without `record` in the signed bytes; find a typed secret or a frame in what the recorder got.
+
+## What only the owner can give
+
+| What | When | If it is not there |
+|---|---|---|
+| A go-ahead for spike E16 and for the view suite on the real host, with the owner's iPhone and Mac | Before this lane is `done` | The lane stays in work; every other gate runs on the scripted source |
+| One take from the real phone on mobile data, and one puzzle solved there | At L17's gate | That row of the gate stays open |
+| Nothing else: no setting, no choice of quality, no form | | |
 
 ## Defaults for open points
 
