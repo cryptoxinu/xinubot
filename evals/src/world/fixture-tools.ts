@@ -206,9 +206,20 @@ function followDraft(t: Tx, h: Host, actionId: string): void {
 
 function answerDraft(h: () => Host): void {
   onCardAnswer('draft', (t, card, answer) => {
-    const { action, actionId, text: words } = answer as { action: string; actionId: string; text?: string };
+    const { action, actionId, text: words } = answer as { action: string; actionId?: string; text?: string };
     if (card.kind !== 'draft' || card.body.actionId !== actionId)
       throw new XinuError('conflict', 'the card is about another action now');
+    if (action === 'discard') {
+      const a = actionId === undefined ? null : readAction(t, actionId);
+      if (a?.state === 'proposed' || a?.state === 'approved')
+        h().port('actionStates').supersede(t, a.id, 'discarded');
+      const row = t.prepare('SELECT id FROM drafts WHERE card_id = ?').get([card.id]);
+      const draftId = String(row?.['id']);
+      t.prepare("UPDATE drafts SET state = 'discarded', action_id = NULL WHERE id = ?").run([draftId]);
+      h().port('signals').reviewEnded(t, { ref: draftId, state: 'discarded' });
+      return 'final';
+    }
+    if (actionId === undefined) throw new XinuError('conflict', 'there is no send to act on');
     if (action === 'undo') h().port('actionStates').supersede(t, actionId, 'undone');
     else if (action === 'edit') {
       h().port('actionStates').supersede(t, actionId, 'edited');

@@ -63,7 +63,9 @@ test('S10.approve_once: one signature sends one reply, after the undo time, what
   const used = await w.rows('SELECT consumed_at FROM approvals');
   assert.equal(used.length, 1);
   assert.notEqual(used[0]?.['consumed_at'], null);
-  const audited = await w.rows("SELECT device_id FROM audit_log WHERE kind = 'approval'");
+  const audited = await w.rows(
+    "SELECT json_extract(body, '$.deviceId') AS device_id FROM audit_log WHERE kind = 'approval'",
+  );
   assert.deepEqual(
     audited.map((r) => r['device_id']),
     [w.phone.id],
@@ -107,15 +109,20 @@ test('S10.expires: without an answer nothing goes out, and the run is not left w
   assert.equal(w.outside.done.length, 0);
 });
 
-test('S10.denied: a denial from the terminal is told to the run, and nothing goes out', async (t) => {
+test('S10.denied: after a denial from the terminal nothing goes out, and the run goes on once the draft is put away', async (t) => {
   const { w, run, action } = await away(t);
+  const card = String((await w.cardOf(action))['id']);
   const cli = await w.enrol('cli', false);
-  w.provider.add(says('Then I leave it.'));
   await w.deny(cli, action);
   await w.actionIs(action, 'refused');
+  // The denial was of this one send. The text is the owner's to change or to put away, and until then the run waits.
+  assert.equal(await draft(w), 'open');
+  assert.equal((await w.run(run))['state'], 'needs_owner');
+  w.provider.add(says('Then I leave it.'));
+  await w.phone.answer(card, { action: 'discard' });
   await w.runIs(run, 'succeeded');
-  const told = w.provider.seen.at(-1)?.blocks.at(-1)?.body ?? '';
-  assert.match(told, /refused|denied|declined/i);
+  w.provider.check();
+  assert.match(w.provider.seen.at(-1)?.blocks.at(-1)?.body ?? '', /the owner has refused this/);
   await w.later(MINUTE_MS);
   assert.equal(w.outside.done.length, 0);
 });
@@ -157,6 +164,7 @@ test('S10.rule_changed: another rule voids nothing, and a block refuses', async 
     await a.w.approve(a.w.phone, a.action);
     await a.w.rule('*/*/fixture_mail.send', 'block');
     await undoEnds(a);
+    await a.w.actionIs(a.action, 'superseded');
     await a.w.later(MINUTE_MS);
     assert.equal(a.w.outside.done.length, 0);
     const { state, state_reason: reason } = await a.w.action(a.action);

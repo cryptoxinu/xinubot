@@ -57,15 +57,15 @@ const entries = (shipped: ModuleEntry[]): ModuleEntry[] => [
   { module: { ...fixtures, wire } },
 ];
 
-/** As the scheduler of L19a will: a run of its own, whose words are nobody's. */
+/** As the scheduler of L19a will: a run for one occurrence, whose words are nobody's. */
 function startUnattended(h: Host, o: { threadId: string; text: string }): string {
   const runId = idMaker(clock)('run');
   h.store.tx((t) => {
     t.prepare(
-      `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
+      `INSERT INTO runs (id, root_id, thread_id, bot, space, source, occurrence_id, mode, attended, state, model, lane, budget_micro,
          spent_micro, generation, created_at)
-       SELECT ?1, ?1, id, bot, space, 'automation', 'ask', 0, 'queued', '', 'native', 0, 0, 0, ?2 FROM threads WHERE id = ?3`,
-    ).run([runId, clock.now(), o.threadId]);
+       SELECT ?1, ?1, id, bot, space, 'automation', ?4, 'ask', 0, 'queued', '', 'native', 0, 0, 0, ?2 FROM threads WHERE id = ?3`,
+    ).run([runId, clock.now(), o.threadId, idMaker(clock)('occ')]);
     t.append({ type: 'run.state', threadId: o.threadId, payload: { runId, state: 'queued' } });
     t.putMessage({
       ...{ role: 'system', source: 'automation', origin: 'system', threadId: o.threadId, runId },
