@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import type { Labels, MessageBlock } from '@xinu/proto';
+import { findRun } from '../../src/engine/rows.ts';
 import { promptPart } from '../../src/prompt/parts.ts';
 import type { Question } from '../../src/runtime/answer.ts';
 import { type Part, part } from '../../src/runtime/history.ts';
@@ -613,6 +614,12 @@ test('history.bound: a turn reads as much in a thread with 20,000 old messages a
       });
     };
     const [readTx, tx] = [x.store.readTx.bind(x.store), x.store.tx.bind(x.store)];
+    // The test looks at the run at each turn until it ends; that is not the daemon.
+    x.run = (id) => {
+      const run = readTx((r) => findRun(r, id));
+      assert.ok(run !== null);
+      return run;
+    };
     x.store.readTx = (fn) => readTx((r) => fn(noting(r)));
     x.store.tx = (fn) => tx((r) => fn(noting(r)));
     const each: number[] = [];

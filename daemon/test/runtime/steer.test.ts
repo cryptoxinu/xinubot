@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { actionsWhere } from '../../src/engine/rows.ts';
-import { until } from '../support/engine-start.ts';
+import { soon, until } from '../support/engine-start.ts';
 import { type LoopTest, MAIN, calls, loopLab, says } from '../support/loop-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { randomFrom } from '../support/temp-store.ts';
@@ -15,14 +15,6 @@ const read = (n: number) => ({ name: 'desk', args: { op: 'read', n } });
 const timesIn = (s: Seen | undefined, text: string): number =>
   (s?.blocks ?? []).filter((b) => b.text?.includes(text) === true).length;
 
-/** Lets time go on in small steps until something is so. */
-async function soon(x: LoopTest, what: string, fn: () => boolean): Promise<void> {
-  for (let i = 0; i < 1_000; i++) {
-    if (fn()) return;
-    await x.clock.advance(50);
-  }
-  throw new Error(`it never happened: ${what}`);
-}
 const heard = (x: LoopTest, words: string) => (): boolean => x.deltas.some((d) => d.text.includes(words));
 
 /** Moments of a run, and what tells that they are there. */
@@ -64,9 +56,10 @@ test('steer.each_moment: words of the owner are read once, after the results, wh
       x,
       when,
       there(x, () => desk.ran.length),
+      50,
     );
     const steered = x.say(thread, 'the blue one');
-    await soon(x, 'it ends', () => ['succeeded', 'failed'].includes(x.run(run).state));
+    await soon(x, 'it ends', () => ['succeeded', 'failed'].includes(x.run(run).state), 50);
     assert.equal(steered, run, `${when}: it belongs to the run at work`);
     assert.equal(x.run(run).state, 'succeeded', when);
     const requests = x.script.seen;
